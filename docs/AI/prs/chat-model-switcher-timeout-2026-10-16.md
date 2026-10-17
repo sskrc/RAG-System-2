@@ -1,7 +1,7 @@
 # チャットのモデルの切り替えが消えるのを直した (当座) (2026-10-16)
 
-方針: [ai-liveness-polling-2026-10-16.md](../plan/open/ai-liveness-polling-2026-10-16.md) の段 1。
-調査: [chat-model-switcher-missing-2026-10-16.md](../research/open/chat-model-switcher-missing-2026-10-16.md)。
+方針: [ai-liveness-polling-2026-10-16.md](../plan/done/ai-liveness-polling-2026-10-16.md) の段 1。
+調査: [chat-model-switcher-missing-2026-10-16.md](../research/done/chat-model-switcher-missing-2026-10-16.md)。
 
 ## 何が変わったか
 

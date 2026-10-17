@@ -6,6 +6,7 @@
 pub mod access;
 pub mod clip;
 pub mod context;
+pub mod liveness;
 pub mod media_metadata;
 pub mod photo_derivatives;
 pub mod photo_search_jobs;

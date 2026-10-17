@@ -81,6 +81,9 @@ pub struct AppContext {
     /// The vector store (`common::qdrant::Qdrant`): where it is, its key and
     /// its collections, read once.
     pub qdrant: crate::common::qdrant::Qdrant,
+    /// Whether each service answers, as the last background round found it
+    /// (`services::liveness`). The requests read it and never probe.
+    pub liveness: Arc<crate::services::liveness::Liveness>,
 }
 
 impl AppContext {

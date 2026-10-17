@@ -614,11 +614,10 @@ mod tests {
     const AI_SERVICE_FILES: &[&str] = &[
         "ai_chat/media.rs",
         "benchmarks/mod.rs",
-        "ai_chat/status_payload.rs",
-        "api/service_health.rs",
         "common/http.rs",
         "common/llm.rs",
         "search/photos.rs",
+        "services/liveness.rs",
         "workers/photo_index_worker.rs",
         "workers/rag_index_worker/ai_services.rs",
         "workers/rag_index_worker/config.rs",
@@ -667,11 +666,13 @@ mod tests {
                     continue;
                 }
                 // The probes name Qdrant and Collabora; which client each gets is
-                // the match below.
-                if relative == "api/service_health.rs" {
+                // its arm of the match.
+                if relative == "services/liveness.rs" {
                     assert!(
-                        text.contains("state.clients.support.get(probe_url)") && text.contains("state.qdrant.health_request("),
-                        "the plain HTTP probes (Collabora, Qdrant, the embedding server) go through the support client"
+                        text.contains("app.clients.office.get(url)")
+                            && text.contains("app.qdrant.health_request(")
+                            && text.contains("app.clients.support.get(url)"),
+                        "the plain HTTP probes (Collabora, Qdrant, the embedding server) go through their own clients"
                     );
                     continue;
                 }
@@ -693,8 +694,6 @@ mod tests {
         "ai_chat/provider.rs",
         "ai_chat/runtime.rs",
         "benchmarks/mod.rs",
-        "ai_chat/status_payload.rs",
-        "api/service_health.rs",
         "common/ai_service_client.rs",
         "common/embedding_native.rs",
         "common/gpu_group.rs",
@@ -714,11 +713,13 @@ mod tests {
 
     /// The files in AI_SERVICE_FILES that read no reply: they build the
     /// clients (this file), hand the AI client on (`search::photos` to
-    /// `services::clip`, the index worker's `run` and its `AiServices`), or
-    /// probe whether a service answers at all.
+    /// `services::clip`, the index worker's `run` and its `AiServices`,
+    /// `services::liveness` to `common::ai_service_client`), or probe whether
+    /// a service answers at all.
     const NO_REPLY_READ: &[&str] = &[
         "common/http.rs",
         "search/photos.rs",
+        "services/liveness.rs",
         "workers/rag_index_worker/ai_services.rs",
         "workers/rag_index_worker/config.rs",
         "workers/rag_index_worker/mod.rs",

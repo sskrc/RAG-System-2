@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert } from 'lucide-react';
 import { ShortcutModalScope } from '../../shortcuts';
 import type { ChatModelOption } from './chatTypes';
 
@@ -13,8 +13,10 @@ interface ChatModelMenuProps {
     onSelect: (id: string) => void;
 }
 
-const describe = (model: ChatModelOption | undefined) => (
-    model ? [model.provider, model.model, model.url].filter(Boolean).join(' · ') : undefined
+const describe = (model: ChatModelOption | undefined, unreachable: string) => (
+    model
+        ? [model.provider, model.model, model.url, model.reachable === false ? unreachable : undefined].filter(Boolean).join(' · ')
+        : undefined
 );
 
 /**
@@ -24,6 +26,10 @@ const describe = (model: ChatModelOption | undefined) => (
  * it here; Escape goes through the shortcut dispatcher, so inside the
  * preview's chat panel it closes the list and not the preview behind it
  * (the dispatcher listens before React, PA-262).
+ *
+ * A row whose server did not answer the backend's last check is marked, here
+ * and on the chip when it is the one in use, but stays selectable: the check
+ * is up to 15 s old (ai-liveness-polling-2026-10-16.md).
  */
 const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled, onSelect }) => {
     const { t } = useTranslation();
@@ -95,8 +101,9 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 aria-label={t('chat.modelSwitcher')}
-                title={describe(active)}
+                title={describe(active, t('chat.modelUnreachable'))}
             >
+                {active?.reachable === false && <CircleAlert size={14} className="chat-model-unreachable-icon" aria-hidden="true" />}
                 <span className="ui-text-ellipsis">{active?.label}</span>
                 <ChevronDown size={14} className="chat-model-chevron" />
             </button>
@@ -126,6 +133,9 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                                 <span className="chat-model-option-text">
                                     <span className="chat-model-option-label">{model.label}</span>
                                     <span className="chat-model-option-meta">
+                                        {model.reachable === false && (
+                                            <span className="chat-model-option-unreachable">{t('chat.modelUnreachable')}</span>
+                                        )}
                                         {[model.provider, model.model, model.group].filter(Boolean).join(' · ')}
                                     </span>
                                 </span>

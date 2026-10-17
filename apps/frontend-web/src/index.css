@@ -4932,6 +4932,17 @@ input:checked+.slider:before {
   flex-shrink: 0;
 }
 
+.chat-model-option-unreachable {
+  margin-right: var(--space-2);
+  color: var(--warning);
+  font-weight: var(--weight-medium);
+}
+
+.chat-model-unreachable-icon {
+  flex-shrink: 0;
+  color: var(--warning);
+}
+
 .chat-send-button {
   display: inline-flex;
   align-items: center;

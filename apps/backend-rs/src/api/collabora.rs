@@ -1,42 +1,16 @@
 //! Collabora Online behind the app: `cool.html` fetched from coolwsd and
 //! served from the app's own origin (its WebSocket origin and WOPI source
-//! rewritten, its CSP kept but framed only by the app), and whether the
-//! office server answers. WOPI itself is `api::wopi`.
+//! rewritten, its CSP kept but framed only by the app). Whether the office
+//! server answers is `services::liveness`; WOPI itself is `api::wopi`.
 
 use crate::api::error::AppError;
 use crate::api::ApiState;
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
-use axum::{extract::State, response::IntoResponse, Json};
+use axum::{extract::State, response::IntoResponse};
 use std::sync::Arc;
 
 const DEFAULT_COLLABORA_UPSTREAM_BASE_URL: &str = "http://127.0.0.1:9980";
-
-pub async fn get_office_status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let office_url = crate::common::deployment::collabora_internal_url();
-    let discovery_url = format!("{}/hosting/discovery", office_url.trim_end_matches('/'));
-
-    let request = state.clients.office.get(&discovery_url).timeout(std::time::Duration::from_secs(2));
-    let (status, error) = match request.send().await {
-        Ok(resp) if resp.status().is_success() => ("operational", None),
-        Ok(resp)
-            if matches!(
-                resp.status(),
-                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
-            ) =>
-        {
-            ("unauthorized", Some(format!("HTTP {}", resp.status())))
-        }
-        Ok(resp) => ("down", Some(format!("HTTP {}", resp.status()))),
-        Err(e) => ("down", Some(e.to_string())),
-    };
-
-    Json(serde_json::json!({
-        "url": office_url,
-        "status": status,
-        "error": error
-    }))
-}
 
 pub async fn proxy_collabora_cool_html(
     State(state): State<Arc<ApiState>>,

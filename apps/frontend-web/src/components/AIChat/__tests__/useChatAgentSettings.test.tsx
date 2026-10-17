@@ -38,16 +38,16 @@ afterEach(() => {
 });
 
 describe('useChatAgentSettings', () => {
-    it('waits longer than the backend checks the services', async () => {
+    it('reads the rows the table has', async () => {
         get.mockResolvedValue(status);
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
-        expect(get).toHaveBeenCalledWith('/api/fs/ai/status', { timeout: 5000 });
+        expect(get).toHaveBeenCalledWith('/api/fs/ai/status', { timeout: 3000 });
         expect(settings.models.map((model) => model.id)).toEqual(['a', 'b']);
         expect(settings.activeModel?.id).toBe('a');
     });
 
     it('keeps the rows it read when a later read fails', async () => {
-        get.mockResolvedValueOnce(status).mockRejectedValue(new Error('timeout of 5000ms exceeded'));
+        get.mockResolvedValueOnce(status).mockRejectedValue(new Error('timeout of 3000ms exceeded'));
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
         await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
         expect(get).toHaveBeenCalledTimes(2);

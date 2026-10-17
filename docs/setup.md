@@ -282,7 +282,7 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 - Ternary Bonsai 2 (PrismML) は本家 llama.cpp では動かず、PrismML のフォーク / プリビルドの `llama-server` を使います。起動後は同じ手順です
 - 別ノードの llama-server を AI ゲートウェイ越しに使う経路は未対応です (ゲートウェイは `/ollama` 等 5 サービスだけを振り分ける)。直接 URL を登録してください
 
-動作確認: 管理画面のサービス一覧 (`/system/services`) に行が URL ごとにまとまって並び、モデル名がチップで出ます。401 なら API キーの誤り、`http_404` なら url の末尾の `/v1` の書き忘れです。
+動作確認: ダッシュボードのサービス一覧 (`/system/services`) に、行が URL ごとにまとまって並び、モデル名が URL の後ろに出ます。状態は 15 秒ごとの巡回の結果で、保存の直後にも 1 巡します。エラーが `HTTP 401` なら API キーの誤り、`HTTP 404` なら url の末尾の `/v1` の書き忘れです。
 
 管理画面で保存した行は再起動しても残ります。ただし起動のたびに TOML / env の値を管理画面の値の上に重ねるので、両方に書いた項目は TOML の値になります。
 

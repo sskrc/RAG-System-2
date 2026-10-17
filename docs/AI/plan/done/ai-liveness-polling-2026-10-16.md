@@ -1,6 +1,6 @@
 # AI のサービスの死活を定期の調べにする (2026-10-16)
 
-調査: [chat-model-switcher-missing-2026-10-16.md](../../research/open/chat-model-switcher-missing-2026-10-16.md)。
+調査: [chat-model-switcher-missing-2026-10-16.md](../../research/done/chat-model-switcher-missing-2026-10-16.md)。
 
 ## 何をするか
 
@@ -44,7 +44,7 @@
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | **1** | 当座: `/ai/status` を読む 2 か所の待ちを 1 つの定数にし、5 秒に。チャットは読めなかったとき前の一覧を残す。番人のテスト (`status_payload.rs` の打ち切り < クライアントの待ち) | ✅ dev (P40 の行が止まったまま) で、チャットとプレビューの Ctrl+L のチャットのメニューに 4 行が出て、Escape でメニューだけが閉じる。ダッシュボードは 35 秒の間 `/ai/status` を一度も打ち切らなかった。メニューはページが出てから 2 秒後に出る (バックエンドの調べの待ち。段 3 で無くなる)。記録は [chat-model-switcher-timeout-2026-10-16.md](../../prs/chat-model-switcher-timeout-2026-10-16.md) |
-| **2** | バックエンド: 死活の登録簿と、15 秒ごとの巡回 (`service_health.rs` の調べを常駐にする)。設定の保存で 1 巡 | |
-| **3** | `/ai/status` と `/system/services` とモデルの一覧は、登録簿だけを読む。`status_payload.rs` の調べを消す | |
-| **4** | モデルの行に `reachable` を足し、チャットのメニューとチップに印を出す | |
-| **5** | 段 1 の待ちと番人を外し、「要求の中で調べない」バックエンドのテストに置き換える。ダッシュボードに最後に調べた時刻を出す | |
+| **2** | バックエンド: 死活の登録簿と、15 秒ごとの巡回 (`service_health.rs` の調べを常駐にする)。設定の保存で 1 巡 | ✅ 2026-10-18。`services::liveness` (`Liveness` と `run`)。設定の保存は `apply_changes` の `ai_endpoints` で `wake`。記録は [ai-liveness-polling-2026-10-18.md](../../prs/ai-liveness-polling-2026-10-18.md) |
+| **3** | `/ai/status` と `/system/services` とモデルの一覧は、登録簿だけを読む。`status_payload.rs` の調べを消す | ✅ 2026-10-18。`/system/office-status` と、管理者の `/ai/status` の `qdrant`・`ai_worker`・`chat_backend` も消した (AR-60) |
+| **4** | モデルの行に `reachable` を足し、チャットのメニューとチップに印を出す | ✅ 2026-10-18。dev で 4 行に「応答なし」、選んでいる行のチップに印 |
+| **5** | 段 1 の待ちと番人を外し、「要求の中で調べない」バックエンドのテストに置き換える。ダッシュボードに最後に調べた時刻を出す | ✅ 2026-10-18。ダッシュボードの手書きの代わりのカードも消した |

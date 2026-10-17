@@ -90,6 +90,10 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("mirror-sweep", Kind::Restartable, with!(app, |app| {
             workers::rebuild_worker::start_mirror_sweep_worker(app)
         })),
+        // Whether each service answers, every 15 s (the requests read it).
+        WorkerSpec::new("liveness", Kind::Restartable, with!(app, |app| {
+            crate::services::liveness::run(app)
+        })),
         // The periodic sweeps.
         WorkerSpec::new("user-jobs-cleanup", Kind::Restartable, with!(app, |app| {
             app.user_jobs.clone().run_cleanup()

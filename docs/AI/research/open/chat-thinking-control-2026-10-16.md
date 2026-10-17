@@ -40,6 +40,6 @@ dev の Ollama 0.30.7 で `POST /api/show` を叩いた。
 
 ## 4. 関係する既存の方針
 
-- 要求の中でサービスの死活を調べない ([ai-liveness-polling-2026-10-16.md](../../plan/open/ai-liveness-polling-2026-10-16.md))。`/ai/status` のために、要求の中で `/api/show` を叩く作りにはできない。
+- 要求の中でサービスの死活を調べない ([ai-liveness-polling-2026-10-16.md](../../plan/done/ai-liveness-polling-2026-10-16.md))。`/ai/status` のために、要求の中で `/api/show` を叩く作りにはできない。
 - 「モデルの名前から能力を推定しない」(`context_length` の扱い。memory の llm-provider-openai-compat)。
 - 一般ユーザーには、サービスの場所 (URL) などを渡さない (SR-51)。

@@ -22,7 +22,7 @@
    - 行の `thinking_support` (真・偽) があれば、それに従う。
    - 無ければ、Ollama の行は `/api/show` の `capabilities` に `thinking` があるか。llama-server の行は `/props` で分かるか (段 0 で測る。分からなければ「分からない」)。
    - どちらでも分からない行 (クラウドの API など) は、対応しない扱い。管理者が真にしたときだけ、切り替えが出る。
-3. **自動判定は要求の中では行わない。** [ai-liveness-polling](ai-liveness-polling-2026-10-16.md) の方針どおり、`/ai/status` は写しを読むだけにする。判定の写しは、API のサーバーが起動時、設定の保存時、10 分ごとに、Ollama の行の `/api/show` (と段 0 で決まれば llama-server の `/props`) を調べて作る。能力は滅多に変わらないので、間隔は長い。ai-liveness-polling の段 2 (巡回の常駐) が入ったら、この調べをその巡回に載せる。まだ調べていない行は「分からない」で、切り替えは出さない。
+3. **自動判定は要求の中では行わない。** [ai-liveness-polling](../done/ai-liveness-polling-2026-10-16.md) の方針どおり、`/ai/status` は写しを読むだけにする。判定の写しは、API のサーバーが起動時、設定の保存時、10 分ごとに、Ollama の行の `/api/show` (と段 0 で決まれば llama-server の `/props`) を調べて作る。能力は滅多に変わらないので、間隔は長い。ai-liveness-polling の段 2 (巡回の常駐) が入ったら、この調べをその巡回に載せる。まだ調べていない行は「分からない」で、切り替えは出さない。
 4. **ON/OFF は、利用者の要求ごとに送る。** `ChatRequest.thinking: Option<bool>`。無い (None) は ON。ブラウザの `localStorage` の `aiChat.thinking` に覚え、初期値は ON。承認のあとの続きの要求 (`operationFollowUp.ts`) にも同じ値を付ける。
 5. **指定の解決は 1 か所。** `ai_chat/provider.rs` に `ThinkingMode` (`Unsent`・`Off`・`On(Option<Level>)`) と、`(行, 要求の値) → ThinkingMode` の関数を 1 つ置く。結果は `backend_for` が `OllamaConfig` / `OpenAiConfig` の項目として持たせる。`chat_once` の引数は増やさない。2 つの送り口は、その項目を読んで本体に足すだけにする。
    - 対応しない行 → `Unsent`

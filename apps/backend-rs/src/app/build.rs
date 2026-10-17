@@ -188,6 +188,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         catch_ups: Default::default(),
         llm_models: Default::default(),
         qdrant,
+        liveness: Default::default(),
     });
     let api = Arc::new(ApiState::new(app.clone()));
     Ok(Built {

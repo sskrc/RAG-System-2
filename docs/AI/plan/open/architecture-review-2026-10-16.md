@@ -23,7 +23,7 @@
 - **複数のバックエンドは正しく動くようにする** (2026-10-16 ユーザーの選択)。fs と Google Drive のマウントは残す。形は下の「ストレージ」に書いた。
 - **ほかの方針が持つ項目。**
   - AR-81・84・90・91・115 は [frontend-structure-followups-2026-10-15.md](frontend-structure-followups-2026-10-15.md) の段 (A1〜G1) が持つ。その方針もこの作業の中で実施し、進捗はそちらの表に付ける。この方針の段のうち、その段を前提にするものは「依存」に書いた。
-  - AR-60 (死活の調べ方が 3 系統) は [ai-liveness-polling-2026-10-16.md](ai-liveness-polling-2026-10-16.md) が持つ。別のセッションが進めている。そのセッションが触っている 4 ファイル (`api/service_health.rs`・`ai_chat/status_payload.rs`・`Dashboard.tsx`・`useChatAgentSettings.ts`) は、向こうが終わるまで触らない。そこに掛かる部分は、段の中で「後回し」と書いた。
+  - AR-60 (死活の調べ方が 3 系統) は [ai-liveness-polling-2026-10-16.md](../done/ai-liveness-polling-2026-10-16.md) が持つ。別のセッションが進めていたが 10-17 から動いておらず、段 L12 の前に、このセッションが段 2〜5 を入れた (2026-10-18、prs `ai-liveness-polling-2026-10-18.md`)。
 - **AR-110 (yomitoku のモンキーパッチ) は直さない。** 実測と、出力が変わらないことを確かめるテストが付いていて、判断は妥当である。
 
 ## 目標の形

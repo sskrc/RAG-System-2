@@ -41,4 +41,4 @@
 
 ## 後に回したこと
 
-- ダッシュボードの内部のキューの一覧 (`Dashboard.tsx` の `INTERNAL_QUEUES`) に `rag_repath` が無い。死活の方針 ([ai-liveness-polling-2026-10-16.md](../plan/open/ai-liveness-polling-2026-10-16.md)) の作業中のファイルなので、それが終わってから直す。同じ理由で、`status_payload.rs`・`service_health.rs` の、もう読まれない設定の名前を出す文言も残っている (AR-38)。
+- ダッシュボードの内部のキューの一覧 (`Dashboard.tsx` の `INTERNAL_QUEUES`) に `rag_repath` が無い。死活の方針 ([ai-liveness-polling-2026-10-16.md](../plan/done/ai-liveness-polling-2026-10-16.md)) の作業中のファイルなので、それが終わってから直す。同じ理由で、`status_payload.rs`・`service_health.rs` の、もう読まれない設定の名前を出す文言も残っている (AR-38)。

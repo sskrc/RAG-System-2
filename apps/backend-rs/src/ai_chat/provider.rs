@@ -227,7 +227,12 @@ pub(super) async fn analyze_image(
 
 /// The chat switcher's view of the table, for `/ai/status`. `with_urls`:
 /// only an admin is told where each row's server is (SR-51).
-pub(super) fn chat_models_json(models: &[LlmModel], with_urls: bool) -> Vec<Value> {
+pub(super) fn chat_models_json(
+    models: &[LlmModel],
+    with_urls: bool,
+    liveness: &crate::services::liveness::Liveness,
+) -> Vec<Value> {
+    use crate::services::liveness::Reach;
     let default_id = default_chat_model(models).map(|row| row.id.clone());
     models
         .iter()
@@ -240,6 +245,14 @@ pub(super) fn chat_models_json(models: &[LlmModel], with_urls: bool) -> Vec<Valu
                 "group": row.group,
                 "caption": row.caption,
                 "chat_default": default_id.as_deref() == Some(row.id.as_str()),
+                // Whether the row's server answered the last round: false is
+                // marked in the menu, still selectable (the state is up to a
+                // round old); null is not asked yet.
+                "reachable": match liveness.reach_of(row.provider.as_str(), &row.url) {
+                    Reach::Up => Some(true),
+                    Reach::Down | Reach::Disabled => Some(false),
+                    Reach::Unknown => None,
+                },
             });
             if with_urls {
                 entry["url"] = Value::String(row.url.clone());

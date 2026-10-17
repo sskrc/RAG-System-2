@@ -137,6 +137,11 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     state.admins.auth().set_disabled(!after.auth_enabled);
     state.session_news.announce();
 
+    // A row added or moved is asked at once, not at the next round.
+    if changed("ai_endpoints") {
+        state.liveness.wake();
+    }
+
     // The mount reads the shared handle, so the new level applies without a
     // remount.
     state.audit_level.set(after.audit_level);

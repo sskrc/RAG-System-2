@@ -1,178 +1,18 @@
+//! `/ai/status`: the chat's model rows, each with whether its server
+//! answered the last background round (`services::liveness`), and for an
+//! admin what the models, the benchmarks and the MCP servers are. Nothing is
+//! probed here: the reply never waits on a server
+//! (ai-liveness-polling-2026-10-16.md). Whether each service answers, with
+//! its address and error, is `/system/services`.
+
 use super::*;
 use crate::common::native_binaries;
-use std::time::{Duration, Instant};
-
-/// The chat row's server, as the dashboard's card shows it
-/// (`LlmServer::probe`: Ollama's `/api/version`, an OpenAI-compatible
-/// server's `GET /models`, where a 401 is the key being wrong rather than
-/// "down").
-async fn probe_llm_row(state: &ChatContext, row: &crate::common::config::LlmModel) -> Value {
-    use crate::common::llm::ServerState;
-    let server = client_for(state, row).server().clone();
-    let probe = server.probe(Duration::from_secs(2)).await;
-    let base_url = server.base_url().to_string();
-    match probe.state {
-        ServerState::Up { version, models_listed } => json!({
-            "status": "operational",
-            "available": true,
-            "base_url": base_url,
-            "version": version,
-            "models_listed": models_listed,
-            "latency_ms": probe.latency_ms,
-            "monitored_by": "Rust",
-        }),
-        ServerState::Refused { status, message } => json!({
-            "status": format!("http_{}", status.as_u16()),
-            "available": false,
-            "base_url": base_url,
-            "error": if message.is_empty() { format!("HTTP {status}") } else { format!("HTTP {status}: {message}") },
-            "latency_ms": probe.latency_ms,
-            "monitored_by": "Rust",
-        }),
-        ServerState::Down(error) => json!({
-            "status": "down",
-            "available": false,
-            "base_url": base_url,
-            "error": error,
-            "latency_ms": probe.latency_ms,
-            "monitored_by": "Rust",
-        }),
-    }
-}
-
-async fn probe_ai_worker(state: &ChatContext, base_url: &str) -> Value {
-    let base_url = base_url.trim().trim_end_matches('/').to_string();
-    if base_url.is_empty() {
-        return json!({
-            "status": "disabled",
-            "available": false,
-            "base_url": "",
-            "error": "yomitoku endpoint is not configured",
-            "latency_ms": null,
-            "monitored_by": "Rust",
-            "ocr": {
-                "provider": "disabled",
-                "device": "none",
-                "status": "disabled"
-            },
-            "face": {
-                "provider": "disabled",
-                "device": "none",
-                "status": "disabled"
-            }
-        });
-    }
-
-    // The AI client carries the token; without one the worker refuses.
-    if state.ai_internal_token.as_deref().is_none_or(|value| value.trim().is_empty()) {
-        return json!({
-            "status": "disabled",
-            "available": false,
-            "base_url": base_url,
-            "error": "FS_AI_INTERNAL_API_TOKEN is not configured",
-            "latency_ms": null,
-            "monitored_by": "Rust",
-            "ocr": {
-                "provider": "disabled",
-                "device": "none",
-                "status": "disabled"
-            },
-            "face": {
-                "provider": "disabled",
-                "device": "none",
-                "status": "disabled"
-            }
-        });
-    }
-
-    use crate::common::ai_service_client::{AiService, ProbeOutcome};
-    let probe = AiService::new(state.clients.ai.clone(), &base_url).probe(Duration::from_secs(2)).await;
-    let latency_ms = probe.latency_ms;
-    let down = |status: String, error: String| {
-        json!({
-            "status": status,
-            "available": false,
-            "base_url": base_url,
-            "error": error,
-            "latency_ms": latency_ms,
-            "monitored_by": "Rust",
-            "ocr": { "provider": "down", "device": "none", "status": "down" },
-            "face": { "provider": "down", "device": "none", "status": "down" }
-        })
-    };
-    let payload = match probe.outcome {
-        ProbeOutcome::Answered(payload) => payload,
-        ProbeOutcome::Unreadable(error) => json!({
-            "status": "error",
-            "error": format!("failed to parse ai-worker status: {error}"),
-        }),
-        ProbeOutcome::Refused(status, _) => return down(format!("http_{}", status.as_u16()), format!("HTTP {status}")),
-        ProbeOutcome::Down(error) => return down("down".to_string(), error),
-    };
-    let worker_status = payload
-        .get("status")
-        .and_then(Value::as_str)
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("ok");
-    let disabled = || json!({ "provider": "disabled", "device": "none", "status": "disabled" });
-    json!({
-        "status": "operational",
-        "worker_status": worker_status,
-        "available": true,
-        "base_url": base_url,
-        "latency_ms": latency_ms,
-        "monitored_by": "Rust",
-        "ocr": payload.get("ocr").cloned().unwrap_or_else(disabled),
-        "face": payload.get("face").cloned().unwrap_or_else(disabled),
-    })
-}
-
-/// The vector store's `/healthz`, with its key (`common::qdrant`).
-async fn probe_qdrant(state: &ChatContext) -> Value {
-    let base_url = state.qdrant.url();
-    let started = Instant::now();
-    let response = state.qdrant.health_request(Duration::from_secs(2)).send().await;
-
-    match response {
-        Ok(resp) => {
-            let latency_ms = started.elapsed().as_millis() as u64;
-            if resp.status().is_success() {
-                json!({
-                    "status": "operational",
-                    "available": true,
-                    "base_url": base_url,
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                })
-            } else {
-                json!({
-                    "status": format!("http_{}", resp.status().as_u16()),
-                    "available": false,
-                    "base_url": base_url,
-                    "error": format!("HTTP {}", resp.status()),
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                })
-            }
-        }
-        Err(err) => json!({
-            "status": "down",
-            "available": false,
-            "base_url": base_url,
-            "error": err.to_string(),
-            "latency_ms": started.elapsed().as_millis() as u64,
-            "monitored_by": "Rust",
-        }),
-    }
-}
 
 /// What an ordinary user's chat reads from `/ai/status`: the model switcher's
 /// rows, without where their servers are, and nothing about the services
-/// behind them. The probes' URLs and error text (an internal address, a
-/// connection string with its credentials) are the dashboard's, which is
-/// admin only (security-review-2026-10-06.md SR-51). Nothing is probed for
-/// it either.
+/// behind them but whether each row's server answers. The URLs and error
+/// text (an internal address, a connection string with its credentials) are
+/// the dashboard's, which is admin only (security-review-2026-10-06.md SR-51).
 async fn user_status_payload(state: &ChatContext) -> Value {
     use crate::common::config::{default_chat_model, llm_models};
     let app = state.settings.current();
@@ -184,12 +24,12 @@ async fn user_status_payload(state: &ChatContext) -> Value {
             "id": row.id,
             "label": row.label,
             "group": row.group,
-            "available": chat_models_json(&models, false),
+            "available": chat_models_json(&models, false, &state.liveness),
         }),
         None => json!({
             "provider": "disabled",
             "model": "none",
-            "available": chat_models_json(&models, false),
+            "available": chat_models_json(&models, false, &state.liveness),
         }),
     };
     let photo_enabled = app.photo_explorer_enabled;
@@ -259,55 +99,6 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
             crate::common::embedding_native::EmbeddingSettings::from_env().model
         }
     };
-    // Probe the OCR service (the face/clip services expose the same status
-    // shape; OCR is the representative one for the status card).
-    let ai_worker_base_url = app
-        .ai_endpoints
-        .iter()
-        .find(|endpoint| endpoint.service == "yomitoku")
-        .map(|endpoint| endpoint.url.clone())
-        .unwrap_or_default();
-    // All the probes carry their own 2s timeout; run them concurrently so
-    // the endpoint's worst case stays one timeout instead of their sum. The
-    // app waits 5s for this call (`AI_STATUS_TIMEOUT_MS`, held above these
-    // timeouts by its test): it waited 2s, and one unreachable model row lost
-    // the whole reply (chat-model-switcher-missing-2026-10-16.md). The probes
-    // are to move out of the request (ai-liveness-polling-2026-10-16.md).
-    let (qdrant, ai_worker, chat_backend) = tokio::join!(
-        probe_qdrant(state),
-        probe_ai_worker(state, &ai_worker_base_url),
-        async {
-            match default_chat.as_ref() {
-                Some(row) => probe_llm_row(state, row).await,
-                None => json!({
-                    "status": "disabled",
-                    "available": false,
-                    "base_url": "",
-                    "error": "no chat model row is configured",
-                    "latency_ms": null,
-                    "monitored_by": "Rust",
-                }),
-            }
-        },
-    );
-    // The backend the chat actually talks to, whichever row that is, so the
-    // dashboard has one card that does not depend on the provider.
-    let mut chat_backend = chat_backend;
-    if let Some(object) = chat_backend.as_object_mut() {
-        let (provider, model, id, label) = match default_chat.as_ref() {
-            Some(row) => (
-                row.provider.as_str().to_string(),
-                row.model.clone(),
-                row.id.clone(),
-                row.label.clone(),
-            ),
-            None => ("disabled".to_string(), "none".to_string(), String::new(), String::new()),
-        };
-        object.insert("provider".to_string(), Value::String(provider));
-        object.insert("model".to_string(), Value::String(model));
-        object.insert("id".to_string(), Value::String(id));
-        object.insert("label".to_string(), Value::String(label));
-    }
     let benchmarks = benchmarks
         .snapshot()
         .map(|snapshot| json!(snapshot))
@@ -319,8 +110,6 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
         });
     json!({
         "status": "online",
-        "qdrant": qdrant,
-        "ai_worker": ai_worker,
         "benchmarks": benchmarks,
         "models": {
             "chat": match default_chat.as_ref() {
@@ -331,12 +120,12 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
                     "id": row.id,
                     "label": row.label,
                     "group": row.group,
-                    "available": chat_models_json(&models, true),
+                    "available": chat_models_json(&models, true, &state.liveness),
                 }),
                 None => json!({
                     "provider": "disabled",
                     "model": "none",
-                    "available": chat_models_json(&models, true),
+                    "available": chat_models_json(&models, true, &state.liveness),
                 }),
             },
                 "caption": match caption_rows.first() {
@@ -380,7 +169,6 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
         "mcp": mcp_host_status(&state.chat.mcp, true).await,
         "web_search": web_search_status(),
         "photo": {"status": if app.photo_explorer_enabled { "enabled" } else { "disabled" }},
-        "chat_backend": chat_backend,
         "resource_policy": {
             "runtime": "local",
             "backend": native_backend.clone(),
@@ -437,34 +225,38 @@ mod tests {
         assert_eq!(rows[0]["label"], "Llama");
         assert_eq!(rows[0]["model"], "llama3");
         assert_eq!(payload["models"]["chat"]["model"], "llama3");
+        assert!(rows[0]["reachable"].is_null(), "not asked yet: {text}");
     }
-}
 
-#[cfg(test)]
-mod se60_tests {
-    use super::*;
-    use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
-
-    /// SE-60: the status probes read what the services answer up to the status
-    /// limit, and say the service answered.
+    /// ai-liveness-polling-2026-10-16.md: `/ai/status` asks no server. A row
+    /// whose server takes the connection and never answers does not hold the
+    /// reply, for an admin or anyone else; the row says what the last round
+    /// found of it.
     #[tokio::test]
-    async fn an_endless_status_reply_is_cut_at_the_limit() {
-        let mut state = crate::api::test_support::test_chat();
-        state.app.ai_internal_token = Some("token".to_string());
-
-        let server = endless_server::serve().await;
-        let rows = crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "ollama", "url": server.url, "group": "gpu1", "model": "m"}]).to_string(),
-        );
-        let row = crate::common::config::llm_models(&rows).remove(0);
-        let payload = endless_server::within(probe_llm_row(&state, &row)).await;
-        assert_eq!(payload["available"], true, "{payload}");
-        assert!(payload["version"].is_null(), "{payload}");
-        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
-
-        let server = endless_server::serve().await;
-        let payload = endless_server::within(probe_ai_worker(&state, &server.url)).await;
-        assert_eq!(payload["worker_status"], "error", "{payload}");
-        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
+    async fn a_server_that_never_answers_does_not_hold_the_reply() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let state = crate::api::test_support::test_chat();
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
+                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
+                    &json!([{"service": "ollama", "url": url, "group": "gpu1", "model": "m"}]).to_string(),
+                )),
+                ..Default::default()
+            })
+            .unwrap();
+        for admin in [true, false] {
+            let payload = tokio::time::timeout(std::time::Duration::from_millis(500), status_payload(&state, admin))
+                .await
+                .expect("the reply waited on a server");
+            assert!(payload["models"]["chat"]["available"][0]["reachable"].is_null(), "{payload}");
+        }
     }
 }

@@ -94,12 +94,11 @@ pub struct ApiState {
     /// only what changed since is checked again (SD-77; it was one lock for
     /// the whole process, held across all of it).
     pub album_sharing: crate::common::keyed_locks::KeyedLocks<i64>,
-    /// The dashboard's caches: the disk usage per user, the folder sizes,
-    /// the queue snapshot and the services' health.
+    /// The dashboard's caches: the disk usage per user, the folder sizes and
+    /// the queue snapshot.
     pub disk_usage: system::DiskUsageCache,
     pub dir_sizes: files::DirSizes,
     pub queue_status: tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
-    pub service_health: service_health::HealthCache,
     /// Held while the mount is measured: one measure at a time.
     pub fuse_benchmark: Arc<tokio::sync::Mutex<()>>,
 }
@@ -245,7 +244,6 @@ impl ApiState {
             disk_usage: Default::default(),
             dir_sizes: Default::default(),
             queue_status: Default::default(),
-            service_health: Default::default(),
             fuse_benchmark: Default::default(),
         }
     }
@@ -529,11 +527,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/admin/sessions/:uid",
             delete(auth::end_user_sessions)
-                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
-        )
-        .route(
-            "/api/fs/system/office-status",
-            get(collabora::get_office_status)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(

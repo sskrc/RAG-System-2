@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiClient, api } from '../../lib/api';
-import { AI_STATUS_TIMEOUT_MS } from '../../services/aiStatus';
 import useEventCallback from '../../hooks/useEventCallback';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
@@ -19,6 +18,9 @@ interface AiStatus {
         };
     };
 }
+
+/** How long a read of `/ai/status` may take. */
+const STATUS_TIMEOUT_MS = 3000;
 
 const savedPermissionMode = (uid: number | undefined): PermissionMode => (
     readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask'
@@ -60,9 +62,12 @@ export const useChatAgentSettings = (
 
     useEffect(() => {
         let mounted = true;
+        // The backend answers from what its background rounds found, without
+        // asking any server (ai-liveness-polling-2026-10-16.md), so this
+        // waits no longer than any other read.
         const fetchStatus = async () => {
             try {
-                const resp = await apiClient.get<AiStatus>(api.fs('ai/status'), { timeout: AI_STATUS_TIMEOUT_MS });
+                const resp = await apiClient.get<AiStatus>(api.fs('ai/status'), { timeout: STATUS_TIMEOUT_MS });
                 if (mounted) setStatus(resp.data);
             } catch {
                 // A failed read keeps the rows read before: dropping them took

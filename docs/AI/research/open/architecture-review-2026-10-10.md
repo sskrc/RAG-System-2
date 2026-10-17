@@ -241,20 +241,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 状態の画面に出るモデルの名前が、実際に使うものと違いうる。モデルを替えるとき (embeddinggemma2-vs-bge-m3-2026-10-08.md) に、状態の表示とセットアップを別に直す必要がある。
 - 過去の決定: status_payload.rs は ai-liveness-polling-2026-10-16.md が作り直している最中なので、その後に `EmbeddingSettings` へ寄せ、DB の設定を消す (方針の段 Z12b)。
 
-### AR-60 サービスの死活の調べ方が 3 系統あり、ダッシュボードには行の一覧化の前の監視が残っている
-
-- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 3 系統:
-    1. `/system/services` (`api/service_health.rs:53-190`。レジストリから対象を出し、結果をキャッシュする)
-    2. `/ai/status` (`ai_chat/status_payload.rs` の probe_openai `:11-70`・probe_ollama `:72-135`・probe_ai_worker `:137-275`・probe_qdrant `:276-335`)。各プロバイダの最初の 1 行だけを見て (`:386-393`)、AI サービスは yomitoku を代表として 1 つだけ見る (`:447-455`)
-    3. 起動時のベンチマーク (サービスごとに手書き)
-  - ワーカーの側の確認: `rag_index_worker/mod.rs:513-540`、`photo_index_worker.rs:1847-1858`、`ai_chat/media.rs:716-732` (whisper_busy)。
-  - `/system/office-status` (`api/system.rs:245-274`) は、`/system/services` と同じ Collabora の `/hosting/discovery` を別に確かめる。Collabora の既定の URL は 2 か所にある。
-  - ダッシュボード (`fe/components/Dashboard/Dashboard.tsx`) は 15 秒ごとに `/ai/status`・`/system/services`・`/system/office-status` を全部読む (450-559)。手書きの代わりの監視 (802-886) は、office 9980・ollama 11434・qdrant 6333・ai-worker 8000 (廃止済み) を固定で持ち、`/system/services` の応答を待つ間や失敗したときに出る。`system/stats` は開いた直後に 2 回呼ぶ。
-- 影響: 2 台目の Ollama が落ちても `/ai/status` のカードには出ない。状態の返し方が違う種類のサービスを足すと、レジストリのほかに status_payload・ワーカーの確認 2 か所・ダッシュボードの旧いカードを直す必要がある。監視の要求は、表示に寄与しない分まで 15 秒ごとに飛ぶ。
-- 過去の決定: `service_health.rs:1-8`「このファイルにもダッシュボードにも触らずに監視が増える」。旧い経路が並べて残されている。フロントとバックエンドは同じリポジトリから一緒に配るので、「古いバックエンド」のための代わりは要らない。
-
 ---
 
 ## 写真

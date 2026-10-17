@@ -134,6 +134,12 @@ export interface ChatModelOption {
     group: string;
     caption: boolean;
     chat_default: boolean;
+    /**
+     * Whether the row's server answered the backend's last round of checks
+     * (every 15 s): false is marked but still selectable, since it may be up
+     * again; null when not asked yet.
+     */
+    reachable?: boolean | null;
 }
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';

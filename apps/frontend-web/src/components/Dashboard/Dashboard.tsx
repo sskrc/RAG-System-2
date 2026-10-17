@@ -17,7 +17,6 @@ import {
     Zap
 } from 'lucide-react';
 import { api, apiClient, publishedPagePath, publishedPageUrl } from '../../lib/api';
-import { AI_STATUS_TIMEOUT_MS } from '../../services/aiStatus';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
@@ -112,7 +111,7 @@ const formatUptime = (seconds: number | undefined) => {
     return `${minutes} m`;
 };
 
-type ServiceState = 'operational' | 'down' | 'warning' | 'not_monitored' | 'not_configured';
+type ServiceState = 'operational' | 'down' | 'warning' | 'checking' | 'not_monitored' | 'not_configured';
 
 type ServiceTopologyNode = {
     key: string;
@@ -146,6 +145,7 @@ const getServicePalette = (state: ServiceState) => {
                 border: 'var(--warning-border)',
                 glow: '0 0 0 1px var(--warning-soft), 0 12px 24px var(--warning-soft)',
             };
+        case 'checking':
         case 'not_monitored':
             return {
                 accent: 'var(--text-secondary)',
@@ -218,18 +218,6 @@ interface AiWorkerFaceStatus {
     error?: string | null;
 }
 
-interface AiWorkerStatus {
-    status?: string;
-    available?: boolean;
-    error?: string | null;
-    worker_status?: string;
-    base_url?: string;
-    latency_ms?: number;
-    monitored_by?: string;
-    ocr?: AiWorkerOcrStatus;
-    face?: AiWorkerFaceStatus;
-}
-
 interface StartupBenchmarkItem {
     key: string;
     /// Display name for keys the label switch does not know: one item per
@@ -251,17 +239,18 @@ interface StartupBenchmarksStatus {
     items?: StartupBenchmarkItem[];
 }
 
-// One entry per backend service from /api/fs/system/services. The set is
-// registry-driven on the backend, so the dashboard renders whatever arrives
-// and newly added services are monitored without frontend changes.
+// One entry per service from /api/fs/system/services: what the backend's
+// last background round found (ai-liveness-polling-2026-10-16.md). The set
+// follows the endpoint table, so the dashboard renders whatever arrives and
+// a service added to the table shows up without a change here.
 interface ServiceHealthItem {
     id: string;
     service: string;
-    kind: 'core' | 'infra' | 'ai' | string;
+    kind: 'infra' | 'ai' | string;
     group?: string;
-    url?: string;
-    status: string;
-    available: boolean;
+    url: string;
+    /** `unknown` until the first round asked it. */
+    state: 'up' | 'down' | 'unknown' | 'disabled';
     latency_ms?: number;
     error?: string;
     version?: string;
@@ -270,6 +259,17 @@ interface ServiceHealthItem {
     busy?: boolean;
     // LLM endpoints: the models the endpoint table lists on this url.
     models?: string[];
+    checked_at?: number;
+    changed_at?: number;
+    /** An AI service's own status: `ocr` or `face`. */
+    detail?: { ocr?: AiWorkerOcrStatus; face?: AiWorkerFaceStatus };
+}
+
+interface ServiceHealthReply {
+    core?: { version?: string };
+    /** When the last round finished (ms since the epoch). */
+    checked_at?: number | null;
+    services?: ServiceHealthItem[];
 }
 
 const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
@@ -291,24 +291,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const [copiedToken, setCopiedToken] = useState<string | null>(null);
     const [shareToDelete, setShareToDelete] = useState<string | null>(null);
     const [publishToDelete, setPublishToDelete] = useState<string | null>(null);
-    const [monitoredServices, setMonitoredServices] = useState<ServiceHealthItem[] | null>(null);
+    const [monitored, setMonitored] = useState<ServiceHealthReply | null>(null);
     const [serviceStatus, setServiceStatus] = useState({
         rust: false,
         rustError: undefined as string | undefined,
-        aiWorker: 'not_monitored' as ServiceState,
-        aiWorkerError: undefined as string | undefined,
-        qdrant: 'not_monitored' as ServiceState,
-        qdrantLatencyMs: undefined as number | undefined,
-        qdrantMonitoredBy: undefined as string | undefined,
-        qdrantBaseUrl: undefined as string | undefined,
-        qdrantError: undefined as string | undefined,
-        ollama: false,
-        ollamaVersion: undefined as string | undefined,
-        ollamaLatencyMs: undefined as number | undefined,
-        ollamaMonitoredBy: undefined as string | undefined,
-        ollamaError: undefined as string | undefined,
-        office: 'down' as 'operational' | 'down' | 'unauthorized' | 'not_configured',
-        officeError: undefined as string | undefined
     });
     const isAdmin = user?.is_admin === true;
     const aiHardwareDevice = status?.models?.chat?.device || status?.models?.caption?.device || status?.models?.embedding?.device;
@@ -417,92 +403,29 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
     // [Problem 13] Optimized Tiered Polling
     useEffect(() => {
-        const fetchInitialInfo = async () => {
-            try {
-                const resp = await apiClient.get(api.fs('system/stats'), { timeout: 2000 });
-                setSystemStats(resp.data);
-                setServiceStatus(prev => ({ ...prev, rust: true, rustError: undefined }));
-            } catch (err) {
-                console.error('Failed to fetch initial system stats:', err);
-            }
-        };
-
         // Every poll below carries its own timeout and they are independent,
         // so they run concurrently: one slow endpoint must not delay the rest
-        // of the dashboard behind it.
+        // of the dashboard behind it. Neither status read asks a service
+        // while it is answered: the backend checks them every 15 s in the
+        // background and these read the last round.
         const fetchAiStatus = async () => {
             try {
-                const resp = await apiClient.get(api.fs('ai/status'), { timeout: AI_STATUS_TIMEOUT_MS });
+                const resp = await apiClient.get(api.fs('ai/status'), { timeout: 3000 });
                 setStatus(resp.data);
-                // The chat LLM, whichever provider serves it (ollama or an
-                // OpenAI-compatible server).
-                const ollama = resp.data.chat_backend || {};
-                const aiWorker = (resp.data.ai_worker || {}) as AiWorkerStatus;
-                const qdrant = resp.data.qdrant || {};
-                const qdrantStatus = typeof qdrant.status === 'string' ? qdrant.status : undefined;
-                setServiceStatus(prev => ({
-                    ...prev,
-                    aiWorker: getAiWorkerState(aiWorker),
-                    aiWorkerError: typeof aiWorker.error === 'string' && aiWorker.error.trim().length > 0 ? aiWorker.error : undefined,
-                    qdrant: qdrantStatus === 'ok' || qdrantStatus === 'operational'
-                        ? 'operational'
-                        : qdrantStatus === 'disabled'
-                            ? 'not_configured'
-                        : qdrantStatus === 'unknown'
-                            ? 'not_monitored'
-                            : qdrantStatus === 'warning'
-                                ? 'warning'
-                                : qdrantStatus?.startsWith('http_')
-                                    ? 'down'
-                                    : qdrantStatus === 'down'
-                                        ? 'down'
-                                        : qdrantStatus
-                                            ? 'warning'
-                                            : 'not_monitored',
-                    qdrantLatencyMs: typeof qdrant.latency_ms === 'number' ? qdrant.latency_ms : undefined,
-                    qdrantMonitoredBy: typeof qdrant.monitored_by === 'string' ? qdrant.monitored_by : undefined,
-                    qdrantBaseUrl: typeof qdrant.base_url === 'string' ? qdrant.base_url : undefined,
-                    qdrantError: typeof qdrant.error === 'string' && qdrant.error.trim().length > 0 ? qdrant.error : undefined,
-                    ollama: ollama.status === 'operational' || ollama.available === true,
-                    ollamaVersion: ollama.version,
-                    ollamaLatencyMs: typeof ollama.latency_ms === 'number' ? ollama.latency_ms : undefined,
-                    ollamaMonitoredBy: typeof ollama.monitored_by === 'string' ? ollama.monitored_by : undefined,
-                    ollamaError: ollama.error
-                }));
             } catch (err) {
-                console.error('AI Service down:', err);
-                setServiceStatus(prev => ({
-                    ...prev,
-                    aiWorker: 'down',
-                    aiWorkerError: err instanceof Error ? err.message : String(err),
-                    qdrant: 'down',
-                    qdrantLatencyMs: undefined,
-                    qdrantMonitoredBy: undefined,
-                    qdrantBaseUrl: undefined,
-                    qdrantError: err instanceof Error ? err.message : String(err),
-                    ollama: false,
-                    ollamaVersion: undefined,
-                    ollamaLatencyMs: undefined,
-                    ollamaMonitoredBy: undefined,
-                    ollamaError: err instanceof Error ? err.message : String(err),
-                }));
+                console.error('AI status fetch failed:', err);
                 setStatus(null);
             }
-
         };
 
         const fetchServiceHealth = async () => {
-            // Registry-driven: the backend probes every configured service,
-            // so additions show up here automatically.
             try {
-                const resp = await apiClient.get(api.fs('system/services'), { timeout: 6000 });
-                const services = Array.isArray(resp.data?.services) ? resp.data.services : [];
-                setMonitoredServices(services);
+                const resp = await apiClient.get<ServiceHealthReply>(api.fs('system/services'), { timeout: 3000 });
+                setMonitored(resp.data);
             } catch (err) {
                 console.error('Service health fetch failed:', err);
-                setMonitoredServices(null);
+                setMonitored(null);
             }
-
         };
 
         const fetchSystemStats = async () => {
@@ -517,29 +440,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
         };
 
-        const fetchOfficeStatus = async () => {
-            try {
-                const officeResp = await apiClient.get(api.fs('system/office-status'), { timeout: 3000 });
-                setServiceStatus(prev => ({
-                    ...prev,
-                    office: officeResp.data.status || 'down',
-                    officeError: officeResp.data.error
-                }));
-            } catch (err) {
-                setServiceStatus(prev => ({
-                    ...prev,
-                    office: 'down',
-                    officeError: err instanceof Error ? err.message : String(err)
-                }));
-            }
-        };
-
         const fetchVolatileStats = async () => {
             await Promise.allSettled([
                 fetchAiStatus(),
                 fetchServiceHealth(),
                 fetchSystemStats(),
-                fetchOfficeStatus(),
             ]);
         };
 
@@ -558,7 +463,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             }
         };
 
-        fetchInitialInfo();
         fetchVolatileStats();
         fetchHeavyStats();
 
@@ -619,15 +523,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const device = entry.device && entry.device !== 'none' ? entry.device.trim() : undefined;
         const status = entry.loaded === false ? 'unloaded' : undefined;
         return [runtime, executionProvider, device, status].filter(Boolean).join(' · ');
-    };
-
-    const getAiWorkerState = (entry?: AiWorkerStatus): ServiceState => {
-        if (!entry) return 'not_monitored';
-        const status = (entry.status || '').trim().toLowerCase();
-        if (status === 'disabled') return 'not_configured';
-        if (entry.available === true || status === 'operational') return 'operational';
-        if (entry.error || status === 'down' || status === 'error' || status.startsWith('http_')) return 'down';
-        return 'warning';
     };
 
     const getBenchmarkState = (entry?: StartupBenchmarkItem): ServiceState => {
@@ -700,6 +595,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 return t('dashboard.services.unauthorized');
             case 'not_configured':
                 return t('dashboard.services.not_configured');
+            case 'checking':
+                return t('dashboard.services.checking');
             case 'not_monitored':
                 return t('dashboard.services.notMonitored');
             case 'down':
@@ -726,16 +623,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         return trimmed.startsWith('v') ? trimmed : `v${trimmed}`;
     };
 
-    const chatBackend = (status?.chat_backend || {}) as { base_url?: string; provider?: string; model?: string };
-    const chatBackendProvider = chatBackend.provider === 'openai' ? 'openai' : 'ollama';
-    const ollamaEndpoint = chatBackend.base_url || 'http://127.0.0.1:11434';
-    const aiWorkerStatus = (status?.ai_worker || {}) as AiWorkerStatus;
-    const aiWorkerOcrStatus = (aiWorkerStatus.ocr || status?.models?.ocr) as AiWorkerOcrStatus | undefined;
-    const aiWorkerFaceStatus = aiWorkerStatus.face;
-    const aiWorkerLatencyTag = typeof aiWorkerStatus.latency_ms === 'number' ? `~${aiWorkerStatus.latency_ms} ms` : undefined;
-    const ollamaVersionTag = formatVersionTag(serviceStatus.ollamaVersion);
-    const ollamaLatencyTag = typeof serviceStatus.ollamaLatencyMs === 'number' ? `~${serviceStatus.ollamaLatencyMs} ms` : undefined;
-    const qdrantLatencyTag = typeof serviceStatus.qdrantLatencyMs === 'number' ? `~${serviceStatus.qdrantLatencyMs} ms` : undefined;
+    const services = monitored?.services ?? [];
+    // The model lines: each AI service reports its own (OCR is yomitoku's,
+    // the face detector the face service's).
+    const aiWorkerOcrStatus = services.find((item) => item.service === 'yomitoku')?.detail?.ocr;
+    const aiWorkerFaceStatus = services.find((item) => item.service === 'face')?.detail?.face;
     const startupBenchmarks = (status?.benchmarks || {}) as StartupBenchmarksStatus;
     const startupBenchmarkItems = Array.isArray(startupBenchmarks.items) ? startupBenchmarks.items : [];
     const startupBenchmarkOverallStatus = typeof startupBenchmarks.status === 'string'
@@ -753,11 +645,17 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const startupBenchmarkCompleted = startupBenchmarkItems.filter((item) => (item.status || '').trim().toLowerCase() === 'operational').length;
 
     const serviceStateFromHealth = (item: ServiceHealthItem): ServiceState => {
-        const s = (item.status || '').trim().toLowerCase();
-        if (s === 'operational' || item.available === true) return 'operational';
-        if (s === 'disabled') return 'not_configured';
-        if (s === 'down' || s === 'error' || s.startsWith('http_')) return 'down';
-        return 'warning';
+        switch (item.state) {
+            case 'up':
+                return 'operational';
+            case 'disabled':
+                return 'not_configured';
+            case 'unknown':
+                return 'checking';
+            case 'down':
+            default:
+                return 'down';
+        }
     };
     const servicePortFromUrl = (url?: string): string | undefined => {
         if (!url) return undefined;
@@ -785,91 +683,36 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         }
     };
     // Registry-driven topology: render every service the backend monitors.
-    // Falls back to the legacy hardcoded set only while the services
-    // endpoint has not answered (e.g. an older backend).
-    const dynamicServiceChildren: ServiceTopologyNode[] | null = monitoredServices
-        ? monitoredServices
-            .filter((item) => item.kind !== 'core')
-            .map((item) => ({
-                key: item.id,
-                name: serviceHealthLabel(item),
-                state: serviceStateFromHealth(item),
-                port: servicePortFromUrl(item.url),
-                // Model rows on this url go into the detail line: as chips they
-                // squeezed the url into a one-character-wide column.
-                detail: item.error
-                    || (Array.isArray(item.models) && item.models.length > 0
-                        ? `${item.url} · ${item.models.join(', ')}`
-                        : item.url),
-                chips: [
-                    formatVersionTag(item.version),
-                    typeof item.latency_ms === 'number' ? `~${item.latency_ms} ms` : undefined,
-                    item.busy === true ? t('dashboard.services.busy') : undefined,
-                    item.kind === 'ai' ? item.group : undefined,
-                ].filter(Boolean) as string[],
-                important: item.kind === 'ai',
-                error: item.error,
-                dependency: true,
-            }))
-        : null;
-    const coreServiceHealth = monitoredServices?.find((item) => item.kind === 'core');
     const serviceTopologyRoot: ServiceTopologyNode = {
         key: 'core-api',
         name: t('dashboard.services.coreApiRust'),
         state: serviceStatus.rust ? 'operational' : 'down',
         port: '3000',
         detail: serviceStatus.rustError || undefined,
-        chips: [formatVersionTag(coreServiceHealth?.version)].filter(Boolean) as string[],
-        children: dynamicServiceChildren ?? [
-            {
-                key: 'office',
-                name: t('dashboard.stats.officeService'),
-                state: serviceStatus.office === 'operational'
-                    ? 'operational'
-                    : serviceStatus.office === 'unauthorized'
-                        ? 'warning'
-                        : serviceStatus.office === 'not_configured'
-                            ? 'not_configured'
-                            : 'down',
-                port: '9980',
-                detail: serviceStatus.officeError,
-                dependency: true,
-            },
-            {
-                key: 'ollama',
-                name: t(`dashboard.services.${chatBackendProvider}`),
-                state: serviceStatus.ollama ? 'operational' : 'down',
-                port: chatBackendProvider === 'ollama' ? '11434' : servicePortFromUrl(ollamaEndpoint),
-                detail: ollamaEndpoint,
-                chips: [chatBackend.model, ollamaVersionTag, ollamaLatencyTag].filter(Boolean) as string[],
-                important: true,
-                error: serviceStatus.ollamaError,
-                dependency: true,
-            },
-            {
-                key: 'qdrant',
-                name: t('dashboard.services.vectorDbQdrant'),
-                state: serviceStatus.qdrant,
-                port: '6333',
-                detail: serviceStatus.qdrantBaseUrl || serviceStatus.qdrantError,
-                chips: [qdrantLatencyTag].filter(Boolean) as string[],
-                important: true,
-                error: serviceStatus.qdrantError,
-                dependency: true,
-            },
-            {
-                key: 'ai-worker',
-                name: t('dashboard.services.aiServicePython'),
-                state: serviceStatus.aiWorker,
-                port: '8000',
-                detail: serviceStatus.aiWorkerError || aiWorkerStatus.base_url,
-                chips: [aiWorkerLatencyTag].filter(Boolean) as string[],
-                important: true,
-                error: serviceStatus.aiWorkerError,
-                dependency: true,
-            },
-        ],
+        chips: [formatVersionTag(monitored?.core?.version)].filter(Boolean) as string[],
+        children: services.map((item) => ({
+            key: item.id,
+            name: serviceHealthLabel(item),
+            state: serviceStateFromHealth(item),
+            port: servicePortFromUrl(item.url),
+            // Model rows on this url go into the detail line: as chips they
+            // squeezed the url into a one-character-wide column.
+            detail: item.error
+                || (Array.isArray(item.models) && item.models.length > 0
+                    ? `${item.url} · ${item.models.join(', ')}`
+                    : item.url),
+            chips: [
+                formatVersionTag(item.version),
+                typeof item.latency_ms === 'number' ? `~${item.latency_ms} ms` : undefined,
+                item.busy === true ? t('dashboard.services.busy') : undefined,
+                item.kind === 'ai' ? item.group : undefined,
+            ].filter(Boolean) as string[],
+            important: item.kind === 'ai',
+            error: item.error,
+            dependency: true,
+        })),
     };
+    const checkedAt = typeof monitored?.checked_at === 'number' ? new Date(monitored.checked_at).toLocaleTimeString() : null;
     const showLegacyBenchmarks = false;
 
     const renderTopologyNode = (node: ServiceTopologyNode, depth = 0): React.ReactNode => {
@@ -892,7 +735,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             : node.important
                                 ? palette.glow
                                 : 'none',
-                        opacity: node.state === 'not_monitored' ? 0.9 : 1,
+                        opacity: node.state === 'not_monitored' || node.state === 'checking' ? 0.9 : 1,
                     }}
                 >
                     <div className={styles.nodeRow}>
@@ -1616,6 +1459,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         <div className={styles.servicesHeader}>
                             <div>
                                 <h3 className={styles.servicesTitle}>{t('dashboard.services.title')}</h3>
+                                {checkedAt && (
+                                    <p className={styles.servicesCheckedAt}>{t('dashboard.services.checkedAt', { time: checkedAt })}</p>
+                                )}
                             </div>
                         </div>
 
