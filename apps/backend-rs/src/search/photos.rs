@@ -904,11 +904,10 @@ async fn clip_candidates(
         return Ok((Retrieved::empty(), HashMap::new()));
     }
     let vector = encode_photo_query(state, query).await?;
-    let collection = qdrant::photo_collection_name();
+    let collection = state.qdrant.photo_collection();
     let search = |filter| {
-        qdrant::query_point_groups(
-            &state.clients.support,
-            &collection,
+        state.qdrant.query_point_groups(
+            collection,
             serde_json::json!(vector),
             "ino",
             depth,

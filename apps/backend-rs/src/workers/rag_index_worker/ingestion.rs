@@ -7,7 +7,7 @@ use super::*;
 pub(super) async fn process_ingestion(
     config: &RuntimeConfig,
     backend: &BackendClient,
-    qdrant: &QdrantClient,
+    qdrant: &Qdrant,
     task: &Task,
     remote_flags: &RemoteFlags,
     precomputed: Option<PrecomputedMedia>,
@@ -32,7 +32,7 @@ pub(super) async fn process_ingestion(
             // The file was deleted while the task sat in the queue: nothing
             // to index. Clean up any stale vectors and complete the task
             // instead of retrying.
-            let _ = qdrant.delete_by_uuid(&file_uuid).await;
+            let _ = qdrant.delete_file_points(&file_uuid).await;
             log_index_event(
                 backend,
                 "SKIPPED",
@@ -244,7 +244,7 @@ fn unit_point_payload(
 /// every log line so a failure here still says which pipeline it came from.
 pub(super) async fn finalize_units(
     ctx: &IngestionContext<'_>,
-    qdrant: &QdrantClient,
+    qdrant: &Qdrant,
     units: Vec<IndexUnit>,
     stage: &str,
 ) -> bool {
@@ -264,7 +264,7 @@ pub(super) async fn finalize_units(
         // produce no units: retrying cannot change that, and the next
         // FileModified re-enqueues once content exists. Drop any stale
         // vectors so a file that was emptied stops matching its old text.
-        let _ = qdrant.delete_by_uuid(file_uuid).await;
+        let _ = qdrant.delete_file_points(file_uuid).await;
         log_index_event(
             backend,
             "SKIPPED",
@@ -416,7 +416,7 @@ pub(super) async fn finalize_units(
     // re-check just before the vectors land so we never leave orphaned
     // points for a file that no longer exists.
     if let Ok(None) = backend.resolve_virtual_metadata(file_uuid).await {
-        let _ = qdrant.delete_by_uuid(file_uuid).await;
+        let _ = qdrant.delete_file_points(file_uuid).await;
         log_index_event(
             backend,
             "SKIPPED",
@@ -443,7 +443,7 @@ pub(super) async fn finalize_units(
         0,
         Some(&format!(
             "collection={}; points={}",
-            config.collection_name,
+            qdrant.rag_collection(),
             points.len()
         )),
     )
@@ -451,7 +451,7 @@ pub(super) async fn finalize_units(
     // Upsert first and drop only what the new units no longer cover: deleting
     // everything first lost the file's vectors whenever the upsert failed
     // (PA-37).
-    if let Err(error) = qdrant.replace_points_for_uuid(file_uuid, &points).await {
+    if let Err(error) = qdrant.replace_file_points(file_uuid, &points).await {
         log_index_event(
             backend,
             "ERROR",
@@ -488,7 +488,7 @@ pub(super) async fn finalize_units(
         0,
         Some(&format!(
             "collection={}; points={}",
-            config.collection_name,
+            qdrant.rag_collection(),
             points.len()
         )),
     )

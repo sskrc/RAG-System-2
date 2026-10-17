@@ -303,9 +303,10 @@ pub async fn start_photo_preview_worker(
                 });
             }
             PreviewWork::Forget(file_uuid) => {
-                // Previews are keyed by uuid; another inode (hard link) may
-                // still present the same content.
-                if !metadata.uuid_in_use(&file_uuid) {
+                // Previews are keyed by uuid. An asset can leave the library
+                // while its file stays (moved out of the photo folders): the
+                // previews go only with the file's last name.
+                if !metadata.uuid_is_named(&file_uuid) {
                     crate::services::photo_derivatives::remove_cached_photo_previews(&storage, &file_uuid).await;
                 }
             }

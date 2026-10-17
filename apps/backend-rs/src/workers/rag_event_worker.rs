@@ -311,28 +311,30 @@ async fn enqueue_rag_repath_task(task_queue: &TaskQueue, file_uuid: &str, name: 
     }
 }
 
+/// Drop the vectors of `file_uuid`. The id is new each time: a delete is
+/// the same whether it runs once or twice.
+pub(crate) fn rag_delete_task(file_uuid: &str) -> Task {
+    Task::new(TaskKind::RagDelete, uuid::Uuid::new_v4().to_string(), &RagDeletePayload { uuid: file_uuid.to_string() })
+}
+
 async fn enqueue_rag_delete(
     metadata: &TreeStore,
     task_queue: &TaskQueue,
     ino: u64,
     file_uuid: &str,
 ) {
-    // A uuid can be shared by several inodes (hard links). The vectors belong
-    // to the content, so they stay as long as any inode still points at it —
-    // but the name and path we indexed were the ones that just disappeared,
-    // so point them at a surviving link instead of leaving a dangling path.
-    if metadata.uuid_in_use(file_uuid) {
-        tracing::info!(ino, uuid = file_uuid, action = "DELETE_SKIPPED", "Content still referenced by another inode; RAG vectors kept");
+    // The event carries the uuid only when the last name went, but the inode
+    // may have a name again by the time this runs. Then the vectors stay, and
+    // the name and path we indexed (the one that just disappeared) point at
+    // the name it has now instead.
+    if metadata.uuid_is_named(file_uuid) {
+        tracing::info!(ino, uuid = file_uuid, action = "DELETE_SKIPPED", "The file has a name again; RAG vectors kept");
         if let Ok(Some(surviving)) = metadata.get_inode_by_uuid(file_uuid) {
             enqueue_rag_repath_for_ino(metadata, task_queue, surviving.id).await;
         }
         return;
     }
-    let task = Task::new(
-        TaskKind::RagDelete,
-        uuid::Uuid::new_v4().to_string(),
-        &RagDeletePayload { uuid: file_uuid.to_string() },
-    );
+    let task = rag_delete_task(file_uuid);
     if let Err(e) = task_queue.enqueue(&task).await {
         tracing::error!(
             uuid = file_uuid,
@@ -412,6 +414,39 @@ mod tests {
         assert_ne!(extension_of("notes"), extension_of("notes.md"));
         // Dotfiles have no extension, they are not "gitignore".
         assert_eq!(extension_of(".gitignore"), "");
+    }
+
+    /// deleted-file-state-kept-2026-10-18.md: the last name's `FileDeleted`
+    /// arrives while the nameless inode is still a row (the removal thread
+    /// has not taken it, or a handle holds it). Its vectors go all the same;
+    /// a file that has a name keeps them.
+    #[tokio::test]
+    async fn a_deleted_files_vectors_go_while_its_nameless_inode_waits() {
+        let (state, metadata) = crate::api::test_support::test_state_for_workers();
+        for (ino, name) in [(10, "gone.txt"), (11, "kept.txt")] {
+            let inode = crate::api::test_support::make_inode(ino, 1, name, FileKind::File, 10);
+            state.metadata.create_linked_inode(Arc::new(inode), 1, name).unwrap();
+        }
+        let gone = state.metadata.get_inode(10).unwrap().unwrap();
+        let kept = state.metadata.get_inode(11).unwrap().unwrap();
+        state.files.lifecycle().opened(10).unwrap();
+        state.metadata.unlink_child(1, "gone.txt").unwrap();
+        state.files.lifecycle().last_name_gone(10);
+        assert!(state.metadata.get_inode_by_uuid(&gone.file_uuid).unwrap().is_some(), "a handle holds the row");
+
+        enqueue_rag_delete(metadata.as_ref(), &state.task_queue, 10, &gone.file_uuid).await;
+        enqueue_rag_delete(metadata.as_ref(), &state.task_queue, 11, &kept.file_uuid).await;
+        let deleted: Vec<String> = state
+            .task_queue
+            .list_pending_tasks()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|task| task.kind == TaskKind::RagDelete)
+            .map(|task| task.payload::<RagDeletePayload>().unwrap().uuid)
+            .collect();
+        assert_eq!(deleted, vec![gone.file_uuid.clone()]);
+        state.files.lifecycle().closed(10);
     }
 
     /// PA-138: the re-index a new extension asks for is forced, since the

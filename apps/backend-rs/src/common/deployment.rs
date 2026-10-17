@@ -59,13 +59,6 @@ mod tests {
         use crate::common::source_scan::{production_lines, rust_sources};
         use std::collections::BTreeMap;
         let read = regex::Regex::new(r#"\benv(?:_[a-z0-9_]+)?\(\s*"([A-Z][A-Z0-9_]+)""#).unwrap();
-        // Still read in more than one place, each with the stage that ends it.
-        const NOT_YET: &[&str] = &[
-            // Qdrant's client is one in 段 L11.
-            "QDRANT_URL",
-            "QDRANT_API_KEY",
-            "RAG_COLLECTION_NAME",
-        ];
         let mut readers: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (rel, file) in rust_sources() {
             let text = std::fs::read_to_string(&file).unwrap();
@@ -83,12 +76,9 @@ mod tests {
         }
         let twice: Vec<String> = readers
             .iter()
-            .filter(|(name, files)| files.len() > 1 && !NOT_YET.contains(&name.as_str()))
+            .filter(|(_, files)| files.len() > 1)
             .map(|(name, files)| format!("{name}: {}", files.join(", ")))
             .collect();
         assert!(twice.is_empty(), "read in more than one file:\n{}", twice.join("\n"));
-        for name in NOT_YET {
-            assert!(readers.get(*name).is_some_and(|files| files.len() > 1), "{name} is read in one file now; take it off NOT_YET");
-        }
     }
 }

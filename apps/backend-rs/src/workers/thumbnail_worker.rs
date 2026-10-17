@@ -282,7 +282,7 @@ pub async fn start_thumbnail_worker(
         let ino = match work {
             ThumbnailWork::Make(ino) => ino,
             ThumbnailWork::Forget(uuid) => {
-                if !metadata.uuid_in_use(&uuid) {
+                if !metadata.uuid_is_named(&uuid) {
                     remove_cached_thumbnails(&storage, &uuid).await;
                 }
                 continue;

@@ -13,8 +13,6 @@ pub(super) fn default_internal_api_url() -> String {
     let port = crate::common::settings::Environment::read().unwrap_or_default().all().resolve().api_port;
     format!("http://127.0.0.1:{port}/api/v1/worker")
 }
-pub(super) const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
-pub(super) const DEFAULT_COLLECTION_NAME: &str = "rag_units_v3";
 pub(super) const DEFAULT_VECTOR_SIZE: usize = 1024;
 /// Inputs per embeddings request (see `EmbeddingRuntime::embed_texts`). At
 /// ~0.15 s per 1,800-char chunk this keeps a query's wait to a few seconds.
@@ -43,10 +41,8 @@ pub(super) struct RuntimeConfig {
     /// The clients: the full token to our own backend (`internal_api_url`),
     /// the AI token to the AI services, which may be a separate node.
     pub(super) clients: crate::common::http::Clients,
-    pub(super) collection_name: String,
+    /// The embedding's dimensions: the RAG collection is created with it.
     pub(super) vector_size: usize,
-    pub(super) qdrant_url: String,
-    pub(super) qdrant_api_key: Option<String>,
     pub(super) embedding: EmbeddingRuntime,
     pub(super) remote_config_refresh_seconds: u64,
     pub(super) pdf_to_text_timeout_seconds: u64,
@@ -83,10 +79,7 @@ impl RuntimeConfig {
         Ok(Self {
             internal_api_url: env_optional_string("INTERNAL_BACKEND_API_URL")
                 .unwrap_or_else(default_internal_api_url),
-            collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
             vector_size: env_positive_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
-            qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),
-            qdrant_api_key: env_optional_string("QDRANT_API_KEY"),
             embedding,
             clients,
             remote_config_refresh_seconds: env_u64(

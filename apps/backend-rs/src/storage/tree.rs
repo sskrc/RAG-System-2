@@ -1608,12 +1608,29 @@ impl TreeStore {
         Ok(self.get_path(ino)?.unwrap_or_else(|| "/".to_string()))
     }
 
-    /// Whether some inode still has the uuid `uuid`. The subscribers of
-    /// `FileDeleted { file_uuid }` ask before discarding per-uuid state
-    /// (vectors, thumbnail and preview caches): a hard-linked inode outlives
-    /// the name that was removed, and `FileDeleted` fires per name.
-    pub fn uuid_in_use(&self, uuid: &str) -> bool {
-        matches!(self.get_inode_by_uuid(uuid), Ok(Some(_)))
+    /// Whether the inode with the uuid `uuid` still has a name. The
+    /// subscribers of `FileDeleted { file_uuid }` ask before discarding
+    /// per-uuid state (vectors, thumbnail and preview caches).
+    ///
+    /// Not whether the inode exists: `FileDeleted` carries the uuid only when
+    /// the last name went, and the nameless inode stays until the removal
+    /// thread takes it, or until the last close of a handle the mount has on
+    /// it. Asking for the row found it nearly every time, and a deleted
+    /// file kept its vectors, thumbnails and previews
+    /// (deleted-file-state-kept-2026-10-18.md). A uuid names one inode, so a
+    /// hard link is the same row and keeps its name here.
+    pub fn uuid_is_named(&self, uuid: &str) -> bool {
+        let conn = self.reader();
+        conn.query_row(
+            "SELECT 1 FROM inodes JOIN dir_entries ON dir_entries.child_ino = inodes.ino WHERE inodes.uuid = ?1 LIMIT 1",
+            params![uuid],
+            |_| Ok(()),
+        )
+        .optional()
+        .map(|found| found.is_some())
+        // A store that cannot answer keeps the state: what is dropped for a
+        // file that still exists is not made again until it changes.
+        .unwrap_or(true)
     }
 
     pub fn get_path(&self, ino: u64) -> Result<Option<String>, BoxError> {

@@ -1,7 +1,6 @@
 use crate::api::error::AppError;
 use super::media_meta::load_transcription_payload;
 use crate::api::ApiState;
-use crate::common::env::env_optional_string;
 use axum::{
     extract::{Path, Query, State},
     response::IntoResponse,
@@ -12,7 +11,6 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::convert::TryFrom;
 use std::sync::Arc;
-use std::time::Duration;
 use tracing::warn;
 
 #[derive(Debug, Deserialize)]
@@ -54,17 +52,8 @@ const QDRANT_CORE_PAYLOAD_FIELDS: [&str; 15] = [
     "caption_device",
 ];
 
-#[derive(Debug, Deserialize)]
-struct QdrantScrollResponse {
-    #[serde(default)]
-    result: Option<QdrantScrollResult>,
-}
-
-#[derive(Debug, Default, Deserialize)]
 struct QdrantScrollResult {
-    #[serde(default)]
     points: Vec<QdrantPoint>,
-    #[serde(default)]
     next_page_offset: Option<Value>,
 }
 
@@ -73,18 +62,6 @@ struct QdrantPoint {
     id: Value,
     #[serde(default)]
     payload: Option<Map<String, Value>>,
-}
-
-fn qdrant_base_url() -> String {
-    crate::common::qdrant::url()
-}
-
-fn qdrant_collection_name() -> String {
-    env_optional_string("RAG_COLLECTION_NAME").unwrap_or_else(|| "rag_units_v3".to_string())
-}
-
-fn qdrant_api_key() -> Option<String> {
-    env_optional_string("QDRANT_API_KEY")
 }
 
 fn normalize_whitespace(text: &str) -> String {
@@ -343,61 +320,20 @@ async fn qdrant_scroll_page(
     order_by: Option<&str>,
     unit_type: Option<&str>,
 ) -> Option<QdrantScrollResult> {
-    let mut body = json!({
-        "filter": build_scroll_filter(file_uuid, unit_type),
-        "limit": limit.max(1),
-        "with_payload": true,
-        "with_vectors": false,
-    });
-    if let Some(order_by) = order_by.filter(|value| !value.trim().is_empty()) {
-        if let Some(obj) = body.as_object_mut() {
-            obj.insert("order_by".to_string(), Value::String(order_by.to_string()));
-        }
-    }
-    if let Some(offset) = offset {
-        if let Some(obj) = body.as_object_mut() {
-            obj.insert("offset".to_string(), offset);
-        }
-    }
-
-    let mut request = state
-        .clients.support
-        .post(format!(
-            "{}/collections/{}/points/scroll",
-            qdrant_base_url(),
-            qdrant_collection_name()
-        ))
-        .json(&body)
-        .timeout(Duration::from_secs(10));
-    if let Some(api_key) = qdrant_api_key() {
-        request = request.header("api-key", api_key);
-    }
-
-    let response = match request.send().await {
-        Ok(response) => response,
+    let order_by = order_by.filter(|value| !value.trim().is_empty()).map(|value| Value::String(value.to_string()));
+    let (points, next_page_offset) = match state
+        .qdrant
+        .scroll_page(state.qdrant.rag_collection(), build_scroll_filter(file_uuid, unit_type), limit.max(1), offset, order_by)
+        .await
+    {
+        Ok(page) => page,
         Err(err) => {
-            warn!("AI summary qdrant request failed for {file_uuid}: {err}");
+            warn!("AI summary qdrant scroll failed for {file_uuid}: {}", trim_for_payload(&err, 800));
             return None;
         }
     };
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        warn!(
-            "AI summary qdrant scroll failed for {file_uuid}: HTTP {status}: {}",
-            trim_for_payload(&body, 800)
-        );
-        return None;
-    }
-
-    match response.json::<QdrantScrollResponse>().await {
-        Ok(parsed) => Some(parsed.result.unwrap_or_default()),
-        Err(err) => {
-            warn!("AI summary qdrant response parse failed for {file_uuid}: {err}");
-            None
-        }
-    }
+    let points = points.into_iter().filter_map(|point| serde_json::from_value(point).ok()).collect();
+    Some(QdrantScrollResult { points, next_page_offset })
 }
 
 async fn scroll_index_points(
@@ -438,6 +374,7 @@ async fn scroll_index_points(
 }
 
 fn build_empty_summary_report(
+    collection: &str,
     file_uuid: &str,
     filename: Option<String>,
     path: Option<String>,
@@ -448,7 +385,7 @@ fn build_empty_summary_report(
         "file_uuid": file_uuid,
         "filename": filename,
         "path": path,
-        "collection": qdrant_collection_name(),
+        "collection": collection,
         "schema_version": 5,
         "point_count": 0,
         "counts": {
@@ -576,7 +513,7 @@ fn index_report_from_points(
     audience: ReportAudience<'_>,
 ) -> Value {
     if points.is_empty() {
-        return build_empty_summary_report(file_uuid, filename, path);
+        return build_empty_summary_report(state.qdrant.rag_collection(), file_uuid, filename, path);
     }
     // Points made from bytes the file no longer has stay in the index until a
     // new run succeeds, which with AI processing off or a run that keeps
@@ -592,7 +529,7 @@ fn index_report_from_points(
             state.system.rag_index_is_current(&inode)
         });
     if !current {
-        let mut report = build_empty_summary_report(file_uuid, filename, path);
+        let mut report = build_empty_summary_report(state.qdrant.rag_collection(), file_uuid, filename, path);
         report["summary_status"] = Value::String(SUMMARY_STALE.to_string());
         return report;
     }
@@ -715,7 +652,7 @@ fn index_report_from_points(
         "file_uuid": file_uuid,
         "filename": filename,
         "path": path,
-        "collection": qdrant_collection_name(),
+        "collection": state.qdrant.rag_collection(),
         "schema_version": 5,
         "point_count": points.len(),
         "counts": {

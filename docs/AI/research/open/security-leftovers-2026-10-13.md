@@ -100,7 +100,6 @@ SE-2・SE-6・SE-5・SE-24 は、共有の外にもう 1 本の名前を持つ�
 
 SE-60〜62 で、AI サービス・Ollama・Whisper・埋め込みサーバーの応答の読みは `common/http.rs` の `read_capped` と ByteLineBuffer に揃え、直読みの禁止はテストで見張るようにした。AI サービスでない所は対象外にしたので、上限なしの読みが残る。
 
-- Qdrant の応答 (`common/qdrant.rs` の 6 か所・`workers/rag_index_worker/qdrant.rs` の 7 か所・`api/ai.rs` の scroll) は reqwest の `json()`・`text()` のまま。同じ型だが、同じノードの保存先なので脅威は弱い。
 - SearXNG・Collabora の HTML の中継 (`api/system.rs`)・Nominatim (`api/photos/places.rs`)・`api/pages.rs`・`bootstrap/google_oauth.rs`・`workers/media_jobs.rs` の `LeaseGrant`。
 - `BackendClient::download_to_temp` は、`Content-Length` の無い (chunked の) 応答では空き容量の事前検査が効かず、idle タイムアウトの間は書き続けられる。
 - redirect の方針 (`redirect(Policy::none())`) は rag_index_worker の `BackendClient` (SE-43) にだけ入れた。`workers/media_jobs.rs` の内部 API のクライアント・`common/embedding_native.rs` の埋め込みクライアント・`workers/rag_index_worker/whisper.rs` の起動待ちにも、方針が無い。

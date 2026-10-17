@@ -895,9 +895,8 @@ async fn qdrant_query_points(
     filter: Option<Value>,
     payload_fields: Option<&[&str]>,
 ) -> Result<Vec<Value>, String> {
-    crate::common::qdrant::query_points(
-        &state.clients.support,
-        &crate::common::qdrant::collection_name(),
+    state.qdrant.query_points(
+        state.qdrant.rag_collection(),
         json!(vector),
         limit,
         filter,

@@ -67,11 +67,8 @@ impl TextScope {
 
 /// Payload index list for the photo collection. `is_empty` never appears in
 /// its ACL filter, because every point here is written by this worker and
-/// always carries the two visibility keys.
-/// Points per upsert request. A long video can produce thousands; one body
-/// carrying all of them is a multi-megabyte JSON the server rejects.
-const UPSERT_CHUNK: usize = 256;
-
+/// always carries the two visibility keys. (A long video's thousands of
+/// points go up in batches: `Qdrant::upsert_points`.)
 const PAYLOAD_INDEXES: &[(&str, &str)] = &[
     ("ino", "integer"),
     ("uuid", "keyword"),
@@ -103,34 +100,25 @@ trait PhotoVectorIndex: Send + Sync {
 }
 
 struct QdrantPhotoIndex {
-    client: reqwest::Client,
-    collection: String,
+    qdrant: crate::common::qdrant::Qdrant,
 }
 
 #[async_trait::async_trait]
 impl PhotoVectorIndex for QdrantPhotoIndex {
     async fn vector_size(&self) -> Result<Option<usize>, String> {
-        qdrant::collection_vector_size(&self.client, &self.collection).await
+        self.qdrant.collection_vector_size(self.qdrant.photo_collection()).await
     }
 
     async fn ensure(&self, dimension: usize) -> Result<(), String> {
-        qdrant::ensure_collection(&self.client, &self.collection, dimension, PAYLOAD_INDEXES).await
+        self.qdrant.ensure_collection(self.qdrant.photo_collection(), dimension, PAYLOAD_INDEXES).await
     }
 
     async fn delete_asset(&self, file_uuid: &str) -> Result<(), String> {
-        qdrant::delete_by_filter(
-            &self.client,
-            &self.collection,
-            qdrant::match_filter("uuid", Value::String(file_uuid.to_string())),
-        )
-        .await
+        self.qdrant.delete_by_filter(self.qdrant.photo_collection(), qdrant::file_filter(file_uuid)).await
     }
 
     async fn upsert(&self, points: &[Value]) -> Result<(), String> {
-        for chunk in points.chunks(UPSERT_CHUNK) {
-            qdrant::upsert_points(&self.client, &self.collection, chunk).await?;
-        }
-        Ok(())
+        self.qdrant.upsert_points(self.qdrant.photo_collection(), points).await
     }
 
     async fn set_visibility(
@@ -139,17 +127,17 @@ impl PhotoVectorIndex for QdrantPhotoIndex {
         owner_uid: u64,
         acl_principals: &[String],
     ) -> Result<(), String> {
-        qdrant::set_payload_by_filter(
-            &self.client,
-            &self.collection,
-            &json!({ "owner_uid": owner_uid, "acl_principals": acl_principals }),
-            qdrant::match_filter("ino", json!(ino)),
-        )
-        .await
+        self.qdrant
+            .set_payload_by_filter(
+                self.qdrant.photo_collection(),
+                &json!({ "owner_uid": owner_uid, "acl_principals": acl_principals }),
+                qdrant::match_filter("ino", json!(ino)),
+            )
+            .await
     }
 
     fn name(&self) -> &str {
-        &self.collection
+        self.qdrant.photo_collection()
     }
 }
 
@@ -168,10 +156,7 @@ pub async fn start_photo_search_index_worker(
     let queue_tx = state.photo_search_index_tx.clone();
     let mut queue_rx = queue_rx.lock().await;
     let mut worker = WorkerState {
-        index: QdrantPhotoIndex {
-            client: state.clients.support.clone(),
-            collection: qdrant::photo_collection_name(),
-        },
+        index: QdrantPhotoIndex { qdrant: state.qdrant.clone() },
         model: photo_embedding::model_id(),
         collection_ready: false,
     };

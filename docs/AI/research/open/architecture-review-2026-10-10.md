@@ -241,18 +241,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 状態の画面に出るモデルの名前が、実際に使うものと違いうる。モデルを替えるとき (embeddinggemma2-vs-bge-m3-2026-10-08.md) に、状態の表示とセットアップを別に直す必要がある。
 - 過去の決定: status_payload.rs は ai-liveness-polling-2026-10-16.md が作り直している最中なので、その後に `EmbeddingSettings` へ寄せ、DB の設定を消す (方針の段 Z12b)。
 
-### AR-57 Qdrant のクライアントが 2 本あり、接続先とコレクションの既定値も複数の場所にある
-
-- 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `common/qdrant.rs:1-8`「2 つの写しはまさにずれの元」、`:18-24,279-331`。
-  - インデックスワーカーは common::qdrant を使わず、作成・upsert・削除・payload の更新を書き直している (`rag_index_worker/qdrant.rs:19-35,156-286,288,389`)。PA-37 の分割 (UPSERT_BATCH) は、こちらにしか入っていない。
-  - `QDRANT_URL` の既定値を別々に持つ所が 3 つ (`service_health.rs:17,212`、`status_payload.rs:7,444`、`rag_index_worker/config.rs:17,154`)。インデックスワーカーは末尾の `/` を落とさない。
-  - `RAG_COLLECTION_NAME` と `QDRANT_API_KEY` を再実装した所 (`api/ai.rs:481-491` は既定 "rag_units_v3" と scroll の要求を手で組む、`rag_index_worker/config.rs:18,152,155`)。
-  - `service_health` の Qdrant の確認には API キーが付かない。
-- 影響: 接続先やコレクションの既定値を変えると、2〜4 か所を直す必要がある。common で既定を変えても、要約の表示は古いコレクションを読み続ける。
-- 過去の決定: `common/qdrant.rs:4-8` そのものが「1 か所に置く」という決定。rag_search と見回りはまとめたが、インデックスワーカーと API が残った。
-
 ### AR-60 サービスの死活の調べ方が 3 系統あり、ダッシュボードには行の一覧化の前の監視が残っている
 
 - 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み

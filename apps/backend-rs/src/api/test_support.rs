@@ -85,6 +85,7 @@ fn state_over_with_storage(
         Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone(), crate::fsops::ops_log::OpsLog::new(system.clone(), metadata.clone()))),
     ));
     let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone()));
+    let clients = crate::common::http::Clients::new(None, None).unwrap();
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,
@@ -107,7 +108,7 @@ fn state_over_with_storage(
         // Not the machine's own mount: a test that asks whether the mount
         // is up (the benchmark) must not find the dev's `/mnt/rag`.
         mount_point: "/nonexistent/rag-test-mount".to_string(),
-        clients: crate::common::http::Clients::new(None, None).unwrap(),
+        clients: clients.clone(),
         event_tx,
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
         photo_search_index_tx,
@@ -119,6 +120,16 @@ fn state_over_with_storage(
         clip_queries: Default::default(),
         catch_ups: Default::default(),
         llm_models: Default::default(),
+        // Nothing listens there: a test never reads the dev's vector store.
+        qdrant: crate::common::qdrant::Qdrant::new(
+            clients.support.clone(),
+            crate::common::qdrant::QdrantConfig {
+                url: "http://127.0.0.1:9".to_string(),
+                api_key: None,
+                rag_collection: "rag_test".to_string(),
+                photo_collection: "photo_test".to_string(),
+            },
+        ),
     });
     Arc::new(ApiState::with_keys(
         app,

@@ -2,8 +2,6 @@ use super::*;
 use crate::common::native_binaries;
 use std::time::{Duration, Instant};
 
-const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
-
 /// The chat row's server, as the dashboard's card shows it
 /// (`LlmServer::probe`: Ollama's `/api/version`, an OpenAI-compatible
 /// server's `GET /models`, where a 401 is the key being wrong rather than
@@ -130,26 +128,11 @@ async fn probe_ai_worker(state: &ChatContext, base_url: &str) -> Value {
     })
 }
 
-async fn probe_qdrant(state: &ChatContext, base_url: &str) -> Value {
-    let base_url = base_url.trim().trim_end_matches('/').to_string();
-    if base_url.is_empty() {
-        return json!({
-            "status": "disabled",
-            "available": false,
-            "base_url": "",
-            "error": "QDRANT_URL is empty",
-            "latency_ms": null,
-            "monitored_by": "Rust",
-        });
-    }
-
+/// The vector store's `/healthz`, with its key (`common::qdrant`).
+async fn probe_qdrant(state: &ChatContext) -> Value {
+    let base_url = state.qdrant.url();
     let started = Instant::now();
-    let response = state
-        .clients.support
-        .get(format!("{}/healthz", base_url))
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await;
+    let response = state.qdrant.health_request(Duration::from_secs(2)).send().await;
 
     match response {
         Ok(resp) => {
@@ -276,7 +259,6 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
             crate::common::embedding_native::EmbeddingSettings::from_env().model
         }
     };
-    let qdrant_base_url = crate::common::env::env_url("QDRANT_URL", DEFAULT_QDRANT_URL);
     // Probe the OCR service (the face/clip services expose the same status
     // shape; OCR is the representative one for the status card).
     let ai_worker_base_url = app
@@ -292,7 +274,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     // the whole reply (chat-model-switcher-missing-2026-10-16.md). The probes
     // are to move out of the request (ai-liveness-polling-2026-10-16.md).
     let (qdrant, ai_worker, chat_backend) = tokio::join!(
-        probe_qdrant(state, &qdrant_base_url),
+        probe_qdrant(state),
         probe_ai_worker(state, &ai_worker_base_url),
         async {
             match default_chat.as_ref() {

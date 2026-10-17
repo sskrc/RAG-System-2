@@ -670,7 +670,7 @@ mod tests {
                 // the match below.
                 if relative == "api/service_health.rs" {
                     assert!(
-                        text.contains("let response = state.clients.support.get(probe_url)"),
+                        text.contains("state.clients.support.get(probe_url)") && text.contains("state.qdrant.health_request("),
                         "the plain HTTP probes (Collabora, Qdrant, the embedding server) go through the support client"
                     );
                     continue;
@@ -685,8 +685,8 @@ mod tests {
     /// Relative to src/. The files that read a reply from Ollama, the AI
     /// worker, whisper, the embedding server or an OpenAI-compatible endpoint
     /// (SE-60). The index worker's files that call an AI service are here too
-    /// (SE-62); its Qdrant client (qdrant.rs), which talks to the vector store
-    /// on the same node, is not an AI service.
+    /// (SE-62). The vector store (`common::qdrant`), on the same node, is not
+    /// an AI service.
     const BOUNDED_READ_FILES: &[&str] = &[
         "ai_chat/attachments.rs",
         "ai_chat/media.rs",

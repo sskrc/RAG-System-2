@@ -34,7 +34,7 @@ mod ai_services;
 mod config;
 mod child;
 mod backend;
-mod qdrant;
+mod embedding;
 mod whisper;
 mod captions;
 mod ocr;
@@ -53,7 +53,8 @@ mod stage_output;
 use ai_services::*;
 use config::*;
 use backend::*;
-use qdrant::*;
+use embedding::*;
+use crate::common::qdrant::Qdrant;
 use whisper::*;
 use captions::*;
 use ocr::*;
@@ -109,7 +110,7 @@ fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
 async fn coordinate_or_finalize(
     config: &RuntimeConfig,
     backend: &BackendClient,
-    qdrant: &QdrantClient,
+    qdrant: &Qdrant,
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
@@ -238,7 +239,7 @@ async fn coordinate_or_finalize(
 async fn finalize_without_children(
     config: &RuntimeConfig,
     backend: &BackendClient,
-    qdrant: &QdrantClient,
+    qdrant: &Qdrant,
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
@@ -313,7 +314,7 @@ async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
 async fn process_repath(
     config: &RuntimeConfig,
     backend: &BackendClient,
-    qdrant: &QdrantClient,
+    qdrant: &Qdrant,
     task: &Task,
 ) -> bool {
     let task_id = task.id.as_str();
@@ -367,7 +368,7 @@ async fn process_repath(
     // Same payload-update path serves renames and ACL changes: both leave the
     // vectors alone.
     if let Err(error) = qdrant
-        .set_payload_by_uuid(
+        .set_file_payload(
             file_uuid,
             &json!({
                 "filename": filename.clone(),
@@ -423,12 +424,12 @@ async fn process_repath(
 /// Re-embed the `metadata` units of `file_uuid` against the new name.
 async fn refresh_metadata_unit_vectors(
     config: &RuntimeConfig,
-    qdrant: &QdrantClient,
+    qdrant: &Qdrant,
     file_uuid: &str,
     filename: &str,
     path: &str,
 ) -> Result<usize, String> {
-    let points = qdrant.points_for_uuid(file_uuid).await?;
+    let points = qdrant.file_points(file_uuid).await?;
     let mut updated = Vec::new();
     for point in points {
         let Some(payload) = point.get("payload").and_then(Value::as_object) else {
@@ -476,12 +477,12 @@ async fn refresh_metadata_unit_vectors(
     }
     let count = updated.len();
     if !updated.is_empty() {
-        qdrant.upsert_points(&updated).await?;
+        qdrant.upsert_points(qdrant.rag_collection(), &updated).await?;
     }
     Ok(count)
 }
 
-async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: &Task) -> bool {
+async fn process_deletion(backend: &BackendClient, qdrant: &Qdrant, task: &Task) -> bool {
     let task_id = task.id.as_str();
     let deleted = match task.payload::<RagDeletePayload>() {
         Ok(deleted) => deleted,
@@ -504,7 +505,7 @@ async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: 
         None,
     )
     .await;
-    if let Err(error) = qdrant.delete_by_uuid(file_uuid).await {
+    if let Err(error) = qdrant.delete_file_points(file_uuid).await {
         log_index_event(
             backend,
             "ERROR",
@@ -562,14 +563,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     );
     let backend = BackendClient::new(config.internal_api_url.clone(), config.clients.backend.clone())
         .requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID);
-    let qdrant = QdrantClient::new(
-        config.clients.support.clone(),
-        config.qdrant_url.clone(),
-        config.qdrant_api_key.clone(),
-        config.collection_name.clone(),
-        config.vector_size,
-    );
-    qdrant.ensure_collection().await?;
+    let qdrant = Qdrant::from_env(config.clients.support.clone());
+    qdrant
+        .ensure_collection(qdrant.rag_collection(), config.vector_size, crate::common::qdrant::RAG_PAYLOAD_INDEXES)
+        .await?;
 
     // Doubles as the Ollama client for caption batches; the default
     // X-Internal-Token header lets it pass a remote node's AI gateway.

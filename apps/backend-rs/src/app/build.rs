@@ -160,6 +160,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     let (similarity_tx, similarity_rx) =
         mpsc::channel(crate::workers::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY);
 
+    let qdrant = crate::common::qdrant::Qdrant::from_env(clients.support.clone());
     let app = Arc::new(AppContext {
         metadata,
         system,
@@ -186,6 +187,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         clip_queries: Default::default(),
         catch_ups: Default::default(),
         llm_models: Default::default(),
+        qdrant,
     });
     let api = Arc::new(ApiState::new(app.clone()));
     Ok(Built {

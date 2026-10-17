@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 
 #[derive(Serialize, Clone)]
 pub struct ServiceHealth {
@@ -59,6 +58,8 @@ enum Probe {
     AiWorkerStatus,
     /// GET `{url}{path}`; any 2xx means operational.
     HttpOk(&'static str),
+    /// The vector store's `/healthz`, through its client: with its key.
+    Qdrant,
 }
 
 struct ProbeTarget {
@@ -89,20 +90,23 @@ fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHeal
 }
 
 async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
-    let path = match &target.probe {
+    let request = match &target.probe {
         Probe::AiWorkerStatus => return probe_ai_service(state, target).await,
         Probe::Llm(server) => {
             let server = server.clone();
             return probe_llm(target, &server).await;
         }
-        Probe::HttpOk(path) => *path,
+        Probe::HttpOk(path) => {
+            let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
+            state.clients.support.get(probe_url).timeout(PROBE_TIMEOUT)
+        }
+        Probe::Qdrant => state.qdrant.health_request(PROBE_TIMEOUT),
     };
     // The plain HTTP checks (Collabora, Qdrant, the embedding server) are not
     // given the AI token (SD-45), and only their status is read: they answer
     // with HTML/XML.
-    let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
     let started = Instant::now();
-    let response = state.clients.support.get(probe_url).timeout(PROBE_TIMEOUT).send().await;
+    let response = request.send().await;
     let latency_ms = started.elapsed().as_millis() as u64;
     match response {
         Ok(resp) if resp.status().is_success() => ServiceHealth {
@@ -199,8 +203,6 @@ async fn probe_llm(target: ProbeTarget, server: &crate::common::llm::LlmServer) 
     }
 }
 
-use crate::common::env::env_url;
-
 fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
     let mut targets = vec![
         ProbeTarget {
@@ -217,8 +219,8 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             service: "qdrant".to_string(),
             kind: "infra",
             group: None,
-            url: env_url("QDRANT_URL", DEFAULT_QDRANT_URL),
-            probe: Probe::HttpOk("/healthz"),
+            url: state.qdrant.url().to_string(),
+            probe: Probe::Qdrant,
             models: Vec::new(),
         },
     ];
