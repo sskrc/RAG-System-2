@@ -492,8 +492,8 @@ pub(super) async fn build_tool_definitions(
     chat_model_id: Option<&str>,
 ) -> Vec<ToolDef> {
     let mut tools = base_tool_definitions(state);
-    if searxng_mcp_enabled() {
-        tools.push(searxng_tool_definition());
+    if web_search_enabled() {
+        tools.push(web_search_tool_definition());
     }
     let mut seen_names = tools
         .iter()

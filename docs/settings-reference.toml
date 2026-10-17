@@ -642,8 +642,8 @@
 ## task_queue のリース所有者名 (空=rag-index-worker。1 バックエンドに複数のインデックスワーカーをぶら下げるときだけ変える)
 #RAG_WORKER_ID = ""
 
-## SearXNG 検索ツールを有効にするか
-#SEARXNG_MCP_ENABLED = "true"
+## チャットの web 検索 (組み込みの web_search、SearXNG を使う) を有効にするか
+#AI_WEB_SEARCH_ENABLED = "true"
 
 ## SearXNG のイメージのタグ (tag@sha256:ダイジェスト。docker.io/searxng/searxng: の後ろに付く)
 #SEARXNG_VERSION = "2026.9.20-2e624bed4@sha256:76f9ec5b3832921c8734c06c34248c9538d94a6cae0cf5e579fa5b41c8479789"

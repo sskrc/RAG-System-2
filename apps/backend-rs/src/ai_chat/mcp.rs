@@ -4,7 +4,7 @@ use sha1::{Digest, Sha1};
 
 
 /// Whether the chat may start MCP servers at all (`AI_MCP_ENABLED`, on
-/// unless turned off): the configured ones and the built-in web search.
+/// unless turned off). The built-in web search has its own switch.
 pub(super) fn mcp_enabled() -> bool {
     env_opt_out("AI_MCP_ENABLED")
 }
@@ -16,18 +16,7 @@ pub(super) fn mcp_enabled() -> bool {
 /// put a connection string or a key under any name, go to an admin only:
 /// hiding values by their key's name left `args` and URLs in plain view.
 pub(super) async fn mcp_host_status(host: &Arc<McpHost>, admin: bool) -> Value {
-    let mut status = host.status(admin).await;
-    if let Some(obj) = status.as_object_mut() {
-        let mut builtin_tools = Vec::new();
-        if searxng_mcp_enabled() {
-            builtin_tools.push(searxng_status(admin));
-            if let Some(count) = obj.get("tool_count").and_then(Value::as_u64) {
-                obj.insert("tool_count".to_string(), Value::Number((count + 1).into()));
-            }
-        }
-        obj.insert("builtin_tools".to_string(), Value::Array(builtin_tools));
-    }
-    status
+    host.status(admin).await
 }
 
 fn mcp_structured_content(raw: &Value, structured: Option<Map<String, Value>>) -> Option<Value> {
@@ -1791,12 +1780,6 @@ mod status_tests {
         assert!(admin["errors"][0]["error"].as_str().unwrap().contains("mcp.example.com"));
         // The key-name redaction still applies for an admin.
         assert_eq!(admin["config"]["web"]["headers"]["X-Api-Key"], "[REDACTED]");
-    }
-
-    #[test]
-    fn the_builtin_search_keeps_its_url_for_an_admin() {
-        assert!(searxng_status(false).get("url").is_none());
-        assert!(searxng_status(true).get("url").is_some());
     }
 }
 

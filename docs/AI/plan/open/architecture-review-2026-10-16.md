@@ -395,7 +395,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | L2 | `common/ollama.rs` | 54 | ✅ prs `architecture-review-ollama-2026-10-18.md`。`common::ollama::Ollama` (version・probe・show・chat・chat_stream・ps・unload・pull)・`ShowCache`・`ensure_model`。pull はバックエンドの `Pulls` (進捗の表、モデルごとに 1 本) だけが行い、インデックスワーカーは `POST /api/v1/worker/ollama/pull` に頼んで待つ。Ollama の道と `keep_alive` を外に書くと番人が落ちる |
 | L3 | `LlmClient`・行の temperature と context_length・`row_reach` | 58 | ✅ prs `architecture-review-llm-client-2026-10-18.md`。`common::llm` の `LlmServer` (probe・reachable・release) と `LlmClient` (facts・chat・describe_image・residency・unload・measure)、系統は非公開の列挙型で、外で見分けると番人が落ちる。temperature と context_length はどの LLM の行も持ち、Ollama の `num_ctx` は行の値 (無ければモデルの長さを MIN〜MAX に収める)、`AI_OLLAMA_NUM_CTX` は消した。「外か」は `row_reach` だけ。ワーカーの道は `POST /api/v1/worker/llm/ready` (表の行のモデルだけ) |
 | L4 | `image_capability()` | 59 | ✅ prs `architecture-review-image-capability-2026-10-18.md`。`LlmClient::image_capability`: サーバーの答え (`/api/show`・`/props`) → 行の `images` 欄 (足した) → `caption: true` → 受けない。チャットとワーカーが呼び、モデルの名前の一覧は消した |
-| L5 | 組み込みの web_search | 66 | |
+| L5 | 組み込みの web_search | 66 |✅ prs `architecture-review-web-search-2026-10-18.md`。`web_search` は組み込みのツール (`ToolKind::WebSearch`)、スイッチは `AI_WEB_SEARCH_ENABLED` (MCP と別)、別名 `mcp__searxng__web_search` と MCP の状態の `builtin_tools` を消し、管理者の `/ai/status` に `web_search` |
 | L6 | `TurnContext` | 65 | |
 | L7 | `ToolSpec` の表 (と `ToolResult` の分割)。ツールの失敗の「再試行しても無駄か」を文言の印でなく型に | 56・8 | |
 | L8 | `run_agent_step` | 61 | |

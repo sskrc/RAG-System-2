@@ -144,7 +144,7 @@ enum ToolKind {
     RunCode,
     MediaTranscript,
     VideoFrames,
-    McpSearxngWebSearch,
+    WebSearch,
     Task,
     TodoWrite,
 }

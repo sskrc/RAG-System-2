@@ -396,6 +396,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
             },
         },
         "mcp": mcp_host_status(&state.chat.mcp, true).await,
+        "web_search": web_search_status(),
         "photo": {"status": if app.photo_explorer_enabled { "enabled" } else { "disabled" }},
         "chat_backend": chat_backend,
         "resource_policy": {

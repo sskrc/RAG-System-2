@@ -689,7 +689,7 @@ pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> 
     } else {
         "Tool execution completed. The result was returned to the AI."
     };
-    let default_summary = if is_web_search_tool_event(tool_name) {
+    let default_summary = if is_web_search(tool_name) {
         trim_text(&web_search_result_for_user(&result.content), 700)
     } else {
         trim_text(&result.content, 900)
@@ -697,8 +697,8 @@ pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> 
     if result.summary.is_none() && !default_summary.is_empty() {
         result.summary = Some(default_summary);
     }
-    if is_mcp_tool_event(tool_name) {
-        let summary = if is_web_search_tool_event(tool_name) {
+    if is_outside_tool_event(tool_name) {
+        let summary = if is_web_search(tool_name) {
             trim_text(&web_search_result_for_user(&result.content), 700)
         } else {
             trim_text(&result.content, 700)
@@ -746,16 +746,14 @@ pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> 
     result
 }
 
-fn is_mcp_tool_event(tool_name: &str) -> bool {
-    is_web_search_tool_event(tool_name) || tool_name.starts_with("mcp__")
-}
-
-pub(super) fn is_web_search_tool_event(tool_name: &str) -> bool {
-    tool_name == "web_search" || tool_name == "mcp__searxng__web_search"
+/// A tool whose result comes from outside (the web search, an MCP
+/// server): the user is shown its summary.
+fn is_outside_tool_event(tool_name: &str) -> bool {
+    is_web_search(tool_name) || tool_name.starts_with("mcp__")
 }
 
 pub(super) fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
-    if is_web_search_tool_event(tool_name) {
+    if is_web_search(tool_name) {
         if let Some(query) = field_str(arguments, "query").or_else(|| field_str(arguments, "q")) {
             let mut parts = vec![format!("query: {}", trim_text(query, 220))];
             if let Some(categories) = field_str(arguments, "categories") {

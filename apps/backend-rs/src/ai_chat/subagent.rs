@@ -19,8 +19,7 @@
 //! the UI can fold them under one task card.
 
 use super::runtime::{
-    event_result_for_user, is_web_search_tool_event, offered_tool, should_merge_sources,
-    tool_call_detail,
+    event_result_for_user, offered_tool, should_merge_sources, tool_call_detail,
 };
 use super::*;
 use crate::common::config::{find_llm_model, LlmModel, RowReach};
@@ -223,7 +222,7 @@ pub(super) async fn subagent_tool_defs(state: &ChatContext, agent: &str) -> Vec<
             if agent == "general" {
                 return true;
             }
-            EXPLORE_TOOLS.contains(&name) || is_web_search_tool_event(name)
+            EXPLORE_TOOLS.contains(&name) || is_web_search(name)
         })
         .collect()
 }

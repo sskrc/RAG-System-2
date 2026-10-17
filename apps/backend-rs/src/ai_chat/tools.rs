@@ -990,9 +990,7 @@ pub(super) async fn dispatch_tool(
             }));
             Ok(result)
         }
-        "web_search" | "mcp__searxng__web_search" => {
-            searxng_web_search(state, &call.arguments, &call.id, step).await
-        }
+        WEB_SEARCH_TOOL => run_web_search(state, &call.arguments, &call.id, step).await,
         other if other.starts_with("mcp__") => {
             let mut result = state.chat.mcp.call_tool(other, call.arguments.clone()).await?;
             result.tool = call.name.clone();

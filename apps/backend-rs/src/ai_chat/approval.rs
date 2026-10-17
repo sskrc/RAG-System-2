@@ -151,7 +151,7 @@ pub(super) fn row_approval_key(kind: &str, rows: &[&str], tool: Option<&str>) ->
 }
 
 pub(super) fn is_web_search(name: &str) -> bool {
-    matches!(name, "web_search" | "mcp__searxng__web_search")
+    name == WEB_SEARCH_TOOL
 }
 
 /// The tools that change a file. A miss of theirs can hold the file's text
@@ -164,13 +164,12 @@ fn edits_storage(name: &str) -> bool {
 
 /// Whether a call of `name` brings what the user can see into the
 /// conversation: a read tool, an edit tool (whose miss can quote the file),
-/// a task (its children read), or an MCP tool other than the built-in
-/// search.
+/// a task (its children read), or an MCP tool.
 pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
     reads_storage(name, arguments)
         || edits_storage(name)
         || name == super::subagent::TASK_TOOL_NAME
-        || (name.starts_with("mcp__") && !is_web_search(name))
+        || name.starts_with("mcp__")
 }
 
 /// Whether the conversation has read something: the flag the turns set
@@ -236,7 +235,7 @@ pub(super) async fn execute_web_search_operation(state: &ChatContext, operation:
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
     let id = field_str(operation, "operation_id").unwrap_or("approved-search");
-    let result = searxng_web_search(state, &arguments, id, 0).await?;
+    let result = run_web_search(state, &arguments, id, 0).await?;
     if let Some(error) = result.error.clone() {
         return Err(error);
     }
@@ -793,7 +792,8 @@ mod web_search_card_tests {
             ("delete_file", false),
             ("mcp__mail__list", true),
             ("web_search", false),
-            ("mcp__searxng__web_search", false),
+            // An MCP server named "searxng" is an MCP server like any other.
+            ("mcp__searxng__web_search", true),
             ("todo_write", false),
         ] {
             assert_eq!(tool_reads(name, &json!({})), reads, "{name}");

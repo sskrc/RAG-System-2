@@ -328,13 +328,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: ターンで解いた行を持つ場所が無い。古い model_id は、場所ごとに既定の行へ落ちる。設定がターンの途中で変わると、送り先と `confirm_reads` を見る行が別々になりうる。
 - 過去の決定: なし。
 
-### AR-66 組み込みの SearXNG を MCP に見せかけていて、旧い別名を 3 か所で扱っている
-
-- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
-- 根拠: `ai_chat/searxng.rs:3-48` ("[MCP:searxng]"、`SEARXNG_MCP_ENABLED`)、MCP の状態の一覧の中の `builtin_rust_tool`、`ToolKind::McpSearxngWebSearch`。別名 `mcp__searxng__web_search` を `approval.rs:136-138`、`runtime.rs:740-745`、`tools.rs:1018` で扱い、判定の関数は `is_web_search` と `is_web_search_tool_event` の 2 つ。最初のコミットからの名残。
-- 影響: 本物の MCP サーバーを "searxng" という名前で登録すると、その web_search は組み込みに横取りされ、読み取りにも数えられない。
-- 過去の決定: なし。
-
 ---
 
 ## 写真

@@ -1,38 +1,32 @@
 use super::*;
 use crate::common::env::{env_optional_f64, env_optional_string, env_url};
 
-const SEARXNG_TOOL_NAME: &str = "web_search";
-const SEARXNG_SERVER_NAME: &str = "searxng";
-const SEARXNG_MCP_TOOL: &str = "web_search";
+/// The chat's own web search, through the deployment's SearXNG
+/// (architecture-review-web-search-2026-10-18.md): a built-in tool, not an
+/// MCP server's, so a real MCP server named "searxng" is its own.
+pub(super) const WEB_SEARCH_TOOL: &str = "web_search";
 
 /// The tests that set SEARXNG_URL (the process's environment) take turns.
 #[cfg(test)]
 pub(super) static SEARXNG_ENV_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-pub(super) fn searxng_mcp_enabled() -> bool {
-    super::mcp::mcp_enabled() && env_opt_out("SEARXNG_MCP_ENABLED")
+/// Whether the chat offers `web_search` (`AI_WEB_SEARCH_ENABLED`, on unless
+/// turned off). The MCP switch does not touch it.
+pub(super) fn web_search_enabled() -> bool {
+    env_opt_out("AI_WEB_SEARCH_ENABLED")
 }
 
-/// The built-in web search in the MCP status. Its URL (an internal
-/// address) goes to an admin only (security-review-2026-10-06.md SR-24).
-pub(super) fn searxng_status(admin: bool) -> Value {
-    let mut status = json!({
-        "server": SEARXNG_SERVER_NAME,
-        "tool": SEARXNG_MCP_TOOL,
-        "name": SEARXNG_TOOL_NAME,
-        "kind": "builtin_rust_tool",
-        "enabled": searxng_mcp_enabled(),
-    });
-    if admin {
-        status["url"] = Value::String(searxng_base_url());
-    }
-    status
+/// The web search in an admin's `/ai/status`: whether it is on, and the
+/// SearXNG it asks (an internal address, an admin's only;
+/// security-review-2026-10-06.md SR-24).
+pub(super) fn web_search_status() -> Value {
+    json!({ "enabled": web_search_enabled(), "url": searxng_base_url() })
 }
 
-pub(super) fn searxng_tool_definition() -> ToolDef {
+pub(super) fn web_search_tool_definition() -> ToolDef {
     tool_def_schema(
-        SEARXNG_TOOL_NAME,
-        "[MCP:searxng] Search the public web through the Docker SearXNG instance.",
+        WEB_SEARCH_TOOL,
+        "Search the public web (the deployment's SearXNG).",
         object_schema(
             json!({
                 "query": {"type": "string", "description": "Search query."},
@@ -45,19 +39,19 @@ pub(super) fn searxng_tool_definition() -> ToolDef {
             }),
             &["query"],
         ),
-        ToolKind::McpSearxngWebSearch,
+        ToolKind::WebSearch,
         None,
     )
 }
 
-pub(super) async fn searxng_web_search(
+pub(super) async fn run_web_search(
     state: &ChatContext,
     args: &Value,
     call_id: &str,
     step: usize,
 ) -> Result<ToolResult, String> {
-    if !searxng_mcp_enabled() {
-        return Err("SearXNG MCP tool is disabled by SEARXNG_MCP_ENABLED".to_string());
+    if !web_search_enabled() {
+        return Err("web search is turned off (AI_WEB_SEARCH_ENABLED)".to_string());
     }
 
     let query = field_str(args, "query")
@@ -217,25 +211,13 @@ pub(super) async fn searxng_web_search(
         "image_total_results": image_result_total,
         "unresponsive_engines": unresponsive_values,
     });
-    let raw = json!({
-        "content": [{"type": "text", "text": summary}],
-        "structuredContent": structured,
-        "isError": false,
-    });
-
-    let mut result = ToolResult::ok(SEARXNG_TOOL_NAME, call_id, step, summary);
-    result.images = mcp_visible_images(raw.get("structuredContent"));
-    result.raw = Some(raw.clone());
+    let mut result = ToolResult::ok(WEB_SEARCH_TOOL, call_id, step, summary);
+    result.images = mcp_visible_images(Some(&structured));
+    result.raw = Some(structured.clone());
     result.operation_result = Some(json!({
-        "operation": "mcp_call",
-        "mcp": {
-            "server": SEARXNG_SERVER_NAME,
-            "tool": SEARXNG_MCP_TOOL,
-            "kind": "tool",
-            "structured_content": raw.get("structuredContent").cloned().unwrap_or_else(|| json!({})),
-        },
+        "operation": WEB_SEARCH_TOOL,
         "content": result.content.clone(),
-        "raw": raw,
+        "results": structured,
     }));
     Ok(result)
 }
@@ -711,7 +693,7 @@ mod tests {
     }
 
     /// SE-76: a successful search wrote "Search URL: <SEARXNG_URL>/search"
-    /// into its summary, and the same value into structuredContent. The
+    /// into its summary, and the same value into its structured results. The
     /// summary is the tool message the model gets (and its provider), and,
     /// for an approved card, the context in the response a non-admin user
     /// receives. An admin who put credentials, a secret path or an internal
@@ -727,7 +709,7 @@ mod tests {
         );
         let state = crate::api::test_support::test_chat();
         let args = json!({"query": "q"});
-        let result = searxng_web_search(&state, &args, "call-1", 0).await;
+        let result = run_web_search(&state, &args, "call-1", 0).await;
         let card = crate::ai_chat::approval::execute_web_search_operation(
             &state,
             &json!({"kind": "web_search", "arguments": {"tool": "web_search", "arguments": args}}),
