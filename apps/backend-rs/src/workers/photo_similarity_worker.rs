@@ -4,7 +4,7 @@ use crate::stores::photo_store::PhotoStore;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::broadcast;
 
 pub const PHOTO_SIMILARITY_QUEUE_CAPACITY: usize = 4096;
 
@@ -31,11 +31,13 @@ pub fn similarity_enabled(config_store: &ConfigStore) -> bool {
 }
 
 pub async fn start_photo_similarity_worker(
-    photo_store: Arc<PhotoStore>,
-    config_store: Arc<ConfigStore>,
-    mut queue_rx: mpsc::Receiver<PhotoSimilarityJob>,
-    event_tx: broadcast::Sender<FsEvent>,
+    app: Arc<crate::services::context::AppContext>,
+    queue_rx: crate::services::context::SharedReceiver<PhotoSimilarityJob>,
 ) {
+    let mut queue_rx = queue_rx.lock().await;
+    let photo_store = app.photo_store.clone();
+    let config_store = app.config_store.clone();
+    let event_tx = app.event_tx.clone();
     tracing::info!("photo similarity worker started, processing one asset at a time");
     // Photos the backfill found no group for, so the next run skips them. A
     // job for one (it was indexed again) makes it a candidate again.

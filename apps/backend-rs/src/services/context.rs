@@ -9,6 +9,11 @@ use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use std::sync::Arc;
 
+/// The receiving end of a queue a supervised worker reads, held between its
+/// runs: a worker started again after a panic reads the same queue (the
+/// senders are elsewhere and stay).
+pub type SharedReceiver<T> = Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<T>>>;
+
 /// Cloned where work moves to a blocking thread: every field is a handle.
 #[derive(Clone)]
 pub struct AppContext {

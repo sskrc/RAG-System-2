@@ -1,7 +1,5 @@
 use crate::api::error::AppError;
 use crate::common::env::env_optional_string;
-use crate::storage::tree::TreeStore;
-use crate::storage::Storage;
 use axum::extract::DefaultBodyLimit;
 use axum::{
     extract::State,
@@ -55,7 +53,6 @@ pub mod wopi;
 /// and what only the HTTP layer and the jobs it starts hold.
 pub struct ApiState {
     pub app: Arc<crate::services::context::AppContext>,
-    pub db_type: String,
     pub editor_collab: Arc<editor_collab::CollabManager>,
     pub cookie_key: Key,
     pub internal_token: Option<String>,
@@ -125,39 +122,6 @@ fn build_cors_layer() -> tower_http::cors::CorsLayer {
     }
 }
 
-/// Everything `start_api_server` needs from `main`. The rest of [`ApiState`]
-/// (cookie key, internal token, WOPI secret, HTTP client, collab manager, the
-/// photo-similarity channel, ...) is built inside the server, so this is the
-/// boundary between process setup and the API itself.
-///
-/// A struct rather than a parameter list: `db_type` and `mount_point` are both
-/// `String`, as are several of the `Arc<...>` handles, so positional arguments
-/// could be swapped without the compiler noticing.
-pub struct ServerDeps {
-    pub port: u16,
-    pub metadata: Arc<TreeStore>,
-    pub config_store: Arc<crate::stores::config_store::ConfigStore>,
-    pub storage: Storage,
-    pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
-    pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
-    pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
-    pub session_store: Arc<crate::stores::session_store::SessionStore>,
-    pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
-    pub task_queue: Arc<crate::services::task_queue::TaskQueue>,
-    pub admins: Arc<crate::common::admin::AdminResolver>,
-    pub files: Arc<crate::fsops::FileOps>,
-    pub db_type: String,
-    pub mount_point: String,
-    pub conversion_manager: Arc<crate::services::conversion_jobs::ConversionManager>,
-    pub image_upscale_manager: Arc<crate::services::upscale_jobs::ImageUpscaleManager>,
-    pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-    pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
-    pub photo_search_index_tx:
-        tokio::sync::mpsc::Sender<crate::services::photo_search_jobs::PhotoSearchIndexJob>,
-    pub photo_search_index_rx:
-        tokio::sync::mpsc::Receiver<crate::services::photo_search_jobs::PhotoSearchIndexJob>,
-}
-
 // Request body limits (PA-13). Axum's extractors read the whole body before
 // the handler runs, so a limit is memory the server commits to per request —
 // before it knows whether the token, share or session is any good. One
@@ -172,47 +136,17 @@ pub(crate) const BODY_LIMIT_LARGE_JSON: usize = 64 * 1024 * 1024;
 /// A file's content: uploads, saves from the editors and Collabora.
 pub(crate) const BODY_LIMIT_FILE: usize = 1024 * 1024 * 1024;
 
-pub async fn start_api_server(
-    deps: ServerDeps,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let ServerDeps {
-        port,
-        metadata,
-        config_store,
-        storage,
-        media_metadata_store,
-        photo_store,
-        ai_chat_store,
-        session_store,
-        share_uploads,
-        task_queue,
-        admins,
-        files,
-        db_type,
-        mount_point,
-        conversion_manager,
-        image_upscale_manager,
-        event_tx,
-        audit_level,
-        photo_search_index_tx,
-        photo_search_index_rx,
-    } = deps;
-    let cookie_key = load_cookie_key();
-    let internal_token = crate::common::http::internal_api_token_from_env();
-    let ai_internal_token = crate::common::http::ai_internal_api_token_from_env();
-    // Carries X-Internal-Token by default so every AI call (Ollama included)
-    // passes a remote node's AI gateway unchanged. It is the *AI* token: the
-    // gateway on a remote node only ever knows that one, so sending the full
-    // internal token outward would hand it to the box we are trying to
-    // contain.
-    let ai_client = crate::common::http::ai_client_builder(ai_internal_token.as_deref()).build()?;
-    let support_client = crate::common::http::support_client_builder().build()?;
-    // Dedicated signing key for WOPI access tokens. Never falls back to the
-    // internal API token: a leaked WOPI token must not double as a worker
-    // credential (or vice versa). Without the variable a per-process key is
-    // generated, so open Collabora sessions break on restart — hence the ERROR.
-    let wopi_token_secret = env_optional_string("FS_WOPI_TOKEN_SECRET")
-        .unwrap_or_else(|| {
+impl ApiState {
+    /// The API's state over the shared handles: the cookie key, the worker
+    /// tokens, the WOPI signing key, the branding assets, the collaborative
+    /// editor's sessions and the chat's measurements.
+    pub fn new(app: Arc<crate::services::context::AppContext>) -> Self {
+        // Dedicated signing key for WOPI access tokens. Never falls back to
+        // the internal API token: a leaked WOPI token must not double as a
+        // worker credential (or vice versa). Without the variable a
+        // per-process key is generated, so open Collabora sessions break on
+        // restart — hence the ERROR.
+        let wopi_token_secret = env_optional_string("FS_WOPI_TOKEN_SECRET").unwrap_or_else(|| {
             tracing::error!(
                 source = "API",
                 "FS_WOPI_TOKEN_SECRET is not set; using a per-process WOPI signing key (Office sessions will not survive a restart)."
@@ -221,131 +155,30 @@ pub async fn start_api_server(
             rand::thread_rng().fill_bytes(&mut bytes);
             base64::engine::general_purpose::STANDARD.encode(bytes)
         });
-    let branding_assets = Arc::new(branding::BrandingAssets::new(config_store.branding_dir()));
-    let editor_collab = Arc::new(editor_collab::CollabManager::new());
-    let app = Arc::new(crate::services::context::AppContext {
-        metadata,
-        system: files.system().clone(),
-        files,
-        config_store,
-        storage,
-        media_metadata_store,
-        photo_store,
-        ai_chat_store,
-        session_store,
-        directory: Arc::new(crate::common::directory_accounts::Directory::new()),
-        share_uploads,
-        admins,
-        mount_point,
-        ai_client,
-        support_client,
-        event_tx,
-        audit_level,
-        photo_search_index_tx: photo_search_index_tx.clone(),
-        task_queue,
-        conversion_manager,
-        image_upscale_manager,
-        ai_internal_token,
-    });
-    let state = Arc::new(ApiState {
-        app,
-        db_type,
-        editor_collab: editor_collab.clone(),
-        cookie_key,
-        internal_token,
-        wopi_token_secret,
-        branding_assets,
-        startup_benchmarks: Arc::new(crate::ai_chat::StartupBenchmarks::default()),
-    });
-    crate::ai_chat::spawn_startup_benchmarks((*state.app).clone(), state.startup_benchmarks.clone());
-    // Users the directory no longer has are logged out (SC-33).
-    tokio::spawn(auth::sweep_departed_sessions(state.clone()));
-    // An http deployment's session cookie cannot be kept safe; say so (SR-10).
-    auth::warn_if_cookies_are_not_secure(
-        state
-            .config_store
-            .load()
-            .ok()
-            .flatten()
-            .map(|config| config.auth_enabled.unwrap_or(false))
-            .unwrap_or(true),
-    );
-    // Spawned after the state exists because it needs the HTTP client and the
-    // endpoint table to reach the embedding worker, unlike the similarity
-    // worker which only touches SQLite.
-    tokio::spawn(
-        crate::workers::photo_search_index_worker::start_photo_search_index_worker(
-            state.app.clone(),
-            photo_search_index_rx,
-            photo_search_index_tx,
-        ),
-    );
-    // 写真インデックスが有効なら、オブジェクトストレージ上の全メディアを起動時に
-    // 照合する (イベント駆動の取りこぼし回復。photo root の登録は存在しない)
-    tokio::spawn(photos::run_photo_index_scan(state.clone()));
-    // Here rather than in main because a resolved place name has to reach
-    // the lexical index, and the job queue for that lives on the state.
-    photos::spawn_place_geocode_backfill(state.clone());
-
-    // Editor-collab external sync: any FileModified (SMB write, WOPI save,
-    // AI edit, upload overwrite, ...) is pulled into a live collab session.
-    // sync_disk_content() no-ops on echoes of the session's own saves.
-    // (Renamed → rag_index re-enqueue moved into rag_event_worker.)
-    {
-        let watcher_state = state.clone();
-        tokio::spawn(async move {
-            let mut rx = watcher_state.event_tx.subscribe();
-            loop {
-                match rx.recv().await {
-                    Ok(crate::common::event::FsEvent::FileModified { ino, .. }) => {
-                        editor_collab::handle_file_modified_event(watcher_state.clone(), ino).await;
-                    }
-                    // Who may still write the file is asked again on each of
-                    // its connections (SR-52). chmod and chown come as
-                    // AclUpdated too.
-                    Ok(crate::common::event::FsEvent::AclUpdated { ino, .. })
-                    | Ok(crate::common::event::FsEvent::AttributesChanged { ino, .. }) => {
-                        editor_collab::handle_access_event(watcher_state.clone(), ino).await;
-                    }
-                    Ok(crate::common::event::FsEvent::FileDeleted {
-                        file_uuid: Some(file_uuid),
-                        ..
-                    }) => {
-                        watcher_state.editor_collab.access_changed(&file_uuid).await;
-                    }
-                    Ok(_) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        });
+        let branding_assets = Arc::new(branding::BrandingAssets::new(app.config_store.branding_dir()));
+        Self {
+            app,
+            editor_collab: Arc::new(editor_collab::CollabManager::new()),
+            cookie_key: load_cookie_key(),
+            internal_token: crate::common::http::internal_api_token_from_env(),
+            wopi_token_secret,
+            branding_assets,
+            startup_benchmarks: Arc::new(crate::ai_chat::StartupBenchmarks::default()),
+        }
     }
+}
 
-    // Abandoned chunked-upload sessions would otherwise accumulate forever.
-    tokio::spawn(upload::run_upload_temp_cleanup());
-    tokio::spawn(crate::ai_chat::run_staged_upload_sweeper((*state.app).clone()));
-    // Scratch of the chat's own operations (yt-dlp, write_file) that a
-    // previous run was stopped in the middle of.
-    crate::common::scratch::clear_work_dir(crate::ai_chat::CHAT_WORK_KIND);
-    // The status page, the chat and the index ask which native binaries to
-    // run; the first answer probes the hardware, so it is paid here (PA-116).
-    tokio::task::spawn_blocking(crate::common::native_binaries::warm_resolution_cache);
-
+/// Serve the API on `port` (`FS_API_BIND_HOST`, loopback by default) until
+/// the listener fails.
+pub async fn serve(state: Arc<ApiState>, port: u16) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let app = build_router(state);
-
-    let bind_host =
-        env_optional_string("FS_API_BIND_HOST").unwrap_or_else(|| "127.0.0.1".to_string());
+    let bind_host = env_optional_string("FS_API_BIND_HOST").unwrap_or_else(|| "127.0.0.1".to_string());
     let addr = format!("{}:{}", bind_host, port);
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!(addr, "core API server listening");
-
     // `ConnectInfo` gives `worker_middleware` the TCP peer for the internal
     // token's source check.
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .await?;
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await?;
     Ok(())
 }
 

@@ -1050,7 +1050,7 @@ async fn extract_video_keyframes(
 /// The scratch kind the keyframe pass wrote to before it moved into a
 /// converter workspace (security-review-2026-10-06.md SR-44). Emptied when
 /// the worker starts, for what a run before the move left there.
-const PHOTO_INDEX_WORK_KIND: &str = "photo-index";
+pub const PHOTO_INDEX_WORK_KIND: &str = "photo-index";
 
 /// The largest keyframe the pass reads back: a JPEG at most
 /// `PHOTO_FRAME_EDGE` wide.
@@ -2082,15 +2082,16 @@ async fn settle_photo_results(
 }
 
 pub async fn start_photo_index_worker(
-    task_queue: Arc<TaskQueue>,
-    config_store: Arc<ConfigStore>,
-    photo_store: Arc<PhotoStore>,
-    storage: Storage,
-    files: Arc<FileOps>,
-    conversion_manager: Arc<crate::services::conversion_jobs::ConversionManager>,
-    event_tx: broadcast::Sender<FsEvent>,
+    app: Arc<crate::services::context::AppContext>,
     similarity_tx: mpsc::Sender<PhotoSimilarityJob>,
 ) {
+    let task_queue = app.task_queue.clone();
+    let config_store = app.config_store.clone();
+    let photo_store = app.photo_store.clone();
+    let storage = app.storage.clone();
+    let files = app.files.clone();
+    let conversion_manager = app.conversion_manager.clone();
+    let event_tx = app.event_tx.clone();
     // 最後の砦のフォールバック用クライアント。実処理はタスクごとに選ばれた
     // エンドポイント (face/clip) のクライアントを使う。
     let ai_client = match PhotoIndexAiClient::new(
@@ -2108,8 +2109,6 @@ pub async fn start_photo_index_worker(
     // Stable across restarts so a new incarnation reclaims its
     // predecessor's tasks and slots immediately.
     let worker_id = "photo-index-worker".to_string();
-    // Frames a previous run was stopped in the middle of.
-    crate::common::scratch::clear_work_dir(PHOTO_INDEX_WORK_KIND);
     if let Err(error) = task_queue.reset_worker(&worker_id) {
         tracing::error!(%error, "photo index worker startup reset failed");
     }

@@ -212,13 +212,6 @@ fn preview_settings_changed(cfg: &Config, payload: &PatchConfig) -> bool {
         )
 }
 
-fn root_mount_count(backends: &[BackendConfig]) -> usize {
-    backends
-        .iter()
-        .filter(|b| b.name.trim().trim_matches('/').is_empty())
-        .count()
-}
-
 pub async fn update_config(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
@@ -405,7 +398,7 @@ pub async fn update_config(
     }
     let backends_changed = payload.backends.is_some();
     if let Some(backends) = payload.backends {
-        if root_mount_count(&backends) > 1 {
+        if BackendConfig::root_mounts(&backends) > 1 {
             return AppError::bad_request("Only one backend can be mounted at /".to_string())
                 .into_response();
         }

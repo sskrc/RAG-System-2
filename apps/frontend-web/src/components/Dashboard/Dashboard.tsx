@@ -1311,17 +1311,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         {systemStats?.cpu.model || '...'}
                                     </div>
                                 </div>
-                                <div className={styles.overviewItem}>
+                                <div>
                                     <div className={styles.overviewLabel}>
                                         <Shield size={12} /> {t('dashboard.overview.ramTotal')}
                                     </div>
                                     <div className={styles.overviewValue}>{systemStats ? formatBytes(systemStats.memory.total_bytes) : '...'}</div>
-                                </div>
-                                <div>
-                                    <div className={styles.overviewLabel}>
-                                        <Database size={12} /> {t('dashboard.overview.coreDb')}
-                                    </div>
-                                    <div className={styles.overviewValue}>{systemStats?.config?.db_type.toUpperCase() || '...'}</div>
                                 </div>
                             </div>
                         </div>

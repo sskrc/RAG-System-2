@@ -32,11 +32,12 @@ const MAX_PER_PASS: usize = 200;
 const SETTLE_PERIOD: Duration = Duration::from_secs(10 * 60);
 
 pub async fn start_rag_reconcile_worker(
-    metadata: Arc<TreeStore>,
-    system: Arc<SystemStore>,
-    task_queue: Arc<TaskQueue>,
-    config_store: Arc<crate::stores::config_store::ConfigStore>,
+    app: Arc<crate::services::context::AppContext>,
 ) {
+    let metadata = app.metadata.clone();
+    let system = app.system.clone();
+    let task_queue = app.task_queue.clone();
+    let config_store = app.config_store.clone();
     tracing::info!(
         first_pass_secs = FIRST_PASS_DELAY.as_secs(),
         interval_secs = PASS_INTERVAL.as_secs(),

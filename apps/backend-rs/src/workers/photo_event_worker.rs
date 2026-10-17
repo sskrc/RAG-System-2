@@ -89,16 +89,17 @@ impl DeletedFiles {
 }
 
 pub async fn start_photo_event_worker(
-    metadata: Arc<TreeStore>,
-    storage: Storage,
-    files: Arc<FileOps>,
-    media_metadata_store: Arc<MediaMetadataStore>,
-    config_store: Arc<ConfigStore>,
-    photo_store: Arc<PhotoStore>,
-    task_queue: Arc<TaskQueue>,
-    mut event_rx: broadcast::Receiver<FsEvent>,
-    event_tx: broadcast::Sender<FsEvent>,
+    app: Arc<crate::services::context::AppContext>,
 ) {
+    let metadata = app.metadata.clone();
+    let storage = app.storage.clone();
+    let files = app.files.clone();
+    let media_metadata_store = app.media_metadata_store.clone();
+    let config_store = app.config_store.clone();
+    let photo_store = app.photo_store.clone();
+    let task_queue = app.task_queue.clone();
+    let mut event_rx = app.event_tx.subscribe();
+    let event_tx = app.event_tx.clone();
     tracing::info!("photo event worker started, listening for FsEvents");
     let (queue_tx, queue_rx) = mpsc::channel::<PhotoWorkItem>(PHOTO_EVENT_QUEUE_CAPACITY);
     let deleted_files = Arc::new(DeletedFiles::default());

@@ -286,7 +286,6 @@ pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoRe
             "uptime_seconds": uptime,
         },
         "config": {
-            "db_type": state.db_type,
             "mount_point": state.mount_point,
         }
     }))

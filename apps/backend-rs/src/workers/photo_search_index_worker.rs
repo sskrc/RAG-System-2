@@ -165,9 +165,10 @@ struct WorkerState<I: PhotoVectorIndex> {
 
 pub async fn start_photo_search_index_worker(
     state: Arc<AppContext>,
-    mut queue_rx: mpsc::Receiver<PhotoSearchIndexJob>,
-    queue_tx: mpsc::Sender<PhotoSearchIndexJob>,
+    queue_rx: crate::services::context::SharedReceiver<PhotoSearchIndexJob>,
 ) {
+    let queue_tx = state.photo_search_index_tx.clone();
+    let mut queue_rx = queue_rx.lock().await;
     let mut worker = WorkerState {
         index: QdrantPhotoIndex {
             client: state.support_client.clone(),

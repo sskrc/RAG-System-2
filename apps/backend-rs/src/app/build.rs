@@ -1,0 +1,198 @@
+//! The process's handles, made once from the configuration: the stores over
+//! the one metadata database, the pools, the files (`FileOps`), the queues,
+//! the HTTP clients, and the API's state over them.
+
+use crate::api::ApiState;
+use crate::common::config::Config;
+use crate::services::context::{AppContext, SharedReceiver};
+use crate::services::photo_search_jobs::PhotoSearchIndexJob;
+use crate::storage::tree::TreeStore;
+use crate::storage::Storage;
+use crate::stores::config_store::ConfigStore;
+use crate::stores::db::Database;
+use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+/// What the process runs on.
+pub struct Built {
+    pub app: Arc<AppContext>,
+    pub api: Arc<ApiState>,
+    /// The queues whose receiving ends belong to one worker each.
+    pub queues: Queues,
+    pub port: u16,
+}
+
+/// The queues of the photo search index and of the similar-photo groups:
+/// their senders are in the handles and the photo index worker, their
+/// receivers here, held for the supervised workers that read them.
+pub struct Queues {
+    pub photo_search_index: SharedReceiver<PhotoSearchIndexJob>,
+    pub similarity_tx: mpsc::Sender<PhotoSimilarityJob>,
+    pub similarity: SharedReceiver<PhotoSimilarityJob>,
+}
+
+fn shared<T>(rx: mpsc::Receiver<T>) -> SharedReceiver<T> {
+    Arc::new(tokio::sync::Mutex::new(rx))
+}
+
+/// Build the process from `config` (saved, complete) with the mount at
+/// `mountpoint`. An error is a reason not to start.
+pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) -> Result<Built, String> {
+    // The native store: the one object backend's pools, and the metadata
+    // database every store shares. The host folders (fs) and the Google
+    // Drive folders (gdrive) are mounts of the same tree, attached below
+    // once FileOps is there (architecture-review-2026-10-16.md 段 S13・S14).
+    let backend_configs = config.backends.clone().unwrap_or_default();
+    let mut natives = backend_configs.iter().filter(|bc| bc.backend_type == "object");
+    let native_config = natives.next().ok_or("FS_BACKENDS must define the native (object) store")?;
+    if natives.next().is_some() {
+        return Err("only one object backend is supported: the native store; its pools and groups place the files".into());
+    }
+    let pools = match &native_config.storage_pools {
+        Some(pools) if !pools.is_empty() => pools.clone(),
+        _ => return Err("the object backend requires storage_pools".into()),
+    };
+    let storage = Storage::new_with_pools(pools);
+    let metadata_db = crate::common::data_dir::metadata_db_path();
+    if let Some(parent) = metadata_db.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create the metadata DB directory {parent:?}: {e}"))?;
+    }
+    tracing::info!(db_path = ?metadata_db, "using metadata DB");
+    let db = Arc::new(
+        Database::open(&metadata_db, &crate::stores::db::METADATA)
+            .map_err(|e| format!("failed to open the metadata database {metadata_db:?}: {e}"))?,
+    );
+    let store_error = |what: &str, e: &dyn std::fmt::Display| format!("failed to initialize the {what}: {e}");
+
+    // The event bus. FileOps tells the tree's changes on it, and has the
+    // tree tell its news of readers through it too.
+    let (event_tx, _) = tokio::sync::broadcast::channel(1024);
+
+    let metadata = Arc::new(TreeStore::new(db.clone()).map_err(|e| store_error("tree", &e))?);
+    let system = Arc::new(
+        crate::stores::system_store::SystemStore::new(db.clone()).map_err(|e| store_error("system store", &e))?,
+    );
+    // Before anything uses the pools: one whose disk is not mounted takes no
+    // writes, copies or benchmark (PA-98).
+    storage.adopt_pool_identities(system.as_ref());
+    storage.start_benchmarks();
+    let native = Arc::new(crate::storage::native::Native::new(metadata.clone(), storage.clone()));
+    // Where each inode's content is: the native store, or a mount's source.
+    let sources = Arc::new(crate::storage::sources::Sources::new(native));
+
+    let photo_store = Arc::new(
+        crate::stores::photo_store::PhotoStore::new(db.clone()).map_err(|e| store_error("photo store", &e))?,
+    );
+    let media_metadata_store = Arc::new(
+        crate::stores::media_metadata::MediaMetadataStore::new(db.clone())
+            .map_err(|e| store_error("media metadata store", &e))?,
+    );
+    let ai_chat_store = Arc::new(
+        crate::stores::ai_chat_store::AiChatStore::new(db.clone()).map_err(|e| store_error("chat store", &e))?,
+    );
+    let session_store = Arc::new(crate::stores::session_store::SessionStore::new(db.clone()));
+    let share_uploads = Arc::new(crate::stores::share_uploads::ShareUploadStore::new(db.clone()));
+
+    // Admins come from the OIDC role claims of the sessions (and, without
+    // authentication, the operator): the API and the mount ask the same.
+    let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(
+        crate::common::admin_grants::OidcAdminGrants::default(),
+    )));
+
+    // FUSE audit level (FS_AUDIT_LEVEL / audit_level): write (default), all,
+    // off. Read-side auditing means one row per lookup/read, so it is
+    // opt-in. The handle is shared with the config API, which switches it
+    // live.
+    let audit_level = Arc::new(crate::common::audit::AuditLevelHandle::new(
+        config.audit_level.as_deref().map(crate::common::audit::AuditLevel::parse).unwrap_or_default(),
+    ));
+    tracing::info!(level = audit_level.get().as_str(), "FUSE audit level");
+
+    // The durable task queue (SQLite; survives crashes and reboots).
+    let task_queue = Arc::new(crate::services::task_queue::TaskQueue::new(
+        Arc::new(
+            crate::stores::task_queue_store::TaskQueueStore::new(db.clone())
+                .map_err(|e| store_error("task queue", &e))?,
+        ),
+        Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone())),
+    ));
+
+    // The one way the tree and file contents change (段 S).
+    let files = Arc::new(crate::fsops::FileOps::new(
+        sources,
+        system.clone(),
+        event_tx.clone(),
+        admins.clone(),
+        audit_level.clone(),
+    ));
+    files.attach_configured(&backend_configs);
+    // What an external mount's source took away and was not found again
+    // before the stop waits again (段 S13f).
+    let waiting = files.adopt_waiting();
+    if waiting > 0 {
+        tracing::info!(waiting, "entries of the mounts wait again to be found under another name");
+    }
+    let conversion_manager =
+        Arc::new(crate::services::conversion_jobs::ConversionManager::new(metadata.clone(), files.clone()));
+    let image_upscale_manager =
+        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(metadata.clone(), files.clone()));
+
+    let ai_internal_token = crate::common::http::ai_internal_api_token_from_env();
+    // Carries X-Internal-Token by default so every AI call (Ollama included)
+    // passes a remote node's AI gateway unchanged. It is the *AI* token: the
+    // gateway on a remote node only ever knows that one, so sending the full
+    // internal token outward would hand it to the box we are trying to
+    // contain.
+    let ai_client = crate::common::http::ai_client_builder(ai_internal_token.as_deref())
+        .build()
+        .map_err(|e| format!("failed to build the AI client: {e}"))?;
+    let support_client = crate::common::http::support_client_builder()
+        .build()
+        .map_err(|e| format!("failed to build the HTTP client: {e}"))?;
+
+    let (photo_search_index_tx, photo_search_index_rx) =
+        mpsc::channel(crate::services::photo_search_jobs::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY);
+    // The one place similar-photo groups are made: the photo index worker
+    // hands each analyzed asset to it, and its own upkeep fills the rest
+    // (AR-73).
+    let (similarity_tx, similarity_rx) =
+        mpsc::channel(crate::workers::photo_similarity_worker::PHOTO_SIMILARITY_QUEUE_CAPACITY);
+
+    let app = Arc::new(AppContext {
+        metadata,
+        system,
+        files,
+        config_store,
+        storage,
+        media_metadata_store,
+        photo_store,
+        ai_chat_store,
+        session_store,
+        directory: Arc::new(crate::common::directory_accounts::Directory::new()),
+        share_uploads,
+        admins,
+        mount_point: mountpoint.to_string(),
+        ai_client,
+        support_client,
+        event_tx,
+        audit_level,
+        photo_search_index_tx,
+        task_queue,
+        conversion_manager,
+        image_upscale_manager,
+        ai_internal_token,
+    });
+    let api = Arc::new(ApiState::new(app.clone()));
+    Ok(Built {
+        app,
+        api,
+        queues: Queues {
+            photo_search_index: shared(photo_search_index_rx),
+            similarity_tx,
+            similarity: shared(similarity_rx),
+        },
+        port: config.api_port.unwrap_or(3000),
+    })
+}

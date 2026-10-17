@@ -1963,6 +1963,32 @@ pub async fn save_document(
     Json(serde_json::json!({ "content": content })).into_response()
 }
 
+/// Live sessions follow the tree: any `FileModified` (an SMB write, a WOPI
+/// save, an AI edit, an upload overwrite) is pulled into a live session
+/// (`sync_disk_content` no-ops on echoes of the session's own saves), and
+/// who may still write the file is asked again on each of its connections
+/// (SR-52; chmod and chown come as `AclUpdated` too).
+pub async fn follow_file_events(state: Arc<ApiState>) {
+    let mut rx = state.event_tx.subscribe();
+    loop {
+        match rx.recv().await {
+            Ok(crate::common::event::FsEvent::FileModified { ino, .. }) => {
+                handle_file_modified_event(state.clone(), ino).await;
+            }
+            Ok(crate::common::event::FsEvent::AclUpdated { ino, .. })
+            | Ok(crate::common::event::FsEvent::AttributesChanged { ino, .. }) => {
+                handle_access_event(state.clone(), ino).await;
+            }
+            Ok(crate::common::event::FsEvent::FileDeleted { file_uuid: Some(file_uuid), .. }) => {
+                state.editor_collab.access_changed(&file_uuid).await;
+            }
+            Ok(_) => {}
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+        }
+    }
+}
+
 /// An ACL, mode, owner or attribute change on `ino`: its open collaborative
 /// session, if any, re-checks every participant (SR-52).
 pub async fn handle_access_event(state: Arc<ApiState>, ino: u64) {

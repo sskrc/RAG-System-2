@@ -243,12 +243,13 @@ pub(crate) async fn generate_for_inode(
 }
 
 pub async fn start_thumbnail_worker(
-    metadata: Arc<TreeStore>,
-    storage: Storage,
-    files: Arc<FileOps>,
-    event_tx: broadcast::Sender<FsEvent>,
-    mut event_rx: broadcast::Receiver<FsEvent>,
+    app: Arc<crate::services::context::AppContext>,
 ) {
+    let metadata = app.metadata.clone();
+    let storage = app.storage.clone();
+    let files = app.files.clone();
+    let event_tx = app.event_tx.clone();
+    let mut event_rx = app.event_tx.subscribe();
     let worker_count = thumbnail_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
     tracing::info!(worker_count, "thumbnail worker started, listening for FsEvents");
@@ -376,11 +377,12 @@ const RECONCILE_ATTEMPTS_PER_PASS: usize = 200;
 /// can outrun a subscriber. This covers the file-grid thumbnail of every
 /// type; photo previews have their own pass in `photo_preview_worker`.
 pub async fn start_thumbnail_reconcile_worker(
-    metadata: Arc<TreeStore>,
-    storage: Storage,
-    files: Arc<FileOps>,
-    event_tx: broadcast::Sender<FsEvent>,
+    app: Arc<crate::services::context::AppContext>,
 ) {
+    let metadata = app.metadata.clone();
+    let storage = app.storage.clone();
+    let files = app.files.clone();
+    let event_tx = app.event_tx.clone();
     tracing::info!(
         first_pass_secs = RECONCILE_FIRST_PASS_DELAY.as_secs(),
         interval_secs = RECONCILE_PASS_INTERVAL.as_secs(),

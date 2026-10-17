@@ -313,7 +313,7 @@ fn decode_with_image_crate(source_path: &Path) -> Option<DynamicImage> {
 /// as PNG, the model's tiles and its output, which for a 4x upscale is
 /// sixteen times the pixels — on the data disk, not the RAM-backed /tmp
 /// (PA-103).
-const UPSCALE_WORK_KIND: &str = "upscale";
+pub const UPSCALE_WORK_KIND: &str = "upscale";
 
 /// The fallback decoder, at the media-job gate and with a time limit
 /// (PA-263): the upscale holds no slot of its own, so this ran outside the
@@ -522,20 +522,14 @@ impl ImageUpscaleManager {
         }
     }
 
-    pub fn spawn_background_tasks(&self) {
-        // Job directories of the previous run, whose jobs are gone.
-        crate::common::scratch::clear_work_dir(UPSCALE_WORK_KIND);
-        let jobs = self.jobs.clone();
-        let active_tasks = self.active_tasks.clone();
-        let config = self.config.clone();
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
-            loop {
-                interval.tick().await;
-                Self::cleanup_old_temp_files(&jobs, &active_tasks, config.job_retention_seconds)
-                    .await;
-            }
-        });
+    /// Every hour, the job directories of the jobs past their retention.
+    /// (The previous run's are cleared at the start: `app::startup`.)
+    pub async fn run_temp_cleanup(self: Arc<Self>) {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            Self::cleanup_old_temp_files(&self.jobs, &self.active_tasks, self.config.job_retention_seconds).await;
+        }
     }
 
     pub fn get_job(&self, job_id: &str) -> Option<ImageUpscaleJob> {

@@ -75,7 +75,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    - ファイル形式の表 (AR-82): 表の外に 8 系統ある
 
    共通部品はできたが、移行が途中で止まり、写しを見つける検査も無い。
-3. **API 層がサービス層を兼ねていた (AR-5)。** 2026-10-17 に直した。層は下から common・stores・storage・fsops・services・search・workers・ai_chat・vfs・api・bootstrap で、`lib.rs` の試験 `layering` が逆向きの参照を止める。共有の部品は `services::context::AppContext` にまとめた (prs `architecture-review-layering-2026-10-17.md` から `architecture-review-api-files-2026-10-17.md` まで)。ワーカーの起動場所が `main.rs` と `start_api_server` の 2 か所に分かれていることは残る (AR-6)。
+3. **API 層がサービス層を兼ねていた (AR-5)。** 2026-10-17 に直した。層は下から common・stores・storage・fsops・services・search・workers・ai_chat・vfs・api・bootstrap で、`lib.rs` の試験 `layering` が逆向きの参照を止める。共有の部品は `services::context::AppContext` にまとめた (prs `architecture-review-layering-2026-10-17.md` から `architecture-review-api-files-2026-10-17.md` まで)。起動の組み立ても同じ日に `app` の 1 か所にし、API と全部のワーカーを 1 つの表から監督する (AR-6、prs `architecture-review-supervisor-2026-10-17.md`)。
 4. **同じ仕組みの 2 本目が多い。** 次のものが、それぞれ別の規則で 2 本以上ある。
    - GPU と重い処理の順番待ち (AR-42、3 系統)
    - ステージ主導バッチ (AR-43、RAG と写真)
@@ -149,21 +149,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 ---
 
 ## 全体の構造
-
-### AR-6 起動の組み立てが `main.rs` と `start_api_server` の 2 か所に分かれ、ワーカーは監督されず、死んだ配線が残る
-
-- 分類: 破綻・未使用 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `main.rs:689-747` に `let x = y.clone()` が 58 行ある。そのあと 749-862 で、ワーカー 10 本を位置引数で起動する。
-  - `api/mod.rs:262-396` が、類似・検索のインデックス・起動時の走査・地名の埋め戻し・共同編集の監視・掃除 3 本など 11 種を起動する。
-  - 監督するのは API サーバーだけ (`main.rs:749-755`、PA-253)。JoinHandle は捨てられる。`photo_index_worker.rs:1884-1891` は、初期化に失敗すると return する。
-  - 作業用ディレクトリの起動時の掃除が 7 か所に散らばっている (`ffmpeg_worker.rs:117`、`image_upscale_worker.rs:503`、`rag_index_worker/mod.rs:838`、`photo_index_worker.rs:1896`、`whisper_service.rs:270`、`api/mod.rs:393`、`main.rs:764-774`)。
-  - 常に空の `admin_uids` が全層を通る: `main.rs:649-651` → ApiState → `common/inode.rs:164,193-262` の引数。VFS は同じ引数に空の HashSet を直書きして渡す (`vfs/def.rs:814`)。
-  - 値が固定の `db_type = "sqlite"` (`main.rs:409`) と、`root_mount_count` の重複 (`main.rs:103`・`api/config.rs:425`) がある。
-- 影響:
-  - ワーカーが 1 つ落ちても、プロセスは「API だけ生きている」状態で動き続ける。/system/services が見るのは外部のサービスだけ。
-  - ワーカーを足すたびに、どちらに置くか (基準は「ApiState が要るか」で、責務ではない)、何を clone して渡すかを手で決める。
-- 過去の決定: PA-253 で監督したのは API だけ。静的な管理者の指定は意図的に無効にしたが (`main.rs:649-650`)、型と引数は残っている。
 
 ### AR-7 テストの外にある static が 99 個あり、ApiState と並ぶもう 1 つの状態の置き場になっている
 

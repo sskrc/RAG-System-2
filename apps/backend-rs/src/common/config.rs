@@ -631,6 +631,14 @@ pub struct BackendConfig {
     pub acl: Option<std::collections::HashMap<String, Vec<crate::common::inode::Permission>>>,
 }
 
+impl BackendConfig {
+    /// How many of `backends` are mounted at `/` (a name that is empty or
+    /// only slashes): more than one is a configuration not to start with.
+    pub fn root_mounts(backends: &[BackendConfig]) -> usize {
+        backends.iter().filter(|b| b.name.trim().trim_matches('/').is_empty()).count()
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StoragePool {
     pub path: String,

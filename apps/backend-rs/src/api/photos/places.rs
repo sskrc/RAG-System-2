@@ -665,10 +665,10 @@ pub(crate) async fn reverse_geocode_metadata(
 // labels, full addresses, and postal codes for newly synced photos are ready
 // ahead of time. Each sweep only queues cache misses; resolved metadata
 // persists in SQLite, so a steady-state sweep never touches Nominatim.
-pub fn spawn_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
+pub async fn run_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
     let store = state.photo_store.clone();
     let config_store = state.config_store.clone();
-    tokio::spawn(async move {
+    {
         tokio::time::sleep(Duration::from_secs(30)).await;
         loop {
             let photo_explorer_enabled = config_store
@@ -704,7 +704,7 @@ pub fn spawn_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
             }
             tokio::time::sleep(Duration::from_secs(30 * 60)).await;
         }
-    });
+    }
 }
 
 /// Queue a lexical rebuild for every photo taken at this place.

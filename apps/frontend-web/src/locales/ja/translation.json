@@ -2106,7 +2106,6 @@
             "mountPoint": "マウントポイント",
             "cpu": "CPU",
             "ramTotal": "RAM (合計)",
-            "coreDb": "コア DB",
             "ragModels": "RAG モデル",
             "chat": "チャット",
             "captionModels": "RAG index",

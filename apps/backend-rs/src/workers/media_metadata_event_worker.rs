@@ -9,7 +9,7 @@ use crate::workers::catch_up::CatchUp;
 use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 use tokio::time::{sleep, Duration, Instant};
 
 const MEDIA_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
@@ -47,12 +47,13 @@ impl MediaWorkItem {
 }
 
 pub async fn start_media_metadata_event_worker(
-    metadata: Arc<TreeStore>,
-    files: Arc<FileOps>,
-    media_metadata_store: Arc<MediaMetadataStore>,
-    mut event_rx: broadcast::Receiver<FsEvent>,
-    photo_search_index_tx: mpsc::Sender<PhotoSearchIndexJob>,
+    app: Arc<crate::services::context::AppContext>,
 ) {
+    let metadata = app.metadata.clone();
+    let files = app.files.clone();
+    let media_metadata_store = app.media_metadata_store.clone();
+    let mut event_rx = app.event_tx.subscribe();
+    let photo_search_index_tx = app.photo_search_index_tx.clone();
     tracing::info!("media metadata event worker started, listening for FsEvents");
     let (queue_tx, mut queue_rx) = mpsc::channel(MEDIA_EVENT_QUEUE_CAPACITY);
 

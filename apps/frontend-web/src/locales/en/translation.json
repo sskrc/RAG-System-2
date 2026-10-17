@@ -2106,7 +2106,6 @@
             "mountPoint": "Mount Point",
             "cpu": "CPU",
             "ramTotal": "RAM (Total)",
-            "coreDb": "Core DB",
             "ragModels": "RAG Models",
             "chat": "Chat",
             "captionModels": "RAG index",

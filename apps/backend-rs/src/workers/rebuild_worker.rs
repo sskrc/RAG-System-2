@@ -51,15 +51,14 @@ const SWEEP_CURSOR_SAVE_EVERY_PAGES: usize = 16;
 const MIRROR_MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
 /// Start both the event-driven mirror sync and the periodic sweep.
-pub fn start_rebuild_worker(
-    metadata: Arc<TreeStore>,
-    system: Arc<crate::stores::system_store::SystemStore>,
-    storage: Storage,
-    mut event_rx: broadcast::Receiver<FsEvent>,
-) {
-    let event_metadata = metadata.clone();
-    let event_storage = storage.clone();
-    tokio::spawn(async move {
+/// The mirror copies of what was written, as the events tell it (FUSE and
+/// SMB writes reach one pool of a mirror group; this copies them to the
+/// rest).
+pub async fn start_mirror_sync_worker(app: Arc<crate::services::context::AppContext>) {
+    let event_metadata = app.metadata.clone();
+    let event_storage = app.storage.clone();
+    let mut event_rx = app.event_tx.subscribe();
+    {
         tracing::info!("mirror sync worker started (event-driven)");
         // Forward inodes to a separate task so the broadcast receiver never
         // waits on the blocking copy (efficiency-fixes-2026-09-19.md 段 4).
@@ -115,9 +114,14 @@ pub fn start_rebuild_worker(
                 tracing::warn!(ino, %error, "mirror sync work queue is full; dropping event");
             }
         }
-    });
+    }
+}
 
-    tokio::spawn(async move {
+/// The periodic backstop of the mirror copies: a sweep of the tree that
+/// copies what the events missed.
+pub async fn start_mirror_sweep_worker(app: Arc<crate::services::context::AppContext>) {
+    let (metadata, system, storage) = (app.metadata.clone(), app.system.clone(), app.storage.clone());
+    {
         tracing::info!("mirror sweep worker started (periodic backstop)");
         let mut pages_since_cursor_save = 0usize;
         loop {
@@ -152,7 +156,7 @@ pub fn start_rebuild_worker(
                 }
             }
         }
-    });
+    }
 }
 
 fn uuid_for_ino(metadata: &TreeStore, ino: u64) -> Option<String> {

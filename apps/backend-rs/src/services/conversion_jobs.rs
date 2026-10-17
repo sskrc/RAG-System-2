@@ -60,7 +60,7 @@ pub struct ConversionActivity {
 /// Where conversion outputs wait to be saved or downloaded
 /// (`$RAG_DATA_DIR/tmp/conversions`): a converted video is as large as its
 /// source, and the RAM-backed /tmp held it until the 24-hour sweep (PA-103).
-const CONVERSION_WORK_KIND: &str = "conversions";
+pub const CONVERSION_WORK_KIND: &str = "conversions";
 
 /// The longest line of ffmpeg's `-progress` output that is read (a real one
 /// is a few tens of bytes).
@@ -153,18 +153,14 @@ impl ConversionManager {
         }
     }
 
-    pub fn spawn_background_tasks(&self) {
-        // Outputs of the previous run: its jobs lived in memory and are gone,
-        // so nobody can download these any more.
-        crate::common::scratch::clear_work_dir(CONVERSION_WORK_KIND);
-        let jobs_clone = self.jobs.clone();
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600)); // Every hour
-            loop {
-                interval.tick().await;
-                Self::cleanup_old_temp_files(&jobs_clone).await;
-            }
-        });
+    /// Every hour, the outputs of the jobs nobody will download any more.
+    /// (The previous run's are cleared at the start: `app::startup`.)
+    pub async fn run_temp_cleanup(self: Arc<Self>) {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            Self::cleanup_old_temp_files(&self.jobs).await;
+        }
     }
 
     pub fn get_activity(&self) -> ConversionActivity {

@@ -32,7 +32,8 @@ const DRIVE_WALK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 /// hold the database's writer (nor Drive's request budget).
 const FOLDER_PAUSE: Duration = Duration::from_millis(20);
 
-pub async fn start_mount_reconcile_worker(files: Arc<FileOps>) {
+pub async fn start_mount_reconcile_worker(app: Arc<crate::services::context::AppContext>) {
+    let files = app.files.clone();
     tracing::info!("mount reconcile worker started");
     {
         let files = files.clone();

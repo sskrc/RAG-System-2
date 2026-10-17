@@ -6,7 +6,7 @@ use crate::stores::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
 use crate::stores::task_kind::Task;
 use crate::services::task_queue::TaskQueue;
 use std::sync::Arc;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 
 /// Deep enough that a bulk import burst (mass upload, recursive copy) queues
 /// here instead of lagging the broadcast channel and dropping events.
@@ -53,11 +53,12 @@ enum RagWorkItem {
 /// changes the *extension* still re-indexes, because the extension is what
 /// selects the pipeline (a `.bin` renamed to `.mp4` has to be transcribed).
 pub async fn start_rag_event_worker(
-    metadata: Arc<TreeStore>,
-    task_queue: Arc<TaskQueue>,
-    mut event_rx: broadcast::Receiver<FsEvent>,
-    config_store: Arc<crate::stores::config_store::ConfigStore>,
+    app: Arc<crate::services::context::AppContext>,
 ) {
+    let metadata = app.metadata.clone();
+    let task_queue = app.task_queue.clone();
+    let mut event_rx = app.event_tx.subscribe();
+    let config_store = app.config_store.clone();
     tracing::info!(
         indexing = if config_store.ai_processing_enabled() {
             "enabled"

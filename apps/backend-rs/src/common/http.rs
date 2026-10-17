@@ -470,9 +470,9 @@ mod tests {
         "ai_chat/runtime.rs",
         "ai_chat/startup_benchmarks.rs",
         "ai_chat/status_payload.rs",
-        "api/mod.rs",
         "api/service_health.rs",
         "api/test_support.rs",
+        "app/build.rs",
         "common/http.rs",
         "search/photos.rs",
         "services/clip.rs",
@@ -516,7 +516,7 @@ mod tests {
                 let window = lines[index.saturating_sub(2)..(index + 7).min(lines.len())].join("\n").to_ascii_lowercase();
                 // The definitions and the test list of this file name them.
                 if relative == "common/http.rs"
-                    || relative == "api/mod.rs"
+                    || relative == "app/build.rs"
                     || relative == "api/test_support.rs"
                     || relative == "services/context.rs"
                 {
@@ -571,7 +571,7 @@ mod tests {
     /// clients (this file and the state's), hold them (`AppContext`), hand
     /// one to `services::clip`, or hold the test doubles.
     const NO_REPLY_READ: &[&str] =
-        &["api/mod.rs", "api/test_support.rs", "common/http.rs", "search/photos.rs", "services/context.rs"];
+        &["api/test_support.rs", "app/build.rs", "common/http.rs", "search/photos.rs", "services/context.rs"];
 
     /// reqwest's `.json()`, `.text()` and `.bytes()` awaited, with or without a
     /// turbofish. The turbofish may hold parentheses and nested angle brackets

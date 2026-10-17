@@ -113,7 +113,6 @@ fn state_over_with_storage(
     });
     Arc::new(ApiState {
         app,
-        db_type: "sqlite".to_string(),
         editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),
         cookie_key: Key::generate(),
         internal_token: None,
