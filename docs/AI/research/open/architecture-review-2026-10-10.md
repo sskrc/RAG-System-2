@@ -241,18 +241,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 「名前で検索」の挙動を変えると、2 つのハンドラを合わせて直す必要がある。
 - 過去の決定: image-search-unified-2026-09-20.md の 1 は「クエリが空なら既存の `search_assets` に委譲する」としたが、実装は `paged_sql_search` という写しを作った (`search_assets` は 2026-10-16 に消した)。
 
-### AR-68 写真の絞り込みを 1 つ足すのに、10 か所以上を直す必要がある
-
-- 分類: 拡張性・複数経路 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - 要求の型 `SearchPhotosRequest` (`api/photos/mod.rs:156-187`)、ストアの問い合わせの型 `PhotoAssetQuery` (`photo_store/mod.rs:225-266`) と、その SQL `list_assets` (`assets.rs:448-685`)。
-  - 要求から問い合わせへの変換が 3 か所あり、全欄を手で並べている (`assets.rs:154-180`、`search_unified.rs:685-732`、`shares.rs:2783-2826`)。前の 2 つは q と cluster_keys の扱いが違う。
-  - `ListAssetsQuery` (`mod.rs:62-76`)。写しの系統として `MediaMetadataQuery` (`media_metadata.rs:89-104`)、その SQL `search_sql` (`:770-893`)、`SearchMediaMetadataRequest` (`media_meta.rs:34-55`)。チャットの 2 つのツール (`tools.rs:1540-1552,1640-1662`)。SSE のイベントの絞り込み (`events.rs:502-532`)。
-  - 補助の関数の重複: `append_text_match_group` (`photo_store/sql.rs:16`・`media_metadata.rs:1435`)、`normalize_dir_prefixes` (`settings.rs:152`・`media_metadata.rs:1411`)。
-- 何が起きているか: カメラと場所は単数形と複数形の 2 欄 (camera・cameras、place・places) が、要求でもストアでも並存する。写真とメディアで、同じ「場所」の検索対象の列が違い (写真は virtual_path を含み、メディアは含まない)、並び順も違う。
-- 影響: レンズや評価で絞る機能を足すとき、写真の SQL と変換 3 か所を直しても、チャットの media_search とメディアの検索には効かない。今でも「京都」で写真の検索とチャットのメディアの検索を引くと、違う集合が返る。
-- 過去の決定: なし。
-
 ### AR-69 場所の名前 (place_label) の置き場が 3 か所あり、どちらを優先するかの規則が 4 通りある
 
 - 分類: 破綻・複数経路 / 重さ: 高 / 確度: コードは確認済み。書き合いの順で実害が出るのは推測

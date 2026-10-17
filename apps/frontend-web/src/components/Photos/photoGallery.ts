@@ -53,13 +53,17 @@ export const buildPhotoSearchPayload = (
   if (offset > 0) payload.offset = offset;
   if (!filters) return payload;
   if (filters.query.trim()) payload.query = filters.query.trim();
-  if (filters.camera.trim()) payload.camera = filters.camera.trim();
+  // The filter is the server's MediaFilter: each kind is one list.
+  if (filters.camera.trim()) payload.cameras = [filters.camera.trim()];
   if (filters.gpsBounds) payload.gps_bounds = filters.gpsBounds;
   if (filters.dateFrom) payload.date_from = filters.dateFrom;
   if (filters.dateTo) payload.date_to = filters.dateTo;
+  // Every group must be in the photo, any person of a group will do: "all"
+  // is a group per person, "any" one group of them all.
   if (filters.selectedPersonIds.length > 0) {
-    payload.person_ids = filters.selectedPersonIds;
-    payload.person_match = filters.personMatch;
+    payload.person_groups = filters.personMatch === 'all'
+      ? filters.selectedPersonIds.map((id) => [id])
+      : [filters.selectedPersonIds];
   }
   if (filters.selectedClusterId) payload.cluster_ids = [filters.selectedClusterId];
   // サーバーは SQL で絞るだけでなく、ベクトルの候補もこの種類に絞る。

@@ -275,7 +275,7 @@ describe('buildPhotoSearchPayload', () => {
 
     it('trims the query and the camera', () => {
         expect(buildPhotoSearchPayload({ ...EMPTY, query: '  海  ', camera: ' EOS R6 ' }))
-            .toEqual({ limit: PHOTO_PAGE_SIZE, query: '海', camera: 'EOS R6' });
+            .toEqual({ limit: PHOTO_PAGE_SIZE, query: '海', cameras: ['EOS R6'] });
     });
 
     it('carries every filter the search tab can set', () => {
@@ -292,20 +292,24 @@ describe('buildPhotoSearchPayload', () => {
         })).toEqual({
             limit: PHOTO_PAGE_SIZE,
             query: '猫',
-            camera: 'EOS',
+            cameras: ['EOS'],
             date_from: '2026-01-01',
             date_to: '2026-02-01',
             gps_bounds: { min_lat: 1, max_lat: 2, min_lon: 3, max_lon: 4 },
-            person_ids: [7, 9],
-            person_match: 'all',
+            person_groups: [[7], [9]],
             cluster_ids: [3],
             media_type: 'video',
         });
     });
 
-    it('only sends person_match alongside a person', () => {
+    it('sends no people when none is chosen, whatever the match', () => {
         expect(buildPhotoSearchPayload({ ...EMPTY, personMatch: 'all' }))
             .toEqual({ limit: PHOTO_PAGE_SIZE });
+    });
+
+    it('sends any of the chosen people as one group', () => {
+        expect(buildPhotoSearchPayload({ ...EMPTY, selectedPersonIds: [7, 9], personMatch: 'any' }))
+            .toEqual({ limit: PHOTO_PAGE_SIZE, person_groups: [[7, 9]] });
     });
 
     it('pages from the offset the previous response reported', () => {

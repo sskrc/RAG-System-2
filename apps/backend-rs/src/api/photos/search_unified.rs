@@ -82,7 +82,7 @@ async fn shared_page(
     let summaries = shares::share_person_summaries(state, &root, creator).await?;
     let query_text = payload.query.clone().unwrap_or_default();
     let resolved_people = shares::resolve_people_for_share_query(state, &summaries, &query_text);
-    payload.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.dir_prefixes));
+    payload.filter.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.filter.dir_prefixes));
     let (visible_state, visible_root) = (state.clone(), root.clone());
     let visible = move |asset: &PhotoAsset| shares::photo_asset_visible_for_share(&visible_state, &visible_root, asset, creator);
     let has_words = payload.query.as_deref().is_some_and(|query| !query.trim().is_empty());

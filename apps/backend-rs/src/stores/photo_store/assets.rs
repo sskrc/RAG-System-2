@@ -441,11 +441,6 @@ impl PhotoStore {
             append_user_index_filter(&mut sql, &mut params, uid, "");
         }
 
-        if let Some(media_type) = clean_optional(query.media_type) {
-            sql.push_str(" AND media_type = ?");
-            params.push(Box::new(media_type));
-        }
-
         let file_uuids = dedupe_strings(query.file_uuids);
         if !file_uuids.is_empty() {
             sql.push_str(" AND file_uuid IN (");
@@ -473,91 +468,7 @@ impl PhotoStore {
             append_asset_visibility_filter(&mut sql, &mut params, visibility);
         }
 
-        if let Some(date_from) = clean_optional(query.date_from)
-            .as_deref()
-            .and_then(capture_epoch)
-        {
-            sql.push_str(" AND captured_at >= ?");
-            params.push(Box::new(date_from));
-        }
-
-        if let Some(date_to) = clean_optional(query.date_to)
-            .as_deref()
-            .and_then(capture_epoch_upper_bound)
-        {
-            sql.push_str(" AND captured_at <= ?");
-            params.push(Box::new(date_to));
-        }
-
-        let mut cameras = dedupe_strings(query.cameras);
-        if let Some(camera) = clean_optional(query.camera) {
-            cameras.push(camera);
-        }
-        cameras = dedupe_strings(cameras);
-        append_text_match_group(
-            &mut sql,
-            &mut params,
-            &cameras,
-            query.camera_match_all,
-            &["camera_make", "camera_model", "lens_model"],
-        );
-
-        let mut places = dedupe_strings(query.places);
-        if let Some(place) = clean_optional(query.place) {
-            places.push(place);
-        }
-        places = dedupe_strings(places);
-        append_text_match_group_over(
-            &mut sql,
-            &mut params,
-            &places,
-            query.place_match_all,
-            &[
-                MatchColumn::Plain("place_label"),
-                MatchColumn::Plain("full_address"),
-                MatchColumn::Plain("postal_code"),
-                MatchColumn::Path(&query.path_match),
-            ],
-        );
-
-        if let Some(bounds) = query.gps_bounds {
-            sql.push_str(
-                " AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND gps_lat >= ? AND gps_lat <= ?",
-            );
-            params.push(Box::new(bounds.min_lat));
-            params.push(Box::new(bounds.max_lat));
-            if bounds.min_lon <= bounds.max_lon {
-                sql.push_str(" AND gps_lon >= ? AND gps_lon <= ?");
-            } else {
-                // The selected area crosses the antimeridian.
-                sql.push_str(" AND (gps_lon >= ? OR gps_lon <= ?)");
-            }
-            params.push(Box::new(bounds.min_lon));
-            params.push(Box::new(bounds.max_lon));
-        }
-
-        let dir_prefixes = normalize_dir_prefixes(query.dir_prefixes);
-        if !dir_prefixes.is_empty() && !dir_prefixes.iter().any(|prefix| prefix == "/") {
-            sql.push_str(" AND (");
-            for (idx, _) in dir_prefixes.iter().enumerate() {
-                if idx > 0 {
-                    sql.push_str(" OR ");
-                }
-                // Range on the inode_paths primary key ('0' is the character
-                // after '/'), instead of a LIKE that cannot use the index.
-                sql.push_str(
-                    "EXISTS (SELECT 1 FROM inode_paths p WHERE p.ino = photo_asset_view.ino
-                             AND (p.path = ? OR (p.path >= ? || '/' AND p.path < ? || '0')))",
-                );
-            }
-            sql.push(')');
-            for prefix in dir_prefixes {
-                let dir = prefix.trim_end_matches('/').to_string();
-                params.push(Box::new(dir.clone()));
-                params.push(Box::new(dir.clone()));
-                params.push(Box::new(dir));
-            }
-        }
+        append_media_filter(&mut sql, &mut params, query.filter, &query.path_match);
 
         if let Some(q) = clean_optional(query.q) {
             let columns = [
@@ -571,53 +482,6 @@ impl PhotoStore {
                 MatchColumn::Plain("lens_model"),
             ];
             append_text_match_group_over(&mut sql, &mut params, std::slice::from_ref(&q), false, &columns);
-        }
-
-        let mut person_ids = query.person_ids;
-        person_ids.sort_unstable();
-        person_ids.dedup();
-        if !person_ids.is_empty() {
-            // A photo can contain several faces for one person. Count distinct
-            // people so "all" means every requested person is in the same asset.
-            sql.push_str(" AND id IN (SELECT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id WHERE f.counted AND pc.person_id IN (");
-            append_placeholders(&mut sql, person_ids.len());
-            sql.push_str(") GROUP BY f.asset_id");
-            if query.person_match_all {
-                sql.push_str(" HAVING COUNT(DISTINCT pc.person_id) = ?");
-            }
-            sql.push(')');
-            for person_id in &person_ids {
-                params.push(Box::new(*person_id));
-            }
-            if query.person_match_all {
-                params.push(Box::new(person_ids.len() as i64));
-            }
-        }
-
-        // Each group represents one requested person name. A group can contain
-        // several IDs when a partial name or alias is ambiguous; matching every
-        // group means "佐藤 AND 鈴木" without requiring every person named 佐藤.
-        for mut person_id_group in query.person_id_groups {
-            person_id_group.sort_unstable();
-            person_id_group.dedup();
-            if person_id_group.is_empty() {
-                continue;
-            }
-            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id WHERE f.counted AND pc.person_id IN (");
-            append_placeholders(&mut sql, person_id_group.len());
-            sql.push_str("))");
-            for person_id in person_id_group {
-                params.push(Box::new(person_id));
-            }
-        }
-
-        if !query.cluster_ids.is_empty() {
-            sql.push_str(" AND id IN (SELECT DISTINCT asset_id FROM photo_asset_faces WHERE counted AND effective_cluster_id IN (");
-            append_placeholders(&mut sql, query.cluster_ids.len());
-            sql.push_str("))");
-            for cluster_id in query.cluster_ids {
-                params.push(Box::new(cluster_id));
-            }
         }
 
         // Sort by the effective capture time: captured_at when present and
@@ -1147,4 +1011,103 @@ pub(super) fn map_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoAsset>
         derivative_updated_at: row.get(34)?,
         source_version: row.get(35)?,
     })
+}
+
+/// [`MediaFilter`] as SQL over `photo_asset_view`: the one place a filter is
+/// turned into a condition (architecture-review-photo-filter-2026-10-18.md).
+/// `path_match` is which path a place word is matched against (a share's
+/// visitor sees the path inside the share only, SE-5).
+pub(super) fn append_media_filter(sql: &mut String, params: &mut Vec<Box<dyn ToSql>>, filter: MediaFilter, path_match: &PathMatch) {
+    if let Some(media_type) = clean_optional(filter.media_type) {
+        sql.push_str(" AND media_type = ?");
+        params.push(Box::new(media_type));
+    }
+    if let Some(date_from) = clean_optional(filter.date_from).as_deref().and_then(capture_epoch) {
+        sql.push_str(" AND captured_at >= ?");
+        params.push(Box::new(date_from));
+    }
+    if let Some(date_to) = clean_optional(filter.date_to).as_deref().and_then(capture_epoch_upper_bound) {
+        sql.push_str(" AND captured_at <= ?");
+        params.push(Box::new(date_to));
+    }
+    append_text_match_group(
+        sql,
+        params,
+        &dedupe_strings(filter.cameras),
+        filter.camera_match == Match::All,
+        &["camera_make", "camera_model", "lens_model"],
+    );
+    append_text_match_group_over(
+        sql,
+        params,
+        &dedupe_strings(filter.places),
+        filter.place_match == Match::All,
+        &[
+            MatchColumn::Plain("place_label"),
+            MatchColumn::Plain("full_address"),
+            MatchColumn::Plain("postal_code"),
+            MatchColumn::Path(path_match),
+        ],
+    );
+    if let Some(bounds) = filter.gps_bounds.map(PhotoGpsBounds::normalized) {
+        sql.push_str(" AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND gps_lat >= ? AND gps_lat <= ?");
+        params.push(Box::new(bounds.min_lat));
+        params.push(Box::new(bounds.max_lat));
+        if bounds.min_lon <= bounds.max_lon {
+            sql.push_str(" AND gps_lon >= ? AND gps_lon <= ?");
+        } else {
+            // The selected area crosses the antimeridian.
+            sql.push_str(" AND (gps_lon >= ? OR gps_lon <= ?)");
+        }
+        params.push(Box::new(bounds.min_lon));
+        params.push(Box::new(bounds.max_lon));
+    }
+    let dir_prefixes = normalize_dir_prefixes(filter.dir_prefixes);
+    if !dir_prefixes.is_empty() && !dir_prefixes.iter().any(|prefix| prefix == "/") {
+        sql.push_str(" AND (");
+        for (idx, _) in dir_prefixes.iter().enumerate() {
+            if idx > 0 {
+                sql.push_str(" OR ");
+            }
+            // Range on the inode_paths primary key ('0' is the character
+            // after '/'), instead of a LIKE that cannot use the index.
+            sql.push_str(
+                "EXISTS (SELECT 1 FROM inode_paths p WHERE p.ino = photo_asset_view.ino
+                         AND (p.path = ? OR (p.path >= ? || '/' AND p.path < ? || '0')))",
+            );
+        }
+        sql.push(')');
+        for prefix in dir_prefixes {
+            let dir = prefix.trim_end_matches('/').to_string();
+            params.push(Box::new(dir.clone()));
+            params.push(Box::new(dir.clone()));
+            params.push(Box::new(dir));
+        }
+    }
+    // Every group is required, any person of a group will do. A photo with
+    // several faces of one person is one photo.
+    for mut group in filter.person_groups {
+        group.sort_unstable();
+        group.dedup();
+        if group.is_empty() {
+            continue;
+        }
+        sql.push_str(" AND id IN (SELECT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id WHERE f.counted AND pc.person_id IN (");
+        append_placeholders(sql, group.len());
+        sql.push_str("))");
+        for person_id in group {
+            params.push(Box::new(person_id));
+        }
+    }
+    let mut cluster_ids = filter.cluster_ids;
+    cluster_ids.sort_unstable();
+    cluster_ids.dedup();
+    if !cluster_ids.is_empty() {
+        sql.push_str(" AND id IN (SELECT asset_id FROM photo_asset_faces WHERE counted AND effective_cluster_id IN (");
+        append_placeholders(sql, cluster_ids.len());
+        sql.push_str("))");
+        for cluster_id in cluster_ids {
+            params.push(Box::new(cluster_id));
+        }
+    }
 }

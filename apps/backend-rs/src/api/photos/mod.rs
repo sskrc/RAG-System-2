@@ -6,10 +6,10 @@ use crate::common::media_types::media_kind_for_name;
 use crate::services::media_metadata::ensure_media_metadata;
 use crate::services::photo_derivatives::*;
 use crate::services::photo_visibility::*;
-use crate::search::photos::{GpsBoundsRequest, SearchPhotosRequest};
+use crate::search::photos::SearchPhotosRequest;
 use crate::stores::photo_store::{
     geocode_cache_key, GroupsToLeave, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
-    PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds,
+    PhotoAssetUpsert, PhotoGeocodeMetadata,
     PhotoPerson, PhotoSimilarityGroup, PhotoStore,
 };
 use axum::{
@@ -197,23 +197,6 @@ pub struct PhotoAlbumItemsRequest {
 #[derive(Debug, Deserialize)]
 pub struct SetPhotoAlbumCoverRequest {
     pub asset_id: Option<i64>,
-}
-impl From<GpsBoundsRequest> for PhotoGpsBounds {
-    fn from(value: GpsBoundsRequest) -> Self {
-        let (min_lat, max_lat) = if value.min_lat <= value.max_lat {
-            (value.min_lat, value.max_lat)
-        } else {
-            (value.max_lat, value.min_lat)
-        };
-        PhotoGpsBounds {
-            min_lat: min_lat.clamp(-90.0, 90.0),
-            max_lat: max_lat.clamp(-90.0, 90.0),
-            // Longitude order is preserved: min > max means the area crosses
-            // the antimeridian.
-            min_lon: value.min_lon.clamp(-180.0, 180.0),
-            max_lon: value.max_lon.clamp(-180.0, 180.0),
-        }
-    }
 }
 #[derive(Debug, Serialize)]
 pub struct PhotoSimilarityItemResponse {

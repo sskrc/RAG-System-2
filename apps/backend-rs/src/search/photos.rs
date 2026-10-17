@@ -16,48 +16,19 @@
 use crate::common::{qdrant, rank_fusion};
 use crate::services::context::AppContext;
 use crate::services::photo_visibility::visible_people;
-use crate::stores::photo_store::{AssetGate, PathMatch, PhotoAsset, PhotoAssetQuery, PhotoGpsBounds, PhotoPerson};
+use crate::stores::photo_store::{AssetGate, MediaFilter, PathMatch, PhotoAsset, PhotoAssetQuery, PhotoPerson};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// A photo search: its words, and the filter bar (`MediaFilter`, the one
+/// filter every list and search takes).
 #[derive(Debug, Deserialize, Default)]
 pub struct SearchPhotosRequest {
     pub query: Option<String>,
-    pub media_type: Option<String>,
-    pub camera: Option<String>,
-    #[serde(default)]
-    pub cameras: Vec<String>,
-    pub camera_match: Option<String>,
-    pub place: Option<String>,
-    #[serde(default)]
-    pub places: Vec<String>,
-    pub place_match: Option<String>,
-    pub gps_bounds: Option<GpsBoundsRequest>,
-    pub date_from: Option<String>,
-    pub date_to: Option<String>,
-    #[serde(default)]
-    pub dir_prefixes: Vec<String>,
-    #[serde(default)]
-    pub person_ids: Vec<i64>,
-    pub person_match: Option<String>,
-    /// One group per requested name, every group required: "佐藤 AND 鈴木"
-    /// where each name may resolve to several people. The chat tool's
-    /// `people_match=all` is expressed only here, so dropping it dropped the
-    /// person filter altogether (PA-20).
-    #[serde(default)]
-    pub person_id_groups: Vec<Vec<i64>>,
-    #[serde(default)]
-    pub cluster_ids: Vec<i64>,
+    #[serde(flatten)]
+    pub filter: MediaFilter,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize)]
-pub struct GpsBoundsRequest {
-    pub min_lat: f64,
-    pub max_lat: f64,
-    pub min_lon: f64,
-    pub max_lon: f64,
 }
 
 /// The people `query` names, among those `uid` can see: a person whose
@@ -87,13 +58,6 @@ pub fn resolve_people_from_query(state: &AppContext, query: &str, uid: u32) -> V
     } else {
         resolved
     }
-}
-
-pub fn is_match_all(value: Option<&str>) -> bool {
-    matches!(
-        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
-        Some("all" | "and")
-    )
 }
 
 /// Why a search gave no page.
@@ -535,7 +499,7 @@ async fn ranked_assets_with_debug(
 ) -> Result<(Vec<RankedAsset>, SearchMeta), SearchError> {
     check_query(payload.query.as_deref())?;
     let query_text = payload.query.clone().unwrap_or_default().trim().to_string();
-    let media_type = normalized_media_type(payload.media_type.as_deref());
+    let media_type = normalized_media_type(payload.filter.media_type.as_deref());
     let depth = CANDIDATES_PER_RETRIEVER;
     let (clip, text, lexical) = tokio::join!(
         clip_candidates(state, scope, &query_text, depth, media_type),
@@ -763,30 +727,13 @@ fn clip_filter(
 }
 
 fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAssetQuery {
-    let mut person_ids = payload.person_ids.clone();
-    person_ids.sort_unstable();
-    person_ids.dedup();
     PhotoAssetQuery {
-        media_type: payload.media_type.clone(),
+        filter: payload.filter.clone(),
         // The free text is answered by the retrievers, not by a `LIKE` over
         // the name: requiring both would make a caption-only match disappear.
         q: None,
         file_uuids: Vec::new(),
         inos: Vec::new(),
-        camera: payload.camera.clone(),
-        cameras: payload.cameras.clone(),
-        camera_match_all: is_match_all(payload.camera_match.as_deref()),
-        place: payload.place.clone(),
-        places: payload.places.clone(),
-        place_match_all: is_match_all(payload.place_match.as_deref()),
-        gps_bounds: payload.gps_bounds.map(PhotoGpsBounds::from),
-        date_from: payload.date_from.clone(),
-        date_to: payload.date_to.clone(),
-        dir_prefixes: payload.dir_prefixes.clone(),
-        person_ids,
-        person_match_all: is_match_all(payload.person_match.as_deref()),
-        person_id_groups: payload.person_id_groups.clone(),
-        cluster_ids: payload.cluster_ids.clone(),
         scope: scope.gate.as_ref().map(|gate| gate.scope.clone()).unwrap_or_default(),
         path_match: scope.path_match.clone(),
         index_uid: Some(scope.index_uid),
@@ -1197,7 +1144,7 @@ mod tests {
             };
             let payload = SearchPhotosRequest {
                 query: Some("東京タワー".to_string()),
-                media_type: Some("video".to_string()),
+                filter: MediaFilter { media_type: Some("video".to_string()), ..Default::default() },
                 ..Default::default()
             };
             let [clip, text, lexical] = lexical_only(&state, "東京タワー");
@@ -1232,7 +1179,7 @@ mod tests {
             };
             let mut payload = SearchPhotosRequest {
                 query: Some("東京".to_string()),
-                person_id_groups: vec![vec![alice.id], vec![bob.id]],
+                filter: MediaFilter { person_groups: vec![vec![alice.id], vec![bob.id]], ..Default::default() },
                 ..Default::default()
             };
             let [clip, text, lexical] = lexical_only(&state, "東京");

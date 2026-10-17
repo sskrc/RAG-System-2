@@ -349,9 +349,50 @@ impl PathMatch {
     }
 }
 
+/// Whether a filter's values must all match (`all`) or one is enough (`any`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Match {
+    #[default]
+    #[serde(alias = "or")]
+    Any,
+    #[serde(alias = "and")]
+    All,
+}
+
+/// What a photo list or search narrows to: the filter bar, a person's or a
+/// place's page, a share's gallery and the chat's photo_search all send it,
+/// and one SQL (`append_media_filter`) answers it
+/// (architecture-review-photo-filter-2026-10-18.md). Each filter is one field:
+/// a camera and a place were a singular field beside a plural one, and a
+/// person three (`person_ids`, `person_match`, `person_id_groups`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MediaFilter {
+    pub media_type: Option<String>,
+    /// Words of the camera make, model or lens.
+    pub cameras: Vec<String>,
+    pub camera_match: Match,
+    /// Words of the place name, address, postal code or path.
+    pub places: Vec<String>,
+    pub place_match: Match,
+    pub gps_bounds: Option<PhotoGpsBounds>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub dir_prefixes: Vec<String>,
+    /// The people in the photo: every group is required, and any one person
+    /// of a group will do (a name may resolve to several people). "A or B" is
+    /// one group `[A, B]`; "A and B" two, `[A]` and `[B]`.
+    pub person_groups: Vec<Vec<i64>>,
+    /// Face clusters: any of them.
+    pub cluster_ids: Vec<i64>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PhotoAssetQuery {
-    pub media_type: Option<String>,
+    pub filter: MediaFilter,
+    /// Words of the name, path, place or camera (the store's own listing;
+    /// a search answers its words with the retrievers instead).
     pub q: Option<String>,
     pub file_uuids: Vec<String>,
     /// Restrict to these assets, in addition to every other filter. The
@@ -359,20 +400,6 @@ pub struct PhotoAssetQuery {
     /// set; the caller keeps its own ordering, since SQL returns rows in the
     /// view's order and not the fusion's.
     pub inos: Vec<i64>,
-    pub camera: Option<String>,
-    pub cameras: Vec<String>,
-    pub camera_match_all: bool,
-    pub place: Option<String>,
-    pub places: Vec<String>,
-    pub place_match_all: bool,
-    pub gps_bounds: Option<PhotoGpsBounds>,
-    pub date_from: Option<String>,
-    pub date_to: Option<String>,
-    pub dir_prefixes: Vec<String>,
-    pub person_ids: Vec<i64>,
-    pub person_match_all: bool,
-    pub person_id_groups: Vec<Vec<i64>>,
-    pub cluster_ids: Vec<i64>,
     /// A share's subtree or album (`CatalogScope::Album` was `album_id` and
     /// `album_owner_uid`).
     pub scope: CatalogScope,
@@ -407,12 +434,26 @@ pub struct FrameEmbedding {
     pub embedding: Vec<f32>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize)]
 pub struct PhotoGpsBounds {
     pub min_lat: f64,
     pub max_lat: f64,
     pub min_lon: f64,
     pub max_lon: f64,
+}
+
+impl PhotoGpsBounds {
+    /// The latitudes in order and every value in range. Longitude order is
+    /// kept: min > max is an area that crosses the antimeridian.
+    pub fn normalized(self) -> Self {
+        let (min_lat, max_lat) = if self.min_lat <= self.max_lat { (self.min_lat, self.max_lat) } else { (self.max_lat, self.min_lat) };
+        Self {
+            min_lat: min_lat.clamp(-90.0, 90.0),
+            max_lat: max_lat.clamp(-90.0, 90.0),
+            min_lon: self.min_lon.clamp(-180.0, 180.0),
+            max_lon: self.max_lon.clamp(-180.0, 180.0),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1223,7 +1264,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(inos(PhotoAssetQuery { q: Some("IMG_0001".to_string()), ..Default::default() }), vec![81]);
-        assert_eq!(inos(PhotoAssetQuery { cameras: vec!["X_T".to_string()], ..Default::default() }), vec![81]);
+        assert_eq!(inos(PhotoAssetQuery { filter: MediaFilter { cameras: vec!["X_T".to_string()], ..Default::default() }, ..Default::default() }), vec![81]);
         assert!(inos(PhotoAssetQuery { q: Some("0%".to_string()), ..Default::default() }).is_empty());
         let named = fx.store.create_person("a_b".to_string(), Vec::new(), Vec::new()).unwrap();
         let other = fx.store.create_person("axb".to_string(), Vec::new(), Vec::new()).unwrap();
@@ -1256,7 +1297,7 @@ mod tests {
             .store
             .list_assets(PhotoAssetQuery {
                 inos: vec![71, 72],
-                cameras: vec!["EOS".to_string()],
+                filter: MediaFilter { cameras: vec!["EOS".to_string()], ..Default::default() },
                 limit: 10,
                 ..Default::default()
             })
@@ -1342,7 +1383,7 @@ mod tests {
         let under = fx
             .store
             .list_assets(PhotoAssetQuery {
-                dir_prefixes: vec!["/trips/2027".to_string()],
+                filter: MediaFilter { dir_prefixes: vec!["/trips/2027".to_string()], ..Default::default() },
                 limit: 20,
                 ..Default::default()
             })
@@ -1455,7 +1496,7 @@ mod tests {
 
         let any = store
             .list_assets(PhotoAssetQuery {
-                person_ids: vec![alice, bob],
+                filter: MediaFilter { person_groups: vec![vec![alice, bob]], ..Default::default() },
                 limit: 20,
                 ..Default::default()
             })
@@ -1464,8 +1505,7 @@ mod tests {
 
         let all = store
             .list_assets(PhotoAssetQuery {
-                person_ids: vec![alice, bob],
-                person_match_all: true,
+                filter: MediaFilter { person_groups: vec![vec![alice], vec![bob]], ..Default::default() },
                 limit: 20,
                 ..Default::default()
             })
@@ -1475,7 +1515,7 @@ mod tests {
 
         let grouped_all = store
             .list_assets(PhotoAssetQuery {
-                person_id_groups: vec![vec![alice], vec![bob]],
+                filter: MediaFilter { person_groups: vec![vec![alice], vec![bob]], ..Default::default() },
                 limit: 20,
                 ..Default::default()
             })
@@ -1512,10 +1552,13 @@ mod tests {
 
         let place_or_camera_or = store
             .list_assets(PhotoAssetQuery {
-                cameras: vec!["nubia Z80 Ultra".into(), "iPhone 16 Pro".into()],
-                places: vec!["千葉県".into(), "神奈川県".into()],
-                date_from: Some("2026-01-01".into()),
-                date_to: Some("2026-12-31".into()),
+                filter: MediaFilter {
+                    cameras: vec!["nubia Z80 Ultra".into(), "iPhone 16 Pro".into()],
+                    places: vec!["千葉県".into(), "神奈川県".into()],
+                    date_from: Some("2026-01-01".into()),
+                    date_to: Some("2026-12-31".into()),
+                    ..Default::default()
+                },
                 limit: 20,
                 ..Default::default()
             })
@@ -1530,9 +1573,12 @@ mod tests {
 
         let camera_terms_all = store
             .list_assets(PhotoAssetQuery {
-                cameras: vec!["nubia".into(), "Z80".into()],
-                camera_match_all: true,
-                places: vec!["千葉".into()],
+                filter: MediaFilter {
+                    cameras: vec!["nubia".into(), "Z80".into()],
+                    camera_match: Match::All,
+                    places: vec!["千葉".into()],
+                    ..Default::default()
+                },
                 limit: 20,
                 ..Default::default()
             })
@@ -1543,7 +1589,7 @@ mod tests {
         let rag_candidates_intersect_metadata = store
             .list_assets(PhotoAssetQuery {
                 file_uuids: vec!["chiba".into(), "tokyo".into()],
-                places: vec!["千葉県".into()],
+                filter: MediaFilter { places: vec!["千葉県".into()], ..Default::default() },
                 limit: 20,
                 ..Default::default()
             })

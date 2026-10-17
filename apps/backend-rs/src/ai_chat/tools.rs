@@ -988,6 +988,14 @@ struct PhotoMediaFilters {
     limit: usize,
 }
 
+fn match_of(all: bool) -> crate::stores::photo_store::Match {
+    if all {
+        crate::stores::photo_store::Match::All
+    } else {
+        crate::stores::photo_store::Match::Any
+    }
+}
+
 impl PhotoMediaFilters {
     fn from_args(args: &Value) -> Self {
         let (mut query_terms, inferred_query_match_all) =
@@ -1312,8 +1320,9 @@ fn media_detail_suffix(
 #[derive(Debug, Default)]
 struct ResolvedPhotoPeople {
     people: Vec<Value>,
-    person_ids: Vec<i64>,
-    person_id_groups: Vec<Vec<i64>>,
+    /// `MediaFilter::person_groups`: one group per name with `all`, else one
+    /// group of every match.
+    person_groups: Vec<Vec<i64>>,
     unresolved_terms: Vec<String>,
 }
 
@@ -1333,6 +1342,7 @@ fn resolve_photo_people(
     );
     let mut resolved = ResolvedPhotoPeople::default();
     let mut seen_people = HashSet::new();
+    let mut any_of: Vec<i64> = Vec::new();
 
     for requested_name in requested {
         let needle = normalize_whitespace(requested_name).to_lowercase();
@@ -1367,9 +1377,10 @@ fn resolve_photo_people(
         group.sort_unstable();
         group.dedup();
         if match_all {
-            resolved.person_id_groups.push(group.clone());
+            resolved.person_groups.push(group);
+        } else {
+            any_of.extend(group);
         }
-        resolved.person_ids.extend(group);
         for person in matches {
             if seen_people.insert(person.id) {
                 resolved.people.push(build_person_value(person));
@@ -1377,12 +1388,11 @@ fn resolve_photo_people(
         }
     }
 
-    resolved.person_ids.sort_unstable();
-    resolved.person_ids.dedup();
-    if match_all {
-        // Group filters implement AND between requested names. Supplying the
-        // flat union as well would incorrectly require every partial match.
-        resolved.person_ids.clear();
+    // `any`: one group, so any of the matches will do.
+    any_of.sort_unstable();
+    any_of.dedup();
+    if !any_of.is_empty() {
+        resolved.person_groups.push(any_of);
     }
     Ok(resolved)
 }
@@ -1448,23 +1458,18 @@ async fn unified_photo_records(
     let scope = SearchScope::owner(state, uid);
     let build = |query: Option<String>| SearchPhotosRequest {
         query,
-        media_type: filters.media_type.clone(),
-        camera: None,
-        cameras: filters.cameras.clone(),
-        camera_match: Some(if filters.camera_match_all { "all" } else { "any" }.to_string()),
-        place: None,
-        places: filters.places.clone(),
-        place_match: Some(if filters.place_match_all { "all" } else { "any" }.to_string()),
-        gps_bounds: None,
-        date_from: filters.date_from.clone(),
-        date_to: filters.date_to.clone(),
-        dir_prefixes: filters.dir_prefixes.clone(),
-        person_ids: resolved.person_ids.clone(),
-        person_match: None,
-        // `people_match=all` lives only here: `person_ids` is empty then
-        // (PA-20).
-        person_id_groups: resolved.person_id_groups.clone(),
-        cluster_ids: Vec::new(),
+        filter: crate::stores::photo_store::MediaFilter {
+            media_type: filters.media_type.clone(),
+            cameras: filters.cameras.clone(),
+            camera_match: match_of(filters.camera_match_all),
+            places: filters.places.clone(),
+            place_match: match_of(filters.place_match_all),
+            date_from: filters.date_from.clone(),
+            date_to: filters.date_to.clone(),
+            dir_prefixes: filters.dir_prefixes.clone(),
+            person_groups: resolved.person_groups.clone(),
+            ..Default::default()
+        },
         limit: Some(filters.limit_i64()),
         offset: Some(0),
     };
@@ -1545,7 +1550,7 @@ pub(super) async fn photo_search_impl(
 
     let resolved = resolve_photo_people(state, uid, &filters.people, filters.people_match_all)?;
     let people_cannot_match = !filters.people.is_empty()
-        && (resolved.person_ids.is_empty() && resolved.person_id_groups.is_empty()
+        && (resolved.person_groups.is_empty()
             || filters.people_match_all && !resolved.unresolved_terms.is_empty());
     if people_cannot_match {
         return Ok(empty_photo_search_result(
@@ -2032,9 +2037,9 @@ mod tests {
             .unwrap();
 
         let resolved = resolve_photo_people(&state, 1000, &["田".to_string()], false).unwrap();
-        assert_eq!(resolved.person_ids, vec![taro.id]);
+        assert_eq!(resolved.person_groups, vec![vec![taro.id]]);
         let resolved = resolve_photo_people(&state, 1000, &["田中花子".to_string()], false).unwrap();
-        assert!(resolved.person_ids.is_empty());
+        assert!(resolved.person_groups.is_empty());
         assert_eq!(resolved.unresolved_terms, vec!["田中花子".to_string()]);
     }
 
