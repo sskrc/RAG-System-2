@@ -731,7 +731,7 @@ impl WhisperTurn {
 
 async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
     let Ok(response) = state
-        .ai_client
+        .clients.ai
         .get(format!("{}/api/ai/status", whisper.url.trim_end_matches('/')))
         .timeout(Duration::from_secs(5))
         .send()
@@ -788,8 +788,7 @@ async fn run_whisper(
     let turn = WhisperTurn::take(state, &whisper.group, progress, Duration::from_secs(120)).await?;
     progress.say("GPU を空けています");
     crate::common::gpu_group::unload_group_endpoints(
-        &state.ai_client,
-        &None,
+        &state.clients.ai,
         &endpoints,
         &whisper.group,
         &["whisper"],
@@ -805,8 +804,7 @@ async fn run_whisper(
         .unwrap_or_default();
     progress.say(&format!("文字起こし中{length}"));
     let request = transcribe_via_whisper_service(
-        &state.ai_client,
-        &None,
+        &state.clients.ai,
         &whisper.url,
         scratch.path(),
         "audio.flac",
@@ -823,7 +821,7 @@ async fn run_whisper(
             )),
         }
     };
-    crate::common::gpu_group::unload_service(&state.ai_client, &None, &whisper.url).await;
+    crate::common::gpu_group::unload_service(&state.clients.ai, &whisper.url).await;
     drop(turn);
     tracing::info!(
         target = %source.target,
@@ -1243,7 +1241,7 @@ async fn moments_matching_query(
         .embedding_model_for(ino)
         .map_err(|error| error.to_string())?;
     let (model, vectors) =
-        crate::services::clip::encode_texts(&state.config_store, &state.ai_client, &[query.to_string()]).await?;
+        crate::services::clip::encode_texts(&state.config_store, &state.clients.ai, &[query.to_string()]).await?;
     if stored_model.as_deref().is_some_and(|stored| stored != model) {
         return Err(format!(
             "この動画の索引は別のモデル ({}) で作られているため query で照合できません。{fallback}",

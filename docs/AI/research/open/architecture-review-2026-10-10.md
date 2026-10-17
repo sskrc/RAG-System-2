@@ -206,18 +206,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 値がいつ新しくなるかが、書き込んだ経路で決まる。読み取りの要求が書き込みを起こす。タグのキーを足すと 2 か所を直す必要があり、サイドバーと情報シートで違う値が出うる。
 - 過去の決定: media-job-queue-2026-09-16.md「派生物はパイプラインだけで作る」。rich metadata はその対象から外れたまま。負荷の面は SD-8。
 
-### AR-34 HTTP クライアントの作り方と内部トークンの付け方が、呼ぶ側ごとに違う
-
-- 分類: 複数経路・破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 本番のクライアントを作る所が 15 か所 (builder 11、`Client::new` 4)。static のクライアントが 4 つ (`auth.rs:29`、`places.rs:59`、`embedding_native.rs:195`、`openai_compat.rs:89`) と `ApiState.ai_client` の 2 系統。リダイレクトを止めているのは `ai_client_builder` と `auth.rs:34` だけ。
-  - `common/http.rs:1-8` は「既定のヘッダに載せるので、呼ぶ側での配線は要らない」と書く。それでも `X-Internal-Token` を要求ごとに手で付ける所が 22 あり、多くは既定のヘッダを持つクライアントに二重に付けている。
-    - 内訳: startup_benchmarks.rs 8、photo_index_worker.rs 6、status_payload.rs:169、service_health.rs:124、gpu_group.rs:84、photo_embedding.rs:73、transcription.rs:180、media_jobs.rs:499、rag_index_worker の backend.rs:146 と mod.rs:538
-  - `gpu_group::unload_service` などは token を引数で受け取り、チャットは `&None` を渡す (`ai_chat/media.rs:777-813`)。
-  - 定数 `INTERNAL_TOKEN_HEADER` (`common/http.rs:13`) は使われず、ヘッダの名前は 25 か所の文字列リテラル。
-- 影響: 宛先の種類 (AI サービス・自分のバックエンド・第三者) とクライアントの対応が無く、トークン・リダイレクト・タイムアウトを呼ぶ側が毎回決めている。
-- 過去の決定: `common/http.rs:1-8`。セキュリティの面は SD-45・SD-72 で、根はここ。
-
 ### AR-35 画面と返答の言語を、バックエンドが場所ごとにばらばらに持っている
 
 - 分類: 拡張性・一時しのぎ / 重さ: 低 / 確度: 確認済み

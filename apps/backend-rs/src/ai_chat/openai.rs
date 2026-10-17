@@ -38,9 +38,9 @@ pub(super) struct ServerProps {
 /// `/props`; anything else goes by the model name. Cached like the Ollama
 /// `/api/show` lookup, because the chat loop asks on every agent step
 /// (efficiency-fixes-2026-09-19.md 段 6).
-pub(super) async fn openai_model_supports_images(props: &ServerProps, cfg: &OpenAiConfig, model: &str) -> bool {
+pub(super) async fn openai_model_supports_images(state: &ChatContext, cfg: &OpenAiConfig, model: &str) -> bool {
     const TTL: Duration = Duration::from_secs(60);
-    let cache = &props.vision;
+    let cache = &state.chat.server_props.vision;
     let key = (cfg.endpoint.base_url.clone(), model.trim().to_string());
     if let Ok(cache) = cache.lock() {
         if let Some((at, supports)) = cache.get(&key) {
@@ -49,7 +49,7 @@ pub(super) async fn openai_model_supports_images(props: &ServerProps, cfg: &Open
             }
         }
     }
-    let props = oai::llama_server_props(oai::client(), &cfg.endpoint, Duration::from_secs(5)).await;
+    let props = oai::llama_server_props(&state.clients.external, &cfg.endpoint, Duration::from_secs(5)).await;
     let supports = match props.as_ref().and_then(oai::props_supports_vision) {
         Some(from_server) => from_server,
         None => model_name_suggests_vision(model),
@@ -68,6 +68,7 @@ fn unconfigured_endpoint_error() -> String {
 }
 
 pub(super) async fn openai_analyze_image(
+    state: &ChatContext,
     cfg: &OpenAiConfig,
     model: &str,
     bytes: &[u8],
@@ -82,7 +83,7 @@ pub(super) async fn openai_analyze_image(
         return Err("openai-compatible image model is empty".to_string());
     }
     oai::caption_image(
-        oai::client(),
+        &state.clients.external,
         &cfg.endpoint,
         model,
         cfg.temperature,
@@ -100,15 +101,15 @@ pub(super) async fn openai_analyze_image(
 /// guess from the model name -- a wrong denominator draws a wrong gauge,
 /// which is worse than drawing none (chat-context-gauge-2026-09-22.md).
 /// Cached like the vision probe, because the loop asks on every step.
-pub(super) async fn openai_context_length(props: &ServerProps, cfg: &OpenAiConfig) -> Option<u64> {
-    server_context_length(props, cfg).await.or(cfg.context_length)
+pub(super) async fn openai_context_length(state: &ChatContext, cfg: &OpenAiConfig) -> Option<u64> {
+    server_context_length(state, cfg).await.or(cfg.context_length)
 }
 
 /// What llama-server says its window is (`/props`). A hosted API has no such
 /// route and answers `None`; the row's own `context_length` covers those.
-async fn server_context_length(props: &ServerProps, cfg: &OpenAiConfig) -> Option<u64> {
+async fn server_context_length(state: &ChatContext, cfg: &OpenAiConfig) -> Option<u64> {
     const TTL: Duration = Duration::from_secs(60);
-    let cache = &props.context;
+    let cache = &state.chat.server_props.context;
     let key = cfg.endpoint.base_url.clone();
     if let Ok(cache) = cache.lock() {
         if let Some((at, length)) = cache.get(&key) {
@@ -117,7 +118,7 @@ async fn server_context_length(props: &ServerProps, cfg: &OpenAiConfig) -> Optio
             }
         }
     }
-    let length = oai::llama_server_props(oai::client(), &cfg.endpoint, Duration::from_secs(5))
+    let length = oai::llama_server_props(&state.clients.external, &cfg.endpoint, Duration::from_secs(5))
         .await
         .as_ref()
         .and_then(oai::props_context_length);
@@ -162,7 +163,7 @@ fn assistant_reply_from(reply: oai::ChatReply, context_length: Option<u64>) -> A
 /// One `POST /chat/completions`, streaming the deltas out as the same
 /// `draft_token` / `thinking` events the Ollama path emits.
 pub(super) async fn openai_chat_once(
-    props: &ServerProps,
+    state: &ChatContext,
     cfg: &OpenAiConfig,
     messages: Vec<Value>,
     tools: Option<Vec<Value>>,
@@ -187,10 +188,10 @@ pub(super) async fn openai_chat_once(
         max_tokens: None,
         stream,
     });
-    let context_length = openai_context_length(props, cfg).await;
+    let context_length = openai_context_length(state, cfg).await;
     if !stream {
         let reply = oai::chat_completion(
-            oai::client(),
+            &state.clients.external,
             &cfg.endpoint,
             &body,
             crate::common::http::INFERENCE_REQUEST_TIMEOUT,
@@ -200,7 +201,7 @@ pub(super) async fn openai_chat_once(
     }
 
     let response = oai::request(
-        oai::client(),
+        &state.clients.external,
         reqwest::Method::POST,
         &cfg.endpoint,
         "chat/completions",
@@ -363,7 +364,7 @@ mod tests {
         };
         let started = std::time::Instant::now();
         let reply = run_turn_stoppable(stop, async {
-            openai_chat_once(&ServerProps::default(), &cfg, vec![], None, "m", true, Some(&tx), None, Some(1)).await
+            openai_chat_once(&crate::api::test_support::test_chat(), &cfg, vec![], None, "m", true, Some(&tx), None, Some(1)).await
         })
         .await
         .expect("a stopped reply is still a reply");
@@ -391,7 +392,7 @@ mod tests {
         // A streamed line with no newline.
         let base = test_server::endless_body_server(200, "text/event-stream", "x").await;
         let started = std::time::Instant::now();
-        let error = openai_chat_once(&ServerProps::default(), &config_at(base), vec![], None, "m", true, None, None, None)
+        let error = openai_chat_once(&crate::api::test_support::test_chat(), &config_at(base), vec![], None, "m", true, None, None, None)
             .await
             .unwrap_err();
         assert!(error.contains("longer than"), "{error}");
@@ -403,21 +404,21 @@ mod tests {
             "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n",
         )
         .await;
-        let error = openai_chat_once(&ServerProps::default(), &config_at(base), vec![], None, "m", true, None, None, None)
+        let error = openai_chat_once(&crate::api::test_support::test_chat(), &config_at(base), vec![], None, "m", true, None, None, None)
             .await
             .unwrap_err();
         assert!(error.contains("longer than"), "{error}");
 
         // A non-stream body.
         let base = test_server::endless_body_server(200, "application/json", " ").await;
-        let error = openai_chat_once(&ServerProps::default(), &config_at(base), vec![], None, "m", false, None, None, None)
+        let error = openai_chat_once(&crate::api::test_support::test_chat(), &config_at(base), vec![], None, "m", false, None, None, None)
             .await
             .unwrap_err();
         assert!(error.contains("larger than"), "{error}");
 
         // The body of a failed answer is read only for its message.
         let base = test_server::endless_body_server(500, "text/plain", "e").await;
-        let error = openai_chat_once(&ServerProps::default(), &config_at(base), vec![], None, "m", true, None, None, None)
+        let error = openai_chat_once(&crate::api::test_support::test_chat(), &config_at(base), vec![], None, "m", true, None, None, None)
             .await
             .unwrap_err();
         assert!(error.contains("HTTP 500"), "{error}");

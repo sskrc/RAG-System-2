@@ -272,7 +272,7 @@ pub async fn search_units(
     // punctuation, which bge-m3 barely sees, so Qdrant is asked once per
     // materially distinct vector; every variant still takes part in the
     // lexical scoring below.
-    let embeddings = match embed_queries(&search_variants).await {
+    let embeddings = match embed_queries(&state.clients.support, &search_variants).await {
         Ok(vectors) => vectors,
         Err(error) => {
             variant_errors.push(json!({
@@ -789,7 +789,7 @@ pub async fn search_units_boolean(
 }
 
 /// Embeds all query variants in one request (embed_texts is batch-capable).
-async fn embed_queries(texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
+async fn embed_queries(client: &reqwest::Client, texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
     let inputs = texts
         .iter()
         .map(|text| {
@@ -802,6 +802,7 @@ async fn embed_queries(texts: &[String]) -> Result<Vec<Vec<f64>>, String> {
         .collect::<Vec<_>>();
     let selections = native_binaries::resolve_llama_embedding_candidates();
     let embeddings = crate::common::embedding_native::embed_texts(
+        client,
         &selections,
         &crate::common::embedding_native::EmbeddingSettings::from_env(),
         &inputs,
@@ -895,7 +896,7 @@ async fn qdrant_query_points(
     payload_fields: Option<&[&str]>,
 ) -> Result<Vec<Value>, String> {
     crate::common::qdrant::query_points(
-        &state.support_client,
+        &state.clients.support,
         &crate::common::qdrant::collection_name(),
         json!(vector),
         limit,

@@ -16,7 +16,6 @@ use crate::common::config::AiEndpoint;
 use reqwest::StatusCode;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Where a request goes: the SDK `base_url` convention (version segment
@@ -79,31 +78,6 @@ impl Endpoint {
             || host.ends_with(".local")
             || host.ends_with(".lan"))
     }
-}
-
-/// Dedicated client with **no** default headers. The shared AI client carries
-/// `X-Internal-Token`, and that credential must never reach a third party
-/// (openai-compatible-chat-provider-2026-09-19.md §5). Callers add per-request
-/// timeouts: generation can legitimately take minutes.
-///
-/// Redirects are not followed (security-review-fixes-2026-10-10.md SD-72, as SR-67
-/// did for the AI client). The row's server is another node or a provider;
-/// were it taken over, a 3xx would turn the backend's request, chat body
-/// included for a 307/308, at whatever the main node has on its loopback.
-/// The Authorization key is dropped across hosts, but the services there ask
-/// for none. No OpenAI-compatible API redirects its endpoints; a 3xx is now
-/// an HTTP error like any other.
-pub fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .pool_idle_timeout(Duration::from_secs(60))
-            .tcp_keepalive(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("failed to build the OpenAI-compatible HTTP client")
-    })
 }
 
 /// `GET`/`POST` builder with the bearer key attached when the row has one.
@@ -1383,7 +1357,7 @@ mod tests {
         .await;
         let endpoint = Endpoint { base_url: format!("http://127.0.0.1:{outer}/v1"), api_key: None };
         let error = chat_completion(
-            client(),
+            &crate::common::http::Clients::new(None, None).unwrap().external,
             &endpoint,
             &json!({"model": "m", "messages": []}),
             Duration::from_secs(10),

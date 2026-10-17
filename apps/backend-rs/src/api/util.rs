@@ -63,7 +63,7 @@ pub fn internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState)
         return false;
     };
     headers
-        .get("X-Internal-Token")
+        .get(crate::common::http::INTERNAL_TOKEN_HEADER)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|incoming| {
             crate::common::util::constant_time_eq(incoming.as_bytes(), expected.as_bytes())
@@ -85,7 +85,7 @@ pub fn ai_internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiSta
         return false;
     }
     headers
-        .get("X-Internal-Token")
+        .get(crate::common::http::INTERNAL_TOKEN_HEADER)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|incoming| {
             crate::common::util::constant_time_eq(incoming.as_bytes(), expected.as_bytes())

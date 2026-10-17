@@ -26,6 +26,8 @@ struct SetupState {
     setup_token: String,
     /// Where it was written, for the wizard to name.
     setup_token_file: PathBuf,
+    /// Third parties (Google's code exchange): `Clients::external`.
+    external: reqwest::Client,
 }
 
 /// The header carrying the one-time setup token. Whoever sent the first
@@ -182,6 +184,14 @@ pub async fn start_setup_server(config_dir: PathBuf) -> Option<SetupPayload> {
         file = %setup_token_file.display(),
         "the setup wizard asks for the token in this file (root only)"
     );
+    // No tokens yet: the setup is what writes them.
+    let external = match crate::common::http::Clients::new(None, None) {
+        Ok(clients) => clients.external,
+        Err(error) => {
+            tracing::error!(%error, "could not build the HTTP clients");
+            return None;
+        }
+    };
 
     let state = Arc::new(SetupState {
         payload_tx: Arc::new(tokio::sync::Mutex::new(Some(payload_tx))),
@@ -189,6 +199,7 @@ pub async fn start_setup_server(config_dir: PathBuf) -> Option<SetupPayload> {
         branding_assets,
         setup_token,
         setup_token_file: setup_token_file.clone(),
+        external,
     });
     let app = setup_router(state);
 
@@ -226,7 +237,7 @@ fn setup_router(state: Arc<SetupState>) -> Router {
         }))
     };
     // The sign-ins with Google the wizard starts, for its callback.
-    let google_sign_ins = crate::api::google_oauth::PendingSignIns::default();
+    let google_sign_ins = crate::api::google_oauth::PendingSignIns::new(state.external.clone());
     Router::new()
         .route("/api/setup", post(handle_setup).layer(token_gate.clone()))
         .route("/api/setup/favicon", post(handle_favicon_upload).layer(token_gate.clone()))
@@ -536,6 +547,7 @@ mod tests {
             branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(dir.join("branding"))),
             setup_token,
             setup_token_file,
+            external: crate::common::http::Clients::new(None, None).unwrap().external,
         });
         (state, payload_rx)
     }

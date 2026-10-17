@@ -225,6 +225,7 @@ impl ApiState {
     /// and the registries and caches empty.
     pub fn with_keys(app: Arc<crate::services::context::AppContext>, keys: ApiKeys) -> Self {
         let branding_assets = Arc::new(branding::BrandingAssets::new(app.config_store.branding_dir()));
+        let google_sign_ins = google_oauth::PendingSignIns::new(app.clients.external.clone());
         Self {
             app,
             editor_collab: Arc::new(editor_collab::CollabManager::new()),
@@ -239,7 +240,7 @@ impl ApiState {
             webdav_logins: Arc::new(webdav_login::WebdavLogins::from_env()),
             passdb: Default::default(),
             oidc_discovery: Default::default(),
-            google_sign_ins: Default::default(),
+            google_sign_ins,
             place_names: Default::default(),
             album_sharing: Default::default(),
             disk_usage: Default::default(),

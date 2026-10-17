@@ -158,13 +158,10 @@ pub fn moment_for_query_ms(transcription: &TranscriptionResult, query: &str) -> 
     })
 }
 
-/// Send one media file to the standalone whisper service.
-///
-/// `token` is only for a client that does not already carry the AI-node
-/// token as a default header.
+/// Send one media file to the standalone whisper service, through the AI
+/// client (`Clients::ai`), which carries the AI token.
 pub async fn transcribe_via_whisper_service(
     http: &reqwest::Client,
-    token: &Option<String>,
     service_url: &str,
     media_path: &Path,
     filename: &str,
@@ -176,17 +173,13 @@ pub async fn transcribe_via_whisper_service(
     let part = reqwest::multipart::Part::stream(reqwest::Body::wrap_stream(stream))
         .file_name(filename.to_string());
     let form = reqwest::multipart::Form::new().part("file", part);
-    let mut request = http
+    let response = http
         .post(format!(
             "{}/api/ai/transcribe",
             service_url.trim_end_matches('/')
         ))
         .multipart(form)
-        .timeout(Duration::from_secs(3600));
-    if let Some(token) = token {
-        request = request.header("X-Internal-Token", token);
-    }
-    let response = request
+        .timeout(Duration::from_secs(3600))
         .send()
         .await
         .map_err(|error| format!("whisper service request failed: {error}"))?;
@@ -387,7 +380,7 @@ mod se60_tests {
 
         let server = endless_server::serve().await;
         let result = endless_server::within(transcribe_via_whisper_service(
-            &client, &None, &server.url, &media, "clip.flac",
+            &client, &server.url, &media, "clip.flac",
         ))
         .await;
         assert!(result.unwrap_err().contains("larger than"));
@@ -395,7 +388,7 @@ mod se60_tests {
 
         let server = endless_server::serve_with_status("500 Internal Server Error").await;
         let result = endless_server::within(transcribe_via_whisper_service(
-            &client, &None, &server.url, &media, "clip.flac",
+            &client, &server.url, &media, "clip.flac",
         ))
         .await;
         assert!(result.unwrap_err().starts_with("whisper service failed: HTTP 500"));

@@ -287,7 +287,7 @@ pub(super) async fn caption_row_supports_images(
         crate::common::config::LlmProvider::OpenAi => {
             use crate::common::openai_compat as oai;
             let endpoint = openai_endpoint_for(row);
-            let props = oai::llama_server_props(oai::client(), &endpoint, Duration::from_secs(5)).await;
+            let props = oai::llama_server_props(&client.external, &endpoint, Duration::from_secs(5)).await;
             Ok(props
                 .as_ref()
                 .and_then(oai::props_supports_vision)
@@ -370,7 +370,7 @@ pub(super) async fn analyze_image(
             // the format is read off the payload rather than the file name.
             let mime = oai::guess_image_mime(&image_b64);
             oai::caption_image(
-                oai::client(),
+                &client.external,
                 &openai_endpoint_for(row),
                 model,
                 row.temperature,
@@ -528,14 +528,9 @@ pub(super) async fn caption_image_payload(
 
 /// Evict whatever is resident on every endpoint of `group` (Ollama models
 /// via keep_alive 0, service processes via their unload API).
-pub(super) async fn unload_group_endpoints(
-    http: &reqwest::Client,
-    token: &Option<String>,
-    flags: &RemoteFlags,
-    group: &str,
-) {
+pub(super) async fn unload_group_endpoints(http: &reqwest::Client, flags: &RemoteFlags, group: &str) {
     let endpoints = crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints));
-    crate::common::gpu_group::unload_group_endpoints(http, token, &endpoints, group, &[]).await;
+    crate::common::gpu_group::unload_group_endpoints(http, &endpoints, group, &[]).await;
 }
 
 /// Pause at an item boundary while AI chat holds the priority claim for the
@@ -559,7 +554,7 @@ pub(super) async fn pause_for_interactive_gpu(
         return;
     }
     tracing::info!(group, "index batch pausing: AI chat holds priority");
-    unload_group_endpoints(http, &backend.ai_token, flags, group).await;
+    unload_group_endpoints(http, flags, group).await;
     // Mark this holder as yielded so the chat UI knows the resource is free
     // even though the batch slot is still held for the resume.
     let _ = backend
@@ -574,7 +569,7 @@ pub(super) async fn pause_for_interactive_gpu(
             let _ = backend
                 .set_gpu_yield(group, worker_identity(), false, 0)
                 .await;
-            unload_group_endpoints(http, &backend.ai_token, flags, group).await;
+            unload_group_endpoints(http, flags, group).await;
             tracing::info!(group, "index batch resuming: priority released");
             return;
         }
@@ -721,7 +716,6 @@ pub(super) async fn process_ollama_batch(
         if caption_selection.model.is_some()
             && !service_reachable(
                 ollama_client,
-                &backend.ai_token,
                 caption_service,
                 &caption_base_url,
             )
@@ -847,7 +841,7 @@ mod se62_tests {
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES, ERROR_BODY_MAX_BYTES};
 
     fn client() -> AiServices {
-        AiServices::new(crate::common::http::ai_client_builder(None).build().unwrap())
+        AiServices::new(&crate::common::http::Clients::new(None, None).unwrap())
     }
 
     /// SE-62: `/api/show` (twenty seconds), the pull (half an hour) and the

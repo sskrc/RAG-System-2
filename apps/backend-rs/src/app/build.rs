@@ -141,17 +141,15 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
         Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(metadata.clone(), files.clone()));
 
     let ai_internal_token = crate::common::http::ai_internal_api_token_from_env();
-    // Carries X-Internal-Token by default so every AI call (Ollama included)
-    // passes a remote node's AI gateway unchanged. It is the *AI* token: the
+    // The AI client carries the *AI* token by default so every AI call
+    // (Ollama included) passes a remote node's AI gateway unchanged: the
     // gateway on a remote node only ever knows that one, so sending the full
     // internal token outward would hand it to the box we are trying to
     // contain.
-    let ai_client = crate::common::http::ai_client_builder(ai_internal_token.as_deref())
-        .build()
-        .map_err(|e| format!("failed to build the AI client: {e}"))?;
-    let support_client = crate::common::http::support_client_builder()
-        .build()
-        .map_err(|e| format!("failed to build the HTTP client: {e}"))?;
+    let clients = crate::common::http::Clients::new(
+        ai_internal_token.as_deref(),
+        crate::common::http::internal_api_token_from_env().as_deref(),
+    )?;
 
     let (photo_search_index_tx, photo_search_index_rx) =
         mpsc::channel(crate::services::photo_search_jobs::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY);
@@ -175,8 +173,7 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
         share_uploads,
         admins,
         mount_point: mountpoint.to_string(),
-        ai_client,
-        support_client,
+        clients,
         event_tx,
         audit_level,
         photo_search_index_tx,

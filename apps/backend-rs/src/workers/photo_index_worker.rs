@@ -157,9 +157,11 @@ struct PhotoIndexTaskContext {
 
 #[derive(Clone)]
 struct PhotoIndexAiClient {
+    /// The AI client (`Clients::ai`): it carries the AI token, which Ollama
+    /// group-neighbor unloads and reachability probes need too behind a
+    /// remote AI gateway.
     client: Client,
     base_url: String,
-    internal_token: Option<String>,
     /// 415 を一度でも受けたら以降は base64 JSON で送る。
     /// AI ノードはバックエンドと別に構築されるので、multipart を解さない
     /// 旧ワーカーが相手でも動き続ける必要がある。
@@ -167,19 +169,12 @@ struct PhotoIndexAiClient {
 }
 
 impl PhotoIndexAiClient {
-    fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
-        // Default X-Internal-Token header: Ollama group-neighbor unloads and
-        // reachability probes go through this client too, and a remote AI
-        // gateway rejects them without the token.
-        let client = crate::common::http::ai_client_builder(internal_token.as_deref())
-            .build()
-            .map_err(|error| error.to_string())?;
-        Ok(Self {
+    fn new(base_url: String, client: Client) -> Self {
+        Self {
             client,
             base_url,
-            internal_token,
             multipart_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        })
+        }
     }
 
     /// `/api/ai/photo/analyze` へ 1 往復。既定は multipart で、画像 1 枚あたり
@@ -196,32 +191,21 @@ impl PhotoIndexAiClient {
             "{}/api/ai/photo/analyze",
             self.base_url.trim_end_matches('/')
         );
-        let send_json = || {
-            let mut request = self
-                .client
-                .post(url.clone())
-                .json(&json_body())
-                .timeout(timeout);
-            if let Some(token) = &self.internal_token {
-                request = request.header("X-Internal-Token", token);
-            }
-            request.send()
-        };
+        let send_json = || self.client.post(url.clone()).json(&json_body()).timeout(timeout).send();
         if self
             .multipart_unsupported
             .load(std::sync::atomic::Ordering::Relaxed)
         {
             return send_json().await.map_err(|error| error.to_string());
         }
-        let mut request = self
+        let response = self
             .client
             .post(url.clone())
             .multipart(form())
-            .timeout(timeout);
-        if let Some(token) = &self.internal_token {
-            request = request.header("X-Internal-Token", token);
-        }
-        let response = request.send().await.map_err(|error| error.to_string())?;
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|error| error.to_string())?;
         if response.status() != reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE {
             return Ok(response);
         }
@@ -372,28 +356,20 @@ impl PhotoIndexAiClient {
     /// Whether the service process answers at all (see
     /// [`photo_service_reachable`]).
     async fn reachable(&self) -> bool {
-        photo_service_reachable(&self.client, &self.internal_token, &self.base_url).await
+        photo_service_reachable(&self.client, &self.base_url).await
     }
 
     /// Warm this service's model ahead of a batch.
     async fn load(&self) {
         let url = format!("{}/api/ai/load", self.base_url.trim_end_matches('/'));
-        let mut request = self.client.post(url).timeout(Duration::from_secs(600));
-        if let Some(token) = &self.internal_token {
-            request = request.header("X-Internal-Token", token);
-        }
-        let _ = request.send().await;
+        let _ = self.client.post(url).timeout(Duration::from_secs(600)).send().await;
     }
 
     /// Drop the AI worker's loaded models right away (used when yielding
     /// the GPU to an interactive chat turn).
     async fn unload(&self) {
         let url = format!("{}/api/ai/unload", self.base_url.trim_end_matches('/'));
-        let mut request = self.client.post(url).timeout(Duration::from_secs(60));
-        if let Some(token) = &self.internal_token {
-            request = request.header("X-Internal-Token", token);
-        }
-        let _ = request.send().await;
+        let _ = self.client.post(url).timeout(Duration::from_secs(60)).send().await;
     }
 }
 
@@ -415,10 +391,6 @@ fn photo_video_max_frames() -> usize {
 
 /// Credential for the outbound calls to face / CLIP services. The AI-node
 /// token, not the full internal one: these go *to* the box we are containing.
-fn internal_api_token() -> Option<String> {
-    crate::common::http::ai_internal_api_token_from_env()
-}
-
 fn index_block_reason(
     config: &Config,
     conversion_manager: &crate::services::conversion_jobs::ConversionManager,
@@ -1786,12 +1758,7 @@ async fn pause_photo_for_chat_priority(
 /// Evict every OTHER endpoint sharing the chosen endpoint's group before a
 /// batch starts: a group is one physical resource, so whatever another
 /// service left resident there must go first.
-async fn unload_group_neighbors(
-    http: &Client,
-    endpoints: &[AiEndpoint],
-    chosen: &AiEndpoint,
-    token: &Option<String>,
-) {
+async fn unload_group_neighbors(http: &Client, endpoints: &[AiEndpoint], chosen: &AiEndpoint) {
     for endpoint in endpoints {
         if endpoint.group != chosen.group || endpoint.url == chosen.url {
             continue;
@@ -1841,13 +1808,11 @@ async fn unload_group_neighbors(
                 }
             }
         } else {
-            let mut request = http
+            let _ = http
                 .post(format!("{}/api/ai/unload", endpoint.url))
-                .timeout(Duration::from_secs(60));
-            if let Some(token) = token {
-                request = request.header("X-Internal-Token", token);
-            }
-            let _ = request.send().await;
+                .timeout(Duration::from_secs(60))
+                .send()
+                .await;
         }
     }
 }
@@ -1857,17 +1822,9 @@ const UNREACHABLE_RELEASE_DELAY_SECONDS: u64 = 60;
 
 /// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わず、
 /// トランスポートエラー (接続拒否/タイムアウト等) のみ false。
-async fn photo_service_reachable(
-    http: &reqwest::Client,
-    token: &Option<String>,
-    base_url: &str,
-) -> bool {
+async fn photo_service_reachable(http: &reqwest::Client, base_url: &str) -> bool {
     let url = format!("{}/api/ai/status", base_url.trim_end_matches('/'));
-    let mut request = http.get(url).timeout(Duration::from_secs(5));
-    if let Some(token) = token {
-        request = request.header("X-Internal-Token", token);
-    }
-    request.send().await.is_ok()
+    http.get(url).timeout(Duration::from_secs(5)).send().await.is_ok()
 }
 
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
@@ -2094,16 +2051,10 @@ pub async fn start_photo_index_worker(
     let event_tx = app.event_tx.clone();
     // 最後の砦のフォールバック用クライアント。実処理はタスクごとに選ばれた
     // エンドポイント (face/clip) のクライアントを使う。
-    let ai_client = match PhotoIndexAiClient::new(
+    let ai_client = PhotoIndexAiClient::new(
         crate::common::config::default_service_url("face").unwrap_or_default(),
-        internal_api_token(),
-    ) {
-        Ok(client) => client,
-        Err(error) => {
-            tracing::error!(%error, "photo index worker failed to initialize the AI client");
-            return;
-        }
-    };
+        app.clients.ai.clone(),
+    );
     let queue_name = TaskKind::PhotoIndex.queue();
     let mut last_busy_end: Option<std::time::Instant> = None;
     // Stable across restarts so a new incarnation reclaims its
@@ -2224,12 +2175,7 @@ pub async fn start_photo_index_worker(
             let service_endpoints = {
                 let mut reachable = Vec::new();
                 for endpoint in &service_endpoints {
-                    if photo_service_reachable(
-                        &ai_client.client,
-                        &ai_client.internal_token,
-                        &endpoint.url,
-                    )
-                    .await
+                    if photo_service_reachable(&ai_client.client, &endpoint.url).await
                     {
                         reachable.push(endpoint.clone());
                     }
@@ -2275,17 +2221,10 @@ pub async fn start_photo_index_worker(
                 }
             };
             let slot_group = Some(chosen.group.clone());
-            let task_ai_client = PhotoIndexAiClient::new(chosen.url.clone(), internal_api_token())
-                .unwrap_or_else(|_| ai_client.clone());
+            let task_ai_client = PhotoIndexAiClient::new(chosen.url.clone(), app.clients.ai.clone());
             // Whatever another service left on this resource must go first;
             // then warm our own model.
-            unload_group_neighbors(
-                &task_ai_client.client,
-                &all_endpoints,
-                &chosen,
-                &task_ai_client.internal_token,
-            )
-            .await;
+            unload_group_neighbors(&task_ai_client.client, &all_endpoints, &chosen).await;
             task_ai_client.load().await;
 
             // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
@@ -3056,7 +2995,7 @@ mod photo_service_loss_tests {
     #[tokio::test]
     async fn an_input_that_kills_the_service_is_counted_and_the_rest_are_not() {
         let service = FakeService::start(Duration::from_millis(700)).await;
-        let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
+        let client = PhotoIndexAiClient::new(service.url.clone(), crate::common::http::Clients::new(None, None).unwrap().ai);
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
 
@@ -3119,7 +3058,7 @@ mod photo_service_loss_tests {
         // A service that never comes back within the test.
         let service = FakeService::start(Duration::from_secs(3600)).await;
         *service.down_until.lock().unwrap() = Instant::now() + Duration::from_secs(3600);
-        let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
+        let client = PhotoIndexAiClient::new(service.url.clone(), crate::common::http::Clients::new(None, None).unwrap().ai);
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for name in ["p1", "p2"] {
@@ -3156,7 +3095,7 @@ mod photo_service_loss_tests {
     #[tokio::test]
     async fn a_failed_task_ahead_does_not_hide_the_one_that_killed_the_service() {
         let service = FakeService::start(Duration::from_millis(700)).await;
-        let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
+        let client = PhotoIndexAiClient::new(service.url.clone(), crate::common::http::Clients::new(None, None).unwrap().ai);
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {

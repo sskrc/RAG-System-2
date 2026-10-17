@@ -8,7 +8,7 @@ const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 
 /// `GET /models` on the configured OpenAI-compatible endpoint. A 401 is
 /// reported as such (the key is wrong) rather than as "down".
-async fn probe_openai(cfg: &OpenAiConfig) -> Value {
+async fn probe_openai(client: &reqwest::Client, cfg: &OpenAiConfig) -> Value {
     let base_url = cfg.endpoint.base_url.clone();
     if !cfg.endpoint.is_configured() {
         return json!({
@@ -21,7 +21,7 @@ async fn probe_openai(cfg: &OpenAiConfig) -> Value {
         });
     }
     let started = Instant::now();
-    let response = oai::request(oai::client(), reqwest::Method::GET, &cfg.endpoint, "models")
+    let response = oai::request(client, reqwest::Method::GET, &cfg.endpoint, "models")
         .timeout(Duration::from_secs(2))
         .send()
         .await;
@@ -94,7 +94,7 @@ async fn probe_ollama(state: &ChatContext, base_url: &str) -> Value {
 
     let started = Instant::now();
     let response = state
-        .ai_client
+        .clients.ai
         .get(ollama_url(&base_url, "/api/version"))
         .timeout(Duration::from_secs(2))
         .send()
@@ -166,17 +166,9 @@ async fn probe_ai_worker(state: &ChatContext, base_url: &str) -> Value {
         });
     }
 
-    let mut request = state
-        .ai_client
-        .get(format!("{}/api/ai/status", base_url))
-        .timeout(Duration::from_secs(2));
-    if let Some(token) = state
-        .ai_internal_token
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-    {
-        request = request.header("X-Internal-Token", token);
-    } else {
+    // The AI client carries the token; without one the worker refuses.
+    let request = state.clients.ai.get(format!("{}/api/ai/status", base_url)).timeout(Duration::from_secs(2));
+    if state.ai_internal_token.as_deref().is_none_or(|value| value.trim().is_empty()) {
         return json!({
             "status": "disabled",
             "available": false,
@@ -302,7 +294,7 @@ async fn probe_qdrant(state: &ChatContext, base_url: &str) -> Value {
 
     let started = Instant::now();
     let response = state
-        .support_client
+        .clients.support
         .get(format!("{}/healthz", base_url))
         .timeout(Duration::from_secs(2))
         .send()
@@ -489,7 +481,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
         async move {
             match backend_for(&row) {
                 ChatBackend::Ollama(cfg) => probe_ollama(state, &cfg.base_url).await,
-                ChatBackend::OpenAi(cfg) => probe_openai(&cfg).await,
+                ChatBackend::OpenAi(cfg) => probe_openai(&state.clients.external, &cfg).await,
             }
         }
     };

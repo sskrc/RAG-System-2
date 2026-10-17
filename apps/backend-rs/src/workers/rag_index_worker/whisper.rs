@@ -110,6 +110,9 @@ pub(crate) struct WhisperRuntime {
     /// and each empties its own directory at start: in the index worker's,
     /// the service's WAV went whenever the index worker restarted (PA-330).
     pub(super) work_kind: &'static str,
+    /// The client of the whisper-server children this runtime starts on the
+    /// loopback (the owner's AI client).
+    pub(super) http: reqwest::Client,
 }
 
 // The transcript types and the service client are shared with the AI chat's
@@ -268,7 +271,7 @@ impl WhisperRuntime {
 
     /// `work_kind` is the scratch directory of the calling process — the
     /// one it empties at start.
-    pub(crate) fn from_env(work_kind: &'static str) -> Self {
+    pub(crate) fn from_env(work_kind: &'static str, http: reqwest::Client) -> Self {
         let params = crate::common::whisper_cpp::WhisperCppParams::from_env();
         Self {
             enabled: params.model.is_some(),
@@ -280,6 +283,7 @@ impl WhisperRuntime {
             no_gpu: params.no_gpu,
             backend_state_dir: params.backend_state_dir,
             work_kind,
+            http,
         }
     }
 
@@ -351,7 +355,7 @@ impl WhisperRuntime {
                     continue;
                 }
             };
-            let client = reqwest::Client::new();
+            let client = self.http.clone();
             let base_url = format!("http://127.0.0.1:{port}{route}");
             let mut ready = false;
             for _ in 0..240 {
@@ -912,7 +916,7 @@ pub(super) fn extract_transcription_text(
 /// on the trailing unload).
 pub(super) async fn process_whisper_batch(
     backend: &BackendClient,
-    ollama_client: &reqwest::Client,
+    ollama_client: &AiServices,
     service_url: &str,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
@@ -922,7 +926,6 @@ pub(super) async fn process_whisper_batch(
         if remote_flags.whisper_transcription_enabled
             && !service_reachable(
                 ollama_client,
-                &backend.ai_token,
                 "whisper",
                 service_url,
             )
@@ -1020,7 +1023,6 @@ pub(super) async fn process_whisper_batch(
             Ok(Some(temp_path)) => {
                 let outcome = transcribe_via_whisper_service(
                     ollama_client,
-                    &backend.ai_token,
                     service_url,
                     temp_path.path(),
                     &filename,
@@ -1155,6 +1157,7 @@ mod tests {
             no_gpu: true,
             backend_state_dir: None,
             work_kind: "whisper-test",
+            http: crate::common::http::Clients::new(None, None).unwrap().ai,
         };
         let session = runtime.start_server().await.expect("whisper-server started");
         let url = reqwest::Url::parse(&session.base_url).unwrap();
@@ -1205,9 +1208,9 @@ mod tests {
     /// the index worker's start does not empty.
     #[test]
     fn the_workspace_is_in_the_calling_process_s_own_directory() {
-        let service = WhisperRuntime::from_env("whisper").workspace("rag-whisper-srv");
+        let service = WhisperRuntime::from_env("whisper", crate::common::http::Clients::new(None, None).unwrap().ai).workspace("rag-whisper-srv");
         assert!(service.path().starts_with(crate::common::scratch::work_dir("whisper")));
-        let worker = WhisperRuntime::from_env(WORK_KIND).workspace("rag-whisper");
+        let worker = WhisperRuntime::from_env(WORK_KIND, crate::common::http::Clients::new(None, None).unwrap().ai).workspace("rag-whisper");
         assert!(worker.path().starts_with(crate::common::scratch::work_dir("index")));
         assert!(service.path().is_dir() && worker.path().is_dir());
     }

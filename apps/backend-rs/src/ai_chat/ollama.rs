@@ -294,7 +294,7 @@ pub(super) async fn ollama_chat_once(
     if model.is_empty() {
         return Err("Ollama model name is empty".to_string());
     }
-    let show = ensure_ollama_model_available(&state.chat.ollama, &state.ai_client, &cfg.base_url, &model).await?;
+    let show = ensure_ollama_model_available(&state.chat.ollama, &state.clients.ai, &cfg.base_url, &model).await?;
     let num_ctx = resolve_num_ctx(cfg, &show);
     let mut body = json!({
         "model": model.clone(),
@@ -313,7 +313,7 @@ pub(super) async fn ollama_chat_once(
     let mut retried_missing_model = false;
     loop {
         let response = state
-            .ai_client
+            .clients.ai
             .post(ollama_url(&cfg.base_url, "/api/chat"))
             .json(&body)
             .timeout(crate::common::http::INFERENCE_REQUEST_TIMEOUT)
@@ -326,7 +326,7 @@ pub(super) async fn ollama_chat_once(
             if !retried_missing_model && ollama_response_indicates_missing_model(status, &body_text)
             {
                 retried_missing_model = true;
-                ensure_ollama_model_available(&state.chat.ollama, &state.ai_client, &cfg.base_url, &model).await?;
+                ensure_ollama_model_available(&state.chat.ollama, &state.clients.ai, &cfg.base_url, &model).await?;
                 continue;
             }
             return Err(format!("ollama chat failed: HTTP {status}: {body_text}"));

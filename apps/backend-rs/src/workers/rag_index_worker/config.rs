@@ -53,10 +53,9 @@ pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &[
 #[derive(Debug, Clone)]
 pub(super) struct RuntimeConfig {
     pub(super) internal_api_url: String,
-    /// For our own backend (`internal_api_url`).
-    pub(super) internal_api_token: Option<String>,
-    /// For AI services, which may be a separate node.
-    pub(super) ai_internal_api_token: Option<String>,
+    /// The clients: the full token to our own backend (`internal_api_url`),
+    /// the AI token to the AI services, which may be a separate node.
+    pub(super) clients: crate::common::http::Clients,
     pub(super) ocr_api_url: String,
     pub(super) collection_name: String,
     pub(super) vector_size: usize,
@@ -118,24 +117,23 @@ impl Default for RemoteFlags {
 pub(super) use crate::common::env::{env_optional_string, env_positive_usize, env_string, env_u64};
 
 impl RuntimeConfig {
-    pub(super) fn from_env() -> Self {
-        let embedding = EmbeddingRuntime::from_env();
+    pub(super) fn from_env() -> Result<Self, String> {
+        // The full token: this one is for our own backend, which is the only
+        // caller allowed to pick a uid. AI endpoints get the AI token.
+        let clients = crate::common::http::Clients::from_env()?;
+        let embedding = EmbeddingRuntime::from_env(clients.support.clone());
 
-        Self {
+        Ok(Self {
             internal_api_url: env_optional_string("INTERNAL_BACKEND_API_URL")
                 .unwrap_or_else(default_internal_api_url),
-            // The full token: this one is for our own backend, which is the
-            // only caller allowed to pick a uid. AI endpoints get
-            // `ai_internal_api_token` instead.
-            internal_api_token: crate::common::http::internal_api_token_from_env(),
-            ai_internal_api_token: crate::common::http::ai_internal_api_token_from_env(),
             ocr_api_url: crate::common::config::default_service_url("yomitoku").unwrap_or_default(),
             collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
             vector_size: env_positive_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
             qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),
             qdrant_api_key: env_optional_string("QDRANT_API_KEY"),
             embedding,
-            whisper: WhisperRuntime::from_env(super::WORK_KIND),
+            whisper: WhisperRuntime::from_env(super::WORK_KIND, clients.ai.clone()),
+            clients,
             remote_config_refresh_seconds: env_u64(
                 "AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS",
                 DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS,
@@ -148,7 +146,7 @@ impl RuntimeConfig {
                 "AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS",
                 DEFAULT_SOFFICE_TIMEOUT_SECONDS,
             ),
-        }
+        })
     }
 }
 

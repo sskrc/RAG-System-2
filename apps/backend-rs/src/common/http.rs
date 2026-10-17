@@ -1,11 +1,15 @@
-//! Shared HTTP client construction for talking to AI services.
+//! The HTTP clients, one per kind of destination ([`Clients`]), and the
+//! bounded reads of what the AI services answer.
 //!
 //! Every AI endpoint (Ollama, yomitoku, face, clip, whisper) may sit behind
 //! the AI gateway of a remote node, which rejects any request lacking
 //! `X-Internal-Token`. Attaching the token as a default header on the client
 //! means each call site — including Ollama calls, which never needed a token
 //! locally — is gateway-ready without per-request plumbing. Sending the
-//! header to a local service that ignores it is harmless.
+//! header to a local service that ignores it is harmless. Which token a
+//! request carries is decided by the client it goes through, so a client is
+//! made here only, and the header's name is written here only
+//! (architecture-review-clients-2026-10-17.md; a test holds both).
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use std::time::Duration;
@@ -35,8 +39,95 @@ pub fn ai_internal_api_token_from_env() -> Option<String> {
     crate::common::env::env_optional_string("FS_AI_INTERNAL_API_TOKEN")
 }
 
+/// The header the internal tokens travel in: the full one to our own
+/// backend, the AI one to the AI services. Requests get it from their
+/// client ([`Clients`]); the receiving side reads it by this name.
+pub const INTERNAL_TOKEN_HEADER: &str = "X-Internal-Token";
+
+/// The HTTP clients of a process, one per kind of destination, made once
+/// with its tokens. None follows a redirect (SR-67, SD-72, SE-43): no
+/// service of ours, AI service, identity provider or LLM API redirects its
+/// endpoints, and a 3xx followed would carry the request, the token with it,
+/// wherever it pointed. A request sets its own timeout where it needs one.
+#[derive(Clone, Debug)]
+pub struct Clients {
+    /// The AI services (Ollama, yomitoku, face, clip, whisper, the embedding
+    /// server), on this node or behind a remote node's AI gateway: the AI
+    /// token in every request (`FS_AI_INTERNAL_API_TOKEN`), never the full
+    /// one.
+    pub ai: reqwest::Client,
+    /// Our own backend, from the processes beside it (the index worker): the
+    /// full internal token in every request.
+    pub backend: reqwest::Client,
+    /// The services that are not AI services: SearXNG, Qdrant and the
+    /// like. No token: what these services are given they can read, and
+    /// use (security-review-fixes-2026-10-10.md SD-45). Qdrant gets its own
+    /// `api-key` per request (`common::qdrant`).
+    pub support: reqwest::Client,
+    /// The office server's internal link (Collabora). Its certificate is
+    /// checked unless the operator opts out for a self-signed one on a
+    /// trusted link (`FS_COLLABORA_ACCEPT_INVALID_CERTS=1`).
+    pub office: reqwest::Client,
+    /// Third parties: Google, the geocoder, the LLM providers and the
+    /// OpenAI-compatible servers. No token, which must never reach a third
+    /// party (openai-compatible-chat-provider-2026-09-19.md §5).
+    pub external: reqwest::Client,
+    /// The identity provider (OIDC discovery and the code exchange), which a
+    /// sign-in waits for: the whole request is bounded, because the library
+    /// that asks takes the client as it is.
+    pub identity: reqwest::Client,
+}
+
+impl Clients {
+    /// The clients with `ai_token` for the AI services and `internal_token`
+    /// for our own backend.
+    pub fn new(ai_token: Option<&str>, internal_token: Option<&str>) -> Result<Self, String> {
+        let built = |builder: reqwest::ClientBuilder, what: &str| {
+            builder.build().map_err(|error| format!("failed to build the {what} HTTP client: {error}"))
+        };
+        Ok(Self {
+            ai: built(ai_client_builder(ai_token), "AI")?,
+            backend: built(base_builder().default_headers(internal_token_headers(internal_token)), "backend")?,
+            support: built(base_builder(), "support")?,
+            office: built(
+                base_builder()
+                    .danger_accept_invalid_certs(crate::common::env::env_opt_in("FS_COLLABORA_ACCEPT_INVALID_CERTS")),
+                "office",
+            )?,
+            external: built(base_builder().connect_timeout(Duration::from_secs(10)), "external")?,
+            identity: built(base_builder().timeout(Duration::from_secs(10)), "identity provider")?,
+        })
+    }
+
+    /// [`Self::new`] with the tokens of the environment.
+    pub fn from_env() -> Result<Self, String> {
+        Self::new(ai_internal_api_token_from_env().as_deref(), internal_api_token_from_env().as_deref())
+    }
+}
+
+/// The blocking client of a Google Drive mount, which runs off the runtime:
+/// no token, no redirects, the connect phase bounded and the metadata calls
+/// within `timeout` (content transfers set their own). Built off any runtime.
+pub fn drive_client(timeout: Duration) -> reqwest::Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
+
+/// What every client starts from: a short connect timeout, keep-alive
+/// pooling, no redirects.
+fn base_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .pool_idle_timeout(Duration::from_secs(60))
+        .tcp_keepalive(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+}
+
 /// Default headers carrying the internal token (empty when no token).
-pub fn internal_token_headers(internal_token: Option<&str>) -> HeaderMap {
+fn internal_token_headers(internal_token: Option<&str>) -> HeaderMap {
     let mut headers = HeaderMap::new();
     if let Some(token) = internal_token.map(str::trim).filter(|t| !t.is_empty()) {
         if let Ok(value) = HeaderValue::from_str(token) {
@@ -46,9 +137,8 @@ pub fn internal_token_headers(internal_token: Option<&str>) -> HeaderMap {
     headers
 }
 
-/// Client builder pre-configured for AI service traffic: short connect
-/// timeout, keep-alive pooling, and the internal token as a default header.
-/// Callers add per-request timeouts (inference can legitimately take minutes).
+/// The AI client's builder: the internal token as a default header. Callers
+/// add per-request timeouts (inference can legitimately take minutes).
 ///
 /// Redirects are not followed (security-review-fixes-2026-10-06.md SR-67). reqwest
 /// follows them by default to any host and port, keeps `X-Internal-Token`
@@ -56,29 +146,8 @@ pub fn internal_token_headers(internal_token: Option<&str>) -> HeaderMap {
 /// sends the body again. An AI node that answered 3xx could so turn the
 /// backend's own requests at the services on the main node's loopback. No
 /// AI service redirects; a 3xx is now an error the caller sees.
-pub fn ai_client_builder(internal_token: Option<&str>) -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .pool_idle_timeout(Duration::from_secs(60))
-        .tcp_keepalive(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .default_headers(internal_token_headers(internal_token))
-}
-
-/// Client builder for the services that are not AI services: SearXNG, Qdrant,
-/// Collabora and the like. The same timeouts and no redirects as
-/// [`ai_client_builder`], but no default headers. The AI client carries the AI
-/// gateway's token in every request, and what these services are given they
-/// can read, and use: a SearXNG that parses what an external search engine
-/// sends, a Qdrant in its own container, or, where SearXNG points at an
-/// instance outside, the operator of that instance (security-review-2026-10-10.md
-/// SD-45). Qdrant gets its own `api-key` per request (`common::qdrant`).
-pub fn support_client_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .pool_idle_timeout(Duration::from_secs(60))
-        .tcp_keepalive(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
+fn ai_client_builder(internal_token: Option<&str>) -> reqwest::ClientBuilder {
+    base_builder().default_headers(internal_token_headers(internal_token))
 }
 
 // ---------------------------------------------------------------- bounded reads
@@ -422,6 +491,39 @@ mod tests {
         assert_eq!(parse_byte_range(Some("bytes=-3"), 0), NotSatisfiable);
     }
 
+    /// AR-34: a client is made here only, and the token header's name is
+    /// written here only (the receiving side reads it by
+    /// `INTERNAL_TOKEN_HEADER`). Which token a request carries is its
+    /// client's (`Clients`); a client made at a call site, or a header added
+    /// there, decided it again each time, and two dozen requests added the
+    /// token by hand to clients that already carried it.
+    #[test]
+    fn clients_are_made_here_and_the_token_header_is_named_here() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        let construct = regex::Regex::new(r"\b(reqwest::(blocking::)?)?Client(Builder)?::(builder|new)\(").unwrap();
+        let header = regex::Regex::new(r#"(?i)"x-internal-token""#).unwrap();
+        let mut found = Vec::new();
+        for (rel, file) in rust_sources() {
+            if rel == "src/common/http.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (n, line) in production_lines(&text) {
+                if line.trim_start().starts_with("//") {
+                    continue;
+                }
+                if construct.is_match(line) || header.is_match(line) {
+                    found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "a client or the token header outside common/http.rs; take one of `Clients`:\n{}",
+            found.join("\n")
+        );
+    }
+
     /// SD-45: what the AI client carries (the AI gateway's token) goes to AI
     /// services only. A request to SearXNG, Qdrant or Collabora goes through
     /// the support client, which has no default header. The clients are told
@@ -448,13 +550,22 @@ mod tests {
             }
         });
         let url = format!("http://127.0.0.1:{port}/");
-        let ai = ai_client_builder(Some("ai-gateway-token")).build().unwrap();
-        let support = support_client_builder().build().unwrap();
-        ai.get(&url).send().await.unwrap();
+        let clients = Clients::new(Some("ai-gateway-token"), Some("full-token")).unwrap();
+        clients.ai.get(&url).send().await.unwrap();
         assert!(seen_rx.recv().await.unwrap().contains("x-internal-token: ai-gateway-token"));
-        support.get(&url).send().await.unwrap();
-        let request = seen_rx.recv().await.unwrap();
-        assert!(!request.contains("x-internal-token") && !request.contains("ai-gateway-token"), "{request}");
+        clients.backend.get(&url).send().await.unwrap();
+        assert!(seen_rx.recv().await.unwrap().contains("x-internal-token: full-token"));
+        // The support services, the office server, third parties and the
+        // identity provider are given no token.
+        for client in [&clients.support, &clients.office, &clients.external, &clients.identity] {
+            client.get(&url).send().await.unwrap();
+            let request = seen_rx.recv().await.unwrap();
+            assert!(
+                !request.contains("x-internal-token") && !request.contains("ai-gateway-token") && !request.contains("full-token"),
+                "{request}"
+            );
+        }
+        let support = &clients.support;
         // Qdrant's own key is the one thing it is given, per request.
         support.get(&url).header("api-key", "qdrant-key").send().await.unwrap();
         assert!(seen_rx.recv().await.unwrap().contains("api-key: qdrant-key"));
@@ -471,17 +582,17 @@ mod tests {
         "ai_chat/startup_benchmarks.rs",
         "ai_chat/status_payload.rs",
         "api/service_health.rs",
-        "api/test_support.rs",
-        "app/build.rs",
         "common/http.rs",
         "search/photos.rs",
-        "services/clip.rs",
-        "services/context.rs",
+        "workers/photo_index_worker.rs",
+        "workers/rag_index_worker/ai_services.rs",
+        "workers/rag_index_worker/config.rs",
+        "workers/rag_index_worker/mod.rs",
     ];
 
     #[test]
     fn the_ai_client_is_used_for_ai_services_only() {
-        // What is not an AI service: asked through `support_client`.
+        // What is not an AI service: asked through `clients.support`.
         const NOT_AI: &[&str] = &["qdrant", "searxng", "/healthz", "/hosting/discovery", "collabora"];
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -496,29 +607,27 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = Vec::new();
         walk(&root, &mut files);
+        let uses_ai = regex::Regex::new(r"clients\.ai\b").unwrap();
         for file in files {
             let relative = file.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
             let text = std::fs::read_to_string(&file).unwrap();
             let lines: Vec<&str> = text.lines().collect();
             for (index, line) in lines.iter().enumerate() {
-                if !line.contains("ai_client") || line.contains("ai_client_builder") || line.contains("PhotoIndexAiClient") {
-                    continue;
-                }
-                // The workers' own AI client type is not the state's.
-                if relative.starts_with("workers/photo_index_worker") {
+                if !uses_ai.is_match(line) {
                     continue;
                 }
                 assert!(
                     AI_SERVICE_FILES.contains(&relative.as_str()),
-                    "{relative}:{} uses the AI client, which carries the AI token; a service that is not an AI service takes `support_client`, and a new AI file goes in the list: {line}",
+                    "{relative}:{} uses the AI client, which carries the AI token; a service that is not an AI service takes `clients.support`, and a new AI file goes in the list: {line}",
                     index + 1
                 );
                 let window = lines[index.saturating_sub(2)..(index + 7).min(lines.len())].join("\n").to_ascii_lowercase();
                 // The definitions and the test list of this file name them.
+                // The definitions, and the index worker's hand-over of its
+                // clients, name them.
                 if relative == "common/http.rs"
-                    || relative == "app/build.rs"
-                    || relative == "api/test_support.rs"
-                    || relative == "services/context.rs"
+                    || relative == "workers/rag_index_worker/ai_services.rs"
+                    || relative == "workers/rag_index_worker/config.rs"
                 {
                     continue;
                 }
@@ -526,7 +635,7 @@ mod tests {
                 // the match below.
                 if relative == "api/service_health.rs" {
                     assert!(
-                        text.contains("Probe::HttpOk(_) => state.support_client.get(probe_url)"),
+                        text.contains("Probe::HttpOk(_) => state.clients.support.get(probe_url)"),
                         "the plain HTTP probes (Collabora, Qdrant, the embedding server) go through the support client"
                     );
                     continue;
@@ -568,10 +677,16 @@ mod tests {
     ];
 
     /// The files in AI_SERVICE_FILES that read no reply: they build the
-    /// clients (this file and the state's), hold them (`AppContext`), hand
-    /// one to `services::clip`, or hold the test doubles.
-    const NO_REPLY_READ: &[&str] =
-        &["api/test_support.rs", "app/build.rs", "common/http.rs", "search/photos.rs", "services/context.rs"];
+    /// clients (this file), hand the AI client on (`search::photos` to
+    /// `services::clip`, the index worker's `run` and its `AiServices`), or
+    /// probe whether a service answers at all.
+    const NO_REPLY_READ: &[&str] = &[
+        "common/http.rs",
+        "search/photos.rs",
+        "workers/rag_index_worker/ai_services.rs",
+        "workers/rag_index_worker/config.rs",
+        "workers/rag_index_worker/mod.rs",
+    ];
 
     /// reqwest's `.json()`, `.text()` and `.bytes()` awaited, with or without a
     /// turbofish. The turbofish may hold parentheses and nested angle brackets

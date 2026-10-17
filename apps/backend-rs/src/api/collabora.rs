@@ -5,7 +5,6 @@
 
 use crate::api::error::AppError;
 use crate::api::ApiState;
-use crate::common::env::env_opt_in;
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::{extract::State, response::IntoResponse, Json};
@@ -13,17 +12,13 @@ use std::sync::Arc;
 
 const DEFAULT_COLLABORA_UPSTREAM_BASE_URL: &str = "http://127.0.0.1:9980";
 
-pub async fn get_office_status(State(_state): State<Arc<ApiState>>) -> impl IntoResponse {
+pub async fn get_office_status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let office_url =
         crate::common::env::env_string("FS_COLLABORA_INTERNAL_URL", "http://127.0.0.1:28080");
     let discovery_url = format!("{}/hosting/discovery", office_url.trim_end_matches('/'));
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(2))
-        .build()
-        .unwrap();
-
-    let (status, error) = match client.get(&discovery_url).send().await {
+    let request = state.clients.office.get(&discovery_url).timeout(std::time::Duration::from_secs(2));
+    let (status, error) = match request.send().await {
         Ok(resp) if resp.status().is_success() => ("operational", None),
         Ok(resp)
             if matches!(
@@ -45,6 +40,7 @@ pub async fn get_office_status(State(_state): State<Arc<ApiState>>) -> impl Into
 }
 
 pub async fn proxy_collabora_cool_html(
+    State(state): State<Arc<ApiState>>,
     method: Method,
     headers: HeaderMap,
     uri: Uri,
@@ -58,22 +54,9 @@ pub async fn proxy_collabora_cool_html(
     let public_socket_origin = public_socket_origin(ws_origin_override, &headers);
 
     // Certificate verification for the internal Collabora link stays on by
-    // default. It can be relaxed only when the operator explicitly opts in
-    // (e.g. a self-signed cert on a trusted localhost link) via
-    // FS_COLLABORA_ACCEPT_INVALID_CERTS=1.
-    let accept_invalid_certs = env_opt_in("FS_COLLABORA_ACCEPT_INVALID_CERTS");
-    let client = match reqwest::Client::builder()
-        .danger_accept_invalid_certs(accept_invalid_certs)
-        .connect_timeout(std::time::Duration::from_secs(3))
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-    {
-        Ok(client) => client,
-        Err(error) => {
-            return AppError::internal(format!("Failed to create Collabora client: {}", error))
-                .into_response();
-        }
-    };
+    // default; the office client relaxes it only when the operator opts in
+    // (`FS_COLLABORA_ACCEPT_INVALID_CERTS=1`, `common::http::Clients`).
+    let client = &state.clients.office;
 
     let forwarded_proto = forwarded_proto(&headers);
     let forwarded_host = forwarded_host(&headers);
@@ -94,7 +77,9 @@ pub async fn proxy_collabora_cool_html(
                 tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             }
 
-            let mut request = client.request(method.clone(), upstream_url.clone());
+            let mut request = client
+                .request(method.clone(), upstream_url.clone())
+                .timeout(std::time::Duration::from_secs(10));
             for (name, value) in headers.iter() {
                 if should_skip_forwarded_header(name) {
                     continue;

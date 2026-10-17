@@ -490,17 +490,13 @@ pub(super) const WORK_KIND: &str = "index";
 /// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わない
 /// (4xx/5xx でも応答があれば「生きている」)。接続拒否・タイムアウト・名前
 /// 解決失敗などトランスポートエラーのみ false。
-async fn service_reachable(
-    http: &reqwest::Client,
-    token: &Option<String>,
-    service: &str,
-    base_url: &str,
-) -> bool {
+async fn service_reachable(ai: &AiServices, service: &str, base_url: &str) -> bool {
     if service == "openai" {
-        // Dedicated client: the shared one carries the internal token, which
+        // The external client: the AI client carries the AI token, which
         // must not reach a third party. Any HTTP answer (401 included) means
         // the server is up.
-        return crate::common::openai_compat::client()
+        return ai
+            .external
             .get(format!("{}/models", base_url.trim_end_matches('/')))
             .timeout(Duration::from_secs(5))
             .send()
@@ -512,11 +508,7 @@ async fn service_reachable(
     } else {
         format!("{}/api/ai/status", base_url.trim_end_matches('/'))
     };
-    let mut request = http.get(url).timeout(Duration::from_secs(5));
-    if let Some(token) = token {
-        request = request.header("X-Internal-Token", token);
-    }
-    request.send().await.is_ok()
+    ai.http.get(url).timeout(Duration::from_secs(5)).send().await.is_ok()
 }
 
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
@@ -788,10 +780,9 @@ where
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Downloads a previous run was killed in the middle of.
     crate::common::scratch::clear_work_dir(WORK_KIND);
-    let config = RuntimeConfig::from_env();
+    let config = RuntimeConfig::from_env()?;
     // The full token goes to our own backend only: its API client, and its
-    // media-job gate.
-    let backend_token = config.internal_api_token.clone();
+    // media-job gate (`Clients::backend`).
     // ffmpeg and ImageMagick wait in the backend's queue, behind the jobs a
     // user is waiting for; a gate of this process's own knew nothing of
     // them (PA-203).
@@ -800,29 +791,25 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // user (SE-80).
     crate::common::media_jobs::use_backend_gate(
         config.internal_api_url.clone(),
-        backend_token.clone(),
+        config.clients.backend.clone(),
         Some(crate::common::loopback_owner::BACKEND_UID),
     );
-    let backend = BackendClient::new(config.internal_api_url.clone(), backend_token)?
+    let backend = BackendClient::new(config.internal_api_url.clone(), config.clients.backend.clone())
         .requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID);
     let qdrant = QdrantClient::new(
+        config.clients.support.clone(),
         config.qdrant_url.clone(),
         config.qdrant_api_key.clone(),
         config.collection_name.clone(),
         config.vector_size,
-    )?;
+    );
     qdrant.ensure_collection().await?;
 
     // Doubles as the Ollama client for caption batches; the default
     // X-Internal-Token header lets it pass a remote node's AI gateway.
     // It keeps what the AI services answered lately (`AiServices`).
-    let embedding_client = std::sync::Arc::new(AiServices::new(
-        crate::common::http::ai_client_builder(config.ai_internal_api_token.as_deref()).build()?,
-    ));
-    let ocr_client = BackendClient::new(
-        config.ocr_api_url.clone(),
-        config.ai_internal_api_token.clone(),
-    )?;
+    let embedding_client = std::sync::Arc::new(AiServices::new(&config.clients));
+    let ocr_client = BackendClient::new(config.ocr_api_url.clone(), config.clients.ai.clone());
 
     let mut remote_flags = RemoteFlags::default();
     let mut last_remote_refresh = Instant::now()
@@ -1014,7 +1001,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             backend: &backend,
             embedding_client: &embedding_client,
             ocr_client: &ocr_client,
-            ai_internal_api_token: &config.ai_internal_api_token,
             flags: &remote_flags,
             all_endpoints: &all_endpoints,
             worker_id: &worker_id,
@@ -1185,50 +1171,38 @@ mod tests {
     /// This worker holds two credentials that are *not* interchangeable: the
     /// full `FS_INTERNAL_API_TOKEN`, which our own backend requires and which
     /// lets its bearer pick any uid, and `FS_AI_INTERNAL_API_TOKEN`, which is
-    /// all a (possibly remote, possibly compromised) AI node ever gets.
-    /// `BackendClient` carries both, so every AI call site
-    /// has the wrong one within easy reach — and reaching for it would hand
-    /// the admin-equivalent token to the box the split exists to contain.
+    /// all a (possibly remote, possibly compromised) AI node ever gets. Each
+    /// is a client's (`common::http::Clients`): `backend` carries the full
+    /// one, `ai` the AI one, and no request adds a token by hand.
     ///
-    /// The rule: `internal_token` is read only where the client is built and
-    /// where it signs a request to our backend, i.e. inside `backend.rs`.
-    /// Everywhere else in this worker uses `ai_token`.
+    /// The rule: the backend client is taken only by `run`, for what points
+    /// at our own backend (its API client and its media-job gate). Every
+    /// other request of this worker goes through the AI, support or external
+    /// client.
     #[test]
-    fn only_backend_rs_touches_the_full_internal_token() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src/workers/rag_index_worker");
-        let mut hits = Vec::new();
+    fn only_run_takes_the_client_with_the_full_token() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workers/rag_index_worker");
+        // Built at runtime, so this test's own text does not count.
+        let backend_client = format!("clients.{}", "backend");
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().to_string();
-            if path.extension().is_none_or(|ext| ext != "rs") || name == "backend.rs" {
+            if path.extension().is_none_or(|ext| ext != "rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
-            // Field access, not any identifier, so this test's own name does
-            // not match. Built at runtime for the same reason.
-            let field = format!(".internal_{}", "token");
-            for (n, line) in text.lines().enumerate() {
-                if line.contains(&field) && !line.trim_start().starts_with("//") {
-                    hits.push(format!("{name}:{}", n + 1));
-                }
-            }
-            // The config field is the token's only legitimate appearance
-            // outside backend.rs: `run` reads it once for what points at our
-            // own backend (its API client and its media-job gate).
-            let config_field = format!("config.internal_api_{}", "token");
-            let uses = text.matches(config_field.as_str()).count();
-            let allowed = if name == "mod.rs" { 1 } else { 0 };
+            let uses = crate::common::source_scan::production_lines(&text)
+                .into_iter()
+                .filter(|(_, line)| !line.trim_start().starts_with("//"))
+                .map(|(_, line)| line.matches(backend_client.as_str()).count())
+                .sum::<usize>();
+            let allowed = if name == "mod.rs" { 2 } else { 0 };
             assert_eq!(
                 uses, allowed,
-                "{name}: the full token may only be read where `run` builds the \
-                 client for our own backend; AI clients take the ai_ one"
+                "{name}: the client with the full token is taken only where `run` builds what points at \
+                 our own backend; AI calls take the AI client"
             );
         }
-        assert!(
-            hits.is_empty(),
-            "AI calls must use backend.ai_token, not the full internal token: {hits:?}"
-        );
     }
 
     /// SE-80: what carries the full token to our own backend asks whose the

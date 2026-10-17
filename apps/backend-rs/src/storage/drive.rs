@@ -468,7 +468,7 @@ impl DriveClient {
             // budget (`transfer_timeout`).
             // The blocking client starts a runtime of its own, which may not
             // be done from inside another one.
-            http: off_runtime(|| Client::builder().connect_timeout(Duration::from_secs(10)).timeout(METADATA_TIMEOUT).build())?,
+            http: off_runtime(|| crate::common::http::drive_client(METADATA_TIMEOUT))?,
             endpoints,
             settings,
             token: Mutex::new(None),

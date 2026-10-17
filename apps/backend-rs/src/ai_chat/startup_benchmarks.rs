@@ -807,7 +807,6 @@ fn ai_worker_payload_is_ready(payload: &Value, part: WorkerPart) -> bool {
 async fn wait_for_ai_worker_ready(
     client: &reqwest::Client,
     base_url: &str,
-    token: &str,
     purpose: &str,
     part: WorkerPart,
     timeout: Duration,
@@ -817,10 +816,6 @@ async fn wait_for_ai_worker_ready(
     if base_url.is_empty() {
         return Err("AI worker base URL is empty".to_string());
     }
-    if token.trim().is_empty() {
-        return Err("Internal API token is empty".to_string());
-    }
-
     // ensure_loaded=true asks the worker to actually load its models and
     // report verified devices; plain status polls leave them unloaded so the
     // worker can keep VRAM free between requests.
@@ -840,8 +835,7 @@ async fn wait_for_ai_worker_ready(
         let remaining = deadline.saturating_duration_since(now);
         let request = client
             .get(&status_url)
-            .timeout(remaining)
-            .header("X-Internal-Token", token);
+            .timeout(remaining);
 
         match request.send().await {
             Ok(response) => {
@@ -963,16 +957,16 @@ async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &s
 }
 
 async fn run_embedding_benchmark(
-    _client: &reqwest::Client,
+    client: &reqwest::Client,
     config: &EmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let unique_sentence = format!("RAG-AI startup benchmark sentence {}", Uuid::new_v4());
     let texts = vec![unique_sentence.clone()];
     // Warm up the embedding path once so lazy initialization does not affect the measured run.
-    embedding_native::embed_texts(&config.selections, &config.settings, &texts).await?;
+    embedding_native::embed_texts(client, &config.selections, &config.settings, &texts).await?;
     let started = Instant::now();
     let (_, report) =
-        embedding_native::embed_texts_with_report(&config.selections, &config.settings, &texts)
+        embedding_native::embed_texts_with_report(client, &config.selections, &config.settings, &texts)
             .await?;
     let duration_ms = started.elapsed().as_millis() as u64;
     let mut result = result_from_duration(
@@ -994,15 +988,9 @@ async fn run_ocr_benchmark(
     state: &ChatContext,
     config: &OcrBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
-    let token = state
-        .ai_internal_token
-        .as_deref()
-        .unwrap_or_default()
-        .to_string();
     wait_for_ai_worker_ready(
-        &state.ai_client,
+        &state.clients.ai,
         &config.base_url,
-        &token,
         "OCR benchmark",
         WorkerPart::Ocr,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
@@ -1026,10 +1014,9 @@ async fn run_ocr_benchmark(
     // Warm up the OCR worker once so model download / lazy initialization does not
     // contaminate the measured benchmark.
     let warmup_response = state
-        .ai_client
+        .clients.ai
         .post(&endpoint)
         .timeout(Duration::from_secs(120))
-        .header("X-Internal-Token", token.clone())
         .json(&payload)
         .send()
         .await
@@ -1041,10 +1028,9 @@ async fn run_ocr_benchmark(
 
     let started = Instant::now();
     let response = state
-        .ai_client
+        .clients.ai
         .post(&endpoint)
         .timeout(Duration::from_secs(120))
-        .header("X-Internal-Token", token)
         .json(&payload)
         .send()
         .await
@@ -1067,19 +1053,14 @@ async fn run_ocr_benchmark(
     Ok(result)
 }
 
-async fn fetch_ai_worker_face_device(
-    state: &ChatContext,
-    base_url: &str,
-    token: &str,
-) -> Option<String> {
+async fn fetch_ai_worker_face_device(state: &ChatContext, base_url: &str) -> Option<String> {
     let response = state
-        .ai_client
+        .clients.ai
         .get(format!(
             "{}/api/ai/status",
             base_url.trim().trim_end_matches('/')
         ))
         .timeout(Duration::from_secs(10))
-        .header("X-Internal-Token", token)
         .send()
         .await
         .ok()?;
@@ -1099,15 +1080,9 @@ async fn run_face_benchmark(
     state: &ChatContext,
     config: &FaceBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
-    let token = state
-        .ai_internal_token
-        .as_deref()
-        .unwrap_or_default()
-        .to_string();
     wait_for_ai_worker_ready(
-        &state.ai_client,
+        &state.clients.ai,
         &config.base_url,
-        &token,
         "face benchmark",
         WorkerPart::Face,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
@@ -1133,10 +1108,9 @@ async fn run_face_benchmark(
     // Warm up the face worker once so model download / lazy initialization does not
     // contaminate the measured benchmark.
     let warmup_response = state
-        .ai_client
+        .clients.ai
         .post(&endpoint)
         .timeout(Duration::from_secs(120))
-        .header("X-Internal-Token", token.clone())
         .json(&payload)
         .send()
         .await
@@ -1148,10 +1122,9 @@ async fn run_face_benchmark(
 
     let started = Instant::now();
     let response = state
-        .ai_client
+        .clients.ai
         .post(&endpoint)
         .timeout(Duration::from_secs(120))
-        .header("X-Internal-Token", token.clone())
         .json(&payload)
         .send()
         .await
@@ -1167,7 +1140,7 @@ async fn run_face_benchmark(
     );
     // The analyze response carries no device info; the worker status reports
     // which execution provider the face models actually loaded on.
-    result.backend = fetch_ai_worker_face_device(state, &config.base_url, &token).await;
+    result.backend = fetch_ai_worker_face_device(state, &config.base_url).await;
     Ok(result)
 }
 
@@ -1181,16 +1154,10 @@ async fn run_photo_embedding_benchmark(
     state: &ChatContext,
     config: &PhotoEmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
-    let token = state
-        .ai_internal_token
-        .as_deref()
-        .unwrap_or_default()
-        .to_string();
     let base_url = config.base_url.trim().trim_end_matches('/').to_string();
     wait_for_ai_worker_ready(
-        &state.ai_client,
+        &state.clients.ai,
         &base_url,
-        &token,
         "photo embedding benchmark",
         WorkerPart::Worker,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
@@ -1201,10 +1168,9 @@ async fn run_photo_embedding_benchmark(
     let payload = json!({ "texts": PHOTO_EMBEDDING_BENCHMARK_QUERIES });
     let post = || {
         state
-            .ai_client
+            .clients.ai
             .post(&endpoint)
             .timeout(Duration::from_secs(120))
-            .header("X-Internal-Token", token.clone())
             .json(&payload)
     };
     // The first request loads the model; only the second is the search's cost.
@@ -1237,10 +1203,10 @@ async fn run_photo_embedding_benchmark(
         ));
     }
 
-    let worker = fetch_ai_worker_image_embedding(state, &base_url, &token).await;
+    let worker = fetch_ai_worker_image_embedding(state, &base_url).await;
     let collection = crate::common::qdrant::photo_collection_name();
     let collection_size =
-        crate::common::qdrant::collection_vector_size(&state.support_client, &collection)
+        crate::common::qdrant::collection_vector_size(&state.clients.support, &collection)
             .await
             .ok()
             .flatten();
@@ -1296,16 +1262,11 @@ fn parse_worker_image_embedding(status: &Value) -> WorkerImageEmbedding {
     }
 }
 
-async fn fetch_ai_worker_image_embedding(
-    state: &ChatContext,
-    base_url: &str,
-    token: &str,
-) -> WorkerImageEmbedding {
+async fn fetch_ai_worker_image_embedding(state: &ChatContext, base_url: &str) -> WorkerImageEmbedding {
     let Ok(response) = state
-        .ai_client
+        .clients.ai
         .get(format!("{base_url}/api/ai/status"))
         .timeout(Duration::from_secs(10))
-        .header("X-Internal-Token", token)
         .send()
         .await
     else {
@@ -1723,11 +1684,10 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
-        let client = reqwest::Client::new();
+        let client = crate::common::http::Clients::new(Some("test-token"), None).unwrap().ai;
         let result = wait_for_ai_worker_ready(
             &client,
             &format!("http://{}", addr),
-            "test-token",
             "OCR benchmark",
             WorkerPart::Ocr,
             Duration::from_secs(2),
@@ -1955,7 +1915,7 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
             }
             set_item_running(&mut snapshot, &llm.key);
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_ollama_benchmark(&state.chat.ollama, &state.ai_client, llm).await {
+            match run_ollama_benchmark(&state.chat.ollama, &state.clients.ai, llm).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, &llm.key, result);
                 }
@@ -1963,7 +1923,7 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
                     set_item_error(&mut snapshot, &llm.key, error);
                 }
             }
-            unload_ollama_model(&state.ai_client, &llm.base_url, &llm.model).await;
+            unload_ollama_model(&state.clients.ai, &llm.base_url, &llm.model).await;
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
@@ -1973,7 +1933,7 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
             }
             set_item_running(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY);
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_embedding_benchmark(&state.ai_client, &resolved.embedding).await {
+            match run_embedding_benchmark(&state.clients.support, &resolved.embedding).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY, result);
                 }
@@ -2163,7 +2123,6 @@ mod se60_tests {
         let result = endless_server::within(wait_for_ai_worker_ready(
             &reqwest::Client::new(),
             &server.url,
-            "token",
             "test",
             WorkerPart::Worker,
             Duration::from_secs(5),
@@ -2231,13 +2190,13 @@ mod se60_tests {
     async fn an_endless_worker_status_is_cut_at_the_status_limit() {
         let state = state_with_token();
         let server = endless_server::serve().await;
-        let device = endless_server::within(fetch_ai_worker_face_device(&state, &server.url, "token")).await;
+        let device = endless_server::within(fetch_ai_worker_face_device(&state, &server.url)).await;
         assert_eq!(device, None);
         server.assert_read_at_most(AI_STATUS_MAX_BYTES);
 
         let server = endless_server::serve().await;
         let embedding =
-            endless_server::within(fetch_ai_worker_image_embedding(&state, &server.url, "token")).await;
+            endless_server::within(fetch_ai_worker_image_embedding(&state, &server.url)).await;
         assert_eq!(embedding, WorkerImageEmbedding::default());
         server.assert_read_at_most(AI_STATUS_MAX_BYTES);
     }

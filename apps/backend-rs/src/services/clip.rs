@@ -53,14 +53,10 @@ pub async fn encode_texts(
         "{}/api/ai/photo/encode-text",
         base_url.trim_end_matches('/')
     );
-    let mut request = client
+    let response = client
         .post(url)
         .json(&serde_json::json!({ "texts": texts }))
-        .timeout(ENCODE_TIMEOUT);
-    if let Some(token) = crate::common::http::ai_internal_api_token_from_env() {
-        request = request.header("X-Internal-Token", token);
-    }
-    let response = request
+        .timeout(ENCODE_TIMEOUT)
         .send()
         .await
         .map_err(|error| format!("text encode request failed: {error}"))?;

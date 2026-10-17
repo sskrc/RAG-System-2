@@ -59,20 +59,28 @@ struct GoogleTokenResponse {
 }
 
 /// The sign-ins with Google that were started and wait for Google's
-/// redirect, by their `state`. The API's state holds one; the setup server,
-/// which runs before it, makes its own for its start and its callback.
-#[derive(Clone, Default)]
-pub struct PendingSignIns(Arc<Mutex<HashMap<String, PendingGoogleOAuth>>>);
+/// redirect, by their `state`, and the client the code is exchanged with
+/// (`Clients::external`). The API's state holds one; the setup server, which
+/// runs before it, makes its own for its start and its callback.
+#[derive(Clone)]
+pub struct PendingSignIns {
+    pending: Arc<Mutex<HashMap<String, PendingGoogleOAuth>>>,
+    http: reqwest::Client,
+}
 
 impl PendingSignIns {
+    pub fn new(http: reqwest::Client) -> Self {
+        Self { pending: Arc::default(), http }
+    }
+
     fn insert(&self, state: String, pending: PendingGoogleOAuth) {
-        let mut sessions = self.0.lock();
+        let mut sessions = self.pending.lock();
         sessions.retain(|_, pending| pending.created_at.elapsed() < OAUTH_STATE_TTL);
         sessions.insert(state, pending);
     }
 
     fn take(&self, state: &str) -> Option<PendingGoogleOAuth> {
-        let mut sessions = self.0.lock();
+        let mut sessions = self.pending.lock();
         sessions.retain(|_, pending| pending.created_at.elapsed() < OAUTH_STATE_TTL);
         sessions.remove(state)
     }
@@ -203,6 +211,7 @@ async fn oauth_callback(
         );
     };
 
+    let http = pending.http.clone();
     let Some(pending) = pending.take(&state) else {
         return popup_response(
             false,
@@ -213,7 +222,7 @@ async fn oauth_callback(
         );
     };
 
-    let token_response = reqwest::Client::new()
+    let token_response = http
         .post(GOOGLE_TOKEN_URL)
         .timeout(std::time::Duration::from_secs(15))
         .form(&[

@@ -24,26 +24,10 @@ use openidconnect::{
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use parking_lot::Mutex;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const ENV_OIDC_ADMIN_ROLES: &str = "FS_OIDC_ADMIN_ROLES";
-
-fn build_oidc_http_client() -> Result<Client, AppError> {
-    static CLIENT: OnceLock<Client> = OnceLock::new();
-    if let Some(client) = CLIENT.get() {
-        return Ok(client.clone());
-    }
-    let client = Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|e| {
-            AppError::internal(format!("Failed to initialize OIDC HTTP client: {}", e))
-        })?;
-    Ok(CLIENT.get_or_init(|| client).clone())
-}
 
 /// Discovery output is static per issuer, so cache it instead of hitting the
 /// IdP (discovery document + JWKS) on every login/callback/logout request.
@@ -494,8 +478,8 @@ async fn build_oidc_logout_redirect(
         .ok()?,
     );
 
-    let oidc_http_client = build_oidc_http_client().ok()?;
-    let provider_metadata = match state.api_state.oidc_discovery.discover(issuer_url, &oidc_http_client).await {
+    let oidc_http_client = &state.api_state.clients.identity;
+    let provider_metadata = match state.api_state.oidc_discovery.discover(issuer_url, oidc_http_client).await {
         Ok(metadata) => metadata,
         Err(err) => {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
@@ -596,8 +580,8 @@ pub async fn login_handler(
     )?)
     .map_err(|e| AppError::internal(e.to_string()))?;
 
-    let oidc_http_client = build_oidc_http_client()?;
-    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, &oidc_http_client)
+    let oidc_http_client = &state.api_state.clients.identity;
+    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, oidc_http_client)
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
@@ -768,8 +752,8 @@ pub async fn callback_handler(
     )?)
     .map_err(|e| AppError::internal(e.to_string()))?;
 
-    let oidc_http_client = build_oidc_http_client()?;
-    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, &oidc_http_client)
+    let oidc_http_client = &state.api_state.clients.identity;
+    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, oidc_http_client)
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
@@ -792,7 +776,7 @@ pub async fn callback_handler(
         .set_pkce_verifier(PkceCodeVerifier::new(pkce_cookie.value().to_string()));
 
     let token_response = token_request
-        .request_async(&oidc_http_client)
+        .request_async(oidc_http_client)
         .await
         .map_err(|e| {
             let err = format!("OIDC Token exchange failed: {:?}", e);

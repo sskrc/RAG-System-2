@@ -60,8 +60,8 @@ pub(crate) fn coordinate_for_geocoder(value: f64) -> String {
 /// The place names resolved from coordinates, kept in memory over their rows
 /// in SQLite, the coordinates being resolved now, and the one request at a
 /// time the geocoder's policy allows. One is in the API's state.
+#[derive(Default)]
 pub struct PlaceNames {
-    client: reqwest::Client,
     /// Seeded from SQLite once per process ([`Self::hydrate`]) so resolved
     /// place names and postal addresses survive restarts.
     cache: Mutex<HashMap<String, PhotoGeocodeMetadata>>,
@@ -70,22 +70,6 @@ pub struct PlaceNames {
     /// Nominatim usage policy allows at most one request per second; the
     /// warmups take turns on this and keep it across the cooldown.
     serial: tokio::sync::Mutex<()>,
-}
-
-impl Default for PlaceNames {
-    fn default() -> Self {
-        Self {
-            client: reqwest::Client::builder()
-                .user_agent(NOMINATIM_USER_AGENT)
-                .timeout(Duration::from_secs(5))
-                .build()
-                .expect("failed to build Nominatim client"),
-            cache: Mutex::new(HashMap::new()),
-            hydrated: OnceLock::new(),
-            inflight: Mutex::new(HashSet::new()),
-            serial: tokio::sync::Mutex::new(()),
-        }
-    }
 }
 
 impl PlaceNames {
@@ -659,6 +643,7 @@ pub(crate) fn build_reverse_geocoded_full_address(result: &NominatimReverseRespo
     }
 }
 
+/// `client` is the external client (`Clients::external`).
 pub(crate) async fn reverse_geocode_metadata(
     client: &reqwest::Client,
     geocoder: &str,
@@ -670,6 +655,8 @@ pub(crate) async fn reverse_geocode_metadata(
     let lon = coordinate_for_geocoder(lon);
     let response = client
         .get(geocoder)
+        .header(reqwest::header::USER_AGENT, NOMINATIM_USER_AGENT)
+        .timeout(Duration::from_secs(5))
         .query(&[
             ("format", "jsonv2"),
             ("addressdetails", "1"),
@@ -778,7 +765,7 @@ pub(crate) fn spawn_place_label_warmup(
             // The settings may have changed while this waited for the lock.
             let still_allowed = configured_reverse_geocoder(&state).as_deref() == Some(geocoder.as_str());
             let resolved = if still_allowed {
-                reverse_geocode_metadata(&state.place_names.client, &geocoder, cache_key.clone(), lat, lon).await
+                reverse_geocode_metadata(&state.clients.external, &geocoder, cache_key.clone(), lat, lon).await
             } else {
                 None
             };

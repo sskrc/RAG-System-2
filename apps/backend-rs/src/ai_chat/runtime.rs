@@ -1363,7 +1363,7 @@ fn spawn_model_status_poller(
     tokio::spawn(async move {
         match backend {
             ChatBackend::Ollama(cfg) => ollama_model_status(&state, &cfg, &tx).await,
-            ChatBackend::OpenAi(cfg) => openai_model_status(&cfg, &tx).await,
+            ChatBackend::OpenAi(cfg) => openai_model_status(&state.clients.external, &cfg, &tx).await,
         }
     })
 }
@@ -1372,12 +1372,12 @@ fn spawn_model_status_poller(
 /// has no such route (`None`). One probe decides, so a cloud API is never
 /// polled in a loop (openai-compatible-chat-provider-2026-09-19.md §10-2);
 /// only a genuinely loading llama-server gets the same bounded wait as Ollama.
-async fn openai_model_status(cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
+async fn openai_model_status(client: &reqwest::Client, cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
     use crate::common::openai_compat as oai;
     let loading = |status: Option<reqwest::StatusCode>| {
         status == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
     };
-    let health = oai::llama_server_health(oai::client(), &cfg.endpoint, Duration::from_secs(3)).await;
+    let health = oai::llama_server_health(client, &cfg.endpoint, Duration::from_secs(3)).await;
     if !loading(health) {
         send_status_stage(tx, "inference");
         return;
@@ -1386,7 +1386,7 @@ async fn openai_model_status(cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
     for _ in 0..240 {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let health =
-            oai::llama_server_health(oai::client(), &cfg.endpoint, Duration::from_secs(3)).await;
+            oai::llama_server_health(client, &cfg.endpoint, Duration::from_secs(3)).await;
         if !loading(health) {
             break;
         }
@@ -1405,7 +1405,7 @@ async fn ollama_model_status(state: &ChatContext, cfg: &OllamaConfig, tx: &mpsc:
     let target_model = cfg.chat_model.clone();
     // Shared client so the poll carries X-Internal-Token (needed when
     // Ollama sits behind a remote AI gateway).
-    let client = state.ai_client.clone();
+    let client = state.clients.ai.clone();
     let ps_url = ollama_url(&cfg.base_url, "api/ps");
     let mut last_sent: Option<Value> = None;
     let mut polls_without_download = 0usize;

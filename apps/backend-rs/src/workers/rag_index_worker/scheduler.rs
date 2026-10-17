@@ -59,11 +59,7 @@ fn cache_key(endpoint: &AiEndpoint) -> String {
 /// `service_reachable` with that short cache (`AiServices::reachability`).
 /// Only the scheduler uses it: the batches keep probing fresh before each
 /// item, which is what catches a service that dies mid-batch.
-async fn endpoint_reachable_cached(
-    http: &AiServices,
-    token: &Option<String>,
-    endpoint: &AiEndpoint,
-) -> bool {
+async fn endpoint_reachable_cached(http: &AiServices, endpoint: &AiEndpoint) -> bool {
     let key = cache_key(endpoint);
     if let Ok(cache) = http.reachability.lock() {
         if let Some((at, reachable)) = cache.get(&key) {
@@ -72,7 +68,7 @@ async fn endpoint_reachable_cached(
             }
         }
     }
-    let reachable = service_reachable(http, token, &endpoint.service, &endpoint.url).await;
+    let reachable = service_reachable(http, &endpoint.service, &endpoint.url).await;
     if let Ok(mut cache) = http.reachability.lock() {
         if cache.len() > 64 {
             cache.retain(|_, (at, _)| at.elapsed() < REACHABILITY_TTL);
@@ -219,7 +215,6 @@ pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) 
 /// batch completes with a disabled result rather than waiting for a server
 /// nobody is running.
 pub(super) async fn usable_endpoints_for_stage(
-    backend: &BackendClient,
     http: &AiServices,
     flags: &RemoteFlags,
     stage: Stage,
@@ -236,7 +231,7 @@ pub(super) async fn usable_endpoints_for_stage(
     }
     let mut reachable = Vec::new();
     for endpoint in &configured {
-        if endpoint_reachable_cached(http, &backend.ai_token, endpoint).await {
+        if endpoint_reachable_cached(http, endpoint).await {
             reachable.push(endpoint.clone());
         }
     }
@@ -321,7 +316,6 @@ pub(super) struct StageContext<'a> {
     pub(super) backend: &'a BackendClient,
     pub(super) embedding_client: &'a std::sync::Arc<AiServices>,
     pub(super) ocr_client: &'a BackendClient,
-    pub(super) ai_internal_api_token: &'a Option<String>,
     pub(super) flags: &'a RemoteFlags,
     pub(super) all_endpoints: &'a [AiEndpoint],
     pub(super) worker_id: &'a str,
@@ -465,7 +459,7 @@ pub(super) async fn start_stage_batch(
     // 返してサービス復帰を待つ (空結果で完了させると再インデックスまで
     // 直らないため)。
     let usable =
-        usable_endpoints_for_stage(ctx.backend, ctx.embedding_client, ctx.flags, stage, configured)
+        usable_endpoints_for_stage(ctx.embedding_client, ctx.flags, stage, configured)
             .await;
     if usable.is_empty() {
         // The whole share goes back with the delay, as it always did: one
@@ -530,7 +524,6 @@ pub(super) async fn start_stage_batch(
         ctx.backend.clone(),
         ctx.embedding_client.clone(),
         ctx.ocr_client.clone(),
-        ctx.ai_internal_api_token.clone(),
         ctx.worker_id.to_string(),
         ctx.lease_seconds,
         BatchRun {
@@ -560,7 +553,6 @@ pub(super) async fn run_model_batch(
     backend: BackendClient,
     embedding_client: std::sync::Arc<AiServices>,
     ocr_client: BackendClient,
-    ai_internal_api_token: Option<String>,
     worker_id: String,
     lease_seconds: u64,
     run: BatchRun,
@@ -576,11 +568,11 @@ pub(super) async fn run_model_batch(
 
     // The chosen endpoint's group is one physical resource: evict whatever
     // another service left resident there first.
-    unload_group_endpoints(&embedding_client, &backend.ai_token, &flags, &chosen.group).await;
+    unload_group_endpoints(&embedding_client, &flags, &chosen.group).await;
     crate::common::mem::trim_heap_throttled();
 
     let batch_ocr_client = if stage == Stage::Ocr {
-        BackendClient::new(chosen.url.clone(), ai_internal_api_token.clone()).ok()
+        Some(BackendClient::new(chosen.url.clone(), embedding_client.http.clone()))
     } else {
         None
     };
@@ -627,7 +619,7 @@ pub(super) async fn run_model_batch(
                 process_whisper_batch(&backend, &embedding_client, &chosen.url, &batch, &flags)
                     .await;
                 // Evict the whisper model before handing the resource on.
-                unload_group_endpoints(&embedding_client, &backend.ai_token, &flags, &chosen.group)
+                unload_group_endpoints(&embedding_client, &flags, &chosen.group)
                     .await;
                 crate::common::mem::trim_heap_throttled();
             }
@@ -730,7 +722,7 @@ mod tests {
     /// back on every rescan.
     #[test]
     fn a_stage_whose_free_group_is_down_has_nowhere_to_run() {
-        let ai = AiServices::new(reqwest::Client::new());
+        let ai = AiServices::new(&crate::common::http::Clients::new(None, None).unwrap());
         let local = endpoint("ollama", "http://127.0.0.1:11434", "gpu1");
         let remote = endpoint("ollama", "http://10.0.0.9:11434", "H100");
         let configured = vec![local.clone(), remote.clone()];
@@ -761,7 +753,7 @@ mod tests {
     /// has work of its own instead of watching the first take everything.
     #[test]
     fn each_group_that_can_serve_a_stage_gets_its_share_of_a_batch() {
-        let ai = AiServices::new(reqwest::Client::new());
+        let ai = AiServices::new(&crate::common::http::Clients::new(None, None).unwrap());
         let local = endpoint("ollama", "http://share-local:11434", "share-gpu1");
         let second_row = endpoint("ollama", "http://share-local:11435", "share-gpu1");
         let remote = endpoint("ollama", "http://share-remote:11434", "share-P40");
@@ -907,7 +899,7 @@ mod tests {
     /// never sits on its hands waiting for knowledge it does not have.
     #[test]
     fn an_unprobed_endpoint_counts_as_up() {
-        let ai = AiServices::new(reqwest::Client::new());
+        let ai = AiServices::new(&crate::common::http::Clients::new(None, None).unwrap());
         let fresh = endpoint("yomitoku", "http://never-probed:8601", "gpu9");
         assert!(has_startable_endpoint(&ai, &[fresh], &HashSet::new()));
     }

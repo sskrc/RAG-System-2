@@ -878,7 +878,7 @@ pub fn paged_sql_search(
 /// The query's vector in the image space, from the `clip` worker (through
 /// the AI client, which carries the AI token).
 async fn encode_photo_query(state: &AppContext, query: &str) -> Result<Vec<f32>, String> {
-    let (_model, vector) = crate::services::clip::encode_query(&state.config_store, &state.ai_client, &state.clip_queries, query).await?;
+    let (_model, vector) = crate::services::clip::encode_query(&state.config_store, &state.clients.ai, &state.clip_queries, query).await?;
     Ok(vector)
 }
 
@@ -907,7 +907,7 @@ async fn clip_candidates(
     let collection = qdrant::photo_collection_name();
     let search = |filter| {
         qdrant::query_point_groups(
-            &state.support_client,
+            &state.clients.support,
             &collection,
             serde_json::json!(vector),
             "ino",

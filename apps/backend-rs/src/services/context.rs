@@ -42,13 +42,11 @@ pub struct AppContext {
     pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
     pub admins: Arc<crate::common::admin::AdminResolver>,
     pub mount_point: String,
-    /// For the AI services only: it carries the AI gateway's token in every
-    /// request. Anything else (SearXNG, Qdrant, Collabora) is asked through
-    /// [`Self::support_client`] (SD-45; a test holds the call sites to it).
-    pub ai_client: reqwest::Client,
-    /// The same without any default header, for the services that are not AI
-    /// services.
-    pub support_client: reqwest::Client,
+    /// The HTTP clients, one per kind of destination: the AI services (the
+    /// AI token in every request), the support services, the office server,
+    /// third parties and the identity provider (`common::http::Clients`; a
+    /// test holds the AI client to the AI services, SD-45).
+    pub clients: crate::common::http::Clients,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,

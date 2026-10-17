@@ -101,9 +101,10 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
         Probe::OpenAiModels => "/models",
     };
     let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
-    let mut request = match target.probe {
+    let request = match target.probe {
         Probe::OpenAiModels => {
-            let mut builder = crate::common::openai_compat::client()
+            // No token: an OpenAI-compatible server may be a third party.
+            let mut builder = state.clients.external
                 .get(probe_url)
                 .timeout(PROBE_TIMEOUT);
             if let Some(key) = target.api_key.as_deref().map(str::trim) {
@@ -115,25 +116,18 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
         }
         // The AI services take the AI client (its token); the plain HTTP checks
         // (Collabora, Qdrant, the embedding server) are not given it (SD-45).
-        Probe::HttpOk(_) => state.support_client.get(probe_url).timeout(PROBE_TIMEOUT),
-        _ => state.ai_client.get(probe_url).timeout(PROBE_TIMEOUT),
+        Probe::HttpOk(_) => state.clients.support.get(probe_url).timeout(PROBE_TIMEOUT),
+        _ => state.clients.ai.get(probe_url).timeout(PROBE_TIMEOUT),
     };
-    if matches!(target.probe, Probe::AiWorkerStatus) {
-        match state
-            .ai_internal_token
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
-        {
-            Some(token) => request = request.header("X-Internal-Token", token),
-            None => {
-                return unavailable(
-                    &target,
-                    "disabled",
-                    "FS_AI_INTERNAL_API_TOKEN / FS_INTERNAL_API_TOKEN is not configured"
-                        .to_string(),
-                );
-            }
-        }
+    // The AI client carries the token; without one the worker refuses.
+    if matches!(target.probe, Probe::AiWorkerStatus)
+        && state.ai_internal_token.as_deref().is_none_or(|value| value.trim().is_empty())
+    {
+        return unavailable(
+            &target,
+            "disabled",
+            "FS_AI_INTERNAL_API_TOKEN / FS_INTERNAL_API_TOKEN is not configured".to_string(),
+        );
     }
 
     let started = Instant::now();

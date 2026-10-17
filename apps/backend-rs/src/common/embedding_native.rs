@@ -190,19 +190,10 @@ fn parse_model_arg(model: &str) -> Option<(&'static str, String)> {
     }
 }
 
-fn llama_embedding_http_client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(5))
-            .pool_idle_timeout(std::time::Duration::from_secs(60))
-            // A batch of long texts is legitimately slow, but without an
-            // upper bound a wedged llama-server stalls the caller forever.
-            .timeout(std::time::Duration::from_secs(300))
-            .build()
-            .expect("failed to build llama embedding HTTP client")
-    })
-}
+/// The longest one request to the embedding server may take. A batch of
+/// long texts is legitimately slow, but without an upper bound a wedged
+/// llama-server stalls the caller forever.
+const EMBEDDING_SERVER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 async fn run_llama_embedding_cli(
     selection: &NativeBinarySelection,
@@ -282,7 +273,10 @@ async fn run_llama_embedding_cli(
 /// for the server takes it (security-review-2026-10-06.md SR-74).
 const EMBEDDING_SERVER_API_KEY_ENV: &str = "LLAMA_CPP_EMBEDDING_SERVER_API_KEY";
 
+/// `client` is the support client (`Clients::support`): the embedding server
+/// takes its own key, not the AI token (SD-45).
 async fn run_llama_embedding_server(
+    client: &reqwest::Client,
     server_url: &str,
     texts: &[String],
 ) -> Result<Vec<Vec<f64>>, String> {
@@ -291,11 +285,12 @@ async fn run_llama_embedding_server(
         "encoding_format": "float",
         "embd_normalize": 2,
     });
-    let mut request = llama_embedding_http_client()
+    let mut request = client
         .post(format!(
             "{}/v1/embeddings",
             server_url.trim_end_matches('/')
         ))
+        .timeout(EMBEDDING_SERVER_TIMEOUT)
         .json(&payload);
     if let Some(key) = crate::common::env::env_optional_string(EMBEDDING_SERVER_API_KEY_ENV) {
         request = request.bearer_auth(key);
@@ -380,6 +375,7 @@ impl EmbeddingSettings {
 /// (CUDA/HIP/OpenVINO -> Vulkan -> CPU) when one fails to run. The binary that
 /// last succeeded is tried first on subsequent calls.
 pub async fn embed_texts_with_report(
+    client: &reqwest::Client,
     selections: &[NativeBinarySelection],
     settings: &EmbeddingSettings,
     texts: &[String],
@@ -406,7 +402,7 @@ pub async fn embed_texts_with_report(
 
     let mut server_error: Option<String> = None;
     if let Some(server_url) = llama_embedding_server_url() {
-        match run_llama_embedding_server(&server_url, &normalized).await {
+        match run_llama_embedding_server(client, &server_url, &normalized).await {
             Ok(embeddings) => {
                 let launcher = backend_runtime::launcher_selection_from_env(
                     "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
@@ -544,11 +540,12 @@ pub async fn embed_texts_with_report(
 }
 
 pub async fn embed_texts(
+    client: &reqwest::Client,
     selections: &[NativeBinarySelection],
     settings: &EmbeddingSettings,
     texts: &[String],
 ) -> Result<Vec<Vec<f64>>, String> {
-    embed_texts_with_report(selections, settings, texts)
+    embed_texts_with_report(client, selections, settings, texts)
         .await
         .map(|(embeddings, _)| embeddings)
 }
@@ -582,10 +579,10 @@ mod tests {
         let texts = vec!["hello".to_string()];
 
         crate::common::env::set_for_test(EMBEDDING_SERVER_API_KEY_ENV, None);
-        let refused = run_llama_embedding_server(&url, &texts).await;
+        let refused = run_llama_embedding_server(&reqwest::Client::new(), &url, &texts).await;
         assert!(refused.unwrap_err().contains("401"));
         crate::common::env::set_for_test(EMBEDDING_SERVER_API_KEY_ENV, Some("sr74-key"));
-        let answered = run_llama_embedding_server(&url, &texts).await;
+        let answered = run_llama_embedding_server(&reqwest::Client::new(), &url, &texts).await;
         crate::common::env::set_for_test(EMBEDDING_SERVER_API_KEY_ENV, None);
         assert_eq!(answered.unwrap(), vec![vec![0.5, 0.25]]);
     }
@@ -602,12 +599,12 @@ mod se60_tests {
         let texts = vec!["hello".to_string()];
 
         let server = endless_server::serve().await;
-        let result = endless_server::within(run_llama_embedding_server(&server.url, &texts)).await;
+        let result = endless_server::within(run_llama_embedding_server(&reqwest::Client::new(), &server.url, &texts)).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
 
         let server = endless_server::serve_with_status("500 Internal Server Error").await;
-        let result = endless_server::within(run_llama_embedding_server(&server.url, &texts)).await;
+        let result = endless_server::within(run_llama_embedding_server(&reqwest::Client::new(), &server.url, &texts)).await;
         assert!(result.unwrap_err().contains("500"));
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
     }

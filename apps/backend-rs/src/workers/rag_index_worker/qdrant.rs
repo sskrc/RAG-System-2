@@ -6,6 +6,8 @@ use super::*;
 
 #[derive(Debug, Clone)]
 pub(super) struct EmbeddingRuntime {
+    /// The support client (`Clients::support`).
+    pub(super) client: reqwest::Client,
     pub(super) selections: Vec<native_binaries::NativeBinarySelection>,
     pub(super) settings: embedding_native::EmbeddingSettings,
 }
@@ -74,8 +76,9 @@ pub(super) fn make_point_id(file_uuid: &str, unit_index: usize, unit_type: &str)
 }
 
 impl EmbeddingRuntime {
-    pub(super) fn from_env() -> Self {
+    pub(super) fn from_env(client: reqwest::Client) -> Self {
         Self {
+            client,
             selections: native_binaries::resolve_llama_embedding_candidates(),
             settings: embedding_native::EmbeddingSettings::from_env(),
         }
@@ -101,7 +104,7 @@ impl EmbeddingRuntime {
         let mut embeddings = Vec::with_capacity(texts.len());
         for batch in texts.chunks(EMBEDDING_REQUEST_INPUTS) {
             embeddings.extend(
-                embedding_native::embed_texts(&self.selections, &self.settings, batch).await?,
+                embedding_native::embed_texts(&self.client, &self.selections, &self.settings, batch).await?,
             );
         }
         Ok(embeddings)
@@ -109,29 +112,24 @@ impl EmbeddingRuntime {
 }
 
 impl QdrantClient {
+    /// `client` is the support client (`Clients::support`), which follows no
+    /// redirect (security-review-fixes-2026-10-12.md SE-43): reqwest keeps the
+    /// `api-key` header across hosts and, for 307/308, sends the chunks and
+    /// vectors again.
     pub(super) fn new(
+        client: reqwest::Client,
         base_url: String,
         api_key: Option<String>,
         collection_name: String,
         vector_size: usize,
-    ) -> Result<Self, String> {
-        // Redirects are not followed (security-review-fixes-2026-10-12.md SE-43, as
-        // for BackendClient): reqwest keeps the `api-key` header across hosts
-        // and, for 307/308, sends the chunks and vectors again. Qdrant does
-        // not redirect; a 3xx is an error the caller sees.
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .pool_idle_timeout(Duration::from_secs(60))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| error.to_string())?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             client,
             base_url: base_url.trim().trim_end_matches('/').to_string(),
             api_key,
             collection_name,
             vector_size,
-        })
+        }
     }
 
     pub(super) fn url(&self, path: &str) -> String {
@@ -435,7 +433,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let qdrant = QdrantClient::new(format!("http://{addr}"), Some("qdrant-key".to_string()), "c".to_string(), 3).unwrap();
+        let qdrant = QdrantClient::new(crate::common::http::Clients::new(None, None).unwrap().support, format!("http://{addr}"), Some("qdrant-key".to_string()), "c".to_string(), 3);
 
         let response = qdrant.request(reqwest::Method::PUT, "collections/c/points").json(&json!({"points": []})).send().await.unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::TEMPORARY_REDIRECT);
@@ -463,7 +461,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let qdrant =
-            QdrantClient::new(format!("http://{addr}"), None, "units".to_string(), 4).unwrap();
+            QdrantClient::new(crate::common::http::Clients::new(None, None).unwrap().support, format!("http://{addr}"), None, "units".to_string(), 4);
 
         let points: Vec<Value> = (0..UPSERT_BATCH + 10)
             .map(|index| json!({"id": make_point_id("f1", index, "text"), "vector": [0.0], "payload": {}}))

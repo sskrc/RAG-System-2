@@ -74,14 +74,13 @@ pub async fn unload_all_ollama_models(client: &reqwest::Client, base_url: &str) 
 }
 
 /// Ask one service endpoint (whisper, yomitoku, ...) to drop its model.
-pub async fn unload_service(client: &reqwest::Client, token: &Option<String>, url: &str) {
-    let mut request = client
+/// `client` is the AI client (`Clients::ai`), which carries the AI token.
+pub async fn unload_service(client: &reqwest::Client, url: &str) {
+    let _ = client
         .post(format!("{}/api/ai/unload", url.trim_end_matches('/')))
-        .timeout(Duration::from_secs(120));
-    if let Some(token) = token {
-        request = request.header("X-Internal-Token", token);
-    }
-    let _ = request.send().await;
+        .timeout(Duration::from_secs(120))
+        .send()
+        .await;
 }
 
 /// Evict whatever is resident on every endpoint of `group` (Ollama models
@@ -89,7 +88,6 @@ pub async fn unload_service(client: &reqwest::Client, token: &Option<String>, ur
 /// services named in `keep` -- the one the caller is about to use.
 pub async fn unload_group_endpoints(
     http: &reqwest::Client,
-    token: &Option<String>,
     endpoints: &[AiEndpoint],
     group: &str,
     keep: &[&str],
@@ -114,7 +112,7 @@ pub async fn unload_group_endpoints(
         if endpoint.service == "ollama" {
             unload_all_ollama_models(http, &endpoint.url).await;
         } else {
-            unload_service(http, token, &endpoint.url).await;
+            unload_service(http, &endpoint.url).await;
         }
     }
 }

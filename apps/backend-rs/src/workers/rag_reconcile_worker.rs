@@ -42,7 +42,8 @@ pub async fn start_rag_reconcile_worker(
         interval_secs = PASS_INTERVAL.as_secs(),
         "RAG reconcile worker started"
     );
-    let http = reqwest::Client::new();
+    // Qdrant is asked whether a file already has vectors: no token.
+    let http = app.clients.support.clone();
     // Dropped events bring the next pass forward. It waits out the settle
     // period after the last drop: the pass leaves younger files alone, and
     // the dropped ones are as young as the burst (PA-64).

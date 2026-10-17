@@ -148,7 +148,7 @@ pub(super) async fn ocr_image_payload(
 pub(super) async fn process_yomitoku_batch(
     backend: &BackendClient,
     ocr_client: &BackendClient,
-    ollama_client: &reqwest::Client,
+    ollama_client: &AiServices,
     service_url: &str,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
@@ -159,7 +159,6 @@ pub(super) async fn process_yomitoku_batch(
         if remote_flags.yomitoku_ocr_enabled
             && !service_reachable(
                 ollama_client,
-                &backend.ai_token,
                 "yomitoku",
                 service_url,
             )

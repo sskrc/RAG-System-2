@@ -270,7 +270,7 @@ async fn searxng_search_payload(
     }
 
     let response = state
-        .support_client
+        .clients.support
         .get(&search_url)
         .header(reqwest::header::USER_AGENT, searxng_user_agent())
         .header(reqwest::header::ACCEPT, "application/json")

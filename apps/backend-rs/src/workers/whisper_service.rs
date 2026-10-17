@@ -52,7 +52,7 @@ fn check_token(state: &ServiceState, headers: &HeaderMap) -> Result<(), (StatusC
         ));
     };
     let provided = headers
-        .get("X-Internal-Token")
+        .get(crate::common::http::INTERNAL_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
     // Constant-time like every other token check in the tree
@@ -269,7 +269,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // What a previous run left behind (it was killed mid-request).
     crate::common::scratch::clear_work_dir(WORK_KIND);
     let state = Arc::new(ServiceState {
-        runtime: WhisperRuntime::from_env(WORK_KIND),
+        // Its whisper-server children are on the loopback and take no token.
+        runtime: WhisperRuntime::from_env(WORK_KIND, crate::common::http::Clients::new(None, None)?.ai),
         session: Mutex::new(None),
         loaded: AtomicBool::new(false),
         // AI-side service: it verifies what the backend sends, and the
@@ -302,7 +303,7 @@ mod tests {
 
     fn test_state() -> Arc<ServiceState> {
         Arc::new(ServiceState {
-            runtime: WhisperRuntime::from_env(WORK_KIND),
+            runtime: WhisperRuntime::from_env(WORK_KIND, crate::common::http::Clients::new(None, None).unwrap().ai),
             session: Mutex::new(None),
             loaded: AtomicBool::new(true),
             internal_token: Some("test-token".to_string()),

@@ -378,15 +378,10 @@ pub async fn acquire(class: MediaJobClass) -> MediaJobPermit {
 /// another uid: the token goes to the backend, which is root's, and not to
 /// whoever took its port while it restarted (security-review-2026-10-12.md
 /// SE-80).
-pub fn use_backend_gate(internal_api_url: String, token: Option<String>, listener_owner: Option<u32>) {
-    match RemoteGate::new(internal_api_url, token) {
-        Ok(remote) => {
-            let remote = RemoteGate { listener_owner, ..remote };
-            if BACKEND_GATE.set(remote).is_ok() {
-                tracing::info!("media job slots are borrowed from the backend's gate");
-            }
-        }
-        Err(error) => tracing::error!(%error, "cannot reach the backend's media job gate; using a gate of this process"),
+pub fn use_backend_gate(internal_api_url: String, client: reqwest::Client, listener_owner: Option<u32>) {
+    let remote = RemoteGate { listener_owner, ..RemoteGate::new(internal_api_url, client) };
+    if BACKEND_GATE.set(remote).is_ok() {
+        tracing::info!("media job slots are borrowed from the backend's gate");
     }
 }
 
@@ -488,9 +483,9 @@ pub fn leases() -> &'static LeaseTable {
 
 /// Borrows slots of the backend's gate over its internal API.
 pub struct RemoteGate {
+    /// The backend client (`Clients::backend`), which carries the full token.
     client: reqwest::Client,
     base: String,
-    token: Option<String>,
     /// Set once the backend answered that it lends no slots (an older
     /// backend, a token it does not take): from then on this process uses a
     /// gate of its own rather than failing every job.
@@ -527,17 +522,13 @@ enum BorrowOutcome {
 }
 
 impl RemoteGate {
-    pub fn new(internal_api_url: String, token: Option<String>) -> Result<Self, reqwest::Error> {
-        Ok(Self {
-            client: reqwest::Client::builder()
-                .connect_timeout(Duration::from_secs(5))
-                .timeout(LEASE_WAIT + Duration::from_secs(10))
-                .build()?,
+    pub fn new(internal_api_url: String, client: reqwest::Client) -> Self {
+        Self {
+            client,
             base: internal_api_url.trim_end_matches('/').to_string(),
-            token,
             unsupported: std::sync::atomic::AtomicBool::new(false),
             listener_owner: None,
-        })
+        }
     }
 
     fn post(&self, path: &str) -> Result<reqwest::RequestBuilder, String> {
@@ -545,11 +536,10 @@ impl RemoteGate {
             crate::common::loopback_owner::require_listener_owner(&self.base, owner)
                 .map_err(|reason| format!("not sending to {}: {reason}", self.base))?;
         }
-        let request = self.client.post(format!("{}/media-jobs/{path}", self.base));
-        Ok(match &self.token {
-            Some(token) => request.header("X-Internal-Token", token),
-            None => request,
-        })
+        Ok(self
+            .client
+            .post(format!("{}/media-jobs/{path}", self.base))
+            .timeout(LEASE_WAIT + Duration::from_secs(10)))
     }
 
     async fn borrow(&self, class: MediaJobClass) -> BorrowOutcome {
@@ -779,7 +769,7 @@ mod tests {
         let gate = test_gate(1);
         let table: &'static LeaseTable = Box::leak(Box::new(LeaseTable::new(gate)));
         let base = fake_backend(table, Duration::from_millis(200), true);
-        let remote: &'static RemoteGate = Box::leak(Box::new(RemoteGate::new(base, None).unwrap()));
+        let remote: &'static RemoteGate = Box::leak(Box::new(RemoteGate::new(base, crate::common::http::Clients::new(None, None).unwrap().backend)));
 
         let held = gate.acquire(MediaJobClass::Preview).await;
         let order = std::sync::Arc::new(Mutex::new(Vec::new()));
@@ -825,14 +815,14 @@ mod tests {
         let table: &'static LeaseTable = Box::leak(Box::new(LeaseTable::new(test_gate(1))));
         let base = fake_backend(table, Duration::from_millis(10), true);
         let me = users::get_effective_uid();
-        let squatted = RemoteGate { listener_owner: Some(me + 1), ..RemoteGate::new(base.clone(), Some("full".into())).unwrap() };
+        let squatted = RemoteGate { listener_owner: Some(me + 1), ..RemoteGate::new(base.clone(), crate::common::http::Clients::new(None, Some("full")).unwrap().backend) };
         match squatted.borrow(MediaJobClass::Index).await {
             BorrowOutcome::Unreachable(reason) => assert!(reason.contains("not sending"), "{reason}"),
             _ => panic!("a request went to a listener that is not the backend's"),
         }
         assert_eq!(table.lent(), 0);
         assert!(squatted.post("release").is_err());
-        let backend = RemoteGate { listener_owner: Some(me), ..RemoteGate::new(base, Some("full".into())).unwrap() };
+        let backend = RemoteGate { listener_owner: Some(me), ..RemoteGate::new(base, crate::common::http::Clients::new(None, Some("full")).unwrap().backend) };
         assert!(matches!(backend.borrow(MediaJobClass::Index).await, BorrowOutcome::Granted(_)));
     }
 
@@ -842,7 +832,7 @@ mod tests {
     async fn a_backend_that_lends_nothing_leaves_the_local_gate() {
         let table: &'static LeaseTable = Box::leak(Box::new(LeaseTable::new(test_gate(1))));
         let base = fake_backend(table, Duration::from_millis(10), false);
-        let remote: &'static RemoteGate = Box::leak(Box::new(RemoteGate::new(base, None).unwrap()));
+        let remote: &'static RemoteGate = Box::leak(Box::new(RemoteGate::new(base, crate::common::http::Clients::new(None, None).unwrap().backend)));
         let permit = tokio::time::timeout(Duration::from_secs(5), remote.acquire(MediaJobClass::Index))
             .await
             .expect("fell back instead of waiting forever");

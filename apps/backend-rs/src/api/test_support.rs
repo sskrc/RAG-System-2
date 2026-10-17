@@ -110,8 +110,7 @@ fn state_over_with_storage(
         // Not the machine's own mount: a test that asks whether the mount
         // is up (the benchmark) must not find the dev's `/mnt/rag`.
         mount_point: "/nonexistent/rag-test-mount".to_string(),
-        ai_client: reqwest::Client::new(),
-        support_client: reqwest::Client::new(),
+        clients: crate::common::http::Clients::new(None, None).unwrap(),
         event_tx,
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
         photo_search_index_tx,

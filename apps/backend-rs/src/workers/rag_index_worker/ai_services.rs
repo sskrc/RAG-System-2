@@ -9,7 +9,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 pub(super) struct AiServices {
+    /// The AI client (`Clients::ai`): the AI token in every request.
     pub(super) http: reqwest::Client,
+    /// Third parties and the OpenAI-compatible servers (`Clients::external`):
+    /// no token.
+    pub(super) external: reqwest::Client,
     /// `ensure_ollama_model_available`'s answers, by (Ollama, model).
     pub(super) shows: Mutex<HashMap<(String, String), (Instant, Value)>>,
     /// The scheduler's probes, by endpoint (`scheduler::REACHABILITY_TTL`).
@@ -17,8 +21,13 @@ pub(super) struct AiServices {
 }
 
 impl AiServices {
-    pub(super) fn new(http: reqwest::Client) -> Self {
-        Self { http, shows: Mutex::default(), reachability: Mutex::default() }
+    pub(super) fn new(clients: &crate::common::http::Clients) -> Self {
+        Self {
+            http: clients.ai.clone(),
+            external: clients.external.clone(),
+            shows: Mutex::default(),
+            reachability: Mutex::default(),
+        }
     }
 }
 

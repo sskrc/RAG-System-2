@@ -113,7 +113,7 @@ pub(super) async fn chat_once(
         }
         ChatBackend::OpenAi(cfg) => {
             openai_chat_once(
-                &state.chat.server_props,
+                state,
                 cfg,
                 messages,
                 tools,
@@ -134,9 +134,9 @@ pub(super) async fn chat_once(
 pub(super) async fn model_supports_images(state: &ChatContext, row: &LlmModel) -> bool {
     match backend_for(row) {
         ChatBackend::Ollama(cfg) => {
-            ollama_model_supports_images(&state.chat.ollama, &state.ai_client, &cfg.base_url, &cfg.chat_model).await
+            ollama_model_supports_images(&state.chat.ollama, &state.clients.ai, &cfg.base_url, &cfg.chat_model).await
         }
-        ChatBackend::OpenAi(cfg) => openai_model_supports_images(&state.chat.server_props, &cfg, &cfg.chat_model).await,
+        ChatBackend::OpenAi(cfg) => openai_model_supports_images(state, &cfg, &cfg.chat_model).await,
     }
 }
 
@@ -219,7 +219,7 @@ pub(super) async fn analyze_image(
             analyze_image_with_ollama(state, &cfg.base_url, &cfg.chat_model, bytes, mime, prompt).await
         }
         ChatBackend::OpenAi(cfg) => {
-            openai_analyze_image(&cfg, &cfg.chat_model, bytes, mime, prompt).await
+            openai_analyze_image(state, &cfg, &cfg.chat_model, bytes, mime, prompt).await
         }
     }
 }

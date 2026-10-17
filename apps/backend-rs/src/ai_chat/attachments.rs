@@ -187,7 +187,7 @@ pub(super) async fn analyze_image_with_ollama(
         }
     });
     let response = state
-        .ai_client
+        .clients.ai
         .post(ollama_url(base_url, "/api/chat"))
         .json(&body)
         .timeout(crate::common::http::INFERENCE_REQUEST_TIMEOUT)
