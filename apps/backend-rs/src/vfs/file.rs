@@ -350,7 +350,7 @@ impl VirtualFS {
     /// `open`'s work, answering with the handle or the errno instead of a
     /// reply (the tests call this).
     pub(super) fn open_inner(&self, req: &Caller, ino: u64, flags: i32) -> Result<u64, i32> {
-        // Unlinked, its blob about to go (`queue_removal`).
+        // Unlinked, its blob about to go (`fsops::lifecycle`).
         if self.is_being_removed(ino) {
             return Err(libc::ENOENT);
         }
@@ -571,8 +571,9 @@ impl VirtualFS {
             }
 
             // An unlinked file is not "modified": nothing names it any more.
-            // That includes one an unlink on another thread just queued.
-            if self.settle_orphan(ino) || self.is_being_removed(ino) {
+            // That includes one an unlink on another thread just queued. The
+            // last handle on it removes it.
+            if self.files.lifecycle().closed(ino) {
                 reply.ok();
                 return;
             }
@@ -761,7 +762,7 @@ impl VirtualFS {
         };
         // A hard-linked file survives as long as another name points at it.
         if last_name {
-            self.remove_unnamed_inode(ino);
+            self.files.lifecycle().last_name_gone(ino);
         }
 
         // The uuid tells the RAG event worker to queue rag_delete. While other
@@ -969,7 +970,7 @@ impl VirtualFS {
         // asset live on forever.
         if let (Some(replaced), Some(existing_inode)) = (replaced, replaced_inode) {
             if replaced.last_name {
-                self.remove_unnamed_inode(replaced.ino);
+                self.files.lifecycle().last_name_gone(replaced.ino);
             }
             if existing_inode.kind == FileKind::Directory {
                 self.send_event(FsEvent::DirectoryDeleted {

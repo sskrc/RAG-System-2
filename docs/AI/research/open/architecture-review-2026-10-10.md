@@ -244,16 +244,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 1 つ漏れると、インデックスやサムネイルが古いまま残る、監査が欠ける、`/relative` の作者が違う、のどれかになる。
 - 過去の決定: 「ファイルの副作用は原則 FsEvent 駆動のワーカーで」は受け手の側の方針で、送る側を 1 か所に置く決まりは無い。
 
-### AR-12 削除と置き換えの実装が FUSE と API で 2 本あり、「開いているハンドルの下では消さない」は FUSE にしか無い
-
-- 分類: 複数経路・破綻 / 重さ: 中 / 確度: コードは確認済み。実害の筋は推測
-- 根拠:
-  - FUSE: `vfs/def.rs:420-463` (orphans・removing・fuse-removals のスレッド)、`vfs/file.rs:806-875` (unlink)、`:983-1030` (rename での置き換え)。
-  - API: `api/files.rs:3656-3708` の delete_name が `remove_inode_data` を直接呼ぶ。使うのは Web の削除、WebDAV の DELETE と上書き (`webdav.rs:1763,1963,1971`)、アップロードの上書き (`upload.rs:992`)、AI チャット (`operations.rs:434`)。
-  - API は VirtualFS の open_files を見られない。
-- 影響: SMB で開いているファイルを Web から消すと、ハンドルの下で blob が消える。API の削除は要求の中で blob を消す (既知: remaining.md 4)。
-- 過去の決定: `api/files.rs:3651-3655`「The rule is FUSE's unlink」。規則は写したが、実装は共有していない。
-
 ### AR-14 FUSE の新しい子の所有者と ACL の継承が、`NewChild::derive` と別にある
 
 - 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み

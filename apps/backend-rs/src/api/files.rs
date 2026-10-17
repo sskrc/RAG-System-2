@@ -4483,6 +4483,7 @@ mod delete_name_tests {
         assert_eq!(std::fs::read(&blob).unwrap(), b"git object");
 
         state.files.remove_name(&crate::fsops::OpCtx::user(1000, crate::fsops::Source::Web), clone, "object", object.id).unwrap();
+        state.files.lifecycle().settle();
         assert!(state.metadata.get_inode(object.id).unwrap().is_none());
         assert!(!blob.exists(), "the last name took the bytes");
         let _ = std::fs::remove_dir_all(&pool);

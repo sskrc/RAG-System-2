@@ -14,6 +14,7 @@ pub mod copy;
 pub mod create;
 mod delete;
 mod effects;
+pub mod lifecycle;
 pub mod mkdir;
 pub mod mounts;
 pub mod new_child;
@@ -56,11 +57,15 @@ pub struct FileOps {
     /// When each folder of an external mount was last compared with its
     /// source.
     compared: parking_lot::Mutex<HashMap<u64, std::time::Instant>>,
+    /// When an inode whose last name went is removed: now, or at the last
+    /// close of the mount's handles on it.
+    lifecycle: lifecycle::InodeLifecycle,
 }
 
 impl FileOps {
     pub fn new(sources: Arc<Sources>, events: broadcast::Sender<FsEvent>, admins: Arc<AdminResolver>) -> Self {
         let metadata = sources.tree().clone();
+        let lifecycle = lifecycle::InodeLifecycle::new(sources.clone());
         Self {
             policy: Policy::new(admins, metadata.clone()),
             metadata,
@@ -69,11 +74,16 @@ impl FileOps {
             turns: Default::default(),
             vanished: Default::default(),
             compared: Default::default(),
+            lifecycle,
         }
     }
 
     pub fn sources(&self) -> &Arc<Sources> {
         &self.sources
+    }
+
+    pub fn lifecycle(&self) -> &lifecycle::InodeLifecycle {
+        &self.lifecycle
     }
 
     /// The turn of `ino`'s content. The writes of one file's content (a

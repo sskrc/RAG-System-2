@@ -305,7 +305,7 @@ impl VirtualFS {
             }
         }
 
-        let _ = self.sources.remove_inode_data(child_ino);
+        self.files.lifecycle().last_name_gone(child_ino);
 
         // Broadcast Event
         let _ = self

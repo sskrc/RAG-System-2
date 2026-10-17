@@ -177,6 +177,9 @@ impl FileOps {
         }
         self.sources().attach(id, None);
         let removed = self.forget_mount_inodes(&row)?;
+        // Their rows go on the removal thread (one a handle holds, at its
+        // last close: the row stays until then, and so does the mount's).
+        self.lifecycle().settle();
         store.remove_mount_row(id).map_err(FsError::from_store)?;
         if row.kind == MountKind::Drive {
             crate::storage::drive::forget_default_cache(&row.config_id);

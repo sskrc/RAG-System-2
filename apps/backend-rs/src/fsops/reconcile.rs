@@ -444,7 +444,13 @@ impl FileOps {
             since: Instant::now(),
         };
         let mut removed = self.forget_tree(mount.root_ino, &root)?;
+        // What went is gone from the store once the removals are done; what
+        // is left had no name already, or a handle holds it.
+        self.lifecycle().settle();
         for ino in store.inodes_of_mount(mount.id).map_err(FsError::from_store)? {
+            if self.lifecycle().is_nameless(ino) {
+                continue;
+            }
             let waiting = self.vanished.lock().remove(&ino);
             let gone = match waiting {
                 Some(gone) => gone,
@@ -492,19 +498,22 @@ impl FileOps {
         let mut removed = 0;
         for (folder, name, child, path) in order.into_iter().rev() {
             if child.kind == FileKind::Directory {
-                let _ = store.remove_empty_directory(folder, &name, child.id).map_err(FsError::from_store)?;
+                let outcome = store.remove_empty_directory(folder, &name, child.id).map_err(FsError::from_store)?;
+                if outcome == crate::common::metadata::RemoveDirOutcome::Removed {
+                    self.lifecycle().last_name_gone(child.id);
+                }
                 let _ = self.events().send(FsEvent::DirectoryDeleted { ino: child.id, parent_ino: folder, name });
             } else {
                 let outcome = store.unlink_child_if(folder, &name, child.id).map_err(FsError::from_store)?;
                 let last_name = matches!(outcome, crate::common::metadata::UnlinkOutcome::Removed { last_name: true });
                 if last_name {
-                    self.sources().remove_inode_data(child.id)?;
+                    self.lifecycle().last_name_gone(child.id);
                 }
                 self.announce_forgotten(&child, folder, &name, path, last_name, Vec::new());
             }
             removed += 1;
         }
-        self.sources().remove_inode_data(top.id)?;
+        self.lifecycle().last_name_gone(top.id);
         if top.kind == FileKind::Directory {
             let _ = self.events().send(FsEvent::DirectoryDeleted { ino: top.id, parent_ino: gone.parent, name: gone.name.clone() });
         } else {
@@ -637,12 +646,36 @@ mod tests {
         assert!(m.state.metadata.get_inode(x).unwrap().is_some(), "waiting");
         let mut events = m.state.event_tx.subscribe();
         assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 1);
+        m.state.files.lifecycle().settle();
         assert!(m.state.metadata.get_inode(x).unwrap().is_none());
         let deleted = std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
             FsEvent::FileDeleted { file_uuid, path, .. } => Some((file_uuid, path)),
             _ => None,
         });
         assert_eq!(deleted, Some((Some(x_uuid), "/host/d/x".to_string())));
+    }
+
+    /// A folder the host deleted goes with everything below it, folders
+    /// too, once it has waited.
+    #[test]
+    fn a_folder_the_host_deleted_goes_whole() {
+        let m = mounted();
+        std::fs::create_dir_all(m.host.join("top/inner")).unwrap();
+        std::fs::write(m.host.join("top/inner/f"), "f").unwrap();
+        m.reconcile(m.root);
+        let top = m.at(m.root, "top").unwrap();
+        m.reconcile(top);
+        let inner = m.at(top, "inner").unwrap();
+        m.reconcile(inner);
+        let f = m.at(inner, "f").unwrap();
+        std::fs::remove_dir_all(m.host.join("top")).unwrap();
+        assert_eq!(m.reconcile(m.root).vanished, 1);
+        assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 3);
+        m.state.files.lifecycle().settle();
+        for ino in [top, inner, f] {
+            assert!(m.state.metadata.get_inode(ino).unwrap().is_none(), "{ino} is gone");
+        }
+        assert!(m.state.metadata.list_waiting_external_inodes().unwrap().is_empty());
     }
 
     /// A file renamed in its folder, moved to another folder (whichever is
@@ -708,6 +741,7 @@ mod tests {
         assert_eq!(m.state.files.adopt_waiting(), 0, "once");
         let mut events = m.state.event_tx.subscribe();
         assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 1);
+        m.state.files.lifecycle().settle();
         assert!(m.state.metadata.get_inode(a).unwrap().is_none());
         assert!(m.state.metadata.get_inode(m.root).unwrap().is_some(), "the detached root stays");
         let deleted = std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
@@ -856,6 +890,7 @@ mod tests {
         m.follow();
         assert_eq!(m.at(sub, "renamed.txt"), None);
         assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 1);
+        m.state.files.lifecycle().settle();
         assert!(m.state.metadata.get_inode(a).unwrap().is_none());
         let deleted = std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
             FsEvent::FileDeleted { file_uuid, path, .. } => Some((file_uuid, path)),

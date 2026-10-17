@@ -45,7 +45,7 @@ impl FileOps {
             if self.metadata().list_mounts().map_err(FsError::from_store)?.iter().any(|mount| mount.root_ino == target.id) {
                 return Err(FsError::Busy);
             }
-            self.sources().remove_inode_data(target.id)?;
+            self.lifecycle().last_name_gone(target.id);
             self.unnamed(target, 0, &target.name, true);
             self.audit(ctx, Op::Delete, target.id, &target.name, Some("unnamed".to_string()));
             return Ok(());
@@ -176,7 +176,8 @@ impl FileOps {
         };
         if last_name {
             let _ = store.delete_pages_for_inode(inode.id);
-            self.sources().remove_inode_data(inode.id)?;
+            // Now, or at the last close of a handle the mount has on it.
+            self.lifecycle().last_name_gone(inode.id);
         }
         // Per-file FileDeleted is the one word of a deletion the workers
         // act on; the top folder is announced by the caller.
