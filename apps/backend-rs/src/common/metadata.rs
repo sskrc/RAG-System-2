@@ -3,11 +3,20 @@ use serde::{Deserialize, Serialize};
 
 pub const ROOT_INODE: u64 = 1;
 
+/// What a share was made on.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareTarget {
+    /// A file or folder of the tree, and everything below a folder.
+    Tree(u64),
+    /// One of its creator's photo albums: the photos it lists, wherever in
+    /// the tree they are.
+    Album(i64),
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Share {
     pub token: String,
-    /// Shared subtree root; `None` for photo-album shares.
-    pub inode_id: Option<u64>,
+    pub target: ShareTarget,
     pub password_hash: Option<String>,
     pub expires_at: Option<u64>, // UNIX timestamp in seconds
     pub created_at: u64,
@@ -16,10 +25,24 @@ pub struct Share {
     pub allow_write: bool,
     #[serde(default)]
     pub allow_photo_mode: bool,
-    /// When present, this share exposes the owner's photo album instead of
-    /// an inode subtree (exactly one of the two is set).
-    #[serde(default)]
-    pub photo_album_id: Option<i64>,
+}
+
+impl Share {
+    /// The inode the share was made on; `None` for an album's.
+    pub fn tree_root(&self) -> Option<u64> {
+        match self.target {
+            ShareTarget::Tree(ino) => Some(ino),
+            ShareTarget::Album(_) => None,
+        }
+    }
+
+    /// The album the share was made on; `None` for a file's or a folder's.
+    pub fn album(&self) -> Option<i64> {
+        match self.target {
+            ShareTarget::Album(album_id) => Some(album_id),
+            ShareTarget::Tree(_) => None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

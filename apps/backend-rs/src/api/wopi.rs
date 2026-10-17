@@ -271,7 +271,7 @@ pub async fn issue_share_wopi_token(
     let identifier = match query.uuid.as_deref().map(str::trim).filter(|uuid| !uuid.is_empty()) {
         Some(file_uuid) => {
             if let Err(error) =
-                crate::api::shares::resolve_shared_inode_by_uuid(&state, root, file_uuid, share.created_by)
+                crate::api::shares::resolve_shared_inode_by_uuid(&state, &root, file_uuid, share.created_by)
             {
                 return error.into_response();
             }
@@ -325,7 +325,7 @@ async fn resolve_target(
                 let (share, root) = crate::api::shares::load_public_share(state, share_token, None)?;
                 let inode = crate::api::shares::resolve_shared_inode_by_uuid(
                     state,
-                    root,
+                    &root,
                     file_uuid,
                     share.created_by,
                 )?;
@@ -572,14 +572,13 @@ mod tests {
         let token = "0123456789abcdef0123456789abcdef";
         state.system.create_share(crate::common::metadata::Share {
                 token: token.to_string(),
-                inode_id: Some(2),
+                target: crate::common::metadata::ShareTarget::Tree(2),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         let jwt_for = |identifier: &str| {

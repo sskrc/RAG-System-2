@@ -598,14 +598,13 @@ mod overwrite_tests {
         let blob = pool.join(&old.file_uuid);
         state.system.create_share(crate::common::metadata::Share {
                 token: "tok".to_string(),
-                inode_id: Some(old.id),
+                target: crate::common::metadata::ShareTarget::Tree(old.id),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         let ctx = OpCtx::user(0, Source::Web);

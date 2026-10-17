@@ -5343,14 +5343,13 @@ mod link_status_tests {
         }
         let share = |token: &str, ino: u64, by: u32| Share {
             token: token.into(),
-            inode_id: Some(ino),
+            target: crate::common::metadata::ShareTarget::Tree(ino),
             password_hash: None,
             expires_at: None,
             created_at: 0,
             created_by: by,
             allow_write: false,
             allow_photo_mode: false,
-            photo_album_id: None,
         };
         state.system.create_share(share("team-link", 2, 1000)).unwrap();
         state.system.create_share(share("mine-on-file", 4, 4000)).unwrap();

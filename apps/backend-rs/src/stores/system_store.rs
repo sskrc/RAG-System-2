@@ -404,14 +404,14 @@ impl SystemStore {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 share.token,
-                share.inode_id.map(|v| v as i64),
+                share.tree_root().map(|ino| ino as i64),
                 share.password_hash,
                 share.expires_at.map(|v| v as i64),
                 share.created_at as i64,
                 share.created_by,
                 share.allow_write as i64,
                 share.allow_photo_mode as i64,
-                share.photo_album_id,
+                share.album(),
             ],
         )?;
         Ok(())
@@ -432,7 +432,7 @@ impl SystemStore {
     ) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
         let conn = self.reader();
         let mut stmt = conn.prepare_cached(&format!(
-            "{SHARE_SELECT} WHERE inode_id = ?1 AND photo_album_id IS NULL ORDER BY created_at DESC"
+            "{SHARE_SELECT} WHERE inode_id = ?1 ORDER BY created_at DESC"
         ))?;
         let rows = stmt.query_map(params![inode_id as i64], map_share)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -514,16 +514,28 @@ impl SystemStore {
 const SHARE_SELECT: &str = "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, \
                             allow_write, allow_photo_mode, photo_album_id FROM shares";
 fn map_share(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadata::Share> {
+    use crate::common::metadata::ShareTarget;
+    // The table's CHECK holds a share to one of the two.
+    let target = match (row.get::<_, Option<i64>>(1)?, row.get::<_, Option<i64>>(8)?) {
+        (Some(ino), None) => ShareTarget::Tree(ino as u64),
+        (None, Some(album_id)) => ShareTarget::Album(album_id),
+        _ => {
+            return Err(rusqlite::Error::FromSqlConversionFailure(
+                1,
+                rusqlite::types::Type::Null,
+                "a share names one inode or one album".into(),
+            ))
+        }
+    };
     Ok(crate::common::metadata::Share {
         token: row.get(0)?,
-        inode_id: row.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+        target,
         password_hash: row.get(2)?,
         expires_at: row.get::<_, Option<i64>>(3)?.map(|v| v as u64),
         created_at: row.get::<_, i64>(4)? as u64,
         created_by: row.get::<_, u32>(5)?,
         allow_write: row.get::<_, i64>(6)? != 0,
         allow_photo_mode: row.get::<_, i64>(7)? != 0,
-        photo_album_id: row.get(8)?,
     })
 }
 const PAGE_SELECT: &str =
@@ -602,35 +614,20 @@ mod tests {
         system
             .create_share(crate::common::metadata::Share {
                 token: "album-share".to_string(),
-                inode_id: None,
+                target: crate::common::metadata::ShareTarget::Album(42),
                 password_hash: Some("hashed".to_string()),
                 expires_at: Some(12345),
                 created_at: 100,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: true,
-                photo_album_id: Some(42),
             })
             .unwrap();
         let loaded = system.get_share("album-share").unwrap().unwrap();
-        assert_eq!(loaded.photo_album_id, Some(42));
+        assert_eq!(loaded.album(), Some(42));
         assert!(loaded.allow_photo_mode);
         assert!(system.list_shares_for_inode(ROOT_INODE).unwrap().is_empty());
         assert_eq!(system.list_shares_for_photo_album(42).unwrap().len(), 1);
-        // Exactly one target: neither both nor none.
-        assert!(system
-            .create_share(crate::common::metadata::Share {
-                token: "bad".to_string(),
-                inode_id: Some(ROOT_INODE),
-                password_hash: None,
-                expires_at: None,
-                created_at: 1,
-                created_by: 1,
-                allow_write: false,
-                allow_photo_mode: false,
-                photo_album_id: Some(1),
-            })
-            .is_err());
     }
 
     #[test]

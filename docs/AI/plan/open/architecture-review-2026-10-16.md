@@ -70,7 +70,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 4. **消えるもの。** `RoutingMetadataStore`、2^48 の ino の区画と仮想ディレクトリ、`MetadataStore` トレイト (74 メソッド・既定の実装 44)、`StorageBackend`、転送の 2 段、`blobs` 表 (AR-21)、`StorageMode` と「数字だけの uuid」の判定と `FS_PHYSICAL_STORAGE_ACL_BYPASS` (AR-22)、inline のファイル (AR-23。FUSE の作成でも uuid を振り、空の blob をその場で作る。ファイルの inode には必ず blob がある)、写真の foreign 系と `photo_assets.owner_uid`。FUSE の ino は `inodes.ino` そのものになる。
 5. **docs/backends.md の制限の表を縮める。** 残る制限は 3 つ: 外部の側の変更は照合するまで見えない、Drive につながらない間は一覧だけ出て中身は読めない、Drive には symlink と特殊ファイルが無い。ファイルごとの ACL と chown は外部のファイルにも効く (DB の acls を使い、ホストのファイルの mode は触らない)。
 6. **プール (AR-18)** は `PoolSet` (不変の一覧・識別・オフラインの集合・読む順)、`PoolArea` (Blob・Thumbnail・PhotoPreview・HeicHq・FaceCrop・ChatAttachment・ChatUpload) と置き場所を決める関数 1 つ、`Benchmarks` (数値だけを持ち、プールの集合は変えない) に分ける。
-7. **アルバムの共有 (AR-31)** は `enum ShareRoot { Tree(Arc<Inode>), Album { album, owner } }` にし、応答の根は偽の Inode ではなく DTO にする。
+7. **アルバムの共有 (AR-31)** は `enum ShareRoot { Tree(Arc<Inode>), Album { album, owner } }` にし、応答の根は偽の Inode ではなく DTO にする。 (S16a で `ShareNode { Album, Inode }` の名で入れた。根から下へ歩く途中の位置も同じ型で表すため。)
 8. **FUSE のベンチマーク (AR-23)** は起動時に自動で走らせない。管理者の操作にし、予約したディレクトリ (root の 0700。その ino を system_kv に持つ) に書く。裏の処理は名前の接頭辞ではなく、その ino で外す。
 
 ### ファイルを変える入口 (AR-10〜16・19・20)
@@ -316,7 +316,9 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S14c | 照合を出どころに依らない形に (`list_source`・`stat_source`・`still_named`、id が書き込みで変わらない出どころでは鍵の違う同名は別の項目)。Drive の変更フィードを `mounts.sync_cursor` から追い、名指されたフォルダを照合する。裏の見回りは Drive を 6 時間ごと、ホストのフォルダを 10 分ごと | 1・3 |✅ |
 | S14d | 起動時に設定の fs と gdrive をつなぐ (`FileOps::attach_configured`)。設定画面にキャッシュの上限、docs/backends.md の Drive の節と制限の表。dev で確かめる | 1 |✅ |
 | S15 | `PoolSet`・`PoolArea`・`Benchmarks` | 18 |✅ |
-| S16 | アルバムの共有の `ShareRoot`、FUSE のベンチマークの予約ディレクトリ、docs/backends.md の制限の表 | 31・23 | |
+| S16a | アルバムの共有の `ShareRoot` (`ShareNode` の名で入れた。共有の記録も `ShareTarget`) | 31 |✅ |
+| S16b | FUSE のベンチマークの予約ディレクトリ (起動時に自動で走らせず管理者の操作に。裏の処理は ino で外す) | 23 | |
+| S16c | docs/backends.md の制限の表 | 1 | |
 
 S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新しい形で戻すのは S13・S14 で、その間の版は fs・gdrive の設定を起動時に断る (消す前の 2 つのバックエンドの挙動は [external-mounts-old-backends-2026-10-17.md](../../research/done/external-mounts-old-backends-2026-10-17.md) に控えた。S13・S14 の材料にする)。
 
@@ -326,7 +328,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。S13f ✅ (2026-10-17、prs `architecture-review-mount-removal-2026-10-17.md`)。
-5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。**S8 の後半** ✅ (2026-10-17、prs `architecture-review-system-store-2026-10-17.md`)。**S15** ✅ (2026-10-17、prs `architecture-review-pools-2026-10-17.md`)。
+5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。**S8 の後半** ✅ (2026-10-17、prs `architecture-review-system-store-2026-10-17.md`)。**S15** ✅ (2026-10-17、prs `architecture-review-pools-2026-10-17.md`)。**S16a** ✅ (2026-10-17、prs `architecture-review-shares-2026-10-17.md`)。
 
 ### 段 H: HTTP API と認証
 

@@ -1,6 +1,6 @@
 use crate::api::error::AppError;
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::common::metadata::Share;
+use crate::common::metadata::{Share, ShareTarget};
 use axum::{
     extract::{Multipart, Path, Query, State},
     http::StatusCode,
@@ -140,14 +140,13 @@ pub async fn create_share(
 
     let share = Share {
         token: token.clone(),
-        inode_id: Some(ino),
+        target: ShareTarget::Tree(ino),
         password_hash,
         expires_at,
         created_at: now,
         created_by: uid,
         allow_write,
         allow_photo_mode,
-        photo_album_id: None,
     };
 
     state.system.create_share(share).map_err(|e| {
@@ -295,14 +294,13 @@ pub async fn create_photo_album_share(
     let token = Uuid::new_v4().to_string().replace('-', "");
     state.system.create_share(Share {
             token: token.clone(),
-            inode_id: None,
+            target: ShareTarget::Album(album_id),
             password_hash,
             expires_at,
             created_at: now,
             created_by: uid,
             allow_write: false,
             allow_photo_mode: true,
-            photo_album_id: Some(album_id),
         })
         .map_err(|e| AppError::internal(e.to_string()))?;
 
@@ -416,7 +414,9 @@ pub async fn list_all_shares(
 
     let mut safe_shares = Vec::new();
     for s in shares {
-        if let Some(album_id) = s.photo_album_id {
+        let ino = match s.target {
+            ShareTarget::Tree(ino) => ino,
+            ShareTarget::Album(album_id) => {
             let album = match state.photo_store.get_album(album_id, s.created_by) {
                 Ok(Some(album)) => album,
                 _ => continue,
@@ -439,12 +439,9 @@ pub async fn list_all_shares(
                 "is_photo_album": true,
             }));
             continue;
-        }
-
-        let Some(inode_id) = s.inode_id else {
-            continue;
+            }
         };
-        let inode = state.metadata.get_inode(inode_id).map_err(|e| {
+        let inode = state.metadata.get_inode(ino).map_err(|e| {
             AppError::internal(format!("Database error: {}", e))
         })?;
 
@@ -463,7 +460,7 @@ pub async fn list_all_shares(
         safe_shares.push(serde_json::json!({
             "token": s.token,
             "handle": crate::common::util::share_handle(&s.token),
-            "inode_id": s.inode_id,
+            "inode_id": ino,
             "inode_name": inode.name,
             "has_password": s.password_hash.is_some(),
             "expires_at": s.expires_at,
@@ -515,13 +512,12 @@ pub async fn delete_share(
     if let Some(share) = share {
         let token = share.token.clone();
         // Must be admin or the creator of the share to delete it, or have write access to the inode
-        let can_delete = if share.photo_album_id.is_some() {
-            is_admin || share.created_by == uid
-        } else {
-            let inode = share
-                .inode_id
-                .and_then(|ino| state.metadata.get_inode(ino).unwrap_or(None));
-            is_admin || share.created_by == uid || inode.is_some_and(|i| state.files.policy().may_write(&i, uid))
+        let can_delete = match share.target {
+            ShareTarget::Album(_) => is_admin || share.created_by == uid,
+            ShareTarget::Tree(ino) => {
+                let inode = state.metadata.get_inode(ino).unwrap_or(None);
+                is_admin || share.created_by == uid || inode.is_some_and(|i| state.files.policy().may_write(&i, uid))
+            }
         };
 
         if !can_delete {
@@ -800,43 +796,54 @@ fn load_frontend_index_html() -> Result<String, std::io::Error> {
     }))
 }
 
+/// What a share's page says of what it opens on.
 fn build_public_share_info(
+    state: &Arc<ApiState>,
     token: &str,
     share: &Share,
-    inode: &crate::common::inode::Inode,
-) -> PublicShareInfo {
-    let mime_type = if inode.kind == crate::common::inode::FileKind::Directory {
-        None
-    } else {
-        Some(crate::common::media_types::content_type_for_name(
-            &inode.name,
-        ))
-    };
-
-    PublicShareInfo {
-        name: inode.name.clone(),
-        is_dir: inode.kind == crate::common::inode::FileKind::Directory,
-        size: inode.size,
-        mtime: inode
-            .mtime
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs(),
-        // An album's root names no file.
-        file_uuid: share.photo_album_id.is_none().then(|| inode.file_uuid.clone()),
-        preview_url: if inode.kind == crate::common::inode::FileKind::Directory {
-            None
-        } else {
-            Some(public_share_preview_url(token, &inode.file_uuid))
-        },
+    root: &ShareNode,
+) -> Result<PublicShareInfo, AppError> {
+    let base = PublicShareInfo {
+        name: String::new(),
+        is_dir: true,
+        size: 0,
+        mtime: 0,
+        file_uuid: None,
+        preview_url: None,
         has_password: share.password_hash.is_some(),
         expires_at: share.expires_at,
-        mime_type,
+        mime_type: None,
         allow_write: share.allow_write,
         allow_photo_mode: share.allow_photo_mode,
-        is_photo_album: share.photo_album_id.is_some(),
+        is_photo_album: false,
         password_verified: true,
-    }
+    };
+    Ok(match root {
+        ShareNode::Album(album) => PublicShareInfo {
+            name: album.title.clone(),
+            size: album_share_total_size(state, album.owner, album.id)?,
+            mtime: album.updated_at.max(0) as u64,
+            is_photo_album: true,
+            ..base
+        },
+        ShareNode::Inode(inode) => {
+            let is_dir = inode.kind == crate::common::inode::FileKind::Directory;
+            PublicShareInfo {
+                name: inode.name.clone(),
+                is_dir,
+                size: inode.size,
+                mtime: inode
+                    .mtime
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs(),
+                file_uuid: Some(inode.file_uuid.clone()),
+                preview_url: (!is_dir).then(|| public_share_preview_url(token, &inode.file_uuid)),
+                mime_type: (!is_dir).then(|| crate::common::media_types::content_type_for_name(&inode.name)),
+                ..base
+            }
+        }
+    })
 }
 
 /// The info a caller may see before/after proving the share password.
@@ -848,21 +855,22 @@ fn build_public_share_info(
 /// cookie checks out only the fields the lock screen needs survive: what kind
 /// of thing it is, that it is locked, and until when.
 fn public_share_info_for_request(
+    state: &Arc<ApiState>,
     token: &str,
     share: &Share,
-    inode: &crate::common::inode::Inode,
+    root: &ShareNode,
     headers: Option<&axum::http::HeaderMap>,
-) -> PublicShareInfo {
-    let info = build_public_share_info(token, share, inode);
+) -> Result<PublicShareInfo, AppError> {
     let verified = match headers {
         Some(headers) => ensure_share_cookie(share, token, headers).is_ok(),
         None => share.password_hash.is_none(),
     };
-    if verified {
+    let info = build_public_share_info(state, token, share, root)?;
+    Ok(if verified {
         info
     } else {
         redact_public_share_info(info)
-    }
+    })
 }
 
 fn redact_public_share_info(info: PublicShareInfo) -> PublicShareInfo {
@@ -978,12 +986,47 @@ fn unique_album_child_name(
     }
 }
 
-/// Synthetic inode numbers for album shares: `ALBUM_SHARE_INODE_BASE + album_id`.
-/// Real inodes never reach this range (backends use `(idx + 1) << 48` at most).
-pub(crate) const ALBUM_SHARE_INODE_BASE: u64 = 1 << 62;
+/// The album an album share opens on: one folder of the share, holding the
+/// photos the album lists wherever in the tree they are. It is no inode: it
+/// was one, made up (a number above `1 << 62`, the root's attributes), and
+/// each place that met it had to tell it from a real one
+/// (architecture-review-shares-2026-10-17.md, AR-31).
+#[derive(Debug)]
+pub(crate) struct SharedAlbum {
+    pub id: i64,
+    /// The share's creator: the album is theirs, and the share shows their
+    /// view of its photos.
+    pub owner: u32,
+    pub title: String,
+    /// Seconds since the epoch.
+    pub updated_at: i64,
+}
 
-fn album_share_id(inode: &crate::common::inode::Inode) -> Option<i64> {
-    (inode.id >= ALBUM_SHARE_INODE_BASE).then(|| (inode.id - ALBUM_SHARE_INODE_BASE) as i64)
+/// A place in what a share shows: the album of an album share, or a file or
+/// folder of the tree. A share's root is one, and so is each step of a walk
+/// below it.
+#[derive(Clone, Debug)]
+pub(crate) enum ShareNode {
+    Album(Arc<SharedAlbum>),
+    Inode(Arc<crate::common::inode::Inode>),
+}
+
+impl ShareNode {
+    fn is_dir(&self) -> bool {
+        match self {
+            ShareNode::Album(_) => true,
+            ShareNode::Inode(inode) => inode.kind == crate::common::inode::FileKind::Directory,
+        }
+    }
+
+    /// The inode, for a request that needs a file or a folder of the tree:
+    /// the album is a folder of the share only, and names no file.
+    fn into_inode(self) -> Result<Arc<crate::common::inode::Inode>, AppError> {
+        match self {
+            ShareNode::Album(_) => Err(AppError::bad_request("Item is a directory")),
+            ShareNode::Inode(inode) => Ok(inode),
+        }
+    }
 }
 
 /// The photos of an album share that its owner may see, as a directory
@@ -1034,15 +1077,16 @@ fn album_share_total_size(
         .map_err(|e| AppError::internal(e.to_string()))
 }
 
-/// Directory entries of a share root or any directory below it. Album shares
-/// are synthetic directories whose entries come from the photo store.
+/// The entries of a folder of a share: a folder's in the tree, an album's
+/// from the photo store.
 fn share_children(
     state: &Arc<ApiState>,
-    inode: &crate::common::inode::Inode,
+    folder: &ShareNode,
 ) -> Result<Vec<(String, u64)>, AppError> {
-    if let Some(album_id) = album_share_id(inode) {
-        return album_share_entries(state, inode.owner_uid, album_id);
-    }
+    let inode = match folder {
+        ShareNode::Album(album) => return album_share_entries(state, album.owner, album.id),
+        ShareNode::Inode(inode) => inode,
+    };
     Ok(state
         .metadata
         .readdir(inode.id)
@@ -1080,73 +1124,59 @@ async fn scan_share<T: Send + 'static>(
 
 fn share_lookup(
     state: &Arc<ApiState>,
-    inode: &crate::common::inode::Inode,
+    folder: &ShareNode,
     name: &str,
 ) -> Result<Option<u64>, AppError> {
-    if album_share_id(inode).is_some() {
-        return Ok(share_children(state, inode)?
-            .into_iter()
-            .find(|(child_name, _)| child_name == name)
-            .map(|(_, ino)| ino));
-    }
+    let inode = match folder {
+        ShareNode::Album(_) => {
+            return Ok(share_children(state, folder)?
+                .into_iter()
+                .find(|(child_name, _)| child_name == name)
+                .map(|(_, ino)| ino))
+        }
+        ShareNode::Inode(inode) => inode,
+    };
     state
         .metadata
         .lookup(inode.id, name)
         .map_err(|e| AppError::internal(e.to_string()))
 }
 
-fn build_album_share_inode(
+/// The album `share` was made on, as its creator has it.
+fn load_shared_album(
     state: &Arc<ApiState>,
     share: &Share,
     album_id: i64,
-) -> Result<Arc<crate::common::inode::Inode>, AppError> {
+) -> Result<Arc<SharedAlbum>, AppError> {
     let album = state
         .photo_store
         .get_album(album_id, share.created_by)
         .map_err(|e| AppError::internal(e.to_string()))?
         .ok_or(AppError::not_found("Photo album not found".to_string()))?;
-
-    // The synthetic album directory borrows the root's attributes.
-    let anchor = state
-        .metadata
-        .get_inode(crate::common::metadata::ROOT_INODE)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .ok_or(AppError::not_found("Share storage anchor not found".to_string()))?;
-    let mut inode = anchor.as_ref().clone();
-    inode.id = ALBUM_SHARE_INODE_BASE + album_id as u64;
-    inode.parent_id = 0;
-    inode.name = album.title;
-    inode.kind = crate::common::inode::FileKind::Directory;
-    inode.owner_uid = share.created_by;
-    // Names no file (architecture-review-2026-10-16.md 段 S16 makes the root a DTO).
-    inode.file_uuid = String::new();
-    inode.size = 0;
-    let album_time =
-        std::time::UNIX_EPOCH + std::time::Duration::from_secs(album.updated_at.max(0) as u64);
-    inode.atime = album_time;
-    inode.mtime = album_time;
-    inode.ctime = album_time;
-    inode.crtime = album_time;
-
-    inode.size = album_share_total_size(state, share.created_by, album_id)?;
-
-    Ok(Arc::new(inode))
+    Ok(Arc::new(SharedAlbum {
+        id: album.id,
+        owner: share.created_by,
+        title: album.title,
+        updated_at: album.updated_at,
+    }))
 }
 
+/// A share by its token, and what it opens on. `headers` carries the
+/// browser cookies for the password check; `None` only for a caller that
+/// authorised the request otherwise.
 pub(crate) fn load_public_share(
     state: &Arc<ApiState>,
     token: &str,
     headers: Option<&axum::http::HeaderMap>,
-) -> Result<(Share, Arc<crate::common::inode::Inode>), AppError> {
+) -> Result<(Share, ShareNode), AppError> {
     let share = load_public_share_record(state, token, headers)?;
-    if let Some(album_id) = share.photo_album_id {
-        let album_inode = build_album_share_inode(state, &share, album_id)?;
-        return Ok((share, album_inode));
-    }
-
-    let root_ino = share
-        .inode_id
-        .ok_or(AppError::not_found("Share has no target".to_string()))?;
+    let root_ino = match share.target {
+        ShareTarget::Album(album_id) => {
+            let album = load_shared_album(state, &share, album_id)?;
+            return Ok((share, ShareNode::Album(album)));
+        }
+        ShareTarget::Tree(ino) => ino,
+    };
     let root_inode = state
         .metadata
         .get_inode(root_ino)
@@ -1171,7 +1201,7 @@ pub(crate) fn load_public_share(
         return Err(AppError::not_found("Share not found".to_string()));
     }
 
-    Ok((share, root_inode))
+    Ok((share, ShareNode::Inode(root_inode)))
 }
 
 /// The path of a share's root inode: `/` for the root folder, `None` for an
@@ -1187,17 +1217,29 @@ fn share_root_path(
         .map_err(|e| AppError::internal(e.to_string()))
 }
 
+/// What a `path` below the share root names.
+fn resolve_shared_path(
+    state: &Arc<ApiState>,
+    root: &ShareNode,
+    query_path: Option<&String>,
+    uid: u32,
+) -> Result<ShareNode, AppError> {
+    walk_shared_path(state, root, query_path, uid).map(|(_, target)| target)
+}
+
+/// The inode a `path` below the share root names: not the album of an album
+/// share.
 fn resolve_shared_inode(
     state: &Arc<ApiState>,
-    root_inode: Arc<crate::common::inode::Inode>,
+    root: &ShareNode,
     query_path: Option<&String>,
     uid: u32,
 ) -> Result<Arc<crate::common::inode::Inode>, AppError> {
-    walk_shared_path(state, root_inode, query_path, uid).map(|(_, target)| target)
+    resolve_shared_path(state, root, query_path, uid)?.into_inode()
 }
 
 /// The folder a walk found an entry in, and the name it used there.
-type WalkedName = (Arc<crate::common::inode::Inode>, String);
+type WalkedName = (ShareNode, String);
 
 /// The inode a `path` below the share root names, and the folder and name the
 /// walk found it by (`None` for the root itself).
@@ -1208,12 +1250,12 @@ type WalkedName = (Arc<crate::common::inode::Inode>, String);
 /// [`named_by_the_walk`] of this pair.
 fn walk_shared_path(
     state: &Arc<ApiState>,
-    root_inode: Arc<crate::common::inode::Inode>,
+    root: &ShareNode,
     query_path: Option<&String>,
     uid: u32,
-) -> Result<(Option<WalkedName>, Arc<crate::common::inode::Inode>), AppError> {
+) -> Result<(Option<WalkedName>, ShareNode), AppError> {
     let mut parent: Option<WalkedName> = None;
-    let mut current_inode = root_inode;
+    let mut current = root.clone();
     if let Some(req_path) = query_path {
         for part in req_path.split('/') {
             if part.is_empty() {
@@ -1222,10 +1264,10 @@ fn walk_shared_path(
             if part == "." || part == ".." {
                 return Err(AppError::bad_request("Invalid path".to_string()));
             }
-            if current_inode.kind != crate::common::inode::FileKind::Directory {
+            if !current.is_dir() {
                 return Err(AppError::bad_request("Cannot navigate into a file".to_string()));
             }
-            let child_ino = share_lookup(state, &current_inode, part)?.ok_or(AppError::not_found(format!("Path part not found: {}", part)))?;
+            let child_ino = share_lookup(state, &current, part)?.ok_or(AppError::not_found(format!("Path part not found: {}", part)))?;
             let child = state
                 .metadata
                 .get_inode(child_ino)
@@ -1234,12 +1276,12 @@ fn walk_shared_path(
             if !crate::api::util::check_visible(state, &child, uid) {
                 return Err(AppError::not_found("File not found".to_string()));
             }
-            parent = Some((current_inode, part.to_string()));
-            current_inode = child;
+            parent = Some((current, part.to_string()));
+            current = ShareNode::Inode(child);
         }
     }
 
-    Ok((parent, current_inode))
+    Ok((parent, current))
 }
 
 /// `target` under the name the walk reached it by: a copy whose `parent_id`
@@ -1251,14 +1293,13 @@ fn walk_shared_path(
 /// name may be in the owner's tree outside it. A delete or a rename that went
 /// by the first name took out, or renamed, a name the share does not cover,
 /// and the next delete of the name inside then took the file and its content.
-/// An album's synthetic folder is no real parent, so it leaves the inode as
-/// it was.
+/// An album is no folder of the tree, so it leaves the inode as it was.
 fn named_by_the_walk(
     (parent, name): &WalkedName,
     target: &crate::common::inode::Inode,
 ) -> crate::common::inode::Inode {
     let mut named = target.clone();
-    if album_share_id(parent).is_none() {
+    if let ShareNode::Inode(parent) = parent {
         named.parent_id = parent.id;
         named.name = name.clone();
     }
@@ -1268,43 +1309,46 @@ fn named_by_the_walk(
 /// Whether `candidate` is the share root or lives under it, with every step of
 /// the way visible to the share's owner.
 ///
-/// Two shapes, because an album share is a synthetic directory whose entries'
-/// real parents are elsewhere in the tree: the chain walk would never reach it,
-/// so its children are matched against the listing instead.
+/// Two shapes, because an album's photos have their real parents elsewhere
+/// in the tree: the chain walk would never reach the album, so a photo is
+/// matched against its items instead.
 fn ensure_under_share_root(
     state: &Arc<ApiState>,
-    root_inode: &Arc<crate::common::inode::Inode>,
+    root: &ShareNode,
     candidate: &Arc<crate::common::inode::Inode>,
     uid: u32,
 ) -> Result<(), AppError> {
     let missing = || AppError::not_found("File not found".to_string());
 
-    // Only an album is matched against its listing. A folder share read its
+    // Only an album is matched against its items. A folder share read its
     // whole root for every `?uuid=` request first, before the walk up that
     // decides it (security-review-fixes-2026-10-06.md SR-58).
-    if let Some(album_id) = album_share_id(root_inode) {
-        // One lookup in the album's items, then the owner's view of that
-        // one photo: not the whole album's listing on every request
-        // (SD-14).
-        let listed = state
-            .photo_store
-            .album_has_asset(album_id, root_inode.owner_uid, candidate.id as i64)
-            .map_err(|e| AppError::internal(e.to_string()))?;
-        let in_index = state
-            .photo_store
-            .get_asset(candidate.id as i64)
-            .map_err(|e| AppError::internal(e.to_string()))?
-            .is_some_and(|asset| {
-                state
-                    .photo_store
-                    .asset_index_visible_for_user(uid, &asset)
-                    .unwrap_or(true)
-            });
-        if listed && in_index && crate::api::util::check_visible(state, candidate, uid) {
-            return Ok(());
+    let root_inode = match root {
+        ShareNode::Inode(inode) => inode,
+        ShareNode::Album(album) => {
+            // One lookup in the album's items, then the owner's view of that
+            // one photo: not the whole album's listing on every request
+            // (SD-14).
+            let listed = state
+                .photo_store
+                .album_has_asset(album.id, album.owner, candidate.id as i64)
+                .map_err(|e| AppError::internal(e.to_string()))?;
+            let in_index = state
+                .photo_store
+                .get_asset(candidate.id as i64)
+                .map_err(|e| AppError::internal(e.to_string()))?
+                .is_some_and(|asset| {
+                    state
+                        .photo_store
+                        .asset_index_visible_for_user(uid, &asset)
+                        .unwrap_or(true)
+                });
+            if listed && in_index && crate::api::util::check_visible(state, candidate, uid) {
+                return Ok(());
+            }
+            return Err(missing());
         }
-        return Err(missing());
-    }
+    };
 
     let mut current_inode = candidate.clone();
     loop {
@@ -1332,7 +1376,7 @@ fn ensure_under_share_root(
 
 pub(crate) fn resolve_shared_inode_by_uuid(
     state: &Arc<ApiState>,
-    root_inode: Arc<crate::common::inode::Inode>,
+    root: &ShareNode,
     query_uuid: &str,
     uid: u32,
 ) -> Result<Arc<crate::common::inode::Inode>, AppError> {
@@ -1342,7 +1386,7 @@ pub(crate) fn resolve_shared_inode_by_uuid(
         .map_err(|e| AppError::internal(e.to_string()))?
         .ok_or(AppError::not_found("File not found".to_string()))?;
 
-    ensure_under_share_root(state, &root_inode, &candidate, uid)?;
+    ensure_under_share_root(state, root, &candidate, uid)?;
     Ok(candidate)
 }
 
@@ -1363,29 +1407,29 @@ pub(crate) fn resolve_shared_inode_by_uuid(
 /// is the same 404. Held only to a check on the result, the status code of a
 /// walk that went out and came back told a visitor which names exist in the
 /// owner's folders, and whether each is a file (SE-36). An album share is one
-/// synthetic folder whose entries are its photos, so its walk starts there
-/// and not in the photo's real folder.
+/// folder whose entries are its photos, so its walk starts there and not in
+/// the photo's real folder.
 fn resolve_shared_relative(
     state: &Arc<ApiState>,
-    root_inode: Arc<crate::common::inode::Inode>,
+    root: &ShareNode,
     query_uuid: &str,
     relative: &str,
     uid: u32,
 ) -> Result<Arc<crate::common::inode::Inode>, AppError> {
     let missing = || AppError::not_found("File not found".to_string());
     let internal = |e: Box<dyn std::error::Error + Send + Sync>| AppError::internal(e.to_string());
-    if root_inode.kind != crate::common::inode::FileKind::Directory {
+    if !root.is_dir() {
         return Err(AppError::bad_request("Share is a single file".to_string()));
     }
     // The shape of the reference says nothing about the tree, so its refusals
     // may stay 400.
     let steps = crate::api::files::relative_steps(relative)?;
 
-    let base = resolve_shared_inode_by_uuid(state, root_inode.clone(), query_uuid, uid)?;
+    let base = resolve_shared_inode_by_uuid(state, root, query_uuid, uid)?;
 
     // The folders from the share root down to the one the base is in.
-    let mut folders: Vec<Arc<crate::common::inode::Inode>> = Vec::new();
-    if album_share_id(&root_inode).is_none() {
+    let mut folders: Vec<ShareNode> = Vec::new();
+    if let ShareNode::Inode(root_inode) = root {
         let mut folder = if base.kind == crate::common::inode::FileKind::Directory {
             base.clone()
         } else {
@@ -1397,7 +1441,7 @@ fn resolve_shared_relative(
         };
         while folder.id != root_inode.id {
             let parent_id = folder.parent_id;
-            folders.push(folder);
+            folders.push(ShareNode::Inode(folder));
             if parent_id == 0 || folders.len() > crate::common::names::MAX_PATH_BYTES {
                 return Err(missing());
             }
@@ -1409,7 +1453,7 @@ fn resolve_shared_relative(
         }
         folders.reverse();
     }
-    folders.insert(0, root_inode.clone());
+    folders.insert(0, root.clone());
 
     let visible = |inode: &crate::common::inode::Inode| crate::api::util::check_visible(state, inode, uid);
     let mut current = folders.last().cloned().ok_or_else(missing)?;
@@ -1433,7 +1477,8 @@ fn resolve_shared_relative(
         if !visible(&child) {
             return Err(missing());
         }
-        if child.kind == crate::common::inode::FileKind::Directory {
+        let child = ShareNode::Inode(child);
+        if child.is_dir() {
             folders.push(child.clone());
         } else if n != last {
             return Err(missing());
@@ -1441,10 +1486,12 @@ fn resolve_shared_relative(
         current = child;
     }
 
+    // A walk that ends on the album (`a/..`) names no file.
+    let current = current.into_inode().map_err(|_| missing())?;
     // The walk is by names below the root; this is the first name of the
     // result, which a request that changes a name (resolve_named_entry) acts
     // on, so it has to be inside the share as well.
-    ensure_under_share_root(state, &root_inode, &current, uid)?;
+    ensure_under_share_root(state, root, &current, uid)?;
     Ok(current)
 }
 
@@ -1462,7 +1509,7 @@ fn resolve_shared_relative(
 /// function here that hands one out performs the check its name describes.
 /// Forgetting the check is a compile error rather than a silent hole.
 mod share_scope {
-    use super::{ApiState, PhotoAsset, SharePhotoScope};
+    use super::{ApiState, PhotoAsset, ShareNode, SharePhotoScope};
     use crate::api::error::AppError;
     use axum::http::HeaderMap;
     use std::sync::Arc;
@@ -1507,31 +1554,31 @@ mod share_scope {
         }
     }
 
-    /// Resolve `uuid` / `path` to an inode that actually lives under the
-    /// share's root — the check every file-tree endpoint depends on.
+    /// Resolve `uuid` / `path` to what actually lives under the share's
+    /// root — the check every file-tree endpoint depends on.
     pub(super) fn resolve_inode(
         state: &Arc<ApiState>,
         visitor_headers: &HeaderMap,
-        root_inode: Inode,
+        root: &ShareNode,
         owner_uid: u32,
         query_uuid: Option<&String>,
         query_path: Option<&String>,
-    ) -> Result<(Inode, ScopedShare), Failure> {
+    ) -> Result<(ShareNode, ScopedShare), Failure> {
         let query_uuid = query_uuid.filter(|uuid| !uuid.trim().is_empty());
         let query_path = query_path.filter(|path| !path.trim().is_empty());
-        let inode = match (query_uuid, query_path) {
+        let node = match (query_uuid, query_path) {
             // Both: `path` is relative to the file `uuid`, which is how a
             // viewer resolves a reference found inside the file it is showing
             // (viewer-relative-asset-resolution-2026-09-21.md).
             (Some(uuid), Some(path)) => {
-                super::resolve_shared_relative(state, root_inode, uuid, path, owner_uid)?
+                ShareNode::Inode(super::resolve_shared_relative(state, root, uuid, path, owner_uid)?)
             }
             (Some(uuid), None) => {
-                super::resolve_shared_inode_by_uuid(state, root_inode, uuid, owner_uid)?
+                ShareNode::Inode(super::resolve_shared_inode_by_uuid(state, root, uuid, owner_uid)?)
             }
-            (None, path) => super::resolve_shared_inode(state, root_inode, path, owner_uid)?,
+            (None, path) => super::resolve_shared_path(state, root, path, owner_uid)?,
         };
-        Ok((inode, ScopedShare::mint(visitor_headers, owner_uid)))
+        Ok((node, ScopedShare::mint(visitor_headers, owner_uid)))
     }
 
     /// An entry of the share and the name it was reached by: what a request
@@ -1539,7 +1586,7 @@ mod share_scope {
     pub(super) struct NamedEntry {
         /// The folder holding the name, inside the share or the share root
         /// itself. `None` for the share root, which has no name in the share.
-        pub(super) parent: Option<Inode>,
+        pub(super) parent: Option<ShareNode>,
         /// The entry, with `parent_id` and `name` set to `parent` and the name
         /// the request used, not the first name of an inode that has several.
         pub(super) target: Inode,
@@ -1560,36 +1607,32 @@ mod share_scope {
     pub(super) fn resolve_named_entry(
         state: &Arc<ApiState>,
         visitor_headers: &HeaderMap,
-        root_inode: Inode,
+        root: &ShareNode,
         owner_uid: u32,
         query_uuid: Option<&String>,
         query_path: Option<&String>,
     ) -> Result<(NamedEntry, ScopedShare), Failure> {
         let by_uuid = query_uuid.filter(|uuid| !uuid.trim().is_empty()).is_some();
         let entry = if by_uuid {
-            let (target, _) = resolve_inode(
-                state,
-                visitor_headers,
-                root_inode.clone(),
-                owner_uid,
-                query_uuid,
-                query_path,
-            )?;
-            let parent = if target.id == root_inode.id {
-                None
-            } else {
-                Some(
+            let (target, _) = resolve_inode(state, visitor_headers, root, owner_uid, query_uuid, query_path)?;
+            let target = target.into_inode()?;
+            let parent = match root {
+                ShareNode::Inode(root_inode) if target.id == root_inode.id => None,
+                ShareNode::Inode(_) => Some(ShareNode::Inode(
                     state
                         .metadata
                         .get_inode(target.parent_id)
                         .map_err(|e| AppError::internal(e.to_string()))?
                         .ok_or(AppError::not_found("File not found".to_string()))?,
-                )
+                )),
+                // A photo's name in an album share is the album's.
+                ShareNode::Album(_) => Some(root.clone()),
             };
             NamedEntry { parent, target }
         } else {
             let query_path = query_path.filter(|path| !path.trim().is_empty());
-            let (walked, target) = super::walk_shared_path(state, root_inode, query_path, owner_uid)?;
+            let (walked, target) = super::walk_shared_path(state, root, query_path, owner_uid)?;
+            let target = target.into_inode()?;
             match walked {
                 Some(walked) => NamedEntry {
                     target: Arc::new(super::named_by_the_walk(&walked, &target)),
@@ -1710,21 +1753,16 @@ pub(crate) fn resolve_public_share_target(
     query: &std::collections::HashMap<String, String>,
     path_key: SharePathKey,
 ) -> Result<PublicShareTarget, AppError> {
-    let (share, root_inode) = load_public_share(state, token, Some(headers))?;
-    let (inode, scope) = share_scope::resolve_inode(
+    let (share, root) = load_public_share(state, token, Some(headers))?;
+    let (node, scope) = share_scope::resolve_inode(
         state,
         headers,
-        root_inode,
+        &root,
         share.created_by,
         query.get("uuid"),
         query.get(path_key.as_str()),
     )?;
-    // An album share's root is not a file and names none
-    // (architecture-review-2026-10-16.md 段 S16 makes the root a DTO).
-    if inode.file_uuid.is_empty() {
-        return Err(AppError::bad_request("Item is a directory"));
-    }
-    let uuid = inode.file_uuid.clone();
+    let uuid = node.into_inode()?.file_uuid.clone();
     Ok(PublicShareTarget {
         uuid,
         owner_uid: scope.owner_uid(),
@@ -1850,14 +1888,8 @@ pub async fn get_public_share_info(
 ) -> Result<impl IntoResponse, AppError> {
     // Loaded without the cookie check so the lock screen can render, then
     // redacted unless the cookie proves the password.
-    let (share, inode) = load_public_share(&state, &token, None)?;
-    let inode = inode_for_response(&state, &inode, share.created_by);
-    Ok(Json(public_share_info_for_request(
-        &token,
-        &share,
-        &inode,
-        Some(&headers),
-    )))
+    let (share, root) = load_public_share(&state, &token, None)?;
+    Ok(Json(public_share_info_for_request(&state, &token, &share, &root, Some(&headers))?))
 }
 
 pub async fn serve_public_share_page(
@@ -1873,12 +1905,12 @@ pub async fn serve_public_share_page(
         return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
-    let (share, inode) = match load_public_share(&state, token, None) {
-        Ok(value) => value,
+    let info = match load_public_share(&state, token, None)
+        .and_then(|(share, root)| public_share_info_for_request(&state, token, &share, &root, Some(&headers)))
+    {
+        Ok(info) => info,
         Err(error) => return error.into_response(),
     };
-    let inode = inode_for_response(&state, &inode, share.created_by);
-    let info = public_share_info_for_request(token, &share, &inode, Some(&headers));
 
     let app_config = crate::api::config::resolve_app_config(&state);
     let instance_name = app_config.instance_name.trim().to_string();
@@ -2248,15 +2280,18 @@ fn ensure_share_writable_dir(
     uuid: Option<&String>,
     path: Option<&String>,
 ) -> Result<(Share, Arc<crate::common::inode::Inode>, ScopedShare), AppError> {
-    let (share, root_inode) = load_public_share(state, token, Some(headers))?;
+    let (share, root) = load_public_share(state, token, Some(headers))?;
     if !share.allow_write {
         return Err(AppError::forbidden("Share is read-only".to_string()));
     }
-    if root_inode.kind != crate::common::inode::FileKind::Directory {
+    if !root.is_dir() {
         return Err(AppError::bad_request("Writable shares require a directory".to_string()));
     }
-    let (inode, scope) =
-        share_scope::resolve_inode(state, headers, root_inode, share.created_by, uuid, path)?;
+    let (node, scope) = share_scope::resolve_inode(state, headers, &root, share.created_by, uuid, path)?;
+    // An album share is never writable (`create_photo_album_share`).
+    let ShareNode::Inode(inode) = node else {
+        return Err(AppError::forbidden("Share is read-only".to_string()));
+    };
     if inode.kind != crate::common::inode::FileKind::Directory {
         return Err(AppError::bad_request("Target is not a directory".to_string()));
     }
@@ -2323,7 +2358,7 @@ pub async fn delete_public_share_path(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, AppError> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
+    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
     if !share.allow_write {
         return Err(AppError::forbidden("Share is read-only".to_string()));
     }
@@ -2332,12 +2367,12 @@ pub async fn delete_public_share_path(
     let (entry, scope) = share_scope::resolve_named_entry(
         &state,
         &headers,
-        root_inode,
+        &root,
         share.created_by,
         query.get("uuid"),
         query.get("path"),
     )?;
-    if Some(entry.target.id) == share.inode_id || entry.parent.is_none() {
+    if Some(entry.target.id) == share.tree_root() || entry.parent.is_none() {
         return Err(AppError::bad_request("Cannot delete shared root".to_string()));
     }
     let visitor = crate::fsops::OpCtx::new(
@@ -2354,19 +2389,19 @@ pub async fn rename_public_share_path(
     Json(payload): Json<PublicRenameRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     ensure_safe_child_name(&payload.new_name)?;
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
+    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
     if !share.allow_write {
         return Err(AppError::forbidden("Share is read-only".to_string()));
     }
     let (entry, scope) = share_scope::resolve_named_entry(
         &state,
         &headers,
-        root_inode,
+        &root,
         share.created_by,
         payload.uuid.as_ref(),
         payload.path.as_ref(),
     )?;
-    if Some(entry.target.id) == share.inode_id || entry.parent.is_none() {
+    if Some(entry.target.id) == share.tree_root() || entry.parent.is_none() {
         return Err(AppError::bad_request("Cannot rename shared root".to_string()));
     }
     let visitor = crate::fsops::OpCtx::new(
@@ -2557,33 +2592,24 @@ fn ensure_photo_share_asset_context(
     headers: &axum::http::HeaderMap,
 ) -> Result<(Share, SharePhotoScope), AppError> {
     ensure_photo_feature_enabled(state)?;
-    let share = load_public_share_record(state, token, Some(headers))?;
-    if let Some(album_id) = share.photo_album_id {
-        state
-            .photo_store
-            .get_album(album_id, share.created_by)
-            .map_err(|e| AppError::internal(e.to_string()))?
-            .ok_or(AppError::not_found("Photo album not found".to_string()))?;
-        let asset_ids = state
-            .photo_store
-            .list_album_asset_ids(album_id, share.created_by)
-            .map_err(|e| AppError::internal(e.to_string()))?
-            .into_iter()
-            .collect::<HashSet<_>>();
-        let owner_uid = share.created_by;
-        return Ok((
-            share,
+    let (share, root) = load_public_share(state, token, Some(headers))?;
+    let scope = match root {
+        ShareNode::Album(album) => {
+            let asset_ids = state
+                .photo_store
+                .list_album_asset_ids(album.id, album.owner)
+                .map_err(|e| AppError::internal(e.to_string()))?
+                .into_iter()
+                .collect::<HashSet<_>>();
             SharePhotoScope::Album {
-                album_id,
-                owner_uid,
+                album_id: album.id,
+                owner_uid: album.owner,
                 asset_ids: Arc::new(asset_ids),
-            },
-        ));
-    }
-
-    let (_, root_inode) = load_public_share(state, token, Some(headers))?;
-    let root = share_photo_scope_for_inode(state, &root_inode)?;
-    Ok((share, root))
+            }
+        }
+        ShareNode::Inode(inode) => share_photo_scope_for_inode(state, &inode)?,
+    };
+    Ok((share, scope))
 }
 
 fn ensure_photo_share_context(
@@ -3491,16 +3517,7 @@ fn photo_share_still_open(
     if ensure_photo_feature_enabled(state).is_err() {
         return false;
     }
-    let Ok(share) = load_public_share_record(state, token, Some(headers)) else {
-        return false;
-    };
-    if !share.allow_photo_mode {
-        return false;
-    }
-    match share.photo_album_id {
-        Some(album_id) => matches!(state.photo_store.get_album(album_id, share.created_by), Ok(Some(_))),
-        None => load_public_share(state, token, Some(headers)).is_ok(),
-    }
+    load_public_share(state, token, Some(headers)).is_ok_and(|(share, _)| share.allow_photo_mode)
 }
 
 /// Resolves once the share the stream was opened on no longer lets the
@@ -3722,19 +3739,19 @@ pub async fn get_public_share_content(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, AppError> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let (inode, scope) = share_scope::resolve_inode(
+    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
+    let (node, scope) = share_scope::resolve_inode(
         &state,
         &headers,
-        root_inode,
+        &root,
         share.created_by,
         query.get("uuid"),
         query.get("path"),
     )?;
 
-    if inode.kind == crate::common::inode::FileKind::Directory {
+    if node.is_dir() {
         // Return children list, limited metadata
-        let gated = album_share_id(&inode).is_some();
+        let gated = matches!(node, ShareNode::Album(_));
         let owner_uid = share.created_by;
         let listing_state = state.clone();
         let listing_token = token.clone();
@@ -3742,7 +3759,7 @@ pub async fn get_public_share_content(
             let state = listing_state;
             let token = listing_token;
             let mut children = Vec::new();
-            for (name, child_ino) in share_children(&state, &inode)? {
+            for (name, child_ino) in share_children(&state, &node)? {
                 if let Ok(Some(child_arc)) = state.metadata.get_inode(child_ino) {
                     if !crate::api::util::check_visible(&state, &child_arc, owner_uid) {
                         continue;
@@ -3788,7 +3805,7 @@ pub async fn get_public_share_content(
         Ok(Json(children).into_response())
     } else {
         // Serve the file content
-        let uuid = inode.file_uuid.clone();
+        let uuid = node.into_inode()?.file_uuid.clone();
         Ok(
             crate::api::files::get_file_content_impl(scope.owner_headers(), uuid, state)
                 .await
@@ -3807,15 +3824,16 @@ pub async fn get_public_share_preview(
         .get("uuid")
         .filter(|uuid| !uuid.trim().is_empty())
         .ok_or(AppError::bad_request("UUID is required".to_string()))?;
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let (inode, scope) = share_scope::resolve_inode(
+    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
+    let (node, scope) = share_scope::resolve_inode(
         &state,
         &headers,
-        root_inode,
+        &root,
         share.created_by,
         Some(requested_uuid),
         None,
     )?;
+    let inode = node.into_inode()?;
     if inode.kind == crate::common::inode::FileKind::Directory {
         return Err(AppError::bad_request("Item is a directory".to_string()));
     }
@@ -3857,15 +3875,44 @@ pub async fn get_public_share_download(
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, AppError> {
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    let (inode, scope) = share_scope::resolve_inode(
+    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
+    let (node, scope) = share_scope::resolve_inode(
         &state,
         &headers,
-        root_inode.clone(),
+        &root,
         share.created_by,
         query.get("uuid"),
         query.get("path"),
     )?;
+    let inode = match node {
+        ShareNode::Inode(inode) => inode,
+        ShareNode::Album(album) => {
+            // The entries are collected on a blocking thread, in a heavy
+            // read slot (it was a scan on this async worker, before any
+            // slot was taken: SD-14).
+            let collect_state = state.clone();
+            let owner_uid = share.created_by;
+            let filename = format!("{}.zip", album.title);
+            let folder = ShareNode::Album(album);
+            let files_to_zip = scan_share(true, move || {
+                let mut files_to_zip = Vec::new();
+                for (name, child_ino) in share_children(&collect_state, &folder)? {
+                    let Ok(Some(child)) = collect_state.metadata.get_inode(child_ino) else {
+                        continue;
+                    };
+                    if child.kind != crate::common::inode::FileKind::File
+                        || !crate::api::util::check_visible(&collect_state, &child, owner_uid)
+                    {
+                        continue;
+                    }
+                    files_to_zip.push((name.clone(), child.file_uuid.clone()));
+                }
+                Ok(files_to_zip)
+            })
+            .await?;
+            return build_zip_download_response(state, files_to_zip, filename).await;
+        }
+    };
 
     if inode.kind == crate::common::inode::FileKind::File {
         // Just Use the regular content endpoint logic for single file download
@@ -3883,33 +3930,6 @@ pub async fn get_public_share_download(
         );
         Ok(response)
     } else {
-        if share.photo_album_id.is_some() && inode.id == root_inode.id {
-            // The entries are collected on a blocking thread, in a heavy
-            // read slot (it was a scan on this async worker, before any
-            // slot was taken: SD-14).
-            let collect_state = state.clone();
-            let owner_uid = share.created_by;
-            let album_inode = inode.clone();
-            let files_to_zip = scan_share(true, move || {
-                let mut files_to_zip = Vec::new();
-                for (name, child_ino) in share_children(&collect_state, &album_inode)? {
-                    let Ok(Some(child)) = collect_state.metadata.get_inode(child_ino) else {
-                        continue;
-                    };
-                    if child.kind != crate::common::inode::FileKind::File
-                        || !crate::api::util::check_visible(&collect_state, &child, owner_uid)
-                    {
-                        continue;
-                    }
-                    files_to_zip.push((name.clone(), child.file_uuid.clone()));
-                }
-                Ok(files_to_zip)
-            })
-            .await?;
-            let filename = format!("{}.zip", inode.name);
-            return build_zip_download_response(state, files_to_zip, filename).await;
-        }
-
         // ZIP the directory
         let files_to_zip =
             collect_share_zip(&state, vec![(inode.id, Some(inode.name.clone()))], share.created_by).await?;
@@ -3944,42 +3964,38 @@ pub async fn post_public_share_download_selection(
         return Err(AppError::bad_request("No items selected".to_string()));
     }
 
-    let (share, root_inode) = load_public_share(&state, &token, Some(&headers))?;
-    if root_inode.kind != crate::common::inode::FileKind::Directory {
+    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
+    if !root.is_dir() {
         return Err(AppError::bad_request("Selected downloads require a directory share".to_string()));
     }
 
     // Every selected item is resolved on a blocking thread (an album's in a
     // heavy read slot), against the album's listing read once: it was one
     // listing per selected photo, on an async worker (SD-14).
-    let gated = album_share_id(&root_inode).is_some();
+    let gated = matches!(root, ShareNode::Album(_));
     let resolve_state = state.clone();
     let owner_uid = share.created_by;
-    let selection_root = root_inode.clone();
     let roots = scan_share(gated, move || {
         let state = resolve_state;
-        let root_inode = selection_root;
-        let names = album_share_id(&root_inode)
-            .map(|album_id| album_share_entries(&state, owner_uid, album_id))
-            .transpose()?;
-        let name_of: std::collections::HashMap<u64, &String> = names
-            .iter()
-            .flatten()
-            .map(|(name, ino)| (*ino, name))
-            .collect();
+        let names = match &root {
+            ShareNode::Album(_) => share_children(&state, &root)?,
+            ShareNode::Inode(_) => Vec::new(),
+        };
+        let name_of: std::collections::HashMap<u64, &String> =
+            names.iter().map(|(name, ino)| (*ino, name)).collect();
         let mut roots = Vec::new();
         if !uuids.is_empty() {
             for uuid in uuids {
-                let inode = resolve_shared_inode_by_uuid(&state, root_inode.clone(), &uuid, owner_uid)?;
+                let inode = resolve_shared_inode_by_uuid(&state, &root, &uuid, owner_uid)?;
                 let relative_path = match name_of.get(&inode.id) {
-                    Some(name) if inode.id != root_inode.id => (*name).clone(),
-                    _ => share_relative_path(&state, &root_inode, &inode)?,
+                    Some(name) => (*name).clone(),
+                    None => share_relative_path(&state, &root, &inode)?,
                 };
                 roots.push((inode.id, Some(relative_path)));
             }
         } else {
             for path in paths {
-                let inode = resolve_shared_inode(&state, root_inode.clone(), Some(&path), owner_uid)?;
+                let inode = resolve_shared_inode(&state, &root, Some(&path), owner_uid)?;
                 roots.push((inode.id, Some(path)));
             }
         }
@@ -4009,17 +4025,20 @@ async fn collect_share_zip(
 /// be in the share; 404 when none of its names is below the share root.
 fn share_relative_path(
     state: &Arc<ApiState>,
-    root_inode: &Arc<crate::common::inode::Inode>,
+    root: &ShareNode,
     inode: &Arc<crate::common::inode::Inode>,
 ) -> Result<String, AppError> {
+    let root_inode = match root {
+        ShareNode::Album(_) => {
+            return share_children(state, root)?
+                .into_iter()
+                .find_map(|(name, child_ino)| (child_ino == inode.id).then_some(name))
+                .ok_or(AppError::not_found("File not found".to_string()))
+        }
+        ShareNode::Inode(root_inode) => root_inode,
+    };
     if inode.id == root_inode.id {
         return Ok(inode.name.clone());
-    }
-    if album_share_id(root_inode).is_some() {
-        return share_children(state, root_inode)?
-            .into_iter()
-            .find_map(|(name, child_ino)| (child_ino == inode.id).then_some(name))
-            .ok_or(AppError::not_found("File not found".to_string()));
     }
 
     // A hard-linked file has a name for each folder it is in. The one shown
@@ -4066,8 +4085,8 @@ pub(crate) async fn verify_and_get_inode_uuid(
     headers: Option<&axum::http::HeaderMap>,
     query_path: Option<&String>,
 ) -> Result<(String, crate::common::inode::Inode), AppError> {
-    let (share, root_inode) = load_public_share(state, token, headers)?;
-    let inode = resolve_shared_inode(state, root_inode, query_path, share.created_by)?;
+    let (share, root) = load_public_share(state, token, headers)?;
+    let inode = resolve_shared_inode(state, &root, query_path, share.created_by)?;
 
     if inode.kind == crate::common::inode::FileKind::Directory {
         return Err(AppError::bad_request("Item is a directory".to_string()));
@@ -4167,17 +4186,18 @@ fn resolve_public_share_report_target(
     headers: &axum::http::HeaderMap,
     query: &std::collections::HashMap<String, String>,
 ) -> Result<(String, String), AppError> {
-    let (share, root_inode) = load_public_share(state, token, Some(headers))?;
-    let (inode, _scope) = share_scope::resolve_inode(
+    let (share, root) = load_public_share(state, token, Some(headers))?;
+    let (node, _scope) = share_scope::resolve_inode(
         state,
         headers,
-        root_inode.clone(),
+        &root,
         share.created_by,
         query.get("uuid"),
         query.get(SharePathKey::Path.as_str()),
     )?;
+    let inode = node.into_inode()?;
     let uuid = inode.file_uuid.clone();
-    let shown = share_relative_path(state, &root_inode, &inode)?;
+    let shown = share_relative_path(state, &root, &inode)?;
     Ok((uuid, format!("/{}", shown.trim_start_matches('/'))))
 }
 
@@ -4329,21 +4349,20 @@ mod public_share_access_tests {
         assert!(!redacted.is_dir);
     }
     use crate::api::test_support::{make_inode, test_state};
-    use crate::common::inode::{FileKind, Inode};
+    use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
     use std::time::SystemTime;
 
     fn share_with(expires_at: Option<u64>, password_hash: Option<String>) -> Share {
         Share {
             token: "tok".to_string(),
-            inode_id: Some(2),
+            target: ShareTarget::Tree(2),
             password_hash,
             expires_at,
             created_at: 0,
             created_by: 1000,
             allow_write: false,
             allow_photo_mode: false,
-            photo_album_id: None,
         }
     }
 
@@ -4450,8 +4469,8 @@ mod public_share_access_tests {
         }
     }
 
-    fn shared_root(state: &Arc<ApiState>) -> Arc<Inode> {
-        Arc::new((*state.metadata.get_inode(2).unwrap().unwrap()).clone())
+    fn shared_root(state: &Arc<ApiState>) -> ShareNode {
+        ShareNode::Inode(Arc::new((*state.metadata.get_inode(2).unwrap().unwrap()).clone()))
     }
 
     #[test]
@@ -4461,7 +4480,7 @@ mod public_share_access_tests {
         let root = shared_root(&state);
 
         // The file that really is inside the share resolves.
-        let ok = resolve_shared_inode(&state, root.clone(), Some(&"inside.txt".to_string()), 1000)
+        let ok = resolve_shared_inode(&state, &root, Some(&"inside.txt".to_string()), 1000)
             .expect("a file inside the share must resolve");
         assert_eq!(ok.id, 3);
 
@@ -4473,14 +4492,14 @@ mod public_share_access_tests {
             "inside.txt/../../outside.txt",
             "/../outside.txt",
         ] {
-            let err = resolve_shared_inode(&state, root.clone(), Some(&attempt.to_string()), 1000)
+            let err = resolve_shared_inode(&state, &root, Some(&attempt.to_string()), 1000)
                 .err()
                 .unwrap_or_else(|| panic!("{attempt} must not resolve"));
             assert_eq!(err.status(), StatusCode::BAD_REQUEST, "{attempt}");
         }
 
         // A name that simply is not in the share is a 404, not a silent root hit.
-        let err = resolve_shared_inode(&state, root, Some(&"outside.txt".to_string()), 1000)
+        let err = resolve_shared_inode(&state, &root, Some(&"outside.txt".to_string()), 1000)
             .expect_err("a sibling of the share root must not resolve");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
     }
@@ -4492,18 +4511,18 @@ mod public_share_access_tests {
         let root = shared_root(&state);
 
         // The uuid of a file inside the share resolves.
-        let ok = resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-3", 1000)
+        let ok = resolve_shared_inode_by_uuid(&state, &root, "uuid-3", 1000)
             .expect("a uuid inside the share must resolve");
         assert_eq!(ok.id, 3);
 
         // The uuid of a file outside it must not, even though the visitor
         // knows the uuid and the share owner can read the file.
-        let err = resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-4", 1000)
+        let err = resolve_shared_inode_by_uuid(&state, &root, "uuid-4", 1000)
             .expect_err("a uuid outside the share must not resolve");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
 
         // An unknown uuid is a 404 rather than a panic.
-        let err = resolve_shared_inode_by_uuid(&state, root, "uuid-does-not-exist", 1000)
+        let err = resolve_shared_inode_by_uuid(&state, &root, "uuid-does-not-exist", 1000)
             .expect_err("unknown uuid must not resolve");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
     }
@@ -4521,12 +4540,12 @@ mod public_share_access_tests {
         let got = share_scope::resolve_inode(
             &state,
             &axum::http::HeaderMap::new(),
-            root.clone(),
+            &root,
             1000,
             Some(&"uuid-5".to_string()),
             Some(&"tex/body.png".to_string()),
         )
-        .map(|(inode, _scope)| inode)
+        .map(|(node, _scope)| node.into_inode().unwrap())
         .unwrap();
         assert_eq!(got.id, 7);
 
@@ -4535,7 +4554,7 @@ mod public_share_access_tests {
         let err = share_scope::resolve_inode(
             &state,
             &axum::http::HeaderMap::new(),
-            root.clone(),
+            &root,
             1000,
             Some(&"uuid-4".to_string()),
             Some(&"inside.txt".to_string()),
@@ -4549,12 +4568,12 @@ mod public_share_access_tests {
         let got = share_scope::resolve_inode(
             &state,
             &axum::http::HeaderMap::new(),
-            root.clone(),
+            &root,
             1000,
             Some(&"   ".to_string()),
             Some(&"inside.txt".to_string()),
         )
-        .map(|(inode, _scope)| inode)
+        .map(|(node, _scope)| node.into_inode().unwrap())
         .unwrap();
         assert_eq!(got.id, 3);
 
@@ -4562,12 +4581,12 @@ mod public_share_access_tests {
         let got = share_scope::resolve_inode(
             &state,
             &axum::http::HeaderMap::new(),
-            root,
+            &root,
             1000,
             Some(&"uuid-3".to_string()),
             None,
         )
-        .map(|(inode, _scope)| inode)
+        .map(|(node, _scope)| node.into_inode().unwrap())
         .unwrap();
         assert_eq!(got.id, 3);
     }
@@ -4579,13 +4598,13 @@ mod public_share_access_tests {
         let root = shared_root(&state);
 
         for reference in ["tex/body.png", "./tex/body.png", "tex/./body.png", "tex/../tex/body.png"] {
-            let got = resolve_shared_relative(&state, root.clone(), "uuid-5", reference, 1000)
+            let got = resolve_shared_relative(&state, &root, "uuid-5", reference, 1000)
                 .unwrap_or_else(|e| panic!("{reference} must resolve, got {e:?}"));
             assert_eq!(got.id, 7, "{reference}");
         }
 
         // A sibling of the model, i.e. the `mtllib` case.
-        let got = resolve_shared_relative(&state, root, "uuid-5", "inside.txt", 1000).unwrap();
+        let got = resolve_shared_relative(&state, &root, "uuid-5", "inside.txt", 1000).unwrap();
         assert_eq!(got.id, 3);
     }
 
@@ -4599,7 +4618,7 @@ mod public_share_access_tests {
 
         // Inside the share, `..` is a legitimate step: from tex/body.png back
         // up to a sibling of the model.
-        let got = resolve_shared_relative(&state, root.clone(), "uuid-7", "../inside.txt", 1000)
+        let got = resolve_shared_relative(&state, &root, "uuid-7", "../inside.txt", 1000)
             .expect("climbing back inside the share is fine");
         assert_eq!(got.id, 3);
 
@@ -4609,7 +4628,7 @@ mod public_share_access_tests {
             "tex/../../outside.txt",
             "../../outside.txt",
         ] {
-            let err = resolve_shared_relative(&state, root.clone(), "uuid-5", attempt, 1000)
+            let err = resolve_shared_relative(&state, &root, "uuid-5", attempt, 1000)
                 .err()
                 .unwrap_or_else(|| panic!("{attempt} must not resolve"));
             assert_eq!(err.status(), StatusCode::NOT_FOUND, "{attempt}");
@@ -4617,12 +4636,12 @@ mod public_share_access_tests {
 
         // A root-absolute reference is refused rather than quietly treated as
         // relative: only the caller knows what its root is.
-        let err = resolve_shared_relative(&state, root.clone(), "uuid-5", "/outside.txt", 1000)
+        let err = resolve_shared_relative(&state, &root, "uuid-5", "/outside.txt", 1000)
             .expect_err("an absolute path must not resolve");
         assert_eq!(err.status(), StatusCode::BAD_REQUEST);
 
         // The share root itself is not a way out either.
-        let err = resolve_shared_relative(&state, root, "uuid-4", "outside.txt", 1000)
+        let err = resolve_shared_relative(&state, &root, "uuid-4", "outside.txt", 1000)
             .expect_err("a base outside the share must not resolve");
         assert_eq!(err.status(), StatusCode::NOT_FOUND);
     }
@@ -4638,7 +4657,7 @@ mod public_share_access_tests {
         let root = shared_root(&state);
 
         let outcome = |reference: &str| {
-            resolve_shared_relative(&state, root.clone(), "uuid-5", reference, 1000)
+            resolve_shared_relative(&state, &root, "uuid-5", reference, 1000)
                 .err()
                 .unwrap_or_else(|| panic!("{reference} must not resolve"))
         };
@@ -4688,7 +4707,7 @@ mod public_share_access_tests {
         seed_tree(&state);
         let root = shared_root(&state);
         let from_body = |reference: &str| {
-            resolve_shared_relative(&state, root.clone(), "uuid-7", reference, 1000).map(|inode| inode.id)
+            resolve_shared_relative(&state, &root, "uuid-7", reference, 1000).map(|inode| inode.id)
         };
         assert_eq!(from_body(".."), Ok(2));
         assert_eq!(from_body("../inside.txt"), Ok(3));
@@ -4714,7 +4733,7 @@ mod public_share_access_tests {
             let err = share_scope::resolve_inode(
                 &state,
                 &axum::http::HeaderMap::new(),
-                root.clone(),
+                &root,
                 1000,
                 Some(&"uuid-5".to_string()),
                 Some(&reference.to_string()),
@@ -4731,9 +4750,9 @@ mod public_share_access_tests {
     fn relative_reference_needs_a_directory_share() {
         let state = test_state();
         seed_tree(&state);
-        let file_root = Arc::new((*state.metadata.get_inode(5).unwrap().unwrap()).clone());
+        let file_root = ShareNode::Inode(Arc::new((*state.metadata.get_inode(5).unwrap().unwrap()).clone()));
 
-        let err = resolve_shared_relative(&state, file_root, "uuid-5", "tex/body.png", 1000)
+        let err = resolve_shared_relative(&state, &file_root, "uuid-5", "tex/body.png", 1000)
             .expect_err("a file share must not resolve relative references");
         assert_eq!(err.status(), StatusCode::BAD_REQUEST);
     }
@@ -4830,14 +4849,13 @@ mod share_token_disclosure_tests {
         state.metadata.link_child(ROOT_INODE, "team", 2).unwrap();
         state.system.create_share(Share {
                 token: "alice-secret-token".into(),
-                inode_id: Some(2),
+                target: ShareTarget::Tree(2),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: true,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
     }
@@ -5091,14 +5109,13 @@ mod public_disclosure_tests {
         }
         state.system.create_share(Share {
                 token: "tok".into(),
-                inode_id: Some(4),
+                target: ShareTarget::Tree(4),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
 
@@ -5147,14 +5164,13 @@ mod public_disclosure_tests {
             .unwrap();
         state.system.create_share(Share {
                 token: "tok".into(),
-                inode_id: Some(3),
+                target: ShareTarget::Tree(3),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
 
@@ -5282,14 +5298,13 @@ mod album_share_write_tests {
         assert!(!adding.is_finished());
         state.system.create_share(Share {
                 token: "album-tok".into(),
-                inode_id: None,
+                target: ShareTarget::Album(album.id),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 20_001,
                 allow_write: false,
                 allow_photo_mode: true,
-                photo_album_id: Some(album.id),
             })
             .unwrap();
         drop(held);
@@ -5325,18 +5340,17 @@ mod album_share_write_tests {
         state.photo_store.add_album_items(album.id, 1000, &[10]).unwrap();
         let share = Share {
             token: "tok".into(),
-            inode_id: None,
+            target: ShareTarget::Album(album.id),
             password_hash: None,
             expires_at: None,
             created_at: 0,
             created_by: 1000,
             allow_write: false,
             allow_photo_mode: true,
-            photo_album_id: Some(album.id),
         };
-        let root = build_album_share_inode(&state, &share, album.id).unwrap();
-        assert_eq!(resolve_shared_inode_by_uuid(&state, root.clone(), "uuid-10", 1000).unwrap().id, 10);
-        let refused = resolve_shared_inode_by_uuid(&state, root, "uuid-11", 1000).unwrap_err();
+        let root = ShareNode::Album(load_shared_album(&state, &share, album.id).unwrap());
+        assert_eq!(resolve_shared_inode_by_uuid(&state, &root, "uuid-10", 1000).unwrap().id, 10);
+        let refused = resolve_shared_inode_by_uuid(&state, &root, "uuid-11", 1000).unwrap_err();
         assert_eq!(refused.status(), StatusCode::NOT_FOUND);
     }
 
@@ -5355,18 +5369,17 @@ mod album_share_write_tests {
         state.photo_store.add_album_items(album.id, 1000, &[10, 11]).unwrap();
         let share = Share {
             token: "tok".into(),
-            inode_id: None,
+            target: ShareTarget::Album(album.id),
             password_hash: None,
             expires_at: None,
             created_at: 0,
             created_by: 1000,
             allow_write: false,
             allow_photo_mode: true,
-            photo_album_id: Some(album.id),
         };
-        let root = build_album_share_inode(&state, &share, album.id).unwrap();
+        let root = ShareNode::Album(load_shared_album(&state, &share, album.id).unwrap());
         let walk = |reference: &str| {
-            resolve_shared_relative(&state, root.clone(), "uuid-10", reference, 1000)
+            resolve_shared_relative(&state, &root, "uuid-10", reference, 1000)
                 .map(|inode| inode.id)
                 .map_err(|e| e.status())
         };
@@ -5381,7 +5394,7 @@ mod album_share_write_tests {
             assert_eq!(walk(reference), Err(StatusCode::NOT_FOUND), "{reference}");
         }
         // A photo that is not in the album is no base.
-        let refused = resolve_shared_relative(&state, root, "uuid-12", "in-album.jpg", 1000);
+        let refused = resolve_shared_relative(&state, &root, "uuid-12", "in-album.jpg", 1000);
         assert_eq!(refused.err().map(|e| e.status()), Some(StatusCode::NOT_FOUND));
     }
 
@@ -5517,19 +5530,19 @@ mod album_share_listing_tests {
         );
         assert_eq!(album_share_entries(&state, 20_001, album_id).unwrap(), names);
         assert_eq!(album_share_total_size(&state, 20_001, album_id).unwrap(), total);
-        // The album's directory carries that size.
+        // The share's page gives the album that size.
         let share = Share {
             token: "t".into(),
-            inode_id: None,
+            target: ShareTarget::Album(album_id),
             password_hash: None,
             expires_at: None,
             created_at: 0,
             created_by: 20_001,
             allow_write: false,
             allow_photo_mode: true,
-            photo_album_id: Some(album_id),
         };
-        assert_eq!(build_album_share_inode(&state, &share, album_id).unwrap().size, total);
+        let root = ShareNode::Album(load_shared_album(&state, &share, album_id).unwrap());
+        assert_eq!(build_public_share_info(&state, "t", &share, &root).unwrap().size, total);
     }
 
     #[test]
@@ -5538,20 +5551,19 @@ mod album_share_listing_tests {
         let album_id = seed(&state);
         let share = Share {
             token: "t".into(),
-            inode_id: None,
+            target: ShareTarget::Album(album_id),
             password_hash: None,
             expires_at: None,
             created_at: 0,
             created_by: 20_001,
             allow_write: false,
             allow_photo_mode: true,
-            photo_album_id: Some(album_id),
         };
-        let root = build_album_share_inode(&state, &share, album_id).unwrap();
-        let found = resolve_shared_inode(&state, root.clone(), Some(&"c.png".to_string()), 20_001).unwrap();
+        let root = ShareNode::Album(load_shared_album(&state, &share, album_id).unwrap());
+        let found = resolve_shared_inode(&state, &root, Some(&"c.png".to_string()), 20_001).unwrap();
         assert_eq!(found.id, 12);
         for hidden in ["b.jpg", "d.gif", "nope.jpg"] {
-            let refused = resolve_shared_inode(&state, root.clone(), Some(&hidden.to_string()), 20_001).unwrap_err();
+            let refused = resolve_shared_inode(&state, &root, Some(&hidden.to_string()), 20_001).unwrap_err();
             assert_eq!(refused.status(), StatusCode::NOT_FOUND, "{hidden}");
         }
     }
@@ -5582,19 +5594,18 @@ mod album_share_listing_tests {
         let album_id = seed(&state);
         let share = Share {
             token: "t".into(),
-            inode_id: None,
+            target: ShareTarget::Album(album_id),
             password_hash: None,
             expires_at: None,
             created_at: 0,
             created_by: 20_001,
             allow_write: false,
             allow_photo_mode: true,
-            photo_album_id: Some(album_id),
         };
-        let root = build_album_share_inode(&state, &share, album_id).unwrap();
+        let root = ShareNode::Album(load_shared_album(&state, &share, album_id).unwrap());
         let listed: Vec<u64> = album_share_entries(&state, 20_001, album_id).unwrap().into_iter().map(|(_, ino)| ino).collect();
         for ino in [10u64, 11, 12, 13, 14, 15] {
-            let answer = resolve_shared_inode_by_uuid(&state, root.clone(), &format!("uuid-{ino}"), 20_001);
+            let answer = resolve_shared_inode_by_uuid(&state, &root, &format!("uuid-{ino}"), 20_001);
             assert_eq!(answer.is_ok(), listed.contains(&ino), "photo {ino}");
         }
     }
@@ -5640,14 +5651,13 @@ mod share_reuse_tests {
     fn share_row(token: &str, hash: Option<&str>, expires_at: Option<u64>) -> Share {
         Share {
             token: token.to_string(),
-            inode_id: Some(40),
+            target: ShareTarget::Tree(40),
             password_hash: hash.map(str::to_string),
             expires_at,
             created_at: 0,
             created_by: 1000,
             allow_write: false,
             allow_photo_mode: false,
-            photo_album_id: None,
         }
     }
 
@@ -5755,14 +5765,13 @@ mod share_search_scope_tests {
         }
         state.system.create_share(Share {
                 token: "tok".into(),
-                inode_id: Some(30),
+                target: ShareTarget::Tree(30),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: true,
-                photo_album_id: None,
             })
             .unwrap();
         let search = |body: serde_json::Value| {
@@ -5807,14 +5816,13 @@ mod share_search_scope_tests {
             .unwrap();
         state.system.create_share(Share {
                 token: "tok".into(),
-                inode_id: Some(ROOT_INODE),
+                target: ShareTarget::Tree(ROOT_INODE),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: true,
-                photo_album_id: None,
             })
             .unwrap();
         let body = serde_json::json!({"query": "佐藤", "limit": 10});
@@ -5870,14 +5878,13 @@ mod share_search_scope_tests {
         seed_photo_asset(&state, 41, "private.jpg", "image", Some("山"));
         state.system.create_share(Share {
                 token: "tok".into(),
-                inode_id: Some(30),
+                target: ShareTarget::Tree(30),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: true,
-                photo_album_id: None,
             })
             .unwrap();
         let response = list_public_photo_places(
@@ -5912,14 +5919,13 @@ mod nameless_share_root_tests {
     fn share_of(state: &Arc<ApiState>, token: &str, inode_id: u64) {
         state.system.create_share(Share {
                 token: token.into(),
-                inode_id: Some(inode_id),
+                target: ShareTarget::Tree(inode_id),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
     }
@@ -6025,17 +6031,16 @@ mod share_photo_path_oracle_tests {
         }
         let album = state.photo_store.create_album(1000, "mine".into(), None).unwrap();
         state.photo_store.add_album_items(album.id, 1000, &[21, 22]).unwrap();
-        for (token, inode_id, photo_album_id) in [("tok", Some(12), None), ("album", None, Some(album.id))] {
+        for (token, target) in [("tok", ShareTarget::Tree(12)), ("album", ShareTarget::Album(album.id))] {
             state.system.create_share(Share {
                     token: token.into(),
-                    inode_id,
+                    target,
                     password_hash: None,
                     expires_at: None,
                     created_at: 0,
                     created_by: 1000,
                     allow_write: false,
                     allow_photo_mode: true,
-                    photo_album_id,
                 })
                 .unwrap();
         }
@@ -6380,14 +6385,13 @@ mod share_upload_body_tests {
     fn share(token: &str, allow_write: bool, password_hash: Option<String>) -> Share {
         Share {
             token: token.to_string(),
-            inode_id: Some(2),
+            target: ShareTarget::Tree(2),
             password_hash,
             expires_at: None,
             created_at: 0,
             created_by: 1000,
             allow_write,
             allow_photo_mode: false,
-            photo_album_id: None,
         }
     }
 
@@ -6655,17 +6659,16 @@ mod public_stream_tests {
         headers
     }
 
-    fn share(token: &str, inode_id: Option<u64>, album: Option<i64>, password_hash: Option<String>) -> Share {
+    fn share(token: &str, target: ShareTarget, password_hash: Option<String>) -> Share {
         Share {
             token: token.to_string(),
-            inode_id,
+            target,
             password_hash,
             expires_at: None,
             created_at: 0,
             created_by: 20_001,
             allow_write: false,
             allow_photo_mode: true,
-            photo_album_id: album,
         }
     }
 
@@ -6696,7 +6699,7 @@ mod public_stream_tests {
         inode.mode = 0o755;
         state.metadata.save_inode(Arc::new(inode)).unwrap();
         state.metadata.link_child(ROOT_INODE, "pics", 2).unwrap();
-        state.system.create_share(share(token, Some(2), None, password_hash)).unwrap();
+        state.system.create_share(share(token, ShareTarget::Tree(2), password_hash)).unwrap();
     }
 
     /// SD-74: a stream that was open on a share ends when the share is
@@ -6721,7 +6724,7 @@ mod public_stream_tests {
         seed_folder_share(&state, token, None);
         let response = open(&state, token, None).await;
         assert_eq!(response.status(), StatusCode::OK);
-        let mut expired = share(token, Some(2), None, None);
+        let mut expired = share(token, ShareTarget::Tree(2), None);
         expired.expires_at = Some(1);
         state.system.delete_share(token).unwrap();
         state.system.create_share(expired).unwrap();
@@ -6754,7 +6757,7 @@ mod public_stream_tests {
             let cookie = format!("share_{token}={}", crate::common::util::sign_access_token(token, &hash));
             let response = open(&state, token, Some(&cookie)).await;
             assert_eq!(response.status(), StatusCode::OK, "{change}");
-            let mut changed = share(token, Some(2), None, Some(hash.clone()));
+            let mut changed = share(token, ShareTarget::Tree(2), Some(hash.clone()));
             match change {
                 "password" => changed.password_hash = Some(crate::common::util::hash_password("other")),
                 _ => changed.allow_photo_mode = false,
@@ -6770,7 +6773,7 @@ mod public_stream_tests {
         let state = test_state();
         let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab14";
         let album = state.photo_store.create_album(20_001, "trip".into(), None).unwrap();
-        state.system.create_share(share(token, None, Some(album.id), None)).unwrap();
+        state.system.create_share(share(token, ShareTarget::Album(album.id), None)).unwrap();
         let response = open(&state, token, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         state.photo_store.delete_album(album.id, 20_001).unwrap();
@@ -6924,7 +6927,7 @@ mod public_stream_tests {
         .into_response();
         assert_eq!(gallery.status(), StatusCode::OK);
         let other = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab19";
-        state.system.create_share(share(other, Some(2), None, None)).unwrap();
+        state.system.create_share(share(other, ShareTarget::Tree(2), None)).unwrap();
         assert_eq!(open(&state, other, None).await.status(), StatusCode::OK);
     }
 }
@@ -6981,14 +6984,13 @@ mod share_hardlink_name_tests {
         state.metadata.link_child(outside, "d.txt", C).unwrap();
         state.system.create_share(Share {
                 token: TOKEN.to_string(),
-                inode_id: Some(CLONE),
+                target: ShareTarget::Tree(CLONE),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: uid,
                 allow_write: true,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         state
@@ -7094,29 +7096,35 @@ mod share_hardlink_name_tests {
     #[test]
     fn the_walk_names_the_entry_by_the_pair_it_went_through() {
         let state = seed(10);
-        let root = Arc::new((*state.metadata.get_inode(CLONE).unwrap().unwrap()).clone());
+        let root = ShareNode::Inode(Arc::new((*state.metadata.get_inode(CLONE).unwrap().unwrap()).clone()));
         let (entry, _scope) = share_scope::resolve_named_entry(
             &state,
             &axum::http::HeaderMap::new(),
-            root.clone(),
+            &root,
             1000,
             None,
             Some(&"a.txt".to_string()),
         )
         .unwrap();
-        assert_eq!(entry.parent.as_ref().map(|parent| parent.id), Some(CLONE));
+        assert_eq!(entry.parent.as_ref().and_then(|parent| match parent {
+            ShareNode::Inode(parent) => Some(parent.id),
+            ShareNode::Album(_) => None,
+        }), Some(CLONE));
         assert_eq!((entry.target.parent_id, entry.target.name.as_str()), (CLONE, "a.txt"));
 
         let (entry, _scope) = share_scope::resolve_named_entry(
             &state,
             &axum::http::HeaderMap::new(),
-            root,
+            &root,
             1000,
             None,
             Some(&"sub/c.txt".to_string()),
         )
         .unwrap();
-        assert_eq!(entry.parent.as_ref().map(|parent| parent.id), Some(SUB));
+        assert_eq!(entry.parent.as_ref().and_then(|parent| match parent {
+            ShareNode::Inode(parent) => Some(parent.id),
+            ShareNode::Album(_) => None,
+        }), Some(SUB));
         assert_eq!((entry.target.parent_id, entry.target.name.as_str()), (SUB, "c.txt"));
     }
 }
@@ -7171,14 +7179,13 @@ mod share_shown_path_tests {
         state.metadata.link_child(OUTSIDE, "deep-copy.txt", DEEP).unwrap();
         state.system.create_share(Share {
                 token: TOKEN.to_string(),
-                inode_id: Some(share_root),
+                target: ShareTarget::Tree(share_root),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: uid,
                 allow_write: false,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         state
@@ -7189,7 +7196,7 @@ mod share_shown_path_tests {
     }
 
     fn shown(state: &Arc<ApiState>, root: u64, ino: u64) -> Result<String, StatusCode> {
-        share_relative_path(state, &inode(state, root), &inode(state, ino)).map_err(|e| e.status())
+        share_relative_path(state, &ShareNode::Inode(inode(state, root)), &inode(state, ino)).map_err(|e| e.status())
     }
 
     #[test]
@@ -7254,9 +7261,9 @@ mod share_shown_path_tests {
     #[test]
     fn a_reference_from_a_hard_linked_file_stays_in_the_share() {
         let state = seed(SHARED);
-        let root = inode(&state, SHARED);
+        let root = ShareNode::Inode(inode(&state, SHARED));
         let from_deep = |reference: &str| {
-            resolve_shared_relative(&state, root.clone(), "uuid-61", reference, 1000)
+            resolve_shared_relative(&state, &root, "uuid-61", reference, 1000)
                 .map(|inode| inode.id)
                 .map_err(|e| e.status())
         };
@@ -7276,10 +7283,10 @@ mod share_shown_path_tests {
             assert_eq!(from_deep(reference), Err(StatusCode::NOT_FOUND), "{reference}");
         }
         // A share below it: the file's folder is the root, and `..` has nowhere to go.
-        let sub = inode(&state, SUB);
-        let got = resolve_shared_relative(&state, sub.clone(), "uuid-61", "../mine.txt", 1000);
+        let sub = ShareNode::Inode(inode(&state, SUB));
+        let got = resolve_shared_relative(&state, &sub, "uuid-61", "../mine.txt", 1000);
         assert_eq!(got.err().map(|e| e.status()), Some(StatusCode::NOT_FOUND));
-        let got = resolve_shared_relative(&state, sub, "uuid-61", "deep.txt", 1000).unwrap();
+        let got = resolve_shared_relative(&state, &sub, "uuid-61", "deep.txt", 1000).unwrap();
         assert_eq!(got.id, DEEP);
     }
 
@@ -7320,14 +7327,13 @@ mod share_visitor_audit_tests {
             .id;
         state.system.create_share(Share {
                 token: TOKEN.to_string(),
-                inode_id: Some(shared),
+                target: ShareTarget::Tree(shared),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: true,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         let made = create_public_share_directory(
@@ -7423,14 +7429,13 @@ mod public_upload_revalidation_tests {
         let sub = make_dir(shared, "sub");
         state.system.create_share(Share {
                 token: TOKEN.to_string(),
-                inode_id: Some(shared),
+                target: ShareTarget::Tree(shared),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: OWNER,
                 allow_write: true,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         (state, pool, shared, sub)
@@ -7533,14 +7538,13 @@ mod public_upload_revalidation_tests {
             state.system.delete_share(TOKEN).unwrap();
             state.system.create_share(Share {
                     token: TOKEN.to_string(),
-                    inode_id: Some(shared),
+                    target: ShareTarget::Tree(shared),
                     password_hash: None,
                     expires_at: Some(1),
                     created_at: 0,
                     created_by: OWNER,
                     allow_write: true,
                     allow_photo_mode: false,
-                    photo_album_id: None,
                 })
                 .unwrap();
         })
@@ -7600,14 +7604,13 @@ mod share_gate_key_tests {
         let state = test_state();
         state.system.create_share(Share {
                 token: TOKEN.to_string(),
-                inode_id: Some(crate::common::metadata::ROOT_INODE),
+                target: ShareTarget::Tree(crate::common::metadata::ROOT_INODE),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: false,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         state
@@ -7665,14 +7668,13 @@ mod share_similarity_groups_gate_tests {
         let state = test_state();
         state.system.create_share(Share {
                 token: token.to_string(),
-                inode_id: Some(crate::common::metadata::ROOT_INODE),
+                target: ShareTarget::Tree(crate::common::metadata::ROOT_INODE),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 10000,
                 allow_write: false,
                 allow_photo_mode: true,
-                photo_album_id: None,
             })
             .unwrap();
         state
@@ -7768,14 +7770,13 @@ mod password_share_cache_tests {
     fn share(token: &str, password_hash: Option<String>) -> Share {
         Share {
             token: token.to_string(),
-            inode_id: Some(2),
+            target: ShareTarget::Tree(2),
             password_hash,
             expires_at: None,
             created_at: 0,
             created_by: 1000,
             allow_write: false,
             allow_photo_mode: false,
-            photo_album_id: None,
         }
     }
 

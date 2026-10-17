@@ -202,14 +202,13 @@ mod tests {
             .unwrap()
             .create_share(Share {
                 token: token.into(),
-                inode_id: Some(crate::common::metadata::ROOT_INODE),
+                target: crate::common::metadata::ShareTarget::Tree(crate::common::metadata::ROOT_INODE),
                 password_hash: None,
                 expires_at: None,
                 created_at: 0,
                 created_by: 1000,
                 allow_write: true,
                 allow_photo_mode: false,
-                photo_album_id: None,
             })
             .unwrap();
         ShareUploadStore::new(db)
