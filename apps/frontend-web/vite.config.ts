@@ -53,13 +53,18 @@ const dwvWorkerAssetsPlugin = (): Plugin => {
   }
 }
 
-// The app's policy (async-setup.sh SPA_CONTENT_SECURITY_POLICY, which Caddy
-// sends as a header; caddyFrontendPolicy.test.ts holds the two together). The
-// built index.html carries it as a meta too, so the app keeps it wherever the
-// page is served from (SC-23). Not in dev: Vite's own page needs inline
-// scripts, and the dev server sends no policy.
-const SPA_CONTENT_SECURITY_POLICY =
-  "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
+// The app's policy, from the one copy of the policies
+// (deploy/content-security-policies.env: Caddy sends it as a header, the
+// backend with the /share page). The built index.html carries it as a meta
+// too, so the app keeps it wherever the page is served from (SC-23). Not in
+// dev: Vite's own page needs inline scripts, and the dev server sends no
+// policy.
+const SPA_CONTENT_SECURITY_POLICY = (() => {
+  const policies = fs.readFileSync(fileURLToPath(new URL('../../deploy/content-security-policies.env', import.meta.url)), 'utf8')
+  const value = policies.match(/^SPA_CONTENT_SECURITY_POLICY="([^"]*)"$/m)?.[1]
+  if (!value) throw new Error('deploy/content-security-policies.env has no SPA_CONTENT_SECURITY_POLICY')
+  return value
+})()
 
 const spaPolicyMetaPlugin = (): Plugin => ({
   name: 'spa-policy-meta',

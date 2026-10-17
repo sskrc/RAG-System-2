@@ -257,16 +257,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 経路を 1 つ足すと 2 つの表を直し、Vite の側の挙動の違いは検査をすり抜ける。
 - 過去の決定: PA-163。2026-10-17 に、`/api/fs` を `/api/v1/internal` に書き換える知識 (Caddy・Vite の rewrite、モバイルとフロントの注記、バックエンドが応答に埋める書き換え前のパス) は無くなった。バックエンドが `/api/fs` をそのまま受ける (prs `architecture-review-routers-2026-10-17.md`)。
 
-### AR-28 `/share` のページは、バックエンドがフロントのビルドの成果物を決め打ちのパスで読んで組み立てる。dev と本番で経路が違う
+### AR-28 dev の `/share` は Vite が答え、バックエンドが作る共有のページを通らない
 
-- 分類: 破綻・一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `api/shares.rs:779-786` の `load_frontend_index_html` は、`../frontend-web/dist/index.html` など、カレントディレクトリからの相対パスを含む 5 つの候補を順に試す。
-  - async-setup.sh:3018-3020 が、そのために `dist` のシンボリックリンクを張る。
-  - CSP の文字列は 3 か所にある: async-setup.sh の `SPA_CONTENT_SECURITY_POLICY`、vite.config.ts:63、`shares.rs:776`。Rust のテスト (`shares.rs:5135-5160`) と TS のテスト (`fe/__tests__/caddyFrontendPolicy.test.ts`) が、それぞれ片側ずつ突き合わせる。
-  - DEV_MODE の Caddy (async-setup.sh:4116-4122) は `/share` を Vite へ送る。
-- 影響: フロントのビルドの出力先や index.html の形を変えると、Rust の候補のパスと async-setup.sh のリンクも直す必要がある。dev ではこの経路を通らないので、共有のページの HTML は本番でしか確かめられない。
-- 過去の決定: async-setup.sh:3864・3018 のコメントだけで、理由は書かれていない。
+- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
+- 根拠: DEV_MODE の Caddy は `/share` を Vite へ送る。バックエンドが作る共有のページ (OGP の meta と CSP のヘッダ) は、ビルドしたフロントの index.html を読むので、ビルドの無い dev では通らない。
+- 影響: 共有のページの HTML は本番の構成でしか確かめられない。
+- 過去の決定: 2026-10-17 に、index.html の場所はセットアップが `FS_FRONTEND_SITE_DIR` で渡す形にし (相対パスを含む 5 つの候補と、`dist` のシンボリックリンクを消した)、CSP の正本を `deploy/content-security-policies.env` の 1 つにした (prs `architecture-review-share-page-2026-10-17.md`)。dev の Vite のページはインラインのスクリプトを要るので、アプリの CSP の下では動かない。
 
 ### AR-29 ファイルの配信の Range の応答を、5 つの経路がそれぞれ組み立てている
 

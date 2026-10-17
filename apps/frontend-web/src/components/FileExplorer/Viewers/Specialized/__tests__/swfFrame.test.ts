@@ -9,14 +9,15 @@ import { describe, expect, it } from 'vitest';
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
 const setup = read('../../../../../../../../async-setup.sh');
+const policies = read('../../../../../../../../deploy/content-security-policies.env');
 const page = read('../../../../../../public/swf-frame.html');
 const frameScript = read('../../../../../../public/swf-frame.js');
 const preview = read('../SwfPreview.tsx');
 const viteConfig = read('../../../../../../vite.config.ts');
 
 const policyOf = (name: string) => {
-    const line = setup.split('\n').find((l) => l.startsWith(`${name}=`));
-    if (!line) throw new Error(`async-setup.sh does not define ${name}`);
+    const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));
+    if (!line) throw new Error(`deploy/content-security-policies.env does not define ${name}`);
     return line.slice(name.length + 1).replace(/^"|"$/g, '');
 };
 const directives = (policy: string) => policy.split(';').map((d) => d.trim()).filter(Boolean);

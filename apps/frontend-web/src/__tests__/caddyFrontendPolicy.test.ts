@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
 const setup = read('../../../../async-setup.sh');
+// The one copy of the policies, which the setup sources (AR-28).
+const policies = read('../../../../deploy/content-security-policies.env');
 const viteConfig = read('../../vite.config.ts');
 
 const POLICIES = [
@@ -24,8 +26,8 @@ const POLICIES = [
 
 const lines = setup.split('\n');
 const policyLine = (name: string) => {
-    const line = lines.find((l) => l.startsWith(`${name}=`));
-    if (!line) throw new Error(`async-setup.sh does not define ${name}`);
+    const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));
+    if (!line) throw new Error(`deploy/content-security-policies.env does not define ${name}`);
     return line;
 };
 const policyOf = (name: string) => policyLine(name).slice(name.length + 1).replace(/^"|"$/g, '');
@@ -96,8 +98,10 @@ describe('the frontend handles in the Caddyfile', () => {
     });
 
     it('match the meta the built index.html carries', () => {
-        const constant = viteConfig.match(/const SPA_CONTENT_SECURITY_POLICY =\s*"([^"]+)"/)?.[1];
-        expect(constant).toBe(policyOf('SPA_CONTENT_SECURITY_POLICY'));
+        // Vite reads the app's policy from the same file.
+        expect(viteConfig).toContain("deploy/content-security-policies.env");
+        expect(viteConfig).toContain('^SPA_CONTENT_SECURITY_POLICY="([^"]*)"$');
+        expect(setup).toContain('source "$SCRIPT_DIR/deploy/content-security-policies.env"');
         expect(viteConfig).toContain("apply: 'build'");
         expect(viteConfig).toMatch(/plugins: \[[^\]]*spaPolicyMetaPlugin\(\)/);
     });

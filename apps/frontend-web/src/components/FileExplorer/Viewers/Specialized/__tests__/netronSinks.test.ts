@@ -184,9 +184,10 @@ describe('the documentation sidebar', () => {
 
 describe('the page Netron is served as', () => {
     const setup = read('../../async-setup.sh');
+    const policies = read('../../deploy/content-security-policies.env');
     const page = read(`${NETRON}index.html`);
     const directives = (policy: string) => policy.split(';').map((d) => d.trim()).filter(Boolean).sort();
-    const header = setup
+    const header = policies
         .split('\n')
         .find((l) => l.startsWith('NETRON_CONTENT_SECURITY_POLICY='))
         ?.slice('NETRON_CONTENT_SECURITY_POLICY='.length)

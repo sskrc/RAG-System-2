@@ -218,6 +218,7 @@ AUTHENTIK_LDAP_GID_START|c|2000000|LDAP が払い出すグループの GID の�
 AUTHENTIK_LDAP_BIND_USERNAME|c|ldap-bind|sssd が使う LDAP バインドユーザー
 AUTHENTIK_LDAP_SEARCH_MODE|c|direct|LDAP 検索モード
 AUTHENTIK_LDAP_BIND_MODE|c|direct|LDAP バインドモード
+FS_FRONTEND_SITE_DIR|cb|/var/lib/rag-system/frontend/current|公開しているフロントのサイトのディレクトリ (セットアップがビルドして置く。バックエンドは /share のページをここの index.html から作る)
 FS_API_PORT|cbai|3000|バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
 FS_API_BIND_HOST|cb|127.0.0.1|バックエンド API のバインドアドレス
 FS_MOUNT_POINT|cb|/mnt/rag|FUSE ファイルシステムのマウントポイント
@@ -3153,9 +3154,6 @@ build_frontend() {
   ln -sfn "$site" "$FRONTEND_STATE_DIR/current.new"
   mv -T "$FRONTEND_STATE_DIR/current.new" "$FRONTEND_STATE_DIR/current"
   find "$FRONTEND_STATE_DIR" -mindepth 1 -maxdepth 1 -name 'site.*' ! -path "$site" -exec rm -rf {} +
-  # The backend reads index.html for its /share pages from the tree.
-  rm -rf dist
-  ln -s "$FRONTEND_STATE_DIR/current" dist
 }
 
 install_ai_worker() {
@@ -4080,36 +4078,10 @@ caddy_global_options() {
   printf '}\n'
 }
 
-# The app's pages may run scripts from this server only, so a script injected
-# into the page (an XSS) does not run (spa-csp-2026-10-05.md). The backend sends
-# the same value with the /share page (api/shares.rs SPA_CONTENT_SECURITY_POLICY);
-# a test there holds the two together.
-SPA_CONTENT_SECURITY_POLICY="script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
-# The page the HTML "Run scripts" and .tsx previews run in (public/preview-frame.js):
-# the reader's own document, inline scripts and all, so not the app's policy but
-# always a sandbox (an opaque origin, whoever frames it).
-PREVIEW_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts allow-popups"
-# The worker the STEP viewer meshes in (stepImport.worker.ts): the CAD kernel's
-# glue builds functions with eval. A worker runs under its own script's policy,
-# not the page's, so eval is allowed there and nowhere else.
-STEP_WORKER_CONTENT_SECURITY_POLICY="script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'self'"
-# The page the .swf preview plays in (public/swf-frame.html): Ruffle sends a
-# movie's requests through the page's fetch whatever its own settings say, so
-# it runs in a sandbox (an opaque origin: no session, unreadable answers) and
-# may fetch nothing but this server's files (SC-1). The page carries the same
-# policy, less the sandbox, in a meta for the dev server; a test holds the two
-# together (swfFrame.test.ts).
-SWF_FRAME_CONTENT_SECURITY_POLICY="sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; font-src data:; base-uri 'none'; form-action 'none'"
-
-# The Netron viewer (public/netron, vendored; netron-hardening.patch keeps the
-# model's strings out of innerHTML). It runs on the app's origin and shows what
-# a model file says, so it fetches and frames nothing but this server's files
-# and data: / blob: images (its own SVG export). The inline <style> and style
-# attributes of its page need 'unsafe-inline'. The page carries the same policy
-# in a meta, for the dev server; a test holds the two together
-# (netronSinks.test.ts). A model's https image in a description is not shown
-# (security-review-2026-10-12.md SE-47).
-NETRON_CONTENT_SECURITY_POLICY="default-src 'self'; script-src 'self'; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"
+# The policies (deploy/content-security-policies.env, the copy the backend and
+# Vite read too).
+# shellcheck source=deploy/content-security-policies.env
+source "$SCRIPT_DIR/deploy/content-security-policies.env"
 
 # Files of the frontend served under a policy other than the app's: "<path>
 # <variable holding the policy, or - for none>". The separate apps (v86,

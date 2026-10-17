@@ -9,9 +9,10 @@ import { describe, expect, it } from 'vitest';
 // the page's policy, and every STEP file would fail to open.
 
 const setup = readFileSync(fileURLToPath(new URL('../../../../../../../../async-setup.sh', import.meta.url)), 'utf8');
+const policies = readFileSync(fileURLToPath(new URL('../../../../../../../../deploy/content-security-policies.env', import.meta.url)), 'utf8');
 const policyOf = (name: string) => {
-    const line = setup.split('\n').find((l) => l.startsWith(`${name}=`));
-    if (!line) throw new Error(`async-setup.sh does not define ${name}`);
+    const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));
+    if (!line) throw new Error(`deploy/content-security-policies.env does not define ${name}`);
     return line.slice(name.length + 1).replace(/^"|"$/g, '');
 };
 const scriptSrc = (policy: string) =>

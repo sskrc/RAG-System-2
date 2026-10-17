@@ -738,39 +738,27 @@ fn build_share_page_html(
 }
 
 /// The app's pages may run scripts from this server only, so a script injected
-/// into the page does not run (spa-csp-2026-10-05.md). Caddy sends it with the
-/// app's other pages (async-setup.sh `SPA_CONTENT_SECURITY_POLICY`); this is
-/// the copy for the /share page, which the backend serves itself. A test holds
-/// the two together.
-pub(crate) const SPA_CONTENT_SECURITY_POLICY: &str =
-    "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'";
+/// into the page does not run (spa-csp-2026-10-05.md). The value is the one in
+/// deploy/content-security-policies.env, which the Caddyfile and the built
+/// index.html take too (architecture-review-share-page-2026-10-17.md, AR-28).
+pub(crate) fn spa_content_security_policy() -> &'static str {
+    const POLICIES: &str = include_str!("../../../../deploy/content-security-policies.env");
+    POLICIES
+        .lines()
+        .find_map(|line| line.strip_prefix("SPA_CONTENT_SECURITY_POLICY="))
+        .map(|value| value.trim_matches('"'))
+        .expect("deploy/content-security-policies.env defines SPA_CONTENT_SECURITY_POLICY")
+}
 
+/// The built app's index.html, which the /share page is made from: in the
+/// site the setup publishes (`FS_FRONTEND_SITE_DIR`). It was looked for at
+/// five paths, relative ones among them, and the setup linked `dist` into the
+/// tree for it.
 fn load_frontend_index_html() -> Result<String, std::io::Error> {
-    const CANDIDATES: [&str; 5] = [
-        "../frontend-web/dist/index.html",
-        "../../frontend-web/dist/index.html",
-        "../../../frontend-web/dist/index.html",
-        "apps/frontend-web/dist/index.html",
-        "/opt/rag-system/apps/frontend-web/dist/index.html",
-    ];
-
-    let mut last_error = None;
-    for candidate in CANDIDATES {
-        match std::fs::read_to_string(candidate) {
-            Ok(html) => return Ok(html),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                last_error = Some(err);
-            }
-            Err(err) => return Err(err),
-        }
-    }
-
-    Err(last_error.unwrap_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "frontend dist index.html not found",
-        )
-    }))
+    let site = crate::common::env::env_path("FS_FRONTEND_SITE_DIR").ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "FS_FRONTEND_SITE_DIR is not set")
+    })?;
+    std::fs::read_to_string(site.join("index.html"))
 }
 
 /// What a share's page says of what it opens on.
@@ -1906,7 +1894,7 @@ pub async fn serve_public_share_page(
         .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(
             axum::http::header::CONTENT_SECURITY_POLICY,
-            SPA_CONTENT_SECURITY_POLICY,
+            spa_content_security_policy(),
         )
         .body(axum::body::Body::from(html))
         .unwrap()
@@ -6227,27 +6215,24 @@ mod empty_password_tests {
 
 #[cfg(test)]
 mod content_security_policy_tests {
-    use super::SPA_CONTENT_SECURITY_POLICY;
+    use super::spa_content_security_policy;
 
-    /// The /share page and every other page of the app must carry the same
-    /// policy; the others get theirs from the Caddyfile async-setup.sh writes.
+    /// The /share page and every other page of the app carry the same
+    /// policy: the setup sources the file the backend compiles in, and the
+    /// Caddyfile uses the value.
     #[test]
     fn the_share_page_and_caddy_send_the_same_policy() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh");
         let script = std::fs::read_to_string(&path).unwrap();
-        let line = script
-            .lines()
-            .find_map(|line| line.strip_prefix("SPA_CONTENT_SECURITY_POLICY="))
-            .expect("async-setup.sh defines SPA_CONTENT_SECURITY_POLICY");
-        assert_eq!(line.trim_matches('"'), SPA_CONTENT_SECURITY_POLICY);
-        // And the Caddyfile actually uses it.
+        assert!(script.contains(r#"source "$SCRIPT_DIR/deploy/content-security-policies.env""#));
         assert!(script.contains(r#"Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}""#));
+        assert!(spa_content_security_policy().starts_with("script-src "));
     }
 
     /// The point of the policy: no inline script, nothing from elsewhere.
     #[test]
     fn the_policy_allows_scripts_from_this_server_only() {
-        let script_src = SPA_CONTENT_SECURITY_POLICY
+        let script_src = spa_content_security_policy()
             .split(';')
             .map(str::trim)
             .find(|directive| directive.starts_with("script-src "))

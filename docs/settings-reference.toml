@@ -159,6 +159,9 @@
 ## LDAP バインドモード
 #AUTHENTIK_LDAP_BIND_MODE = "direct"
 
+## 公開しているフロントのサイトのディレクトリ (セットアップがビルドして置く。バックエンドは /share のページをここの index.html から作る)
+#FS_FRONTEND_SITE_DIR = "/var/lib/rag-system/frontend/current"
+
 ## バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
 #FS_API_PORT = "3000"
 
