@@ -40,6 +40,7 @@ pub async fn start_media_metadata_event_worker(
     let files = app.files.clone();
     let media_metadata_store = app.media_metadata_store.clone();
     let photo_search_index_tx = app.photo_search_index_tx.clone();
+    let ops = app.ops_log();
     tracing::info!("media metadata event worker started, listening for FsEvents");
     let (queue_tx, mut queue_rx) = crate::workers::fs_subscriber::queue();
     crate::workers::fs_subscriber::relay(
@@ -82,11 +83,7 @@ pub async fn start_media_metadata_event_worker(
             )
             .await
             {
-                tracing::error!(
-                    ino = item.ino(),
-                    %error,
-                    "media metadata event worker failed"
-                );
+                ops.file_failure("metadata", item.ino(), &error.to_string());
             }
         }
     }

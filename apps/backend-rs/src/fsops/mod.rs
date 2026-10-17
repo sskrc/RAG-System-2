@@ -21,6 +21,7 @@ pub mod mkdir;
 pub mod mounts;
 pub mod names;
 pub mod new_child;
+pub mod ops_log;
 pub mod overwrite;
 pub mod policy;
 mod read;
@@ -149,6 +150,11 @@ impl FileOps {
 
     pub(crate) fn metadata(&self) -> &TreeStore {
         self.metadata.as_ref()
+    }
+
+    /// Where the jobs write what failed (`fsops::ops_log`).
+    pub fn ops_log(&self) -> ops_log::OpsLog {
+        ops_log::OpsLog::new(self.system.clone(), self.metadata.clone())
     }
 
 }

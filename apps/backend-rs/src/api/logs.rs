@@ -33,10 +33,6 @@ fn clamp_limit(limit: usize) -> usize {
     limit.clamp(1, MAX_LOG_LIMIT)
 }
 
-/// The owner of audit rows no user is behind (a worker's run on a file that
-/// is gone, a worker's own failure). uid 0 is an admin, and no one logs in as
-/// it (SR-8), so these rows reach admins only.
-pub(crate) const SYSTEM_AUDIT_UID: u32 = 0;
 
 /// Who may see which audit entries: admins see everything, everyone else only
 /// their own actions (rows of their uid; never the system's). `None` means
@@ -123,58 +119,35 @@ pub async fn stream_logs(
     Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
 }
 
-/// A row a job writes about a file (the RAG index worker's steps).
+/// A step of the RAG index worker that failed on a file: what it writes in
+/// the app's log (`fsops::ops_log`). Its other steps are diagnostics, in
+/// its own journal; they used to be rows here too.
 #[derive(Deserialize)]
-pub struct InternalLogRequest {
-    /// The job, as the log's source column names it (`index`).
-    pub source: String,
-    pub action: String,
-    pub path: String,
-    pub status: i32,
-    pub detail: Option<String>,
-    /// The file the row is about: the row is its owner's.
+pub struct IndexFailureRequest {
+    pub step: String,
+    /// What the row names: the file's path when the worker knows it.
+    pub target: String,
+    pub detail: String,
+    /// The file: the row is its owner's (SR-34), or the system's when the
+    /// file is gone.
     #[serde(default)]
     pub file_uuid: Option<String>,
 }
 
-/// Whose row a job's log entry becomes, and the file's ino: the owner of the
-/// file it names, or the system's when there is no such file. The index
-/// worker used to write every row as uid 1000, and a user with that uid saw
-/// every user's file names and paths in their log
-/// (security-review-2026-10-06.md SR-34).
-fn audit_row_owner(state: &ApiState, req: &InternalLogRequest) -> (u32, Option<u64>) {
-    let file = req
-        .file_uuid
-        .as_deref()
-        .filter(|uuid| !uuid.is_empty())
-        .and_then(|uuid| state.metadata.get_inode_by_uuid(uuid).ok().flatten());
-    match file {
-        Some(inode) => (inode.owner_uid, Some(inode.id)),
-        None => (SYSTEM_AUDIT_UID, None),
-    }
-}
-
-/// Workers append audit rows on behalf of a user. Because the request names an
-/// arbitrary `uid`, only trusted callers (internal token) may use it.
+/// Only the internal token reaches it: the row lands in a user's log.
 pub async fn post_log(
     State(state): State<Arc<ApiState>>,
-    Json(req): Json<InternalLogRequest>,
+    Json(req): Json<IndexFailureRequest>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    let (owner, ino) = audit_row_owner(&state, &req);
-    let entry = crate::common::audit::AuditEntry {
-        ino,
-        detail: req.detail,
-        ..crate::common::audit::AuditEntry::on_behalf_of(owner, &req.source, &req.action, req.path).status(req.status)
-    };
-
-    let _ = state.system.log_audit(entry);
+    state.ops_log().content_failure("index", req.file_uuid.as_deref(), &req.step, &req.target, &req.detail);
     axum::http::StatusCode::OK.into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::audit::SYSTEM_UID;
     use crate::api::test_support::test_state;
 
     fn entry(uid: u32, path: &str) -> crate::common::audit::AuditEntry {
@@ -264,6 +237,7 @@ mod tests {
     /// rows of their own files only; the admin sees all of them.
     #[tokio::test]
     async fn a_workers_row_belongs_to_the_files_owner() {
+        use axum::response::IntoResponse;
         let state = test_state();
         for (ino, owner) in [(10, 1000), (11, 2000)] {
             let mut inode = crate::api::test_support::make_inode(
@@ -275,31 +249,20 @@ mod tests {
             );
             inode.file_uuid = format!("blob-{ino}");
             state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(crate::common::metadata::ROOT_INODE, &format!("f{ino}"), ino).unwrap();
         }
-        let request = |file_uuid: Option<&str>| InternalLogRequest {
-            // What the index worker sends: the file, and no user.
-            source: "index".to_string(),
-            action: "indexed".to_string(),
-            path: file_uuid.unwrap_or("worker").to_string(),
-            status: 0,
-            detail: None,
-            file_uuid: file_uuid.map(str::to_string),
-        };
-        assert_eq!(audit_row_owner(&state, &request(Some("blob-10"))), (1000, Some(10)));
-        assert_eq!(audit_row_owner(&state, &request(Some("blob-11"))), (2000, Some(11)));
-        assert_eq!(audit_row_owner(&state, &request(Some("deleted"))), (SYSTEM_AUDIT_UID, None));
-        assert_eq!(audit_row_owner(&state, &request(None)), (SYSTEM_AUDIT_UID, None));
-
         for file_uuid in [Some("blob-10"), Some("blob-11"), Some("deleted"), None] {
-            let req = request(file_uuid);
-            let (owner, _) = audit_row_owner(&state, &req);
-            state.system.log_audit(entry(owner, &req.path)).unwrap();
+            // What the index worker sends: the file, and no user.
+            let req = IndexFailureRequest {
+                step: "embed".to_string(),
+                target: file_uuid.unwrap_or("worker").to_string(),
+                detail: "the embedding server refused it".to_string(),
+                file_uuid: file_uuid.map(str::to_string),
+            };
+            let response = post_log(State(state.clone()), Json(req)).await.into_response();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
         }
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while state.system.get_audit_logs(10, None, None).unwrap().len() < 4 {
-            assert!(std::time::Instant::now() < deadline, "audit rows were not written");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        state.system.flush_audit();
         let seen_by = |uid: u32| {
             let state = state.clone();
             async move {
@@ -317,8 +280,10 @@ mod tests {
                 paths
             }
         };
-        assert_eq!(seen_by(1000).await, ["blob-10"]);
-        assert_eq!(seen_by(2000).await, ["blob-11"]);
-        assert_eq!(seen_by(SYSTEM_AUDIT_UID).await, ["blob-10", "blob-11", "deleted", "worker"]);
+        // A file there is named by its path; one gone by what the worker
+        // named it.
+        assert_eq!(seen_by(1000).await, ["/f10"]);
+        assert_eq!(seen_by(2000).await, ["/f11"]);
+        assert_eq!(seen_by(SYSTEM_UID).await, ["/f10", "/f11", "deleted", "worker"]);
     }
 }

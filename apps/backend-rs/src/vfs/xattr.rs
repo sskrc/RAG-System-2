@@ -87,7 +87,7 @@ impl VirtualFS {
                     }
                     return;
                 } else {
-                    self.log_error(ino, None, None, "getxattr: failed to serialize ACL to JSON");
+                    tracing::error!(ino, "getxattr: failed to serialize ACL to JSON");
                     reply.error(libc::EIO);
                     return;
                 }

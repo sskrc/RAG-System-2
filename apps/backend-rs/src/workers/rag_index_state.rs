@@ -54,11 +54,12 @@ pub fn task_file_uuid(task_json: &str) -> Option<String> {
 /// The queue's outcomes for the kinds that keep a per-file state.
 pub struct RagIndexOutcomes {
     system: Arc<SystemStore>,
+    ops: crate::fsops::ops_log::OpsLog,
 }
 
 impl RagIndexOutcomes {
-    pub fn new(system: Arc<SystemStore>) -> Self {
-        Self { system }
+    pub fn new(system: Arc<SystemStore>, ops: crate::fsops::ops_log::OpsLog) -> Self {
+        Self { system, ops }
     }
 }
 
@@ -83,13 +84,22 @@ impl TaskOutcomes for RagIndexOutcomes {
     /// A parked `rag_index` task is recorded against its content as failed,
     /// so the reconcile pass does not queue the same doomed file every cycle
     /// (SR-35); it becomes eligible again only when the file is written.
+    /// A parked index task of either kind is a row of the app's log, of the
+    /// file's owner's: the queue gave up on the file.
     fn failed(&self, task: &FailedTask) {
-        if task.kind != Some(TaskKind::RagIndex) {
+        let job = match task.kind {
+            Some(TaskKind::RagIndex) => "index",
+            Some(TaskKind::PhotoIndex) => "photo",
+            _ => return,
+        };
+        let Some(uuid) = task_file_uuid(&task.payload) else {
             return;
-        }
-        if let Some(uuid) = task_file_uuid(&task.payload) {
+        };
+        if task.kind == Some(TaskKind::RagIndex) {
             record(self.system.as_ref(), &uuid, "failed", None);
         }
+        let error = task.last_error.as_deref().unwrap_or("the task failed");
+        self.ops.content_failure(job, Some(&uuid), "queue", &uuid, error);
     }
 }
 
@@ -98,7 +108,8 @@ mod tests {
     use super::*;
 
     /// AR-47: a parked `rag_index` task, however it was parked, is recorded
-    /// as failed against its file; other kinds record nothing.
+    /// as failed against its file; other kinds record nothing. AR-52: a
+    /// parked index task of either kind is a row of the owner's.
     #[test]
     fn a_parked_index_task_is_recorded_as_failed() {
         let state = crate::api::test_support::test_state();
@@ -111,7 +122,7 @@ mod tests {
         );
         inode.file_uuid = "blob-f".to_string();
         state.metadata.save_inode(Arc::new(inode)).unwrap();
-        let outcomes = RagIndexOutcomes::new(state.system.clone());
+        let outcomes = RagIndexOutcomes::new(state.system.clone(), state.files.ops_log());
         let parked = |task_type: &str| FailedTask {
             id: format!("{task_type}:blob-f"),
             kind: crate::stores::task_kind::TaskKind::parse(task_type),
@@ -121,11 +132,19 @@ mod tests {
                 "payload": {"uuid": "blob-f"},
             })
             .to_string(),
+            last_error: Some("out of attempts".to_string()),
         };
         outcomes.failed(&parked("photo_index"));
         assert!(state.system.get_rag_index_state("blob-f").unwrap().is_none());
         outcomes.failed(&parked("rag_index"));
         let recorded = state.system.get_rag_index_state("blob-f").unwrap();
         assert_eq!(recorded.map(|row| row.status).as_deref(), Some("failed"));
+        outcomes.failed(&parked("rag_delete"));
+        // Both index kinds are rows of the file's owner's in the app's log.
+        state.system.flush_audit();
+        let rows = state.system.get_audit_logs(10, None, Some(1000)).unwrap();
+        let mut sources: Vec<_> = rows.iter().map(|row| (row.source.as_str(), row.ino, row.detail.as_deref())).collect();
+        sources.sort();
+        assert_eq!(sources, [("index", Some(10), Some("queue: out of attempts")), ("photo", Some(10), Some("queue: out of attempts"))]);
     }
 }

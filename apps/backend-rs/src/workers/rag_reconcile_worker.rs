@@ -195,15 +195,7 @@ async fn enqueue_index(
         );
         return EnqueueResult::Skipped;
     }
-    metadata.log_event(
-        "AI_index",
-        "RECONCILE",
-        "INFO",
-        ino,
-        Some(file_uuid),
-        Some(&inode.name),
-        "Queued by the RAG reconcile pass (no current index state)",
-    );
+    tracing::info!(ino, uuid = file_uuid, name = %inode.name, action = "RECONCILE", "Queued by the RAG reconcile pass (no current index state)");
     EnqueueResult::Queued
 }
 

@@ -1594,6 +1594,11 @@ async fn coordinate_photo_task(
     let results = queue.child_results(&task.id).await.unwrap_or_default();
     if !results.is_empty() && results_describe(&results, &context) {
         let result = combine_child_results(&context, results);
+        if result.status.as_deref() == Some("error") {
+            // No stage could analyse it: the photo has no faces and no
+            // vector until it is written again.
+            files.ops_log().file_failure("photo", context.ino, result.error.as_deref().unwrap_or_default());
+        }
         let applied = apply_index_result(
             photo_store,
             storage,

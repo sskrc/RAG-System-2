@@ -4,7 +4,6 @@ use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, image_upscale_native_model_name,
     IMAGE_UPSCALE_INPUT_EXTENSIONS, IMAGE_UPSCALE_MODELS, IMAGE_UPSCALE_OUTPUT_FORMAT,
 };
-use crate::storage::tree::TreeStore;
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat};
 use serde::Serialize;
@@ -169,7 +168,6 @@ pub struct ImageUpscaleManager {
     jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
     active_tasks: Arc<Mutex<HashMap<String, tokio::task::JoinHandle<()>>>>,
     semaphore: Arc<Semaphore>,
-    metadata: Arc<TreeStore>,
     /// Where an output goes in, with the owner's Write on the folder asked
     /// again then: the ACL may have changed since the job started.
     files: Arc<crate::fsops::FileOps>,
@@ -510,13 +508,12 @@ impl ImageUpscaleManager {
         self.jobs.lock().len()
     }
 
-    pub fn new(metadata: Arc<TreeStore>, files: Arc<crate::fsops::FileOps>) -> Self {
+    pub fn new(files: Arc<crate::fsops::FileOps>) -> Self {
         let config = build_runtime_config();
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
             semaphore: Arc::new(Semaphore::new(config.max_concurrent_jobs)),
-            metadata,
             files,
             config,
         }
@@ -633,18 +630,8 @@ impl ImageUpscaleManager {
             );
         }
 
-        self.metadata.log_event(
-            "IMAGE_UPSCALE",
-            "START",
-            "INFO",
-            params.source_ino,
-            Some(&params.source_uuid),
-            Some(&params.source_name),
-            &format!(
-                "Starting image upscale job {} using model {} (save_to_storage={})",
-                job_id, params.model_id, params.save_to_storage
-            ),
-        );
+        tracing::info!(ino = params.source_ino, uuid = %params.source_uuid, path = %params.source_name, action = "START", "Starting image upscale job {} using model {} (save_to_storage={})",
+                job_id, params.model_id, params.save_to_storage);
         let _ = self.files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "start", params.source_name.clone())
             .gid(params.user_default_gid)
             .detail(format!(
@@ -655,7 +642,6 @@ impl ImageUpscaleManager {
         let jobs = self.jobs.clone();
         let active_tasks = self.active_tasks.clone();
         let semaphore = self.semaphore.clone();
-        let metadata = self.metadata.clone();
         let files = self.files.clone();
         let config = self.config.clone();
         let job_id_for_task = job_id.clone();
@@ -672,7 +658,6 @@ impl ImageUpscaleManager {
                 jobs.clone(),
                 job_id_for_task.clone(),
                 task_params,
-                metadata,
                 files,
                 config,
             )
@@ -731,13 +716,13 @@ impl ImageUpscaleManager {
         jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
         job_id: String,
         params: ImageUpscaleStartJobParams,
-        metadata: Arc<TreeStore>,
         files: Arc<crate::fsops::FileOps>,
         config: ImageUpscaleRuntimeConfig,
     ) {
         if job_is_cancelled(&jobs, &job_id) {
             return;
         }
+        let ops = files.ops_log();
         let job_started_at = Instant::now();
 
         let _ = update_job_snapshot(&jobs, &job_id, |job| {
@@ -780,15 +765,7 @@ impl ImageUpscaleManager {
                     job.stage = Some("failed".to_string());
                     job.stage_detail = Some(error.clone());
                 });
-                metadata.log_event(
-                    "IMAGE_UPSCALE",
-                    "ERROR",
-                    "ERROR",
-                    params.source_ino,
-                    Some(&params.source_uuid),
-                    Some(&params.source_name),
-                    &error,
-                );
+                ops.job_failure("upscale", params.uid, &params.source_name, &error);
                 return;
             }
             Err(PrepareError::Write(error)) => {
@@ -798,6 +775,7 @@ impl ImageUpscaleManager {
                     job.stage = Some("failed".to_string());
                     job.stage_detail = Some(error.clone());
                 });
+                ops.job_failure("upscale", params.uid, &params.source_name, &error);
                 return;
             }
         };
@@ -897,25 +875,7 @@ impl ImageUpscaleManager {
                             tile_size,
                             device_label
                         );
-                        metadata.log_event(
-                            "IMAGE_UPSCALE",
-                            "UPSCALE",
-                            "INFO",
-                            params.source_ino,
-                            Some(&params.source_uuid),
-                            Some(&params.source_name),
-                            &attempt_message,
-                        );
-                        let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "upscale", params.source_name.clone())
-            .gid(params.user_default_gid)
-            .detail(format!(
-                                "Job ID: {}; Model: {}; Tile size: {}; Device: {}; Duration ms: {}",
-                                job_id,
-                                params.model_id,
-                                tile_size,
-                                device_label,
-                                attempt_duration_ms
-                            )));
+                        tracing::info!(ino = params.source_ino, uuid = %params.source_uuid, path = %params.source_name, action = "UPSCALE", "{}", attempt_message);
                         completed = true;
                         device_failed = false;
                         break;
@@ -931,27 +891,7 @@ impl ImageUpscaleManager {
                             device_label,
                             error
                         );
-                        metadata.log_event(
-                            "IMAGE_UPSCALE",
-                            "ERROR",
-                            "ERROR",
-                            params.source_ino,
-                            Some(&params.source_uuid),
-                            Some(&params.source_name),
-                            &attempt_message,
-                        );
-                        let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "error", params.source_name.clone())
-            .gid(params.user_default_gid)
-            .status(1)
-            .detail(format!(
-                                "Job ID: {}; Model: {}; Tile size: {}; Device: {}; Duration ms: {}; Error: {}",
-                                job_id,
-                                params.model_id,
-                                tile_size,
-                                device_label,
-                                attempt_duration_ms,
-                                error
-                            )));
+                        tracing::warn!(ino = params.source_ino, path = %params.source_name, "{}", attempt_message);
                         if error == DISK_FULL_OUTPUT {
                             // Another attempt writes the same output to the same disk.
                             device_failed = false;
@@ -995,25 +935,8 @@ impl ImageUpscaleManager {
                 job.stage = Some("failed".to_string());
                 job.stage_detail = Some(message.clone());
             });
-            metadata.log_event(
-                "IMAGE_UPSCALE",
-                "ERROR",
-                "ERROR",
-                params.source_ino,
-                Some(&params.source_uuid),
-                Some(&params.source_name),
-                &format!(
-                    "Image upscale job {} failed after {} ms: {}",
-                    job_id, total_duration_ms, message
-                ),
-            );
-            let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "error", params.source_name.clone())
-            .gid(params.user_default_gid)
-            .status(1)
-            .detail(format!(
-                    "Job ID: {}; Duration ms: {}; Error: {}",
-                    job_id, total_duration_ms, message
-                )));
+            tracing::info!(job_id = %job_id, total_duration_ms, "image upscale job failed");
+            ops.job_failure("upscale", params.uid, &params.source_name, &message);
             return;
         }
 
@@ -1083,33 +1006,13 @@ impl ImageUpscaleManager {
             output_uuid = Some(new_inode.file_uuid.clone());
             output_filename = new_inode.name.clone();
 
-            metadata.log_event(
-                "IMAGE_UPSCALE",
-                "STOP",
-                "INFO",
-                new_inode.id,
-                Some(&new_inode.file_uuid),
-                Some(&new_inode.name),
-                &format!(
-                    "Image upscale job {} completed and registered to VFS in {} ms",
+            tracing::info!(ino = new_inode.id, uuid = %new_inode.file_uuid, path = %new_inode.name, action = "STOP", "Image upscale job {} completed and registered to VFS in {} ms",
                     job_id,
-                    elapsed_ms(&job_started_at)
-                ),
-            );
+                    elapsed_ms(&job_started_at));
         } else {
-            metadata.log_event(
-                "IMAGE_UPSCALE",
-                "STOP",
-                "INFO",
-                params.source_ino,
-                Some(&params.source_uuid),
-                Some(&params.source_name),
-                &format!(
-                    "Image upscale job {} completed (download only) in {} ms",
+            tracing::info!(ino = params.source_ino, uuid = %params.source_uuid, path = %params.source_name, action = "STOP", "Image upscale job {} completed (download only) in {} ms",
                     job_id,
-                    elapsed_ms(&job_started_at)
-                ),
-            );
+                    elapsed_ms(&job_started_at));
             let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "stop", params.source_name.clone())
             .gid(params.user_default_gid)
             .detail(format!(
@@ -1506,7 +1409,7 @@ mod tests {
     #[tokio::test]
     async fn an_upscale_is_not_started_on_a_disk_at_its_floor() {
         let state = crate::api::test_support::test_state();
-        let manager = ImageUpscaleManager::new(state.metadata.clone(), state.files.clone());
+        let manager = ImageUpscaleManager::new(state.files.clone());
         let params = || ImageUpscaleStartJobParams {
             source: "uuid:x".to_string(),
             source_uuid: "x".to_string(),

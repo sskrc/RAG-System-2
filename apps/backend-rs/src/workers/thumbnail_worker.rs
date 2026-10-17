@@ -241,6 +241,7 @@ pub async fn start_thumbnail_worker(
     let storage = app.storage.clone();
     let files = app.files.clone();
     let event_tx = app.event_tx.clone();
+    let ops = app.ops_log();
     let worker_count = thumbnail_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
     tracing::info!(worker_count, "thumbnail worker started, listening for FsEvents");
@@ -284,6 +285,7 @@ pub async fn start_thumbnail_worker(
         let files = files.clone();
         let event_tx = event_tx.clone();
         let inflight_table = inflight_table.clone();
+        let ops = ops.clone();
         tokio::spawn(async move {
             let _permit = permit;
             let Some(inflight) = InflightGuard::claim(&inflight_table, ino) else {
@@ -301,7 +303,7 @@ pub async fn start_thumbnail_worker(
                 )
                 .await
                 {
-                    tracing::error!(ino, error = %e, "thumbnail worker failed");
+                    ops.file_failure("thumbnail", ino, &e.to_string());
                 }
                 if !inflight.take_rerun() {
                     break;
@@ -511,6 +513,9 @@ async fn reconcile_pass(
                 Ok(true) => outcome.generated += 1,
                 Ok(false) => {}
                 Err(error) => {
+                    // The journal's only: the window comes round every half
+                    // hour, and a file that keeps failing would be a row each
+                    // time. Its event wrote the app's log row.
                     tracing::warn!(ino, %error, "thumbnail reconcile failed for an inode");
                 }
             }

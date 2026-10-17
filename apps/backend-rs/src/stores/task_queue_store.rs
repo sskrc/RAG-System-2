@@ -61,6 +61,8 @@ pub struct FailedTask {
     pub kind: Option<crate::stores::task_kind::TaskKind>,
     /// The task as queued (serialized [`Task`]), possibly unreadable.
     pub payload: String,
+    /// Why its last attempt failed, when one said.
+    pub last_error: Option<String>,
 }
 
 /// A task its worker acknowledged, as the outcomes read it: the row is
@@ -429,13 +431,14 @@ impl TaskQueueStore {
         id: &str,
     ) -> Result<Option<FailedTask>, rusqlite::Error> {
         tx.query_row(
-            "SELECT task_type, payload FROM task_queue WHERE id = ?1 AND status = 'failed'",
+            "SELECT task_type, payload, last_error FROM task_queue WHERE id = ?1 AND status = 'failed'",
             params![id],
             |row| {
                 Ok(FailedTask {
                     id: id.to_string(),
                     kind: crate::stores::task_kind::TaskKind::parse(&row.get::<_, String>(0)?),
                     payload: row.get(1)?,
+                    last_error: row.get(2)?,
                 })
             },
         )

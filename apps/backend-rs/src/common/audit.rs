@@ -26,6 +26,11 @@ pub struct AuditEntry {
     pub detail: Option<String>,
 }
 
+/// The owner of audit rows no user is behind (a job's run on a file that is
+/// gone, a worker's own failure). uid 0 is an admin, and no one logs in as
+/// it (SR-8), so these rows reach admins only.
+pub const SYSTEM_UID: u32 = 0;
+
 impl AuditEntry {
     /// `action` through `source` on `full_path`, done by `uid` with its own
     /// rights.

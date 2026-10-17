@@ -344,30 +344,6 @@ impl VirtualFS {
         any
     }
 
-    pub fn log_event(
-        &self,
-        action: &str,
-        level: &str,
-        ino: u64,
-        uuid: Option<&str>,
-        path: Option<&str>,
-        message: &str,
-    ) {
-        self.metadata.log_event(
-            "FS",
-            action,
-            level,
-            ino,
-            uuid,
-            path,
-            message,
-        );
-    }
-
-    pub fn log_error(&self, ino: u64, uuid: Option<&str>, path: Option<&str>, message: &str) {
-        self.log_event("ERROR", "ERROR", ino, uuid, path, message);
-    }
-
     /// The size writes on open handles of `ino` reached that the row may not
     /// have yet. An attribute read (getattr / lookup) answers with it instead
     /// of writing it first: a lookup or a stat of a file being copied used to

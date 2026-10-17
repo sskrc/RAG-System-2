@@ -84,7 +84,7 @@ pub async fn start_mirror_sync_worker(app: Arc<crate::services::context::AppCont
         let storage_for_task = event_storage.clone();
         let copied = tokio::task::spawn_blocking(move || sync_mirrors(&storage_for_task, &uuid)).await.unwrap_or(Ok(0));
         if let Err(error) = copied {
-            event_metadata.log_event("FS", "ERROR", "ERROR", 0, None, None, &format!("Mirror sync failed for ino {}: {}", ino, error));
+            app.ops_log().file_failure("mirror", ino, &format!("the mirror copy failed: {error}"));
         }
     }
 }
@@ -109,6 +109,7 @@ pub async fn start_mirror_sweep_worker(app: Arc<crate::services::context::AppCon
             let metadata = metadata.clone();
             let system = system.clone();
             let storage = storage.clone();
+            let ops = app.ops_log();
             pages_since_cursor_save += 1;
             let save_cursor = pages_since_cursor_save >= SWEEP_CURSOR_SAVE_EVERY_PAGES;
             if save_cursor {
@@ -117,7 +118,7 @@ pub async fn start_mirror_sweep_worker(app: Arc<crate::services::context::AppCon
             let page = cursor.take();
             let outcome = tokio::task::spawn_blocking(move || {
                 let mut page = page;
-                let outcome = sweep_iteration(&metadata, &system, &storage, &mut page, save_cursor);
+                let outcome = sweep_iteration(&metadata, &system, &storage, &ops, &mut page, save_cursor);
                 (outcome, page)
             })
             .await
@@ -261,6 +262,7 @@ fn sweep_iteration(
     metadata: &Arc<TreeStore>,
     system: &crate::stores::system_store::SystemStore,
     storage: &Storage,
+    ops: &crate::fsops::ops_log::OpsLog,
     cursor: &mut Option<String>,
     save_cursor: bool,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
@@ -286,15 +288,7 @@ fn sweep_iteration(
         match sync_mirrors(storage, uuid) {
             Ok(0) => {}
             Ok(copied) => tracing::info!(copied, uuid, "mirror sweep repaired mirrors"),
-            Err(error) => metadata.log_event(
-                "FS",
-                "ERROR",
-                "ERROR",
-                0,
-                Some(uuid),
-                None,
-                &format!("Mirror sweep failed for {}: {}", uuid, error),
-            ),
+            Err(error) => ops.content_failure("mirror", Some(uuid), "sweep", uuid, &format!("the mirror copy failed: {error}")),
         }
     }
 

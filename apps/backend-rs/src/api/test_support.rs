@@ -82,12 +82,12 @@ fn state_over_with_storage(
     ));
     let task_queue = Arc::new(crate::services::task_queue::TaskQueue::new(
         Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
-        Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone())),
+        Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone(), crate::fsops::ops_log::OpsLog::new(system.clone(), metadata.clone()))),
     ));
     let conversion_manager =
-        Arc::new(crate::services::conversion_jobs::ConversionManager::new(metadata.clone(), files.clone()));
+        Arc::new(crate::services::conversion_jobs::ConversionManager::new(files.clone()));
     let image_upscale_manager =
-        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(metadata.clone(), files.clone()));
+        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(files.clone()));
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,

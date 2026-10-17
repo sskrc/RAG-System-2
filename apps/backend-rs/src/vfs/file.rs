@@ -274,12 +274,7 @@ impl VirtualFS {
             let crate::vfs::def::OpenedFile { ino, file, wrote, .. } = opened;
             drop(file); // Close the handle before anything looks at the file.
             if let Err(err) = persisted {
-                self.log_error(
-                    ino,
-                    None,
-                    None,
-                    &format!("release: failed to persist the size: errno {}", err),
-                );
+                tracing::error!(ino, "release: failed to persist the size: errno {}", err);
             }
 
             // An unlinked file is not "modified": nothing names it any more.
@@ -320,12 +315,7 @@ impl VirtualFS {
         self.flush_handle_size(fh, true)?;
         if let Some(file) = self.handle_file(fh) {
             if let Err(e) = file.lock().flush_on_close() {
-                self.log_error(
-                    ino,
-                    None,
-                    None,
-                    &format!("Flush failed (fh: {}): {}", fh, e),
-                );
+                tracing::error!(ino, "Flush failed (fh: {}): {}", fh, e);
                 return Err(libc::EIO);
             }
         }
@@ -344,12 +334,7 @@ impl VirtualFS {
                     reply.ok();
                 }
                 Err(e) => {
-                    self.log_error(
-                        ino,
-                        None,
-                        None,
-                        &format!("Fsync failed (fh: {}): {}", fh, e),
-                    );
+                    tracing::error!(ino, "Fsync failed (fh: {}): {}", fh, e);
                     reply.error(libc::EIO);
                 }
             }

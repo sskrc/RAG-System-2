@@ -265,24 +265,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 画面の説明はインデックス全般に効くように読めるが、RAG のインデックスは止まらない。
 - 過去の決定: なし。
 
-### AR-52 エラーの記録先がワーカーごとに違う
-
-- 分類: 破綻 / 重さ: 低 / 確度: 確認済み
-- 根拠: 4 つの記録の手段 (util::log_event / log_structured_error / log_audit / tracing) の使い方。
-
-  | ワーカー | log_event | log_structured_error | log_audit | tracing |
-  | --- | --- | --- | --- | --- |
-  | ffmpeg_worker | 6 | 6 | 3 | 0 |
-  | image_upscale | 7 | 0 | 6 | 0 |
-  | thumbnail | 0 | 0 | 0 | 13 |
-  | media_metadata | 0 | 0 | 0 | 8 |
-  | rebuild | 0 | 2 (ino 0 で記録) | 0 | 7 |
-  | rag_event | 3 | 0 | 0 | 11 |
-
-  RAG のインデックスワーカーは、HTTP でバックエンドのログに送る (`backend.rs:621,801`)。`log_structured_error` は「Deprecated alias for transition」のまま最初のコミットから残る (`src/util.rs:170-179`)。
-- 影響: アプリのログの画面に出るのは、変換・高解像度化・RAG の失敗だけ。サムネイル・メタデータ・写真の失敗は journal にしか出ず、「サムネイルが出ない」を管理画面から追えない。ワーカーを足すたびに、記録先を選び直す。
-- 過去の決定: なし。
-
 ---
 
 ## AI・LLM

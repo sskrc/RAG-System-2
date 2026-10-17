@@ -322,15 +322,7 @@ async fn enqueue_rag_delete(
     // but the name and path we indexed were the ones that just disappeared,
     // so point them at a surviving link instead of leaving a dangling path.
     if metadata.uuid_in_use(file_uuid) {
-        metadata.log_event(
-            "AI_index",
-            "DELETE_SKIPPED",
-            "INFO",
-            ino,
-            Some(file_uuid),
-            None,
-            "Content still referenced by another inode; RAG vectors kept",
-        );
+        tracing::info!(ino, uuid = file_uuid, action = "DELETE_SKIPPED", "Content still referenced by another inode; RAG vectors kept");
         if let Ok(Some(surviving)) = metadata.get_inode_by_uuid(file_uuid) {
             enqueue_rag_repath_for_ino(metadata, task_queue, surviving.id).await;
         }
@@ -348,15 +340,7 @@ async fn enqueue_rag_delete(
             "RAG event worker failed to enqueue rag_delete"
         );
     } else {
-        metadata.log_event(
-            "AI_index",
-            "DELETE",
-            "INFO",
-            ino,
-            Some(file_uuid),
-            None,
-            &format!("Queued RAG deletion task for {}", file_uuid),
-        );
+        tracing::info!(ino, uuid = file_uuid, action = "DELETE", "Queued RAG deletion task for {}", file_uuid);
     }
 }
 
@@ -388,18 +372,7 @@ async fn enqueue_rag_index_for_ino(
             "RAG event worker failed to enqueue rag_index"
         );
     } else {
-        metadata.log_event(
-            "AI_index",
-            "START",
-            "INFO",
-            ino,
-            Some(file_uuid),
-            Some(&inode.name),
-            &format!(
-                "Auto-queued RAG index task for {} ({})",
-                inode.name, file_uuid
-            ),
-        );
+        tracing::info!(ino, uuid = file_uuid, name = %inode.name, action = "START", "Auto-queued RAG index task");
     }
 }
 

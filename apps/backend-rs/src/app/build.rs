@@ -115,7 +115,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
             crate::stores::task_queue_store::TaskQueueStore::new(db.clone())
                 .map_err(|e| store_error("task queue", &e))?,
         ),
-        Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone())),
+        Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone(), crate::fsops::ops_log::OpsLog::new(system.clone(), metadata.clone()))),
     ));
 
     // The one way the tree and file contents change (段 S).
@@ -140,9 +140,9 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         move || crate::common::arbiter::local_group(&settings_store.current().ai_endpoints)
     });
     let conversion_manager =
-        Arc::new(crate::services::conversion_jobs::ConversionManager::new(metadata.clone(), files.clone()));
+        Arc::new(crate::services::conversion_jobs::ConversionManager::new(files.clone()));
     let image_upscale_manager =
-        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(metadata.clone(), files.clone()));
+        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(files.clone()));
 
     let ai_internal_token = crate::common::http::ai_internal_api_token_from_env();
     // The AI client carries the *AI* token by default so every AI call

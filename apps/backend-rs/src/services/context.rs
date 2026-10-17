@@ -78,6 +78,11 @@ pub struct AppContext {
 }
 
 impl AppContext {
+    /// Where the jobs write what failed (`fsops::ops_log`).
+    pub fn ops_log(&self) -> crate::fsops::ops_log::OpsLog {
+        self.files.ops_log()
+    }
+
     /// What a verified session (login, or a request carrying the cookie)
     /// says about `uid`: an admin grant until `admin_until` (unix seconds,
     /// when that admin session expires), or none at all. Authoritative per

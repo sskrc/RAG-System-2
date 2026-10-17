@@ -397,25 +397,15 @@ impl BackendClient {
     /// owner's row, or the system's (uid 0, admins only) when there is no
     /// file; this worker has no user of its own to write it as
     /// (security-review-2026-10-06.md SR-34).
-    pub(super) async fn post_log(
-        &self,
-        file_uuid: Option<&str>,
-        action: &str,
-        path: &str,
-        status: i32,
-        detail: &str,
-    ) {
+    /// A step that failed on a file, for the app's log (`api::logs::post_log`).
+    pub(super) async fn post_failure(&self, file_uuid: Option<&str>, step: &str, target: &str, detail: &str) {
         let payload = json!({
-            "source": "index",
             "file_uuid": file_uuid,
-            "action": action,
-            "path": path,
-            "status": status,
+            "step": step,
+            "target": target,
             "detail": detail,
         });
-        let _ = self
-            .post_json("logs", &payload, Duration::from_secs(2))
-            .await;
+        let _ = self.post_json("logs", &payload, Duration::from_secs(2)).await;
     }
 
     pub(super) async fn resolve_virtual_metadata(
@@ -691,14 +681,15 @@ pub(super) async fn log_index_event(
     let target = path.map(str::to_string).unwrap_or_else(|| normalized_target(filename, file_uuid));
     let detail = build_index_log_detail(file_uuid, filename, path, task_id, stage, extra);
     let action = action.to_lowercase();
+    // A step that went well is diagnostics, for this worker's journal; one
+    // that failed leaves the file without part of its index, and is written
+    // in the app's log too (`fsops::ops_log`).
     if status == 0 {
         tracing::info!(action, "AI index: {detail}");
     } else {
         tracing::error!(action, status, "AI index: {detail}");
+        backend.post_failure(file_uuid, stage.unwrap_or(&action), &target, extra.unwrap_or(&action)).await;
     }
-    backend
-        .post_log(file_uuid, &action, &target, status, &detail)
-        .await;
 }
 
 #[cfg(test)]

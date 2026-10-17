@@ -10,7 +10,6 @@ use tokio_util::sync::CancellationToken;
 use crate::common::converter::Converter;
 use crate::common::process::{self, GroupedChild};
 use crate::common::hwaccel::FfmpegHwAccel;
-use crate::storage::tree::TreeStore;
 use crate::common::arbiter::media::{self, MediaJobClass};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -125,7 +124,6 @@ pub struct ConversionManager {
     /// Per user, the places for their conversions to run at once
     /// ([`MAX_RUNNING_JOBS_PER_USER`]); taken before a media-job slot.
     user_slots: Arc<Mutex<HashMap<u32, Arc<tokio::sync::Semaphore>>>>,
-    metadata: Arc<TreeStore>,
     /// Where an output goes in: the owner's Write on the folder is asked
     /// again then, which can be hours after the request was checked (SC-37).
     files: Arc<crate::fsops::FileOps>,
@@ -143,12 +141,11 @@ fn job_class(source_media_type: &str) -> MediaJobClass {
 }
 
 impl ConversionManager {
-    pub fn new(metadata: Arc<TreeStore>, files: Arc<crate::fsops::FileOps>) -> Self {
+    pub fn new(files: Arc<crate::fsops::FileOps>) -> Self {
         Self {
             jobs: Arc::new(Mutex::new(HashMap::new())),
             active_tasks: Arc::new(Mutex::new(HashMap::new())),
             user_slots: Arc::new(Mutex::new(HashMap::new())),
-            metadata,
             files,
         }
     }
@@ -255,15 +252,7 @@ impl ConversionManager {
         jobs.insert(job_id.clone(), job);
         drop(jobs);
 
-        self.metadata.log_event(
-            "FFMPEG",
-            "START",
-            "INFO",
-            0,
-            None,
-            Some(&source),
-            &format!("Starting conversion to {} (Job: {})", format, job_id),
-        );
+        tracing::info!(path = %source, action = "START", "Starting conversion to {} (Job: {})", format, job_id);
 
         // Log job start. The owner reads this row: the name of what is
         // made, not the server path it is made from (SC-37).
@@ -278,7 +267,6 @@ impl ConversionManager {
         let job_id_clone = job_id.clone();
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
-        let metadata = self.metadata.clone();
         let files = self.files.clone();
         let user_slots = self
             .user_slots
@@ -320,8 +308,7 @@ impl ConversionManager {
                 temp_output_str.clone(),
                 format,
                 options,
-                metadata.clone(),
-                files.system().clone(),
+                files.ops_log(),
                 owner_uid,
                 &task_cancel,
             )
@@ -359,20 +346,11 @@ impl ConversionManager {
                         &output_filename,
                         parent_ino,
                         owner_uid,
-                        &metadata,
                         &files,
                     )
                     .await;
                 } else {
-                    metadata.log_event(
-                        "FFMPEG",
-                        "STOP",
-                        "INFO",
-                        0,
-                        None,
-                        None,
-                        &format!("Conversion job {} completed (download only)", job_id_clone),
-                    );
+                    tracing::info!(action = "STOP", "Conversion job {} completed (download only)", job_id_clone);
                 }
             }
 
@@ -403,15 +381,7 @@ impl ConversionManager {
                 job.status = JobStatus::Cancelled;
             }
 
-            self.metadata.log_event(
-                "FFMPEG",
-                "CANCEL",
-                "INFO",
-                0,
-                None,
-                None,
-                &format!("Conversion job {} cancelled by user", job_id),
-            );
+            tracing::info!(action = "CANCEL", "Conversion job {} cancelled by user", job_id);
         }
     }
 
@@ -470,7 +440,6 @@ impl ConversionManager {
         output_filename: &str,
         parent_ino: u64,
         owner_uid: u32,
-        metadata: &Arc<TreeStore>,
         files: &Arc<crate::fsops::FileOps>,
     ) {
         let fail = |message: String| {
@@ -478,16 +447,9 @@ impl ConversionManager {
                 job.status = JobStatus::Failed(message);
             }
         };
+        let ops = files.ops_log();
         if !Path::new(temp_path).exists() {
-            metadata.log_event(
-                "FFMPEG",
-                "ERROR",
-                "ERROR",
-                0,
-                None,
-                Some(temp_path),
-                &format!("Converted file does not exist: {}", temp_path),
-            );
+            ops.job_failure("conversion", owner_uid, output_filename, "the converted file is missing");
             fail("Converted file missing".to_string());
             return;
         }
@@ -504,15 +466,7 @@ impl ConversionManager {
             Ok(written) => written,
             Err(error) => {
                 use crate::common::fs_error::FsError;
-                metadata.log_event(
-                    "FS",
-                    "ERROR",
-                    "ERROR",
-                    parent_ino,
-                    None,
-                    Some(temp_path),
-                    &format!("Conversion output not taken in: {error}"),
-                );
+                ops.job_failure("conversion", owner_uid, output_filename, &format!("the output was not taken in: {error}"));
                 fail(match error {
                     FsError::NotFound => "Parent not found".to_string(),
                     FsError::NotADirectory => "Parent is not a directory".to_string(),
@@ -526,15 +480,7 @@ impl ConversionManager {
             job.output_uuid = Some(written.inode.file_uuid.clone());
             job.output_filename = Some(written.inode.name.clone());
         }
-        metadata.log_event(
-            "FFMPEG",
-            "STOP",
-            "INFO",
-            written.inode.id,
-            Some(&written.inode.file_uuid),
-            Some(&written.inode.name),
-            &format!("Conversion job {} completed and registered to VFS", job_id),
-        );
+        tracing::info!(ino = written.inode.id, uuid = %written.inode.file_uuid, path = %written.inode.name, action = "STOP", "Conversion job {} completed and registered to VFS", job_id);
     }
 
     pub fn get_job(&self, job_id: &str) -> Option<ConversionJob> {
@@ -757,8 +703,7 @@ impl ConversionManager {
         target: String,
         format: String,
         options: Option<HashMap<String, String>>,
-        metadata: Arc<TreeStore>,
-        system: Arc<crate::stores::system_store::SystemStore>,
+        ops: crate::fsops::ops_log::OpsLog,
         owner_uid: u32,
         cancel: &CancellationToken,
     ) {
@@ -856,20 +801,10 @@ impl ConversionManager {
             let timed_out = matches!(&attempt_kind, Some(std::io::ErrorKind::TimedOut | std::io::ErrorKind::StorageFull));
             if let (Some(accel), false) = (hw, timed_out) {
                 hw = None;
-                metadata.log_event(
-                    "FFMPEG",
-                    "RETRY",
-                    "WARN",
-                    0,
-                    None,
-                    Some(&source),
-                    &format!(
-                        "{} attempt failed for job {}, retrying with software pipeline: {}",
+                tracing::warn!(path = %source, action = "RETRY", "{} attempt failed for job {}, retrying with software pipeline: {}",
                         accel.name(),
                         job_id,
-                        err_msg
-                    ),
-                );
+                        err_msg);
                 let mut jobs_guard = jobs.lock();
                 if let Some(job) = jobs_guard.get_mut(&job_id) {
                     job.progress = 0.0;
@@ -893,12 +828,11 @@ impl ConversionManager {
             // error. It was written as uid 1000 for anyone with that uid to
             // read (security-review-2026-10-06.md SR-34).
             let output = jobs.lock().get(&job_id).and_then(|job| job.output_filename.clone()).unwrap_or_default();
-            let _ = system.log_audit(
-                crate::common::audit::AuditEntry::by(owner_uid, "conversion", "error", output)
-                    .gid(crate::fsops::actor::primary_gid(owner_uid))
-                    .status(exit_code)
-                    .detail(err_msg),
-            );
+            let detail = match exit_code {
+                0 => err_msg,
+                code => format!("{err_msg} (exit {code})"),
+            };
+            ops.job_failure("conversion", owner_uid, &output, &detail);
             return;
         }
     }
@@ -946,7 +880,7 @@ mod tests {
         assert!(made.success());
 
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
+        let manager = super::ConversionManager::new(state.files.clone());
         let job_id = manager.start_job(
             crate::storage::local_read::LocalRead::at(source.clone()),
             "video",
@@ -1020,7 +954,7 @@ mod tests {
     #[tokio::test]
     async fn conversions_are_counted_for_each_user_and_in_all() {
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
+        let manager = super::ConversionManager::new(state.files.clone());
         // Every user's turns are taken, so that what they start waits, as
         // if their conversions ran for long.
         let hold = |uid: u32| {
@@ -1086,7 +1020,7 @@ mod tests {
     #[tokio::test]
     async fn a_conversion_is_not_started_on_a_disk_at_its_floor() {
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
+        let manager = super::ConversionManager::new(state.files.clone());
         let start = || {
             manager.start_job(
                 crate::storage::local_read::LocalRead::at(std::path::PathBuf::from("/nonexistent/clip.mp4")),
@@ -1116,7 +1050,7 @@ mod tests {
     #[tokio::test]
     async fn queued_conversions_reserve_the_disk_together() {
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
+        let manager = super::ConversionManager::new(state.files.clone());
         let work = crate::common::scratch::work_dir(super::CONVERSION_WORK_KIND);
         std::fs::create_dir_all(&work).unwrap();
         let free = crate::common::scratch::free_bytes(&work).unwrap();
@@ -1307,7 +1241,7 @@ mod tests {
     async fn an_output_goes_in_only_while_the_folder_is_writable() {
         use crate::common::metadata::ROOT_INODE;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
+        let manager = super::ConversionManager::new(state.files.clone());
         let jobs = manager.jobs.clone();
         let output = pool.join("converted.wav");
         let job = super::ConversionJob {
@@ -1331,7 +1265,7 @@ mod tests {
         std::fs::write(&output, b"RIFF").unwrap();
         super::ConversionManager::register_to_vfs(
             jobs.clone(), "j1", output.to_str().unwrap(), "out.wav", ROOT_INODE, 2000,
-            &state.metadata, &state.files,
+            &state.files,
         )
         .await;
         assert!(matches!(jobs.lock()["j1"].status, super::JobStatus::Failed(_)));
@@ -1346,7 +1280,7 @@ mod tests {
         std::fs::write(&output, b"RIFF").unwrap();
         super::ConversionManager::register_to_vfs(
             jobs.clone(), "j1", output.to_str().unwrap(), "out.wav", folder.id, 2000,
-            &state.metadata, &state.files,
+            &state.files,
         )
         .await;
         assert_eq!(jobs.lock()["j1"].output_filename.as_deref(), Some("out.wav"));
@@ -1363,7 +1297,7 @@ mod tests {
         let source = dir.join("not-media");
         std::fs::write(&source, b"plain text, not a sound").unwrap();
         let state = crate::api::test_support::test_state();
-        let manager = super::ConversionManager::new(state.metadata.clone(), state.files.clone());
+        let manager = super::ConversionManager::new(state.files.clone());
         let job_id = manager.start_job(
             crate::storage::local_read::LocalRead::at(source.clone()),
             "audio",
@@ -1380,7 +1314,7 @@ mod tests {
             let rows: Vec<_> = state.system.get_audit_logs(50, None, None)
                 .unwrap()
                 .into_iter()
-                .filter(|row| row.action == "error")
+                .filter(|row| row.source == "conversion" && row.action == "failed")
                 .collect();
             if !rows.is_empty() {
                 break rows;

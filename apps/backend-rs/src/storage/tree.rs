@@ -1616,51 +1616,6 @@ impl TreeStore {
         matches!(self.get_inode_by_uuid(uuid), Ok(Some(_)))
     }
 
-    /// A log line about `ino`, with its uuid and path filled in from the tree
-    /// when the caller has not got them.
-    #[allow(clippy::too_many_arguments)]
-    pub fn log_event(
-        &self,
-        service: &str,
-        action: &str,
-        level: &str,
-        ino: u64,
-        uuid: Option<&str>,
-        path: Option<&str>,
-        message: &str,
-    ) {
-        let final_uuid = match uuid {
-            Some(u) => Some(u.to_string()),
-            None => self.get_inode(ino).ok().flatten().map(|inode| inode.file_uuid.clone()),
-        };
-        let final_path = match path {
-            Some(p) => p.to_string(),
-            None => self.full_path(ino).unwrap_or_else(|_| "unknown".to_string()),
-        };
-        // `level` is a runtime string, and the `tracing` macros need a const
-        // level, so the dispatch is spelled out. Unknown levels fall back to
-        // INFO rather than being dropped.
-        macro_rules! emit {
-            ($level:ident) => {
-                tracing::$level!(
-                    service,
-                    action,
-                    ino,
-                    uuid = final_uuid.as_deref(),
-                    path = %final_path,
-                    "{message}"
-                )
-            };
-        }
-        match level.to_ascii_uppercase().as_str() {
-            "ERROR" => emit!(error),
-            "WARN" | "WARNING" => emit!(warn),
-            "DEBUG" => emit!(debug),
-            "TRACE" => emit!(trace),
-            _ => emit!(info),
-        }
-    }
-
     pub fn get_path(&self, ino: u64) -> Result<Option<String>, BoxError> {
         if ino == ROOT_INODE {
             return Ok(Some("/".to_string()));
