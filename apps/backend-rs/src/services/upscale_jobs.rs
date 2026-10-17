@@ -2,7 +2,7 @@ use crate::common::converter::{Converter, Workspace};
 use crate::common::env::env_optional_string;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, image_upscale_native_model_name,
-    IMAGE_UPSCALE_INPUT_EXTENSIONS, IMAGE_UPSCALE_MODELS, IMAGE_UPSCALE_OUTPUT_FORMAT,
+    image_upscale_input_extensions, IMAGE_UPSCALE_MODELS, IMAGE_UPSCALE_OUTPUT_FORMAT,
 };
 use image::imageops::FilterType;
 use image::{DynamicImage, GrayImage, ImageFormat};
@@ -484,10 +484,7 @@ fn image_upscale_capabilities() -> ImageUpscaleCapabilities {
     ImageUpscaleCapabilities {
         default_model_id: default_image_upscale_model_id().to_string(),
         output_format: IMAGE_UPSCALE_OUTPUT_FORMAT.to_string(),
-        supported_input_extensions: IMAGE_UPSCALE_INPUT_EXTENSIONS
-            .iter()
-            .map(|ext| (*ext).to_string())
-            .collect(),
+        supported_input_extensions: image_upscale_input_extensions().map(str::to_string).collect(),
         models: IMAGE_UPSCALE_MODELS
             .iter()
             .map(|spec| ImageUpscaleModelSpecPublic {

@@ -213,17 +213,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## ジョブ基盤とワーカー
 
-### AR-46 「メディアかどうか」の判定が 3 通りある
-
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (手でも確認)
-- 根拠:
-  - 判定の表:
-    - `common/media_types.rs` の media_kind_for_extension: PHOTO_* の表で、音声が無く、動画は 13 種。写真のワーカー (`photo_index_worker.rs`) も同じ系統の一覧を写している。
-    - 同じファイルの conversion_media_type_for_extension: 音声 57 種・動画 63 種。RAG (`rag_index_worker/units.rs`) とチャット (`ai_chat/media.rs`) が使う。
-    - `rag_index_worker/config.rs`: RAG だけのテキスト・文書の拡張子の表。
-- 影響: 新しい音声・動画の形式を 1 つ足すとき、どの表に足すかでワーカーごとの扱いが変わる。
-- 過去の決定: `media_metadata_event_worker.rs`「ファイル固有のメタデータだけを持つ」。2026-10-16 に、メディアのメタデータのワーカーが「写真の表に無い」ファイル (音声・.flv など) の文字起こしとキャプションを消していた実害は直した。中身由来の行の寿命は blob と指紋だけで決め、表の違いが削除に効かないようにした。表が複数あること自体は残る。
-
 ### AR-48 ダッシュボードの内部のキューの一覧に、rag_repath が無い
 
 - 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
@@ -939,7 +928,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - **写真**
   - 「ラベル」と「似た写真」の撤去 (09-21): 残骸は無い。photo_similarity_worker は類似のタブの upkeep で、残骸ではない。
   - thumbnail_worker と photo_preview_worker: 作るものが違い (一覧のサムネイルと、拡大の表示用の 1280px の WebP・動画の WebM・HEIC の PNG)、二重ではない。
-  - 写真に含めるかの判定は `media_kind_for_name` に寄せてある (AR-46 の判定の表の違いを除く)。
+  - 写真に含めるかの判定は `media_kind_for_name` に寄せてある (表の違いは 2026-10-18 に形式の表 1 つにした、prs `architecture-review-ext-info-2026-10-18.md`)。
   - 写真の検索の融合 (RRF) と retriever ごとの足切りは 1 本で、チャットの photo_search もそれを通る。写真の側は RAG の検索を呼ぶだけで、テキストの検索を別に作ってはいない。
   - photo_asset_view (パスと名前は inode の木から、内容は media_metadata から引く)、逆ジオコーディングの直列化: 設計どおり。
 - **フロント**

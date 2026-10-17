@@ -38,16 +38,6 @@ const PHOTO_ANALYZE_BATCH_MAX_BYTES: usize = 48 * 1024 * 1024;
 /// バッチ 1 回の上限秒数。タスクリース (1800s) より必ず短く保つ。
 const PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS: u64 = 1200;
 
-// SVG is vector: the AI worker's PIL cannot open it and answered "cannot
-// identify image file", so an SVG never got a vector and its clip task was
-// retried at every start. The thumbnail pipeline already rasterises it the
-// same way.
-const PHOTO_THUMBNAIL_REQUIRED_EXTENSIONS: &[&str] = &[
-    "apng", "arw", "avif", "cr2", "cr3", "cur", "dds", "dng", "exr", "hdr", "heic", "heif",
-    "icns", "j2c", "j2k", "jp2", "jpc", "jxl", "ktx", "ktx2", "nef", "orf", "pam", "pbm", "pgm",
-    "pnm", "ppm", "psd", "psb", "raf", "rw2", "svg", "tga", "xcf", "xbm", "xpm", "jxr",
-];
-
 #[derive(Debug, Clone, Serialize)]
 struct PhotoAnalyzeRequest {
     image_b64: String,
@@ -409,9 +399,10 @@ fn index_block_reason(
     None
 }
 
+/// A photo the AI worker cannot read as it is: it is analysed through the
+/// raster the thumbnail pipeline makes (the row's `browser`).
 fn thumbnail_required_extension(extension: &str) -> bool {
-    let extension = extension.trim_start_matches('.').to_ascii_lowercase();
-    PHOTO_THUMBNAIL_REQUIRED_EXTENSIONS.contains(&extension.as_str())
+    !crate::common::media_types::ext_info(extension).is_some_and(|row| row.browser)
 }
 
 fn normalize_extension(filename: &str, extension: Option<&str>) -> String {

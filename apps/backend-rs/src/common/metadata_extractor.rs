@@ -29,23 +29,24 @@ async fn run_probe(command: Converter) -> Option<std::process::Output> {
     }
 }
 
-const FFPROBE_METADATA_EXTENSIONS: &[&str] = &[
-    "264", "265", "3g2", "3gp", "3gpp", "aa", "aac", "aax", "ac3", "aif", "aifc", "aiff", "alac",
-    "amr", "amv", "ape", "asf", "au", "av1", "avchd", "avi", "bik", "caf", "dff", "divx", "dsd",
-    "dsf", "dts", "dtshd", "dv", "dvr-ms", "eac3", "evo", "f4v", "flac", "flc", "fli", "flv",
-    "gif", "gifv", "gsm", "h264", "h265", "hevc", "m1v", "m2t", "m2ts", "m2v", "m4a", "m4b", "m4p",
-    "m4v", "mka", "mkv", "mk3d", "mov", "mp1", "mp2", "mp3", "mp4", "mpa", "mpe", "mpeg", "mpg",
-    "mpv", "mts", "mxf", "oga", "ogg", "ogm", "ogv", "oma", "opus", "qt", "ra", "ram", "rm",
-    "rmvb", "rmi", "snd", "spx", "swf", "tak", "tod", "trp", "ts", "tta", "vob", "voc", "vro",
-    "w64", "wav", "weba", "webm", "wm", "wma", "wmv", "wtv", "wv", "y4m",
-];
+/// The tool that describes a file by its type's row
+/// (`media_types::FORMATS`): ffprobe for audio and video, exiftool for an
+/// image. The two had lists of their own, and missed formats the converter
+/// read (a `.mpc`, a `.qoi`) while probing every TypeScript file as a
+/// transport stream (architecture-review-ext-info-2026-10-18.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Probe {
+    Ffprobe,
+    Exiftool,
+}
 
-const EXIFTOOL_IMAGE_EXTENSIONS: &[&str] = &[
-    "apng", "arw", "avif", "bmp", "cin", "cr2", "cr3", "cur", "dds", "dib", "dng", "dpx", "exr",
-    "gif", "hdr", "heic", "heif", "icns", "ico", "j2c", "j2k", "jfif", "jp2", "jpc", "jpeg", "jpg",
-    "jxl", "mng", "nef", "pam", "pbm", "pcx", "pfm", "pgm", "png", "pnm", "ppm", "psd", "qoi",
-    "ras", "rgb", "sgi", "svg", "tga", "tif", "tiff", "webp", "xbm", "xpm",
-];
+fn probe_for(row: Option<&crate::common::media_types::ExtInfo>) -> Option<Probe> {
+    match row?.kind {
+        crate::common::media_types::Kind::Audio | crate::common::media_types::Kind::Video => Some(Probe::Ffprobe),
+        crate::common::media_types::Kind::Image => Some(Probe::Exiftool),
+        _ => None,
+    }
+}
 
 /// What ffprobe or exiftool says of the file at `path`, or a ZIP's listing,
 /// as JSON. Run by the pipeline (the media metadata worker), never for a
@@ -53,8 +54,9 @@ const EXIFTOOL_IMAGE_EXTENSIONS: &[&str] = &[
 pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
     let ext = filename.split('.').next_back().unwrap_or("").to_lowercase();
 
+    let probe = probe_for(crate::common::media_types::ext_info_at_async(&ext, path).await);
     // 1. Media (Audio/Video) via ffprobe
-    if FFPROBE_METADATA_EXTENSIONS.contains(&ext.as_str()) {
+    if probe == Some(Probe::Ffprobe) {
         let mut command = crate::common::ffmpeg::ffprobe(path);
         command.args([
             "-v",
@@ -77,7 +79,7 @@ pub async fn extract_metadata(path: &Path, filename: &str) -> Option<String> {
     }
 
     // 2. Images via exiftool
-    if EXIFTOOL_IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+    if probe == Some(Probe::Exiftool) {
         // The file on stdin: the converter cannot open it by its path. Its
         // tags are the same; the JSON names it `-` instead of the blob.
         let mut command = Converter::new("exiftool");
@@ -228,16 +230,15 @@ pub async fn extract_inode_rich_metadata(path: &Path, filename: &str) -> Option<
     extract_metadata(path, filename).await
 }
 
-/// Whether [`extract_inode_rich_metadata`] would run a probe or scan a ZIP for
-/// `filename`, as opposed to returning nothing at once.
+/// Whether [`extract_inode_rich_metadata`] may run a probe or scan a ZIP for
+/// `filename`, as opposed to returning nothing at once (a `.ts` may be a
+/// transport stream: its bytes decide).
 pub fn extraction_does_work(filename: &str) -> bool {
     if crate::common::media_types::media_kind_for_name(filename).is_some() {
         return false;
     }
     let ext = filename.split('.').next_back().unwrap_or("").to_lowercase();
-    ext == "zip"
-        || FFPROBE_METADATA_EXTENSIONS.contains(&ext.as_str())
-        || EXIFTOOL_IMAGE_EXTENSIONS.contains(&ext.as_str())
+    ext == "zip" || crate::common::media_types::ext_rows(&ext).any(|row| probe_for(Some(row)).is_some())
 }
 
 #[cfg(test)]

@@ -49,6 +49,14 @@ fn is_heif(extension: &str) -> bool {
     matches!(extension.trim_start_matches('.').to_ascii_lowercase().as_str(), "heic" | "heif")
 }
 
+/// Whether a copy can be made of an image of `extension`: HEIF by
+/// heif-thumbnailer, the others by the ImageMagick coder its extension
+/// names. The chat shows a model these images (it kept a list of ten).
+pub(super) fn can_copy(extension: &str) -> bool {
+    crate::common::media_types::ext_info(extension).is_some_and(|row| row.kind == crate::common::media_types::Kind::Image)
+        && (is_heif(extension) || imagemagick::coder_for_extension(extension).is_some())
+}
+
 /// ImageMagick's operators for the copy, after its input: the first frame
 /// only (an animation's others are dropped), upright, no larger than
 /// MAX_EDGE, without metadata.

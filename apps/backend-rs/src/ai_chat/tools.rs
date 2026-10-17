@@ -412,7 +412,7 @@ pub(super) async fn dispatch_tool(
             result.llm_images = content.llm_images;
             let path = state.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
-            if !image_exts().contains(file_ext_lower(&inode.name).as_str()) {
+            if !super::image_copy::can_copy(&file_ext_lower(&inode.name)) {
                 record_text_read_for_edit(state, uid, &inode, &path);
             }
             result.sources = vec![build_file_source(

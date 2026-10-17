@@ -151,12 +151,18 @@ pub(crate) async fn generate_for_inode(
         return Ok(false);
     }
 
-    if !crate::common::thumbnail_maker::is_thumbnail_supported_ext(&ext) {
+    let thumb_paths = storage.get_thumbnail_paths(uuid);
+    let row = crate::common::media_types::ext_info_at_async(&ext, &read_path).await;
+    if row.and_then(crate::common::media_types::ExtInfo::thumb).is_none() {
         remove_cached_thumbnails(&storage, uuid).await;
+        // Its name said it may have one and its bytes said not (a
+        // TypeScript `.ts`): marked, so the reconcile does not read it again
+        // every pass.
+        if crate::common::thumbnail_maker::is_thumbnail_supported_ext(&ext) {
+            write_negative_markers(&thumb_paths).await?;
+        }
         return Ok(false);
     }
-
-    let thumb_paths = storage.get_thumbnail_paths(uuid);
     if thumb_paths.is_empty() {
         return Ok(false);
     }
@@ -180,13 +186,7 @@ pub(crate) async fn generate_for_inode(
         );
         // Whatever is cached was made from other content.
         remove_cached_thumbnails(&storage, uuid).await;
-        for path in &thumb_paths {
-            if let Some(parent) = path.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            let marker = crate::common::thumbnail::thumbnail_negative_marker_path(path);
-            tokio::fs::write(marker, b"").await?;
-        }
+        write_negative_markers(&thumb_paths).await?;
         return Ok(false);
     };
 
@@ -223,6 +223,17 @@ pub(crate) async fn generate_for_inode(
     // The full-size decode above is exactly the kind of burst glibc keeps.
     crate::common::mem::trim_heap_throttled();
     Ok(true)
+}
+
+/// Mark that a file has no thumbnail to make, for the reconcile pass.
+async fn write_negative_markers(thumb_paths: &[std::path::PathBuf]) -> std::io::Result<()> {
+    for path in thumb_paths {
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(crate::common::thumbnail::thumbnail_negative_marker_path(path), b"").await?;
+    }
+    Ok(())
 }
 
 /// What the thumbnail worker is asked to do.

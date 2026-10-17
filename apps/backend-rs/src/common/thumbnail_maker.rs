@@ -3,8 +3,10 @@
 //! The thumbnail worker and the photo index call it; the cache paths and the
 //! encoders are `common::thumbnail`.
 
+/// Whether a file of `ext` may have a thumbnail; whether it does is the
+/// file's row (`media_types::ext_info_at`), for `.ts` its first bytes.
 pub fn is_thumbnail_supported_ext(ext: &str) -> bool {
-    crate::common::media_types::is_thumbnail_supported_extension(ext)
+    crate::common::media_types::may_have_thumbnail(ext)
 }
 
 /// The accelerator a thumbnail decodes with (`FS_THUMBNAIL_FFMPEG_HWACCEL`).
@@ -291,7 +293,9 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             Some(buf.into_inner())
         };
 
-        if crate::common::media_types::is_thumbnail_executable_extension(&ext_string) {
+        use crate::common::media_types::Thumb;
+        let thumb = crate::common::media_types::ext_info_at(&ext_string, &read_path_buf)?.thumb()?;
+        if thumb == Thumb::Icon {
             // Windows executables: render the embedded application icon
             // (icon index 0) with its transparency preserved. No icon group
             // means no thumbnail, and the client falls back to the generic icon.
@@ -304,11 +308,10 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
             return crate::common::thumbnail::encode_webp_lossless_rgba(&icon);
         }
 
-        let is_video = crate::common::media_types::is_thumbnail_video_extension(&ext_string);
-        let is_audio = crate::common::media_types::is_thumbnail_audio_extension(&ext_string);
-        let is_3d = crate::common::media_types::is_thumbnail_3d_extension(&ext_string);
-        let needs_imagemagick =
-            crate::common::media_types::is_imagemagick_thumbnail_extension(&ext_string);
+        let is_video = thumb == Thumb::Frame;
+        let is_audio = thumb == Thumb::CoverArt;
+        let is_3d = thumb == Thumb::Placeholder;
+        let needs_imagemagick = thumb == Thumb::ImageMagick;
         let needs_ffmpeg_image_fallback = matches!(ext_string.as_str(), "apng" | "avif");
         let is_heic = matches!(ext_string.as_str(), "heic" | "heif");
         let is_jxr = ext_string == "jxr";

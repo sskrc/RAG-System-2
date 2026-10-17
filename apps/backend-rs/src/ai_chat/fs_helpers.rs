@@ -851,22 +851,13 @@ pub(super) async fn validate_public_http_url(raw_url: &str) -> Result<(), String
 }
 
 pub(super) fn normalize_ffmpeg_target_format(value: &str) -> Result<String, String> {
-    let mut candidate = normalize_whitespace(value)
-        .trim_start_matches('.')
-        .to_ascii_lowercase();
-    if candidate == "jpeg" {
-        candidate = "jpg".to_string();
+    let candidate = normalize_whitespace(value);
+    if candidate.trim_start_matches('.').is_empty() {
+        return Err("ffmpeg target_format is required".to_string());
     }
-    if matches!(
-        candidate.as_str(),
-        "gif" | "flac" | "jpg" | "mp3" | "mp4" | "png" | "wav" | "webm" | "webp"
-    ) {
-        Ok(candidate)
-    } else if candidate.is_empty() {
-        Err("ffmpeg target_format is required".to_string())
-    } else {
-        Err(format!("Unsupported target format: {candidate}"))
-    }
+    // The conversions' targets (`media_types`), not a list of the chat's.
+    crate::common::media_types::normalize_conversion_target_format(&candidate)
+        .ok_or_else(|| format!("Unsupported target format: {}", candidate.trim_start_matches('.').to_ascii_lowercase()))
 }
 
 pub(super) fn normalize_ffmpeg_quality(value: Option<&Value>) -> Option<String> {
@@ -1132,7 +1123,11 @@ pub(super) async fn read_file_content(
         .ok_or_else(|| "file not found".to_string())?;
     let path = readable.path().to_path_buf();
     let ext = file_ext_lower(&inode.name);
-    if is_text_extension(&ext) || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
+    // Its row by its bytes too: a transport stream named `.ts` is no text.
+    let text = crate::common::media_types::ext_info_at_async(&ext, &path)
+        .await
+        .is_some_and(crate::common::media_types::ExtInfo::is_text);
+    if text || inode.name.ends_with(".log") || inode.name.ends_with(".json") {
         return read_text_file_blocking(&path, max_chars);
     }
     // A recording read as text is its container bytes; say what it holds
@@ -1193,7 +1188,7 @@ pub(super) async fn analyze_original_file(
             llm_images: Vec::new(),
         });
     }
-    if image_exts().contains(ext.as_str()) {
+    if super::image_copy::can_copy(&ext) {
         let cap = ORIGINAL_IMAGE_MAX_BYTES.max(direct_image_max_bytes() as u64);
         let size = tokio::fs::metadata(&path).await.map_err(|error| error.to_string())?.len();
         if size > cap {

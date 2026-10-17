@@ -75,10 +75,11 @@ pub(super) fn media_kind_of(name: &str, mime: Option<&str>) -> Option<MediaKind>
     if mime.starts_with("audio/") {
         return Some(MediaKind::Audio);
     }
-    match crate::common::media_types::conversion_media_type_for_extension(&file_ext_lower(name)) {
-        Some("video") => Some(MediaKind::Video),
-        Some("audio") => Some(MediaKind::Audio),
-        _ => None,
+    // What it may be: a `.ts` may be a transport stream. ffprobe decides
+    // (`media_kind_from_probe`).
+    match crate::common::media_types::ext_rows(&file_ext_lower(name)).find_map(crate::common::media_types::ExtInfo::av_kind)? {
+        crate::common::media_types::Kind::Video => Some(MediaKind::Video),
+        _ => Some(MediaKind::Audio),
     }
 }
 

@@ -2,7 +2,7 @@ use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::common::inode::FileKind;
 use crate::common::media_types::{
-    conversion_extensions_map, conversion_formats_map, conversion_media_type_for_extension,
+    conversion_extensions_map, conversion_formats_map,
     conversion_target_allowed, extension_lower, normalize_conversion_target_format,
 };
 use crate::common::metadata::ROOT_INODE;
@@ -82,7 +82,7 @@ pub async fn convert_media(
                 .into_response()
         }
     };
-    let source_media_type = match conversion_media_type_for_extension(&source_ext) {
+    let source_media_type = match crate::common::media_types::conversion_media_type_at(&source_ext, source.path()).await {
         Some(media_type) => media_type,
         None => {
             return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, format!("Unsupported conversion input extension: {source_ext}"))

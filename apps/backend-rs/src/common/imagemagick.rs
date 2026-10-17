@@ -176,7 +176,6 @@ pub fn input(fd: RawFd, extension: &str, first_frame: bool) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::media_types::THUMBNAIL_IMAGEMAGICK_EXTENSIONS;
 
     #[test]
     fn an_input_names_its_coder_from_the_extension() {
@@ -259,10 +258,10 @@ mod tests {
     /// SR-29).
     #[test]
     fn postscript_has_no_way_to_ghostscript() {
-        use crate::common::media_types::{is_thumbnail_supported_extension, media_kind_for_extension};
+        use crate::common::media_types::{may_have_thumbnail, media_kind_for_extension};
         for extension in ["eps", "epsf", "epsi", "epi", "ept", "ps", "ai"] {
             assert_eq!(coder_for_extension(extension), None, "{extension}");
-            assert!(!is_thumbnail_supported_extension(extension), "{extension} gets a thumbnail");
+            assert!(!may_have_thumbnail(extension), "{extension} gets a thumbnail");
             assert_eq!(media_kind_for_extension(extension), None, "{extension} is a photo");
         }
         let readable: Vec<String> = [policy_coders("read"), policy_coders("read|write")].concat();
@@ -283,10 +282,8 @@ mod tests {
         let shut: Vec<String> = policy_coders("none");
         assert!(shut.contains(&"*".to_string()), "every other coder is off");
 
-        for extension in THUMBNAIL_IMAGEMAGICK_EXTENSIONS
-            .iter()
-            .chain(&["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "ico", "tif", "tiff"])
-        {
+        let magick = crate::common::media_types::FORMATS.iter().filter(|row| row.magick).map(|row| &row.ext);
+        for extension in magick.chain(&["jpg", "jpeg", "jfif", "png", "gif", "webp", "bmp", "ico", "tif", "tiff"]) {
             let Some(coder) = coder_for_extension(extension) else {
                 assert!(
                     matches!(*extension, "svg" | "ktx" | "ktx2"),

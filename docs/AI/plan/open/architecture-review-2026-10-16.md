@@ -384,7 +384,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | J4 | `stage_batch` の runner と `InteractiveLease` | 43 | ✅ prs `architecture-review-stage-batch-2026-10-17.md`。runner は `workers::stage_batch` (`StageRunner`・`StageProcessor`・`GroupTurn`・`LeaseKeeper`)、`InteractiveLease` は `common::arbiter::gpu` |
 | J5 | `FsSubscriber` と回復の走査 1 つ | 49 | ✅ prs `architecture-review-fs-subscriber-2026-10-17.md`。中継は `workers::fs_subscriber::relay` (8 つの受け手)、木の走査は `start_tree_recovery_worker` と `TreeRecovery` (メディア・写真・サムネイル)。プレビューと検索のインデックスは資産を歩くので各自の回収 |
 | J6 | `ops_log` | 52 | ✅ prs `architecture-review-ops-log-2026-10-17.md`。記録は `fsops::ops_log::OpsLog` (`file_failure`・`content_failure`・`job_failure`、行の action は `failed`)。キューが諦めたインデックスのタスクも `TaskOutcomes::failed` から行になる。`log_event` (VFS・木・各ワーカー) は消した |
-| J7 | 形式の表 `ExtInfo` | 46 | |
+| J7 | 形式の表 `ExtInfo` | 46 | ✅ prs `architecture-review-ext-info-2026-10-18.md`。表は `media_types::FORMATS` (拡張子 1 つに 1 行、二分探索)、ファイルの行は `ext_info_at` (`.ts` は先頭のバイトで TypeScript か MPEG-TS、`SHARED`)。並んでいた一覧 (写真・変換・サムネイル・ImageMagick・メタデータの ffprobe/exiftool・RAG とチャットのテキストと文書・写真の解析の raster・高解像度化・回転) は消した |
 | J8 | `UserJobManager` (バックエンド・API・チャット・フロント)。`ai_index_require_idle` を消す | 50・51 | |
 
 ### 段 L: AI・LLM

@@ -157,73 +157,7 @@ pub(super) fn file_ext_lower(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
-pub(super) fn is_text_extension(ext: &str) -> bool {
-    matches!(
-        ext,
-        "txt"
-            | "md"
-            | "markdown"
-            | "json"
-            | "jsonl"
-            | "csv"
-            | "tsv"
-            | "yaml"
-            | "yml"
-            | "toml"
-            | "ini"
-            | "cfg"
-            | "conf"
-            | "log"
-            | "xml"
-            | "html"
-            | "htm"
-            | "css"
-            | "js"
-            | "jsx"
-            | "ts"
-            | "tsx"
-            | "py"
-            | "rs"
-            | "go"
-            | "java"
-            | "c"
-            | "cc"
-            | "cpp"
-            | "h"
-            | "hpp"
-            | "cs"
-            | "rb"
-            | "php"
-            | "sh"
-            | "bash"
-            | "zsh"
-            | "fish"
-            | "ps1"
-            | "bat"
-            | "cmd"
-            | "sql"
-            | "diff"
-            | "patch"
-            | "tex"
-            | "svg"
-    )
-}
-
-pub(super) fn image_exts() -> HashSet<&'static str> {
-    [
-        "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "heic", "heif",
-    ]
-    .into_iter()
-    .collect()
-}
-
-pub(super) fn document_exts() -> HashSet<&'static str> {
-    [
-        "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "odt", "ods", "odp", "rtf",
-    ]
-    .into_iter()
-    .collect()
-}
+pub(super) use crate::common::media_types::{is_document_extension, is_text_extension};
 
 #[derive(Debug, Clone, Copy)]
 struct YtDlpCommandCandidate {

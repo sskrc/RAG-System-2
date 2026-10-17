@@ -37,16 +37,6 @@ pub(super) fn elapsed_ms(started: &Instant) -> u128 {
     started.elapsed().as_millis()
 }
 
-pub(super) const TEXT_EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "rst", "json", "toml", "yaml", "yml", "xml", "csv", "tsv", "log",
-    "ini", "conf", "py", "rs", "ts", "tsx", "js", "jsx", "c", "cpp", "h", "hpp", "java", "go",
-    "php", "css", "scss", "html", "sql", "sh", "ps1",
-];
-
-pub(super) const DOCUMENT_EXTENSIONS: &[&str] = &[
-    "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "odt", "ods", "odp", "rtf",
-];
-
 #[derive(Debug, Clone)]
 pub(super) struct RuntimeConfig {
     pub(super) internal_api_url: String,

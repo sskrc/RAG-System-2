@@ -5,7 +5,7 @@ pub(super) fn is_image_attachment(att: &ChatAttachment) -> bool {
     let mime = att.mime.to_ascii_lowercase();
     att.kind.eq_ignore_ascii_case("image")
         || mime.starts_with("image/")
-        || image_exts().contains(ext.as_str())
+        || super::image_copy::can_copy(&ext)
 }
 
 pub(super) fn is_text_attachment(att: &ChatAttachment) -> bool {
@@ -18,7 +18,7 @@ pub(super) fn is_text_attachment(att: &ChatAttachment) -> bool {
 
 pub(super) fn is_document_attachment(att: &ChatAttachment) -> bool {
     let ext = file_ext_lower(&att.name);
-    document_exts().contains(ext.as_str())
+    is_document_extension(&ext)
 }
 
 pub(super) fn parse_data_url(data_url: &str) -> Option<(String, Vec<u8>)> {

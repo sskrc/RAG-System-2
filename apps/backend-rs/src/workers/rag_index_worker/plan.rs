@@ -21,28 +21,24 @@ pub(super) enum FileClass {
 }
 
 impl FileClass {
-    /// The class a file's name decides on its own: images, text and
-    /// documents. Audio and video also need the media metadata (plain
-    /// extension mapping does not know every audio format).
-    fn by_name(filename: &str) -> Option<Self> {
-        if media_types::media_kind_for_name(filename) == Some("image") {
-            return Some(Self::Image);
+    /// The class a file's row (`media_types`) decides on its own: images
+    /// of the gallery, text and documents. Audio and video also need the
+    /// media metadata.
+    fn by_row(row: Option<&media_types::ExtInfo>) -> Option<Self> {
+        let row = row?;
+        match row.kind {
+            media_types::Kind::Image if row.photo => Some(Self::Image),
+            media_types::Kind::Text => Some(Self::Text),
+            media_types::Kind::Document => Some(Self::Document),
+            _ => None,
         }
-        let ext = file_ext_lower(filename);
-        if is_text_extension(&ext) {
-            return Some(Self::Text);
-        }
-        if is_document_extension(&ext) {
-            return Some(Self::Document);
-        }
-        None
     }
 
-    /// The class of a file its name did not decide, from its media
+    /// The class of a file its row did not decide, from its media
     /// metadata. A name with no extension that is not audio or video is
     /// read as text.
-    fn by_media(filename: &str, media_metadata: Option<&Value>) -> Self {
-        match media_kind_for_filename(filename, media_metadata).as_deref() {
+    fn by_media(filename: &str, row: Option<&media_types::ExtInfo>, media_metadata: Option<&Value>) -> Self {
+        match media_kind_for(row, media_metadata).as_deref() {
             Some("video") => Self::Video,
             Some("audio") => Self::Audio,
             _ if file_ext_lower(filename).is_empty() => Self::Text,
@@ -80,7 +76,8 @@ pub(super) struct IndexPlan {
 
 impl IndexPlan {
     pub(super) async fn for_file(backend: &BackendClient, file_uuid: &str, filename: &str, settings: &Settings) -> Self {
-        let (class, media_metadata) = match FileClass::by_name(filename) {
+        let row = file_row(backend, file_uuid, filename).await;
+        let (class, media_metadata) = match FileClass::by_row(row) {
             Some(class) => (class, None),
             None => {
                 let media_metadata = match backend.get_media_metadata(file_uuid).await {
@@ -90,11 +87,30 @@ impl IndexPlan {
                         None
                     }
                 };
-                (FileClass::by_media(filename, media_metadata.as_ref()), media_metadata)
+                (FileClass::by_media(filename, row, media_metadata.as_ref()), media_metadata)
             }
         };
         Self { class, stages: stages_for(class, settings), media_metadata }
     }
+}
+
+/// The file's row: by its extension, and for an extension two types share
+/// (`.ts`) by its first bytes, read from the backend.
+async fn file_row(backend: &BackendClient, file_uuid: &str, filename: &str) -> Option<&'static media_types::ExtInfo> {
+    let ext = file_ext_lower(filename);
+    let needed = media_types::head_needed(&ext);
+    if needed == 0 {
+        return media_types::ext_info(&ext);
+    }
+    let head = match backend.get_bytes_prefix(&format!("files/{file_uuid}"), Duration::from_secs(30), needed).await {
+        Ok(Some((bytes, _, _))) => bytes,
+        Ok(None) => Vec::new(),
+        Err(error) => {
+            tracing::warn!(filename, %error, "the file's first bytes could not be read to classify it");
+            Vec::new()
+        }
+    };
+    media_types::classify(&ext, &head)
 }
 
 /// The model stages a file of `class` takes under `settings`.
@@ -133,15 +149,23 @@ mod tests {
 
     #[test]
     fn a_file_is_classed_once_by_its_name_then_its_media() {
-        assert_eq!(FileClass::by_name("a.JPG"), Some(FileClass::Image));
-        assert_eq!(FileClass::by_name("notes.md"), Some(FileClass::Text));
-        assert_eq!(FileClass::by_name("paper.pdf"), Some(FileClass::Document));
-        assert_eq!(FileClass::by_name("talk.m4a"), None);
+        let row = media_types::ext_info;
+        assert_eq!(FileClass::by_row(row("JPG")), Some(FileClass::Image));
+        assert_eq!(FileClass::by_row(row("md")), Some(FileClass::Text));
+        assert_eq!(FileClass::by_row(row("ts")), Some(FileClass::Text), "TypeScript, by its name");
+        assert_eq!(FileClass::by_row(row("pdf")), Some(FileClass::Document));
+        assert_eq!(FileClass::by_row(row("m4a")), None);
         let video = serde_json::json!({"media_type": "video"});
-        assert_eq!(FileClass::by_media("clip", Some(&video)), FileClass::Video, "a video with no extension");
-        assert_eq!(FileClass::by_media("README", None), FileClass::Text);
-        assert_eq!(FileClass::by_media("talk.m4a", None), FileClass::Audio);
-        assert_eq!(FileClass::by_media("a.bin", None), FileClass::Other);
+        assert_eq!(FileClass::by_media("clip", None, Some(&video)), FileClass::Video, "a video with no extension");
+        assert_eq!(FileClass::by_media("README", None, None), FileClass::Text);
+        assert_eq!(FileClass::by_media("talk.m4a", row("m4a"), None), FileClass::Audio);
+        assert_eq!(FileClass::by_media("a.bin", None, None), FileClass::Other);
+        // A transport stream named `.ts`, by its first bytes.
+        let mut stream = vec![0u8; media_types::head_needed("ts")];
+        stream.iter_mut().step_by(188).for_each(|byte| *byte = 0x47);
+        let sniffed = media_types::classify("ts", &stream);
+        assert_eq!(FileClass::by_row(sniffed), None);
+        assert_eq!(FileClass::by_media("rec.ts", sniffed, None), FileClass::Video);
     }
 
     #[test]

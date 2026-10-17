@@ -939,8 +939,7 @@ pub async fn generate_face_thumbnail_data(
 
         let ext = extension.trim_start_matches('.').to_ascii_lowercase();
         let is_video = media_type == "video";
-        let needs_imagemagick =
-            crate::common::media_types::is_imagemagick_thumbnail_extension(&ext);
+        let needs_imagemagick = crate::common::media_types::ext_info(&ext).is_some_and(|row| row.magick);
 
         let image = if is_video {
             let seek = face

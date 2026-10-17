@@ -41,13 +41,7 @@ pub(super) fn file_ext_lower(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
-pub(super) fn is_text_extension(ext: &str) -> bool {
-    TEXT_EXTENSIONS.contains(&ext.trim_start_matches('.').to_ascii_lowercase().as_str())
-}
-
-pub(super) fn is_document_extension(ext: &str) -> bool {
-    DOCUMENT_EXTENSIONS.contains(&ext.trim_start_matches('.').to_ascii_lowercase().as_str())
-}
+pub(super) use crate::common::media_types::is_document_extension;
 
 pub(super) fn normalize_whitespace(text: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -1162,7 +1156,7 @@ pub(super) fn build_media_units(
     vec![build_path_only_unit(filename, path, media_kind)]
 }
 
-pub(super) fn media_kind_for_filename(filename: &str, media_metadata: Option<&Value>) -> Option<String> {
+pub(super) fn media_kind_for(row: Option<&media_types::ExtInfo>, media_metadata: Option<&Value>) -> Option<String> {
     if let Some(kind) = media_metadata
         .and_then(|value| value.get("media_type"))
         .and_then(Value::as_str)
@@ -1172,13 +1166,7 @@ pub(super) fn media_kind_for_filename(filename: &str, media_metadata: Option<&Va
         return Some(kind);
     }
 
-    let ext = file_ext_lower(filename);
-    if let Some(kind) = media_types::conversion_media_type_for_extension(&ext) {
-        if kind == "audio" || kind == "video" {
-            return Some(kind.to_string());
-        }
-    }
-    None
+    row.and_then(media_types::ExtInfo::av_kind).map(|kind| kind.as_str().to_string())
 }
 
 #[cfg(test)]

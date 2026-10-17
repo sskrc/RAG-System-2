@@ -509,9 +509,9 @@ pub(super) async fn execute_ffmpeg_operation(
             .ok_or_else(|| "Physical file not found".to_string())?;
         let source_ext = crate::common::media_types::extension_lower(&inode.name)
             .ok_or_else(|| "Source file has no extension".to_string())?;
-        let source_media_type =
-            crate::common::media_types::conversion_media_type_for_extension(&source_ext)
-                .ok_or_else(|| format!("Unsupported conversion input extension: {source_ext}"))?;
+        let source_media_type = crate::common::media_types::conversion_media_type_at(&source_ext, source_read.path())
+            .await
+            .ok_or_else(|| format!("Unsupported conversion input extension: {source_ext}"))?;
         if !crate::common::media_types::conversion_target_allowed(source_media_type, &target_format)
         {
             return Err(format!(

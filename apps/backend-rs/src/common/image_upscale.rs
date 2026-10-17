@@ -1,9 +1,5 @@
 use serde::Serialize;
 
-pub const IMAGE_UPSCALE_INPUT_EXTENSIONS: &[&str] = &[
-    "avif", "bmp", "heic", "heif", "jfif", "jpeg", "jpg", "png", "tif", "tiff", "webp",
-];
-
 pub const IMAGE_UPSCALE_OUTPUT_FORMAT: &str = "png";
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -61,8 +57,12 @@ pub const IMAGE_UPSCALE_MODELS: &[ImageUpscaleModelSpec] = &[
 ];
 
 pub fn is_image_upscale_supported_extension(ext: &str) -> bool {
-    let normalized = ext.trim().trim_start_matches('.').to_ascii_lowercase();
-    IMAGE_UPSCALE_INPUT_EXTENSIONS.contains(&normalized.as_str())
+    crate::common::media_types::ext_info(ext.trim()).is_some_and(|row| row.upscale_in)
+}
+
+/// The extensions the upscaler reads (the rows' `upscale_in`).
+pub fn image_upscale_input_extensions() -> impl Iterator<Item = &'static str> {
+    crate::common::media_types::FORMATS.iter().filter(|row| row.upscale_in).map(|row| row.ext)
 }
 
 pub fn image_upscale_model_spec(model_id: &str) -> Option<&'static ImageUpscaleModelSpec> {
