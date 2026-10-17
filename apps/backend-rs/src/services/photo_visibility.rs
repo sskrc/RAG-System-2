@@ -9,7 +9,7 @@ use crate::services::context::AppContext;
 use crate::stores::photo_store::{
     AssetGate, AssetVisibilityFilter, CatalogScope, PhotoAsset, PhotoPerson, PhotoPersonGroup,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub fn asset_visible(state: &AppContext, asset: &PhotoAsset, uid: u32) -> bool {
     match state.metadata.get_inode(asset.ino) {
@@ -138,6 +138,29 @@ pub fn visible_people(
         })
         .collect();
     people_as_seen_by(state, people, uid)
+}
+
+/// The people `text` names among those `uid` sees
+/// ([`crate::stores::photo_store::PhotoStore::people_named`]), each the way
+/// `uid` sees them: the gallery's search and the chat's photo_search ask
+/// this. A failed read names nobody.
+pub fn people_named(state: &AppContext, text: &str, uid: u32) -> Vec<PhotoPerson> {
+    let mut seen = HashMap::new();
+    let ids = state
+        .photo_store
+        .people_named(text, |ids| {
+            let people = ids
+                .iter()
+                .filter_map(|id| state.photo_store.get_person(*id).ok().flatten())
+                .collect();
+            seen = visible_people(state, people, uid)
+                .into_iter()
+                .map(|person| (person.id, person))
+                .collect();
+            seen.keys().copied().collect()
+        })
+        .unwrap_or_default();
+    ids.into_iter().filter_map(|id| seen.remove(&id)).collect()
 }
 
 /// Each person as `uid` sees them: only the clusters it can see (and their

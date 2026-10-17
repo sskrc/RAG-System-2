@@ -2463,51 +2463,24 @@ pub(crate) fn person_for_share_response(mut person: PhotoPerson, summary: &Share
     person
 }
 
-pub(crate) fn resolve_people_for_share_query(
+/// The people `query` names among the share's people
+/// ([`crate::stores::photo_store::PhotoStore::people_named`]), each as the
+/// share shows them.
+pub(crate) fn people_named_in_share(
     state: &ApiState,
     summaries: &HashMap<i64, SharePersonSummary>,
     query: &str,
 ) -> Vec<PhotoPerson> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Vec::new();
-    }
-    let normalized_query = query.to_lowercase();
-    let mut people = state
+    state
         .photo_store
-        .list_people()
+        .people_named(query, |ids| ids.iter().copied().filter(|id| summaries.contains_key(id)).collect())
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|person| {
-            let name = person.display_name.to_lowercase();
-            let alias_hit = person.aliases.iter().any(|alias| {
-                !alias.trim().is_empty() && normalized_query.contains(&alias.to_lowercase())
-            });
-            if (!name.is_empty() && normalized_query.contains(&name)) || alias_hit {
-                summaries
-                    .get(&person.id)
-                    .map(|summary| person_for_share_response(person, summary))
-            } else {
-                None
-            }
+        .filter_map(|id| {
+            let person = state.photo_store.get_person(id).ok().flatten()?;
+            summaries.get(&id).map(|summary| person_for_share_response(person, summary))
         })
-        .collect::<Vec<_>>();
-    if people.is_empty() {
-        // Cut in SQL from the share's people (SD-78).
-        let shown = summaries.keys().copied().collect::<HashSet<_>>();
-        people = state
-            .photo_store
-            .resolve_people(query, &shown)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|person| {
-                summaries
-                    .get(&person.id)
-                    .map(|summary| person_for_share_response(person, summary))
-            })
-            .collect();
-    }
-    people
+        .collect()
 }
 
 /// How often a public stream looks at its share again. A deleted share also

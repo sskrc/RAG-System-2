@@ -523,7 +523,7 @@ mod tests {
             .create_person("田中花子".to_string(), Vec::new(), vec![their_cluster])
             .unwrap();
         let names = |query: &str, uid: u32| {
-            crate::search::photos::resolve_people_from_query(&state, query, uid)
+            crate::services::photo_visibility::people_named(&state, query, uid)
                 .into_iter()
                 .map(|person| person.id)
                 .collect::<Vec<_>>()
@@ -748,7 +748,7 @@ mod tests {
             "the group of 2000's emptied person is listed for 1000"
         );
         for name in ["渡した人", "渡しの別名", "取られた人", "誰のでもない人"] {
-            assert!(crate::search::photos::resolve_people_from_query(&state, name, 1000).is_empty(), "{name} resolves for 1000");
+            assert!(crate::services::photo_visibility::people_named(&state, name, 1000).is_empty(), "{name} resolves for 1000");
         }
 
         // Its creator and an admin: still there.
@@ -757,7 +757,7 @@ mod tests {
         assert!(!seen.contains(&nobodys), "one nobody made is not 2000's");
         assert!(grouped(2000).await.iter().any(|g| g["id"].as_i64() == Some(group)));
         assert!(heard(2000, given_person));
-        assert_eq!(crate::search::photos::resolve_people_from_query(&state, "渡した人", 2000).len(), 1);
+        assert_eq!(crate::services::photo_visibility::people_named(&state, "渡した人", 2000).len(), 1);
         let seen = ids(&listed(0).await);
         assert!(emptied.into_iter().chain([nobodys]).all(|id| seen.contains(&id)), "an admin sees all");
         assert!(super::require_person_visible(&state, nobodys, 0).is_ok());

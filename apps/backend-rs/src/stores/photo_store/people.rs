@@ -490,46 +490,48 @@ impl PhotoStore {
         Ok(load_person(&conn, person_id)?)
     }
 
-    /// The people `query` names among `allowed`, the ones the caller may see:
-    /// the 20 are cut from those. Cut from everyone's and filtered
-    /// afterwards, a person of the caller's own (named as they pleased) was a
-    /// marker for whether 20 or more names of other people's came before it
-    /// (SD-78).
-    pub fn resolve_people(
+    /// The people `text` names, among those `allowed` keeps: the one way a
+    /// name typed into the gallery, a shared gallery or the chat finds people
+    /// (architecture-review-person-names-2026-10-18.md). The rule is
+    /// [`name_match`]: an exact name or alias first, then the names the text
+    /// mentions, then the names the text is part of. Only the best kind
+    /// present is returned, by name, at most [`PEOPLE_NAMED_MAX`].
+    ///
+    /// `allowed` is given every person the text names and keeps the ones the
+    /// caller may see, before the best kind is picked and the cut taken: a
+    /// person the caller may not see neither takes a place (SD-78) nor hides
+    /// a weaker match by being a stronger one.
+    pub fn people_named(
         &self,
-        query: &str,
-        allowed: &HashSet<i64>,
-    ) -> Result<Vec<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
-        let needle = normalize_person_name(query);
-        if needle.is_empty() {
+        text: &str,
+        allowed: impl FnOnce(&[i64]) -> HashSet<i64>,
+    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+        let text = normalize_person_name(text);
+        if text.is_empty() {
             return Ok(Vec::new());
         }
         let conn = self.reader();
-        let pattern = like_pattern(&needle);
-        let mut stmt = conn.prepare(
-            r#"
-            SELECT id
-            FROM photo_people
-            WHERE (normalized_name = ?1
-                   OR normalized_name LIKE ?2 ESCAPE '\'
-                   OR aliases LIKE ?2 ESCAPE '\')
-              AND id IN (SELECT value FROM json_each(?3))
-            ORDER BY CASE WHEN normalized_name = ?1 THEN 0 ELSE 1 END, display_name COLLATE NOCASE
-            LIMIT 20
-            "#,
-        )?;
-        let mut allowed_ids = allowed.iter().copied().collect::<Vec<_>>();
-        allowed_ids.sort_unstable();
-        let ids = stmt
-            .query_map(params![needle, pattern, serde_json::to_string(&allowed_ids)?], |row| row.get::<_, i64>(0))?
+        let mut stmt = conn.prepare("SELECT id, display_name, aliases FROM photo_people")?;
+        let matches = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, aliases_from_db(row.get(2)?)))
+            })?
+            .filter_map(|row| {
+                row.map(|(id, display_name, aliases)| {
+                    let names = std::iter::once(display_name.as_str())
+                        .chain(aliases.iter().map(String::as_str))
+                        .map(normalize_person_name)
+                        .collect::<Vec<_>>();
+                    name_match(&text, &names).map(|found| (id, display_name, found))
+                })
+                .transpose()
+            })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut people = Vec::new();
-        for id in ids {
-            if let Some(person) = load_person(&conn, id)? {
-                people.push(person);
-            }
-        }
-        Ok(people)
+        drop(stmt);
+        drop(conn);
+        let ids = matches.iter().map(|(id, _, _)| *id).collect::<Vec<_>>();
+        let allowed = allowed(&ids);
+        Ok(pick_named(matches.into_iter().filter(|(id, _, _)| allowed.contains(id)).collect()))
     }
 
     /// Give `cluster_id` to `person_id` (a cluster is one person's at most),
@@ -688,6 +690,89 @@ fn name_conflict(error: rusqlite::Error) -> Box<dyn std::error::Error + Send + S
         }
         _ => Box::new(error),
     }
+}
+
+/// How many people one text names at most ([`PhotoStore::people_named`]).
+pub(super) const PEOPLE_NAMED_MAX: usize = 20;
+
+/// How a text names a person, the strongest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum NameMatch {
+    /// The text is one of the person's names.
+    Exact,
+    /// The text mentions one of the names ("田中太郎と海"), at these byte
+    /// spans of the text. A name made of letters and digits of the Latin
+    /// alphabet is mentioned as a word: "ann" is not in "planning".
+    Mentioned(Vec<(usize, usize)>),
+    /// The text is part of one of the names ("田" of 田中太郎).
+    Partial,
+}
+
+impl NameMatch {
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Exact => 0,
+            Self::Mentioned(_) => 1,
+            Self::Partial => 2,
+        }
+    }
+}
+
+/// How `text` names a person called `names` (display name and aliases), all
+/// [`normalize_person_name`]d, or `None`.
+pub(super) fn name_match(text: &str, names: &[String]) -> Option<NameMatch> {
+    let names = names.iter().filter(|name| !name.is_empty());
+    if names.clone().any(|name| name == text) {
+        return Some(NameMatch::Exact);
+    }
+    let spans = names.clone().flat_map(|name| mentions(text, name)).collect::<Vec<_>>();
+    if !spans.is_empty() {
+        return Some(NameMatch::Mentioned(spans));
+    }
+    names.clone().any(|name| name.contains(text)).then_some(NameMatch::Partial)
+}
+
+/// The byte spans of `text` where `name` is mentioned.
+fn mentions(text: &str, name: &str) -> Vec<(usize, usize)> {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    let starts_word = word(name.chars().next());
+    let ends_word = word(name.chars().next_back());
+    text.match_indices(name)
+        .map(|(start, _)| (start, start + name.len()))
+        .filter(|&(start, end)| {
+            !(starts_word && word(text[..start].chars().next_back()))
+                && !(ends_word && word(text[end..].chars().next()))
+        })
+        .collect()
+}
+
+/// Of the people a text names, the best kind present, by name. A mention
+/// that lies inside another person's longer mention is not one: "田中太郎と海"
+/// names 田中太郎, not 田中 as well.
+fn pick_named(mut matches: Vec<(i64, String, NameMatch)>) -> Vec<i64> {
+    let Some(best) = matches.iter().map(|(_, _, found)| found.rank()).min() else {
+        return Vec::new();
+    };
+    matches.retain(|(_, _, found)| found.rank() == best);
+    let spans = matches
+        .iter()
+        .flat_map(|(id, _, found)| match found {
+            NameMatch::Mentioned(spans) => spans.iter().map(|span| (*id, *span)).collect(),
+            _ => Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    matches.retain(|(id, _, found)| match found {
+        NameMatch::Mentioned(own) => own.iter().any(|&(start, end)| {
+            !spans.iter().any(|&(other, (o_start, o_end))| {
+                other != *id && o_start <= start && end <= o_end && o_end - o_start > end - start
+            })
+        }),
+        _ => true,
+    });
+    matches.sort_by(|(a_id, a_name, _), (b_id, b_name, _)| {
+        a_name.to_lowercase().cmp(&b_name.to_lowercase()).then(a_id.cmp(b_id))
+    });
+    matches.into_iter().map(|(id, _, _)| id).take(PEOPLE_NAMED_MAX).collect()
 }
 
 pub(super) fn normalize_person_name(value: &str) -> String {

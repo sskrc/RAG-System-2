@@ -1276,9 +1276,9 @@ mod tests {
         assert!(inos(PhotoAssetQuery { q: Some("0%".to_string()), ..Default::default() }).is_empty());
         let named = fx.store.create_person("a_b".to_string(), Vec::new(), Vec::new()).unwrap();
         let other = fx.store.create_person("axb".to_string(), Vec::new(), Vec::new()).unwrap();
-        let everyone: HashSet<i64> = [named.id, other.id].into();
-        let found: Vec<i64> = fx.store.resolve_people("_b", &everyone).unwrap().into_iter().map(|p| p.id).collect();
+        let found = fx.store.people_named("_b", |ids| ids.iter().copied().collect()).unwrap();
         assert_eq!(found, vec![named.id]);
+        assert!(!found.contains(&other.id));
     }
 
     #[test]
@@ -2993,12 +2993,52 @@ mod tests {
         let mine = store.create_person("Zzz taro".to_string(), Vec::new(), Vec::new()).unwrap();
         let everyone = others.iter().copied().chain([mine.id]).collect::<HashSet<_>>();
         let found = |allowed: &HashSet<i64>| {
-            store.resolve_people("taro", allowed).unwrap().into_iter().map(|p| p.id).collect::<Vec<_>>()
+            store
+                .people_named("taro", |ids| ids.iter().copied().filter(|id| allowed.contains(id)).collect())
+                .unwrap()
         };
         assert_eq!(found(&everyone).len(), 20);
         assert!(!found(&everyone).contains(&mine.id), "cut by the 20 before it");
         assert_eq!(found(&[mine.id].into()), vec![mine.id]);
         assert!(found(&HashSet::new()).is_empty());
+    }
+
+    /// architecture-review-person-names-2026-10-18.md: a text names people by
+    /// one rule. An exact name or alias first, then the names it mentions
+    /// (a Latin name as a word, and not inside another person's longer name),
+    /// then the names it is part of; only the best kind, and the kind is
+    /// picked among the people the caller may see.
+    #[test]
+    fn a_text_names_people_by_one_rule() {
+        let fx = fixture();
+        let store = &fx.store;
+        let person = |name: &str, aliases: &[&str]| {
+            store
+                .create_person(name.to_string(), aliases.iter().map(|alias| alias.to_string()).collect(), Vec::new())
+                .unwrap()
+                .id
+        };
+        let sato = person("佐藤", &[]);
+        let hanako = person("佐藤 花子", &["はなちゃん"]);
+        let ann = person("Ann", &["アン"]);
+        let everyone = |ids: &[i64]| ids.iter().copied().collect::<HashSet<_>>();
+        let named = |text: &str| store.people_named(text, everyone).unwrap();
+
+        assert_eq!(named("佐藤"), vec![sato], "exact, not the longer name it is part of");
+        assert_eq!(named("  ANN "), vec![ann], "case and spaces");
+        assert_eq!(named("佐藤 花子と海"), vec![hanako], "mentioned: 佐藤 is inside the longer name");
+        assert_eq!(named("佐藤と佐藤 花子"), vec![sato, hanako], "each mentioned on its own");
+        assert_eq!(named("はなちゃんの誕生日"), vec![hanako], "an alias");
+        assert_eq!(named("アンの写真"), vec![ann]);
+        assert_eq!(named("ann's trip"), vec![ann], "a word");
+        assert!(named("planning").is_empty(), "not inside another word");
+        assert_eq!(named("花子"), vec![hanako], "part of a name");
+        assert!(named("鈴木").is_empty());
+
+        // 佐藤 exactly, but the caller may not see 佐藤: the name they may see
+        // that the text is part of answers, as if 佐藤 were not there.
+        let without_sato = |ids: &[i64]| ids.iter().copied().filter(|id| *id != sato).collect::<HashSet<_>>();
+        assert_eq!(store.people_named("佐藤", without_sato).unwrap(), vec![hanako]);
     }
 
     /// SD-26: a name is taken per creator. Two people of different creators

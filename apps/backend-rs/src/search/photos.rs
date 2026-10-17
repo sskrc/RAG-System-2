@@ -15,7 +15,7 @@
 
 use crate::common::{qdrant, rank_fusion};
 use crate::services::context::AppContext;
-use crate::services::photo_visibility::visible_people;
+use crate::services::photo_visibility::people_named;
 use crate::stores::photo_store::{AssetGate, MediaFilter, PathMatch, PhotoAsset, PhotoAssetQuery, PhotoPerson};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -29,35 +29,6 @@ pub struct SearchPhotosRequest {
     pub filter: MediaFilter,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
-}
-
-/// The people `query` names, among those `uid` can see: a person whose
-/// photos are all someone else's private ones used to come back here too,
-/// name and aliases, one guessed letter at a time (PA-55).
-pub fn resolve_people_from_query(state: &AppContext, query: &str, uid: u32) -> Vec<PhotoPerson> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Vec::new();
-    }
-    let all_people = visible_people(state, state.photo_store.list_people().unwrap_or_default(), uid);
-    let visible_ids = all_people.iter().map(|person| person.id).collect::<HashSet<_>>();
-    let normalized_query = query.to_lowercase();
-    let mut resolved = Vec::new();
-    for person in all_people {
-        let name = person.display_name.to_lowercase();
-        let alias_hit = person.aliases.iter().any(|alias| {
-            !alias.trim().is_empty() && normalized_query.contains(&alias.to_lowercase())
-        });
-        if (!name.is_empty() && normalized_query.contains(&name)) || alias_hit {
-            resolved.push(person);
-        }
-    }
-    if resolved.is_empty() {
-        // Cut in SQL from the people the caller sees (SD-78).
-        visible_people(state, state.photo_store.resolve_people(query, &visible_ids).unwrap_or_default(), uid)
-    } else {
-        resolved
-    }
 }
 
 /// Why a search gave no page.
@@ -428,7 +399,7 @@ pub async fn run_page_with_debug(
     // named person's photos highly, and ANDing on a guessed name would hide
     // everything else the query asked for.
     // As whoever's index this is: the signed-in user, or a share's creator.
-    let resolved_people = resolve_people_from_query(state, &query_text, scope.index_uid);
+    let resolved_people = people_named(state, &query_text, scope.index_uid);
 
     if query_text.is_empty() {
         let (assets, next_offset, has_more) =

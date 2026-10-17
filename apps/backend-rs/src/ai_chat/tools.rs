@@ -1326,49 +1326,26 @@ struct ResolvedPhotoPeople {
     unresolved_terms: Vec<String>,
 }
 
-/// Resolve `requested` names among the people `uid` can see, like the Web's
-/// people list: other users' named people (and their faces and cluster keys)
-/// used to come back in the result and its raw meta (PA-18).
+/// Resolve `requested` names among the people `uid` can see, by the rule the
+/// gallery's search names people with
+/// (architecture-review-person-names-2026-10-18.md): other users' named
+/// people (and their faces and cluster keys) used to come back in the result
+/// and its raw meta (PA-18).
 fn resolve_photo_people(
     state: &ChatContext,
     uid: u32,
     requested: &[String],
     match_all: bool,
-) -> Result<ResolvedPhotoPeople, String> {
-    let all_people = crate::services::photo_visibility::visible_people(
-        state,
-        state.photo_store.list_people().map_err(|e| e.to_string())?,
-        uid,
-    );
+) -> ResolvedPhotoPeople {
     let mut resolved = ResolvedPhotoPeople::default();
     let mut seen_people = HashSet::new();
     let mut any_of: Vec<i64> = Vec::new();
 
     for requested_name in requested {
-        let needle = normalize_whitespace(requested_name).to_lowercase();
-        if needle.is_empty() {
+        if requested_name.trim().is_empty() {
             continue;
         }
-        let names_for = |person: &crate::stores::photo_store::PhotoPerson| {
-            std::iter::once(person.display_name.as_str())
-                .chain(person.aliases.iter().map(String::as_str))
-                .map(|name| normalize_whitespace(name).to_lowercase())
-                .filter(|name| !name.is_empty())
-                .collect::<Vec<_>>()
-        };
-        let mut matches = all_people
-            .iter()
-            .filter(|person| names_for(person).iter().any(|name| name == &needle))
-            .collect::<Vec<_>>();
-        if matches.is_empty() {
-            // This folds the old photo_people candidate lookup into
-            // photo_search. Exact display names/aliases win; partial matching
-            // is only used when there is no exact match.
-            matches = all_people
-                .iter()
-                .filter(|person| names_for(person).iter().any(|name| name.contains(&needle)))
-                .collect();
-        }
+        let matches = crate::services::photo_visibility::people_named(state, requested_name, uid);
         if matches.is_empty() {
             resolved.unresolved_terms.push(requested_name.clone());
             continue;
@@ -1381,7 +1358,7 @@ fn resolve_photo_people(
         } else {
             any_of.extend(group);
         }
-        for person in matches {
+        for person in &matches {
             if seen_people.insert(person.id) {
                 resolved.people.push(build_person_value(person));
             }
@@ -1394,7 +1371,7 @@ fn resolve_photo_people(
     if !any_of.is_empty() {
         resolved.person_groups.push(any_of);
     }
-    Ok(resolved)
+    resolved
 }
 
 fn empty_photo_search_result(
@@ -1548,7 +1525,7 @@ pub(super) async fn photo_search_impl(
         );
     }
 
-    let resolved = resolve_photo_people(state, uid, &filters.people, filters.people_match_all)?;
+    let resolved = resolve_photo_people(state, uid, &filters.people, filters.people_match_all);
     let people_cannot_match = !filters.people.is_empty()
         && (resolved.person_groups.is_empty()
             || filters.people_match_all && !resolved.unresolved_terms.is_empty());
@@ -2036,9 +2013,9 @@ mod tests {
             .create_person("田中花子".to_string(), Vec::new(), vec![theirs])
             .unwrap();
 
-        let resolved = resolve_photo_people(&state, 1000, &["田".to_string()], false).unwrap();
+        let resolved = resolve_photo_people(&state, 1000, &["田".to_string()], false);
         assert_eq!(resolved.person_groups, vec![vec![taro.id]]);
-        let resolved = resolve_photo_people(&state, 1000, &["田中花子".to_string()], false).unwrap();
+        let resolved = resolve_photo_people(&state, 1000, &["田中花子".to_string()], false);
         assert!(resolved.person_groups.is_empty());
         assert_eq!(resolved.unresolved_terms, vec!["田中花子".to_string()]);
     }
