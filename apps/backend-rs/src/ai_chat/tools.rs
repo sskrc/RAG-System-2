@@ -219,7 +219,7 @@ pub(super) async fn dispatch_tool(
     match tool {
         Tool::RunCode => Ok(run_code_impl(state, uid, call, step, selected_parent_path, models, turn).await?),
         // A sub-agent reaches these here, with nowhere to report progress;
-        // the parent loop routes them through `dispatch_parent_tool`.
+        // the conversation runs them in its loop (`AgentLoop`).
         Tool::MediaTranscript => Ok(media_transcript_impl(state, uid, call, step, Progress::Silent).await?),
         Tool::VideoFrames => Ok(video_frames_impl(state, uid, call, step, models, turn, language, Progress::Silent).await?),
         Tool::SearchRag => Ok(rag_search_impl(state, uid, &call.arguments, &call.id, step).await?),
@@ -963,7 +963,7 @@ pub(super) async fn dispatch_tool(
             Ok(result)
         }
         Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step).await?),
-        // The turn's own tools run in its loop (`dispatch_parent_tool`).
+        // The turn's own tools run in its loop (`AgentLoop`).
         Tool::TodoWrite | Tool::Task => Err(ToolError::final_error(format!("{} is the conversation's own tool", spec.name))),
     }
 }

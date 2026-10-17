@@ -413,6 +413,7 @@ impl ChatSessionState {
     }
 }
 
+mod agent_step;
 mod approval;
 mod attachments;
 mod config;
@@ -454,6 +455,7 @@ mod uploads;
 mod util;
 mod ytdlp_post;
 
+use agent_step::*;
 use approval::*;
 use attachments::*;
 use config::*;

@@ -18,9 +18,6 @@
 //! The child's tool events reach the same SSE stream with an `agent_id`, so
 //! the UI can fold them under one task card.
 
-use super::runtime::{
-    event_result_for_user, offered_tool, should_merge_sources, tool_call_detail,
-};
 use super::*;
 use crate::common::config::{find_llm_model, LlmModel, RowReach};
 
@@ -288,7 +285,7 @@ struct SubagentRun<'a> {
     parent_has_read: bool,
 }
 
-fn tag_agent(mut event: Value, agent_id: &str, description: &str) -> Value {
+pub(super) fn tag_agent(mut event: Value, agent_id: &str, description: &str) -> Value {
     if let Some(map) = event.as_object_mut() {
         map.insert("agent_id".to_string(), Value::String(agent_id.to_string()));
         map.insert("agent_label".to_string(), Value::String(description.to_string()));
@@ -328,21 +325,20 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     // A child's card is the parent turn's: what is approved is handed to the
     // parent's row, and without a card the child's row reads it.
     let receiver = run.parent.row();
-    let seen_by = [receiver.id.as_str(), row.id.as_str()];
     // The sub-agent's model is on its row's group: the same claim a turn
     // raises, let go when the run ends.
     let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group);
     let models = run.parent.on(run.state, &row);
     let tool_defs = subagent_tool_defs(run.state, &spec.agent).await;
     let tool_schema = native_tool_schema(&tool_defs);
-    let mut messages = vec![
+    let messages = vec![
         json!({
             "role": "system",
             "content": subagent_system_prompt(&spec, &tool_defs, run.approval, run.language),
         }),
         json!({"role": "user", "content": spec.prompt}),
     ];
-    let mut ctx = ChatSessionState {
+    let ctx = ChatSessionState {
         mode: "subagent".to_string(),
         language: run.language,
         has_read: run.parent_has_read,
@@ -350,154 +346,56 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         ..Default::default()
     };
     let max_steps = subagent_max_steps();
+    // The steps (`AgentLoop`, the same as the conversation's): a card is the
+    // parent turn's, handed to the parent's row.
+    let mut agent = AgentLoop::new(
+        run.state,
+        run.uid,
+        &models,
+        run.approval,
+        run.turn,
+        run.selected_parent_path,
+        &tool_defs,
+        &tool_schema,
+        run.tx,
+        AgentRole::Task { agent_id: &agent_id, description: &spec.description, receiver },
+        max_steps,
+        messages,
+        ctx,
+    );
     let mut step = 1usize;
-    'turns: while step <= max_steps {
-        // The turn that runs this child was stopped, or the session it runs
-        // for ended: no more asking the row, no more tools (SE-31).
-        if turn_stopped() {
-            outcome.error = Some("stopped".to_string());
-            break;
-        }
+    while step <= max_steps {
         outcome.steps = step;
-        let reply = match chat_once(
-            run.state,
-            models.client(),
-            messages.clone(),
-            if tool_schema.is_empty() {
-                None
-            } else {
-                Some(tool_schema.clone())
-            },
-            true,
-            None,
-            None,
-        )
-        .await
-        {
-            Ok(reply) => reply,
-            Err(error) => {
+        match agent.step(step).await {
+            StepEnd::Next => step += 1,
+            StepEnd::Answer(answer) => {
+                outcome.report = answer.trim().to_string();
+                break;
+            }
+            StepEnd::Stopped(_) => {
+                outcome.error = Some("stopped".to_string());
+                break;
+            }
+            StepEnd::Failed(error) => {
                 outcome.error = Some(shown_error(&error));
                 break;
             }
-        };
-        messages.push(assistant_message_from_reply(&reply));
-        if reply.tool_calls.is_empty() {
-            outcome.report = reply.content.trim().to_string();
-            break;
-        }
-        for call in reply.tool_calls {
-            if turn_stopped() {
-                outcome.error = Some("stopped".to_string());
-                break 'turns;
+            StepEnd::Pending { result, pending } => {
+                outcome.report = format!(
+                    "確認待ち操作を作成したため中断しました: {}",
+                    field_str(&pending, "preview")
+                        .map(str::to_string)
+                        .or_else(|| pending.get("preview").and_then(|preview| preview.get("summary")).and_then(Value::as_str).map(str::to_string))
+                        .unwrap_or_default()
+                );
+                outcome.pending = Some(pending);
+                let _ = run.tx.send(tag_agent(result.into_event(), &agent_id, &spec.description)).await;
+                break;
             }
-            outcome.tool_calls += 1;
-            let signature = call_signature(&call.name, &call.arguments);
-            let call_started = Instant::now();
-            let _ = run
-                .tx
-                .send(tag_agent(
-                    json_event(
-                        "tool_start",
-                        [
-                            ("tool", Value::String(call.name.clone())),
-                            ("label", Value::String(call.name.clone())),
-                            ("detail", Value::String(tool_call_detail(&call.name, &call.arguments))),
-                            ("call_id", Value::String(call.id.clone())),
-                            ("step", Value::Number(step.into())),
-                        ],
-                    ),
-                    &agent_id,
-                    &spec.description,
-                ))
-                .await;
-            let read_card = read_confirmation_card_seen_by(
-                receiver,
-                &seen_by,
-                row.confirm_reads || run.parent_confirms_reads,
-                &call,
-                step,
-                run.selected_parent_path,
-                run.approval,
-                run.language,
-            );
-            let dispatched = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
-                Err(refusal)
-            } else if let Err(refusal) = offered_tool(&tool_defs, &call.name) {
-                Err(refusal)
-            } else if let Some(card) = read_card {
-                Ok(card)
-            } else if let Some(card) = web_search_confirmation_card(&call, step, ctx.has_read, &seen_by, run.approval) {
-                Ok(card)
-            } else {
-                if tool_reads(&call.name, &call.arguments) {
-                    ctx.has_read = true;
-                }
-                // A running tool is dropped when the turn is stopped or the
-                // session ends, as the parent's is (PA-194): it was left to
-                // finish as the user, a fetch or a long search up to its own
-                // timeout (SE-31).
-                tokio::select! {
-                    dispatched_result = dispatch_tool(
-                        run.state,
-                        run.uid,
-                        &call,
-                        step,
-                        run.selected_parent_path,
-                        &models,
-                        run.turn,
-                        run.language,
-                    ) => dispatched_result,
-                    _ = until_turn_stopped() => {
-                        outcome.error = Some("stopped".to_string());
-                        break 'turns;
-                    }
-                }
-            };
-            let mut result = match dispatched {
-                Ok(result) => {
-                    let (result, still_pending) =
-                        settle_pending_result(run.state, run.uid, run.approval, result).await;
-                    if let Some(pending) = still_pending {
-                        outcome.pending = Some(pending.clone());
-                        outcome.report = format!(
-                            "確認待ち操作を作成したため中断しました: {}",
-                            field_str(&pending, "preview")
-                                .map(str::to_string)
-                                .or_else(|| pending
-                                    .get("preview")
-                                    .and_then(|preview| preview.get("summary"))
-                                    .and_then(Value::as_str)
-                                    .map(str::to_string))
-                                .unwrap_or_default()
-                        );
-                        let event = result.clone().into_event();
-                        let _ = run.tx.send(tag_agent(event, &agent_id, &spec.description)).await;
-                        break 'turns;
-                    }
-                    result
-                }
-                Err(error) => {
-                    ToolResult::err(&call.name, &call.id, step, error)
-                }
-            };
-            result.duration_ms = Some(call_started.elapsed().as_millis());
-            result.mode = Some(ctx.mode.clone());
-            if result.error.is_some() {
-                ctx.note_failed_call(&call, signature, &result);
-            } else {
-                if result.auto_approved.is_some() {
-                    ctx.repeat_guard.forget();
-                }
-                if should_merge_sources(&call.name) {
-                    merge_unique_items(&mut ctx.sources, &result.sources);
-                }
-            }
-            let event = event_result_for_user(&call.name, result.clone()).into_event();
-            let _ = run.tx.send(tag_agent(event, &agent_id, &spec.description)).await;
-            messages.push(tool_result_message(&result, &ctx));
         }
-        step += 1;
     }
+    outcome.tool_calls = agent.tool_calls;
+    drop(agent);
     if outcome.report.is_empty() && outcome.error.is_none() && outcome.pending.is_none() {
         outcome.report = format!(
             "最大ステップ数 ({max_steps}) に達したため打ち切りました。ここまでの tool 結果から判断できる範囲で報告してください。"
@@ -794,74 +692,6 @@ pub(super) async fn run_task_tool(
         result.retryable = Some(true);
     }
     Ok(result)
-}
-
-/// The parent loop's dispatcher: the two tools that need the turn's state
-/// (`task` streams child events, `todo_write` edits the checklist) and then
-/// everything else through `dispatch_tool`.
-pub(super) async fn dispatch_parent_tool(
-    state: &ChatContext,
-    uid: u32,
-    call: &ToolCall,
-    step: usize,
-    selected_parent_path: &str,
-    models: &TurnModels,
-    approval: &ApprovalPolicy,
-    tx: &mpsc::Sender<Value>,
-    ctx: &mut ChatSessionState,
-    turn: Option<&TurnRecord>,
-) -> Result<ToolResult, ToolError> {
-    // A read on a row that wants each one confirmed is a card
-    // (security-review-fixes-2026-10-06.md SR-25).
-    let row = models.row();
-    if let Some(card) = read_confirmation_card(row, row.confirm_reads, call, step, selected_parent_path, approval, ctx.language) {
-        return Ok(card);
-    }
-    // A search after a read is the user's to send (SC-51).
-    let row_ids = [row.id.as_str()];
-    if let Some(card) = web_search_confirmation_card(call, step, ctx.has_read, &row_ids, approval) {
-        return Ok(card);
-    }
-    let had_read = ctx.has_read;
-    if tool_reads(&call.name, &call.arguments) {
-        ctx.has_read = true;
-    }
-    match Tool::named(&call.name) {
-        Some(Tool::Task) => {
-            Ok(run_task_tool(state, uid, call, step, selected_parent_path, models, approval, tx, ctx.language, turn, had_read)
-                .await?)
-        }
-        Some(Tool::TodoWrite) => Ok(todo_write_impl(ctx, call, step, tx).await?),
-        // A transcription can take minutes; the running card says what it
-        // is waiting for (chat-media-input-2026-09-25.md 1-D).
-        Some(Tool::MediaTranscript) => {
-            let progress = Progress::Tool {
-                tx: tx.clone(),
-                call_id: call.id.clone(),
-            };
-            Ok(media_transcript_impl(state, uid, call, step, progress).await?)
-        }
-        Some(Tool::VideoFrames) => {
-            let progress = Progress::Tool {
-                tx: tx.clone(),
-                call_id: call.id.clone(),
-            };
-            Ok(video_frames_impl(state, uid, call, step, models, turn, ctx.language, progress).await?)
-        }
-        _ => {
-            dispatch_tool(
-                state,
-                uid,
-                call,
-                step,
-                selected_parent_path,
-                models,
-                turn,
-                ctx.language,
-            )
-            .await
-        }
-    }
 }
 
 #[cfg(test)]

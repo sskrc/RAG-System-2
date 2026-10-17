@@ -201,6 +201,14 @@ impl Tool {
         self.spec().class
     }
 
+    /// The tools the conversation runs in its own loop (`AgentLoop`): the
+    /// delegation and the checklist are the turn's own, and the media tools
+    /// tell their progress on the card. A task's child runs the media tools
+    /// through `dispatch_tool`, without the progress.
+    pub(super) fn runs_in_the_conversation(self) -> bool {
+        matches!(self, Tool::Task | Tool::TodoWrite | Tool::MediaTranscript | Tool::VideoFrames)
+    }
+
     pub(super) fn spec(self) -> ToolSpec {
         use self::Sources::{AnswerOnly, Dropped, Kept};
         use ToolClass::*;

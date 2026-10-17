@@ -264,15 +264,8 @@ pub(super) fn reads_storage(name: &str, arguments: &Value) -> bool {
     }
 }
 
-/// For a row whose reads wait for a click (`LlmModel::confirm_reads`,
-/// security-review-fixes-2026-10-06.md SR-25), the card that stands in for a
-/// read tool's call, unless the policy runs it now (full access, or "always
-/// allow" for that tool). `None`: dispatch the call as usual.
-///
-/// The model's row sees everything a read returns. When that row sits on
-/// another node, a node taken over could answer every turn with reads and
-/// carry off whatever the user can see; the card makes each read the user's
-/// decision.
+/// `read_confirmation_card_seen_by` for a row that sees its result alone.
+#[cfg(test)]
 pub(super) fn read_confirmation_card(
     row: &crate::common::config::LlmModel,
     confirm: bool,
@@ -294,7 +287,17 @@ pub(super) fn read_confirmation_card(
     )
 }
 
-/// `read_confirmation_card` for a result that more than one row sees. `row`
+/// For a row whose reads wait for a click (`LlmModel::confirm_reads`,
+/// security-review-fixes-2026-10-06.md SR-25), the card that stands in for a
+/// read tool's call, unless the policy runs it now (full access, or "always
+/// allow" for that tool). `None`: dispatch the call as usual.
+///
+/// The model's row sees everything a read returns. When that row sits on
+/// another node, a node taken over could answer every turn with reads and
+/// carry off whatever the user can see; the card makes each read the user's
+/// decision.
+///
+/// `seen_by` are the rows that see the result (a child's and its parent's). `row`
 /// is the one the approved result is handed to, the conversation's: the
 /// card names it, and the follow-up goes to it. A child's read is a card on
 /// the parent's turn, so a child on this machine under a parent on another
@@ -722,18 +725,24 @@ mod read_confirmation_tests {
         assert!(card_for(parent, &["parent", "child"], &old).is_some());
     }
 
-    /// The parent loop's dispatcher hands back the card instead of reading,
-    /// and the approved card reads and passes the result on.
+    /// The conversation's step (`AgentLoop::route`) on `state`'s row "row".
+    async fn conversation_route(state: &ChatContext, call: &ToolCall, policy: &ApprovalPolicy) -> ToolResult {
+        let models = TurnModels::resolve(state, Some("row")).unwrap();
+        let tool_defs = build_tool_definitions(state, Some(&models)).await;
+        let (tx, _rx) = mpsc::channel(16);
+        let ctx = ChatSessionState { confirm_reads: models.row().confirm_reads, ..Default::default() };
+        let mut agent = AgentLoop::new(state, 1000, &models, policy, None, "/", &tool_defs, &[], &tx, AgentRole::Conversation, 0, Vec::new(), ctx);
+        agent.route(call, 1, "signature").await.unwrap()
+    }
+
+    /// The conversation's step hands back the card instead of reading, and
+    /// the approved card reads and passes the result on.
     #[tokio::test]
     async fn the_parent_loop_reads_only_after_the_click() {
         let state = state_with_row("http://100.119.12.1:11434", None);
-        let (tx, _rx) = mpsc::channel(16);
-        let mut ctx = ChatSessionState::default();
         let ask = ApprovalPolicy::default();
         let list = call("list_files", json!({"target": "/"}));
-        let result = dispatch_parent_tool(&state, 1000, &list, 1, "/", &TurnModels::resolve(&state, Some("row")).unwrap(), &ask, &tx, &mut ctx, None)
-            .await
-            .unwrap();
+        let result = conversation_route(&state, &list, &ask).await;
         let pending = result.pending_operation.clone().expect("a card, not a listing");
         assert!(!result.content.contains("list_files 結果"), "{}", result.content);
         let (_, still_pending) = settle_pending_result(&state, 1000, &ask, result).await;
@@ -745,9 +754,7 @@ mod read_confirmation_tests {
 
         // A row on this machine reads at once.
         let local = state_with_row("http://127.0.0.1:11434", None);
-        let result = dispatch_parent_tool(&local, 1000, &list, 1, "/", &TurnModels::resolve(&local, Some("row")).unwrap(), &ask, &tx, &mut ctx, None)
-            .await
-            .unwrap();
+        let result = conversation_route(&local, &list, &ask).await;
         assert!(result.pending_operation.is_none());
     }
 }

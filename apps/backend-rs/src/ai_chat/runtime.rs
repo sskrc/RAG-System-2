@@ -105,7 +105,7 @@ pub(super) async fn run_chat_request(
         }
     }
     messages.push(json!({"role": "user", "content": effective_prompt}));
-    let mut ctx = ChatSessionState {
+    let ctx = ChatSessionState {
         mode: if tools_enabled {
             "native_tools".to_string()
         } else {
@@ -131,17 +131,7 @@ pub(super) async fn run_chat_request(
             mark_conversation_read(&state, &turn.session_id);
         }
     }
-    let mut final_reply = String::new();
-    let mut final_thinking = String::new();
-    let mut loop_messages = messages.clone();
-    let mut last_tool_turn_had_retryable_error = false;
-    let mut last_tool_turn_had_result = false;
-    let mut retryable_error_reprompt_count = 0usize;
-    let mut generic_completion_reprompt_count = 0usize;
-    let mut unfinished_work_reprompted = false;
     let max_agent_steps = agent_max_steps();
-    let mut step = 1usize;
-
     log_chat_trace(
         &state.chat.trace,
         "chat_request",
@@ -163,370 +153,90 @@ pub(super) async fn run_chat_request(
     )
     .await;
 
+    // The steps (`AgentLoop`, the same as a task's child's).
+    let offered_schema = if tools_enabled { tool_schema.clone() } else { Vec::new() };
+    let mut agent = AgentLoop::new(
+        &state,
+        uid,
+        &models,
+        &approval,
+        turn.as_ref(),
+        &selected_parent_path,
+        &tool_defs,
+        &offered_schema,
+        &tx,
+        AgentRole::Conversation,
+        max_agent_steps,
+        messages,
+        ctx,
+    );
+    let mut final_reply = String::new();
     let mut stopped = false;
+    let mut step = 1usize;
     while max_agent_steps == 0 || step <= max_agent_steps {
-        if turn_stopped() {
-            stopped = true;
-            break;
-        }
-        log_chat_trace(
-            &state.chat.trace,
-            "llm_input",
-            || json!({
-                "step": step,
-                "mode": ctx.mode,
-                "message_count": loop_messages.len(),
-                "messages": loop_messages.clone(),
-                "tools_count": if tools_enabled { tool_schema.len() } else { 0 },
-                "tool_names": if tools_enabled {
-                    tool_defs.iter().map(|tool| tool.name.clone()).collect::<Vec<_>>()
-                } else {
-                    Vec::<String>::new()
-                },
-            }),
-        )
-        .await;
-        let reply = match chat_once(
-            &state,
-            models.client(),
-            loop_messages.clone(),
-            if tools_enabled {
-                Some(tool_schema.clone())
-            } else {
-                None
-            },
-            true,
-            Some(&tx),
-            Some(step),
-        )
-        .await
-        {
-            Ok(reply) => reply,
-            Err(error) => {
-                // What streamed before the failure is not kept: the row
-                // holds the error alone.
-                take_back_draft(&tx, &mut ctx, step, "", None).await;
-                let message = format!("(エラー: {})", shown_error(&error));
-                let _ = tx
-                    .send(json_event(
-                        "token",
-                        [("content", Value::String(message.clone()))],
-                    ))
-                    .await;
-                let _ = tx.send(json!({"type":"done"})).await;
-                if let Some(turn) = turn.as_ref() {
-                    finish_turn(
-                        &state,
-                        turn,
-                        &ctx,
-                        &message,
-                        &final_thinking,
-                        MessageStatus::Error,
-                    );
-                }
-                return;
-            }
-        };
-
-        // The gauge in the composer: the latest step's prompt is the whole
-        // window as it stands, so this replaces the last value instead of
-        // adding to it (chat-context-gauge-2026-09-22.md).
-        if let Some(usage) = reply.usage {
-            ctx.context_usage = Some(usage);
-            let mut fields = vec![("step".to_string(), Value::Number(step.into()))];
-            if let Some(object) = usage.to_json().as_object() {
-                fields.extend(object.iter().map(|(key, value)| (key.clone(), value.clone())));
-            }
-            let _ = tx.send(json_event("context", fields)).await;
-        }
-
-        log_chat_trace(
-            &state.chat.trace,
-            "llm_output",
-            || json!({
-                "step": step,
-                "mode": ctx.mode,
-                "content": reply.content.clone(),
-                "thinking": reply.thinking.clone(),
-                "tool_calls": reply.tool_calls.iter().map(|call| json!({
-                    "id": call.id,
-                    "name": call.name,
-                    "arguments": call.arguments,
-                })).collect::<Vec<_>>(),
-            }),
-        )
-        .await;
-        if !reply.thinking.trim().is_empty() {
-            final_thinking.push_str(&reply.thinking);
-        }
-        let reply_content = reply.content.clone();
-        ctx.transcript.push(json!({
-            "step": step,
-            "llm_raw_response_chunk_count": reply.raw_chunk_count,
-            "parsed": {
-                "content": reply.content,
-                "thinking": reply.thinking,
-                "tool_calls": reply.tool_calls.iter().map(|call| json!({
-                    "id": call.id,
-                    "name": call.name,
-                    "arguments": call.arguments,
-                })).collect::<Vec<_>>(),
-            }
-        }));
-        loop_messages.push(assistant_message_from_reply(&reply));
-
-        // Stopped while the model was writing: the reply stops where the
-        // stream did, and what the screen shows is the answer (PA-194).
-        if turn_stopped() {
-            final_reply = reply_content.clone();
-            stopped = true;
-            break;
-        }
-
-        if !reply.tool_calls.is_empty() && !reply_content.is_empty() {
-            take_back_draft(&tx, &mut ctx, step, &reply_content, None).await;
-        }
-
-        if reply.tool_calls.is_empty() {
-            if last_tool_turn_had_retryable_error && retryable_error_reprompt_count < 2 {
-                retryable_error_reprompt_count += 1;
-                if !reply_content.is_empty() {
-                    take_back_draft(&tx, &mut ctx, step, &reply_content, Some("retryable_error"))
-                        .await;
-                }
-                final_reply.clear();
-                loop_messages.push(retryable_tool_error_reprompt(&ctx));
-                last_tool_turn_had_retryable_error = false;
-                last_tool_turn_had_result = false;
-                step += 1;
-                continue;
-            }
-            // Not while work is visibly unfinished, once per turn, and not
-            // on the last step, where the answer would be lost to the
-            // step-limit notice (ai-chat-write-file-args-2026-09-27.md).
-            if !unfinished_work_reprompted
-                && (max_agent_steps == 0 || step < max_agent_steps)
-            {
-                if let Some(reprompt) =
-                    unfinished_work_reprompt(&ctx.file_operations, &ctx.todos, ctx.language)
-                {
-                    unfinished_work_reprompted = true;
-                    if !reply_content.is_empty() {
-                        take_back_draft(&tx, &mut ctx, step, &reply_content, Some("unfinished_work"))
-                            .await;
-                    }
-                    final_reply.clear();
-                    loop_messages.push(reprompt);
-                    last_tool_turn_had_result = false;
-                    step += 1;
-                    continue;
-                }
-            }
-            if last_tool_turn_had_result
-                && generic_completion_reprompt_count < 2
-                && is_generic_help_reply(&reply_content)
-            {
-                generic_completion_reprompt_count += 1;
-                take_back_draft(&tx, &mut ctx, step, &reply_content, Some("generic_reply")).await;
-                final_reply.clear();
-                loop_messages.push(generic_tool_result_reprompt(ctx.language));
-                last_tool_turn_had_result = false;
-                step += 1;
-                continue;
-            }
+        match agent.step(step).await {
+            StepEnd::Next => step += 1,
             // Already on screen: its `draft_token`s are the answer.
-            final_reply = reply_content.clone();
-            break;
-        }
-
-        last_tool_turn_had_retryable_error = false;
-        last_tool_turn_had_result = false;
-        for call in reply.tool_calls {
-            if turn_stopped() {
+            StepEnd::Answer(answer) => {
+                final_reply = answer;
+                break;
+            }
+            StepEnd::Stopped(written) => {
+                if let Some(written) = written {
+                    final_reply = written;
+                }
                 stopped = true;
                 break;
             }
-            let signature = call_signature(&call.name, &call.arguments);
-            let start_event = json_event(
-                "tool_start",
-                [
-                    ("tool", Value::String(call.name.clone())),
-                    ("label", Value::String(call.name.clone())),
-                    (
-                        "detail",
-                        Value::String(tool_call_detail(&call.name, &call.arguments)),
-                    ),
-                    ("call_id", Value::String(call.id.clone())),
-                    ("step", Value::Number(step.into())),
-                ],
-            );
-            let _ = tx.send(start_event.clone()).await;
-            ctx.tool_trace.push(start_event);
-            let started = Instant::now();
-            let outcome = if let Some(refusal) = ctx.repeat_guard.refusal(&call.name, &signature) {
-                Err(refusal)
-            } else if let Err(refusal) = offered_tool(&tool_defs, &call.name) {
-                Err(refusal)
-            } else {
-                let dispatched = dispatch_parent_tool(
-                    &state,
-                    uid,
-                    &call,
-                    step,
-                    &selected_parent_path,
-                    &models,
-                    &approval,
-                    &tx,
-                    &mut ctx,
-                    turn.as_ref(),
-                );
-                // A running tool is dropped when the user stops the turn: its
-                // child processes are killed on drop and its scratch files
-                // removed (PA-194).
-                tokio::select! {
-                    outcome = dispatched => outcome,
-                    _ = until_turn_stopped() => {
-                        stopped = true;
-                        Err(ToolError::final_error(STOPPED_TOOL_ERROR))
-                    }
+            StepEnd::Failed(error) => {
+                // What streamed before the failure is not kept: the row
+                // holds the error alone.
+                take_back_draft(&tx, &mut agent.ctx, step, "", None).await;
+                let message = format!("(エラー: {})", shown_error(&error));
+                let _ = tx.send(json_event("token", [("content", Value::String(message.clone()))])).await;
+                let _ = tx.send(json!({"type":"done"})).await;
+                if let Some(turn) = turn.as_ref() {
+                    finish_turn(&state, turn, &agent.ctx, &message, &agent.thinking, MessageStatus::Error);
                 }
-            };
-            match outcome {
-                Ok(result) => {
-                    // Full access / "always allow" run the operation now instead
-                    // of ending the turn (chat-agent-upgrade-2026-09-20.md).
-                    let (mut result, still_pending) =
-                        settle_pending_result(&state, uid, &approval, result).await;
-                    result.duration_ms = Some(started.elapsed().as_millis());
-                    result.mode = Some(ctx.mode.clone());
-                    let tool_returned_error = result.error.is_some();
-                    if tool_returned_error {
-                        ctx.note_failed_call(&call, signature.clone(), &result);
-                        last_tool_turn_had_retryable_error =
-                            result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
-                    } else {
-                        ctx.file_operations.record(&call.name, &call.arguments, None);
-                        if result.auto_approved.is_some() {
-                            // An operation ran: storage is not what the
-                            // earlier failures saw.
-                            ctx.repeat_guard.forget();
-                        }
-                    }
-                    if let Some(pending) = still_pending {
-                        // 承認時はサーバー側に登録した内容だけを実行する
-                        register_pending_operation(
-                            &state,
-                            &pending,
-                            uid,
-                            turn.as_ref().map(|turn| turn.session_id.as_str()),
-                        );
-                        ctx.pending_operations.push(pending.clone());
-                        result.pending_operation = Some(pending.clone());
-                        let event = result.clone().into_event();
-                        ctx.tool_trace.push(event.clone());
-                        let _ = tx.send(event).await;
-                        ctx.final_answer = final_reply.clone();
-                        ctx.final_context = result.content.clone();
-                        ctx.raw_outputs = json!({
-                            "architecture": "rust_tool_loop",
-                            "tool_mode": ctx.mode,
-                            "mcp": mcp_host_status(&state.chat.mcp, false).await,
-                            "transcript": ctx.transcript,
-                            "final_answer": final_reply,
-                            "workflow_state": {
-                                "pending_operations": ctx.pending_operations,
-                            },
-                            "available_tools": tool_schema,
-                        });
-                        name_first_turn(
-                            &state,
-                            uid,
-                            turn.as_ref(),
-                            models.client(),
-                            &request.text,
-                            &final_reply,
-                            &tx,
-                        )
-                        .await;
-                        send_metadata_and_done(&tx, &ctx).await;
-                        // The turn is over even though the answer is not:
-                        // the conversation holds the card the user has to
-                        // click, and the continuation appends to this row.
-                        if let Some(turn) = turn.as_ref() {
-                            finish_turn(
-                                &state,
-                                turn,
-                                &ctx,
-                                &final_reply,
-                                &final_thinking,
-                                MessageStatus::Complete,
-                            );
-                        }
-                        return;
-                    }
-
-                    if !tool_returned_error
-                        && should_merge_sources(&call.name)
-                        && !result.sources.is_empty()
-                    {
-                        merge_unique_items(&mut ctx.sources, &result.sources);
-                    }
-                    if !tool_returned_error
-                        && call.name == "present_files"
-                        && !result.presented_files().is_empty()
-                    {
-                        merge_unique_items(&mut ctx.presented_files, result.presented_files());
-                    }
-                    let event = event_result_for_user(&call.name, result.clone()).into_event();
-                    ctx.tool_trace.push(event.clone());
-                    let _ = tx.send(event).await;
-                    let tool_message = tool_result_message(&result, &ctx);
-                    last_tool_turn_had_result = true;
-                    log_chat_trace(
-                        &state.chat.trace,
-                        "tool_result_to_ai",
-                        || json!({
-                            "step": step,
-                            "tool": call.name,
-                            "call_id": call.id,
-                            "tool_message": tool_message.clone(),
-                        }),
-                    )
-                    .await;
-                    loop_messages.push(tool_message);
+                return;
+            }
+            StepEnd::Pending { mut result, pending } => {
+                let ctx = &mut agent.ctx;
+                // 承認時はサーバー側に登録した内容だけを実行する
+                register_pending_operation(&state, &pending, uid, turn.as_ref().map(|turn| turn.session_id.as_str()));
+                ctx.pending_operations.push(pending.clone());
+                result.pending_operation = Some(pending);
+                let event = result.clone().into_event();
+                ctx.tool_trace.push(event.clone());
+                let _ = tx.send(event).await;
+                ctx.final_answer = final_reply.clone();
+                ctx.final_context = result.content.clone();
+                ctx.raw_outputs = json!({
+                    "architecture": "rust_tool_loop",
+                    "tool_mode": ctx.mode,
+                    "mcp": mcp_host_status(&state.chat.mcp, false).await,
+                    "transcript": ctx.transcript,
+                    "final_answer": final_reply,
+                    "workflow_state": {
+                        "pending_operations": ctx.pending_operations,
+                    },
+                    "available_tools": tool_schema,
+                });
+                name_first_turn(&state, uid, turn.as_ref(), models.client(), &request.text, &final_reply, &tx).await;
+                send_metadata_and_done(&tx, &agent.ctx).await;
+                // The turn is over even though the answer is not: the
+                // conversation holds the card the user has to click, and
+                // the continuation appends to this row.
+                if let Some(turn) = turn.as_ref() {
+                    finish_turn(&state, turn, &agent.ctx, &final_reply, &agent.thinking, MessageStatus::Complete);
                 }
-                Err(error) => {
-                    let mut result = ToolResult::err(&call.name, &call.id, step, error);
-                    result.duration_ms = Some(started.elapsed().as_millis());
-                    result.mode = Some(ctx.mode.clone());
-                    ctx.note_failed_call(&call, signature, &result);
-                    last_tool_turn_had_retryable_error =
-                        result.retryable.unwrap_or(true) || last_tool_turn_had_retryable_error;
-                    let event = result.clone().into_event();
-                    ctx.tool_trace.push(event.clone());
-                    let _ = tx.send(event).await;
-                    let tool_message = tool_result_message(&result, &ctx);
-                    last_tool_turn_had_result = true;
-                    log_chat_trace(
-                        &state.chat.trace,
-                        "tool_result_to_ai",
-                        || json!({
-                            "step": step,
-                            "tool": call.name,
-                            "call_id": call.id,
-                            "tool_message": tool_message.clone(),
-                        }),
-                    )
-                    .await;
-                    loop_messages.push(tool_message);
-                }
+                return;
             }
         }
-        if stopped {
-            break;
-        }
-        step += 1;
     }
+    let final_thinking = std::mem::take(&mut agent.thinking);
+    let mut ctx = std::mem::take(&mut agent.ctx);
+    drop(agent);
 
     if !stopped && max_agent_steps > 0 && step > max_agent_steps && final_reply.trim().is_empty() {
         final_reply = "最大ステップ数に到達しました。現在の Tool 実行結果から判断できる範囲で処理を停止しました。".to_string();
@@ -582,14 +292,14 @@ pub(super) async fn run_chat_request(
 }
 
 /// What a tool that was running when the user stopped the turn reports.
-const STOPPED_TOOL_ERROR: &str = "stopped by the user";
+pub(super) const STOPPED_TOOL_ERROR: &str = "stopped by the user";
 
 /// Step `step`'s `draft_token`s were not the answer after all: the client
 /// takes them back out of the answer and files the text in the trace, where
 /// a reload finds it too (ai-chat-answer-streaming-2026-09-28.md).
 /// `discarded` names the reprompt that threw a finished-looking reply away.
 /// Blank text only takes the draft back.
-async fn take_back_draft(
+pub(super) async fn take_back_draft(
     tx: &mpsc::Sender<Value>,
     ctx: &mut ChatSessionState,
     step: usize,
@@ -912,7 +622,7 @@ pub(super) fn retryable_tool_error_reprompt(ctx: &ChatSessionState) -> Value {
 /// the rest of the prompt; only the language of the answer they ask for
 /// follows the turn. This one used to ask for the final answer "in
 /// Japanese" whatever the user's language (AR-35).
-fn generic_tool_result_reprompt(language: language::Language) -> Value {
+pub(super) fn generic_tool_result_reprompt(language: language::Language) -> Value {
     json!({
         "role": "user",
         "content": format!(
@@ -922,7 +632,7 @@ fn generic_tool_result_reprompt(language: language::Language) -> Value {
     })
 }
 
-fn is_generic_help_reply(content: &str) -> bool {
+pub(super) fn is_generic_help_reply(content: &str) -> bool {
     let text = normalize_whitespace(content).to_ascii_lowercase();
     if text.is_empty() {
         return false;
