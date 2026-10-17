@@ -97,7 +97,7 @@ pub(crate) async fn download_selection(
 ) -> Result<Response, AppError> {
     // Each is resolved with lookups of its own, and through a share for
     // anyone with the link.
-    if selection.uuids.len() > crate::api::files::ZIP_MAX_SELECTION {
+    if selection.uuids.len() > crate::services::zip::ZIP_MAX_SELECTION {
         return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP"));
     }
     let uuids: Vec<String> = selection
@@ -143,9 +143,10 @@ async fn collect(
     uid: u32,
 ) -> Result<Vec<(String, String)>, AppError> {
     let state = state.clone();
-    tokio::task::spawn_blocking(move || crate::api::files::collect_zip_entries(&state, &roots, uid))
+    tokio::task::spawn_blocking(move || crate::services::zip::collect_zip_entries(&state, &roots, uid))
         .await
         .map_err(|error| AppError::internal(error.to_string()))?
+        .map_err(AppError::from)
 }
 
 /// `entries` as a ZIP named `filename`, streamed. The archive is built by a
@@ -162,12 +163,39 @@ async fn zip_response(
     let Some(slot) = crate::common::heavy_read::enter_stream().await else {
         return Ok(AppError::from(crate::common::heavy_read::Busy).into_response());
     };
-    Ok(crate::api::files::stream_zip_response(
-        state,
+    Ok(stream_zip_response(
+        (*state.app).clone(),
         entries,
         crate::api::util::attachment_disposition(&filename),
         slot,
     ))
+}
+
+/// A ZIP of `files` (`(archive path, file uuid)`) as the response body,
+/// written by a thread of its own (`services::zip::write_zip`) for as long
+/// as the client reads it. `slot` goes into that thread and is given back
+/// when it ends, however the client behaves.
+pub(crate) fn stream_zip_response(
+    app: crate::services::context::AppContext,
+    files: Vec<(String, String)>,
+    content_disposition: String,
+    slot: crate::common::heavy_read::HeavyRead,
+) -> Response {
+    let (out, body_stream) = crate::common::heavy_read::outlet(
+        crate::services::zip::ZIP_STREAM_CHUNKS_IN_FLIGHT,
+        crate::common::heavy_read::stall_limit(),
+    );
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        crate::services::zip::write_zip(&app, files, out);
+    });
+    let mut response = Response::new(axum::body::Body::from_stream(body_stream));
+    let headers = response.headers_mut();
+    headers.insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("application/zip"));
+    if let Ok(value) = axum::http::HeaderValue::from_str(&content_disposition) {
+        headers.insert(axum::http::header::CONTENT_DISPOSITION, value);
+    }
+    response
 }
 
 #[cfg(test)]
@@ -181,7 +209,7 @@ mod tests {
         let refused = download_selection(
             Reader::Owner { uid: 1000 },
             State(state),
-            Json(DownloadSelection { uuids: vec!["u".to_string(); crate::api::files::ZIP_MAX_SELECTION + 1] }),
+            Json(DownloadSelection { uuids: vec!["u".to_string(); crate::services::zip::ZIP_MAX_SELECTION + 1] }),
         )
         .await
         .unwrap_err();

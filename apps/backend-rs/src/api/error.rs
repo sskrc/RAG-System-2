@@ -237,6 +237,16 @@ impl From<crate::ai_chat::UploadRefusal> for AppError {
     }
 }
 
+/// A selection not taken as one ZIP: too many files or bytes 413.
+impl From<crate::services::zip::ZipRefusal> for AppError {
+    fn from(refusal: crate::services::zip::ZipRefusal) -> Self {
+        match refusal {
+            crate::services::zip::ZipRefusal::TooMuch { .. } => Self::new(StatusCode::PAYLOAD_TOO_LARGE, refusal.to_string()),
+            crate::services::zip::ZipRefusal::Store(why) => Self::internal(why),
+        }
+    }
+}
+
 /// A body not taken: too long 413, the disk's floor or a share's allowance
 /// 507, a sender that stopped half way 400.
 impl From<crate::fsops::staging::ReceiveError> for AppError {

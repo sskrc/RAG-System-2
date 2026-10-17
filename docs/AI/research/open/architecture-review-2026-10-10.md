@@ -75,14 +75,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    - ファイル形式の表 (AR-82): 表の外に 8 系統ある
 
    共通部品はできたが、移行が途中で止まり、写しを見つける検査も無い。
-3. **API 層がサービス層を兼ねている (AR-5)。**
-   次のものが HTTP ハンドラのファイルに置かれ、ワーカー・AI チャット・VFS・common がそれを呼んでいる。
-   - サムネイルの生成
-   - ACL の判定
-   - 取り込み・所有者の決め方
-   - 設定の解決
-
-   `ApiState` (25 フィールド) が実質のサービスコンテナで、ワーカーの起動場所も `main.rs` と `start_api_server` の 2 か所に分かれている (AR-6)。
+3. **API 層がサービス層を兼ねていた (AR-5)。** 2026-10-17 に直した。層は下から common・stores・storage・fsops・services・search・workers・ai_chat・vfs・api・bootstrap で、`lib.rs` の試験 `layering` が逆向きの参照を止める。共有の部品は `services::context::AppContext` にまとめた (prs `architecture-review-layering-2026-10-17.md` から `architecture-review-api-files-2026-10-17.md` まで)。ワーカーの起動場所が `main.rs` と `start_api_server` の 2 か所に分かれていることは残る (AR-6)。
 4. **同じ仕組みの 2 本目が多い。** 次のものが、それぞれ別の規則で 2 本以上ある。
    - GPU と重い処理の順番待ち (AR-42、3 系統)
    - ステージ主導バッチ (AR-43、RAG と写真)
@@ -156,19 +149,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 ---
 
 ## 全体の構造
-
-### AR-5 API 層がサービス層を兼ねていて、ワーカー・AI チャット・VFS・common から呼ばれる (層の逆転)
-
-- 分類: 破綻 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - api が bootstrap の Google の OAuth のルーターを載せる (`api/mod.rs`)。
-- 何が起きているか: 権限・取り込み・派生物の生成・設定の解決が、HTTP ハンドラのモジュールに置かれている。`ApiState` (25 フィールド) が実質のサービスコンテナで、ワーカーの多くはこれを丸ごと受け取る。
-- 影響:
-  - `api/files.rs` のサムネイルの部分を直すと、ワーカーの出力が変わる。API 側の ACL の規則を変えると、AI チャットの振る舞いも変わる。
-  - ワーカーを単体で試験したり別のプロセスに分けたりするには、`ApiState` を丸ごと作る必要がある。
-  - 別のバイナリ (rag_index_worker・whisper_service) が common を使うと、api の型も一緒にリンクされる。
-  - 関数の写し (AR-119) の多くは、この依存を避けるために作られている。
-- 過去の決定: 2026-10-17 に、層の検査の試験 (`lib.rs` の `layering`) を置き、common・stores・vfs の逆向きの依存は無くした (prs `architecture-review-layering-2026-10-17.md`)。まだ上を参照するファイルは試験の `NOT_YET` に並ぶ。同じ日に、ワーカーは api を参照しなくなり (サムネイルの生成は common、写真の派生物・ACL の部品は services)、共有の部品は `services::context::AppContext` にまとめた (prs `architecture-review-app-context-2026-10-17.md`)。写真の検索と RAG の検索は `search/` の層にした (prs `architecture-review-search-layer-2026-10-17.md`)。チャットは api を参照しなくなった (ハンドラは api、セッションは `services::sessions`、prs `architecture-review-chat-layer-2026-10-17.md`)。`api/mod.rs:330-332,343-345`「ApiState が要るのでここで起動する」。ApiState をサービスコンテナとして使う前提の判断で、逆転そのものは解消していない。media-job-queue-2026-09-16.md で生成を要求のときからワーカーに移したとき、コードの置き場所は `api/files.rs` に残った。
 
 ### AR-6 起動の組み立てが `main.rs` と `start_api_server` の 2 か所に分かれ、ワーカーは監督されず、死んだ配線が残る
 
@@ -250,16 +230,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
     - アーカイブの一覧も、FileExplorer (`archive/list`) とオーバーレイ (`archive/contents`) が別々に読む。バックエンドには同じハンドラの別名が 3 つある (`api/mod.rs:466,470,474`)。
 - 影響: 値がいつ新しくなるかが、書き込んだ経路で決まる。読み取りの要求が書き込みを起こす。タグのキーを足すと 2 か所を直す必要があり、サイドバーと情報シートで違う値が出うる。
 - 過去の決定: media-job-queue-2026-09-16.md「派生物はパイプラインだけで作る」。rich metadata はその対象から外れたまま。負荷の面は SD-8。
-
-### AR-33 API のファイルの中で責務が混ざっている
-
-- 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `api/mod.rs` (本体 1,745 行): ルーター (417-1070)、認証のミドルウェア (1503-1744)、WebDAV の LDAP ログイン・キャッシュ・試行制限 (1182-1477)、ブランディング (1103-1180。`branding.rs` とは別)。OIDC は `auth.rs` にあり、認証が 2 ファイルに分かれている。
-  - `api/files.rs` (本体 3,780 行): ハンドラの間に、サムネイルの生成 (3D 用の仮の画像の線描きを含む)、アーカイブの形式の解析 (654-925、2963-3113)、ROM の判定、ZIP のストリーム、ディレクトリのサイズのキャッシュがある。
-  - `api/system.rs`: Collabora の cool.html の中継 (276-668) が `wopi.rs` と離れている。
-- 影響: ある関心事 (Collabora の連携、認証) を変えるとき、どのファイルを触るかが分からない。
-- 過去の決定: なし (既知: remaining.md 28 は巨大なコンポーネントをフロントについてだけ扱う)。
 
 ### AR-34 HTTP クライアントの作り方と内部トークンの付け方が、呼ぶ側ごとに違う
 

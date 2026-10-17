@@ -227,12 +227,12 @@ pub async fn enable(
     let result = {
         let username = username.clone();
         tokio::task::spawn_blocking(move || {
-            match super::webdav_login(&username, &req.password, &client) {
+            match super::webdav_login::webdav_login(&username, &req.password, &client) {
                 // The password has to be that of the signed-in user's own
                 // account, not of another that the name reached (SE-13).
                 Ok(login) if login == uid => {}
                 Ok(_) => return Err(SmbEnableFailure::InvalidCredentials),
-                Err(super::WebdavLoginFailure::Throttled { retry_after_secs }) => {
+                Err(super::webdav_login::WebdavLoginFailure::Throttled { retry_after_secs }) => {
                     return Err(SmbEnableFailure::Throttled(retry_after_secs));
                 }
                 Err(_) => return Err(SmbEnableFailure::InvalidCredentials),

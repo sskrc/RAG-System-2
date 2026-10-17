@@ -200,7 +200,7 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     // /dav request with the old password would not reach the directory; and
     // a login already asking the directory is no longer mirrored into Samba
     // behind the row removed next (SE-28).
-    crate::api::forget_webdav_logins_of(uid);
+    crate::api::webdav_login::forget_webdav_logins_of(uid);
     // Their SMB password goes too: Samba keeps its own copy of the NT hash,
     // which the end of a session does not reach (SD-41).
     crate::api::smb::forget_user(uid, state.directory.clone());
@@ -956,6 +956,25 @@ fn same_issuer(iss: Option<&str>, configured: Option<&str>) -> bool {
         }
         _ => false,
     }
+}
+
+/// `GET /api/fs/me`: who the signed-in user is.
+pub(crate) async fn get_user_info(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    State(state): axum::extract::State<Arc<ApiState>>,
+) -> impl IntoResponse {
+
+    let is_admin = state.is_admin_uid(uid);
+    let username = users::get_user_by_uid(uid)
+        .map(|u| u.name().to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("UID {}", uid));
+
+    axum::Json(serde_json::json!({
+        "uid": uid,
+        "username": username,
+        "is_admin": is_admin
+    }))
+    .into_response()
 }
 
 #[cfg(test)]

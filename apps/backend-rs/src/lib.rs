@@ -21,13 +21,6 @@ mod layering {
     const LAYERS: &[&str] =
         &["common", "stores", "storage", "fsops", "services", "search", "workers", "ai_chat", "vfs", "api", "bootstrap"];
 
-    /// The files that still name a layer above their own. Each stage of the
-    /// plan takes some out (architecture-review-2026-10-16.md, 段 H7・H8);
-    /// a file that no longer does fails here too, so the list only shrinks.
-    const NOT_YET: &[&str] = &[
-        "src/api/mod.rs",
-    ];
-
     fn rank(module: &str) -> Option<usize> {
         LAYERS.iter().position(|layer| *layer == module)
     }
@@ -36,7 +29,6 @@ mod layering {
     fn a_layer_names_only_the_layers_below_it() {
         let path = regex::Regex::new(r"\bcrate::([a-z_]+)").unwrap();
         let mut found = Vec::new();
-        let mut upward_files = std::collections::BTreeSet::new();
         for (rel, file) in rust_sources() {
             let Some(own) = rel.strip_prefix("src/").and_then(|rest| rest.split(['/', '.']).next()) else {
                 continue;
@@ -49,16 +41,26 @@ mod layering {
                 let code = line.split("//").next().unwrap_or_default();
                 for hit in path.captures_iter(code) {
                     if rank(&hit[1]).is_some_and(|target| target > own_rank) {
-                        upward_files.insert(rel.clone());
-                        if !NOT_YET.contains(&rel.as_str()) {
-                            found.push(format!("{rel}:{}: {} names {}", n + 1, own, line.trim()));
-                        }
+                        found.push(format!("{rel}:{}: {} names {}", n + 1, own, line.trim()));
                     }
                 }
             }
         }
         assert!(found.is_empty(), "a layer names one above it:\n{}", found.join("\n"));
-        let stale: Vec<_> = NOT_YET.iter().filter(|rel| !upward_files.contains(**rel)).collect();
-        assert!(stale.is_empty(), "these no longer name a layer above theirs; take them out of NOT_YET: {stale:?}");
+    }
+
+    /// Every module of the crate has its place in [`LAYERS`]: a new one is
+    /// placed on purpose, not left outside the check.
+    #[test]
+    fn every_module_is_in_a_layer() {
+        let lib = include_str!("lib.rs");
+        let modules: Vec<&str> = lib
+            .lines()
+            .filter_map(|line| line.strip_prefix("pub mod ")?.strip_suffix(';'))
+            .collect();
+        assert!(modules.len() >= LAYERS.len(), "{modules:?}");
+        for module in modules {
+            assert!(rank(module).is_some(), "the module {module} has no layer");
+        }
     }
 }

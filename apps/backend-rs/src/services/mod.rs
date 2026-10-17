@@ -14,3 +14,4 @@ pub mod photo_visibility;
 pub mod sessions;
 pub mod task_queue;
 pub mod upscale_jobs;
+pub mod zip;

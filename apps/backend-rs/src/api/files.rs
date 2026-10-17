@@ -14,36 +14,18 @@ use axum::{
 };
 use futures::stream::{self, StreamExt};
 use std::convert::Infallible;
-use std::io::Read;
-use std::io::Write;
 use std::sync::Arc;
 use tokio::fs::File;
 
+use crate::common::archive::{
+    archive_extract_max_bytes, extract_archive_entry, list_archive, ArchiveEntrySink, ARCHIVE_ENTRY_ENCRYPTED,
+    ARCHIVE_ENTRY_TOO_LARGE, ARCHIVE_LIST_MAX_READ, ARCHIVE_SKIP_TOO_LARGE, ARCHIVE_SOLID_SKIP_MAX_BYTES,
+    ARCHIVE_STREAM_CHUNKS_IN_FLIGHT,
+};
+use crate::common::rom::{detect_rom_from_zip_path, RomDetectionResponse};
 use crate::services::access::check_visible;
 use crate::common::inode::{Acl, FileKind, Inode};
 use serde::{Deserialize, Serialize};
-use zip::write::SimpleFileOptions;
-
-#[derive(serde::Serialize)]
-pub struct ArchiveEntry {
-    pub name: String,
-    pub size: u64,
-    pub is_dir: bool,
-    pub last_modified: Option<String>,
-    /// The entry's content needs a password. Only ZIP sets it: its name, size
-    /// and date are still listed from the central directory, but extracting
-    /// it is refused.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub encrypted: bool,
-}
-
-#[derive(serde::Serialize)]
-pub struct RomDetectionResponse {
-    pub is_mame_rom: bool,
-    pub system: Option<String>,
-    pub confidence: f32,
-    pub reason: String,
-}
 
 #[derive(Serialize)]
 pub struct LinkStatusResponse {
@@ -404,586 +386,6 @@ pub async fn get_link_status(
         inherited_published,
     })
     .into_response()
-}
-
-fn file_extension_lower(name: &str) -> Option<String> {
-    std::path::Path::new(name)
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| s.to_ascii_lowercase())
-}
-
-fn emulator_system_for_rom_ext(ext: &str) -> Option<&'static str> {
-    match ext {
-        "nes" => Some("fceumm"),
-        "sfc" | "smc" => Some("snes9x"),
-        "gb" | "gbc" => Some("gambatte"),
-        "gba" => Some("mgba"),
-        "z64" | "n64" => Some("mupen64plus_next"),
-        "gen" | "smd" => Some("genesis_plus_gx"),
-        "sms" | "gg" => Some("smsplus"),
-        "wsc" | "ws" => Some("mednafen_wswan"),
-        "ngp" | "ngpc" => Some("mednafen_ngp"),
-        "pbp" => Some("pcsx_rearmed"),
-        _ => None,
-    }
-}
-
-/// The most entries an archive listing returns, and the most name bytes in
-/// them; past either the listing stops and says so (`X-Archive-Truncated`).
-const ARCHIVE_LIST_MAX_ENTRIES: usize = 10_000;
-const ARCHIVE_LIST_MAX_NAME_BYTES: usize = 8 * 1024 * 1024;
-/// The longest name listed; a longer one is cut (a tar's GNU long name can be
-/// as long as the archive).
-const ARCHIVE_LIST_MAX_NAME: usize = 4096;
-/// The most a listing reads through a tar after decompression. A tar lists
-/// only by reading past every entry, and compression lets a small file stand
-/// for far more: the whole stream was decompressed for one listing, with no
-/// end even after the request went away (security-review-2026-10-06.md SR-28).
-const ARCHIVE_LIST_MAX_READ: u64 = 256 * 1024 * 1024;
-
-/// The entries of an archive, and whether a limit cut the list short.
-#[derive(Default)]
-struct ArchiveListing {
-    entries: Vec<ArchiveEntry>,
-    name_bytes: usize,
-    truncated: bool,
-    /// Set when the request went away: the listing stops (SD-1).
-    cancel: crate::common::heavy_read::Cancel,
-}
-
-impl ArchiveListing {
-    /// Add an entry named `name` (raw bytes, cut at [`ARCHIVE_LIST_MAX_NAME`]);
-    /// `false` once the listing is full, which marks it truncated.
-    fn push(&mut self, name: &[u8], size: u64, is_dir: bool, last_modified: Option<String>, encrypted: bool) -> bool {
-        let name = &name[..name.len().min(ARCHIVE_LIST_MAX_NAME)];
-        if self.cancel.is_cancelled()
-            || self.entries.len() >= ARCHIVE_LIST_MAX_ENTRIES
-            || self.name_bytes + name.len() > ARCHIVE_LIST_MAX_NAME_BYTES
-        {
-            self.truncated = true;
-            return false;
-        }
-        self.name_bytes += name.len();
-        self.entries.push(ArchiveEntry {
-            name: String::from_utf8_lossy(name).into_owned(),
-            size,
-            is_dir,
-            last_modified,
-            encrypted,
-        });
-        true
-    }
-}
-
-/// Reads at most `left` bytes of `inner`, then reports the end, setting `cut`
-/// if there was more. Seeks pass through uncounted: a seek skips the bytes it
-/// would otherwise read. Once `cancel` is set (the request is gone) a read
-/// fails, so the decompression under it stops instead of running to the limit
-/// for nobody (SD-1).
-struct CappedReader<'a, R> {
-    inner: R,
-    left: u64,
-    cut: &'a std::cell::Cell<bool>,
-    cancel: crate::common::heavy_read::Cancel,
-}
-
-impl<'a, R> CappedReader<'a, R> {
-    fn new(inner: R, left: u64, cut: &'a std::cell::Cell<bool>, cancel: &crate::common::heavy_read::Cancel) -> Self {
-        Self { inner, left, cut, cancel: cancel.clone() }
-    }
-}
-
-impl<R: std::io::Read> std::io::Read for CappedReader<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.cancel.is_cancelled() {
-            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "the request went away"));
-        }
-        if self.left == 0 {
-            let mut probe = [0u8; 1];
-            if self.inner.read(&mut probe)? > 0 {
-                self.cut.set(true);
-            }
-            return Ok(0);
-        }
-        let room = buf.len().min(usize::try_from(self.left).unwrap_or(usize::MAX));
-        let read = self.inner.read(&mut buf[..room])?;
-        self.left -= read as u64;
-        Ok(read)
-    }
-}
-
-impl<R: std::io::Seek> std::io::Seek for CappedReader<'_, R> {
-    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
-        self.inner.seek(pos)
-    }
-}
-
-/// Lists a ZIP from its central directory without decrypting anything:
-/// `by_index` refuses an encrypted entry, which used to fail the whole listing.
-/// `by_index_raw` reads the same name, size and date.
-fn list_zip_entries<R: std::io::Read + std::io::Seek>(
-    reader: R,
-    listing: &mut ArchiveListing,
-) -> Result<(), String> {
-    let mut archive = crate::common::zip_open::open(reader)?;
-    for i in 0..archive.len() {
-        let file = archive.by_index_raw(i).map_err(|e| e.to_string())?;
-        let last_modified = file.last_modified().map(|d| d.to_string());
-        if !listing.push(file.name().as_bytes(), file.size(), file.is_dir(), last_modified, file.encrypted()) {
-            break;
-        }
-    }
-    Ok(())
-}
-
-/// The entries of a tar, until the end, a listing limit, or the read limit
-/// (`cut`, set by the [`CappedReader`] under `entries`).
-fn list_tar_entries<R: std::io::Read>(
-    entries: tar::Entries<'_, R>,
-    cut: &std::cell::Cell<bool>,
-    listing: &mut ArchiveListing,
-) -> Result<(), String> {
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            // The read limit ends the stream mid-entry.
-            Err(_) if cut.get() => break,
-            Err(e) => return Err(e.to_string()),
-        };
-        let header = entry.header();
-        let last_modified = header.mtime().ok().map(|t| t.to_string());
-        let is_dir = header.entry_type().is_dir();
-        if !listing.push(&entry.path_bytes(), entry.size(), is_dir, last_modified, false) {
-            break;
-        }
-    }
-    if cut.get() {
-        listing.truncated = true;
-    }
-    Ok(())
-}
-
-/// The listing of the archive at `path`, by the format its `filename`
-/// (lowercased) names, reading at most `max_read` bytes through a tar, and
-/// stopping early once `cancel` is set.
-fn list_archive(
-    path: &std::path::Path,
-    filename: &str,
-    max_read: u64,
-    cancel: &crate::common::heavy_read::Cancel,
-) -> Result<ArchiveListing, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut listing = ArchiveListing { cancel: cancel.clone(), ..ArchiveListing::default() };
-    let cut = std::cell::Cell::new(false);
-
-    if is_zip_container(filename) {
-        list_zip_entries(file, &mut listing)?;
-    } else if filename.ends_with(".tar.gz") || filename.ends_with(".tgz") {
-        let mut archive = tar::Archive::new(CappedReader::new(flate2::read::GzDecoder::new(file), max_read, &cut, cancel));
-        list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
-    } else if filename.ends_with(".tar") {
-        // Seeks past each entry's data instead of reading it.
-        let mut archive = tar::Archive::new(CappedReader::new(file, max_read, &cut, cancel));
-        list_tar_entries(archive.entries_with_seek().map_err(|e| e.to_string())?, &cut, &mut listing)?;
-    } else if filename.ends_with(".lzh") || filename.ends_with(".lha") {
-        let mut reader = std::io::BufReader::new(file);
-        // delharc::LhaError is generic, use std::io::Error as the generic argument
-        while let Some(header) = delharc::LhaHeader::read(&mut reader)
-            .map_err(|e: delharc::LhaError<std::io::Error>| e.to_string())?
-        {
-            let name = header.parse_pathname_to_str();
-            let last_modified = Some(header.last_modified.to_string());
-            if !listing.push(name.as_bytes(), header.original_size, header.is_directory(), last_modified, false) {
-                break;
-            }
-        }
-    } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
-        // unrar::Archive::new expects a reference
-        let archive = unrar::Archive::new(path)
-            .open_for_listing()
-            .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-        for entry in archive {
-            let entry = entry.map_err(|e: unrar::error::UnrarError| e.to_string())?;
-            let name = entry.filename.to_string_lossy();
-            if !listing.push(name.as_bytes(), entry.unpacked_size, entry.is_directory(), None, false) {
-                break;
-            }
-        }
-    } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-        // The header is read (never decoded past its limits) by one function
-        // for every 7z (SD-2).
-        let mut file = file;
-        let archive = crate::common::sevenz_open::read(&mut file)?;
-        for entry in &archive.files {
-            if !listing.push(entry.name().as_bytes(), entry.size(), entry.is_directory(), None, false) {
-                break;
-            }
-        }
-    } else if filename.ends_with(".tar.bz2")
-        || filename.ends_with(".tbz2")
-        || filename.ends_with(".bz2")
-    {
-        let mut archive = tar::Archive::new(CappedReader::new(bzip2::read::BzDecoder::new(file), max_read, &cut, cancel));
-        list_tar_entries(archive.entries().map_err(|e| e.to_string())?, &cut, &mut listing)?;
-    } else if filename.ends_with(".cab") {
-        let cabinet = cab::Cabinet::new(file).map_err(|e| e.to_string())?;
-        'folders: for folder in cabinet.folder_entries() {
-            for file in folder.file_entries() {
-                if !listing.push(file.name().as_bytes(), file.uncompressed_size() as u64, false, None, false) {
-                    break 'folders;
-                }
-            }
-        }
-    } else {
-        return Err("Unsupported archive format".to_string());
-    }
-    Ok(listing)
-}
-
-fn detect_rom_from_zip_path(path: &std::path::Path) -> Result<RomDetectionResponse, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut archive = crate::common::zip_open::open(file)?;
-
-    let mut file_count: u64 = 0;
-    let mut standard_rom_candidates: Vec<(String, &'static str, u64)> = Vec::new();
-
-    for i in 0..archive.len() {
-        // Raw: an encrypted entry must not fail the detection.
-        let entry = archive.by_index_raw(i).map_err(|e| e.to_string())?;
-        if entry.is_dir() {
-            continue;
-        }
-
-        let name = entry.name().to_string();
-        let size = entry.size();
-
-        file_count += 1;
-        // The emulator unpacks the ZIP itself and has no password to give it.
-        if entry.encrypted() {
-            continue;
-        }
-        if let Some(ext) = file_extension_lower(&name) {
-            if let Some(system) = emulator_system_for_rom_ext(&ext) {
-                standard_rom_candidates.push((name.clone(), system, size));
-            }
-        }
-    }
-
-    if file_count == 0 {
-        return Ok(RomDetectionResponse {
-            is_mame_rom: false,
-            system: None,
-            confidence: 0.0,
-            reason: "ZIP is empty".to_string(),
-        });
-    }
-
-    if standard_rom_candidates.len() == 1 {
-        let (name, system, size) = &standard_rom_candidates[0];
-        return Ok(RomDetectionResponse {
-            is_mame_rom: false,
-            system: Some((*system).to_string()),
-            confidence: if file_count <= 3 { 0.95 } else { 0.80 },
-            reason: format!(
-                "standard ROM inside ZIP: entry={}, files={}, size={}",
-                name, file_count, size
-            ),
-        });
-    }
-
-    if standard_rom_candidates.len() > 1 {
-        return Ok(RomDetectionResponse {
-            is_mame_rom: false,
-            system: None,
-            confidence: 0.0,
-            reason: format!(
-                "ZIP contains multiple ROM candidates; unable to choose one: count={}",
-                standard_rom_candidates.len()
-            ),
-        });
-    }
-
-    Ok(RomDetectionResponse {
-        is_mame_rom: false,
-        system: None,
-        confidence: 0.0,
-        reason: format!(
-            "ZIP contains no single explicit ROM candidate: files={}",
-            file_count
-        ),
-    })
-}
-
-#[cfg(test)]
-mod rom_detection_tests {
-    use super::*;
-
-    fn write_zip(entries: &[(&str, &[u8])]) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "rag-rom-detect-{}-{}.zip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let file = std::fs::File::create(&path).unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        for (name, bytes) in entries {
-            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
-            zip.write_all(bytes).unwrap();
-        }
-        zip.finish().unwrap();
-        path
-    }
-
-    #[test]
-    fn does_not_guess_mame_from_plain_zip_names() {
-        let path = write_zip(&[("pacman.6e", &[1, 2, 3])]);
-        let detection = detect_rom_from_zip_path(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
-
-        assert!(!detection.is_mame_rom, "{}", detection.reason);
-        assert_eq!(detection.system.as_deref(), None);
-    }
-
-    #[test]
-    fn detects_single_standard_rom_inside_zip() {
-        let path = write_zip(&[("game.gba", &[1, 2, 3])]);
-        let detection = detect_rom_from_zip_path(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
-
-        assert!(!detection.is_mame_rom);
-        assert_eq!(detection.system.as_deref(), Some("mgba"));
-    }
-
-    /// A ZIP with one ZipCrypto entry next to a plain one.
-    fn zip_with_encrypted_entry(encrypted_name: &str) -> Vec<u8> {
-        use zip::unstable::write::FileOptionsExt;
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        zip.start_file("readme.txt", SimpleFileOptions::default())
-            .unwrap();
-        zip.write_all(b"plain").unwrap();
-        let locked = SimpleFileOptions::default()
-            .with_deprecated_encryption(b"secret")
-            .unwrap();
-        zip.start_file(encrypted_name, locked).unwrap();
-        zip.write_all(b"locked content").unwrap();
-        zip.finish().unwrap().into_inner()
-    }
-
-    #[test]
-    fn an_encrypted_entry_is_listed_and_marked() {
-        let bytes = zip_with_encrypted_entry("secret.txt");
-        let mut listing = ArchiveListing::default();
-        list_zip_entries(std::io::Cursor::new(bytes), &mut listing).unwrap();
-        let entries = listing.entries;
-        let summary: Vec<(&str, u64, bool)> = entries
-            .iter()
-            .map(|e| (e.name.as_str(), e.size, e.encrypted))
-            .collect();
-        assert_eq!(
-            summary,
-            vec![("readme.txt", 5, false), ("secret.txt", 14, true)]
-        );
-        // Only the encrypted entry carries the flag on the wire.
-        let json = serde_json::to_value(&entries).unwrap();
-        assert!(json[0].get("encrypted").is_none());
-        assert_eq!(json[1]["encrypted"], true);
-    }
-
-    #[test]
-    fn extracting_an_encrypted_entry_reports_the_password() {
-        // The extract handler maps exactly this error to 422.
-        let bytes = zip_with_encrypted_entry("secret.txt");
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        match archive.by_name("secret.txt") {
-            Err(zip::result::ZipError::UnsupportedArchive(reason)) => {
-                assert_eq!(reason, zip::result::ZipError::PASSWORD_REQUIRED)
-            }
-            Err(other) => panic!("unexpected error: {other}"),
-            Ok(_) => panic!("an encrypted entry opened without a password"),
-        };
-    }
-
-    /// SD-8: the endpoint goes through the heavy-read gate and still answers.
-    #[tokio::test]
-    async fn the_endpoint_reads_the_zip_inside_a_heavy_read_slot() {
-        let (state, pool) = crate::api::test_support::test_state_with_pool();
-        let source = pool.join("upload");
-        let zipped = write_zip(&[("game.gba", b"rom")]);
-        std::fs::copy(&zipped, &source).unwrap();
-        let _ = std::fs::remove_file(&zipped);
-        let inode = state
-            .files.sources().native()
-            .import_file(
-                crate::common::metadata::ROOT_INODE,
-                "game.zip",
-                &source,
-                1000,
-                1000,
-                0o644,
-                crate::common::inode::Acl::default(),
-                None,
-            )
-            .unwrap();
-        let access = crate::api::file_access::FileAccess::for_owner(&state, 1000, &inode.file_uuid).unwrap();
-        let response = detect_rom_type(access, State(state))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
-        let detection: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(detection["system"], "mgba");
-        let _ = std::fs::remove_dir_all(&pool);
-    }
-
-    #[test]
-    fn an_encrypted_rom_is_not_offered_to_the_emulator() {
-        let path = std::env::temp_dir().join(format!(
-            "rag-rom-detect-locked-{}-{}.zip",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::write(&path, zip_with_encrypted_entry("game.gba")).unwrap();
-        let detection = detect_rom_from_zip_path(&path);
-        let _ = std::fs::remove_file(&path);
-
-        let detection = detection.unwrap();
-        assert_eq!(detection.system.as_deref(), None, "{}", detection.reason);
-    }
-}
-
-/// security-review-2026-10-06.md SR-28: a listing stops at its limits and
-/// says it did.
-#[cfg(test)]
-mod archive_listing_limit_tests {
-    use super::*;
-    use crate::common::heavy_read::Cancel;
-    use std::io::Read;
-
-    fn tar_gz(path: &std::path::Path, entries: &[(&str, usize)]) {
-        let file = std::fs::File::create(path).unwrap();
-        let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
-        let mut builder = tar::Builder::new(encoder);
-        for (name, size) in entries {
-            let mut header = tar::Header::new_gnu();
-            header.set_size(*size as u64);
-            header.set_mode(0o644);
-            header.set_cksum();
-            builder.append_data(&mut header, name, std::io::repeat(0).take(*size as u64)).unwrap();
-        }
-        builder.into_inner().unwrap().finish().unwrap();
-    }
-
-    fn scratch() -> crate::common::scratch::ScratchPath {
-        crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-archive-limits").unwrap()
-    }
-
-    #[test]
-    fn a_listing_stops_at_the_entry_limit() {
-        let dir = scratch();
-        let path = dir.path().join("many.tar.gz");
-        let names: Vec<String> = (0..=ARCHIVE_LIST_MAX_ENTRIES).map(|n| format!("f{n}")).collect();
-        let entries: Vec<(&str, usize)> = names.iter().map(|name| (name.as_str(), 0)).collect();
-        tar_gz(&path, &entries);
-        let listing = list_archive(&path, "many.tar.gz", ARCHIVE_LIST_MAX_READ, &Cancel::default()).unwrap();
-        assert_eq!(listing.entries.len(), ARCHIVE_LIST_MAX_ENTRIES);
-        assert!(listing.truncated);
-    }
-
-    /// A megabyte of zeros compresses to almost nothing; the listing reads
-    /// no further than its limit through it, and lists what came before.
-    #[test]
-    fn a_listing_stops_at_the_read_limit() {
-        let dir = scratch();
-        let path = dir.path().join("bomb.tar.gz");
-        tar_gz(&path, &[("first", 10), ("zeros", 1024 * 1024), ("after", 10)]);
-        let listing = list_archive(&path, "bomb.tar.gz", 64 * 1024, &Cancel::default()).unwrap();
-        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
-        assert_eq!(names, vec!["first", "zeros"]);
-        assert!(listing.truncated);
-
-        let whole = list_archive(&path, "bomb.tar.gz", ARCHIVE_LIST_MAX_READ, &Cancel::default()).unwrap();
-        assert_eq!(whole.entries.len(), 3);
-        assert!(!whole.truncated);
-    }
-
-    /// An uncompressed tar is listed by seeking past each entry's data, so a
-    /// large entry does not count against the read limit.
-    #[test]
-    fn a_plain_tar_seeks_past_its_data() {
-        let dir = scratch();
-        let path = dir.path().join("plain.tar");
-        let mut builder = tar::Builder::new(std::fs::File::create(&path).unwrap());
-        for (name, size) in [("big", 1024 * 1024u64), ("next", 1)] {
-            let mut header = tar::Header::new_gnu();
-            header.set_size(size);
-            header.set_mode(0o644);
-            header.set_cksum();
-            builder.append_data(&mut header, name, std::io::repeat(0).take(size)).unwrap();
-        }
-        builder.into_inner().unwrap();
-        let listing = list_archive(&path, "plain.tar", 64 * 1024, &Cancel::default()).unwrap();
-        assert_eq!(listing.entries.len(), 2);
-        assert!(!listing.truncated);
-    }
-
-    /// SD-1: a listing told to stop reads no further, even through a stream
-    /// that has no end, and one told before it starts lists nothing.
-    #[test]
-    fn a_cancelled_listing_stops_reading() {
-        let cancel = Cancel::default();
-        let cut = std::cell::Cell::new(false);
-        let mut reader = CappedReader::new(std::io::repeat(1), u64::MAX, &cut, &cancel);
-        let mut buf = [0u8; 16];
-        assert_eq!(reader.read(&mut buf).unwrap(), 16);
-        let guard = cancel.on_drop();
-        drop(guard);
-        assert_eq!(reader.read(&mut buf).unwrap_err().kind(), std::io::ErrorKind::Interrupted);
-
-        let dir = scratch();
-        let path = dir.path().join("many.tar.gz");
-        tar_gz(&path, &[("a", 1), ("b", 1)]);
-        let listing = list_archive(&path, "many.tar.gz", ARCHIVE_LIST_MAX_READ, &cancel);
-        // Told before it began: no entries come out (an error or a cut list).
-        assert!(listing.map(|listing| listing.entries.is_empty()).unwrap_or(true));
-    }
-
-    /// SD-1: the thread that lists goes on holding the slot and stops itself
-    /// when the handler's future is dropped (the client hung up); the slot
-    /// came back only when the thread ended.
-    #[tokio::test]
-    async fn a_dropped_request_stops_the_listing_thread() {
-        let cancel = Cancel::default();
-        let (ended_tx, ended_rx) = std::sync::mpsc::channel();
-        let job_cancel = cancel.clone();
-        let handler = async move {
-            let _stop_when_dropped = job_cancel.on_drop();
-            let job_cancel = job_cancel.clone();
-            tokio::task::spawn_blocking(move || {
-                let cut = std::cell::Cell::new(false);
-                let mut reader = CappedReader::new(std::io::repeat(1), u64::MAX, &cut, &job_cancel);
-                let mut buf = vec![0u8; 64 * 1024];
-                while reader.read(&mut buf).is_ok() {}
-                let _ = ended_tx.send(());
-            })
-            .await
-            .unwrap();
-        };
-        // The client goes away while the thread is reading.
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), handler).await.is_err());
-        ended_rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the thread stopped");
-        assert!(cancel.is_cancelled());
-    }
-
-    #[test]
-    fn a_long_name_is_cut() {
-        let mut listing = ArchiveListing::default();
-        assert!(listing.push(&vec![b'a'; ARCHIVE_LIST_MAX_NAME * 4], 0, false, None, false));
-        assert_eq!(listing.entries[0].name.len(), ARCHIVE_LIST_MAX_NAME);
-    }
 }
 
 #[cfg(test)]
@@ -1354,25 +756,6 @@ pub(crate) async fn serve_file_content(
         &content_type,
     );
     crate::api::serve::serve_ranged(file, headers, false, base).await
-}
-
-/// Formats whose container is a plain ZIP (comics, painting apps, design apps, iWork).
-fn is_zip_container(filename: &str) -> bool {
-    [
-        ".zip",
-        ".osz",
-        ".cbz",
-        ".kra",
-        ".ora",
-        ".sketch",
-        ".xd",
-        ".procreate",
-        ".pages",
-        ".numbers",
-        ".key",
-    ]
-    .iter()
-    .any(|ext| filename.ends_with(ext))
 }
 
 pub async fn list_archive_contents(
@@ -1838,650 +1221,6 @@ pub async fn get_file_thumbnail(
         .into_response()
 }
 
-/// Most files one ZIP download may hold, and their total size. The files
-/// were collected with no bound, by walking the whole tree below the chosen
-/// folders on the async runtime (PA-202).
-const ZIP_MAX_FILES: usize = 50_000;
-/// Most items (files and folders) one ZIP download may be asked for. Each is
-/// resolved with its own lookups before the file count limit is reached, and a
-/// request body of 1 MiB holds tens of thousands of them.
-pub(crate) const ZIP_MAX_SELECTION: usize = 10_000;
-const ZIP_MAX_BYTES: u64 = 64 * 1024 * 1024 * 1024;
-
-/// What a ZIP download collects so far, against its bounds.
-struct ZipCollection {
-    entries: Vec<(String, String)>,
-    bytes: u64,
-    max_files: usize,
-    max_bytes: u64,
-}
-
-impl ZipCollection {
-    fn add(&mut self, path: String, inode: &crate::common::inode::Inode) -> Result<(), AppError> {
-        self.bytes = self.bytes.saturating_add(inode.size);
-        if self.entries.len() >= self.max_files || self.bytes > self.max_bytes {
-            return Err(self.too_large());
-        }
-        self.entries.push((path, inode.file_uuid.clone()));
-        Ok(())
-    }
-
-    fn too_large(&self) -> AppError {
-        AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!(
-                "Too much for one ZIP (at most {} files and {} MiB); download fewer folders at a time",
-                self.max_files,
-                self.max_bytes >> 20
-            ))
-    }
-}
-
-/// The `(archive path, file uuid)` entries of a ZIP of `roots`: each is an
-/// inode and the path it takes in the archive (its name when `None`). A
-/// folder brings every file below it that `uid` can see. Synchronous and
-/// bounded (`ZIP_MAX_FILES` / `ZIP_MAX_BYTES`): run it on a blocking thread.
-pub(crate) fn collect_zip_entries(
-    state: &super::ApiState,
-    roots: &[(u64, Option<String>)],
-    uid: u32,
-) -> Result<Vec<(String, String)>, AppError> {
-    collect_zip_entries_within(state, roots, uid, ZIP_MAX_FILES, ZIP_MAX_BYTES)
-}
-
-fn collect_zip_entries_within(
-    state: &super::ApiState,
-    roots: &[(u64, Option<String>)],
-    uid: u32,
-    max_files: usize,
-    max_bytes: u64,
-) -> Result<Vec<(String, String)>, AppError> {
-    let mut collection = ZipCollection { entries: Vec::new(), bytes: 0, max_files, max_bytes };
-    for (ino, path) in roots {
-        let Ok(Some(inode)) = state.metadata.get_inode(*ino) else {
-            continue;
-        };
-        if !check_visible(state, &inode, uid) {
-            continue;
-        }
-        let path = path.clone().unwrap_or_else(|| inode.name.clone());
-        match inode.kind {
-            FileKind::Directory => collect_directory(state, &inode, &path, uid, &mut collection)?,
-            FileKind::File => collection.add(path, &inode)?,
-            _ => {} // Symlinks and the like are not archived.
-        }
-    }
-    Ok(collection.entries)
-}
-
-/// Every visible file below `dir`, as `prefix/<path below dir>`: from one
-/// query of the files below it and one batch of their inodes, where the
-/// backend has that query; otherwise by walking the tree.
-fn collect_directory(
-    state: &super::ApiState,
-    dir: &crate::common::inode::Inode,
-    prefix: &str,
-    uid: u32,
-    collection: &mut ZipCollection,
-) -> Result<(), AppError> {
-    let internal = |error: Box<dyn std::error::Error + Send + Sync>| {
-        AppError::internal(error.to_string())
-    };
-    // Files the user cannot see do not count against the limit, but reading
-    // them is work too: bounded at a few times the limit.
-    let scan_limit = (collection.max_files - collection.entries.len()).saturating_mul(4);
-    let Some(files) = state
-        .metadata
-        .list_descendant_files(dir.id, scan_limit + 1)
-        .map_err(internal)?
-    else {
-        return walk_directory(state, dir.id, prefix, uid, collection);
-    };
-    if files.len() > scan_limit {
-        return Err(collection.too_large());
-    }
-    let dir_path = state.metadata.get_path(dir.id).map_err(internal)?.unwrap_or_default();
-    let below = format!("{}/", dir_path.trim_end_matches('/'));
-    let mut inodes = std::collections::HashMap::with_capacity(files.len());
-    for chunk in files.chunks(512) {
-        let inos: Vec<u64> = chunk.iter().map(|file| file.ino).collect();
-        for inode in state.metadata.get_inodes(&inos).map_err(internal)? {
-            inodes.insert(inode.id, inode);
-        }
-    }
-    for file in files {
-        let Some(inode) = inodes.get(&file.ino) else {
-            continue;
-        };
-        if !check_visible(state, inode, uid) {
-            continue;
-        }
-        let relative = file.path.strip_prefix(&below).unwrap_or(&inode.name);
-        collection.add(format!("{prefix}/{relative}"), inode)?;
-    }
-    Ok(())
-}
-
-/// The walk for backends without the descendant query (and the folders
-/// that only hold mount points), under the same bounds. A work list, not a
-/// call per folder, in the order the calls would have taken (SE-54).
-fn walk_directory(
-    state: &super::ApiState,
-    ino: u64,
-    prefix: &str,
-    uid: u32,
-    collection: &mut ZipCollection,
-) -> Result<(), AppError> {
-    // Entries to visit, the next one last.
-    let mut work: Vec<(u64, String)> = Vec::new();
-    let push_entries = |work: &mut Vec<(u64, String)>, folder: u64, prefix: &str| {
-        let entries = state.metadata.readdir(folder).unwrap_or_default();
-        work.extend(
-            entries
-                .into_iter()
-                .rev()
-                .map(|entry| (entry.ino, format!("{prefix}/{}", entry.name))),
-        );
-    };
-    push_entries(&mut work, ino, prefix);
-    while let Some((entry_ino, path)) = work.pop() {
-        let Ok(Some(child)) = state.metadata.get_inode(entry_ino) else {
-            continue;
-        };
-        if !check_visible(state, &child, uid) {
-            continue;
-        }
-        match child.kind {
-            FileKind::Directory => push_entries(&mut work, child.id, &path),
-            FileKind::File => collection.add(path, &child)?,
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod zip_collection_tests {
-    use super::*;
-    use crate::api::test_support::{make_inode, test_state};
-    use crate::common::metadata::ROOT_INODE;
-
-    /// /photos (uid 1000) with a.jpg (5 bytes), sub/b.jpg (7 bytes) and
-    /// someone else's secret.txt.
-    fn tree() -> Arc<super::super::ApiState> {
-        let state = test_state();
-        let add = |id: u64, parent: u64, name: &str, kind: FileKind, owner: u32, size: u64| {
-            let mut inode = make_inode(id, parent, name, kind, owner);
-            inode.size = size;
-            state.metadata.save_inode(Arc::new(inode)).unwrap();
-            state.metadata.link_child(parent, name, id).unwrap();
-        };
-        add(10, ROOT_INODE, "photos", FileKind::Directory, 1000, 0);
-        add(11, 10, "a.jpg", FileKind::File, 1000, 5);
-        add(12, 10, "sub", FileKind::Directory, 1000, 0);
-        add(13, 12, "b.jpg", FileKind::File, 1000, 7);
-        add(14, 10, "secret.txt", FileKind::File, 2000, 3);
-        state
-    }
-
-    /// PA-202: a folder brings the files below it that the user can see,
-    /// under the folder's name — from the descendant query, and the same
-    /// from the walk kept for backends without it.
-    #[test]
-    fn a_folder_zips_the_visible_files_below_it() {
-        let state = tree();
-        let mut entries = collect_zip_entries(&state, &[(10, None)], 1000).unwrap();
-        entries.sort();
-        assert_eq!(
-            entries,
-            vec![
-                ("photos/a.jpg".to_string(), "uuid-11".to_string()),
-                ("photos/sub/b.jpg".to_string(), "uuid-13".to_string()),
-            ]
-        );
-        let mut walked = ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
-        walk_directory(&state, 10, "photos", 1000, &mut walked).unwrap();
-        walked.entries.sort();
-        assert_eq!(walked.entries, entries);
-    }
-
-    /// PA-202: past the file count or the total size, the download is
-    /// refused (413) rather than built.
-    #[test]
-    fn a_zip_past_its_bounds_is_refused() {
-        let state = tree();
-        let too_many = collect_zip_entries_within(&state, &[(10, None)], 1000, 1, 1 << 30).unwrap_err();
-        assert_eq!(too_many.status(), StatusCode::PAYLOAD_TOO_LARGE);
-        let too_big = collect_zip_entries_within(&state, &[(10, None)], 1000, 10, 11).unwrap_err();
-        assert_eq!(too_big.status(), StatusCode::PAYLOAD_TOO_LARGE);
-        assert!(collect_zip_entries_within(&state, &[(10, None)], 1000, 2, 12).is_ok());
-    }
-}
-
-#[cfg(test)]
-mod zip_entry_name_tests {
-    use super::*;
-
-    /// SD-51: a name the tree holds from FUSE or SMB is written to the ZIP
-    /// without a backslash or a control character, and two that come to the
-    /// same entry stay two.
-    #[test]
-    fn entry_names_carry_no_backslash_or_control_character() {
-        let mut taken = std::collections::HashSet::new();
-        let name = |path: &str, taken: &mut std::collections::HashSet<String>| zip_entry_name(path, taken);
-        assert_eq!(name("photos/a.jpg", &mut taken), "photos/a.jpg");
-        assert_eq!(name("share/..\\..\\x.bat", &mut taken), "share/.._.._x.bat");
-        assert_eq!(name("a\nb/c\u{1b}[2J.txt", &mut taken), "a_b/c_[2J.txt");
-        assert_eq!(name("share/日本語 名前.txt", &mut taken), "share/日本語 名前.txt");
-        // The same entry twice (two selected files of one name, or two names that fold together).
-        assert_eq!(name("photos/a.jpg", &mut taken), "photos/a (2).jpg");
-        assert_eq!(name("photos/a.jpg", &mut taken), "photos/a (3).jpg");
-        assert_eq!(name("x/a\\b", &mut taken), "x/a_b");
-        assert_eq!(name("x/a_b", &mut taken), "x/a_b (2)");
-        // No extension in a folder name that has a dot.
-        assert_eq!(name("v1.2/readme", &mut taken), "v1.2/readme");
-        assert_eq!(name("v1.2/readme", &mut taken), "v1.2/readme (2)");
-        assert_eq!(name("", &mut taken), "_");
-    }
-
-    /// The writer end to end: the entry names of a real stream.
-    #[test]
-    fn a_zip_of_odd_names_has_plain_entries() {
-        use std::io::Write;
-        let mut taken = std::collections::HashSet::new();
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for path in ["d/..\\..\\x.bat", "d/a\nb", "d/..\\..\\x.bat"] {
-            zip.start_file(zip_entry_name(path, &mut taken), SimpleFileOptions::default()).unwrap();
-            zip.write_all(b"x").unwrap();
-        }
-        let bytes = zip.finish().unwrap().into_inner();
-        let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let names: Vec<_> = archive.file_names().map(str::to_string).collect();
-        assert_eq!(names, ["d/.._.._x.bat", "d/a_b", "d/.._.._x (2).bat"]);
-    }
-}
-
-/// Chunk size handed from the ZIP writer thread to the HTTP response.
-const ZIP_STREAM_CHUNK: usize = 256 * 1024;
-/// Chunks the ZIP writer may run ahead of the client.
-const ZIP_STREAM_CHUNKS_IN_FLIGHT: usize = 4;
-
-/// `Write` adapter that forwards buffered chunks to the response body channel.
-/// Runs on the blocking thread that drives the `ZipWriter`; if the client
-/// disconnects the channel closes and the next write fails, which stops the
-/// archive early instead of building it for nobody. A client that stays
-/// connected but takes nothing for the stall limit ends it the same way
-/// (SD-3): the thread used to wait for it for as long as the connection
-/// stayed open, and a few hundred such waits filled the blocking pool that
-/// every `tokio::fs` call and `spawn_blocking` shares.
-struct ChannelWriter {
-    out: crate::common::heavy_read::Outlet,
-    buf: Vec<u8>,
-}
-
-impl ChannelWriter {
-    fn send_buf(&mut self) -> std::io::Result<()> {
-        use crate::common::heavy_read::Sent;
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-        let chunk = bytes::Bytes::from(std::mem::take(&mut self.buf));
-        self.buf.reserve(ZIP_STREAM_CHUNK);
-        match self.out.send(chunk) {
-            Sent::Taken => Ok(()),
-            Sent::Gone => Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "client disconnected")),
-            Sent::Stalled => Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "the client did not read the download in time",
-            )),
-        }
-    }
-}
-
-impl Write for ChannelWriter {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.buf.extend_from_slice(data);
-        if self.buf.len() >= ZIP_STREAM_CHUNK {
-            self.send_buf()?;
-        }
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.send_buf()
-    }
-}
-
-/// Stream a ZIP of `(archive_path, file_uuid)` entries as the response body.
-/// Files are copied through a fixed-size buffer and the archive is emitted
-/// incrementally (data-descriptor mode), so memory use is independent of the
-/// total download size. Shared by the downloads (`api::download`).
-///
-/// `slot` (from [`crate::common::heavy_read::enter_stream`]) goes into the
-/// thread that builds the archive and is given back when that thread ends,
-/// however the client behaves.
-pub(crate) fn stream_zip_response(
-    state: Arc<super::ApiState>,
-    files: Vec<(String, String)>,
-    content_disposition: String,
-    slot: crate::common::heavy_read::HeavyRead,
-) -> axum::response::Response {
-    let (out, body_stream) =
-        crate::common::heavy_read::outlet(ZIP_STREAM_CHUNKS_IN_FLIGHT, crate::common::heavy_read::stall_limit());
-    tokio::task::spawn_blocking(move || {
-        let _slot = slot;
-        let error_out = out.clone();
-        let result = (|| -> std::io::Result<()> {
-            let mut zip = zip::ZipWriter::new_stream(ChannelWriter {
-                out,
-                buf: Vec::with_capacity(ZIP_STREAM_CHUNK),
-            });
-            let options = SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated)
-                .unix_permissions(0o644);
-            let mut taken = std::collections::HashSet::new();
-            for (path, uuid) in files {
-                let Ok(readable) = state.files.read_uuid(&uuid) else {
-                    continue;
-                };
-                let physical_path = readable.path().to_path_buf();
-                let Ok(mut file) = std::fs::File::open(&physical_path) else {
-                    continue;
-                };
-                zip.start_file(zip_entry_name(&path, &mut taken), options)
-                    .map_err(std::io::Error::other)?;
-                std::io::copy(&mut file, &mut zip)?;
-            }
-            let mut writer = zip.finish().map_err(std::io::Error::other)?;
-            writer.flush()
-        })();
-        // A stalled body is already broken, and its channel is full.
-        if let Err(error) = result {
-            if !error_out.is_stalled() && !error_out.is_gone() {
-                let _ = error_out.send_error(error);
-            }
-        }
-    });
-
-    let body = Body::from_stream(body_stream);
-    axum::response::Response::builder()
-        .header("Content-Type", "application/zip")
-        .header("Content-Disposition", content_disposition)
-        .body(body)
-        .unwrap()
-}
-
-/// A ZIP entry's name from a path in the tree (security-review-2026-10-10.md
-/// SD-51). Names reach the tree from FUSE, SMB and Google Drive that the
-/// Web's name check never saw; a backslash is a separator to the tools that
-/// unpack on Windows (`..\\..\\x.bat` leaves the folder), and a control
-/// character garbles a terminal. Both become `_` in each component. Two paths
-/// that come to the same name (`a\\b` and `a_b`, or two selected files of one
-/// name) are told apart with ` (2)`, ` (3)`, ... before the extension, as the
-/// writer refuses a name it has.
-fn zip_entry_name(path: &str, taken: &mut std::collections::HashSet<String>) -> String {
-    let name: String = path
-        .split('/')
-        .filter(|part| !part.is_empty() && *part != "." && *part != "..")
-        .map(|part| {
-            part.chars()
-                .map(|ch| if ch == '\\' || ch.is_control() { '_' } else { ch })
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("/");
-    let name = if name.is_empty() { "_".to_string() } else { name };
-    if taken.insert(name.clone()) {
-        return name;
-    }
-    let (stem, extension) = match name.rfind('.') {
-        Some(dot) if dot > name.rfind('/').map_or(0, |slash| slash + 1) => name.split_at(dot),
-        _ => (name.as_str(), ""),
-    };
-    (2..)
-        .map(|n| format!("{stem} ({n}){extension}"))
-        .find(|candidate| taken.insert(candidate.clone()))
-        .expect("an unbounded range")
-}
-
-/// Largest single archive entry that may be extracted into memory for
-/// preview (`FS_ARCHIVE_EXTRACT_MAX_BYTES`, default 256 MiB). Protects
-/// against "zip bombs": a few KiB of compressed input expanding to gigabytes.
-fn archive_extract_max_bytes() -> u64 {
-    crate::common::env::env_positive_u64("FS_ARCHIVE_EXTRACT_MAX_BYTES", 256 * 1024 * 1024)
-}
-
-const ARCHIVE_ENTRY_TOO_LARGE: &str = "ENTRY_TOO_LARGE";
-const ARCHIVE_ENTRY_ENCRYPTED: &str = "ENTRY_ENCRYPTED";
-const ARCHIVE_SKIP_TOO_LARGE: &str = "SKIP_TOO_LARGE";
-/// The most a solid archive (RAR, 7z) may decompress to reach the entry asked
-/// for.
-const ARCHIVE_SOLID_SKIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
-
-/// Bytes per chunk of an archive entry on its way out, and chunks in flight.
-/// An entry is never held whole: at most this much waits for a slow client.
-const ARCHIVE_STREAM_CHUNK: usize = 64 * 1024;
-const ARCHIVE_STREAM_CHUNKS_IN_FLIGHT: usize = 8;
-
-/// Where an archive entry goes as it is decompressed. Entries used to be read
-/// whole into memory - up to the limit, 256 MiB by default, per request, with
-/// no bound on requests at once, and a share link reaches this without an
-/// account (security-review-2026-10-07.md SC-2). Now the first word says
-/// whether the entry was found, fits and reads, and its bytes follow in
-/// chunks through a small channel: the reader waits while the client is not
-/// reading and stops when the client goes away.
-struct ArchiveEntrySink {
-    head: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
-    chunks: crate::common::heavy_read::Outlet,
-    limit: u64,
-}
-
-impl ArchiveEntrySink {
-    /// Send `reader` out, refusing an entry declared larger than the limit
-    /// before anything is sent and cutting one that turns out larger. The
-    /// first chunk is read before the answer starts, so an entry that does
-    /// not read at all is still an error status.
-    fn send<R: Read>(&mut self, mut reader: R, declared_size: Option<u64>) -> Result<(), String> {
-        if declared_size.is_some_and(|size| size > self.limit) {
-            return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-        }
-        let mut sent = 0u64;
-        let mut buf = vec![0u8; ARCHIVE_STREAM_CHUNK];
-        loop {
-            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
-            sent += n as u64;
-            if sent > self.limit {
-                return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-            }
-            if let Some(head) = self.head.take() {
-                if head.send(Ok(())).is_err() {
-                    return Ok(());
-                }
-            }
-            if n == 0 {
-                return Ok(());
-            }
-            // Waits for the client to take a chunk, but not for ever: a client
-            // that holds the connection and reads nothing used to keep this
-            // thread, and its slot, until it left (SD-6). The stream is
-            // broken in that case, so the client sees a failed download.
-            match self.chunks.send(bytes::Bytes::copy_from_slice(&buf[..n])) {
-                crate::common::heavy_read::Sent::Taken => {}
-                crate::common::heavy_read::Sent::Gone | crate::common::heavy_read::Sent::Stalled => {
-                    return Ok(());
-                }
-            }
-        }
-    }
-
-    /// Whether the client has gone away, for work that goes on between
-    /// sends (reading past entries to reach the one asked for).
-    fn client_is_gone(&self) -> bool {
-        self.chunks.is_gone() || self.head.as_ref().is_some_and(|head| head.is_closed())
-    }
-
-    /// The end of the extraction: an error before the first byte becomes the
-    /// answer's status; one after it breaks the stream, so the client sees a
-    /// failed download rather than a short file.
-    fn finish(mut self, result: Result<(), String>) {
-        match (self.head.take(), result) {
-            (Some(head), Err(error)) => {
-                let _ = head.send(Err(error));
-            }
-            (Some(head), Ok(())) => {
-                let _ = head.send(Err("FILE_NOT_FOUND: no entry was sent".to_string()));
-            }
-            (None, Err(error)) => {
-                let _ = self.chunks.send_error(std::io::Error::other(error));
-            }
-            (None, Ok(())) => {}
-        }
-    }
-}
-
-/// Send the entry `target_path` of the 7z in `file` to `sink`.
-///
-/// The header is read by [`crate::common::sevenz_open::read`] and the block of
-/// the entry is checked before it is decoded, so a file that declares a
-/// header or a dictionary of gigabytes is refused (SD-2). Only the block the
-/// entry is in is decoded, by one thread. The entries in front of it in the
-/// block are decoded and dropped, up to `skip_max` bytes: the decoder is one
-/// stream through the block, and an entry that was not read left the next one
-/// reading from the wrong place (the second file of a solid archive failed its
-/// check).
-fn extract_sevenz_entry(
-    mut file: std::fs::File,
-    target_path: &str,
-    sink: &mut ArchiveEntrySink,
-    skip_max: u64,
-) -> Result<(), String> {
-    let archive = crate::common::sevenz_open::read(&mut file)?;
-    let Some(file_index) = archive.files.iter().position(|entry| entry.name() == target_path) else {
-        return Err(format!("FILE_NOT_FOUND: {}", target_path));
-    };
-    let entry = &archive.files[file_index];
-    if entry.size() > sink.limit {
-        return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-    }
-    let block_index = archive
-        .stream_map
-        .file_block_index
-        .get(file_index)
-        .copied()
-        .flatten()
-        .filter(|_| entry.has_stream && entry.size() > 0);
-    let Some(block_index) = block_index else {
-        // A directory or an empty file has no data to decode.
-        return sink.send(std::io::empty(), Some(0));
-    };
-    crate::common::sevenz_open::check_block(&archive, block_index)?;
-
-    let password = sevenz_rust2::Password::empty();
-    let mut sent: Option<Result<(), String>> = None;
-    let mut stopped: Option<String> = None;
-    let mut skipped = 0u64;
-    sevenz_rust2::BlockDecoder::new(1, block_index, &archive, &password, &mut file)
-        .for_each_entries(&mut |current, reader| {
-            if std::ptr::eq(current, entry) {
-                sent = Some(sink.send(reader, Some(entry.size())));
-                return Ok(false);
-            }
-            let mut buffer = vec![0u8; ARCHIVE_STREAM_CHUNK];
-            loop {
-                if sink.client_is_gone() {
-                    stopped = Some("the client went away".to_string());
-                    return Ok(false);
-                }
-                let read = reader.read(&mut buffer)?;
-                if read == 0 {
-                    return Ok(true);
-                }
-                skipped += read as u64;
-                if skipped > skip_max {
-                    stopped = Some(ARCHIVE_SKIP_TOO_LARGE.to_string());
-                    return Ok(false);
-                }
-            }
-        })
-        .map_err(|e| e.to_string())?;
-    if let Some(reason) = stopped {
-        return Err(reason);
-    }
-    sent.unwrap_or_else(|| Err(format!("FILE_NOT_FOUND: {}", target_path)))
-}
-
-/// Find `target_path` in the archive at `physical_path` and send it to `sink`.
-fn extract_archive_entry(
-    physical_path: &std::path::Path,
-    filename: &str,
-    target_path: &str,
-    sink: &mut ArchiveEntrySink,
-) -> Result<(), String> {
-    let file = std::fs::File::open(physical_path).map_err(|e| e.to_string())?;
-
-    if is_zip_container(filename) {
-        let mut archive = crate::common::zip_open::open(file)?;
-        let entry = match archive.by_name(target_path) {
-            Ok(e) => e,
-            Err(zip::result::ZipError::FileNotFound) => {
-                return Err(format!("FILE_NOT_FOUND: {}", target_path))
-            }
-            Err(zip::result::ZipError::UnsupportedArchive(reason))
-                if reason == zip::result::ZipError::PASSWORD_REQUIRED =>
-            {
-                return Err(ARCHIVE_ENTRY_ENCRYPTED.to_string())
-            }
-            Err(e) => return Err(e.to_string()),
-        };
-        let declared = entry.size();
-        sink.send(entry, Some(declared))
-    } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
-        extract_sevenz_entry(file, target_path, sink, ARCHIVE_SOLID_SKIP_MAX_BYTES)
-    } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
-        let mut archive = unrar::Archive::new(physical_path)
-            .open_for_processing()
-            .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-        // In a solid archive unrar does not skip an entry, it decompresses
-        // it to go on, so the work to reach the one asked for is the size of
-        // everything before it (SD-6).
-        let solid = archive.is_solid();
-        let mut skipped = 0u64;
-        loop {
-            let header = match archive
-                .read_header()
-                .map_err(|e: unrar::error::UnrarError| e.to_string())?
-            {
-                Some(h) => h,
-                None => return Err(format!("FILE_NOT_FOUND: {}", target_path)),
-            };
-            if header.entry().filename.to_string_lossy() == target_path {
-                if header.entry().unpacked_size as u64 > sink.limit {
-                    return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-                }
-                // unrar hands the entry over whole; it stays within the limit
-                // and the caller's heavy-read slot.
-                let (data, _rest) = header
-                    .read()
-                    .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-                let declared = data.len() as u64;
-                return sink.send(std::io::Cursor::new(data), Some(declared));
-            }
-            if solid {
-                skipped = skipped.saturating_add(header.entry().unpacked_size as u64);
-                if skipped > ARCHIVE_SOLID_SKIP_MAX_BYTES {
-                    return Err(ARCHIVE_SKIP_TOO_LARGE.to_string());
-                }
-            }
-            if sink.client_is_gone() {
-                return Err("the client went away".to_string());
-            }
-            archive = header
-                .skip()
-                .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-        }
-    } else {
-        Err("Archive extraction not supported for this format".to_string())
-    }
-}
-
 #[derive(serde::Deserialize)]
 pub struct CreateDirectoryRequest {
     pub parent_id: u64,
@@ -2896,154 +1635,6 @@ pub async fn get_archive_file_content(
             }
         }
         Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
-}
-
-#[cfg(test)]
-mod sevenz_reader_tests {
-    use super::*;
-
-    const TWO_FILES: &[u8] = include_bytes!("../common/sevenz_fixtures/two_files_with_content_lzma.7z");
-
-    /// What the handler does for a 7z: the entry goes out through a sink, the
-    /// reader on this thread.
-    fn extract(path: &std::path::Path, entry: &str, limit: u64, skip_max: u64) -> (Result<(), String>, Vec<u8>) {
-        let (head_tx, head_rx) = tokio::sync::oneshot::channel();
-        let (outlet, mut chunks) = crate::common::heavy_read::outlet(64, std::time::Duration::from_secs(30));
-        let (path, entry) = (path.to_path_buf(), entry.to_string());
-        let worker = std::thread::spawn(move || {
-            let mut sink = ArchiveEntrySink { head: Some(head_tx), chunks: outlet, limit };
-            let file = std::fs::File::open(&path).unwrap();
-            let result = extract_sevenz_entry(file, &entry, &mut sink, skip_max);
-            sink.finish(result);
-        });
-        let head = head_rx.blocking_recv().unwrap();
-        let mut body = Vec::new();
-        while let Some(chunk) = futures::executor::block_on(futures::StreamExt::next(&mut chunks)) {
-            if let Ok(bytes) = chunk {
-                body.extend_from_slice(&bytes);
-            }
-        }
-        worker.join().unwrap();
-        (head, body)
-    }
-
-    fn fixture() -> crate::common::scratch::ScratchPath {
-        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-7z-fixture").unwrap();
-        std::fs::write(dir.path().join("two.7z"), TWO_FILES).unwrap();
-        dir
-    }
-
-    /// SD-2: the listing and the extraction read the archive through
-    /// `sevenz_open`, and the second file of a solid block comes out right
-    /// (the first is decoded and dropped on the way).
-    #[test]
-    fn a_solid_archive_lists_and_extracts_every_entry() {
-        let dir = fixture();
-        let path = dir.path().join("two.7z");
-        let listing =
-            list_archive(&path, "two.7z", ARCHIVE_LIST_MAX_READ, &crate::common::heavy_read::Cancel::default())
-                .unwrap();
-        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
-        assert_eq!(names, vec!["file1.txt", "file2.txt"]);
-
-        let (head, body) = extract(&path, "file1.txt", 1 << 20, u64::MAX);
-        assert_eq!((head, body), (Ok(()), b"file one content\n".to_vec()));
-        let (head, body) = extract(&path, "file2.txt", 1 << 20, u64::MAX);
-        assert_eq!((head, body), (Ok(()), b"file two content\n".to_vec()));
-        let (head, _) = extract(&path, "missing.txt", 1 << 20, u64::MAX);
-        assert!(head.unwrap_err().starts_with("FILE_NOT_FOUND:"));
-        let (head, body) = extract(&path, "file1.txt", 4, u64::MAX);
-        assert_eq!(head, Err(ARCHIVE_ENTRY_TOO_LARGE.to_string()));
-        assert!(body.is_empty());
-    }
-
-    /// SD-6/SD-2: what has to be decoded to reach an entry is bounded.
-    #[test]
-    fn what_a_solid_block_decodes_on_the_way_is_bounded() {
-        let dir = fixture();
-        let path = dir.path().join("two.7z");
-        // file1.txt is 17 bytes, in front of file2.txt.
-        let (head, body) = extract(&path, "file2.txt", 1 << 20, 16);
-        assert_eq!(head, Err(ARCHIVE_SKIP_TOO_LARGE.to_string()));
-        assert!(body.is_empty());
-        let (head, _) = extract(&path, "file2.txt", 1 << 20, 17);
-        assert_eq!(head, Ok(()));
-    }
-
-    /// A 7z whose start header declares a next header of 64 MiB is refused by
-    /// the listing, before anything is allocated for it.
-    #[test]
-    fn a_7z_that_declares_a_huge_header_is_not_listed() {
-        let dir = fixture();
-        let path = dir.path().join("bomb.7z");
-        let mut start = Vec::new();
-        start.extend(0u64.to_le_bytes());
-        start.extend((64u64 << 20).to_le_bytes());
-        start.extend(0u32.to_le_bytes());
-        let mut crc = flate2::Crc::new();
-        crc.update(&start);
-        let mut bytes = vec![0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4];
-        bytes.extend(crc.sum().to_le_bytes());
-        bytes.extend(&start);
-        std::fs::write(&path, &bytes).unwrap();
-        let error = list_archive(&path, "bomb.7z", ARCHIVE_LIST_MAX_READ, &crate::common::heavy_read::Cancel::default())
-            .err()
-            .expect("refused");
-        assert!(error.contains("header is"), "{error}");
-    }
-
-    /// The same flow with an archive built by the real 7z tool, where it is
-    /// installed.
-    #[test]
-    fn lists_and_reads_a_real_archive() {
-        let have_7z = std::process::Command::new("7z")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok();
-        if !have_7z {
-            eprintln!("skipping: 7z is not installed");
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!(
-            "rag-7z-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("hello.txt"), b"hello seven zip").unwrap();
-        std::fs::write(dir.join("nested.txt"), b"nested entry").unwrap();
-        let archive = dir.join("sample.7z");
-        let built = std::process::Command::new("7z")
-            .args(["a", "-bso0", "-bsp0"])
-            .arg(&archive)
-            .arg(dir.join("hello.txt"))
-            .arg(dir.join("nested.txt"))
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false);
-        assert!(built, "7z failed to build the fixture");
-
-        let listing = list_archive(
-            &archive,
-            "sample.7z",
-            ARCHIVE_LIST_MAX_READ,
-            &crate::common::heavy_read::Cancel::default(),
-        )
-        .unwrap();
-        let names: Vec<String> = listing.entries.iter().map(|entry| entry.name.clone()).collect();
-        assert!(
-            names.iter().any(|name| name.ends_with("hello.txt")),
-            "listing missed hello.txt: {names:?}"
-        );
-        let target = names.iter().find(|name| name.ends_with("hello.txt")).cloned().unwrap();
-        let (head, body) = extract(&archive, &target, 1 << 20, u64::MAX);
-        assert_eq!((head, body), (Ok(()), b"hello seven zip".to_vec()));
-        let nested = names.iter().find(|name| name.ends_with("nested.txt")).cloned().unwrap();
-        let (head, body) = extract(&archive, &nested, 1 << 20, u64::MAX);
-        assert_eq!((head, body), (Ok(()), b"nested entry".to_vec()));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -4268,6 +2859,8 @@ mod put_body_tests {
 #[cfg(test)]
 mod archive_extract_tests {
     use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
 
     fn zip_with(entries: &[(&str, &[u8])]) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("rag-extract-{}.zip", uuid::Uuid::new_v4()));
@@ -4392,124 +2985,6 @@ mod archive_extract_tests {
             broken |= chunk.is_err();
         }
         assert!(broken);
-    }
-}
-
-/// SD-3: the ZIP stream's thread does not wait for a client that reads
-/// nothing.
-#[cfg(test)]
-mod zip_stream_tests {
-    use super::*;
-
-    /// A client that holds the connection and reads nothing ends the write
-    /// after the stall limit, with an error the ZipWriter passes on, and
-    /// the body is broken rather than finished.
-    #[test]
-    fn a_client_that_reads_nothing_ends_the_write() {
-        let (out, mut body) =
-            crate::common::heavy_read::outlet(ZIP_STREAM_CHUNKS_IN_FLIGHT, std::time::Duration::from_millis(100));
-        let mut writer = ChannelWriter { out, buf: Vec::new() };
-        let chunk = vec![7u8; ZIP_STREAM_CHUNK];
-        let started = std::time::Instant::now();
-        let mut written = 0;
-        let error = loop {
-            match writer.write(&chunk) {
-                Ok(_) => written += 1,
-                Err(error) => break error,
-            }
-            assert!(written <= 16, "the write never gave up");
-        };
-        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-        assert_eq!(written, ZIP_STREAM_CHUNKS_IN_FLIGHT, "as many chunks as the channel holds were taken");
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
-        assert!(writer.out.is_stalled());
-        drop(writer);
-        let mut items = Vec::new();
-        while let Some(item) = futures::executor::block_on(futures::StreamExt::next(&mut body)) {
-            items.push(item);
-        }
-        assert_eq!(items.len(), ZIP_STREAM_CHUNKS_IN_FLIGHT + 1);
-        assert!(items.last().unwrap().is_err());
-    }
-
-    /// The whole path: a file goes out as a ZIP through the stream gate, and
-    /// the slot is back once the thread has ended.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_zip_streams_out_and_gives_its_slot_back() {
-        use crate::common::heavy_read::enter_stream;
-        use crate::common::inode::Acl;
-        use crate::common::metadata::ROOT_INODE;
-        let (state, pool) = crate::api::test_support::test_state_with_pool();
-        let source = pool.join("upload");
-        std::fs::write(&source, b"zipped bytes").unwrap();
-        let file = state
-            .files.sources().native()
-            .import_file(ROOT_INODE, "a.txt", &source, 1000, 1000, 0o644, Acl::default(), None)
-            .unwrap();
-        let uuid = file.file_uuid.clone();
-
-        let slot = enter_stream().await.expect("a free stream slot");
-        let response = stream_zip_response(
-            state.clone(),
-            vec![("dir/a.txt".to_string(), uuid)],
-            "attachment; filename=\"x.zip\"".to_string(),
-            slot,
-        );
-        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
-        let mut archive = crate::common::zip_open::open(std::io::Cursor::new(body.to_vec())).unwrap();
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut archive.by_name("dir/a.txt").unwrap(), &mut text).unwrap();
-        assert_eq!(text, "zipped bytes");
-
-        // The thread ends just after the body does; its slot, with it.
-        let mut again = Vec::new();
-        for _ in 0..100 {
-            again.clear();
-            for _ in 0..4 {
-                match tokio::time::timeout(std::time::Duration::from_millis(200), enter_stream()).await {
-                    Ok(Some(slot)) => again.push(slot),
-                    _ => break,
-                }
-            }
-            if again.len() == 4 {
-                break;
-            }
-            again.clear();
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        assert_eq!(again.len(), 4, "the requester may hold 4 stream slots again");
-        let _ = std::fs::remove_dir_all(&pool);
-    }
-
-    /// A client that went away is a broken pipe, as before.
-    #[test]
-    fn a_client_that_went_away_ends_the_write() {
-        let (out, body) = crate::common::heavy_read::outlet(1, std::time::Duration::from_secs(30));
-        drop(body);
-        let mut writer = ChannelWriter { out, buf: Vec::new() };
-        let error = writer.write(&vec![1u8; ZIP_STREAM_CHUNK]).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
-    }
-
-    /// No thread waits on a channel with `blocking_send` but the outlet,
-    /// which gives up; a stream built any other way would bring the
-    /// unbounded wait back.
-    #[test]
-    fn nothing_waits_on_a_body_channel_without_a_limit() {
-        use crate::common::source_scan::{production_lines, rust_sources};
-        let mut found = Vec::new();
-        for (rel, path) in rust_sources() {
-            if rel == "src/common/heavy_read.rs" {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).unwrap();
-            for (n, line) in production_lines(&text) {
-                if line.contains("blocking_send(") {
-                    found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
-                }
-            }
-        }
-        assert!(found.is_empty(), "send through heavy_read::Outlet (SD-3):\n{}", found.join("\n"));
     }
 }
 
@@ -4777,9 +3252,9 @@ mod deep_tree_tests {
         let (state, pool) = test_state_with_pool();
         let chain = folder_chain(&state, ROOT_INODE, "a", DEEP);
         put_file(&state, 9_000_004, *chain.last().unwrap(), "f.txt", 3);
-        let mut walked = ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
+        let mut walked = crate::services::zip::ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
 
-        walk_directory(&state, ROOT_INODE, "top", 0, &mut walked).unwrap();
+        crate::services::zip::walk_directory(&state, ROOT_INODE, "top", 0, &mut walked).unwrap();
 
         assert_eq!(walked.entries.len(), 1);
         assert!(walked.entries[0].0.ends_with("/a/f.txt"), "{}", walked.entries[0].0);
@@ -4796,12 +3271,154 @@ mod deep_tree_tests {
         put_file(&state, 9_000_005, z, "1.jpg", 1);
         put_file(&state, 9_000_006, two, "x.jpg", 1);
         put_file(&state, 9_000_007, z, "3.jpg", 1);
-        let mut walked = ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
+        let mut walked = crate::services::zip::ZipCollection { entries: Vec::new(), bytes: 0, max_files: 10, max_bytes: 100 };
 
-        walk_directory(&state, z, "z", 0, &mut walked).unwrap();
+        crate::services::zip::walk_directory(&state, z, "z", 0, &mut walked).unwrap();
 
         let paths: Vec<&str> = walked.entries.iter().map(|(path, _)| path.as_str()).collect();
         assert_eq!(paths, ["z/1.jpg", "z/2/x.jpg", "z/3.jpg"]);
         let _ = std::fs::remove_dir_all(&pool);
+    }
+}
+
+#[cfg(test)]
+mod rom_detection_tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    fn write_zip(entries: &[(&str, &[u8])]) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "rag-rom-detect-{}-{}.zip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let file = std::fs::File::create(&path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        for (name, bytes) in entries {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn does_not_guess_mame_from_plain_zip_names() {
+        let path = write_zip(&[("pacman.6e", &[1, 2, 3])]);
+        let detection = detect_rom_from_zip_path(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(!detection.is_mame_rom, "{}", detection.reason);
+        assert_eq!(detection.system.as_deref(), None);
+    }
+
+    #[test]
+    fn detects_single_standard_rom_inside_zip() {
+        let path = write_zip(&[("game.gba", &[1, 2, 3])]);
+        let detection = detect_rom_from_zip_path(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert!(!detection.is_mame_rom);
+        assert_eq!(detection.system.as_deref(), Some("mgba"));
+    }
+
+    /// A ZIP with one ZipCrypto entry next to a plain one.
+    fn zip_with_encrypted_entry(encrypted_name: &str) -> Vec<u8> {
+        use zip::unstable::write::FileOptionsExt;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("readme.txt", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"plain").unwrap();
+        let locked = SimpleFileOptions::default()
+            .with_deprecated_encryption(b"secret")
+            .unwrap();
+        zip.start_file(encrypted_name, locked).unwrap();
+        zip.write_all(b"locked content").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn an_encrypted_entry_is_listed_and_marked() {
+        let bytes = zip_with_encrypted_entry("secret.txt");
+        let mut listing = crate::common::archive::ArchiveListing::default();
+        crate::common::archive::list_zip_entries(std::io::Cursor::new(bytes), &mut listing).unwrap();
+        let entries = listing.entries;
+        let summary: Vec<(&str, u64, bool)> = entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.size, e.encrypted))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![("readme.txt", 5, false), ("secret.txt", 14, true)]
+        );
+        // Only the encrypted entry carries the flag on the wire.
+        let json = serde_json::to_value(&entries).unwrap();
+        assert!(json[0].get("encrypted").is_none());
+        assert_eq!(json[1]["encrypted"], true);
+    }
+
+    #[test]
+    fn extracting_an_encrypted_entry_reports_the_password() {
+        // The extract handler maps exactly this error to 422.
+        let bytes = zip_with_encrypted_entry("secret.txt");
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        match archive.by_name("secret.txt") {
+            Err(zip::result::ZipError::UnsupportedArchive(reason)) => {
+                assert_eq!(reason, zip::result::ZipError::PASSWORD_REQUIRED)
+            }
+            Err(other) => panic!("unexpected error: {other}"),
+            Ok(_) => panic!("an encrypted entry opened without a password"),
+        };
+    }
+
+    /// SD-8: the endpoint goes through the heavy-read gate and still answers.
+    #[tokio::test]
+    async fn the_endpoint_reads_the_zip_inside_a_heavy_read_slot() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let source = pool.join("upload");
+        let zipped = write_zip(&[("game.gba", b"rom")]);
+        std::fs::copy(&zipped, &source).unwrap();
+        let _ = std::fs::remove_file(&zipped);
+        let inode = state
+            .files.sources().native()
+            .import_file(
+                crate::common::metadata::ROOT_INODE,
+                "game.zip",
+                &source,
+                1000,
+                1000,
+                0o644,
+                crate::common::inode::Acl::default(),
+                None,
+            )
+            .unwrap();
+        let access = crate::api::file_access::FileAccess::for_owner(&state, 1000, &inode.file_uuid).unwrap();
+        let response = detect_rom_type(access, State(state))
+            .await
+            .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let detection: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(detection["system"], "mgba");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    #[test]
+    fn an_encrypted_rom_is_not_offered_to_the_emulator() {
+        let path = std::env::temp_dir().join(format!(
+            "rag-rom-detect-locked-{}-{}.zip",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&path, zip_with_encrypted_entry("game.gba")).unwrap();
+        let detection = detect_rom_from_zip_path(&path);
+        let _ = std::fs::remove_file(&path);
+
+        let detection = detection.unwrap();
+        assert_eq!(detection.system.as_deref(), None, "{}", detection.reason);
     }
 }

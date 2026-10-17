@@ -71,7 +71,7 @@ mod tests {
     async fn as_worker(state: &std::sync::Arc<crate::api::ApiState>, path: &str, token: &str) -> (StatusCode, String) {
         let app = axum::Router::new()
             .route("/api/v1/worker/*rest", axum::routing::get(|super::AuthUid(uid): super::AuthUid| async move { uid.to_string() }))
-            .layer(axum::middleware::from_fn_with_state(state.clone(), crate::api::worker_middleware))
+            .layer(axum::middleware::from_fn_with_state(state.clone(), crate::api::middleware::worker_middleware))
             .with_state(state.clone());
         let request = Request::get(path)
             .header("X-Internal-Token", token)

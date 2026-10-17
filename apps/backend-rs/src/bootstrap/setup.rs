@@ -231,8 +231,8 @@ fn setup_router(state: Arc<SetupState>) -> Router {
         .route("/api/setup/status", get(status))
         .route("/api/setup/defaults", get(get_setup_defaults))
         .merge(public_branding_router().with_state(state.clone()))
-        .merge(crate::bootstrap::google_oauth::setup_start_router().route_layer(token_gate))
-        .merge(crate::bootstrap::google_oauth::callback_router())
+        .merge(crate::api::google_oauth::setup_start_router().route_layer(token_gate))
+        .merge(crate::api::google_oauth::callback_router())
         .route(
             "/api/fs/config",
             get(|| async { setup_required() }),

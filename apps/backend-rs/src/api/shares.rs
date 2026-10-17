@@ -5835,7 +5835,7 @@ mod share_shown_path_tests {
     fn the_selection_zip_names_entries_inside_the_share() {
         let state = seed(SHARED);
         let rel = shown(&state, SHARED, LINKED).unwrap();
-        let entries = crate::api::files::collect_zip_entries(&state, &[(LINKED, Some(rel))], 1000).unwrap();
+        let entries = crate::services::zip::collect_zip_entries(&state, &[(LINKED, Some(rel))], 1000).unwrap();
         assert_eq!(entries, vec![("report.pdf".to_string(), "uuid-60".to_string())]);
         assert!(entries.iter().all(|(name, _)| !name.contains("a-archive")));
     }

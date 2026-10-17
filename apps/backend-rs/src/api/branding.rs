@@ -1,4 +1,10 @@
 use crate::api::error::AppError;
+use crate::api::ApiState;
+use axum::extract::{Multipart, Path as AxumPath, State};
+use axum::response::IntoResponse;
+use axum::routing::get;
+use axum::Router;
+use std::sync::Arc;
 use image::{
     imageops::{overlay, FilterType},
     DynamicImage, ImageBuffer, ImageFormat, Rgba, RgbaImage,
@@ -230,4 +236,74 @@ fn default_source_image() -> DynamicImage {
         "/branding/favicon-source.bin"
     )))
     .expect("bundled default favicon must be a valid image")
+}
+
+/// The public route of the branding assets (favicon, icons).
+pub fn public_branding_router() -> Router<Arc<ApiState>> {
+    Router::new().route("/api/v1/public/branding/:name", get(get_branding_asset))
+}
+
+async fn get_branding_asset(
+    State(state): State<Arc<ApiState>>,
+    AxumPath(name): AxumPath<String>,
+) -> impl IntoResponse {
+    match read_asset_response(&state.branding_assets, &name).await {
+        Ok(response) => response,
+        Err(error) => error.into_response(),
+    }
+}
+
+pub(crate) async fn upload_branding_favicon(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    State(state): State<Arc<ApiState>>,
+    mut multipart: Multipart,
+) -> impl IntoResponse {
+    if !state.is_admin_uid(uid) {
+        return AppError::forbidden("Admin privileges required")
+            .into_response();
+    }
+
+    let mut image_bytes: Option<Vec<u8>> = None;
+    loop {
+        let next_field = match multipart.next_field().await {
+            Ok(field) => field,
+            Err(e) => {
+                return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
+                    .into_response()
+            }
+        };
+        let Some(mut field) = next_field else {
+            break;
+        };
+
+        if field.name().unwrap_or("") != "file" {
+            continue;
+        }
+
+        let mut bytes = Vec::new();
+        loop {
+            match field.chunk().await {
+                Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+                Ok(None) => break,
+                Err(e) => {
+                    return AppError::bad_request(format!("Failed to read favicon upload: {}", e))
+                        .into_response()
+                }
+            }
+        }
+        image_bytes = Some(bytes);
+        break;
+    }
+
+    let Some(bytes) = image_bytes else {
+        return AppError::bad_request("No file field found").into_response();
+    };
+
+    match state.branding_assets.update_from_source(bytes).await {
+        Ok(result) => axum::response::Json(serde_json::json!({
+            "updated_at_ms": result.updated_at_ms
+        }))
+        .into_response(),
+        Err(message) => AppError::bad_request(message).into_response(),
+    }
 }

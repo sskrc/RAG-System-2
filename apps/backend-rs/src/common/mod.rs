@@ -4,6 +4,7 @@ pub mod admin_grants;
 pub mod admin_groups;
 pub mod ai_unit_storage;
 pub mod app_config;
+pub mod archive;
 pub mod audit;
 pub mod backend_runtime;
 pub mod byte_lines;
@@ -42,6 +43,7 @@ pub mod metadata;
 pub mod photo_embedding;
 pub mod qdrant;
 pub mod rank_fusion;
+pub mod rom;
 pub mod scratch;
 pub mod sevenz_open;
 #[cfg(test)]
