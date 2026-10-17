@@ -282,7 +282,7 @@ mod tests {
         let recorded = |uuid: &str| {
             state.system.get_rag_index_state(uuid).unwrap().map(|row| row.status)
         };
-        let ack = |status| Ack { status, indexed_version: Some(0) };
+        let ack = |status| Ack { status, indexed_version: Some(0), frames: None };
         record_index_ack(state.system.as_ref(), "blob-gone", ack(AckStatus::Ok));
         assert_eq!(recorded("blob-gone"), None);
         record_index_ack(state.system.as_ref(), "blob-a", ack(AckStatus::Skipped));
@@ -377,7 +377,7 @@ mod tests {
         assert!(!QueueClient::wait(state.task_queue.as_ref(), &WaitRequest { queues, wait_seconds: 0 }).await.unwrap());
         // The ack of blob-a's task is recorded against its file by the queue.
         let id = TaskKind::RagIndex.file_task_id("blob-a");
-        QueueClient::complete(state.task_queue.as_ref(), &id, Ack { status: AckStatus::Ok, indexed_version: Some(0) }).await.unwrap();
+        QueueClient::complete(state.task_queue.as_ref(), &id, Ack { status: AckStatus::Ok, indexed_version: Some(0), frames: None }).await.unwrap();
         let recorded = state.system.get_rag_index_state("blob-a").unwrap();
         assert_eq!(recorded.map(|row| row.status).as_deref(), Some("ok"));
     }

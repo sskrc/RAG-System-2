@@ -293,7 +293,12 @@ CREATE TABLE media_transcriptions (
 CREATE TABLE media_frame_captions (
     blob_id TEXT PRIMARY KEY REFERENCES inodes(uuid) ON DELETE CASCADE,
     units_json TEXT NOT NULL,
-    source_version INTEGER NOT NULL DEFAULT -1
+    source_version INTEGER NOT NULL DEFAULT -1,
+    -- Where the captioned moments came from: the photo index's scenes, or an
+    -- even spacing while it had none. Captions from a spacing stop being
+    -- reusable once the video has scenes
+    -- (architecture-review-video-frames-2026-10-18.md).
+    frame_source TEXT NOT NULL CHECK (frame_source IN ('scenes', 'interval'))
 );
 
 -- The vision caption for a still image, with the same fingerprint rule as the
@@ -798,7 +803,13 @@ CREATE TABLE rag_index_state (
     indexed_at       INTEGER NOT NULL,
     -- The inode's content_version the task read. A later write moves the
     -- inode's, which is what makes the file stale again.
-    indexed_version  INTEGER NOT NULL
+    indexed_version  INTEGER NOT NULL,
+    -- For a video, where the moments its frame captions in the index came
+    -- from (NULL: none were made). 'interval' is stale once the photo index
+    -- has the video's scenes, and the run that describes them records
+    -- 'scenes'; a run that makes no captions records NULL and ends it
+    -- (architecture-review-video-frames-2026-10-18.md).
+    frames           TEXT    CHECK (frames IN ('scenes', 'interval'))
 );
 
 ------------------------------------------------------------------------

@@ -92,10 +92,11 @@ mod tests {
                 }
             }
         }
-        // The two whisper.cpp binaries (the Whisper service's); ffprobe and
-        // ffmpeg for frames, pdftotext and soffice.
+        // The two whisper.cpp binaries (the Whisper service's); ffmpeg for
+        // the Whisper service's audio, pdftotext and soffice. A video's
+        // frames are `common::video_extract`'s, built on the converter.
         assert!(contained_seen >= 2, "found only {contained_seen} commands; did the files move?");
-        assert!(converters_seen >= 5, "found only {converters_seen} converters; did the files move?");
+        assert!(converters_seen >= 3, "found only {converters_seen} converters; did the files move?");
 
         let embedding = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/common/embedding_native.rs"),

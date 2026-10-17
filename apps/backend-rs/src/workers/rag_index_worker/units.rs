@@ -944,7 +944,7 @@ pub(super) async fn stored_subtitles(
 pub(super) async fn reusable_frame_captions(
     backend: &BackendClient,
     file_uuid: &str,
-) -> Option<Vec<IndexUnit>> {
+) -> Option<(FrameSource, Vec<IndexUnit>)> {
     let payload = match backend
         .get_json(&format!("files/{file_uuid}/metadata/frame-captions/fresh"))
         .await
@@ -955,12 +955,21 @@ pub(super) async fn reusable_frame_captions(
             return None;
         }
     };
-    let units: Vec<IndexUnit> = serde_json::from_value(payload).ok()?;
+    let stored: StoredFrameCaptions = serde_json::from_value(payload).ok()?;
     // An empty set is indistinguishable from "we never ran".
-    if units.is_empty() {
+    if stored.units.is_empty() {
         return None;
     }
-    Some(units)
+    Some((stored.frame_source, stored.units))
+}
+
+/// The frame captions `media_frame_captions` hands back and is given: the
+/// units, and where their moments came from. The worker's own wire type, as
+/// [`StoredImageCaption`] is.
+#[derive(Debug, Serialize, Deserialize)]
+struct StoredFrameCaptions {
+    frame_source: FrameSource,
+    units: Vec<IndexUnit>,
 }
 
 /// Store the frame captions so a later re-index of the same content can skip
@@ -968,12 +977,14 @@ pub(super) async fn reusable_frame_captions(
 pub(super) async fn persist_frame_captions(
     backend: &BackendClient,
     file_uuid: &str,
+    frame_source: FrameSource,
     units: &[IndexUnit],
 ) -> Result<(), String> {
     if units.is_empty() {
         return Ok(());
     }
-    let payload = serde_json::to_value(units).map_err(|error| error.to_string())?;
+    let payload = serde_json::to_value(StoredFrameCaptions { frame_source, units: units.to_vec() })
+        .map_err(|error| error.to_string())?;
     backend
         .post_json(
             &format!("files/{file_uuid}/metadata/frame-captions"),

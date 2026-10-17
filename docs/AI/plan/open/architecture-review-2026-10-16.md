@@ -417,7 +417,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | P7 | 顔のクラスタ (導出の数・`is_primary`・代表の顔・通し番号) | 77 | ✅ |
 | P8 | 文字から人物を引く処理を 1 つに | 78 | ✅ |
 | P9 | `embedding_profile` と cosine の 1 実装 | 76 | ✅ |
-| P10 | `video_extract` と `frame_source` | 75 | |
+| P10 | `video_extract` と `frame_source` | 75 | ✅ |
 | P11 | 写真の検索の入口を 1 本に | 67 | |
 
 ### 段 W: フロントエンド

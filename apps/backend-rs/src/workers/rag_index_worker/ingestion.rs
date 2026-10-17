@@ -961,8 +961,8 @@ pub(super) async fn build_media_modality(
     if let Some(frames) = precomputed.video.take() {
         // Captioned by the caption child while the model was resident — or
         // replayed from the RDB by it, and so already stored (PA-93).
-        if !frames.reused {
-            if let Err(error) = persist_frame_captions(backend, file_uuid, &frames.frame_units).await {
+        if let (false, Some(frame_source)) = (frames.reused, frames.frame_source) {
+            if let Err(error) = persist_frame_captions(backend, file_uuid, frame_source, &frames.frame_units).await {
                 tracing::error!(filename, %error, "failed to persist video frame captions");
             }
         }

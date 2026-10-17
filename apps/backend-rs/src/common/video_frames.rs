@@ -94,6 +94,45 @@ pub fn dedupe_frames(
 /// questions, and the second one is the coarser of the two.
 pub const SCENE_COSINE: f32 = 0.75;
 
+/// Where the moments a video's captions describe came from
+/// (architecture-review-video-frames-2026-10-18.md). The RAG index asks the
+/// photo index for the scenes first and spaces the moments evenly when it has
+/// none yet; captions from an even spacing are described again once the
+/// scenes are there (the reconcile pass finds them, `rag_index_state.frames`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FrameSource {
+    /// The scenes of the photo index's frame vectors ([`caption_timestamps`]).
+    Scenes,
+    /// An even spacing over the video (`common::video_extract::spaced_times_ms`).
+    Interval,
+}
+
+impl FrameSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Scenes => "scenes",
+            Self::Interval => "interval",
+        }
+    }
+}
+
+impl rusqlite::ToSql for FrameSource {
+    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+        Ok(self.as_str().into())
+    }
+}
+
+impl rusqlite::types::FromSql for FrameSource {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        match value.as_str()? {
+            "scenes" => Ok(Self::Scenes),
+            "interval" => Ok(Self::Interval),
+            other => Err(rusqlite::types::FromSqlError::Other(format!("unknown frame source {other:?}").into())),
+        }
+    }
+}
+
 /// How many frames of a video a vision model is asked to describe.
 ///
 /// The old behaviour was one per minute with no ceiling, so the cost of

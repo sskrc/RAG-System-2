@@ -73,6 +73,7 @@ pub mod thumbnail_maker;
 pub mod whisper_cpp;
 pub mod transcription;
 pub mod util;
+pub mod video_extract;
 pub mod video_frames;
 #[cfg(test)]
 mod setup_script;

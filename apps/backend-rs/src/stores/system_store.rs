@@ -10,6 +10,7 @@
 //! queued here and written in batches on the `audit-log` thread, so no
 //! caller commits a single row on the shared writer.
 
+use crate::common::video_frames::FrameSource;
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -192,6 +193,14 @@ fn write_audit_batch(
 /// How long a `partial` index rests before the reconcile pass runs it again.
 const PARTIAL_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
 
+/// Whether the `rag_index_state` row `r` holds a video's frame captions from
+/// an even spacing while the photo index now has the video's scenes: the
+/// index is stale, though the bytes are the ones it read. One expression for
+/// the reconcile pass (which queues the file) and for the worker (which then
+/// does not skip it as current) (architecture-review-video-frames-2026-10-18.md).
+const FRAMES_SUPERSEDED: &str = "(r.frames = 'interval' AND EXISTS (
+        SELECT 1 FROM inodes fi JOIN photo_asset_frames f ON f.ino = fi.ino WHERE fi.uuid = r.blob_id))";
+
 
 pub struct SystemStore {
     /// Writes go through the process-wide writer connection owned by
@@ -227,29 +236,34 @@ impl SystemStore {
         tx.send(AuditMessage::Flush(done_tx)).expect("the audit thread is alive");
         done_rx.recv().expect("the audit thread answers a flush");
     }
-    /// Record how the file `blob_id` was indexed. Nothing is recorded for a
-    /// file deleted while it was being indexed: the state goes with its
-    /// inode, and an ack that arrives later must not bring a row back.
+    /// Record how the file `blob_id` was indexed, and where the moments of
+    /// its frame captions came from (`None`: it has none). Nothing is
+    /// recorded for a file deleted while it was being indexed: the state goes
+    /// with its inode, and an ack that arrives later must not bring a row
+    /// back.
     pub fn record_rag_index_state(
         &self,
         blob_id: &str,
         status: &str,
         version: u64,
+        frames: Option<FrameSource>,
     ) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
-            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version)
-             SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
+            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version, frames)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
              ON CONFLICT(blob_id) DO UPDATE SET
                  status = excluded.status,
                  indexed_at = excluded.indexed_at,
-                 indexed_version = excluded.indexed_version",
-            params![blob_id, status, now_secs(), version as i64],
+                 indexed_version = excluded.indexed_version,
+                 frames = excluded.frames",
+            params![blob_id, status, now_secs(), version as i64, frames],
         )?;
         Ok(())
     }
     /// [`Self::record_rag_index_state`] against the content version the
-    /// file has now (a task that ended without saying what it read).
+    /// file has now (a task that ended without saying what it read). What
+    /// the index holds of its frames is left as it was.
     pub fn record_rag_index_state_current(&self, blob_id: &str, status: &str) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
@@ -293,12 +307,16 @@ impl SystemStore {
         let conn = self.reader();
         let row = conn
             .query_row(
-                "SELECT status, indexed_version FROM rag_index_state WHERE blob_id = ?1",
+                &format!(
+                    "SELECT r.status, r.indexed_version, {FRAMES_SUPERSEDED}
+                     FROM rag_index_state r WHERE r.blob_id = ?1"
+                ),
                 params![blob_id],
                 |row| {
                     Ok(crate::common::metadata::RagIndexState {
                         status: row.get(0)?,
                         indexed_version: row.get::<_, i64>(1)?.max(0) as u64,
+                        frames_superseded: row.get(2)?,
                     })
                 },
             )
@@ -315,9 +333,11 @@ impl SystemStore {
         // content version is still the file's is current, whether it succeeded or failed for
         // good; anything else needs the index task run again. So does a
         // 'partial' one once it has rested `PARTIAL_RETRY_AFTER_SECS`: a stage
-        // of it failed, and the service may be back (PA-95).
+        // of it failed, and the service may be back (PA-95). And so does a
+        // video whose frame captions were spaced evenly, once the photo index
+        // has its scenes (`FRAMES_SUPERSEDED`).
         let retry_partial_before = now_secs() - PARTIAL_RETRY_AFTER_SECS;
-        let mut stmt = conn.prepare_cached(
+        let mut stmt = conn.prepare_cached(&format!(
             "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
                FROM inodes i
                LEFT JOIN rag_index_state r ON r.blob_id = i.uuid
@@ -325,10 +345,11 @@ impl SystemStore {
                 AND i.mtime_ns < ?1
                 AND (r.blob_id IS NULL
                      OR r.indexed_version <> i.content_version
-                     OR (r.status = 'partial' AND r.indexed_at < ?3))
+                     OR (r.status = 'partial' AND r.indexed_at < ?3)
+                     OR {FRAMES_SUPERSEDED})
               ORDER BY i.ino
-              LIMIT ?2",
-        )?;
+              LIMIT ?2"
+        ))?;
         let rows = stmt.query_map(params![modified_before_ns, limit as i64, retry_partial_before], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? != 0))
         })?;
@@ -600,9 +621,9 @@ mod tests {
             system.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
         };
 
-        system.record_rag_index_state("blob-10", "ok", 0).unwrap();
+        system.record_rag_index_state("blob-10", "ok", 0, None).unwrap();
         assert!(stale(&system).is_empty(), "ok and current");
-        system.record_rag_index_state("blob-10", "partial", 0).unwrap();
+        system.record_rag_index_state("blob-10", "partial", 0, None).unwrap();
         assert!(stale(&system).is_empty(), "partial, but resting");
         system
             .writer()
@@ -614,11 +635,44 @@ mod tests {
         assert_eq!(stale(&system), vec![10], "partial and rested");
     }
 
+    /// architecture-review-video-frames-2026-10-18.md: a video indexed with
+    /// captions of evenly spaced moments is stale once the photo index has
+    /// its scenes, for the reconcile pass and for the worker alike; the run
+    /// that describes the scenes, or one that makes no captions, ends it.
+    #[test]
+    fn captions_from_a_spacing_go_stale_when_the_scenes_come() {
+        let (tree, system) = stores();
+        let mut inode = file(10, "blob-10");
+        inode.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "v.mp4").unwrap();
+        let stale = |system: &SystemStore| {
+            system.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+        };
+        let superseded = |system: &SystemStore| system.get_rag_index_state("blob-10").unwrap().unwrap().frames_superseded;
+
+        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Interval)).unwrap();
+        assert!(stale(&system).is_empty() && !superseded(&system), "no scenes yet");
+        system
+            .writer()
+            .execute_batch(
+                "INSERT INTO photo_assets (ino, extension, created_at, updated_at) VALUES (10, 'mp4', 0, 0);
+                 INSERT INTO photo_asset_frames (ino, frame_ms, embedding) VALUES (10, 0, x'00000000');",
+            )
+            .unwrap();
+        assert_eq!(stale(&system), vec![10]);
+        assert!(superseded(&system));
+        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Scenes)).unwrap();
+        assert!(stale(&system).is_empty() && !superseded(&system), "described from the scenes");
+        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Interval)).unwrap();
+        system.record_rag_index_state("blob-10", "ok", 0, None).unwrap();
+        assert!(stale(&system).is_empty(), "a run with no captions does not come back");
+    }
+
     /// The state of a file deleted while it was indexed is not recorded.
     #[test]
     fn no_index_state_is_recorded_for_a_file_that_is_gone() {
         let (_tree, system) = stores();
-        system.record_rag_index_state("never-there", "ok", 1).unwrap();
+        system.record_rag_index_state("never-there", "ok", 1, None).unwrap();
         assert_eq!(system.get_rag_index_state("never-there").unwrap(), None);
     }
 

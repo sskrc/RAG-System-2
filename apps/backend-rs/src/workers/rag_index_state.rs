@@ -21,18 +21,25 @@ use crate::stores::task_queue_store::{FailedTask, FinishedTask};
 pub fn record_index_ack(system: &SystemStore, uuid: &str, ack: Ack) {
     match ack.status {
         AckStatus::Skipped => {}
-        AckStatus::Partial => record(system, uuid, "partial", ack.indexed_version),
-        AckStatus::Ok => record(system, uuid, "ok", ack.indexed_version),
+        AckStatus::Partial => record(system, uuid, "partial", ack.indexed_version, ack.frames),
+        AckStatus::Ok => record(system, uuid, "ok", ack.indexed_version, ack.frames),
     }
 }
 
 /// Stamp the file's content version against `status`, so the reconcile
 /// worker can tell "indexed, and still current" from "indexed, then written
 /// again". `indexed` is the version the worker read; without one, the
-/// file's current one is used.
-pub fn record(system: &SystemStore, uuid: &str, status: &str, indexed: Option<u64>) {
+/// file's current one is used. `frames` is where the moments of a video's
+/// frame captions came from, as the run that read `indexed` made them.
+pub fn record(
+    system: &SystemStore,
+    uuid: &str,
+    status: &str,
+    indexed: Option<u64>,
+    frames: Option<crate::common::video_frames::FrameSource>,
+) {
     let recorded = match indexed {
-        Some(version) => system.record_rag_index_state(uuid, status, version),
+        Some(version) => system.record_rag_index_state(uuid, status, version, frames),
         None => system.record_rag_index_state_current(uuid, status),
     };
     if let Err(error) = recorded {
@@ -96,7 +103,7 @@ impl TaskOutcomes for RagIndexOutcomes {
             return;
         };
         if task.kind == Some(TaskKind::RagIndex) {
-            record(self.system.as_ref(), &uuid, "failed", None);
+            record(self.system.as_ref(), &uuid, "failed", None, None);
         }
         let error = task.last_error.as_deref().unwrap_or("the task failed");
         self.ops.content_failure(job, Some(&uuid), "queue", &uuid, error);

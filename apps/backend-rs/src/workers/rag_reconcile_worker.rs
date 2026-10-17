@@ -174,7 +174,7 @@ async fn adopt_if_already_indexed(
     let file_uuid = &inode.file_uuid;
     match qdrant.has_vectors_for(file_uuid).await {
         Ok(true) => {
-            if let Err(error) = system.record_rag_index_state(file_uuid, "ok", inode.content_version) {
+            if let Err(error) = system.record_rag_index_state(file_uuid, "ok", inode.content_version, None) {
                 tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not record adopted index state");
                 return false;
             }
@@ -373,14 +373,14 @@ mod tests {
         add_file(&store, 12, "rewritten.txt", 5, long_ago);
         add_file(&store, 13, "permanently-broken.txt", 5, long_ago);
 
-        system.record_rag_index_state("blob-11", "ok", 0).unwrap();
+        system.record_rag_index_state("blob-11", "ok", 0, None).unwrap();
         // Indexed, then written again.
-        system.record_rag_index_state("blob-12", "ok", 0).unwrap();
+        system.record_rag_index_state("blob-12", "ok", 0, None).unwrap();
         store
             .update_inode(12, &crate::common::metadata::InodeUpdate::content_written(Some(5), long_ago))
             .unwrap();
         // Failed for good against exactly this content.
-        system.record_rag_index_state("blob-13", "failed", 0).unwrap();
+        system.record_rag_index_state("blob-13", "failed", 0, None).unwrap();
 
         let cutoff = ns(SystemTime::now());
         let stale = system.list_rag_stale_inos(cutoff, 100).unwrap();
@@ -391,7 +391,7 @@ mod tests {
         );
 
         // Once it is recorded as current, the rewritten file drops out.
-        system.record_rag_index_state("blob-12", "ok", 1).unwrap();
+        system.record_rag_index_state("blob-12", "ok", 1, None).unwrap();
         assert_eq!(system.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(10, false)]);
 
         // Deleting the state makes it eligible again (what rag_delete does).

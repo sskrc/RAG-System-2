@@ -42,7 +42,6 @@ pub async fn on_runtime(app: &AppContext) {
     // and are gone, so nobody will take these any more.
     for kind in [
         crate::services::user_jobs::USER_JOBS_WORK_KIND,
-        crate::workers::photo_index_worker::PHOTO_INDEX_WORK_KIND,
         crate::ai_chat::CHAT_WORK_KIND,
     ] {
         crate::common::scratch::clear_work_dir(kind);

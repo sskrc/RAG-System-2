@@ -9,6 +9,7 @@ use crate::services::task_queue::protocol::{
 };
 use crate::common::embedding_native;
 use crate::common::media_types;
+use crate::common::video_frames::FrameSource;
 use crate::common::native_binaries;
 use crate::stores::task_kind::{
     RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageFailure, StageMedia, TaskKind,
@@ -94,8 +95,8 @@ impl CoordinationOutcome {
         Self::Finalized { success: false, ack: Ack::OK }
     }
 
-    fn finished(success: bool, status: AckStatus, indexed_version: Option<u64>) -> Self {
-        Self::Finalized { success, ack: Ack { status, indexed_version } }
+    fn finished(success: bool, status: AckStatus, indexed_version: Option<u64>, frames: Option<FrameSource>) -> Self {
+        Self::Finalized { success, ack: Ack { status, indexed_version, frames } }
     }
 }
 
@@ -137,7 +138,7 @@ async fn coordinate_or_finalize(
             Some("ai_processing_enabled=false; not recorded as indexed"),
         )
         .await;
-        return CoordinationOutcome::finished(true, AckStatus::Skipped, None);
+        return CoordinationOutcome::finished(true, AckStatus::Skipped, None, None);
     }
 
     let results = backend.child_results(&task.id).await.unwrap_or_default();
@@ -165,6 +166,9 @@ async fn coordinate_or_finalize(
                 "RAG index worker finalizing with failed stages; recorded as partial"
             );
         }
+        // What the index now holds of a video's frames, for
+        // `rag_index_state.frames`: the captions this run made or replayed.
+        let frames = pre.video.as_ref().and_then(|video| video.frame_source);
         let mut indexed_fingerprint = None;
         let success = process_ingestion(
             config,
@@ -177,7 +181,7 @@ async fn coordinate_or_finalize(
         )
         .await;
         let status = if partial { AckStatus::Partial } else { AckStatus::Ok };
-        return CoordinationOutcome::finished(success, status, indexed_fingerprint);
+        return CoordinationOutcome::finished(success, status, indexed_fingerprint, frames);
     }
 
     // Phase 1: decide which models this file needs.
@@ -254,7 +258,7 @@ async fn finalize_without_children(
         &mut indexed_fingerprint,
     )
     .await;
-    CoordinationOutcome::finished(success, AckStatus::Ok, indexed_fingerprint)
+    CoordinationOutcome::finished(success, AckStatus::Ok, indexed_fingerprint, None)
 }
 
 /// The payload of a stage child, or `None` once the task has been failed for
@@ -840,7 +844,7 @@ mod tests {
         assert!(client.contains(".requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID)"), "{client}");
     }
 
-    use super::{build_media_transcript_units_from_text, chunk_text, video_frame_timestamps};
+    use super::{build_media_transcript_units_from_text, chunk_text, interval_frame_timestamps};
 
     #[test]
     fn chunk_text_splits_oversized_single_line() {
@@ -930,26 +934,14 @@ mod tests {
         );
     }
 
+    /// Without scenes, the moments are spaced no closer than the interval,
+    /// in the middles of their parts, and no more than a video is captioned.
     #[test]
-    fn short_video_starts_at_the_beginning() {
-        assert_eq!(video_frame_timestamps(Some(4.999), 60), vec![0.0]);
-    }
-
-    #[test]
-    fn five_second_video_starts_at_five_seconds() {
-        assert_eq!(video_frame_timestamps(Some(5.0), 60), vec![5.0]);
-    }
-
-    #[test]
-    fn video_frames_follow_the_configured_interval_after_five_seconds() {
-        assert_eq!(
-            video_frame_timestamps(Some(100.0), 30),
-            vec![5.0, 35.0, 65.0, 95.0]
-        );
-    }
-
-    #[test]
-    fn unknown_duration_falls_back_to_the_first_frame() {
-        assert_eq!(video_frame_timestamps(None, 60), vec![0.0]);
+    fn without_scenes_the_moments_follow_the_interval() {
+        assert_eq!(interval_frame_timestamps(Some(100.0), 30), vec![16.666, 50.0, 83.333]);
+        assert_eq!(interval_frame_timestamps(Some(4.0), 60), vec![2.0], "shorter than the interval: the middle");
+        assert_eq!(interval_frame_timestamps(None, 60), vec![0.0], "no length: the start");
+        let long = interval_frame_timestamps(Some(3.0 * 60.0 * 60.0), 60);
+        assert_eq!(long.len(), crate::common::video_frames::max_caption_frames());
     }
 }

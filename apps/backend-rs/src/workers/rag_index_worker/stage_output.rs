@@ -42,6 +42,9 @@ pub(super) struct ImageCaption {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct FrameCaptions {
     pub(super) frame_units: Vec<IndexUnit>,
+    /// Where the moments came from (`None`: nothing was captioned).
+    #[serde(default)]
+    pub(super) frame_source: Option<crate::common::video_frames::FrameSource>,
     pub(super) selection_warnings: Vec<String>,
     /// Same as [`ImageCaption::reused`].
     pub(super) reused: bool,

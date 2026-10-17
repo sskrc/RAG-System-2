@@ -133,6 +133,10 @@ pub struct DescendantFile {
 pub struct RagIndexState {
     pub status: String,
     pub indexed_version: u64,
+    /// Its video frame captions came from an even spacing and the photo
+    /// index now has the scenes: not current, though the bytes are.
+    #[serde(default)]
+    pub frames_superseded: bool,
 }
 
 /// `path` below the folder path `dir_path`, with no leading `/`: `None` when

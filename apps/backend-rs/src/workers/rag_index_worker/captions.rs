@@ -271,10 +271,15 @@ async fn reused_caption_result(
     is_video: bool,
 ) -> Option<StageOutput> {
     let (result, stage, detail) = if is_video {
-        let units = reusable_frame_captions(backend, file_uuid).await?;
+        let (frame_source, units) = reusable_frame_captions(backend, file_uuid).await?;
         let detail = format!("reused {} stored frame caption(s) (content unchanged)", units.len());
         (
-            StageOutput::FrameCaptions(FrameCaptions { frame_units: units, reused: true, ..Default::default() }),
+            StageOutput::FrameCaptions(FrameCaptions {
+                frame_units: units,
+                frame_source: Some(frame_source),
+                reused: true,
+                ..Default::default()
+            }),
             "VIDEO_FRAME",
             detail,
         )
@@ -389,7 +394,7 @@ pub(super) async fn process_caption_batch(
                     .await
                 {
                     Ok(Some(temp_path)) => {
-                        let frame_units = build_video_frame_caption_units(
+                        let (frame_units, frame_source) = build_video_frame_caption_units(
                             backend,
                             ollama_client,
                             temp_path.path(),
@@ -404,6 +409,7 @@ pub(super) async fn process_caption_batch(
                         .await;
                         drop(temp_path);
                         StageOutput::FrameCaptions(FrameCaptions {
+                            frame_source: (!frame_units.is_empty()).then_some(frame_source),
                             frame_units,
                             selection_warnings: caption_selection.warnings.clone(),
                             ..Default::default()

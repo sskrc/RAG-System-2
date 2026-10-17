@@ -421,6 +421,7 @@ impl BackendClient {
             Some(RecordedIndexState {
                 status: state.get("status")?.as_str()?.to_string(),
                 indexed_version: state.get("indexed_version")?.as_u64()?,
+                frames_superseded: state.get("frames_superseded").and_then(Value::as_bool).unwrap_or(false),
             })
         });
 
@@ -461,13 +462,18 @@ pub(super) struct ResolvedMetadata {
 pub(super) struct RecordedIndexState {
     pub(super) status: String,
     pub(super) indexed_version: u64,
+    /// Its video frame captions came from an even spacing, and the photo
+    /// index has the scenes now.
+    pub(super) frames_superseded: bool,
 }
 
 impl ResolvedMetadata {
-    /// The file's bytes are the ones the last successful run indexed.
+    /// The file's bytes are the ones the last successful run indexed, and
+    /// what it indexed is not superseded (a video described from an even
+    /// spacing whose scenes have come since).
     pub(super) fn is_indexed_and_current(&self) -> bool {
         self.index_state.as_ref().is_some_and(|state| {
-            state.status == "ok" && state.indexed_version == self.content_version
+            state.status == "ok" && state.indexed_version == self.content_version && !state.frames_superseded
         })
     }
 }

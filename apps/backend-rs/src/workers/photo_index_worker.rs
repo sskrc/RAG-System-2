@@ -18,7 +18,8 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
-use crate::common::converter::{Converter, Workspace};
+use crate::common::arbiter::media::MediaJobClass;
+use crate::common::video_extract;
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::{sleep, Duration};
 
@@ -580,104 +581,8 @@ async fn downscale_for_analysis(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     .map_err(|error| format!("downscale task failed: {error}"))?
 }
 
-/// A header read (ffprobe), killed if it hangs.
-async fn probe(command: Converter) -> Result<std::process::Output, String> {
-    command.run(PROBE_LIMIT).await.map_err(|error| format!("ffprobe {error}"))
-}
-
-/// Frame extraction: at the media-job gate as index work, with a time limit,
-/// the slot held until ffmpeg is gone (PA-254).
-async fn extract(command: Converter, limit: Duration) -> Result<std::process::Output, String> {
-    command
-        .run_media(limit, crate::common::arbiter::media::MediaJobClass::Index)
-        .await
-        .map_err(|error| format!("ffmpeg {error}"))
-}
-
-const PROBE_LIMIT: Duration = Duration::from_secs(60);
-/// One seeked frame: well under a second normally.
-const FRAME_LIMIT: Duration = Duration::from_secs(120);
-/// Every keyframe of the video in one pass: 8.6 s for 31 minutes measured.
-const KEYFRAME_PASS_LIMIT: Duration = Duration::from_secs(30 * 60);
-
-async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    let mut command = crate::common::ffmpeg::ffprobe(path);
-    command.args([
-        "-v",
-        "error",
-        "-show_entries",
-        "format=duration",
-        "-of",
-        "default=noprint_wrappers=1:nokey=1",
-    ]);
-    let output = probe(command).await?;
-
-    if !output.status.success() {
-        return Ok(None);
-    }
-
-    let duration = String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse::<f64>()
-        .ok();
-    Ok(duration)
-}
-
-fn video_frame_timestamps(duration_seconds: Option<f64>, max_frames: usize) -> Vec<Option<f64>> {
-    let Some(duration) = duration_seconds.filter(|value| *value > 0.0) else {
-        return vec![None];
-    };
-    let count = max_frames.max(1);
-    if count == 1 {
-        return vec![Some(duration / 2.0)];
-    }
-
-    // Keep every requested timestamp strictly before the container duration.
-    // Seeking to `duration - 0.001` can still land after the final decodable
-    // frame (especially for variable-frame-rate MOV files), in which case
-    // ffmpeg exits successfully but writes no image.
-    let interval = duration / count as f64;
-    (0..count)
-        .map(|index| Some(index as f64 * interval))
-        .collect()
-}
-
-async fn extract_video_frame(
-    path: &Path,
-    timestamp_seconds: Option<f64>,
-) -> Result<Vec<u8>, String> {
-    let mut command = crate::common::ffmpeg::ffmpeg();
-    command.args(["-hide_banner", "-loglevel", "error"]);
-    if let Some(timestamp_seconds) = timestamp_seconds {
-        let timestamp = format!("{timestamp_seconds:.3}");
-        command.args(["-ss", timestamp.as_str()]);
-    }
-    command
-        .ffmpeg_input(path)
-        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
-    let output = extract(command, FRAME_LIMIT).await?;
-
-    if !output.status.success() || output.stdout.is_empty() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if stderr.is_empty() {
-            return Err("ffmpeg failed to extract video frame".to_string());
-        }
-        return Err(format!("ffmpeg failed to extract video frame: {stderr}"));
-    }
-
-    Ok(output.stdout)
-}
-
-async fn extract_video_frames(path: &Path, max_frames: usize) -> Result<Vec<PhotoAnalyzeInput>, String> {
-    let duration = video_duration_seconds(path).await?;
-    let timestamps = video_frame_timestamps(duration, max_frames);
-    let mut frames = Vec::with_capacity(timestamps.len());
-    for timestamp in timestamps {
-        let bytes = extract_video_frame(path, timestamp).await?;
-        let frame_ms = timestamp.map(|value| (value * 1000.0).round() as i64);
-        frames.push(PhotoAnalyzeInput { frame_ms, bytes });
-    }
-    Ok(frames)
+fn analyze_input(frame: video_extract::VideoFrame) -> PhotoAnalyzeInput {
+    PhotoAnalyzeInput { frame_ms: Some(frame.frame_ms), bytes: frame.bytes }
 }
 
 /// 顔検出タスクの入力を用意する。動画はサンプリングした全フレームが対象。
@@ -690,11 +595,14 @@ async fn prepare_face_inputs(
             .read_uuid(&context.file_uuid)
             .map_err(|_| format!("photo file not found: {}", context.file_uuid))?;
         let read_path = readable.path().to_path_buf();
-        let frames = extract_video_frames(&read_path, photo_video_max_frames()).await?;
-        if frames.is_empty() {
-            return Err("no decodable frames".to_string());
-        }
-        Ok(frames)
+        let duration = video_extract::duration_seconds(&read_path).await;
+        let times = video_extract::spaced_times_ms(
+            duration.map(|seconds| (seconds * 1000.0).round() as i64),
+            photo_video_max_frames(),
+            0,
+        );
+        let frames = video_extract::frames_at(&read_path, &times, duration, PHOTO_ANALYSIS_MAX_EDGE, MediaJobClass::Index).await?;
+        Ok(frames.into_iter().map(analyze_input).collect())
     } else {
         Ok(vec![PhotoAnalyzeInput {
             frame_ms: None,
@@ -702,286 +610,6 @@ async fn prepare_face_inputs(
                 .await?,
         }])
     }
-}
-
-/// Every keyframe of a video, small, as one ffmpeg pass.
-///
-/// `-skip_frame nokey` decodes only keyframes, which is where the speed comes
-/// from: measured on a 31-minute file, 390 frames in 8.6 s against 46 s for
-/// one frame every ten seconds, because that has to decode everything in
-/// between. The frames are scaled here rather than shipped at native size —
-/// the old single-frame path sent full-resolution PNGs, so 390 scaled JPEGs
-/// are *fewer* bytes than the four PNGs they replace.
-///
-/// The VP9 decoder ignores `-skip_frame` and hands over every frame, so
-/// `select=key` keeps only the keyframes whichever decoder ran, and
-/// `showinfo` reports each kept frame's own time. Counting keyframes
-/// separately and matching the two lists by position went wrong exactly
-/// there: 996 decoded frames against 11 keyframes, so the times were spread
-/// over the duration and landed seconds off. Passing every frame through
-/// also broke the image muxer on a 67-minute webm (non-monotonic dts).
-///
-/// When the pass fails anyway, the video still gets a vector from frames
-/// seeked to at an even interval: fewer moments, but not none.
-async fn extract_video_keyframes(
-    path: &Path,
-    max_fps: f64,
-) -> Result<Vec<PhotoAnalyzeInput>, String> {
-    match extract_keyframes_in_one_pass(path, max_fps).await {
-        Ok(inputs) => Ok(inputs),
-        Err(error) => {
-            tracing::warn!(
-                path = %path.display(),
-                %error,
-                "keyframe pass failed; falling back to frames at an even interval"
-            );
-            extract_evenly_spaced_frames(path).await.map_err(|fallback| {
-                format!("{error}; the even-interval fallback failed too: {fallback}")
-            })
-        }
-    }
-}
-
-/// The scratch kind the keyframe pass wrote to before it moved into a
-/// converter workspace (security-review-2026-10-06.md SR-44). Emptied when
-/// the worker starts, for what a run before the move left there.
-pub const PHOTO_INDEX_WORK_KIND: &str = "photo-index";
-
-/// The largest keyframe the pass reads back: a JPEG at most
-/// `PHOTO_FRAME_EDGE` wide.
-const KEYFRAME_MAX_BYTES: u64 = 64 * 1024 * 1024;
-
-/// The most frames one keyframe pass writes: four hours at the default rate
-/// of two a second. A video past it is indexed by its first four hours; one
-/// that is all keyframes and long no longer fills the disk.
-const KEYFRAME_PASS_MAX_FRAMES: usize = 4 * 60 * 60 * 2;
-
-/// The `select` filter of the keyframe pass. It does [`thin_by_rate`]'s
-/// work as ffmpeg decodes, keeping a keyframe only when it is at least
-/// `1 / max_fps` seconds after the last one kept, so the frames thinning
-/// would drop are never written. `max_fps` of zero (or NaN) keeps every
-/// keyframe, as thinning does.
-///
-/// [`thin_by_rate`]: crate::common::video_frames::thin_by_rate
-fn keyframe_select_filter(max_fps: f64) -> String {
-    if max_fps.is_nan() || max_fps <= 0.0 {
-        return "select=key".to_string();
-    }
-    let gap = 1.0 / max_fps;
-    format!("select='key*if(isnan(prev_selected_t),1,gte(t-prev_selected_t,{gap:.6}))'")
-}
-
-/// Write the keyframes of `path` worth keeping as JPEGs into `workspace`
-/// (ffmpeg's, as the converter user), at most `max_frames`, never enlarged.
-/// Returns their names in order and ffmpeg's stderr (where `showinfo`
-/// reports their times).
-async fn write_keyframes(
-    path: &Path,
-    workspace: &Arc<Workspace>,
-    max_fps: f64,
-    max_frames: usize,
-) -> Result<(Vec<String>, String), String> {
-    // `info`, because that is the level `showinfo` reports at; it comes after
-    // the select, so it reports only the frames written.
-    let mut command = crate::common::ffmpeg::ffmpeg_in(workspace);
-    command
-        .args(["-hide_banner", "-nostats", "-nostdin", "-loglevel", "info", "-skip_frame", "nokey"])
-        .ffmpeg_input(path)
-        .args([
-            "-an",
-            "-fps_mode", "passthrough",
-            "-vf", &format!(
-                "{},showinfo,scale='min({PHOTO_FRAME_EDGE},iw)':-2",
-                keyframe_select_filter(max_fps)
-            ),
-            "-frames:v", &max_frames.max(1).to_string(),
-            "-q:v", "4",
-            // In the workspace, ffmpeg's working directory.
-            "f_%06d.jpg",
-        ]);
-    let output = extract(command, KEYFRAME_PASS_LIMIT).await?;
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    if !output.status.success() {
-        return Err(format!("ffmpeg failed to extract keyframes: {}", last_lines(&stderr, 3)));
-    }
-    let files: Vec<String> = workspace
-        .names()
-        .map_err(|error| format!("failed to read the frame directory: {error}"))?
-        .into_iter()
-        .filter(|name| name.starts_with("f_") && name.ends_with(".jpg"))
-        .collect();
-    Ok((files, stderr))
-}
-
-async fn extract_keyframes_in_one_pass(
-    path: &Path,
-    max_fps: f64,
-) -> Result<Vec<PhotoAnalyzeInput>, String> {
-    let workspace = Workspace::new().map_err(|error| format!("failed to create a frame directory: {error}"))?;
-    let (files, stderr) =
-        write_keyframes(path, &workspace, max_fps, KEYFRAME_PASS_MAX_FRAMES).await?;
-    if files.is_empty() {
-        return Err("no decodable keyframes".to_string());
-    }
-
-    let shown = showinfo_times_ms(&stderr);
-    let timestamps: Vec<i64> = if shown.len() == files.len() {
-        shown
-    } else {
-        // Should not happen: every frame the muxer wrote passed showinfo.
-        // Spreading the times over the duration is wrong by a fraction of a
-        // shot, which still points the viewer near the moment; refusing to
-        // index would lose the video entirely.
-        let duration_ms = video_duration_seconds(path)
-            .await
-            .ok()
-            .flatten()
-            .map(|seconds| (seconds * 1000.0).round() as i64)
-            .unwrap_or(0);
-        tracing::warn!(
-            shown = shown.len(),
-            extracted = files.len(),
-            path = %path.display(),
-            "keyframe times did not line up; spreading them over the duration"
-        );
-        spread_over(files.len(), duration_ms)
-    };
-
-    let keep = crate::common::video_frames::thin_by_rate(&timestamps, max_fps);
-    let mut inputs = Vec::with_capacity(keep.len());
-    for index in keep {
-        let bytes = workspace
-            .read(&files[index], KEYFRAME_MAX_BYTES)
-            .map_err(|error| format!("failed to read a frame: {error}"))?;
-        inputs.push(PhotoAnalyzeInput {
-            frame_ms: Some(timestamps[index]),
-            bytes,
-        });
-    }
-    if inputs.is_empty() {
-        return Err("no keyframes survived thinning".to_string());
-    }
-    Ok(inputs)
-}
-
-/// How many frames the even-interval fallback takes at most, and the closest
-/// they come together. A seek per frame, so this bounds the cost on a long
-/// file (60 seeks into a 67-minute webm) as much as the moments it finds.
-const FALLBACK_FRAMES: usize = 60;
-const FALLBACK_MIN_INTERVAL_MS: i64 = 2_000;
-
-/// Frames at an even interval, each found by its own seek. Slower per frame
-/// than the keyframe pass, but a seek does not go through the muxer that a
-/// long stream with broken timestamps trips over.
-async fn extract_evenly_spaced_frames(path: &Path) -> Result<Vec<PhotoAnalyzeInput>, String> {
-    let duration_ms = video_duration_seconds(path)
-        .await?
-        .map(|seconds| (seconds * 1000.0).round() as i64)
-        .unwrap_or(0);
-    let mut inputs = Vec::new();
-    let mut last_error = None;
-    for frame_ms in even_interval_times_ms(duration_ms) {
-        let _permit =
-            crate::common::arbiter::media::acquire(crate::common::arbiter::media::MediaJobClass::Index)
-                .await;
-        match extract_scaled_frame_at(path, frame_ms).await {
-            Ok(bytes) => inputs.push(PhotoAnalyzeInput {
-                frame_ms: Some(frame_ms),
-                bytes,
-            }),
-            Err(error) => last_error = Some(error),
-        }
-    }
-    if inputs.is_empty() {
-        return Err(last_error.unwrap_or_else(|| "no decodable frames".to_string()));
-    }
-    Ok(inputs)
-}
-
-fn even_interval_times_ms(duration_ms: i64) -> Vec<i64> {
-    if duration_ms <= 0 {
-        return vec![0];
-    }
-    let interval = (duration_ms / FALLBACK_FRAMES as i64).max(FALLBACK_MIN_INTERVAL_MS);
-    (0..FALLBACK_FRAMES as i64)
-        .map(|index| index * interval)
-        .take_while(|frame_ms| *frame_ms < duration_ms)
-        .collect()
-}
-
-fn spread_over(count: usize, duration_ms: i64) -> Vec<i64> {
-    (0..count)
-        .map(|index| {
-            if count <= 1 || duration_ms <= 0 {
-                0
-            } else {
-                duration_ms * index as i64 / (count as i64 - 1)
-            }
-        })
-        .collect()
-}
-
-/// The `pts_time` of every frame `showinfo` passed, in order, in ms.
-fn showinfo_times_ms(stderr: &str) -> Vec<i64> {
-    stderr
-        .lines()
-        .filter(|line| line.contains("Parsed_showinfo") && line.contains(" n:"))
-        .filter_map(|line| {
-            let rest = &line[line.find("pts_time:")? + "pts_time:".len()..];
-            let value = rest.split_whitespace().next()?;
-            value.parse::<f64>().ok().map(|seconds| (seconds * 1000.0).round() as i64)
-        })
-        .collect()
-}
-
-fn last_lines(text: &str, count: usize) -> String {
-    let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
-    lines[lines.len().saturating_sub(count)..].join(" / ")
-}
-
-async fn extract_scaled_frame_at(path: &Path, frame_ms: i64) -> Result<Vec<u8>, String> {
-    let timestamp = format!("{:.3}", frame_ms as f64 / 1000.0);
-    let mut command = crate::common::ffmpeg::ffmpeg();
-    command
-        .args(["-hide_banner", "-loglevel", "error", "-ss", timestamp.as_str()])
-        .ffmpeg_input(path)
-        .args([
-            "-an",
-            "-frames:v", "1",
-            "-vf", &format!("scale={PHOTO_FRAME_EDGE}:-2"),
-            "-q:v", "4",
-            "-f", "image2pipe",
-            "-vcodec", "mjpeg",
-            "-",
-        ]);
-    let output = extract(command, FRAME_LIMIT).await?;
-    if !output.status.success() || output.stdout.is_empty() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("ffmpeg failed to extract a frame: {}", last_lines(&stderr, 2)));
-    }
-    Ok(output.stdout)
-}
-
-/// Whether the file has a video stream at all, cover art aside. `None` when
-/// ffprobe cannot say, which is not the same as "no": the analysis then runs
-/// and fails on its own terms.
-async fn video_stream_present(path: &Path) -> Option<bool> {
-    let mut command = crate::common::ffmpeg::ffprobe(path);
-    command.args([
-        "-v", "error",
-        "-select_streams", "v",
-        "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
-        "-of", "csv=p=0",
-    ]);
-    let output = probe(command).await.ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .any(|line| line.starts_with("video") && !line.trim_end().ends_with(",1")),
-    )
 }
 
 /// CLIP タスクの入力。画像そのもの、動画は全キーフレーム。
@@ -994,7 +622,8 @@ async fn prepare_clip_inputs(
             .read_uuid(&context.file_uuid)
             .map_err(|_| format!("photo file not found: {}", context.file_uuid))?;
         let read_path = readable.path().to_path_buf();
-        return extract_video_keyframes(&read_path, photo_video_keyframe_max_fps()).await;
+        let frames = video_extract::keyframes(&read_path, photo_video_keyframe_max_fps(), PHOTO_FRAME_EDGE).await?;
+        return Ok(frames.into_iter().map(analyze_input).collect());
     }
     {
         Ok(vec![PhotoAnalyzeInput {
@@ -1358,7 +987,8 @@ async fn coordinate_photo_task(
     // queue it again for a vector it can never have.
     if is_video {
         if let Ok(readable) = files.read_uuid(&context.file_uuid) {
-            if video_stream_present(readable.path()).await == Some(false) {
+            let probe = crate::common::media_probe::probe_media(readable.path()).await;
+            if probe.is_some_and(|probe| !probe.has_video()) {
                 return PhotoCoordinationOutcome::Completed(
                     apply_skip("no video stream".to_string()).await,
                 );
@@ -1858,11 +1488,11 @@ mod tests {
     use crate::services::task_queue::protocol::ChildResult;
     use crate::stores::task_kind::{Stage, StageFailure, StageReport};
     use super::{
-        analysis_timeout, clip_child_result, combine_child_results, even_interval_times_ms,
+        analysis_timeout, clip_child_result, combine_child_results,
         face_child_result, photo_batch_is_full, photo_index_work, photo_index_work_for_media_type,
-        showinfo_times_ms, PhotoAnalyzeInput, PhotoIndexSwitches, PhotoIndexTaskContext,
+        PhotoAnalyzeInput, PhotoIndexSwitches, PhotoIndexTaskContext,
         PhotoIndexWork, PhotoStageOutput,
-        thumbnail_required_extension, video_frame_timestamps, PhotoAnalyzeResponse,
+        thumbnail_required_extension, PhotoAnalyzeResponse,
         PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
     };
@@ -2035,72 +1665,6 @@ mod tests {
         assert!(result.image_embedding_model.is_none());
     }
 
-    /// The time of each kept frame comes from the decoder, not from matching
-    /// a separate keyframe list by position.
-    #[test]
-    fn showinfo_times_are_read_in_order() {
-        let stderr = "\
-[Parsed_showinfo_1 @ 0x5d] config in time_base: 1/1000, frame_rate: 30/1
-[Parsed_showinfo_1 @ 0x5d] n:   0 pts:      0 pts_time:0       duration:     33 key:1
-[Parsed_showinfo_1 @ 0x5d] n:   1 pts:    334 pts_time:0.334   duration:     33 key:1
-[opus @ 0x58] Error parsing Opus packet header.
-[Parsed_showinfo_1 @ 0x5d] n:   2 pts:   9843 pts_time:9.843   duration:     33 key:1
-";
-        assert_eq!(showinfo_times_ms(stderr), vec![0, 334, 9843]);
-    }
-
-    /// An all-keyframe video (four seconds at 25 frames a second, 100
-    /// keyframes): ffmpeg writes only the frames thinning would keep, at most
-    /// the cap, never enlarged, and the times it reports line up with them
-    /// (security-review-fixes-2026-10-06.md SR-32).
-    #[tokio::test]
-    async fn the_keyframe_pass_writes_only_what_it_keeps() {
-        use super::{keyframe_select_filter, write_keyframes, KEYFRAME_MAX_BYTES};
-        use crate::common::converter::Workspace;
-        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "keyframe-test").unwrap();
-        let video = dir.path().join("intra.mp4");
-        let made = std::process::Command::new("ffmpeg")
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=32x24:rate=25:duration=4"])
-            .args(["-c:v", "mpeg4", "-g", "1"])
-            .arg(&video)
-            .status()
-            .unwrap();
-        assert!(made.success());
-
-        let thinned = Workspace::new().unwrap();
-        let (files, stderr) = write_keyframes(&video, &thinned, 2.0, 1000).await.unwrap();
-        assert_eq!(files.len(), 8, "two a second over four seconds, not 100");
-        // Frames come every 40 ms, so each kept one is the first at least
-        // 500 ms after the last: 0, 520, 1040, ...
-        let times = showinfo_times_ms(&stderr);
-        assert_eq!(times.len(), 8);
-        assert!(times.windows(2).all(|pair| (500..540).contains(&(pair[1] - pair[0]))), "{times:?}");
-        assert_eq!(crate::common::video_frames::thin_by_rate(&times, 2.0).len(), 8, "thinning keeps them all");
-        let frame = image::load_from_memory(&thinned.read(&files[0], KEYFRAME_MAX_BYTES).unwrap()).unwrap();
-        assert_eq!((frame.width(), frame.height()), (32, 24), "a small frame is not enlarged");
-        let workspace = thinned.path().to_path_buf();
-        drop(thinned);
-        assert!(!workspace.exists(), "the frames go with the workspace");
-
-        let capped = Workspace::new().unwrap();
-        let (files, _) = write_keyframes(&video, &capped, 0.0, 3).await.unwrap();
-        assert_eq!(files.len(), 3, "the cap holds when thinning is off");
-
-        assert_eq!(keyframe_select_filter(0.0), "select=key");
-        assert_eq!(keyframe_select_filter(f64::NAN), "select=key");
-        assert!(keyframe_select_filter(4.0).contains("gte(t-prev_selected_t,0.250000)"));
-    }
-
-    #[test]
-    fn the_fallback_spreads_a_bounded_number_of_frames() {
-        let long = even_interval_times_ms(67 * 60 * 1000);
-        assert_eq!(long.len(), 60);
-        assert!(long.windows(2).all(|pair| pair[1] > pair[0]));
-        let short = even_interval_times_ms(9_000);
-        assert_eq!(short, vec![0, 2000, 4000, 6000, 8000], "no closer than 2 s");
-        assert_eq!(even_interval_times_ms(0), vec![0]);
-    }
-
     #[test]
     fn thumbnail_required_extension_matches_expected_formats() {
         assert!(thumbnail_required_extension("heic"));
@@ -2108,30 +1672,6 @@ mod tests {
         assert!(thumbnail_required_extension("jxr"));
         assert!(thumbnail_required_extension("svg"));
         assert!(!thumbnail_required_extension("jpg"));
-    }
-
-    #[test]
-    fn video_frame_timestamps_return_single_frame_without_duration() {
-        let timestamps = video_frame_timestamps(None, 3);
-        assert_eq!(timestamps, vec![None]);
-    }
-
-    #[test]
-    fn video_frame_timestamps_spread_evenly_for_known_duration() {
-        let timestamps = video_frame_timestamps(Some(10.0), 3);
-        assert_eq!(timestamps.len(), 3);
-        assert!((timestamps[0].unwrap() - 0.0).abs() < 1e-9);
-        assert!((timestamps[1].unwrap() - (10.0 / 3.0)).abs() < 1e-6);
-        assert!((timestamps[2].unwrap() - (20.0 / 3.0)).abs() < 1e-6);
-        assert!(timestamps
-            .iter()
-            .flatten()
-            .all(|timestamp| *timestamp < 10.0));
-    }
-
-    #[test]
-    fn video_frame_timestamps_use_midpoint_for_single_frame() {
-        assert_eq!(video_frame_timestamps(Some(10.0), 1), vec![Some(5.0)]);
     }
 
     fn analyze_ok(perceptual_hash: &str) -> PhotoAnalyzeResponse {

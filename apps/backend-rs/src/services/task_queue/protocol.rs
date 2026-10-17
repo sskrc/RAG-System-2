@@ -93,10 +93,14 @@ pub struct Ack {
     /// one it has now would mark a file written during the run as current.
     #[serde(default)]
     pub indexed_version: Option<u64>,
+    /// For a video: where the moments of the frame captions it indexed came
+    /// from (`None`: it made none).
+    #[serde(default)]
+    pub frames: Option<crate::common::video_frames::FrameSource>,
 }
 
 impl Ack {
-    pub const OK: Ack = Ack { status: AckStatus::Ok, indexed_version: None };
+    pub const OK: Ack = Ack { status: AckStatus::Ok, indexed_version: None, frames: None };
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -142,15 +142,16 @@ pub async fn get_fresh_frame_captions(
 }
 
 /// POST .../metadata/frame-captions — store the captions the vision model
-/// produced, stamped with the content they describe.
+/// produced, stamped with the content they describe, and where their
+/// moments came from (`{frame_source, units}`).
 pub async fn post_frame_captions(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<Value>,
+    Json(payload): Json<crate::stores::media_metadata::FrameCaptionsRecord>,
 ) -> impl IntoResponse {
-    if !payload.is_array() {
-        return AppError::bad_request("Frame captions payload must be a JSON array of units")
+    if !payload.units.is_array() {
+        return AppError::bad_request("Frame captions must be a JSON array of units")
             .into_response();
     }
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {

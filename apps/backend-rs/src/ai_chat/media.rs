@@ -14,7 +14,8 @@
 use super::*;
 use crate::common::config::{endpoints_for_service, AiEndpoint};
 use crate::common::embedding_profile::{self, ImageProfile};
-use crate::common::media_probe::{clamp_seek, extract_frame_jpeg, probe_media, MediaProbe};
+use crate::common::media_probe::{probe_media, MediaProbe};
+use crate::common::video_extract;
 use crate::common::transcription::{
     extract_audio_for_transcription, media_transcription_payload, transcribe_via_whisper_service,
     transcription_from_stored, TranscriptionChunk, TranscriptionResult,
@@ -353,12 +354,11 @@ fn timestamps_from_args(args: &Value) -> Vec<f64> {
 /// `count` moments spread over `[start, end)`, each in the middle of its
 /// slice so neither the black first frame nor the credits get picked.
 pub(super) fn evenly_spaced(start: f64, end: f64, count: usize) -> Vec<f64> {
-    if count == 0 || end <= start {
-        return vec![start.max(0.0)];
-    }
-    let step = (end - start) / count as f64;
-    (0..count)
-        .map(|index| start + step * (index as f64 + 0.5))
+    let start = start.max(0.0);
+    let length_ms = ((end - start) * 1000.0).round() as i64;
+    video_extract::spaced_times_ms(Some(length_ms), count, 0)
+        .into_iter()
+        .map(|ms| start + ms as f64 / 1000.0)
         .collect()
 }
 
@@ -1309,7 +1309,7 @@ pub(super) async fn video_frames_impl(
     let mut frames: Vec<(f64, Vec<u8>)> = Vec::new();
     let mut scores: Vec<Option<f32>> = Vec::new();
     for (seconds, score) in moments {
-        match extract_frame_jpeg(
+        match video_extract::frame_at(
             &source.local_path,
             seconds,
             duration,
@@ -1319,7 +1319,7 @@ pub(super) async fn video_frames_impl(
         .await
         {
             Ok(bytes) => {
-                frames.push((clamp_seek(seconds, duration), bytes));
+                frames.push((video_extract::seek_for(seconds, duration), bytes));
                 scores.push(score);
             }
             Err(error) => notes.push(format!("{}: {error}", format_clock(seconds))),
@@ -1487,7 +1487,8 @@ pub(super) async fn media_overview(
             .media_metadata_store
             .get_fresh_frame_captions_by_uuid(uuid, fingerprint)
             .ok()
-            .flatten();
+            .flatten()
+            .map(|captions| captions.units);
         let caption_lines: Vec<String> = captions
             .as_ref()
             .and_then(Value::as_array)

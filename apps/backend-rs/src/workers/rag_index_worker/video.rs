@@ -4,39 +4,9 @@
 
 use super::*;
 
-/// A header read, and one seeked frame. Killed past these rather than
-/// holding the index worker (and, for the frame, a media-job slot) for as
-/// long as a pathological file takes (security-review-fixes-2026-10-06.md SR-71).
-const VIDEO_PROBE_LIMIT: Duration = Duration::from_secs(60);
-const VIDEO_FRAME_LIMIT: Duration = Duration::from_secs(120);
-
-pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, String> {
-    // Through the converter launcher, which empties the environment as
-    // `contained` does (security-review-2026-10-06.md SR-38, SR-44).
-    let mut command = crate::common::ffmpeg::ffprobe(path);
-    command.args([
-        "-v",
-        "error",
-        "-show_entries",
-        "format=duration",
-        "-of",
-        "default=noprint_wrappers=1:nokey=1",
-    ]);
-    let output = command
-        .run(VIDEO_PROBE_LIMIT)
-        .await
-        .map_err(|error| format!("ffprobe {error}"))?;
-
-    if !output.status.success() {
-        return Ok(None);
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|duration| duration.is_finite() && *duration > 0.0))
-}
+/// The long edge of a frame the vision model is asked to describe
+/// (`prepare_indexable_image_bytes` still holds it to the pixel limit).
+const CAPTION_FRAME_EDGE: u32 = 1536;
 
 /// The moments the photo index says are worth describing, or `None` when it
 /// has no opinion yet.
@@ -44,7 +14,9 @@ pub(super) async fn video_duration_seconds(path: &Path) -> Result<Option<f64>, S
 /// The vision model is the expensive half of indexing a video — seconds per
 /// frame against milliseconds for an embedding — so it follows the cheap half
 /// rather than sampling blind. When the photo index has not reached this file
-/// yet the caller falls back to the interval, capped.
+/// yet the caller spaces the moments evenly, and records that it did
+/// ([`FrameSource::Interval`]): the reconcile pass has the video described
+/// again once the scenes are there (architecture-review-video-frames-2026-10-18.md).
 pub(super) async fn scene_frame_timestamps(
     backend: &BackendClient,
     file_uuid: &str,
@@ -64,79 +36,21 @@ pub(super) async fn scene_frame_timestamps(
     (!frames.is_empty()).then_some(frames)
 }
 
-pub(super) fn video_frame_timestamps(duration_seconds: Option<f64>, interval_seconds: u64) -> Vec<f64> {
-    let Some(duration) =
-        duration_seconds.filter(|duration| duration.is_finite() && *duration > 0.0)
-    else {
-        return vec![0.0];
-    };
-
-    let interval = interval_seconds.max(1) as f64;
-    let first = if duration >= VIDEO_FIRST_FRAME_SECONDS {
-        VIDEO_FIRST_FRAME_SECONDS
-    } else {
-        0.0
-    };
-    let mut timestamps = vec![first];
-    let mut timestamp = first + interval;
-    while timestamp < duration {
-        timestamps.push(timestamp);
-        timestamp += interval;
-    }
-    // The interval used to run to the end of the file with no ceiling, so a
-    // three-hour recording meant 180 captions at several seconds each. Content
-    // search no longer rests on these captions, so a video only needs enough
-    // of them to be described in words; the rest was cost without a reader.
-    let max = crate::common::video_frames::max_caption_frames();
-    if timestamps.len() > max {
-        let step = timestamps.len() as f64 / max as f64;
-        timestamps = (0..max)
-            .map(|index| timestamps[((index as f64 * step) as usize).min(timestamps.len() - 1)])
-            .collect();
-    }
-    timestamps
-}
-
-pub(super) async fn extract_video_frame(
-    path: &Path,
-    timestamp_seconds: f64,
-    duration_seconds: Option<f64>,
-) -> Result<Vec<u8>, String> {
-    // A container reported as exactly 5 seconds may not have a decodable frame
-    // at its exclusive end boundary. Keep the logical timestamp at 5 seconds
-    // while seeking a fraction before the boundary in that one edge case.
-    let seek_seconds = duration_seconds
-        .filter(|duration| *duration <= timestamp_seconds)
-        .map(|duration| (duration - 0.001).max(0.0))
-        .unwrap_or(timestamp_seconds);
-    let timestamp = format!("{seek_seconds:.3}");
-    // Indexing is the lowest media-job class: it yields to the conversion tool
-    // and to the upload pipeline's thumbnails/previews.
-    let _permit = crate::common::arbiter::media::acquire(
-        crate::common::arbiter::media::MediaJobClass::Index,
+/// The moments to describe when the photo index has no scenes: one every
+/// `interval_seconds` at most, at most as many as a video is captioned
+/// (`video_extract::spaced_times_ms`). A three-hour recording used to mean
+/// 180 captions at several seconds each; content search no longer rests on
+/// these captions, so a video only needs enough of them to be described in
+/// words.
+pub(super) fn interval_frame_timestamps(duration_seconds: Option<f64>, interval_seconds: u64) -> Vec<f64> {
+    crate::common::video_extract::spaced_times_ms(
+        duration_seconds.map(|seconds| (seconds * 1000.0).round() as i64),
+        crate::common::video_frames::max_caption_frames(),
+        interval_seconds.max(1) as i64 * 1000,
     )
-    .await;
-    let mut command = crate::common::ffmpeg::ffmpeg();
-    command
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", &timestamp])
-        .ffmpeg_input(path)
-        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"]);
-    // The slot is held until ffmpeg is gone (common::process).
-    let output = command
-        .run(VIDEO_FRAME_LIMIT)
-        .await
-        .map_err(|error| format!("ffmpeg {error}"))?;
-
-    if !output.status.success() || output.stdout.is_empty() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return if stderr.is_empty() {
-            Err("ffmpeg failed to extract a video frame".to_string())
-        } else {
-            Err(format!("ffmpeg failed to extract a video frame: {stderr}"))
-        };
-    }
-
-    Ok(output.stdout)
+    .into_iter()
+    .map(|ms| ms as f64 / 1000.0)
+    .collect()
 }
 
 pub(super) fn format_frame_timestamp(timestamp_seconds: f64) -> String {
@@ -162,46 +76,34 @@ pub(super) async fn build_video_frame_caption_units(
     remote_flags: &RemoteFlags,
     media_metadata: Option<&Value>,
     caption_selection: &CaptionModelSelection,
-) -> Vec<IndexUnit> {
-    let Some(model) = caption_selection.model.as_ref() else {
-        return Vec::new();
-    };
-
-    let duration_seconds = match video_duration_seconds(video_path).await {
-        Ok(duration) => duration,
-        Err(error) => {
-            log_index_event(
-                backend,
-                "VIDEO_FRAME",
-                Some(file_uuid),
-                Some(filename),
-                path,
-                Some(task_id),
-                Some("probe"),
-                1,
-                Some(&error),
-            )
-            .await;
-            None
-        }
-    };
+) -> (Vec<IndexUnit>, FrameSource) {
+    let duration_seconds = crate::common::video_extract::duration_seconds(video_path).await;
     // Ask the photo index where the scenes are. It already embedded every
     // keyframe, so it knows; sampling at a fixed interval both misses short
     // scenes and describes the same long one over and over.
-    let timestamps = match scene_frame_timestamps(backend, file_uuid).await {
-        Some(scenes) => scenes,
-        None => video_frame_timestamps(
-            duration_seconds,
-            remote_flags.settings.ai_index_video_frame_interval_seconds,
+    let (timestamps, frame_source) = match scene_frame_timestamps(backend, file_uuid).await {
+        Some(scenes) => (scenes, FrameSource::Scenes),
+        None => (
+            interval_frame_timestamps(duration_seconds, remote_flags.settings.ai_index_video_frame_interval_seconds),
+            FrameSource::Interval,
         ),
+    };
+    let Some(model) = caption_selection.model.as_ref() else {
+        return (Vec::new(), frame_source);
     };
     let mut units = Vec::with_capacity(timestamps.len());
 
     for (frame_index, timestamp_seconds) in timestamps.into_iter().enumerate() {
         pause_for_interactive_gpu(remote_flags).await;
         let frame_started_at = Instant::now();
-        let frame_bytes = match extract_video_frame(video_path, timestamp_seconds, duration_seconds)
-            .await
+        let frame_bytes = match crate::common::video_extract::frame_at(
+            video_path,
+            timestamp_seconds,
+            duration_seconds,
+            CAPTION_FRAME_EDGE,
+            crate::common::arbiter::media::MediaJobClass::Index,
+        )
+        .await
         {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -297,10 +199,7 @@ pub(super) async fn build_video_frame_caption_units(
             Value::from((timestamp_seconds * 1000.0).round() as u64),
         );
         metadata.insert("frame_seconds".to_string(), Value::from(timestamp_seconds));
-        metadata.insert(
-            "video_frame_interval_seconds".to_string(),
-            Value::from(remote_flags.settings.ai_index_video_frame_interval_seconds),
-        );
+        metadata.insert("frame_source".to_string(), Value::String(frame_source.as_str().to_string()));
         if let Some(duration_seconds) = duration_seconds {
             metadata.insert(
                 "video_duration_seconds".to_string(),
@@ -341,5 +240,5 @@ pub(super) async fn build_video_frame_caption_units(
         .await;
     }
 
-    units
+    (units, frame_source)
 }

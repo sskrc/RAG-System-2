@@ -4,6 +4,7 @@ use crate::common::media_values::{
     capture_epoch, capture_text, exif_number, format_exposure_time,
     format_f_number, format_focal_length, format_iso,
 };
+use crate::common::video_frames::FrameSource;
 use crate::stores::db::Database;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -73,6 +74,14 @@ pub struct MediaMetadata {
     /// The inode's `content_version` the row was read from.
     #[serde(skip)]
     pub source_version: i64,
+}
+
+/// A video's frame captions as they are stored and handed back: the units
+/// (whole IndexUnits, the worker's shape), and where their moments came from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FrameCaptionsRecord {
+    pub frame_source: FrameSource,
+    pub units: Value,
 }
 
 /// The vision caption of one still image, as it is stored and handed back.
@@ -356,7 +365,7 @@ impl MediaMetadataStore {
     pub fn upsert_frame_captions(
         &self,
         file_uuid: &str,
-        units_json: &Value,
+        captions: &FrameCaptionsRecord,
         source: ContentFingerprint,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.writer();
@@ -366,49 +375,60 @@ impl MediaMetadataStore {
         }
         conn.execute(
             r#"
-            INSERT INTO media_frame_captions (blob_id, units_json, source_version)
-            VALUES (?1, ?2, ?3)
+            INSERT INTO media_frame_captions (blob_id, units_json, source_version, frame_source)
+            VALUES (?1, ?2, ?3, ?4)
             ON CONFLICT(blob_id) DO UPDATE SET
                 units_json = excluded.units_json,
-                source_version = excluded.source_version
+                source_version = excluded.source_version,
+                frame_source = excluded.frame_source
             "#,
             params![
                 file_uuid,
-                units_json.to_string(),
-                source.version as i64
+                captions.units.to_string(),
+                source.version as i64,
+                captions.frame_source
             ],
         )?;
         Ok(())
     }
 
     /// The stored frame captions, only while they still describe the file's
-    /// current content. See [`Self::get_fresh_transcription_by_uuid`].
+    /// current content (see [`Self::get_fresh_transcription_by_uuid`]) and
+    /// the moments worth describing: captions from an even spacing are not
+    /// reused once the photo index has the video's scenes
+    /// (architecture-review-video-frames-2026-10-18.md).
     pub fn get_fresh_frame_captions_by_uuid(
         &self,
         file_uuid: &str,
         current: ContentFingerprint,
-    ) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Option<FrameCaptionsRecord>, Box<dyn std::error::Error + Send + Sync>> {
         let conn = self.reader();
         let row = conn
             .query_row(
-                "SELECT units_json, source_version
-                 FROM media_frame_captions WHERE blob_id = ?1",
+                "SELECT fc.units_json, fc.source_version, fc.frame_source,
+                        EXISTS (SELECT 1 FROM inodes i JOIN photo_asset_frames f ON f.ino = i.ino
+                                WHERE i.uuid = fc.blob_id)
+                 FROM media_frame_captions fc WHERE fc.blob_id = ?1",
                 params![file_uuid],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, i64>(1)?,
+                        row.get::<_, FrameSource>(2)?,
+                        row.get::<_, bool>(3)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((raw, version)) = row else {
+        let Some((raw, version, frame_source, has_scenes)) = row else {
             return Ok(None);
         };
-        if !current.matches(version) {
+        if !current.matches(version) || (frame_source == FrameSource::Interval && has_scenes) {
             return Ok(None);
         }
-        Ok(serde_json::from_str::<Value>(&raw).ok())
+        Ok(serde_json::from_str::<Value>(&raw)
+            .ok()
+            .map(|units| FrameCaptionsRecord { frame_source, units }))
     }
 
     /// Drop the frame captions when they no longer match the file's content.
@@ -833,6 +853,30 @@ mod tests {
         assert_eq!(store.get_transcription_by_uuid("file-1").unwrap(), None);
     }
 
+    /// architecture-review-video-frames-2026-10-18.md: captions of moments
+    /// spaced evenly are reused only while the photo index has no scenes of
+    /// the video; captions of its scenes stay.
+    #[test]
+    fn captions_from_a_spacing_are_not_reused_once_the_video_has_scenes() {
+        let db = Arc::new(Database::open_temp().unwrap());
+        let store = MediaMetadataStore::new(db.clone()).unwrap();
+        seed_file(&db, 10, "file-1");
+        let fp = ContentFingerprint { version: 0 };
+        let captions = |frame_source| FrameCaptionsRecord { frame_source, units: serde_json::json!([{"source_text": "a cat"}]) };
+        store.upsert_frame_captions("file-1", &captions(FrameSource::Interval), fp).unwrap();
+        assert_eq!(store.get_fresh_frame_captions_by_uuid("file-1", fp).unwrap(), Some(captions(FrameSource::Interval)));
+
+        db.writer()
+            .execute_batch(
+                "INSERT INTO photo_assets (ino, extension, created_at, updated_at) VALUES (10, 'mp4', 0, 0);
+                 INSERT INTO photo_asset_frames (ino, frame_ms, embedding) VALUES (10, 0, x'00000000');",
+            )
+            .unwrap();
+        assert_eq!(store.get_fresh_frame_captions_by_uuid("file-1", fp).unwrap(), None, "the scenes are there");
+        store.upsert_frame_captions("file-1", &captions(FrameSource::Scenes), fp).unwrap();
+        assert_eq!(store.get_fresh_frame_captions_by_uuid("file-1", fp).unwrap(), Some(captions(FrameSource::Scenes)));
+    }
+
     /// Frame captions follow the same rule as the transcription, and the two
     /// are independent: re-running one must not drop the other.
     #[test]
@@ -841,9 +885,10 @@ mod tests {
         let store = MediaMetadataStore::new(db.clone()).unwrap();
         seed_file(&db, 10, "file-1");
         seed_file(&db, 11, "file-2");
-        let units = serde_json::json!([
-            {"unit_type": "video_frame_caption", "source_text": "a cat"}
-        ]);
+        let units = FrameCaptionsRecord {
+            frame_source: FrameSource::Scenes,
+            units: serde_json::json!([{"unit_type": "video_frame_caption", "source_text": "a cat"}]),
+        };
         let text = serde_json::json!({"text": "meow", "chunks": []});
         let original = ContentFingerprint { version: 1 };
         let changed = ContentFingerprint { version: 2 };
@@ -1041,7 +1086,11 @@ mod tests {
         // Removing the last inode of a blob takes everything derived from its
         // content with it, not just the text.
         store
-            .upsert_frame_captions("file-2", &serde_json::json!([{"source_text": "x"}]), fp)
+            .upsert_frame_captions(
+                "file-2",
+                &FrameCaptionsRecord { frame_source: FrameSource::Interval, units: serde_json::json!([{"source_text": "x"}]) },
+                fp,
+            )
             .unwrap();
         inode_store.remove_inode(10).unwrap();
         assert_eq!(store.get_transcription_by_uuid("file-2").unwrap(), None);

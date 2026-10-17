@@ -1,21 +1,16 @@
-//! What is inside an audio / video file, and a still of it at a moment.
+//! What is inside an audio / video file.
 //!
-//! The AI chat's media tools are the caller (chat-media-input-2026-09-25.md):
-//! they need the length before deciding whether whisper may run on it, the
-//! chapters as ready-made signposts, and a frame at the timestamp the model
-//! picked. The index has its own ffmpeg calls with their own shapes (a PNG
-//! for the vision model, keyframes for the embedder) and keeps them.
+//! The AI chat's media tools need the length before deciding whether whisper
+//! may run on it and the chapters as ready-made signposts
+//! (chat-media-input-2026-09-25.md); the frames of a video are
+//! `common::video_extract`'s, which reads the length here.
 
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::common::arbiter::media::MediaJobClass;
-
 /// A probe is a header read; anything slower is a broken file.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
-/// One input-seeked frame is a fraction of a second even for 4K HEVC.
-const FRAME_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MediaChapter {
@@ -143,63 +138,6 @@ pub async fn probe_media(path: &Path) -> Option<MediaProbe> {
         .then_some(probe)
 }
 
-/// Where to seek for "the frame at `seconds`". A container's reported end is
-/// exclusive, and a seek to it decodes nothing, so the last moment is taken
-/// a little before it.
-pub fn clamp_seek(seconds: f64, duration: Option<f64>) -> f64 {
-    let seconds = seconds.max(0.0);
-    match duration {
-        Some(duration) if duration > 0.0 && seconds >= duration => (duration - 0.25).max(0.0),
-        _ => seconds,
-    }
-}
-
-/// The ffmpeg `scale` filter that bounds the long edge to `max_edge` without
-/// ever enlarging, keeping the aspect ratio (and even dimensions).
-pub fn bounded_scale_filter(max_edge: u32) -> String {
-    format!(
-        "scale='if(gt(iw,ih),min(iw,{max_edge}),-2)':'if(gt(iw,ih),-2,min(ih,{max_edge}))'"
-    )
-}
-
-/// One JPEG frame of `path` at `seconds`, long edge at most `max_edge`.
-///
-/// Software decode with an input-side seek: for a single frame the CUDA
-/// context costs more than it saves (ffmpeg-vaapi-container-gap: 1080p SW
-/// 0.25 s against CUDA 0.87 s).
-pub async fn extract_frame_jpeg(
-    path: &Path,
-    seconds: f64,
-    duration: Option<f64>,
-    max_edge: u32,
-    class: MediaJobClass,
-) -> Result<Vec<u8>, String> {
-    let seek = clamp_seek(seconds, duration);
-    let mut command = crate::common::ffmpeg::ffmpeg();
-    command
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .args(["-ss", &format!("{seek:.3}")])
-        .ffmpeg_input(path)
-        .args(["-frames:v", "1", "-an", "-vf"])
-        .arg(bounded_scale_filter(max_edge.max(64)))
-        .args(["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "3", "-"]);
-    // The slot is held until ffmpeg is gone; the timeout used to free it
-    // first and leave ffmpeg running (PA-249).
-    let output = command
-        .run_media(FRAME_TIMEOUT, class)
-        .await
-        .map_err(|error| format!("ffmpeg {error}"))?;
-    if !output.status.success() || output.stdout.is_empty() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("no frame could be decoded at {seek:.3}s")
-        } else {
-            format!("ffmpeg failed to extract a frame at {seek:.3}s: {stderr}")
-        });
-    }
-    Ok(output.stdout)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,20 +179,5 @@ mod tests {
         }));
         assert!(!probe.has_video());
         assert_eq!(probe.duration, Some(180.0));
-    }
-
-    #[test]
-    fn seeking_past_the_end_lands_just_before_it() {
-        assert_eq!(clamp_seek(-3.0, Some(10.0)), 0.0);
-        assert_eq!(clamp_seek(4.0, Some(10.0)), 4.0);
-        assert_eq!(clamp_seek(10.0, Some(10.0)), 9.75);
-        assert_eq!(clamp_seek(99.0, None), 99.0);
-    }
-
-    #[test]
-    fn the_scale_filter_bounds_the_long_edge_only() {
-        let filter = bounded_scale_filter(1024);
-        assert!(filter.contains("min(iw,1024)"));
-        assert!(filter.contains("min(ih,1024)"));
     }
 }
