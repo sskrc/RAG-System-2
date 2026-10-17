@@ -1,13 +1,11 @@
-use crate::common::metadata::{RemoveDirOutcome};
 use crate::vfs::def::DirEntrySnapshot;
-use crate::vfs::def::{refuse_new_name, VirtualFS};
+use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
 use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen};
 use crate::vfs::def::Caller;
-use libc::{EEXIST, ENOENT, ENOTDIR, ENOTEMPTY};
+use libc::{ENOENT, ENOTDIR};
 use std::ffi::OsStr;
-use std::sync::Arc;
 
 impl VirtualFS {
     pub fn opendir(&self, req: &Caller, ino: u64, _flags: i32, reply: ReplyOpen) {
@@ -115,127 +113,15 @@ impl VirtualFS {
         reply.ok();
     }
 
-    pub fn mkdir(
-        &self,
-        req: &Caller,
-        parent: u64,
-        name: &OsStr,
-        mode: u32,
-        umask: u32,
-        reply: ReplyEntry,
-    ) {
-        let name_str = match name.to_str() {
-            Some(s) => s.to_string(),
-            None => {
-                reply.error(libc::EILSEQ);
-                return;
-            }
-        };
-        if let Some(errno) = refuse_new_name(&name_str) {
-            reply.error(errno);
+    /// A folder made by FileOps (`mkdir`).
+    pub fn mkdir(&self, req: &Caller, parent: u64, name: &OsStr, mode: u32, umask: u32, reply: ReplyEntry) {
+        let Some(name) = name.to_str() else {
+            reply.error(libc::EILSEQ);
             return;
-        }
-
-        if let Ok(Some(parent_inode)) = self.metadata.get_inode(parent) {
-            if parent_inode.kind != FileKind::Directory {
-                reply.error(ENOTDIR);
-                return;
-            }
-            if let Err(errno) = self.names_writable_in(&parent_inode) {
-                reply.error(errno);
-                return;
-            }
-            // A folder's path is kept whole in a row of its own (SD-12).
-            if let Ok(Some(parent_path)) = self.metadata.get_path(parent) {
-                if crate::common::names::ensure_path_fits(&parent_path, &name_str).is_err() {
-                    reply.error(libc::ENAMETOOLONG);
-                    return;
-                }
-            }
-            // 親ディレクトリの書き込み権限チェック (ACL-based)
-            if !self.check_acl(
-                &parent_inode,
-                req.uid(),
-                crate::common::inode::Permission::Write,
-            ) {
-                reply.error(libc::EACCES);
-                return;
-            }
-            if !self.check_acl(
-                &parent_inode,
-                req.uid(),
-                crate::common::inode::Permission::Execute,
-            ) {
-                reply.error(libc::EACCES);
-                return;
-            }
-            if matches!(self.metadata.lookup(parent, &name_str), Ok(Some(_))) {
-                reply.error(EEXIST);
-                return;
-            }
-
-            let ino = if let Ok(ino) = self.metadata.next_inode() {
-                ino
-            } else {
-                self.log_error(parent, None, None, "mkdir: next_inode failed");
-                reply.error(libc::EIO);
-                return;
-            };
-
-            // GID継承: Linuxスタイルの実装
-            let (owner_uid, owner_gid) = if parent_inode.acl.inherit_owner {
-                (parent_inode.owner_uid, parent_inode.owner_gid)
-            } else {
-                (req.uid(), parent_inode.owner_gid)
-            };
-
-            // Create new inode with ACL inheritance
-            let parent_acl = Some(parent_inode.acl.clone());
-
-            // The URL UUID is issued here, in the same INSERT as the rest of
-            // the inode. It used to be minted lazily by `inode_for_response`,
-            // which made read-only API calls take the global write mutex.
-            // Every other directory-creating path — the
-            // API, WebDAV MKCOL, the local_fs backend — already assigned one;
-            // `mkdir` was the only one that did not.
-            let new_inode = Self::new_inode(
-                ino,
-                name_str.clone(),
-                FileKind::Directory,
-                parent,
-                0,
-                owner_uid,
-                owner_gid,
-                mode,
-                umask,
-                parent_acl.as_ref(),
-            );
-
-            // Inode and name in one transaction; a name taken in a race is EEXIST
-            // and leaves no unreachable inode (PA-78).
-            if let Err(e) = self.metadata.create_linked_inode(Arc::new(new_inode), parent, &name_str) {
-                self.log_error(parent, None, None, &format!("mkdir: create_linked_inode failed: {}", e));
-                reply.error(crate::common::fs_error::FsError::errno_of(&*e));
-                return;
-            }
-
-            if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-                // Broadcast Event
-                let _ = self
-                    .event_tx
-                    .send(crate::common::event::FsEvent::DirectoryCreated {
-                        ino,
-                        parent_ino: parent,
-                        name: name_str,
-                    });
-
-                let attr = Self::file_attr(ino, &inode);
-                reply.entry(&ttl_for(&inode), &attr, 0);
-            } else {
-                reply.error(ENOENT);
-            }
-        } else {
-            reply.error(ENOENT);
+        };
+        match self.files.mkdir(&Self::ctx(req), parent, name, Some((mode & 0o7777) & !umask)) {
+            Ok(inode) => reply.entry(&ttl_for(&inode), &Self::file_attr(inode.id, &inode), 0),
+            Err(error) => reply.error(error.errno()),
         }
     }
 
@@ -246,76 +132,10 @@ impl VirtualFS {
         }
     }
 
-    /// `rmdir`'s work, answering with the errno instead of a reply (the
-    /// tests call this).
+    /// `rmdir`'s work (FileOps), answering with the errno instead of a
+    /// reply (the tests call this).
     pub(super) fn rmdir_inner(&self, req: &Caller, parent: u64, name: &OsStr) -> Result<(), i32> {
-        let name_str = match name.to_str() {
-            Some(s) => s.to_string(),
-            None => return Err(libc::EILSEQ),
-        };
-
-        let child_ino = if let Ok(Some(parent_inode)) = self.metadata.get_inode(parent) {
-            if parent_inode.kind != FileKind::Directory {
-                return Err(ENOTDIR);
-            }
-            self.names_writable_in(&parent_inode)?;
-            let ino = match self.metadata.lookup(parent, &name_str) {
-                Ok(Some(ino)) => ino,
-                _ => return Err(ENOENT),
-            };
-            let Ok(Some(child_inode)) = self.metadata.get_inode(ino) else {
-                return Err(ENOENT);
-            };
-            self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &child_inode)?;
-            ino
-        } else {
-            return Err(ENOENT);
-        };
-
-        if let Ok(Some(child_inode)) = self.metadata.get_inode(child_ino) {
-            if child_inode.kind != FileKind::Directory {
-                return Err(ENOTDIR);
-            }
-            if !self
-                .metadata
-                .readdir(child_ino)
-                .map(|entries| entries.is_empty())
-                .unwrap_or(false)
-            {
-                return Err(ENOTEMPTY);
-            }
-        } else {
-            return Err(ENOENT);
-        }
-        self.after_authorized("source");
-
-        // The name, the emptiness and the directory's row in one step
-        // (SE-19, SE-21): checked before, an entry that arrived in between
-        // went with the row's cascade, nameless, and a name swapped by a
-        // move took the wrong folder's row.
-        match self.metadata.remove_empty_directory(parent, &name_str, child_ino) {
-            Ok(RemoveDirOutcome::Removed) => {}
-            // As if this had run before the name was moved.
-            Ok(RemoveDirOutcome::NameChanged) => return Err(ENOENT),
-            Ok(RemoveDirOutcome::NotADirectory) => return Err(ENOTDIR),
-            Ok(RemoveDirOutcome::NotEmpty) => return Err(ENOTEMPTY),
-            Err(e) => {
-                self.log_error(parent, None, None, &format!("rmdir: remove_empty_directory failed: {}", e));
-                return Err(libc::EIO);
-            }
-        }
-
-        self.files.lifecycle().last_name_gone(child_ino);
-
-        // Broadcast Event
-        let _ = self
-            .event_tx
-            .send(crate::common::event::FsEvent::DirectoryDeleted {
-                ino: child_ino,
-                parent_ino: parent,
-                name: name_str,
-            });
-
-        Ok(())
+        let name = name.to_str().ok_or(libc::EILSEQ)?;
+        self.files.unlink_name(&Self::ctx(req), parent, name, true).map_err(|error| error.errno())
     }
 }

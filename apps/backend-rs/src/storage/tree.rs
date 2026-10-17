@@ -2182,14 +2182,18 @@ impl TreeStore {
             rows.collect::<Result<Vec<_>, _>>()?
         };
         let ids: Vec<i64> = entries.iter().map(|(_, ino)| *ino).collect();
-        let mut loaded: HashMap<i64, Inode> = Self::load_inodes(&conn, &ids)?
+        let loaded: HashMap<i64, Inode> = Self::load_inodes(&conn, &ids)?
             .into_iter()
             .map(|inode| (inode.id as i64, inode))
             .collect();
         let mut out = Vec::with_capacity(entries.len());
         for (name, ino) in entries {
-            if let Some(mut inode) = loaded.remove(&ino) {
+            // Two names of one inode in this folder (hard links) are two
+            // entries: listing the first only left `rm -r` unable to empty
+            // the folder.
+            if let Some(inode) = loaded.get(&ino) {
                 // Present each child under the name it has in *this* directory.
+                let mut inode = inode.clone();
                 inode.parent_id = parent_ino;
                 inode.name = name;
                 out.push(Arc::new(inode));
@@ -2609,6 +2613,17 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Two names of one inode in one folder are two entries of its listing.
+    #[test]
+    fn both_names_of_a_hard_link_in_one_folder_are_listed() {
+        let store = store();
+        let dir = add(&store, create_test_dir(10), ROOT_INODE, "d");
+        let file = add(&store, create_test_inode(11), dir, "a");
+        store.link_child(dir, "b", file).unwrap();
+        let names: Vec<String> = store.get_children_metadata(dir).unwrap().iter().map(|child| child.name.clone()).collect();
+        assert_eq!(names, vec!["a".to_string(), "b".to_string()]);
     }
 
     #[test]

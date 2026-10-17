@@ -154,7 +154,7 @@ impl FileOps {
 
     /// Take `parent/name` (the entry `inode`, its folder already empty) out
     /// of the tree, and its data with it when this was the last name.
-    fn remove_entry(&self, parent: u64, name: &str, inode: &Inode) -> Result<(), FsError> {
+    pub(super) fn remove_entry(&self, parent: u64, name: &str, inode: &Inode) -> Result<(), FsError> {
         let store = self.metadata();
         // The source first (a host folder's name), the tree after.
         let folder = self.inode(parent)?;

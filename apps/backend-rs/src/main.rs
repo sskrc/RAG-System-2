@@ -548,7 +548,7 @@ fn main() {
 
     // The one way the tree and file contents change, for the API and the
     // jobs that write files (architecture-review-2026-10-16.md 段 S).
-    let files = Arc::new(fs::fsops::FileOps::new(sources.clone(), event_tx.clone(), admins.clone()));
+    let files = Arc::new(fs::fsops::FileOps::new(sources.clone(), event_tx.clone(), admins.clone(), audit_level.clone()));
     files.attach_configured(&backend_configs);
     // What an external mount's source took away and was not found again
     // before the stop waits again (段 S13f).

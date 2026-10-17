@@ -17,6 +17,7 @@ mod effects;
 pub mod lifecycle;
 pub mod mkdir;
 pub mod mounts;
+pub mod names;
 pub mod new_child;
 pub mod overwrite;
 pub mod policy;
@@ -42,6 +43,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
+/// What a test runs between an authorization and the change it allows
+/// ([`FileOps::after_authorized`]).
+#[cfg(test)]
+pub(crate) type AuthorizedHook = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct FileOps {
     metadata: Arc<TreeStore>,
     /// Where the content of each inode is: the native store, or a mount's
@@ -60,10 +66,22 @@ pub struct FileOps {
     /// When an inode whose last name went is removed: now, or at the last
     /// close of the mount's handles on it.
     lifecycle: lifecycle::InodeLifecycle,
+    /// What the mount's changes leave in the audit log (FS_AUDIT_LEVEL,
+    /// switched live from the settings): the other entrances always leave
+    /// their rows.
+    mount_audit: Arc<crate::common::audit::AuditLevelHandle>,
+    /// Tests only: see [`FileOps::after_authorized`].
+    #[cfg(test)]
+    pub(crate) after_authorized_hook: parking_lot::Mutex<Option<AuthorizedHook>>,
 }
 
 impl FileOps {
-    pub fn new(sources: Arc<Sources>, events: broadcast::Sender<FsEvent>, admins: Arc<AdminResolver>) -> Self {
+    pub fn new(
+        sources: Arc<Sources>,
+        events: broadcast::Sender<FsEvent>,
+        admins: Arc<AdminResolver>,
+        mount_audit: Arc<crate::common::audit::AuditLevelHandle>,
+    ) -> Self {
         let metadata = sources.tree().clone();
         let lifecycle = lifecycle::InodeLifecycle::new(sources.clone());
         Self {
@@ -75,6 +93,9 @@ impl FileOps {
             vanished: Default::default(),
             compared: Default::default(),
             lifecycle,
+            mount_audit,
+            #[cfg(test)]
+            after_authorized_hook: parking_lot::Mutex::new(None),
         }
     }
 
@@ -84,6 +105,10 @@ impl FileOps {
 
     pub fn lifecycle(&self) -> &lifecycle::InodeLifecycle {
         &self.lifecycle
+    }
+
+    pub fn mount_audit(&self) -> &Arc<crate::common::audit::AuditLevelHandle> {
+        &self.mount_audit
     }
 
     /// The turn of `ino`'s content. The writes of one file's content (a
@@ -125,9 +150,7 @@ mod tests {
     const NOT_YET: &[(&str, &str)] = &[
         ("src/vfs/attr.rs", "S12"),
         ("src/vfs/def.rs", "S12"),
-        ("src/vfs/dir.rs", "S12"),
         ("src/vfs/file.rs", "S12"),
-        ("src/vfs/link.rs", "S12"),
     ];
 
     /// Files that build a file event for something other than the bus.

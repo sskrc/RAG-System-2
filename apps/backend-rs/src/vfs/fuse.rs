@@ -190,13 +190,6 @@ impl Filesystem for FuseDispatcher {
         reply: ReplyEntry,
     ) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "mkdir",
-            name.to_str().unwrap_or(""),
-            0,
-        );
         let name = name.to_owned();
         self.queue_write(move |vfs| vfs.mkdir(&caller, parent, &name, mode, umask, reply));
     }
@@ -204,13 +197,6 @@ impl Filesystem for FuseDispatcher {
     #[instrument(level = "debug", skip(self, req, reply))]
     fn rmdir(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "rmdir",
-            name.to_str().unwrap_or(""),
-            0,
-        );
         let name = name.to_owned();
         self.queue_write(move |vfs| vfs.rmdir(&caller, parent, &name, reply));
     }
@@ -242,13 +228,6 @@ impl Filesystem for FuseDispatcher {
         reply: ReplyCreate,
     ) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "create",
-            name.to_str().unwrap_or(""),
-            0,
-        );
         let name = name.to_owned();
         self.queue_write(move |vfs| vfs.create(&caller, parent, &name, mode, umask, flags, reply));
     }
@@ -390,13 +369,6 @@ impl Filesystem for FuseDispatcher {
     #[instrument(level = "debug", skip(self, req, reply))]
     fn unlink(&mut self, req: &Request, parent: u64, name: &OsStr, reply: ReplyEmpty) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "unlink",
-            name.to_str().unwrap_or(""),
-            0,
-        );
         let name = name.to_owned();
         self.queue_write(move |vfs| vfs.unlink(&caller, parent, &name, reply));
     }
@@ -413,17 +385,6 @@ impl Filesystem for FuseDispatcher {
         reply: ReplyEmpty,
     ) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "rename",
-            &format!(
-                "{}=>{}",
-                name.to_str().unwrap_or(""),
-                newname.to_str().unwrap_or("")
-            ),
-            0,
-        );
         let name = name.to_owned();
         let newname = newname.to_owned();
         self.queue_write(move |vfs| {
@@ -445,13 +406,6 @@ impl Filesystem for FuseDispatcher {
         reply: ReplyEntry,
     ) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "symlink",
-            name.to_str().unwrap_or(""),
-            0,
-        );
         let name = name.to_owned();
         let link = link.to_path_buf();
         self.queue_write(move |vfs| vfs.symlink(&caller, parent, &name, &link, reply));
@@ -471,13 +425,6 @@ impl Filesystem for FuseDispatcher {
         reply: ReplyEntry,
     ) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "link",
-            newname.to_str().unwrap_or(""),
-            0,
-        );
         let newname = newname.to_owned();
         self.queue_write(move |vfs| vfs.link(&caller, ino, newparent, &newname, reply));
     }

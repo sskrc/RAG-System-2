@@ -5,8 +5,6 @@
 use crate::common::fs_error::FsError;
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::RenameOutcome;
-use crate::fsops::effects::Op;
-use crate::fsops::mkdir::join;
 use crate::fsops::{FileOps, OpCtx};
 
 impl FileOps {
@@ -20,31 +18,10 @@ impl FileOps {
     /// does not go into itself. The new name has to be free, and the old one
     /// still has to point at `source` when the move is made (SE-19).
     pub fn rename(&self, ctx: &OpCtx, source: &Inode, new_parent: u64, new_name: &str) -> Result<(), FsError> {
-        crate::common::names::validate_component_name(new_name).map_err(FsError::InvalidName)?;
-        let authority = ctx.actor.authority();
         if source.parent_id == 0 {
             return Err(FsError::Denied("Cannot move the root or an unnamed file".to_string()));
         }
-        let old_parent = self.inode(source.parent_id)?;
-        self.policy().authorize_unlink(&old_parent, source, authority, false)?;
-        let destination = self.inode(new_parent)?;
-        self.policy().require_write(&destination, authority)?;
-        if destination.kind != FileKind::Directory {
-            return Err(FsError::NotADirectory);
-        }
-        if source.parent_id == new_parent && source.name == new_name {
-            return Ok(());
-        }
-        if source.kind == FileKind::Directory && self.is_within(new_parent, source.id)? {
-            return Err(FsError::IntoItself);
-        }
-        self.not_holding_a_mount(source)?;
-        let old_path = join(self.path_of(old_parent.id)?.as_deref(), &source.name);
-        self.move_name(&old_parent, &source.name, source, &destination, new_name)?;
-        self.renamed(source.id, (source.parent_id, &source.name), (new_parent, new_name));
-        let new_path = join(self.path_of(new_parent)?.as_deref(), new_name);
-        self.audit(ctx, Op::Rename, source.id, &new_path, Some(format!("from {old_path}")));
-        Ok(())
+        self.move_one(ctx, source.parent_id, &source.name, Some(source.id), new_parent, new_name, true)
     }
 
     /// Move the name `old_parent/old_name` of `moving` to

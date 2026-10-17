@@ -65,7 +65,12 @@ fn state_over_with_storage(
     )));
     let native = Arc::new(crate::storage::native::Native::new(metadata.clone(), storage.clone()));
     let sources = Arc::new(crate::storage::sources::Sources::new(native));
-    let files = Arc::new(crate::fsops::FileOps::new(sources, event_tx.clone(), admins.clone()));
+    let files = Arc::new(crate::fsops::FileOps::new(
+        sources,
+        event_tx.clone(),
+        admins.clone(),
+        Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Write)),
+    ));
     Arc::new(ApiState {
         metadata: metadata.clone(),
         files: files.clone(),

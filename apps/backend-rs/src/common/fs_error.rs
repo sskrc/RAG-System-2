@@ -72,7 +72,8 @@ impl FsError {
             Self::IsADirectory => libc::EISDIR,
             Self::NotEmpty => libc::ENOTEMPTY,
             Self::InvalidName(_) => libc::EINVAL,
-            Self::Changed => libc::EAGAIN,
+            // As if the change had come before the name moved.
+            Self::Changed => libc::ENOENT,
             Self::IntoItself => libc::EINVAL,
             Self::CrossDevice => libc::EXDEV,
             Self::NoSpace => libc::ENOSPC,

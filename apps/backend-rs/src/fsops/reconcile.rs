@@ -353,13 +353,12 @@ impl FileOps {
         }
         let now = SystemTime::now();
         let mut acl = Acl::default();
+        // As `NewChild::derive` has it: the folder's ACL comes down only
+        // from a folder that passes it on (AR-14).
         if folder.acl.inherit {
             acl.entries = folder.acl.entries.clone();
             acl.inherit = true;
             acl.inherit_owner = folder.acl.inherit_owner;
-        }
-        if found.kind == FileKind::Directory {
-            acl.inherit = true;
         }
         let inode = Arc::new(Inode {
             id: store.next_inode().map_err(FsError::from_store)?,

@@ -122,6 +122,26 @@ impl Policy {
         Ok(())
     }
 
+    /// Whether `uid` may give `source` another name (a hard link): it sees
+    /// the file, and owns it or may both read and write it, the kernel's
+    /// `protected_hardlinks` rule. Write on the new folder alone let anyone
+    /// who could read a file pin it under a name of their own, past its
+    /// owner's delete and ACL changes (security-review-fixes-2026-10-06.md
+    /// SR-59).
+    pub fn authorize_link(&self, source: &Inode, uid: u32) -> Result<(), FsError> {
+        if !self.may_see(source, uid) {
+            return Err(FsError::NotFound);
+        }
+        if source.kind == FileKind::Directory {
+            return Err(FsError::NotPermitted("A folder has one name".to_string()));
+        }
+        let owns = self.is_admin(uid) || source.owner_uid == uid;
+        if !owns && !(self.grants(source, uid, Permission::Read) && self.grants(source, uid, Permission::Write)) {
+            return Err(FsError::NotPermitted("Only who may read and write a file gives it another name".to_string()));
+        }
+        Ok(())
+    }
+
     /// Whether `uid` may take `child` out of `folder` as part of deleting the
     /// folder above it: `child` is visible (FUSE's `rm -rf` cannot remove what
     /// it cannot list), and its name may be taken out. Asked before anything

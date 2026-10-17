@@ -17,6 +17,7 @@ pub enum Op {
     Copy,
     Rename,
     Delete,
+    Link,
 }
 
 impl Op {
@@ -28,6 +29,7 @@ impl Op {
             Op::Copy => "copy",
             Op::Rename => "rename",
             Op::Delete => "delete",
+            Op::Link => "link",
         }
     }
 }
@@ -105,6 +107,9 @@ impl FileOps {
     /// authority's log. A share's visitor is nobody with an account; its row
     /// says which link it came through.
     pub(crate) fn audit(&self, ctx: &OpCtx, op: Op, ino: u64, path: &str, detail: Option<String>) {
+        if ctx.source == crate::fsops::Source::Mount && !self.mount_audit().get().logs_writes() {
+            return;
+        }
         let detail = match &ctx.actor {
             Actor::ShareVisitor { token, .. } => {
                 Some(detail.map_or(format!("share {token}"), |detail| format!("{detail}, share {token}")))

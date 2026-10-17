@@ -236,22 +236,14 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 - 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み
 - 根拠 (2026-10-17 の時点。フォルダとファイルの作成・中身の置き換え・コピー・移動・名前の変更・削除は、Web・共有・WebDAV・WOPI・共同編集・AI チャット・run_code・変換・高解像度化・画像の回転のどれも `fsops::FileOps` を通り、監査の行は全部の入口で同じ形 (source・action・authority_uid・actor_uid・ino・full_path) になった):
-  - FileOps を通らずにストアへ書き、イベント・書いた人・監査を自分で揃えている入口: FUSE の名前の操作と書き込み (`vfs/`)。
+  - FUSE の名前の操作 (mknod・create・mkdir・symlink・link・unlink・rmdir・rename) は 2026-10-17 に FileOps を通るようにした (prs `architecture-review-fuse-names-2026-10-17.md`)。
+  - FileOps を通らずにストアへ書き、イベント・書いた人・監査を自分で揃えている入口: FUSE の書き込み (書いた人・大きさ・版、閉じたときの FileModified) と属性 (chmod・chown・utimens・truncate・拡張属性・ACL) (`vfs/`)。
   - `note_content_writer` は、各入口が自分で呼ぶ前提をトレイトのコメントで列挙している (`common/metadata.rs`)。
   - 監査が無い入口: WebDAV の PROPPATCH・ACL の変更。
-  - FUSE の監査の行は、全体のパスの代わりに名前か `ino:N` を書き、ino の列を埋めない。
+  - FUSE の書き込みと属性の監査の行は、全体のパスの代わりに `ino:N` を書き、ino の列を埋めない。
 - 何が起きているか: 上の入口では、ストアは行を書くだけで、イベント・書いた人・監査の手順は呼ぶ側が揃える。
 - 影響: 1 つ漏れると、インデックスやサムネイルが古いまま残る、監査が欠ける、`/relative` の作者が違う、のどれかになる。
 - 過去の決定: 「ファイルの副作用は原則 FsEvent 駆動のワーカーで」は受け手の側の方針で、送る側を 1 か所に置く決まりは無い。
-
-### AR-14 FUSE の新しい子の所有者と ACL の継承が、`NewChild::derive` と別にある
-
-- 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠 (2026-10-17 の時点。API・WebDAV・AI チャット・run_code・変換・高解像度化・コピーは `fsops::NewChild::derive` を使う):
-  - VFS: `vfs/def.rs` の new_inode と、所有者を決める 4 か所 (`file.rs` の mknod と create、`dir.rs` の mkdir、`link.rs` の symlink)。
-- 何が起きているか: FUSE の mkdir は常に inherit=true にする (`vfs/def.rs` の new_inode)。ほかの入口は、親が inherit のときだけ inherit にする。
-- 影響: 同じフォルダに作ったものの ACL が、FUSE とほかの入口で変わる。
-- 過去の決定: なし。
 
 ### AR-18 `Storage` 構造体の責務が混ざり、派生物の種類が散らばっている
 

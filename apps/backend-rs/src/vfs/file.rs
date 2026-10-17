@@ -1,342 +1,67 @@
+use crate::fsops::names::Node;
 use crate::common::event::FsEvent;
-use crate::common::metadata::{RenameOutcome, UnlinkOutcome};
-use crate::vfs::def::{refuse_new_name, VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
-use crate::common::inode::{FileKind, Inode};
+use crate::vfs::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
+use crate::common::inode::FileKind;
 use crate::util::ttl_for;
 use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen};
 use crate::vfs::def::Caller;
-use libc::{EEXIST, EISDIR, ENOENT, ENOTDIR};
+use libc::EISDIR;
 use std::ffi::OsStr;
-use std::sync::Arc;
 
 const READ_MASK: i32 = 4;
 const WRITE_MASK: i32 = 2;
 
 impl VirtualFS {
-    pub fn mknod(
-        &self,
-        req: &Caller,
-        parent: u64,
-        name: &OsStr,
-        mode: u32,
-        umask: u32,
-        reply: ReplyEntry,
-    ) {
-        let name_str = match name.to_str() {
-            Some(s) => s.to_string(),
-            None => {
-                reply.error(libc::EILSEQ);
-                return;
-            }
+    /// A FIFO, a socket or an empty file (`mknod`), made by FileOps. No
+    /// device nodes: the store keeps no device number, and a device of this
+    /// storage is not one of the machine's anyway (`nodev`).
+    pub fn mknod(&self, req: &Caller, parent: u64, name: &OsStr, mode: u32, umask: u32, reply: ReplyEntry) {
+        let Some(name) = name.to_str() else {
+            reply.error(libc::EILSEQ);
+            return;
         };
-        if let Some(errno) = refuse_new_name(&name_str) {
-            reply.error(errno);
-            return;
-        }
-
-        let parent_inode_arc = match self.metadata.get_inode(parent) {
-            Ok(Some(p)) => p,
-            Ok(None) => {
-                reply.error(ENOENT);
-                return;
-            }
-            Err(e) => {
-                self.log_error(
-                    parent,
-                    None,
-                    None,
-                    &format!("mknod: failed to get parent inode: {}", e),
-                );
-                reply.error(libc::EIO);
-                return;
-            }
-        };
-        let parent_inode = (*parent_inode_arc).clone();
-
-        if parent_inode.kind != FileKind::Directory {
-            reply.error(ENOTDIR);
-            return;
-        }
-
-        // Parent dir write check (ACL-based)
-        if !self.check_acl(
-            &parent_inode,
-            req.uid(),
-            crate::common::inode::Permission::Write,
-        ) {
-            reply.error(libc::EACCES);
-            return;
-        }
-
-        if matches!(self.metadata.lookup(parent, &name_str), Ok(Some(_))) {
-            reply.error(EEXIST);
-            return;
-        }
-
-        let ino = match self.metadata.next_inode() {
-            Ok(i) => i,
-            Err(e) => {
-                self.log_error(
-                    parent,
-                    None,
-                    None,
-                    &format!("mknod: next_inode failed: {}", e),
-                );
-                reply.error(libc::EIO);
-                return;
-            }
-        };
-
-        let file_type = mode & libc::S_IFMT;
-        let kind = match file_type {
-            libc::S_IFREG => FileKind::File,
-            libc::S_IFDIR => FileKind::Directory,
-            libc::S_IFIFO => FileKind::NamedPipe,
-            libc::S_IFSOCK => FileKind::Socket,
-            // No device nodes: the store keeps no device number, so one
-            // came back as (0, 0) after a restart, and a device of this
-            // storage is not one of the machine's anyway (`nodev`).
+        let node = match mode & libc::S_IFMT {
+            0 | libc::S_IFREG => Node::File,
+            libc::S_IFIFO => Node::Pipe,
+            libc::S_IFSOCK => Node::Socket,
             libc::S_IFCHR | libc::S_IFBLK => {
                 reply.error(libc::EPERM);
                 return;
             }
-            _ => FileKind::File, // Default
-        };
-        // A regular file's content goes to the source; the other kinds are
-        // names alone.
-        if kind != FileKind::File {
-            if let Err(errno) = self.names_writable_in(&parent_inode) {
-                reply.error(errno);
-                return;
-            }
-        }
-
-        // GID inheritance
-        let parent_gid = if (parent_inode.mode & 0o2000) != 0 {
-            parent_inode.owner_gid
-        } else {
-            req.gid()
-        };
-
-        let (owner_uid, owner_gid) = if parent_inode.acl.inherit_owner {
-            (parent_inode.owner_uid, parent_inode.owner_gid)
-        } else {
-            (req.uid(), parent_gid)
-        };
-
-        // Create new inode
-        let new_inode = Self::new_inode(
-            ino,
-            name_str.clone(),
-            kind.clone(),
-            parent,
-            0,
-            owner_uid,
-            owner_gid,
-            mode,
-            umask,
-            Some(&parent_inode.acl),
-        );
-
-        // Inode and name in one transaction; a name taken in a race is EEXIST
-        // and leaves no unreachable inode (PA-78). A regular file gets its
-        // empty blob with it, so every open of it finds one (PA-131).
-        let made = if kind == FileKind::File {
-            self.sources
-                .create_empty_file(Arc::new(new_inode), &parent_inode, &name_str)
-                .map(|_| ())
-                .map_err(|error| Box::new(error) as Box<dyn std::error::Error + Send + Sync>)
-        } else {
-            self.metadata.create_linked_inode(Arc::new(new_inode), parent, &name_str)
-        };
-        if let Err(e) = made {
-            self.log_error(parent, None, None, &format!("mknod: create_linked_inode failed: {}", e));
-            reply.error(crate::common::fs_error::FsError::errno_of(&*e));
-            return;
-        }
-
-        let Some(inode) = self.read_back_created(parent, ino, "mknod") else {
-            reply.error(libc::EIO);
-            return;
-        };
-
-        self.send_event(FsEvent::FileCreated {
-            ino,
-            parent_ino: parent,
-            name: name_str,
-        });
-
-        let attr = Self::file_attr(ino, &inode);
-        reply.entry(&ttl_for(&inode), &attr, 0);
-    }
-
-    /// The inode create / mknod just stored, read back for the reply. A
-    /// backend that did not really create it (or a lookup error) is logged
-    /// and answered EIO: this ran `unwrap().unwrap()`, and a panic here is
-    /// on the FUSE session thread, which takes the whole process down (PA-28).
-    fn read_back_created(&self, parent: u64, ino: u64, op: &str) -> Option<Arc<Inode>> {
-        match self.metadata.get_inode(ino) {
-            Ok(Some(inode)) => Some(inode),
-            Ok(None) => {
-                self.log_error(
-                    parent,
-                    None,
-                    None,
-                    &format!("{op}: inode {ino} was not there after it was created"),
-                );
-                None
-            }
-            Err(e) => {
-                self.log_error(parent, None, None, &format!("{op}: failed to read inode {ino} back: {e}"));
-                None
-            }
-        }
-    }
-
-    pub fn create(
-        &self,
-        req: &Caller,
-        parent: u64,
-        name: &OsStr,
-        mode: u32,
-        umask: u32,
-        flags: i32,
-        reply: ReplyCreate,
-    ) {
-        let name_str = match name.to_str() {
-            Some(s) => s.to_string(),
-            None => {
-                reply.error(libc::EILSEQ);
-                return;
-            }
-        };
-        if let Some(errno) = refuse_new_name(&name_str) {
-            reply.error(errno);
-            return;
-        }
-
-        let parent_inode_arc = match self.metadata.get_inode(parent) {
-            Ok(Some(p)) => p,
             _ => {
-                reply.error(ENOENT);
+                reply.error(libc::EINVAL);
                 return;
             }
         };
-        let parent_inode = (*parent_inode_arc).clone();
-
-        if parent_inode.kind != FileKind::Directory {
-            reply.error(ENOTDIR);
-            return;
+        match self.files.make_node(&Self::ctx(req), parent, name, node, Some((mode & 0o7777) & !umask)) {
+            Ok(inode) => reply.entry(&ttl_for(&inode), &Self::file_attr(inode.id, &inode), 0),
+            Err(error) => reply.error(error.errno()),
         }
+    }
 
-        // Parent dir write check (ACL-based)
-        if !self.check_acl(
-            &parent_inode,
-            req.uid(),
-            crate::common::inode::Permission::Write,
-        ) {
-            reply.error(libc::EACCES);
+    /// An empty file made by FileOps, then opened (`create`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn create(&self, req: &Caller, parent: u64, name: &OsStr, mode: u32, umask: u32, flags: i32, reply: ReplyCreate) {
+        let Some(name) = name.to_str() else {
+            reply.error(libc::EILSEQ);
             return;
-        }
-
-        if matches!(self.metadata.lookup(parent, &name_str), Ok(Some(_))) {
-            reply.error(EEXIST);
-            return;
-        }
-
-        let ino = match self.metadata.next_inode() {
-            Ok(i) => i,
-            Err(e) => {
-                self.log_error(
-                    parent,
-                    None,
-                    None,
-                    &format!("create: next_inode failed: {}", e),
-                );
-                reply.error(libc::EIO);
+        };
+        let inode = match self.files.make_node(&Self::ctx(req), parent, name, Node::File, Some((mode & 0o7777) & !umask)) {
+            Ok(inode) => inode,
+            Err(error) => {
+                reply.error(error.errno());
                 return;
             }
         };
-
-        // GID inheritance
-        let parent_gid = if (parent_inode.mode & 0o2000) != 0 {
-            parent_inode.owner_gid
-        } else {
-            req.gid()
-        };
-
-        let (owner_uid, owner_gid) = if parent_inode.acl.inherit_owner {
-            (parent_inode.owner_uid, parent_inode.owner_gid)
-        } else {
-            (req.uid(), parent_gid)
-        };
-
-        // Create new inode
-        let new_inode = Self::new_inode(
-            ino,
-            name_str.clone(),
-            FileKind::File,
-            parent,
-            0,
-            owner_uid,
-            owner_gid,
-            mode,
-            umask,
-            Some(&parent_inode.acl),
-        );
-
-        // Inode, name and empty blob in one step; a name taken in a race is
-        // EEXIST and leaves no unreachable inode (PA-78).
-        if let Err(e) = self.sources.create_empty_file(Arc::new(new_inode), &parent_inode, &name_str) {
-            self.log_error(parent, None, None, &format!("create: create_linked_inode failed: {}", e));
-            reply.error(e.errno());
-            return;
-        }
-        // The handle create returns writes as the caller. In an
-        // `inherit_owner` folder the file is the folder owner's, so the owner
-        // cannot stand in for the author (SR-12).
-        if owner_uid != req.uid() {
-            self.note_content_writer(ino, req.uid());
-        }
-
-        let Some(inode) = self.read_back_created(parent, ino, "create") else {
-            reply.error(libc::EIO);
-            return;
-        };
-        let attr = Self::file_attr(ino, &inode);
-
-        // Broadcast Event
-        let _ = self
-            .event_tx
-            .send(crate::common::event::FsEvent::FileCreated {
-                ino,
-                parent_ino: parent,
-                name: name_str,
-            });
-
-        // Open the newly created file
-        let opened = match self.metadata.get_inode(ino) {
-            Ok(Some(created)) => self.sources.open(&created, flags),
-            _ => Err(libc::ENOENT),
-        };
+        let attr = Self::file_attr(inode.id, &inode);
+        let opened = self.sources.open(&inode, flags).and_then(|backend_file| {
+            let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
+            // An unlink on another thread can already have taken the name.
+            self.register_handle(crate::vfs::def::OpenedFile::new(inode.id, backend_file, writable))
+        });
         match opened {
-            Ok(backend_file) => {
-                let writable = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
-                // An unlink on another thread can already have taken the name.
-                match self.register_handle(crate::vfs::def::OpenedFile::new(ino, backend_file, writable)) {
-                    Ok(fh) => reply.created(
-                        &ttl_for(&inode),
-                        &attr,
-                        0,
-                        fh,
-                        crate::vfs::def::OPEN_REPLY_FLAGS,
-                    ),
-                    Err(errno) => reply.error(errno),
-                }
-            }
-            Err(e) => {
-                reply.error(e);
-            }
+            Ok(fh) => reply.created(&ttl_for(&inode), &attr, 0, fh, crate::vfs::def::OPEN_REPLY_FLAGS),
+            Err(errno) => reply.error(errno),
         }
     }
 
@@ -717,69 +442,11 @@ impl VirtualFS {
         }
     }
 
-    /// `unlink`'s work, answering with the errno instead of a reply (the
-    /// tests call this).
+    /// `unlink`'s work (FileOps), answering with the errno instead of a
+    /// reply (the tests call this).
     pub(super) fn unlink_inner(&self, req: &Caller, parent: u64, name: &OsStr) -> Result<(), i32> {
-        let name_str = match name.to_str() {
-            Some(s) => s.to_string(),
-            None => return Err(libc::EILSEQ),
-        };
-
-        let parent_inode_arc = match self.metadata.get_inode(parent) {
-            Ok(Some(p)) => p,
-            _ => return Err(ENOENT),
-        };
-        let parent_inode = (*parent_inode_arc).clone();
-        self.names_writable_in(&parent_inode)?;
-
-        let ino = match self.metadata.lookup(parent, &name_str) {
-            Ok(Some(i)) => i,
-            _ => return Err(ENOENT),
-        };
-        let inode_arc = match self.metadata.get_inode(ino) {
-            Ok(Some(i)) => i,
-            _ => return Err(ENOENT),
-        };
-        self.authorize_unlink(req.uid(), req.gid(), &parent_inode, &inode_arc)?;
-        self.after_authorized("source");
-        let inode = (*inode_arc).clone(); // Clone for ownership to use in refcount logic
-
-        // The name goes only if it still points at the inode that was
-        // authorized, and whether that was the last name is counted in the
-        // same step (SE-19): both were read before, from other transactions,
-        // and a name swapped by a Web, WebDAV or AI-chat move in between made
-        // this remove somebody else's file, or an inode that had gained a
-        // name, with the names it kept.
-        let last_name = match self.metadata.unlink_child_if(parent, &name_str, ino) {
-            Ok(UnlinkOutcome::Removed { last_name }) => last_name,
-            // As if this had run before the name was moved.
-            Ok(UnlinkOutcome::NameChanged) => return Err(ENOENT),
-            Ok(UnlinkOutcome::NotEmpty) => return Err(EISDIR),
-            Err(e) => {
-                self.log_error(parent, None, None, &format!("unlink: unlink_child failed: {}", e));
-                return Err(libc::EIO);
-            }
-        };
-        // A hard-linked file survives as long as another name points at it.
-        if last_name {
-            self.files.lifecycle().last_name_gone(ino);
-        }
-
-        // The uuid tells the RAG event worker to queue rag_delete. While other
-        // hard links keep the inode alive the content still exists, so the
-        // uuid must not be announced as deleted.
-        let file_uuid = last_name.then(|| inode.file_uuid.clone());
-        let path = self.path_in(parent, &name_str);
-        self.send_event(FsEvent::FileDeleted {
-            ino,
-            parent_ino: parent,
-            name: name_str,
-            file_uuid,
-            readers: crate::common::acl::reader_list(&inode),
-            path,
-        });
-
-        Ok(())
+        let name = name.to_str().ok_or(libc::EILSEQ)?;
+        self.files.unlink_name(&Self::ctx(req), parent, name, false).map_err(|error| error.errno())
     }
 
     pub fn rename(
@@ -798,8 +465,8 @@ impl VirtualFS {
         }
     }
 
-    /// `rename`'s work, answering with the errno instead of a reply (the
-    /// tests call this).
+    /// `rename`'s work (FileOps), answering with the errno instead of a
+    /// reply (the tests call this).
     pub(super) fn rename_inner(
         &self,
         req: &Caller,
@@ -813,191 +480,13 @@ impl VirtualFS {
         // not implemented; silently treating them as a plain rename would
         // destroy one side of the exchange.
         const RENAME_NOREPLACE: u32 = 1;
-        const RENAME_EXCHANGE: u32 = 2;
-        const RENAME_WHITEOUT: u32 = 4;
-        if flags & (RENAME_EXCHANGE | RENAME_WHITEOUT) != 0 {
+        if flags & !RENAME_NOREPLACE != 0 {
             return Err(libc::EINVAL);
         }
-        if flags & !(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT) != 0 {
-            return Err(libc::EINVAL);
-        }
-        let noreplace = flags & RENAME_NOREPLACE != 0;
-
-        let name_str = match name.to_str() {
-            Some(s) => s.to_string(),
-            None => {
-                return Err(libc::EILSEQ);
-            }
-        };
-        let newname_str = match newname.to_str() {
-            Some(s) => s.to_string(),
-            None => {
-                return Err(libc::EILSEQ);
-            }
-        };
-        if let Some(errno) = refuse_new_name(&newname_str) {
-            return Err(errno);
-        }
-
-        let old_parent_arc = match self.metadata.get_inode(parent) {
-            Ok(Some(p)) => p,
-            _ => {
-                return Err(ENOENT);
-            }
-        };
-        let old_parent = (*old_parent_arc).clone();
-
-        if old_parent.kind != FileKind::Directory {
-            return Err(ENOTDIR);
-        }
-        self.names_writable_in(&old_parent)?;
-
-        let ino = match self.metadata.lookup(parent, &name_str) {
-            Ok(Some(i)) => i,
-            _ => {
-                return Err(ENOENT);
-            }
-        };
-        let source = match self.metadata.get_inode(ino) {
-            Ok(Some(i)) => i,
-            _ => {
-                return Err(ENOENT);
-            }
-        };
-        self.authorize_unlink(req.uid(), req.gid(), &old_parent, &source)?;
-
-        let new_parent = if parent == newparent {
-            old_parent.clone()
-        } else {
-            match self.metadata.get_inode(newparent) {
-                Ok(Some(i)) => (*i).clone(),
-                _ => {
-                    return Err(ENOENT);
-                }
-            }
-        };
-        self.names_writable_in(&new_parent)?;
-
-        if !self.check_acl(
-            &new_parent,
-            req.uid(),
-            crate::common::inode::Permission::Write,
-        ) {
-            return Err(libc::EACCES);
-        }
-        if !self.check_acl(
-            &new_parent,
-            req.uid(),
-            crate::common::inode::Permission::Execute,
-        ) {
-            return Err(libc::EACCES);
-        }
-
-        self.after_authorized("source");
-        // What the new name holds now, if anything: the replacement is
-        // authorized against that inode and carried out only if the name still
-        // points at it (SE-19).
-        let mut replaces = None;
-        let mut replaced_inode = None;
-        if let Ok(Some(existing_ino)) = self.metadata.lookup(newparent, &newname_str) {
-            if existing_ino == ino {
-                // Renaming a hard link onto itself is a successful no-op.
-                return Ok(());
-            }
-            if noreplace {
-                return Err(EEXIST);
-            }
-            // Target exists. Check if it is a directory and not empty.
-            if let Ok(Some(existing_inode_arc)) = self.metadata.get_inode(existing_ino) {
-                let existing_inode = (*existing_inode_arc).clone();
-                if existing_inode.kind == FileKind::Directory {
-                    let empty = self
-                        .metadata
-                        .readdir(existing_ino)
-                        .map(|entries| entries.is_empty())
-                        .unwrap_or(false);
-                    if !empty {
-                        return Err(libc::ENOTEMPTY);
-                    }
-                }
-
-                // The replaced name goes out of `newparent` just as an unlink
-                // would. A name the caller cannot see is refused rather than
-                // silently destroyed.
-                if let Err(errno) =
-                    self.authorize_unlink(req.uid(), req.gid(), &new_parent, &existing_inode)
-                {
-                    return Err(if errno == ENOENT { libc::EACCES } else { errno });
-                }
-                replaces = Some(existing_ino);
-                replaced_inode = Some(existing_inode);
-            }
-        }
-
-        self.after_authorized("target");
-
-        // One step: the old name must still point at the inode that was
-        // authorized, the replaced name at the one authorized to go, and the
-        // replaced name goes with the move. Replacing first and moving after
-        // lost the target when the move then failed.
-        let outcome = match self.metadata.rename_entry_if(
-            parent,
-            &name_str,
-            ino,
-            newparent,
-            &newname_str,
-            replaces,
-        ) {
-            Ok(outcome) => outcome,
-            Err(e) => {
-                self.log_error(ino, None, None, &format!("rename: rename_entry failed: {}", e));
-                return Err(libc::EIO);
-            }
-        };
-        let replaced = match outcome {
-            RenameOutcome::Renamed { replaced } => replaced,
-            // As if this had run before the name was moved.
-            RenameOutcome::NameChanged => return Err(ENOENT),
-            RenameOutcome::TargetTaken => return Err(EEXIST),
-            RenameOutcome::TargetNotEmpty => return Err(libc::ENOTEMPTY),
-            // A folder tree whose paths would pass the limit folders are
-            // made under (SD-12).
-            RenameOutcome::PathTooLong => return Err(libc::ENAMETOOLONG),
-        };
-
-        // Announce the replaced name exactly like unlink / rmdir would:
-        // without the event the replaced file's vectors, thumbnails and photo
-        // asset live on forever.
-        if let (Some(replaced), Some(existing_inode)) = (replaced, replaced_inode) {
-            if replaced.last_name {
-                self.files.lifecycle().last_name_gone(replaced.ino);
-            }
-            if existing_inode.kind == FileKind::Directory {
-                self.send_event(FsEvent::DirectoryDeleted {
-                    ino: replaced.ino,
-                    parent_ino: newparent,
-                    name: newname_str.clone(),
-                });
-            } else {
-                self.send_event(FsEvent::FileDeleted {
-                    ino: replaced.ino,
-                    parent_ino: newparent,
-                    name: newname_str.clone(),
-                    file_uuid: replaced.last_name.then(|| existing_inode.file_uuid.clone()),
-                    readers: crate::common::acl::reader_list(&existing_inode),
-                    path: self.path_in(newparent, &newname_str),
-                });
-            }
-        }
-
-        self.send_event(FsEvent::Renamed {
-            ino,
-            old_parent_ino: parent,
-            new_parent_ino: newparent,
-            old_name: name_str,
-            new_name: newname_str,
-        });
-
-        Ok(())
+        let name = name.to_str().ok_or(libc::EILSEQ)?;
+        let newname = newname.to_str().ok_or(libc::EILSEQ)?;
+        self.files
+            .rename_name(&Self::ctx(req), parent, name, newparent, newname, flags & RENAME_NOREPLACE != 0)
+            .map_err(|error| error.errno())
     }
 }
