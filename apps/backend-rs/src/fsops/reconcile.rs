@@ -1,42 +1,48 @@
-//! Bringing what changed in a host folder from outside into the tree
-//! (architecture-review-2026-10-16.md 段 S13d).
+//! Bringing what changed in an external mount's source from outside into
+//! the tree (architecture-review-2026-10-16.md 段 S13d・S14).
 //!
-//! A host folder's mount is a tree like any other, but the host can change
-//! the folder behind it: a user of the machine, a sync tool, a service. A
-//! folder of the mount is compared with the host when it is listed (the
-//! API, WebDAV, the mount's `readdir`) and by the background walk:
+//! An external mount is a tree like any other, but its source can change
+//! behind it: a user of the machine or a sync tool in a host folder, a
+//! person or another app on Google Drive. A folder of the mount is compared
+//! with its source when it is listed (the API, WebDAV, the mount's
+//! `readdir`) and by the background walk; a Drive's change feed says which
+//! folders to compare ([`FileOps::follow_drive_changes`]):
 //!
-//! - a name the host has and the tree does not is a new inode, with a uuid
-//!   of its own, owned as its folder decides;
-//! - a name whose content version moved (`size:mtime_ns`) gets the next
-//!   content version, so what was made of it is made again;
-//! - a name the tree has and the host does not is taken out of the tree at
-//!   once, and the inode waits ([`VANISHED_GRACE`]): an entry the host knows
-//!   by the same key (`st_dev:st_ino`) found under another name meanwhile is
-//!   the same file moved, and keeps its inode, its uuid and everything that
-//!   refers to them (shares, pages, photos, vectors). One not found goes, as
-//!   a deletion goes.
+//! - a name the source has and the tree does not is a new inode, with a
+//!   uuid of its own, owned as its folder decides;
+//! - a name whose content version moved gets the next content version, so
+//!   what was made of it is made again;
+//! - a name the tree has and the source does not is taken out of the tree
+//!   at once, and the inode waits ([`VANISHED_GRACE`]): an entry the source
+//!   knows by the same key (a host file's `st_dev:st_ino`, a Drive file's
+//!   id) found under another name meanwhile is the same entry moved, and
+//!   keeps its inode, its uuid and everything that refers to them (shares,
+//!   pages, photos, vectors). One not found goes, as a deletion goes.
 //!
 //! None of it is a user's action: there is no audit row, and the content's
 //! writer is nobody we know.
 
 use crate::common::event::FsEvent;
 use crate::common::fs_error::FsError;
-use crate::common::inode::{Acl, FileKind, Inode};
+use crate::common::inode::{Acl, FileKind, Inode, NATIVE_MOUNT};
 use crate::common::metadata::{InodeUpdate, RenameOutcome};
 use crate::fsops::policy::NOBODY_UID;
 use crate::fsops::FileOps;
-use crate::storage::local_dir::HostEntry;
-use crate::storage::sources::Place;
-use std::collections::{HashMap, HashSet};
+use crate::storage::sources::{MountSource, SourceEntry};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-/// How long an inode whose name the host took away waits to be found under
+/// How long an inode whose name the source took away waits to be found under
 /// another name before it goes.
 pub const VANISHED_GRACE: Duration = Duration::from_secs(60);
 
-/// An inode whose name the host took away, waiting.
+/// How long a folder of a remote mount (a Drive) compared this recently is
+/// listed as the tree has it, without asking again: a page lists a folder
+/// more than once, and the change feed brings in the rest.
+const REMOTE_LISTING_FRESH: Duration = Duration::from_secs(10);
+
+/// An inode whose name the source took away, waiting.
 #[derive(Debug, Clone)]
 pub(crate) struct Vanished {
     parent: u64,
@@ -57,23 +63,20 @@ pub struct Reconciled {
 }
 
 impl FileOps {
-    /// Compare the folder `folder` of a host folder's mount with the host,
-    /// and bring the differences into the tree. Nothing for a folder of the
+    /// Compare the folder `folder` of an external mount with its source, and
+    /// bring the differences into the tree. Nothing for a folder of the
     /// native store. One comparison of a folder at a time.
     pub fn reconcile_folder(&self, folder: &Inode) -> Result<Reconciled, FsError> {
-        if folder.kind != FileKind::Directory {
+        if folder.kind != FileKind::Directory || folder.mount_id == NATIVE_MOUNT {
             return Ok(Reconciled::default());
         }
-        let Place::Local { dir, rel } = self.sources().place(folder)? else {
-            return Ok(Reconciled::default());
-        };
         let turn = self.content_turn(folder.id);
         let _turn = turn.lock();
-        let host: HashMap<String, HostEntry> = dir
-            .list(&rel)
-            .map_err(|error| FsError::from_host(error, &folder.name))?
-            .into_iter()
-            .collect();
+        let Some(listed) = self.sources().list_source(folder)? else {
+            return Ok(Reconciled::default());
+        };
+        let source: HashMap<String, SourceEntry> = listed.into_iter().collect();
+        let keys_outlive_writes = self.sources().keys_outlive_writes(folder.mount_id);
         let store = self.metadata();
         let mut outcome = Reconciled::default();
         let mut kept = HashSet::new();
@@ -81,21 +84,30 @@ impl FileOps {
             let Some(inode) = store.get_inode(entry.ino).map_err(FsError::from_store)? else {
                 continue;
             };
-            match host.get(&entry.name) {
-                Some(found) if found.kind == inode.kind => {
+            let same = match source.get(&entry.name) {
+                Some(found) if found.kind == inode.kind && keys_outlive_writes => store
+                    .external_entry(inode.id)
+                    .map_err(FsError::from_store)?
+                    .is_none_or(|recorded| recorded.key == found.key)
+                    .then_some(found),
+                Some(found) if found.kind == inode.kind => Some(found),
+                _ => None,
+            };
+            match same {
+                Some(found) => {
                     kept.insert(entry.name);
                     if self.refresh(&inode, found)? {
                         outcome.changed += 1;
                     }
                 }
-                _ => {
+                None => {
                     if self.vanish(folder, &entry.name, &inode)? {
                         outcome.vanished += 1;
                     }
                 }
             }
         }
-        for (name, found) in &host {
+        for (name, found) in &source {
             if kept.contains(name) {
                 continue;
             }
@@ -105,32 +117,109 @@ impl FileOps {
                 Arrival::Skipped => {}
             }
         }
-        if let Ok(Some(own)) = dir.stat(&rel) {
-            let _ = store.record_external(folder.id, &own.key, &own.version);
+        // The folder's own key, once: a folder moved in the source is found
+        // by it, and a Drive's change feed names folders by it.
+        if store.external_entry(folder.id).map_err(FsError::from_store)?.is_none() {
+            if let Ok(Some(own)) = self.sources().stat_source(folder) {
+                let _ = store.record_external(folder.id, &own.key, &own.version);
+            }
         }
+        self.compared.lock().insert(folder.id, Instant::now());
         Ok(outcome)
     }
 
-    /// [`Self::reconcile_folder`] of `ino` before it is listed (the API,
-    /// WebDAV), off the async threads. A failure is logged: the listing
-    /// shows what the tree has.
-    pub async fn reconcile_before_listing(self: &Arc<Self>, ino: u64) {
+    /// Follow mount `mount_id`'s Drive change feed from where it stood, and
+    /// compare the folders it names: the ones a changed file is in now, and
+    /// the one the tree has it in. The first time, the feed is only started:
+    /// what is there already comes in by the walk ([`Followed::Started`]).
+    /// A feed Drive no longer knows starts again.
+    pub fn follow_drive_changes(&self, mount_id: u64) -> Result<Followed, FsError> {
+        let Some(mount) = self.sources().mount(mount_id) else {
+            return Ok(Followed::Changes(0));
+        };
+        let MountSource::Drive(drive) = mount.source else {
+            return Ok(Followed::Changes(0));
+        };
+        let store = self.metadata();
+        let into_fs = |error: crate::storage::drive::DriveError| error.into_fs("");
+        let Some(cursor) = store.mount_cursor(mount_id).map_err(FsError::from_store)? else {
+            let start = drive.client().start_page_token().map_err(into_fs)?;
+            store.set_mount_cursor(mount_id, Some(&start)).map_err(FsError::from_store)?;
+            return Ok(Followed::Started);
+        };
+        let (changes, next) = match drive.client().changes_since(&cursor) {
+            Ok(followed) => followed,
+            Err(crate::storage::drive::DriveError::Refused(status, _)) if status.is_client_error() => {
+                store.set_mount_cursor(mount_id, None).map_err(FsError::from_store)?;
+                return self.follow_drive_changes(mount_id);
+            }
+            Err(error) => return Err(into_fs(error)),
+        };
+        let root_id = drive.root_id().map_err(into_fs)?;
+        let mut folders = BTreeSet::new();
+        for change in &changes {
+            if let Some(id) = &change.file_id {
+                if let Some(ino) = store.external_by_key(mount_id, id).map_err(FsError::from_store)? {
+                    if let Some(known) = store.get_inode(ino).map_err(FsError::from_store)? {
+                        if known.parent_id != 0 {
+                            folders.insert(known.parent_id);
+                        }
+                    }
+                }
+            }
+            for parent in change.file.iter().flat_map(|file| file.parents.iter().flatten()) {
+                if *parent == root_id {
+                    folders.insert(mount.root_ino);
+                } else if let Some(ino) = store.external_by_key(mount_id, parent).map_err(FsError::from_store)? {
+                    folders.insert(ino);
+                }
+            }
+        }
+        for ino in folders {
+            let Some(folder) = store.get_inode(ino).map_err(FsError::from_store)? else {
+                continue;
+            };
+            if folder.mount_id != mount_id {
+                continue;
+            }
+            if let Err(error) = self.reconcile_folder(&folder) {
+                tracing::debug!(ino, %error, "a Drive folder named by the change feed could not be compared");
+            }
+        }
+        store.set_mount_cursor(mount_id, Some(&next)).map_err(FsError::from_store)?;
+        Ok(Followed::Changes(changes.len()))
+    }
+
+    /// [`Self::reconcile_folder`] of `folder` before it is listed or a name
+    /// is looked up in it (the API, WebDAV, the mount). A folder of a remote
+    /// mount compared a moment ago is not asked about again. A failure is
+    /// logged: the listing shows what the tree has.
+    pub fn reconcile_before_listing(&self, folder: &Inode) {
+        if folder.kind != FileKind::Directory || folder.mount_id == NATIVE_MOUNT {
+            return;
+        }
+        if self.sources().is_remote(folder.mount_id)
+            && self.compared.lock().get(&folder.id).is_some_and(|at| at.elapsed() < REMOTE_LISTING_FRESH)
+        {
+            return;
+        }
+        if let Err(error) = self.reconcile_folder(folder) {
+            tracing::debug!(ino = folder.id, %error, "a mount's folder could not be compared with its source");
+        }
+    }
+
+    /// [`Self::reconcile_before_listing`] of `ino`, off the async threads.
+    pub async fn reconcile_before_listing_async(self: &Arc<Self>, ino: u64) {
         let this = self.clone();
         let _ = tokio::task::spawn_blocking(move || {
-            let Ok(Some(folder)) = this.metadata().get_inode(ino) else {
-                return;
-            };
-            if folder.mount_id == crate::common::inode::NATIVE_MOUNT {
-                return;
-            }
-            if let Err(error) = this.reconcile_folder(&folder) {
-                tracing::debug!(ino, %error, "a mount's folder could not be compared with its host");
+            if let Ok(Some(folder)) = this.metadata().get_inode(ino) {
+                this.reconcile_before_listing(&folder);
             }
         })
         .await;
     }
 
-    /// The inodes whose name the host took away more than `grace` ago and
+    /// The inodes whose name the source took away more than `grace` ago and
     /// that were not found again: they go, with everything below them.
     /// Returns how many inodes went.
     pub fn settle_vanished(&self, grace: Duration) -> usize {
@@ -151,9 +240,9 @@ impl FileOps {
     }
 
     /// Whether the content of `inode` moved since it was recorded; when it
-    /// did, the next content version, the host's size and date, and the
+    /// did, the next content version, the source's size and date, and the
     /// news (FileModified).
-    fn refresh(&self, inode: &Inode, found: &HostEntry) -> Result<bool, FsError> {
+    fn refresh(&self, inode: &Inode, found: &SourceEntry) -> Result<bool, FsError> {
         let store = self.metadata();
         let recorded = store.external_entry(inode.id).map_err(FsError::from_store)?;
         if recorded.as_ref().is_some_and(|recorded| recorded.version == found.version && recorded.key == found.key) {
@@ -178,9 +267,10 @@ impl FileOps {
         Ok(changed)
     }
 
-    /// The host has no `folder/name` (or it is another kind now): the name
-    /// leaves the tree, and the inode waits to be found under another one.
-    /// A mount's root never does. Returns whether an inode is waiting.
+    /// The source has no `folder/name` (or it is another kind, or another
+    /// entry, now): the name leaves the tree, and the inode waits to be
+    /// found under another one. A mount's root never does. Returns whether
+    /// an inode is waiting.
     fn vanish(&self, folder: &Inode, name: &str, inode: &Inode) -> Result<bool, FsError> {
         if self.sources().is_mount_root(inode) {
             return Ok(false);
@@ -208,9 +298,9 @@ impl FileOps {
         Ok(true)
     }
 
-    /// The host has `folder/name` and the tree does not: an inode the host
+    /// The source has `folder/name` and the tree does not: an inode the source
     /// knows by the same key comes here (moved), or a new one is made.
-    fn arrive(&self, folder: &Inode, name: &str, found: &HostEntry) -> Result<Arrival, FsError> {
+    fn arrive(&self, folder: &Inode, name: &str, found: &SourceEntry) -> Result<Arrival, FsError> {
         let store = self.metadata();
         if let Some(ino) = store.external_by_key(folder.mount_id, &found.key).map_err(FsError::from_store)? {
             if let Some(known) = store.get_inode(ino).map_err(FsError::from_store)? {
@@ -264,10 +354,10 @@ impl FileOps {
         Ok(Arrival::New)
     }
 
-    /// `known` is the entry the host now has at `folder/name`: back from
+    /// `known` is the entry the source now has at `folder/name`: back from
     /// waiting, moved from where the tree still names it, or a second name
-    /// the host gave it (a hard link).
-    fn arrive_known(&self, folder: &Inode, name: &str, found: &HostEntry, known: &Inode) -> Result<Arrival, FsError> {
+    /// a host gave it (a hard link).
+    fn arrive_known(&self, folder: &Inode, name: &str, found: &SourceEntry, known: &Inode) -> Result<Arrival, FsError> {
         let store = self.metadata();
         let waiting = self.vanished.lock().remove(&known.id);
         if let Some(gone) = waiting {
@@ -279,12 +369,8 @@ impl FileOps {
         if known.parent_id == 0 {
             return Ok(Arrival::Skipped);
         }
-        // Still named elsewhere: moved, unless the host still has it there.
-        let still_there = match self.sources().place(known) {
-            Ok(Place::Local { dir, rel }) => dir.stat(&rel).ok().flatten().is_some_and(|there| there.key == found.key),
-            _ => false,
-        };
-        if still_there {
+        // Still named elsewhere: moved, unless the source still has it there.
+        if self.sources().still_named(known, &found.key) {
             store.link_child(folder.id, name, known.id).map_err(FsError::from_store)?;
             let mut linked = known.clone();
             linked.name = name.to_string();
@@ -305,7 +391,7 @@ impl FileOps {
     }
 
     /// Take the waiting inode `ino` and everything below it out of the tree,
-    /// leaving the host alone (it is gone there already). Returns how many
+    /// leaving the source alone (it is gone there already). Returns how many
     /// inodes went.
     fn forget_tree(&self, ino: u64, gone: &Vanished) -> Result<usize, FsError> {
         let store = self.metadata();
@@ -351,7 +437,7 @@ impl FileOps {
         Ok(removed + 1)
     }
 
-    /// A file the host deleted is announced as a deletion is: with its uuid
+    /// A file the source deleted is announced as a deletion is: with its uuid
     /// when it was the last name, who could see it, and where it was.
     fn announce_forgotten(&self, inode: &Inode, parent: u64, name: &str, path: String, last_name: bool, readers: Vec<String>) {
         let readers = if readers.is_empty() { inode.readers_for_event() } else { readers };
@@ -372,13 +458,22 @@ enum Arrival {
     Skipped,
 }
 
+/// What following a Drive's change feed did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Followed {
+    /// The feed was started: the mount wants a walk.
+    Started,
+    /// How many changes were read.
+    Changes(usize),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::api::ApiState;
     use crate::fsops::mounts::MountSetting;
     use crate::storage::local_dir::LocalDir;
-    use crate::storage::sources::LocalMount;
+    use crate::storage::sources::{AttachedMount, MountSource};
     use crate::storage::tree::MountKind;
     use std::path::PathBuf;
 
@@ -410,7 +505,7 @@ mod tests {
         };
         let row = state.files.attach_mounts(&[setting]).remove(0);
         let dir = Arc::new(LocalDir::new(&host).unwrap());
-        state.files.sources().set_local(row.id, Some(LocalMount { dir, root_ino: row.root_ino }));
+        state.files.sources().attach(row.id, Some(AttachedMount { source: MountSource::Local(dir), root_ino: row.root_ino }));
         Mounted { state, pool, host, root: row.root_ino }
     }
 
@@ -512,5 +607,170 @@ mod tests {
         assert_eq!(m.at(sub, "inner"), Some(inner));
         assert_eq!(m.state.metadata.get_path(inner).unwrap().as_deref(), Some("/host/moved/inner"));
         assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 0, "nothing was lost");
+    }
+
+    /// 段 S14: a Google Drive folder mounted at `/drive`, its feed started.
+    struct DriveMounted {
+        state: Arc<ApiState>,
+        pool: PathBuf,
+        cache: PathBuf,
+        fake: Arc<crate::storage::test_drive::FakeDrive>,
+        /// The mounted folder's Drive id.
+        folder: String,
+        mount: u64,
+        root: u64,
+    }
+
+    impl Drop for DriveMounted {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.cache);
+            let _ = std::fs::remove_dir_all(&self.pool);
+        }
+    }
+
+    fn drive_mounted() -> DriveMounted {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let fake = crate::storage::test_drive::FakeDrive::new();
+        let folder = fake.put_folder("myDriveRoot", "mounted");
+        let cache = std::env::temp_dir().join(format!("rag-drive-mount-{}", uuid::Uuid::new_v4()));
+        let drive = Arc::new(fake.source(&folder, &cache, 1 << 30));
+        let setting = MountSetting {
+            config_id: "/drive".to_string(),
+            kind: MountKind::Drive,
+            owner_uid: 0,
+            owner_gid: 0,
+            acl: Acl { inherit: true, ..Acl::default() },
+        };
+        let row = state.files.attach_mounts(&[setting]).remove(0);
+        state.files.sources().attach(row.id, Some(AttachedMount { source: MountSource::Drive(drive), root_ino: row.root_ino }));
+        assert_eq!(state.files.follow_drive_changes(row.id).unwrap(), Followed::Started);
+        DriveMounted { state, pool, cache, fake, folder, mount: row.id, root: row.root_ino }
+    }
+
+    impl DriveMounted {
+        fn at(&self, folder: u64, name: &str) -> Option<u64> {
+            self.state.metadata.lookup(folder, name).unwrap()
+        }
+
+        fn inode(&self, ino: u64) -> Arc<Inode> {
+            self.state.metadata.get_inode(ino).unwrap().unwrap()
+        }
+
+        fn text(&self, ino: u64) -> String {
+            let read = self.state.files.read(&self.inode(ino)).unwrap();
+            std::fs::read_to_string(read.path()).unwrap()
+        }
+
+        fn follow(&self) -> Followed {
+            self.state.files.follow_drive_changes(self.mount).unwrap()
+        }
+    }
+
+    /// What the Web does in a Drive mount is done on Drive first: folders,
+    /// uploads, new contents, renames, moves, deletes (to Drive's trash).
+    /// The mount's own writes are refused (EROFS); its reads come from the
+    /// copy.
+    #[tokio::test]
+    async fn file_ops_in_a_drive_mount_change_the_drive() {
+        use crate::fsops::{Contents, OpCtx, Origin, Source};
+        let m = drive_mounted();
+        let root = OpCtx::user(0, Source::Web);
+        let docs = m.state.files.mkdir(&root, m.root, "docs", None).unwrap();
+        let docs_id = m.fake.find(&m.folder, "docs").pop().expect("made on Drive");
+        assert_eq!(m.state.metadata.external_entry(docs.id).unwrap().unwrap().key, docs_id);
+
+        let source = m.pool.join("hello.txt");
+        std::fs::write(&source, "hello").unwrap();
+        let plan = m.state.files.plan_create(&root, docs.id, "a.txt", false).unwrap();
+        let written = m.state.files.commit_create(&root, &plan, Origin::Kept(&source)).await.unwrap();
+        let a_id = m.fake.find(&docs_id, "a.txt").pop().expect("uploaded");
+        assert_eq!(m.fake.file(&a_id).content, b"hello");
+        assert_eq!(m.text(written.inode.id), "hello");
+
+        let replaced = m.state.files.replace_contents(&root, written.inode.id, Contents::Bytes(b"bye".to_vec())).await.unwrap();
+        assert_eq!(m.fake.file(&a_id).content, b"bye");
+        assert_eq!((replaced.content_version, replaced.size), (1, 3));
+        assert_eq!(m.text(replaced.id), "bye");
+
+        m.state.files.rename(&root, &m.inode(replaced.id), m.root, "b.txt").unwrap();
+        let moved = m.fake.file(&a_id);
+        assert_eq!((moved.name.as_str(), moved.parent.as_deref()), ("b.txt", Some(m.folder.as_str())));
+
+        let file = m.inode(replaced.id);
+        assert_eq!(m.state.files.sources().open(&file, libc::O_WRONLY).err(), Some(libc::EROFS));
+        assert_eq!(m.state.files.sources().truncate(&file, 0), Err(FsError::ReadOnly));
+        assert!(m.state.files.sources().open(&file, libc::O_RDONLY).is_ok());
+
+        m.state.files.delete(&root, &file).await.unwrap();
+        assert!(m.fake.file(&a_id).trashed, "to Drive's trash");
+        let docs = m.inode(docs.id);
+        m.state.files.delete(&root, &docs).await.unwrap();
+        assert!(m.fake.file(&docs_id).trashed);
+        // The mount's own writes were followed in the feed: nothing to do.
+        m.follow();
+        assert_eq!((m.at(m.root, "b.txt"), m.at(m.root, "docs")), (None, None));
+    }
+
+    /// What changes on Drive comes in through the feed: a new file, a new
+    /// name, a move to another folder (the same inode and uuid), new
+    /// content (the next version, read anew), and the trash (a deletion
+    /// once it has waited).
+    #[test]
+    fn what_changes_on_the_drive_comes_into_the_tree() {
+        let m = drive_mounted();
+        let sub_id = m.fake.put_folder(&m.folder, "sub");
+        let a_id = m.fake.put(&m.folder, "a.txt", b"one");
+        // The feed names the folders; the root was never listed.
+        assert_eq!(m.follow(), Followed::Changes(2));
+        let a = m.at(m.root, "a.txt").expect("found through the feed");
+        let sub = m.at(m.root, "sub").unwrap();
+        let uuid = m.inode(a).file_uuid.clone();
+        assert_eq!(m.text(a), "one");
+
+        m.fake.edit(&a_id, |file| file.name = "renamed.txt".to_string());
+        m.follow();
+        assert_eq!((m.at(m.root, "renamed.txt"), m.at(m.root, "a.txt")), (Some(a), None));
+
+        m.fake.edit(&a_id, |file| file.parent = Some(sub_id.clone()));
+        m.follow();
+        assert_eq!(m.at(sub, "renamed.txt"), Some(a));
+        assert_eq!(m.inode(a).file_uuid, uuid);
+
+        m.fake.edit(&a_id, |file| file.content = b"two!".to_vec());
+        m.follow();
+        let changed = m.inode(a);
+        assert_eq!((changed.size, changed.content_version), (4, 1));
+        assert_eq!(m.text(a), "two!");
+
+        // Moved out of the mounted folder: gone from the tree.
+        m.fake.edit(&a_id, |file| file.trashed = true);
+        let mut events = m.state.event_tx.subscribe();
+        m.follow();
+        assert_eq!(m.at(sub, "renamed.txt"), None);
+        assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 1);
+        assert!(m.state.metadata.get_inode(a).unwrap().is_none());
+        let deleted = std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
+            FsEvent::FileDeleted { file_uuid, path, .. } => Some((file_uuid, path)),
+            _ => None,
+        });
+        assert_eq!(deleted, Some((Some(uuid), "/drive/sub/renamed.txt".to_string())));
+        assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 0);
+    }
+
+    /// Two files of one name in a Drive folder are two inodes; the one the
+    /// tree had keeps its inode under the name the listing gives it.
+    #[test]
+    fn a_second_file_of_the_same_name_is_another_inode() {
+        let m = drive_mounted();
+        let first = m.fake.put(&m.folder, "same.txt", b"1");
+        m.follow();
+        let ino = m.at(m.root, "same.txt").unwrap();
+        let second = m.fake.put(&m.folder, "same.txt", b"2");
+        m.follow();
+        assert_eq!(m.at(m.root, "same.txt"), Some(ino));
+        let other = m.at(m.root, &format!("same.txt ({second})")).unwrap();
+        assert_ne!(other, ino);
+        assert_eq!(m.state.metadata.external_entry(ino).unwrap().unwrap().key, first);
+        assert_eq!(m.text(other), "2");
     }
 }

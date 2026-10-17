@@ -129,39 +129,6 @@ fn is_env_config_explicitly_complete() -> bool {
     env_var_json_non_empty_array("FS_BACKENDS") || env_var_non_empty("RAG_DATA_DIR")
 }
 
-/// The host folders the settings mount (`fs` backends): each one's root put
-/// in the tree, and its folder set as its source. A folder that cannot be
-/// opened leaves its mount attached but empty of content, and is said so
-/// (architecture-review-2026-10-16.md 段 S13).
-fn attach_host_folders(files: &fs::fsops::FileOps, configs: &[fs::common::config::BackendConfig]) {
-    use fs::fsops::mounts::MountSetting;
-    use fs::storage::local_dir::LocalDir;
-    use fs::storage::sources::LocalMount;
-    let host_folders: Vec<_> = configs.iter().filter(|config| config.backend_type == "fs").collect();
-    let settings: Vec<MountSetting> = host_folders
-        .iter()
-        .filter_map(|config| match MountSetting::from_backend(config) {
-            Ok(setting) => setting,
-            Err(error) => {
-                tracing::error!(mount = config.name, %error, "the mount's settings are not usable");
-                None
-            }
-        })
-        .collect();
-    for row in files.attach_mounts(&settings) {
-        let Some(path) = host_folders.iter().find(|config| config.name == row.config_id).and_then(|config| config.path.clone()) else {
-            continue;
-        };
-        match LocalDir::new(std::path::Path::new(&path)) {
-            Ok(dir) => {
-                tracing::info!(mount = row.config_id, folder = path, "host folder mounted");
-                files.sources().set_local(row.id, Some(LocalMount { dir: Arc::new(dir), root_ino: row.root_ino }));
-            }
-            Err(error) => tracing::error!(mount = row.config_id, folder = path, %error, "the mount's folder cannot be opened"),
-        }
-    }
-}
-
 /// The folders' visibility sets are kept right by each change to the tree;
 /// this checks that they are, off the start's path, and rebuilds them when
 /// they are not (a database written before, or around the store) (AR-16).
@@ -456,13 +423,10 @@ fn main() {
     let db_type = "sqlite".to_string();
 
     // The native store: the one object backend's pools, and the metadata
-    // database every store shares. The host folders (fs) are mounts of the
-    // same tree, attached below once FileOps is there; a Drive (gdrive)
-    // comes back the same way (architecture-review-2026-10-16.md 段 S14).
+    // database every store shares. The host folders (fs) and the Google
+    // Drive folders (gdrive) are mounts of the same tree, attached below
+    // once FileOps is there (architecture-review-2026-10-16.md 段 S13・S14).
     let backend_configs = config.backends.clone().unwrap_or_default();
-    for bc in backend_configs.iter().filter(|bc| bc.backend_type == "gdrive") {
-        tracing::error!(name = bc.name, "a Drive mount is not supported by this build yet; it is not mounted");
-    }
     let mut natives = backend_configs.iter().filter(|bc| bc.backend_type == "object");
     let Some(native_config) = natives.next() else {
         tracing::error!("FS_BACKENDS must define the native (object) store");
@@ -585,7 +549,7 @@ fn main() {
     // The one way the tree and file contents change, for the API and the
     // jobs that write files (architecture-review-2026-10-16.md 段 S).
     let files = Arc::new(fs::fsops::FileOps::new(sources.clone(), event_tx.clone(), admins.clone()));
-    attach_host_folders(&files, &backend_configs);
+    files.attach_configured(&backend_configs);
     let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
         files.clone(),

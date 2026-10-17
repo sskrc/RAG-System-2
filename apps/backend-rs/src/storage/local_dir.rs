@@ -12,6 +12,7 @@
 
 use crate::common::inode::FileKind;
 use crate::storage::local_read::LocalRead;
+use crate::storage::sources::SourceEntry;
 use std::ffi::{CString, OsStr, OsString};
 use std::fs;
 use std::io;
@@ -25,39 +26,23 @@ use std::time::SystemTime;
 /// sticky bit, not set-user-ID or set-group-ID.
 const SETTABLE_MODE_BITS: u32 = 0o1777;
 
-/// What the host says about one entry of the folder.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HostEntry {
-    pub kind: FileKind,
-    pub size: u64,
-    /// The permission bits (`st_mode & 0o7777`).
-    pub mode: u32,
-    pub mtime: SystemTime,
-    /// What the host knows the entry by while it lives: `st_dev:st_ino`. A
-    /// key seen under another name is the same entry moved.
-    pub key: String,
-    /// Its content as last written: `size:mtime_ns` (a folder's names: its
-    /// mtime). A version that moved is new content (or new names).
-    pub version: String,
-    pub symlink_target: Option<String>,
-}
-
-impl HostEntry {
-    fn of(meta: &fs::Metadata, symlink_target: Option<String>) -> Option<Self> {
-        let kind = kind_of(meta)?;
-        let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        let mtime_ns = meta.mtime() as i128 * 1_000_000_000 + meta.mtime_nsec() as i128;
-        let size = if kind == FileKind::File { meta.len() } else { 0 };
-        Some(Self {
-            kind,
-            size,
-            mode: meta.mode() & 0o7777,
-            mtime,
-            key: format!("{}:{}", meta.dev(), meta.ino()),
-            version: format!("{size}:{mtime_ns}"),
-            symlink_target,
-        })
-    }
+/// What the host says about one entry of the folder: its key is
+/// `st_dev:st_ino` (the same while it lives, whatever its name), its version
+/// `size:mtime_ns` (a folder's: its mtime).
+fn host_entry(meta: &fs::Metadata, symlink_target: Option<String>) -> Option<SourceEntry> {
+    let kind = kind_of(meta)?;
+    let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    let mtime_ns = meta.mtime() as i128 * 1_000_000_000 + meta.mtime_nsec() as i128;
+    let size = if kind == FileKind::File { meta.len() } else { 0 };
+    Some(SourceEntry {
+        kind,
+        size,
+        mode: meta.mode() & 0o7777,
+        mtime,
+        key: format!("{}:{}", meta.dev(), meta.ino()),
+        version: format!("{size}:{mtime_ns}"),
+        symlink_target,
+    })
 }
 
 /// `None` for a FIFO, a socket or a device: none of them is shown as a
@@ -231,7 +216,7 @@ impl LocalDir {
 
     /// What the host says about `rel` now; `None` when it is not there or
     /// is not a file, a folder or a symlink.
-    pub fn stat(&self, rel: &Path) -> io::Result<Option<HostEntry>> {
+    pub fn stat(&self, rel: &Path) -> io::Result<Option<SourceEntry>> {
         let handle = match self.open_beneath(rel, libc::O_PATH) {
             Ok(handle) => handle,
             Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT) | Some(libc::ENOTDIR)) => return Ok(None),
@@ -241,13 +226,13 @@ impl LocalDir {
         // the link (the /proc path would stat the descriptor's own link).
         let meta = handle.metadata()?;
         let target = meta.file_type().is_symlink().then(|| Self::symlink_target(&handle)).flatten();
-        Ok(HostEntry::of(&meta, target))
+        Ok(host_entry(&meta, target))
     }
 
     /// The entries of the folder `rel`, by name. Names that cannot be names
     /// in the tree (not UTF-8, or refused by `validate_component_name`) and
     /// FIFOs, sockets and devices are left out.
-    pub fn list(&self, rel: &Path) -> io::Result<Vec<(String, HostEntry)>> {
+    pub fn list(&self, rel: &Path) -> io::Result<Vec<(String, SourceEntry)>> {
         let dir = self.open_beneath(rel, libc::O_RDONLY | libc::O_DIRECTORY)?;
         let mut entries = Vec::new();
         for entry in fs::read_dir(Self::fd_path(&dir))? {
@@ -265,7 +250,7 @@ impl LocalDir {
                 continue;
             };
             let target = meta.file_type().is_symlink().then(|| Self::symlink_target(&handle)).flatten();
-            if let Some(host) = HostEntry::of(&meta, target) {
+            if let Some(host) = host_entry(&meta, target) {
                 entries.push((name, host));
             }
         }
@@ -290,7 +275,7 @@ impl LocalDir {
     /// counts as taken) with the bytes of `source`, or empty. The copy is
     /// held to the free-space floor of the disk under the folder, before the
     /// name is made (security-review-2026-10-12.md SE-59).
-    pub fn create_file(&self, rel: &Path, source: Option<&Path>, mode: u32) -> io::Result<HostEntry> {
+    pub fn create_file(&self, rel: &Path, source: Option<&Path>, mode: u32) -> io::Result<SourceEntry> {
         let (dir, name) = self.parent_beneath(rel)?;
         let size = match source {
             Some(source) => fs::metadata(source)?.len(),
@@ -311,7 +296,7 @@ impl LocalDir {
     /// New contents for the file `rel`: staged beside it and renamed into
     /// place, keeping its mode and owner (PA-30), copied from `source`
     /// rather than held in memory (PA-46).
-    pub fn replace(&self, rel: &Path, source: &Path) -> io::Result<HostEntry> {
+    pub fn replace(&self, rel: &Path, source: &Path) -> io::Result<SourceEntry> {
         let current = self.open_regular_beneath(rel, libc::O_RDONLY)?;
         Self::may_write(&current.metadata()?)?;
         let (dir, name) = self.parent_beneath(rel)?;
@@ -320,7 +305,7 @@ impl LocalDir {
     }
 
     /// Make the folder `rel`.
-    pub fn mkdir(&self, rel: &Path, mode: u32) -> io::Result<HostEntry> {
+    pub fn mkdir(&self, rel: &Path, mode: u32) -> io::Result<SourceEntry> {
         let (dir, name) = self.parent_beneath(rel)?;
         fs::create_dir(Self::fd_path(&dir).join(&name))?;
         if let Ok(made) = Self::openat(&dir, &name, libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW, 0) {
@@ -385,7 +370,7 @@ impl LocalDir {
         (stat.f_blocks, stat.f_bfree, stat.f_bavail, stat.f_frsize as u32)
     }
 
-    fn made(&self, rel: &Path) -> io::Result<HostEntry> {
+    fn made(&self, rel: &Path) -> io::Result<SourceEntry> {
         self.stat(rel)?
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the entry just made is gone"))
     }

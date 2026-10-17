@@ -2,6 +2,8 @@
 
 段 S8 の前半 (コミット 862f0f49) で、ホストのディレクトリ (fs) と Google Drive (gdrive) のバックエンドを消した。外部のマウントは、同じ木の中身の出どころ (`ContentSource`) として段 S13・S14 で戻す ([architecture-review-2026-10-16.md](../../plan/open/architecture-review-2026-10-16.md))。この文書は、消す前のコードが何をしていたかの控えである。作り直すときに、安全のための開き方と試験を落とさないために書く。
 
+**済み (2026-10-17)。** ホストのフォルダは段 S13a〜S13e (prs `architecture-review-mounts-2026-10-17.md`)、Google Drive は段 S14a〜S14d (prs `architecture-review-drive-2026-10-17.md`) で戻した。下の安全のための開き方と試験は移した。移さなかったのは Drive の FUSE からの書き込み (PA-74 の書いたハンドルのアップロード、PA-75 の truncate) で、新しい形では FUSE からの Drive のファイルを読むだけにした (書き込みと作成は EROFS)。親をたどる歩み (PA-76・SD-58) は、木が照合したものしか持たないので要らなくなった。マウントの外へ動いた項目は、元のフォルダの照合で木から外れる。
+
 古いコードは git に残っている。
 
 ```sh

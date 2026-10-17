@@ -39,6 +39,12 @@ pub enum FsError {
     /// A mount's root: it stays where the settings put it, and goes when
     /// they no longer name it.
     Busy,
+    /// The mount's source takes this only through FileOps: a file of a
+    /// Google Drive mount is written whole, not in place through the mount.
+    ReadOnly,
+    /// The mount's source did not answer, or refused the credentials (a
+    /// Google Drive that cannot be reached); the text is for the log.
+    Unavailable(String),
     /// The store or the disk failed; the text is for the log.
     Io(String),
 }
@@ -67,6 +73,8 @@ impl FsError {
             Self::CrossDevice => libc::EXDEV,
             Self::NoSpace => libc::ENOSPC,
             Self::Busy => libc::EBUSY,
+            Self::ReadOnly => libc::EROFS,
+            Self::Unavailable(_) => libc::EIO,
             Self::Io(_) => libc::EIO,
         }
     }
@@ -135,6 +143,8 @@ impl std::fmt::Display for FsError {
             Self::CrossDevice => write!(f, "Moving between storage backends is not supported"),
             Self::NoSpace => write!(f, "Not enough free disk space"),
             Self::Busy => write!(f, "A mount's root stays where the settings put it"),
+            Self::ReadOnly => write!(f, "This mount's files are written through the web, not in place"),
+            Self::Unavailable(why) => write!(f, "The mount's storage did not answer: {why}"),
             Self::Io(error) => write!(f, "{error}"),
         }
     }

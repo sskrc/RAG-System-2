@@ -616,6 +616,9 @@ pub struct BackendConfig {
     pub google_root_folder_id: Option<String>,   // For "gdrive"; defaults to "root"
     pub google_shared_drive_id: Option<String>,  // Optional shared drive support
     pub google_cache_dir: Option<String>,        // Optional local download cache
+    /// For "gdrive": how many GiB the downloaded copies may take (10 when
+    /// unset); the least recently read go first.
+    pub google_cache_max_gb: Option<u64>,
     /// For "fs" and "gdrive", which keep no owner or ACL per entry: the owner
     /// every entry has (default root, uid 0) and its group (default the
     /// owner's uid).
@@ -769,6 +772,7 @@ impl Config {
                         google_root_folder_id: None,
                         google_shared_drive_id: None,
                         google_cache_dir: None,
+                        google_cache_max_gb: None,
                         owner_uid: None,
                         owner_gid: None,
                         acl: None,

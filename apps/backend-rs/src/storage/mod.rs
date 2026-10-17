@@ -1,9 +1,12 @@
+pub mod drive;
 pub mod durable;
 pub mod file;
 pub mod local_dir;
 pub mod local_read;
 pub mod native;
 pub mod sources;
+#[cfg(test)]
+pub(crate) mod test_drive;
 pub mod tree;
 
 use crate::common::config::StoragePool;

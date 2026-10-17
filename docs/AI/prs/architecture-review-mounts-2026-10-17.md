@@ -1,7 +1,7 @@
 # ホストのフォルダを、同じ木の中身の出どころとして戻した (段 S13、2026-10-17)
 
 方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S13a〜S13e。
-材料: [external-mounts-old-backends-2026-10-17.md](../research/open/external-mounts-old-backends-2026-10-17.md) (消す前の fs・gdrive の挙動)。
+材料: [external-mounts-old-backends-2026-10-17.md](../research/done/external-mounts-old-backends-2026-10-17.md) (消す前の fs・gdrive の挙動)。
 
 段 S8 の前半で、木を 1 つの `TreeStore` にし、fs と gdrive のバックエンドを外した。古い fs は、ino をパスのハッシュでメモリにだけ持ち、再起動や名前の変更で別のファイルになった。共有もサムネイルもインデックスも効かず、ACL は設定で固定だった。ホストのフォルダは、同じ木の中の普通の inode として戻った。中身と名前の実物はホストにあり、木は行を持つ。
 

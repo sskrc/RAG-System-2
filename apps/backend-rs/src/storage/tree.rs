@@ -1203,6 +1203,26 @@ impl TreeStore {
     }
 }
 
+impl TreeStore {
+    /// Where mount `id`'s source's change feed stood when last followed.
+    pub fn mount_cursor(&self, id: u64) -> Result<Option<String>, BoxError> {
+        let conn = self.reader();
+        Ok(conn
+            .query_row("SELECT sync_cursor FROM mounts WHERE id = ?1", params![id as i64], |row| row.get::<_, Option<String>>(0))
+            .optional()?
+            .flatten())
+    }
+
+    /// Record where mount `id`'s change feed stands (`None`: start again).
+    pub fn set_mount_cursor(&self, id: u64, cursor: Option<&str>) -> Result<(), BoxError> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        tx.execute("UPDATE mounts SET sync_cursor = ?2 WHERE id = ?1", params![id as i64, cursor])?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
 /// What a mount's source last said about one of its inodes
 /// (`external_entries`).
 #[derive(Debug, Clone, PartialEq, Eq)]

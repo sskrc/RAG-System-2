@@ -514,6 +514,17 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       <label className="ui-field-label ui-field-label--sub">{t('setup.backend.cacheDirectory')}</label>
                       <input type="text" value={backend.google_cache_dir || ''} onChange={(e) => handleBackendChange(index, 'google_cache_dir', e.target.value)} className="glass-input" placeholder="/var/cache/rag-system/gdrive" />
                     </div>
+                    <div>
+                      <label className="ui-field-label ui-field-label--sub">{t('setup.backend.cacheMaxGb')}</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={backend.google_cache_max_gb ?? ''}
+                        onChange={(e) => handleBackendChange(index, 'google_cache_max_gb', e.target.value.trim() === '' ? null : Number(e.target.value))}
+                        className="glass-input"
+                        placeholder={t('setup.backend.cacheMaxGbPlaceholder')}
+                      />
+                    </div>
                   </div>
                   <BackendAccessFields backend={backend} onChange={(field, value) => handleBackendChange(index, field, value)} />
                 </div>

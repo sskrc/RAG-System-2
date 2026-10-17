@@ -1987,7 +1987,7 @@ pub async fn get_children(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    state.files.reconcile_before_listing(ino).await;
+    state.files.reconcile_before_listing_async(ino).await;
     let visible = match resolve_visible_children(&state, ino, uid) {
         Ok(visible) => visible,
         Err(response) => return response,
@@ -2032,7 +2032,7 @@ pub async fn get_children_stream(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-    state.files.reconcile_before_listing(ino).await;
+    state.files.reconcile_before_listing_async(ino).await;
     let visible = match resolve_visible_children(&state, ino, uid) {
         Ok(visible) => visible,
         Err(response) => return response,

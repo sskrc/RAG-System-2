@@ -256,6 +256,9 @@ export const validateUnifiedConfig = (config: UnifiedConfig, mode: 'bootstrap' |
       if (backend.google_cache_dir && backend.google_cache_dir.trim().length > 0 && !backend.google_cache_dir.startsWith('/')) {
         return `${backendLabel}: Google Drive cache directory must be absolute`;
       }
+      if (backend.google_cache_max_gb != null && !(Number.isInteger(backend.google_cache_max_gb) && backend.google_cache_max_gb >= 1)) {
+        return `${backendLabel}: Google Drive cache size must be a whole number of GB, at least 1`;
+      }
       continue;
     }
 

@@ -1,6 +1,6 @@
 # ストレージ
 
-ファイルの木 (名前・属性・ACL・可視性) は、1 つのメタデータ DB に載ります ([apps/backend-rs/src/storage/tree.rs](../apps/backend-rs/src/storage/tree.rs) の `TreeStore`)。ファイルの中身は、その inode のマウントの出どころにあります。ネイティブのストア ([apps/backend-rs/src/storage/native.rs](../apps/backend-rs/src/storage/native.rs)) がストレージプールに置くか、ホストのフォルダ ([apps/backend-rs/src/storage/local_dir.rs](../apps/backend-rs/src/storage/local_dir.rs)) にあるかです。どちらかを選ぶのは [apps/backend-rs/src/storage/sources.rs](../apps/backend-rs/src/storage/sources.rs) の `Sources` です。FUSE・API・WebDAV・AI ツールは、どれもこの木を読み、ファイルを変えるときは `fsops::FileOps` を通ります。
+ファイルの木 (名前・属性・ACL・可視性) は、1 つのメタデータ DB に載ります ([apps/backend-rs/src/storage/tree.rs](../apps/backend-rs/src/storage/tree.rs) の `TreeStore`)。ファイルの中身は、その inode のマウントの出どころにあります。ネイティブのストア ([apps/backend-rs/src/storage/native.rs](../apps/backend-rs/src/storage/native.rs)) がストレージプールに置くか、ホストのフォルダ ([apps/backend-rs/src/storage/local_dir.rs](../apps/backend-rs/src/storage/local_dir.rs)) か Google Drive のフォルダ ([apps/backend-rs/src/storage/drive.rs](../apps/backend-rs/src/storage/drive.rs)) にあるかです。どれかを選ぶのは [apps/backend-rs/src/storage/sources.rs](../apps/backend-rs/src/storage/sources.rs) の `Sources` です。FUSE・API・WebDAV・AI ツールは、どれもこの木を読み、ファイルを変えるときは `fsops::FileOps` を通ります。
 
 設定 (`FS_BACKENDS`) には、ネイティブのストアを `object` の 1 つとして書きます。`object` を 2 つ書くと起動しません。木の一部を特定のディスクに置きたいときは、プールとグループで決めます。
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | `object` | ネイティブのストア。プールの一覧を持つ。木の根 `/` はいつもここ |
 | `fs` | ホストのフォルダのマウント。`name` が木の中の場所 (ネイティブのフォルダの中の空いている名前)、`path` がホストのフォルダ |
-| `gdrive` | Google Drive のマウント。**このビルドはまだマウントしません** (起動時にエラーを記録して飛ばします) |
+| `gdrive` | Google Drive のフォルダのマウント。`name` が木の中の場所、`google_root_folder_id` が Drive のフォルダ (未設定ならマイドライブ) |
 
 ## ホストのフォルダのマウント (`fs`)
 
@@ -30,6 +30,27 @@
 | マウントをまたぐ移動はできない (EXDEV、Web は 400) | 名前はマウントの中でしか動かない。コピーはできる |
 | マウントの根と、根を下に持つフォルダは、動かせず消せない (EBUSY、Web は 409) | 根の場所は設定が決める |
 | symlink は読めるが作れない | ホストのフォルダの外を指しうる |
+
+## Google Drive のマウント (`gdrive`)
+
+つなぎ方・持ち主と ACL・消えた名前の待ち方は、ホストのフォルダと同じです。木は inode の行を持ち、各 inode の Drive のファイル id を `external_entries` の鍵に記録します。中身の実物は Drive にあります。
+
+- **設定** — `google_client_id`・`google_client_secret`・`google_refresh_token` (設定画面の「Google Drive を認可」で入る) が要ります。`google_root_folder_id` は Drive のフォルダの id で、未設定ならマイドライブ全体 (`root`) です。共有ドライブは `google_shared_drive_id` にドライブの id を書き、`google_root_folder_id` にそのドライブか中のフォルダの id を書きます
+- **読む** — ファイルは、マウントのキャッシュにある写しから読みます。写しは id と中身の版 (サイズと md5) の名で持つので、版ごとに 1 回だけダウンロードし、別の版の写しを渡すことはありません。キャッシュの場所は `google_cache_dir` (未設定ならデータディレクトリの `cache/gdrive/<名前>`、root だけが入れる)、大きさは `google_cache_max_gb` (未設定なら 10 GB) までで、超えると最後に読んだのが古い写しから消します。ディスクの空きの下限も守ります
+- **書く** — Web・WebDAV・AI ツールからの作成・置き換え・フォルダの作成・名前の変更・移動は、Drive で成功してから木に書きます。削除は Drive のゴミ箱に入れます (アカウントの持ち主が Drive で戻せます)。置き換えはファイル全体のアップロードです
+- **Drive 側の変更** — Drive の変更フィード (`changes`) を 1 分ごとに読み、変わったファイルのあるフォルダを照合します。フィードの位置は `mounts.sync_cursor` に持つので、再起動のあいだの変更も入ります。フォルダを一覧したときも照合します (同じフォルダは 10 秒に 1 回まで)。最初につないだときと、それから 6 時間ごとに全体を見回ります。Drive での名前の変更と移動は、id が同じなので inode と共有を保ちます
+- **名前** — Drive の名前に `/` や制御文字があるとき、`..` のとき、長すぎるときは、その文字を `_` にして id の一部を後ろに付けた名前で並べます。同じフォルダに同じ名前が 2 つあるときは、id の小さいほうがその名前を持ち、もう一方に id の一部を付けます。Google ドキュメント・スプレッドシート・スライドとショートカットは並べません (ダウンロードできる中身が無い)
+
+### 制限
+
+| 制限 | 理由 |
+| --- | --- |
+| FUSE (と SMB) からは読むだけ。ファイルの作成・書き込み・truncate は EROFS | Drive のファイルは全体を置き換える。少しずつの書き込みを受ける写しを持っていない |
+| FUSE からの名前の操作は EROFS | ホストのフォルダと同じ (方針の段 S12) |
+| Drive 側の変更は、フィードを読むまで (最大 1 分) 木に見えない | Drive は変更を知らせてこない (push 通知は公開の受け口が要る) |
+| 木の版が古いあいだは、古い版の写しを読む | 読むたびに Drive に版を尋ねない。フィードが版を進めると、次の読み出しで新しい版を取る |
+| Google ドキュメント類は見えない | 書き出し (PDF・Office 形式) はしていない |
+| マウントをまたぐ移動、根の移動と削除はできない | ホストのフォルダと同じ |
 
 ## ObjectStorage (標準)
 

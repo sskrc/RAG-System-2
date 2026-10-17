@@ -309,18 +309,21 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S13d | `Reconciler`: 一覧・lookup・getattr で、フォルダの mtime が記録と違えば差を取る (新しい項目に inode と uuid、消えた項目は `FileOps::forget`、鍵と大きさと mtime が合えば移動)。中身が変わったら版を上げて FileModified。裏の見回り | 1・3 |✅ |
 | S13e | 設定画面と docs/backends.md (制限の表)。dev でホストのフォルダをマウントして確かめる | 1 |✅ |
 | S13f | 管理者が外したマウントを消す操作 (行と下の inode)、設定の保存で再起動せずにつなぎ直す | 1 | |
-| S14 | Drive の ContentSource と changes API | 1・3 | |
+| S14a | `storage::drive`: Drive の API の客 (型付きのエラー `DriveError`、ランタイムの上でも止めない `off_runtime`)。写しは id と版の名で持ち、版ごとに 1 回だけ取る。キャッシュは大きさの上限 (`google_cache_max_gb`) とディスクの下限を守り、古く読んだものから消す。偽の Drive (`storage::test_drive`) で試す | 1・3 |✅ |
+| S14b | `Sources` に Drive の出どころ (`MountSource::Drive`・`Place::Drive`)。読み・作成・置き換え・mkdir・名前の変更と移動・削除 (Drive のゴミ箱へ)。FUSE からは読むだけ (作成・書き込み・truncate は EROFS) | 1・3 |✅ |
+| S14c | 照合を出どころに依らない形に (`list_source`・`stat_source`・`still_named`、id が書き込みで変わらない出どころでは鍵の違う同名は別の項目)。Drive の変更フィードを `mounts.sync_cursor` から追い、名指されたフォルダを照合する。裏の見回りは Drive を 6 時間ごと、ホストのフォルダを 10 分ごと | 1・3 |✅ |
+| S14d | 起動時に設定の fs と gdrive をつなぐ (`FileOps::attach_configured`)。設定画面にキャッシュの上限、docs/backends.md の Drive の節と制限の表。dev で確かめる | 1 |✅ |
 | S15 | `PoolSet`・`PoolArea`・`Benchmarks` | 18 | |
 | S16 | アルバムの共有の `ShareRoot`、FUSE のベンチマークの予約ディレクトリ、docs/backends.md の制限の表 | 31・23 | |
 
-S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新しい形で戻すのは S13・S14 で、その間の版は fs・gdrive の設定を起動時に断る (消す前の 2 つのバックエンドの挙動は [external-mounts-old-backends-2026-10-17.md](../../research/open/external-mounts-old-backends-2026-10-17.md) に控えた。S13・S14 の材料にする)。
+S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新しい形で戻すのは S13・S14 で、その間の版は fs・gdrive の設定を起動時に断る (消す前の 2 つのバックエンドの挙動は [external-mounts-old-backends-2026-10-17.md](../../research/done/external-mounts-old-backends-2026-10-17.md) に控えた。S13・S14 の材料にする)。
 
 1. **S8 の前半** ✅ (2026-10-17): Routing・fs・gdrive・`StorageBackend` を外し、木を 1 つの `TreeStore` (今の SQLite のストア) に、中身をネイティブの `Native` 1 つにする。`MetadataStore` トレイトを消し、呼び手は具体型を持つ。後半 (SystemStore への分け方・`ContentSource`) は S13 と一緒に。
 2. **S7a** ✅ (2026-10-17): inodes の `uuid` を木の外での名前にし、`blobs` 表と inline の列を消す。マウントの列 (mounts・mount_id・external_entries) は使い道ができる S13 で、`content_version` は読み書きの口を作る S9 で入れる。
    **S7b** ✅ (2026-10-17): 全体のデータから inodes への外部キー、写真の foreign 系と `photo_assets.owner_uid` を消す。DB はデータディレクトリに置く。
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
-4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。
+4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。
 
 ### 段 H: HTTP API と認証
 

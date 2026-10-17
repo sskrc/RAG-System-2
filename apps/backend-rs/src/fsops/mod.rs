@@ -50,9 +50,12 @@ pub struct FileOps {
     policy: Policy,
     /// One turn per file whose content is being written ([`Self::content_turn`]).
     turns: parking_lot::Mutex<HashMap<u64, Arc<parking_lot::Mutex<()>>>>,
-    /// The inodes of host folders whose name the host took away, waiting to
-    /// be found under another name ([`Self::reconcile_folder`]).
+    /// The inodes of external mounts whose name the source took away,
+    /// waiting to be found under another name ([`Self::reconcile_folder`]).
     vanished: parking_lot::Mutex<HashMap<u64, reconcile::Vanished>>,
+    /// When each folder of an external mount was last compared with its
+    /// source.
+    compared: parking_lot::Mutex<HashMap<u64, std::time::Instant>>,
 }
 
 impl FileOps {
@@ -65,6 +68,7 @@ impl FileOps {
             events,
             turns: Default::default(),
             vanished: Default::default(),
+            compared: Default::default(),
         }
     }
 

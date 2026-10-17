@@ -1,14 +1,19 @@
 //! The mounts the settings name, put in the tree: each one's root folder at
-//! its place (`FS_BACKENDS[].name`), the ones taken out of the settings
-//! detached (architecture-review-2026-10-16.md 段 S13).
+//! its place (`FS_BACKENDS[].name`) and its source attached, the ones taken
+//! out of the settings detached (architecture-review-2026-10-16.md 段 S13・
+//! S14).
 
 use crate::common::config::BackendConfig;
 use crate::common::fs_error::FsError;
 use crate::common::inode::{Acl, FileKind, Inode, NATIVE_MOUNT};
 use crate::common::metadata::ROOT_INODE;
 use crate::fsops::FileOps;
+use crate::storage::drive::{Drive, DriveSettings};
+use crate::storage::local_dir::LocalDir;
+use crate::storage::sources::{AttachedMount, MountSource};
 use crate::storage::tree::{MountKind, MountRow};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 /// A mount the settings ask for.
@@ -54,7 +59,53 @@ impl MountSetting {
     }
 }
 
+/// The source of one `fs` or `gdrive` entry of `FS_BACKENDS`, opened.
+fn open_source(config: &BackendConfig) -> Result<MountSource, String> {
+    match config.backend_type.as_str() {
+        "fs" => {
+            let path = config.path.as_deref().filter(|path| !path.trim().is_empty()).ok_or("a host folder's mount needs a path")?;
+            let dir = LocalDir::new(std::path::Path::new(path)).map_err(|error| format!("{path}: {error}"))?;
+            Ok(MountSource::Local(Arc::new(dir)))
+        }
+        "gdrive" => {
+            let drive = Drive::new(DriveSettings::from_backend(config)?).map_err(|error| error.to_string())?;
+            Ok(MountSource::Drive(Arc::new(drive)))
+        }
+        other => Err(format!("{other} is not an external mount")),
+    }
+}
+
 impl FileOps {
+    /// The external mounts `FS_BACKENDS` names (`fs`, `gdrive`): each one's
+    /// root put in the tree and its source attached. A source that cannot
+    /// be opened leaves its mount attached but empty of content, and is
+    /// said so.
+    pub fn attach_configured(&self, configs: &[BackendConfig]) {
+        let external: Vec<&BackendConfig> = configs.iter().filter(|config| config.backend_type != "object").collect();
+        let settings: Vec<MountSetting> = external
+            .iter()
+            .filter_map(|config| match MountSetting::from_backend(config) {
+                Ok(setting) => setting,
+                Err(error) => {
+                    tracing::error!(mount = config.name, %error, "the mount's settings are not usable");
+                    None
+                }
+            })
+            .collect();
+        for row in self.attach_mounts(&settings) {
+            let Some(config) = external.iter().find(|config| config.name == row.config_id) else {
+                continue;
+            };
+            match open_source(config) {
+                Ok(source) => {
+                    tracing::info!(mount = row.config_id, kind = row.kind.as_str(), "mount's source attached");
+                    self.sources().attach(row.id, Some(AttachedMount { source, root_ino: row.root_ino }));
+                }
+                Err(error) => tracing::error!(mount = row.config_id, %error, "the mount's source cannot be opened"),
+            }
+        }
+    }
+
     /// Put the mounts of `settings` in the tree and detach the ones the
     /// settings no longer name. A mount is attached where its name says,
     /// in a folder that must be there already; one whose place is taken by
@@ -220,14 +271,14 @@ mod tests {
     async fn file_ops_in_a_host_folder_change_the_folder() {
         use crate::fsops::{Contents, OpCtx, Origin, Source};
         use crate::storage::local_dir::LocalDir;
-        use crate::storage::sources::LocalMount;
+        use crate::storage::sources::{AttachedMount, MountSource};
         use std::sync::Arc;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         let host = std::env::temp_dir().join(format!("rag-mount-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&host).unwrap();
         let row = state.files.attach_mounts(&[local("/host")]).remove(0);
         let dir = Arc::new(LocalDir::new(&host).unwrap());
-        state.files.sources().set_local(row.id, Some(LocalMount { dir, root_ino: row.root_ino }));
+        state.files.sources().attach(row.id, Some(AttachedMount { source: MountSource::Local(dir), root_ino: row.root_ino }));
         let root = OpCtx::user(0, Source::Web);
 
         let folder = state.files.mkdir(&root, row.root_ino, "docs", None).unwrap();

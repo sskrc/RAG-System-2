@@ -22,6 +22,8 @@ export interface BackendConfig {
   google_root_folder_id?: string;
   google_shared_drive_id?: string;
   google_cache_dir?: string;
+  /** How many GiB the downloaded copies may take (10 when unset). */
+  google_cache_max_gb?: number | null;
   /**
    * `fs` and `gdrive` keep no owner or ACL per entry: every entry has these.
    * Unset, the backend is root's with an empty ACL, so only admins see it
