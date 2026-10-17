@@ -399,7 +399,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | L6 | `TurnContext` | 65 |✅ prs `architecture-review-turn-context-2026-10-18.md`。`ai_chat::provider::TurnModels` (始めの表・ターンの行・クライアント) を `chat_stream_inner` で 1 回だけ解き、推論・`confirm_reads`・出すツール・カード・振り分け・画像の行・サブエージェント (`on`)・題がそれを受ける。スイッチを 1 か所で持つのは L7 |
 | L7 | `ToolSpec` の表 (と `ToolResult` の分割)。ツールの失敗の「再試行しても無駄か」を文言の印でなく型に | 56・8 |✅ prs `architecture-review-tool-spec-2026-10-18.md`。`ai_chat::tool_spec` の `Tool` と行ごとの `ToolSpec` (分類・スイッチ・スキーマ・出す引数・根拠・案内・ジョブ)、振り分けと承認後の実行は `Tool` の match (スイッチは入口 1 か所)、画面は `chatTools.generated.ts`。`ToolResult` は共通の欄と `ToolPayload`。失敗は `ToolError` の `Failure` (Retryable・Final・Repeated) で、`error_is_permanent` は消した |
 | L8 | `run_agent_step` | 61 |✅ prs `architecture-review-agent-step-2026-10-18.md`。`ai_chat::agent_step::AgentLoop::step` が会話とサブエージェントの 1 歩 (連鎖は `route`、違いは `AgentRole`)。`dispatch_parent_tool` は消し、子にも台帳・差し戻し・トレースが効く |
-| L9 | `search/` | 63 | |
+| L9 | `search/` | 63 |✅ 段 H7c で済んでいた (prs `architecture-review-search-layer-2026-10-17.md`)。RAG と写真の検索の本体は `search::rag`・`search::photos` で、写真の API とチャットはどちらも `search` に依存し、互いには依存しない (ai_chat から api への参照は試験の手助けだけ)。層の検査 `layering` が向きを止める。10-18 に確かめて、調査の文書から AR-63 を消した |
 | L10 | `benchmarks/` を本番の経路で | 62 | |
 | L11 | Qdrant のクライアントを 1 つに | 57 | |
 | L12 | `deploy/ai-services.json` (死活の方針の後) | 53 | |

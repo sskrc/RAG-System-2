@@ -280,13 +280,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: ダッシュボードの速さの数字は、本番の経路を表していない。whisper の探し方を変えるときは 2 か所を直す必要がある。
 - 過去の決定: whisper-server の落とし穴の対策 (beam5 と縮退の検知) に、ベンチマークは合わせていない。
 
-### AR-63 RAG の検索エンジンがチャットのモジュールにあり、写真の API とチャットが互いに依存している
-
-- 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠: `api/photos/search_unified.rs:866-880` が `crate::ai_chat::rag_search_photo_scored_uuids` と `photo_modalities_for` を呼ぶ (公開は `ai_chat/mod.rs:437`)。逆に `ai_chat/tools.rs:1636-1637` が `api::photos::search_unified` を使う。検索の重み付けや ACL の処理は `ai_chat/rag_search.rs` (2,278 行) にある。
-- 影響: 写真の検索を直すにはチャットのモジュールを触る必要があり、チャットを切り離せない。
-- 過去の決定: `rag_search.rs:203-211` は共有を意図しているが、置いた層が違う。
-
 ---
 
 ## 写真
