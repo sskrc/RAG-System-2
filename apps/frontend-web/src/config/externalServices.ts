@@ -15,72 +15,29 @@
  * answer is no.
  */
 
+import { DEFAULT_EXTERNAL_SERVICES } from '../types/settings.generated';
+import type { ExternalServiceSwitches, ExternalServices } from '../types/settings.generated';
+
+/**
+ * The setting, as the backend's `common::external_services` types it (the
+ * type and its defaults are made from there). `enabled` is the master switch;
+ * `services` holds each feature's own switch, and a feature that is off keeps
+ * its URL; a blanked URL turns its one feature off. `geocodingUrl` is the
+ * backend's: the public shell configuration sends it blank (SR-85).
+ */
+export type ExternalServicesConfig = ExternalServices;
+
 /**
  * `torrent` is the one service with no URL of its own: a .torrent file names
  * its trackers (WebSocket hosts the browser connects to and sends a WebRTC
  * offer), so what the administrator decides is whether the viewer may connect
  * at all, not where to (SD-81, security-review-2026-10-10.md).
  */
-export type ExternalServiceId = 'drawio' | 'plantuml' | 'mapTiles' | 'soundfont' | 'geocoding' | 'torrent';
+export type ExternalServiceId = keyof ExternalServiceSwitches;
 
-export const EXTERNAL_SERVICE_IDS: readonly ExternalServiceId[] = [
-    'drawio',
-    'plantuml',
-    'mapTiles',
-    'soundfont',
-    'geocoding',
-    'torrent',
-];
+export const EXTERNAL_SERVICE_IDS = Object.keys(DEFAULT_EXTERNAL_SERVICES.services) as ExternalServiceId[];
 
-export interface ExternalServicesConfig {
-    /**
-     * Master switch. `false` means no viewer may contact any host other than
-     * this application's own origin — including a URL pointed at the LAN,
-     * which is still a call out of the page. Administrators running closed
-     * networks turn this off and get an explanation in each viewer instead of
-     * a hang.
-     */
-    enabled: boolean;
-    /**
-     * Per-feature switches under the master switch. Each one names a feature
-     * that sends part of a user's file to the host (the PlantUML source, the
-     * draw.io XML, a photo's coordinates), so an administrator can keep the
-     * public defaults for some and refuse others. A feature that is off keeps
-     * its URL, so turning it back on is one click — unlike blanking the URL,
-     * which was the only per-service "off" before 2026-09-13. Settings written
-     * before then have no `services` key, which reads as all-on.
-     */
-    services: Record<ExternalServiceId, boolean>;
-    /** draw.io embed editor origin, e.g. `https://embed.diagrams.net`. */
-    drawioUrl: string;
-    /** PlantUML rendering endpoint; the encoded diagram is appended to it. */
-    plantumlUrl: string;
-    /** Raster tile template with `{z}` / `{x}` / `{y}` placeholders. */
-    mapTileUrl: string;
-    /** Attribution HTML the tile provider requires. */
-    mapTileAttribution: string;
-    /** Base URL for WebAudioFont instrument files; `<preset>.js` is appended. */
-    soundfontUrl: string;
-    /**
-     * Nominatim `reverse` endpoint the *server* sends photo coordinates to for
-     * place names (security-review-fixes-2026-10-06.md SR-85). No viewer uses it;
-     * it lives here so the same switches stop it and the same panel
-     * discloses it. The public shell config leaves it out.
-     */
-    geocodingUrl: string;
-}
-
-export const DEFAULT_EXTERNAL_SERVICES: ExternalServicesConfig = {
-    enabled: true,
-    services: { drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true, torrent: true },
-    drawioUrl: 'https://embed.diagrams.net',
-    plantumlUrl: 'https://www.plantuml.com/plantuml/svg/',
-    mapTileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    mapTileAttribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
-    soundfontUrl: 'https://surikov.github.io/webaudiofontdata/sound/',
-    geocodingUrl: 'https://nominatim.openstreetmap.org/reverse',
-};
+export { DEFAULT_EXTERNAL_SERVICES };
 
 export type ExternalServiceUrlKey = 'drawioUrl' | 'plantumlUrl' | 'mapTileUrl' | 'soundfontUrl' | 'geocodingUrl';
 
@@ -128,91 +85,20 @@ const isUsableUrl = (value: string): boolean => {
     }
 };
 
-// An explicitly blanked field turns that one service off, so `''` is a
-// meaningful value and must not fall back to the default. Only a missing or
-// non-string field does.
-const readString = (source: Record<string, unknown>, key: string, fallback: string, trim: boolean): string => {
-    const value = source[key];
-    if (typeof value !== 'string') return fallback;
-    return trim ? value.trim() : value;
-};
-
-export interface NormalizeExternalServicesOptions {
-    /**
-     * Default true. The settings form passes false so a field keeps what is
-     * being typed: trimming each keystroke ate the space before the next word
-     * of a map attribution (PA-291). The value is trimmed once on save
-     * (`externalServicesForSave`) and again whenever it is read for use.
-     */
-    trim?: boolean;
-}
-
 /**
- * Accepts the raw shell-config value, which is a JSON string on the wire (the
- * backend stores it the way it stores `ai_endpoints` and `backends`) but may
- * already be an object when it comes from a test or a cached response.
+ * The setting as it is saved: each field trimmed, once. The form keeps what
+ * is typed, spaces included: trimming each keystroke ate the space before the
+ * next word of a map attribution (PA-291).
  */
-export const normalizeExternalServices = (
-    raw: unknown,
-    { trim = true }: NormalizeExternalServicesOptions = {}
-): ExternalServicesConfig => {
-    let source: unknown = raw;
-
-    if (typeof source === 'string') {
-        const trimmed = source.trim();
-        if (!trimmed) return DEFAULT_EXTERNAL_SERVICES;
-        try {
-            source = JSON.parse(trimmed);
-        } catch {
-            // A malformed setting must not silently re-enable the public
-            // internet, but it must not brick the viewers either. Keep the
-            // defaults, which are what an unconfigured install already had.
-            return DEFAULT_EXTERNAL_SERVICES;
-        }
-    }
-
-    if (!source || typeof source !== 'object' || Array.isArray(source)) {
-        return DEFAULT_EXTERNAL_SERVICES;
-    }
-
-    const record = source as Record<string, unknown>;
-    const enabled = typeof record.enabled === 'boolean' ? record.enabled : DEFAULT_EXTERNAL_SERVICES.enabled;
-
-    // Anything but an explicit `false` keeps a feature on: older settings have
-    // no `services` at all, and a partial object must not switch off the
-    // features it does not mention.
-    const rawServices =
-        record.services && typeof record.services === 'object' && !Array.isArray(record.services)
-            ? (record.services as Record<string, unknown>)
-            : {};
-    const services = Object.fromEntries(
-        EXTERNAL_SERVICE_IDS.map((id) => [id, rawServices[id] !== false])
-    ) as Record<ExternalServiceId, boolean>;
-
-    return {
-        enabled,
-        services,
-        drawioUrl: readString(record, 'drawioUrl', DEFAULT_EXTERNAL_SERVICES.drawioUrl, trim),
-        plantumlUrl: readString(record, 'plantumlUrl', DEFAULT_EXTERNAL_SERVICES.plantumlUrl, trim),
-        mapTileUrl: readString(record, 'mapTileUrl', DEFAULT_EXTERNAL_SERVICES.mapTileUrl, trim),
-        mapTileAttribution: readString(
-            record,
-            'mapTileAttribution',
-            DEFAULT_EXTERNAL_SERVICES.mapTileAttribution,
-            trim
-        ),
-        soundfontUrl: readString(record, 'soundfontUrl', DEFAULT_EXTERNAL_SERVICES.soundfontUrl, trim),
-        geocodingUrl: readString(record, 'geocodingUrl', DEFAULT_EXTERNAL_SERVICES.geocodingUrl, trim),
-    };
-};
-
-/**
- * The setting as it is stored: each field trimmed, once. An empty setting
- * stays empty (the backend's default), rather than becoming the defaults
- * spelled out.
- */
-export const externalServicesForSave = (raw: string): string =>
-    raw.trim() ? JSON.stringify(normalizeExternalServices(raw)) : raw;
+export const trimExternalServices = (config: ExternalServicesConfig): ExternalServicesConfig => ({
+    ...config,
+    drawioUrl: config.drawioUrl.trim(),
+    plantumlUrl: config.plantumlUrl.trim(),
+    mapTileUrl: config.mapTileUrl.trim(),
+    mapTileAttribution: config.mapTileAttribution.trim(),
+    soundfontUrl: config.soundfontUrl.trim(),
+    geocodingUrl: config.geocodingUrl.trim(),
+});
 
 export type ExternalServiceState =
     /**
@@ -235,7 +121,7 @@ export const resolveExternalService = (
     const urlKey = externalServiceUrlKey(service);
     if (urlKey === null) return { available: true, url: '', host: '' };
 
-    const url = config[urlKey];
+    const url = config[urlKey].trim();
     if (!isUsableUrl(url)) {
         return { available: false, reason: 'unconfigured' };
     }

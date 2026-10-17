@@ -340,9 +340,9 @@ async fn probe_qdrant(state: &ChatContext, base_url: &str) -> Value {
 /// admin only (security-review-2026-10-06.md SR-51). Nothing is probed for
 /// it either.
 async fn user_status_payload(state: &ChatContext) -> Value {
-    use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints};
+    use crate::common::config::{default_chat_model, llm_models};
     let app = state.settings.current();
-    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    let models = llm_models(&app.ai_endpoints);
     let chat = match default_chat_model(&models) {
         Some(row) => json!({
             "provider": row.provider.as_str(),
@@ -372,14 +372,14 @@ async fn user_status_payload(state: &ChatContext) -> Value {
 /// probe results (SR-51).
 pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     let benchmarks = &state.chat.startup_benchmarks;
-    use crate::common::config::{caption_models, default_chat_model, llm_models, resolve_ai_endpoints};
+    use crate::common::config::{caption_models, default_chat_model, llm_models};
     if !admin {
         return user_status_payload(state).await;
     }
     // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
     // checked for RAG index captions, and the whole list for the switcher.
     let app = state.settings.current();
-    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    let models = llm_models(&app.ai_endpoints);
     let default_chat = default_chat_model(&models).cloned();
     let caption_rows: Vec<crate::common::config::LlmModel> =
         caption_models(&models).into_iter().cloned().collect();
@@ -436,7 +436,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     let qdrant_base_url = crate::common::env::env_url("QDRANT_URL", DEFAULT_QDRANT_URL);
     // Probe the OCR service (the face/clip services expose the same status
     // shape; OCR is the representative one for the status card).
-    let endpoints = crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints));
+    let endpoints = app.ai_endpoints.clone();
     let ai_worker_base_url = endpoints
         .iter()
         .find(|endpoint| endpoint.service == "yomitoku")
@@ -616,10 +616,9 @@ mod tests {
         state
             .settings
             .save(&crate::common::settings::SettingsLayer {
-                ai_endpoints: Some(
-                    r#"[{"service":"ollama","url":"http://10.9.8.7:11434","group":"gpu1","model":"llama3","label":"Llama"}]"#
-                        .to_string(),
-                ),
+                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
+                    r#"[{"service":"ollama","url":"http://10.9.8.7:11434","group":"gpu1","model":"llama3","label":"Llama"}]"#,
+                )),
                 ..Default::default()
             })
             .unwrap();

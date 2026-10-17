@@ -7,48 +7,10 @@ use super::*;
 
 pub(crate) const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
 
-/// Where reverse geocoding may send a photo's coordinates, or `None` when it
-/// may not: the external services setting's master switch (`enabled`), its
-/// own switch (`services.geocoding`) and URL (`geocodingUrl`), the same
-/// three a viewer's call out answers to. The coordinates of every user's
-/// photos went to the public nominatim.openstreetmap.org with nothing to
-/// stop it short of turning the photo explorer off, and the closed-network
-/// switch reached only the browser (security-review-fixes-2026-10-06.md SR-85).
-///
-/// A missing key keeps the default (on, at OpenStreetMap), as it does for
-/// the viewers; a blanked URL turns it off. A setting that is not a JSON
-/// object sends nothing: unlike a viewer, this runs without anyone asking.
-pub(crate) fn reverse_geocoding_endpoint(external_services: &str) -> Option<String> {
-    let trimmed = external_services.trim();
-    let parsed: serde_json::Value = if trimmed.is_empty() {
-        serde_json::from_str(&crate::common::config::default_external_services_json()).ok()?
-    } else {
-        serde_json::from_str(trimmed).ok()?
-    };
-    let settings = parsed.as_object()?;
-    if settings.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) {
-        return None;
-    }
-    let switched_off = settings
-        .get("services")
-        .and_then(|services| services.get("geocoding"))
-        .and_then(serde_json::Value::as_bool)
-        == Some(false);
-    if switched_off {
-        return None;
-    }
-    let url = match settings.get("geocodingUrl") {
-        Some(serde_json::Value::String(url)) => url.trim().to_string(),
-        Some(_) => return None,
-        None => crate::common::config::DEFAULT_GEOCODING_URL.to_string(),
-    };
-    let parsed_url = reqwest::Url::parse(&url).ok()?;
-    matches!(parsed_url.scheme(), "http" | "https").then_some(url)
-}
-
-/// The geocoder for this moment's settings (see [`reverse_geocoding_endpoint`]).
+/// The geocoder for this moment's settings, or `None` when photo places may
+/// not send coordinates anywhere (`ExternalServices::reverse_geocoder`).
 pub(crate) fn configured_reverse_geocoder(state: &crate::api::ApiState) -> Option<String> {
-    reverse_geocoding_endpoint(&state.settings.current().external_services)
+    state.settings.current().external_services.reverse_geocoder()
 }
 
 /// A coordinate as it is sent: five decimals, about a metre, which is all a

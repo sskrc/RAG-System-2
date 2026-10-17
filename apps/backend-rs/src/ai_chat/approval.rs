@@ -569,7 +569,7 @@ mod tests {
 #[cfg(test)]
 mod read_confirmation_tests {
     use super::*;
-    use crate::common::config::{llm_models, resolve_ai_endpoints, RowReach};
+    use crate::common::config::{llm_models, parse_ai_endpoints, RowReach};
 
     fn call(name: &str, arguments: Value) -> ParsedToolCall {
         ParsedToolCall {
@@ -586,7 +586,7 @@ mod read_confirmation_tests {
             row["confirm_reads"] = json!(confirm);
         }
         let mut config = state.settings.stored();
-        config.ai_endpoints = Some(json!([row]).to_string());
+        config.ai_endpoints = Some(parse_ai_endpoints(&json!([row]).to_string()));
         state.settings.save(&config).unwrap();
         state.clone()
     }
@@ -596,7 +596,7 @@ mod read_confirmation_tests {
     /// row's own setting wins either way.
     #[test]
     fn a_row_on_another_node_confirms_reads_by_default() {
-        let rows = |spec: Value| llm_models(&resolve_ai_endpoints(Some(&spec.to_string())));
+        let rows = |spec: Value| llm_models(&parse_ai_endpoints(&spec.to_string()));
         let models = rows(json!([
             {"service": "ollama", "url": "http://100.119.12.1:28090/ollama", "group": "remote1", "model": "a"},
             {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "b"},
@@ -608,19 +608,19 @@ mod read_confirmation_tests {
         let confirms = models.iter().map(|row| row.confirm_reads).collect::<Vec<_>>();
         assert_eq!(confirms, [true, false, false, false, true]);
         // Written back as set, and an unset one stays unset.
-        let endpoints = resolve_ai_endpoints(Some(
+        let endpoints = parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://x:1", "group": "g", "model": "m", "confirm_reads": false},
                     {"service": "ollama", "url": "http://x:1", "group": "g", "model": "n"}]).to_string(),
-        ));
+        );
         assert_eq!(serde_json::to_value(&endpoints[0]).unwrap()["confirm_reads"], json!(false));
         assert!(serde_json::to_value(&endpoints[1]).unwrap().get("confirm_reads").is_none());
     }
 
     #[test]
     fn only_reads_become_cards_and_the_policy_still_applies() {
-        let row = llm_models(&resolve_ai_endpoints(Some(
+        let row = llm_models(&parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://100.119.12.1:11434", "group": "remote1", "model": "m", "id": "row"}]).to_string(),
-        )))
+        ))
         .remove(0);
         let ask = ApprovalPolicy::default();
         let card = read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a.txt"})), 3, "/", &ask, super::language::Language::Ja)
@@ -661,9 +661,9 @@ mod read_confirmation_tests {
     /// answer for every one of them, not only the key the schema declares.
     #[test]
     fn run_code_inputs_under_any_alias_key_are_a_read() {
-        let row = llm_models(&resolve_ai_endpoints(Some(
+        let row = llm_models(&parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://100.119.12.1:11434", "group": "remote1", "model": "m", "id": "row"}]).to_string(),
-        )))
+        ))
         .remove(0);
         let ask = ApprovalPolicy::default();
         for key in RUN_CODE_INPUT_KEYS {
@@ -687,14 +687,14 @@ mod read_confirmation_tests {
     /// parent's own reads have a key of their own.
     #[test]
     fn a_childs_read_card_names_the_parents_row_and_is_keyed_by_the_rows() {
-        let rows = llm_models(&resolve_ai_endpoints(Some(
+        let rows = llm_models(&parse_ai_endpoints(
             &json!([
                 {"service": "ollama", "url": "http://100.119.12.1:11434", "group": "remote1", "model": "remote-model", "id": "parent"},
                 {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "local", "model": "local-model", "id": "child", "confirm_reads": false},
                 {"service": "ollama", "url": "http://100.119.12.2:11434", "group": "remote2", "model": "other-model", "id": "other"},
             ])
             .to_string(),
-        )));
+        ));
         let (parent, child, other) = (&rows[0], &rows[1], &rows[2]);
         assert!(parent.confirm_reads && !child.confirm_reads && other.confirm_reads);
         let ask = ApprovalPolicy::default();

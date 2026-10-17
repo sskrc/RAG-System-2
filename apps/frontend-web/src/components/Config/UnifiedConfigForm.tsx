@@ -29,9 +29,10 @@ import {
   ListTree,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { AiEndpointEntry, BackendType, UnifiedConfig } from '../../types/config';
-import type { AuditLevel } from '../../types/settings.generated';
-import { AI_ENDPOINT_SERVICES, isLlmService, parseAiEndpoints } from '../../types/config';
+import type { BackendType, UnifiedConfig } from '../../types/config';
+import type { AiEndpoint, AuditLevel } from '../../types/settings.generated';
+import { isLlmService } from '../../types/config';
+import { AI_ENDPOINT_SERVICES } from '../../types/settings.generated';
 import { randomUUID } from '../../utils/randomId';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
@@ -41,6 +42,9 @@ import DetachedMounts from './DetachedMounts';
 import SelectMenu from '../common/SelectMenu';
 import type { SelectMenuOption } from '../common/SelectMenu';
 import styles from './UnifiedConfigForm.module.css';
+
+/** The fields of an endpoint row that may be absent. */
+type OptionalEndpointField = 'api_key' | 'model' | 'id' | 'label' | 'temperature' | 'context_length' | 'confirm_reads';
 
 const backendTypeTint: Record<BackendType, string> = {
   fs: styles.backendTypeFs,
@@ -752,16 +756,17 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       {t('settings.ai.aiEndpoints')}
                     </label>
                     <div className={styles.endpointList}>
-                      {parseAiEndpoints(config.ai_endpoints).map((entry, index, entries) => {
+                      {config.ai_endpoints.map((entry, index, entries) => {
                         const llm = isLlmService(entry.service);
-                        const updateRow = (patch: Partial<AiEndpointEntry>, drop: (keyof AiEndpointEntry)[] = []) => {
+                        // `drop`: the fields to take away (a boolean one becomes false).
+                        const updateRow = (patch: Partial<AiEndpoint>, drop: OptionalEndpointField[] = []) => {
                           const next = entries.map((row, i) => {
                             if (i !== index) return row;
-                            const merged: AiEndpointEntry = { ...row, ...patch };
+                            const merged: AiEndpoint = { ...row, ...patch };
                             for (const key of drop) delete merged[key];
                             return merged;
                           });
-                          setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                          setConfig((prev) => ({ ...prev, ai_endpoints: next }));
                         };
                         return (
                           <div key={entry.id || index} className={styles.endpointEntry}>
@@ -774,14 +779,18 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 disabled={disableAiChildren}
                                 onChange={(service) => {
                                   const nowLlm = isLlmService(service);
-                                  const patch: Partial<AiEndpointEntry> = { service };
-                                  const drop: (keyof AiEndpointEntry)[] = [];
+                                  const patch: Partial<AiEndpoint> = { service };
+                                  const drop: OptionalEndpointField[] = [];
                                   // A hosted API uses no local GPU: default it to its own group so a
                                   // chat turn never evicts the local batch models. Keys and
                                   // temperature belong to openai rows; model fields to LLM rows.
                                   if (service === 'openai' && entry.group === 'gpu1') patch.group = 'cloud';
                                   if (service !== 'openai') drop.push('api_key', 'temperature', 'context_length');
-                                  if (!nowLlm) drop.push('model', 'id', 'label', 'caption', 'chat_default', 'confirm_reads');
+                                  if (!nowLlm) {
+                                    drop.push('model', 'id', 'label', 'confirm_reads');
+                                    patch.caption = false;
+                                    patch.chat_default = false;
+                                  }
                                   else if (!entry.id) patch.id = randomUUID();
                                   updateRow(patch, drop);
                                 }}
@@ -806,7 +815,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 type="button"
                                 onClick={() => {
                                   const next = entries.filter((_, i) => i !== index);
-                                  setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                                  setConfig((prev) => ({ ...prev, ai_endpoints: next }));
                                 }}
                                 disabled={disableAiChildren}
                                 className={styles.removeEndpointButton}
@@ -850,7 +859,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                     type="checkbox"
                                     checked={entry.caption === true}
                                     disabled={disableAiChildren || !entry.model}
-                                    onChange={(e) => updateRow(e.target.checked ? { caption: true } : {}, e.target.checked ? [] : ['caption'])}
+                                    onChange={(e) => updateRow({ caption: e.target.checked })}
                                   />
                                   {t('settings.ai.endpointCaption')}
                                 </label>
@@ -861,12 +870,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                     checked={entry.chat_default === true}
                                     disabled={disableAiChildren || !entry.model}
                                     onChange={() => {
-                                      const next = entries.map((row, i) => {
-                                        const { chat_default, ...rest } = row;
-                                        void chat_default;
-                                        return i === index ? { ...rest, chat_default: true } : rest;
-                                      });
-                                      setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                                      const next = entries.map((row, i) => ({ ...row, chat_default: i === index }));
+                                      setConfig((prev) => ({ ...prev, ai_endpoints: next }));
                                     }}
                                   />
                                   {t('settings.ai.endpointChatDefault')}
@@ -953,11 +958,11 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       <button
                         type="button"
                         onClick={() => {
-                          const next: AiEndpointEntry[] = [
-                            ...parseAiEndpoints(config.ai_endpoints),
-                            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', id: randomUUID() },
+                          const next: AiEndpoint[] = [
+                            ...config.ai_endpoints,
+                            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', id: randomUUID(), caption: false, chat_default: false },
                           ];
-                          setConfig((prev) => ({ ...prev, ai_endpoints: JSON.stringify(next) }));
+                          setConfig((prev) => ({ ...prev, ai_endpoints: next }));
                         }}
                         disabled={disableAiChildren}
                         className={styles.addEndpointButton}

@@ -64,6 +64,103 @@ owner_uid?: number | null, owner_gid?: number | null,
  */
 acl?: { [key in string]: Array<Permission> } | null, };
 
+export type AiEndpoint = { service: string, url: string, group: string, 
+/**
+ * Bearer credential for `openai` rows (cloud APIs, or a llama-server
+ * started with `--api-key`). Never attached to any other service, and
+ * the internal token is never attached to `openai` rows: the two
+ * credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5).
+ */
+api_key?: string, 
+/**
+ * LLM rows: the one model this row serves (Ollama model name, or the
+ * id an OpenAI-compatible server lists at `GET /models`).
+ */
+model?: string, 
+/**
+ * LLM rows: stable identifier for the chat switcher and the browser's
+ * saved choice. The UI generates one on add; rows without one (TOML)
+ * get a deterministic id from service, url and model.
+ */
+id?: string, 
+/**
+ * LLM rows: display name. Empty = `model @ group` (the group names the
+ * backend the row runs on: gpu1, remote1, cloud, ...).
+ */
+label?: string, 
+/**
+ * LLM rows: use this model for RAG index captions (several may be
+ * checked; the batch picks one whose group is free).
+ */
+caption: boolean, 
+/**
+ * LLM rows: the chat model unless the user switches. At most one row.
+ */
+chat_default: boolean, 
+/**
+ * `openai` rows: sampling temperature as text. Absent = the default
+ * (`DEFAULT_OPENAI_TEMPERATURE`); empty string = do not send the field
+ * (reasoning models that reject it).
+ */
+temperature?: string, 
+/**
+ * `openai` rows: the model's context window in tokens. A hosted API has
+ * nowhere to ask for it (llama-server's `/props` still wins when it
+ * answers). Absent = unknown, and the chat hides its ring rather than
+ * guess a share of an unknown window.
+ */
+context_length?: number, 
+/**
+ * LLM rows: whether what the chat's read tools return waits for the
+ * user's click before it goes to this row's model
+ * (security-review-fixes-2026-10-06.md SR-25). Absent = on for a row on
+ * another node (`RowReach::OtherNode`), off otherwise.
+ */
+confirm_reads?: boolean, };
+
+export type ExternalServiceSwitches = { drawio: boolean, plantuml: boolean, mapTiles: boolean, soundfont: boolean, geocoding: boolean, 
+/**
+ * A torrent names its trackers, so this one has no URL: it is whether
+ * the viewer may connect at all (security-review-fixes-2026-10-10.md SD-81).
+ */
+torrent: boolean, };
+
+export type ExternalServices = { 
+/**
+ * The master switch.
+ */
+enabled: boolean, 
+/**
+ * Each feature's own switch under the master switch. One that is off
+ * keeps its URL, so turning it on again is one click.
+ */
+services: ExternalServiceSwitches, 
+/**
+ * draw.io's embed editor origin.
+ */
+drawioUrl: string, 
+/**
+ * The PlantUML rendering endpoint; the encoded diagram is appended.
+ */
+plantumlUrl: string, 
+/**
+ * The raster tile template, with `{z}` / `{x}` / `{y}`.
+ */
+mapTileUrl: string, 
+/**
+ * The attribution HTML the tile provider requires.
+ */
+mapTileAttribution: string, 
+/**
+ * The base URL of the WebAudioFont instruments; `<preset>.js` is appended.
+ */
+soundfontUrl: string, 
+/**
+ * Nominatim's `reverse` endpoint. The server sends photo coordinates
+ * there; the browser is not told it ([`Self::for_the_browser`]).
+ */
+geocodingUrl: string, };
+
 export type Settings = { 
 /**
  * Where the files are mounted.
@@ -103,14 +200,15 @@ audit_level: AuditLevel,
  */
 ai_ocr_device: string, ai_index_require_idle: boolean, ai_index_idle_grace_seconds: number, ai_index_max_image_pixels: number, ai_index_video_frame_interval_seconds: number, ai_index_batch_size: number, 
 /**
- * The AI endpoint table (JSON rows; `common::config::AiEndpoint`).
+ * The AI services: where each listens and which resource (group) it
+ * occupies; a model row per model of the chat and the captions.
  */
-ai_endpoints: string, 
+ai_endpoints: Array<AiEndpoint>, 
 /**
  * The third-party hosts the web UI may contact, and the backend's
- * reverse geocoder (JSON; `default_external_services_json`).
+ * reverse geocoder.
  */
-external_services: string, photo_preview_max_edge: number, photo_preview_webp_quality: number, 
+external_services: ExternalServices, photo_preview_max_edge: number, photo_preview_webp_quality: number, 
 /**
  * The video preview's CRF, on libvpx-vp9's scale: larger is smaller and
  * blurrier.
@@ -129,6 +227,11 @@ backends: Array<BackendConfig>, };
 export type Invalid = { "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" };
 
 export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" });
+
+/** The services an endpoint row may name (`common::config::AI_ENDPOINT_SERVICES`). */
+export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'whisper', 'yomitoku', 'face', 'clip'] as const;
+
+export type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];
 
 /** The rows the public shell configuration carries. */
 export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_explorer_enabled' | 'photo_derivative_generation_enabled' | 'photo_heic_high_quality_enabled' | 'media_conversion_enabled' | 'image_upscale_enabled' | 'ai_chat_full_access_enabled' | 'code_sandbox_enabled' | 'ai_processing_enabled' | 'external_services' | 'default_language' | 'instance_name';
@@ -149,13 +252,48 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   "allow_sharing": true,
   "code_sandbox_enabled": false,
   "default_language": "ja",
-  "external_services": "{\"drawioUrl\":\"https://embed.diagrams.net\",\"enabled\":true,\"geocodingUrl\":\"https://nominatim.openstreetmap.org/reverse\",\"mapTileAttribution\":\"&copy; <a href=\\\"https://www.openstreetmap.org/copyright\\\" target=\\\"_blank\\\" rel=\\\"noreferrer\\\">OpenStreetMap</a> contributors\",\"mapTileUrl\":\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\",\"plantumlUrl\":\"https://www.plantuml.com/plantuml/svg/\",\"soundfontUrl\":\"https://surikov.github.io/webaudiofontdata/sound/\"}",
+  "external_services": {
+    "drawioUrl": "https://embed.diagrams.net",
+    "enabled": true,
+    "geocodingUrl": "",
+    "mapTileAttribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a> contributors",
+    "mapTileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "plantumlUrl": "https://www.plantuml.com/plantuml/svg/",
+    "services": {
+      "drawio": true,
+      "geocoding": true,
+      "mapTiles": true,
+      "plantuml": true,
+      "soundfont": true,
+      "torrent": true
+    },
+    "soundfontUrl": "https://surikov.github.io/webaudiofontdata/sound/"
+  },
   "image_upscale_enabled": true,
   "instance_name": "RAG-System",
   "media_conversion_enabled": true,
   "photo_derivative_generation_enabled": true,
   "photo_explorer_enabled": true,
   "photo_heic_high_quality_enabled": true
+};
+
+/** The external services' defaults, the geocoder's URL included (the admin's form shows them). */
+export const DEFAULT_EXTERNAL_SERVICES: ExternalServices = {
+  "enabled": true,
+  "services": {
+    "drawio": true,
+    "plantuml": true,
+    "mapTiles": true,
+    "soundfont": true,
+    "geocoding": true,
+    "torrent": true
+  },
+  "drawioUrl": "https://embed.diagrams.net",
+  "plantumlUrl": "https://www.plantuml.com/plantuml/svg/",
+  "mapTileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  "mapTileAttribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a> contributors",
+  "soundfontUrl": "https://surikov.github.io/webaudiofontdata/sound/",
+  "geocodingUrl": "https://nominatim.openstreetmap.org/reverse"
 };
 
 /** Every setting at its default, the native store in the setup's data directory: where tests start. */
@@ -188,8 +326,62 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_index_max_image_pixels": 1572864,
   "ai_index_video_frame_interval_seconds": 60,
   "ai_index_batch_size": 128,
-  "ai_endpoints": "[{\"service\":\"ollama\",\"url\":\"http://127.0.0.1:11434\",\"group\":\"gpu1\",\"model\":\"gemma4:e4b\",\"id\":\"6600b5867acd\",\"caption\":true,\"chat_default\":true},{\"service\":\"whisper\",\"url\":\"http://127.0.0.1:8604\",\"group\":\"gpu1\"},{\"service\":\"yomitoku\",\"url\":\"http://127.0.0.1:8601\",\"group\":\"gpu1\"},{\"service\":\"face\",\"url\":\"http://127.0.0.1:8602\",\"group\":\"gpu1\"},{\"service\":\"clip\",\"url\":\"http://127.0.0.1:8603\",\"group\":\"gpu1\"}]",
-  "external_services": "{\"drawioUrl\":\"https://embed.diagrams.net\",\"enabled\":true,\"geocodingUrl\":\"https://nominatim.openstreetmap.org/reverse\",\"mapTileAttribution\":\"&copy; <a href=\\\"https://www.openstreetmap.org/copyright\\\" target=\\\"_blank\\\" rel=\\\"noreferrer\\\">OpenStreetMap</a> contributors\",\"mapTileUrl\":\"https://tile.openstreetmap.org/{z}/{x}/{y}.png\",\"plantumlUrl\":\"https://www.plantuml.com/plantuml/svg/\",\"soundfontUrl\":\"https://surikov.github.io/webaudiofontdata/sound/\"}",
+  "ai_endpoints": [
+    {
+      "service": "ollama",
+      "url": "http://127.0.0.1:11434",
+      "group": "gpu1",
+      "model": "gemma4:e4b",
+      "id": "6600b5867acd",
+      "caption": true,
+      "chat_default": true
+    },
+    {
+      "service": "whisper",
+      "url": "http://127.0.0.1:8604",
+      "group": "gpu1",
+      "caption": false,
+      "chat_default": false
+    },
+    {
+      "service": "yomitoku",
+      "url": "http://127.0.0.1:8601",
+      "group": "gpu1",
+      "caption": false,
+      "chat_default": false
+    },
+    {
+      "service": "face",
+      "url": "http://127.0.0.1:8602",
+      "group": "gpu1",
+      "caption": false,
+      "chat_default": false
+    },
+    {
+      "service": "clip",
+      "url": "http://127.0.0.1:8603",
+      "group": "gpu1",
+      "caption": false,
+      "chat_default": false
+    }
+  ],
+  "external_services": {
+    "enabled": true,
+    "services": {
+      "drawio": true,
+      "plantuml": true,
+      "mapTiles": true,
+      "soundfont": true,
+      "geocoding": true,
+      "torrent": true
+    },
+    "drawioUrl": "https://embed.diagrams.net",
+    "plantumlUrl": "https://www.plantuml.com/plantuml/svg/",
+    "mapTileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "mapTileAttribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a> contributors",
+    "soundfontUrl": "https://surikov.github.io/webaudiofontdata/sound/",
+    "geocodingUrl": "https://nominatim.openstreetmap.org/reverse"
+  },
   "photo_preview_max_edge": 1280,
   "photo_preview_webp_quality": 80,
   "photo_preview_video_crf": 63,

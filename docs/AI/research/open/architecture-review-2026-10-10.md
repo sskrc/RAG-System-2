@@ -90,7 +90,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    | チャットのツール | 10 か所前後 | AR-56 |
    | AI サービス | 4 言語の 18 か所前後 | AR-53 |
    | ビューア | 10 か所 | AR-82 |
-   | 設定項目 | 2 言語の 13 ファイル | AR-36 |
    | 写真の絞り込み | 10 か所以上 | AR-68 |
 6. **使われていないコードが大きい (AR-115・AR-116)。**
    - SidebarPreview (282 行): 最初のコミットから一度も描かれていない。38 ビューアの `compact` 分岐 184 か所もその前提で書かれている
@@ -116,7 +115,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 決定 | 所在 | 外して評価すると | AR |
 | --- | --- | --- | --- |
 | ブラウザの `/api/fs/*` を内部 API に書き換え、ワーカー専用の判定はハンドラで行う | `api/util.rs:496-499`、`api/tasks.rs:16-22`、async-setup.sh:3906 | 層 (公開・利用者・管理者・ワーカー) がルーターに現れず、ハンドラの 1 行を忘れると全利用者に開く。書き換えの知識が 5 か所に散る | AR-26・AR-27 |
-| 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る | AR-36 |
+| 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る (2026-10-17 に、UI で変える設定も `common/settings.rs` の表の 1 行になり、フロントの型はそこから作られる。prs `architecture-review-settings-2026-10-17.md`・`architecture-review-typed-settings-2026-10-17.md`) | AR-36 |
 | 監視の追加は config.rs のレジストリだけで UI に反映 | `api/service_health.rs:1-8` | /system/services には当てはまる。/ai/status・ベンチマーク・ダッシュボードの手書きの監視は残っていて、AI サービスを足すには 6 か所以上を直す | AR-53・AR-60 |
 | ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無かった (2026-10-17 に送る側は FileOps の 1 つにした)。受け手の骨組みは 7 回書かれている | AR-49 |
 | OpenAI 互換のワイヤ層は `common/openai_compat.rs` の 1 か所 | `openai_compat.rs:4-6` | Ollama のネイティブ経路を残すと決めたのに、持ち主を作らなかった。そのため 7 か所に散り、挙動がずれている | AR-54 |
@@ -193,13 +192,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ---
 
 ## 設定
-
-### AR-36 エンドポイントの表と外部のサービスの設定が、JSON の文字列のまま
-
-- 分類: 一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠: `ai_endpoints` と `external_services` は、設定の表の上でも JSON の文字列で、塊の中身は型で検査されない。サーバーは `parse_ai_endpoints` で、フロントは `parseAiEndpoints` で、それぞれ読み直す。フロントの `AiEndpointEntry` と `ExternalServicesConfig` は手書きの型。
-- 影響: 行の欄を 1 つ足すと、Rust・TS の 2 つの読み方と TS の型を直す必要があり、ずれても試験は落ちない。
-- 過去の決定: 2026-10-17 に、ほかの設定は `common/settings.rs` の表 1 つになり (prs `architecture-review-settings-2026-10-17.md`)、フロントの型はそこから作られ、フロントの検査は消えた (prs `architecture-review-settings-types-2026-10-17.md`)。`config.rs` が `external_services` を「設定の連鎖をもう一度通さないため」に JSON 1 本にした理由は、連鎖が無くなって消えた。
 
 ### AR-37 設定の既定値が、AI ワーカー (Python) にも重ねて書かれている
 

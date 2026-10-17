@@ -995,7 +995,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // that is a different stage or another batch of the same one
         // (index-group-aware-scheduling-2026-09-21.md).
         let all_endpoints =
-            crate::common::config::resolve_ai_endpoints(Some(&remote_flags.settings.ai_endpoints));
+            remote_flags.settings.ai_endpoints.clone();
         let stage = StageContext {
             backend: &backend,
             embedding_client: &embedding_client,

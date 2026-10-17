@@ -26,6 +26,7 @@ pub mod env;
 pub mod gpu_group;
 pub mod heavy_read;
 pub mod event;
+pub mod external_services;
 pub mod exif_orientation;
 pub mod fs_error;
 pub mod ffmpeg;

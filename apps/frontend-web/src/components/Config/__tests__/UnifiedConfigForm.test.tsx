@@ -36,10 +36,10 @@ describe('UnifiedConfigForm chat switches', () => {
     it('offers the confirm-reads choice on model rows only', () => {
         const config = {
             ...EXAMPLE_SETTINGS,
-            ai_endpoints: JSON.stringify([
-                { service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', id: 'a' },
-                { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
-            ]),
+            ai_endpoints: [
+                { service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', id: 'a', caption: false, chat_default: false },
+                { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', caption: false, chat_default: false },
+            ],
         };
         const html = render(config);
         const choices = html.match(/settings\.ai\.endpointConfirmReads(?!Hint|Options)/g) ?? [];
@@ -48,10 +48,10 @@ describe('UnifiedConfigForm chat switches', () => {
         expect(html).toContain('settings.ai.endpointConfirmReadsOptions.auto');
         const withChoice = render({
             ...config,
-            ai_endpoints: JSON.stringify([{ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', confirm_reads: true }]),
+            ai_endpoints: [{ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', confirm_reads: true, caption: false, chat_default: false }],
         });
         expect(withChoice).toContain('settings.ai.endpointConfirmReadsOptions.on');
-        const noModelRow = render({ ...config, ai_endpoints: JSON.stringify([{ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' }]) });
+        const noModelRow = render({ ...config, ai_endpoints: [{ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', caption: false, chat_default: false }] });
         expect(noModelRow).not.toContain('settings.ai.endpointConfirmReads');
     });
 });

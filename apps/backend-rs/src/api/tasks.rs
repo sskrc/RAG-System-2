@@ -393,7 +393,7 @@ pub async fn get_queue_priority(
 ) -> impl IntoResponse {
     let group = query.group.unwrap_or_else(|| {
         let app = state.settings.current();
-        crate::common::config::default_chat_group(Some(&app.ai_endpoints))
+        crate::common::config::default_chat_group(&app.ai_endpoints)
     });
     match state.task_queue.group_priority_active(&group) {
         Ok(active) => Json(serde_json::json!({"active": active, "group": group})).into_response(),

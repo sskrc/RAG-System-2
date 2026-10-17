@@ -19,7 +19,7 @@ export type ExternalServicesContextValue = {
      * Lets a later shell-config load (the admin settings screen saving, say)
      * update the whole app without a reload.
      */
-    applyShellValue: (raw: unknown) => void;
+    applyShellValue: (value: ExternalServicesConfig | undefined) => void;
 };
 
 const FALLBACK: ExternalServicesContextValue = {

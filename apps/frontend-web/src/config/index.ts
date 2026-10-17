@@ -12,8 +12,8 @@ export {
     externalServiceOrigin,
     externalServiceUrlKey,
     formatTileUrl,
-    normalizeExternalServices,
     resolveExternalService,
+    trimExternalServices,
 } from './externalServices';
 export type {
     ExternalServiceId,

@@ -1800,10 +1800,10 @@ mod stop_tests {
         let state = crate::api::test_support::test_chat();
         let base = super::super::openai::test_server::slow_stream_server().await;
         let mut config = state.settings.stored();
-        config.ai_endpoints = Some(
-            json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
                 .to_string(),
-        );
+        ));
         state.settings.save(&config).unwrap();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
@@ -1880,10 +1880,10 @@ mod session_end_tests {
     ) -> crate::stores::ai_chat_store::ChatMessage {
         let base = super::super::openai::test_server::slow_stream_server().await;
         let mut config = state.settings.stored();
-        config.ai_endpoints = Some(
-            json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
                 .to_string(),
-        );
+        ));
         state.settings.save(&config).unwrap();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
@@ -2018,13 +2018,13 @@ mod approved_operation_session_tests {
         base: &str,
     ) -> tokio::task::JoinHandle<Result<Value, OperationRefusal>> {
         let mut config = state.settings.stored();
-        config.ai_endpoints = Some(
-            json!([
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([
                 {"service": "openai", "url": base, "group": "g0", "model": "m", "id": "a", "confirm_reads": false, "chat_default": true},
                 {"service": "openai", "url": base, "group": "g1", "model": "m", "id": "b", "confirm_reads": false},
             ])
             .to_string(),
-        );
+        ));
         state.settings.save(&config).unwrap();
         let pending = super::fs_helpers::pending_operation(
             super::subagent::TASK_DELEGATE_KIND,

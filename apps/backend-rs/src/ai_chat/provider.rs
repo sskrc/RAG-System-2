@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::common::config::{
-    caption_models, default_chat_model, find_llm_model, llm_models, resolve_ai_endpoints,
+    caption_models, default_chat_model, find_llm_model, llm_models,
     LlmModel, LlmProvider, DEFAULT_AI_ENDPOINT_GROUP,
 };
 use crate::common::openai_compat as oai;
@@ -34,7 +34,7 @@ pub(super) enum ChatBackend {
 /// Every LLM row with a model, in table order (what the chat switcher lists).
 pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
     let app = state.settings.current();
-    llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)))
+    llm_models(&app.ai_endpoints)
 }
 
 /// The row a turn runs on: the one named by `model_id` when it still exists,
@@ -256,7 +256,7 @@ mod image_row_tests {
     fn state_with_rows(rows: Value) -> ChatContext {
         let state = crate::api::test_support::test_chat();
         let mut config = state.settings.stored();
-        config.ai_endpoints = Some(rows.to_string());
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
         state.settings.save(&config).unwrap();
         state.clone()
     }

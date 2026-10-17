@@ -197,7 +197,7 @@ pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) 
             .map(|row| row.to_endpoint())
             .collect();
     };
-    let all = crate::common::config::resolve_ai_endpoints(Some(&flags.settings.ai_endpoints));
+    let all = flags.settings.ai_endpoints.clone();
     let list = crate::common::config::endpoints_for_service(&all, service);
     if list.is_empty() {
         crate::common::config::endpoints_for_service(

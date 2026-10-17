@@ -72,31 +72,11 @@ pub async fn get_public_language(State(state): State<Arc<ApiState>>) -> impl Int
     })
 }
 
-/// The external services setting as the browser gets it. The reverse
-/// geocoder's URL is for the backend alone (security-review-2026-10-06.md
-/// SR-85), and an address on the LAN has no business reaching a share's
-/// anonymous visitor. Anything else goes as stored.
-fn browser_external_services(raw: &str) -> String {
-    match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(serde_json::Value::Object(mut settings)) => {
-            settings.remove("geocodingUrl");
-            serde_json::Value::Object(settings).to_string()
-        }
-        _ => raw.to_string(),
-    }
-}
-
 /// The public rows of the settings (`Kind::Public`): the page needs them
 /// before it renders anything, and a share's visitor, who has not signed in,
 /// too. Host names and switches, nothing secret.
 pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let settings = state.settings.current();
-    let mut public = settings.public();
-    public.insert(
-        "external_services".into(),
-        serde_json::Value::String(browser_external_services(&settings.external_services)),
-    );
-    Json(public)
+    Json(state.settings.current().public())
 }
 
 pub fn public_router() -> Router<Arc<ApiState>> {
@@ -315,21 +295,7 @@ mod tests {
             .collect();
         assert_eq!(keys.len(), public.len(), "{keys:?}");
         assert!(public.iter().all(|key| keys.contains(key)));
-        assert!(!body["external_services"].as_str().unwrap().contains("geocodingUrl"));
-    }
-
-    /// SR-85: the public shell config carries the viewers' hosts, not the
-    /// backend's geocoder.
-    #[test]
-    fn the_browser_is_not_told_where_the_geocoder_is() {
-        let shown = super::browser_external_services(
-            r#"{"enabled":true,"geocodingUrl":"http://10.0.0.5/reverse","mapTileUrl":"https://t/{z}"}"#,
-        );
-        let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
-        assert!(shown.get("geocodingUrl").is_none(), "{shown}");
-        assert_eq!(shown["mapTileUrl"], "https://t/{z}");
-        assert_eq!(shown["enabled"], true);
-        assert_eq!(super::browser_external_services("not json"), "not json");
+        assert_eq!(body["external_services"]["geocodingUrl"], "", "the geocoder is the backend's alone (SR-85)");
     }
 
     /// The worker reads these settings by the names its `DEFAULT_REMOTE_CONFIG`

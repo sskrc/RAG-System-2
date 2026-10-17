@@ -16,7 +16,7 @@ const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Where the `clip` worker is, from the endpoint table with the env default.
 pub fn clip_service_url(config: &SettingsStore) -> Option<String> {
-    crate::common::config::resolve_ai_endpoints(Some(&config.current().ai_endpoints))
+    config.current().ai_endpoints.clone()
         .into_iter()
         .find(|endpoint| endpoint.service == "clip")
         .map(|endpoint| endpoint.url)

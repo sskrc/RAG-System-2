@@ -64,6 +64,7 @@ impl LlmProvider {
 /// `model`, an `id` the chat switcher refers to, the `caption` checkbox for
 /// RAG indexing and the `chat_default` radio (llm-model-rows-2026-09-20.md).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(optional_fields))]
 pub struct AiEndpoint {
     pub service: String,
     pub url: String,
@@ -89,10 +90,10 @@ pub struct AiEndpoint {
     pub label: Option<String>,
     /// LLM rows: use this model for RAG index captions (several may be
     /// checked; the batch picks one whose group is free).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub caption: bool,
     /// LLM rows: the chat model unless the user switches. At most one row.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub chat_default: bool,
     /// `openai` rows: sampling temperature as text. Absent = the default
     /// (`DEFAULT_OPENAI_TEMPERATURE`); empty string = do not send the field
@@ -169,40 +170,23 @@ impl AiEndpoint {
     }
 }
 
-pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
-    // Row by row: one row with a wrong type (a number where a string goes)
-    // failed the whole array, and the table silently fell back to the
-    // defaults (PA-115). Now only that row goes, with a warning.
-    let rows = match serde_json::from_str::<Vec<serde_json::Value>>(spec) {
-        Ok(rows) => rows,
-        Err(error) => {
-            if !spec.trim().is_empty() {
-                tracing::warn!(%error, "the AI endpoint table is not a JSON array; ignored");
-            }
-            Vec::new()
-        }
-    };
+/// Whether a row can be used: a service this build knows, and a URL.
+fn row_is_usable(endpoint: &AiEndpoint) -> bool {
+    !endpoint.url.trim().is_empty() && AI_ENDPOINT_SERVICES.contains(&endpoint.service.trim().to_lowercase().as_str())
+}
+
+/// Each row as the rest of the backend reads it: trimmed, the group and the
+/// id filled in, the fields its service does not take cleared, and one chat
+/// default (the first row that claims it, and only a row with a model).
+pub fn normalize_ai_endpoints(rows: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
+    let trimmed = |value: Option<String>| value.map(|text| text.trim().to_string()).filter(|text| !text.is_empty());
+    let mut seen_default = false;
     rows.into_iter()
-        .enumerate()
-        .filter_map(|(index, row)| match serde_json::from_value::<AiEndpoint>(row) {
-            Ok(endpoint) => Some(endpoint),
-            Err(error) => {
-                tracing::warn!(row = index, %error, "an AI endpoint row is malformed; that row is ignored");
-                None
-            }
-        })
-        .filter_map(|mut endpoint| {
+        .map(|mut endpoint| {
             endpoint.service = endpoint.service.trim().to_lowercase();
             endpoint.url = endpoint.url.trim().trim_end_matches('/').to_string();
             endpoint.group = endpoint.group.trim().to_string();
-            endpoint.api_key = endpoint
-                .api_key
-                .map(|key| key.trim().to_string())
-                .filter(|key| !key.is_empty());
-            if endpoint.url.is_empty() || !AI_ENDPOINT_SERVICES.contains(&endpoint.service.as_str())
-            {
-                return None;
-            }
+            endpoint.api_key = trimmed(endpoint.api_key);
             if endpoint.service != "openai" {
                 endpoint.api_key = None;
                 endpoint.temperature = None;
@@ -214,11 +198,6 @@ pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
                     DEFAULT_AI_ENDPOINT_GROUP.to_string()
                 };
             }
-            let trimmed = |value: Option<String>| {
-                value
-                    .map(|text| text.trim().to_string())
-                    .filter(|text| !text.is_empty())
-            };
             endpoint.model = trimmed(endpoint.model);
             endpoint.label = trimmed(endpoint.label);
             endpoint.id = trimmed(endpoint.id);
@@ -226,11 +205,7 @@ pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
             if endpoint.is_llm() {
                 if endpoint.id.is_none() {
                     if let Some(model) = endpoint.model.as_deref() {
-                        endpoint.id = Some(derive_llm_row_id(
-                            &endpoint.service,
-                            &endpoint.url,
-                            model,
-                        ));
+                        endpoint.id = Some(derive_llm_row_id(&endpoint.service, &endpoint.url, model));
                     }
                 }
             } else {
@@ -241,23 +216,63 @@ pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
                 endpoint.caption = false;
                 endpoint.chat_default = false;
             }
-            Some(endpoint)
-        })
-        .collect::<Vec<AiEndpoint>>()
-        .into_iter()
-        .scan(false, |seen_default, mut endpoint| {
-            // The chat default is a radio: the first row that claims it wins,
-            // and a row with no model cannot be the default.
             if endpoint.chat_default {
-                if *seen_default || endpoint.model.is_none() {
+                if seen_default || endpoint.model.is_none() {
                     endpoint.chat_default = false;
                 } else {
-                    *seen_default = true;
+                    seen_default = true;
                 }
             }
-            Some(endpoint)
+            endpoint
         })
         .collect()
+}
+
+/// The rows of a table from the environment or the settings database, row
+/// by row: one with a wrong type (a number where a string goes) costs that
+/// row, not the table (PA-115), and so does one naming no service this
+/// build knows or no URL. Each dropped row is said.
+pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
+    let rows = match serde_json::from_str::<Vec<serde_json::Value>>(spec) {
+        Ok(rows) => rows,
+        Err(error) => {
+            if !spec.trim().is_empty() {
+                tracing::warn!(%error, "the AI endpoint table is not a JSON array; ignored");
+            }
+            Vec::new()
+        }
+    };
+    let rows = rows
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, row)| match serde_json::from_value::<AiEndpoint>(row) {
+            Ok(endpoint) if row_is_usable(&endpoint) => Some(endpoint),
+            Ok(_) => {
+                tracing::warn!(row = index, "an AI endpoint row names no known service or no URL; that row is ignored");
+                None
+            }
+            Err(error) => {
+                tracing::warn!(row = index, %error, "an AI endpoint row is malformed; that row is ignored");
+                None
+            }
+        })
+        .collect();
+    normalize_ai_endpoints(rows)
+}
+
+/// What is wrong with the rows of a table sent to be saved: each needs a
+/// service this build knows and a URL (that there is a row at all is the
+/// setting's own check).
+pub fn check_ai_endpoints(rows: &[AiEndpoint], errors: &mut Vec<crate::common::settings::SettingError>) {
+    use crate::common::settings::{Invalid, SettingError};
+    for (index, row) in rows.iter().enumerate() {
+        if !AI_ENDPOINT_SERVICES.contains(&row.service.as_str()) {
+            errors.push(SettingError::new(format!("ai_endpoints.{index}.service"), Invalid::Malformed));
+        }
+        if row.url.trim().is_empty() {
+            errors.push(SettingError::new(format!("ai_endpoints.{index}.url"), Invalid::Required));
+        }
+    }
 }
 
 /// An LLM row as the chat and caption code use it: the row's own model,
@@ -432,8 +447,8 @@ pub fn caption_models(models: &[LlmModel]) -> Vec<&LlmModel> {
 
 /// Group of the default chat row, or the default group when the table has
 /// no LLM row (what the batch workers then assume as well).
-pub fn default_chat_group(spec: Option<&str>) -> String {
-    let models = llm_models(&resolve_ai_endpoints(spec));
+pub fn default_chat_group(endpoints: &[AiEndpoint]) -> String {
+    let models = llm_models(endpoints);
     default_chat_model(&models)
         .map(|row| row.group.clone())
         .unwrap_or_else(|| DEFAULT_AI_ENDPOINT_GROUP.to_string())
@@ -473,54 +488,12 @@ pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
     ]
 }
 
-/// Where the photo places' reverse geocoding sends coordinates by default
-/// (`geocodingUrl` in the external services setting). The one entry the
-/// backend contacts rather than the browser (security-review-2026-10-06.md
-/// SR-85).
-pub const DEFAULT_GEOCODING_URL: &str = "https://nominatim.openstreetmap.org/reverse";
-
-/// Defaults for the third-party hosts the web UI may contact (draw.io's embed
-/// editor, a PlantUML server, OpenStreetMap tiles, WebAudioFont instruments),
-/// and the reverse geocoder the backend contacts for photo places.
-///
-/// Kept as one JSON setting rather than five columns so that adding another
-/// externally hosted viewer does not mean another pass through the whole
-/// config chain. `enabled: false` is the switch for closed networks: the
-/// viewers then say so instead of hanging on an unreachable host.
-pub fn default_external_services_json() -> String {
-    serde_json::json!({
-        "enabled": true,
-        "drawioUrl": "https://embed.diagrams.net",
-        "geocodingUrl": DEFAULT_GEOCODING_URL,
-        "plantumlUrl": "https://www.plantuml.com/plantuml/svg/",
-        "mapTileUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        "mapTileAttribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a> contributors",
-        "soundfontUrl": "https://surikov.github.io/webaudiofontdata/sound/"
-    })
-    .to_string()
-}
-
-pub fn default_ai_endpoints_json() -> String {
-    serde_json::to_string(&default_ai_endpoints()).unwrap_or_else(|_| "[]".to_string())
-}
-
 /// Default URL for one service from the default endpoint table.
 pub fn default_service_url(service: &str) -> Option<String> {
     default_ai_endpoints()
         .into_iter()
         .find(|endpoint| endpoint.service == service)
         .map(|endpoint| endpoint.url)
-}
-
-/// Endpoint table from an optional stored JSON spec, falling back to the
-/// defaults when unset/empty/unparsable.
-pub fn resolve_ai_endpoints(spec: Option<&str>) -> Vec<AiEndpoint> {
-    let parsed = spec.map(parse_ai_endpoints).unwrap_or_default();
-    if parsed.is_empty() {
-        default_ai_endpoints()
-    } else {
-        parsed
-    }
 }
 
 pub fn endpoints_for_service(endpoints: &[AiEndpoint], service: &str) -> Vec<AiEndpoint> {
@@ -737,10 +710,10 @@ mod ai_endpoint_tests {
         assert_eq!(models[0].temperature, Some(0.2));
         assert_eq!(find_llm_model(&models, "my-row").unwrap().model, "qwen3-vl-2b");
         assert!(find_llm_model(&models, "").is_none());
-        // Serialization keeps the table compact: false flags are omitted.
+        // Every row says both flags, so the web app reads booleans.
         let json = serde_json::to_string(&rows).unwrap();
         assert_eq!(json.matches("\"caption\":true").count(), 1);
-        assert!(!json.contains("\"caption\":false"));
+        assert_eq!(json.matches("\"chat_default\":").count(), rows.len());
     }
 
     #[test]
@@ -757,7 +730,7 @@ mod ai_endpoint_tests {
     /// per-provider model settings that used to supply it are gone).
     #[test]
     fn the_default_table_serves_one_ollama_model_for_chat_and_captions() {
-        let rows = resolve_ai_endpoints(None);
+        let rows = default_ai_endpoints();
         let ollama = rows.iter().find(|row| row.service == "ollama").expect("an ollama row");
         assert_eq!(ollama.model.as_deref(), Some(DEFAULT_OLLAMA_MODEL));
         assert!(ollama.chat_default && ollama.caption);

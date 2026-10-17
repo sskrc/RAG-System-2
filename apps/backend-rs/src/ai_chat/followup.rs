@@ -468,13 +468,13 @@ mod tests {
     /// Two rows of the table, `row-x` (the default) and `row-y`.
     fn two_rows(state: &ChatContext) {
         let mut config = state.settings.stored();
-        config.ai_endpoints = Some(
-            json!([
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([
                 {"service": "openai", "url": "http://127.0.0.1:1", "group": "g0", "model": "m", "id": "row-x", "confirm_reads": true, "chat_default": true},
                 {"service": "openai", "url": "http://127.0.0.1:2", "group": "g1", "model": "m", "id": "row-y", "confirm_reads": true},
             ])
             .to_string(),
-        );
+        ));
         state.settings.save(&config).unwrap();
     }
 

@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, apiClient } from '../lib/api';
 import { ExternalServicesContext } from './ExternalServicesContext';
-import {
-    DEFAULT_EXTERNAL_SERVICES,
-    normalizeExternalServices,
-    type ExternalServicesConfig,
-} from './externalServices';
+import { DEFAULT_EXTERNAL_SERVICES, type ExternalServicesConfig } from './externalServices';
 
 /**
  * Loads the "may the viewers call out, and where to" settings.
@@ -21,8 +17,8 @@ export const ExternalServicesProvider = ({ children }: { children: ReactNode }) 
     const [config, setConfig] = useState<ExternalServicesConfig>(DEFAULT_EXTERNAL_SERVICES);
     const [isLoading, setIsLoading] = useState(true);
 
-    const applyShellValue = useCallback((raw: unknown) => {
-        setConfig(normalizeExternalServices(raw));
+    const applyShellValue = useCallback((value: ExternalServicesConfig | undefined) => {
+        setConfig(value ?? DEFAULT_EXTERNAL_SERVICES);
         setIsLoading(false);
     }, []);
 

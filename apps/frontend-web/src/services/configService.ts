@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import { api, apiClient, apiPost, errorStatus, isApiError } from '../lib/api';
 import type { ApiRequestConfig } from '../lib/api';
 import type { SettingError, Settings, UnifiedConfig } from '../types/config';
-import { externalServicesForSave } from '../config/externalServices';
+import { trimExternalServices } from '../config/externalServices';
 
 export interface GoogleDriveOAuthStartRequest {
   client_id: string;
@@ -107,7 +107,7 @@ export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
     {
       ...settingsOf(config),
       // The form keeps what is typed, spaces included (PA-291); trim here, once.
-      external_services: externalServicesForSave(config.external_services),
+      external_services: trimExternalServices(config.external_services),
     },
     setupTokenConfig()
   );
@@ -122,7 +122,7 @@ export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> =>
   await apiClient.patch(api.fs('config'), {
     ...settingsOf(config),
     // The form keeps what is typed, spaces included (PA-291); trim here, once.
-    external_services: externalServicesForSave(config.external_services),
+    external_services: trimExternalServices(config.external_services),
   });
 };
 

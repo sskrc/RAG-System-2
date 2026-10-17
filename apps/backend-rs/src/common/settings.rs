@@ -16,7 +16,8 @@
 //! of the form and its words.
 
 use crate::common::audit::AuditLevel;
-use crate::common::config::{BackendConfig, BackendType};
+use crate::common::config::{AiEndpoint, BackendConfig, BackendType};
+use crate::common::external_services::ExternalServices;
 use crate::common::language::Language;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::HashMap;
@@ -102,6 +103,22 @@ pub trait SettingValue: Clone + PartialEq + Serialize + DeserializeOwned {
     /// The value an environment variable's text spells, or what it should
     /// spell.
     fn from_env_text(text: &str) -> Result<Self, &'static str>;
+
+    /// The value a row of the settings database holds (JSON).
+    fn from_stored(json: &str) -> Result<Self, String> {
+        serde_json::from_str(json).map_err(|error| error.to_string())
+    }
+
+    /// The value as the rest of the backend reads it (trimmed, filled in),
+    /// whichever source gave it.
+    fn normalized(self) -> Self {
+        self
+    }
+
+    /// What the public shell configuration shows of a public row.
+    fn public_view(&self) -> Self {
+        self.clone()
+    }
 
     /// What the setup page shows of a secret row.
     fn redacted(&self) -> Self {
@@ -202,6 +219,36 @@ impl SettingValue for Vec<BackendConfig> {
     }
 }
 
+impl SettingValue for Vec<AiEndpoint> {
+    /// Row by row: a malformed row costs that row (PA-115).
+    fn from_env_text(text: &str) -> Result<Self, &'static str> {
+        Ok(crate::common::config::parse_ai_endpoints(text))
+    }
+
+    fn from_stored(json: &str) -> Result<Self, String> {
+        Ok(crate::common::config::parse_ai_endpoints(json))
+    }
+
+    fn normalized(self) -> Self {
+        crate::common::config::normalize_ai_endpoints(self)
+    }
+}
+
+impl SettingValue for ExternalServices {
+    fn from_env_text(text: &str) -> Result<Self, &'static str> {
+        serde_json::from_str(text).map_err(|_| "a JSON object of the external services")
+    }
+
+    fn normalized(self) -> Self {
+        self.trimmed()
+    }
+
+    /// The geocoder's URL is the backend's alone (SR-85).
+    fn public_view(&self) -> Self {
+        self.for_the_browser()
+    }
+}
+
 /// The check of a row that takes any value of its type.
 fn any<T>(_: &T) -> Result<(), Invalid> {
     Ok(())
@@ -237,22 +284,6 @@ fn absolute(value: &str) -> Result<(), Invalid> {
         Ok(())
     } else {
         Err(Invalid::NotAbsolute)
-    }
-}
-
-/// The endpoint table: rows that parse, at least one.
-fn endpoint_table(value: &str) -> Result<(), Invalid> {
-    if crate::common::config::parse_ai_endpoints(value).is_empty() {
-        Err(Invalid::Required)
-    } else {
-        Ok(())
-    }
-}
-
-fn json_object(value: &str) -> Result<(), Invalid> {
-    match serde_json::from_str::<serde_json::Value>(value) {
-        Ok(serde_json::Value::Object(_)) => Ok(()),
-        _ => Err(Invalid::Malformed),
     }
 }
 
@@ -337,6 +368,13 @@ macro_rules! settings {
                 keys
             }
 
+            /// Each value as the rest of the backend reads it (a PATCH, a
+            /// setup form: the environment and the saved rows are read so).
+            pub fn normalized(mut self) -> Self {
+                $( self.$key = self.$key.map(SettingValue::normalized); )*
+                self
+            }
+
             /// The secret rows left blank take `configured`'s values.
             pub fn or_configured(mut self, configured: &Settings) -> Self {
                 $(
@@ -358,7 +396,7 @@ macro_rules! settings {
                         match <$ty as SettingValue>::from_env_text(&text) {
                             Ok(value) => {
                                 let check: fn(&$ty) -> Result<(), Invalid> = settings!(@check $($check)?);
-                                layer.$key = checked(stringify!($key), $env, value, check);
+                                layer.$key = checked(stringify!($key), $env, value.normalized(), check);
                             }
                             Err(expected) => {
                                 if Setting::named(stringify!($key)).is_some_and(|setting| setting.is(Kind::Strict)) {
@@ -391,10 +429,10 @@ macro_rules! settings {
                 let mut layer = Self::default();
                 $(
                     if let Some(json) = rows.get(stringify!($key)) {
-                        match serde_json::from_str::<$ty>(json) {
+                        match <$ty as SettingValue>::from_stored(json) {
                             Ok(value) => {
                                 let check: fn(&$ty) -> Result<(), Invalid> = settings!(@check $($check)?);
-                                layer.$key = checked(stringify!($key), "the settings database", value, check);
+                                layer.$key = checked(stringify!($key), "the settings database", value.normalized(), check);
                             }
                             Err(error) => tracing::warn!(setting = stringify!($key), %error, "a saved setting does not read; left out"),
                         }
@@ -415,6 +453,18 @@ macro_rules! settings {
             /// Every value, as a layer that sets them all.
             pub fn to_layer(&self) -> SettingsLayer {
                 SettingsLayer { $( $key: Some(self.$key.clone()), )* }
+            }
+
+            /// These, with the public rows as the public shell
+            /// configuration shows them.
+            fn public_values(&self) -> Settings {
+                let mut shown = self.clone();
+                $(
+                    if Setting::named(stringify!($key)).is_some_and(|setting| setting.is(Kind::Public)) {
+                        shown.$key = SettingValue::public_view(&self.$key);
+                    }
+                )*
+                shown
             }
 
             /// These, with the secret rows as the setup page shows them.
@@ -494,11 +544,12 @@ settings! {
     ai_index_max_image_pixels: u64 = 1_572_864, env("AI_INDEX_MAX_IMAGE_PIXELS"), [], check(|value| at_least(*value, 1));
     ai_index_video_frame_interval_seconds: u64 = 60, env("AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS"), [], check(|value| at_least(*value, 1));
     ai_index_batch_size: u64 = 128, env("AI_INDEX_BATCH_SIZE"), [], check(|value| at_least(*value, 1));
-    /// The AI endpoint table (JSON rows; `common::config::AiEndpoint`).
-    ai_endpoints: String = crate::common::config::default_ai_endpoints_json(), env("AI_ENDPOINTS"), [], check(|value| endpoint_table(value));
+    /// The AI services: where each listens and which resource (group) it
+    /// occupies; a model row per model of the chat and the captions.
+    ai_endpoints: Vec<AiEndpoint> = crate::common::config::default_ai_endpoints(), env("AI_ENDPOINTS"), [], check(|rows| if rows.is_empty() { Err(Invalid::Required) } else { Ok(()) });
     /// The third-party hosts the web UI may contact, and the backend's
-    /// reverse geocoder (JSON; `default_external_services_json`).
-    external_services: String = crate::common::config::default_external_services_json(), env("FS_EXTERNAL_SERVICES"), [Public], check(|value| json_object(value));
+    /// reverse geocoder.
+    external_services: ExternalServices = ExternalServices::default(), env("FS_EXTERNAL_SERVICES"), [Public];
     photo_preview_max_edge: u32 = 1280, env("PHOTO_PREVIEW_MAX_EDGE"), [];
     photo_preview_webp_quality: u8 = 80, env("PHOTO_PREVIEW_WEBP_QUALITY"), [], check(|value| between(u64::from(*value), 1, 100));
     /// The video preview's CRF, on libvpx-vp9's scale: larger is smaller and
@@ -528,6 +579,8 @@ impl Settings {
         let mut errors = Vec::new();
         self.check_rows(&mut errors);
         check_backends(&self.backends, &mut errors);
+        crate::common::config::check_ai_endpoints(&self.ai_endpoints, &mut errors);
+        self.external_services.check("external_services", &mut errors);
         if self.auth_enabled {
             for (key, value) in [
                 ("oidc_issuer_url", &self.oidc_issuer_url),
@@ -544,7 +597,7 @@ impl Settings {
 
     /// The public shell configuration: the [`Kind::Public`] rows.
     pub fn public(&self) -> serde_json::Map<String, serde_json::Value> {
-        let serde_json::Value::Object(all) = serde_json::to_value(self).unwrap_or_default() else {
+        let serde_json::Value::Object(all) = serde_json::to_value(self.public_values()).unwrap_or_default() else {
             return serde_json::Map::new();
         };
         all.into_iter()
@@ -738,7 +791,7 @@ mod tests {
     #[test]
     fn defaults_fill_and_explicit_values_win() {
         let stored = SettingsLayer {
-            external_services: Some(r#"{"enabled":false}"#.to_string()),
+            external_services: Some(ExternalServices { enabled: false, ..Default::default() }),
             allow_sharing: Some(false),
             ..Default::default()
         };
@@ -749,7 +802,7 @@ mod tests {
         .unwrap();
         let explicit = environment(&[("FS_ALLOW_SHARING", "true")], &[]).unwrap().explicit;
         let merged = env.defaulted.clone().overlay(stored.clone()).overlay(explicit.clone()).resolve();
-        assert_eq!(merged.external_services, r#"{"enabled":false}"#);
+        assert!(!merged.external_services.enabled);
         assert!(merged.allow_publishing, "a default fills a gap");
         assert!(merged.allow_sharing, "the operator's value wins");
         assert_eq!(stored.replaced_by(&explicit), ["allow_sharing"]);
@@ -910,12 +963,19 @@ mod tests {
             BackendType::decl(&cfg),
             StoragePool::decl(&cfg),
             BackendConfig::decl(&cfg),
+            AiEndpoint::decl(&cfg),
+            crate::common::external_services::ExternalServiceSwitches::decl(&cfg),
+            ExternalServices::decl(&cfg),
             Settings::decl(&cfg),
             Invalid::decl(&cfg),
             SettingError::decl(&cfg),
         ] {
             out.push_str(&exported(declaration));
         }
+        out.push_str(&format!(
+            "/** The services an endpoint row may name (`common::config::AI_ENDPOINT_SERVICES`). */\nexport const AI_ENDPOINT_SERVICES = [{}] as const;\n\nexport type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];\n\n",
+            crate::common::config::AI_ENDPOINT_SERVICES.iter().map(|service| format!("'{service}'")).collect::<Vec<_>>().join(", ")
+        ));
         let keys = |kind: Kind| {
             SETTINGS.iter().filter(|setting| setting.is(kind)).map(|setting| format!("'{}'", setting.key)).collect::<Vec<_>>().join(" | ")
         };
@@ -934,6 +994,10 @@ mod tests {
         out.push_str(&format!(
             "/** The public rows' defaults, for the page before the server has answered. */\nexport const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {};\n",
             serde_json::to_string_pretty(&Settings::default().public()).unwrap()
+        ));
+        out.push_str(&format!(
+            "\n/** The external services' defaults, the geocoder's URL included (the admin's form shows them). */\nexport const DEFAULT_EXTERNAL_SERVICES: ExternalServices = {};\n",
+            serde_json::to_string_pretty(&ExternalServices::default()).unwrap()
         ));
         let example = Settings { backends: vec![BackendConfig::native("/srv/rag-data/files")], ..Settings::default() };
         out.push_str(&format!(

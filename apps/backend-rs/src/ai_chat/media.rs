@@ -13,7 +13,7 @@
 
 use super::*;
 use super::runtime::{wait_for_batch_to_yield, ChatGpuPriorityGuard};
-use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
+use crate::common::config::{endpoints_for_service, AiEndpoint};
 use crate::common::media_probe::{clamp_seek, extract_frame_jpeg, probe_media, MediaProbe};
 use crate::common::transcription::{
     extract_audio_for_transcription, media_transcription_payload, transcribe_via_whisper_service,
@@ -756,14 +756,13 @@ async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
 /// ended sooner.
 async fn run_whisper(
     state: &ChatContext,
-    endpoints_spec: &str,
+    endpoints: &[AiEndpoint],
     source: &MediaSource,
     section: Option<(f64, f64)>,
     audio_seconds: Option<f64>,
     progress: &Progress,
 ) -> Result<(TranscriptionResult, Option<f64>), String> {
-    let endpoints = resolve_ai_endpoints(Some(endpoints_spec));
-    let whisper = endpoints_for_service(&endpoints, "whisper")
+    let whisper = endpoints_for_service(endpoints, "whisper")
         .into_iter()
         .next()
         .ok_or_else(|| "whisper サービスが AI エンドポイント表にありません".to_string())?;
@@ -789,7 +788,7 @@ async fn run_whisper(
     progress.say("GPU を空けています");
     crate::common::gpu_group::unload_group_endpoints(
         &state.clients.ai,
-        &endpoints,
+        endpoints,
         &whisper.group,
         &["whisper"],
     )
@@ -1850,7 +1849,7 @@ mod media_overview_tests {
         let state = crate::api::test_support::test_chat();
         let mut config = state.settings.stored();
         config.ai_endpoints =
-            Some(json!([{"service": "whisper", "url": whisper, "group": "gpu-test"}]).to_string());
+            Some(crate::common::config::parse_ai_endpoints(&json!([{"service": "whisper", "url": whisper, "group": "gpu-test"}]).to_string()));
         config.whisper_transcription_enabled = Some(true);
         state.settings.save(&config).unwrap();
         let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pa200").unwrap();

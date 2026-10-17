@@ -1,7 +1,7 @@
 use crate::common::thumbnail_maker::generate_thumbnail_data;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::common::settings::Settings;
-use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
+use crate::common::config::{endpoints_for_service, AiEndpoint};
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::media_types::media_kind_for_name;
 use crate::stores::settings_store::SettingsStore;
@@ -2067,7 +2067,7 @@ pub async fn start_photo_index_worker(
             continue;
         }
         let batch_limit = config.ai_index_batch_size as usize;
-        let all_endpoints = resolve_ai_endpoints(Some(&config.ai_endpoints));
+        let all_endpoints = config.ai_endpoints.clone();
         let mut progressed = false;
 
         // Coordinator / finalize pass: fan assets out into the face / clip

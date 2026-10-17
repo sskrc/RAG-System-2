@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Globe, ShieldAlert } from 'lucide-react';
 import {
@@ -6,7 +6,6 @@ import {
     EXTERNAL_SERVICE_IDS,
     externalServiceHost,
     externalServiceUrlKey,
-    normalizeExternalServices,
     type ExternalServiceId,
     type ExternalServicesConfig,
 } from '../../config';
@@ -15,16 +14,15 @@ import styles from './ExternalServicesSection.module.css';
 /**
  * Administrator controls for the third-party hosts the viewers may contact.
  *
- * Kept as its own section (and its own file) because the setting travels as
- * one JSON blob: the form edits a parsed copy and hands back a re-serialized
- * string, which does not fit the `handleChange`-by-name pattern the rest of
- * `UnifiedConfigForm` uses.
+ * Kept as its own section (and its own file) because the setting is one
+ * object of several fields, which does not fit the `handleChange`-by-name
+ * pattern the rest of `UnifiedConfigForm` uses.
  */
 
 interface Props {
-    /** The raw `external_services` JSON from the config. */
-    value: string;
-    onChange: (next: string) => void;
+    /** The `external_services` setting, as typed (trimmed when saved). */
+    value: ExternalServicesConfig;
+    onChange: (next: ExternalServicesConfig) => void;
 }
 
 type UrlField = {
@@ -115,13 +113,12 @@ const DATA_SENT: Record<ExternalServiceId, { fallbackName: string; fallbackSends
     },
 };
 
-const ExternalServicesSection: React.FC<Props> = ({ value, onChange }) => {
+const ExternalServicesSection: React.FC<Props> = ({ value: parsed, onChange }) => {
     const { t } = useTranslation();
-    const parsed = useMemo(() => normalizeExternalServices(value, { trim: false }), [value]);
 
     const update = useCallback(
         (patch: Partial<ExternalServicesConfig>) => {
-            onChange(JSON.stringify({ ...parsed, ...patch }));
+            onChange({ ...parsed, ...patch });
         },
         [onChange, parsed]
     );

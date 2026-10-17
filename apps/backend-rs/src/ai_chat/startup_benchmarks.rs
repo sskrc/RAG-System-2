@@ -228,8 +228,8 @@ fn sample_path(relative: &str) -> PathBuf {
 /// people actually talk to is measured before the rest of the table
 /// (llm-model-rows-2026-09-20.md). `openai` rows are skipped.
 fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
-    use crate::common::config::{llm_models, resolve_ai_endpoints, LlmProvider};
-    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    use crate::common::config::{llm_models, LlmProvider};
+    let models = llm_models(&app.ai_endpoints);
     let mut rows: Vec<&crate::common::config::LlmModel> = models
         .iter()
         .filter(|row| row.provider == LlmProvider::Ollama)
@@ -258,8 +258,8 @@ fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
 
 /// Why the LLM slot is empty, for the placeholder item.
 fn llm_placeholder_detail(app: &Settings) -> String {
-    use crate::common::config::{llm_models, resolve_ai_endpoints, LlmProvider};
-    let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
+    use crate::common::config::{llm_models, LlmProvider};
+    let models = llm_models(&app.ai_endpoints);
     if models
         .iter()
         .any(|row| row.provider == LlmProvider::OpenAi)
@@ -309,7 +309,7 @@ fn resolve_embedding_config(app: &Settings) -> EmbeddingBenchmarkConfig {
 /// one benchmarked (PA-135).
 fn ai_worker_url(state: &ChatContext, service: &str) -> String {
     let app = state.settings.current();
-    crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints))
+    app.ai_endpoints.clone()
         .into_iter()
         .find(|endpoint| endpoint.service == service)
         .map(|endpoint| endpoint.url)
@@ -2052,13 +2052,13 @@ mod readiness_tests {
     fn worker_urls_come_from_the_settings_table() {
         let state = crate::api::test_support::test_chat();
         let mut config = state.settings.stored();
-        config.ai_endpoints = Some(
-            json!([
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([
                 {"service": "yomitoku", "url": "http://ocr.example:7001", "group": "gpu1"},
                 {"service": "face", "url": "http://face.example:7002", "group": "gpu1"}
             ])
             .to_string(),
-        );
+        ));
         state.settings.save(&config).unwrap();
         assert_eq!(ai_worker_url(&state, "yomitoku"), "http://ocr.example:7001");
         assert_eq!(ai_worker_url(&state, "face"), "http://face.example:7002");

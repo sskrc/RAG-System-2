@@ -525,7 +525,7 @@ pub(super) async fn caption_image_payload(
 /// Evict whatever is resident on every endpoint of `group` (Ollama models
 /// via keep_alive 0, service processes via their unload API).
 pub(super) async fn unload_group_endpoints(http: &reqwest::Client, flags: &RemoteFlags, group: &str) {
-    let endpoints = crate::common::config::resolve_ai_endpoints(Some(&flags.settings.ai_endpoints));
+    let endpoints = flags.settings.ai_endpoints.clone();
     crate::common::gpu_group::unload_group_endpoints(http, &endpoints, group, &[]).await;
 }
 

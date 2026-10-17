@@ -1699,28 +1699,10 @@ mod tests {
         let _ = tokio::fs::remove_file(&path).await;
     }
 
-    /// security-review-fixes-2026-10-06.md SR-85: the reverse geocoder answers to
-    /// the external services setting: the master switch, its own switch and
-    /// its own URL. A missing key keeps the default, a blank URL or a
-    /// setting that is not an object sends nothing.
+    /// The coordinate sent to the geocoder (the setting's own answers are
+    /// `common::external_services`'s test).
     #[test]
-    fn reverse_geocoding_follows_the_external_services_setting() {
-        use super::reverse_geocoding_endpoint as endpoint;
-        let default = Some(crate::common::config::DEFAULT_GEOCODING_URL.to_string());
-        assert_eq!(endpoint(""), default);
-        assert_eq!(endpoint(&crate::common::config::default_external_services_json()), default);
-        assert_eq!(endpoint(r#"{"enabled":true,"drawioUrl":"https://x"}"#), default, "a setting from before the key");
-        assert_eq!(endpoint(r#"{"enabled":false}"#), None, "the closed-network switch");
-        assert_eq!(endpoint(r#"{"services":{"geocoding":false}}"#), None, "its own switch");
-        assert_eq!(endpoint(r#"{"services":{"mapTiles":false}}"#), default, "another feature's switch");
-        assert_eq!(endpoint(r#"{"geocodingUrl":""}"#), None, "a blanked URL");
-        assert_eq!(endpoint(r#"{"geocodingUrl":"file:///etc/passwd"}"#), None);
-        assert_eq!(endpoint("not json"), None);
-        assert_eq!(endpoint("[1]"), None);
-        assert_eq!(
-            endpoint(r#"{"geocodingUrl":" http://nominatim.lan/reverse "}"#).as_deref(),
-            Some("http://nominatim.lan/reverse")
-        );
+    fn a_coordinate_goes_with_five_decimals() {
         assert_eq!(super::coordinate_for_geocoder(35.681_236_789), "35.68124");
         assert_eq!(super::coordinate_for_geocoder(-139.767_125_1), "-139.76713");
     }
@@ -1740,7 +1722,7 @@ mod tests {
         state
             .settings
             .save(&crate::common::settings::SettingsLayer {
-                external_services: Some(r#"{"enabled":false}"#.to_string()),
+                external_services: Some(crate::common::external_services::ExternalServices { enabled: false, ..Default::default() }),
                 ..Default::default()
             })
             .unwrap();
