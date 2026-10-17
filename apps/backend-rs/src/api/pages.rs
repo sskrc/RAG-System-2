@@ -12,7 +12,6 @@ use std::sync::Arc;
 use crate::api::util::check_visible;
 use crate::api::ApiState;
 use crate::common::metadata::PublishedPage;
-use axum_extra::extract::cookie::{Cookie, SameSite};
 
 /// CSP for published HTML/SVG documents: sandboxed (opaque origin) but with
 /// scripts, forms, popups and downloads allowed so ordinary static sites work.
@@ -398,7 +397,7 @@ pub async fn serve_page(
         return AppError::from(StatusCode::NOT_FOUND).into_response();
     }
 
-    if let Err(error) = ensure_page_authorized(&page, slug, &headers) {
+    if let Err(error) = ensure_page_authorized(&page, &headers) {
         if error.status() == StatusCode::UNAUTHORIZED {
             let default_language = state
                 .config_store
@@ -501,12 +500,7 @@ pub async fn serve_page(
             format!("/pages/{}/{}", slug, remaining.join("/"))
         };
 
-        let escape = |s: &str| {
-            s.replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-                .replace('"', "&quot;")
-        };
+        let escape = crate::api::util::escape_html;
 
         let mut html = String::new();
         html.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>Index of ");
@@ -580,70 +574,26 @@ pub async fn verify_public_page(
         return AppError::new(StatusCode::GONE, "Published page has expired").into_response();
     }
 
-    // Someone who already holds the unlock cookie is not asked again, and
-    // is not counted against the link's budgets (SD-13).
-    if let Some(hash) = page.password_hash.as_deref() {
-        if ensure_page_authorized(&page, &slug, &headers).is_err() {
-            use crate::api::util::{check_link_password, LinkPasswordCheck};
-            match check_link_password("page", &slug, &headers, hash, payload.password).await {
-                LinkPasswordCheck::Right => {}
-                LinkPasswordCheck::Wrong => {
-                    return AppError::new(StatusCode::UNAUTHORIZED, "Invalid password").into_response()
-                }
-                LinkPasswordCheck::Throttled(retry) => {
-                    return AppError::new(StatusCode::TOO_MANY_REQUESTS, format!("Too many attempts. Retry in {retry}s."))
-                        .into_response()
-                }
-            }
-        }
+    match page_gate(&page).unlock(&headers, payload.password).await {
+        Ok(response) => response,
+        Err(error) => error.into_response(),
     }
+}
 
-    let cookie_name = format!("page_{}", slug);
-    let cookie_val = crate::common::util::sign_access_token(
-        &slug,
-        page.password_hash.as_deref().unwrap_or(""),
-    );
-    let cookie = Cookie::build((cookie_name, cookie_val))
-        .path("/")
-        .http_only(true)
-        .secure(crate::api::auth::cookie_secure())
-        .same_site(SameSite::Lax)
-        .build();
-
-    let mut response = StatusCode::OK.into_response();
-    response.headers_mut().insert(
-        axum::http::header::SET_COOKIE,
-        axum::http::HeaderValue::from_str(&cookie.to_string()).unwrap(),
-    );
-    response
+/// The page's lock (`api::link_gate`).
+fn page_gate(page: &PublishedPage) -> crate::api::link_gate::LinkGate<'_> {
+    crate::api::link_gate::LinkGate::new(crate::api::link_gate::LinkScope::Page, &page.slug, page.password_hash.as_deref())
 }
 
 fn ensure_page_authorized(
     page: &PublishedPage,
-    slug: &str,
     headers: &HeaderMap,
 ) -> Result<(), AppError> {
     if crate::api::util::is_expired(page.expires_at) {
         return Err(AppError::new(StatusCode::GONE, "Published page has expired".to_string()));
     }
 
-    if let Some(password_hash) = page.password_hash.as_deref() {
-        let cookie_name = format!("page_{}", slug);
-        let cookies = headers
-            .get(axum::http::header::COOKIE)
-            .and_then(|h| h.to_str().ok())
-            .unwrap_or("");
-
-        let verified = crate::common::util::extract_cookie_value(cookies, &cookie_name)
-            .map(|value| crate::common::util::verify_access_token(slug, password_hash, value))
-            .unwrap_or(false);
-
-        if !verified {
-            return Err(AppError::new(StatusCode::UNAUTHORIZED, "Password verification required".to_string()));
-        }
-    }
-
-    Ok(())
+    page_gate(page).require_unlocked(headers)
 }
 
 /// The password screen of a protected page, served on the app's own origin
@@ -704,14 +654,7 @@ pub async fn serve_page_unlock_script() -> impl IntoResponse {
     )
 }
 
-fn escape_html(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
-}
+use crate::api::util::escape_html;
 
 fn build_page_password_html(slug: &str, language: &str) -> String {
     let is_ja = language.to_lowercase().starts_with("ja");

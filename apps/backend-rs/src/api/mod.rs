@@ -25,6 +25,7 @@ pub mod db;
 pub mod editor_collab;
 pub mod error;
 pub mod files;
+pub mod link_gate;
 pub mod logs;
 pub mod media_jobs;
 pub mod media_meta;

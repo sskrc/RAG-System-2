@@ -595,8 +595,8 @@ fn dead_prop_xattr_key(name: &DavQName) -> String {
     format!(
         "{}{}|{}",
         DEAD_PROP_XATTR_PREFIX,
-        percent_encode(namespace),
-        percent_encode(&name.local_name)
+        super::util::percent_encode_component(namespace),
+        super::util::percent_encode_component(&name.local_name)
     )
 }
 
@@ -674,21 +674,6 @@ pub(crate) fn xattr_name_allowed(name: &str) -> bool {
     !name.starts_with(DEAD_PROP_XATTR_PREFIX) || parse_dead_prop_xattr_key(name).is_some()
 }
 
-fn percent_encode(input: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::new();
-    for &byte in input.as_bytes() {
-        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
-        if keep {
-            out.push(byte as char);
-        } else {
-            out.push('%');
-            out.push(HEX[(byte >> 4) as usize] as char);
-            out.push(HEX[(byte & 0x0f) as usize] as char);
-        }
-    }
-    out
-}
 
 /// Bodies other than PUT's are XML (PROPFIND, PROPPATCH, LOCK): read whole,
 /// up to this much.
@@ -1859,7 +1844,7 @@ fn href_for_segments(segments: &[String], is_dir: bool) -> String {
     }
     let encoded = segments
         .iter()
-        .map(|segment| percent_encode_segment(segment))
+        .map(|segment| super::util::percent_encode_component(segment))
         .collect::<Vec<_>>()
         .join("/");
     if is_dir {
@@ -1869,21 +1854,6 @@ fn href_for_segments(segments: &[String], is_dir: bool) -> String {
     }
 }
 
-fn percent_encode_segment(segment: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::new();
-    for &byte in segment.as_bytes() {
-        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~');
-        if keep {
-            out.push(byte as char);
-        } else {
-            out.push('%');
-            out.push(HEX[(byte >> 4) as usize] as char);
-            out.push(HEX[(byte & 0x0f) as usize] as char);
-        }
-    }
-    out
-}
 
 fn http_date(time: SystemTime) -> String {
     let dt: DateTime<Utc> = time.into();

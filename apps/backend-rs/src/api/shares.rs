@@ -547,20 +547,7 @@ pub struct PublicShareInfo {
     pub password_verified: bool,
 }
 
-fn escape_html(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for ch in value.chars() {
-        match ch {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(ch),
-        }
-    }
-    escaped
-}
+use crate::api::util::escape_html;
 
 fn request_origin(headers: &axum::http::HeaderMap) -> String {
     let scheme = headers
@@ -852,7 +839,7 @@ fn public_share_info_for_request(
     headers: Option<&axum::http::HeaderMap>,
 ) -> Result<PublicShareInfo, AppError> {
     let verified = match headers {
-        Some(headers) => ensure_share_cookie(share, token, headers).is_ok(),
+        Some(headers) => ensure_share_cookie(share, headers).is_ok(),
         None => share.password_hash.is_none(),
     };
     let info = build_public_share_info(state, token, share, root)?;
@@ -888,29 +875,16 @@ fn is_share_valid(share: &Share) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The share's lock (`api::link_gate`).
+fn share_gate<'a>(share: &'a Share) -> crate::api::link_gate::LinkGate<'a> {
+    crate::api::link_gate::LinkGate::new(crate::api::link_gate::LinkScope::Share, &share.token, share.password_hash.as_deref())
+}
+
 fn ensure_share_cookie(
     share: &Share,
-    token: &str,
     headers: &axum::http::HeaderMap,
 ) -> Result<(), AppError> {
-    let Some(password_hash) = share.password_hash.as_deref() else {
-        return Ok(());
-    };
-
-    let cookie_name = format!("share_{}", token);
-    let cookies = headers
-        .get(axum::http::header::COOKIE)
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("");
-
-    let verified = crate::common::util::extract_cookie_value(cookies, &cookie_name)
-        .map(|value| crate::common::util::verify_access_token(token, password_hash, value))
-        .unwrap_or(false);
-    if verified {
-        Ok(())
-    } else {
-        Err(AppError::new(StatusCode::UNAUTHORIZED, "Password verification required".to_string()))
-    }
+    share_gate(share).require_unlocked(headers)
 }
 
 pub(crate) fn load_public_share_record(
@@ -937,7 +911,7 @@ pub(crate) fn load_public_share_record(
     is_share_valid(&share)?;
 
     if let Some(headers) = headers {
-        ensure_share_cookie(&share, token, headers)?;
+        ensure_share_cookie(&share, headers)?;
     }
 
     Ok(share)
@@ -3684,46 +3658,7 @@ pub async fn verify_public_share(
     }
     is_share_valid(&share)?;
 
-    // Someone who already holds the unlock cookie is not asked again, and
-    // is not counted against the link's budgets (SD-13).
-    if let Some(hash) = share.password_hash.as_deref() {
-        if ensure_share_cookie(&share, &token, &headers).is_err() {
-            use crate::api::util::{check_link_password, LinkPasswordCheck};
-            match check_link_password("share", &token, &headers, hash, payload.password).await {
-                LinkPasswordCheck::Right => {}
-                LinkPasswordCheck::Wrong => {
-                    return Err(AppError::new(StatusCode::UNAUTHORIZED, "Invalid password".to_string()))
-                }
-                LinkPasswordCheck::Throttled(retry) => {
-                    return Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, format!("Too many attempts. Retry in {retry}s.")))
-                }
-            }
-        }
-    }
-
-    // Set a specialized cookie for this share. The value is an HMAC bound to the
-    // token, so it cannot be forged by anyone who only knows the (public) token.
-    use axum_extra::extract::cookie::{Cookie, SameSite};
-    let cookie_name = format!("share_{}", token);
-    let cookie_val = crate::common::util::sign_access_token(
-        &token,
-        share.password_hash.as_deref().unwrap_or(""),
-    );
-
-    let cookie = Cookie::build((cookie_name, cookie_val))
-        .path("/")
-        .http_only(true)
-        .secure(crate::api::auth::cookie_secure())
-        .same_site(SameSite::Lax)
-        .build();
-
-    let mut response = StatusCode::OK.into_response();
-    response.headers_mut().insert(
-        axum::http::header::SET_COOKIE,
-        axum::http::HeaderValue::from_str(&cookie.to_string()).unwrap(),
-    );
-
-    Ok(response)
+    share_gate(&share).unlock(&headers, payload.password).await
 }
 
 pub async fn get_public_share_content(
@@ -4395,7 +4330,7 @@ mod public_share_access_tests {
         let token = "tok";
 
         // No cookie at all.
-        let err = ensure_share_cookie(&share, token, &axum::http::HeaderMap::new()).unwrap_err();
+        let err = ensure_share_cookie(&share, &axum::http::HeaderMap::new()).unwrap_err();
         assert_eq!(err.status(), StatusCode::UNAUTHORIZED);
 
         // A cookie whose value was not signed for this token (forged/replayed).
@@ -4404,7 +4339,7 @@ mod public_share_access_tests {
             axum::http::header::COOKIE,
             format!("share_{token}=not-a-valid-token").parse().unwrap(),
         );
-        let err = ensure_share_cookie(&share, token, &headers).unwrap_err();
+        let err = ensure_share_cookie(&share, &headers).unwrap_err();
         assert_eq!(err.status(), StatusCode::UNAUTHORIZED, "forged cookie must not pass");
 
         // The value signed for *another* share's token must not unlock this one.
@@ -4415,7 +4350,7 @@ mod public_share_access_tests {
             axum::http::header::COOKIE,
             format!("share_{token}={other}").parse().unwrap(),
         );
-        let err = ensure_share_cookie(&share, token, &headers).unwrap_err();
+        let err = ensure_share_cookie(&share, &headers).unwrap_err();
         assert_eq!(err.status(), StatusCode::UNAUTHORIZED, "cookie is bound to its own token");
 
         // The correctly signed value passes.
@@ -4425,18 +4360,18 @@ mod public_share_access_tests {
             axum::http::header::COOKIE,
             format!("share_{token}={good}").parse().unwrap(),
         );
-        assert!(ensure_share_cookie(&share, token, &headers).is_ok());
+        assert!(ensure_share_cookie(&share, &headers).is_ok());
 
         // Changing the password retires every cookie issued for the old one.
         let rehashed = share_with(None, Some(crate::common::util::hash_password("new password")));
         assert_eq!(
-            ensure_share_cookie(&rehashed, token, &headers).unwrap_err().status(),
+            ensure_share_cookie(&rehashed, &headers).unwrap_err().status(),
             StatusCode::UNAUTHORIZED,
             "a new password must not accept the old unlock cookie"
         );
 
         // A share without a password never demands a cookie.
-        assert!(ensure_share_cookie(&share_with(None, None), token, &axum::http::HeaderMap::new()).is_ok());
+        assert!(ensure_share_cookie(&share_with(None, None), &axum::http::HeaderMap::new()).is_ok());
     }
 
     // ------------------------------------------------------- escaping a share
