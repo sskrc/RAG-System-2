@@ -318,7 +318,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S15 | `PoolSet`・`PoolArea`・`Benchmarks` | 18 |✅ |
 | S16a | アルバムの共有の `ShareRoot` (`ShareNode` の名で入れた。共有の記録も `ShareTarget`) | 31 |✅ |
 | S16b | FUSE のベンチマークの予約ディレクトリ (起動時に自動で走らせず管理者の操作に。裏の処理は ino で外す) | 23 |✅ |
-| S16c | docs/backends.md の制限の表 | 1 | |
+| S16c | docs/backends.md の制限の表 | 1 |✅ |
 
 S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新しい形で戻すのは S13・S14 で、その間の版は fs・gdrive の設定を起動時に断る (消す前の 2 つのバックエンドの挙動は [external-mounts-old-backends-2026-10-17.md](../../research/done/external-mounts-old-backends-2026-10-17.md) に控えた。S13・S14 の材料にする)。
 
@@ -328,7 +328,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。S13f ✅ (2026-10-17、prs `architecture-review-mount-removal-2026-10-17.md`)。
-5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。**S8 の後半** ✅ (2026-10-17、prs `architecture-review-system-store-2026-10-17.md`)。**S15** ✅ (2026-10-17、prs `architecture-review-pools-2026-10-17.md`)。**S16a** ✅ (2026-10-17、prs `architecture-review-shares-2026-10-17.md`)。**S16b** ✅ (2026-10-17、prs `architecture-review-benchmark-2026-10-17.md`)。
+5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。**S8 の後半** ✅ (2026-10-17、prs `architecture-review-system-store-2026-10-17.md`)。**S15** ✅ (2026-10-17、prs `architecture-review-pools-2026-10-17.md`)。**S16a** ✅ (2026-10-17、prs `architecture-review-shares-2026-10-17.md`)。**S16b** ✅ (2026-10-17、prs `architecture-review-benchmark-2026-10-17.md`)。**S16c** ✅ (2026-10-17、prs `architecture-review-limits-2026-10-17.md`)。段 S はこれで全部済んだ。
 
 ### 段 H: HTTP API と認証
 
