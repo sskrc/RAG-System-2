@@ -2495,17 +2495,24 @@ fn share_relative_photo_path(root: &SharePhotoScope, asset: &PhotoAsset) -> Stri
         .to_string()
 }
 
-fn public_share_uuid_url(token: &str, endpoint: &str, file_uuid: &str) -> String {
-    format!(
-        "/api/v1/public/shares/{}/{}?uuid={}",
-        token,
-        endpoint,
+/// A shared file's own route (`file_routes`): its bytes (`sub` empty) or a
+/// sub-route, from the share's root.
+fn public_share_file_url(token: &str, file_uuid: &str, sub: &str) -> String {
+    let file = format!(
+        "/api/v1/public/shares/{}/files/{}",
+        crate::api::util::percent_encode_component(token),
         crate::api::util::percent_encode_component(file_uuid)
-    )
+    );
+    if sub.is_empty() { file } else { format!("{file}/{sub}") }
 }
 
+/// A shared file's photo preview (the share's own route).
 fn public_share_preview_url(token: &str, file_uuid: &str) -> String {
-    public_share_uuid_url(token, "preview", file_uuid)
+    format!(
+        "/api/v1/public/shares/{}/preview?uuid={}",
+        crate::api::util::percent_encode_component(token),
+        crate::api::util::percent_encode_component(file_uuid)
+    )
 }
 
 fn public_photo_asset_response(
@@ -2518,7 +2525,7 @@ fn public_photo_asset_response(
     // folders above the shared one. Anonymous viewers get the path inside
     // the share instead (the gallery filters on it, so keep the field).
     asset.virtual_path = format!("/{}", share_path.trim_start_matches('/'));
-    let content_url = public_share_uuid_url(token, "content", &asset.file_uuid);
+    let content_url = public_share_file_url(token, &asset.file_uuid, "");
     let high_quality_url = crate::api::photos::is_heic_asset(&asset).then(|| {
         format!(
             "/api/v1/public/shares/{}/photos/assets/{}/high-quality",
@@ -2526,7 +2533,7 @@ fn public_photo_asset_response(
         )
     });
     PublicPhotoAssetResponse {
-        thumbnail_url: public_share_uuid_url(token, "thumbnail", &asset.file_uuid),
+        thumbnail_url: public_share_file_url(token, &asset.file_uuid, "thumbnail"),
         preview_url: public_share_preview_url(token, &asset.file_uuid),
         content_url,
         high_quality_url,
@@ -2822,7 +2829,7 @@ pub async fn list_public_photo_places(
         Ok(crate::api::photos::place_options(
             &state,
             assets.into_iter(),
-            |asset| public_share_uuid_url(&token, "thumbnail", &asset.file_uuid),
+            |asset| public_share_file_url(&token, &asset.file_uuid, "thumbnail"),
             |asset| public_photo_asset_response(&token, &root, asset),
         ))
     })
@@ -4687,6 +4694,30 @@ mod public_disclosure_tests {
 
         let listed = serde_json::to_value(public_photo_asset_response("tok", &root, video)).unwrap();
         assert!(listed.get("match_frame_ms").is_none());
+    }
+
+    /// AR-24: a shared photo's file URLs are the file's own routes from the
+    /// share's root (`file_routes`). They named `content?uuid=` and
+    /// `thumbnail?uuid=` after those routes were gone.
+    #[tokio::test]
+    async fn a_shared_photo_names_the_files_own_routes() {
+        use tower::ServiceExt;
+        let root = SharePhotoScope::Directory { virtual_path: "/home/alice/trips".to_string() };
+        let photo = asset_at("/home/alice/trips/a.jpg");
+        let uuid = photo.file_uuid.clone();
+        let json = serde_json::to_value(public_photo_asset_response("tok", &root, photo)).unwrap();
+        assert_eq!(json["content_url"], format!("/api/v1/public/shares/tok/files/{uuid}"));
+        assert_eq!(json["thumbnail_url"], format!("/api/v1/public/shares/tok/files/{uuid}/thumbnail"));
+        // Routes the router has: the handler answers (no such share), not
+        // the fallback's bare 404.
+        let state = crate::api::test_support::test_state();
+        for key in ["content_url", "thumbnail_url"] {
+            let request = axum::http::Request::get(json[key].as_str().unwrap()).body(axum::body::Body::empty()).unwrap();
+            let response = crate::api::build_router(state.clone()).oneshot(request).await.unwrap();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(error["message"], "Share not found", "{key}");
+        }
     }
 
     /// security-review-2026-10-06.md SR-72: a shared file's transcript names

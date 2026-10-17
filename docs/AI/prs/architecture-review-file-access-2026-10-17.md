@@ -31,6 +31,8 @@ URL の形も 2 通りあった。所有者は `files/:uuid/<sub>`、共有は `
   - ビューアの URL (`fileUrls.ts`)・プレビューの URL (`previewEndpoint.ts`)・共有のページ (`SharedView.tsx`)・オーバーレイの写真の 2 つの URL は、根だけを分けて同じ道を作る。
   - 契約の試験 (`apiRoutes.contract.test.ts`) は、`file_routes` の道と `api.file` の呼び出しも読む。
 
+最初のコミットでは、共有の写真の応答 (`public_photo_asset_response`・場所の一覧) が、消した `content?uuid=`・`thumbnail?uuid=` の URL をまだ作っていた。次のコミットで、ファイルの道 (`files/<uuid>`・`files/<uuid>/thumbnail`) を作る `public_share_file_url` に直した。URL の形と、それがルーターの道であること (ハンドラが答え、fallback の 404 にならない) を見る試験を足した。
+
 共有の写真の道・一覧・ダウンロードを同じハンドラにすること、フロントの写真の apiBase と共有の判定、ビューアの `shareSubPath` の受け渡しは、段 H6b に残した。
 
 ## 確かめたこと
