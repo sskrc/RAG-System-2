@@ -6,7 +6,7 @@ use crate::common::env::env_optional_string;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, is_image_upscale_supported_extension,
 };
-use crate::workers::image_upscale_worker::{
+use crate::services::upscale_jobs::{
     build_capabilities, ImageUpscaleJob, ImageUpscaleJobStatus, ImageUpscaleStartJobParams,
 };
 use axum::{
@@ -263,7 +263,7 @@ pub async fn proxy_image_upscale_start(
 
     match state.image_upscale_manager.start_job(params) {
         Ok(response) => Json(response).into_response(),
-        Err(error @ crate::workers::image_upscale_worker::StartError::DiskFull) => {
+        Err(error @ crate::services::upscale_jobs::StartError::DiskFull) => {
             AppError::new(StatusCode::INSUFFICIENT_STORAGE, error.to_string()).into_response()
         }
         Err(error) => AppError::internal(format!("Failed to start image upscale job: {}", error))

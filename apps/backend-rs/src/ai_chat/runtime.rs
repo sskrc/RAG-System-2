@@ -1,8 +1,7 @@
-use crate::api::error::{AppError, ErrorCode};
 use super::*;
 
 pub(super) async fn run_chat_request(
-    state: Arc<ApiState>,
+    state: AppContext,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -1086,7 +1085,7 @@ fn chat_gpu_priority_linger_seconds() -> u64 {
 /// Resource group of the model row the chat turn runs on; batch workers on
 /// this group yield to interactive turns. A hosted API sits in its own
 /// group, so the claim pauses nothing.
-pub(super) fn chat_gpu_group(state: &ApiState, model_id: Option<&str>) -> String {
+pub(super) fn chat_gpu_group(state: &AppContext, model_id: Option<&str>) -> String {
     chat_group(state, model_id)
 }
 
@@ -1146,7 +1145,7 @@ fn chat_priority_admitted(group: &str) -> bool {
 }
 
 pub(super) struct ChatGpuPriorityGuard {
-    state: Arc<ApiState>,
+    state: AppContext,
     pub(super) group: String,
     holder: String,
     /// Whether the claim was raised at the start. Not during a group's
@@ -1157,7 +1156,7 @@ pub(super) struct ChatGpuPriorityGuard {
 }
 
 impl ChatGpuPriorityGuard {
-    pub(super) fn start(state: Arc<ApiState>, model_id: Option<&str>) -> Option<Self> {
+    pub(super) fn start(state: AppContext, model_id: Option<&str>) -> Option<Self> {
         if !chat_gpu_priority_enabled() {
             return None;
         }
@@ -1168,7 +1167,7 @@ impl ChatGpuPriorityGuard {
     /// The same claim on `group`, under the same rules: off with
     /// `AI_CHAT_GPU_PRIORITY=off`, and not raised during the group's break
     /// (SR-68). The chat's media tools raise it on the group whisper runs in.
-    pub(super) fn start_for_group(state: Arc<ApiState>, group: String) -> Option<Self> {
+    pub(super) fn start_for_group(state: AppContext, group: String) -> Option<Self> {
         if !chat_gpu_priority_enabled() {
             return None;
         }
@@ -1260,36 +1259,22 @@ fn typing_ping_allowed(uid: u32, now: Instant) -> bool {
     true
 }
 
-/// Called by the frontend while the user is typing in the chat box. Raises
-/// the GPU priority claim ahead of the actual request so the batch workers
-/// are already paused (and models unloaded) by the time the user hits send.
-/// The claim expires on its own once the input has been quiet for the
-/// standby window, so no explicit release is needed.
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct ChatActivityRequest {
-    /// The row the chat is switched to, so standby claims its group.
-    #[serde(default)]
-    pub model_id: Option<String>,
-}
-
-pub async fn chat_activity(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    State(state): State<Arc<ApiState>>,
-    body: Option<Json<ChatActivityRequest>>,
-) -> StatusCode {
+/// A typing ping from the chat's composer: the GPU group the chat would use
+/// is held for it a while, so the batch workers yield before the turn comes.
+/// `false` when the user pings more often than the limit allows.
+pub(crate) fn note_typing(state: &AppContext, uid: u32, model_id: Option<&str>) -> bool {
     if !chat_gpu_priority_enabled() {
-        return StatusCode::OK;
+        return true;
     }
     // One user, one ping every few seconds; and the group's run of chat
     // claims has a length after which it takes a break
     // (security-review-fixes-2026-10-06.md SR-68).
     if !typing_ping_allowed(uid, Instant::now()) {
-        return StatusCode::TOO_MANY_REQUESTS;
+        return false;
     }
-    let model_id = body.and_then(|Json(request)| request.model_id);
-    let group = chat_gpu_group(&state, model_id.as_deref());
+    let group = chat_gpu_group(state, model_id);
     if !chat_priority_admitted(&group) {
-        return StatusCode::OK;
+        return true;
     }
     if let Err(error) = state.task_queue.set_group_priority(
         &group,
@@ -1298,7 +1283,7 @@ pub async fn chat_activity(
     ) {
         tracing::warn!(%error, "AI chat typing standby failed");
     }
-    StatusCode::OK
+    true
 }
 
 fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
@@ -1308,7 +1293,7 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// GPU slot holders that have not yet yielded to the chat turn. A batch
 /// worker keeps its slot while paused (to resume in place) but publishes a
 /// "yield" marker, so busy = held - yielded.
-fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
+fn gpu_busy_holders(state: &AppContext, group: &str) -> i64 {
     let held = state.task_queue.group_slot_count(group).unwrap_or(0);
     let yielded = state
         .task_queue
@@ -1321,7 +1306,7 @@ fn gpu_busy_holders(state: &Arc<ApiState>, group: &str) -> i64 {
 /// item boundary and yield to a raised claim; `on_wait` is called once if
 /// there is anything to wait for.
 pub(super) async fn wait_for_batch_to_yield(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     group: &str,
     limit: Duration,
     on_wait: impl FnOnce(),
@@ -1341,7 +1326,7 @@ pub(super) async fn wait_for_batch_to_yield(
 
 /// Report "queue_wait" while batch workers still hold the GPU, waiting
 /// (bounded) for them to yield.
-async fn wait_for_gpu_slots(state: &Arc<ApiState>, group: &str, tx: &mpsc::Sender<Value>) {
+async fn wait_for_gpu_slots(state: &AppContext, group: &str, tx: &mpsc::Sender<Value>) {
     wait_for_batch_to_yield(state, group, Duration::from_secs(60), || {
         send_status_stage(tx, "queue_wait")
     })
@@ -1358,7 +1343,7 @@ fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
 /// events once real tokens arrive, so this poller can run concurrently with
 /// the actual chat request.
 fn spawn_model_status_poller(
-    state: Arc<ApiState>,
+    state: AppContext,
     tx: mpsc::Sender<Value>,
     backend: ChatBackend,
 ) -> tokio::task::JoinHandle<()> {
@@ -1403,7 +1388,7 @@ async fn openai_model_status(cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
 /// throttle). The loop is bounded while loading, but a download keeps it
 /// alive for as long as the pull runs, since that is what the user waits on
 /// (ollama-pull-progress-in-chat-2026-09-20.md).
-async fn ollama_model_status(state: &ApiState, cfg: &OllamaConfig, tx: &mpsc::Sender<Value>) {
+async fn ollama_model_status(state: &AppContext, cfg: &OllamaConfig, tx: &mpsc::Sender<Value>) {
     let target_model = cfg.chat_model.clone();
     // Shared client so the poll carries X-Internal-Token (needed when
     // Ollama sits behind a remote AI gateway).
@@ -1470,7 +1455,7 @@ fn download_status_event(progress: &PullProgress) -> Value {
 }
 
 pub(super) async fn chat_stream_inner(
-    state: Arc<ApiState>,
+    state: AppContext,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -1498,8 +1483,8 @@ pub(super) async fn chat_stream_inner(
 /// What a turn was started under, and so what has to go on holding for it to
 /// go on: a session, or no sign-in at all while authentication was off.
 #[derive(Clone)]
-pub(super) enum TurnBinding {
-    Session(crate::api::auth::SessionBinding),
+pub(crate) enum TurnBinding {
+    Session(crate::services::sessions::SessionBinding),
     NoAuth(crate::common::no_auth::NoAuthBinding),
 }
 
@@ -1511,7 +1496,7 @@ pub(super) enum TurnBinding {
 /// being what a request with no credentials is once authentication is on
 /// (security-review-fixes-2026-10-12.md SE-30).
 pub(super) fn bind_turn_to_session(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     stop: &tokio_util::sync::CancellationToken,
     binding: Option<TurnBinding>,
 ) -> (Option<tokio::task::JoinHandle<()>>, Option<SessionAlive>) {
@@ -1519,9 +1504,9 @@ pub(super) fn bind_turn_to_session(
         None => (None, None),
         Some(TurnBinding::Session(binding)) => {
             let watcher = {
-                let (state, stop, binding) = (state.clone(), stop.clone(), binding.clone());
+                let (app, stop, binding) = (Arc::new(state.clone()), stop.clone(), binding.clone());
                 tokio::spawn(async move {
-                    crate::api::auth::session_ended(state, binding).await;
+                    crate::services::sessions::session_ended(app, binding).await;
                     stop.cancel();
                 })
             };
@@ -1533,7 +1518,7 @@ pub(super) fn bind_turn_to_session(
             let watcher = {
                 let stop = stop.clone();
                 tokio::spawn(async move {
-                    crate::api::auth::no_auth_ended(binding).await;
+                    crate::services::sessions::no_auth_ended(binding).await;
                     stop.cancel();
                 })
             };
@@ -1544,7 +1529,7 @@ pub(super) fn bind_turn_to_session(
 }
 
 pub(super) async fn with_sse_stream(
-    state: Arc<ApiState>,
+    state: AppContext,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -1586,17 +1571,39 @@ pub(super) async fn with_sse_stream(
     Sse::new(stream)
 }
 
-pub async fn chat(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: HeaderMap,
-    State(state): State<Arc<ApiState>>,
-    session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
-    no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
-    Json(request): Json<ChatRequest>,
-) -> impl IntoResponse {
-    let accept_language = headers
-        .get(axum::http::header::ACCEPT_LANGUAGE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
+/// Why a chat turn was not started.
+#[derive(Debug)]
+pub(crate) enum TurnRefusal {
+    /// The conversation is not the caller's (or does not exist).
+    SessionNotFound,
+    /// The conversation is already answering (PA-194).
+    InProgress,
+    Store(String),
+}
+
+impl TurnBinding {
+    /// What the request's middleware found: a session, or no sign-in while
+    /// authentication is off (never both).
+    pub(crate) fn of(
+        session: Option<crate::services::sessions::SessionBinding>,
+        no_auth: Option<crate::common::no_auth::NoAuthBinding>,
+    ) -> Option<Self> {
+        match (session, no_auth) {
+            (Some(session), _) => Some(Self::Session(session)),
+            (None, Some(no_auth)) => Some(Self::NoAuth(no_auth)),
+            (None, None) => None,
+        }
+    }
+}
+
+/// Start a turn in a conversation of `uid`'s, streamed as SSE.
+pub(crate) async fn start_turn(
+    state: AppContext,
+    uid: u32,
+    request: ChatRequest,
+    accept_language: Option<String>,
+    binding: Option<TurnBinding>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, TurnRefusal> {
     // The conversation has to be the caller's before anything is keyed by its
     // id. The one-turn lock and the relay used to come first, so whoever knew
     // the id could hold someone's conversation at 409 and stream their own
@@ -1609,84 +1616,42 @@ pub async fn chat(
     {
         match state.ai_chat_store.get_session(session_id, uid) {
             Ok(Some(_)) => {}
-            Ok(None) => {
-                return AppError::coded(
-                    StatusCode::NOT_FOUND,
-                    ErrorCode::SessionNotFound,
-                    "Chat session not found",
-                )
-                .into_response();
-            }
-            Err(error) => return AppError::internal(error.to_string()).into_response(),
+            Ok(None) => return Err(TurnRefusal::SessionNotFound),
+            Err(error) => return Err(TurnRefusal::Store(error.to_string())),
         }
     }
     let Some(turn_guard) = SessionTurnGuard::acquire(request.session_id.as_deref(), uid) else {
-        // A code the page tells apart from a failed connection, so it can say
-        // the previous answer is still being written and keep the message
-        // (PA-194).
-        return AppError::coded(
-            StatusCode::CONFLICT,
-            ErrorCode::TurnInProgress,
-            "This conversation is already answering",
-        )
-        .into_response();
+        return Err(TurnRefusal::InProgress);
     };
-    // Never both: the middleware sets the one that its branch made.
-    let binding = match (session, no_auth) {
-        (Some(session), _) => Some(TurnBinding::Session(session.0)),
-        (None, Some(no_auth)) => Some(TurnBinding::NoAuth(no_auth.0)),
-        (None, None) => None,
-    };
-    with_sse_stream(state, uid, request, accept_language, turn_guard, binding)
-        .await
-        .into_response()
+    Ok(with_sse_stream(state, uid, request, accept_language, turn_guard, binding).await)
 }
 
-#[derive(Debug, Deserialize)]
-pub struct StopTurnRequest {
-    pub session_id: String,
+/// Why an approved operation was not run.
+#[derive(Debug)]
+pub(crate) enum OperationRefusal {
+    /// The turn registry could not hold it.
+    Unavailable,
+    /// It is not one of `uid`'s waiting for approval (or was already taken).
+    NotPending(String),
+    /// It ran and failed; it is put back for another approval.
+    Failed(String),
 }
 
-/// Stops the caller's running turn in a conversation (the stop button, an
-/// edit while answering): what was written so far is kept as the answer,
-/// marked stopped (PA-194). 204 when a turn was stopped, 404 when none of
-/// the caller's was running.
-pub async fn stop(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Json(request): Json<StopTurnRequest>,
-) -> impl IntoResponse {
-    if stop_turn(&request.session_id, uid) {
-        StatusCode::NO_CONTENT
-    } else {
-        StatusCode::NOT_FOUND
-    }
-}
-
-pub async fn status(crate::api::util::AuthUid(uid): crate::api::util::AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let admin = state.is_admin_uid(uid);
-    (StatusCode::OK, Json(status_payload(&state, admin).await))
-}
-
-pub async fn execute_operation(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    State(state): State<Arc<ApiState>>,
-    session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
-    no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
-    Json(payload): Json<ExecuteOperationRequest>,
-) -> impl IntoResponse {
+/// Run an operation `uid` approved, from its stored form (the client's copy
+/// only names it), as a chat turn held to the session.
+pub(crate) async fn run_operation(
+    state: AppContext,
+    uid: u32,
+    payload: ExecuteOperationRequest,
+    binding: Option<TurnBinding>,
+) -> Result<Value, OperationRefusal> {
     // An approved delegation runs the children's loops from this request, so
     // it is held to the session as a chat turn is: listed under the user
     // (a forced logout and a user who left reach it) and ended by the
     // session's end. It was a turn outside both, and went on as the user
     // after the logout (security-review-fixes-2026-10-12.md SE-31).
     let Some(turn_guard) = SessionTurnGuard::acquire(None, uid) else {
-        return AppError::new(StatusCode::SERVICE_UNAVAILABLE, "turn registry is unavailable")
-            .into_response();
-    };
-    let binding = match (session, no_auth) {
-        (Some(session), _) => Some(TurnBinding::Session(session.0)),
-        (None, Some(no_auth)) => Some(TurnBinding::NoAuth(no_auth.0)),
-        (None, None) => None,
+        return Err(OperationRefusal::Unavailable);
     };
     // クライアントが送ってきた operation は operation_id の参照としてのみ使い、
     // 実行内容はサーバー側に登録済みのものを使う(改変防止)。
@@ -1695,7 +1660,7 @@ pub async fn execute_operation(
         .to_string();
     let stored = match take_pending_operation(&state, &operation_id, uid) {
         Ok(stored) => stored,
-        Err(error) => return AppError::conflict(error).into_response(),
+        Err(error) => return Err(OperationRefusal::NotPending(error)),
     };
     // On its own task: a reload or a closed tab drops this request, and with
     // it the operation (a yt-dlp download runs for minutes) was cut off half
@@ -1734,10 +1699,7 @@ pub async fn execute_operation(
     })
     .await
     .unwrap_or_else(|error| Err(format!("the operation stopped: {error}")));
-    match outcome {
-        Ok(value) => Json(value).into_response(),
-        Err(error) => AppError::bad_request(shown_error(&error)).into_response(),
-    }
+    outcome.map_err(|error| OperationRefusal::Failed(shown_error(&error)))
 }
 
 #[cfg(test)]
@@ -1799,7 +1761,7 @@ mod priority_guard_tests {
     async fn a_panicking_turn_releases_the_gpu_priority() {
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", Some("0"));
         let state = crate::api::test_support::test_state();
-        let guard = ChatGpuPriorityGuard::start(state.clone(), None).expect("priority is on by default");
+        let guard = ChatGpuPriorityGuard::start((*state.app).clone(), None).expect("priority is on by default");
         let group = guard.group.clone();
         assert!(state.task_queue.group_priority_active(&group).unwrap());
         let turn = tokio::spawn(async move {
@@ -1841,7 +1803,7 @@ mod stop_tests {
         let (tx, mut rx) = mpsc::channel::<Value>(256);
         let turn = tokio::spawn(run_turn_stoppable(
             stop,
-            run_chat_request(state.clone(), 1000, request, None, tx),
+            run_chat_request((*state.app).clone(), 1000, request, None, tx),
         ));
         let mut drafts = 0;
         while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
@@ -1897,7 +1859,7 @@ mod session_end_tests {
     /// three tokens have been written. Returns once the turn is over, with
     /// the answer row it left.
     async fn turn_cut_after_three_tokens(
-        state: &Arc<ApiState>,
+        state: &AppContext,
         binding: Option<TurnBinding>,
         cut: impl FnOnce(),
     ) -> crate::stores::ai_chat_store::ChatMessage {
@@ -1956,12 +1918,12 @@ mod session_end_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_turn_ends_with_the_session_it_was_started_from() {
         let state = crate::api::test_support::test_state();
-        let cookie = crate::api::auth::issue_session(&state, 1000, false, None).unwrap();
-        let (_, binding) = crate::api::auth::resolve_session_binding(&state, &cookie).unwrap();
+        let cookie = crate::services::sessions::issue_session(&state, 1000, false, None).unwrap();
+        let (_, binding) = crate::services::sessions::resolve_session_binding(&state, &cookie).unwrap();
         let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::Session(binding)), || {
             // The logout: the row goes, and the turn is told.
-            assert!(crate::api::auth::end_session(&state, &cookie).is_some());
-            crate::api::auth::announce_sessions_ended();
+            assert!(crate::services::sessions::end_session(&state, &cookie).is_some());
+            crate::services::sessions::announce_sessions_ended();
         })
         .await;
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
@@ -1978,7 +1940,7 @@ mod session_end_tests {
         let binding = crate::common::no_auth::NoAuthBinding::now();
         let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::NoAuth(binding)), || {
             crate::common::no_auth::set_auth_disabled(false);
-            crate::api::auth::announce_sessions_ended();
+            crate::services::sessions::announce_sessions_ended();
         })
         .await;
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
@@ -2036,10 +1998,10 @@ mod approved_operation_session_tests {
     /// on row `a`, both served by `base`, running from a click of the
     /// session `uid` holds.
     fn start_approved_delegation(
-        state: &Arc<ApiState>,
+        state: &AppContext,
         uid: u32,
         base: &str,
-    ) -> tokio::task::JoinHandle<axum::response::Response> {
+    ) -> tokio::task::JoinHandle<Result<Value, OperationRefusal>> {
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(
             json!([
@@ -2065,21 +2027,19 @@ mod approved_operation_session_tests {
         );
         let operation_id = field_str(&pending, "operation_id").unwrap().to_string();
         register_pending_operation(state, &pending, uid, None);
-        let cookie = crate::api::auth::issue_session(state, uid, false, None).unwrap();
-        let (_, binding) = crate::api::auth::resolve_session_binding(state, &cookie).unwrap();
+        let cookie = crate::services::sessions::issue_session(state, uid, false, None).unwrap();
+        let (_, binding) = crate::services::sessions::resolve_session_binding(state, &cookie).unwrap();
         let state = state.clone();
         tokio::spawn(async move {
-            execute_operation(
-                crate::api::util::AuthUid(uid),
-                State(state),
-                Some(axum::Extension(binding)),
-                None,
-                Json(ExecuteOperationRequest {
+            run_operation(
+                state,
+                uid,
+                ExecuteOperationRequest {
                     operation: json!({"operation_id": operation_id}),
-                }),
+                },
+                Some(TurnBinding::Session(binding)),
             )
             .await
-            .into_response()
         })
     }
 
@@ -2109,7 +2069,7 @@ mod approved_operation_session_tests {
         let after = requests.load(Ordering::SeqCst);
         crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", None);
         assert!(after <= at_end + 1, "the child went on asking its row: {at_end} -> {after}");
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "a stopped run is not a report");
+        assert!(matches!(response, Err(OperationRefusal::Failed(_))), "a stopped run is not a report: {response:?}");
     }
 
     /// SE-31: a tool the child has started is dropped when the session ends,
@@ -2168,7 +2128,7 @@ mod approved_operation_session_tests {
         };
         crate::common::env::set_for_test("SEARXNG_URL", None);
         let response = answered.expect("the answer came soon after the logout, not after the search's timeout");
-        assert_eq!(response.unwrap().status(), StatusCode::BAD_REQUEST);
+        assert!(matches!(response.unwrap(), Err(OperationRefusal::Failed(_))));
         assert!(dropped, "the search was left running");
     }
 }
@@ -2189,10 +2149,8 @@ mod session_owner_tests {
             session_id: Some(session.id.clone()),
             ..Default::default()
         };
-        let response = chat(crate::api::util::AuthUid(2000), HeaderMap::new(), State(state.clone()), None, None, Json(request))
-            .await
-            .into_response();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let refused = start_turn((*state.app).clone(), 2000, request, None, None).await.err();
+        assert!(matches!(refused, Some(TurnRefusal::SessionNotFound)));
         assert_eq!(turn_has_reader(&session.id), None, "no relay was registered");
         assert!(
             SessionTurnGuard::acquire(Some(&session.id), 1000).is_some(),
@@ -2204,8 +2162,8 @@ mod session_owner_tests {
             session_id: Some("no-such-session".to_string()),
             ..Default::default()
         };
-        let response = chat(crate::api::util::AuthUid(1000), HeaderMap::new(), State(state), None, None, Json(request)).await.into_response();
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let refused = start_turn((*state.app).clone(), 1000, request, None, None).await.err();
+        assert!(matches!(refused, Some(TurnRefusal::SessionNotFound)));
     }
 }
 
@@ -2256,10 +2214,7 @@ mod chat_priority_tests {
     #[tokio::test]
     async fn a_ping_too_soon_is_refused() {
         let state = crate::api::test_support::test_state();
-        assert_eq!(chat_activity(crate::api::util::AuthUid(4242003), State(state.clone()), None).await, StatusCode::OK);
-        assert_eq!(
-            chat_activity(crate::api::util::AuthUid(4242003), State(state), None).await,
-            StatusCode::TOO_MANY_REQUESTS
-        );
+        assert!(note_typing(&state, 4242003, None));
+        assert!(!note_typing(&state, 4242003, None), "a ping too soon");
     }
 }

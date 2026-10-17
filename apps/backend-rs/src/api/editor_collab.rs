@@ -1571,15 +1571,15 @@ async fn handle_editor_socket(
     identity: CollabIdentity,
     snapshot: CollabSnapshot,
     mut broadcast_rx: broadcast::Receiver<CollabBroadcastEvent>,
-    binding: Option<crate::api::auth::SessionBinding>,
+    binding: Option<crate::services::sessions::SessionBinding>,
     no_auth: Option<crate::common::no_auth::NoAuthBinding>,
 ) {
     let (mut sender, mut receiver) = socket.split();
     // No session and no no-auth mode (an internal caller): nothing to end it.
     // Opened with no sign-in, it ends when authentication is turned on (SE-30).
     let mut session_ended: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match (binding, no_auth) {
-        (Some(binding), _) => Box::pin(crate::api::auth::session_ended(state.clone(), binding)),
-        (None, Some(no_auth)) => Box::pin(crate::api::auth::no_auth_ended(no_auth)),
+        (Some(binding), _) => Box::pin(crate::services::sessions::session_ended(state.app.clone(), binding)),
+        (None, Some(no_auth)) => Box::pin(crate::services::sessions::no_auth_ended(no_auth)),
         (None, None) => Box::pin(futures::future::pending()),
     };
     let mut recheck = tokio::time::interval_at(
@@ -1732,7 +1732,7 @@ pub async fn websocket_events(
     Path(file_uuid): Path<String>,
     Query(query): Query<CollabStreamQuery>,
     State(state): State<Arc<ApiState>>,
-    binding: Option<axum::Extension<crate::api::auth::SessionBinding>>,
+    binding: Option<axum::Extension<crate::services::sessions::SessionBinding>>,
     no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
 ) -> impl IntoResponse {
     let client_id = query.client_id.trim();

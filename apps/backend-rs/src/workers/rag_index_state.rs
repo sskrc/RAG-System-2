@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::stores::system_store::SystemStore;
 use crate::stores::task_queue_store::FailedTask;
-use crate::workers::task_queue::TaskOutcomes;
+use crate::services::task_queue::TaskOutcomes;
 
 /// What an index ack records: `skipped` (AI processing was off and nothing
 /// was indexed) records nothing, so the file is found again once it is on

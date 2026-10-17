@@ -221,6 +221,22 @@ impl From<crate::search::photos::SearchError> for AppError {
     }
 }
 
+/// A chat upload not taken: no pool 503, not media 415, too large 413, the
+/// disk at its floor 507.
+impl From<crate::ai_chat::UploadRefusal> for AppError {
+    fn from(refusal: crate::ai_chat::UploadRefusal) -> Self {
+        use crate::ai_chat::UploadRefusal;
+        match refusal {
+            UploadRefusal::Unavailable(why) => Self::new(StatusCode::SERVICE_UNAVAILABLE, why),
+            UploadRefusal::BadRequest(why) => Self::bad_request(why),
+            UploadRefusal::NotMedia(why) => Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, why),
+            UploadRefusal::TooLarge(why) => Self::new(StatusCode::PAYLOAD_TOO_LARGE, why),
+            UploadRefusal::StorageFull(full) => full.into(),
+            UploadRefusal::Internal(why) => Self::internal(why),
+        }
+    }
+}
+
 /// A body not taken: too long 413, the disk's floor or a share's allowance
 /// 507, a sender that stopped half way 400.
 impl From<crate::fsops::staging::ReceiveError> for AppError {

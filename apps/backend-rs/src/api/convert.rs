@@ -159,7 +159,7 @@ pub async fn convert_media(
     ) {
         Ok(job_id) => job_id,
         // The disk is at its floor: 507, as an upload is (SE-59).
-        Err(refused @ crate::workers::ffmpeg_worker::StartRefused::DiskFull) => {
+        Err(refused @ crate::services::conversion_jobs::StartRefused::DiskFull) => {
             return AppError::new(StatusCode::INSUFFICIENT_STORAGE, refused.to_string()).into_response()
         }
         // As many as this user (or the server) may have: not started
@@ -176,7 +176,7 @@ fn load_owned_job(
     state: &ApiState,
     uid: u32,
     job_id: &str,
-) -> Result<crate::workers::ffmpeg_worker::ConversionJob, axum::response::Response> {
+) -> Result<crate::services::conversion_jobs::ConversionJob, axum::response::Response> {
     match state.conversion_manager.get_job(job_id) {
         Some(job) if job.owner_uid == uid || state.is_admin_uid(uid) => Ok(job),
         _ => Err(AppError::not_found("Job not found").into_response()),
@@ -257,7 +257,7 @@ pub async fn download_job_result(
         Err(response) => return response,
     };
 
-    if job.status != crate::workers::ffmpeg_worker::JobStatus::Completed {
+    if job.status != crate::services::conversion_jobs::JobStatus::Completed {
         return AppError::bad_request("Job not completed").into_response();
     }
 

@@ -10,7 +10,7 @@ use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::workers::catch_up::CatchUp;
 use crate::workers::photo_reconcile::{asset_is_current, queue_photo_index};
-use crate::workers::task_queue::TaskQueue;
+use crate::services::task_queue::TaskQueue;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{broadcast, mpsc};

@@ -270,7 +270,7 @@ pub(super) async fn ollama_model_supports_images(
 }
 
 pub(super) async fn ollama_chat_once(
-    state: &ApiState,
+    state: &AppContext,
     cfg: &OllamaConfig,
     messages: Vec<Value>,
     tools: Option<Vec<Value>>,

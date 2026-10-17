@@ -48,7 +48,7 @@ pub enum EnqueueOutcome {
 /// A top-level task the queue parked as `failed`: by its worker's ack, or
 /// on its own (out of attempts at a claim or a worker's restart, a lease
 /// that kept expiring, a payload it cannot read). Every one of them is
-/// reported to the caller, which hands it to [`crate::workers::task_queue::TaskOutcomes`],
+/// reported to the caller, which hands it to [`crate::services::task_queue::TaskOutcomes`],
 /// so what a failure means for the task's kind is recorded whichever way it
 /// failed (AR-47).
 #[derive(Debug, Clone, PartialEq, Eq)]

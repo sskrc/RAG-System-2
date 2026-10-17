@@ -30,7 +30,7 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
 /// (ai-chat-write-file-args-2026-09-27.md).
 const YT_DLP_OUTPUT_PATH_DESCRIPTION: &str = "既存のフォルダの path (その中へ保存) か、ファイル名まで含めた path。省くと選択中のフォルダ。無いフォルダは先に create_directory で作る";
 
-pub(super) fn base_tool_definitions(state: &Arc<ApiState>) -> Vec<ToolDef> {
+pub(super) fn base_tool_definitions(state: &AppContext) -> Vec<ToolDef> {
     let photo_tools_enabled = photo_explorer_enabled(state);
     let media_conversion_tools_enabled = media_conversion_enabled(state);
     let image_upscale_tools_enabled = image_upscale_enabled(state);
@@ -488,7 +488,7 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
 /// `chat_model_id`: the row the conversation runs on, which decides the rows
 /// `task` may delegate to (`delegable_rows`).
 pub(super) async fn build_tool_definitions(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     chat_model_id: Option<&str>,
 ) -> Vec<ToolDef> {
     let mut tools = base_tool_definitions(state);

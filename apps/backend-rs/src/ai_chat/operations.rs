@@ -2,7 +2,7 @@ use super::*;
 use crate::common::env::env_positive_usize;
 
 pub(super) async fn apply_text_edit(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     target: &str,
     content: String,
@@ -52,7 +52,7 @@ pub(super) struct MoveDestination {
 /// Called when the card is prepared and again when it is approved, so the
 /// user never approves a move that fails (ai-chat-create-directory-2026-09-27.md).
 pub(super) async fn resolve_move_destination(
-    state: &ApiState,
+    state: &AppContext,
     uid: u32,
     inode: &Inode,
     args: &Value,
@@ -208,7 +208,7 @@ pub(super) fn write_file_directory_error(path: &str) -> String {
 }
 
 pub(super) async fn plan_create_directory(
-    state: &ApiState,
+    state: &AppContext,
     uid: u32,
     path: &str,
 ) -> Result<DirectoryPlan, String> {
@@ -296,7 +296,7 @@ pub(super) async fn plan_create_directory(
 /// asked again at each level, since what a new folder inherits is not always
 /// a grant to the caller.
 pub(super) async fn execute_create_directory(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
 ) -> Result<Value, String> {
@@ -327,7 +327,7 @@ pub(super) async fn execute_create_directory(
 }
 
 pub(super) async fn execute_move_file(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
 ) -> Result<Value, String> {
@@ -372,7 +372,7 @@ pub(super) async fn execute_move_file(
 }
 
 pub(super) async fn execute_delete_file(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
 ) -> Result<Value, String> {
@@ -412,7 +412,7 @@ pub(super) async fn execute_delete_file(
 /// (the Web `/convert` endpoint asks the same). Checked when the confirmation
 /// card is prepared and again when it is executed.
 pub(super) async fn ensure_conversion_output_writable(
-    state: &ApiState,
+    state: &AppContext,
     uid: u32,
     source: &str,
 ) -> Result<Arc<Inode>, String> {
@@ -456,7 +456,7 @@ pub(super) fn check_conversion_count(count: usize) -> Result<(), String> {
 pub(super) const MEDIA_CONVERSION_DISABLED: &str = "Media conversion is disabled";
 
 pub(super) async fn execute_ffmpeg_operation(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -559,7 +559,7 @@ pub(super) async fn execute_ffmpeg_operation(
 }
 
 pub(super) async fn execute_image_upscale_operation(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -623,7 +623,7 @@ pub(super) async fn execute_image_upscale_operation(
         (inode.parent_id, output_filename.clone(), output_filename)
     };
     let user_default_gid = crate::common::directory_accounts::primary_gid(uid);
-    let params = crate::workers::image_upscale_worker::ImageUpscaleStartJobParams {
+    let params = crate::services::upscale_jobs::ImageUpscaleStartJobParams {
         source: format!("uuid:{source_uuid}"),
         source_uuid: source_uuid.clone(),
         source_label: source_name.clone(),
@@ -674,7 +674,7 @@ pub(super) async fn execute_image_upscale_operation(
 }
 
 async fn resolve_ytdlp_destination(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     parent_path: &str,
     output_path: &str,
@@ -766,7 +766,7 @@ fn ytdlp_max_file_mb() -> usize {
 }
 
 pub(super) async fn execute_yt_dlp_operation(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -1070,7 +1070,7 @@ pub(super) async fn execute_mcp_operation(operation: &Value) -> Result<Value, St
 }
 
 pub(super) async fn execute_edit_operation(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -1196,7 +1196,7 @@ pub(super) async fn execute_edit_operation(
 }
 
 pub(super) async fn execute_pending_operation(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -1229,7 +1229,7 @@ pub(super) async fn execute_pending_operation(
 /// `with_contents`, everything below it): the tree's policy, said as the
 /// tools' error text.
 fn authorize_unlink(
-    state: &ApiState,
+    state: &AppContext,
     parent: &Inode,
     target: &Inode,
     uid: u32,
@@ -1438,7 +1438,7 @@ mod image_upscale_source_tests {
     /// bob's folder and picture, open to everyone or (`bob_closed`) to bob
     /// alone. A picture everyone may read cannot sit in a folder hidden from
     /// them: the folder is seen through what is below it.
-    fn state_with_picture(bob_closed: bool) -> Arc<ApiState> {
+    fn state_with_picture(bob_closed: bool) -> AppContext {
         let state = test_state();
         let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 12000);
         let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 12000);
@@ -1451,7 +1451,7 @@ mod image_upscale_source_tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        state
+        (*state.app).clone()
     }
 
     /// The model names the picture by path; a uuid it sends is not a file
@@ -1503,7 +1503,7 @@ mod create_directory_tests {
 
     /// `/bob` (uid 12000, others may read and enter, 13000 inherits full
     /// rights) holding `clip.mp4` and `notes.txt`.
-    fn state_with_bob() -> Arc<ApiState> {
+    fn state_with_bob() -> AppContext {
         let state = test_state();
         let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, 12000);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
@@ -1519,7 +1519,7 @@ mod create_directory_tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        state
+        (*state.app).clone()
     }
 
     fn call(name: &str, arguments: Value) -> ParsedToolCall {

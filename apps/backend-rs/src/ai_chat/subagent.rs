@@ -211,7 +211,7 @@ pub(super) fn pick_subagent_row(
 }
 
 /// Tools the child may call for `agent`.
-pub(super) async fn subagent_tool_defs(state: &Arc<ApiState>, agent: &str) -> Vec<ToolDef> {
+pub(super) async fn subagent_tool_defs(state: &AppContext, agent: &str) -> Vec<ToolDef> {
     // No parent row: `task` is taken out below anyway.
     let all = build_tool_definitions(state, None).await;
     all.into_iter()
@@ -277,7 +277,7 @@ pub(super) struct SubagentOutcome {
 }
 
 struct SubagentRun<'a> {
-    state: &'a Arc<ApiState>,
+    state: &'a AppContext,
     /// The parent turn, so a sub-agent's chart lands on the same message.
     turn: Option<&'a TurnRecord>,
     uid: u32,
@@ -640,7 +640,7 @@ fn delegation_card(
 /// their events dropped (the turn that asked is over), their reports handed
 /// back as the follow-up. A child's own card stops it, as in a turn.
 pub(super) async fn execute_task_delegate_operation(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -694,7 +694,7 @@ pub(super) async fn execute_task_delegate_operation(
 /// Runs every task in `call`, at most `MAX_PARALLEL_TASKS` at once, and
 /// folds the reports into one tool result for the parent.
 pub(super) async fn run_task_tool(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
@@ -819,7 +819,7 @@ pub(super) async fn run_task_tool(
 /// (`task` streams child events, `todo_write` edits the checklist) and then
 /// everything else through `dispatch_tool`.
 pub(super) async fn dispatch_parent_tool(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,

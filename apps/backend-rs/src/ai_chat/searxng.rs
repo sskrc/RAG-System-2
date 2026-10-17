@@ -51,7 +51,7 @@ pub(super) fn searxng_tool_definition() -> ToolDef {
 }
 
 pub(super) async fn searxng_web_search(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     args: &Value,
     call_id: &str,
     step: usize,
@@ -241,7 +241,7 @@ pub(super) async fn searxng_web_search(
 }
 
 async fn searxng_search_payload(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     query: &str,
     categories: &str,
     language: &str,

@@ -42,7 +42,7 @@ pub(super) fn run_code_reads_inputs(arguments: &Value) -> bool {
 /// the same resolution and the same ACL check as `read_file`, and the
 /// container gets a copy rather than a path.
 async fn collect_inputs(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     targets: &[String],
     limits: &SandboxLimits,
@@ -179,7 +179,7 @@ fn model_report(run: &SandboxRun, input_notes: &[String], figures_shown: bool) -
 /// save path (below) somewhere to copy from without holding megabytes in
 /// the pending-operation store.
 async fn store_outputs(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     turn: Option<&TurnRecord>,
     run: &SandboxRun,
 ) -> Vec<Value> {
@@ -230,7 +230,7 @@ async fn store_outputs(
 /// `execute_code_sandbox_save` once the user (or their standing permission)
 /// says yes -- the same road every other file-changing tool takes.
 async fn build_save_operation(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
     selected_parent_path: &str,
@@ -300,7 +300,7 @@ async fn build_save_operation(
 /// `get_attachment` only returns a row whose conversation belongs to this
 /// uid, so an operation replayed with someone else's ids finds nothing.
 pub(super) async fn execute_code_sandbox_save(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -395,7 +395,7 @@ async fn figure_copies_for_model(outputs: &[crate::common::code_sandbox::Sandbox
 }
 
 pub(super) async fn run_code_impl(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,

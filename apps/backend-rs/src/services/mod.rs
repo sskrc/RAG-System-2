@@ -6,7 +6,11 @@
 pub mod access;
 pub mod clip;
 pub mod context;
+pub mod conversion_jobs;
 pub mod media_metadata;
 pub mod photo_derivatives;
 pub mod photo_search_jobs;
 pub mod photo_visibility;
+pub mod sessions;
+pub mod task_queue;
+pub mod upscale_jobs;

@@ -447,7 +447,7 @@ pub async fn update_config(
     // The streams and sockets opened without a sign-in look at once, so
     // turning authentication on does not wait for their periodic look
     // (security-review-fixes-2026-10-12.md SE-30).
-    crate::api::auth::announce_sessions_ended();
+    crate::services::sessions::announce_sessions_ended();
 
     // The FUSE layer reads the shared handle, so the new level applies
     // immediately without a remount.
@@ -481,7 +481,7 @@ pub async fn update_config(
     }
 
     // Re-run startup benchmarks so dashboard metrics reflect the new config.
-    crate::ai_chat::spawn_startup_benchmarks(state.clone());
+    crate::ai_chat::spawn_startup_benchmarks((*state.app).clone(), state.startup_benchmarks.clone());
 
     // Log Audit
     let _ = state.system.log_audit(

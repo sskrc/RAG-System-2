@@ -1,11 +1,11 @@
 use super::{ensure_ollama_model_available, ollama_url};
-use crate::api::ApiState;
 use crate::common::backend_runtime;
+use crate::services::context::AppContext;
 use crate::common::config::Config;
 use crate::common::embedding_native;
 use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
-use crate::workers::image_upscale_worker::benchmark_image_upscale;
+use crate::services::upscale_jobs::benchmark_image_upscale;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -182,20 +182,36 @@ struct BenchmarkResult {
     binary: Option<String>,
 }
 
-fn benchmark_run_is_current(state: &Arc<ApiState>, run_id: u64) -> bool {
-    state.startup_benchmarks_generation.load(Ordering::SeqCst) == run_id
+/// The last measurements of the AI services, and which run of them is the
+/// current one: a settings change starts another, and the older stops
+/// publishing.
+#[derive(Default)]
+pub struct StartupBenchmarks {
+    snapshot: std::sync::RwLock<StartupBenchmarksSnapshot>,
+    generation: std::sync::atomic::AtomicU64,
+}
+
+impl StartupBenchmarks {
+    /// The last published measurements.
+    pub fn snapshot(&self) -> Option<StartupBenchmarksSnapshot> {
+        self.snapshot.read().ok().map(|snapshot| snapshot.clone())
+    }
+}
+
+fn benchmark_run_is_current(benchmarks: &StartupBenchmarks, run_id: u64) -> bool {
+    benchmarks.generation.load(Ordering::SeqCst) == run_id
 }
 
 fn publish_benchmark_snapshot(
-    state: &Arc<ApiState>,
+    benchmarks: &StartupBenchmarks,
     run_id: u64,
     snapshot: &StartupBenchmarksSnapshot,
 ) -> bool {
-    if !benchmark_run_is_current(state, run_id) {
+    if !benchmark_run_is_current(benchmarks, run_id) {
         return false;
     }
 
-    if let Ok(mut cache) = state.startup_benchmarks.write() {
+    if let Ok(mut cache) = benchmarks.snapshot.write() {
         *cache = snapshot.clone();
     }
     true
@@ -302,7 +318,7 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
 /// it (the settings DB over the environment). OCR and face read the
 /// environment alone, so a row changed in the settings screen was not the
 /// one benchmarked (PA-135).
-fn ai_worker_url(state: &ApiState, service: &str) -> String {
+fn ai_worker_url(state: &AppContext, service: &str) -> String {
     let app = state.config_store.app_config();
     crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints))
         .into_iter()
@@ -312,7 +328,7 @@ fn ai_worker_url(state: &ApiState, service: &str) -> String {
         .unwrap_or_default()
 }
 
-fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmarkConfig {
+fn resolve_ocr_config(state: &AppContext, config: Option<&Config>) -> OcrBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -340,7 +356,7 @@ fn resolve_ocr_config(state: &ApiState, config: Option<&Config>) -> OcrBenchmark
     }
 }
 
-fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchmarkConfig {
+fn resolve_face_config(state: &AppContext, config: Option<&Config>) -> FaceBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -368,7 +384,7 @@ fn resolve_face_config(state: &ApiState, config: Option<&Config>) -> FaceBenchma
     }
 }
 
-fn resolve_photo_embedding_config(state: &ApiState) -> PhotoEmbeddingBenchmarkConfig {
+fn resolve_photo_embedding_config(state: &AppContext) -> PhotoEmbeddingBenchmarkConfig {
     let internal_token_ok = state
         .ai_internal_token
         .as_deref()
@@ -975,7 +991,7 @@ async fn run_embedding_benchmark(
 }
 
 async fn run_ocr_benchmark(
-    state: &ApiState,
+    state: &AppContext,
     config: &OcrBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
@@ -1052,7 +1068,7 @@ async fn run_ocr_benchmark(
 }
 
 async fn fetch_ai_worker_face_device(
-    state: &ApiState,
+    state: &AppContext,
     base_url: &str,
     token: &str,
 ) -> Option<String> {
@@ -1080,7 +1096,7 @@ async fn fetch_ai_worker_face_device(
 }
 
 async fn run_face_benchmark(
-    state: &ApiState,
+    state: &AppContext,
     config: &FaceBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
@@ -1162,7 +1178,7 @@ async fn run_face_benchmark(
 /// a width that differs from the `photo_clip_v1` collection means every
 /// publish will fail, which is worth saying at start rather than per photo.
 async fn run_photo_embedding_benchmark(
-    state: &ApiState,
+    state: &AppContext,
     config: &PhotoEmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
@@ -1281,7 +1297,7 @@ fn parse_worker_image_embedding(status: &Value) -> WorkerImageEmbedding {
 }
 
 async fn fetch_ai_worker_image_embedding(
-    state: &ApiState,
+    state: &AppContext,
     base_url: &str,
     token: &str,
 ) -> WorkerImageEmbedding {
@@ -1768,7 +1784,7 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
     });
 }
 
-fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> ResolvedBenchmarks {
+fn build_resolved_benchmarks(state: &AppContext, config: Option<&Config>) -> ResolvedBenchmarks {
     let app = state.config_store.app_config();
     let llms = resolve_llm_configs(&app);
     let placeholder_detail = llm_placeholder_detail(&app);
@@ -1845,7 +1861,7 @@ fn unix_now() -> u64 {
 }
 
 /// The persisted result for exactly these inputs, if it is still fresh.
-fn load_persisted_benchmarks(state: &ApiState, signature: &str) -> Option<StartupBenchmarksSnapshot> {
+fn load_persisted_benchmarks(state: &AppContext, signature: &str) -> Option<StartupBenchmarksSnapshot> {
     let raw = state.system.get_system_param(PERSISTED_SNAPSHOT_KEY)
         .ok()
         .flatten()?;
@@ -1866,7 +1882,7 @@ fn has_failed_item(snapshot: &StartupBenchmarksSnapshot) -> bool {
     snapshot.items.iter().any(|item| item.enabled && item.status == "error")
 }
 
-fn persist_benchmarks(state: &ApiState, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
+fn persist_benchmarks(state: &AppContext, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
     let persisted = PersistedBenchmarks {
         signature: signature.to_string(),
         saved_at: unix_now(),
@@ -1889,13 +1905,10 @@ fn persist_benchmarks(state: &ApiState, signature: &str, snapshot: &StartupBench
 /// every backend start and every settings save. Now the result is persisted
 /// with a signature of its inputs and reused while they are unchanged
 /// (efficiency-fixes-2026-09-19.md 段 3).
-pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
+pub(crate) fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchmarks>) {
     let config = state.config_store.load().ok().flatten();
     let resolved = build_resolved_benchmarks(&state, config.as_ref());
-    let run_id = state
-        .startup_benchmarks_generation
-        .fetch_add(1, Ordering::SeqCst)
-        + 1;
+    let run_id = benchmarks.generation.fetch_add(1, Ordering::SeqCst) + 1;
     let mode = startup_benchmarks_mode();
     // The workers' URLs too: a moved OCR / face / CLIP endpoint is measured
     // again (PA-135).
@@ -1910,13 +1923,13 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
     if mode == StartupBenchmarksMode::Off {
         let mut snapshot = resolved.snapshot.clone();
         snapshot.status = "skipped".to_string();
-        let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+        let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         tracing::info!("startup benchmarks disabled (RAG_STARTUP_BENCHMARKS=off)");
         return;
     }
     if mode == StartupBenchmarksMode::Auto {
         if let Some(persisted) = load_persisted_benchmarks(&state, &signature) {
-            let _ = publish_benchmark_snapshot(&state, run_id, &persisted);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &persisted);
             tracing::info!(
                 items = persisted.items.len(),
                 "startup benchmarks: reusing persisted results (models and endpoints unchanged)"
@@ -1924,7 +1937,7 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
             return;
         }
     }
-    let _ = publish_benchmark_snapshot(&state, run_id, &resolved.snapshot);
+    let _ = publish_benchmark_snapshot(&benchmarks, run_id, &resolved.snapshot);
 
     tokio::spawn(async move {
         let mut snapshot = resolved.snapshot.clone();
@@ -1936,11 +1949,11 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
             if !llm.enabled {
                 continue;
             }
-            if !benchmark_run_is_current(&state, run_id) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
                 return;
             }
             set_item_running(&mut snapshot, &llm.key);
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
             match run_ollama_benchmark(&state.ai_client, llm).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, &llm.key, result);
@@ -1950,15 +1963,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                 }
             }
             unload_ollama_model(&state.ai_client, &llm.base_url, &llm.model).await;
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
         if resolved.embedding.enabled {
-            if !benchmark_run_is_current(&state, run_id) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
                 return;
             }
             set_item_running(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY);
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
             match run_embedding_benchmark(&state.ai_client, &resolved.embedding).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY, result);
@@ -1967,15 +1980,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                     set_item_error(&mut snapshot, RAG_EMBEDDING_BENCHMARK_KEY, error);
                 }
             }
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
         if resolved.ocr.enabled {
-            if !benchmark_run_is_current(&state, run_id) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
                 return;
             }
             set_item_running(&mut snapshot, "yomitoku");
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
             match run_ocr_benchmark(&state, &resolved.ocr).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "yomitoku", result);
@@ -1984,15 +1997,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                     set_item_error(&mut snapshot, "yomitoku", error);
                 }
             }
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
         if resolved.face.enabled {
-            if !benchmark_run_is_current(&state, run_id) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
                 return;
             }
             set_item_running(&mut snapshot, "face_detection");
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
             match run_face_benchmark(&state, &resolved.face).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "face_detection", result);
@@ -2001,15 +2014,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                     set_item_error(&mut snapshot, "face_detection", error);
                 }
             }
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
         if resolved.photo_embedding.enabled {
-            if !benchmark_run_is_current(&state, run_id) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
                 return;
             }
             set_item_running(&mut snapshot, PHOTO_EMBEDDING_BENCHMARK_KEY);
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
             match run_photo_embedding_benchmark(&state, &resolved.photo_embedding).await {
                 Ok(result) => {
                     let measured = result.detail.clone();
@@ -2026,15 +2039,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                     set_item_error(&mut snapshot, PHOTO_EMBEDDING_BENCHMARK_KEY, error);
                 }
             }
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
         if resolved.image_upscale.enabled {
-            if !benchmark_run_is_current(&state, run_id) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
                 return;
             }
             set_item_running(&mut snapshot, "image_upscale");
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
             match run_image_upscale_benchmark(&resolved.image_upscale).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "image_upscale", result);
@@ -2043,15 +2056,15 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                     set_item_error(&mut snapshot, "image_upscale", error);
                 }
             }
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
         if resolved.whisper.enabled {
-            if !benchmark_run_is_current(&state, run_id) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
                 return;
             }
             set_item_running(&mut snapshot, "whisper");
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
             match run_whisper_benchmark(&resolved.whisper).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "whisper", result);
@@ -2060,14 +2073,14 @@ pub(crate) fn spawn_startup_benchmarks(state: Arc<ApiState>) {
                     set_item_error(&mut snapshot, "whisper", error);
                 }
             }
-            let _ = publish_benchmark_snapshot(&state, run_id, &snapshot);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
-        if !benchmark_run_is_current(&state, run_id) {
+        if !benchmark_run_is_current(&benchmarks, run_id) {
             return;
         }
         snapshot.status = "complete".to_string();
-        if publish_benchmark_snapshot(&state, run_id, &snapshot) && !has_failed_item(&snapshot) {
+        if publish_benchmark_snapshot(&benchmarks, run_id, &snapshot) && !has_failed_item(&snapshot) {
             persist_benchmarks(&state, &signature, &snapshot);
         }
     });
@@ -2128,10 +2141,10 @@ mod se60_tests {
     use super::*;
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES};
 
-    fn state_with_token() -> Arc<ApiState> {
+    fn state_with_token() -> AppContext {
         let mut state = crate::api::test_support::test_state();
-        Arc::get_mut(&mut state).unwrap().ai_internal_token = Some("token".to_string());
-        state
+        crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("token".to_string());
+        (*state.app).clone()
     }
 
     fn sample_file(name: &str) -> PathBuf {

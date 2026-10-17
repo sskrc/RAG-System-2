@@ -10,7 +10,7 @@ use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::stores::task_kind::{PhotoIndexPayload, Stage, TaskKind};
 use crate::stores::task_kind::Task;
-use crate::workers::task_queue::TaskQueue;
+use crate::services::task_queue::TaskQueue;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use reqwest::Client;
@@ -421,7 +421,7 @@ fn internal_api_token() -> Option<String> {
 
 fn index_block_reason(
     config: &Config,
-    conversion_manager: &crate::workers::ffmpeg_worker::ConversionManager,
+    conversion_manager: &crate::services::conversion_jobs::ConversionManager,
     last_busy_end: &mut Option<std::time::Instant>,
 ) -> Option<String> {
     if !config.ai_index_require_idle.unwrap_or(true) {
@@ -2087,7 +2087,7 @@ pub async fn start_photo_index_worker(
     photo_store: Arc<PhotoStore>,
     storage: Storage,
     files: Arc<FileOps>,
-    conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
+    conversion_manager: Arc<crate::services::conversion_jobs::ConversionManager>,
     event_tx: broadcast::Sender<FsEvent>,
     similarity_tx: mpsc::Sender<PhotoSimilarityJob>,
 ) {
@@ -3059,7 +3059,7 @@ mod photo_service_loss_tests {
         let service = FakeService::start(Duration::from_millis(700)).await;
         let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
-        let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
+        let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
 
         let names = ["p1", "p2", "p3", "p4"];
         for name in names {
@@ -3122,7 +3122,7 @@ mod photo_service_loss_tests {
         *service.down_until.lock().unwrap() = Instant::now() + Duration::from_secs(3600);
         let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
-        let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
+        let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for name in ["p1", "p2"] {
             store
                 .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}) })
@@ -3159,7 +3159,7 @@ mod photo_service_loss_tests {
         let service = FakeService::start(Duration::from_millis(700)).await;
         let client = PhotoIndexAiClient::new(service.url.clone(), None).unwrap();
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
-        let queue = TaskQueue::new(store.clone(), Arc::new(crate::workers::task_queue::NoOutcomes));
+        let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {
             store
                 .enqueue(&Task { id: name.to_string(), kind: TaskKind::PhotoIndex, payload: serde_json::json!({}) })

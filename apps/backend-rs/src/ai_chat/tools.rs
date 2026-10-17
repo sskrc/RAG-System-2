@@ -71,7 +71,7 @@ pub(super) struct ImageUpscaleOutputDestination {
 }
 
 pub(super) async fn resolve_image_upscale_output_destination(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     default_parent_path: &str,
     source_name: &str,
@@ -152,7 +152,7 @@ pub(super) async fn resolve_image_upscale_output_destination(
 /// like every other file argument (doc-code-mismatches-2026-10-06.md).
 /// Returns the inode, its blob uuid and its full path.
 pub(super) async fn resolve_image_upscale_source(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -171,7 +171,7 @@ pub(super) async fn resolve_image_upscale_source(
 /// walked again from the root, so every folder above it is checked the way
 /// a path argument is.
 pub(super) async fn resolve_pinned_image_upscale_source(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -194,7 +194,7 @@ pub(super) async fn resolve_pinned_image_upscale_source(
 }
 
 fn image_upscale_source_parts(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     inode: Arc<Inode>,
     requested: &str,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -223,7 +223,7 @@ fn edit_error_outcome(
 }
 
 pub(super) async fn dispatch_tool(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
@@ -1396,7 +1396,7 @@ struct ResolvedPhotoPeople {
 /// people list: other users' named people (and their faces and cluster keys)
 /// used to come back in the result and its raw meta (PA-18).
 fn resolve_photo_people(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     requested: &[String],
     match_all: bool,
@@ -1513,7 +1513,7 @@ fn empty_photo_search_result(
 /// `queries` with `any` is a union ordered by fused rank; with `all` it is an
 /// intersection. A single term — the common case — is one call.
 async fn unified_photo_records(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     filters: &PhotoMediaFilters,
     resolved: &ResolvedPhotoPeople,
@@ -1605,7 +1605,7 @@ async fn unified_photo_records(
 }
 
 pub(super) async fn photo_search_impl(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
     call_id: &str,
@@ -2371,7 +2371,7 @@ mod yt_dlp_card_tests {
     #[tokio::test]
     async fn the_admin_can_take_the_tools_out() {
         let state = crate::api::test_support::test_state();
-        let names = |state: &Arc<ApiState>| {
+        let names = |state: &AppContext| {
             base_tool_definitions(state)
                 .into_iter()
                 .map(|tool| tool.name)

@@ -4,7 +4,7 @@ use crate::storage::tree::TreeStore;
 use crate::workers::catch_up::CatchUp;
 use crate::stores::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
 use crate::stores::task_kind::Task;
-use crate::workers::task_queue::TaskQueue;
+use crate::services::task_queue::TaskQueue;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 

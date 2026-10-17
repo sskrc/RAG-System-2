@@ -12,7 +12,7 @@ use axum::{
 use axum_extra::extract::cookie::{Key, PrivateCookieJar};
 use base64::Engine;
 use rand::RngCore;
-use std::sync::{atomic::AtomicU64, Arc, RwLock};
+use std::sync::Arc;
 use tokio::net::TcpListener;
 
 pub mod ai;
@@ -51,22 +51,15 @@ pub mod wopi;
 /// and what only the HTTP layer and the jobs it starts hold.
 pub struct ApiState {
     pub app: Arc<crate::services::context::AppContext>,
-    pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
     pub db_type: String,
-    pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
-    pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
     pub editor_collab: Arc<editor_collab::CollabManager>,
     pub cookie_key: Key,
     pub internal_token: Option<String>,
-    /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`). Accepted on
-    /// [`util::AI_TOKEN_ALLOWED_PATHS`] only, and never selects a uid.
-    /// The matcher refuses it when it equals `internal_token`: a node given
-    /// that value would hold the full token.
-    pub ai_internal_token: Option<String>,
     pub wopi_token_secret: String,
     pub branding_assets: Arc<branding::BrandingAssets>,
-    pub startup_benchmarks: Arc<RwLock<crate::ai_chat::StartupBenchmarksSnapshot>>,
-    pub startup_benchmarks_generation: Arc<AtomicU64>,
+    /// The chat's measurements of the AI services at start and after a
+    /// settings change.
+    pub startup_benchmarks: Arc<crate::ai_chat::StartupBenchmarks>,
 }
 
 impl std::ops::Deref for ApiState {
@@ -146,13 +139,13 @@ pub struct ServerDeps {
     pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
     pub session_store: Arc<crate::stores::session_store::SessionStore>,
     pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
-    pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
+    pub task_queue: Arc<crate::services::task_queue::TaskQueue>,
     pub admins: Arc<crate::common::admin::AdminResolver>,
     pub files: Arc<crate::fsops::FileOps>,
     pub db_type: String,
     pub mount_point: String,
-    pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
-    pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
+    pub conversion_manager: Arc<crate::services::conversion_jobs::ConversionManager>,
+    pub image_upscale_manager: Arc<crate::services::upscale_jobs::ImageUpscaleManager>,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
     pub photo_search_index_tx:
@@ -245,25 +238,22 @@ pub async fn start_api_server(
         event_tx,
         audit_level,
         photo_search_index_tx: photo_search_index_tx.clone(),
+        task_queue,
+        conversion_manager,
+        image_upscale_manager,
+        ai_internal_token,
     });
     let state = Arc::new(ApiState {
         app,
-        task_queue,
         db_type,
-        conversion_manager,
-        image_upscale_manager,
         editor_collab: editor_collab.clone(),
         cookie_key,
         internal_token,
-        ai_internal_token,
         wopi_token_secret,
         branding_assets,
-        startup_benchmarks: Arc::new(RwLock::new(
-            crate::ai_chat::StartupBenchmarksSnapshot::default(),
-        )),
-        startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
+        startup_benchmarks: Arc::new(crate::ai_chat::StartupBenchmarks::default()),
     });
-    crate::ai_chat::spawn_startup_benchmarks(state.clone());
+    crate::ai_chat::spawn_startup_benchmarks((*state.app).clone(), state.startup_benchmarks.clone());
     // Users the directory no longer has are logged out (SC-33).
     tokio::spawn(auth::sweep_departed_sessions(state.clone()));
     // An http deployment's session cookie cannot be kept safe; say so (SR-10).
@@ -329,7 +319,7 @@ pub async fn start_api_server(
 
     // Abandoned chunked-upload sessions would otherwise accumulate forever.
     tokio::spawn(upload::run_upload_temp_cleanup());
-    tokio::spawn(crate::ai_chat::run_staged_upload_sweeper(state.clone()));
+    tokio::spawn(crate::ai_chat::run_staged_upload_sweeper((*state.app).clone()));
     // Scratch of the chat's own operations (yt-dlp, write_file) that a
     // previous run was stopped in the middle of.
     crate::common::scratch::clear_work_dir(crate::ai_chat::CHAT_WORK_KIND);
@@ -1739,7 +1729,7 @@ pub async fn user_middleware(
     let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
     if let Some(cookie) = jar.get(auth::COOKIE_SESSION.name()) {
         // The cookie names a session row; a logout deleted it (SR-48).
-        if let Some((session, mut binding)) = auth::resolve_session_binding(&state, cookie.value()) {
+        if let Some((session, mut binding)) = crate::services::sessions::resolve_session_binding(&state, cookie.value()) {
             // Mirror the session's admin claim into the process-wide set. This
             // does NOT consult the IdP: a role revoked there is only noticed
             // when the session is re-issued, which is why admin sessions have
@@ -1749,7 +1739,7 @@ pub async fn user_middleware(
             state.set_oidc_admin_uid(
                 session.uid,
                 session.oidc_admin,
-                auth::admin_grant_until(session.issued_at),
+                crate::services::sessions::admin_grant_until(session.issued_at),
             );
             if let Some(refused) = refuse_cross_site_change(&req) {
                 return Err(refused);
@@ -1979,7 +1969,7 @@ mod auth_middleware_tests {
     fn session_cookie_for(state: &Arc<ApiState>, uid: u32, admin: bool) -> String {
         let jar = PrivateCookieJar::new(state.cookie_key.clone()).add(Cookie::new(
             auth::COOKIE_SESSION.name(),
-            auth::issue_session(state, uid, admin, None).unwrap(),
+            crate::services::sessions::issue_session(state, uid, admin, None).unwrap(),
         ));
         let response = jar.into_response();
         response.headers()[header::SET_COOKIE]
@@ -2165,7 +2155,7 @@ mod auth_middleware_tests {
                 ..Default::default()
             })
             .unwrap();
-        let value = auth::issue_session(&state, 20_000, false, None).unwrap();
+        let value = crate::services::sessions::issue_session(&state, 20_000, false, None).unwrap();
         let secure = auth::cookie_secure();
         let in_use = auth::COOKIE_SESSION.name();
         assert_eq!(in_use.starts_with("__Host-"), secure);
@@ -2403,7 +2393,7 @@ mod auth_middleware_tests {
 
         // What the settings do: publish the verdict, tell the connections.
         crate::common::no_auth::set_auth_disabled(false);
-        auth::announce_sessions_ended();
+        crate::services::sessions::announce_sessions_ended();
         let mut closed = false;
         while let Some((opcode, _)) = next_ws_frame(&mut stream, &mut pending, std::time::Duration::from_secs(10)).await {
             if opcode == 8 {
@@ -2840,7 +2830,7 @@ mod auth_middleware_tests {
         assert!(settings[verdict..].contains("announce_sessions_ended()"));
         state.config_store.save(&config(true)).unwrap();
         crate::common::no_auth::set_auth_disabled(false);
-        auth::announce_sessions_ended();
+        crate::services::sessions::announce_sessions_ended();
         let plain = open("/api/fs/user/info").await;
         assert_eq!(plain.status(), StatusCode::UNAUTHORIZED, "authentication is on");
         for (uri, reader) in readers {

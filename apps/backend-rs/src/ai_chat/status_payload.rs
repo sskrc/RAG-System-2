@@ -78,7 +78,7 @@ async fn probe_openai(cfg: &OpenAiConfig) -> Value {
     }
 }
 
-async fn probe_ollama(state: &ApiState, base_url: &str) -> Value {
+async fn probe_ollama(state: &AppContext, base_url: &str) -> Value {
     let base_url = base_url.trim().trim_end_matches('/').to_string();
     if base_url.is_empty() {
         return json!({
@@ -143,7 +143,7 @@ async fn probe_ollama(state: &ApiState, base_url: &str) -> Value {
     }
 }
 
-async fn probe_ai_worker(state: &ApiState, base_url: &str) -> Value {
+async fn probe_ai_worker(state: &AppContext, base_url: &str) -> Value {
     let base_url = base_url.trim().trim_end_matches('/').to_string();
     if base_url.is_empty() {
         return json!({
@@ -287,7 +287,7 @@ async fn probe_ai_worker(state: &ApiState, base_url: &str) -> Value {
     }
 }
 
-async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
+async fn probe_qdrant(state: &AppContext, base_url: &str) -> Value {
     let base_url = base_url.trim().trim_end_matches('/').to_string();
     if base_url.is_empty() {
         return json!({
@@ -347,7 +347,7 @@ async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
 /// connection string with its credentials) are the dashboard's, which is
 /// admin only (security-review-2026-10-06.md SR-51). Nothing is probed for
 /// it either.
-async fn user_status_payload(state: &Arc<ApiState>) -> Value {
+async fn user_status_payload(state: &AppContext) -> Value {
     use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints};
     let app = state.config_store.app_config();
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
@@ -384,7 +384,7 @@ async fn user_status_payload(state: &Arc<ApiState>) -> Value {
 /// `admin`: whether the caller may see the MCP servers' definitions
 /// (security-review-2026-10-06.md SR-24) and the services' addresses and
 /// probe results (SR-51).
-pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value {
+pub(crate) async fn status_payload(state: &AppContext, benchmarks: &super::StartupBenchmarks, admin: bool) -> Value {
     use crate::common::config::{caption_models, default_chat_model, llm_models, resolve_ai_endpoints};
     if !admin {
         return user_status_payload(state).await;
@@ -532,11 +532,9 @@ pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value 
         object.insert("id".to_string(), Value::String(id));
         object.insert("label".to_string(), Value::String(label));
     }
-    let benchmarks = state
-        .startup_benchmarks
-        .read()
-        .ok()
-        .map(|snapshot| json!(snapshot.clone()))
+    let benchmarks = benchmarks
+        .snapshot()
+        .map(|snapshot| json!(snapshot))
         .unwrap_or_else(|| {
             json!({
                 "status": "pending",
@@ -649,7 +647,7 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let mut payload = status_payload(&state, false).await;
+        let mut payload = status_payload(&state, &state.startup_benchmarks, false).await;
         // The MCP part is shared process state, and its own rules (SR-24)
         // already take the URLs out of its errors.
         assert!(payload.as_object_mut().unwrap().remove("mcp").is_some());
@@ -678,7 +676,7 @@ mod se60_tests {
     #[tokio::test]
     async fn an_endless_status_reply_is_cut_at_the_limit() {
         let mut state = crate::api::test_support::test_state();
-        Arc::get_mut(&mut state).unwrap().ai_internal_token = Some("token".to_string());
+        crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("token".to_string());
 
         let server = endless_server::serve().await;
         let payload = endless_server::within(probe_ollama(&state, &server.url)).await;

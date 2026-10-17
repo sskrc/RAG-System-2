@@ -1,13 +1,8 @@
 use crate::services::access::{check_visible, check_writable};
-use crate::api::ApiState;
+use crate::services::context::AppContext;
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::ROOT_INODE;
-use axum::extract::State;
-use axum::response::{
-    sse::{Event, Sse},
-    IntoResponse,
-};
-use axum::{extract::Json, http::HeaderMap, http::StatusCode};
+use axum::response::sse::{Event, Sse};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use futures::{Stream, StreamExt};
@@ -519,26 +514,26 @@ use ollama::*;
 use openai::*;
 use operations::*;
 use persistence::*;
-pub(crate) use persistence::stop_turns_of;
+pub(crate) use persistence::{stop_turn, stop_turns_of};
+pub(crate) use status_info::status_payload;
 use prompt::*;
 use run_code::*;
 use provider::*;
 use rag_search::*;
 pub use config::{chat_empty_session_ttl_secs, chat_max_sessions_per_user};
-pub use live_turns::follow_turn;
-pub use runtime::{chat, chat_activity, execute_operation, status, stop};
+pub(crate) use live_turns::{follow_turn, FollowRefusal};
+pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusal, TurnBinding, TurnRefusal};
 use safety::*;
 use schema::*;
 use searxng::*;
-pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarksSnapshot};
-use status_info::*;
+pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarks};
 use subagent::*;
 use text_diff::*;
 use todo_tool::*;
 use tools::*;
 use trace::*;
 use uploads::*;
-pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status};
+pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
 use util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 

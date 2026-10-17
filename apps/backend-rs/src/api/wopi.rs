@@ -163,7 +163,7 @@ fn issue_token(
     state: &ApiState,
     subject: String,
     identifier: String,
-    session: Option<&crate::api::auth::SessionBinding>,
+    session: Option<&crate::services::sessions::SessionBinding>,
 ) -> Result<WopiTokenResponse, String> {
     let expires_at = unix_timestamp_secs() + wopi_token_ttl_secs();
     let claims = WopiClaims {
@@ -220,7 +220,7 @@ fn validate_wopi_token(
         AppError::new(StatusCode::UNAUTHORIZED, "Invalid WOPI token subject".to_string())
     })?;
     if let Some(id_hash) = claims.sid {
-        let session = crate::api::auth::SessionBinding { id_hash, uid, was_admin: false };
+        let session = crate::services::sessions::SessionBinding { id_hash, uid, was_admin: false };
         if !session.still_holds(state) {
             return Err(AppError::new(StatusCode::UNAUTHORIZED, "The session this token was issued in has ended".to_string()));
         }
@@ -232,7 +232,7 @@ pub async fn issue_wopi_token(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
-    session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
+    session: Option<axum::Extension<crate::services::sessions::SessionBinding>>,
 ) -> impl IntoResponse {
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
@@ -614,8 +614,8 @@ mod tests {
             .save_inode(Arc::new(make_inode(2, ROOT_INODE, "mine.docx", FileKind::File, 1000)))
             .unwrap();
         state.metadata.link_child(ROOT_INODE, "mine.docx", 2).unwrap();
-        let value = crate::api::auth::issue_session(&state, 1000, false, None).unwrap();
-        let (_, binding) = crate::api::auth::resolve_session_binding(&state, &value).unwrap();
+        let value = crate::services::sessions::issue_session(&state, 1000, false, None).unwrap();
+        let (_, binding) = crate::services::sessions::resolve_session_binding(&state, &value).unwrap();
 
         // Through the route, the token carries the session.
         let issued = issue_wopi_token(
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(claims.sid.as_deref(), Some(binding.id_hash.as_str()));
 
         assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2"), Ok(1000));
-        crate::api::auth::end_session(&state, &value);
+        crate::services::sessions::end_session(&state, &value);
         assert_eq!(validate_wopi_token(&state, Some(&token), "uuid-2").unwrap_err().status(), StatusCode::UNAUTHORIZED);
 
         let unbound = issue_token(&state, "1000".to_string(), "uuid-2".to_string(), None).unwrap().access_token;

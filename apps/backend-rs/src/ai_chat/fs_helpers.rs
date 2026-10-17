@@ -61,7 +61,7 @@ pub(super) fn directory_read_error(path: &str) -> String {
     format!("{path} はフォルダです。中身は list_files で一覧できます。読むファイルの path を target に指定してください。")
 }
 
-pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Result<String, String> {
+pub(super) fn read_edit_text_for_inode(state: &AppContext, inode: &Inode) -> Result<String, String> {
     if inode.kind == FileKind::Directory {
         return Err(
             "フォルダはテキスト編集できません。編集するファイルの path を target に指定してください。"
@@ -95,7 +95,7 @@ pub(super) fn read_edit_text_for_inode(state: &ApiState, inode: &Inode) -> Resul
 
 /// read 系ツールが対象を読んだことを編集ガード用に記録する。
 /// 編集可能なサイズの UTF-8 テキストだけが対象(それ以外は編集も拒否される)。
-pub(super) fn record_text_read_for_edit(state: &ApiState, uid: u32, inode: &Inode, path: &str) {
+pub(super) fn record_text_read_for_edit(state: &AppContext, uid: u32, inode: &Inode, path: &str) {
     if inode.kind == FileKind::Directory || inode.size > edit_tool_max_file_bytes() {
         return;
     }
@@ -1009,7 +1009,7 @@ pub(super) fn set_pending_create_plan(pending: &mut Value, create_plan: Value) {
 }
 
 pub(super) async fn resolve_inode_by_path(
-    state: &ApiState,
+    state: &AppContext,
     path: &str,
     uid: u32,
 ) -> Result<Arc<Inode>, String> {
@@ -1061,7 +1061,7 @@ pub(super) fn name_taken_error(path: &str) -> String {
 /// then truncating, cost a 5,000-entry directory 5,000 lookups for 200
 /// lines of output (efficiency-fixes-2026-09-19.md 段 6).
 pub(super) async fn list_children_as_values(
-    state: &ApiState,
+    state: &AppContext,
     dir: &Inode,
     uid: u32,
     limit: usize,
@@ -1123,7 +1123,7 @@ fn inode_to_file_value(inode: &Inode, path: String) -> Value {
 }
 
 pub(super) async fn read_file_content(
-    state: &ApiState,
+    state: &AppContext,
     inode: &Inode,
     max_chars: usize,
 ) -> Result<String, String> {
@@ -1153,7 +1153,7 @@ pub(super) async fn read_file_content(
 
 /// The path a tool result names a file by, or its bare name when the tree
 /// walk fails.
-fn display_path_of(state: &ApiState, inode: &Inode) -> String {
+fn display_path_of(state: &AppContext, inode: &Inode) -> String {
     state.metadata.full_path(inode.id).unwrap_or_else(|_| inode.name.clone())
 }
 
@@ -1174,7 +1174,7 @@ pub(super) fn direct_image_max_bytes() -> usize {
 }
 
 pub(super) async fn analyze_original_file(
-    state: &ApiState,
+    state: &AppContext,
     inode: &Inode,
     query: &str,
     max_chars: usize,
@@ -1236,7 +1236,7 @@ pub(super) async fn analyze_original_file(
 }
 
 pub(super) async fn search_files_impl(
-    state: &ApiState,
+    state: &AppContext,
     uid: u32,
     query: &str,
     max_results: usize,

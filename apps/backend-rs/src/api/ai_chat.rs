@@ -1,23 +1,144 @@
-//! The chat's HTTP surface: the turn itself (re-exported from `ai_chat`) and
-//! the conversations it is written into.
+//! The chat's HTTP surface: the turn (run by `ai_chat`), the operations it
+//! asks approval for, its media uploads, and the conversations it is written
+//! into.
 //!
 //! Every handler here takes its uid from [`AuthUid`] and passes it to the
 //! store, which scopes each statement with `owner_uid = ?`. A session id in
 //! the path is never trusted on its own, and the request body never names a
 //! user.
 
-pub use crate::ai_chat::{chat, chat_activity, execute_operation, follow_turn, status, stop};
-
 use crate::api::error::AppError;
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
 use crate::stores::ai_chat_store::{ChatMessage, ChatSearchHit, ChatSession, SessionPatch};
+use crate::api::error::ErrorCode;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+/// What the request's middleware attached for a turn that outlives it: the
+/// session, or no sign-in while authentication is off.
+type SessionExtension = Option<axum::Extension<crate::services::sessions::SessionBinding>>;
+type NoAuthExtension = Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>;
+
+/// `POST /ai/chat`: a turn, streamed as SSE.
+pub async fn chat(
+    AuthUid(uid): AuthUid,
+    headers: HeaderMap,
+    State(state): State<Arc<ApiState>>,
+    session: SessionExtension,
+    no_auth: NoAuthExtension,
+    Json(request): Json<crate::ai_chat::ChatRequest>,
+) -> axum::response::Response {
+    let accept_language = headers
+        .get(axum::http::header::ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let binding = crate::ai_chat::TurnBinding::of(session.map(|e| e.0), no_auth.map(|e| e.0));
+    match crate::ai_chat::start_turn((*state.app).clone(), uid, request, accept_language, binding).await {
+        Ok(stream) => stream.into_response(),
+        Err(crate::ai_chat::TurnRefusal::SessionNotFound) => {
+            AppError::coded(StatusCode::NOT_FOUND, ErrorCode::SessionNotFound, "Chat session not found").into_response()
+        }
+        // A code the page tells apart from a failed connection, so it can say
+        // the previous answer is still being written and keep the message
+        // (PA-194).
+        Err(crate::ai_chat::TurnRefusal::InProgress) => AppError::coded(
+            StatusCode::CONFLICT,
+            ErrorCode::TurnInProgress,
+            "This conversation is already answering",
+        )
+        .into_response(),
+        Err(crate::ai_chat::TurnRefusal::Store(error)) => internal_error(error),
+    }
+}
+
+/// Called by the frontend while the user is typing in the chat box. Raises
+/// the GPU priority claim ahead of the actual request so the batch workers
+/// are already paused (and models unloaded) by the time the user hits send.
+/// The claim expires on its own once the input has been quiet for the
+/// standby window, so no explicit release is needed.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ChatActivityRequest {
+    /// The row the chat is switched to, so standby claims its group.
+    #[serde(default)]
+    pub model_id: Option<String>,
+}
+
+pub async fn chat_activity(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    body: Option<Json<ChatActivityRequest>>,
+) -> StatusCode {
+    let model_id = body.and_then(|Json(request)| request.model_id);
+    if crate::ai_chat::note_typing(&state, uid, model_id.as_deref()) {
+        StatusCode::OK
+    } else {
+        StatusCode::TOO_MANY_REQUESTS
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StopTurnRequest {
+    pub session_id: String,
+}
+
+/// Stops the caller's running turn in a conversation (the stop button, an
+/// edit while answering): what was written so far is kept as the answer,
+/// marked stopped (PA-194). 204 when a turn was stopped, 404 when none of
+/// the caller's was running.
+pub async fn stop(AuthUid(uid): AuthUid, Json(request): Json<StopTurnRequest>) -> StatusCode {
+    if crate::ai_chat::stop_turn(&request.session_id, uid) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    }
+}
+
+/// `GET /ai/status`: the chat's models and services, and for an admin the
+/// measurements and the endpoint table.
+pub async fn status(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    let admin = state.is_admin_uid(uid);
+    (StatusCode::OK, Json(crate::ai_chat::status_payload(&state, &state.startup_benchmarks, admin).await))
+}
+
+/// `POST /ai/operations/execute`: an operation the user approved.
+pub async fn execute_operation(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    session: SessionExtension,
+    no_auth: NoAuthExtension,
+    Json(payload): Json<crate::ai_chat::ExecuteOperationRequest>,
+) -> axum::response::Response {
+    let binding = crate::ai_chat::TurnBinding::of(session.map(|e| e.0), no_auth.map(|e| e.0));
+    match crate::ai_chat::run_operation((*state.app).clone(), uid, payload, binding).await {
+        Ok(value) => Json(value).into_response(),
+        Err(crate::ai_chat::OperationRefusal::Unavailable) => {
+            AppError::new(StatusCode::SERVICE_UNAVAILABLE, "turn registry is unavailable").into_response()
+        }
+        Err(crate::ai_chat::OperationRefusal::NotPending(error)) => AppError::conflict(error).into_response(),
+        Err(crate::ai_chat::OperationRefusal::Failed(error)) => AppError::bad_request(error).into_response(),
+    }
+}
+
+/// `GET /ai/chat/sessions/:id/stream` — join a turn that is still running.
+/// 204 when there is none to join (it finished, or never ran here): the
+/// stored conversation is then the whole answer.
+pub async fn follow_turn(
+    AuthUid(uid): AuthUid,
+    Path(session_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> axum::response::Response {
+    match crate::ai_chat::follow_turn(&state, uid, &session_id) {
+        Ok(Some(stream)) => stream.into_response(),
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Err(crate::ai_chat::FollowRefusal::SessionNotFound) => not_found(),
+        Err(crate::ai_chat::FollowRefusal::Store(error)) => internal_error(error),
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct SessionListQuery {
@@ -281,9 +402,9 @@ pub async fn upload_media(
     State(state): State<Arc<ApiState>>,
     multipart: axum::extract::Multipart,
 ) -> impl IntoResponse {
-    match crate::ai_chat::receive_upload(state, uid, multipart).await {
+    match crate::ai_chat::receive_upload((*state.app).clone(), uid, multipart).await {
         Ok(body) => (StatusCode::OK, Json(body)).into_response(),
-        Err(error) => error.into_response(),
+        Err(refusal) => AppError::from(refusal).into_response(),
     }
 }
 

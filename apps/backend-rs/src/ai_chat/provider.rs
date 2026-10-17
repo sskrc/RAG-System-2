@@ -32,7 +32,7 @@ pub(super) enum ChatBackend {
 }
 
 /// Every LLM row with a model, in table order (what the chat switcher lists).
-pub(super) fn chat_models(state: &ApiState) -> Vec<LlmModel> {
+pub(super) fn chat_models(state: &AppContext) -> Vec<LlmModel> {
     let app = state.config_store.app_config();
     llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)))
 }
@@ -40,7 +40,7 @@ pub(super) fn chat_models(state: &ApiState) -> Vec<LlmModel> {
 /// The row a turn runs on: the one named by `model_id` when it still exists,
 /// else the `chat_default` row (else the first row). `None` only when the
 /// table has no LLM row with a model.
-pub(super) fn selected_chat_model(state: &ApiState, model_id: Option<&str>) -> Option<LlmModel> {
+pub(super) fn selected_chat_model(state: &AppContext, model_id: Option<&str>) -> Option<LlmModel> {
     let models = chat_models(state);
     model_id
         .and_then(|id| find_llm_model(&models, id).cloned())
@@ -68,7 +68,7 @@ pub(super) fn no_chat_model_error() -> String {
 }
 
 pub(super) fn resolve_chat_backend(
-    state: &ApiState,
+    state: &AppContext,
     model_id: Option<&str>,
 ) -> Result<ChatBackend, String> {
     selected_chat_model(state, model_id)
@@ -78,7 +78,7 @@ pub(super) fn resolve_chat_backend(
 
 /// GPU group of the selected chat row (the default group when there is no
 /// row at all, which is also what the batch workers assume).
-pub(super) fn chat_group(state: &ApiState, model_id: Option<&str>) -> String {
+pub(super) fn chat_group(state: &AppContext, model_id: Option<&str>) -> String {
     selected_chat_model(state, model_id)
         .map(|row| row.group)
         .unwrap_or_else(|| DEFAULT_AI_ENDPOINT_GROUP.to_string())
@@ -88,7 +88,7 @@ pub(super) fn chat_group(state: &ApiState, model_id: Option<&str>) -> String {
 /// `content_tx` as `draft_token` and reasoning to `thinking_tx` as
 /// `thinking`, both tagged with `step`.
 pub(super) async fn chat_once(
-    state: &ApiState,
+    state: &AppContext,
     backend: &ChatBackend,
     messages: Vec<Value>,
     tools: Option<Vec<Value>>,
@@ -130,7 +130,7 @@ pub(super) async fn chat_once(
 /// Whether `row`'s model takes images: Ollama says so in `/api/show`,
 /// llama-server in `/props`, a hosted API by its model name. Both lookups
 /// are cached for a minute.
-pub(super) async fn model_supports_images(state: &ApiState, row: &LlmModel) -> bool {
+pub(super) async fn model_supports_images(state: &AppContext, row: &LlmModel) -> bool {
     match backend_for(row) {
         ChatBackend::Ollama(cfg) => {
             ollama_model_supports_images(&state.ai_client, &cfg.base_url, &cfg.chat_model).await
@@ -141,7 +141,7 @@ pub(super) async fn model_supports_images(state: &ApiState, row: &LlmModel) -> b
 
 /// Whether the chat model itself takes images (so tool results can attach
 /// them directly instead of captioning first).
-pub(super) async fn chat_model_supports_images(state: &ApiState, model_id: Option<&str>) -> bool {
+pub(super) async fn chat_model_supports_images(state: &AppContext, model_id: Option<&str>) -> bool {
     match selected_chat_model(state, model_id) {
         Some(row) => model_supports_images(state, &row).await,
         None => false,
@@ -166,7 +166,7 @@ pub(super) async fn chat_model_supports_images(state: &ApiState, model_id: Optio
 /// row takes images, this fails, and the caller says the image cannot be
 /// described.
 pub(super) async fn resolve_image_model(
-    state: &ApiState,
+    state: &AppContext,
     model_id: Option<&str>,
 ) -> Result<LlmModel, String> {
     let models = chat_models(state);
@@ -207,7 +207,7 @@ pub(super) async fn resolve_image_model(
 /// Describe an image with `row`'s vision model; `prompt` is
 /// [`super::language::ReplyLanguage::image_description_prompt`].
 pub(super) async fn analyze_image(
-    state: &ApiState,
+    state: &AppContext,
     row: &LlmModel,
     bytes: &[u8],
     mime: &str,
@@ -252,12 +252,12 @@ pub(super) fn chat_models_json(models: &[LlmModel], with_urls: bool) -> Vec<Valu
 mod image_row_tests {
     use super::*;
 
-    fn state_with_rows(rows: Value) -> Arc<ApiState> {
+    fn state_with_rows(rows: Value) -> AppContext {
         let state = crate::api::test_support::test_state();
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(rows.to_string());
         state.config_store.save(&config).unwrap();
-        state
+        (*state.app).clone()
     }
 
     /// SC-54: when the chat's row takes no images, a picture is described

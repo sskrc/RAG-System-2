@@ -10,7 +10,6 @@
 //! The events are the same ones the first reader got, in order, so the
 //! client rebuilds the bubble with the code that drew it the first time.
 
-use crate::api::error::AppError;
 use super::*;
 use std::sync::Mutex;
 use tokio::sync::broadcast;
@@ -115,24 +114,30 @@ fn follow(session_id: &str) -> Option<(Vec<Value>, broadcast::Receiver<Value>)> 
     Some((turn.events.clone(), turn.followers.subscribe()))
 }
 
-/// `GET /ai/chat/sessions/:id/stream` — join a turn that is still running.
-///
-/// 204 when there is none to join (it finished, or never ran here): the
-/// stored conversation is then the whole answer.
-pub async fn follow_turn(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    axum::extract::Path(session_id): axum::extract::Path<String>,
-    State(state): State<Arc<ApiState>>,
-) -> axum::response::Response {
-    match state.ai_chat_store.get_session(&session_id, uid) {
+/// Why a reader could not join a turn.
+#[derive(Debug)]
+pub(crate) enum FollowRefusal {
+    /// The conversation is not the caller's (or does not exist).
+    SessionNotFound,
+    Store(String),
+}
+
+/// Join a turn of `uid`'s conversation that is still running, as SSE: what
+/// was said so far, then the rest. `None` when there is none to join (it
+/// finished, or never ran here): the stored conversation is then the whole
+/// answer.
+pub(crate) fn follow_turn(
+    state: &AppContext,
+    uid: u32,
+    session_id: &str,
+) -> Result<Option<Sse<impl Stream<Item = Result<Event, Infallible>>>>, FollowRefusal> {
+    match state.ai_chat_store.get_session(session_id, uid) {
         Ok(Some(_)) => {}
-        Ok(None) => return AppError::not_found("Chat session not found").into_response(),
-        Err(error) => {
-            return AppError::internal(error.to_string()).into_response()
-        }
+        Ok(None) => return Err(FollowRefusal::SessionNotFound),
+        Err(error) => return Err(FollowRefusal::Store(error.to_string())),
     }
-    let Some((replay, mut live)) = follow(&session_id) else {
-        return StatusCode::NO_CONTENT.into_response();
+    let Some((replay, mut live)) = follow(session_id) else {
+        return Ok(None);
     };
     let (tx, rx) = mpsc::channel::<Value>(128);
     tokio::spawn(async move {
@@ -161,7 +166,7 @@ pub async fn follow_turn(
         }
     });
     let stream = ReceiverStream::new(rx).map(|value| Ok::<Event, Infallible>(sse_event(value)));
-    Sse::new(stream).into_response()
+    Ok(Some(Sse::new(stream)))
 }
 
 fn is_done(event: &Value) -> bool {

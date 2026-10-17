@@ -30,7 +30,7 @@ fn pending_operation_ttl_secs() -> i64 {
 /// バックエンドを再起動しても、開き直した会話のカードから実行できる
 /// (ai-chat-session-storage-remaining-2026-09-28.md)。
 pub(super) fn register_pending_operation(
-    state: &ApiState,
+    state: &AppContext,
     pending: &Value,
     uid: u32,
     session_id: Option<&str>,
@@ -53,7 +53,7 @@ pub(super) fn register_pending_operation(
 /// 登録済みの pending operation を取り出す(取り出した時点でストアから消える)。
 /// 実行に失敗した場合は `restore_pending_operation` で戻せる。
 pub(super) fn take_pending_operation(
-    state: &ApiState,
+    state: &AppContext,
     operation_id: &str,
     uid: u32,
 ) -> Result<Value, String> {
@@ -81,7 +81,7 @@ pub(super) fn take_pending_operation(
 
 /// 実行に失敗した操作を戻す。会話との結び付きは実行の時点では分からないので、
 /// 戻した行は会話に紐づかない (会話を消しても残り、寿命で消える)。
-pub(super) fn restore_pending_operation(state: &ApiState, operation: Value, uid: u32) {
+pub(super) fn restore_pending_operation(state: &AppContext, operation: Value, uid: u32) {
     register_pending_operation(state, &operation, uid, None);
 }
 
@@ -236,7 +236,7 @@ fn edit_backup_max_total_bytes() -> u64 {
 /// The directory backups go to, and whether it is the fallback below the data
 /// directory (which the backend makes its own, [`prepare_backup_root`]). One
 /// named by the operator, or the first online pool's, is made as before.
-pub(super) fn edit_backup_root(state: &ApiState) -> (std::path::PathBuf, bool) {
+pub(super) fn edit_backup_root(state: &AppContext) -> (std::path::PathBuf, bool) {
     backup_root_choice(
         env_optional_string("AI_EDIT_BACKUP_DIR"),
         state.storage.online_pool_paths().into_iter().next(),
@@ -401,7 +401,7 @@ fn write_backup_file(root: &FsPath, uuid: &str, source: &FsPath, keep: usize) ->
 /// サイズ上限超過は Ok(None)(バックアップなしで続行し、呼び出し側が注記する)。
 /// コピー失敗はErr(操作を中断する)。
 pub(super) fn backup_inode_file(
-    state: &ApiState,
+    state: &AppContext,
     inode: &Inode,
     virtual_path: &str,
     action: &str,
@@ -448,7 +448,7 @@ pub(super) struct TreeBackupSummary {
 /// 削除対象ツリー内のファイルを再帰的にバックアップする。
 /// 合計サイズ上限を超えた分はスキップし、件数だけ報告する。
 pub(super) fn backup_tree_for_delete(
-    state: &ApiState,
+    state: &AppContext,
     root_inode: &Inode,
     virtual_path: &str,
 ) -> Result<TreeBackupSummary, String> {

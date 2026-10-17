@@ -538,7 +538,7 @@ fn main() {
         fs::stores::task_queue_store::TaskQueueStore::new(runtime_db.clone())
             .expect("Failed to initialize task queue store"),
     );
-    let task_queue = Arc::new(fs::workers::task_queue::TaskQueue::new(
+    let task_queue = Arc::new(fs::services::task_queue::TaskQueue::new(
         task_queue_store,
         Arc::new(fs::workers::rag_index_state::RagIndexOutcomes::new(
             system_store.clone(),
@@ -561,11 +561,11 @@ fn main() {
     if waiting > 0 {
         tracing::info!(waiting, "entries of the mounts wait again to be found under another name");
     }
-    let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
+    let conversion_manager = Arc::new(fs::services::conversion_jobs::ConversionManager::new(
         metadata_store.clone(),
         files.clone(),
     ));
-    let image_upscale_manager = Arc::new(fs::workers::image_upscale_worker::ImageUpscaleManager::new(
+    let image_upscale_manager = Arc::new(fs::services::upscale_jobs::ImageUpscaleManager::new(
         metadata_store.clone(),
         files.clone(),
     ));

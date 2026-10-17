@@ -41,7 +41,7 @@ pub(super) fn text_from_bytes(bytes: &[u8], max_chars: usize) -> String {
 }
 
 pub(super) async fn prepare_attachment_context(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     request: &ChatRequest,
     query_text: &str,
@@ -160,7 +160,7 @@ pub(super) async fn prepare_attachment_context(
 }
 
 pub(super) async fn analyze_image_with_ollama(
-    state: &ApiState,
+    state: &AppContext,
     base_url: &str,
     model: &str,
     bytes: &[u8],

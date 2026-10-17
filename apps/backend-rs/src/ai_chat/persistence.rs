@@ -88,7 +88,7 @@ impl Drop for SessionTurnGuard {
 /// button used to abort the browser's request only: the turn went on to the
 /// end, and a message sent meanwhile got a 409 (PA-194). `false` when there
 /// is no such turn (or it is someone else's: not told apart).
-pub(super) fn stop_turn(session_id: &str, uid: u32) -> bool {
+pub(crate) fn stop_turn(session_id: &str, uid: u32) -> bool {
     let Ok(active) = active_turns().lock() else {
         return false;
     };
@@ -244,7 +244,7 @@ fn attachment_kind(att: &ChatAttachment) -> &'static str {
 /// Write one attachment's bytes into every pool that has a directory for the
 /// session. Returns false when nothing could be written.
 pub(super) async fn write_attachment_bytes(
-    state: &ApiState,
+    state: &AppContext,
     session_id: &str,
     attachment_id: &str,
     bytes: &[u8],
@@ -280,7 +280,7 @@ pub(super) async fn write_attachment_bytes(
 }
 
 async fn record_attachments(
-    state: &ApiState,
+    state: &AppContext,
     uid: u32,
     session_id: &str,
     message_id: &str,
@@ -336,7 +336,7 @@ async fn record_attachments(
 /// Returns `None` when there is no session to write to — the turn then runs
 /// exactly as before, just without a record of it.
 pub(super) async fn begin_turn(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     request: &ChatRequest,
     effective_prompt: &str,
@@ -520,7 +520,7 @@ fn clip_chars(text: &str, limit: usize) -> String {
 /// off, the model is slow, the reply is not a title, the user renamed the
 /// conversation meanwhile — leaves the automatic title as it is.
 pub(super) async fn name_first_turn(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     record: Option<&TurnRecord>,
     model_id: Option<&str>,
@@ -646,7 +646,7 @@ fn fit_history(entries: Vec<PromptEntry>, budget: Option<usize>) -> Vec<PromptEn
 /// the most it reads; of those it keeps the newest that fit what the window
 /// has left once `fixed_tokens` are in (see [`history_budget`]).
 pub(super) fn load_history(
-    state: &ApiState,
+    state: &AppContext,
     session_id: &str,
     before_seq: i64,
     window: Option<u64>,
@@ -695,7 +695,7 @@ fn array_column(items: &[Value]) -> Option<Value> {
 /// Close the turn: the answer, everything the UI redraws with it, and the
 /// window accounting the composer's gauge restores from.
 pub(super) fn finish_turn(
-    state: &ApiState,
+    state: &AppContext,
     record: &TurnRecord,
     ctx: &ChatSessionState,
     final_reply: &str,
@@ -735,7 +735,7 @@ pub(super) fn finish_turn(
 
 /// Record that the conversation has read something (SD-65). A failed write is
 /// logged and nothing more: the turn's own flag still holds for the turn.
-pub(super) fn mark_conversation_read(state: &ApiState, session_id: &str) {
+pub(super) fn mark_conversation_read(state: &AppContext, session_id: &str) {
     if let Err(error) = state.ai_chat_store.mark_session_read(session_id) {
         tracing::warn!(%error, "AI chat: recording that the conversation read something failed");
     }

@@ -49,6 +49,19 @@ pub struct AppContext {
     /// lossy on purpose: every job is recomputable and the worker's startup
     /// reconcile picks up whatever a full queue dropped.
     pub photo_search_index_tx: tokio::sync::mpsc::Sender<PhotoSearchIndexJob>,
+    /// The durable task queue (AI stages, RAG indexing), shared by the API,
+    /// the in-process workers and the chat.
+    pub task_queue: Arc<crate::services::task_queue::TaskQueue>,
+    /// The conversion tool's jobs (ffmpeg, ImageMagick), started from the
+    /// API and the chat.
+    pub conversion_manager: Arc<crate::services::conversion_jobs::ConversionManager>,
+    /// The image upscaler's jobs, started from the API and the chat.
+    pub image_upscale_manager: Arc<crate::services::upscale_jobs::ImageUpscaleManager>,
+    /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`). Accepted on
+    /// [`crate::api::util::AI_TOKEN_ALLOWED_PATHS`] only, and never selects a
+    /// uid. The matcher refuses it when it equals the internal token: a node
+    /// given that value would hold the full token.
+    pub ai_internal_token: Option<String>,
 }
 
 impl AppContext {

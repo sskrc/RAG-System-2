@@ -13,7 +13,6 @@
 //! never by a request for it). By the time the message is typed the words
 //! are usually ready.
 
-use crate::api::error::AppError;
 use super::*;
 use crate::common::media_probe::probe_media;
 use axum::extract::Multipart;
@@ -58,7 +57,7 @@ fn valid_upload_id(id: &str) -> bool {
 
 /// One pool (the first online one) is enough for a file that is either sent
 /// within the day or thrown away.
-fn upload_dir(state: &ApiState, uid: u32) -> Option<PathBuf> {
+fn upload_dir(state: &AppContext, uid: u32) -> Option<PathBuf> {
     state
         .storage
         .area_dirs(crate::storage::PoolArea::ChatUploads)
@@ -71,7 +70,7 @@ fn meta_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.json"))
 }
 
-pub(super) fn staged_upload(state: &ApiState, uid: u32, id: &str) -> Option<StagedUpload> {
+pub(super) fn staged_upload(state: &AppContext, uid: u32, id: &str) -> Option<StagedUpload> {
     if !valid_upload_id(id) {
         return None;
     }
@@ -113,7 +112,7 @@ pub(super) fn note_upload_progress(id: &str, message: &str) {
         .insert(id.to_string(), UploadJob::Running(message.to_string()));
 }
 
-fn spawn_upload_transcription(state: Arc<ApiState>, uid: u32, id: String) {
+fn spawn_upload_transcription(state: AppContext, uid: u32, id: String) {
     note_upload_progress(&id, "文字起こしを待っています");
     tokio::spawn(async move {
         let outcome = async {
@@ -144,7 +143,7 @@ fn spawn_upload_transcription(state: Arc<ApiState>, uid: u32, id: String) {
 
 /// Where the transcript of attachment `id` stands: a sidecar next to the
 /// bytes (staged or filed) means it is done.
-pub(crate) fn upload_status(state: &Arc<ApiState>, uid: u32, id: &str) -> Option<Value> {
+pub(crate) fn upload_status(state: &AppContext, uid: u32, id: &str) -> Option<Value> {
     let media_path = match state.ai_chat_store.get_attachment(id, uid).ok().flatten() {
         Some((session_id, row)) => state
             .storage
@@ -175,7 +174,7 @@ pub(crate) fn upload_status(state: &Arc<ApiState>, uid: u32, id: &str) -> Option
 /// only sweep used to run for a uid when that same uid uploaded again, so a
 /// 2 GiB video its owner never sent — and never followed with another —
 /// stayed forever (PA-199).
-pub(crate) async fn run_staged_upload_sweeper(state: Arc<ApiState>) {
+pub(crate) async fn run_staged_upload_sweeper(state: AppContext) {
     let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
     loop {
         every_hour.tick().await;
@@ -209,25 +208,45 @@ async fn sweep_stale_uploads(dir: &Path) {
     }
 }
 
+/// Why an upload was not taken.
+#[derive(Debug)]
+pub(crate) enum UploadRefusal {
+    /// No pool to put it in.
+    Unavailable(String),
+    BadRequest(String),
+    /// Not an audio or video file.
+    NotMedia(String),
+    TooLarge(String),
+    /// The pool is at its free-space floor (SE-58).
+    StorageFull(crate::common::disk_floor::StorageFull),
+    Internal(String),
+}
+
+impl From<crate::common::disk_floor::StorageFull> for UploadRefusal {
+    fn from(full: crate::common::disk_floor::StorageFull) -> Self {
+        Self::StorageFull(full)
+    }
+}
+
 /// `POST /ai/chat/uploads`: one multipart `file`, streamed to disk.
 pub(crate) async fn receive_upload(
-    state: Arc<ApiState>,
+    state: AppContext,
     uid: u32,
     mut multipart: Multipart,
-) -> Result<Value, AppError> {
+) -> Result<Value, UploadRefusal> {
     let dir = upload_dir(&state, uid).ok_or_else(|| {
-        AppError::new(StatusCode::SERVICE_UNAVAILABLE, "no storage pool for uploads".to_string())
+        UploadRefusal::Unavailable("no storage pool for uploads".to_string())
     })?;
     fs::create_dir_all(&dir)
         .await
-        .map_err(|error| AppError::internal(error.to_string()))?;
+        .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
     sweep_stale_uploads(&dir).await;
 
     let limit = max_upload_bytes();
     while let Some(mut field) = multipart
         .next_field()
         .await
-        .map_err(|error| AppError::bad_request(error.to_string()))?
+        .map_err(|error| UploadRefusal::BadRequest(error.to_string()))?
     {
         if field.name() != Some("file") {
             continue;
@@ -244,7 +263,7 @@ pub(crate) async fn receive_upload(
             .or_else(|| crate::common::media_types::content_type_for_name_opt(&name))
             .unwrap_or_else(|| "application/octet-stream".to_string());
         let Some(kind) = media_kind_of(&name, Some(&mime)) else {
-            return Err(AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, format!("{name} は音声・動画ファイルではありません")));
+            return Err(UploadRefusal::NotMedia(format!("{name} は音声・動画ファイルではありません")));
         };
         let id = Uuid::new_v4().simple().to_string();
         // Removed however the upload ends — a dropped connection drops this
@@ -255,34 +274,34 @@ pub(crate) async fn receive_upload(
         let mut floor = crate::common::disk_floor::DiskFloor::enter_at(dir.clone(), 0)?;
         let mut file = fs::File::create(partial.path())
             .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
+            .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
         let mut size: u64 = 0;
         loop {
             let chunk = match field.chunk().await {
                 Ok(Some(chunk)) => chunk,
                 Ok(None) => break,
                 Err(error) => {
-                    return Err(AppError::bad_request(error.to_string()));
+                    return Err(UploadRefusal::BadRequest(error.to_string()));
                 }
             };
             size += chunk.len() as u64;
             if size > limit {
                 drop(file);
-                return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, format!("添付できる音声・動画は {} バイトまでです", limit)));
+                return Err(UploadRefusal::TooLarge(format!("添付できる音声・動画は {} バイトまでです", limit)));
             }
             floor.wrote(chunk.len() as u64)?;
             if let Err(error) = file.write_all(&chunk).await {
-                return Err(AppError::internal(error.to_string()));
+                return Err(UploadRefusal::Internal(error.to_string()));
             }
         }
         file.flush()
             .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
+            .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
         drop(file);
         let path = dir.join(&id);
         fs::rename(partial.path(), &path)
             .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
+            .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
         // Renamed into place: nothing left for the guard.
         let _ = partial.keep();
         let meta = UploadMeta {
@@ -294,7 +313,7 @@ pub(crate) async fn receive_upload(
         };
         fs::write(meta_path(&dir, &id), serde_json::to_vec(&meta).unwrap_or_default())
             .await
-            .map_err(|error| AppError::internal(error.to_string()))?;
+            .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
 
         let probe = probe_media(&path).await;
         spawn_upload_transcription(state.clone(), uid, id.clone());
@@ -308,7 +327,7 @@ pub(crate) async fn receive_upload(
             "has_video": probe.as_ref().map(|probe| probe.has_video()),
         }));
     }
-    Err(AppError::bad_request("multipart field 'file' is required".to_string()))
+    Err(UploadRefusal::BadRequest("multipart field 'file' is required".to_string()))
 }
 
 /// Move a staged upload under its conversation and give it its row.
@@ -317,7 +336,7 @@ pub(crate) async fn receive_upload(
 /// prompt -- keeps pointing at it. The transcript sidecar moves with it.
 /// Returns false when there was nothing staged under that id for this uid.
 pub(super) async fn file_staged_upload(
-    state: &ApiState,
+    state: &AppContext,
     uid: u32,
     session_id: &str,
     message_id: &str,
@@ -386,7 +405,7 @@ const INLINE_TRANSCRIPT_CHARS: usize = 6_000;
 /// The prompt block for one attached recording: what it is, how to refer to
 /// it, and its words -- waiting for the transcription the upload started.
 pub(super) async fn media_attachment_block(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     id: &str,
     progress: &Progress,
@@ -462,10 +481,10 @@ mod tests {
     }
 
     async fn media_upload(
-        state: &Arc<ApiState>,
+        state: &AppContext,
         uid: u32,
         size: usize,
-    ) -> Result<Value, AppError> {
+    ) -> Result<Value, UploadRefusal> {
         use axum::extract::FromRequest;
         let mut body = b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n".to_vec();
         body.extend(std::iter::repeat_n(0u8, size));
@@ -487,7 +506,7 @@ mod tests {
         {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
             let refused = media_upload(&state, 1000, 1024).await.unwrap_err();
-            assert_eq!(refused.status(), StatusCode::INSUFFICIENT_STORAGE);
+            assert!(matches!(refused, UploadRefusal::StorageFull(_)), "{refused:?}");
             let left: Vec<_> = std::fs::read_dir(pool.join("ai-chat-uploads/1000"))
                 .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
                 .unwrap_or_default();
@@ -511,7 +530,7 @@ mod tests {
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
         let _looks = crate::common::disk_floor::LooksForTest::set(1, &[1 << 40, 0]);
         let refused = media_upload(&state, 1000, 4096).await.unwrap_err();
-        assert_eq!(refused.status(), StatusCode::INSUFFICIENT_STORAGE);
+        assert!(matches!(refused, UploadRefusal::StorageFull(_)), "{refused:?}");
         let left: Vec<_> = std::fs::read_dir(pool.join("ai-chat-uploads/1000"))
             .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
             .unwrap_or_default();

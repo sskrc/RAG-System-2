@@ -158,7 +158,7 @@ impl MediaSource {
 /// file tool; an attachment is found only among the conversations this uid
 /// owns (or, before its message exists, this uid's own uploads).
 pub(super) async fn resolve_media_source(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     target: &str,
 ) -> Result<MediaSource, String> {
@@ -191,7 +191,7 @@ pub(super) async fn resolve_media_source(
 }
 
 fn resolve_attachment_source(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     id: &str,
 ) -> Result<MediaSource, String> {
@@ -419,7 +419,7 @@ pub(super) fn transcript_sidecar(media_path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn stored_transcript(state: &Arc<ApiState>, source: &MediaSource) -> Option<TranscriptionResult> {
+fn stored_transcript(state: &AppContext, source: &MediaSource) -> Option<TranscriptionResult> {
     match &source.origin {
         MediaOrigin::Storage { inode, uuid, .. } => {
             let stored = state
@@ -446,7 +446,7 @@ fn stored_transcript(state: &Arc<ApiState>, source: &MediaSource) -> Option<Tran
 /// write access to the file: it is a derivative of content the uid can read,
 /// the same one the index would have made.
 async fn save_transcript(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     source: &MediaSource,
     started_from: Option<ContentFingerprint>,
     result: &TranscriptionResult,
@@ -511,7 +511,7 @@ fn flight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
 /// nothing is stored and the file is too long to transcribe whole: then just
 /// that range is transcribed, and not kept.
 pub(super) async fn obtain_transcript(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     source: &MediaSource,
     probe: Option<&MediaProbe>,
     requested: Option<(f64, f64)>,
@@ -660,7 +660,7 @@ enum WhisperTurn {
 
 /// A slot in a GPU group, renewed while held and given back when dropped.
 struct GroupSlot {
-    state: Arc<ApiState>,
+    state: AppContext,
     group: String,
     holder: String,
     refresher: tokio::task::JoinHandle<()>,
@@ -678,7 +678,7 @@ const WHISPER_SLOT_LEASE_SECONDS: u64 = 60;
 impl WhisperTurn {
     /// Take the turn, waiting at most `limit` for the batch work.
     async fn take(
-        state: &Arc<ApiState>,
+        state: &AppContext,
         group: &str,
         progress: &Progress,
         limit: Duration,
@@ -736,7 +736,7 @@ impl WhisperTurn {
     }
 }
 
-async fn whisper_busy(state: &ApiState, whisper: &AiEndpoint) -> bool {
+async fn whisper_busy(state: &AppContext, whisper: &AiEndpoint) -> bool {
     let Ok(response) = state
         .ai_client
         .get(format!("{}/api/ai/status", whisper.url.trim_end_matches('/')))
@@ -762,7 +762,7 @@ async fn whisper_busy(state: &ApiState, whisper: &AiEndpoint) -> bool {
 /// seconds of audio the extraction gave — less than asked for when the file
 /// ended sooner.
 async fn run_whisper(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     endpoints_spec: &str,
     source: &MediaSource,
     section: Option<(f64, f64)>,
@@ -1007,7 +1007,7 @@ fn chapter_lines(probe: Option<&MediaProbe>, limit: usize) -> Vec<String> {
 }
 
 pub(super) async fn media_transcript_impl(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
@@ -1228,7 +1228,7 @@ pub(super) enum QueryMoments {
 /// vectors (video-search-2026-09-20.md). Only an indexed storage video has
 /// those; everything else is told to name the times instead.
 async fn moments_matching_query(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     source: &MediaSource,
     query: &str,
     count: usize,
@@ -1288,7 +1288,7 @@ async fn moments_matching_query(
 /// File the frames on the assistant message, like `run_code`'s charts: the
 /// trace keeps ids, the bytes stay out of its JSON column.
 async fn store_frames(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     turn: Option<&TurnRecord>,
     source: &MediaSource,
     frames: &[(f64, Vec<u8>)],
@@ -1337,7 +1337,7 @@ async fn store_frames(
 }
 
 pub(super) async fn video_frames_impl(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
@@ -1565,7 +1565,7 @@ pub(super) async fn video_frames_impl(
 /// What `open_original_file` (and `read_file`) say about an audio / video
 /// file instead of its bytes read as text, which is what they used to return.
 pub(super) async fn media_overview(
-    state: &ApiState,
+    state: &AppContext,
     inode: &Inode,
     local_path: &Path,
     display_path: &str,

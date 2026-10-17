@@ -15,7 +15,7 @@
 use crate::storage::tree::TreeStore;
 use crate::stores::system_store::SystemStore;
 use crate::workers::rag_event_worker::RAG_CATCH_UP;
-use crate::workers::task_queue::TaskQueue;
+use crate::services::task_queue::TaskQueue;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -261,7 +261,7 @@ mod tests {
     async fn enqueue_index_skips_a_file_whose_task_is_already_queued() {
         use crate::stores::task_queue_store::TaskQueueStore;
         use crate::stores::task_kind::TaskKind;
-        use crate::workers::task_queue::TaskQueue;
+        use crate::services::task_queue::TaskQueue;
         let rag_index_task_id = |uuid: &str| TaskKind::RagIndex.file_task_id(uuid);
 
         let store = store();
@@ -269,7 +269,7 @@ mod tests {
         add_file(&store, 30, "queued.txt", 5, long_ago);
         let queue = TaskQueue::new(
             Arc::new(TaskQueueStore::new_in_memory().unwrap()),
-            Arc::new(crate::workers::task_queue::NoOutcomes),
+            Arc::new(crate::services::task_queue::NoOutcomes),
         );
 
         // First pass: nothing queued yet → queued.

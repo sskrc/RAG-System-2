@@ -190,7 +190,7 @@ fn named_row(operation: &Value) -> Option<Option<&str>> {
 /// the result (security-review-fixes-2026-10-12.md SE-33). A named row the table
 /// no longer has is no row; a card that named none was made on the default
 /// row.
-fn runs_on_named_row(state: &ApiState, operation: &Value, turn_model_id: Option<&str>) -> bool {
+fn runs_on_named_row(state: &AppContext, operation: &Value, turn_model_id: Option<&str>) -> bool {
     let Some(named) = named_row(operation) else {
         return true;
     };
@@ -215,7 +215,7 @@ fn call_id_of(operation_id: &str) -> String {
 /// with its result as a tool's call and answer. `None` when the turn answers
 /// no card.
 pub(super) fn operation_followup(
-    state: &ApiState,
+    state: &AppContext,
     uid: u32,
     request: &ChatRequest,
     language: language::ReplyLanguage,
@@ -464,7 +464,7 @@ mod tests {
     }
 
     /// Two rows of the table, `row-x` (the default) and `row-y`.
-    fn two_rows(state: &ApiState) {
+    fn two_rows(state: &AppContext) {
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(
             json!([

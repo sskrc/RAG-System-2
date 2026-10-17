@@ -178,7 +178,7 @@ pub(super) fn scan_text(
 }
 
 fn walk_and_grep(
-    state: Arc<ApiState>,
+    state: AppContext,
     uid: u32,
     root: Arc<Inode>,
     root_path: String,
@@ -355,7 +355,7 @@ pub(super) fn format_hits(options: &GrepOptions, hits: &[GrepHit], stats: &GrepS
 }
 
 pub(super) async fn grep_files_impl(
-    state: &Arc<ApiState>,
+    state: &AppContext,
     uid: u32,
     args: &Value,
     call_id: &str,

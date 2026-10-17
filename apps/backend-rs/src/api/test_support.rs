@@ -9,9 +9,7 @@ use crate::common::inode::{Acl, FileKind, Inode};
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use axum_extra::extract::cookie::Key;
-use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
-use std::sync::RwLock;
 use std::time::SystemTime;
 
 /// A minimal but *real* `ApiState`: the share code reads `metadata`,
@@ -73,14 +71,14 @@ fn state_over_with_storage(
         admins.clone(),
         Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Write)),
     ));
-    let task_queue = Arc::new(crate::workers::task_queue::TaskQueue::new(
+    let task_queue = Arc::new(crate::services::task_queue::TaskQueue::new(
         Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
         Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone())),
     ));
     let conversion_manager =
-        Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(metadata.clone(), files.clone()));
+        Arc::new(crate::services::conversion_jobs::ConversionManager::new(metadata.clone(), files.clone()));
     let image_upscale_manager =
-        Arc::new(crate::workers::image_upscale_worker::ImageUpscaleManager::new(metadata.clone(), files.clone()));
+        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(metadata.clone(), files.clone()));
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,
@@ -108,23 +106,22 @@ fn state_over_with_storage(
         event_tx,
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
         photo_search_index_tx,
+        task_queue,
+        conversion_manager,
+        image_upscale_manager,
+        ai_internal_token: None,
     });
     Arc::new(ApiState {
         app,
-        task_queue,
         db_type: "sqlite".to_string(),
-        conversion_manager,
-        image_upscale_manager,
         editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),
         cookie_key: Key::generate(),
         internal_token: None,
-        ai_internal_token: None,
         wopi_token_secret: "test-secret".to_string(),
         branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(
             config_dir.join("branding"),
         )),
-        startup_benchmarks: Arc::new(RwLock::new(Default::default())),
-        startup_benchmarks_generation: Arc::new(AtomicU64::new(0)),
+        startup_benchmarks: Arc::new(crate::ai_chat::StartupBenchmarks::default()),
     })
 }
 
@@ -232,9 +229,14 @@ pub(crate) fn seed_photo_asset(
     state.photo_store.update_search_text(ino as i64, &text).unwrap();
 }
 
-/// `state` with its directory swapped for `directory` (the state is the
-/// test's alone: no clone of it is held).
-pub(crate) fn set_directory(state: &mut Arc<ApiState>, directory: Arc<crate::common::directory_accounts::Directory>) {
+/// The shared handles of `state`, to change one in a test (the state is
+/// the test's alone: no clone of it is held).
+pub(crate) fn app_mut(state: &mut Arc<ApiState>) -> &mut crate::services::context::AppContext {
     let api = Arc::get_mut(state).expect("the test holds the only state");
-    Arc::get_mut(&mut api.app).expect("the test holds the only context").directory = directory;
+    Arc::get_mut(&mut api.app).expect("the test holds the only context")
+}
+
+/// `state` with its directory swapped for `directory`.
+pub(crate) fn set_directory(state: &mut Arc<ApiState>, directory: Arc<crate::common::directory_accounts::Directory>) {
+    app_mut(state).directory = directory;
 }

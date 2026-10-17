@@ -25,11 +25,6 @@ mod layering {
     /// plan takes some out (architecture-review-2026-10-16.md, 段 H7・H8);
     /// a file that no longer does fails here too, so the list only shrinks.
     const NOT_YET: &[&str] = &[
-        "src/ai_chat/live_turns.rs",
-        "src/ai_chat/mod.rs",
-        "src/ai_chat/runtime.rs",
-        "src/ai_chat/startup_benchmarks.rs",
-        "src/ai_chat/uploads.rs",
         "src/api/mod.rs",
     ];
 

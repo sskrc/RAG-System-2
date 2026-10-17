@@ -95,9 +95,8 @@ mod tests {
             .config_store
             .save(&crate::common::config::Config { auth_enabled: Some(true), ..Default::default() })
             .unwrap();
-        let writable = std::sync::Arc::get_mut(&mut state).unwrap();
-        writable.internal_token = Some("worker-token".to_string());
-        writable.ai_internal_token = Some("ai-token".to_string());
+        crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("ai-token".to_string());
+        std::sync::Arc::get_mut(&mut state).unwrap().internal_token = Some("worker-token".to_string());
         assert_eq!(as_worker(&state, "/api/v1/worker/tasks/claim", "worker-token").await, (StatusCode::OK, "0".to_string()));
         assert_eq!(as_worker(&state, "/api/v1/worker/tasks/claim", "ai-token").await.0, StatusCode::FORBIDDEN);
         // On its own path the AI node is let in, as nobody.
