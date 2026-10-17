@@ -20,44 +20,6 @@ pub async fn get_config(
     Json(state.settings.current().as_ref().clone()).into_response()
 }
 
-/// The slice of the config an AI worker actually consumes.
-///
-/// The worker used to read the full admin `/config` with the shared internal
-/// token, which is why an AI node needed admin-equivalent credentials at all.
-/// These switches and the OCR device are the only keys
-/// its `DEFAULT_REMOTE_CONFIG` merge ever picks up; the rest of its settings
-/// come from its own environment. Nothing here is user-specific, so the
-/// handler never looks at the caller's uid.
-#[derive(Serialize)]
-pub struct AiWorkerConfigResponse {
-    pub yomitoku_ocr_enabled: bool,
-    pub photo_face_detection_enabled: bool,
-    pub photo_similarity_detection_enabled: bool,
-    /// The photo worker loads the image embedding model when either the
-    /// similarity detector or the semantic search needs it, so it has to see
-    /// both switches, not just the one that used to own the model.
-    pub photo_semantic_search_enabled: bool,
-    /// The device YomiToku runs on. The worker rebuilds its OCR when this
-    /// changes, so the admin screen's choice applies from the next OCR
-    /// (doc-code-mismatches-2026-10-06.md).
-    pub ai_ocr_device: String,
-}
-
-/// GET /api/v1/worker/ai/worker-config — AI feature switches for workers.
-pub async fn get_ai_worker_config(
-    State(state): State<Arc<ApiState>>,
-) -> impl IntoResponse {
-    let app = state.settings.current();
-    Json(AiWorkerConfigResponse {
-        yomitoku_ocr_enabled: app.yomitoku_ocr_enabled,
-        photo_face_detection_enabled: app.photo_face_detection_enabled,
-        photo_similarity_detection_enabled: app.photo_similarity_detection_enabled,
-        photo_semantic_search_enabled: app.photo_semantic_search_enabled,
-        ai_ocr_device: app.ai_ocr_device.clone(),
-    })
-    .into_response()
-}
-
 #[derive(Serialize)]
 pub struct PublicLanguageResponse {
     pub default_language: crate::common::language::Language,
@@ -311,28 +273,4 @@ mod tests {
         assert_eq!(body["external_services"]["geocodingUrl"], "", "the geocoder is the backend's alone (SR-85)");
     }
 
-    /// The worker reads these settings by the names its `DEFAULT_REMOTE_CONFIG`
-    /// uses (its values when the backend cannot be reached). A key sent
-    /// under another name is never read, and nothing says so, so every key
-    /// sent here must be one of those names.
-    #[test]
-    fn the_worker_knows_every_key_the_worker_config_sends() {
-        let sent = serde_json::to_value(super::AiWorkerConfigResponse {
-            yomitoku_ocr_enabled: true,
-            photo_face_detection_enabled: true,
-            photo_similarity_detection_enabled: true,
-            photo_semantic_search_enabled: true,
-            ai_ocr_device: "auto".to_string(),
-        })
-        .unwrap();
-        let worker = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ai-worker/ai_worker_common.py"),
-        )
-        .unwrap();
-        let start = worker.find("DEFAULT_REMOTE_CONFIG = {").expect("the dict");
-        let dict = &worker[start..start + worker[start..].find("\n}").expect("its end")];
-        for key in sent.as_object().unwrap().keys() {
-            assert!(dict.contains(&format!("\"{key}\":")), "the worker does not read {key}");
-        }
-    }
 }

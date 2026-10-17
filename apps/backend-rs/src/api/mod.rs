@@ -766,10 +766,6 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         // The index worker reads the settings.
         .route("/api/v1/worker/config", get(config::get_config))
-        .route(
-            "/api/v1/worker/ai/worker-config",
-            get(config::get_ai_worker_config),
-        )
         .layer(axum::middleware::from_fn_with_state(state.clone(), middleware::worker_middleware))
 }
 

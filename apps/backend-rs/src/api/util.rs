@@ -70,42 +70,6 @@ pub fn internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState)
         })
 }
 
-/// Whether the request carries the configured AI-node token *and* that token
-/// is genuinely distinct from the full internal token.
-///
-/// Unset (`FS_AI_INTERNAL_API_TOKEN`, which setup always writes), nothing
-/// matches. Set to the same value as the full token, nothing matches either:
-/// a caller holding it is a full internal caller, and
-/// [`internal_token_matches`] answers for it.
-pub fn ai_internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiState) -> bool {
-    let Some(expected) = &state.ai_internal_token else {
-        return false;
-    };
-    if state.internal_token.as_deref() == Some(expected.as_str()) {
-        return false;
-    }
-    headers
-        .get(crate::common::http::INTERNAL_TOKEN_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|incoming| {
-            crate::common::util::constant_time_eq(incoming.as_bytes(), expected.as_bytes())
-        })
-}
-
-/// Everything an AI node may reach on the backend with its own token.
-///
-/// Deliberately an exact-match list rather than a prefix: `/api/v1/worker/`
-/// is 200-odd routes over every user's files, and a prefix rule would quietly
-/// grant each new one. The AI worker's only inbound call is its config fetch
-/// ([`crate::api::config::get_ai_worker_config`]); everything else an AI node
-/// does is the backend calling *out* to it.
-pub const AI_TOKEN_ALLOWED_PATHS: &[&str] = &["/api/v1/worker/ai/worker-config"];
-
-/// Whether an AI-node token may be used on `path`.
-pub fn ai_token_path_allowed(path: &str) -> bool {
-    AI_TOKEN_ALLOWED_PATHS.contains(&path)
-}
-
 /// Why a request presenting the internal token is nevertheless not trusted.
 #[derive(Debug, PartialEq, Eq)]
 pub enum UntrustedInternalCaller {
@@ -447,8 +411,7 @@ pub async fn require_admin(
     let admin = request
         .extensions()
         .get::<Principal>()
-        .and_then(|principal| principal.uid())
-        .is_some_and(|uid| state.is_admin_uid(uid));
+        .is_some_and(|principal| state.is_admin_uid(principal.uid()));
     if !admin {
         return AppError::forbidden("Admin privileges required").into_response();
     }
@@ -691,30 +654,6 @@ mod tests {
             internal_caller_check_with(&proxied, Some(pub_ip), true),
             Err(UntrustedInternalCaller::PublicPeer(pub_ip))
         );
-    }
-
-    /// The AI-node allowlist is what keeps a compromised inference box from
-    /// reaching the file API. Prefix rules are the failure mode to guard
-    /// against: the workers' routes reach every user's files.
-    #[test]
-    fn ai_token_reaches_only_its_config_endpoint() {
-        assert!(ai_token_path_allowed("/api/v1/worker/ai/worker-config"));
-        for denied in [
-            "/api/v1/worker/config",
-            "/api/v1/worker/files",
-            "/api/v1/worker/metadata/uuid/1",
-            "/api/v1/worker/ai/worker-config/",
-            "/api/v1/worker/ai/worker-config/../config",
-            "/api/v1/worker",
-            "/api/fs/ai/worker-config",
-            "/",
-        ] {
-            assert!(!ai_token_path_allowed(denied), "{denied} must be refused");
-        }
-        // Nothing may be added to the list without a matching middleware
-        // review; handlers behind it have no uid (Principal::AiNode), so
-        // anything user-scoped refuses the AI node.
-        assert_eq!(AI_TOKEN_ALLOWED_PATHS.len(), 1);
     }
 
     /// The API layer must go through `check_visible` (or the `VisibleInode`

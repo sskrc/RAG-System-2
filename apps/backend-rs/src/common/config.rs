@@ -496,6 +496,15 @@ pub fn default_service_url(service: &str) -> Option<String> {
         .map(|endpoint| endpoint.url)
 }
 
+/// The query of a call to the OCR worker (`/api/ai/ocr`, `/api/ai/load`,
+/// `/api/ai/status?ensure_loaded=true`): the device setting (`ai_ocr_device`),
+/// which the worker loads the OCR on. It goes with each call, so the admin
+/// screen's choice reaches a worker on another node too
+/// (architecture-review-ai-node-settings-2026-10-17.md).
+pub fn ocr_device_query(device: &str) -> String {
+    format!("device={}", url::form_urlencoded::byte_serialize(device.trim().as_bytes()).collect::<String>())
+}
+
 pub fn endpoints_for_service(endpoints: &[AiEndpoint], service: &str) -> Vec<AiEndpoint> {
     endpoints
         .iter()

@@ -688,6 +688,7 @@ pub(super) async fn build_image_units(
                 filename,
                 &payload.bytes,
                 &payload.mime,
+                &remote_flags.settings.ai_ocr_device,
             )
             .await
         } else {

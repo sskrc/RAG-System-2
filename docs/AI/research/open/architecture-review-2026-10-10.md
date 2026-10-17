@@ -917,13 +917,13 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: モードを 1 つ足すたびに、ハンドラごとに if を足す。漏れると、そのモードのプロセスが他のモデル群を読み込む。2026-10-16 に、状態の取得 (`collect_device_status`) が他のモデル群を読み込んでいた漏れは直した (自分のモデル群の欄だけを返し、`ensure_loaded` でもそれだけを読み込む)。
 - 過去の決定: `main.py:90-93`「all (legacy combined worker, used by tests)」。
 
-### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る。AI ノードでは worker-config の経路が切れる
+### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る
 
 - 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠: async-setup.sh:2937-2949 (AI ノードでも install_rust と `cargo build --bin whisper_service --bin rag_convert_run`)。Cargo.toml は 1 パッケージ `fs` で、`src/bin/whisper_service.rs` は `fs::*` の薄い包み。設定の表の検査の許可の一覧は、バイナリが読む名前を人手で決めている (`scripts/settings-registry-allow.txt:60-76` の 17 行)。AI ノードでは INTERNAL_BACKEND_API_URL を空にし (880)、`fetch_remote_config` がすぐ戻る (`ai_worker_common.py:223-226`)。
+- 根拠: async-setup.sh (AI ノードでも install_rust と `cargo build --bin whisper_service --bin rag_convert_run`)。Cargo.toml は 1 パッケージ `fs` で、`src/bin/whisper_service.rs` は `fs::*` の薄い包み。設定の表の検査の許可の一覧は、バイナリが読む名前を人手で決めている (`scripts/settings-registry-allow.txt` の `@reads-file`)。
 - 何が起きているか: AI サービスは 3 つの技術で書かれている (Python の 3 サービス、バックエンドのクレートの中の whisper、llama-native-launcher)。`/api/ai/status`・load・unload の約束事は、`main.py` と `whisper_service.rs` で別々に実装している。
-- 影響: 軽い推論のノードに、rustup と 8 万行のクレートのビルドが要る。管理画面で変えた AI の設定 (OCR のデバイス・顔検出の on/off) が、リモートのノードには黙って効かない。
-- 過去の決定: 設定の表 197 の説明、2938-2939 のコメント。
+- 影響: 軽い推論のノードに、rustup と 8 万行のクレートのビルドが要る。
+- 過去の決定: 設定の表の INSTALL_AI_WHISPER の説明。2026-10-17 に、管理画面の AI の設定がリモートのノードに効かなかった件は直った。機能のスイッチはバックエンドだけが持ち、OCR のデバイスは要求ごとに送る (prs `architecture-review-ai-node-settings-2026-10-17.md`)。
 
 ### AR-106 Rust と TS のテストが async-setup.sh を文字列として読んで、セットアップの不変条件を検査している。シェル自身の検査は bash -n だけ
 
@@ -956,13 +956,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 何が起きているか: このセットアップで入れたワーカーは、常に multipart を受け付ける。415 からの戻りが効くのは、入れ直していない古い AI ノードだけ。
 - 影響: 画像を送るエンドポイントやクライアントを足すたびに、2 つの形式と戻り方を実装する。
 - 過去の決定: `main.py:162-166`「The JSON shapes stay accepted forever」(W-20 は解決済み)。「いつまで」の基準が無い。
-
-### AR-109 ai-worker の設定の取り口が複数あり、使われない経路が残る
-
-- 分類: 未使用・複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠: `apps/ai-worker/ai_worker_common.py:15-17` の `load_dotenv()` は .env を探すが、それを書く者はいない (python-dotenv はこのためだけに入っている)。`:58-75` の DEFAULT_REMOTE_CONFIG の 9 キーは snake_case と env の名前が混ざり、`api/config.rs:249-283` が返すのは 5 キー。`:210-218` の backend_headers の user_id・admin・X-Role は、引数なしでしか呼ばれない (X-Role はバックエンドが剥がす、`api/mod.rs:1610`)。
-- 影響: どの値がどこから来たかを追いにくい。
-- 過去の決定: なし。
 
 ### AR-110 yomitoku の内部の 3 か所にモンキーパッチを当てている
 

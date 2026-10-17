@@ -241,7 +241,7 @@ AUTHENTIK_LDAP_BIND_USERNAME|c|ldap-bind|sssd が使う LDAP バインドユー�
 AUTHENTIK_LDAP_SEARCH_MODE|c|direct|LDAP 検索モード
 AUTHENTIK_LDAP_BIND_MODE|c|direct|LDAP バインドモード
 FS_FRONTEND_SITE_DIR|cb|/var/lib/rag-system/frontend/current|公開しているフロントのサイトのディレクトリ (セットアップがビルドして置く。バックエンドは /share のページをここの index.html から作る)
-FS_API_PORT|cbai|3000|バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
+FS_API_PORT|cbi|3000|バックエンド API のポート (コンテナ内。INTERNAL_BACKEND_API_URL の既定もこれから作る)
 FS_API_BIND_HOST|cb|127.0.0.1|バックエンド API のバインドアドレス
 FS_MOUNT_POINT|cb|/mnt/rag|FUSE ファイルシステムのマウントポイント
 FS_SYSTEM_CONFIG_DB|cb|$RAG_CONTAINER_DATA_DIR/system/system_config.db|システム設定 SQLite のパス
@@ -283,14 +283,14 @@ FS_MEDIA_JOB_SLOTS|cbiw||ffmpeg/ImageMagick を同時に走らせる本数 (空=
 FS_THUMBNAIL_FFMPEG_HWACCEL|cb|none|サムネイルの ffmpeg HWアクセラレーション (none=ソフトウェア (既定。1 フレームならこちらが速い) / auto=実プローブ / cuda / vaapi。値の意味は RAG_FFMPEG_HWACCEL と同じ)
 RAG_FFMPEG_HWACCEL|cb|auto|メディア変換/フレーム抽出の ffmpeg HWアクセラレーション (auto=実プローブ / none / cuda / vaapi)
 FS_PHOTO_EXPLORER_ENABLED|cb|true|写真エクスプローラ機能を有効にするか
-PHOTO_FACE_DETECTION_ENABLED|cba|true|写真の顔検出を有効にするか
+PHOTO_FACE_DETECTION_ENABLED|cb|true|写真の顔検出を有効にするか
 PHOTO_DERIVATIVE_GENERATION_ENABLED|cb|true|写真の派生画像 (プレビュー) 生成を有効にするか
 PHOTO_HEIC_HIGH_QUALITY_ENABLED|cb|true|HEIC の高品質変換を有効にするか
 PHOTO_PREVIEW_MAX_EDGE|cb|1280|プレビュー画像の最大辺ピクセル (SVG/PSD等のフォールバック用)
 PHOTO_PREVIEW_WEBP_QUALITY|cb|80|プレビュー WebP の品質
 PHOTO_PREVIEW_VIDEO_CRF|cb|63|動画プレビューの CRF (0〜63、大きいほど低画質で小さい。63 が最小)
-PHOTO_SIMILARITY_DETECTION_ENABLED|cba|true|類似写真検出を有効にするか
-PHOTO_SEMANTIC_SEARCH_ENABLED|cba|true|写真の意味検索 (CLIP テキスト→画像) を有効にするか
+PHOTO_SIMILARITY_DETECTION_ENABLED|cb|true|類似写真検出を有効にするか
+PHOTO_SEMANTIC_SEARCH_ENABLED|cb|true|写真の意味検索 (CLIP テキスト→画像) を有効にするか
 PHOTO_VIDEO_ANALYSIS_ENABLED|cb|true|動画のフレーム解析を有効にするか
 PHOTO_PREVIEW_WORKERS|cb||プレビュー生成ワーカーの並列数 (空=CPU数から自動、上限4)
 FS_ALLOW_SHARING|cb|true|ユーザー間共有を許可するか
@@ -357,7 +357,7 @@ AI_EMBEDDING_NATIVE_CONTEXT|cbi|8192|埋め込みのコンテキスト長
 AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
-AI_OCR_DEVICE|cba|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
+AI_OCR_DEVICE|cb|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 AI_ENDPOINTS|cb|!code|AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
@@ -435,7 +435,7 @@ OLLAMA_HOST|c|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|c|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|c|1|Ollama のクラウド機能を無効化
 OPENAI_API_KEY|cbi||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
-INTERNAL_BACKEND_API_URL|cbai|http://127.0.0.1:${FS_API_PORT}/api/v1/worker|インデックスワーカーと AI ワーカーから見たバックエンドのワーカー用 API (公開サイトからは届かない)
+INTERNAL_BACKEND_API_URL|cbi|http://127.0.0.1:${FS_API_PORT}/api/v1/worker|インデックスワーカーから見たバックエンドのワーカー用 API (公開サイトからは届かない)
 SSSD_DOMAIN|c|authentik|sssd のドメイン名
 SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|SSSD と backend (WebDAV の認証) が接続する LDAP URI。ループバック以外は ldaps:// (平文の ldap:// はセットアップが止める)
 SSSD_WAIT_TIMEOUT_SECONDS|c|900|sssd 起動待ちのタイムアウト秒
@@ -900,8 +900,6 @@ source_config() {
       INSTALL_FRONTEND=false
       FS_SMB_ENABLED=false
       AI_GATEWAY_ENABLED=true
-      # バックエンドが居ないので AI ワーカーの設定逆引きを止める (env 既定値で動く)
-      INTERNAL_BACKEND_API_URL=""
       ;;
     *) die "RAG_NODE_ROLE は full か ai を指定してください (現在: $RAG_NODE_ROLE)" ;;
   esac

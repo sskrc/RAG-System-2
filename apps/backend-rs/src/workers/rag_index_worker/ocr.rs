@@ -48,6 +48,7 @@ pub(super) async fn ocr_image_payload(
     filename: &str,
     payload: &[u8],
     mime: &str,
+    device: &str,
 ) -> OcrOutcome {
     let mut outcome = OcrOutcome::default();
     let started = Instant::now();
@@ -72,7 +73,7 @@ pub(super) async fn ocr_image_payload(
     };
     match ocr_client
         .post_multipart_value(
-            "api/ai/ocr",
+            &format!("api/ai/ocr?{}", crate::common::config::ocr_device_query(device)),
             make_form,
             json_fallback,
             Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS),
@@ -187,6 +188,7 @@ pub(super) async fn process_yomitoku_batch(
                         &filename,
                         &payload.bytes,
                         &payload.mime,
+                        &remote_flags.settings.ai_ocr_device,
                     )
                     .await;
                     ocr_ran = true;

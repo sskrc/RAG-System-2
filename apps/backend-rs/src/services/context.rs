@@ -62,10 +62,9 @@ pub struct AppContext {
     pub conversion_manager: Arc<crate::services::conversion_jobs::ConversionManager>,
     /// The image upscaler's jobs, started from the API and the chat.
     pub image_upscale_manager: Arc<crate::services::upscale_jobs::ImageUpscaleManager>,
-    /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`). Accepted on
-    /// [`crate::api::util::AI_TOKEN_ALLOWED_PATHS`] only, and never selects a
-    /// uid. The matcher refuses it when it equals the internal token: a node
-    /// given that value would hold the full token.
+    /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`): the AI
+    /// client carries it to the AI services. The backend accepts it on no
+    /// route of its own.
     pub ai_internal_token: Option<String>,
     /// The news that sessions ended, for the long connections and the chat
     /// turns to look at theirs at once.

@@ -580,7 +580,11 @@ pub(super) async fn run_model_batch(
     if stage == Stage::Ocr {
         // Warm the OCR model while we hold the resource.
         let _ = batch_ocr_client
-            .post_json_value("api/ai/load", &json!({}), Duration::from_secs(600))
+            .post_json_value(
+                &format!("api/ai/load?{}", crate::common::config::ocr_device_query(&flags.settings.ai_ocr_device)),
+                &json!({}),
+                Duration::from_secs(600),
+            )
             .await;
     }
 

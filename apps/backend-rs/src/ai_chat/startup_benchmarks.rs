@@ -101,6 +101,8 @@ struct EmbeddingBenchmarkConfig {
 struct OcrBenchmarkConfig {
     enabled: bool,
     base_url: String,
+    /// The OCR's device setting, sent with each call.
+    device: String,
     detail: String,
     sample_path: PathBuf,
 }
@@ -338,6 +340,7 @@ fn resolve_ocr_config(state: &ChatContext, app: &Settings) -> OcrBenchmarkConfig
     OcrBenchmarkConfig {
         enabled,
         base_url: ai_worker_url(state, "yomitoku"),
+        device: app.ai_ocr_device.clone(),
         detail,
         sample_path: sample_path("benchmarks/OCR.jpg"),
     }
@@ -790,6 +793,7 @@ async fn wait_for_ai_worker_ready(
     base_url: &str,
     purpose: &str,
     part: WorkerPart,
+    ocr_device: Option<&str>,
     timeout: Duration,
     poll_interval: Duration,
 ) -> Result<(), String> {
@@ -800,7 +804,8 @@ async fn wait_for_ai_worker_ready(
     // ensure_loaded=true asks the worker to actually load its models and
     // report verified devices; plain status polls leave them unloaded so the
     // worker can keep VRAM free between requests.
-    let status_url = format!("{}/api/ai/status?ensure_loaded=true", base_url);
+    let device = ocr_device.map(|device| format!("&{}", crate::common::config::ocr_device_query(device))).unwrap_or_default();
+    let status_url = format!("{base_url}/api/ai/status?ensure_loaded=true{device}");
     let started = Instant::now();
     let deadline = started + timeout;
     let mut last_error: Option<String> = None;
@@ -974,6 +979,7 @@ async fn run_ocr_benchmark(
         &config.base_url,
         "OCR benchmark",
         WorkerPart::Ocr,
+        Some(&config.device),
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
@@ -988,8 +994,9 @@ async fn run_ocr_benchmark(
         "mime": "image/jpeg"
     });
     let endpoint = format!(
-        "{}/api/ai/ocr",
-        config.base_url.trim().trim_end_matches('/')
+        "{}/api/ai/ocr?{}",
+        config.base_url.trim().trim_end_matches('/'),
+        crate::common::config::ocr_device_query(&config.device)
     );
 
     // Warm up the OCR worker once so model download / lazy initialization does not
@@ -1066,6 +1073,7 @@ async fn run_face_benchmark(
         &config.base_url,
         "face benchmark",
         WorkerPart::Face,
+        None,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
@@ -1141,6 +1149,7 @@ async fn run_photo_embedding_benchmark(
         &base_url,
         "photo embedding benchmark",
         WorkerPart::Worker,
+        None,
         Duration::from_secs(DEFAULT_AI_WORKER_READY_TIMEOUT_SECONDS),
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
@@ -1671,6 +1680,7 @@ mod tests {
             &format!("http://{}", addr),
             "OCR benchmark",
             WorkerPart::Ocr,
+            Some("auto"),
             Duration::from_secs(2),
             Duration::from_millis(10),
         )
@@ -2106,6 +2116,7 @@ mod se60_tests {
             &server.url,
             "test",
             WorkerPart::Worker,
+            None,
             Duration::from_secs(5),
             Duration::from_millis(50),
         ))
@@ -2127,6 +2138,7 @@ mod se60_tests {
         let config = OcrBenchmarkConfig {
             enabled: true,
             base_url: server.url.clone(),
+            device: "auto".to_string(),
             detail: String::new(),
             sample_path: sample_file("ocr.jpg"),
         };

@@ -18,17 +18,14 @@ pub enum Principal {
     /// A worker of this machine with the internal token. It acts as the
     /// system (uid 0), and cannot speak for a user.
     Worker,
-    /// An AI node with its own token: no identity at all.
-    AiNode,
 }
 
 impl Principal {
-    /// The uid the request acts as; `None` for an AI node.
-    pub fn uid(self) -> Option<u32> {
+    /// The uid the request acts as.
+    pub fn uid(self) -> u32 {
         match self {
-            Principal::User(uid) => Some(uid),
-            Principal::Worker => Some(0),
-            Principal::AiNode => None,
+            Principal::User(uid) => uid,
+            Principal::Worker => 0,
         }
     }
 
@@ -39,7 +36,7 @@ impl Principal {
 }
 
 /// Extractor: the uid the request acts as, or `401` (no principal: a route
-/// outside the middleware; an AI node).
+/// outside the middleware).
 ///
 /// ```ignore
 /// async fn handler(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) { .. }
@@ -53,8 +50,7 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for AuthUid {
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         Principal::of(parts)
-            .and_then(Principal::uid)
-            .map(AuthUid)
+            .map(|principal| AuthUid(principal.uid()))
             .ok_or_else(|| AppError::new(StatusCode::UNAUTHORIZED, "Not signed in").into_response())
     }
 }
@@ -86,8 +82,8 @@ mod tests {
 
     /// AR-25・AR-26: the internal token acts as the system on the workers'
     /// routes and cannot choose a user; a uid the caller writes in a header
-    /// is nobody's business. The AI node's token is no identity at all, and
-    /// reaches only its one path. Neither token opens a user's route.
+    /// is nobody's business. The AI node's token opens nothing on the
+    /// backend. Neither token opens a user's route.
     #[tokio::test]
     async fn a_token_cannot_choose_who_it_is() {
         let mut state = crate::api::test_support::test_state();
@@ -99,8 +95,7 @@ mod tests {
         std::sync::Arc::get_mut(&mut state).unwrap().internal_token = Some("worker-token".to_string());
         assert_eq!(as_worker(&state, "/api/v1/worker/tasks/claim", "worker-token").await, (StatusCode::OK, "0".to_string()));
         assert_eq!(as_worker(&state, "/api/v1/worker/tasks/claim", "ai-token").await.0, StatusCode::FORBIDDEN);
-        // On its own path the AI node is let in, as nobody.
-        assert_eq!(as_worker(&state, "/api/v1/worker/ai/worker-config", "ai-token").await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(as_worker(&state, "/api/v1/worker/config", "ai-token").await.0, StatusCode::FORBIDDEN);
         assert_eq!(as_worker(&state, "/api/v1/worker/tasks/claim", "wrong").await.0, StatusCode::FORBIDDEN);
         for token in ["worker-token", "ai-token"] {
             let request = Request::get("/api/fs/user/info").header("X-Internal-Token", token).body(Body::empty()).unwrap();

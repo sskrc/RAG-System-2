@@ -747,7 +747,7 @@
 ## OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 #OPENAI_API_KEY = ""
 
-## インデックスワーカーと AI ワーカーから見たバックエンドのワーカー用 API (公開サイトからは届かない)
+## インデックスワーカーから見たバックエンドのワーカー用 API (公開サイトからは届かない)
 #INTERNAL_BACKEND_API_URL = "http://127.0.0.1:${FS_API_PORT}/api/v1/worker"
 
 ## sssd のドメイン名

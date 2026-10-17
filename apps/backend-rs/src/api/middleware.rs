@@ -183,40 +183,8 @@ pub async fn worker_middleware(
         return Ok(next.run(req).await);
     }
 
-    // AI-node token. Same network-position requirement, but deliberately not
-    // an identity: the header that would choose a uid is stripped rather than
-    // defaulted, and only the allowlisted paths are reachable. A compromised
-    // inference node therefore gets its own config back and nothing else.
-    if util::ai_internal_token_matches(req.headers(), &state) {
-        let peer = req
-            .extensions()
-            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-            .map(|info| info.0.ip());
-        if let Err(reason) = util::internal_caller_check(req.headers(), peer) {
-            tracing::warn!(
-                source = "API",
-                ?reason,
-                method = %req.method(),
-                path = req.uri().path(),
-                "refused AI X-Internal-Token from untrusted caller"
-            );
-            return Err(AppError::from(axum::http::StatusCode::FORBIDDEN).into_response());
-        }
-        let path = req.uri().path().to_string();
-        if !util::ai_token_path_allowed(&path) {
-            tracing::warn!(
-                source = "API",
-                method = %req.method(),
-                path = %path,
-                "refused AI X-Internal-Token outside its allowlist"
-            );
-            return Err(AppError::from(axum::http::StatusCode::FORBIDDEN).into_response());
-        }
-        // No identity: a handler that asks for the caller refuses it.
-        req.extensions_mut().insert(principal::Principal::AiNode);
-        return Ok(next.run(req).await);
-    }
-
+    // The AI node's token opens nothing here: the backend calls the AI
+    // services, they call it for nothing (architecture-review-ai-node-settings-2026-10-17.md).
     Err(AppError::forbidden("Workers only").into_response())
 }
 
