@@ -18,10 +18,6 @@ use std::sync::Arc;
 /// Returns the mount's file system, for `main` to serve. An error is a
 /// reason not to start.
 pub fn start(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) -> Result<crate::vfs::VirtualFS, String> {
-    // Seed the no-auth verdict before the mount comes up: the API middleware
-    // refreshes it per request, but FUSE/SMB start serving first and the
-    // single-user operator needs to be an admin there too (common::no_auth).
-    crate::common::no_auth::set_auth_disabled(!config.auth_enabled.unwrap_or(false));
     // What the converters this process starts do not see: the FUSE mount,
     // the data directory and the storage (security-review-2026-10-10.md
     // SD-15). The admin screen sets it again when the configuration is saved.

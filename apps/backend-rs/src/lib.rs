@@ -65,3 +65,40 @@ mod layering {
         }
     }
 }
+
+/// The statics that change while the process runs (registries and caches
+/// behind a lock, an atomic, a cell), counted: the number may only go down
+/// (architecture-review-2026-10-10.md AR-7). State that changes belongs to
+/// the process's handles (`AppContext`, `ApiState`), where a test makes its
+/// own and a reader sees whose it is. The admins and the authentication
+/// switch were statics.
+#[cfg(test)]
+mod mutable_statics {
+    use crate::common::source_scan::{production_lines, rust_sources};
+
+    /// Lower it when one goes; it does not go up.
+    const BASELINE: usize = 48;
+
+    #[test]
+    fn mutable_statics_do_not_grow() {
+        let static_item = regex::Regex::new(r"^\s*(pub(\([a-z]+\))? )?static (mut )?[A-Z_0-9]+\s*:\s*(.+?)\s*=").unwrap();
+        let changing = regex::Regex::new(r"Mutex|RwLock|Atomic|Cell\b|RefCell|Sender").unwrap();
+        let mut found = Vec::new();
+        for (rel, file) in rust_sources() {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (n, line) in production_lines(&text) {
+                if let Some(item) = static_item.captures(line) {
+                    if changing.is_match(&item[4]) {
+                        found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+                    }
+                }
+            }
+        }
+        assert!(
+            found.len() <= BASELINE,
+            "a new static that changes; put the state in the process's handles instead:\n{}",
+            found.join("\n")
+        );
+        assert_eq!(found.len(), BASELINE, "fewer than the baseline: lower BASELINE to {}", found.len());
+    }
+}

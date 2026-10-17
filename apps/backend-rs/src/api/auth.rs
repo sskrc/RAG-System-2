@@ -184,9 +184,10 @@ pub(crate) fn end_streams_with_session(
 /// on as one under the new rules (security-review-fixes-2026-10-12.md SE-30).
 pub(crate) fn end_streams_with_no_auth(
     response: axum::response::Response,
+    state: &ApiState,
     binding: crate::common::no_auth::NoAuthBinding,
 ) -> axum::response::Response {
-    end_stream_when(response, no_auth_ended(binding))
+    end_stream_when(response, no_auth_ended(state.admins.auth().clone(), binding))
 }
 
 /// End every session of `uid`: its rows, its admin grant, and its streams and

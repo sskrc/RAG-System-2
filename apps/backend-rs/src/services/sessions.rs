@@ -240,12 +240,12 @@ pub async fn session_ended(state: Arc<AppContext>, binding: SessionBinding) {
 /// Resolves once authentication has been on since `binding` was made: at the
 /// next look after the settings turned it on (at once, the settings tell the
 /// connections) or at the periodic one.
-pub async fn no_auth_ended(binding: crate::common::no_auth::NoAuthBinding) {
+pub async fn no_auth_ended(auth: Arc<crate::common::no_auth::AuthSwitch>, binding: crate::common::no_auth::NoAuthBinding) {
     let mut ended = sessions_ended_channel().subscribe();
     let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + SESSION_RECHECK, SESSION_RECHECK);
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        if !binding.still_holds() {
+        if !auth.holds(&binding) {
             return;
         }
         tokio::select! {

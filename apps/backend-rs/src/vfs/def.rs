@@ -603,7 +603,7 @@ mod tests {
 
         let (event_tx, _) = tokio::sync::broadcast::channel(1);
 
-        let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default())));
+        let admins = Arc::new(crate::common::admin::AdminResolver::from_env());
         let files = Arc::new(crate::fsops::FileOps::new(
             Arc::new(crate::storage::sources::Sources::new(native)),
             Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap()),
@@ -1213,7 +1213,7 @@ mod tests {
                 group: "default".to_string(),
             }]),
         ));
-        let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default())));
+        let admins = Arc::new(crate::common::admin::AdminResolver::from_env());
         let files = Arc::new(crate::fsops::FileOps::new(
             Arc::new(crate::storage::sources::Sources::new(native)),
             Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap()),

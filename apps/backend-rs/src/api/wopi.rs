@@ -659,8 +659,7 @@ mod tests {
         use std::sync::atomic::{AtomicBool, Ordering};
         use tower::ServiceExt;
         let state = test_state();
-        // Auth on: in no-auth mode the middleware flips the process-wide
-        // no-auth flag (see request_bodies_are_limited_by_route).
+        // Auth on (the test state's switch starts that way).
         state
             .config_store
             .save(&crate::common::config::Config {

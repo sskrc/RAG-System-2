@@ -97,9 +97,10 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
 
     // Admins come from the OIDC role claims of the sessions (and, without
     // authentication, the operator): the API and the mount ask the same.
-    let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(
-        crate::common::admin_grants::OidcAdminGrants::default(),
-    )));
+    let admins = Arc::new(crate::common::admin::AdminResolver::from_env());
+    // Off or on as the configuration says, before the mount serves anyone;
+    // the save of the settings sets it from then on.
+    admins.auth().set_disabled(!config.auth_enabled.unwrap_or(false));
 
     // FUSE audit level (FS_AUDIT_LEVEL / audit_level): write (default), all,
     // off. Read-side auditing means one row per lookup/read, so it is
@@ -170,7 +171,7 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
         photo_store,
         ai_chat_store,
         session_store,
-        directory: Arc::new(crate::common::directory_accounts::Directory::new()),
+        directory: Arc::new(crate::common::directory_accounts::Directory::new(&admins)),
         share_uploads,
         admins,
         mount_point: mountpoint.to_string(),

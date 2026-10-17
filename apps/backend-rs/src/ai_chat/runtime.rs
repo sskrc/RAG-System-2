@@ -1515,14 +1515,15 @@ pub(super) fn bind_turn_to_session(
             (Some(watcher), Some(alive))
         }
         Some(TurnBinding::NoAuth(binding)) => {
+            let auth = state.admins.auth().clone();
             let watcher = {
-                let stop = stop.clone();
+                let (stop, auth) = (stop.clone(), auth.clone());
                 tokio::spawn(async move {
-                    crate::services::sessions::no_auth_ended(binding).await;
+                    crate::services::sessions::no_auth_ended(auth, binding).await;
                     stop.cancel();
                 })
             };
-            let alive: SessionAlive = Arc::new(move || binding.still_holds());
+            let alive: SessionAlive = Arc::new(move || auth.holds(&binding));
             (Some(watcher), Some(alive))
         }
     }
@@ -1931,15 +1932,15 @@ mod session_end_tests {
     }
 
     /// SE-30: a turn started with no sign-in (authentication off) does not go
-    /// on as the operator once authentication is turned on. The no-auth flag
-    /// is the test thread's own, so this runs on one thread.
+    /// on as the operator once authentication is turned on.
     #[tokio::test]
     async fn a_turn_started_without_a_sign_in_ends_when_authentication_is_turned_on() {
         let state = crate::api::test_support::test_state();
-        crate::common::no_auth::set_auth_disabled(true);
-        let binding = crate::common::no_auth::NoAuthBinding::now();
-        let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::NoAuth(binding)), || {
-            crate::common::no_auth::set_auth_disabled(false);
+        state.admins.auth().set_disabled(true);
+        let binding = state.admins.auth().binding();
+        let auth = state.admins.auth().clone();
+        let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::NoAuth(binding)), move || {
+            auth.set_disabled(false);
             crate::services::sessions::announce_sessions_ended();
         })
         .await;

@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 use parking_lot::Mutex;
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// How long a per-uid verdict is trusted before NSS is consulted again.
@@ -28,7 +27,8 @@ pub struct GroupAdminResolver {
 }
 
 impl GroupAdminResolver {
-    fn from_env() -> Self {
+    /// The admin groups named by `FS_OIDC_ADMIN_ROLES`.
+    pub fn from_env() -> Self {
         let group_names = crate::common::env::env_raw("FS_OIDC_ADMIN_ROLES")
             .map(|v| {
                 v.split(',')
@@ -144,11 +144,6 @@ pub fn uid_is_member_of(uid: u32, gid: u32) -> bool {
     confirm_membership(gid, user.primary_group_id(), user.name())
 }
 
-/// Process-wide resolver instance (the group list is env-derived and static).
-pub fn resolver() -> &'static GroupAdminResolver {
-    static RESOLVER: OnceLock<GroupAdminResolver> = OnceLock::new();
-    RESOLVER.get_or_init(GroupAdminResolver::from_env)
-}
 
 #[cfg(test)]
 mod tests {

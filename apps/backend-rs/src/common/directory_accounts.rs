@@ -158,8 +158,10 @@ pub trait DirectorySource: Send + Sync {
     fn answers(&self) -> Option<bool>;
 }
 
-/// The host's NSS.
-pub struct NssDirectory;
+/// The host's NSS, asked through the admin groups whether it answers.
+pub struct NssDirectory {
+    groups: std::sync::Arc<crate::common::admin_groups::GroupAdminResolver>,
+}
 
 impl DirectorySource for NssDirectory {
     fn has_account(&self, uid: u32) -> bool {
@@ -167,7 +169,7 @@ impl DirectorySource for NssDirectory {
     }
 
     fn answers(&self) -> Option<bool> {
-        crate::common::admin_groups::resolver().directory_answers()
+        self.groups.directory_answers()
     }
 }
 
@@ -190,22 +192,26 @@ impl DirectorySource for NssDirectory {
 /// group to ask.
 pub struct Directory {
     source: Box<dyn DirectorySource>,
+    /// Whether authentication is off: then nothing is asked.
+    auth: std::sync::Arc<crate::common::no_auth::AuthSwitch>,
     verdicts: Mutex<HashMap<u32, (bool, Instant)>>,
     answering: Mutex<Option<(Option<bool>, Instant)>>,
 }
 
 impl Directory {
-    pub fn new() -> Self {
-        Self::over(Box::new(NssDirectory))
+    /// The host's NSS, with the admin groups and the authentication switch
+    /// of `admins`.
+    pub fn new(admins: &crate::common::admin::AdminResolver) -> Self {
+        Self::over(Box::new(NssDirectory { groups: admins.groups().clone() }), admins.auth().clone())
     }
 
-    pub fn over(source: Box<dyn DirectorySource>) -> Self {
-        Self { source, verdicts: Mutex::new(HashMap::new()), answering: Mutex::new(None) }
+    pub fn over(source: Box<dyn DirectorySource>, auth: std::sync::Arc<crate::common::no_auth::AuthSwitch>) -> Self {
+        Self { source, auth, verdicts: Mutex::new(HashMap::new()), answering: Mutex::new(None) }
     }
 
     /// Whether `uid` is an account the directory has taken away.
     pub fn account_is_gone(&self, uid: u32) -> bool {
-        if uid == 0 || crate::common::no_auth::auth_disabled() {
+        if uid == 0 || self.auth.disabled() {
             return false;
         }
         if let Some((gone, at)) = self.verdicts.lock().get(&uid) {
@@ -263,11 +269,6 @@ impl Directory {
     }
 }
 
-impl Default for Directory {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 /// A directory a test writes by hand. `accounts` of `None` is a directory
 /// that has every uid (what the tests of everything else run over).
@@ -289,7 +290,10 @@ impl ScriptedDirectory {
 
     /// A [`Directory`] over this script.
     pub fn directory(self: &std::sync::Arc<Self>) -> std::sync::Arc<Directory> {
-        std::sync::Arc::new(Directory::over(Box::new(ScriptHandle(self.clone()))))
+        std::sync::Arc::new(Directory::over(
+            Box::new(ScriptHandle(self.clone())),
+            std::sync::Arc::new(crate::common::no_auth::AuthSwitch::default()),
+        ))
     }
 }
 

@@ -58,9 +58,7 @@ fn state_over_with_storage(
     // Beside the test database, so it goes when the database is dropped.
     let config_dir = db.path().parent().expect("a temp database has a directory").to_path_buf();
 
-    let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(
-        crate::common::admin_grants::OidcAdminGrants::default(),
-    )));
+    let admins = Arc::new(crate::common::admin::AdminResolver::from_env());
     let native = Arc::new(crate::storage::native::Native::new(metadata.clone(), storage.clone()));
     let sources = Arc::new(crate::storage::sources::Sources::new(native));
     let system = Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap());

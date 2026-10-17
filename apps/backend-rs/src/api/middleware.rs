@@ -105,45 +105,6 @@ fn refuse_cross_site_change(req: &axum::extract::Request) -> Option<axum::respon
     Some(AppError::forbidden("Cross-origin request refused").into_response())
 }
 
-/// Whether the saved settings ask for authentication, failing closed, and
-/// published for `is_admin_uid` (the API's and the mount's) before a
-/// handler runs.
-fn authentication_required(state: &ApiState) -> bool {
-    // Fail closed on config-load errors: a failure to read the config must never
-    // silently degrade the whole API to unauthenticated access. Only the saved
-    // settings turn on the single-user no-auth mode. An empty table is not
-    // "auth off": main saves the settings before serving and stops if that
-    // fails, so an empty table here means they were lost, and reading it as
-    // off made every request the admin (security-review-fixes-2026-10-06.md SR-47).
-    let auth_enabled = match state.config_store.load() {
-        Ok(Some(config)) => config.auth_enabled.unwrap_or(false),
-        Ok(None) => {
-            static WARN_EMPTY: std::sync::Once = std::sync::Once::new();
-            WARN_EMPTY.call_once(|| {
-                tracing::error!(
-                    source = "API",
-                    "the settings table is empty; requiring authentication"
-                );
-            });
-            true
-        }
-        Err(error) => {
-            tracing::error!(
-                source = "API",
-                %error,
-                "auth config load failed; failing closed"
-            );
-            true
-        }
-    };
-    // `auth_enabled` is live-patchable, so the no-auth admin grant cannot be a
-    // one-shot startup read: publish the current verdict here, before any
-    // branch below runs a handler, so `is_admin_uid` (API *and* FUSE) always
-    // sees the state this request was routed under.
-    crate::common::no_auth::set_auth_disabled(!auth_enabled);
-    auth_enabled
-}
-
 /// `/api/fs`: a signed-in user's session, or, with authentication off, the
 /// operator through the proxy (architecture-review-routers-2026-10-17.md,
 /// AR-26). The workers' token is not taken here: the workers have their own
@@ -153,8 +114,8 @@ pub async fn user_middleware(
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, axum::response::Response> {
-    if !authentication_required(&state) {
-        return operator_without_authentication(req, next).await;
+    if state.admins.auth().disabled() {
+        return operator_without_authentication(&state, req, next).await;
     }
     // Try extracting session cookie from PrivateCookieJar (encrypted)
     let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
@@ -197,7 +158,6 @@ pub async fn worker_middleware(
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, axum::response::Response> {
-    authentication_required(&state);
     // Internal token shortcut (for worker / trusted backend callers). The
     // token acts as the system (uid 0, `Principal::Worker`), so it is only
     // honoured from a trusted network position: not through the reverse
@@ -267,8 +227,8 @@ pub async fn dav_middleware(
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, axum::response::Response> {
-    if !authentication_required(&state) {
-        return operator_without_authentication(req, next).await;
+    if state.admins.auth().disabled() {
+        return operator_without_authentication(&state, req, next).await;
     }
     let path = req.uri().path();
     if let Some((username, password)) = parse_basic_auth(req.headers()) {
@@ -305,6 +265,7 @@ pub async fn dav_middleware(
 /// With authentication off: the operator, for a request through the proxy
 /// under this site's own name.
 async fn operator_without_authentication(
+    state: &ApiState,
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, axum::response::Response> {
@@ -354,10 +315,10 @@ async fn operator_without_authentication(
     }
     // What outlives the request (a stream, the editor's socket) is held
     // to authentication staying off (SE-30).
-    let binding = crate::common::no_auth::NoAuthBinding::now();
+    let binding = state.admins.auth().binding();
     req.extensions_mut().insert(binding);
     let response = next.run(req).await;
-    Ok(auth::end_streams_with_no_auth(response, binding))
+    Ok(auth::end_streams_with_no_auth(response, state, binding))
 }
 
 #[cfg(test)]
@@ -514,8 +475,7 @@ mod auth_middleware_tests {
     /// room for inline attachments.
     #[tokio::test]
     async fn request_bodies_are_limited_by_route() {
-        // Auth on: in no-auth mode the middleware flips the process-wide
-        // no-auth flag, which makes uid 1000 an admin in every other test.
+        // Auth on (the test state's switch starts that way).
         let state = test_support::test_state();
         state
             .config_store
@@ -754,8 +714,6 @@ mod auth_middleware_tests {
 
     /// SE-30: a collab socket opened with no sign-in is closed when
     /// authentication is turned on. It was left editing as the operator.
-    /// (The no-auth flag is the test thread's own, so the server and the
-    /// client share this thread.)
     #[tokio::test]
     async fn a_collab_socket_opened_without_a_sign_in_closes_when_authentication_is_turned_on() {
         proxy_key_configured();
@@ -764,6 +722,7 @@ mod auth_middleware_tests {
             .config_store
             .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
+        state.admins.auth().set_disabled(true);
         let source = pool.join("upload");
         std::fs::write(&source, b"notes\n").unwrap();
         let operator = crate::common::no_auth::uid();
@@ -791,14 +750,14 @@ mod auth_middleware_tests {
         let (head, mut stream, mut pending) =
             collab_handshake_with(addr, &file_uuid, "c1", &format!("x-rag-proxy: {PROXY_KEY}\r\n")).await;
         assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-        assert!(crate::common::no_auth::auth_disabled(), "the middleware let it in as the operator");
+        assert!(state.admins.auth().disabled(), "the middleware let it in as the operator");
         let wait = std::time::Duration::from_millis(500);
         while let Some((opcode, payload)) = next_ws_frame(&mut stream, &mut pending, wait).await {
             assert_ne!(opcode, 8, "closed while authentication is off: {:?}", String::from_utf8_lossy(&payload));
         }
 
         // What the settings do: publish the verdict, tell the connections.
-        crate::common::no_auth::set_auth_disabled(false);
+        state.admins.auth().set_disabled(false);
         crate::services::sessions::announce_sessions_ended();
         let mut closed = false;
         while let Some((opcode, _)) = next_ws_frame(&mut stream, &mut pending, std::time::Duration::from_secs(10)).await {
@@ -1190,8 +1149,7 @@ mod auth_middleware_tests {
 
     /// SE-30: a stream opened with no sign-in ends when authentication is
     /// turned on, the logs and the task queue among them: they went on
-    /// sending every user's rows to a tab that was the operator once. (The
-    /// flag is each test thread's own in the tests, common::no_auth.)
+    /// sending every user's rows to a tab that was the operator once.
     #[tokio::test]
     async fn no_auth_stream_ends_when_authentication_is_turned_on() {
         use futures::StreamExt;
@@ -1202,6 +1160,7 @@ mod auth_middleware_tests {
         };
         proxy_key_configured();
         state.config_store.save(&config(false)).unwrap();
+        state.admins.auth().set_disabled(true);
         // The operator's uid stays an administrator (an OIDC grant) after
         // authentication is turned on: the task queue's own look at the
         // caller's rights would end its stream by itself, hiding whether the
@@ -1232,10 +1191,10 @@ mod auth_middleware_tests {
         // What the settings do: save, publish the verdict, tell the streams.
         // That update_config does the last two is looked at below.
         let settings = include_str!("config.rs");
-        let verdict = settings.find("no_auth::set_auth_disabled(!cfg.auth_enabled").unwrap();
+        let verdict = settings.find("state.admins.auth().set_disabled(!cfg.auth_enabled").unwrap();
         assert!(settings[verdict..].contains("announce_sessions_ended()"));
         state.config_store.save(&config(true)).unwrap();
-        crate::common::no_auth::set_auth_disabled(false);
+        state.admins.auth().set_disabled(false);
         crate::services::sessions::announce_sessions_ended();
         let plain = open("/api/fs/user/info").await;
         assert_eq!(plain.status(), StatusCode::UNAUTHORIZED, "authentication is on");
@@ -1255,12 +1214,13 @@ mod auth_middleware_tests {
             .config_store
             .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
+        state.admins.auth().set_disabled(true);
         let request = Request::get("/api/fs/logs/events").header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
         let response = build_router(state.clone()).oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let (_, body) = response.into_parts();
-        crate::common::no_auth::set_auth_disabled(false);
-        crate::common::no_auth::set_auth_disabled(true);
+        state.admins.auth().set_disabled(false);
+        state.admins.auth().set_disabled(true);
         let mut frames = body.into_data_stream();
         let ended = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             while frames.next().await.is_some() {}
@@ -1281,6 +1241,7 @@ mod auth_middleware_tests {
             .config_store
             .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
+        state.admins.auth().set_disabled(true);
         let ask = |key: Option<&'static str>, host: &'static str| {
             let mut request = Request::get("/api/fs/user/info").header(header::HOST, host);
             if let Some(key) = key {
