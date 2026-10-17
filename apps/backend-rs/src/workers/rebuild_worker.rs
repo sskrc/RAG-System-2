@@ -32,7 +32,6 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
-use tokio::sync::broadcast;
 
 /// Blobs examined per sweep iteration.
 const SWEEP_PAGE: usize = 64;
@@ -50,6 +49,10 @@ const SWEEP_CURSOR_SAVE_EVERY_PAGES: usize = 16;
 /// a tolerance every such write was copied again for nothing (PA-100).
 const MIRROR_MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 
+/// Quiet time on the bus after the sync worker dropped events before the
+/// sweep's next round.
+const MIRROR_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
+
 /// Start both the event-driven mirror sync and the periodic sweep.
 /// The mirror copies of what was written, as the events tell it (FUSE and
 /// SMB writes reach one pool of a mirror group; this copies them to the
@@ -57,62 +60,31 @@ const MIRROR_MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 pub async fn start_mirror_sync_worker(app: Arc<crate::services::context::AppContext>) {
     let event_metadata = app.metadata.clone();
     let event_storage = app.storage.clone();
-    let mut event_rx = app.event_tx.subscribe();
-    {
-        tracing::info!("mirror sync worker started (event-driven)");
-        // Forward inodes to a separate task so the broadcast receiver never
-        // waits on the blocking copy (efficiency-fixes-2026-09-19.md 段 4).
-        let (work_tx, mut work_rx) = tokio::sync::mpsc::channel::<u64>(8_192);
-        {
-            let metadata = event_metadata.clone();
-            let storage = event_storage.clone();
-            tokio::spawn(async move {
-                while let Some(ino) = work_rx.recv().await {
-                    let Some(uuid) = uuid_for_ino(metadata.as_ref(), ino) else {
-                        continue;
-                    };
-                    let storage_for_task = storage.clone();
-                    let copied = tokio::task::spawn_blocking(move || {
-                        sync_mirrors(&storage_for_task, &uuid)
-                    })
-                    .await
-                    .unwrap_or(Ok(0));
-                    if let Err(error) = copied {
-                        metadata.log_event(
-                            "FS",
-                            "ERROR",
-                            "ERROR",
-                            0,
-                            None,
-                            None,
-                            &format!("Mirror sync failed for ino {}: {}", ino, error),
-                        );
-                    }
-                }
-            });
-        }
-        loop {
-            let ino = match event_rx.recv().await {
-                Ok(FsEvent::FileCreated { ino, .. }) | Ok(FsEvent::FileModified { ino, .. }) => ino,
-                Ok(_) => continue,
-                Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    tracing::warn!(
-                        missed,
-                        "mirror sync worker lagged behind the event bus; events dropped \
-                         (the periodic sweep still catches those mirrors)"
-                    );
-                    continue;
-                }
-                Err(broadcast::error::RecvError::Closed) => break,
-            };
+    tracing::info!("mirror sync worker started (event-driven)");
+    let (work_tx, mut work_rx) = crate::workers::fs_subscriber::queue::<u64>();
+    // A lag asks the sweep for a round now (`CatchUps::mirrors`): it used to
+    // carry on, the dropped copies left for whenever the sweep came round.
+    let relay_storage = event_storage.clone();
+    crate::workers::fs_subscriber::relay(
+        &app.event_tx,
+        app.catch_ups.clone(),
+        |catch_ups| &catch_ups.mirrors,
+        work_tx,
+        move |event| match event {
             // With a single pool per group there is nothing to copy; skip the
             // inode lookup as well.
-            if !event_storage.has_mirror_groups() {
-                continue;
-            }
-            if let Err(error) = work_tx.try_send(ino) {
-                tracing::warn!(ino, %error, "mirror sync work queue is full; dropping event");
-            }
+            FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } if relay_storage.has_mirror_groups() => Some(ino),
+            _ => None,
+        },
+    );
+    while let Some(ino) = work_rx.recv().await {
+        let Some(uuid) = uuid_for_ino(event_metadata.as_ref(), ino) else {
+            continue;
+        };
+        let storage_for_task = event_storage.clone();
+        let copied = tokio::task::spawn_blocking(move || sync_mirrors(&storage_for_task, &uuid)).await.unwrap_or(Ok(0));
+        if let Err(error) = copied {
+            event_metadata.log_event("FS", "ERROR", "ERROR", 0, None, None, &format!("Mirror sync failed for ino {}: {}", ino, error));
         }
     }
 }
@@ -153,16 +125,23 @@ pub async fn start_mirror_sweep_worker(app: Arc<crate::services::context::AppCon
                 cursor = page;
                 outcome
             });
+            // Between rounds, a lag of the sync worker starts the next one
+            // at once (after the bus has settled), from the start.
+            let idle = || app.catch_ups.mirrors.next_pass(SWEEP_IDLE_INTERVAL, MIRROR_CATCH_UP_SETTLE);
             match outcome {
                 Ok(Ok(true)) => tokio::time::sleep(SWEEP_STEP_INTERVAL).await,
-                Ok(Ok(false)) => tokio::time::sleep(SWEEP_IDLE_INTERVAL).await,
+                Ok(Ok(false)) => {
+                    if idle().await == crate::common::catch_up::Wake::Requested {
+                        cursor = None;
+                    }
+                }
                 Ok(Err(error)) => {
                     tracing::error!(%error, "mirror sweep error");
-                    tokio::time::sleep(SWEEP_IDLE_INTERVAL).await;
+                    idle().await;
                 }
                 Err(error) => {
                     tracing::error!(%error, "mirror sweep task failed");
-                    tokio::time::sleep(SWEEP_IDLE_INTERVAL).await;
+                    idle().await;
                 }
             }
         }

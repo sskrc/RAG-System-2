@@ -72,7 +72,11 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
             let (app, queue) = (app.clone(), photo_search_index.clone());
             move || workers::photo_search_index_worker::start_photo_search_index_worker(app.clone(), queue.clone())
         }),
-        // The catch-up passes: the event bus is lossy.
+        // The catch-up passes: the event bus is lossy. One walk of the tree
+        // for the followers that find lost work by looking at the files.
+        WorkerSpec::new("tree-recovery", Kind::Restartable, with!(app, |app| {
+            workers::fs_subscriber::start_tree_recovery_worker(app)
+        })),
         WorkerSpec::new("thumbnail-reconcile", Kind::Restartable, with!(app, |app| {
             workers::thumbnail_worker::start_thumbnail_reconcile_worker(app)
         })),

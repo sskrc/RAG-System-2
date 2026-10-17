@@ -1,3 +1,4 @@
+pub mod fs_subscriber;
 pub mod media_metadata_event_worker;
 pub mod mount_reconcile_worker;
 pub mod photo_event_worker;

@@ -117,7 +117,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | ブラウザの `/api/fs/*` を内部 API に書き換え、ワーカー専用の判定はハンドラで行う | `api/util.rs:496-499`、`api/tasks.rs:16-22`、async-setup.sh:3906 | 層 (公開・利用者・管理者・ワーカー) がルーターに現れず、ハンドラの 1 行を忘れると全利用者に開く。書き換えの知識が 5 か所に散る | AR-26・AR-27 |
 | 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る (2026-10-17 に、UI で変える設定も `common/settings.rs` の表の 1 行になり、フロントの型はそこから作られる。prs `architecture-review-settings-2026-10-17.md`・`architecture-review-typed-settings-2026-10-17.md`) | AR-36 |
 | 監視の追加は config.rs のレジストリだけで UI に反映 | `api/service_health.rs:1-8` | /system/services には当てはまる。/ai/status・ベンチマーク・ダッシュボードの手書きの監視は残っていて、AI サービスを足すには 6 か所以上を直す | AR-53・AR-60 |
-| ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無かった (2026-10-17 に送る側は FileOps の 1 つにした)。受け手の骨組みは 7 回書かれている | AR-49 |
+| ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無かった (2026-10-17 に送る側は FileOps の 1 つにした)。受け手の骨組みは 7 回書かれている (同じ日に中継と取りこぼしの回収の走査を 1 つずつにした。prs `architecture-review-fs-subscriber-2026-10-17.md`) | AR-49 |
 | OpenAI 互換のワイヤ層は `common/openai_compat.rs` の 1 か所 | `openai_compat.rs:4-6` | Ollama のネイティブ経路を残すと決めたのに、持ち主を作らなかった。そのため 7 か所に散り、挙動がずれている | AR-54 |
 | インデックスワーカーを別のプロセスに分ける (権限を分ける) | SR-38・SC-18 | 分けたこと自体は妥当。問題はプロトコルを手で写したことで、キュー側の改善 (claim_many・通知) が届かずポーリングで補っている (2026-10-17 に、プロトコルを型にし、claim はまとめて、待つのはサーバーにした。prs `architecture-review-task-protocol-2026-10-17.md`) | AR-45 |
 | 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない (2026-10-17 に、分類を `IndexPlan` の 1 つにし、仕上げの段はモデルを呼ばなくなった。prs `architecture-review-stage-results-2026-10-17.md`) | AR-44 |
@@ -230,21 +230,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 根拠: ダッシュボードの内部のキューの一覧 (`Dashboard.tsx` の `INTERNAL_QUEUES`) に `rag_repath` が無く、モデルの段として「GPU 待ち」と出うる。
 - 影響: キューの種類を 1 つ足すと、ダッシュボードの一覧を手で直す必要がある。
 - 過去の決定: 2026-10-17 に、タスクの種類 (`TaskKind`)・段 (`Stage`)・キューの名前・payload を型にし、子タスクの結果も型 (`StageReport`、段ごとの `StageOutput`・`PhotoStageOutput`) にした。キューが自分で決めた失敗も、どの段のなぜの失敗かを持つ (prs `architecture-review-stage-results-2026-10-17.md`)。ダッシュボードは死活の方針の後に直す。
-### AR-49 FsEvent の受け手の骨組みが 7 回手書きされ、溢れたときの方針がばらばら
-
-- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `rag_event_worker.rs:68-104` (send を await して押し返す)
-  - `media_metadata_event_worker.rs:54-105` (await。取りこぼしの回復は全 inode を走査、`:134-168`)
-  - `thumbnail_worker.rs:256-320,382-454` (try_send で落とし、CatchUp に回復を頼む。カーソルを持つ)
-  - `rebuild_worker.rs:57,84-106` (Lagged を自前で処理し、try_send で落としても回復を頼まない)
-  - `photo_event_worker.rs:85-125,385` (全 inode を走査)
-  - `photo_preview_worker.rs:240`
-  - `api/mod.rs:351-379` (共同編集。Lagged は continue するだけ)
-  - キューの深さは 4096 と 8192 が別々に定数で置かれている。
-- 影響: 1 回の溢れで、メディア・写真・サムネイルの 3 つが別々に全 inode を走査する。受け手を 1 つ足すたびに、溢れたときの方針を選び直す。
-- 過去の決定: efficiency-fixes-2026-09-19.md の段 4 (mpsc の中継)、PA-64 (CatchUp)、W-24 (受け手ごとの get_inode は測って閉じた)。ここは性能ではなく構造の指摘。
-
 ### AR-50 ユーザーが待つジョブ (変換と高解像度化) が、バックエンドのマネージャ・API・チャット・フロントの全層で 2 本ずつ実装されている
 
 - 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み

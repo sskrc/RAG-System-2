@@ -3,7 +3,6 @@ use crate::common::inode::FileKind;
 use crate::fsops::FileOps;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
-use crate::common::catch_up::Wake;
 use crate::common::arbiter::media::{self, MediaJobClass};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -226,6 +225,15 @@ pub(crate) async fn generate_for_inode(
     Ok(true)
 }
 
+/// What the thumbnail worker is asked to do.
+enum ThumbnailWork {
+    /// Make the inode's thumbnail (again).
+    Make(u64),
+    /// The content `uuid` lost a name: drop its thumbnails once no inode
+    /// (hard link) refers to it any more.
+    Forget(String),
+}
+
 pub async fn start_thumbnail_worker(
     app: Arc<crate::services::context::AppContext>,
 ) {
@@ -233,82 +241,117 @@ pub async fn start_thumbnail_worker(
     let storage = app.storage.clone();
     let files = app.files.clone();
     let event_tx = app.event_tx.clone();
-    let mut event_rx = app.event_tx.subscribe();
     let worker_count = thumbnail_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
     tracing::info!(worker_count, "thumbnail worker started, listening for FsEvents");
 
-    // The broadcast receiver must never wait on a permit: while it did, a
-    // burst of uploads overflowed the 1,024-slot bus and events were dropped
-    // (`Lagged`). Inodes are handed to a deep mpsc queue and a separate task
-    // pulls them through the semaphore (efficiency-fixes-2026-09-19.md 段 4).
-    let (work_tx, mut work_rx) = tokio::sync::mpsc::channel::<u64>(WORK_QUEUE_DEPTH);
+    let (work_tx, mut work_rx) = crate::workers::fs_subscriber::queue::<ThumbnailWork>();
+    crate::workers::fs_subscriber::relay(
+        &app.event_tx,
+        app.catch_ups.clone(),
+        |catch_ups| &catch_ups.thumbnails,
+        work_tx.clone(),
+        |event| match &event {
+            FsEvent::FileDeleted { file_uuid: Some(uuid), .. } => Some(ThumbnailWork::Forget(uuid.clone())),
+            _ => ino_to_regenerate(&event).map(ThumbnailWork::Make),
+        },
+    );
+    // What the dropped events named is found by the tree walk: the files
+    // that should have a thumbnail and have none.
+    app.catch_ups.tree.register(Arc::new(ThumbnailRecovery {
+        storage: storage.clone(),
+        queue: work_tx,
+    }));
+
+    // The generation pool: the queue is pulled through the semaphore, so the
+    // relay never waits on a permit (efficiency-fixes-2026-09-19.md 段 4).
     let inflight_table = Inflight::default();
-    {
+    while let Some(work) = work_rx.recv().await {
+        let ino = match work {
+            ThumbnailWork::Make(ino) => ino,
+            ThumbnailWork::Forget(uuid) => {
+                if !metadata.uuid_in_use(&uuid) {
+                    remove_cached_thumbnails(&storage, &uuid).await;
+                }
+                continue;
+            }
+        };
+        let Ok(permit) = semaphore.clone().acquire_owned().await else {
+            break;
+        };
         let metadata = metadata.clone();
         let storage = storage.clone();
+        let files = files.clone();
         let event_tx = event_tx.clone();
+        let inflight_table = inflight_table.clone();
         tokio::spawn(async move {
-            while let Some(ino) = work_rx.recv().await {
-                let Ok(permit) = semaphore.clone().acquire_owned().await else {
+            let _permit = permit;
+            let Some(inflight) = InflightGuard::claim(&inflight_table, ino) else {
+                tracing::debug!(ino, "thumbnail worker: generation already running");
+                return;
+            };
+            loop {
+                if let Err(e) = generate_for_inode(
+                    metadata.clone(),
+                    storage.clone(),
+                    &files,
+                    &event_tx,
+                    ino,
+                    MediaJobClass::Thumbnail,
+                )
+                .await
+                {
+                    tracing::error!(ino, error = %e, "thumbnail worker failed");
+                }
+                if !inflight.take_rerun() {
                     break;
-                };
-                let metadata = metadata.clone();
-                let storage = storage.clone();
-                let files = files.clone();
-                let event_tx = event_tx.clone();
-                let inflight_table = inflight_table.clone();
-                tokio::spawn(async move {
-                    let _permit = permit;
-                    let Some(inflight) = InflightGuard::claim(&inflight_table, ino) else {
-                        tracing::debug!(ino, "thumbnail worker: generation already running");
-                        return;
-                    };
-                    loop {
-                        if let Err(e) = generate_for_inode(
-                            metadata.clone(),
-                            storage.clone(),
-                            &files,
-                            &event_tx,
-                            ino,
-                            MediaJobClass::Thumbnail,
-                        )
-                        .await
-                        {
-                            tracing::error!(ino, error = %e, "thumbnail worker failed");
-                        }
-                        if !inflight.take_rerun() {
-                            break;
-                        }
-                    }
-                });
+                }
             }
         });
     }
+}
 
-    while let Some(event) = app.catch_ups.thumbnails.recv(&mut event_rx).await {
-        if let FsEvent::FileDeleted {
-            file_uuid: Some(uuid),
-            ..
-        } = &event
-        {
-            // Thumbnails are keyed by uuid: only remove them once no
-            // inode (hard link) refers to that content any more.
-            if !metadata.uuid_in_use(uuid) {
-                remove_cached_thumbnails(&storage, uuid).await;
-            }
-            continue;
+/// The worker's part of the tree walk.
+struct ThumbnailRecovery {
+    storage: Storage,
+    queue: tokio::sync::mpsc::Sender<ThumbnailWork>,
+}
+
+impl crate::common::catch_up::TreeRecovery for ThumbnailRecovery {
+    fn name(&self) -> &'static str {
+        "thumbnail worker"
+    }
+
+    fn catch_up<'a>(&self, catch_ups: &'a crate::common::catch_up::CatchUps) -> &'a crate::common::catch_up::CatchUp {
+        &catch_ups.thumbnails
+    }
+
+    fn begin(&self) -> Option<Box<dyn crate::common::catch_up::TreeWalk>> {
+        Some(Box::new(ThumbnailWalk { storage: self.storage.clone(), queue: self.queue.clone(), found: Vec::new() }))
+    }
+}
+
+/// The files of a walk that have no thumbnail yet.
+struct ThumbnailWalk {
+    storage: Storage,
+    queue: tokio::sync::mpsc::Sender<ThumbnailWork>,
+    found: Vec<u64>,
+}
+
+#[async_trait::async_trait]
+impl crate::common::catch_up::TreeWalk for ThumbnailWalk {
+    fn file(&mut self, inode: &crate::common::inode::Inode) {
+        if inode_needs_thumbnail(&self.storage, inode) {
+            self.found.push(inode.id);
         }
-        let Some(ino) = ino_to_regenerate(&event) else {
-            continue;
-        };
+    }
 
-        if let Err(error) = work_tx.try_send(ino) {
-            // Full queue: the backfill pass regenerates what this drops, so
-            // shedding here beats stalling the event bus — and it is a drop
-            // like a lag, so the pass runs as soon as the burst is over.
-            tracing::warn!(ino, %error, "thumbnail worker work queue is full; dropping event");
-            app.catch_ups.thumbnails.request();
+    async fn finish(self: Box<Self>, _complete: bool) {
+        tracing::info!(items = self.found.len(), "thumbnails: the tree walk queued the files the dropped events named");
+        for ino in self.found {
+            if self.queue.send(ThumbnailWork::Make(ino)).await.is_err() {
+                return;
+            }
         }
     }
 }
@@ -332,14 +375,6 @@ fn ino_to_regenerate(event: &FsEvent) -> Option<u64> {
     }
 }
 
-/// Quiet time on the bus before a sweep after the thumbnail worker dropped
-/// events (`CatchUps::thumbnails`).
-const CATCH_UP_SETTLE: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Depth of the per-worker hand-off queue between the event bus and the
-/// bounded generation pool.
-const WORK_QUEUE_DEPTH: usize = 8_192;
-
 /// Delay before the first backfill pass, so the event-driven path gets first
 /// refusal on anything that changed while the process was down.
 const RECONCILE_FIRST_PASS_DELAY: std::time::Duration = std::time::Duration::from_secs(120);
@@ -357,9 +392,11 @@ const RECONCILE_ATTEMPTS_PER_PASS: usize = 200;
 /// and turned each client retry into another decode
 /// (media-job-queue-2026-09-16.md). Now that it only serves what
 /// exists, the event-driven path needs the same safety net the RAG index has
-/// (`rag_reconcile_worker`): the bus is a lossy broadcast, and a bulk import
-/// can outrun a subscriber. This covers the file-grid thumbnail of every
-/// type; photo previews have their own pass in `photo_preview_worker`.
+/// (`rag_reconcile_worker`). What dropped events named is found at once by
+/// the tree walk (`workers::fs_subscriber`); this pass looks at the next
+/// window of the tree every half hour for what failed or was missed
+/// otherwise. This covers the file-grid thumbnail of every type; photo
+/// previews have their own pass in `photo_preview_worker`.
 pub async fn start_thumbnail_reconcile_worker(
     app: Arc<crate::services::context::AppContext>,
 ) {
@@ -372,30 +409,19 @@ pub async fn start_thumbnail_reconcile_worker(
         interval_secs = RECONCILE_PASS_INTERVAL.as_secs(),
         "thumbnail reconcile worker started"
     );
-    let catch_up = &app.catch_ups.thumbnails;
-    let mut wake = catch_up.next_pass(RECONCILE_FIRST_PASS_DELAY, CATCH_UP_SETTLE).await;
+    tokio::time::sleep(RECONCILE_FIRST_PASS_DELAY).await;
     let mut cursor = load_reconcile_cursor(files.system());
     loop {
-        let outcome = match wake {
-            Wake::Period => {
-                let outcome = reconcile_pass(&metadata, &storage, &files, &event_tx, &mut cursor).await;
-                save_reconcile_cursor(files.system(), cursor);
-                outcome
-            }
-            // The files the dropped events named can be anywhere in the tree
-            // (new ones at its far end), and a pass only looks at the next
-            // window of it. So after a drop, walk all of it once (PA-64).
-            Wake::Requested => reconcile_sweep(&metadata, &storage, &files, &event_tx).await,
-        };
+        let outcome = reconcile_pass(&metadata, &storage, &files, &event_tx, &mut cursor).await;
+        save_reconcile_cursor(files.system(), cursor);
         if outcome.attempted > 0 {
             tracing::info!(
                 generated = outcome.generated,
                 attempted = outcome.attempted,
-                after_dropped_events = wake == Wake::Requested,
                 "thumbnail reconcile pass generated backfills"
             );
         }
-        wake = catch_up.next_pass(RECONCILE_PASS_INTERVAL, CATCH_UP_SETTLE).await;
+        tokio::time::sleep(RECONCILE_PASS_INTERVAL).await;
     }
 }
 
@@ -420,27 +446,6 @@ fn save_reconcile_cursor(system: &crate::stores::system_store::SystemStore, curs
     if let Err(error) = system.set_system_param(RECONCILE_CURSOR_KEY.to_string(), cursor.to_string())
     {
         tracing::warn!(%error, "thumbnail reconcile could not save its cursor");
-    }
-}
-
-/// Every file of the tree, [`RECONCILE_ATTEMPTS_PER_PASS`] generations at a
-/// time. They queue at the lowest media-job priority, like a pass's, so a
-/// fresh upload still goes first.
-async fn reconcile_sweep(
-    metadata: &Arc<TreeStore>,
-    storage: &Storage,
-    files: &FileOps,
-    event_tx: &broadcast::Sender<FsEvent>,
-) -> ReconcileOutcome {
-    let mut cursor = 0u64;
-    let mut total = ReconcileOutcome::default();
-    loop {
-        let outcome = reconcile_pass(metadata, storage, files, event_tx, &mut cursor).await;
-        total.attempted += outcome.attempted;
-        total.generated += outcome.generated;
-        if outcome.wrapped || outcome.failed {
-            return total;
-        }
     }
 }
 
@@ -523,9 +528,11 @@ fn needs_thumbnail(
     storage: &Storage,
     ino: u64,
 ) -> bool {
-    let Ok(Some(inode)) = metadata.get_inode(ino) else {
-        return false;
-    };
+    metadata.get_inode(ino).ok().flatten().is_some_and(|inode| inode_needs_thumbnail(storage, &inode))
+}
+
+/// [`needs_thumbnail`] of an inode in hand.
+fn inode_needs_thumbnail(storage: &Storage, inode: &crate::common::inode::Inode) -> bool {
     if inode.kind != FileKind::File {
         return false;
     }

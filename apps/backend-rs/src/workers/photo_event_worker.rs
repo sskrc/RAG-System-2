@@ -18,14 +18,6 @@ use tokio::time::{sleep_until, Duration, Instant};
 // デバウンスは ino 単位。同じファイルへのイベントが続く間はそのファイルの
 // 処理だけを先送りし、他のファイルを巻き込まない。
 const PHOTO_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
-const PHOTO_EVENT_QUEUE_CAPACITY: usize = 4096;
-
-/// Quiet time on the bus after dropped events before the pass that finds
-/// what they named ([`catch_up_items`]; a restart has its own, the boot scan)
-/// runs, so an import that keeps lagging the bus is scanned once, after it.
-const PHOTO_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
-/// Inodes listed per page by the catch-up pass.
-const CATCH_UP_PAGE: usize = 500;
 
 #[derive(Debug, PartialEq)]
 enum PhotoWorkItem {
@@ -89,118 +81,43 @@ pub async fn start_photo_event_worker(
     let settings_store = app.settings.clone();
     let photo_store = app.photo_store.clone();
     let task_queue = app.task_queue.clone();
-    let mut event_rx = app.event_tx.subscribe();
     let event_tx = app.event_tx.clone();
     tracing::info!("photo event worker started, listening for FsEvents");
-    let (queue_tx, queue_rx) = mpsc::channel::<PhotoWorkItem>(PHOTO_EVENT_QUEUE_CAPACITY);
+    let (queue_tx, queue_rx) = crate::workers::fs_subscriber::queue::<PhotoWorkItem>();
     let deleted_files = Arc::new(DeletedFiles::default());
-
-    // What the bus dropped goes through the same queue as the events, so the
-    // debounce folds a file found by both into one run.
-    let catch_up = {
-        let metadata = metadata.clone();
-        let photo_store = photo_store.clone();
-        let settings_store = settings_store.clone();
-        let task_queue = task_queue.clone();
-        let queue_tx = queue_tx.clone();
-        let app = app.clone();
-        tokio::spawn(async move {
-            loop {
-                app.catch_ups.photos.requested(PHOTO_CATCH_UP_SETTLE).await;
-                if !photo_config_enabled(&settings_store) {
-                    continue;
-                }
-                let (metadata, photo_store, task_queue) =
-                    (metadata.clone(), photo_store.clone(), task_queue.clone());
-                let settings = settings_store.current();
-                let items = match tokio::task::spawn_blocking(move || {
-                    catch_up_items(metadata.as_ref(), &photo_store, &task_queue, &settings)
-                })
-                .await
-                {
-                    Ok(items) => items,
-                    Err(error) => {
-                        tracing::error!(%error, "photo catch-up pass failed");
-                        continue;
-                    }
-                };
-                tracing::info!(
-                    items = items.len(),
-                    "photo catch-up pass queued the files the dropped events named"
-                );
-                for item in items {
-                    if queue_tx.send(item).await.is_err() {
-                        return;
-                    }
-                }
+    let relay_deleted = deleted_files.clone();
+    crate::workers::fs_subscriber::relay(
+        &app.event_tx,
+        app.catch_ups.clone(),
+        |catch_ups| &catch_ups.photos,
+        queue_tx.clone(),
+        move |event| match event {
+            FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => vec![PhotoWorkItem::Upsert(ino)],
+            // Files re-resolve their own path through Upsert; the directory
+            // case is handled by DirectoryMoved.
+            FsEvent::Renamed { ino, old_parent_ino, old_name, .. } => {
+                vec![PhotoWorkItem::DirectoryMoved { ino, old_parent_ino, old_name }, PhotoWorkItem::Upsert(ino)]
             }
-        })
-    };
-
-    let dispatcher_deleted = deleted_files.clone();
-    let dispatcher_app = app.clone();
-    let dispatcher = tokio::spawn(async move {
-        while let Some(event) = dispatcher_app.catch_ups.photos.recv(&mut event_rx).await {
-            match event {
-                FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
-                    if queue_tx.send(PhotoWorkItem::Upsert(ino)).await.is_err() {
-                        break;
-                    }
-                }
-                FsEvent::Renamed {
-                    ino,
-                    old_parent_ino,
-                    old_name,
-                    ..
-                } => {
-                    // Files re-resolve their own path through Upsert; the
-                    // directory case is handled by DirectoryMoved.
-                    if queue_tx
-                        .send(PhotoWorkItem::DirectoryMoved {
-                            ino,
-                            old_parent_ino,
-                            old_name,
-                        })
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                    if queue_tx.send(PhotoWorkItem::Upsert(ino)).await.is_err() {
-                        break;
-                    }
-                }
-                FsEvent::FileDeleted {
-                    ino,
-                    file_uuid,
-                    readers,
-                    path,
-                    ..
-                } => {
-                    // No uuid: another hard link keeps the inode and its
-                    // content, so the asset stays and only follows its
-                    // remaining name. Deleting it took its albums and manual
-                    // face work with it (PA-26).
-                    let item = if file_uuid.is_some() {
-                        dispatcher_deleted.note(ino, DeletedFile { readers, path });
-                        PhotoWorkItem::Delete(ino)
-                    } else {
-                        PhotoWorkItem::Upsert(ino)
-                    };
-                    // Not an `if` alone in the arm: clippy would fold it into a
-                    // match guard, and a guard that sends is easy to misread.
-                    let sent = queue_tx.send(item).await;
-                    if sent.is_err() {
-                        break;
-                    }
-                }
-                _ => {}
+            // No uuid: another hard link keeps the inode and its content, so
+            // the asset stays and only follows its remaining name. Deleting
+            // it took its albums and manual face work with it (PA-26).
+            FsEvent::FileDeleted { ino, file_uuid: Some(_), readers, path, .. } => {
+                relay_deleted.note(ino, DeletedFile { readers, path });
+                vec![PhotoWorkItem::Delete(ino)]
             }
-        }
-        // The bus is gone: let the queue close so the worker finishes what
-        // it holds and returns.
-        catch_up.abort();
-    });
+            FsEvent::FileDeleted { ino, file_uuid: None, .. } => vec![PhotoWorkItem::Upsert(ino)],
+            _ => Vec::new(),
+        },
+    );
+    // What the dropped events named is found by the tree walk, through the
+    // same queue, so the debounce folds a file found by both into one run (a
+    // restart has its own, the boot scan).
+    app.catch_ups.tree.register(Arc::new(PhotoRecovery {
+        photo_store: photo_store.clone(),
+        task_queue: task_queue.clone(),
+        settings_store: settings_store.clone(),
+        queue: queue_tx,
+    }));
 
     process_photo_queue(
         metadata,
@@ -215,10 +132,6 @@ pub async fn start_photo_event_worker(
         deleted_files,
     )
     .await;
-
-    if let Err(e) = dispatcher.await {
-        tracing::error!(error = %e, "photo event dispatcher failed");
-    }
 }
 
 /// Inodes whose debounce ran out, waiting for the task that processes them,
@@ -377,74 +290,137 @@ async fn process_photo_queue(
     }
 }
 
-/// What the dropped events would have said, found from the tree: media
-/// files whose asset is missing or describes other content, assets of files
-/// that are no longer photos, and the tombstones of deleted photos nobody
+/// The worker's part of the tree walk.
+struct PhotoRecovery {
+    photo_store: Arc<PhotoStore>,
+    task_queue: Arc<TaskQueue>,
+    settings_store: Arc<SettingsStore>,
+    queue: mpsc::Sender<PhotoWorkItem>,
+}
+
+impl crate::common::catch_up::TreeRecovery for PhotoRecovery {
+    fn name(&self) -> &'static str {
+        "photo event worker"
+    }
+
+    fn catch_up<'a>(&self, catch_ups: &'a crate::common::catch_up::CatchUps) -> &'a crate::common::catch_up::CatchUp {
+        &catch_ups.photos
+    }
+
+    fn begin(&self) -> Option<Box<dyn crate::common::catch_up::TreeWalk>> {
+        if !photo_config_enabled(&self.settings_store) {
+            return None;
+        }
+        let assets = match self.photo_store.list_all_assets() {
+            Ok(assets) => assets,
+            Err(error) => {
+                tracing::error!(%error, "photo catch-up could not list assets");
+                return None;
+            }
+        };
+        Some(Box::new(PhotoWalk {
+            unseen: assets.into_iter().map(|asset| (asset.ino, asset)).collect(),
+            photo_store: self.photo_store.clone(),
+            task_queue: self.task_queue.clone(),
+            settings: self.settings_store.current(),
+            queue: self.queue.clone(),
+            upserts: Vec::new(),
+        }))
+    }
+}
+
+/// What the dropped events would have said, found in a walk: media files
+/// whose asset is missing or describes other content, assets of files that
+/// are no longer photos, and the tombstones of deleted photos nobody
 /// announced.
 ///
 /// All go through the ordinary queue, which checks again when it gets to
 /// them — an Upsert re-reads the file, a Delete keeps the asset if the inode
 /// still has a name — so a file whose events were not lost only costs one
 /// more look.
+struct PhotoWalk {
+    unseen: HashMap<u64, PhotoAsset>,
+    photo_store: Arc<PhotoStore>,
+    task_queue: Arc<TaskQueue>,
+    settings: Arc<crate::common::settings::Settings>,
+    queue: mpsc::Sender<PhotoWorkItem>,
+    upserts: Vec<u64>,
+}
+
+#[async_trait::async_trait]
+impl crate::common::catch_up::TreeWalk for PhotoWalk {
+    fn file(&mut self, inode: &crate::common::inode::Inode) {
+        if let Some(ino) = photo_needs(&mut self.unseen, &self.settings, &self.photo_store, &self.task_queue, inode) {
+            self.upserts.push(ino);
+        }
+    }
+
+    /// Unreadable is not gone.
+    fn unreadable(&mut self, ino: u64) {
+        self.unseen.remove(&ino);
+    }
+
+    async fn finish(self: Box<Self>, complete: bool) {
+        let PhotoWalk { unseen, photo_store, queue, upserts, .. } = *self;
+        let items = photo_walk_items(upserts, unseen, &photo_store, complete);
+        tracing::info!(items = items.len(), "photo: the tree walk queued the files the dropped events named");
+        for item in items {
+            if queue.send(item).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// The photo file `inode` as the walk sees it: queued when it has no
+/// asset, or one that is not current. Its asset, if any, is seen.
+fn photo_needs(
+    unseen: &mut HashMap<u64, PhotoAsset>,
+    settings: &crate::common::settings::Settings,
+    photo_store: &PhotoStore,
+    task_queue: &TaskQueue,
+    inode: &crate::common::inode::Inode,
+) -> Option<u64> {
+    if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
+        return None;
+    }
+    match unseen.remove(&inode.id) {
+        Some(asset) if asset_is_current(settings, photo_store, task_queue, &asset, inode) => None,
+        _ => Some(inode.id),
+    }
+}
+
+/// The walk's items: the upserts, then the assets whose file is gone — not
+/// seen in a complete walk, or deleted with the inode (the tombstones). A
+/// partial walk cannot tell a gone file from an unlisted one, so it deletes
+/// only by the tombstones.
+fn photo_walk_items(upserts: Vec<u64>, unseen: HashMap<u64, PhotoAsset>, photo_store: &PhotoStore, complete: bool) -> Vec<PhotoWorkItem> {
+    let mut items: Vec<PhotoWorkItem> = upserts.into_iter().map(PhotoWorkItem::Upsert).collect();
+    let mut gone: Vec<u64> = if complete { unseen.into_keys().collect() } else { Vec::new() };
+    match photo_store.removed_photo_inos() {
+        Ok(removed) => gone.extend(removed),
+        Err(error) => tracing::error!(%error, "photo catch-up could not list deleted photos"),
+    }
+    gone.sort_unstable();
+    gone.dedup();
+    items.extend(gone.into_iter().map(PhotoWorkItem::Delete));
+    items
+}
+
+/// What a walk would queue now (the tests').
+#[cfg(test)]
 fn catch_up_items(
     metadata: &TreeStore,
     photo_store: &PhotoStore,
     task_queue: &TaskQueue,
     settings: &crate::common::settings::Settings,
 ) -> Vec<PhotoWorkItem> {
-    let assets = match photo_store.list_all_assets() {
-        Ok(assets) => assets,
-        Err(error) => {
-            tracing::error!(%error, "photo catch-up pass could not list assets");
-            return Vec::new();
-        }
-    };
-    let mut unseen: HashMap<u64, &PhotoAsset> =
-        assets.iter().map(|asset| (asset.ino, asset)).collect();
-    let mut items = Vec::new();
-    let mut cursor = 0;
-    loop {
-        let page = match metadata.list_file_inos_after(cursor, CATCH_UP_PAGE) {
-            Ok(page) => page,
-            Err(error) => {
-                // A partial walk cannot tell a gone file from an unlisted
-                // one, so it deletes nothing.
-                tracing::error!(%error, "photo catch-up pass could not list inodes");
-                return items;
-            }
-        };
-        let Some(&last) = page.last() else {
-            break;
-        };
-        cursor = last;
-        for ino in page {
-            let inode = match metadata.get_inode(ino) {
-                Ok(Some(inode)) => inode,
-                Ok(None) => continue,
-                Err(_) => {
-                    // Unreadable is not gone.
-                    unseen.remove(&ino);
-                    continue;
-                }
-            };
-            if inode.kind != FileKind::File || media_kind_for_name(&inode.name).is_none() {
-                continue;
-            }
-            match unseen.remove(&ino) {
-                Some(asset) if asset_is_current(settings, photo_store, task_queue, asset, &inode) => {}
-                _ => items.push(PhotoWorkItem::Upsert(ino)),
-            }
-        }
-    }
-    let mut gone: Vec<u64> = unseen.into_keys().collect();
-    match photo_store.removed_photo_inos() {
-        Ok(removed) => gone.extend(removed),
-        Err(error) => tracing::error!(%error, "photo catch-up pass could not list deleted photos"),
-    }
-    gone.sort_unstable();
-    gone.dedup();
-    items.extend(gone.into_iter().map(PhotoWorkItem::Delete));
-    items
+    let mut unseen: HashMap<u64, PhotoAsset> = photo_store.list_all_assets().unwrap().into_iter().map(|asset| (asset.ino, asset)).collect();
+    let upserts = crate::workers::fs_subscriber::files_for_tests(metadata)
+        .iter()
+        .filter_map(|inode| photo_needs(&mut unseen, settings, photo_store, task_queue, inode))
+        .collect();
+    photo_walk_items(upserts, unseen, photo_store, true)
 }
 
 async fn run_photo_work_item(

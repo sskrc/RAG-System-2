@@ -18,17 +18,6 @@ const MEDIA_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
 /// log) postponed every file's metadata — and the dropping of an
 /// overwritten file's stale derivatives — indefinitely (PA-143).
 const MEDIA_EVENT_MAX_WAIT: Duration = Duration::from_secs(10);
-const MEDIA_EVENT_QUEUE_CAPACITY: usize = 4096;
-
-/// Quiet time on the bus before the catch-up pass ([`catch_up_items`]) runs
-/// after dropped events (PA-329), so an import that keeps lagging the bus is
-/// scanned once, after it. Nothing else would find what they named: a
-/// missing row is filled when someone reads it, but a media search reads
-/// only the rows there are, and a stale caption keeps answering the photo
-/// search.
-const MEDIA_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
-/// Inodes listed per page by the catch-up pass.
-const CATCH_UP_PAGE: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MediaWorkItem {
@@ -50,66 +39,35 @@ pub async fn start_media_metadata_event_worker(
     let metadata = app.metadata.clone();
     let files = app.files.clone();
     let media_metadata_store = app.media_metadata_store.clone();
-    let mut event_rx = app.event_tx.subscribe();
     let photo_search_index_tx = app.photo_search_index_tx.clone();
     tracing::info!("media metadata event worker started, listening for FsEvents");
-    let (queue_tx, mut queue_rx) = mpsc::channel(MEDIA_EVENT_QUEUE_CAPACITY);
-
-    {
-        let queue_tx = queue_tx.clone();
-        let metadata = metadata.clone();
-        let store = media_metadata_store.clone();
-        let app = app.clone();
-        tokio::spawn(async move {
-            loop {
-                app.catch_ups.media_metadata.requested(MEDIA_CATCH_UP_SETTLE).await;
-                let (metadata, store) = (metadata.clone(), store.clone());
-                let items = match tokio::task::spawn_blocking(move || {
-                    catch_up_items(metadata.as_ref(), &store)
-                })
-                .await
-                {
-                    Ok(items) => items,
-                    Err(error) => {
-                        tracing::error!(%error, "media metadata catch-up pass failed");
-                        continue;
-                    }
-                };
-                tracing::info!(
-                    items = items.len(),
-                    "media metadata catch-up pass queued the files the dropped events named"
-                );
-                for item in items {
-                    if queue_tx.send(item).await.is_err() {
-                        return;
-                    }
-                }
+    let (queue_tx, mut queue_rx) = crate::workers::fs_subscriber::queue();
+    crate::workers::fs_subscriber::relay(
+        &app.event_tx,
+        app.catch_ups.clone(),
+        |catch_ups| &catch_ups.media_metadata,
+        queue_tx.clone(),
+        |event| match event {
+            FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } | FsEvent::Renamed { ino, .. } => {
+                Some(MediaWorkItem::Upsert(ino))
             }
-        });
-    }
-
-    // One pass at the start too: what was written while the worker was
+            FsEvent::FileDeleted { ino, .. } => Some(MediaWorkItem::Delete(ino)),
+            _ => None,
+        },
+    );
+    // What the dropped events named is found by the tree walk, through the
+    // same queue, so the debounce folds a file found by both into one run.
+    // Nothing else would find it: a missing row is filled when someone reads
+    // it, but a media search reads only the rows there are, and a stale
+    // caption keeps answering the photo search (PA-329).
+    app.catch_ups.tree.register(Arc::new(MediaRecovery {
+        metadata: metadata.clone(),
+        store: media_metadata_store.clone(),
+        queue: queue_tx,
+    }));
+    // One walk at the start too: what was written while the worker was
     // down, or before it described such files, is found then.
     app.catch_ups.media_metadata.request();
-
-    tokio::spawn(async move {
-        // A lag asks for a catch-up pass; only a closed bus ends the
-        // dispatcher.
-        while let Some(event) = app.catch_ups.media_metadata.recv(&mut event_rx).await {
-            let item = match event {
-                FsEvent::FileCreated { ino, .. }
-                | FsEvent::FileModified { ino, .. }
-                | FsEvent::Renamed { ino, .. } => Some(MediaWorkItem::Upsert(ino)),
-                FsEvent::FileDeleted { ino, .. } => Some(MediaWorkItem::Delete(ino)),
-                _ => None,
-            };
-            if let Some(item) = item {
-                if queue_tx.send(item).await.is_err() {
-                    break;
-                }
-            }
-        }
-    });
 
     while let Some(first) = queue_rx.recv().await {
         let pending =
@@ -160,48 +118,87 @@ fn describes(metadata: &TreeStore, inode: &crate::common::inode::Inode) -> bool 
     metadata.get_rich_metadata(inode.id).ok().flatten().is_some_and(|row| row.describes(inode))
 }
 
-/// The files whose derived rows no longer describe them — what the dropped
-/// events named, found by looking at every file instead. Each is redone as
-/// an upsert, which drops what describes other bytes and the metadata row of
-/// a file renamed out of the photo and video kinds. A file deleted meanwhile
-/// needs nothing: its blob went, and the rows with it.
-fn catch_up_items(
-    metadata: &TreeStore,
-    store: &MediaMetadataStore,
-) -> Vec<MediaWorkItem> {
-    let mut items = Vec::new();
-    let mut cursor = 0;
-    loop {
-        let page = match metadata.list_file_inos_after(cursor, CATCH_UP_PAGE) {
-            Ok(page) => page,
-            Err(error) => {
-                tracing::error!(%error, "media metadata catch-up pass could not list inodes");
-                return items;
-            }
-        };
-        let Some(&last) = page.last() else {
-            return items;
-        };
-        cursor = last;
-        for ino in page {
-            let Ok(Some(inode)) = metadata.get_inode(ino) else {
-                continue;
-            };
-            if inode.kind != FileKind::File {
-                continue;
-            }
-            let described = media_kind_for_name(&inode.name).is_some()
-                || !crate::common::metadata_extractor::extraction_does_work(&inode.name)
-                || describes(metadata, &inode);
-            match store.describes(&inode) {
-                Ok(true) if described => {}
-                Ok(_) => items.push(MediaWorkItem::Upsert(ino)),
-                Err(error) => {
-                    tracing::warn!(ino, %error, "media metadata catch-up pass could not read the rows");
-                }
+/// The worker's part of the tree walk.
+struct MediaRecovery {
+    metadata: Arc<TreeStore>,
+    store: Arc<MediaMetadataStore>,
+    queue: mpsc::Sender<MediaWorkItem>,
+}
+
+impl crate::common::catch_up::TreeRecovery for MediaRecovery {
+    fn name(&self) -> &'static str {
+        "media metadata event worker"
+    }
+
+    fn catch_up<'a>(&self, catch_ups: &'a crate::common::catch_up::CatchUps) -> &'a crate::common::catch_up::CatchUp {
+        &catch_ups.media_metadata
+    }
+
+    fn begin(&self) -> Option<Box<dyn crate::common::catch_up::TreeWalk>> {
+        Some(Box::new(MediaWalk {
+            metadata: self.metadata.clone(),
+            store: self.store.clone(),
+            queue: self.queue.clone(),
+            found: Vec::new(),
+        }))
+    }
+}
+
+/// The files whose derived rows no longer describe them, found in a walk.
+/// Each is redone as an upsert, which drops what describes other bytes and
+/// the metadata row of a file renamed out of the photo and video kinds. A
+/// file deleted meanwhile needs nothing: its blob went, and the rows with it.
+struct MediaWalk {
+    metadata: Arc<TreeStore>,
+    store: Arc<MediaMetadataStore>,
+    queue: mpsc::Sender<MediaWorkItem>,
+    found: Vec<u64>,
+}
+
+#[async_trait::async_trait]
+impl crate::common::catch_up::TreeWalk for MediaWalk {
+    fn file(&mut self, inode: &crate::common::inode::Inode) {
+        if needs_redo(self.metadata.as_ref(), self.store.as_ref(), inode) {
+            self.found.push(inode.id);
+        }
+    }
+
+    async fn finish(self: Box<Self>, _complete: bool) {
+        tracing::info!(items = self.found.len(), "media metadata: the tree walk queued the files the dropped events named");
+        for ino in self.found {
+            if self.queue.send(MediaWorkItem::Upsert(ino)).await.is_err() {
+                return;
             }
         }
     }
+}
+
+/// Whether a file's derived rows no longer describe it.
+fn needs_redo(metadata: &TreeStore, store: &MediaMetadataStore, inode: &crate::common::inode::Inode) -> bool {
+    if inode.kind != FileKind::File {
+        return false;
+    }
+    let described = media_kind_for_name(&inode.name).is_some()
+        || !crate::common::metadata_extractor::extraction_does_work(&inode.name)
+        || describes(metadata, inode);
+    match store.describes(inode) {
+        Ok(true) => !described,
+        Ok(false) => true,
+        Err(error) => {
+            tracing::warn!(ino = inode.id, %error, "media metadata: the walk could not read the rows");
+            false
+        }
+    }
+}
+
+/// What a walk would queue now (the tests').
+#[cfg(test)]
+fn catch_up_items(metadata: &TreeStore, store: &MediaMetadataStore) -> Vec<MediaWorkItem> {
+    crate::workers::fs_subscriber::files_for_tests(metadata)
+        .iter()
+        .filter(|inode| needs_redo(metadata, store, inode))
+        .map(|inode| MediaWorkItem::Upsert(inode.id))
+        .collect()
 }
 
 /// Gather the events that follow `first` until `debounce` passes with none,

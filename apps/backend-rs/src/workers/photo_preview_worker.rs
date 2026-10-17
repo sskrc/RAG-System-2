@@ -65,6 +65,16 @@ fn should_generate_preview(reason: &str) -> bool {
     !reason.starts_with("preview_")
 }
 
+/// What the preview worker is asked to do.
+enum PreviewWork {
+    Make(PreviewJob),
+    /// The asset's content lost a name: its previews go once no inode
+    /// presents it any more.
+    Forget(String),
+    /// The whole cache went: the reconcile pass runs now.
+    Rebuild { count: usize, reason: String },
+}
+
 /// One unit of work for the generation pool: which asset, and which media-job
 /// class its ffmpeg / ImageMagick run queues under. The upload pipeline uses
 /// `Preview`; the reconcile pass uses `Index`, the lowest class, so catch-up
@@ -233,18 +243,54 @@ pub async fn start_photo_preview_worker(
     let photo_store = app.photo_store.clone();
     let storage = app.storage.clone();
     let files = app.files.clone();
-    let mut event_rx = app.event_tx.subscribe();
     let worker_count = photo_preview_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
     tracing::info!(worker_count, "photo preview worker started, listening for PhotoEvents");
 
-    // Same shape as the thumbnail worker: the broadcast receiver only
-    // forwards, a separate task takes permits, so a burst cannot lag the bus.
-    let (work_tx, mut work_rx) = mpsc::channel::<PreviewJob>(WORK_QUEUE_DEPTH);
-    {
-        let app = app.clone();
-        tokio::spawn(async move {
-            while let Some(job) = work_rx.recv().await {
+    let (work_tx, mut work_rx) = crate::workers::fs_subscriber::queue::<PreviewWork>();
+    // A lag asks the reconcile loop for a walk of the library.
+    crate::workers::fs_subscriber::relay(
+        &app.event_tx,
+        app.catch_ups.clone(),
+        |catch_ups| &catch_ups.photo_previews,
+        work_tx.clone(),
+        |event| match event {
+            FsEvent::PhotoUpdate { event: PhotoEvent::AssetChanged { asset_id, reason, .. } } => {
+                should_generate_preview(&reason).then_some(PreviewWork::Make(PreviewJob { asset_id, class: MediaJobClass::Preview }))
+            }
+            FsEvent::PhotoUpdate { event: PhotoEvent::AssetDeleted { file_uuid, .. } } => Some(PreviewWork::Forget(file_uuid)),
+            FsEvent::PhotoUpdate { event: PhotoEvent::DerivativesInvalidated { count, reason } } => {
+                Some(PreviewWork::Rebuild { count, reason })
+            }
+            // FileCreated / FileModified / Renamed used to be handled here too,
+            // with a 3 s sleep while holding one of the 4 permits and no media
+            // filter — a text-file upload blocked a slot for 3 s, and a 500-file
+            // upload lagged the broadcast receiver. The photo event worker
+            // emits `AssetChanged("filesystem_event")` after it upserts the
+            // asset, which is the trigger that matters, so the raw file
+            // events are no longer needed (efficiency-fixes-2026-09-19.md 段 2).
+            _ => None,
+        },
+    );
+
+    // The safety net for everything the event path cannot see; it feeds the
+    // same queue, so backfills and uploads share one pool and one gate.
+    let reconcile_notify = Arc::new(Notify::new());
+    tokio::spawn(run_reconcile_loop(
+        app.clone(),
+        settings_store.clone(),
+        photo_store.clone(),
+        storage.clone(),
+        files.clone(),
+        work_tx,
+        reconcile_notify.clone(),
+    ));
+
+    // The queue is pulled through the semaphore, so the relay never waits on
+    // a permit.
+    while let Some(work) = work_rx.recv().await {
+        match work {
+            PreviewWork::Make(job) => {
                 let Ok(permit) = semaphore.clone().acquire_owned().await else {
                     break;
                 };
@@ -256,57 +302,14 @@ pub async fn start_photo_preview_worker(
                     }
                 });
             }
-        });
-    }
-
-    // The safety net for everything the event path cannot see; it feeds the
-    // same queue, so backfills and uploads share one pool and one gate.
-    let reconcile_notify = Arc::new(Notify::new());
-    tokio::spawn(run_reconcile_loop(
-        app.clone(),
-        settings_store.clone(),
-        photo_store.clone(),
-        storage.clone(),
-        files.clone(),
-        work_tx.clone(),
-        reconcile_notify.clone(),
-    ));
-
-    // A lag asks the reconcile loop for a walk of the library.
-    while let Some(event) = app.catch_ups.photo_previews.recv(&mut event_rx).await {
-        match event {
-            FsEvent::PhotoUpdate {
-                event:
-                    PhotoEvent::AssetChanged {
-                        asset_id, reason, ..
-                    },
-            } => {
-                if !should_generate_preview(&reason) {
-                    continue;
-                }
-                let job = PreviewJob {
-                    asset_id,
-                    class: MediaJobClass::Preview,
-                };
-                if let Err(error) = work_tx.try_send(job) {
-                    // A drop like a lag: the walk finds it once the burst is
-                    // over.
-                    tracing::warn!(asset_id, %error, "photo preview work queue is full; dropping event");
-                    app.catch_ups.photo_previews.request();
-                }
-            }
-            FsEvent::PhotoUpdate {
-                event: PhotoEvent::AssetDeleted { file_uuid, .. },
-            } => {
+            PreviewWork::Forget(file_uuid) => {
                 // Previews are keyed by uuid; another inode (hard link) may
                 // still present the same content.
                 if !metadata.uuid_in_use(&file_uuid) {
                     crate::services::photo_derivatives::remove_cached_photo_previews(&storage, &file_uuid).await;
                 }
             }
-            FsEvent::PhotoUpdate {
-                event: PhotoEvent::DerivativesInvalidated { count, reason },
-            } => {
+            PreviewWork::Rebuild { count, reason } => {
                 // The whole cache went (a preview setting changed). Do not
                 // wait for the next interval: rebuild now, from the start.
                 tracing::info!(
@@ -316,14 +319,6 @@ pub async fn start_photo_preview_worker(
                 );
                 reconcile_notify.notify_one();
             }
-            // FileCreated / FileModified / Renamed used to be handled here too,
-            // with a 3 s sleep while holding one of the 4 permits and no media
-            // filter — a text-file upload blocked a slot for 3 s, and a 500-file
-            // upload lagged the broadcast receiver. The photo event worker
-            // emits `AssetChanged("filesystem_event")` after it upserts the
-            // asset, which is the trigger that matters, so the raw file
-            // events are no longer needed (efficiency-fixes-2026-09-19.md 段 2).
-            _ => {}
         }
     }
 }
@@ -332,9 +327,6 @@ pub async fn start_photo_preview_worker(
 /// reconcile walk that finds what they named (PA-329).
 const PREVIEW_CATCH_UP_SETTLE: Duration = Duration::from_secs(60);
 
-/// Depth of the hand-off queue between the event bus and the bounded
-/// generation pool.
-const WORK_QUEUE_DEPTH: usize = 8_192;
 
 /// Delay before the first reconcile pass, so the event-driven path and the
 /// startup `run_photo_index_scan` get first refusal on whatever changed while
@@ -348,7 +340,7 @@ const RECONCILE_PASS_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const RECONCILE_CATCH_UP_DELAY: Duration = Duration::from_secs(60);
 /// Assets examined per pass (a row read and a few stats each).
 const RECONCILE_SCAN_PER_PASS: usize = 20_000;
-/// Assets queued per pass. Well below `WORK_QUEUE_DEPTH`, so an upload burst
+/// Assets queued per pass. Well below the queue's depth (`fs_subscriber::EVENT_QUEUE_CAPACITY`), so an upload burst
 /// arriving mid-pass still finds room in the queue.
 const RECONCILE_QUEUE_PER_PASS: usize = 2_000;
 /// How long an asset in `error` is left alone before a pass tries it again.
@@ -375,7 +367,7 @@ async fn run_reconcile_loop(
     photo_store: Arc<PhotoStore>,
     storage: Storage,
     files: Arc<FileOps>,
-    work_tx: mpsc::Sender<PreviewJob>,
+    work_tx: mpsc::Sender<PreviewWork>,
     notify: Arc<Notify>,
 ) {
     tracing::info!(
@@ -441,7 +433,7 @@ async fn reconcile_pass(
     photo_store: &PhotoStore,
     storage: &Storage,
     files: &FileOps,
-    work_tx: &mpsc::Sender<PreviewJob>,
+    work_tx: &mpsc::Sender<PreviewWork>,
     cursor: &mut i64,
 ) -> ReconcileOutcome {
     let mut outcome = ReconcileOutcome::default();
@@ -485,7 +477,7 @@ async fn reconcile_pass(
                 asset_id,
                 class: MediaJobClass::Index,
             };
-            if work_tx.send(job).await.is_err() {
+            if work_tx.send(PreviewWork::Make(job)).await.is_err() {
                 return outcome;
             }
             outcome.queued += 1;

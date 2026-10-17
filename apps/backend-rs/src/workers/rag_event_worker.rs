@@ -5,11 +5,6 @@ use crate::stores::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
 use crate::stores::task_kind::Task;
 use crate::services::task_queue::TaskQueue;
 use std::sync::Arc;
-use tokio::sync::mpsc;
-
-/// Deep enough that a bulk import burst (mass upload, recursive copy) queues
-/// here instead of lagging the broadcast channel and dropping events.
-const RAG_EVENT_QUEUE_CAPACITY: usize = 8192;
 
 /// How deep a renamed directory is walked when refreshing the stored paths of
 /// everything under it. Beyond this the walk stops and says so: the payloads
@@ -52,7 +47,6 @@ pub async fn start_rag_event_worker(
 ) {
     let metadata = app.metadata.clone();
     let task_queue = app.task_queue.clone();
-    let mut event_rx = app.event_tx.subscribe();
     let settings_store = app.settings.clone();
     tracing::info!(
         indexing = if settings_store.current().ai_processing_enabled {
@@ -63,44 +57,25 @@ pub async fn start_rag_event_worker(
         "RAG event worker started, listening for FsEvents"
     );
     let dispatch_config = settings_store.clone();
-    let (queue_tx, mut queue_rx) = mpsc::channel::<RagWorkItem>(RAG_EVENT_QUEUE_CAPACITY);
-
-    let dispatcher_app = app.clone();
-    let dispatcher = tokio::spawn(async move {
-        // A lag asks rag_reconcile_worker for a pass (`CatchUps::rag`).
-        while let Some(event) = dispatcher_app.catch_ups.rag.recv(&mut event_rx).await {
-            let item = match event {
-                FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
-                    // Indexing is opt-in, but stale-vector cleanup below is not.
-                    // Asked per event, so the switch takes effect at once.
-                    if !dispatch_config.current().ai_processing_enabled {
-                        continue;
-                    }
-                    RagWorkItem::Upsert(ino)
-                }
-                FsEvent::Renamed {
-                    ino,
-                    old_name,
-                    new_name,
-                    ..
-                } => RagWorkItem::Renamed {
-                    ino,
-                    old_name,
-                    new_name,
-                },
-                FsEvent::AclUpdated { ino, .. } => RagWorkItem::AclChanged(ino),
-                FsEvent::FileDeleted {
-                    ino,
-                    file_uuid: Some(file_uuid),
-                    ..
-                } => RagWorkItem::Delete { ino, file_uuid },
-                _ => continue,
-            };
-            if queue_tx.send(item).await.is_err() {
-                break;
+    let (queue_tx, mut queue_rx) = crate::workers::fs_subscriber::queue::<RagWorkItem>();
+    // A lag asks rag_reconcile_worker for a pass (`CatchUps::rag`).
+    crate::workers::fs_subscriber::relay(
+        &app.event_tx,
+        app.catch_ups.clone(),
+        |catch_ups| &catch_ups.rag,
+        queue_tx,
+        move |event| match event {
+            // Indexing is opt-in, but stale-vector cleanup below is not.
+            // Asked per event, so the switch takes effect at once.
+            FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
+                dispatch_config.current().ai_processing_enabled.then_some(RagWorkItem::Upsert(ino))
             }
-        }
-    });
+            FsEvent::Renamed { ino, old_name, new_name, .. } => Some(RagWorkItem::Renamed { ino, old_name, new_name }),
+            FsEvent::AclUpdated { ino, .. } => Some(RagWorkItem::AclChanged(ino)),
+            FsEvent::FileDeleted { ino, file_uuid: Some(file_uuid), .. } => Some(RagWorkItem::Delete { ino, file_uuid }),
+            _ => None,
+        },
+    );
 
     while let Some(item) = queue_rx.recv().await {
         match item {
@@ -129,10 +104,6 @@ pub async fn start_rag_event_worker(
                 enqueue_rag_delete(metadata.as_ref(), &task_queue, ino, &file_uuid).await;
             }
         }
-    }
-
-    if let Err(e) = dispatcher.await {
-        tracing::error!(error = %e, "RAG event dispatcher failed");
     }
 }
 

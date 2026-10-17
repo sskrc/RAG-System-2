@@ -183,7 +183,7 @@ pub async fn start_photo_search_index_worker(
     forget_marks_of_a_lost_collection(&state, &worker.index).await;
     configure_search_index(&state).await;
     reconcile(&state, &queue_tx).await;
-    tokio::spawn(follow_photo_events(state.clone(), queue_tx.clone()));
+    follow_photo_events(state.clone(), queue_tx.clone());
     tokio::spawn(queue_catch_up_passes(state.clone(), queue_tx.clone()));
     let mut merged_since_last_job = true;
     loop {
@@ -615,64 +615,71 @@ fn visibility_payload(state: &AppContext, ino: i64) -> (u64, Vec<String>) {
 ///
 /// Derived text that does not emit a photo event — a caption, an OCR layout,
 /// a resolved place name — enqueues a `Text` job directly at its write site.
-async fn follow_photo_events(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
+fn follow_photo_events(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
     use crate::common::event::{FsEvent, PhotoEvent};
-    let mut events = state.event_tx.subscribe();
-    // A lag asks for a catch-up pass.
-    while let Some(event) = state.catch_ups.photo_search_index.recv(&mut events).await {
-        match event {
-            FsEvent::PhotoUpdate { event } => match event {
-                PhotoEvent::AssetChanged { asset_id, .. } => {
-                    // Clip chains into Text, so this covers both halves.
-                    let _ = queue_tx.try_send(PhotoSearchIndexJob::Clip { ino: asset_id });
+    // A lag asks for a catch-up pass; a full queue holds the relay, the bus
+    // buffers and, past its depth, lags into the same pass. The jobs used to
+    // be dropped on a full queue with no pass to find them.
+    crate::workers::fs_subscriber::relay(
+        &state.event_tx,
+        state.catch_ups.clone(),
+        |catch_ups| &catch_ups.photo_search_index,
+        queue_tx,
+        |event| -> Option<PhotoSearchIndexJob> {
+            match event {
+                FsEvent::PhotoUpdate { event } => match event {
+                    PhotoEvent::AssetChanged { asset_id, .. } => {
+                        // Clip chains into Text, so this covers both halves.
+                        Some(PhotoSearchIndexJob::Clip { ino: asset_id })
+                    }
+                    PhotoEvent::AssetDeleted { file_uuid, .. } => {
+                        Some(PhotoSearchIndexJob::Delete { file_uuid })
+                    }
+                    PhotoEvent::PeopleChanged {
+                        asset_id: Some(asset_id),
+                        ..
+                    } => {
+                        Some(PhotoSearchIndexJob::Text { ino: asset_id })
+                    }
+                    // A person named, renamed or merged, a cluster assigned: the
+                    // name is in the document of every photo of them (PA-125).
+                    // A group's name is in no document; its events carry the
+                    // members' ids only so that who sees them hears of it
+                    // (security-review-2026-10-06.md SR-94).
+                    PhotoEvent::PeopleChanged {
+                        asset_id: None,
+                        person_ids,
+                        cluster_ids,
+                        reason,
+                    } if !(person_ids.is_empty() && cluster_ids.is_empty())
+                        && !reason.starts_with("person_group_") =>
+                    {
+                        Some(PhotoSearchIndexJob::TextIn {
+                            scope: TextScope::People {
+                                person_ids,
+                                cluster_ids,
+                            },
+                        })
+                    }
+                    PhotoEvent::AssetsMoved { new_path, .. } => {
+                        // The tail of the path is part of the lexical document.
+                        Some(PhotoSearchIndexJob::TextIn {
+                            scope: TextScope::UnderPath(new_path),
+                        })
+                    }
+                    _ => None,
+                },
+                // Every change of owner, mode or ACL comes as `AclUpdated` — chmod
+                // and chown included (`vfs::attr`); `AttributesChanged` is the
+                // rest (times, plain xattrs, a new thumbnail) and never moves
+                // who may read the file.
+                FsEvent::AclUpdated { ino, .. } => {
+                    Some(PhotoSearchIndexJob::Visibility { ino: ino as i64 })
                 }
-                PhotoEvent::AssetDeleted { file_uuid, .. } => {
-                    let _ = queue_tx.try_send(PhotoSearchIndexJob::Delete { file_uuid });
-                }
-                PhotoEvent::PeopleChanged {
-                    asset_id: Some(asset_id),
-                    ..
-                } => {
-                    let _ = queue_tx.try_send(PhotoSearchIndexJob::Text { ino: asset_id });
-                }
-                // A person named, renamed or merged, a cluster assigned: the
-                // name is in the document of every photo of them (PA-125).
-                // A group's name is in no document; its events carry the
-                // members' ids only so that who sees them hears of it
-                // (security-review-2026-10-06.md SR-94).
-                PhotoEvent::PeopleChanged {
-                    asset_id: None,
-                    person_ids,
-                    cluster_ids,
-                    reason,
-                } if !(person_ids.is_empty() && cluster_ids.is_empty())
-                    && !reason.starts_with("person_group_") =>
-                {
-                    let _ = queue_tx.try_send(PhotoSearchIndexJob::TextIn {
-                        scope: TextScope::People {
-                            person_ids,
-                            cluster_ids,
-                        },
-                    });
-                }
-                PhotoEvent::AssetsMoved { new_path, .. } => {
-                    // The tail of the path is part of the lexical document.
-                    let _ = queue_tx.try_send(PhotoSearchIndexJob::TextIn {
-                        scope: TextScope::UnderPath(new_path),
-                    });
-                }
-                _ => {}
-            },
-            // Every change of owner, mode or ACL comes as `AclUpdated` — chmod
-            // and chown included (`vfs::attr`); `AttributesChanged` is the
-            // rest (times, plain xattrs, a new thumbnail) and never moves
-            // who may read the file.
-            FsEvent::AclUpdated { ino, .. } => {
-                let _ = queue_tx.try_send(PhotoSearchIndexJob::Visibility { ino: ino as i64 });
+                _ => None,
             }
-            _ => {}
-        }
-    }
+        },
+    );
 }
 
 #[cfg(test)]
