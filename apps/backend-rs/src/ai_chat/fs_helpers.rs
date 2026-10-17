@@ -1173,7 +1173,7 @@ pub(super) async fn analyze_original_file(
     inode: &Inode,
     query: &str,
     max_chars: usize,
-    chat_model_id: Option<&str>,
+    models: &TurnModels,
     language: super::language::Language,
 ) -> Result<OriginalFileContent, String> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
@@ -1202,7 +1202,7 @@ pub(super) async fn analyze_original_file(
             .map_err(|error| format!("画像を読み取れませんでした: {error}"))?;
         if direct_image_input_enabled()
             && copy.bytes.len() <= direct_image_max_bytes()
-            && chat_model_supports_images(state, chat_model_id).await
+            && turn_takes_images(state, models).await
         {
             return Ok(OriginalFileContent {
                 text: format!(
@@ -1215,7 +1215,7 @@ pub(super) async fn analyze_original_file(
                 llm_images: vec![BASE64_STANDARD.encode(&copy.bytes)],
             });
         }
-        let model = resolve_image_model(state, chat_model_id).await?;
+        let model = resolve_image_model(state, models).await?;
         let prompt = language.image_description_prompt(query);
         let caption = analyze_image(state, &model, &copy.bytes, copy.mime, &prompt).await?;
         return Ok(OriginalFileContent {

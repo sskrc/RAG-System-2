@@ -290,10 +290,11 @@ struct SubagentRun<'a> {
     /// row they run on, or a task would carry a read past the card
     /// (security-review-fixes-2026-10-06.md SR-25).
     parent_confirms_reads: bool,
-    /// The parent's row: the one an approved child's card hands its result
-    /// to (the card is the parent turn's), so the card names this row and
-    /// "always allow" is keyed by it (SD-69, SD-73).
-    parent_row: Option<LlmModel>,
+    /// The parent's rows and row: an approved child's card hands its result
+    /// to the parent's row (the card is the parent turn's), so the card names
+    /// this row and "always allow" is keyed by it (SD-69, SD-73). A child
+    /// runs on a row of the same table.
+    parent: &'a TurnModels,
     /// The parent's conversation has read something: a child's search is a
     /// card from the start, since its prompt may carry it (SC-51).
     parent_has_read: bool,
@@ -338,12 +339,12 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
 
     // A child's card is the parent turn's: what is approved is handed to the
     // parent's row, and without a card the child's row reads it.
-    let receiver = run.parent_row.as_ref().unwrap_or(&row);
+    let receiver = run.parent.row();
     let seen_by = [receiver.id.as_str(), row.id.as_str()];
     // The sub-agent's model is on its row's group: the same claim a turn
     // raises, let go when the run ends.
-    let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&super::runtime::chat_gpu_group(run.state, Some(&row.id)));
-    let client = client_for(run.state, &row);
+    let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group);
+    let models = run.parent.on(run.state, &row);
     let tool_defs = subagent_tool_defs(run.state, &spec.agent).await;
     let tool_schema = native_tool_schema(&tool_defs);
     let mut messages = vec![
@@ -372,7 +373,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         outcome.steps = step;
         let reply = match chat_once(
             run.state,
-            &client,
+            models.client(),
             messages.clone(),
             if tool_schema.is_empty() {
                 None
@@ -454,7 +455,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                         &call,
                         step,
                         run.selected_parent_path,
-                        Some(&row.id),
+                        &models,
                         run.turn,
                         run.language,
                     ) => dispatched_result,
@@ -657,13 +658,14 @@ pub(super) async fn execute_task_delegate_operation(
         full_access: false,
         auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]),
     };
+    let models = TurnModels::resolve(state, field_str(args, "parent_model_id"))?;
     let result = run_task_tool(
         state,
         uid,
         &call,
         0,
         field_str(args, "selected_parent_path").unwrap_or("/"),
-        field_str(args, "parent_model_id"),
+        &models,
         &approval,
         &tx,
         language,
@@ -697,30 +699,28 @@ pub(super) async fn run_task_tool(
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
-    parent_model_id: Option<&str>,
+    models: &TurnModels,
     approval: &ApprovalPolicy,
     tx: &mpsc::Sender<Value>,
     language: language::Language,
     turn: Option<&TurnRecord>,
     parent_has_read: bool,
 ) -> Result<ToolResult, String> {
-    let models = chat_models(state);
-    let parent = selected_chat_model(state, parent_model_id);
+    let parent = models.row();
     // The card names the row the turn is on, not the id the client sent: an
     // id the table no longer has runs on the default row, and a card that
     // pinned the vanished one would never match the row its report is for
     // (SE-33).
-    let parent_row_id = parent.as_ref().map(|row| row.id.as_str());
-    if !subagents_available(&delegable_rows(&models, parent.as_ref())) {
+    if !subagents_available(&delegable_rows(models.rows(), Some(parent))) {
         return Err("サブエージェントには、委任できる LLM 行が 2 本以上必要です。".to_string());
     }
     let specs = specs_from_args(&call.arguments)?;
     let mut assignments = Vec::with_capacity(specs.len());
     for (index, spec) in specs.into_iter().enumerate() {
-        let row = pick_subagent_row(&models, parent.as_ref(), spec.model_id.as_deref(), index)?;
+        let row = pick_subagent_row(models.rows(), Some(parent), spec.model_id.as_deref(), index)?;
         assignments.push((spec, row));
     }
-    if let Some(card) = delegation_card(call, step, &assignments, selected_parent_path, parent_row_id, language, parent_has_read, approval) {
+    if let Some(card) = delegation_card(call, step, &assignments, selected_parent_path, Some(parent.id.as_str()), language, parent_has_read, approval) {
         return Ok(card);
     }
     let run = SubagentRun {
@@ -733,8 +733,8 @@ pub(super) async fn run_task_tool(
         selected_parent_path,
         parent_step: step,
         parent_call_id: &call.id,
-        parent_confirms_reads: parent.as_ref().is_some_and(|row| row.confirm_reads),
-        parent_row: parent.clone(),
+        parent_confirms_reads: parent.confirm_reads,
+        parent: models,
         parent_has_read,
     };
     let outcomes = futures::future::join_all(
@@ -822,7 +822,7 @@ pub(super) async fn dispatch_parent_tool(
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
-    parent_model_id: Option<&str>,
+    models: &TurnModels,
     approval: &ApprovalPolicy,
     tx: &mpsc::Sender<Value>,
     ctx: &mut ChatSessionState,
@@ -830,14 +830,12 @@ pub(super) async fn dispatch_parent_tool(
 ) -> Result<ToolResult, String> {
     // A read on a row that wants each one confirmed is a card
     // (security-review-fixes-2026-10-06.md SR-25).
-    let row = selected_chat_model(state, parent_model_id);
-    if let Some(card) = row.as_ref().and_then(|row| {
-        read_confirmation_card(row, row.confirm_reads, call, step, selected_parent_path, approval, ctx.language)
-    }) {
+    let row = models.row();
+    if let Some(card) = read_confirmation_card(row, row.confirm_reads, call, step, selected_parent_path, approval, ctx.language) {
         return Ok(card);
     }
     // A search after a read is the user's to send (SC-51).
-    let row_ids = [row.as_ref().map(|row| row.id.as_str()).unwrap_or("")];
+    let row_ids = [row.id.as_str()];
     if let Some(card) = web_search_confirmation_card(call, step, ctx.has_read, &row_ids, approval) {
         return Ok(card);
     }
@@ -853,7 +851,7 @@ pub(super) async fn dispatch_parent_tool(
                 call,
                 step,
                 selected_parent_path,
-                parent_model_id,
+                models,
                 approval,
                 tx,
                 ctx.language,
@@ -877,7 +875,7 @@ pub(super) async fn dispatch_parent_tool(
                 tx: tx.clone(),
                 call_id: call.id.clone(),
             };
-            video_frames_impl(state, uid, call, step, parent_model_id, turn, ctx.language, progress)
+            video_frames_impl(state, uid, call, step, models, turn, ctx.language, progress)
                 .await
         }
         _ => {
@@ -887,7 +885,7 @@ pub(super) async fn dispatch_parent_tool(
                 call,
                 step,
                 selected_parent_path,
-                parent_model_id,
+                models,
                 turn,
                 ctx.language,
             )

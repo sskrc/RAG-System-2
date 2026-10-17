@@ -1,26 +1,15 @@
 use super::*;
 use crate::common::arbiter::gpu::InteractiveLease;
 
+/// One turn on `models` (resolved once by `chat_stream_inner`).
 pub(super) async fn run_chat_request(
     state: ChatContext,
     uid: u32,
     request: ChatRequest,
+    models: TurnModels,
     accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
-    let client = match resolve_chat_client(&state, request.model_id.as_deref()) {
-        Ok(client) => client,
-        Err(error) => {
-            let _ = tx
-                .send(json_event(
-                    "token",
-                    [("content", Value::String(format!("(エラー: {})", shown_error(&error))))],
-                ))
-                .await;
-            let _ = tx.send(json!({"type":"done"})).await;
-            return;
-        }
-    };
     let language = language::Language::resolve(
         request.language.as_deref(),
         accept_language.as_deref(),
@@ -32,6 +21,7 @@ pub(super) async fn run_chat_request(
         &state,
         uid,
         &request,
+        &models,
         &request_text,
         language,
         &Progress::Status { tx: tx.clone() },
@@ -41,8 +31,8 @@ pub(super) async fn run_chat_request(
     // An answered card: the server's own sentence as `system`, the card and
     // its result as what a tool returned, ahead of the user message (SC-56,
     // SD-70). The user message holds only what the user sent.
-    let followup = operation_followup(&state, uid, &request, language);
-    let tool_defs = build_tool_definitions(&state, request.model_id.as_deref()).await;
+    let followup = operation_followup(&state, uid, &request, &models, language);
+    let tool_defs = build_tool_definitions(&state, Some(&models)).await;
     let tool_schema = native_tool_schema(&tool_defs);
     let tools_enabled = !tool_schema.is_empty();
     let mut messages = Vec::new();
@@ -124,8 +114,7 @@ pub(super) async fn run_chat_request(
         language,
         // An attachment, or an earlier turn that read something, is in the
         // window already (SC-51).
-        confirm_reads: selected_chat_model(&state, request.model_id.as_deref())
-            .is_some_and(|row| row.confirm_reads),
+        confirm_reads: models.row().confirm_reads,
         // A turn that brings an attachment, or answers a card (its result is
         // in the prompt), has read; so has a conversation that did before.
         has_read: !request.attachments.is_empty()
@@ -199,7 +188,7 @@ pub(super) async fn run_chat_request(
         .await;
         let reply = match chat_once(
             &state,
-            &client,
+            models.client(),
             loop_messages.clone(),
             if tools_enabled {
                 Some(tool_schema.clone())
@@ -385,7 +374,7 @@ pub(super) async fn run_chat_request(
                     &call,
                     step,
                     &selected_parent_path,
-                    request.model_id.as_deref(),
+                    &models,
                     &approval,
                     &tx,
                     &mut ctx,
@@ -458,7 +447,7 @@ pub(super) async fn run_chat_request(
                             &state,
                             uid,
                             turn.as_ref(),
-                            request.model_id.as_deref(),
+                            models.client(),
                             &request.text,
                             &final_reply,
                             &tx,
@@ -576,7 +565,7 @@ pub(super) async fn run_chat_request(
         &state,
         uid,
         turn.as_ref(),
-        request.model_id.as_deref(),
+        models.client(),
         &request.text,
         &final_reply,
         &tx,
@@ -1182,19 +1171,29 @@ pub(super) async fn chat_stream_inner(
     accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
-    let model_id = request.model_id.clone();
-    let client = resolve_chat_client(&state, model_id.as_deref()).ok();
+    // The rows of the turn, once: every step, tool and card of it asks these
+    // (architecture-review-turn-context-2026-10-18.md).
+    let models = match TurnModels::resolve(&state, request.model_id.as_deref()) {
+        Ok(models) => models,
+        Err(error) => {
+            let _ = tx
+                .send(json_event(
+                    "token",
+                    [("content", Value::String(format!("(エラー: {})", shown_error(&error))))],
+                ))
+                .await;
+            let _ = tx.send(json!({"type":"done"})).await;
+            return;
+        }
+    };
     // The turn's claim on its group (`common::arbiter::gpu`): batches pause
     // at their next item; "queue_wait" until they let go of the device
     // (bounded). Let go when the turn ends, a panic included.
-    let lease = InteractiveLease::for_turn(&chat_gpu_group(&state, model_id.as_deref()));
+    let lease = InteractiveLease::for_turn(&models.row().group);
     lease.wait_for_batches(Duration::from_secs(60), || send_status_stage(&tx, "queue_wait")).await;
-    let status_poller =
-        client.map(|client| spawn_model_status_poller(state.clone(), tx.clone(), client));
-    run_chat_request(state, uid, request, accept_language, tx).await;
-    if let Some(poller) = status_poller {
-        poller.abort();
-    }
+    let status_poller = spawn_model_status_poller(state.clone(), tx.clone(), models.client().clone());
+    run_chat_request(state, uid, request, models, accept_language, tx).await;
+    status_poller.abort();
     drop(lease);
 }
 
@@ -1526,7 +1525,7 @@ mod stop_tests {
         let (tx, mut rx) = mpsc::channel::<Value>(256);
         let turn = tokio::spawn(run_turn_stoppable(
             stop,
-            run_chat_request(state.clone(), 1000, request, None, tx),
+            run_chat_request(state.clone(), 1000, request, TurnModels::resolve(&state, None).unwrap(), None, tx),
         ));
         let mut drafts = 0;
         while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
@@ -1606,7 +1605,7 @@ mod session_end_tests {
         let turn = tokio::spawn(run_turn_bound(
             guard.stop_token(),
             alive,
-            run_chat_request(state.clone(), 1000, request, None, tx),
+            run_chat_request(state.clone(), 1000, request, TurnModels::resolve(state, None).unwrap(), None, tx),
         ));
         let (mut drafts, mut cut) = (0, Some(cut));
         while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())

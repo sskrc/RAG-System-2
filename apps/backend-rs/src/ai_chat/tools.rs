@@ -189,7 +189,9 @@ pub(super) async fn dispatch_tool(
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
-    chat_model_id: Option<&str>,
+    // The rows the turn runs with: what a tool that shows the model a
+    // picture asks whether its row takes images.
+    models: &TurnModels,
     // `run_code` files its pictures under the turn's assistant message, so
     // they survive a reload instead of living in the event stream.
     turn: Option<&TurnRecord>,
@@ -204,7 +206,7 @@ pub(super) async fn dispatch_tool(
                 call,
                 step,
                 selected_parent_path,
-                chat_model_id,
+                models,
                 turn,
             )
             .await
@@ -215,7 +217,7 @@ pub(super) async fn dispatch_tool(
             media_transcript_impl(state, uid, call, step, Progress::Silent).await
         }
         VIDEO_FRAMES_TOOL => {
-            video_frames_impl(state, uid, call, step, chat_model_id, turn, language, Progress::Silent)
+            video_frames_impl(state, uid, call, step, models, turn, language, Progress::Silent)
                 .await
         }
         "search_rag" => rag_search_impl(state, uid, &call.arguments, &call.id, step).await,
@@ -360,7 +362,7 @@ pub(super) async fn dispatch_tool(
                 return Err(directory_read_error(target));
             }
             let content =
-                analyze_original_file(state, &inode, query, max_chars, chat_model_id, language).await?;
+                analyze_original_file(state, &inode, query, max_chars, models, language).await?;
             let mut result = ToolResult::ok(
                 &call.name,
                 &call.id,
@@ -2268,7 +2270,7 @@ mod yt_dlp_card_tests {
         ] {
             let result = tokio::time::timeout(
                 std::time::Duration::from_secs(2),
-                dispatch_tool(&state, 1000, &call(name, arguments.clone()), 1, "/", None, None, language::Language::Ja),
+                dispatch_tool(&state, 1000, &call(name, arguments.clone()), 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja),
             )
             .await
             .expect("no request is waited on")
@@ -2289,7 +2291,7 @@ mod yt_dlp_card_tests {
     async fn the_host_is_resolved_when_the_card_runs() {
         let state = crate::api::test_support::test_chat();
         let card = call("yt_dlp_info", json!({"url": "https://leak-secret-words.invalid/watch"}));
-        let pending = dispatch_tool(&state, 1000, &card, 1, "/", None, None, language::Language::Ja)
+        let pending = dispatch_tool(&state, 1000, &card, 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja)
             .await
             .unwrap()
             .pending_operation
@@ -2319,7 +2321,7 @@ mod yt_dlp_card_tests {
                 ("yt_dlp_search", json!({"search_source": url})),
             ] {
                 let result =
-                    dispatch_tool(&state, 1000, &call(name, arguments), 1, "/", None, None, language::Language::Ja).await;
+                    dispatch_tool(&state, 1000, &call(name, arguments), 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja).await;
                 assert!(result.is_err(), "{name} {url}");
             }
         }
@@ -2344,7 +2346,7 @@ mod yt_dlp_card_tests {
             &call("yt_dlp_info", json!({"url": "https://example.com/watch"})),
             1,
             "/",
-            None,
+            &TurnModels::for_test(&state),
             None,
             language::Language::Ja,
         )
@@ -2363,7 +2365,7 @@ mod yt_dlp_card_tests {
             &call("yt_dlp_info", json!({"url": "https://example.com/watch"})),
             1,
             "/",
-            None,
+            &TurnModels::for_test(&state),
             None,
             language::Language::Ja,
         )

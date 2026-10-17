@@ -192,19 +192,15 @@ fn named_row(operation: &Value) -> Option<Option<&str>> {
 /// the result (security-review-fixes-2026-10-12.md SE-33). A named row the table
 /// no longer has is no row; a card that named none was made on the default
 /// row.
-fn runs_on_named_row(state: &ChatContext, operation: &Value, turn_model_id: Option<&str>) -> bool {
+fn runs_on_named_row(operation: &Value, models: &TurnModels) -> bool {
     let Some(named) = named_row(operation) else {
         return true;
     };
-    let models = chat_models(state);
-    let turn = turn_model_id
-        .and_then(|id| find_llm_model(&models, id))
-        .or_else(|| default_chat_model(&models));
     let card = match named.map(str::trim).filter(|id| !id.is_empty()) {
-        Some(id) => find_llm_model(&models, id),
-        None => default_chat_model(&models),
+        Some(id) => find_llm_model(models.rows(), id),
+        None => default_chat_model(models.rows()),
     };
-    matches!((turn, card), (Some(turn), Some(card)) if turn.id == card.id)
+    card.is_some_and(|card| card.id == models.row().id)
 }
 
 /// An id a provider accepts for the call that stands for a card.
@@ -220,6 +216,7 @@ pub(super) fn operation_followup(
     state: &ChatContext,
     uid: u32,
     request: &ChatRequest,
+    models: &TurnModels,
     language: language::Language,
 ) -> Option<OperationFollowup> {
     let followup = request.operation_followup.as_ref()?;
@@ -251,7 +248,7 @@ pub(super) fn operation_followup(
     };
     // The result and the error text go only to the row the card named.
     let (outcome, detail) = match (&operation, detail) {
-        (Some(operation), Some(_)) if !runs_on_named_row(state, operation, request.model_id.as_deref()) => (
+        (Some(operation), Some(_)) if !runs_on_named_row(operation, models) => (
             "withheld",
             Some(
                 if en {
@@ -328,6 +325,12 @@ pub(super) fn operation_followup(
 mod tests {
     use super::*;
 
+    /// `operation_followup` on the turn the request names.
+    fn followup_on_turn(state: &ChatContext, uid: u32, request: &ChatRequest, language: language::Language) -> Option<OperationFollowup> {
+        let models = TurnModels::resolve(state, request.model_id.as_deref()).unwrap_or_else(|_| TurnModels::for_test(state));
+        operation_followup(state, uid, request, &models, language)
+    }
+
     fn request(operation_id: &str, outcome: &str) -> ChatRequest {
         serde_json::from_value(json!({
             "text": "続けてください。",
@@ -367,7 +370,7 @@ mod tests {
             "op-read",
             OperationRun::Executed { operation: card(READ_TOOL_KIND, "op-read"), context: injected.clone() },
         );
-        let (system, details) = told(operation_followup(
+        let (system, details) = told(followup_on_turn(
             &state,
             1000,
             &request("op-read", "approved"),
@@ -380,7 +383,7 @@ mod tests {
         assert!(!details.contains("注意書き"), "an approved card's note is not repeated");
 
         // Taken once; another user's id is not theirs.
-        let (_, again) = told(operation_followup(
+        let (_, again) = told(followup_on_turn(
             &state,
             1000,
             &request("op-read", "approved"),
@@ -388,7 +391,7 @@ mod tests {
         ));
         assert!(again.contains("残っていません"), "{again}");
         state.chat.operation_runs.record(1000, "op-mine", OperationRun::Executed { operation: card("write_file", "op-mine"), context: "ok".into() });
-        let (system, _) = told(operation_followup(
+        let (system, _) = told(followup_on_turn(
             &state,
             2000,
             &request("op-mine", "approved"),
@@ -397,7 +400,7 @@ mod tests {
         assert!(system.starts_with("Running the pending operation failed"));
 
         state.chat.operation_runs.record(1000, "op-bad", OperationRun::Failed { operation: card("mcp_call", "op-bad"), error: "E".repeat(2_000) });
-        let (system, details) = told(operation_followup(
+        let (system, details) = told(followup_on_turn(
             &state,
             1000,
             &request("op-bad", "error"),
@@ -409,7 +412,7 @@ mod tests {
         // A rejected card is taken out of the store.
         let pending = card("delete_file", "op-no");
         register_pending_operation(&state, &pending, 1000, None);
-        let (system, details) = told(operation_followup(
+        let (system, details) = told(followup_on_turn(
             &state,
             1000,
             &request("op-no", "rejected"),
@@ -433,7 +436,7 @@ mod tests {
         operation["arguments"] = json!({"tool": "read_file", "arguments": {"target": "/docs/a.txt"}, "chat_model_id": "row-y"});
         state.chat.operation_runs.record(1000, "op-1", OperationRun::Executed { operation, context: hostile.to_string() });
         let followup =
-            operation_followup(&state, 1000, &request_on("op-1", Some("row-y")), language::Language::Ja).unwrap();
+            followup_on_turn(&state, 1000, &request_on("op-1", Some("row-y")), language::Language::Ja).unwrap();
         let [call, result] = &followup.exchange;
         assert_eq!(call["role"], "assistant");
         assert_eq!(call["tool_calls"][0]["function"]["name"], "read_file");
@@ -503,7 +506,7 @@ mod tests {
             OperationRun::Executed { operation, context: "DUMMY-REPORT".into() }
         };
         let ask = |id: &str, model: Option<&str>| {
-            let followup = operation_followup(&state, 1000, &request_on(id, model), language::Language::Ja).unwrap();
+            let followup = followup_on_turn(&state, 1000, &request_on(id, model), language::Language::Ja).unwrap();
             let everything = serde_json::to_string(&followup.exchange).unwrap() + &followup.system;
             (followup, everything)
         };
@@ -548,7 +551,7 @@ mod tests {
         );
         let mut failed = request_on("f-other", Some("row-x"));
         failed.operation_followup.as_mut().unwrap().outcome = "error".into();
-        let followup = operation_followup(&state, 1000, &failed, language::Language::Ja).unwrap();
+        let followup = followup_on_turn(&state, 1000, &failed, language::Language::Ja).unwrap();
         assert!(!followup.text.contains("DUMMY-ERROR"), "{}", followup.text);
         state.chat.operation_runs.record(1000, "w", OperationRun::Executed { operation: card("write_file", "w"), context: "DUMMY-WRITE".into() });
         assert!(ask("w", Some("row-y")).1.contains("DUMMY-WRITE"));
@@ -571,7 +574,7 @@ mod tests {
         let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new() };
         for (sent, row) in [(Some("row-gone"), "row-x"), (None, "row-x"), (Some("row-x"), "row-x")] {
             let result = run_task_tool(
-                &state, 1000, &call, 1, "/", sent, &ask, &tx, language::Language::Ja, None, true,
+                &state, 1000, &call, 1, "/", &TurnModels::resolve(&state, sent).unwrap(), &ask, &tx, language::Language::Ja, None, true,
             )
             .await
             .unwrap();
@@ -581,7 +584,7 @@ mod tests {
             let id = field_str(&pending, "operation_id").unwrap().to_string();
             state.chat.operation_runs.record(1000, &id, OperationRun::Executed { operation: pending, context: "DUMMY-REPORT".into() });
             let followup =
-                operation_followup(&state, 1000, &request_on(&id, sent), language::Language::Ja).unwrap();
+                followup_on_turn(&state, 1000, &request_on(&id, sent), language::Language::Ja).unwrap();
             let everything = serde_json::to_string(&followup.exchange).unwrap() + &followup.system;
             assert!(everything.contains("DUMMY-REPORT"), "sent {sent:?}: {everything}");
         }

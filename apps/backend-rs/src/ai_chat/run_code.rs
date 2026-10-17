@@ -400,7 +400,7 @@ pub(super) async fn run_code_impl(
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
-    chat_model_id: Option<&str>,
+    models: &TurnModels,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
     if !state.settings.current().code_sandbox_enabled {
@@ -477,7 +477,7 @@ pub(super) async fn run_code_impl(
     // left on the screen only.
     if !figures.is_empty()
         && direct_image_input_enabled()
-        && chat_model_supports_images(state, chat_model_id).await
+        && turn_takes_images(state, models).await
     {
         let (images, skipped) = figure_copies_for_model(&run.outputs).await;
         result.llm_images = images;

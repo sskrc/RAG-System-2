@@ -391,13 +391,14 @@ pub(super) async fn execute_read_tool_operation(
         name: tool.clone(),
         arguments,
     };
+    let models = TurnModels::resolve(state, field_str(args, "chat_model_id"))?;
     let result = dispatch_tool(
         state,
         uid,
         &call,
         0,
         field_str(args, "selected_parent_path").unwrap_or("/"),
-        field_str(args, "chat_model_id"),
+        &models,
         None,
         field_str(args, "language")
             .and_then(super::language::Language::from_tag)
@@ -720,7 +721,7 @@ mod read_confirmation_tests {
         let mut ctx = ChatSessionState::default();
         let ask = ApprovalPolicy::default();
         let list = call("list_files", json!({"target": "/"}));
-        let result = dispatch_parent_tool(&state, 1000, &list, 1, "/", Some("row"), &ask, &tx, &mut ctx, None)
+        let result = dispatch_parent_tool(&state, 1000, &list, 1, "/", &TurnModels::resolve(&state, Some("row")).unwrap(), &ask, &tx, &mut ctx, None)
             .await
             .unwrap();
         let pending = result.pending_operation.clone().expect("a card, not a listing");
@@ -734,7 +735,7 @@ mod read_confirmation_tests {
 
         // A row on this machine reads at once.
         let local = state_with_row("http://127.0.0.1:11434", None);
-        let result = dispatch_parent_tool(&local, 1000, &list, 1, "/", Some("row"), &ask, &tx, &mut ctx, None)
+        let result = dispatch_parent_tool(&local, 1000, &list, 1, "/", &TurnModels::resolve(&local, Some("row")).unwrap(), &ask, &tx, &mut ctx, None)
             .await
             .unwrap();
         assert!(result.pending_operation.is_none());

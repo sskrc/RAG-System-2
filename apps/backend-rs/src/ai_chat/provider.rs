@@ -39,10 +39,62 @@ pub(super) fn no_chat_model_error() -> String {
         .to_string()
 }
 
-pub(super) fn resolve_chat_client(state: &ChatContext, model_id: Option<&str>) -> Result<LlmClient, String> {
-    selected_chat_model(state, model_id)
-        .map(|row| client_for(state, &row))
-        .ok_or_else(no_chat_model_error)
+/// The rows a turn runs with, resolved once at its start
+/// (architecture-review-turn-context-2026-10-18.md AR-65): the table's LLM
+/// rows as they were then, the row the turn runs on, and its client. What in
+/// the turn asks "which row" (the tools it offers, the row an image goes to,
+/// a task's rows, `confirm_reads`, a read card, the title at the end) asks
+/// this, so a settings change in the middle of a turn cannot send one step to
+/// one row and check `confirm_reads` on another, and an id the table no
+/// longer has falls back to the default row once, not at each place.
+#[derive(Debug, Clone)]
+pub(super) struct TurnModels {
+    rows: Arc<Vec<LlmModel>>,
+    client: LlmClient,
+}
+
+impl TurnModels {
+    /// The row named by `model_id` when the table still has it, else the
+    /// `chat_default` row (else the first). `Err` when the table has no LLM
+    /// row with a model.
+    pub(super) fn resolve(state: &ChatContext, model_id: Option<&str>) -> Result<Self, String> {
+        let rows = chat_models(state);
+        let row = model_id
+            .and_then(|id| find_llm_model(&rows, id))
+            .or_else(|| default_chat_model(&rows))
+            .cloned()
+            .ok_or_else(no_chat_model_error)?;
+        Ok(Self { client: client_for(state, &row), rows: Arc::new(rows) })
+    }
+
+    /// Another row of the same table: a task's child.
+    pub(super) fn on(&self, state: &ChatContext, row: &LlmModel) -> Self {
+        Self { rows: self.rows.clone(), client: client_for(state, row) }
+    }
+
+    /// The row the turn runs on.
+    pub(super) fn row(&self) -> &LlmModel {
+        self.client.row()
+    }
+
+    pub(super) fn client(&self) -> &LlmClient {
+        &self.client
+    }
+
+    /// The table's LLM rows as the turn found them.
+    pub(super) fn rows(&self) -> &[LlmModel] {
+        &self.rows
+    }
+
+    /// A turn on a stand-in row that nothing answers, for the tests of the
+    /// tools.
+    #[cfg(test)]
+    pub(super) fn for_test(state: &ChatContext) -> Self {
+        let rows = llm_models(&crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "m", "id": "test-row"}]).to_string(),
+        ));
+        Self { client: client_for(state, &rows[0]), rows: Arc::new(rows) }
+    }
 }
 
 /// GPU group of the selected chat row (the default group when there is no
@@ -109,13 +161,10 @@ pub(super) async fn model_supports_images(state: &ChatContext, row: &LlmModel) -
     }
 }
 
-/// Whether the chat model itself takes images (so tool results can attach
+/// Whether the turn's own row takes images (so tool results can attach
 /// them directly instead of captioning first).
-pub(super) async fn chat_model_supports_images(state: &ChatContext, model_id: Option<&str>) -> bool {
-    match selected_chat_model(state, model_id) {
-        Some(row) => model_supports_images(state, &row).await,
-        None => false,
-    }
+pub(super) async fn turn_takes_images(state: &ChatContext, models: &TurnModels) -> bool {
+    model_supports_images(state, models.row()).await
 }
 
 /// The row to caption an image with: the selected chat row when it takes
@@ -135,25 +184,13 @@ pub(super) async fn chat_model_supports_images(state: &ChatContext, model_id: Op
 /// it with no card at all (security-review-fixes-2026-10-10.md SD-68). When no such
 /// row takes images, this fails, and the caller says the image cannot be
 /// described.
-pub(super) async fn resolve_image_model(
-    state: &ChatContext,
-    model_id: Option<&str>,
-) -> Result<LlmModel, String> {
-    let models = chat_models(state);
-    if models.is_empty() {
-        return Err(no_chat_model_error());
-    }
-    let selected = model_id
-        .and_then(|id| find_llm_model(&models, id).cloned())
-        .or_else(|| default_chat_model(&models).cloned());
-    let mut candidates: Vec<LlmModel> = Vec::new();
-    if let Some(row) = selected.clone() {
-        candidates.push(row);
-    }
-    let captions = caption_models(&models).into_iter().cloned().collect::<Vec<_>>();
-    for row in delegable_rows(&captions, selected.as_ref())
+pub(super) async fn resolve_image_model(state: &ChatContext, models: &TurnModels) -> Result<LlmModel, String> {
+    let selected = models.row();
+    let mut candidates: Vec<LlmModel> = vec![selected.clone()];
+    let captions = caption_models(models.rows()).into_iter().cloned().collect::<Vec<_>>();
+    for row in delegable_rows(&captions, Some(selected))
         .into_iter()
-        .chain(delegable_rows(&models, selected.as_ref()))
+        .chain(delegable_rows(models.rows(), Some(selected)))
     {
         if !row.confirm_reads && !candidates.iter().any(|seen| seen.id == row.id) {
             candidates.push(row);
@@ -358,6 +395,24 @@ mod image_row_tests {
         state.clone()
     }
 
+    /// AR-65: a turn keeps the rows it started with. A row taken out of the
+    /// table in the middle of the turn is still the one its steps, cards and
+    /// pictures use; a turn that starts after it falls back to the default.
+    #[test]
+    fn a_turn_keeps_the_rows_it_started_with() {
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
+        let other = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu2", "model": "qwen", "id": "other", "confirm_reads": true});
+        let state = state_with_rows(json!([local.clone(), other]));
+        let models = TurnModels::resolve(&state, Some("other")).unwrap();
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local]).to_string()));
+        state.settings.save(&config).unwrap();
+        assert_eq!(models.row().id, "other");
+        assert!(models.row().confirm_reads);
+        assert_eq!(models.rows().len(), 2);
+        assert_eq!(TurnModels::resolve(&state, Some("other")).unwrap().row().id, "local");
+    }
+
     /// SC-54: when the chat's row takes no images, a picture is described
     /// only by a row a task could go to. A hosted API the user did not choose
     /// is not one; with nothing else, the description fails rather than
@@ -370,10 +425,10 @@ mod image_row_tests {
         let hosted = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-4o", "id": "hosted", "images": true});
         let hosted_text = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-text", "id": "hosted-text"});
         let state = state_with_rows(json!([local, hosted, hosted_text]));
-        let refused = resolve_image_model(&state, Some("local")).await.unwrap_err();
+        let refused = resolve_image_model(&state, &TurnModels::resolve(&state, Some("local")).unwrap()).await.unwrap_err();
         assert!(refused.contains("no configured model accepts image input"), "{refused}");
         assert!(!refused.contains("gpt-4o"), "{refused}");
-        let same_api = resolve_image_model(&state, Some("hosted-text")).await.unwrap();
+        let same_api = resolve_image_model(&state, &TurnModels::resolve(&state, Some("hosted-text")).unwrap()).await.unwrap();
         assert_eq!(same_api.id, "hosted");
     }
 
@@ -385,15 +440,15 @@ mod image_row_tests {
         let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
         let vision = |confirm: bool| json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "confirm_reads": confirm});
         let state = state_with_rows(json!([local.clone(), vision(true)]));
-        let refused = resolve_image_model(&state, Some("local")).await.unwrap_err();
+        let refused = resolve_image_model(&state, &TurnModels::resolve(&state, Some("local")).unwrap()).await.unwrap_err();
         assert!(refused.contains("no configured model accepts image input"), "{refused}");
         assert!(!refused.contains("gpt-4o"), "{refused}");
         let state = state_with_rows(json!([local, vision(false)]));
-        assert_eq!(resolve_image_model(&state, Some("local")).await.unwrap().id, "vision");
+        assert_eq!(resolve_image_model(&state, &TurnModels::resolve(&state, Some("local")).unwrap()).await.unwrap().id, "vision");
         // The selected row is the user's own pick, whatever it asks.
         let state = state_with_rows(json!([
             {"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "chat_default": true, "confirm_reads": true}
         ]));
-        assert_eq!(resolve_image_model(&state, Some("vision")).await.unwrap().id, "vision");
+        assert_eq!(resolve_image_model(&state, &TurnModels::resolve(&state, Some("vision")).unwrap()).await.unwrap().id, "vision");
     }
 }

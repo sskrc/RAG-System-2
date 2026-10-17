@@ -1235,7 +1235,7 @@ pub(super) async fn video_frames_impl(
     uid: u32,
     call: &ToolCall,
     step: usize,
-    chat_model_id: Option<&str>,
+    models: &TurnModels,
     turn: Option<&TurnRecord>,
     language: super::language::Language,
     progress: Progress,
@@ -1352,7 +1352,7 @@ pub(super) async fn video_frames_impl(
     // The operator's switch for handing images to the chat model itself
     // (`AI_CHAT_DIRECT_IMAGE_INPUT`) covers frames as it covers opened images.
     let vision =
-        direct_image_input_enabled() && chat_model_supports_images(state, chat_model_id).await;
+        direct_image_input_enabled() && turn_takes_images(state, models).await;
     let mut lines = vec![
         format!("video_frames: {}", source.target),
         describe_media(source.kind, Some(&probe)),
@@ -1380,7 +1380,7 @@ pub(super) async fn video_frames_impl(
     } else {
         progress.say("フレームの内容を説明文にしています");
         let context = query.unwrap_or("この場面に何が映っているか");
-        match resolve_image_model(state, chat_model_id).await {
+        match resolve_image_model(state, models).await {
             Ok(model) => {
                 for (index, (seconds, bytes)) in frames.iter().enumerate() {
                     if index >= MAX_CAPTIONED_FRAMES {

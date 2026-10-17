@@ -534,7 +534,7 @@ pub(super) async fn name_first_turn(
     state: &ChatContext,
     uid: u32,
     record: Option<&TurnRecord>,
-    model_id: Option<&str>,
+    client: &crate::common::llm::LlmClient,
     question: &str,
     answer: &str,
     tx: &mpsc::Sender<Value>,
@@ -548,9 +548,6 @@ pub(super) async fn name_first_turn(
     if !llm_titles_enabled() || answer.trim().is_empty() {
         return;
     }
-    let Ok(client) = resolve_chat_client(state, model_id) else {
-        return;
-    };
     let messages = vec![
         json!({"role": "system", "content": LLM_TITLE_INSTRUCTION}),
         json!({
@@ -564,7 +561,7 @@ pub(super) async fn name_first_turn(
     ];
     let reply = match tokio::time::timeout(
         LLM_TITLE_TIMEOUT,
-        chat_once(state, &client, messages, None, false, None, None),
+        chat_once(state, client, messages, None, false, None, None),
     )
     .await
     {

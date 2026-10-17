@@ -485,11 +485,12 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
     ]
 }
 
-/// `chat_model_id`: the row the conversation runs on, which decides the rows
-/// `task` may delegate to (`delegable_rows`).
+/// `models`: the rows of the turn, whose row decides the rows `task` may
+/// delegate to (`delegable_rows`); without them (a sub-agent's tools) there
+/// is no `task`.
 pub(super) async fn build_tool_definitions(
     state: &ChatContext,
-    chat_model_id: Option<&str>,
+    models: Option<&TurnModels>,
 ) -> Vec<ToolDef> {
     let mut tools = base_tool_definitions(state);
     if web_search_enabled() {
@@ -527,11 +528,11 @@ pub(super) async fn build_tool_definitions(
     }
     // The turn's own bookkeeping tools (chat-agent-upgrade-2026-09-20.md).
     tools.push(todo_tool_definition());
-    let models = chat_models(state);
-    let parent = selected_chat_model(state, chat_model_id);
-    let rows = delegable_rows(&models, parent.as_ref());
-    if subagents_available(&rows) {
-        tools.push(task_tool_definition(&rows));
+    if let Some(models) = models {
+        let rows = delegable_rows(models.rows(), Some(models.row()));
+        if subagents_available(&rows) {
+            tools.push(task_tool_definition(&rows));
+        }
     }
     tools
 }

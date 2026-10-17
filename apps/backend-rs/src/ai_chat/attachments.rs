@@ -44,6 +44,7 @@ pub(super) async fn prepare_attachment_context(
     state: &ChatContext,
     uid: u32,
     request: &ChatRequest,
+    models: &TurnModels,
     query_text: &str,
     language: super::language::Language,
     progress: &Progress,
@@ -52,7 +53,7 @@ pub(super) async fn prepare_attachment_context(
     let mut total_text_chars = 0usize;
     let needs_image_analysis = request.attachments.iter().any(is_image_attachment);
     let caption_model = if needs_image_analysis {
-        match resolve_image_model(state, request.model_id.as_deref()).await {
+        match resolve_image_model(state, models).await {
             Ok(model) => Some(model),
             Err(error) => {
                 tracing::warn!(%error, "chat image model resolution failed");
