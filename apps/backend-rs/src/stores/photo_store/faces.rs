@@ -22,6 +22,21 @@ impl PhotoStore {
         Ok(faces)
     }
 
+    /// The people and the clusters a photo's faces touch, each sorted and
+    /// once: whom a change to the photo concerns. The people are every face's
+    /// (a face just marked "not a face" still tells whom it left); the
+    /// clusters only the counted faces'.
+    pub fn face_scope_ids(&self, asset_id: i64) -> (Vec<i64>, Vec<i64>) {
+        let faces = self.list_asset_faces(asset_id).unwrap_or_default();
+        let mut person_ids: Vec<i64> = faces.iter().filter_map(|face| face.person_id).collect();
+        person_ids.sort_unstable();
+        person_ids.dedup();
+        let mut cluster_ids: Vec<i64> = faces.iter().filter(|face| face.counted).filter_map(|face| face.effective_cluster_id).collect();
+        cluster_ids.sort_unstable();
+        cluster_ids.dedup();
+        (person_ids, cluster_ids)
+    }
+
     /// The faces of every photo in `asset_ids`, in one statement, grouped
     /// by photo and in [`Self::list_asset_faces`]' order within each. A
     /// share's person list used to ask once per photo of the share
@@ -78,8 +93,8 @@ impl PhotoStore {
         let conn = self.reader();
         let mut tail = "WHERE c.status != 'hidden' AND EXISTS (
                 SELECT 1 FROM photo_asset_faces f
-                WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = c.id
-                  AND f.manual_status NOT IN ('not_a_face', 'ignored')
+                WHERE f.effective_cluster_id = c.id
+                  AND f.counted
                   AND f.asset_id IN "
             .to_string();
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
@@ -113,19 +128,19 @@ impl PhotoStore {
     pub fn set_face_manual_status(
         &self,
         face_id: i64,
-        status: &str,
+        status: ManualStatus,
     ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
-        let normalized_status = match status {
-            "ignored" | "not_a_face" | "confirmed" => status,
-            _ => return Err("invalid face manual status".into()),
-        };
+        // A move names where to (`move_face`); `none` is not a thing a person says.
+        if !matches!(status, ManualStatus::Ignored | ManualStatus::NotAFace | ManualStatus::Confirmed) {
+            return Err("invalid face manual status".into());
+        }
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let Some((asset_id, from_cluster_id)) = load_face_cluster_context(&tx, face_id)? else {
             return Ok(None);
         };
         let now = unix_now();
-        let manual_cluster_id = if normalized_status == "confirmed" {
+        let manual_cluster_id = if status == ManualStatus::Confirmed {
             from_cluster_id
         } else {
             None
@@ -138,7 +153,7 @@ impl PhotoStore {
                 updated_at = ?3
             WHERE id = ?4
             "#,
-            params![manual_cluster_id, normalized_status, now, face_id],
+            params![manual_cluster_id, status, now, face_id],
         )?;
         if let Some(cluster_id) = from_cluster_id {
             recalculate_face_cluster(&tx, cluster_id, now)?;
@@ -233,8 +248,8 @@ pub(super) fn face_cluster_select_sql(tail: &str) -> String {
             (
                 SELECT COUNT(DISTINCT f.asset_id)
                 FROM photo_asset_faces f
-                WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = c.id
-                  AND f.manual_status NOT IN ('not_a_face', 'ignored')
+                WHERE f.effective_cluster_id = c.id
+                  AND f.counted
             ) AS asset_count,
             c.status,
             (
@@ -286,12 +301,12 @@ pub(super) fn asset_face_select_sql(tail: &str) -> String {
             f.frame_ms,
             f.cluster_id,
             c.cluster_key,
-            COALESCE(f.manual_cluster_id, f.cluster_id) AS effective_cluster_id,
+            f.effective_cluster_id,
             ec.cluster_key AS effective_cluster_key,
             (
                 SELECT pc.person_id
                 FROM photo_person_clusters pc
-                WHERE pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                WHERE pc.cluster_id = f.effective_cluster_id
                 ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
                 LIMIT 1
             ) AS person_id,
@@ -299,7 +314,7 @@ pub(super) fn asset_face_select_sql(tail: &str) -> String {
                 SELECT p.display_name
                 FROM photo_person_clusters pc
                 JOIN photo_people p ON p.id = pc.person_id
-                WHERE pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                WHERE pc.cluster_id = f.effective_cluster_id
                 ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
                 LIMIT 1
             ) AS person_name,
@@ -307,7 +322,7 @@ pub(super) fn asset_face_select_sql(tail: &str) -> String {
                 SELECT 1
                 FROM photo_person_clusters pc
                 JOIN photo_unnamed_people unnamed ON unnamed.person_id = pc.person_id
-                WHERE pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                WHERE pc.cluster_id = f.effective_cluster_id
                 LIMIT 1
             ) AS person_is_unnamed,
             f.detector_face_id,
@@ -319,11 +334,12 @@ pub(super) fn asset_face_select_sql(tail: &str) -> String {
             f.embedding_model,
             f.manual_cluster_id,
             f.manual_status,
+            f.counted,
             f.created_at,
             f.updated_at
         FROM photo_asset_faces f
         LEFT JOIN photo_face_clusters c ON c.id = f.cluster_id
-        LEFT JOIN photo_face_clusters ec ON ec.id = COALESCE(f.manual_cluster_id, f.cluster_id)
+        LEFT JOIN photo_face_clusters ec ON ec.id = f.effective_cluster_id
         {tail}
         "#
     )
@@ -350,8 +366,9 @@ pub(super) fn map_asset_face(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoA
         embedding_model: row.get(16)?,
         manual_cluster_id: row.get(17)?,
         manual_status: row.get(18)?,
-        created_at: row.get(19)?,
-        updated_at: row.get(20)?,
+        counted: row.get(19)?,
+        created_at: row.get(20)?,
+        updated_at: row.get(21)?,
     })
 }
 
@@ -363,7 +380,7 @@ pub(super) struct ManualFace {
     bbox: [f64; 4],
     embedding: Option<Vec<f32>>,
     pub(super) manual_cluster_id: Option<i64>,
-    pub(super) manual_status: String,
+    pub(super) manual_status: ManualStatus,
 }
 
 pub(super) fn load_manual_faces(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<ManualFace>> {
@@ -452,7 +469,7 @@ pub(super) fn load_face_cluster_context(
 ) -> rusqlite::Result<Option<(i64, Option<i64>)>> {
     conn.query_row(
         r#"
-        SELECT asset_id, COALESCE(manual_cluster_id, cluster_id)
+        SELECT asset_id, effective_cluster_id
         FROM photo_asset_faces
         WHERE id = ?1
         "#,
@@ -471,7 +488,7 @@ pub(super) fn load_face_move_context(
 ) -> rusqlite::Result<Option<FaceMoveContext>> {
     conn.query_row(
         r#"
-        SELECT asset_id, COALESCE(manual_cluster_id, cluster_id), embedding_model, embedding
+        SELECT asset_id, effective_cluster_id, embedding_model, embedding
         FROM photo_asset_faces
         WHERE id = ?1
         "#,
@@ -741,8 +758,8 @@ pub(super) fn recalculate_face_cluster(conn: &Connection, cluster_id: i64, now: 
         r#"
         SELECT COUNT(*)
         FROM photo_asset_faces
-        WHERE COALESCE(manual_cluster_id, cluster_id) = ?1
-          AND manual_status NOT IN ('not_a_face', 'ignored')
+        WHERE effective_cluster_id = ?1
+          AND counted
         "#,
         params![cluster_id],
         |row| row.get::<_, i64>(0),
@@ -752,8 +769,8 @@ pub(super) fn recalculate_face_cluster(conn: &Connection, cluster_id: i64, now: 
             r#"
             SELECT id, asset_id
             FROM photo_asset_faces
-            WHERE COALESCE(manual_cluster_id, cluster_id) = ?1
-              AND manual_status NOT IN ('not_a_face', 'ignored')
+            WHERE effective_cluster_id = ?1
+              AND counted
             ORDER BY confidence DESC NULLS LAST, id ASC
             LIMIT 1
             "#,
@@ -829,9 +846,9 @@ impl PhotoStore {
         let mut sql = format!(
             "SELECT f.id
              FROM photo_asset_faces f
-             JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id)
+             JOIN photo_face_clusters c ON c.id = f.effective_cluster_id
              WHERE c.id = {CLUSTER}
-               AND f.manual_status NOT IN ('not_a_face', 'ignored')
+               AND f.counted
                AND f.asset_id IN (SELECT id FROM photo_asset_view WHERE 1 = 1"
         );
         let mut params: Vec<Box<dyn ToSql>> =
@@ -912,12 +929,12 @@ impl PhotoStore {
         ids.dedup();
         let (id_expr, join) = match owner {
             FaceOwner::Cluster => (
-                "COALESCE(f.manual_cluster_id, f.cluster_id)",
-                "JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id)",
+                "f.effective_cluster_id",
+                "JOIN photo_face_clusters c ON c.id = f.effective_cluster_id",
             ),
             FaceOwner::Person => (
                 "pc.person_id",
-                "JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+                "JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id
                  JOIN photo_face_clusters c ON c.id = pc.cluster_id",
             ),
         };
@@ -929,7 +946,7 @@ impl PhotoStore {
                         COALESCE(MIN(CASE WHEN f.id = c.representative_face_id THEN f.id END), MIN(f.id)) AS face_id
                  FROM photo_asset_faces f
                  {join}
-                 WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND {id_expr} IN ("
+                 WHERE f.counted AND {id_expr} IN ("
             );
             append_placeholders(&mut sql, chunk.len());
             sql.push_str(") AND f.asset_id IN (SELECT id FROM photo_asset_view WHERE 1 = 1");
@@ -1005,10 +1022,10 @@ impl PhotoStore {
             return Ok(found);
         }
         let (id_expr, join) = match owner {
-            FaceOwner::Cluster => ("COALESCE(f.manual_cluster_id, f.cluster_id)", ""),
+            FaceOwner::Cluster => ("f.effective_cluster_id", ""),
             FaceOwner::Person => (
                 "pc.person_id",
-                " JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)",
+                " JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id",
             ),
         };
         let conn = self.reader();
@@ -1045,10 +1062,10 @@ impl PhotoStore {
         ids.sort_unstable();
         ids.dedup();
         let (id_expr, join) = match owner {
-            FaceOwner::Cluster => ("COALESCE(f.manual_cluster_id, f.cluster_id)", ""),
+            FaceOwner::Cluster => ("f.effective_cluster_id", ""),
             FaceOwner::Person => (
                 "pc.person_id",
-                " JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)",
+                " JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id",
             ),
         };
         let conn = self.reader();
@@ -1058,7 +1075,7 @@ impl PhotoStore {
                 "SELECT DISTINCT {id_expr}
                  FROM photo_asset_faces f
                  JOIN photo_asset_view ON photo_asset_view.id = f.asset_id{join}
-                 WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND {id_expr} IN ("
+                 WHERE f.counted AND {id_expr} IN ("
             );
             append_placeholders(&mut sql, chunk.len());
             sql.push(')');

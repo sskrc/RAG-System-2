@@ -263,25 +263,6 @@ async fn emit_photo_asset_changed(
     .await;
 }
 
-fn photo_face_scope_ids(photo_store: &PhotoStore, asset_id: i64) -> (Vec<i64>, Vec<i64>) {
-    let faces = photo_store.list_asset_faces(asset_id).unwrap_or_default();
-    let mut person_ids = faces
-        .iter()
-        .filter_map(|face| face.person_id)
-        .collect::<Vec<_>>();
-    person_ids.sort_unstable();
-    person_ids.dedup();
-
-    let mut cluster_ids = faces
-        .iter()
-        .filter(|face| face.manual_status != "not_a_face" && face.manual_status != "ignored")
-        .filter_map(|face| face.effective_cluster_id.or(face.cluster_id))
-        .collect::<Vec<_>>();
-    cluster_ids.sort_unstable();
-    cluster_ids.dedup();
-    (person_ids, cluster_ids)
-}
-
 async fn emit_photo_people_changed_for_asset(
     photo_store: &PhotoStore,
     event_tx: &broadcast::Sender<FsEvent>,
@@ -289,7 +270,7 @@ async fn emit_photo_people_changed_for_asset(
     reason: &str,
 ) {
     let (person_ids, cluster_ids) = asset_id
-        .map(|id| photo_face_scope_ids(photo_store, id))
+        .map(|id| photo_store.face_scope_ids(id))
         .unwrap_or_default();
     emit_photo_event(
         event_tx,

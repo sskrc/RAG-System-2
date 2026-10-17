@@ -26,6 +26,8 @@ export interface PhotoFace {
   bbox_h: number;
   confidence?: number | null;
   manual_status: string;
+  /** Whether it counts in its cluster and person (not "not a face", not ignored): the backend decides. */
+  counted: boolean;
 }
 
 export interface PhotoAssetDetail {

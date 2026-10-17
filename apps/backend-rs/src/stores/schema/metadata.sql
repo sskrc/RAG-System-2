@@ -492,38 +492,40 @@ CREATE TABLE photo_asset_faces (
         CHECK (manual_status IN ('none', 'moved', 'confirmed', 'ignored', 'not_a_face')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    -- The cluster the face is in (a move by hand wins over the clustering),
+    -- and whether it counts (not marked "not a face" or ignored): the one
+    -- definition every query reads (architecture-review-photo-faces-2026-10-18.md).
+    -- Rust's is `ManualStatus::counted`, held to this by a test.
+    effective_cluster_id INTEGER GENERATED ALWAYS AS (COALESCE(manual_cluster_id, cluster_id)) VIRTUAL,
+    counted INTEGER GENERATED ALWAYS AS (manual_status NOT IN ('not_a_face', 'ignored')) VIRTUAL,
     FOREIGN KEY(asset_id) REFERENCES photo_assets(ino) ON DELETE CASCADE,
     FOREIGN KEY(cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL,
     FOREIGN KEY(manual_cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL
 );
 CREATE INDEX idx_photo_asset_faces_asset ON photo_asset_faces(asset_id);
-CREATE INDEX idx_photo_asset_faces_effective_cluster
-    ON photo_asset_faces(COALESCE(manual_cluster_id, cluster_id));
+CREATE INDEX idx_photo_asset_faces_effective_cluster ON photo_asset_faces(effective_cluster_id);
 
 -- A face that goes (its photo deleted, or detection run again) is counted out
 -- of its cluster at once, and a cluster whose representative it was gets
 -- the next one (PA-121): the same as `recalculate_face_cluster`, which the
 -- moves between clusters call.
 CREATE TRIGGER photo_asset_faces_recount AFTER DELETE ON photo_asset_faces
-WHEN COALESCE(OLD.manual_cluster_id, OLD.cluster_id) IS NOT NULL
+WHEN OLD.effective_cluster_id IS NOT NULL
 BEGIN
     UPDATE photo_face_clusters
     SET face_count = (
             SELECT COUNT(*) FROM photo_asset_faces f
-            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = photo_face_clusters.id
-              AND f.manual_status NOT IN ('not_a_face', 'ignored')),
+            WHERE f.effective_cluster_id = photo_face_clusters.id AND f.counted),
         representative_face_id = (
             SELECT f.id FROM photo_asset_faces f
-            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = photo_face_clusters.id
-              AND f.manual_status NOT IN ('not_a_face', 'ignored')
+            WHERE f.effective_cluster_id = photo_face_clusters.id AND f.counted
             ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1),
         representative_asset_id = (
             SELECT f.asset_id FROM photo_asset_faces f
-            WHERE COALESCE(f.manual_cluster_id, f.cluster_id) = photo_face_clusters.id
-              AND f.manual_status NOT IN ('not_a_face', 'ignored')
+            WHERE f.effective_cluster_id = photo_face_clusters.id AND f.counted
             ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1),
         updated_at = CAST(strftime('%s', 'now') AS INTEGER)
-    WHERE id = COALESCE(OLD.manual_cluster_id, OLD.cluster_id);
+    WHERE id = OLD.effective_cluster_id;
 END;
 
 -- A name is unique per creator (idx_photo_people_creator_name), not over
@@ -889,9 +891,9 @@ END;
 -- `photo_asset_faces` is the one that hurts: it holds one row per detected
 -- face (photos x people), and merging or deleting a face cluster is a routine
 -- operation in people management. The existing
--- `idx_photo_asset_faces_effective_cluster` is an expression index on
--- COALESCE(manual_cluster_id, cluster_id), which the FK check cannot use --
--- that needs a plain single-column index on each of the two columns.
+-- `idx_photo_asset_faces_effective_cluster` is on the generated
+-- `effective_cluster_id`, which the FK check cannot use -- that needs a plain
+-- single-column index on each of the two columns.
 --
 -- The rest are small tables today, but the scan is unbounded in principle and
 -- an index here costs one B-tree per column.

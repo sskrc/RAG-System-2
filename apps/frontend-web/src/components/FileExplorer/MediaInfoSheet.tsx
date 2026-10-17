@@ -135,6 +135,8 @@ export interface PreviewPhotoFace {
     bbox_h?: number | null;
     confidence?: number | null;
     manual_status?: string;
+    /** Whether it counts in its cluster and person: the backend decides. */
+    counted: boolean;
 }
 
 export interface PreviewPhotoDetail {
@@ -874,9 +876,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
 
     const asset = photoDetail?.asset;
     const faces = useMemo(
-        () => (photoDetail?.faces ?? []).filter(
-            (face) => face.manual_status !== 'not_a_face' && face.manual_status !== 'ignored',
-        ),
+        () => (photoDetail?.faces ?? []).filter((face) => face.counted),
         [photoDetail?.faces],
     );
     const isVideo = (metadata.mediaType || asset?.media_type || '').toLowerCase() === 'video';

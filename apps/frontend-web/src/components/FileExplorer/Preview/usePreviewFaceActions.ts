@@ -86,11 +86,7 @@ export const usePreviewFaceActions = ({
   /** Every live face record of the same person or cluster as `face`, `face` first if it is not among them. */
   const identitySiblings = useEventCallback((face: PreviewPhotoFace): PreviewPhotoFace[] => {
     const targetKey = faceIdentityKey(face);
-    const siblings = faces.filter((candidate) => (
-      candidate.manual_status !== 'not_a_face'
-      && candidate.manual_status !== 'ignored'
-      && faceIdentityKey(candidate) === targetKey
-    ));
+    const siblings = faces.filter((candidate) => candidate.counted && faceIdentityKey(candidate) === targetKey);
     return siblings.some((candidate) => candidate.id === face.id) ? siblings : [face, ...siblings];
   });
 

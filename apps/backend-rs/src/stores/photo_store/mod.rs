@@ -468,6 +468,59 @@ pub struct PhotoFaceCluster {
     pub updated_at: i64,
 }
 
+/// What a person said about a detected face (`photo_asset_faces.manual_status`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualStatus {
+    /// Nothing: the clustering decides.
+    None,
+    /// Moved to another person or cluster by hand.
+    Moved,
+    /// Confirmed as the cluster it is in.
+    Confirmed,
+    /// Left out of its cluster and its person.
+    Ignored,
+    /// Not a face at all.
+    NotAFace,
+}
+
+impl ManualStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Moved => "moved",
+            Self::Confirmed => "confirmed",
+            Self::Ignored => "ignored",
+            Self::NotAFace => "not_a_face",
+        }
+    }
+
+    /// Whether the face counts in its cluster and its person. The SQL's is
+    /// the generated column `photo_asset_faces.counted`; a test holds the two
+    /// together (architecture-review-photo-faces-2026-10-18.md).
+    pub fn counted(self) -> bool {
+        !matches!(self, Self::Ignored | Self::NotAFace)
+    }
+
+    const ALL: [Self; 5] = [Self::None, Self::Moved, Self::Confirmed, Self::Ignored, Self::NotAFace];
+}
+
+impl rusqlite::types::ToSql for ManualStatus {
+    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+        Ok(self.as_str().into())
+    }
+}
+
+impl rusqlite::types::FromSql for ManualStatus {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        let text = value.as_str()?;
+        Self::ALL
+            .into_iter()
+            .find(|status| status.as_str() == text)
+            .ok_or_else(|| rusqlite::types::FromSqlError::Other(format!("unknown face manual status {text:?}").into()))
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PhotoAssetFace {
     pub id: i64,
@@ -488,7 +541,10 @@ pub struct PhotoAssetFace {
     pub confidence: Option<f64>,
     pub embedding_model: Option<String>,
     pub manual_cluster_id: Option<i64>,
-    pub manual_status: String,
+    pub manual_status: ManualStatus,
+    /// Whether it counts in its cluster and person (`ManualStatus::counted`,
+    /// read from the table's generated column): the screens filter on it.
+    pub counted: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -638,6 +694,60 @@ mod tests {
     use super::*;
     use crate::stores::media_metadata::ContentFingerprint;
     use crate::common::inode::{Acl, FileKind, Inode, Permission};
+
+    /// architecture-review-photo-faces-2026-10-18.md: the table's generated
+    /// columns are the one definition of the face's cluster and of whether it
+    /// counts, and Rust's `ManualStatus::counted` says the same for every
+    /// status; a face's record carries both.
+    #[test]
+    fn whether_a_face_counts_is_one_definition() {
+        let fx = fixture();
+        let store = &fx.store;
+        let asset = fx.seed(test_asset_upsert("counted", 502, "counted.jpg")).unwrap();
+        let now = unix_now();
+        let conn = store.writer();
+        conn.execute("INSERT INTO photo_face_clusters (cluster_key, created_at, updated_at) VALUES ('a', ?1, ?1), ('b', ?1, ?1)", params![now]).unwrap();
+        let first = conn.last_insert_rowid() - 1;
+        for status in ManualStatus::ALL {
+            let manual = (status == ManualStatus::Moved).then_some(first + 1);
+            conn.execute(
+                "INSERT INTO photo_asset_faces (asset_id, cluster_id, manual_cluster_id, manual_status, bbox_x, bbox_y, bbox_w, bbox_h, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 0.1, 0.1, 0.2, 0.2, ?5, ?5)",
+                params![asset.id, first, manual, status, now],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        let faces = store.list_asset_faces(asset.id).unwrap();
+        assert_eq!(faces.len(), ManualStatus::ALL.len());
+        for face in faces {
+            assert_eq!(face.counted, face.manual_status.counted(), "{:?}", face.manual_status);
+            let expected = if face.manual_status == ManualStatus::Moved { first + 1 } else { first };
+            assert_eq!(face.effective_cluster_id, Some(expected));
+        }
+    }
+
+    /// The definition is not written again: the cluster of a face and whether
+    /// it counts are read from the generated columns, not from copies of their
+    /// expressions (the copies were some fifty).
+    #[test]
+    fn the_effective_face_expressions_are_written_once() {
+        use crate::common::source_scan::{production_lines, rust_sources};
+        let copies = ["COALESCE(manual_cluster_id", "COALESCE(f.manual_cluster_id", "NOT IN ('not_a_face'", "\"not_a_face\" | \"ignored\"", "!= \"not_a_face\""];
+        let mut found = Vec::new();
+        for (rel, file) in rust_sources() {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (n, line) in production_lines(&text) {
+                if copies.iter().any(|copy| line.contains(copy)) {
+                    found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
+                }
+            }
+        }
+        assert!(found.is_empty(), "read photo_asset_faces.effective_cluster_id / counted, or ManualStatus::counted:\n{}", found.join("\n"));
+        let schema = include_str!("../schema/metadata.sql");
+        assert_eq!(schema.matches("COALESCE(manual_cluster_id, cluster_id)").count(), 1, "the generated column only");
+        assert_eq!(schema.matches("NOT IN ('not_a_face', 'ignored')").count(), 1, "the generated column only");
+    }
 
     /// SC-65: what the error columns keep of a failure names no address,
     /// path or exception, per stage; this server's own messages stay.
@@ -1958,10 +2068,10 @@ mod tests {
         };
 
         let confirmed = store
-            .set_face_manual_status(face_ids[0], "confirmed")
+            .set_face_manual_status(face_ids[0], ManualStatus::Confirmed)
             .unwrap()
             .unwrap();
-        assert_eq!(confirmed.manual_status, "confirmed");
+        assert_eq!(confirmed.manual_status, ManualStatus::Confirmed);
 
         let moved = store
             .move_face_to_cluster(face_ids[0], Some(cluster_ids[1]))
@@ -2593,8 +2703,8 @@ mod tests {
             .unwrap();
         let before = store.list_asset_faces(asset.id).unwrap();
         let id_of = |faces: &[PhotoAssetFace], x: f64| faces.iter().find(|f| (f.bbox_x - x).abs() < 1e-9).unwrap().id;
-        store.set_face_manual_status(id_of(&before, 0.1), "confirmed").unwrap();
-        store.set_face_manual_status(id_of(&before, 0.6), "not_a_face").unwrap();
+        store.set_face_manual_status(id_of(&before, 0.1), ManualStatus::Confirmed).unwrap();
+        store.set_face_manual_status(id_of(&before, 0.6), ManualStatus::NotAFace).unwrap();
 
         // Rotated: the same two faces come back in the other order (and
         // other boxes), plus one new face.
@@ -2609,10 +2719,10 @@ mod tests {
             )
             .unwrap();
         let after = store.list_asset_faces(asset.id).unwrap();
-        let status_at = |x: f64| after.iter().find(|f| (f.bbox_x - x).abs() < 1e-9).unwrap().manual_status.clone();
-        assert_eq!(status_at(0.7), "confirmed", "alice's confirmation followed alice");
-        assert_eq!(status_at(0.3), "not_a_face", "the poster stayed not-a-face");
-        assert_eq!(status_at(0.75), "none", "a new face starts clean");
+        let status_at = |x: f64| after.iter().find(|f| (f.bbox_x - x).abs() < 1e-9).unwrap().manual_status;
+        assert_eq!(status_at(0.7), ManualStatus::Confirmed, "alice's confirmation followed alice");
+        assert_eq!(status_at(0.3), ManualStatus::NotAFace, "the poster stayed not-a-face");
+        assert_eq!(status_at(0.75), ManualStatus::None, "a new face starts clean");
     }
 
     /// PA-24: a result whose face stage did not run keeps the faces and the
@@ -2649,7 +2759,7 @@ mod tests {
         };
         store.apply_index_result(asset.id, base.clone()).unwrap();
         let face = store.list_asset_faces(asset.id).unwrap()[0].clone();
-        store.set_face_manual_status(face.id, "confirmed").unwrap();
+        store.set_face_manual_status(face.id, ManualStatus::Confirmed).unwrap();
 
         // Face detection off, clip failed: a skipped result.
         let skipped = PhotoIndexResult {
@@ -2665,7 +2775,7 @@ mod tests {
         store.apply_index_result(asset.id, skipped).unwrap();
         let faces = store.list_asset_faces(asset.id).unwrap();
         assert_eq!(faces.len(), 1, "the face stays");
-        assert_eq!(faces[0].manual_status, "confirmed", "and so does the manual work");
+        assert_eq!(faces[0].manual_status, ManualStatus::Confirmed, "and so does the manual work");
         let kept = store.get_asset(asset.id).unwrap().unwrap();
         assert_eq!(kept.face_count, 1);
         assert_eq!(kept.photo_index_status, "skipped");

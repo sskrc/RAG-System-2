@@ -628,7 +628,7 @@ impl PhotoStore {
         if !person_ids.is_empty() {
             // A photo can contain several faces for one person. Count distinct
             // people so "all" means every requested person is in the same asset.
-            sql.push_str(" AND id IN (SELECT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id) WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND pc.person_id IN (");
+            sql.push_str(" AND id IN (SELECT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id WHERE f.counted AND pc.person_id IN (");
             append_placeholders(&mut sql, person_ids.len());
             sql.push_str(") GROUP BY f.asset_id");
             if query.person_match_all {
@@ -652,7 +652,7 @@ impl PhotoStore {
             if person_id_group.is_empty() {
                 continue;
             }
-            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id) WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND pc.person_id IN (");
+            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id WHERE f.counted AND pc.person_id IN (");
             append_placeholders(&mut sql, person_id_group.len());
             sql.push_str("))");
             for person_id in person_id_group {
@@ -661,7 +661,7 @@ impl PhotoStore {
         }
 
         if !query.cluster_ids.is_empty() {
-            sql.push_str(" AND id IN (SELECT DISTINCT asset_id FROM photo_asset_faces WHERE manual_status NOT IN ('not_a_face', 'ignored') AND COALESCE(manual_cluster_id, cluster_id) IN (");
+            sql.push_str(" AND id IN (SELECT DISTINCT asset_id FROM photo_asset_faces WHERE counted AND effective_cluster_id IN (");
             append_placeholders(&mut sql, query.cluster_ids.len());
             sql.push_str("))");
             for cluster_id in query.cluster_ids {
@@ -671,7 +671,7 @@ impl PhotoStore {
 
         cluster_keys = dedupe_strings(cluster_keys);
         if !cluster_keys.is_empty() {
-            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_face_clusters c ON c.id = COALESCE(f.manual_cluster_id, f.cluster_id) WHERE f.manual_status NOT IN ('not_a_face', 'ignored') AND c.cluster_key IN (");
+            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_face_clusters c ON c.id = f.effective_cluster_id WHERE f.counted AND c.cluster_key IN (");
             append_placeholders(&mut sql, cluster_keys.len());
             sql.push_str("))");
             for cluster_key in cluster_keys {
@@ -1097,9 +1097,7 @@ fn replace_asset_faces(
         let detector_face_id = clean_string_ref(face.detector_face_id.as_deref());
         let manual_override = continued[index].map(|old| &manual_faces[old]);
         let manual_cluster_id = manual_override.and_then(|manual| manual.manual_cluster_id);
-        let manual_status = manual_override
-            .map(|manual| manual.manual_status.as_str())
-            .unwrap_or("none");
+        let manual_status = manual_override.map_or(ManualStatus::None, |manual| manual.manual_status);
         if let Some(cluster_id) = manual_cluster_id {
             if !affected_cluster_ids.contains(&cluster_id) {
                 affected_cluster_ids.push(cluster_id);

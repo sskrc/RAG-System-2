@@ -267,17 +267,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 場所の出どころを 1 つ足す (例: 手で付けた地名) と、4 つの規則のそれぞれで優先順を決める必要がある。順を取り違えると、場所の一覧から開いた写真が 0 件になりうる。
 - 過去の決定: `upsert_geocode_metadata` のコメント「write it once, on the blob」。実際には 1 回で済んでいない。
 
-### AR-70 「有効な顔」の判定が、SQL の文字列 50 か所近くと Rust 5 か所に散らばっている
-
-- 分類: 破綻・拡張性 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - `COALESCE(manual_cluster_id, cluster_id)` が Rust の SQL の文字列に 31 か所 (faces.rs 24、assets.rs 4、people.rs 2、search.rs 1) と DDL に 4 か所。
-  - `manual_status NOT IN ('not_a_face','ignored')` が 17 か所。
-  - Rust の同じ判定: `events.rs:185,472,486`、`photo_index_worker.rs:585`、`shares.rs:2652`。フロントにもある (`FullPreviewOverlay.tsx:1283-1285`)。
-- 何が起きているか: 顔がどのクラスタに属するか、数に入れるかを決める不変条件に、1 か所の定義 (ビューや関数) が無い。
-- 影響: manual_status に値を 1 つ足す (例:「保留」) と、50 か所以上の文字列を直す必要がある。1 か所でも漏れると、その画面だけ件数や代表の顔が変わる。式の索引 `idx_photo_asset_faces_effective_cluster` に当たるには式が一字一句同じである必要があるので、書き方の揺れがそのまま性能の差になる。
-- 過去の決定: なし。
-
 ### AR-71 起動時の走査と取りこぼしの回収が別の実装で、削除の副作用も違う
 
 - 分類: 複数経路 / 重さ: 中 / 確度: 確認済み

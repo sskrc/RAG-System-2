@@ -346,9 +346,9 @@ impl PhotoStore {
             "SELECT DISTINCT p.display_name, p.aliases
              FROM photo_asset_faces f
              JOIN photo_person_clusters pc
-               ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+               ON pc.cluster_id = f.effective_cluster_id
              JOIN photo_people p ON p.id = pc.person_id
-             WHERE f.asset_id = ?1 AND f.manual_status NOT IN ('not_a_face', 'ignored')",
+             WHERE f.asset_id = ?1 AND f.counted",
         )?;
         let person_rows = people
             .query_map(params![ino], |row| {

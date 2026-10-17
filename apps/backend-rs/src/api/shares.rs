@@ -2410,7 +2410,7 @@ fn build_share_person_summaries(
     for asset_id in asset_ids {
         let faces = faces_by_asset.remove(&asset_id).unwrap_or_default();
         for face in faces {
-            if matches!(face.manual_status.as_str(), "not_a_face" | "ignored") {
+            if !face.counted {
                 continue;
             }
             let Some(person_id) = face.person_id else {

@@ -142,7 +142,7 @@ pub async fn mark_not_a_face(
     }
     match state
         .photo_store
-        .set_face_manual_status(face_id, "not_a_face")
+        .set_face_manual_status(face_id, crate::stores::photo_store::ManualStatus::NotAFace)
     {
         Ok(Some(face)) => {
             emit_photo_people_changed_for_asset(&state, Some(face.asset_id), "face_status_changed");

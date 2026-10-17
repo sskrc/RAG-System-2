@@ -1237,9 +1237,9 @@ pub(super) fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result
         r#"
         SELECT COUNT(*)
         FROM photo_asset_faces f
-        JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+        JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id
         WHERE pc.person_id = ?1
-          AND f.manual_status NOT IN ('not_a_face', 'ignored')
+          AND f.counted
         "#,
         params![id],
         |row| row.get::<_, i64>(0),
@@ -1248,9 +1248,9 @@ pub(super) fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result
         r#"
         SELECT COUNT(DISTINCT f.asset_id)
         FROM photo_asset_faces f
-        JOIN photo_person_clusters pc ON pc.cluster_id = COALESCE(f.manual_cluster_id, f.cluster_id)
+        JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id
         WHERE pc.person_id = ?1
-          AND f.manual_status NOT IN ('not_a_face', 'ignored')
+          AND f.counted
         "#,
         params![id],
         |row| row.get::<_, i64>(0),

@@ -190,7 +190,7 @@ pub(crate) fn emit_photo_people_changed_for_asset(
     reason: &str,
 ) {
     let (person_ids, cluster_ids) = asset_id
-        .map(|id| photo_face_scope_ids(state, id))
+        .map(|id| state.photo_store.face_scope_ids(id))
         .unwrap_or_default();
     emit_photo_event(
         state,
@@ -201,28 +201,6 @@ pub(crate) fn emit_photo_people_changed_for_asset(
             reason: reason.to_string(),
         },
     );
-}
-
-pub(crate) fn photo_face_scope_ids(state: &crate::api::ApiState, asset_id: i64) -> (Vec<i64>, Vec<i64>) {
-    let faces = state
-        .photo_store
-        .list_asset_faces(asset_id)
-        .unwrap_or_default();
-    let mut person_ids = faces
-        .iter()
-        .filter_map(|face| face.person_id)
-        .collect::<Vec<_>>();
-    person_ids.sort_unstable();
-    person_ids.dedup();
-
-    let mut cluster_ids = faces
-        .iter()
-        .filter(|face| face.manual_status != "not_a_face" && face.manual_status != "ignored")
-        .filter_map(|face| face.effective_cluster_id.or(face.cluster_id))
-        .collect::<Vec<_>>();
-    cluster_ids.sort_unstable();
-    cluster_ids.dedup();
-    (person_ids, cluster_ids)
 }
 
 pub(crate) fn photo_event_relevant(
@@ -483,9 +461,7 @@ pub(crate) fn photo_asset_event_matches(
             .list_asset_faces(asset_id)
             .unwrap_or_default();
         if !faces.iter().any(|face| {
-            face.manual_status != "not_a_face"
-                && face.manual_status != "ignored"
-                && face.person_id == Some(person_id)
+            face.counted && face.person_id == Some(person_id)
         }) {
             return false;
         }
@@ -497,9 +473,7 @@ pub(crate) fn photo_asset_event_matches(
             .list_asset_faces(asset_id)
             .unwrap_or_default();
         if !faces.iter().any(|face| {
-            face.manual_status != "not_a_face"
-                && face.manual_status != "ignored"
-                && face.effective_cluster_id.or(face.cluster_id) == Some(cluster_id)
+            face.counted && face.effective_cluster_id == Some(cluster_id)
         }) {
             return false;
         }
