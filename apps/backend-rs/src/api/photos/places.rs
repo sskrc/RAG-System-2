@@ -48,7 +48,7 @@ pub(crate) fn reverse_geocoding_endpoint(external_services: &str) -> Option<Stri
 
 /// The geocoder for this moment's settings (see [`reverse_geocoding_endpoint`]).
 pub(crate) fn configured_reverse_geocoder(state: &crate::api::ApiState) -> Option<String> {
-    reverse_geocoding_endpoint(&state.config_store.app_config().external_services)
+    reverse_geocoding_endpoint(&state.settings.current().external_services)
 }
 
 /// A coordinate as it is sent: five decimals, about a metre, which is all a
@@ -691,16 +691,12 @@ pub(crate) async fn reverse_geocode_metadata(
 // persists in SQLite, so a steady-state sweep never touches Nominatim.
 pub async fn run_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
     let store = state.photo_store.clone();
-    let config_store = state.config_store.clone();
+    let settings_store = state.settings.clone();
     {
         tokio::time::sleep(Duration::from_secs(30)).await;
         loop {
-            let photo_explorer_enabled = config_store
-                .load()
-                .ok()
-                .flatten()
-                .and_then(|cfg| cfg.photo_explorer_enabled)
-                .unwrap_or(true);
+            let photo_explorer_enabled = settings_store
+                .current().photo_explorer_enabled;
             // Asked each sweep, so turning it off (or on) in the settings
             // applies from the next one (SR-85).
             let geocoder = configured_reverse_geocoder(&state);

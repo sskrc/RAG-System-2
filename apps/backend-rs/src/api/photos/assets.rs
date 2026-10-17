@@ -72,7 +72,7 @@ pub async fn get_summary(
         .flatten();
     Ok(Json(PhotoSummaryResponse {
         asset_count,
-        similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(&state.config_store),
+        similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(&state.settings),
         clip_pending,
     }))
 }
@@ -100,7 +100,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
         .map(|asset| (asset.ino, asset))
         .collect();
 
-    let config = state.config_store.load().ok().flatten();
+    let settings = state.settings.current();
     let mut indexed = 0usize;
     let mut queued = 0usize;
     let mut skipped = 0usize;
@@ -113,7 +113,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
         // (efficiency-fixes-2026-09-19.md 段 2).
         if let Some(existing) = existing_by_ino.get(&inode.id) {
             if crate::workers::photo_reconcile::asset_is_current(
-                config.as_ref(),
+                &settings,
                 &state.photo_store,
                 &state.task_queue,
                 existing,
@@ -277,7 +277,7 @@ pub(crate) async fn build_asset_upsert(
 
 pub(crate) async fn queue_photo_index(state: &Arc<crate::api::ApiState>, asset: &PhotoAsset) -> bool {
     match crate::workers::photo_reconcile::queue_photo_index(
-        &state.config_store,
+        &state.settings,
         &state.photo_store,
         &state.task_queue,
         asset,

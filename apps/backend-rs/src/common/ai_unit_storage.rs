@@ -17,7 +17,7 @@
 //! The converters the backend starts itself are covered in-process
 //! (`converter_sandbox`, SD-15).
 
-use crate::common::config::{BackendConfig, Config};
+use crate::common::config::BackendConfig;
 use parking_lot::Mutex;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -36,15 +36,15 @@ struct Request {
     /// `FS_BACKENDS`: only what the tool reads (the paths), never a key.
     backends: String,
     mount_point: String,
-    config_db: Option<PathBuf>,
+    config_db: PathBuf,
 }
 
 impl Request {
-    fn for_config(config: &Config) -> Request {
+    fn new(mount_point: &str, backends: &[BackendConfig]) -> Request {
         Request {
-            backends: storage_json(config.backends.as_deref().unwrap_or_default()),
-            mount_point: config.mount_point.trim().to_string(),
-            config_db: crate::common::env::env_path("FS_SYSTEM_CONFIG_DB"),
+            backends: storage_json(backends),
+            mount_point: mount_point.trim().to_string(),
+            config_db: crate::common::data_dir::system_config_db_path(),
         }
     }
 }
@@ -78,13 +78,13 @@ struct Queue {
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue { waiting: None, running: false });
 
-/// Hide what `config` names from the AI units, from now on: called when the
+/// Hide the mount and the storage of `backends` from the AI units, from now on: called when the
 /// backend has its configuration, and again whenever the admin saves it. It
 /// runs on a thread of its own (restarting a service takes seconds), and a
 /// request that arrives while another runs replaces the ones waiting: only
 /// the latest settings matter.
-pub fn hide_storage_from_ai_units(config: &Config) {
-    let request = Request::for_config(config);
+pub fn hide_storage_from_ai_units(mount_point: &str, backends: &[BackendConfig]) {
+    let request = Request::new(mount_point, backends);
     {
         let mut queue = QUEUE.lock();
         queue.waiting = Some(request);
@@ -127,10 +127,7 @@ fn apply(tool: &Path, request: &Request) -> Result<bool, String> {
     crate::common::process::clear_environment(&mut command);
     command.env("FS_BACKENDS", &request.backends);
     command.env("FS_MOUNT_POINT", &request.mount_point);
-    match &request.config_db {
-        Some(path) => command.env("FS_SYSTEM_CONFIG_DB", path),
-        None => command.env_remove("FS_SYSTEM_CONFIG_DB"),
-    };
+    command.env("FS_SYSTEM_CONFIG_DB", &request.config_db);
     command.stdin(std::process::Stdio::null());
     let output = crate::common::process::run_blocking(command, TOOL_LIMIT).map_err(|error| error.to_string())?;
     let said = String::from_utf8_lossy(&output.stderr);
@@ -179,7 +176,7 @@ mod tests {
     }
 
     fn request(backends: &str) -> Request {
-        Request { backends: backends.to_string(), mount_point: "/mnt/rag".into(), config_db: Some("/srv/db".into()) }
+        Request { backends: backends.to_string(), mount_point: "/mnt/rag".into(), config_db: "/srv/db".into() }
     }
 
     /// The tool is run as the setup wrote it: `--restart`, the places in its

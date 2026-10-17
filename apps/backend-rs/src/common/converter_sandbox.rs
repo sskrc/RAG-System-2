@@ -44,7 +44,7 @@
 //! The converters also lose the system calls that make a new user namespace,
 //! and the ones the kernel's recent holes came through ([`seccomp`], SD-61).
 
-use crate::common::config::{BackendConfig, Config};
+use crate::common::config::BackendConfig;
 use std::ffi::{CStr, CString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -243,18 +243,19 @@ pub(crate) fn hidden_for(
     hidden
 }
 
-/// Cover what `config` names from the converters from now on: called when the
-/// backend has its configuration, and again whenever the admin saves it.
-pub fn hide_from_converters(config: &Config) {
+/// Cover the mount and the storage of `backends` from the converters from
+/// now on: called when the backend has its configuration, and again whenever
+/// the admin saves it.
+pub fn hide_from_converters(mount_point: &str, backends: &[BackendConfig]) {
     let data_dir = crate::common::data_dir::configured();
     let databases = [
         crate::common::data_dir::system_config_db_path(),
         crate::common::data_dir::metadata_db_path(),
     ];
     let mut hidden = hidden_for(
-        &config.mount_point,
+        mount_point,
         data_dir.as_deref(),
-        config.backends.as_deref().unwrap_or_default(),
+        backends,
         &databases,
     );
     hidden.keep = ["AI_IMAGE_UPSCALE_BINARY", "AI_IMAGE_UPSCALE_MODEL_DIR"]

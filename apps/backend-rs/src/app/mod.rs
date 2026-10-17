@@ -9,26 +9,25 @@ pub mod startup;
 pub mod supervisor;
 mod workers;
 
-use crate::common::config::Config;
-use crate::stores::config_store::ConfigStore;
+use crate::common::settings::Settings;
+use crate::stores::settings_store::SettingsStore;
 use std::sync::Arc;
 
 /// Start everything the mount does not: build the handles, clear what the
 /// last run left, and run the API and the workers on their own runtime.
 /// Returns the mount's file system, for `main` to serve. An error is a
 /// reason not to start.
-pub fn start(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) -> Result<crate::vfs::VirtualFS, String> {
+pub fn start(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint: &str) -> Result<crate::vfs::VirtualFS, String> {
     // What the converters this process starts do not see: the FUSE mount,
     // the data directory and the storage (security-review-2026-10-10.md
     // SD-15). The admin screen sets it again when the configuration is saved.
-    let applied = Config { mount_point: mountpoint.to_string(), ..config.clone() };
-    crate::common::converter_sandbox::hide_from_converters(&applied);
+    crate::common::converter_sandbox::hide_from_converters(mountpoint, &settings.backends);
     // The same for the AI units, whose drop-ins hold what the setup knew: the
     // storage the admin added since is written in, and the units restarted
     // (SD-54).
-    crate::common::ai_unit_storage::hide_storage_from_ai_units(&applied);
+    crate::common::ai_unit_storage::hide_storage_from_ai_units(mountpoint, &settings.backends);
 
-    let built = build::build(config, config_store, mountpoint)?;
+    let built = build::build(settings, settings_store, mountpoint)?;
     startup::before_serving(&built.app);
     let fs = crate::vfs::VirtualFS::new(built.app.files.clone(), built.app.admins.clone(), built.app.audit_level.clone());
 

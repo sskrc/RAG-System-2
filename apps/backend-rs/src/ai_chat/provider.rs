@@ -33,7 +33,7 @@ pub(super) enum ChatBackend {
 
 /// Every LLM row with a model, in table order (what the chat switcher lists).
 pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
-    let app = state.config_store.app_config();
+    let app = state.settings.current();
     llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)))
 }
 
@@ -255,9 +255,9 @@ mod image_row_tests {
 
     fn state_with_rows(rows: Value) -> ChatContext {
         let state = crate::api::test_support::test_chat();
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints = Some(rows.to_string());
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         state.clone()
     }
 

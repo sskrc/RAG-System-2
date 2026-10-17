@@ -635,7 +635,7 @@ pub(super) async fn build_image_units(
     }
 
     let use_caption = caption_selection.model.is_some();
-    let use_ocr = remote_flags.yomitoku_ocr_enabled;
+    let use_ocr = remote_flags.settings.yomitoku_ocr_enabled;
     if !use_caption && !use_ocr {
         return units;
     }
@@ -653,7 +653,7 @@ pub(super) async fn build_image_units(
         (stored.caption_text.clone(), Vec::new(), OcrOutcome::default())
     } else {
         let Ok(payload) =
-            fetch_image_payload(backend, file_uuid, remote_flags.ai_index_max_image_pixels).await
+            fetch_image_payload(backend, file_uuid, remote_flags.settings.ai_index_max_image_pixels).await
         else {
             return units;
         };
@@ -705,7 +705,7 @@ pub(super) async fn build_image_units(
     let ocr_device = ocr.device;
     let ocr_warnings = ocr.warnings;
 
-    let (caption_heading, ocr_heading) = match remote_flags.default_language {
+    let (caption_heading, ocr_heading) = match remote_flags.settings.default_language {
         crate::common::language::Language::Ja => ("## 画像キャプション", "## OCR内容"),
         crate::common::language::Language::En => ("## Image Caption", "## OCR Text"),
     };

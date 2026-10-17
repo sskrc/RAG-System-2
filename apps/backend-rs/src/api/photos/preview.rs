@@ -21,12 +21,8 @@ pub async fn regenerate_asset_preview(
         return response;
     }
     let derivative_enabled = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
-        .unwrap_or(true);
+        .settings
+        .current().photo_derivative_generation_enabled;
     if !derivative_enabled {
         return AppError::not_found("Photo derivative generation is disabled")
             .into_response();
@@ -119,12 +115,8 @@ pub(crate) async fn serve_asset_preview(
     asset: &PhotoAsset,
 ) -> axum::response::Response {
     let derivative_enabled = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
-        .unwrap_or(true);
+        .settings
+        .current().photo_derivative_generation_enabled;
     if !derivative_enabled {
         return AppError::not_found("Photo derivative generation is disabled").into_response();
     }
@@ -164,7 +156,7 @@ pub async fn high_quality_asset(
         Ok(id) => id,
         Err(error) => return error.into_response(),
     };
-    if !photo_heic_high_quality_enabled(&state.config_store) {
+    if !state.settings.current().photo_heic_high_quality_enabled {
         return AppError::not_found("HEIC high-quality PNG generation is disabled")
             .into_response();
     }
@@ -310,7 +302,7 @@ pub(crate) async fn invalidate_photo_derivatives(
     // `pending`, so they are left alone too — the reconcile pass picks the
     // missing files up once generation is enabled again.
     let mut count = 0usize;
-    if previews && photo_derivative_generation_enabled(&state.config_store) {
+    if previews && state.settings.current().photo_derivative_generation_enabled {
         match state.photo_store.reset_all_derivative_status(
             crate::stores::photo_store::derivative_status::PENDING,
             None,

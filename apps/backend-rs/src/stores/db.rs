@@ -1077,7 +1077,7 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         let db = Database::open(dir.join("config.db"), &CONFIG).unwrap();
-        db.writer().execute("INSERT INTO config (key, value) VALUES ('a', 'b')", []).unwrap();
+        db.writer().execute("INSERT INTO settings (key, value) VALUES ('a', 'b')", []).unwrap();
         drop(db);
         assert!(Database::open(dir.join("config.db"), &CONFIG).is_ok());
         assert!(matches!(

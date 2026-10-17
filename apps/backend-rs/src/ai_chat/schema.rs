@@ -31,11 +31,11 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
 const YT_DLP_OUTPUT_PATH_DESCRIPTION: &str = "既存のフォルダの path (その中へ保存) か、ファイル名まで含めた path。省くと選択中のフォルダ。無いフォルダは先に create_directory で作る";
 
 pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
-    let photo_tools_enabled = photo_explorer_enabled(state);
-    let media_conversion_tools_enabled = media_conversion_enabled(state);
-    let image_upscale_tools_enabled = image_upscale_enabled(state);
-    let run_code_enabled = code_sandbox_enabled(state);
-    let ytdlp_tools_enabled = chat_ytdlp_enabled(state);
+    let photo_tools_enabled = state.settings.current().photo_explorer_enabled;
+    let media_conversion_tools_enabled = state.settings.current().media_conversion_enabled;
+    let image_upscale_tools_enabled = state.settings.current().image_upscale_enabled;
+    let run_code_enabled = state.settings.current().code_sandbox_enabled;
+    let ytdlp_tools_enabled = state.settings.current().ai_chat_ytdlp_enabled;
     let image_upscale_models = crate::common::image_upscale::image_upscale_model_catalog();
 
     let mut tools = vec![

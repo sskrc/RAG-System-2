@@ -324,7 +324,7 @@ pub fn origin_is_this_site(headers: &axum::http::HeaderMap) -> bool {
     else {
         return false;
     };
-    if crate::common::env::env_optional_string("APP_PUBLIC_URL")
+    if crate::common::deployment::app_public_url()
         .and_then(|url| web_origin(&url))
         .is_some_and(|public| public == (origin_scheme.clone(), origin_host.clone(), origin_port))
     {
@@ -372,9 +372,9 @@ pub fn request_is_from_this_site(headers: &axum::http::HeaderMap) -> bool {
     else {
         return false;
     };
-    crate::common::env::env_string("FS_CORS_ALLOWED_ORIGINS", "")
-        .split(',')
-        .filter_map(web_origin)
+    crate::common::deployment::cors_allowed_origins()
+        .iter()
+        .filter_map(|allowed| web_origin(allowed))
         .any(|allowed| allowed == origin)
 }
 
@@ -387,8 +387,8 @@ pub fn request_is_from_this_site(headers: &axum::http::HeaderMap) -> bool {
 /// or one in `FS_ALLOWED_HOSTS`. A request without `Host` (no browser sends
 /// one) passes.
 pub fn host_is_this_site(headers: &axum::http::HeaderMap) -> bool {
-    let public = crate::common::env::env_optional_string("APP_PUBLIC_URL")
-        .and_then(|url| url::Url::parse(url.trim()).ok())
+    let public = crate::common::deployment::app_public_url()
+        .and_then(|url| url::Url::parse(&url).ok())
         .and_then(|url| url.host_str().map(str::to_string));
     let extra = crate::common::env::env_string("FS_ALLOWED_HOSTS", "");
     let extra: Vec<&str> = extra.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();

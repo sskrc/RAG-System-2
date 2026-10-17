@@ -103,6 +103,15 @@ pub const SCENE_COSINE: f32 = 0.75;
 /// enough to describe a video in words, and a dozen scenes does that.
 pub const DEFAULT_MAX_CAPTION_FRAMES: usize = 12;
 
+/// How many of a video's frames are captioned at most
+/// (`AI_INDEX_VIDEO_MAX_CAPTION_FRAMES`): the index captions them, and the
+/// photo search lays out the same moments.
+pub fn max_caption_frames() -> usize {
+    crate::common::env::env_optional_usize("AI_INDEX_VIDEO_MAX_CAPTION_FRAMES")
+        .unwrap_or(DEFAULT_MAX_CAPTION_FRAMES)
+        .max(1)
+}
+
 /// Which moments of a video are worth describing in prose.
 ///
 /// `frames` are the stored per-moment vectors, oldest first. Scenes are cut

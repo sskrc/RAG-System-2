@@ -176,7 +176,6 @@ export interface ShellConfig {
   image_upscale_enabled: boolean;
   ai_chat_full_access_enabled: boolean;
   code_sandbox_enabled: boolean;
-  has_object_backend: boolean;
 }
 
 const browserOrigin = () => (
@@ -275,7 +274,6 @@ export const defaultShellConfig = (lang: string): ShellConfig => ({
   image_upscale_enabled: true,
   ai_chat_full_access_enabled: true,
   code_sandbox_enabled: false,
-  has_object_backend: true,
 });
 
 export const normalizeShellConfig = (

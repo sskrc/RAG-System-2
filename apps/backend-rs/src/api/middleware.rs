@@ -382,8 +382,8 @@ mod auth_middleware_tests {
         use crate::common::inode::{Acl, Permission};
         let (state, pool) = test_support::test_state_with_pool();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -478,8 +478,8 @@ mod auth_middleware_tests {
         // Auth on (the test state's switch starts that way).
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -515,8 +515,8 @@ mod auth_middleware_tests {
     async fn the_session_is_read_under_the_name_in_use_only() {
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -558,8 +558,8 @@ mod auth_middleware_tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -719,8 +719,8 @@ mod auth_middleware_tests {
         proxy_key_configured();
         let (state, pool) = test_support::test_state_with_pool();
         state
-            .config_store
-            .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
+            .settings
+            .save(&crate::common::settings::SettingsLayer { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
         state.admins.auth().set_disabled(true);
         let source = pool.join("upload");
@@ -775,8 +775,8 @@ mod auth_middleware_tests {
         use crate::common::inode::{Acl, Permission};
         let (state, pool) = test_support::test_state_with_pool();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -841,8 +841,8 @@ mod auth_middleware_tests {
         use crate::common::inode::{Acl, Permission};
         let (state, pool) = test_support::test_state_with_pool();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -905,8 +905,8 @@ mod auth_middleware_tests {
         use crate::common::inode::{Acl, Permission};
         let (state, pool) = test_support::test_state_with_pool();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -958,8 +958,8 @@ mod auth_middleware_tests {
     async fn a_change_from_another_origin_with_the_cookie_is_refused() {
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -1053,8 +1053,8 @@ mod auth_middleware_tests {
     async fn a_logged_out_cookie_is_refused() {
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -1097,8 +1097,8 @@ mod auth_middleware_tests {
         use futures::StreamExt;
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -1152,12 +1152,12 @@ mod auth_middleware_tests {
     async fn no_auth_stream_ends_when_authentication_is_turned_on() {
         use futures::StreamExt;
         let state = test_support::test_state();
-        let config = |enabled: bool| crate::common::config::Config {
+        let config = |enabled: bool| crate::common::settings::SettingsLayer {
             auth_enabled: Some(enabled),
             ..Default::default()
         };
         proxy_key_configured();
-        state.config_store.save(&config(false)).unwrap();
+        state.settings.save(&config(false)).unwrap();
         state.admins.auth().set_disabled(true);
         // The operator's uid stays an administrator (an OIDC grant) after
         // authentication is turned on: the task queue's own look at the
@@ -1189,9 +1189,9 @@ mod auth_middleware_tests {
         // What the settings do: save, publish the verdict, tell the streams.
         // That update_config does the last two is looked at below.
         let settings = include_str!("config.rs");
-        let verdict = settings.find("state.admins.auth().set_disabled(!cfg.auth_enabled").unwrap();
+        let verdict = settings.find("state.admins.auth().set_disabled(!after.auth_enabled").unwrap();
         assert!(settings[verdict..].contains("state.session_news.announce();"));
-        state.config_store.save(&config(true)).unwrap();
+        state.settings.save(&config(true)).unwrap();
         state.admins.auth().set_disabled(false);
         state.session_news.announce();
         let plain = open("/api/fs/user/info").await;
@@ -1209,8 +1209,8 @@ mod auth_middleware_tests {
         let state = test_support::test_state();
         proxy_key_configured();
         state
-            .config_store
-            .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
+            .settings
+            .save(&crate::common::settings::SettingsLayer { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
         state.admins.auth().set_disabled(true);
         let request = Request::get("/api/fs/logs/events").header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
@@ -1236,8 +1236,8 @@ mod auth_middleware_tests {
         proxy_key_configured();
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
+            .settings
+            .save(&crate::common::settings::SettingsLayer { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
         state.admins.auth().set_disabled(true);
         let ask = |key: Option<&'static str>, host: &'static str| {
@@ -1279,8 +1279,8 @@ mod auth_middleware_tests {
     async fn only_an_admin_ends_a_users_sessions() {
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -1314,8 +1314,8 @@ mod auth_middleware_tests {
     async fn the_system_status_routes_are_admin_only() {
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })
@@ -1357,7 +1357,7 @@ mod auth_middleware_tests {
     #[tokio::test]
     async fn an_empty_settings_table_requires_authentication() {
         let state = test_support::test_state();
-        assert!(state.config_store.load().unwrap().is_none());
+        assert!(state.settings.stored().is_empty());
         for path in ["/api/fs/ping", "/dav/home/a.txt"] {
             let response = app(state.clone())
                 .oneshot(Request::get(path).body(Body::empty()).unwrap())
@@ -1371,8 +1371,8 @@ mod auth_middleware_tests {
     async fn dav_does_not_accept_the_session_cookie() {
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })

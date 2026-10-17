@@ -715,7 +715,7 @@ pub(super) async fn dispatch_tool(
         // Every yt-dlp call sends a request to a site the model picked, so
         // each one is a card, the lookups included: a URL can carry what the
         // model has read (security-review-2026-10-06.md SR-4).
-        name if name.starts_with("yt_dlp_") && !chat_ytdlp_enabled(state) => {
+        name if name.starts_with("yt_dlp_") && !state.settings.current().ai_chat_ytdlp_enabled => {
             Err(YTDLP_DISABLED.to_string())
         }
         "yt_dlp_search" => {
@@ -752,13 +752,13 @@ pub(super) async fn dispatch_tool(
             )
         }
         "photo_search" => {
-            if !photo_explorer_enabled(state) {
+            if !state.settings.current().photo_explorer_enabled {
                 return Err("Photo Explorer is disabled".to_string());
             }
             photo_search_impl(state, uid, &call.arguments, &call.id, step).await
         }
         "ffmpeg_convert" => {
-            if !media_conversion_enabled(state) {
+            if !state.settings.current().media_conversion_enabled {
                 return Err(MEDIA_CONVERSION_DISABLED.to_string());
             }
             let sources = {
@@ -836,7 +836,7 @@ pub(super) async fn dispatch_tool(
             ))
         }
         "image_upscale" => {
-            if !image_upscale_enabled(state) {
+            if !state.settings.current().image_upscale_enabled {
                 return Err("Image upscaling is disabled".to_string());
             }
 
@@ -2394,9 +2394,9 @@ mod yt_dlp_card_tests {
         .pending_operation
         .unwrap();
 
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_chat_ytdlp_enabled = Some(false);
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         assert!(names(&state).is_empty());
         let error = dispatch_tool(
             &state,

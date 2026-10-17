@@ -98,7 +98,7 @@ mod tests {
     ///   inside the sample Rust source a search-hint test matches against.
     /// - `src/ai_chat/edit_match.rs`: likewise sample Rust source, the file
     ///   the SEARCH/REPLACE matching tests run their strategies over.
-    /// - `src/common/app_config.rs`: the test that runs a real Caddy says so
+    /// - `src/common/setup_script.rs`: the test that runs a real Caddy says so
     ///   when there is none on the PATH.
     /// - `src/common/code_sandbox.rs`: the tests that drive a real container
     ///   say so when they skip (through one helper), so a green run on a
@@ -120,11 +120,11 @@ mod tests {
             ("src/ai_chat/fs_helpers.rs", 2),
             ("src/ai_chat/util.rs", 1),
             ("src/api/editor_collab.rs", 1),
-            ("src/common/app_config.rs", 1),
             ("src/common/archive.rs", 1),
             ("src/common/code_sandbox.rs", 1),
             ("src/common/converter.rs", 1),
             ("src/common/pe_icon.rs", 2),
+            ("src/common/setup_script.rs", 1),
         ];
 
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

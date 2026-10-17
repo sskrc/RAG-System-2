@@ -2,6 +2,13 @@ use super::*;
 use crate::common::env::{env_optional_f64, env_optional_string, env_string};
 use sha1::{Digest, Sha1};
 
+
+/// Whether the chat may start MCP servers at all (`AI_MCP_ENABLED`, on
+/// unless turned off): the configured ones and the built-in web search.
+pub(super) fn mcp_enabled() -> bool {
+    env_opt_out("AI_MCP_ENABLED")
+}
+
 /// The MCP host's state for `/ai/status` and the chat's metadata
 /// (security-review-2026-10-06.md SR-24). Everyone gets the server names, the
 /// counts and the errors, with the URLs in them taken out. The servers'
@@ -725,13 +732,13 @@ fn path_to_file_uri(path: &str) -> Option<String> {
 
 fn expand_user_path(path: &str) -> std::path::PathBuf {
     if path == "~" {
-        if let Some(home) = env_optional_string("HOME") {
-            return std::path::PathBuf::from(home);
+        if let Some(home) = crate::common::data_dir::home() {
+            return home;
         }
     }
     if let Some(rest) = path.strip_prefix("~/") {
-        if let Some(home) = env_optional_string("HOME") {
-            return std::path::PathBuf::from(home).join(rest);
+        if let Some(home) = crate::common::data_dir::home() {
+            return home.join(rest);
         }
     }
     std::path::PathBuf::from(path)
@@ -981,7 +988,7 @@ fn status_value(config: &HashMap<String, Value>, guard: &McpHostState, admin: bo
         })
         .collect::<Vec<_>>();
     let mut status = json!({
-        "enabled": env_opt_out("AI_MCP_ENABLED"),
+        "enabled": mcp_enabled(),
         "configured": !config.is_empty(),
         "servers": servers,
         "tool_count": guard.tools.len(),
@@ -1042,7 +1049,7 @@ impl McpHost {
     }
 
     fn load_config(&self) -> HashMap<String, Value> {
-        if !env_opt_out("AI_MCP_ENABLED") {
+        if !mcp_enabled() {
             return HashMap::new();
         }
         let mut raw = Value::Object(Map::new());

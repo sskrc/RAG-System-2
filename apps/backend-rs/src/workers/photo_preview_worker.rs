@@ -1,5 +1,5 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
@@ -79,8 +79,8 @@ async fn generate_for_asset(
     app: Arc<AppContext>,
     job: PreviewJob,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (config_store, photo_store, storage, files, event_tx) = (
-        app.config_store.clone(),
+    let (settings_store, photo_store, storage, files, event_tx) = (
+        app.settings.clone(),
         app.photo_store.clone(),
         app.storage.clone(),
         app.files.clone(),
@@ -89,9 +89,9 @@ async fn generate_for_asset(
     let Some(asset) = photo_store.get_asset(job.asset_id)? else {
         return Ok(());
     };
-    let preview_enabled = crate::services::photo_derivatives::photo_derivative_generation_enabled(&config_store);
+    let preview_enabled = settings_store.current().photo_derivative_generation_enabled;
     let heic_high_quality_enabled =
-        crate::services::photo_derivatives::photo_heic_high_quality_enabled(&config_store)
+        settings_store.current().photo_heic_high_quality_enabled
             && crate::services::photo_derivatives::is_heic_asset(&asset);
     if !preview_enabled && !heic_high_quality_enabled {
         return Ok(());
@@ -159,7 +159,7 @@ async fn generate_for_asset(
         &app.derivative_runs,
         &storage,
         &files,
-        &config_store,
+        &settings_store,
         &asset,
         job.class,
     )
@@ -229,7 +229,7 @@ pub async fn start_photo_preview_worker(
     app: Arc<crate::services::context::AppContext>,
 ) {
     let metadata = app.metadata.clone();
-    let config_store = app.config_store.clone();
+    let settings_store = app.settings.clone();
     let photo_store = app.photo_store.clone();
     let storage = app.storage.clone();
     let files = app.files.clone();
@@ -264,7 +264,7 @@ pub async fn start_photo_preview_worker(
     let reconcile_notify = Arc::new(Notify::new());
     tokio::spawn(run_reconcile_loop(
         app.clone(),
-        config_store.clone(),
+        settings_store.clone(),
         photo_store.clone(),
         storage.clone(),
         files.clone(),
@@ -371,7 +371,7 @@ const RECONCILE_ERROR_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
 /// bus has dropped events and gone quiet (PA-329).
 async fn run_reconcile_loop(
     app: Arc<AppContext>,
-    config_store: Arc<ConfigStore>,
+    settings_store: Arc<SettingsStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
     files: Arc<FileOps>,
@@ -400,7 +400,7 @@ async fn run_reconcile_loop(
             cursor = 0;
         }
         let outcome = reconcile_pass(
-            &config_store,
+            &settings_store,
             &photo_store,
             &storage,
             &files,
@@ -437,7 +437,7 @@ struct ReconcileOutcome {
 /// once the walk runs off the end, so the whole library is revisited over
 /// time.
 async fn reconcile_pass(
-    config_store: &ConfigStore,
+    settings_store: &SettingsStore,
     photo_store: &PhotoStore,
     storage: &Storage,
     files: &FileOps,
@@ -445,8 +445,8 @@ async fn reconcile_pass(
     cursor: &mut i64,
 ) -> ReconcileOutcome {
     let mut outcome = ReconcileOutcome::default();
-    let preview_enabled = crate::services::photo_derivatives::photo_derivative_generation_enabled(config_store);
-    let heic_enabled = crate::services::photo_derivatives::photo_heic_high_quality_enabled(config_store);
+    let preview_enabled = settings_store.current().photo_derivative_generation_enabled;
+    let heic_enabled = settings_store.current().photo_heic_high_quality_enabled;
     if !preview_enabled && !heic_enabled {
         return outcome;
     }

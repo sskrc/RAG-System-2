@@ -32,7 +32,7 @@ pub fn before_serving(app: &AppContext) {
     }
     check_visibility_in_background(app.metadata.clone());
     // An http deployment's session cookie cannot be kept safe; say so (SR-10).
-    crate::api::auth::warn_if_cookies_are_not_secure(app.config_store.app_config().auth_enabled);
+    crate::api::auth::warn_if_cookies_are_not_secure(app.settings.current().auth_enabled);
 }
 
 /// On the runtime, before the workers start: the scratch of the jobs that

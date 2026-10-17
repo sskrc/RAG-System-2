@@ -26,7 +26,7 @@ pub struct AppContext {
     /// The one way the tree and file contents change, and who may see or
     /// change what (`fsops`).
     pub files: Arc<crate::fsops::FileOps>,
-    pub config_store: Arc<crate::stores::config_store::ConfigStore>,
+    pub settings: Arc<crate::stores::settings_store::SettingsStore>,
     pub storage: Storage,
     pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
     pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,

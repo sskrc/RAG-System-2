@@ -92,8 +92,8 @@ mod tests {
     async fn a_token_cannot_choose_who_it_is() {
         let mut state = crate::api::test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config { auth_enabled: Some(true), ..Default::default() })
+            .settings
+            .save(&crate::common::settings::SettingsLayer { auth_enabled: Some(true), ..Default::default() })
             .unwrap();
         crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("ai-token".to_string());
         std::sync::Arc::get_mut(&mut state).unwrap().internal_token = Some("worker-token".to_string());

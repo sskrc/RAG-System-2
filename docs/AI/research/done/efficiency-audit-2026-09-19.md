@@ -136,7 +136,7 @@ CPU 実測はほぼ 0 なので**今は害が無い**。ただし writer ロッ�
 
 ### B-1. `ConfigStore::load()` が呼ばれるたびに SQLite 接続を開いて全行を読む
 
-[`config_store.rs:13-17, 45-47`](../../../../apps/backend-rs/src/stores/config_store.rs#L13-L47)。呼び出し 17 箇所。ホットなもの:
+`config_store.rs:13-17, 45-47`。呼び出し 17 箇所。ホットなもの:
 photo_index_worker のループ先頭 ([`:1298`](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1298)、アイドル時 2 秒ごと) と
 タスクごと ([`:1006`](../../../../apps/backend-rs/src/workers/photo_index_worker.rs#L1006))、photo_event_worker のイベントごと 2 回、
 プレビューのトリガごと 3 回 (A-2)、RAG 検索のクエリごと ([`rag_search.rs:1473-1481`](../../../../apps/backend-rs/src/ai_chat/rag_search.rs#L1473-L1481))、

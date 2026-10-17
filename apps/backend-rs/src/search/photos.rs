@@ -878,7 +878,7 @@ pub fn paged_sql_search(
 /// The query's vector in the image space, from the `clip` worker (through
 /// the AI client, which carries the AI token).
 async fn encode_photo_query(state: &AppContext, query: &str) -> Result<Vec<f32>, String> {
-    let (_model, vector) = crate::services::clip::encode_query(&state.config_store, &state.clients.ai, &state.clip_queries, query).await?;
+    let (_model, vector) = crate::services::clip::encode_query(&state.settings, &state.clients.ai, &state.clip_queries, query).await?;
     Ok(vector)
 }
 
@@ -894,7 +894,7 @@ async fn clip_candidates(
     depth: usize,
     media_type: Option<&str>,
 ) -> Result<(Retrieved, HashMap<i64, i64>), String> {
-    if !state.config_store.app_config().photo_semantic_search_enabled {
+    if !state.settings.current().photo_semantic_search_enabled {
         return Ok((Retrieved::empty(), HashMap::new()));
     }
     let within = scope.within.as_ref().map(|refs| refs.inos.as_slice());

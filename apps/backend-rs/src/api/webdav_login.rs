@@ -1015,8 +1015,8 @@ mod webdav_login_tests {
         crate::common::env::set_for_test("SSSD_LDAP_URI", Some(&ldap.uri));
         let state = test_support::test_state();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })

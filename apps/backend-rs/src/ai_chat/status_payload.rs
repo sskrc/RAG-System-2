@@ -86,7 +86,7 @@ async fn probe_ollama(state: &ChatContext, base_url: &str) -> Value {
             "available": false,
             "base_url": "",
             "version": null,
-            "error": "OLLAMA_BASE_URL is empty",
+            "error": "the model row has no URL",
             "latency_ms": null,
             "monitored_by": "Rust",
         });
@@ -173,7 +173,7 @@ async fn probe_ai_worker(state: &ChatContext, base_url: &str) -> Value {
             "status": "disabled",
             "available": false,
             "base_url": base_url,
-            "error": "FS_AI_INTERNAL_API_TOKEN / FS_INTERNAL_API_TOKEN is not configured",
+            "error": "FS_AI_INTERNAL_API_TOKEN is not configured",
             "latency_ms": null,
             "monitored_by": "Rust",
             "ocr": {
@@ -341,7 +341,7 @@ async fn probe_qdrant(state: &ChatContext, base_url: &str) -> Value {
 /// it either.
 async fn user_status_payload(state: &ChatContext) -> Value {
     use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints};
-    let app = state.config_store.app_config();
+    let app = state.settings.current();
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
     let chat = match default_chat_model(&models) {
         Some(row) => json!({
@@ -358,13 +358,7 @@ async fn user_status_payload(state: &ChatContext) -> Value {
             "available": chat_models_json(&models, false),
         }),
     };
-    let photo_enabled = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_explorer_enabled)
-        .unwrap_or(true);
+    let photo_enabled = app.photo_explorer_enabled;
     json!({
         "status": "online",
         "models": { "chat": chat },
@@ -382,10 +376,9 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     if !admin {
         return user_status_payload(state).await;
     }
-    let config = state.config_store.load().ok().flatten();
     // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
     // checked for RAG index captions, and the whole list for the switcher.
-    let app = state.config_store.app_config();
+    let app = state.settings.current();
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
     let default_chat = default_chat_model(&models).cloned();
     let caption_rows: Vec<crate::common::config::LlmModel> =
@@ -408,14 +401,12 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     // then backend state files recorded by patched ggml builds, then the
     // probe-verified binary selection.
     let native_backend = crate::common::backend_runtime::launcher_selection_from_env(
-        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-        Some("GGML_BACKEND_STATE_DIR"),
+        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR"
     )
     .and_then(|record| record.device.or(Some(record.backend)))
     .or_else(|| {
         crate::common::backend_runtime::selected_backend_label_from_env(
-            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-            Some("GGML_BACKEND_STATE_DIR"),
+            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR"
         )
     })
     .or_else(|| {
@@ -426,34 +417,26 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     .unwrap_or_else(|| "unknown".to_string());
     let whisper_selection = native_binaries::resolve_whisper_binary();
     let whisper_backend = crate::common::backend_runtime::selected_backend_label_from_env(
-        "WHISPER_CPP_BACKEND_STATE_DIR",
-        Some("GGML_BACKEND_STATE_DIR"),
+        "WHISPER_CPP_BACKEND_STATE_DIR"
     )
     .or_else(|| {
         whisper_selection
             .as_ref()
             .map(|selection| selection.backend.clone())
     });
+    // The model the index and the search embed with (Z12b).
     let embedding_model = {
         let local_model = native_binaries::llama_model_path();
         if local_model.exists() {
             local_model.display().to_string()
         } else {
-            crate::common::env::env_optional_string("AI_EMBEDDING_NATIVE_MODEL")
-                .or_else(|| {
-                    config
-                        .as_ref()
-                        .and_then(|cfg| cfg.ai_embedding_model.clone())
-                })
-                .unwrap_or_else(|| "ggml-org/bge-m3-Q8_0-GGUF:Q8_0".to_string())
+            crate::common::embedding_native::EmbeddingSettings::from_env().model
         }
     };
     let qdrant_base_url = crate::common::env::env_url("QDRANT_URL", DEFAULT_QDRANT_URL);
     // Probe the OCR service (the face/clip services expose the same status
     // shape; OCR is the representative one for the status card).
-    let endpoints = crate::common::config::resolve_ai_endpoints(
-        config.as_ref().and_then(|cfg| cfg.ai_endpoints.as_deref()),
-    );
+    let endpoints = crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints));
     let ai_worker_base_url = endpoints
         .iter()
         .find(|endpoint| endpoint.service == "yomitoku")
@@ -595,7 +578,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
             },
         },
         "mcp": mcp_host_status(&state.chat.mcp, true).await,
-        "photo": {"status": if state.config_store.load().ok().flatten().and_then(|cfg| cfg.photo_explorer_enabled).unwrap_or(true) { "enabled" } else { "disabled" }},
+        "photo": {"status": if app.photo_explorer_enabled { "enabled" } else { "disabled" }},
         "ollama": ollama,
         "openai": openai,
         "chat_backend": chat_backend,
@@ -631,8 +614,8 @@ mod tests {
     async fn an_ordinary_user_is_not_told_the_services_addresses() {
         let state = crate::api::test_support::test_chat();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 ai_endpoints: Some(
                     r#"[{"service":"ollama","url":"http://10.9.8.7:11434","group":"gpu1","model":"llama3","label":"Llama"}]"#
                         .to_string(),

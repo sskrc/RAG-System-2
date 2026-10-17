@@ -1,6 +1,6 @@
 use super::{ensure_ollama_model_available, ollama_url, ChatContext};
 use crate::common::backend_runtime;
-use crate::common::config::Config;
+use crate::common::settings::Settings;
 use crate::common::embedding_native;
 use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
@@ -224,12 +224,10 @@ fn sample_path(relative: &str) -> PathBuf {
     workspace_root().join(relative)
 }
 
-use crate::common::env::env_optional_string;
-
 /// One benchmark per Ollama model row, the chat default first so the model
 /// people actually talk to is measured before the rest of the table
 /// (llm-model-rows-2026-09-20.md). `openai` rows are skipped.
-fn resolve_llm_configs(app: &crate::common::app_config::AppConfig) -> Vec<LlmBenchmarkConfig> {
+fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
     use crate::common::config::{llm_models, resolve_ai_endpoints, LlmProvider};
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
     let mut rows: Vec<&crate::common::config::LlmModel> = models
@@ -259,7 +257,7 @@ fn resolve_llm_configs(app: &crate::common::app_config::AppConfig) -> Vec<LlmBen
 }
 
 /// Why the LLM slot is empty, for the placeholder item.
-fn llm_placeholder_detail(app: &crate::common::app_config::AppConfig) -> String {
+fn llm_placeholder_detail(app: &Settings) -> String {
     use crate::common::config::{llm_models, resolve_ai_endpoints, LlmProvider};
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
     if models
@@ -272,7 +270,7 @@ fn llm_placeholder_detail(app: &crate::common::app_config::AppConfig) -> String 
     }
 }
 
-fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig {
+fn resolve_embedding_config(app: &Settings) -> EmbeddingBenchmarkConfig {
     let settings = embedding_native::EmbeddingSettings::from_env();
 
     let via_server = native_binaries::llama_embedding_server_url().is_some();
@@ -287,19 +285,11 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
     } else {
         native_binaries::resolve_llama_embedding_candidates()
     };
-    let enabled = (via_server || !selections.is_empty())
-        && crate::common::app_config::ai_processing_enabled(config);
+    let enabled = (via_server || !selections.is_empty()) && app.ai_processing_enabled;
     EmbeddingBenchmarkConfig {
         enabled,
         selections,
-        backend_state_dir: {
-            let primary = env_optional_string("AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR");
-            if primary.is_some() {
-                primary.map(PathBuf::from)
-            } else {
-                env_optional_string("GGML_BACKEND_STATE_DIR").map(PathBuf::from)
-            }
-        },
+        backend_state_dir: backend_runtime::state_dir_from_env("AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR"),
         detail: format!(
             "RAG-AI embedding · model {} · local llama.cpp{}",
             settings.model,
@@ -318,7 +308,7 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
 /// environment alone, so a row changed in the settings screen was not the
 /// one benchmarked (PA-135).
 fn ai_worker_url(state: &ChatContext, service: &str) -> String {
-    let app = state.config_store.app_config();
+    let app = state.settings.current();
     crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints))
         .into_iter()
         .find(|endpoint| endpoint.service == service)
@@ -327,7 +317,7 @@ fn ai_worker_url(state: &ChatContext, service: &str) -> String {
         .unwrap_or_default()
 }
 
-fn resolve_ocr_config(state: &ChatContext, config: Option<&Config>) -> OcrBenchmarkConfig {
+fn resolve_ocr_config(state: &ChatContext, app: &Settings) -> OcrBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -338,10 +328,7 @@ fn resolve_ocr_config(state: &ChatContext, config: Option<&Config>) -> OcrBenchm
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some();
-    let enabled = config
-        .and_then(|cfg| cfg.yomitoku_ocr_enabled)
-        .unwrap_or(true)
-        && internal_token_ok;
+    let enabled = app.yomitoku_ocr_enabled && internal_token_ok;
     let detail = if internal_token_ok {
         "benchmarks/OCR.jpg".to_string()
     } else {
@@ -355,7 +342,7 @@ fn resolve_ocr_config(state: &ChatContext, config: Option<&Config>) -> OcrBenchm
     }
 }
 
-fn resolve_face_config(state: &ChatContext, config: Option<&Config>) -> FaceBenchmarkConfig {
+fn resolve_face_config(state: &ChatContext, app: &Settings) -> FaceBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -366,10 +353,7 @@ fn resolve_face_config(state: &ChatContext, config: Option<&Config>) -> FaceBenc
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some();
-    let enabled = config
-        .and_then(|cfg| cfg.photo_face_detection_enabled)
-        .unwrap_or(true)
-        && internal_token_ok;
+    let enabled = app.photo_face_detection_enabled && internal_token_ok;
     let detail = if internal_token_ok {
         "benchmarks/Face.jpg".to_string()
     } else {
@@ -390,7 +374,7 @@ fn resolve_photo_embedding_config(state: &ChatContext) -> PhotoEmbeddingBenchmar
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some();
-    let app = state.config_store.app_config();
+    let app = state.settings.current();
     let wanted = app.photo_semantic_search_enabled || app.photo_similarity_detection_enabled;
     let base_url = ai_worker_url(state, "clip");
     let detail = if !internal_token_ok {
@@ -405,12 +389,9 @@ fn resolve_photo_embedding_config(state: &ChatContext) -> PhotoEmbeddingBenchmar
     }
 }
 
-fn resolve_image_upscale_config(config: Option<&Config>) -> ImageUpscaleBenchmarkConfig {
+fn resolve_image_upscale_config(app: &Settings) -> ImageUpscaleBenchmarkConfig {
     let sample_path = sample_path("benchmarks/upscale.jpg");
-    let enabled = config
-        .and_then(|cfg| cfg.image_upscale_enabled)
-        .unwrap_or(true)
-        && sample_path.exists();
+    let enabled = app.image_upscale_enabled && sample_path.exists();
     let model_id = default_image_upscale_model_id().to_string();
     ImageUpscaleBenchmarkConfig {
         enabled,
@@ -621,8 +602,7 @@ fn backend_label_from_selection_and_state(
 fn embedding_backend_label(config: &EmbeddingBenchmarkConfig) -> Option<String> {
     if native_binaries::llama_embedding_server_url().is_some() {
         if let Some(record) = backend_runtime::launcher_selection_from_env(
-            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-            Some("GGML_BACKEND_STATE_DIR"),
+            "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR"
         ) {
             return record.device.or(Some(record.backend));
         }
@@ -1744,15 +1724,15 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
     });
 }
 
-fn build_resolved_benchmarks(state: &ChatContext, config: Option<&Config>) -> ResolvedBenchmarks {
-    let app = state.config_store.app_config();
+fn build_resolved_benchmarks(state: &ChatContext) -> ResolvedBenchmarks {
+    let app = state.settings.current();
     let llms = resolve_llm_configs(&app);
     let placeholder_detail = llm_placeholder_detail(&app);
-    let embedding = resolve_embedding_config(config);
-    let ocr = resolve_ocr_config(state, config);
-    let face = resolve_face_config(state, config);
+    let embedding = resolve_embedding_config(&app);
+    let ocr = resolve_ocr_config(state, &app);
+    let face = resolve_face_config(state, &app);
     let photo_embedding = resolve_photo_embedding_config(state);
-    let image_upscale = resolve_image_upscale_config(config);
+    let image_upscale = resolve_image_upscale_config(&app);
     let whisper = resolve_whisper_config();
     let snapshot = seed_snapshot(
         &llms,
@@ -1867,8 +1847,7 @@ fn persist_benchmarks(state: &ChatContext, signature: &str, snapshot: &StartupBe
 /// (efficiency-fixes-2026-09-19.md 段 3).
 pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
     let benchmarks = state.chat.startup_benchmarks.clone();
-    let config = state.config_store.load().ok().flatten();
-    let resolved = build_resolved_benchmarks(&state, config.as_ref());
+    let resolved = build_resolved_benchmarks(&state);
     let run_id = benchmarks.generation.fetch_add(1, Ordering::SeqCst) + 1;
     let mode = startup_benchmarks_mode();
     // The workers' URLs too: a moved OCR / face / CLIP endpoint is measured
@@ -2072,7 +2051,7 @@ mod readiness_tests {
     #[test]
     fn worker_urls_come_from_the_settings_table() {
         let state = crate::api::test_support::test_chat();
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints = Some(
             json!([
                 {"service": "yomitoku", "url": "http://ocr.example:7001", "group": "gpu1"},
@@ -2080,7 +2059,7 @@ mod readiness_tests {
             ])
             .to_string(),
         );
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         assert_eq!(ai_worker_url(&state, "yomitoku"), "http://ocr.example:7001");
         assert_eq!(ai_worker_url(&state, "face"), "http://face.example:7002");
     }

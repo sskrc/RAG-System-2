@@ -7,23 +7,19 @@ pub fn is_thumbnail_supported_ext(ext: &str) -> bool {
     crate::common::media_types::is_thumbnail_supported_extension(ext)
 }
 
+/// The accelerator a thumbnail decodes with (`FS_THUMBNAIL_FFMPEG_HWACCEL`).
+/// The values mean what `RAG_FFMPEG_HWACCEL`'s do (`auto` probes, through
+/// `hwaccel::ffmpeg_hwaccel`); where `auto` meant software here and a probe
+/// there, the two read the same word two ways (AR-37). The default is
+/// software (`none`): a thumbnail decodes a single frame, and the GPU
+/// context costs more than it saves (0.25 s in software against 0.87 s
+/// through NVDEC for a 1080p frame).
 fn configured_thumbnail_ffmpeg_hwaccel() -> Option<String> {
-    let raw = crate::common::env::env_string("FS_THUMBNAIL_FFMPEG_HWACCEL", "auto");
-    let value = raw.as_str();
-    if value.is_empty()
-        || value.eq_ignore_ascii_case("none")
-        || value.eq_ignore_ascii_case("false")
-        || value.eq_ignore_ascii_case("off")
-    {
-        None
-    } else if value.eq_ignore_ascii_case("auto") {
-        // Software decode by default: a thumbnail decodes a single frame, and
-        // the per-process GPU context setup costs more than it saves (measured
-        // 0.25s software vs 0.87s via NVDEC for a 1080p frame). Set the env to
-        // an explicit accelerator name to opt in anyway.
-        None
-    } else {
-        Some(value.to_string())
+    let raw = crate::common::env::env_string("FS_THUMBNAIL_FFMPEG_HWACCEL", "none");
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "none" | "off" | "false" => None,
+        "auto" => crate::common::hwaccel::ffmpeg_hwaccel().map(|accel| accel.name().to_string()),
+        named => Some(named.to_string()),
     }
 }
 

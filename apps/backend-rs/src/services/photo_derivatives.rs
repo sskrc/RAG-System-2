@@ -4,12 +4,8 @@
 //! photo_index_worker); the API only serves what is there
 //! (media-job-queue-2026-09-16.md).
 
-use crate::common::config::{
-    Config, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
-    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
-};
 use crate::common::media_jobs::{self, MediaJobClass};
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetFace};
 
 /// Photo-event reason that asks the preview worker to rebuild an asset's
@@ -62,32 +58,6 @@ pub fn is_heic_extension(extension: &str) -> bool {
 
 pub fn is_heic_asset(asset: &PhotoAsset) -> bool {
     asset.media_type == "image" && is_heic_extension(&asset.extension)
-}
-
-pub fn photo_heic_high_quality_enabled(config_store: &ConfigStore) -> bool {
-    let stored_cfg = config_store.load().ok().flatten();
-    let env_cfg = Config::load_from_env().ok();
-    stored_cfg
-        .as_ref()
-        .and_then(|cfg| cfg.photo_heic_high_quality_enabled)
-        .or_else(|| {
-            env_cfg
-                .as_ref()
-                .and_then(|cfg| cfg.photo_heic_high_quality_enabled)
-        })
-        .unwrap_or(DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED)
-}
-
-/// Whether photo derivatives (previews) are generated at all: the stored
-/// setting, default on. The preview worker and the invalidation path share
-/// this so they cannot disagree about it.
-pub fn photo_derivative_generation_enabled(config_store: &ConfigStore) -> bool {
-    config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_derivative_generation_enabled)
-        .unwrap_or(true)
 }
 
 /// Before a derivative is written into `parent`: its directory in the pool.
@@ -164,34 +134,12 @@ pub struct PhotoPreviewSettings {
     video_crf: u8,
 }
 
-pub fn load_photo_preview_settings(config_store: &ConfigStore) -> PhotoPreviewSettings {
-    let env_cfg = Config::load_from_env().ok();
-    let stored_cfg = config_store.load().ok().flatten();
-    let max_edge = stored_cfg
-        .as_ref()
-        .and_then(|cfg| cfg.photo_preview_max_edge)
-        .or_else(|| env_cfg.as_ref().and_then(|cfg| cfg.photo_preview_max_edge))
-        .unwrap_or(DEFAULT_PHOTO_PREVIEW_MAX_EDGE);
-    let webp_quality = stored_cfg
-        .as_ref()
-        .and_then(|cfg| cfg.photo_preview_webp_quality)
-        .or_else(|| {
-            env_cfg
-                .as_ref()
-                .and_then(|cfg| cfg.photo_preview_webp_quality)
-        })
-        .unwrap_or(DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY);
-    let video_crf = stored_cfg
-        .as_ref()
-        .and_then(|cfg| cfg.photo_preview_video_crf)
-        .or_else(|| env_cfg.as_ref().and_then(|cfg| cfg.photo_preview_video_crf))
-        .map(crate::common::config::clamp_photo_preview_video_crf)
-        .unwrap_or(DEFAULT_PHOTO_PREVIEW_VIDEO_CRF);
-
+pub fn load_photo_preview_settings(settings_store: &SettingsStore) -> PhotoPreviewSettings {
+    let settings = settings_store.current();
     PhotoPreviewSettings {
-        max_edge,
-        webp_quality,
-        video_crf,
+        max_edge: settings.photo_preview_max_edge,
+        webp_quality: settings.photo_preview_webp_quality,
+        video_crf: settings.photo_preview_video_crf,
     }
 }
 
@@ -309,7 +257,6 @@ fn video_preview_ffmpeg(encoder: VideoPreviewEncoder) -> crate::common::converte
 /// number: the one knob then means the same on either encoder, where it used
 /// to be the smallest VP9 preview and a mid-quality AV1 one at once.
 pub fn video_preview_encoder_quality(encoder: VideoPreviewEncoder, crf: u8) -> u8 {
-    let crf = crate::common::config::clamp_photo_preview_video_crf(crf);
     match encoder {
         VideoPreviewEncoder::Av1Nvenc => crf * 4,
         VideoPreviewEncoder::LibvpxVp9 => crf,
@@ -683,7 +630,7 @@ pub async fn ensure_cached_photo_preview(
     runs: &DerivativeRuns,
     storage: &crate::storage::Storage,
     files: &crate::fsops::FileOps,
-    config_store: &ConfigStore,
+    settings_store: &SettingsStore,
     asset: &PhotoAsset,
     class: MediaJobClass,
 ) -> Result<Option<std::path::PathBuf>, String> {
@@ -698,7 +645,7 @@ pub async fn ensure_cached_photo_preview(
     let original_modified = std::fs::metadata(&read_path)
         .and_then(|meta| meta.modified())
         .ok();
-    let preview_settings = load_photo_preview_settings(config_store);
+    let preview_settings = load_photo_preview_settings(settings_store);
     let is_heic = is_heic_asset(asset);
 
     let fresh_cached = |paths: &[std::path::PathBuf]| {

@@ -462,7 +462,7 @@ pub(super) async fn execute_ffmpeg_operation(
 ) -> Result<Value, String> {
     // A card made before the admin stopped conversion does not run after
     // (the same rule as SR-4 for yt-dlp and image_upscale).
-    if !media_conversion_enabled(state) {
+    if !state.settings.current().media_conversion_enabled {
         return Err(MEDIA_CONVERSION_DISABLED.to_string());
     }
     let args = operation.get("arguments").unwrap_or(&Value::Null);
@@ -563,7 +563,7 @@ pub(super) async fn execute_image_upscale_operation(
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
-    if !image_upscale_enabled(state) {
+    if !state.settings.current().image_upscale_enabled {
         return Err("Image upscaling is disabled".to_string());
     }
     let args = operation.get("arguments").unwrap_or(&Value::Null);
@@ -1208,7 +1208,7 @@ pub(super) async fn execute_pending_operation(
         "image_upscale" => execute_image_upscale_operation(state, uid, operation).await,
         // A card made before the admin took the tools out does not run
         // after (security-review-2026-10-06.md SR-4).
-        kind if kind.starts_with("yt_dlp_") && !chat_ytdlp_enabled(state) => {
+        kind if kind.starts_with("yt_dlp_") && !state.settings.current().ai_chat_ytdlp_enabled => {
             Err(YTDLP_DISABLED.to_string())
         }
         "yt_dlp_info" => execute_yt_dlp_info_operation(operation).await,
@@ -1414,9 +1414,9 @@ mod conversion_card_tests {
             .pending_operation
             .unwrap();
 
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.media_conversion_enabled = Some(false);
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         let error = dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::Language::Ja).await.unwrap_err();
         assert_eq!(error, MEDIA_CONVERSION_DISABLED);
         let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();

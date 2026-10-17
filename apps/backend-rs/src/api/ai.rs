@@ -1,7 +1,6 @@
 use crate::api::error::AppError;
 use super::media_meta::load_transcription_payload;
 use crate::api::ApiState;
-use crate::common::config::Config;
 use crate::common::env::env_optional_string;
 use crate::common::image_upscale::{
     default_image_upscale_model_id, image_upscale_model_spec, is_image_upscale_supported_extension,
@@ -31,21 +30,6 @@ use std::time::Duration;
 use tokio_util::io::ReaderStream;
 use tracing::warn;
 use uuid::Uuid;
-
-fn image_upscale_enabled(state: &ApiState) -> bool {
-    state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.image_upscale_enabled)
-        .or_else(|| {
-            Config::load_from_env()
-                .ok()
-                .and_then(|cfg| cfg.image_upscale_enabled)
-        })
-        .unwrap_or(true)
-}
 
 #[derive(Debug, Deserialize)]
 pub struct SummaryQuery {
@@ -156,7 +140,7 @@ fn image_upscale_event_stream(
 pub async fn proxy_image_upscale_capabilities(
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if !image_upscale_enabled(&state) {
+    if !state.settings.current().image_upscale_enabled {
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
@@ -168,7 +152,7 @@ pub async fn proxy_image_upscale_start(
     State(state): State<Arc<ApiState>>,
     Json(payload): Json<ImageUpscaleStartRequest>,
 ) -> impl IntoResponse {
-    if !image_upscale_enabled(&state) {
+    if !state.settings.current().image_upscale_enabled {
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
@@ -280,7 +264,7 @@ pub async fn proxy_image_upscale_job(
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if !image_upscale_enabled(&state) {
+    if !state.settings.current().image_upscale_enabled {
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
@@ -295,7 +279,7 @@ pub async fn proxy_image_upscale_job_events(
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if !image_upscale_enabled(&state) {
+    if !state.settings.current().image_upscale_enabled {
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
@@ -332,7 +316,7 @@ pub async fn proxy_image_upscale_cancel(
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if !image_upscale_enabled(&state) {
+    if !state.settings.current().image_upscale_enabled {
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
@@ -354,7 +338,7 @@ pub async fn proxy_image_upscale_download(
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if !image_upscale_enabled(&state) {
+    if !state.settings.current().image_upscale_enabled {
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 

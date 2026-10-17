@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
-const DEFAULT_COLLABORA_INTERNAL_URL: &str = "http://127.0.0.1:28080";
 
 #[derive(Serialize, Clone)]
 pub struct ServiceHealth {
@@ -126,7 +125,7 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
         return unavailable(
             &target,
             "disabled",
-            "FS_AI_INTERNAL_API_TOKEN / FS_INTERNAL_API_TOKEN is not configured".to_string(),
+            "FS_AI_INTERNAL_API_TOKEN is not configured".to_string(),
         );
     }
 
@@ -196,7 +195,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             service: "office".to_string(),
             kind: "infra",
             group: None,
-            url: env_url("FS_COLLABORA_INTERNAL_URL", DEFAULT_COLLABORA_INTERNAL_URL),
+            url: crate::common::deployment::collabora_internal_url(),
             probe: Probe::HttpOk("/hosting/discovery"),
             api_key: None,
             models: Vec::new(),
@@ -231,7 +230,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
 
     // One probe per (service, url): the table lists LLM endpoints once per
     // model, and probing the same server three times tells nothing new.
-    let app = state.config_store.app_config();
+    let app = state.settings.current();
     let endpoints = crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints));
     let mut merged: Vec<crate::common::config::AiEndpoint> = Vec::new();
     let mut models_by_index: Vec<Vec<String>> = Vec::new();

@@ -65,11 +65,15 @@ export const startGoogleDriveOAuth = async (
 export const getSetupDefaults = async (lang: string): Promise<UnifiedConfig> => {
   const base = defaultUnifiedConfig(lang);
   try {
+    // The secrets are not sent before anyone signs in; `configured_secrets`
+    // names the ones the server has.
     const { data } = await apiClient.get(api.setup('defaults'));
-    const parsedBackends = parseBackendsMaybeString(data?.backends);
+    const { configured_secrets: configuredSecrets, ...settings } = data ?? {};
+    const parsedBackends = parseBackendsMaybeString(settings.backends);
     return normalizeConfig(
       {
-        ...data,
+        ...settings,
+        oidc_client_secret_configured: Array.isArray(configuredSecrets) && configuredSecrets.includes('oidc_client_secret'),
         backends: parsedBackends || base.backends,
       },
       lang
@@ -101,14 +105,20 @@ export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiD
   }
 };
 
+/** The settings of the form, and nothing else: the server refuses a key that is not a setting. */
+const settingsOf = (config: UnifiedConfig): Omit<UnifiedConfig, 'oidc_client_secret_configured'> => {
+  const settings: Partial<UnifiedConfig> = { ...config };
+  delete settings.oidc_client_secret_configured;
+  return settings as Omit<UnifiedConfig, 'oidc_client_secret_configured'>;
+};
+
 export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
   await apiPost(
     api.setup(),
     {
-      ...config,
+      ...settingsOf(config),
       // The form keeps what is typed, spaces included (PA-291); trim here, once.
       external_services: externalServicesForSave(config.external_services),
-      backends: JSON.stringify(config.backends),
     },
     setupTokenConfig()
   );
@@ -121,7 +131,7 @@ export const getRuntimeConfig = async (lang: string): Promise<UnifiedConfig> => 
 
 export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> => {
   await apiClient.patch(api.fs('config'), {
-    ...config,
+    ...settingsOf(config),
     // The form keeps what is typed, spaces included (PA-291); trim here, once.
     external_services: externalServicesForSave(config.external_services),
     backends: config.backends,

@@ -630,7 +630,7 @@ pub(super) async fn build_image_modality(
         // reuse exists to skip the work the feature would otherwise do, so
         // it does not resurrect captions while the feature is off.
         let reused_caption = if precomputed_image.is_none()
-            && remote_flags.image_ai_processing_enabled
+            && remote_flags.settings.image_ai_processing_enabled
         {
             reusable_image_caption(backend, file_uuid).await
         } else {
@@ -646,7 +646,7 @@ pub(super) async fn build_image_modality(
                 model: Some(stored.caption_model.clone()),
                 warnings: Vec::new(),
             }
-        } else if remote_flags.image_ai_processing_enabled {
+        } else if remote_flags.settings.image_ai_processing_enabled {
             select_caption_model(embedding_client, remote_flags).await
         } else {
             CaptionModelSelection {
@@ -655,7 +655,7 @@ pub(super) async fn build_image_modality(
             }
         };
         let caption_enabled = caption_selection.model.is_some();
-        let ocr_enabled = remote_flags.yomitoku_ocr_enabled;
+        let ocr_enabled = remote_flags.settings.yomitoku_ocr_enabled;
         if !caption_enabled && !ocr_enabled {
             log_index_event(
                 backend,
@@ -1078,7 +1078,7 @@ pub(super) async fn build_media_modality(
             let mut transcription_was_reused = false;
             let precomputed_transcription = match precomputed.transcription.take() {
                 Some(pre) => Some(pre),
-                None if remote_flags.whisper_transcription_enabled => {
+                None if remote_flags.settings.whisper_transcription_enabled => {
                     let stored = reusable_transcription(backend, file_uuid).await;
                     if let Some(stored) = stored.as_ref() {
                         transcription_was_reused = true;
@@ -1126,7 +1126,7 @@ pub(super) async fn build_media_modality(
                     .await;
                 }
             }
-            let needs_download = (remote_flags.whisper_transcription_enabled
+            let needs_download = (remote_flags.settings.whisper_transcription_enabled
                 && precomputed_transcription.is_none())
                 || (inline_frame_captions_allowed(&media_kind, remote_flags, precomputed)
                     && reused_frame_units.is_none());
@@ -1215,7 +1215,7 @@ pub(super) async fn build_media_modality(
                 Some(pre)
             } else if let Some(found) = subtitle_transcription {
                 Some(found)
-            } else if !remote_flags.whisper_transcription_enabled {
+            } else if !remote_flags.settings.whisper_transcription_enabled {
                 None
             } else if precomputed.from_children {
                 // The whisper child ran and gave up (its error is already a
@@ -1348,7 +1348,7 @@ pub(super) async fn build_media_modality(
                 media_units.append(&mut frame_units);
             } else if precomputed.from_children
                 && media_kind == "video"
-                && remote_flags.image_ai_processing_enabled
+                && remote_flags.settings.image_ai_processing_enabled
             {
                 // The caption child ran and gave up, or never reported (its
                 // error is already a `partial` failure). Captioning the frames
@@ -1367,7 +1367,7 @@ pub(super) async fn build_media_modality(
                     Some("no frame captions: the caption child did not produce them"),
                 )
                 .await;
-            } else if media_kind == "video" && remote_flags.image_ai_processing_enabled {
+            } else if media_kind == "video" && remote_flags.settings.image_ai_processing_enabled {
                 let caption_selection = select_caption_model(embedding_client, remote_flags).await;
                 if !caption_selection.warnings.is_empty() {
                     tracing::warn!(
@@ -1400,7 +1400,7 @@ pub(super) async fn build_media_modality(
                         0,
                         Some(&format!(
                             "interval_seconds={}",
-                            remote_flags.ai_index_video_frame_interval_seconds
+                            remote_flags.settings.ai_index_video_frame_interval_seconds
                         )),
                     )
                     .await;
@@ -1462,7 +1462,7 @@ pub(super) fn inline_frame_captions_allowed(
     precomputed: &PrecomputedMedia,
 ) -> bool {
     media_kind == "video"
-        && remote_flags.image_ai_processing_enabled
+        && remote_flags.settings.image_ai_processing_enabled
         && precomputed.video.is_none()
         && !precomputed.from_children
 }
@@ -1495,10 +1495,8 @@ mod tests {
             ..PrecomputedMedia::default()
         };
         assert!(!inline_frame_captions_allowed("video", &flags, &behind_children));
-        let off = RemoteFlags {
-            image_ai_processing_enabled: false,
-            ..RemoteFlags::default()
-        };
+        let mut off = RemoteFlags::default();
+        off.settings.image_ai_processing_enabled = false;
         assert!(!inline_frame_captions_allowed("video", &off, &alone));
     }
 

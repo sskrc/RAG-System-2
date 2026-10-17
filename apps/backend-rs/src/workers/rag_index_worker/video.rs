@@ -87,9 +87,7 @@ pub(super) fn video_frame_timestamps(duration_seconds: Option<f64>, interval_sec
     // three-hour recording meant 180 captions at several seconds each. Content
     // search no longer rests on these captions, so a video only needs enough
     // of them to be described in words; the rest was cost without a reader.
-    let max = crate::common::env::env_optional_usize("AI_INDEX_VIDEO_MAX_CAPTION_FRAMES")
-        .unwrap_or(crate::common::video_frames::DEFAULT_MAX_CAPTION_FRAMES)
-        .max(1);
+    let max = crate::common::video_frames::max_caption_frames();
     if timestamps.len() > max {
         let step = timestamps.len() as f64 / max as f64;
         timestamps = (0..max)
@@ -194,7 +192,7 @@ pub(super) async fn build_video_frame_caption_units(
         Some(scenes) => scenes,
         None => video_frame_timestamps(
             duration_seconds,
-            remote_flags.ai_index_video_frame_interval_seconds,
+            remote_flags.settings.ai_index_video_frame_interval_seconds,
         ),
     };
     let mut units = Vec::with_capacity(timestamps.len());
@@ -227,7 +225,7 @@ pub(super) async fn build_video_frame_caption_units(
 
         let (caption_bytes, preprocessing_warning) = match prepare_indexable_image_bytes(
             &frame_bytes,
-            remote_flags.ai_index_max_image_pixels,
+            remote_flags.settings.ai_index_max_image_pixels,
         ) {
             Ok(bytes) => (bytes, None),
             Err(error) => (
@@ -246,7 +244,7 @@ pub(super) async fn build_video_frame_caption_units(
             model,
             &caption_bytes,
             &context,
-            remote_flags.default_language,
+            remote_flags.settings.default_language,
         )
         .await
         {
@@ -301,7 +299,7 @@ pub(super) async fn build_video_frame_caption_units(
         metadata.insert("frame_seconds".to_string(), Value::from(timestamp_seconds));
         metadata.insert(
             "video_frame_interval_seconds".to_string(),
-            Value::from(remote_flags.ai_index_video_frame_interval_seconds),
+            Value::from(remote_flags.settings.ai_index_video_frame_interval_seconds),
         );
         if let Some(duration_seconds) = duration_seconds {
             metadata.insert(
@@ -310,7 +308,7 @@ pub(super) async fn build_video_frame_caption_units(
             );
         }
 
-        let heading = match remote_flags.default_language {
+        let heading = match remote_flags.settings.default_language {
             crate::common::language::Language::Ja => format!("## 動画フレームキャプション ({formatted_timestamp})"),
             crate::common::language::Language::En => format!("## Video Frame Caption ({formatted_timestamp})"),
         };

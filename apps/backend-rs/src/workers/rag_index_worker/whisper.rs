@@ -923,7 +923,7 @@ pub(super) async fn process_whisper_batch(
 ) {
     for (index, task) in tasks.iter().enumerate() {
         // whisper サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
-        if remote_flags.whisper_transcription_enabled
+        if remote_flags.settings.whisper_transcription_enabled
             && !service_reachable(
                 ollama_client,
                 "whisper",
@@ -969,7 +969,7 @@ pub(super) async fn process_whisper_batch(
         // A video that already carries its words needs no model: its
         // subtitle track is read where the blob is stored, with no download
         // — even with whisper off, since a remux is not ASR (PA-92).
-        let whisper_off = !remote_flags.whisper_transcription_enabled;
+        let whisper_off = !remote_flags.settings.whisper_transcription_enabled;
         if is_video {
             if let Some(found) = stored_subtitles(backend, &file_uuid).await {
                 log_index_event(

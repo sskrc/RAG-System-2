@@ -243,7 +243,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | Z10 | 画像は添付の欄だけで送る (1 枚目を 2 回説明させない) | 64 |✅ |
 | Z11 | ai-worker の状態の取得で、自分のモデル群しか読み込まない | 104 |✅ |
 | Z12 | 埋め込みのモデルの決め方を `EmbeddingSettings` の 1 つにする (インデックス・検索・ベンチマーク) | 55 | ✅ |
-| Z12b | `/ai/status` の埋め込みのモデルも `EmbeddingSettings` から出し、DB の `ai_embedding_model` と env `AI_EMBEDDING_MODEL` を消す (ai-liveness-polling の後) | 55 | |
+| Z12b | `/ai/status` の埋め込みのモデルも `EmbeddingSettings` から出し、DB の `ai_embedding_model` と env `AI_EMBEDDING_MODEL` を消す (ai-liveness-polling の後) | 55 |✅ |
 | Z13 | チャットの催促・画像の説明の指示・loop_guard の催促を返答の言語に従わせる | 35 |✅ |
 | Z14 | 親のループでも提供したツールの名前を確かめ、外した media_search・photo_people の残りを消す | 61 |✅ |
 | Z15 | 共有のギャラリーの地図 (公開の `photos/places`)。共有の訪問者の削除・改名・フォルダの作成を、訪問者として監査に残す (gid の固定 1000 も直す) | 24 |✅ |
@@ -360,13 +360,15 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
-| C1 | `settings!` の表と `Settings`・`SettingsLayer`。DB の読み書きを汎用に | 36 | |
-| C2 | `SettingsStore` で読み方を 1 つに。読み手の置き換え、`photo_index_gate` | 37 | |
-| C3 | PATCH とセットアップの検査をサーバーの `validate()` に (ai-liveness の「保存で 1 巡」の後) | 36 | |
+| C1 | `settings!` の表と `Settings`・`SettingsLayer`。DB の読み書きを汎用に | 36 |✅ |
+| C2 | `SettingsStore` で読み方を 1 つに。読み手の置き換え、`photo_index_gate` | 37 |✅ |
+| C3 | PATCH とセットアップの検査をサーバーの `validate()` に (ai-liveness の「保存で 1 巡」の後) | 36 |✅ |
 | C4 | TS の型を生成し、フロントの検査を消す | 36 | |
 | C5 | `ai_endpoints` と `external_services` を型に | 36 | |
 | C6 | 入れるスイッチから既定のエンドポイントの表を作る。code sandbox の像と使うを分ける | 40 | |
 | C7 | AI ノードの設定をバックエンドが持つ。worker-config と ai-worker の設定の取り口を消す | 105・109 | |
+
+**C1・C2・C3** ✅ (2026-10-17、prs `architecture-review-settings-2026-10-17.md`)。3 つは同じ書き換えなので 1 つのコミットにした。ai-liveness-polling は 10-17 の時点で動いているセッションが無く、段 2 (保存で 1 巡) は入っていない。C3 はそれを待たずに入れ、入れるときは PATCH の後の処理 (`api/config.rs` の `apply_changes`) に足す。同じ理由で Z12b と AR-38 の残り (liveness の方針のファイルにあった文言) も入れた。写真のインデックスを積んでよいかの判定は `photo_reconcile::wanted_work` の 1 つ (名前は変えなかった)。AR-39 の残りの env も読むファイルを 1 つにし (`common::deployment` ほか)、Qdrant だけが L11 を待つ。
 
 ### 段 J: ジョブとワーカー
 

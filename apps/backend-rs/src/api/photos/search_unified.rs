@@ -149,8 +149,7 @@ pub async fn caption_frames(
         .photo_store
         .clip_publish_frames(asset.id)
         .unwrap_or_default();
-    let max = crate::common::env::env_optional_usize("AI_INDEX_VIDEO_MAX_CAPTION_FRAMES")
-        .unwrap_or(crate::common::video_frames::DEFAULT_MAX_CAPTION_FRAMES);
+    let max = crate::common::video_frames::max_caption_frames();
     let frames = crate::common::video_frames::caption_timestamps(
         &frames,
         crate::common::video_frames::SCENE_COSINE,

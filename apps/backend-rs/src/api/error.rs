@@ -47,6 +47,9 @@ pub enum ErrorCode {
     InvalidCredentials,
     TooManyAttempts,
     SyncFailed,
+    /// Settings the server does not take; `fields` names each value and
+    /// what is wrong with it (`common::settings::SettingError`).
+    InvalidSettings,
 }
 
 impl ErrorCode {
@@ -78,6 +81,7 @@ impl ErrorCode {
             Self::InvalidCredentials => "invalid_credentials",
             Self::TooManyAttempts => "too_many_attempts",
             Self::SyncFailed => "sync_failed",
+            Self::InvalidSettings => "invalid_settings",
         }
     }
 
@@ -111,6 +115,8 @@ pub struct AppError {
     code: ErrorCode,
     message: String,
     retry_after: Option<u64>,
+    /// What else the body says (`fields` of [`ErrorCode::InvalidSettings`]).
+    fields: Option<serde_json::Value>,
 }
 
 impl AppError {
@@ -122,7 +128,7 @@ impl AppError {
     /// `status` with a code more specific than its own.
     pub fn coded(status: StatusCode, code: ErrorCode, message: impl Into<String>) -> Self {
         debug_assert!(status.is_client_error() || status.is_server_error(), "{status} is no error");
-        Self { status, code, message: message.into(), retry_after: None }
+        Self { status, code, message: message.into(), retry_after: None, fields: None }
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {
@@ -143,6 +149,13 @@ impl AppError {
 
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+
+    /// A 400 naming each setting that is wrong and what is wrong with it.
+    pub fn invalid_settings(errors: &[crate::common::settings::SettingError]) -> Self {
+        let mut error = Self::coded(StatusCode::BAD_REQUEST, ErrorCode::InvalidSettings, "");
+        error.fields = serde_json::to_value(errors).ok();
+        error
     }
 
     /// Ask the client to come back after `seconds` (`Retry-After`).
@@ -277,7 +290,10 @@ impl std::fmt::Display for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let body = serde_json::json!({ "error": self.code.as_str(), "message": self.message });
+        let mut body = serde_json::json!({ "error": self.code.as_str(), "message": self.message });
+        if let Some(fields) = self.fields {
+            body["fields"] = fields;
+        }
         let mut response = (self.status, axum::Json(body)).into_response();
         if let Some(seconds) = self.retry_after {
             response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));

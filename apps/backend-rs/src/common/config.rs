@@ -1,24 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_PHOTO_PREVIEW_MAX_EDGE: u32 = 1280;
-pub const DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY: u8 = 80;
-/// The video preview's CRF, on libvpx-vp9's 0..=63 scale: larger is smaller
-/// and blurrier, 63 the smallest. It used to be offered as 0..=100 and
-/// defaulted to 80, which VP9 quietly clamped to 63, so 63 keeps every
-/// existing preview as it is.
-pub const DEFAULT_PHOTO_PREVIEW_VIDEO_CRF: u8 = 63;
-pub const PHOTO_PREVIEW_VIDEO_CRF_MAX: u8 = 63;
-
-/// Every reader of the setting goes through this, so a stored 80 from
-/// before the scale was fixed reads as the 63 it always meant.
-pub fn clamp_photo_preview_video_crf(value: u8) -> u8 {
-    value.min(PHOTO_PREVIEW_VIDEO_CRF_MAX)
-}
-pub const DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED: bool = true;
-pub const DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS: u64 = 60;
-pub const DEFAULT_AI_INDEX_BATCH_SIZE: u64 = 128;
-pub const DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS: u64 = 30;
-pub const DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS: u64 = 1_572_864;
 /// Default resource group for AI endpoints. Groups are admin-defined labels
 /// (gpu1, remote1, ...); endpoints sharing a group never run concurrently.
 pub const DEFAULT_AI_ENDPOINT_GROUP: &str = "gpu1";
@@ -550,61 +531,7 @@ pub fn endpoints_for_service(endpoints: &[AiEndpoint], service: &str) -> Vec<AiE
         .collect()
 }
 
-#[derive(Default, Serialize, Deserialize, Debug, Clone)]
-pub struct Config {
-    pub mount_point: String,
-    pub auth_enabled: Option<bool>,
-    pub allow_sharing: Option<bool>,
-    pub allow_publishing: Option<bool>,
-    pub photo_explorer_enabled: Option<bool>,
-    pub photo_face_detection_enabled: Option<bool>,
-    pub photo_derivative_generation_enabled: Option<bool>,
-    pub photo_heic_high_quality_enabled: Option<bool>,
-    pub photo_similarity_detection_enabled: Option<bool>,
-    pub photo_semantic_search_enabled: Option<bool>,
-    pub photo_video_analysis_enabled: Option<bool>,
-    pub media_conversion_enabled: Option<bool>,
-    pub image_upscale_enabled: Option<bool>,
-    /// Whether users may switch the chat composer to "full access"
-    /// (chat-agent-upgrade-2026-09-20.md). `None` = allowed.
-    pub ai_chat_full_access_enabled: Option<bool>,
-    /// Whether the chat may run model-written Python in a container
-    /// (chat-code-execution-2026-09-24.md). `None` = off.
-    pub code_sandbox_enabled: Option<bool>,
-    /// Whether the chat offers the yt-dlp tools at all
-    /// (security-review-2026-10-06.md SR-4). `None` = offered.
-    pub ai_chat_ytdlp_enabled: Option<bool>,
-    pub ai_processing_enabled: Option<bool>,
-    pub image_ai_processing_enabled: Option<bool>,
-    pub yomitoku_ocr_enabled: Option<bool>,
-    pub whisper_transcription_enabled: Option<bool>,
-    /// FUSE audit level: `off` / `write` (default) / `all`. See `AuditLevel`.
-    pub audit_level: Option<String>,
-    pub ai_embedding_model: Option<String>,
-    pub ai_ocr_device: Option<String>,
-    pub ai_index_require_idle: Option<bool>,
-    pub ai_index_idle_grace_seconds: Option<u64>,
-    pub ai_index_max_image_pixels: Option<u64>,
-    pub ai_index_video_frame_interval_seconds: Option<u64>,
-    pub ai_index_batch_size: Option<u64>,
-    pub ai_endpoints: Option<String>,
-    /// JSON blob describing which third-party hosts the web UI may contact.
-    /// See `default_external_services_json`.
-    pub external_services: Option<String>,
-    pub photo_preview_max_edge: Option<u32>,
-    pub photo_preview_webp_quality: Option<u8>,
-    pub photo_preview_video_crf: Option<u8>,
-    pub default_language: Option<String>,
-    pub instance_name: Option<String>,
-    pub api_port: Option<u16>,
-    pub oidc_issuer_url: Option<String>,
-    pub oidc_client_id: Option<String>,
-    pub oidc_client_secret: Option<String>,
-    pub oidc_redirect_url: Option<String>,
-    pub backends: Option<Vec<BackendConfig>>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct BackendConfig {
     pub name: String,
     pub backend_type: String,                    // "object", "fs", "gdrive"
@@ -632,6 +559,26 @@ pub struct BackendConfig {
 }
 
 impl BackendConfig {
+    /// The native store at `/`, with one pool at `path`.
+    pub fn native(path: &str) -> Self {
+        Self {
+            name: String::new(),
+            backend_type: "object".to_string(),
+            path: None,
+            storage_pools: Some(vec![StoragePool { path: path.to_string(), group: "default".to_string() }]),
+            google_client_id: None,
+            google_client_secret: None,
+            google_refresh_token: None,
+            google_root_folder_id: None,
+            google_shared_drive_id: None,
+            google_cache_dir: None,
+            google_cache_max_gb: None,
+            owner_uid: None,
+            owner_gid: None,
+            acl: None,
+        }
+    }
+
     /// How many of `backends` are mounted at `/` (a name that is empty or
     /// only slashes): more than one is a configuration not to start with.
     pub fn root_mounts(backends: &[BackendConfig]) -> usize {
@@ -639,291 +586,10 @@ impl BackendConfig {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct StoragePool {
     pub path: String,
     pub group: String,
-}
-
-/// The names `FS_ENV_DEFAULTED` lists, less the one switch that is never a
-/// default: the setup's `FS_AUTH_ENABLED` is always the operator's. A value
-/// saved from the settings screen must not stand in for it, or a screen that
-/// turned authentication off would stay off through every setup, with none of
-/// the setup's checks of the address it is served on (security-review-2026-10-10.md
-/// SD-49). An older setup lists it; this drops it.
-fn defaulted_names(listed: Option<&str>) -> std::collections::HashSet<String> {
-    listed
-        .unwrap_or_default()
-        .split_whitespace()
-        .filter(|name| *name != "FS_AUTH_ENABLED")
-        .map(str::to_string)
-        .collect()
-}
-
-impl Config {
-    /// The environment in two parts: what the operator set, and what
-    /// async-setup.sh filled in with its own defaults (listed by name in
-    /// `FS_ENV_DEFAULTED`). backend.env carries every setting with its
-    /// default written out, so overlaying all of it onto the settings DB put
-    /// the defaults back over whatever the admin had saved in the UI on every
-    /// restart (PA-16). The defaults still fill what the DB does not have.
-    pub fn load_from_env_split() -> Result<(Self, Self), Box<dyn std::error::Error>> {
-        let defaulted = defaulted_names(crate::common::env::env_optional_string("FS_ENV_DEFAULTED").as_deref());
-        let explicit = with_env_view(EnvView::Explicit(defaulted.clone()), Self::load_from_env)?;
-        let defaults = with_env_view(EnvView::Defaults(defaulted), Self::load_from_env)?;
-        Ok((explicit, defaults))
-    }
-
-    /// Every setting the environment gives, defaults and all. Read through
-    /// [`config_env`], so [`Self::load_from_env_split`] can hide either half.
-    pub fn load_from_env() -> Result<Self, Box<dyn std::error::Error>> {
-        let mount_point = config_env("FS_MOUNT_POINT").unwrap_or_else(|_| "".to_string());
-        let rag_data_dir = config_env("RAG_DATA_DIR")
-            .ok()
-            .map(|v| v.trim().trim_end_matches('/').to_string())
-            .filter(|v| !v.is_empty());
-
-        // The one switch where a typo opens everything: unset means no-auth
-        // mode, where every request is the admin. `1` / `yes` / `True` read
-        // as unset and silently turned authentication off (PA-15).
-        let auth_enabled = match config_env("FS_AUTH_ENABLED") {
-            Ok(value) if !value.trim().is_empty() => Some(crate::common::env::parse_bool(&value).ok_or_else(|| {
-                format!("FS_AUTH_ENABLED={value:?} is not a boolean (use true or false)")
-            })?),
-            _ => None,
-        };
-        let allow_sharing = setting_bool("FS_ALLOW_SHARING");
-        let allow_publishing = setting_bool("FS_ALLOW_PUBLISHING");
-        let photo_explorer_enabled = setting_bool("FS_PHOTO_EXPLORER_ENABLED");
-        let photo_face_detection_enabled = setting_bool("PHOTO_FACE_DETECTION_ENABLED");
-        let photo_derivative_generation_enabled =
-            setting_bool("PHOTO_DERIVATIVE_GENERATION_ENABLED");
-        let photo_heic_high_quality_enabled = setting_bool("PHOTO_HEIC_HIGH_QUALITY_ENABLED");
-        let photo_similarity_detection_enabled =
-            setting_bool("PHOTO_SIMILARITY_DETECTION_ENABLED");
-        let photo_semantic_search_enabled = setting_bool("PHOTO_SEMANTIC_SEARCH_ENABLED");
-        let photo_video_analysis_enabled = setting_bool("PHOTO_VIDEO_ANALYSIS_ENABLED");
-        let media_conversion_enabled = setting_bool("FS_MEDIA_CONVERSION_ENABLED");
-        let image_upscale_enabled = setting_bool("FS_IMAGE_UPSCALE_ENABLED");
-        let ai_chat_full_access_enabled = setting_bool("FS_AI_CHAT_FULL_ACCESS_ENABLED");
-        let code_sandbox_enabled = setting_bool("FS_CODE_SANDBOX_ENABLED");
-        let ai_chat_ytdlp_enabled = setting_bool("FS_AI_CHAT_YTDLP_ENABLED");
-        let ai_processing_enabled = setting_bool("FS_AI_PROCESSING_ENABLED");
-        let image_ai_processing_enabled = setting_bool("FS_IMAGE_AI_PROCESSING_ENABLED");
-        let yomitoku_ocr_enabled = setting_bool("FS_YOMITOKU_OCR_ENABLED");
-        let whisper_transcription_enabled = setting_bool("FS_WHISPER_TRANSCRIPTION_ENABLED");
-        let audit_level = config_env("FS_AUDIT_LEVEL")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let ai_embedding_model = config_env("AI_EMBEDDING_MODEL").ok();
-        let ai_ocr_device = config_env("AI_OCR_DEVICE").ok();
-        let ai_index_require_idle = setting_bool("AI_INDEX_REQUIRE_IDLE");
-        let ai_index_idle_grace_seconds = config_env("AI_INDEX_IDLE_GRACE_SECONDS")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let ai_index_max_image_pixels = config_env("AI_INDEX_MAX_IMAGE_PIXELS")
-            .ok()
-            .and_then(|s| s.parse().ok());
-        let ai_index_video_frame_interval_seconds =
-            config_env("AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS")
-                .ok()
-                .and_then(|s| s.parse::<u64>().ok())
-                .filter(|value| *value > 0);
-        let ai_index_batch_size = config_env("AI_INDEX_BATCH_SIZE")
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .filter(|value| *value > 0);
-        let external_services = config_env("FS_EXTERNAL_SERVICES").ok();
-        let ai_endpoints = config_env("AI_ENDPOINTS")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let photo_preview_max_edge = config_env("PHOTO_PREVIEW_MAX_EDGE")
-            .ok()
-            .and_then(|s| s.trim().parse::<u32>().ok());
-        let photo_preview_webp_quality = config_env("PHOTO_PREVIEW_WEBP_QUALITY")
-            .ok()
-            .and_then(|s| s.trim().parse::<u8>().ok())
-            .map(|value| value.clamp(1, 100));
-        let photo_preview_video_crf = config_env("PHOTO_PREVIEW_VIDEO_CRF")
-            .ok()
-            .and_then(|s| s.trim().parse::<u8>().ok())
-            .map(clamp_photo_preview_video_crf);
-        let default_language = config_env("FS_DEFAULT_LANGUAGE").ok();
-        let instance_name = config_env("FS_INSTANCE_NAME").ok();
-        let api_port = config_env("FS_API_PORT")
-            .ok()
-            .and_then(|s| s.parse().ok());
-
-        let oidc_issuer_url = config_env("FS_OIDC_ISSUER_URL").ok();
-        let oidc_client_id = config_env("FS_OIDC_CLIENT_ID").ok();
-        let oidc_client_secret = config_env("FS_OIDC_CLIENT_SECRET").ok();
-        let oidc_redirect_url = config_env("FS_OIDC_REDIRECT_URL").ok();
-
-        let backends = config_env("FS_BACKENDS")
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .or_else(|| {
-                rag_data_dir.as_ref().map(|data_dir| {
-                    vec![BackendConfig {
-                        name: "".to_string(),
-                        backend_type: "object".to_string(),
-                        path: None,
-                        storage_pools: Some(vec![StoragePool {
-                            path: format!("{}/files", data_dir),
-                            group: "default".to_string(),
-                        }]),
-                        google_client_id: None,
-                        google_client_secret: None,
-                        google_refresh_token: None,
-                        google_root_folder_id: None,
-                        google_shared_drive_id: None,
-                        google_cache_dir: None,
-                        google_cache_max_gb: None,
-                        owner_uid: None,
-                        owner_gid: None,
-                        acl: None,
-                    }]
-                })
-            });
-
-        Ok(Self {
-            mount_point,
-            auth_enabled,
-            allow_sharing,
-            allow_publishing,
-            photo_explorer_enabled,
-            photo_face_detection_enabled,
-            photo_derivative_generation_enabled,
-            photo_heic_high_quality_enabled,
-            photo_similarity_detection_enabled,
-            photo_semantic_search_enabled,
-            photo_video_analysis_enabled,
-            media_conversion_enabled,
-            image_upscale_enabled,
-            ai_chat_full_access_enabled,
-            code_sandbox_enabled,
-            ai_chat_ytdlp_enabled,
-            ai_processing_enabled,
-            image_ai_processing_enabled,
-            yomitoku_ocr_enabled,
-            whisper_transcription_enabled,
-            audit_level,
-            ai_embedding_model,
-            ai_ocr_device,
-            ai_index_require_idle,
-            ai_index_idle_grace_seconds,
-            ai_index_max_image_pixels,
-            ai_index_video_frame_interval_seconds,
-            ai_index_batch_size,
-            ai_endpoints,
-            external_services,
-            photo_preview_max_edge,
-            photo_preview_webp_quality,
-            photo_preview_video_crf,
-            default_language,
-            instance_name,
-            api_port,
-            oidc_issuer_url,
-            oidc_client_id,
-            oidc_client_secret,
-            oidc_redirect_url,
-            backends,
-        })
-    }
-}
-
-
-/// Which part of the environment [`config_env`] shows: all of it, or one
-/// side of the split between what the operator set and setup's defaults.
-enum EnvView {
-    Explicit(std::collections::HashSet<String>),
-    Defaults(std::collections::HashSet<String>),
-    #[cfg(test)]
-    Values(std::collections::HashMap<String, String>),
-}
-
-thread_local! {
-    static ENV_VIEW: std::cell::RefCell<Option<EnvView>> = const { std::cell::RefCell::new(None) };
-}
-
-fn with_env_view<T>(view: EnvView, read: impl FnOnce() -> T) -> T {
-    ENV_VIEW.with(|current| *current.borrow_mut() = Some(view));
-    let value = read();
-    ENV_VIEW.with(|current| *current.borrow_mut() = None);
-    value
-}
-
-/// The environment's value of `name` (read once, [`crate::common::env`]),
-/// through the view [`with_env_view`] set, if any.
-fn config_env(name: &str) -> Result<String, std::env::VarError> {
-    use std::env::VarError::NotPresent;
-    ENV_VIEW.with(|view| match &*view.borrow() {
-        Some(EnvView::Explicit(defaulted)) if defaulted.contains(name) => Err(NotPresent),
-        Some(EnvView::Defaults(defaulted)) if !defaulted.contains(name) => Err(NotPresent),
-        #[cfg(test)]
-        Some(EnvView::Values(values)) => values.get(name).cloned().ok_or(NotPresent),
-        _ => crate::common::env::env_raw(name).ok_or(NotPresent),
-    })
-}
-
-/// A boolean setting from the environment, read strictly: `true` / `false`
-/// and the `1` / `0`, `yes` / `no`, `on` / `off` pairs, any case. Anything
-/// else is ignored as if unset, with a warning the first time — Rust's
-/// `bool::from_str` took only lowercase `true` / `false`, and turned every
-/// other spelling into "unset" without a word (PA-15). The settings are
-/// read on every request that resolves them; the warning came with each.
-fn setting_bool(name: &str) -> Option<bool> {
-    let value = config_env(name).ok()?;
-    if value.trim().is_empty() {
-        return None;
-    }
-    let parsed = crate::common::env::parse_bool(&value);
-    if parsed.is_none() {
-        crate::common::env::warn_unreadable(name, &value, "true or false");
-    }
-    parsed
-}
-
-impl Config {
-    /// `overlay` wins wherever it has a value; everything else comes from
-    /// `base`. Used at boot so an environment that is "complete" adds to the
-    /// settings DB instead of replacing it: settings only the admin UI knows
-    /// (model rows, api keys) used to vanish on every restart (W-25).
-    /// Settings `overlay` sets to something other than what `base` holds —
-    /// for a warning that the environment replaced a saved value (PA-16).
-    /// Names only: values can be secrets.
-    pub fn overridden_keys(base: &Config, overlay: &Config) -> Vec<String> {
-        let base = serde_json::to_value(base).unwrap_or(serde_json::Value::Null);
-        let top = serde_json::to_value(overlay).unwrap_or(serde_json::Value::Null);
-        let (Some(base), Some(top)) = (base.as_object(), top.as_object()) else {
-            return Vec::new();
-        };
-        top.iter()
-            .filter(|(key, value)| {
-                !value.is_null()
-                    && !(key.as_str() == "mount_point" && value.as_str().is_some_and(|s| s.trim().is_empty()))
-                    && base.get(key.as_str()).is_some_and(|saved| !saved.is_null() && saved != *value)
-            })
-            .map(|(key, _)| key.clone())
-            .collect()
-    }
-
-    pub fn overlay(base: Config, overlay: Config) -> Config {
-        let mut merged = serde_json::to_value(&base).unwrap_or(serde_json::Value::Null);
-        let top = serde_json::to_value(&overlay).unwrap_or(serde_json::Value::Null);
-        if let (Some(merged_map), Some(top_map)) = (merged.as_object_mut(), top.as_object()) {
-            for (key, value) in top_map {
-                let keep_base = value.is_null()
-                    || (key == "mount_point" && value.as_str().is_some_and(|s| s.trim().is_empty()));
-                if !keep_base {
-                    merged_map.insert(key.clone(), value.clone());
-                }
-            }
-        }
-        serde_json::from_value(merged).unwrap_or(overlay)
-    }
 }
 
 #[cfg(test)]
@@ -1067,33 +733,6 @@ mod ai_endpoint_tests {
         assert_eq!(rows.iter().filter(|row| row.is_llm()).count(), 1);
     }
 
-    #[test]
-    fn overlay_keeps_db_values_the_environment_does_not_mention() {
-        let stored = Config {
-            mount_point: "/mnt/db".to_string(),
-            ai_endpoints: Some("[{\"service\":\"openai\",\"url\":\"http://x/v1\",\"group\":\"cloud\"}]".to_string()),
-            api_port: Some(3000),
-            instance_name: Some("from-db".to_string()),
-            ..Config::default()
-        };
-        let env = Config {
-            mount_point: "/mnt/env".to_string(),
-            default_language: Some("en".to_string()),
-            instance_name: Some("from-env".to_string()),
-            ..Config::default()
-        };
-        let merged = Config::overlay(stored, env);
-        assert_eq!(merged.mount_point, "/mnt/env");
-        assert_eq!(merged.instance_name.as_deref(), Some("from-env"));
-        assert_eq!(merged.default_language.as_deref(), Some("en"));
-        assert!(merged.ai_endpoints.as_deref().unwrap().contains("http://x/v1"));
-        assert_eq!(merged.api_port, Some(3000));
-        // An empty env mount point does not wipe the stored one.
-        let blank_env = Config::default();
-        let kept = Config::overlay(Config { mount_point: "/mnt/db".to_string(), ..Config::default() }, blank_env);
-        assert_eq!(kept.mount_point, "/mnt/db");
-    }
-
     /// A hosted API cannot be asked for its window, so the row says it; a
     /// row without one (or with 0) leaves the chat's ring hidden.
     #[test]
@@ -1133,74 +772,6 @@ mod ai_endpoint_tests {
         assert_eq!(ollama.bearer_token(), None);
         crate::common::env::set_for_test("OPENAI_API_KEY", None);
         assert_eq!(without_key.bearer_token(), None);
-    }
-}
-
-#[cfg(test)]
-mod env_layering_tests {
-    use super::*;
-    use std::collections::HashMap;
-
-    fn from(values: &[(&str, &str)]) -> Result<Config, Box<dyn std::error::Error>> {
-        let values: HashMap<String, String> =
-            values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        with_env_view(EnvView::Values(values), Config::load_from_env)
-    }
-
-    /// PA-15: the usual spellings of a boolean are read as one; a typo in
-    /// FS_AUTH_ENABLED is an error, not no-auth mode; a typo elsewhere is
-    /// ignored rather than read as false.
-    #[test]
-    fn booleans_are_read_strictly() {
-        for (value, expected) in [("1", true), ("yes", true), ("True", true), (" on ", true), ("0", false), ("No", false), ("OFF", false)] {
-            assert_eq!(crate::common::env::parse_bool(value), Some(expected), "{value}");
-        }
-        assert_eq!(crate::common::env::parse_bool("enabled"), None);
-        assert_eq!(from(&[("FS_AUTH_ENABLED", "1")]).unwrap().auth_enabled, Some(true));
-        assert_eq!(from(&[("FS_AUTH_ENABLED", "")]).unwrap().auth_enabled, None);
-        assert!(from(&[("FS_AUTH_ENABLED", "ture")]).is_err());
-        let config = from(&[("FS_ALLOW_SHARING", "nope"), ("FS_ALLOW_PUBLISHING", "FALSE")]).unwrap();
-        assert_eq!((config.allow_sharing, config.allow_publishing), (None, Some(false)));
-    }
-
-    /// SD-49: whatever setup listed as a default, the authentication switch is
-    /// read as the operator's, so it wins over the value saved from the screen.
-    #[test]
-    fn the_authentication_switch_is_never_a_default() {
-        let listed = "FS_ALLOW_SHARING FS_AUTH_ENABLED  FS_ALLOW_PUBLISHING";
-        let defaulted = defaulted_names(Some(listed));
-        assert!(!defaulted.contains("FS_AUTH_ENABLED"));
-        assert!(defaulted.contains("FS_ALLOW_SHARING") && defaulted.contains("FS_ALLOW_PUBLISHING"));
-        assert!(defaulted_names(None).is_empty());
-        let stored = Config { auth_enabled: Some(false), ..Config::default() };
-        let explicit = from(&[("FS_AUTH_ENABLED", "true")]).unwrap();
-        let merged = Config::overlay(Config::overlay(Config::default(), stored.clone()), explicit.clone());
-        assert_eq!(merged.auth_enabled, Some(true));
-        assert_eq!(Config::overridden_keys(&stored, &explicit), ["auth_enabled"]);
-    }
-
-    /// PA-16: setup's defaults fill what the settings DB lacks, but no longer
-    /// replace what the admin saved; a value the operator set still wins,
-    /// and is reported.
-    #[test]
-    fn defaults_fill_and_explicit_values_win() {
-        let stored = Config {
-            external_services: Some(r#"{"enabled":false}"#.to_string()),
-            allow_sharing: Some(false),
-            ..Config::default()
-        };
-        let defaults = from(&[
-            ("FS_EXTERNAL_SERVICES", ""),
-            ("FS_ALLOW_SHARING", "true"),
-            ("FS_ALLOW_PUBLISHING", "true"),
-        ])
-        .unwrap();
-        let explicit = from(&[("FS_ALLOW_SHARING", "true")]).unwrap();
-        let merged = Config::overlay(Config::overlay(defaults, stored.clone()), explicit.clone());
-        assert_eq!(merged.external_services.as_deref(), Some(r#"{"enabled":false}"#));
-        assert_eq!(merged.allow_publishing, Some(true), "a default fills a gap");
-        assert_eq!(merged.allow_sharing, Some(true), "the operator's value wins");
-        assert_eq!(Config::overridden_keys(&stored, &explicit), ["allow_sharing"]);
     }
 }
 

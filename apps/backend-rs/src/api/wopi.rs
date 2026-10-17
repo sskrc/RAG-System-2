@@ -119,9 +119,7 @@ fn log_wopi(level: &str, message: String) {
 /// `http://host.docker.internal:28080`. When set, WOPISrc no longer depends
 /// on the public host name the app happens to be served under.
 fn wopi_callback_base() -> Option<String> {
-    crate::common::env::env_optional_string("FS_WOPI_CALLBACK_URL")
-        .map(|value| value.trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty())
+    crate::common::deployment::wopi_callback_url()
 }
 
 /// Lifetime of an access token. Collabora keeps using the token it was opened
@@ -661,8 +659,8 @@ mod tests {
         let state = test_state();
         // Auth on (the test state's switch starts that way).
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 auth_enabled: Some(true),
                 ..Default::default()
             })

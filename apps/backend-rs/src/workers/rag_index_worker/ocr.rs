@@ -156,7 +156,7 @@ pub(super) async fn process_yomitoku_batch(
     let mut ocr_ran = false;
     for (index, task) in tasks.iter().enumerate() {
         // OCR サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
-        if remote_flags.yomitoku_ocr_enabled
+        if remote_flags.settings.yomitoku_ocr_enabled
             && !service_reachable(
                 ollama_client,
                 "yomitoku",
@@ -175,8 +175,8 @@ pub(super) async fn process_yomitoku_batch(
         };
         let (file_uuid, filename) = (staged.file.uuid, staged.file.filename);
         pause_for_interactive_gpu(backend, ollama_client, remote_flags).await;
-        let result = if remote_flags.yomitoku_ocr_enabled {
-            match fetch_image_payload(backend, &file_uuid, remote_flags.ai_index_max_image_pixels)
+        let result = if remote_flags.settings.yomitoku_ocr_enabled {
+            match fetch_image_payload(backend, &file_uuid, remote_flags.settings.ai_index_max_image_pixels)
                 .await
             {
                 Ok(payload) => {

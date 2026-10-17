@@ -403,7 +403,7 @@ pub(super) async fn run_code_impl(
     chat_model_id: Option<&str>,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
-    if !code_sandbox_enabled(state) {
+    if !state.settings.current().code_sandbox_enabled {
         return Err("コード実行は管理者が無効にしています".to_string());
     }
 

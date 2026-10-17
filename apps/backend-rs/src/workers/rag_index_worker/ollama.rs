@@ -471,7 +471,7 @@ pub(super) async fn caption_image_payload(
         model,
         payload,
         &analysis_context,
-        remote_flags.default_language,
+        remote_flags.settings.default_language,
     )
     .await
     {
@@ -525,7 +525,7 @@ pub(super) async fn caption_image_payload(
 /// Evict whatever is resident on every endpoint of `group` (Ollama models
 /// via keep_alive 0, service processes via their unload API).
 pub(super) async fn unload_group_endpoints(http: &reqwest::Client, flags: &RemoteFlags, group: &str) {
-    let endpoints = crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints));
+    let endpoints = crate::common::config::resolve_ai_endpoints(Some(&flags.settings.ai_endpoints));
     crate::common::gpu_group::unload_group_endpoints(http, &endpoints, group, &[]).await;
 }
 
@@ -650,7 +650,7 @@ pub(super) async fn process_ollama_batch(
     remote_flags: &RemoteFlags,
 ) {
     use crate::common::config::LlmProvider;
-    let caption_selection = if remote_flags.image_ai_processing_enabled {
+    let caption_selection = if remote_flags.settings.image_ai_processing_enabled {
         select_caption_model(ollama_client, remote_flags).await
     } else {
         CaptionModelSelection {
@@ -697,7 +697,7 @@ pub(super) async fn process_ollama_batch(
         // instead of running the model, the way the whisper child replays a
         // stored transcription (PA-93). Checked before the reachability probe
         // so a stored caption still completes while the model is down.
-        if remote_flags.image_ai_processing_enabled {
+        if remote_flags.settings.image_ai_processing_enabled {
             if let Some(result) =
                 reused_caption_result(backend, &file_uuid, &filename, path.as_deref(), &task.id, is_video)
                     .await
@@ -773,7 +773,7 @@ pub(super) async fn process_ollama_batch(
                 match fetch_image_payload(
                     backend,
                     &file_uuid,
-                    remote_flags.ai_index_max_image_pixels,
+                    remote_flags.settings.ai_index_max_image_pixels,
                 )
                 .await
                 {

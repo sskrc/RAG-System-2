@@ -194,74 +194,39 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## 設定
 
-### AR-36 設定 1 つが、並行する 5 つの構造体と手書きの写し 6 本を通る。UI で変えられる設定は 2 言語の 13 ファイルに触る
+### AR-36 設定の型・既定値・検査が、フロントに手書きの写しで残る。エンドポイントの表と外部のサービスは JSON の文字列のまま
 
-- 分類: 破綻・拡張性・複数経路 / 重さ: 高 / 確度: 確認済み
+- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
 - 根拠:
-  - ほぼ同じ形の構造体が 5 つある: `Config` (50 フィールド、`common/config.rs:668-734`)、`AppConfig` (48、`common/app_config.rs:14-133`)、`PatchConfig` (48、`api/config.rs:346-402`)、`SetupPayload` (47、`bootstrap/setup.rs:115-186`)、`SetupDefaultsResponse` (48)。
-  - 手書きの写しは 6 本、合わせて約 1,100 行:
-    - `Config::load_from_env` (`config.rs:787-960`)
-    - `ConfigStore` の load と save (`config_store.rs:86-358`。キーの名前を文字列で 2 回ずつ書く)
-    - `apply_config_to_app` (`api/config.rs:8-149`)
-    - `update_config` (`api/config.rs:432-721`、`if let Some(val) = payload.x` が 48 個)
-    - `main.rs:239-325`
-    - `get_setup_defaults` (`setup.rs:422-581`)
-  - 値の正規化も写しごとに繰り返す。動画の CRF の clamp が 6 か所、WebP の品質の clamp が 2 か所、フレームの間隔の検査が 4 か所。
-  - フロント:
-    - `fe/types/config.ts` (型と既定値)、`UnifiedConfigForm.tsx` (1,261 行、34 欄を手で並べる)、en/ja の翻訳。
-    - 値の検査も `fe/services/configService.ts:175-310` の `validateUnifiedConfig` (英語の固定の文言で i18n を通らない) と Rust の 2 か所。CRF は、TS が拒否し、Rust は丸める。
-  - 実例: `code_sandbox_enabled` は 13 ファイル約 20 か所、`ai_chat_ytdlp_enabled` のコミット 30f14972 も 13 ファイル。
-- 何が起きているか: `Config` は serde を持ち、`overlay` と `overridden_keys` (`config.rs:1021-1050`) は serde_json で汎用に合成している。それでも DB の読み書き・PATCH・既定値の当て込み・セットアップの結果の写しは、フィールドを 1 つずつ手で書いている。
-- 影響:
-  - `ConfigStore` の save だけ忘れると、UI で変えた値が再起動で消える。`PatchConfig` を忘れると UI から変えられず、`apply_config_to_app` を忘れると GET /config に既定値が出る。
-  - `Option` のフィールドの写し忘れは、コンパイラが見つけず、黙って None になる。
-  - 公開のシェルの設定に出す項目なら、さらに `ShellConfig` と `PublicShellConfigResponse` (`api/config.rs:321-336`) も直す必要がある。
-- 過去の決定:
-  - 「設定の追加は表に 1 行」は env の名前については正しいが、UI で変えられる設定には当てはまらない。メモに記録した「9 ファイルのチェーン」はバックエンドだけの数え方。
-  - `config.rs:595-597` は、`external_services` を「設定の連鎖をもう一度通さないため」に JSON 1 本にした。`ai_endpoints` と `backends` も JSON の文字列。連鎖の重さを JSON の塊で避けていて、塊の中身は型で検査されない。
+  - フロント: `fe/types/config.ts` (型と既定値の `defaultUnifiedConfig`)、`UnifiedConfigForm.tsx` (欄を手で並べる)、en/ja の翻訳。
+  - 値の検査が `fe/services/configService.ts` の `validateUnifiedConfig` にもある。英語の固定の文言で、i18n を通らない。サーバーの `Settings::validate()` と同じことを別に書いている。
+  - `ai_endpoints` と `external_services` は、設定の表の上でも JSON の文字列で、塊の中身は型で検査されない。フロントは `parseAiEndpoints` で読み直す。
+- 影響: 画面で変えられる設定を 1 つ足すと、TS の型・既定値・検査を手で足す必要があり、ずれても試験は落ちない (既定値の突き合わせの試験は 2026-10-17 に設定の表とセットアップの表だけになった)。
+- 過去の決定: 2026-10-17 に、バックエンドの 5 つの構造体と手書きの写し 6 本は、`common/settings.rs` の設定の表 1 つになった。読み方は `SettingsStore::current` の 1 つ、検査は `Settings::validate()` の 1 つ (prs `architecture-review-settings-2026-10-17.md`)。
 
-### AR-37 同じ設定値でも、読み手ごとに既定値と層の重ね方が違う
+### AR-37 設定の既定値が、AI ワーカー (Python) にも重ねて書かれている
 
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (キーが DB に無い構成がどれだけあるかは推測)
+- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
 - 根拠:
-  - 重ね方が 5 系統ある。
-    1. main の起動時 (`main.rs:179-208`)
-    2. `resolve_app_config` (DB > env 全部 > `AppConfig::default`、`api/config.rs:191-198`)
-    3. 各所の `config_store.load()…unwrap_or(x)`
-    4. `resolve_config_bool` 系 (DB > env > 直書きの既定)
-    5. rag_index_worker の `RemoteFlags::default` と、キーの名前の文字列で拾う `fetch_remote_flags` (`rag_index_worker/config.rs:84-238`)
-  - エンドポイントの表を `resolve_app_config` を通らずに DB から読む所が 3 つある (`status_payload.rs:446-448`、`photo_embedding.rs:33-44`、`photo_index_worker.rs`)。
-  - 写真の photo_index を積むコードは 2 本あり (`api/photos/assets.rs` と `photo_event_worker.rs`)、payload の 10 欄は字面まで同じ。
-  - `photo_explorer_enabled.unwrap_or(true)` を書く読み手が 11 か所ある (`ai_chat/config.rs:50` だけが env も見る)。
-  - 同じ関数の写し: `media_conversion_enabled` (`ai_chat/config.rs:41`・`api/convert.rs:19`)、`image_upscale_enabled` (`ai_chat/config.rs:45`・`api/ai.rs:36`)。写真のプレビューの設定 4 項目は、実行時にも env を読み直す (`api/photos/preview.rs:288-300,454-480`)。
-  - 既定値の突き合わせのテスト (`app_config.rs:373-448`) は、3〜5 の直書きの既定を見ていない。
-  - 既定値は Python・Rust・コンテナ側のスクリプトにも重ねて書かれている。
-    - Python の `os.getenv(名前, 既定)` のうち 17 件、Rust で既定値を直書きして env を読む 77 件が、設定の表と同じ名前。
-    - `PHOTO_IMAGE_EMBEDDING_MODEL` は 5 か所 (表 402、`ai_worker_common.py:64`、`face_worker.py:512,908`、`photo_embedding.rs:25`)。
-    - `FS_COLLABORA_INTERNAL_URL` は Rust では 28080 に固定、表は `APP_SERVICE_PORT` から作る。
-    - `FS_THUMBNAIL_FFMPEG_HWACCEL` と `RAG_FFMPEG_HWACCEL` は値の集合が同じなのに、auto の意味が逆 (`api/files.rs:306-324` はソフトウェア、`common/hwaccel.rs:53-80` は実プローブ)。
-- 影響:
-  - 写真の解析に条件を 1 つ足す (例: 時間帯の制限) と、3 か所を直す必要がある。既定値を変えるには、11 か所の `unwrap_or` を探す必要がある。
-- 過去の決定: メモの「既定値の正は `AppConfig::default()` 1 か所」は、AppConfig を通らない読み手が多いので守られていない。PA-71 (`config_store.rs`「保存値をその場で読む」) で読むタイミングは揃えた。2026-10-16 に `ai_processing_enabled` だけは判定を `common::app_config::ai_processing_enabled` の 1 つにし、未保存のときは `AppConfig::default` に従うようにした (FsEvent からの写真の積み込みも見る)。ほかの設定の重ね方は段 C2 で直す。
+  - Python の `os.getenv(名前, 既定)` のうち 17 件が、設定の表と同じ名前を読む。
+  - `PHOTO_IMAGE_EMBEDDING_MODEL` は Python の 4 か所 (`ai_worker_common.py:64`、`face_worker.py:512,908` など) と Rust (`common/photo_embedding.rs`) で読む。
+  - AI ワーカーは、バックエンドの worker-config の 5 つの値を、自分の `DEFAULT_REMOTE_CONFIG` の既定に重ねる。
+- 影響: 既定値を変えるには Python の写しを探す必要がある。
+- 過去の決定: 2026-10-17 に、バックエンドの読み方は `SettingsStore::current` の 1 つになり (読み手ごとの `unwrap_or` は無い)、Rust では 1 つの env を読むファイルは 1 つだけになった (番人 `each_variable_is_read_in_one_file`)。`FS_THUMBNAIL_FFMPEG_HWACCEL` の `auto` は `RAG_FFMPEG_HWACCEL` と同じ意味になった (prs `architecture-review-settings-2026-10-17.md`)。worker-config と AI ワーカーの設定の取り口は段 C7 で消す。
 
-### AR-38 旧い設定の名残が、死活の方針が持つファイルに残っている
+### AR-38 インデックスワーカーが子タスクの外で使う OCR のクライアントが、既定の表の URL を指す
 
 - 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - `Dashboard.tsx:453-455` は「Older backends only have `ollama`」として `chat_backend || ollama` を読む。
-  - `status_payload.rs:89` は消えた設定 `OLLAMA_BASE_URL` の名前を、`status_payload.rs:184` と `service_health.rs:132` は AI の鍵が無いときに `FS_INTERNAL_API_TOKEN` の名前を出す。どちらの設定も、もう読まれない。
-  - インデックスワーカーが子タスクの外で使う OCR のクライアントは、既定の表の URL を指す (表の行ではない)。子タスクの外の経路ごと AR-44 で消える。
-- 影響: 文言が、無い設定を直すように案内する。
-- 過去の決定: 4 ファイルは [ai-liveness-polling-2026-10-16.md](../../plan/open/ai-liveness-polling-2026-10-16.md) の作業中で、それが終わってから直す。
+- 根拠: インデックスワーカーの `RuntimeConfig.ocr_api_url` は、既定の表の yomitoku の URL で、設定のエンドポイントの表の行ではない。
+- 影響: 表の yomitoku の行を別のノードに向けても、子タスクの外の経路は既定の URL を呼ぶ。
+- 過去の決定: 子タスクの外の経路ごと AR-44 で消える。2026-10-17 に、もう読まれない設定の名前を出すエラー (`OLLAMA_BASE_URL`・`FS_INTERNAL_API_TOKEN`) と、ダッシュボードの旧いバックエンドのための読み替え (`chat_backend || ollama`) は無くなった (prs `architecture-review-settings-2026-10-17.md`)。
 
-### AR-39 同じ env を、いくつものモジュールがそれぞれ読む
+### AR-39 Qdrant の接続先を、いくつものモジュールがそれぞれ読む
 
 - 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - Qdrant の接続先 (`QDRANT_URL`・`QDRANT_API_KEY`・`RAG_COLLECTION_NAME`) を 4 か所が読み、末尾の `/` の扱いと既定値の持ち方が違う (`common/qdrant.rs`、`api/ai.rs`、`rag_index_worker/config.rs`、`status_payload.rs`・`service_health.rs`)。
-  - `RAG_DATA_DIR` を 8 か所、`FS_API_PORT`・`APP_PUBLIC_URL`・`FS_CORS_ALLOWED_ORIGINS`・`FS_WOPI_CALLBACK_URL`・`FS_COLLABORA_INTERNAL_URL` を 2 か所ずつが読む。
+- 根拠: Qdrant の接続先 (`QDRANT_URL`・`QDRANT_API_KEY`・`RAG_COLLECTION_NAME`) を 4 か所が読み、末尾の `/` の扱いと既定値の持ち方が違う (`common/qdrant.rs`、`rag_index_worker/config.rs`、`status_payload.rs`・`service_health.rs`)。
 - 影響: 読み方を 1 か所で直しても、ほかの読み手は古いまま残る。
-- 過去の決定: 2026-10-17 に、env の読み口の別名 (`env_opt_in as env_bool` など 6 つ) を消してテストで禁じ、`common/config.rs` を「起動時だけ」の除外から外して読み口を通し、読み口は値の読めない env を 1 回だけ警告するようにした。whisper.cpp の設定は `common/whisper_cpp.rs` の 1 つにした (埋め込みは 10-16 に `EmbeddingSettings`)。Qdrant は段 L11、残りは設定を 1 つの表にする段 C1・C2 で直す。
+- 過去の決定: 2026-10-17 に、ほかの env は読むファイルが 1 つになった (`common::deployment` ほか。番人 `each_variable_is_read_in_one_file` の名簿で、Qdrant の 3 つだけが段 L11 を待つ。prs `architecture-review-settings-2026-10-17.md`)。
 
 ### AR-40 「入れる」スイッチと「使う」スイッチが別々で、互いを導かない
 

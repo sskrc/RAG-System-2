@@ -312,7 +312,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         officeError: undefined as string | undefined
     });
     const isAdmin = user?.is_admin === true;
-    const hasObjectBackend = config?.has_object_backend !== false;
     const aiHardwareDevice = status?.models?.chat?.device || status?.models?.caption?.device || status?.models?.embedding?.device;
 
     // navigator.clipboard is missing over plain HTTP: these copied nothing
@@ -437,8 +436,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 const resp = await apiClient.get(api.fs('ai/status'), { timeout: AI_STATUS_TIMEOUT_MS });
                 setStatus(resp.data);
                 // The chat LLM, whichever provider serves it (ollama or an
-                // OpenAI-compatible server). Older backends only have `ollama`.
-                const ollama = resp.data.chat_backend || resp.data.ollama || {};
+                // OpenAI-compatible server).
+                const ollama = resp.data.chat_backend || {};
                 const aiWorker = (resp.data.ai_worker || {}) as AiWorkerStatus;
                 const qdrant = resp.data.qdrant || {};
                 const qdrantStatus = typeof qdrant.status === 'string' ? qdrant.status : undefined;
@@ -728,7 +727,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         return trimmed.startsWith('v') ? trimmed : `v${trimmed}`;
     };
 
-    const chatBackend = (status?.chat_backend || status?.ollama || {}) as { base_url?: string; provider?: string; model?: string };
+    const chatBackend = (status?.chat_backend || {}) as { base_url?: string; provider?: string; model?: string };
     const chatBackendProvider = chatBackend.provider === 'openai' ? 'openai' : 'ollama';
     const ollamaEndpoint = chatBackend.base_url || 'http://127.0.0.1:11434';
     const aiWorkerStatus = (status?.ai_worker || {}) as AiWorkerStatus;
@@ -995,114 +994,112 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
             <div className={`dash-card-grid ${styles.cardGrid}`}>
                 <div className={styles.cardColumn}>
-                    {hasObjectBackend && (
-                        <div className={`glass ${styles.storagePoolPanel}`}>
-                            <h3 className={styles.storagePoolTitle}>{t('dashboard.storagePool.title')}</h3>
-                            <div className={styles.poolGroups}>
-                            {systemStats ? (() => {
-                                const pools = [...systemStats.storage.pools].sort((a, b) => a.path.localeCompare(b.path));
-                                const groups: { [key: string]: any[] } = {};
-                                pools.forEach(p => {
-                                    if (!groups[p.group]) groups[p.group] = [];
-                                    groups[p.group].push(p);
-                                });
+                    <div className={`glass ${styles.storagePoolPanel}`}>
+                        <h3 className={styles.storagePoolTitle}>{t('dashboard.storagePool.title')}</h3>
+                        <div className={styles.poolGroups}>
+                        {systemStats ? (() => {
+                            const pools = [...systemStats.storage.pools].sort((a, b) => a.path.localeCompare(b.path));
+                            const groups: { [key: string]: any[] } = {};
+                            pools.forEach(p => {
+                                if (!groups[p.group]) groups[p.group] = [];
+                                groups[p.group].push(p);
+                            });
 
-                                const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
-                                    <div key={groupIdx} className={`glass ${styles.poolGroup}`}>
-                                        <div className={styles.poolGroupTitle}>
-                                            <Database size={12} />
-                                            {t('dashboard.storagePool.mirrorGroup', { name: groupName })}
-                                        </div>
-                                        <div className={styles.poolList}>
-                                            {groupPools.map((pool, i) => {
-                                                const usagePercent = Math.round((pool.used_bytes / pool.total_bytes) * 100) || 0;
-                                                const isFastest = systemStats.storage.pools[0]?.path === pool.path;
-                                                const perf = pool.performance;
-
-                                                return (
-                                                    <div key={i}>
-                                                        <div className={styles.poolHeader}>
-                                                            <div className={styles.poolTitle}>
-                                                                <div
-                                                                    title={pool.path}
-                                                                    className={`ui-text-ellipsis ${styles.poolPath}`}
-                                                                >
-                                                                    {pool.path}
-                                                                </div>
-                                                                {isFastest && (
-                                                                    <div className={styles.fastestBadge}>
-                                                                        <Zap size={10} fill="var(--warning)" />
-                                                                        {t('dashboard.storagePool.fastest')}
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                            <div className={styles.poolUsage}>
-                                                                <div className={styles.poolUsagePercent}>{usagePercent}%</div>
-                                                                <div className={styles.poolUsageBytes}>
-                                                                    {formatBytes(pool.used_bytes)} / {formatBytes(pool.total_bytes)}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                        <div className={styles.usageBar}>
-                                                            <motion.div
-                                                                initial={{ width: 0 }}
-                                                                animate={{ width: `${usagePercent}%` }}
-                                                                transition={{ type: 'spring', stiffness: 50, damping: 15 }}
-                                                                className={`${styles.usageBarFill} ${usagePercent > 90 ? styles.usageBarFillCritical : usagePercent > 70 ? styles.usageBarFillHigh : styles.usageBarFillNormal}`}
-                                                            />
-                                                        </div>
-
-                                                        {perf && (
-                                                            <div className={styles.perfGrid}>
-                                                                <div className={styles.perfMetric}>
-                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.seqRead')}</span>
-                                                                    <span className={styles.perfValue}>
-                                                                        {perf.seq_read_mbps.toFixed(1)} <span className={styles.perfUnit}>MiB/s</span>
-                                                                    </span>
-                                                                </div>
-                                                                <div className={styles.perfMetric}>
-                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.seqWrite')}</span>
-                                                                    <span className={styles.perfValue}>
-                                                                        {perf.seq_write_mbps.toFixed(1)} <span className={styles.perfUnit}>MiB/s</span>
-                                                                    </span>
-                                                                </div>
-                                                                <div className={styles.perfMetric}>
-                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.randomIops')}</span>
-                                                                    <span className={styles.perfValue}>
-                                                                        {Math.round(perf.rand_read_iops)} <span className={styles.perfUnit}>IOPS</span>
-                                                                    </span>
-                                                                </div>
-                                                                <div className={styles.perfMetric}>
-                                                                    <span className={styles.perfLabel}>{t('dashboard.storagePool.latency')}</span>
-                                                                    <span className={styles.perfValue}>
-                                                                        {perf.latency_us} <span className={styles.perfUnit}>μs</span>
-                                                                    </span>
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
+                            const groupElements = Object.entries(groups).map(([groupName, groupPools], groupIdx) => (
+                                <div key={groupIdx} className={`glass ${styles.poolGroup}`}>
+                                    <div className={styles.poolGroupTitle}>
+                                        <Database size={12} />
+                                        {t('dashboard.storagePool.mirrorGroup', { name: groupName })}
                                     </div>
-                                ));
+                                    <div className={styles.poolList}>
+                                        {groupPools.map((pool, i) => {
+                                            const usagePercent = Math.round((pool.used_bytes / pool.total_bytes) * 100) || 0;
+                                            const isFastest = systemStats.storage.pools[0]?.path === pool.path;
+                                            const perf = pool.performance;
 
-                                return (
-                                    <>
-                                        {groupElements}
-                                        <FusePerformancePanel
-                                            pools={pools}
-                                            measure={systemStats.storage.fuse_performance || null}
-                                            onMeasured={setFuseMeasure}
-                                        />
-                                    </>
-                                );
-                            })() : (
-                                <p className={styles.poolLoading}>{t('dashboard.storagePool.loading')}</p>
-                            )}
-                        </div>
+                                            return (
+                                                <div key={i}>
+                                                    <div className={styles.poolHeader}>
+                                                        <div className={styles.poolTitle}>
+                                                            <div
+                                                                title={pool.path}
+                                                                className={`ui-text-ellipsis ${styles.poolPath}`}
+                                                            >
+                                                                {pool.path}
+                                                            </div>
+                                                            {isFastest && (
+                                                                <div className={styles.fastestBadge}>
+                                                                    <Zap size={10} fill="var(--warning)" />
+                                                                    {t('dashboard.storagePool.fastest')}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                        <div className={styles.poolUsage}>
+                                                            <div className={styles.poolUsagePercent}>{usagePercent}%</div>
+                                                            <div className={styles.poolUsageBytes}>
+                                                                {formatBytes(pool.used_bytes)} / {formatBytes(pool.total_bytes)}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <div className={styles.usageBar}>
+                                                        <motion.div
+                                                            initial={{ width: 0 }}
+                                                            animate={{ width: `${usagePercent}%` }}
+                                                            transition={{ type: 'spring', stiffness: 50, damping: 15 }}
+                                                            className={`${styles.usageBarFill} ${usagePercent > 90 ? styles.usageBarFillCritical : usagePercent > 70 ? styles.usageBarFillHigh : styles.usageBarFillNormal}`}
+                                                        />
+                                                    </div>
+
+                                                    {perf && (
+                                                        <div className={styles.perfGrid}>
+                                                            <div className={styles.perfMetric}>
+                                                                <span className={styles.perfLabel}>{t('dashboard.storagePool.seqRead')}</span>
+                                                                <span className={styles.perfValue}>
+                                                                    {perf.seq_read_mbps.toFixed(1)} <span className={styles.perfUnit}>MiB/s</span>
+                                                                </span>
+                                                            </div>
+                                                            <div className={styles.perfMetric}>
+                                                                <span className={styles.perfLabel}>{t('dashboard.storagePool.seqWrite')}</span>
+                                                                <span className={styles.perfValue}>
+                                                                    {perf.seq_write_mbps.toFixed(1)} <span className={styles.perfUnit}>MiB/s</span>
+                                                                </span>
+                                                            </div>
+                                                            <div className={styles.perfMetric}>
+                                                                <span className={styles.perfLabel}>{t('dashboard.storagePool.randomIops')}</span>
+                                                                <span className={styles.perfValue}>
+                                                                    {Math.round(perf.rand_read_iops)} <span className={styles.perfUnit}>IOPS</span>
+                                                                </span>
+                                                            </div>
+                                                            <div className={styles.perfMetric}>
+                                                                <span className={styles.perfLabel}>{t('dashboard.storagePool.latency')}</span>
+                                                                <span className={styles.perfValue}>
+                                                                    {perf.latency_us} <span className={styles.perfUnit}>μs</span>
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            ));
+
+                            return (
+                                <>
+                                    {groupElements}
+                                    <FusePerformancePanel
+                                        pools={pools}
+                                        measure={systemStats.storage.fuse_performance || null}
+                                        onMeasured={setFuseMeasure}
+                                    />
+                                </>
+                            );
+                        })() : (
+                            <p className={styles.poolLoading}>{t('dashboard.storagePool.loading')}</p>
+                        )}
                     </div>
-                )}
+                </div>
 
                     <BenchmarkCard
                         items={startupBenchmarkItems}

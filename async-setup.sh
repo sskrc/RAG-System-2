@@ -258,7 +258,7 @@ RAG_AUDIT_LOG_RETENTION_DAYS|cb|365|監査ログを保持する日数 (これよ
 RAG_STARTUP_BENCHMARKS|cb|auto|起動時の AI モデルベンチマーク (auto=モデル/エンドポイント/バイナリが前回と同じなら 7 日間は前回結果を再利用 / always=起動と設定保存のたびに全モデルを読み込んで実行 / off=実行しない)
 FS_THUMBNAIL_WORKERS|cb||サムネイル生成の並列数 (空=自動)
 FS_MEDIA_JOB_SLOTS|cbiw||ffmpeg/ImageMagick を同時に走らせる本数 (空=CPU数の半分、2〜8)。変換ツール(画像→動画/音声)が最優先で (ただし枠の半分まで)、その次がサムネイル・プレビュー、最後がRAG/インデックスの抽出
-FS_THUMBNAIL_FFMPEG_HWACCEL|cb|auto|ffmpeg HWアクセラレーション (auto/none/cuda/vaapi)
+FS_THUMBNAIL_FFMPEG_HWACCEL|cb|none|サムネイルの ffmpeg HWアクセラレーション (none=ソフトウェア (既定。1 フレームならこちらが速い) / auto=実プローブ / cuda / vaapi。値の意味は RAG_FFMPEG_HWACCEL と同じ)
 RAG_FFMPEG_HWACCEL|cb|auto|メディア変換/フレーム抽出の ffmpeg HWアクセラレーション (auto=実プローブ / none / cuda / vaapi)
 FS_PHOTO_EXPLORER_ENABLED|cb|true|写真エクスプローラ機能を有効にするか
 PHOTO_FACE_DETECTION_ENABLED|cba|true|写真の顔検出を有効にするか
@@ -336,7 +336,6 @@ AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|cba|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
-AI_EMBEDDING_MODEL|cb|BAAI/bge-m3|埋め込みモデル名
 AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=全部のサービスがこのホストの既定のポートにある表)
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す

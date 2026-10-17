@@ -3,12 +3,12 @@
 //! the HTTP clients, and the API's state over them.
 
 use crate::api::ApiState;
-use crate::common::config::Config;
+use crate::common::settings::Settings;
 use crate::services::context::{AppContext, SharedReceiver};
 use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use crate::stores::db::Database;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use std::sync::Arc;
@@ -36,14 +36,14 @@ fn shared<T>(rx: mpsc::Receiver<T>) -> SharedReceiver<T> {
     Arc::new(tokio::sync::Mutex::new(rx))
 }
 
-/// Build the process from `config` (saved, complete) with the mount at
+/// Build the process from `settings` (saved, complete) with the mount at
 /// `mountpoint`. An error is a reason not to start.
-pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) -> Result<Built, String> {
+pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint: &str) -> Result<Built, String> {
     // The native store: the one object backend's pools, and the metadata
     // database every store shares. The host folders (fs) and the Google
     // Drive folders (gdrive) are mounts of the same tree, attached below
     // once FileOps is there (architecture-review-2026-10-16.md 段 S13・S14).
-    let backend_configs = config.backends.clone().unwrap_or_default();
+    let backend_configs = settings.backends.clone();
     let mut natives = backend_configs.iter().filter(|bc| bc.backend_type == "object");
     let native_config = natives.next().ok_or("FS_BACKENDS must define the native (object) store")?;
     if natives.next().is_some() {
@@ -100,15 +100,13 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
     let admins = Arc::new(crate::common::admin::AdminResolver::from_env());
     // Off or on as the configuration says, before the mount serves anyone;
     // the save of the settings sets it from then on.
-    admins.auth().set_disabled(!config.auth_enabled.unwrap_or(false));
+    admins.auth().set_disabled(!settings.auth_enabled);
 
     // FUSE audit level (FS_AUDIT_LEVEL / audit_level): write (default), all,
     // off. Read-side auditing means one row per lookup/read, so it is
     // opt-in. The handle is shared with the config API, which switches it
     // live.
-    let audit_level = Arc::new(crate::common::audit::AuditLevelHandle::new(
-        config.audit_level.as_deref().map(crate::common::audit::AuditLevel::parse).unwrap_or_default(),
-    ));
+    let audit_level = Arc::new(crate::common::audit::AuditLevelHandle::new(settings.audit_level));
     tracing::info!(level = audit_level.get().as_str(), "FUSE audit level");
 
     // The durable task queue (SQLite; survives crashes and reboots).
@@ -163,7 +161,7 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
         metadata,
         system,
         files,
-        config_store,
+        settings: settings_store,
         storage,
         media_metadata_store,
         photo_store,
@@ -195,6 +193,6 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
             similarity_tx,
             similarity: shared(similarity_rx),
         },
-        port: config.api_port.unwrap_or(3000),
+        port: settings.api_port,
     })
 }

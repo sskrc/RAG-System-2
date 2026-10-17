@@ -10,7 +10,7 @@ const SEARXNG_MCP_TOOL: &str = "web_search";
 pub(super) static SEARXNG_ENV_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(super) fn searxng_mcp_enabled() -> bool {
-    env_opt_out("AI_MCP_ENABLED") && env_opt_out("SEARXNG_MCP_ENABLED")
+    super::mcp::mcp_enabled() && env_opt_out("SEARXNG_MCP_ENABLED")
 }
 
 /// The built-in web search in the MCP status. Its URL (an internal

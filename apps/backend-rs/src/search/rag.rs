@@ -1379,7 +1379,7 @@ pub fn expand_photo_people_query(
     query_text: &str,
 ) -> (String, Vec<Value>) {
     let query = normalize_whitespace(query_text);
-    if query.is_empty() || !photo_explorer_enabled(state) {
+    if query.is_empty() || !state.settings.current().photo_explorer_enabled {
         return (query_text.to_string(), Vec::new());
     }
     let people = state.photo_store.list_people().unwrap_or_default();
@@ -1444,16 +1444,6 @@ pub fn expand_photo_people_query(
         .collect::<Vec<_>>()
         .join("\n");
     (expanded, matched)
-}
-
-fn photo_explorer_enabled(state: &AppContext) -> bool {
-    state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_explorer_enabled)
-        .unwrap_or(true)
 }
 
 /// One search variant, tokenized once: its normalized lower-cased text and

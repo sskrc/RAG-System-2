@@ -197,7 +197,7 @@ pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) 
             .map(|row| row.to_endpoint())
             .collect();
     };
-    let all = crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints));
+    let all = crate::common::config::resolve_ai_endpoints(Some(&flags.settings.ai_endpoints));
     let list = crate::common::config::endpoints_for_service(&all, service);
     if list.is_empty() {
         crate::common::config::endpoints_for_service(
@@ -221,9 +221,9 @@ pub(super) async fn usable_endpoints_for_stage(
     configured: Vec<AiEndpoint>,
 ) -> Vec<AiEndpoint> {
     let needs_service = match stage {
-        Stage::Ocr => flags.yomitoku_ocr_enabled,
-        Stage::Caption => flags.image_ai_processing_enabled,
-        Stage::Transcription => flags.whisper_transcription_enabled,
+        Stage::Ocr => flags.settings.yomitoku_ocr_enabled,
+        Stage::Caption => flags.settings.image_ai_processing_enabled,
+        Stage::Transcription => flags.settings.whisper_transcription_enabled,
         Stage::Face | Stage::Clip => true,
     };
     if !needs_service {

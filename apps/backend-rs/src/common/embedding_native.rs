@@ -1,7 +1,5 @@
 use crate::common::backend_runtime;
-use crate::common::native_binaries::{
-    llama_embedding_server_url, llama_runtime_library_path, NativeBinarySelection,
-};
+use crate::common::native_binaries::{llama_embedding_server_url, NativeBinarySelection};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -235,18 +233,12 @@ async fn run_llama_embedding_cli(
 
     command.arg("--embd-separator").arg(separator);
 
-    if let Some(library_path) = llama_runtime_library_path(selection) {
-        let existing = crate::common::env::env_optional_string("LD_LIBRARY_PATH");
-        let ld_library_path = match existing {
-            Some(existing) => format!("{library_path}:{existing}"),
-            None => library_path,
-        };
-        command.env("LD_LIBRARY_PATH", ld_library_path);
+    if let Some(search_path) = crate::common::native_binaries::llama_library_search_path(selection) {
+        command.env("LD_LIBRARY_PATH", search_path);
     }
 
     if let Some(state_dir) = backend_runtime::state_dir_from_env(
-        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-        Some("GGML_BACKEND_STATE_DIR"),
+        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR"
     ) {
         command.env("GGML_BACKEND_STATE_DIR", state_dir);
     }
@@ -405,8 +397,7 @@ pub async fn embed_texts_with_report(
         match run_llama_embedding_server(client, &server_url, &normalized).await {
             Ok(embeddings) => {
                 let launcher = backend_runtime::launcher_selection_from_env(
-                    "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-                    Some("GGML_BACKEND_STATE_DIR"),
+                    "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR"
                 );
                 return Ok((
                     embeddings,

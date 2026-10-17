@@ -1,5 +1,4 @@
 use crate::common::backend_runtime;
-use crate::common::config::DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS;
 use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::native_binaries;
@@ -247,7 +246,7 @@ async fn coordinate_or_finalize(
             return CoordinationOutcome::Finalized { success: false, indexed: None, status: IndexAckStatus::Ok };
         }
     };
-    if !remote_flags.ai_processing_enabled {
+    if !remote_flags.settings.ai_processing_enabled {
         log_index_event(
             backend,
             "SKIP",
@@ -314,7 +313,7 @@ async fn coordinate_or_finalize(
 
     // Phase 1: decide which models this file needs.
     let mut children: Vec<Task> = Vec::new();
-    if remote_flags.ai_processing_enabled {
+    if remote_flags.settings.ai_processing_enabled {
         let file_uuid = file.uuid.as_str();
         {
             if let Ok(Some(resolved)) = backend.resolve_virtual_metadata(file_uuid).await {
@@ -367,23 +366,23 @@ async fn coordinate_or_finalize(
                 match kind {
                     Some("image") => {
                         let image = staged(StageMedia::Image);
-                        if remote_flags.image_ai_processing_enabled {
+                        if remote_flags.settings.image_ai_processing_enabled {
                             children.push(child_task(task, Stage::Caption, &image));
                         }
-                        if remote_flags.yomitoku_ocr_enabled {
+                        if remote_flags.settings.yomitoku_ocr_enabled {
                             children.push(child_task(task, Stage::Ocr, &image));
                         }
                     }
                     Some("video") => {
                         let video = staged(StageMedia::Video);
-                        if remote_flags.image_ai_processing_enabled {
+                        if remote_flags.settings.image_ai_processing_enabled {
                             children.push(child_task(task, Stage::Caption, &video));
                         }
                         // Even with whisper off: the child still reads a
                         // subtitle track, which needs no model (PA-92).
                         children.push(child_task(task, Stage::Transcription, &video));
                     }
-                    Some("audio") if remote_flags.whisper_transcription_enabled => {
+                    Some("audio") if remote_flags.settings.whisper_transcription_enabled => {
                         children.push(child_task(task, Stage::Transcription, &staged(StageMedia::Audio)));
                     }
                     _ => {}
@@ -927,7 +926,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .await
         };
 
-        let batch_limit = remote_flags.ai_index_batch_size.max(1) as usize;
+        let batch_limit = remote_flags.settings.ai_index_batch_size.max(1) as usize;
         // Repaths left over are work: the round goes again instead of
         // waiting idle.
         let mut progressed = repaths_left;
@@ -996,7 +995,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // that is a different stage or another batch of the same one
         // (index-group-aware-scheduling-2026-09-21.md).
         let all_endpoints =
-            crate::common::config::resolve_ai_endpoints(Some(&remote_flags.ai_endpoints));
+            crate::common::config::resolve_ai_endpoints(Some(&remote_flags.settings.ai_endpoints));
         let stage = StageContext {
             backend: &backend,
             embedding_client: &embedding_client,

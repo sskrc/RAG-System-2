@@ -182,11 +182,9 @@ fn build_cors_layer() -> tower_http::cors::CorsLayer {
     use tower_http::cors::{Any, CorsLayer};
     let base = CorsLayer::new().allow_methods(Any).allow_headers(Any);
     let origins: Vec<axum::http::HeaderValue> =
-        crate::common::env::env_string("FS_CORS_ALLOWED_ORIGINS", "")
-            .split(',')
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse::<axum::http::HeaderValue>().ok())
+        crate::common::deployment::cors_allowed_origins()
+            .iter()
+            .filter_map(|origin| origin.parse::<axum::http::HeaderValue>().ok())
             .collect();
     if origins.is_empty() {
         base
@@ -225,7 +223,7 @@ impl ApiState {
     /// assets, the collaborative editor's sessions, the chat's measurements,
     /// and the registries and caches empty.
     pub fn with_keys(app: Arc<crate::services::context::AppContext>, keys: ApiKeys) -> Self {
-        let branding_assets = Arc::new(branding::BrandingAssets::new(app.config_store.branding_dir()));
+        let branding_assets = Arc::new(branding::BrandingAssets::new(app.settings.branding_dir()));
         let google_sign_ins = google_oauth::PendingSignIns::new(app.clients.external.clone());
         Self {
             app,
@@ -257,7 +255,7 @@ impl ApiState {
 /// the listener fails.
 pub async fn serve(state: Arc<ApiState>, port: u16) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let app = build_router(state);
-    let bind_host = env_optional_string("FS_API_BIND_HOST").unwrap_or_else(|| "127.0.0.1".to_string());
+    let bind_host = crate::common::deployment::api_bind_host();
     let addr = format!("{}:{}", bind_host, port);
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!(addr, "core API server listening");

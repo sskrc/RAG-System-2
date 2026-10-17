@@ -5,8 +5,10 @@
 //! translate, not sentences. A third language is a variant here and a row in
 //! each table that matches on it.
 
-/// A language the backend answers in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// A language the backend answers in. As a setting, its primary subtag
+/// (`"ja"`, `"en"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Language {
     #[default]
     Ja,
@@ -38,19 +40,18 @@ impl Language {
 
     /// The language for one request: what it asks for explicitly (the UI's
     /// live language, which is what the user is reading), then its
-    /// `Accept-Language`, then the instance's default (`FS_DEFAULT_LANGUAGE`),
-    /// then Japanese.
-    pub fn resolve(requested: Option<&str>, accept_language: Option<&str>, instance_default: &str) -> Self {
+    /// `Accept-Language`, then the instance's default (the setting
+    /// `default_language`).
+    pub fn resolve(requested: Option<&str>, accept_language: Option<&str>, instance_default: Self) -> Self {
         requested
             .and_then(Self::from_tag)
             .or_else(|| accept_language.and_then(Self::from_accept_language))
-            .or_else(|| Self::from_tag(instance_default))
-            .unwrap_or_default()
+            .unwrap_or(instance_default)
     }
 
     /// [`Self::resolve`] for a request with no explicit choice: its
     /// `Accept-Language`, then the instance's default.
-    pub fn of_request(headers: &axum::http::HeaderMap, instance_default: &str) -> Self {
+    pub fn of_request(headers: &axum::http::HeaderMap, instance_default: Self) -> Self {
         let accept = headers.get(axum::http::header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok());
         Self::resolve(None, accept, instance_default)
     }
@@ -93,10 +94,10 @@ mod tests {
 
     #[test]
     fn request_field_wins_then_header_then_instance_default() {
-        assert_eq!(Language::resolve(Some("en"), Some("ja"), "ja"), Language::En);
-        assert_eq!(Language::resolve(None, Some("en-GB,en"), "ja"), Language::En);
-        assert_eq!(Language::resolve(None, None, "en"), Language::En);
+        assert_eq!(Language::resolve(Some("en"), Some("ja"), Language::Ja), Language::En);
+        assert_eq!(Language::resolve(None, Some("en-GB,en"), Language::Ja), Language::En);
+        assert_eq!(Language::resolve(None, None, Language::En), Language::En);
         // Unknown values fall through rather than picking the wrong language.
-        assert_eq!(Language::resolve(Some("fr"), Some("de"), "xx"), Language::Ja);
+        assert_eq!(Language::resolve(Some("fr"), Some("de"), Language::Ja), Language::Ja);
     }
 }

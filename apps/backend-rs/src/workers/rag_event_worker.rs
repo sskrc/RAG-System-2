@@ -53,16 +53,16 @@ pub async fn start_rag_event_worker(
     let metadata = app.metadata.clone();
     let task_queue = app.task_queue.clone();
     let mut event_rx = app.event_tx.subscribe();
-    let config_store = app.config_store.clone();
+    let settings_store = app.settings.clone();
     tracing::info!(
-        indexing = if config_store.ai_processing_enabled() {
+        indexing = if settings_store.current().ai_processing_enabled {
             "enabled"
         } else {
             "disabled for now; deletions still cleaned up"
         },
         "RAG event worker started, listening for FsEvents"
     );
-    let dispatch_config = config_store.clone();
+    let dispatch_config = settings_store.clone();
     let (queue_tx, mut queue_rx) = mpsc::channel::<RagWorkItem>(RAG_EVENT_QUEUE_CAPACITY);
 
     let dispatcher_app = app.clone();
@@ -73,7 +73,7 @@ pub async fn start_rag_event_worker(
                 FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
                     // Indexing is opt-in, but stale-vector cleanup below is not.
                     // Asked per event, so the switch takes effect at once.
-                    if !dispatch_config.ai_processing_enabled() {
+                    if !dispatch_config.current().ai_processing_enabled {
                         continue;
                     }
                     RagWorkItem::Upsert(ino)
@@ -118,7 +118,7 @@ pub async fn start_rag_event_worker(
                     ino,
                     &old_name,
                     &new_name,
-                    config_store.ai_processing_enabled(),
+                    settings_store.current().ai_processing_enabled,
                 )
                 .await;
             }

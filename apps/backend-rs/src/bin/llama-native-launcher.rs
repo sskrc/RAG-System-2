@@ -7,8 +7,7 @@ use std::os::unix::process::CommandExt;
 
 fn record_selection(selection: &NativeBinarySelection, probe: Option<&ProbeResult>) {
     let Some(state_dir) = backend_runtime::state_dir_from_env(
-        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR",
-        Some("GGML_BACKEND_STATE_DIR"),
+        "AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR"
     ) else {
         return;
     };
@@ -78,15 +77,8 @@ fn main() {
     let mut command = Command::new(&selection.executable_path);
     command.args(std::env::args_os().skip(1));
 
-    if let Some(library_path) = native_binaries::llama_runtime_library_path(&selection) {
-        let existing = std::env::var("LD_LIBRARY_PATH")
-            .ok()
-            .filter(|value| !value.trim().is_empty());
-        let ld_library_path = match existing {
-            Some(existing) => format!("{library_path}:{existing}"),
-            None => library_path,
-        };
-        command.env("LD_LIBRARY_PATH", ld_library_path);
+    if let Some(search_path) = native_binaries::llama_library_search_path(&selection) {
+        command.env("LD_LIBRARY_PATH", search_path);
     }
 
     #[cfg(unix)]

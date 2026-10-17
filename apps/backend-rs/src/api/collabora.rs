@@ -13,8 +13,7 @@ use std::sync::Arc;
 const DEFAULT_COLLABORA_UPSTREAM_BASE_URL: &str = "http://127.0.0.1:9980";
 
 pub async fn get_office_status(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let office_url =
-        crate::common::env::env_string("FS_COLLABORA_INTERNAL_URL", "http://127.0.0.1:28080");
+    let office_url = crate::common::deployment::collabora_internal_url();
     let discovery_url = format!("{}/hosting/discovery", office_url.trim_end_matches('/'));
 
     let request = state.clients.office.get(&discovery_url).timeout(std::time::Duration::from_secs(2));
@@ -46,9 +45,7 @@ pub async fn proxy_collabora_cool_html(
     uri: Uri,
     body: Bytes,
 ) -> impl IntoResponse {
-    let wopi_callback_base = crate::common::env::env_optional_string("FS_WOPI_CALLBACK_URL")
-        .map(|value| value.trim_end_matches('/').to_string())
-        .filter(|value| !value.is_empty());
+    let wopi_callback_base = crate::common::deployment::wopi_callback_url();
     let (upstream_query, ws_origin_override) =
         build_upstream_query(uri.query(), wopi_callback_base.as_deref());
     let public_socket_origin = public_socket_origin(ws_origin_override, &headers);

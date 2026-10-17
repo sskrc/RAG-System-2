@@ -434,12 +434,8 @@ pub struct PatchPhotoIndexSettingsRequest {
 }
 fn ensure_enabled(state: &super::ApiState) -> Result<(), axum::response::Response> {
     let enabled = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_explorer_enabled)
-        .unwrap_or(true);
+        .settings
+        .current().photo_explorer_enabled;
     if enabled {
         Ok(())
     } else {
@@ -1239,9 +1235,9 @@ mod tests {
         assert_eq!((on["enabled"].as_bool(), on["groups"].as_array().map(Vec::len)), (Some(true), Some(1)), "{on}");
         assert_eq!(summary().await["similarity_enabled"], true);
 
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.photo_similarity_detection_enabled = Some(false);
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         let off = list().await;
         assert_eq!((off["enabled"].as_bool(), off["groups"].as_array().map(Vec::len)), (Some(false), Some(0)), "{off}");
         assert_eq!(summary().await["similarity_enabled"], false);
@@ -1630,13 +1626,6 @@ mod tests {
         assert_eq!(video_preview_encoder_quality(VideoPreviewEncoder::Av1Nvenc, 63), 252);
     }
 
-    /// A stored 80 from the old 0..=100 field is what VP9 always made of it.
-    #[test]
-    fn an_old_out_of_range_crf_reads_as_the_largest() {
-        assert_eq!(video_preview_encoder_quality(VideoPreviewEncoder::LibvpxVp9, 80), 63);
-        assert_eq!(crate::common::config::clamp_photo_preview_video_crf(80), 63);
-    }
-
     #[test]
     fn video_preview_maps_only_the_primary_audio_stream() {
         let args = build_video_preview_args(VideoPreviewEncoder::LibvpxVp9, "scale=1280:720", 30);
@@ -1749,8 +1738,8 @@ mod tests {
         metadata.gps_lon = Some(139.767_125);
         state.media_metadata_store.upsert(&metadata).unwrap();
         state
-            .config_store
-            .save(&crate::common::config::Config {
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
                 external_services: Some(r#"{"enabled":false}"#.to_string()),
                 ..Default::default()
             })

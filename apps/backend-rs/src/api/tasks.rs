@@ -392,7 +392,7 @@ pub async fn get_queue_priority(
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     let group = query.group.unwrap_or_else(|| {
-        let app = state.config_store.app_config();
+        let app = state.settings.current();
         crate::common::config::default_chat_group(Some(&app.ai_endpoints))
     });
     match state.task_queue.group_priority_active(&group) {

@@ -683,12 +683,8 @@ fn run_probe_command(
         .env_remove("GGML_BACKEND_STATE_DIR");
 
     if matches!(selection.component.as_str(), "llama.cpp") {
-        if let Some(library_path) = llama_runtime_library_path(selection) {
-            let ld_library_path = match crate::common::env::env_optional_string("LD_LIBRARY_PATH") {
-                Some(existing) => format!("{library_path}:{existing}"),
-                None => library_path,
-            };
-            command.env("LD_LIBRARY_PATH", ld_library_path);
+        if let Some(search_path) = llama_library_search_path(selection) {
+            command.env("LD_LIBRARY_PATH", search_path);
         }
     }
 
@@ -1028,6 +1024,16 @@ pub fn resolve_llama_embedding_candidates() -> Vec<NativeBinarySelection> {
 
 pub fn llama_embedding_server_url() -> Option<String> {
     env_optional_string(LLAMA_EMBEDDING_SERVER_URL_ENV)
+}
+
+/// `LD_LIBRARY_PATH` for a run of the llama.cpp `selection`: its runtime
+/// libraries ahead of what the process has. `None` when it brings none.
+pub fn llama_library_search_path(selection: &NativeBinarySelection) -> Option<String> {
+    let library_path = llama_runtime_library_path(selection)?;
+    Some(match crate::common::env::env_optional_string("LD_LIBRARY_PATH") {
+        Some(existing) => format!("{library_path}:{existing}"),
+        None => library_path,
+    })
 }
 
 pub fn llama_runtime_library_path(selection: &NativeBinarySelection) -> Option<String> {

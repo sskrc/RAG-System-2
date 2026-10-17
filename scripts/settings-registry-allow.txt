@@ -44,6 +44,7 @@ AI_MCP_SERVERS_JSON         # ai_chat/mcp.rs: AI_MCP_CONFIG_JSON の別名。表
 SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そちらは表にあり必ず書かれる)
 
 # --- env 名を静的に決められない呼び出しがあるファイル
+@dynamic apps/backend-rs/src/common/settings.rs   # Environment::read が表の行の env 名を順に読む。名前は settings! の行 (env("NAME")) から拾えている
 @dynamic apps/backend-rs/src/common/native_binaries.rs   # NativeBinaryKind ごとに match 式や局所変数で *_ENV 定数を選ぶ (explicit_backend / resolve_binary) のと、テストの with_env() が env 名をタプル配列で受けるため。名前自体は同ファイルの const *_ENV から拾えている
 
 # --- (e) の対象外: サービスではない / わざと env ファイルに書かない
@@ -64,7 +65,7 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 @reads-file iwl apps/backend-rs/src/common/native_binaries.rs   # ネイティブのバイナリの選び方 (3 つとも通る)
 @reads-file iwl apps/backend-rs/src/common/logging.rs
 @reads-file iw apps/backend-rs/src/common/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)
-@reads-file iw apps/backend-rs/src/workers/media_jobs.rs   # ffmpeg の実行枠 (whisper は自分の枠。索引ワーカーはバックエンドから借りられないときの予備)
+@reads-file iw apps/backend-rs/src/common/media_jobs.rs   # ffmpeg の実行枠 (whisper は自分の枠。索引ワーカーはバックエンドから借りられないときの予備)
 @reads-file i apps/backend-rs/src/common/embedding_native.rs   # 埋め込みの CLI の予備経路
 @reads-name iw FS_AI_INTERNAL_API_TOKEN   # common/http.rs の ai_internal_api_token_from_env (AI サービスとの間の鍵)
 @reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。インデックスワーカーがバックエンドを呼ぶ)

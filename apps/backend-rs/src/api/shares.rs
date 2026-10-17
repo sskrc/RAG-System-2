@@ -26,12 +26,8 @@ use crate::stores::photo_store::{CatalogScope, PathMatch, PhotoAsset, PhotoPerso
 
 fn sharing_enabled(state: &Arc<ApiState>) -> bool {
     state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|c| c.allow_sharing)
-        .unwrap_or(true)
+        .settings
+        .current().allow_sharing
 }
 
 #[derive(Default, Clone)]
@@ -1737,9 +1733,9 @@ pub async fn serve_public_share_page(
         Err(error) => return error.into_response(),
     };
 
-    let app_config = state.config_store.app_config();
+    let app_config = state.settings.current();
     let instance_name = app_config.instance_name.trim().to_string();
-    let language = crate::common::language::Language::of_request(&headers, &app_config.default_language);
+    let language = crate::common::language::Language::of_request(&headers, app_config.default_language);
     let origin = request_origin(&headers);
     let title = share_title(&info, &instance_name, language);
     let description = share_description(&info, language);
@@ -2240,12 +2236,8 @@ pub async fn upload_public_share_file(
 
 fn ensure_photo_feature_enabled(state: &ApiState) -> Result<(), AppError> {
     let enabled = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.photo_explorer_enabled)
-        .unwrap_or(true);
+        .settings
+        .current().photo_explorer_enabled;
     if enabled {
         Ok(())
     } else {

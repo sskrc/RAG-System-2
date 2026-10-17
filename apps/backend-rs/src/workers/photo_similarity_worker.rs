@@ -1,5 +1,5 @@
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::PhotoStore;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -23,11 +23,8 @@ pub struct PhotoSimilarityJob {
 
 /// Whether similar photos are grouped at all (`photo_similarity_detection_enabled`).
 /// Read at each job and each upkeep, so turning it off stops both at once.
-pub fn similarity_enabled(config_store: &ConfigStore) -> bool {
-    crate::workers::photo_index_worker::PhotoIndexSwitches::from_config(
-        config_store.load().ok().flatten().as_ref(),
-    )
-    .similarity
+pub fn similarity_enabled(settings_store: &SettingsStore) -> bool {
+    settings_store.current().photo_similarity_detection_enabled
 }
 
 pub async fn start_photo_similarity_worker(
@@ -36,7 +33,7 @@ pub async fn start_photo_similarity_worker(
 ) {
     let mut queue_rx = queue_rx.lock().await;
     let photo_store = app.photo_store.clone();
-    let config_store = app.config_store.clone();
+    let settings_store = app.settings.clone();
     let event_tx = app.event_tx.clone();
     tracing::info!("photo similarity worker started, processing one asset at a time");
     // Photos the backfill found no group for, so the next run skips them. A
@@ -50,12 +47,12 @@ pub async fn start_photo_similarity_worker(
             job = queue_rx.recv() => {
                 let Some(job) = job else { break };
                 tried.remove(&job.asset_id);
-                if similarity_enabled(&config_store) {
+                if similarity_enabled(&settings_store) {
                     refresh_one(&photo_store, &event_tx, job.asset_id).await;
                 }
             }
             _ = upkeep.tick() => {
-                if similarity_enabled(&config_store) {
+                if similarity_enabled(&settings_store) {
                     tried = run_upkeep(&photo_store, &event_tx, tried).await;
                 }
             }

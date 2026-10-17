@@ -25,9 +25,14 @@ fn default_state_dir() -> PathBuf {
     use crate::common::env::env_path;
 
     env_path("XDG_DATA_HOME")
-        .or_else(|| env_path("HOME").map(|home| home.join(".local").join("share")))
+        .or_else(|| home().map(|home| home.join(".local").join("share")))
         .unwrap_or_else(std::env::temp_dir)
         .join("rag-system")
+}
+
+/// The home of the user the process runs as (`HOME`).
+pub fn home() -> Option<PathBuf> {
+    crate::common::env::env_path("HOME")
 }
 
 /// The metadata database: `<data>/metadata/metadata.db`.
@@ -37,7 +42,7 @@ pub fn metadata_db_path() -> PathBuf {
 
 /// The system settings database (`FS_SYSTEM_CONFIG_DB`, or
 /// `<data>/system/system_config.db`), and so where `branding/` is made next
-/// to it (`ConfigStore::branding_dir`).
+/// to it (`SettingsStore::branding_dir`).
 pub fn system_config_db_path() -> PathBuf {
     crate::common::env::env_path("FS_SYSTEM_CONFIG_DB")
         .unwrap_or_else(|| root().join("system").join("system_config.db"))

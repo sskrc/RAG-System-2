@@ -2,7 +2,7 @@ use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::inode::FileKind;
 use crate::common::media_types::{media_kind_for_extension, media_kind_for_name};
 use crate::storage::tree::TreeStore;
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use crate::services::media_metadata::ensure_media_metadata;
 use crate::stores::media_metadata::MediaMetadataStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore, RemovedPhoto};
@@ -86,7 +86,7 @@ pub async fn start_photo_event_worker(
     let storage = app.storage.clone();
     let files = app.files.clone();
     let media_metadata_store = app.media_metadata_store.clone();
-    let config_store = app.config_store.clone();
+    let settings_store = app.settings.clone();
     let photo_store = app.photo_store.clone();
     let task_queue = app.task_queue.clone();
     let mut event_rx = app.event_tx.subscribe();
@@ -100,21 +100,21 @@ pub async fn start_photo_event_worker(
     let catch_up = {
         let metadata = metadata.clone();
         let photo_store = photo_store.clone();
-        let config_store = config_store.clone();
+        let settings_store = settings_store.clone();
         let task_queue = task_queue.clone();
         let queue_tx = queue_tx.clone();
         let app = app.clone();
         tokio::spawn(async move {
             loop {
                 app.catch_ups.photos.requested(PHOTO_CATCH_UP_SETTLE).await;
-                if !photo_config_enabled(&config_store) {
+                if !photo_config_enabled(&settings_store) {
                     continue;
                 }
                 let (metadata, photo_store, task_queue) =
                     (metadata.clone(), photo_store.clone(), task_queue.clone());
-                let config = config_store.load().ok().flatten();
+                let settings = settings_store.current();
                 let items = match tokio::task::spawn_blocking(move || {
-                    catch_up_items(metadata.as_ref(), &photo_store, &task_queue, config.as_ref())
+                    catch_up_items(metadata.as_ref(), &photo_store, &task_queue, &settings)
                 })
                 .await
                 {
@@ -207,7 +207,7 @@ pub async fn start_photo_event_worker(
         storage,
         files,
         media_metadata_store,
-        config_store,
+        settings_store,
         photo_store,
         task_queue,
         event_tx,
@@ -258,7 +258,7 @@ async fn process_photo_queue(
     storage: Storage,
     files: Arc<FileOps>,
     media_metadata_store: Arc<MediaMetadataStore>,
-    config_store: Arc<ConfigStore>,
+    settings_store: Arc<SettingsStore>,
     photo_store: Arc<PhotoStore>,
     task_queue: Arc<TaskQueue>,
     event_tx: broadcast::Sender<FsEvent>,
@@ -282,7 +282,7 @@ async fn process_photo_queue(
                     &storage,
                     &files,
                     &media_metadata_store,
-                    &config_store,
+                    &settings_store,
                     &photo_store,
                     &task_queue,
                     &event_tx,
@@ -390,7 +390,7 @@ fn catch_up_items(
     metadata: &TreeStore,
     photo_store: &PhotoStore,
     task_queue: &TaskQueue,
-    config: Option<&crate::common::config::Config>,
+    settings: &crate::common::settings::Settings,
 ) -> Vec<PhotoWorkItem> {
     let assets = match photo_store.list_all_assets() {
         Ok(assets) => assets,
@@ -431,7 +431,7 @@ fn catch_up_items(
                 continue;
             }
             match unseen.remove(&ino) {
-                Some(asset) if asset_is_current(config, photo_store, task_queue, asset, &inode) => {}
+                Some(asset) if asset_is_current(settings, photo_store, task_queue, asset, &inode) => {}
                 _ => items.push(PhotoWorkItem::Upsert(ino)),
             }
         }
@@ -452,7 +452,7 @@ async fn run_photo_work_item(
     storage: &Storage,
     files: &Arc<FileOps>,
     media_metadata_store: &Arc<MediaMetadataStore>,
-    config_store: &Arc<ConfigStore>,
+    settings_store: &Arc<SettingsStore>,
     photo_store: &Arc<PhotoStore>,
     task_queue: &Arc<TaskQueue>,
     event_tx: &broadcast::Sender<FsEvent>,
@@ -478,7 +478,7 @@ async fn run_photo_work_item(
                 metadata.clone(),
                 files.clone(),
                 media_metadata_store.clone(),
-                config_store.clone(),
+                settings_store.clone(),
                 photo_store.clone(),
                 task_queue.clone(),
                 event_tx.clone(),
@@ -579,7 +579,7 @@ async fn handle_photo_file_event(
     metadata: Arc<TreeStore>,
     files: Arc<FileOps>,
     media_metadata_store: Arc<MediaMetadataStore>,
-    config_store: Arc<ConfigStore>,
+    settings_store: Arc<SettingsStore>,
     photo_store: Arc<PhotoStore>,
     task_queue: Arc<TaskQueue>,
     event_tx: broadcast::Sender<FsEvent>,
@@ -595,7 +595,7 @@ async fn handle_photo_file_event(
 
     // This gate controls only Photo Explorer work. The independent media
     // metadata event worker receives the same FsEvent even when we return here.
-    if !photo_config_enabled(&config_store) {
+    if !photo_config_enabled(&settings_store) {
         return Ok(());
     }
 
@@ -612,7 +612,7 @@ async fn handle_photo_file_event(
 
     let asset = photo_store.upsert_asset(PhotoAssetUpsert::from_media_metadata(&shared_metadata))?;
     queue_photo_index(
-        config_store.as_ref(),
+        settings_store.as_ref(),
         photo_store.as_ref(),
         task_queue.as_ref(),
         &asset,
@@ -626,13 +626,9 @@ async fn handle_photo_file_event(
     Ok(())
 }
 
-fn photo_config_enabled(config_store: &ConfigStore) -> bool {
-    config_store
-        .load()
-        .ok()
-        .flatten()
-        .map(|config| config.photo_explorer_enabled.unwrap_or(true))
-        .unwrap_or(true)
+fn photo_config_enabled(settings_store: &SettingsStore) -> bool {
+    settings_store
+        .current().photo_explorer_enabled
 }
 
 fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEvent) {
@@ -739,7 +735,7 @@ mod tests {
             &state.storage,
             &state.files,
             &state.media_metadata_store,
-            &state.config_store,
+            &state.settings,
             &state.photo_store,
             &state.task_queue,
             &state.event_tx,
@@ -769,16 +765,15 @@ mod tests {
         let asset = state.photo_store.list_assets_by_ino(10).unwrap().remove(0);
         let save = |enabled: bool| {
             state
-                .config_store
-                .save(&crate::common::config::Config {
+                .settings
+                .save(&crate::common::settings::SettingsLayer {
                     ai_processing_enabled: Some(enabled),
                     ..Default::default()
                 })
                 .unwrap()
         };
         let wanted = || {
-            let config = state.config_store.load().unwrap();
-            crate::workers::photo_reconcile::wanted_work(config.as_ref(), &asset.media_type).any()
+            crate::workers::photo_reconcile::wanted_work(&state.settings.current(), &asset.media_type).any()
         };
         save(true);
         assert!(wanted());
@@ -816,11 +811,8 @@ mod tests {
             state.metadata.link_child(1, name, ino).unwrap();
         }
 
-        let ai_off = crate::common::config::Config {
-            ai_processing_enabled: Some(false),
-            ..Default::default()
-        };
-        let items = catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, Some(&ai_off));
+        let ai_off = crate::common::settings::Settings { ai_processing_enabled: false, ..Default::default() };
+        let items = catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, &ai_off);
         assert_eq!(
             items,
             vec![
@@ -863,12 +855,12 @@ mod tests {
         match_mtime(&state, 33);
 
         let pass = |face: bool| {
-            let config = crate::common::config::Config {
-                ai_processing_enabled: Some(true),
-                photo_face_detection_enabled: Some(face),
+            let settings = crate::common::settings::Settings {
+                ai_processing_enabled: true,
+                photo_face_detection_enabled: face,
                 ..Default::default()
             };
-            catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, Some(&config))
+            catch_up_items(metadata.as_ref(), &state.photo_store, &state.task_queue, &settings)
         };
         assert_eq!(
             pass(true),
@@ -916,7 +908,7 @@ mod tests {
             &state.storage,
             &state.files,
             &state.media_metadata_store,
-            &state.config_store,
+            &state.settings,
             &state.photo_store,
             &state.task_queue,
             &state.event_tx,

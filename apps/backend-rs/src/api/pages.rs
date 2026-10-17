@@ -97,12 +97,8 @@ fn fetched_as_app_script(headers: &HeaderMap) -> bool {
 
 fn publishing_enabled(state: &Arc<ApiState>) -> bool {
     state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|c| c.allow_publishing)
-        .unwrap_or(true)
+        .settings
+        .current().allow_publishing
 }
 
 pub fn public_router() -> Router<Arc<ApiState>> {
@@ -369,7 +365,7 @@ pub async fn serve_page(
         if error.status() == StatusCode::UNAUTHORIZED {
             let language = crate::common::language::Language::of_request(
                 &headers,
-                &state.config_store.app_config().default_language,
+                state.settings.current().default_language,
             );
             let html = build_page_password_html(slug, language);
             return axum::response::Response::builder()
@@ -468,7 +464,7 @@ pub async fn serve_page(
         let escape = crate::common::encoding::escape_html;
         let language = crate::common::language::Language::of_request(
             &headers,
-            &state.config_store.app_config().default_language,
+            state.settings.current().default_language,
         );
         let text = crate::api::page_text::page_text(language);
 

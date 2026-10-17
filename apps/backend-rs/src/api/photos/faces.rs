@@ -164,7 +164,7 @@ pub async fn list_similarity_groups(
     Query(query): Query<SimilarityQuery>,
 ) -> Result<Json<SimilarityGroupPage<PhotoSimilarityGroupResponse>>, AppError> {
     access.require_gallery()?;
-    if !crate::workers::photo_similarity_worker::similarity_enabled(&state.config_store) {
+    if !crate::workers::photo_similarity_worker::similarity_enabled(&state.settings) {
         return Ok(Json(SimilarityGroupPage::disabled()));
     }
     let page_size = query

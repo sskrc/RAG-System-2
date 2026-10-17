@@ -4,7 +4,7 @@
 //! `common::photo_embedding`.
 
 use crate::common::photo_embedding::{model_id, MAX_EMBEDDING_DIM};
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -15,13 +15,8 @@ use std::time::Duration;
 const ENCODE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Where the `clip` worker is, from the endpoint table with the env default.
-pub fn clip_service_url(config: &ConfigStore) -> Option<String> {
-    let spec = config
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|config| config.ai_endpoints);
-    crate::common::config::resolve_ai_endpoints(spec.as_deref())
+pub fn clip_service_url(config: &SettingsStore) -> Option<String> {
+    crate::common::config::resolve_ai_endpoints(Some(&config.current().ai_endpoints))
         .into_iter()
         .find(|endpoint| endpoint.service == "clip")
         .map(|endpoint| endpoint.url)
@@ -41,7 +36,7 @@ struct EncodeTextResponse {
 /// caller can refuse to search a collection that was built with a different
 /// one instead of silently comparing incomparable numbers.
 pub async fn encode_texts(
-    config: &ConfigStore,
+    config: &SettingsStore,
     client: &reqwest::Client,
     texts: &[String],
 ) -> Result<(String, Vec<Option<Vec<f32>>>), String> {
@@ -95,7 +90,7 @@ pub async fn encode_texts(
 /// keeps paging stateless), so scrolling to page three would otherwise ask
 /// the worker for the same vector three times.
 pub async fn encode_query(
-    config: &ConfigStore,
+    config: &SettingsStore,
     client: &reqwest::Client,
     queries: &QueryVectors,
     text: &str,

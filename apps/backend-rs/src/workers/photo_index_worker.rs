@@ -1,10 +1,10 @@
 use crate::common::thumbnail_maker::generate_thumbnail_data;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
-use crate::common::config::Config;
+use crate::common::settings::Settings;
 use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::media_types::media_kind_for_name;
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore, PhotoStoreError};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
@@ -392,11 +392,11 @@ fn photo_video_max_frames() -> usize {
 /// Credential for the outbound calls to face / CLIP services. The AI-node
 /// token, not the full internal one: these go *to* the box we are containing.
 fn index_block_reason(
-    config: &Config,
+    config: &Settings,
     conversion_manager: &crate::services::conversion_jobs::ConversionManager,
     last_busy_end: &mut Option<std::time::Instant>,
 ) -> Option<String> {
-    if !config.ai_index_require_idle.unwrap_or(true) {
+    if !config.ai_index_require_idle {
         return None;
     }
 
@@ -407,9 +407,7 @@ fn index_block_reason(
     }
 
     if let Some(last_busy_end) = last_busy_end.as_ref() {
-        let grace = Duration::from_secs(config
-                .ai_index_idle_grace_seconds
-                .unwrap_or(crate::common::config::DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS));
+        let grace = Duration::from_secs(config.ai_index_idle_grace_seconds);
         let elapsed = last_busy_end.elapsed();
         if elapsed < grace {
             return Some(format!("backend_grace={}s", (grace - elapsed).as_secs()));
@@ -694,15 +692,12 @@ pub(crate) struct PhotoIndexSwitches {
 }
 
 impl PhotoIndexSwitches {
-    /// Every switch defaults to on, as the settings do; no stored config at
-    /// all reads the same way.
-    pub(crate) fn from_config(config: Option<&Config>) -> Self {
-        let on = |read: fn(&Config) -> Option<bool>| config.and_then(read).unwrap_or(true);
+    pub(crate) fn from_settings(settings: &Settings) -> Self {
         Self {
-            face: on(|config| config.photo_face_detection_enabled),
-            similarity: on(|config| config.photo_similarity_detection_enabled),
-            semantic_search: on(|config| config.photo_semantic_search_enabled),
-            video: on(|config| config.photo_video_analysis_enabled),
+            face: settings.photo_face_detection_enabled,
+            similarity: settings.photo_similarity_detection_enabled,
+            semantic_search: settings.photo_semantic_search_enabled,
+            video: settings.photo_video_analysis_enabled,
         }
     }
 }
@@ -1603,7 +1598,7 @@ enum PhotoTaskError {
 /// the final index result and apply it.
 async fn coordinate_photo_task(
     task_queue: &TaskQueue,
-    config_store: &ConfigStore,
+    settings_store: &SettingsStore,
     photo_store: Arc<PhotoStore>,
     storage: &Storage,
     files: &FileOps,
@@ -1615,12 +1610,7 @@ async fn coordinate_photo_task(
         Ok(context) => context,
         Err(error) => return PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error))),
     };
-    let config: Config = match config_store.load() {
-        Ok(config) => config.unwrap_or_default(),
-        Err(error) => {
-            return PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error.to_string())))
-        }
-    };
+    let config = settings_store.current();
 
     // Phase 2: all child results are in — combine and apply. Results of an
     // analysis of other content than the task now describes (it was
@@ -1656,12 +1646,12 @@ async fn coordinate_photo_task(
         .await
     };
 
-    if !crate::common::app_config::ai_processing_enabled(Some(&config)) {
+    if !config.ai_processing_enabled {
         return PhotoCoordinationOutcome::Completed(
             apply_skip("AI processing is disabled".to_string()).await,
         );
     }
-    if !config.photo_explorer_enabled.unwrap_or(true) {
+    if !config.photo_explorer_enabled {
         return PhotoCoordinationOutcome::Completed(
             apply_skip("Photo Explorer is disabled".to_string()).await,
         );
@@ -1669,7 +1659,7 @@ async fn coordinate_photo_task(
 
     let is_image = is_image_media(&context.media_type, &context.filename);
     let is_video = is_video_media(&context.media_type, &context.filename);
-    let work = photo_index_work(is_image, is_video, PhotoIndexSwitches::from_config(Some(&config)));
+    let work = photo_index_work(is_image, is_video, PhotoIndexSwitches::from_settings(&config));
 
     if is_video && !work.any() {
         return PhotoCoordinationOutcome::Completed(
@@ -2043,7 +2033,7 @@ pub async fn start_photo_index_worker(
     similarity_tx: mpsc::Sender<PhotoSimilarityJob>,
 ) {
     let task_queue = app.task_queue.clone();
-    let config_store = app.config_store.clone();
+    let settings_store = app.settings.clone();
     let photo_store = app.photo_store.clone();
     let storage = app.storage.clone();
     let files = app.files.clone();
@@ -2070,14 +2060,14 @@ pub async fn start_photo_index_worker(
     tracing::info!(queue = queue_name, "photo index worker started, coordinating into the face/clip queues");
 
     loop {
-        let config = config_store.load().ok().flatten().unwrap_or_default();
+        let config = settings_store.current();
         if let Some(_reason) = index_block_reason(&config, &conversion_manager, &mut last_busy_end)
         {
             sleep(Duration::from_secs(2)).await;
             continue;
         }
-        let batch_limit = config.ai_index_batch_size.unwrap_or(128).max(1) as usize;
-        let all_endpoints = resolve_ai_endpoints(config.ai_endpoints.as_deref());
+        let batch_limit = config.ai_index_batch_size as usize;
+        let all_endpoints = resolve_ai_endpoints(Some(&config.ai_endpoints));
         let mut progressed = false;
 
         // Coordinator / finalize pass: fan assets out into the face / clip
@@ -2103,7 +2093,7 @@ pub async fn start_photo_index_worker(
             }
             match coordinate_photo_task(
                 &task_queue,
-                &config_store,
+                &settings_store,
                 photo_store.clone(),
                 &storage,
                 &files,

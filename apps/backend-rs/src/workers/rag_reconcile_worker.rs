@@ -36,7 +36,7 @@ pub async fn start_rag_reconcile_worker(
     let metadata = app.metadata.clone();
     let system = app.system.clone();
     let task_queue = app.task_queue.clone();
-    let config_store = app.config_store.clone();
+    let settings_store = app.settings.clone();
     tracing::info!(
         first_pass_secs = FIRST_PASS_DELAY.as_secs(),
         interval_secs = PASS_INTERVAL.as_secs(),
@@ -54,7 +54,7 @@ pub async fn start_rag_reconcile_worker(
         // Asked each pass: with AI processing off the pass waits instead of
         // the worker exiting for good at startup (PA-71). What it misses
         // while off is not recorded as indexed (PA-36), so it is found then.
-        if !config_store.ai_processing_enabled() {
+        if !settings_store.current().ai_processing_enabled {
             wait().await;
             continue;
         }

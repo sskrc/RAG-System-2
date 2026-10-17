@@ -548,7 +548,7 @@ pub(super) async fn obtain_transcript(
         }
     }
 
-    let app = state.config_store.app_config();
+    let app = state.settings.current();
     if !app.whisper_transcription_enabled {
         return Err(
             "このファイルにはまだ文字起こしが無く、管理者設定で Whisper の文字起こしが無効になっているため作れません"
@@ -1241,7 +1241,7 @@ async fn moments_matching_query(
         .embedding_model_for(ino)
         .map_err(|error| error.to_string())?;
     let (model, vectors) =
-        crate::services::clip::encode_texts(&state.config_store, &state.clients.ai, &[query.to_string()]).await?;
+        crate::services::clip::encode_texts(&state.settings, &state.clients.ai, &[query.to_string()]).await?;
     if stored_model.as_deref().is_some_and(|stored| stored != model) {
         return Err(format!(
             "この動画の索引は別のモデル ({}) で作られているため query で照合できません。{fallback}",
@@ -1848,11 +1848,11 @@ mod media_overview_tests {
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let whisper = fake_whisper(calls.clone()).await;
         let state = crate::api::test_support::test_chat();
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints =
             Some(json!([{"service": "whisper", "url": whisper, "group": "gpu-test"}]).to_string());
         config.whisper_transcription_enabled = Some(true);
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pa200").unwrap();
         let source = |name: &str, path: PathBuf| MediaSource {
             target: format!("attachment:{name}"),

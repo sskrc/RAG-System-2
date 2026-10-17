@@ -4,7 +4,6 @@ use crate::services::sessions::{
     admin_grant_until, end_session, issue_session, no_auth_ended, session_ended, unix_now_secs,
     SessionBinding,
 };
-use crate::common::env::env_optional_string;
 use axum::extract::FromRef;
 use axum::{
     extract::{Query, State},
@@ -74,14 +73,6 @@ impl OidcDiscovery {
 }
 
 // Configuration keys for OIDC (from system_config.db / env fallback)
-const OIDC_ISSUER_URL: &str = "oidc_issuer_url";
-const OIDC_CLIENT_ID: &str = "oidc_client_id";
-const OIDC_CLIENT_SECRET: &str = "oidc_client_secret";
-const OIDC_REDIRECT_URL: &str = "oidc_redirect_url";
-const ENV_OIDC_ISSUER_URL: &str = "FS_OIDC_ISSUER_URL";
-const ENV_OIDC_CLIENT_ID: &str = "FS_OIDC_CLIENT_ID";
-const ENV_OIDC_CLIENT_SECRET: &str = "FS_OIDC_CLIENT_SECRET";
-const ENV_OIDC_REDIRECT_URL: &str = "FS_OIDC_REDIRECT_URL";
 
 /// An auth cookie's name, plain and with the `__Host-` prefix. The prefix
 /// is used whenever the cookies are `Secure` (security-review-2026-10-06.md
@@ -362,7 +353,7 @@ fn sanitize_return_to(value: Option<&str>) -> String {
 /// `Secure` cookie and no login could finish (warned at startup).
 pub fn cookie_secure() -> bool {
     cookie_secure_from(
-        env_optional_string("APP_PUBLIC_URL").as_deref(),
+        crate::common::deployment::app_public_url().as_deref(),
         crate::common::env::env_opt_out("FS_COOKIE_SECURE"),
     )
 }
@@ -381,7 +372,7 @@ fn is_https_url(url: &str) -> bool {
 /// deployment is readable on the network path and goes to any port of the
 /// host, which nothing in the app can fix.
 pub(crate) fn warn_if_cookies_are_not_secure(auth_enabled: bool) {
-    let app_public_url = env_optional_string("APP_PUBLIC_URL");
+    let app_public_url = crate::common::deployment::app_public_url();
     let opted_out = !crate::common::env::env_opt_out("FS_COOKIE_SECURE");
     if app_public_url.as_deref().is_some_and(is_https_url) {
         if opted_out {
@@ -430,7 +421,7 @@ fn clear_auth_cookies(jar: PrivateCookieJar) -> PrivateCookieJar {
 }
 
 fn build_post_logout_redirect_url(state: &AuthState) -> Option<PostLogoutRedirectUrl> {
-    if let Some(public_url) = env_optional_string("APP_PUBLIC_URL") {
+    if let Some(public_url) = crate::common::deployment::app_public_url() {
         let trimmed = public_url.trim_end_matches('/');
         if !trimmed.is_empty() {
             let mut public_url = url::Url::parse(trimmed).ok()?;
@@ -441,11 +432,7 @@ fn build_post_logout_redirect_url(state: &AuthState) -> Option<PostLogoutRedirec
         }
     }
 
-    let redirect_url = get_oidc_param(
-        state,
-        OIDC_REDIRECT_URL,
-        ENV_OIDC_REDIRECT_URL,
-        "Missing redirect URL",
+    let redirect_url = oidc_param(state, |settings| settings.oidc_redirect_url.as_str(), "Missing redirect URL",
     )
     .ok()?;
     let mut redirect_url = url::Url::parse(&redirect_url).ok()?;
@@ -460,20 +447,12 @@ async fn build_oidc_logout_redirect(
     state: &AuthState,
     id_token_hint: Option<&str>,
 ) -> Option<url::Url> {
-    let issuer_url = get_oidc_param(
-        state,
-        OIDC_ISSUER_URL,
-        ENV_OIDC_ISSUER_URL,
-        "Missing issuer URL",
+    let issuer_url = oidc_param(state, |settings| settings.oidc_issuer_url.as_str(), "Missing issuer URL",
     )
     .ok()?;
     let issuer_url = IssuerUrl::new(issuer_url).ok()?;
     let client_id = ClientId::new(
-        get_oidc_param(
-            state,
-            OIDC_CLIENT_ID,
-            ENV_OIDC_CLIENT_ID,
-            "Missing client ID",
+        oidc_param(state, |settings| settings.oidc_client_id.as_str(), "Missing client ID",
         )
         .ok()?,
     );
@@ -513,31 +492,15 @@ impl FromRef<AuthState> for Key {
     }
 }
 
-fn get_oidc_param(
-    state: &AuthState,
-    db_key: &str,
-    env_key: &str,
-    missing_message: &str,
-) -> Result<String, AppError> {
-    if let Ok(Some(cfg)) = state.api_state.config_store.load() {
-        let from_cfg = match db_key {
-            OIDC_ISSUER_URL => cfg.oidc_issuer_url,
-            OIDC_CLIENT_ID => cfg.oidc_client_id,
-            OIDC_CLIENT_SECRET => cfg.oidc_client_secret,
-            OIDC_REDIRECT_URL => cfg.oidc_redirect_url,
-            _ => None,
-        };
-        if let Some(v) = from_cfg {
-            let trimmed = v.trim().to_string();
-            if !trimmed.is_empty() {
-                return Ok(trimmed);
-            }
-        }
+/// One of the OIDC settings, or the error `missing` when it is empty.
+fn oidc_param(state: &AuthState, pick: fn(&crate::common::settings::Settings) -> &str, missing: &str) -> Result<String, AppError> {
+    let settings = state.api_state.settings.current();
+    let value = pick(&settings).trim();
+    if value.is_empty() {
+        Err(AppError::internal(missing.to_string()))
+    } else {
+        Ok(value.to_string())
     }
-    if let Some(trimmed) = env_optional_string(env_key) {
-        return Ok(trimmed);
-    }
-    Err(AppError::internal(missing_message.to_string()))
 }
 
 #[derive(Deserialize)]
@@ -552,31 +515,15 @@ pub async fn login_handler(
 ) -> Result<(PrivateCookieJar, Redirect), AppError> {
     // Check if auth is actually enabled
     // Discovery and Client setup
-    let issuer_url = get_oidc_param(
-        &state,
-        OIDC_ISSUER_URL,
-        ENV_OIDC_ISSUER_URL,
-        "Missing issuer URL",
+    let issuer_url = oidc_param(&state, |settings| settings.oidc_issuer_url.as_str(), "Missing issuer URL",
     )?;
     let issuer_url = IssuerUrl::new(issuer_url)
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let client_id = ClientId::new(get_oidc_param(
-        &state,
-        OIDC_CLIENT_ID,
-        ENV_OIDC_CLIENT_ID,
-        "Missing client ID",
+    let client_id = ClientId::new(oidc_param(&state, |settings| settings.oidc_client_id.as_str(), "Missing client ID",
     )?);
-    let client_secret = ClientSecret::new(get_oidc_param(
-        &state,
-        OIDC_CLIENT_SECRET,
-        ENV_OIDC_CLIENT_SECRET,
-        "Missing client secret",
+    let client_secret = ClientSecret::new(oidc_param(&state, |settings| settings.oidc_client_secret.as_str(), "Missing client secret",
     )?);
-    let redirect_url = RedirectUrl::new(get_oidc_param(
-        &state,
-        OIDC_REDIRECT_URL,
-        ENV_OIDC_REDIRECT_URL,
-        "Missing redirect URL",
+    let redirect_url = RedirectUrl::new(oidc_param(&state, |settings| settings.oidc_redirect_url.as_str(), "Missing redirect URL",
     )?)
     .map_err(|e| AppError::internal(e.to_string()))?;
 
@@ -724,31 +671,15 @@ pub async fn callback_handler(
     }
 
     // Discovery and Client setup
-    let issuer_url = get_oidc_param(
-        &state,
-        OIDC_ISSUER_URL,
-        ENV_OIDC_ISSUER_URL,
-        "Missing issuer URL",
+    let issuer_url = oidc_param(&state, |settings| settings.oidc_issuer_url.as_str(), "Missing issuer URL",
     )?;
     let issuer_url = IssuerUrl::new(issuer_url)
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let client_id = ClientId::new(get_oidc_param(
-        &state,
-        OIDC_CLIENT_ID,
-        ENV_OIDC_CLIENT_ID,
-        "Missing client ID",
+    let client_id = ClientId::new(oidc_param(&state, |settings| settings.oidc_client_id.as_str(), "Missing client ID",
     )?);
-    let client_secret = ClientSecret::new(get_oidc_param(
-        &state,
-        OIDC_CLIENT_SECRET,
-        ENV_OIDC_CLIENT_SECRET,
-        "Missing client secret",
+    let client_secret = ClientSecret::new(oidc_param(&state, |settings| settings.oidc_client_secret.as_str(), "Missing client secret",
     )?);
-    let redirect_url = RedirectUrl::new(get_oidc_param(
-        &state,
-        OIDC_REDIRECT_URL,
-        ENV_OIDC_REDIRECT_URL,
-        "Missing redirect URL",
+    let redirect_url = RedirectUrl::new(oidc_param(&state, |settings| settings.oidc_redirect_url.as_str(), "Missing redirect URL",
     )?)
     .map_err(|e| AppError::internal(e.to_string()))?;
 
@@ -921,7 +852,7 @@ pub async fn frontchannel_logout_handler(
 ) -> axum::response::Response {
     let mut uids: Vec<u32> = Vec::new();
     if let Some(sid) = query.sid.as_deref().filter(|sid| !sid.is_empty() && sid.len() <= 256) {
-        let issuer = get_oidc_param(&state, OIDC_ISSUER_URL, ENV_OIDC_ISSUER_URL, "").ok();
+        let issuer = oidc_param(&state, |settings| settings.oidc_issuer_url.as_str(), "").ok();
         if same_issuer(query.iss.as_deref(), issuer.as_deref()) {
             match state.api_state.session_store.delete_by_oidc_sid(sid) {
                 Ok(found) => uids.extend(found),
@@ -1106,7 +1037,13 @@ mod tests {
         let a = issue_session(&state, 20_001, false, Some("idp-2")).unwrap();
         let b = issue_session(&state, 20_001, false, Some("idp-2")).unwrap();
         let other = issue_session(&state, 20_002, false, Some("idp-3")).unwrap();
-        crate::common::env::set_for_test(ENV_OIDC_ISSUER_URL, Some("https://idp.example/app/"));
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
+                oidc_issuer_url: Some("https://idp.example/app/".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
         let auth_state = AuthState { api_state: state.clone() };
         let call = |query: &str| {
             let request = axum::http::Request::get(format!("/api/auth/frontchannel-logout{query}"))
@@ -1127,7 +1064,6 @@ mod tests {
         assert_eq!(call("?iss=https://idp.example/app&sid=idp-2").await, StatusCode::NO_CONTENT);
         assert!(resolve_session(&state, &a).is_none() && resolve_session(&state, &b).is_none());
         assert!(resolve_session(&state, &other).is_some());
-        crate::common::env::set_for_test(ENV_OIDC_ISSUER_URL, None);
     }
 
     /// SC-33: a user's sessions end together, and a departed user is the

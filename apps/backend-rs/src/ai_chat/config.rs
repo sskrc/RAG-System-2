@@ -20,56 +20,6 @@ pub(super) fn ollama_url(base_url: &str, path: &str) -> String {
     )
 }
 
-fn resolve_config_bool<F>(state: &ChatContext, getter: F, default: bool) -> bool
-where
-    F: Fn(&crate::common::config::Config) -> Option<bool>,
-{
-    state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| getter(&cfg))
-        .or_else(|| {
-            crate::common::config::Config::load_from_env()
-                .ok()
-                .and_then(|cfg| getter(&cfg))
-        })
-        .unwrap_or(default)
-}
-
-pub(super) fn media_conversion_enabled(state: &ChatContext) -> bool {
-    resolve_config_bool(state, |cfg| cfg.media_conversion_enabled, true)
-}
-
-pub(super) fn image_upscale_enabled(state: &ChatContext) -> bool {
-    resolve_config_bool(state, |cfg| cfg.image_upscale_enabled, true)
-}
-
-pub(super) fn photo_explorer_enabled(state: &ChatContext) -> bool {
-    resolve_config_bool(state, |cfg| cfg.photo_explorer_enabled, true)
-}
-
-/// Admin switch for `run_code` (chat-code-execution-2026-09-24.md). Off by
-/// default: it needs docker and a built image, so a fresh install must not
-/// offer the model a tool that always fails.
-pub(super) fn code_sandbox_enabled(state: &ChatContext) -> bool {
-    resolve_config_bool(state, |cfg| cfg.code_sandbox_enabled, false)
-}
-
-/// Admin switch for the yt-dlp tools (security-review-2026-10-06.md SR-4).
-/// On by default; every call still waits for the user's click, because
-/// each one sends a request to a site the model picked.
-pub(super) fn chat_ytdlp_enabled(state: &ChatContext) -> bool {
-    resolve_config_bool(state, |cfg| cfg.ai_chat_ytdlp_enabled, true)
-}
-
-/// Admin switch for the composer's "full access" mode
-/// (chat-agent-upgrade-2026-09-20.md). Off = every user confirms each operation.
-pub(super) fn chat_full_access_enabled(state: &ChatContext) -> bool {
-    resolve_config_bool(state, |cfg| cfg.ai_chat_full_access_enabled, true)
-}
-
 /// The chat context window, and whether it is still to be decided.
 ///
 /// `AI_OLLAMA_NUM_CTX=auto` (the default) used to mean "ask for the maximum",

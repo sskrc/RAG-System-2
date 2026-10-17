@@ -1,0 +1,127 @@
+//! The settings as everyone reads them: the saved rows over the
+//! environment over the defaults (architecture-review-settings-2026-10-17.md).
+//!
+//! The readers used to lay the sources over each other five ways (the
+//! start, `resolve_app_config`, `load()` with an `unwrap_or` of their own,
+//! the chat's `resolve_config_bool`, the index worker's key names), each
+//! with its own defaults (AR-37). [`SettingsStore::current`] is the one.
+
+use crate::common::settings::{Environment, Settings, SettingsLayer};
+use crate::stores::db::{begin_write, Database};
+use rusqlite::params;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+
+pub struct SettingsStore {
+    db: Database,
+    branding_dir: PathBuf,
+    /// The environment's settings, read once when the store is opened.
+    environment: Environment,
+    /// [`Self::current`], until a save. This process is the only writer of
+    /// the settings database, so the cache never goes stale behind its back
+    /// (efficiency-fixes-2026-09-19.md 段 4).
+    cache: RwLock<Option<(SettingsLayer, Arc<Settings>)>>,
+}
+
+impl SettingsStore {
+    /// The settings database at `path`, with its own schema
+    /// ([`crate::stores::db::CONFIG`]), and the environment's settings.
+    pub fn new(path: PathBuf, environment: Environment) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let branding_dir = path.parent().unwrap_or_else(|| std::path::Path::new(".")).join("branding");
+        Ok(Self {
+            db: Database::open(&path, &crate::stores::db::CONFIG)?,
+            branding_dir,
+            environment,
+            cache: RwLock::new(None),
+        })
+    }
+
+    pub fn branding_dir(&self) -> PathBuf {
+        self.branding_dir.clone()
+    }
+
+    /// What the environment sets, in its two parts.
+    pub fn environment(&self) -> &Environment {
+        &self.environment
+    }
+
+    /// The settings as they apply now.
+    pub fn current(&self) -> Arc<Settings> {
+        self.cached().1
+    }
+
+    /// What has been saved (the rows of the settings database).
+    pub fn stored(&self) -> SettingsLayer {
+        self.cached().0
+    }
+
+    fn cached(&self) -> (SettingsLayer, Arc<Settings>) {
+        if let Ok(cache) = self.cache.read() {
+            if let Some(cached) = cache.as_ref() {
+                return cached.clone();
+            }
+        }
+        let stored = self.read_rows().unwrap_or_else(|error| {
+            tracing::error!(%error, "could not read the saved settings; the environment's and the defaults apply");
+            SettingsLayer::default()
+        });
+        let current = Arc::new(self.environment.all().overlay(stored.clone()).resolve());
+        if let Ok(mut cache) = self.cache.write() {
+            *cache = Some((stored.clone(), current.clone()));
+        }
+        (stored, current)
+    }
+
+    fn read_rows(&self) -> Result<SettingsLayer, Box<dyn std::error::Error + Send + Sync>> {
+        let conn = self.db.reader();
+        let mut statement = conn.prepare("SELECT key, value FROM settings")?;
+        let rows = statement
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+            .collect::<Result<std::collections::HashMap<_, _>, _>>()?;
+        Ok(SettingsLayer::from_rows(&rows))
+    }
+
+    /// Save `layer` as the saved settings: a key it does not set has no row.
+    pub fn save(&self, layer: &SettingsLayer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.db.writer();
+        let tx = begin_write(&mut conn)?;
+        for (key, value) in layer.to_rows() {
+            match value {
+                Some(value) => tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, value])?,
+                None => tx.execute("DELETE FROM settings WHERE key = ?1", params![key])?,
+            };
+        }
+        tx.commit()?;
+        if let Ok(mut cache) = self.cache.write() {
+            *cache = None;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PA-71: a save is seen at once; a key never saved reads as the
+    /// environment's, then the default (AR-37).
+    #[test]
+    fn the_settings_follow_what_was_saved() {
+        let dir = std::env::temp_dir().join(format!("rag-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let environment = Environment {
+            explicit: SettingsLayer { instance_name: Some("from-env".into()), ..Default::default() },
+            defaulted: SettingsLayer::default(),
+        };
+        let store = SettingsStore::new(dir.join("config.db"), environment).unwrap();
+        assert_eq!(store.current().ai_processing_enabled, Settings::default().ai_processing_enabled);
+        assert_eq!(store.current().instance_name, "from-env");
+        store.save(&SettingsLayer { ai_processing_enabled: Some(false), instance_name: Some("saved".into()), ..Default::default() }).unwrap();
+        assert!(!store.current().ai_processing_enabled);
+        assert_eq!(store.current().instance_name, "saved");
+        store.save(&SettingsLayer::default()).unwrap();
+        assert!(store.current().ai_processing_enabled);
+        assert!(store.stored().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

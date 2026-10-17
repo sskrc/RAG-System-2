@@ -8,9 +8,9 @@
 //! as it was. And neither knew whether faces had been looked for, so turning
 //! face detection on never reached the photos indexed while it was off.
 
-use crate::common::config::Config;
+use crate::common::settings::Settings;
 use crate::common::inode::Inode;
-use crate::stores::config_store::ConfigStore;
+use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoStore};
 use crate::workers::photo_index_worker::{
     photo_index_work_for_media_type, PhotoIndexSwitches, PhotoIndexWork,
@@ -21,18 +21,11 @@ use crate::services::task_queue::TaskQueue;
 
 /// What the photo index would do with an asset of `media_type` under
 /// `config`: nothing while AI processing or the photo explorer is off.
-pub(crate) fn wanted_work(config: Option<&Config>, media_type: &str) -> PhotoIndexWork {
-    let nothing = PhotoIndexWork {
-        face: false,
-        clip: false,
-    };
-    if !crate::common::app_config::ai_processing_enabled(config) {
-        return nothing;
+pub(crate) fn wanted_work(settings: &Settings, media_type: &str) -> PhotoIndexWork {
+    if !settings.ai_processing_enabled || !settings.photo_explorer_enabled {
+        return PhotoIndexWork { face: false, clip: false };
     }
-    if !config.and_then(|config| config.photo_explorer_enabled).unwrap_or(true) {
-        return nothing;
-    }
-    photo_index_work_for_media_type(media_type, PhotoIndexSwitches::from_config(config))
+    photo_index_work_for_media_type(media_type, PhotoIndexSwitches::from_settings(settings))
 }
 
 /// The switches the photo index answers to, as one value: when it changes,
@@ -48,11 +41,11 @@ pub(crate) struct PhotoIndexSettings {
 }
 
 impl PhotoIndexSettings {
-    pub(crate) fn of(config: Option<&Config>) -> Self {
-        let switches = PhotoIndexSwitches::from_config(config);
+    pub(crate) fn of(settings: &Settings) -> Self {
+        let switches = PhotoIndexSwitches::from_settings(settings);
         Self {
-            ai_processing: crate::common::app_config::ai_processing_enabled(config),
-            photo_explorer: config.and_then(|config| config.photo_explorer_enabled).unwrap_or(true),
+            ai_processing: settings.ai_processing_enabled,
+            photo_explorer: settings.photo_explorer_enabled,
             face: switches.face,
             similarity: switches.similarity,
             semantic_search: switches.semantic_search,
@@ -65,13 +58,13 @@ impl PhotoIndexSettings {
 /// size, modification time and name) and holds what the photo index would
 /// produce for it today.
 pub(crate) fn asset_is_current(
-    config: Option<&Config>,
+    settings: &Settings,
     photo_store: &PhotoStore,
     task_queue: &TaskQueue,
     asset: &PhotoAsset,
     inode: &Inode,
 ) -> bool {
-    describes_content(asset, inode) && analysis_is_current(config, photo_store, task_queue, asset)
+    describes_content(asset, inode) && analysis_is_current(settings, photo_store, task_queue, asset)
 }
 
 /// Whether the asset's media metadata was read from the file's content as
@@ -88,12 +81,12 @@ fn describes_content(asset: &PhotoAsset, inode: &Inode) -> bool {
 }
 
 fn analysis_is_current(
-    config: Option<&Config>,
+    settings: &Settings,
     photo_store: &PhotoStore,
     task_queue: &TaskQueue,
     asset: &PhotoAsset,
 ) -> bool {
-    let work = wanted_work(config, &asset.media_type);
+    let work = wanted_work(settings, &asset.media_type);
     // Nothing would run: queueing it again would only mark it queued.
     if !work.any() {
         return true;
@@ -134,14 +127,13 @@ fn outputs_are_current(photo_store: &PhotoStore, asset_id: i64, work: PhotoIndex
 /// analysis runs for hidden assets too, so faces, groups and previews are
 /// ready if the asset becomes visible later.
 pub(crate) async fn queue_photo_index(
-    config_store: &ConfigStore,
+    settings_store: &SettingsStore,
     photo_store: &PhotoStore,
     task_queue: &TaskQueue,
     asset: &PhotoAsset,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     // As saved now, not at startup (PA-71).
-    let config = config_store.load().ok().flatten();
-    if !wanted_work(config.as_ref(), &asset.media_type).any() {
+    if !wanted_work(&settings_store.current(), &asset.media_type).any() {
         return Ok(false);
     }
     let task = Task::new(

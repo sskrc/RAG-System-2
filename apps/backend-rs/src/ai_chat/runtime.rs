@@ -23,7 +23,7 @@ pub(super) async fn run_chat_request(
     let language = language::Language::resolve(
         request.language.as_deref(),
         accept_language.as_deref(),
-        &state.config_store.app_config().default_language,
+        state.settings.current().default_language,
     );
     let approval = ApprovalPolicy::from_request(&state, &request);
     let request_text = normalize_whitespace(&request.text);
@@ -1799,12 +1799,12 @@ mod stop_tests {
     async fn a_stopped_turn_keeps_what_was_shown() {
         let state = crate::api::test_support::test_chat();
         let base = super::super::openai::test_server::slow_stream_server().await;
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints = Some(
             json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
                 .to_string(),
         );
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
             text: "hello".to_string(),
@@ -1879,12 +1879,12 @@ mod session_end_tests {
         cut: impl FnOnce(),
     ) -> crate::stores::ai_chat_store::ChatMessage {
         let base = super::super::openai::test_server::slow_stream_server().await;
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints = Some(
             json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
                 .to_string(),
         );
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
             text: "hello".to_string(),
@@ -2017,7 +2017,7 @@ mod approved_operation_session_tests {
         uid: u32,
         base: &str,
     ) -> tokio::task::JoinHandle<Result<Value, OperationRefusal>> {
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints = Some(
             json!([
                 {"service": "openai", "url": base, "group": "g0", "model": "m", "id": "a", "confirm_reads": false, "chat_default": true},
@@ -2025,7 +2025,7 @@ mod approved_operation_session_tests {
             ])
             .to_string(),
         );
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         let pending = super::fs_helpers::pending_operation(
             super::subagent::TASK_DELEGATE_KIND,
             json!({

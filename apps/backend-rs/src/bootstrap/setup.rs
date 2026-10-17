@@ -1,9 +1,5 @@
 use crate::api::error::{AppError, ErrorCode};
-use crate::common::app_config::AppConfig;
-use crate::common::config::{
-    DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
-    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
-};
+use crate::common::settings::{Settings, SettingsLayer};
 use axum::{
     extract::{Multipart, Path as AxumPath, State},
     http::StatusCode,
@@ -11,14 +7,17 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone)]
 struct SetupState {
-    payload_tx: Arc<tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<SetupPayload>>>>,
+    /// What the settings are before the wizard: the environment's and what
+    /// was saved. The form is laid over it.
+    configured: SettingsLayer,
+    payload_tx: Arc<tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<SettingsLayer>>>>,
     shutdown_tx: tokio::sync::mpsc::Sender<()>,
     branding_assets: Arc<crate::api::branding::BrandingAssets>,
     /// What the wizard has to send in [`SETUP_TOKEN_HEADER`] to change
@@ -83,92 +82,11 @@ async fn require_setup_token(
     next.run(request).await
 }
 
-fn default_true() -> bool {
-    true
-}
-
-fn default_photo_preview_max_edge() -> u32 {
-    DEFAULT_PHOTO_PREVIEW_MAX_EDGE
-}
-
-fn default_photo_preview_webp_quality() -> u8 {
-    DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY
-}
-
-fn default_photo_preview_video_crf() -> u8 {
-    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF
-}
-
-fn default_ai_index_video_frame_interval_seconds() -> u64 {
-    DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS
-}
-
-fn default_whisper_transcription_enabled() -> bool {
-    true
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug)]
-pub struct SetupPayload {
-    pub mount_point: String,
-    pub auth_enabled: bool,
-    pub allow_sharing: bool,
-    pub allow_publishing: bool,
-    pub photo_explorer_enabled: bool,
-    #[serde(default = "default_true")]
-    pub photo_face_detection_enabled: bool,
-    #[serde(default = "default_true")]
-    pub photo_derivative_generation_enabled: bool,
-    #[serde(default = "default_true")]
-    pub photo_heic_high_quality_enabled: bool,
-    #[serde(default = "default_true")]
-    pub photo_similarity_detection_enabled: bool,
-    #[serde(default = "default_true")]
-    pub photo_semantic_search_enabled: bool,
-    #[serde(default = "default_true")]
-    pub photo_video_analysis_enabled: bool,
-    #[serde(default = "default_true")]
-    pub media_conversion_enabled: bool,
-    #[serde(default = "default_true")]
-    pub image_upscale_enabled: bool,
-    #[serde(default = "default_true")]
-    pub ai_chat_full_access_enabled: bool,
-    pub code_sandbox_enabled: bool,
-    #[serde(default = "default_true")]
-    pub ai_chat_ytdlp_enabled: bool,
-    pub api_port: u16,
-    pub ai_processing_enabled: bool,
-    pub image_ai_processing_enabled: bool,
-    pub yomitoku_ocr_enabled: bool,
-    #[serde(default = "default_whisper_transcription_enabled")]
-    pub whisper_transcription_enabled: bool,
-    pub ai_embedding_model: String,
-    pub ai_ocr_device: String,
-    pub ai_index_require_idle: bool,
-    pub ai_index_idle_grace_seconds: u64,
-    pub ai_index_max_image_pixels: u64,
-    #[serde(default = "default_ai_index_video_frame_interval_seconds")]
-    pub ai_index_video_frame_interval_seconds: u64,
-    #[serde(default = "default_photo_preview_max_edge")]
-    pub photo_preview_max_edge: u32,
-    #[serde(default = "default_photo_preview_webp_quality")]
-    pub photo_preview_webp_quality: u8,
-    #[serde(default = "default_photo_preview_video_crf")]
-    pub photo_preview_video_crf: u8,
-    pub default_language: String,
-    pub instance_name: String,
-    /// FUSE audit level (off / write / all); optional so older wizards still work.
-    #[serde(default)]
-    pub audit_level: Option<String>,
-    pub oidc_issuer_url: String,
-    pub oidc_client_id: String,
-    pub oidc_client_secret: String,
-    pub oidc_redirect_url: String,
-    pub backends: String,
-}
-
-/// Serve the first-time setup wizard until it is submitted. `config_dir`
-/// holds the branding assets and, while this runs, the setup token.
-pub async fn start_setup_server(config_dir: PathBuf) -> Option<SetupPayload> {
+/// Serve the first-time setup wizard until it is submitted, over the
+/// settings `configured` gives. Returns them with the form's laid over.
+/// `config_dir` holds the branding assets and, while this runs, the setup
+/// token.
+pub async fn start_setup_server(config_dir: PathBuf, configured: SettingsLayer) -> Option<SettingsLayer> {
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::mpsc::channel(1);
     let (payload_tx, payload_rx) = tokio::sync::oneshot::channel();
     let branding_assets = Arc::new(crate::api::branding::BrandingAssets::new(config_dir.join("branding")));
@@ -193,7 +111,9 @@ pub async fn start_setup_server(config_dir: PathBuf) -> Option<SetupPayload> {
         }
     };
 
+    let port = configured.resolve().api_port;
     let state = Arc::new(SetupState {
+        configured,
         payload_tx: Arc::new(tokio::sync::Mutex::new(Some(payload_tx))),
         shutdown_tx,
         branding_assets,
@@ -203,11 +123,7 @@ pub async fn start_setup_server(config_dir: PathBuf) -> Option<SetupPayload> {
     });
     let app = setup_router(state);
 
-    let port: u16 = std::env::var("FS_API_PORT")
-        .unwrap_or_else(|_| "3000".to_string())
-        .parse()
-        .unwrap_or(3000);
-    let bind_host = std::env::var("FS_API_BIND_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let bind_host = crate::common::deployment::api_bind_host();
     let addr: SocketAddr = format!("{}:{}", bind_host, port)
         .parse()
         .unwrap_or_else(|_| SocketAddr::from(([127, 0, 0, 1], port)));
@@ -266,13 +182,22 @@ fn setup_required() -> AppError {
     AppError::coded(StatusCode::NOT_FOUND, ErrorCode::SetupRequired, "")
 }
 
+/// The form, laid over the configured settings (a secret left blank keeps
+/// the configured one): refused, with each wrong value named, when the
+/// result is not settings the server takes.
 async fn handle_setup(
     State(state): State<Arc<SetupState>>,
-    axum::extract::Json(payload): axum::extract::Json<SetupPayload>,
+    axum::extract::Json(form): axum::extract::Json<SettingsLayer>,
 ) -> impl IntoResponse {
+    let configured = state.configured.resolve();
+    let settings = state.configured.clone().overlay(form.or_configured(&configured));
+    let errors = settings.resolve().validate();
+    if !errors.is_empty() {
+        return AppError::invalid_settings(&errors).into_response();
+    }
     let mut tx_lock = state.payload_tx.lock().await;
     if let Some(tx) = tx_lock.take() {
-        let _ = tx.send(payload);
+        let _ = tx.send(settings);
     }
 
     let _ = state.shutdown_tx.try_send(());
@@ -343,192 +268,25 @@ async fn handle_favicon_upload(
     }
 }
 
+/// What the wizard starts from: the configured settings, the secrets taken
+/// out (this answers before any sign-in exists) and named in
+/// `configured_secrets` instead. Authentication is on where the environment
+/// configures OIDC and does not say.
 #[derive(Serialize)]
-struct SetupDefaultsResponse {
-    mount_point: String,
-    auth_enabled: bool,
-    allow_sharing: bool,
-    allow_publishing: bool,
-    photo_explorer_enabled: bool,
-    photo_face_detection_enabled: bool,
-    photo_derivative_generation_enabled: bool,
-    photo_heic_high_quality_enabled: bool,
-    photo_similarity_detection_enabled: bool,
-    photo_semantic_search_enabled: bool,
-    photo_video_analysis_enabled: bool,
-    media_conversion_enabled: bool,
-    image_upscale_enabled: bool,
-    ai_chat_full_access_enabled: bool,
-    code_sandbox_enabled: bool,
-    ai_chat_ytdlp_enabled: bool,
-    api_port: u16,
-    ai_processing_enabled: bool,
-    image_ai_processing_enabled: bool,
-    yomitoku_ocr_enabled: bool,
-    whisper_transcription_enabled: bool,
-    ai_embedding_model: String,
-    ai_ocr_device: String,
-    ai_index_require_idle: bool,
-    ai_index_idle_grace_seconds: u64,
-    ai_index_max_image_pixels: u64,
-    ai_index_video_frame_interval_seconds: u64,
-    photo_preview_max_edge: u32,
-    photo_preview_webp_quality: u8,
-    photo_preview_video_crf: u8,
-    default_language: String,
-    instance_name: String,
-    audit_level: String,
-    oidc_issuer_url: String,
-    oidc_client_id: String,
-    /// Always empty. This endpoint answers before any authentication exists,
-    /// so it says only whether a secret is configured; a blank field in the
-    /// submitted form keeps the configured one (main.rs).
-    oidc_client_secret: String,
-    oidc_client_secret_configured: bool,
-    oidc_redirect_url: String,
-    /// Backends with their Google client secret and refresh token removed,
-    /// for the same reason.
-    backends: String,
+struct SetupDefaults {
+    #[serde(flatten)]
+    settings: Settings,
+    configured_secrets: Vec<&'static str>,
 }
 
-async fn get_setup_defaults() -> impl IntoResponse {
-    let cfg = crate::common::config::Config::load_from_env().unwrap_or_default();
-
-    let has_oidc_env_config = cfg
-        .oidc_issuer_url
-        .as_deref()
-        .is_some_and(|value| !value.trim().is_empty())
-        || cfg
-            .oidc_client_id
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty())
-        || cfg
-            .oidc_client_secret
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty())
-        || cfg
-            .oidc_redirect_url
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty());
-
-    let backends: Vec<_> = cfg
-        .backends
-        .clone()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|mut backend| {
-            backend.google_client_secret = None;
-            backend.google_refresh_token = None;
-            backend
-        })
-        .collect();
-    let backends = serde_json::to_string(&backends).unwrap_or_else(|_| "[]".to_string());
-    let oidc_client_secret_configured = cfg
-        .oidc_client_secret
-        .as_deref()
-        .is_some_and(|value| !value.trim().is_empty());
-
-    // Anything the environment leaves unset comes from the one place that
-    // defines it, not from a second hand-copied list (rag-score-threshold-2026-10-13.md).
-    let defaults = AppConfig::default();
-    Json(SetupDefaultsResponse {
-        mount_point: cfg.mount_point,
-        auth_enabled: cfg.auth_enabled.unwrap_or(has_oidc_env_config),
-        allow_sharing: cfg.allow_sharing.unwrap_or(defaults.allow_sharing),
-        allow_publishing: cfg.allow_publishing.unwrap_or(defaults.allow_publishing),
-        photo_explorer_enabled: cfg
-            .photo_explorer_enabled
-            .unwrap_or(defaults.photo_explorer_enabled),
-        photo_face_detection_enabled: cfg
-            .photo_face_detection_enabled
-            .unwrap_or(defaults.photo_face_detection_enabled),
-        photo_derivative_generation_enabled: cfg
-            .photo_derivative_generation_enabled
-            .unwrap_or(defaults.photo_derivative_generation_enabled),
-        photo_heic_high_quality_enabled: cfg
-            .photo_heic_high_quality_enabled
-            .unwrap_or(defaults.photo_heic_high_quality_enabled),
-        photo_similarity_detection_enabled: cfg
-            .photo_similarity_detection_enabled
-            .unwrap_or(defaults.photo_similarity_detection_enabled),
-        photo_semantic_search_enabled: cfg
-            .photo_semantic_search_enabled
-            .unwrap_or(defaults.photo_semantic_search_enabled),
-        photo_video_analysis_enabled: cfg
-            .photo_video_analysis_enabled
-            .unwrap_or(defaults.photo_video_analysis_enabled),
-        media_conversion_enabled: cfg
-            .media_conversion_enabled
-            .unwrap_or(defaults.media_conversion_enabled),
-        image_upscale_enabled: cfg
-            .image_upscale_enabled
-            .unwrap_or(defaults.image_upscale_enabled),
-        ai_chat_full_access_enabled: cfg
-            .ai_chat_full_access_enabled
-            .unwrap_or(defaults.ai_chat_full_access_enabled),
-        code_sandbox_enabled: cfg
-            .code_sandbox_enabled
-            .unwrap_or(defaults.code_sandbox_enabled),
-        ai_chat_ytdlp_enabled: cfg
-            .ai_chat_ytdlp_enabled
-            .unwrap_or(defaults.ai_chat_ytdlp_enabled),
-        api_port: cfg.api_port.unwrap_or(3000),
-        ai_processing_enabled: cfg
-            .ai_processing_enabled
-            .unwrap_or(defaults.ai_processing_enabled),
-        image_ai_processing_enabled: cfg
-            .image_ai_processing_enabled
-            .unwrap_or(defaults.image_ai_processing_enabled),
-        yomitoku_ocr_enabled: cfg
-            .yomitoku_ocr_enabled
-            .unwrap_or(defaults.yomitoku_ocr_enabled),
-        whisper_transcription_enabled: cfg
-            .whisper_transcription_enabled
-            .unwrap_or(defaults.whisper_transcription_enabled),
-        ai_embedding_model: cfg
-            .ai_embedding_model
-            .unwrap_or(defaults.ai_embedding_model),
-        ai_ocr_device: cfg
-            .ai_ocr_device
-            .unwrap_or(defaults.ai_ocr_device),
-        ai_index_require_idle: cfg
-            .ai_index_require_idle
-            .unwrap_or(defaults.ai_index_require_idle),
-        ai_index_idle_grace_seconds: cfg
-            .ai_index_idle_grace_seconds
-            .unwrap_or(defaults.ai_index_idle_grace_seconds),
-        ai_index_max_image_pixels: cfg
-            .ai_index_max_image_pixels
-            .unwrap_or(defaults.ai_index_max_image_pixels),
-        ai_index_video_frame_interval_seconds: cfg
-            .ai_index_video_frame_interval_seconds
-            .filter(|value| *value > 0)
-            .unwrap_or(defaults.ai_index_video_frame_interval_seconds),
-        photo_preview_max_edge: cfg
-            .photo_preview_max_edge
-            .unwrap_or(defaults.photo_preview_max_edge),
-        photo_preview_webp_quality: cfg
-            .photo_preview_webp_quality
-            .unwrap_or(defaults.photo_preview_webp_quality),
-        photo_preview_video_crf: cfg
-            .photo_preview_video_crf
-            .unwrap_or(defaults.photo_preview_video_crf),
-        default_language: cfg.default_language.unwrap_or(defaults.default_language),
-        instance_name: cfg.instance_name.unwrap_or(defaults.instance_name),
-        audit_level: cfg
-            .audit_level
-            .as_deref()
-            .map(crate::common::audit::AuditLevel::parse)
-            .unwrap_or_default()
-            .as_str()
-            .to_string(),
-        oidc_issuer_url: cfg.oidc_issuer_url.unwrap_or_default(),
-        oidc_client_id: cfg.oidc_client_id.unwrap_or_default(),
-        oidc_client_secret: String::new(),
-        oidc_client_secret_configured,
-        oidc_redirect_url: cfg.oidc_redirect_url.unwrap_or_default(),
-        backends,
-    })
+async fn get_setup_defaults(State(state): State<Arc<SetupState>>) -> impl IntoResponse {
+    let mut settings = state.configured.resolve();
+    if state.configured.auth_enabled.is_none() {
+        settings.auth_enabled = [&settings.oidc_issuer_url, &settings.oidc_client_id, &settings.oidc_client_secret]
+            .iter()
+            .any(|value| !value.trim().is_empty());
+    }
+    Json(SetupDefaults { configured_secrets: settings.configured_secrets(), settings: settings.redacted() })
 }
 
 #[cfg(test)]
@@ -536,12 +294,13 @@ mod tests {
     use super::*;
     use tower::ServiceExt;
 
-    fn state_in(dir: &std::path::Path) -> (Arc<SetupState>, tokio::sync::oneshot::Receiver<SetupPayload>) {
+    fn state_in(dir: &std::path::Path) -> (Arc<SetupState>, tokio::sync::oneshot::Receiver<SettingsLayer>) {
         let (shutdown_tx, _shutdown_rx) = tokio::sync::mpsc::channel(1);
         let (payload_tx, payload_rx) = tokio::sync::oneshot::channel();
         let setup_token_file = dir.join("setup-token");
         let setup_token = write_setup_token(&setup_token_file).unwrap();
         let state = Arc::new(SetupState {
+            configured: SettingsLayer::default(),
             payload_tx: Arc::new(tokio::sync::Mutex::new(Some(payload_tx))),
             shutdown_tx,
             branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(dir.join("branding"))),
@@ -552,18 +311,12 @@ mod tests {
         (state, payload_rx)
     }
 
-    /// Every field the payload requires, with the auth switched off: what
-    /// the first unauthenticated POST could decide before SR-7.
+    /// A form with the auth switched off and a host path as a backend:
+    /// what the first unauthenticated POST could decide before SR-7.
     fn payload_json() -> String {
         serde_json::json!({
-            "mount_point": "/mnt/rag", "auth_enabled": false, "allow_sharing": true,
-            "allow_publishing": true, "photo_explorer_enabled": true, "code_sandbox_enabled": false,
-            "api_port": 3000, "ai_processing_enabled": false, "image_ai_processing_enabled": false,
-            "yomitoku_ocr_enabled": false, "ai_embedding_model": "m",
-            "ai_ocr_device": "cpu", "ai_index_require_idle": false, "ai_index_idle_grace_seconds": 0,
-            "ai_index_max_image_pixels": 1,
-            "default_language": "ja", "instance_name": "", "oidc_issuer_url": "", "oidc_client_id": "",
-            "oidc_client_secret": "", "oidc_redirect_url": "", "backends": "[{\"name\":\"root\",\"path\":\"/\"}]"
+            "mount_point": "/mnt/rag", "auth_enabled": false,
+            "backends": [{"name": "", "backend_type": "object", "storage_pools": [{"path": "/", "group": "default"}]}]
         })
         .to_string()
     }
@@ -609,7 +362,15 @@ mod tests {
 
         let token = state.setup_token.clone();
         assert_eq!(post(&state, "/api/setup", Some(&token), payload_json()).await, StatusCode::OK);
-        assert_eq!(payload_rx.try_recv().unwrap().mount_point, "/mnt/rag");
+        assert_eq!(payload_rx.try_recv().unwrap().mount_point.as_deref(), Some("/mnt/rag"));
+
+        // A form the checks refuse is answered with what is wrong, and the
+        // wizard stays (a second start of this state would hand nothing over).
+        let (state, mut payload_rx) = state_in(&dir);
+        let token = state.setup_token.clone();
+        let relative = serde_json::json!({"mount_point": "mnt", "backends": []}).to_string();
+        assert_eq!(post(&state, "/api/setup", Some(&token), relative).await, StatusCode::BAD_REQUEST);
+        assert!(payload_rx.try_recv().is_err());
 
         // A second start replaces the token (and the file) instead of reusing it.
         let (again, _rx) = state_in(&dir);

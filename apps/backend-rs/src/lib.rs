@@ -86,9 +86,8 @@ mod mutable_statics {
         // The environment, read once; a warning said once per name.
         ("src/common/env.rs", "CACHE"),
         ("src/common/env.rs", "WARNED"),
-        // Per thread or per task, never shared: what a settings read sees,
-        // who a read is for, the stop of the turn being run.
-        ("src/common/config.rs", "ENV_VIEW"),
+        // Per thread or per task, never shared: who a read is for, the stop
+        // of the turn being run.
         ("src/common/heavy_read.rs", "REQUESTER"),
         ("src/ai_chat/persistence.rs", "TURN_STOP"),
         // The hardware and the installed programs, probed once.

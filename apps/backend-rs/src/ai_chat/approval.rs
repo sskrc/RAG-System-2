@@ -29,7 +29,7 @@ impl ApprovalPolicy {
             .map(|mode| mode.trim().eq_ignore_ascii_case("full"))
             .unwrap_or(false);
         Self {
-            full_access: wants_full && chat_full_access_enabled(state),
+            full_access: wants_full && state.settings.current().ai_chat_full_access_enabled,
             auto_kinds: request
                 .auto_approve_kinds
                 .iter()
@@ -585,9 +585,9 @@ mod read_confirmation_tests {
         if let Some(confirm) = confirm_reads {
             row["confirm_reads"] = json!(confirm);
         }
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints = Some(json!([row]).to_string());
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
         state.clone()
     }
 

@@ -92,8 +92,8 @@ fn state_over_with_storage(
         metadata,
         system,
         files,
-        config_store: Arc::new(
-            crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
+        settings: Arc::new(
+            crate::stores::settings_store::SettingsStore::new(config_dir.join("config.db"), Default::default()).unwrap(),
         ),
         storage,
         media_metadata_store: Arc::new(

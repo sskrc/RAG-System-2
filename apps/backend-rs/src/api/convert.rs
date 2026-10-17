@@ -1,6 +1,5 @@
 use crate::api::error::AppError;
 use crate::api::ApiState;
-use crate::common::config::Config;
 use crate::common::inode::FileKind;
 use crate::common::media_types::{
     conversion_extensions_map, conversion_formats_map, conversion_media_type_for_extension,
@@ -17,21 +16,6 @@ use std::sync::Arc;
 
 use crate::services::access::check_visible;
 
-fn media_conversion_enabled(state: &ApiState) -> bool {
-    state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|cfg| cfg.media_conversion_enabled)
-        .or_else(|| {
-            Config::load_from_env()
-                .ok()
-                .and_then(|cfg| cfg.media_conversion_enabled)
-        })
-        .unwrap_or(true)
-}
-
 #[derive(serde::Deserialize)]
 pub struct ConvertRequest {
     pub source: String,
@@ -45,7 +29,7 @@ pub async fn convert_media(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Json(payload): Json<ConvertRequest>,
 ) -> impl IntoResponse {
-    if !media_conversion_enabled(&state) {
+    if !state.settings.current().media_conversion_enabled {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
@@ -188,7 +172,7 @@ pub async fn get_job_status(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
-    if !media_conversion_enabled(&state) {
+    if !state.settings.current().media_conversion_enabled {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
@@ -203,7 +187,7 @@ pub async fn cancel_job(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
-    if !media_conversion_enabled(&state) {
+    if !state.settings.current().media_conversion_enabled {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
@@ -221,7 +205,7 @@ pub struct Capabilities {
 }
 
 pub async fn get_capabilities(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    if !media_conversion_enabled(&state) {
+    if !state.settings.current().media_conversion_enabled {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
@@ -248,7 +232,7 @@ pub async fn download_job_result(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
-    if !media_conversion_enabled(&state) {
+    if !state.settings.current().media_conversion_enabled {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 

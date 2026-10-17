@@ -5,14 +5,13 @@
 use super::*;
 
 /// Our own backend's internal API when `INTERNAL_BACKEND_API_URL` is not set.
-/// Built from `FS_API_PORT` (also in backend.env) rather than a fixed 3000, so
-/// moving the backend's port does not strand the worker (PA-248). The table
-/// default in async-setup.sh and ai-worker's fallback are the same shape.
+/// Built from the backend's port setting (`FS_API_PORT`, also in backend.env)
+/// rather than a fixed 3000, so moving the backend's port does not strand the
+/// worker (PA-248). The table default in async-setup.sh and ai-worker's
+/// fallback are the same shape.
 pub(super) fn default_internal_api_url() -> String {
-    format!(
-        "http://127.0.0.1:{}/api/v1/worker",
-        env_string("FS_API_PORT", "3000")
-    )
+    let port = crate::common::settings::Environment::read().unwrap_or_default().all().resolve().api_port;
+    format!("http://127.0.0.1:{port}/api/v1/worker")
 }
 pub(super) const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 pub(super) const DEFAULT_COLLECTION_NAME: &str = "rag_units_v3";
@@ -25,7 +24,6 @@ pub(super) const DELETE_QUEUE_NAME: &str = TaskKind::RagDelete.queue();
 /// Renames / moves land here instead of on the index queue: updating the
 /// stored name and path needs no GPU stage.
 pub(super) const REPATH_QUEUE_NAME: &str = TaskKind::RagRepath.queue();
-pub(super) use crate::common::config::DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS;
 pub(super) const DEFAULT_PDFTOTEXT_TIMEOUT_SECONDS: u64 = 60;
 pub(super) const DEFAULT_SOFFICE_TIMEOUT_SECONDS: u64 = 60;
 pub(super) const DEFAULT_REMOTE_CONFIG_REFRESH_SECONDS: u64 = 30;
@@ -68,17 +66,13 @@ pub(super) struct RuntimeConfig {
     pub(super) soffice_timeout_seconds: u64,
 }
 
+/// What the worker reads from the backend's settings, and what the batch
+/// it runs decides.
 #[derive(Debug, Clone)]
 pub(super) struct RemoteFlags {
-    pub(super) ai_processing_enabled: bool,
-    pub(super) image_ai_processing_enabled: bool,
-    pub(super) yomitoku_ocr_enabled: bool,
-    pub(super) whisper_transcription_enabled: bool,
-    pub(super) ai_index_max_image_pixels: u64,
-    pub(super) ai_index_video_frame_interval_seconds: u64,
-    pub(super) ai_index_batch_size: u64,
-    /// AI endpoint table (JSON: [{service, url, group}]).
-    pub(super) ai_endpoints: String,
+    /// The backend's settings, as `GET /config` answers (refreshed every
+    /// `remote_config_refresh_seconds`).
+    pub(super) settings: crate::common::settings::Settings,
     /// Resource group the current batch runs on (set per batch).
     pub(super) active_group: String,
     /// Model rows checked for RAG index captions (`caption: true`), in table
@@ -90,28 +84,16 @@ pub(super) struct RemoteFlags {
     /// False when the batch runs against a hosted API: no local GPU is
     /// involved, so pausing for an interactive chat turn would free nothing.
     pub(super) active_group_is_local_resource: bool,
-    /// The instance's language (`FS_DEFAULT_LANGUAGE`): what the captions
-    /// are asked in, and the headings of the indexed text.
-    pub(super) default_language: crate::common::language::Language,
 }
 
 impl Default for RemoteFlags {
     fn default() -> Self {
         Self {
-            ai_processing_enabled: crate::common::app_config::AppConfig::default()
-                .ai_processing_enabled,
-            image_ai_processing_enabled: true,
-            yomitoku_ocr_enabled: true,
-            whisper_transcription_enabled: true,
-            ai_index_max_image_pixels: DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
-            ai_index_video_frame_interval_seconds: DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS,
-            ai_index_batch_size: crate::common::config::DEFAULT_AI_INDEX_BATCH_SIZE,
-            ai_endpoints: crate::common::config::default_ai_endpoints_json(),
+            settings: crate::common::settings::Settings::default(),
             active_group: crate::common::config::DEFAULT_AI_ENDPOINT_GROUP.to_string(),
             caption_candidates: Vec::new(),
             active_caption: None,
             active_group_is_local_resource: true,
-            default_language: crate::common::language::Language::Ja,
         }
     }
 }
@@ -152,69 +134,23 @@ impl RuntimeConfig {
     }
 }
 
+/// The settings as the backend has them now, and what follows from them. A
+/// backend that does not answer leaves the last ones.
 pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &RemoteFlags) -> RemoteFlags {
     let mut flags = current.clone();
-    if let Ok(Some(value)) = backend.get_json("config").await {
-        if let Some(enabled) = value.get("ai_processing_enabled").and_then(Value::as_bool) {
-            flags.ai_processing_enabled = enabled;
-        }
-        if let Some(enabled) = value
-            .get("image_ai_processing_enabled")
-            .and_then(Value::as_bool)
-        {
-            flags.image_ai_processing_enabled = enabled;
-        }
-        if let Some(enabled) = value.get("yomitoku_ocr_enabled").and_then(Value::as_bool) {
-            flags.yomitoku_ocr_enabled = enabled;
-        }
-        if let Some(enabled) = value
-            .get("whisper_transcription_enabled")
-            .and_then(Value::as_bool)
-        {
-            flags.whisper_transcription_enabled = enabled;
-        }
-        if let Some(max_pixels) = value
-            .get("ai_index_max_image_pixels")
-            .and_then(Value::as_u64)
-        {
-            flags.ai_index_max_image_pixels = max_pixels.max(1);
-        }
-        if let Some(interval_seconds) = value
-            .get("ai_index_video_frame_interval_seconds")
-            .and_then(Value::as_u64)
-        {
-            flags.ai_index_video_frame_interval_seconds = interval_seconds.max(1);
-        }
-        if let Some(batch_size) = value.get("ai_index_batch_size").and_then(Value::as_u64) {
-            flags.ai_index_batch_size = batch_size.max(1);
-        }
-        if let Some(endpoints) = value
-            .get("ai_endpoints")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            flags.ai_endpoints = endpoints.to_string();
-        }
-        // The caption candidates come from the model rows; the legacy
-        // `ollama_*` / `openai_*` / provider keys were folded into those rows
-        // by the backend (`ConfigStore::app_config`), so nothing reads them here.
-        let models = crate::common::config::llm_models(
-            &crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints)),
-        );
-        flags.caption_candidates = crate::common::config::caption_models(&models)
-            .into_iter()
-            .cloned()
-            .collect();
-        flags.active_group = crate::common::config::default_chat_group(Some(&flags.ai_endpoints));
-        if let Some(language) = value
-            .get("default_language")
-            .and_then(Value::as_str)
-            .and_then(crate::common::language::Language::from_tag)
-        {
-            flags.default_language = language;
-        }
+    match backend.get_json("config").await {
+        Ok(Some(value)) => match serde_json::from_value::<crate::common::settings::Settings>(value) {
+            Ok(settings) => flags.settings = settings,
+            Err(error) => tracing::warn!(%error, "the backend's settings do not read; the last ones stay"),
+        },
+        Ok(None) => {}
+        Err(error) => tracing::debug!(%error, "the backend's settings could not be fetched; the last ones stay"),
     }
+    let models = crate::common::config::llm_models(&crate::common::config::resolve_ai_endpoints(Some(
+        &flags.settings.ai_endpoints,
+    )));
+    flags.caption_candidates = crate::common::config::caption_models(&models).into_iter().cloned().collect();
+    flags.active_group = crate::common::config::default_chat_group(Some(&flags.settings.ai_endpoints));
     flags
 }
 

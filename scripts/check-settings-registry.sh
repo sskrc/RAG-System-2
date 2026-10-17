@@ -159,25 +159,20 @@ awk '/^[A-Z][A-Z0-9_]*\|/ { sub(/^[A-Z][A-Z0-9_]*\|/, "|"); } { print }' \
 comm -23 "$tmp/table-names-live" "$tmp/read-names" >"$tmp/unread-candidates"
 comm -23 "$tmp/unread-candidates" "$tmp/consumer-tokens" >"$tmp/unread"
 
-# (b2) `Config::load_from_env` が読んで、設定の連鎖 (Config・ConfigStore・AppConfig・
-# PatchConfig・SetupPayload) を通るだけの名前。値を使う所が連鎖の外に無ければ、読んで
-# いないのと同じ (AI_EMBEDDING_PROVIDER と AI_EMBEDDING_DEVICE はこれで残っていた)。
-# 名前と欄は `let <欄> = config_env("<名前>")` で対応づける。値を使うとは、欄を
-# 読むこと (`.<欄>`)。連鎖が値を次の層へ写すだけの形は数えない: 代入 (`.<欄> = `)、
-# `if let Some(..) = cfg.<欄> {`、ストアへの保存 (`config.<欄>.clone()`)、初回
-# セットアップの既定 (`.<欄>` だけの行・`.unwrap_or(defaults.<欄>)`)。
+# (b2) 設定の表 (common/settings.rs の settings!) の行のうち、値を誰も使わないもの。
+# 表が欄を作るので、行があるだけで設定は読まれ、保存され、画面にも出る。値を使うとは、
+# 表の外の Rust が欄を読むこと (`.<欄>`)、またはフロントが欄の名前を書くこと
+# (公開の行・設定の画面)。AI_EMBEDDING_PROVIDER・AI_EMBEDDING_DEVICE・AI_EMBEDDING_MODEL
+# は、使われずに設定の連鎖を通るだけで残っていた。
 : >"$tmp/config-only"
-grep -oE 'let [a-z_][a-z0-9_]* = config_env\("[A-Z][A-Z0-9_]*"\)' "$rust_src/common/config.rs" |
-  sed -E 's/let ([a-z0-9_]+) = config_env\("([A-Z0-9_]+)"\)/\2 \1/' | sort -u |
+grep -oE '^[[:space:]]*[a-z_][a-z0-9_]*: .*env\("[A-Z][A-Z0-9_]*"\)' "$rust_src/common/settings.rs" |
+  sed -E 's/^[[:space:]]*([a-z0-9_]+): .*env\("([A-Z0-9_]+)"\).*/\2 \1/' | sort -u |
   while read -r name field; do
-    # Only a value that becomes a Config field of that name (`<欄>,` in the
-    # literal); one used to work out other fields (RAG_DATA_DIR) is read.
-    grep -qE "^[[:space:]]+$field,\$" "$rust_src/common/config.rs" || continue
-    users="$(grep -rnw --include='*.rs' -- "$field" "$rust_src" |
-      grep -E "\.$field\b" |
-      grep -vE "\.$field = |= (cfg|payload)\.$field \{|config\.$field\.clone\(\)|:[0-9]+:[[:space:]]*\.$field\$|\.unwrap_or\(defaults\.$field\)" |
-      head -1)"
-    [[ -n "$users" ]] || printf '%s\n' "$name" >>"$tmp/config-only"
+    users="$(grep -rlw --include='*.rs' -- "$field" "$rust_src" | grep -v '/common/settings.rs$' |
+      xargs -r grep -lE "\.$field\b" | head -1)"
+    [[ -n "$users" ]] && continue
+    grep -rqw --include='*.ts' --include='*.tsx' -- "$field" "$root/apps/frontend-web/src" && continue
+    printf '%s\n' "$name" >>"$tmp/config-only"
   done
 sort -u -o "$tmp/config-only" "$tmp/config-only"
 comm -23 "$tmp/config-only" "$tmp/allow-names" >"$tmp/config-only-unexplained"
@@ -332,11 +327,11 @@ fi
 
 if [[ -s "$tmp/config-only-unexplained" ]]; then
   rc=1
-  printf '\nNG (b2) Config::load_from_env が読むが、値を設定の連鎖の外で誰も使わない: %s 件\n' \
+  printf '\nNG (b2) 設定の表の行だが、値を誰も使わない: %s 件\n' \
     "$(wc -l <"$tmp/config-only-unexplained")"
   sed 's/^/   /' "$tmp/config-only-unexplained"
 else
-  printf 'OK (b2) Config::load_from_env が読む設定は、どれも連鎖の外で使われている\n'
+  printf 'OK (b2) 設定の表の行は、どれも値が使われている\n'
 fi
 
 if [[ -s "$tmp/unresolved-unexplained" ]]; then

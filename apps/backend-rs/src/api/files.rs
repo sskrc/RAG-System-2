@@ -291,19 +291,11 @@ pub async fn get_link_status(
     }
 
     let allow_sharing = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|c| c.allow_sharing)
-        .unwrap_or(true);
+        .settings
+        .current().allow_sharing;
     let allow_publishing = state
-        .config_store
-        .load()
-        .ok()
-        .flatten()
-        .and_then(|c| c.allow_publishing)
-        .unwrap_or(true);
+        .settings
+        .current().allow_publishing;
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

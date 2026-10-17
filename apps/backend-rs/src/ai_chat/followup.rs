@@ -467,7 +467,7 @@ mod tests {
 
     /// Two rows of the table, `row-x` (the default) and `row-y`.
     fn two_rows(state: &ChatContext) {
-        let mut config = state.config_store.load().unwrap().unwrap_or_default();
+        let mut config = state.settings.stored();
         config.ai_endpoints = Some(
             json!([
                 {"service": "openai", "url": "http://127.0.0.1:1", "group": "g0", "model": "m", "id": "row-x", "confirm_reads": true, "chat_default": true},
@@ -475,7 +475,7 @@ mod tests {
             ])
             .to_string(),
         );
-        state.config_store.save(&config).unwrap();
+        state.settings.save(&config).unwrap();
     }
 
     fn request_on(operation_id: &str, model_id: Option<&str>) -> ChatRequest {

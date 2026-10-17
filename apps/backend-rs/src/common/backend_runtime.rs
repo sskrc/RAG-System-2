@@ -59,15 +59,17 @@ fn read_state_file(path: &Path) -> Option<(String, SystemTime)> {
     Some((String::from_utf8(bytes).ok()?, modified))
 }
 
-pub fn state_dir_from_env(primary: &str, fallback: Option<&str>) -> Option<PathBuf> {
+/// The state directory a runtime's `primary` variable names, else the one
+/// every ggml build shares (`GGML_BACKEND_STATE_DIR`).
+pub fn state_dir_from_env(primary: &str) -> Option<PathBuf> {
     use crate::common::env::env_optional_string;
     env_optional_string(primary)
-        .or_else(|| fallback.and_then(env_optional_string))
+        .or_else(|| env_optional_string("GGML_BACKEND_STATE_DIR"))
         .map(PathBuf::from)
 }
 
-pub fn selected_backend_label_from_env(primary: &str, fallback: Option<&str>) -> Option<String> {
-    let state_dir = state_dir_from_env(primary, fallback)?;
+pub fn selected_backend_label_from_env(primary: &str) -> Option<String> {
+    let state_dir = state_dir_from_env(primary)?;
     selected_backend_label_from_state_dir(&state_dir)
 }
 
@@ -120,11 +122,8 @@ pub fn launcher_selection_from_state_dir(state_dir: &Path) -> Option<LauncherSel
     serde_json::from_str(&raw).ok()
 }
 
-pub fn launcher_selection_from_env(
-    primary: &str,
-    fallback: Option<&str>,
-) -> Option<LauncherSelection> {
-    let state_dir = state_dir_from_env(primary, fallback)?;
+pub fn launcher_selection_from_env(primary: &str) -> Option<LauncherSelection> {
+    let state_dir = state_dir_from_env(primary)?;
     launcher_selection_from_state_dir(&state_dir)
 }
 

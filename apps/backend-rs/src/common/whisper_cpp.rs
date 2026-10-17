@@ -78,8 +78,7 @@ impl WhisperCppParams {
             beam_size: env_usize("WHISPER_CPP_BEAM_SIZE", DEFAULT_BEAM_SIZE),
             no_gpu: native_binaries::whisper_force_cpu(),
             backend_state_dir: crate::common::backend_runtime::state_dir_from_env(
-                "WHISPER_CPP_BACKEND_STATE_DIR",
-                Some("GGML_BACKEND_STATE_DIR"),
+                "WHISPER_CPP_BACKEND_STATE_DIR"
             ),
         }
     }
