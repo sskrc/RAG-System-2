@@ -660,6 +660,13 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .layer(axum::middleware::from_fn_with_state(state.clone(), middleware::user_middleware))
 }
 
+/// A path of the workers' router (`/api/v1/worker/<path>`).
+fn worker_path(path: &str) -> String {
+    format!("/api/v1/worker/{path}")
+}
+
+use crate::services::task_queue::protocol::path as task_path;
+
 /// What the workers of this machine reach with the internal token:
 /// `/api/v1/worker`, which the public site answers 404 for. A worker-only
 /// route used to share `/api/v1/internal` with the browser's and ask for
@@ -716,49 +723,21 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/v1/worker/photos/assets/by-file/:uuid/caption-frames",
             get(photos::search_unified::caption_frames),
         )
-        .route("/api/v1/worker/tasks/claim", post(tasks::claim_task))
-        .route(
-            "/api/v1/worker/tasks/complete",
-            post(tasks::complete_task),
-        )
-        .route("/api/v1/worker/tasks/fail", post(tasks::fail_task))
-        .route("/api/v1/worker/tasks/release", post(tasks::release_task))
-        .route(
-            "/api/v1/worker/tasks/heartbeat",
-            post(tasks::heartbeat_tasks),
-        )
-        .route(
-            "/api/v1/worker/tasks/slots/acquire",
-            post(tasks::acquire_queue_slot),
-        )
-        .route(
-            "/api/v1/worker/tasks/slots/release",
-            post(tasks::release_queue_slot),
-        )
-        .route(
-            "/api/v1/worker/tasks/priority",
-            get(tasks::get_queue_priority),
-        )
-        .route(
-            "/api/v1/worker/tasks/gpu-yield",
-            post(tasks::set_gpu_yield),
-        )
-        .route(
-            "/api/v1/worker/tasks/spawn-children",
-            post(tasks::spawn_children),
-        )
-        .route(
-            "/api/v1/worker/tasks/worker-reset",
-            post(tasks::reset_worker),
-        )
-        .route(
-            "/api/v1/worker/tasks/complete-child",
-            post(tasks::complete_child_task),
-        )
-        .route(
-            "/api/v1/worker/tasks/results",
-            get(tasks::get_child_results),
-        )
+        // The task queue's protocol (`services::task_queue::protocol`).
+        .route(&worker_path(task_path::CLAIM), post(tasks::claim_task))
+        .route(&worker_path(task_path::WAIT), post(tasks::wait_for_tasks))
+        .route(&worker_path(task_path::COMPLETE), post(tasks::complete_task))
+        .route(&worker_path(task_path::FAIL), post(tasks::fail_task))
+        .route(&worker_path(task_path::RELEASE), post(tasks::release_task))
+        .route(&worker_path(task_path::HEARTBEAT), post(tasks::heartbeat_tasks))
+        .route(&worker_path(task_path::SLOT_ACQUIRE), post(tasks::acquire_queue_slot))
+        .route(&worker_path(task_path::SLOT_RELEASE), post(tasks::release_queue_slot))
+        .route(&worker_path(task_path::PRIORITY), get(tasks::get_queue_priority))
+        .route(&worker_path(task_path::GPU_YIELD), post(tasks::set_gpu_yield))
+        .route(&worker_path(task_path::SPAWN_CHILDREN), post(tasks::spawn_children))
+        .route(&worker_path(task_path::RESET_WORKER), post(tasks::reset_worker))
+        .route(&worker_path(task_path::COMPLETE_CHILD), post(tasks::complete_child_task))
+        .route(&worker_path(task_path::CHILD_RESULTS), get(tasks::get_child_results))
         .route("/api/v1/worker/logs", post(logs::post_log))
         .route(
             "/api/v1/worker/files/:uuid/summary/push",

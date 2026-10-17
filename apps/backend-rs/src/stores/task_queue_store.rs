@@ -60,6 +60,19 @@ pub struct FailedTask {
     pub payload: String,
 }
 
+/// A task its worker acknowledged, as the outcomes read it: the row is
+/// gone (or queued once more, `requeued`) when they do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishedTask {
+    pub id: String,
+    /// `None`: a kind this build does not know.
+    pub kind: Option<crate::stores::task_kind::TaskKind>,
+    /// The task as queued (serialized [`Task`]).
+    pub payload: String,
+    /// A newer enqueue arrived while it ran: it runs once more.
+    pub requeued: bool,
+}
+
 /// What a claim did: the tasks it handed out, and the ones it parked on the
 /// way.
 #[derive(Debug, Default)]
@@ -274,6 +287,18 @@ impl TaskQueueStore {
         self.claim_up_to(queues, worker, lease_seconds, 1)
     }
 
+    /// Claim up to `limit` tasks from `queues` (the earlier first) in one
+    /// transaction.
+    pub fn claim_from(
+        &self,
+        queues: &[String],
+        worker: &str,
+        lease_seconds: u64,
+        limit: usize,
+    ) -> Result<Claimed, rusqlite::Error> {
+        self.claim_up_to(queues, worker, lease_seconds, limit.max(1))
+    }
+
     /// Claim up to `limit` tasks from one queue in a single transaction.
     /// A batch consumer used to pay one writer transaction (and one sort) per
     /// task; 128 claims per batch became 128 transactions
@@ -421,6 +446,11 @@ impl TaskQueueStore {
     /// that was nearly all of the 170 writer acquisitions a minute.
     /// A task enqueued just after this check is not
     /// missed: the enqueue wakes `claim_or_wait`, which claims again.
+    /// Whether a claim on `queues` would have anything to do now.
+    pub fn has_work(&self, queues: &[String]) -> Result<bool, rusqlite::Error> {
+        self.claim_has_work(queues, now_epoch())
+    }
+
     fn claim_has_work(&self, queues: &[String], now: i64) -> Result<bool, rusqlite::Error> {
         let conn = self.reader();
         let mut due = conn.prepare_cached(
@@ -575,18 +605,22 @@ impl TaskQueueStore {
     /// arrived while it was running (`rerun = 1`, see `enqueue_with_outcome`)
     /// the row goes back to `pending` once so the latest content gets indexed.
     /// Returns `true` when the task was re-queued that way.
-    pub fn complete(&self, task_id: &str) -> Result<bool, rusqlite::Error> {
+    pub fn complete(&self, task_id: &str) -> Result<Option<FinishedTask>, rusqlite::Error> {
         let now = now_epoch();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
-        let rerun: Option<i64> = tx
+        let row: Option<(i64, String, String)> = tx
             .query_row(
-                "SELECT rerun FROM task_queue WHERE id = ?1",
+                "SELECT rerun, task_type, payload FROM task_queue WHERE id = ?1",
                 params![task_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let requeued = if rerun == Some(1) {
+        let Some((rerun, task_type, payload)) = row else {
+            tx.commit()?;
+            return Ok(None);
+        };
+        let requeued = if rerun == 1 {
             tx.execute(
                 "UPDATE task_queue SET status = 'pending', attempts = 0, claimed_by = NULL,
                         lease_expires_at = NULL, available_at = 0, last_error = NULL,
@@ -604,7 +638,12 @@ impl TaskQueueStore {
             params![task_id],
         )?;
         tx.commit()?;
-        Ok(requeued)
+        Ok(Some(FinishedTask {
+            id: task_id.to_string(),
+            kind: crate::stores::task_kind::TaskKind::parse(&task_type),
+            payload,
+            requeued,
+        }))
     }
 
     /// Fan a claimed coordinator task out into per-model child tasks. The
@@ -927,6 +966,17 @@ impl TaskQueueStore {
         conn.query_row(
             "SELECT COUNT(*) FROM queue_slots WHERE group_name = ?1",
             params![group],
+            |row| row.get(0),
+        )
+    }
+
+    /// Whether a new holder would get `group`'s slot now: no live holder,
+    /// and no live interactive priority on it.
+    pub fn slot_free(&self, group: &str) -> Result<bool, rusqlite::Error> {
+        self.reader().query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM queue_slots
+                                WHERE group_name IN (?1, 'priority:' || ?1) AND expires_at >= ?2)",
+            params![group, now_epoch()],
             |row| row.get(0),
         )
     }
@@ -1421,12 +1471,12 @@ mod tests {
         // Still only one row, still running: no second claim while in flight.
         assert!(store.claim(&queues, "w2", 60).unwrap().into_task().is_none());
         // Ack → back to pending once.
-        assert!(store.complete(&running.id).unwrap());
+        assert!(store.complete(&running.id).unwrap().unwrap().requeued);
         assert!(store.is_active("rag_index:f2").unwrap());
         let again = store.claim(&queues, "w1", 60).unwrap().into_task().unwrap();
         assert_eq!(again.id, "rag_index:f2");
         // Second ack deletes for good.
-        assert!(!store.complete(&again.id).unwrap());
+        assert!(!store.complete(&again.id).unwrap().unwrap().requeued);
         assert!(!store.is_active("rag_index:f2").unwrap());
         assert!(store.peek("rag_index:f2").unwrap().is_none());
     }

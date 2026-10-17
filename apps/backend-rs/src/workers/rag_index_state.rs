@@ -2,29 +2,27 @@
 //! `rag_index_state` (the table the reconcile pass reads).
 //!
 //! An ack carries what the worker saw (the fingerprint it read, whether a
-//! stage failed); a failure may come from the queue itself. Both are recorded
-//! here, so the rules live in one place whichever way the task ended (AR-47).
+//! stage failed); a failure may come from the queue itself. The queue hands
+//! both here ([`TaskOutcomes`]), so the rules live in one place whichever
+//! way the task ended (AR-47).
 
 use std::sync::Arc;
 
-use crate::stores::system_store::SystemStore;
-use crate::stores::task_queue_store::FailedTask;
+use crate::services::task_queue::protocol::{Ack, AckStatus};
 use crate::services::task_queue::TaskOutcomes;
+use crate::stores::system_store::SystemStore;
+use crate::stores::task_kind::TaskKind;
+use crate::stores::task_queue_store::{FailedTask, FinishedTask};
 
 /// What an index ack records: `skipped` (AI processing was off and nothing
 /// was indexed) records nothing, so the file is found again once it is on
 /// (PA-36); `partial` (a stage failed) is recorded as such and retried later
-/// (PA-95); anything else is `ok`.
-pub fn record_index_ack(
-    system: &SystemStore,
-    uuid: &str,
-    status: Option<&str>,
-    indexed: Option<u64>,
-) {
-    match status {
-        Some("skipped") => {}
-        Some("partial") => record(system, uuid, "partial", indexed),
-        _ => record(system, uuid, "ok", indexed),
+/// (PA-95); `ok` as indexed.
+pub fn record_index_ack(system: &SystemStore, uuid: &str, ack: Ack) {
+    match ack.status {
+        AckStatus::Skipped => {}
+        AckStatus::Partial => record(system, uuid, "partial", ack.indexed_version),
+        AckStatus::Ok => record(system, uuid, "ok", ack.indexed_version),
     }
 }
 
@@ -65,11 +63,28 @@ impl RagIndexOutcomes {
 }
 
 impl TaskOutcomes for RagIndexOutcomes {
+    /// An index ack is recorded against the content the worker read; a
+    /// delete's ack clears the file's state.
+    fn completed(&self, task: &FinishedTask, ack: Ack) {
+        let Some(uuid) = task_file_uuid(&task.payload) else {
+            return;
+        };
+        match task.kind {
+            Some(TaskKind::RagIndex) => record_index_ack(self.system.as_ref(), &uuid, ack),
+            Some(TaskKind::RagDelete) => {
+                if let Err(error) = self.system.clear_rag_index_state(&uuid) {
+                    tracing::error!(uuid, %error, "failed to clear the RAG index state");
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// A parked `rag_index` task is recorded against its content as failed,
     /// so the reconcile pass does not queue the same doomed file every cycle
     /// (SR-35); it becomes eligible again only when the file is written.
     fn failed(&self, task: &FailedTask) {
-        if task.kind != Some(crate::stores::task_kind::TaskKind::RagIndex) {
+        if task.kind != Some(TaskKind::RagIndex) {
             return;
         }
         if let Some(uuid) = task_file_uuid(&task.payload) {

@@ -1,4 +1,10 @@
 use crate::common::backend_runtime;
+use crate::services::task_queue::protocol::{
+    path as task_path, Ack, AckStatus, ChildResult, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest,
+    FailRequest, GpuYieldRequest, HeartbeatRequest, PriorityAnswer, PriorityQuery, QueueClient, QueueResult,
+    ReleaseRequest, ResetWorkerRequest, SlotAnswer, SlotReleaseRequest, SlotRequest, SpawnChildrenRequest, WaitAnswer,
+    WaitRequest,
+};
 use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::native_binaries;
@@ -77,7 +83,7 @@ fn worker_identity() -> &'static str {
 }
 
 /// Rebuild the finalize-stage inputs from the per-model child results.
-fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
+fn precomputed_from_results(results: Vec<ChildResult>) -> PrecomputedMedia {
     let mut pre = PrecomputedMedia {
         from_children: true,
         ..PrecomputedMedia::default()
@@ -108,7 +114,7 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
             });
         }
     };
-    for (kind, result) in results {
+    for ChildResult { kind, result } in results {
         if let Some(version) = result.get("analyzed_version").and_then(Value::as_u64) {
             pre.analyzed_version = Some(version);
         }
@@ -197,26 +203,20 @@ fn precomputed_from_results(results: Vec<(String, Value)>) -> PrecomputedMedia {
 }
 
 enum CoordinationOutcome {
-    /// Done: whether it worked, the content version the file had when read
-    /// (for the ack to stamp into `rag_index_state`), and what the ack says
-    /// about it.
-    Finalized {
-        success: bool,
-        indexed: Option<u64>,
-        status: IndexAckStatus,
-    },
+    /// Done: whether it worked, and the ack that says what it did (the
+    /// content version the file had when read, for `rag_index_state`).
+    Finalized { success: bool, ack: Ack },
     SpawnedChildren,
 }
 
-/// What `rag_index_state` should say about a finished index task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum IndexAckStatus {
-    Ok,
-    /// Indexed, but a stage failed along the way (PA-95).
-    Partial,
-    /// Nothing was indexed (AI processing is off): nothing is recorded, so
-    /// the file is found again once it is on (PA-36).
-    Skipped,
+impl CoordinationOutcome {
+    fn failed() -> Self {
+        Self::Finalized { success: false, ack: Ack::OK }
+    }
+
+    fn finished(success: bool, status: AckStatus, indexed_version: Option<u64>) -> Self {
+        Self::Finalized { success, ack: Ack { status, indexed_version } }
+    }
 }
 
 fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
@@ -243,7 +243,7 @@ async fn coordinate_or_finalize(
         Ok(file) => file,
         Err(error) => {
             tracing::error!(task_id = task.id, %error, "RAG index worker cannot read a task");
-            return CoordinationOutcome::Finalized { success: false, indexed: None, status: IndexAckStatus::Ok };
+            return CoordinationOutcome::failed();
         }
     };
     if !remote_flags.settings.ai_processing_enabled {
@@ -259,11 +259,7 @@ async fn coordinate_or_finalize(
             Some("ai_processing_enabled=false; not recorded as indexed"),
         )
         .await;
-        return CoordinationOutcome::Finalized {
-            success: true,
-            indexed: None,
-            status: IndexAckStatus::Skipped,
-        };
+        return CoordinationOutcome::finished(true, AckStatus::Skipped, None);
     }
 
     let results = backend.child_results(&task.id).await.unwrap_or_default();
@@ -304,11 +300,8 @@ async fn coordinate_or_finalize(
             &mut indexed_fingerprint,
         )
         .await;
-        return CoordinationOutcome::Finalized {
-            success,
-            indexed: indexed_fingerprint,
-            status: if partial { IndexAckStatus::Partial } else { IndexAckStatus::Ok },
-        };
+        let status = if partial { AckStatus::Partial } else { AckStatus::Ok };
+        return CoordinationOutcome::finished(success, status, indexed_fingerprint);
     }
 
     // Phase 1: decide which models this file needs.
@@ -416,11 +409,7 @@ async fn coordinate_or_finalize(
                 %error,
                 "RAG index worker failed to spawn children; the task is retried"
             );
-            CoordinationOutcome::Finalized {
-                success: false,
-                indexed: None,
-                status: IndexAckStatus::Ok,
-            }
+            CoordinationOutcome::failed()
         }
     }
 }
@@ -448,11 +437,7 @@ async fn finalize_inline(
         &mut indexed_fingerprint,
     )
     .await;
-    CoordinationOutcome::Finalized {
-        success,
-        indexed: indexed_fingerprint,
-        status: IndexAckStatus::Ok,
-    }
+    CoordinationOutcome::finished(success, AckStatus::Ok, indexed_fingerprint)
 }
 
 /// Report a child's result with the content version its task was spawned
@@ -472,7 +457,7 @@ async fn stage_payload(backend: &BackendClient, task: &Task) -> Option<RagStageP
         Ok(payload) => Some(payload),
         Err(error) => {
             tracing::error!(task_id = task.id, %error, "RAG index worker cannot read a stage task");
-            let _ = backend.fail_task(&task.id, &error, false).await;
+            let _ = backend.fail(&task.id, &error, false).await;
             None
         }
     }
@@ -513,13 +498,9 @@ async fn service_reachable(ai: &AiServices, service: &str, base_url: &str) -> bo
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
 /// 空結果で完了させず、仕事をそのまま保存して復帰を待つ。
 async fn release_batch(backend: &BackendClient, tasks: &[Task], reason: &str) {
-    for task in tasks {
-        if let Err(error) = backend
-            .release_task(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS)
-            .await
-        {
-            tracing::error!(task_id = task.id, %error, "RAG index worker failed to release a task");
-        }
+    let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
+    if let Err(error) = backend.release(&ids, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
+        tracing::error!(%error, "RAG index worker failed to release its tasks");
     }
     tracing::warn!(
         released = tasks.len(),
@@ -760,21 +741,10 @@ async fn process_deletion(backend: &BackendClient, qdrant: &QdrantClient, task: 
 /// turn (security-review-2026-10-06.md SR-36).
 const REPATH_PER_TURN: usize = 32;
 
-/// Take tasks with `take_one` until it reports nothing taken or `limit` were
-/// taken. Returns whether it stopped at the limit, that is, whether the queue
-/// may still hold work for the next round.
-async fn take_turn<F, Fut>(limit: usize, mut take_one: F) -> bool
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = bool>,
-{
-    for _ in 0..limit {
-        if !take_one().await {
-            return false;
-        }
-    }
-    true
-}
+/// Delete tasks one claim takes; the loop claims again until the queue is
+/// empty.
+const DELETE_BATCH: usize = 64;
+
 
 pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Downloads a previous run was killed in the middle of.
@@ -824,15 +794,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Recover anything our previous incarnation left claimed or held.
     // Retried because the backend often (re)starts at the same moment.
     for attempt in 0..30u32 {
-        match backend
-            .post_json(
-                "tasks/worker-reset",
-                &json!({"worker_id": worker_id}),
-                Duration::from_secs(30),
-            )
-            .await
-        {
-            Ok(_) => break,
+        match backend.reset_worker(&worker_id).await {
+            Ok(()) => break,
             Err(error) => {
                 if attempt == 29 {
                     tracing::error!(%error, "RAG index worker startup reset failed");
@@ -847,9 +810,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     const TASK_LEASE_SECONDS: u64 = 3600;
     const DELETE_LEASE_SECONDS: u64 = 600;
     const IDLE_POLL_SECONDS: u64 = 2;
-    // How long the server may hold an idle claim open. Bounded by
-    // `api::tasks::MAX_CLAIM_WAIT_SECONDS`.
-    const IDLE_WAIT_SECONDS: u64 = 20;
+    // How long the server may hold an idle wait open (at most
+    // `protocol::MAX_WAIT_SECONDS`).
+    const IDLE_WAIT_SECONDS: u64 = crate::services::task_queue::protocol::MAX_WAIT_SECONDS;
 
     // Batches in flight and the groups they hold, as (queue, group). Both
     // outlive one pass of the loop: while a batch runs, the loop keeps
@@ -868,27 +831,21 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
         // Deletions first: cheap, no GPU involved, highest priority.
         loop {
-            match backend
-                .claim_task(&[DELETE_QUEUE_NAME], &worker_id, DELETE_LEASE_SECONDS)
-                .await
-            {
-                Ok(Some(task)) => {
-                    let success = process_deletion(&backend, &qdrant, &task).await;
-                    let ack = if success {
-                        backend.complete_task(&task.id, None, IndexAckStatus::Ok).await
-                    } else {
-                        backend.fail_task(&task.id, "rag_delete failed", true).await
-                    };
-                    if let Err(error) = ack {
-                        tracing::error!(%error, "RAG index worker failed to ack a delete task");
-                    }
-                }
-                Ok(None) => break,
+            let tasks = match claim_now(&backend, DELETE_QUEUE_NAME, &worker_id, DELETE_LEASE_SECONDS, DELETE_BATCH).await {
+                Ok(tasks) => tasks,
                 Err(error) => {
                     tracing::error!(queue = DELETE_QUEUE_NAME, %error, "RAG index worker claim error");
                     tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
                     break;
                 }
+            };
+            let drained = tasks.len() < DELETE_BATCH;
+            for task in tasks {
+                let success = process_deletion(&backend, &qdrant, &task).await;
+                settle(&backend, &task, success.then_some(Ack::OK), "rag_delete failed").await;
+            }
+            if drained {
+                break;
             }
         }
 
@@ -897,34 +854,21 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // queue wait behind them: a turn takes at most REPATH_PER_TURN, and
         // the rest waits for the next round (security-review-2026-10-06.md
         // SR-36).
-        let repaths_left = {
-            let (config, backend, qdrant, worker_id) = (&config, &backend, &qdrant, worker_id.as_str());
-            take_turn(REPATH_PER_TURN, || async move {
-                match backend
-                    .claim_task(&[REPATH_QUEUE_NAME], worker_id, DELETE_LEASE_SECONDS)
-                    .await
-                {
-                    Ok(Some(task)) => {
-                        let success = process_repath(config, backend, qdrant, &task).await;
-                        let ack = if success {
-                            backend.complete_task(&task.id, None, IndexAckStatus::Ok).await
-                        } else {
-                            backend.fail_task(&task.id, "rag_repath failed", true).await
-                        };
-                        if let Err(error) = ack {
-                            tracing::error!(%error, "RAG index worker failed to ack a repath task");
-                        }
-                        true
+        let repaths_left =
+            match claim_now(&backend, REPATH_QUEUE_NAME, &worker_id, DELETE_LEASE_SECONDS, REPATH_PER_TURN).await {
+                Ok(tasks) => {
+                    let full = tasks.len() == REPATH_PER_TURN;
+                    for task in tasks {
+                        let success = process_repath(&config, &backend, &qdrant, &task).await;
+                        settle(&backend, &task, success.then_some(Ack::OK), "rag_repath failed").await;
                     }
-                    Ok(None) => false,
-                    Err(error) => {
-                        tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
-                        false
-                    }
+                    full
                 }
-            })
-            .await
-        };
+                Err(error) => {
+                    tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
+                    false
+                }
+            };
 
         let batch_limit = remote_flags.settings.ai_index_batch_size.max(1) as usize;
         // Repaths left over are work: the round goes again instead of
@@ -934,56 +878,38 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Coordinator / finalize pass: fan files out into per-model queues,
         // or finalize files whose model results are all in. Neither phase
         // loads a heavy model (embedding runs on the resident llama-server),
-        // so no GPU slot is required here.
-        let mut handled = 0usize;
-        while handled < batch_limit {
-            match backend
-                .claim_task(&[INDEX_QUEUE_NAME], &worker_id, TASK_LEASE_SECONDS)
+        // so no GPU slot is required here. One claim for the batch; their
+        // leases are kept while it is worked through.
+        let coordinated = match claim_now(&backend, INDEX_QUEUE_NAME, &worker_id, TASK_LEASE_SECONDS, batch_limit).await {
+            Ok(tasks) => tasks,
+            Err(error) => {
+                tracing::error!(queue = INDEX_QUEUE_NAME, %error, "RAG index worker claim error");
+                Vec::new()
+            }
+        };
+        if !coordinated.is_empty() {
+            progressed = true;
+            let _leases = LeaseKeeper::start(&backend, &coordinated, &worker_id, TASK_LEASE_SECONDS, None);
+            for task in &coordinated {
+                tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
+                match coordinate_or_finalize(
+                    &config,
+                    &backend,
+                    &ocr_client,
+                    &qdrant,
+                    &embedding_client,
+                    task,
+                    &remote_flags,
+                )
                 .await
-            {
-                Ok(Some(task)) => {
-                    handled += 1;
-                    progressed = true;
-                    tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
-                    match coordinate_or_finalize(
-                        &config,
-                        &backend,
-                        &ocr_client,
-                        &qdrant,
-                        &embedding_client,
-                        &task,
-                        &remote_flags,
-                    )
-                    .await
-                    {
-                        CoordinationOutcome::Finalized {
-                            success,
-                            indexed,
-                            status,
-                        } => {
-                            let ack = if success {
-                                backend.complete_task(&task.id, indexed, status).await
-                            } else {
-                                backend.fail_task(&task.id, "rag_index failed", true).await
-                            };
-                            if let Err(error) = ack {
-                                tracing::error!(
-                                    task_id = task.id,
-                                    %error,
-                                    "RAG index worker failed to ack a task"
-                                );
-                            }
-                        }
-                        CoordinationOutcome::SpawnedChildren => {
-                            // The parent is now 'waiting' server-side and
-                            // reactivates when the last child reports in.
-                        }
+                {
+                    CoordinationOutcome::Finalized { success, ack } => {
+                        settle(&backend, task, success.then_some(ack), "rag_index failed").await;
                     }
-                }
-                Ok(None) => break,
-                Err(error) => {
-                    tracing::error!(queue = INDEX_QUEUE_NAME, %error, "RAG index worker claim error");
-                    break;
+                    CoordinationOutcome::SpawnedChildren => {
+                        // The parent is now 'waiting' server-side and
+                        // reactivates when the last child reports in.
+                    }
                 }
             }
         }
@@ -1005,15 +931,16 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             worker_id: &worker_id,
             batch_limit,
             lease_seconds: TASK_LEASE_SECONDS,
-            poll_seconds: IDLE_POLL_SECONDS,
         };
         let mut stages = LiveStages {
             ctx: &stage,
             running: &mut running,
+            blocked: Vec::new(),
         };
         if dispatch_stages(&Stage::RAG, &mut in_flight, &mut stages).await {
             progressed = true;
         }
+        let blocked = std::mem::take(&mut stages.blocked);
 
         if !in_flight.is_empty() {
             // Wait for a batch to end, but not for long, then go round
@@ -1044,66 +971,100 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
 
         if !progressed {
-            // Idle: let the server hold one request open instead of polling
-            // every IDLE_POLL_SECONDS. At 2 s that was about 43,200 requests a
-            // day per worker, times the three claims in this loop.
-            //
-            // The wait covers every queue, so responsiveness is unchanged. A
-            // task that arrives is released straight back rather than handled
-            // here: the loop above dispatches per queue, and duplicating that
-            // is how the two would drift apart. `delay_seconds = 0` makes it
-            // immediately claimable again.
-            match backend
-                .claim_task_waiting(
-                    &[DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME],
-                    &worker_id,
-                    DELETE_LEASE_SECONDS,
-                    IDLE_WAIT_SECONDS,
-                )
-                .await
-            {
-                Ok(Some(task)) => {
-                    if let Err(error) = backend.release_task(&task.id, 0).await {
-                        tracing::error!(
-                            task = task.id,
-                            %error,
-                            "RAG index worker failed to release a task it woke on"
-                        );
-                        // Do not spin if the release keeps failing.
-                        tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
-                    }
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    tracing::error!(%error, "RAG index worker idle wait failed");
-                    tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
-                }
+            // Idle: the server holds one request open until a queue this
+            // loop takes from has work, or a group a stage is waiting for
+            // is free (the stages' own queues are not in it: a stage whose
+            // groups are all held has work it cannot start). A stage used to
+            // claim a task, wait for its slot asking every 2 seconds, and the
+            // idle loop to claim a task only to hand it back.
+            let request = WaitRequest {
+                queues: [DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME].map(str::to_string).to_vec(),
+                free_groups: blocked,
+                wait_seconds: IDLE_WAIT_SECONDS,
+            };
+            if let Err(error) = backend.wait(&request).await {
+                tracing::error!(%error, "RAG index worker idle wait failed");
+                tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
             }
         }
     }
 }
 
+/// Claim up to `limit` tasks from `queue` now.
+async fn claim_now(
+    queue: &impl QueueClient,
+    queue_name: &str,
+    worker_id: &str,
+    lease_seconds: u64,
+    limit: usize,
+) -> QueueResult<Vec<Task>> {
+    let request = ClaimRequest {
+        queues: vec![queue_name.to_string()],
+        worker_id: worker_id.to_string(),
+        lease_seconds,
+        limit,
+        wait_seconds: 0,
+    };
+    queue.claim(&request).await
+}
+
+/// End a task: complete it with `ack`, or, with none, fail it to be retried
+/// with `failure`.
+async fn settle(queue: &impl QueueClient, task: &Task, ack: Option<Ack>, failure: &str) {
+    let settled = match ack {
+        Some(ack) => queue.complete(&task.id, ack).await,
+        None => queue.fail(&task.id, failure, true).await,
+    };
+    if let Err(error) = settled {
+        tracing::error!(task_id = task.id, %error, "RAG index worker failed to ack a task");
+    }
+}
+
+/// How often a claimed batch's leases (and its group's slot) are renewed.
+const LEASE_RENEWAL: Duration = Duration::from_secs(120);
+
+/// Keeps a claimed batch's leases, and the slot of the group it runs on,
+/// alive while it is worked through; stops when dropped.
+struct LeaseKeeper(tokio::task::JoinHandle<()>);
+
+impl LeaseKeeper {
+    fn start(
+        backend: &BackendClient,
+        tasks: &[Task],
+        worker_id: &str,
+        lease_seconds: u64,
+        group: Option<&str>,
+    ) -> Self {
+        let backend = backend.clone();
+        let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
+        let worker_id = worker_id.to_string();
+        let slot = group.map(|group| SlotRequest {
+            groups: vec![group.to_string()],
+            holder: worker_id.clone(),
+            lease_seconds,
+            wait_seconds: 0,
+        });
+        Self(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(LEASE_RENEWAL).await;
+                let _ = backend.heartbeat(&ids, &worker_id, lease_seconds).await;
+                if let Some(slot) = &slot {
+                    let _ = backend.acquire_slot(slot).await;
+                }
+            }
+        }))
+    }
+}
+
+impl Drop for LeaseKeeper {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    /// SR-36: a turn takes at most its limit and says whether it stopped
-    /// there, so a long repath queue gives the index queue its turn each
-    /// round; a queue that empties first ends the turn early.
-    #[tokio::test]
-    async fn a_repath_turn_stops_at_its_limit() {
-        let queued = std::cell::Cell::new(100usize);
-        let take = || async {
-            if queued.get() == 0 {
-                return false;
-            }
-            queued.set(queued.get() - 1);
-            true
-        };
-        assert!(super::take_turn(super::REPATH_PER_TURN, take).await);
-        assert_eq!(queued.get(), 100 - super::REPATH_PER_TURN);
-        queued.set(3);
-        assert!(!super::take_turn(super::REPATH_PER_TURN, take).await);
-        assert_eq!(queued.get(), 0);
-    }
+    use crate::services::task_queue::protocol::ChildResult;
 
     /// PA-95: a stage that failed is remembered, so the ack says `partial`;
     /// stages that worked are not.
@@ -1111,8 +1072,8 @@ mod tests {
     fn failed_stages_are_collected_for_a_partial_ack() {
         use serde_json::json;
         let pre = super::precomputed_from_results(vec![
-            ("caption".to_string(), json!({"caption_text": "", "caption_failed": true})),
-            ("ocr".to_string(), json!({"text": "", "error": "OCR worker returned 500"})),
+            ChildResult { kind: "caption".to_string(), result: json!({"caption_text": "", "caption_failed": true}) },
+            ChildResult { kind: "ocr".to_string(), result: json!({"text": "", "error": "OCR worker returned 500"}) },
         ]);
         assert_eq!(pre.failures.len(), 2, "{:?}", pre.failures);
         // PA-94: phase 2 knows the children ran, so whisper is not run
@@ -1121,14 +1082,11 @@ mod tests {
         assert!(!super::PrecomputedMedia::default().from_children);
         // PA-35: the content version the children were spawned for comes
         // back with their results, for phase 2 to compare with the live file.
-        let pre = super::precomputed_from_results(vec![(
-            "transcription".to_string(),
-            json!({"disabled": true, "analyzed_version": 7}),
-        )]);
+        let pre = super::precomputed_from_results(vec![ChildResult { kind: "transcription".to_string(), result: json!({"disabled": true, "analyzed_version": 7}) }]);
         assert_eq!(pre.analyzed_version, Some(7));
         let pre = super::precomputed_from_results(vec![
-            ("caption".to_string(), json!({"caption_text": "a cat", "caption_failed": false})),
-            ("ocr".to_string(), json!({"text": "hello", "provider": "yomitoku"})),
+            ChildResult { kind: "caption".to_string(), result: json!({"caption_text": "a cat", "caption_failed": false}) },
+            ChildResult { kind: "ocr".to_string(), result: json!({"text": "hello", "provider": "yomitoku"}) },
         ]);
         assert!(pre.failures.is_empty());
         assert!(!pre.image.as_ref().unwrap().caption_reused);
@@ -1148,22 +1106,13 @@ mod tests {
     #[test]
     fn replayed_captions_are_marked_as_reused() {
         use serde_json::json;
-        let pre = super::precomputed_from_results(vec![(
-            "caption".to_string(),
-            json!({"caption_model": "m", "caption_text": "a cat", "caption_reused": true}),
-        )]);
+        let pre = super::precomputed_from_results(vec![ChildResult { kind: "caption".to_string(), result: json!({"caption_model": "m", "caption_text": "a cat", "caption_reused": true}) }]);
         let image = pre.image.unwrap();
         assert!(image.caption_reused);
         assert_eq!(image.caption_text, "a cat");
-        let pre = super::precomputed_from_results(vec![(
-            "caption".to_string(),
-            json!({"frame_units": [], "caption_reused": true}),
-        )]);
+        let pre = super::precomputed_from_results(vec![ChildResult { kind: "caption".to_string(), result: json!({"frame_units": [], "caption_reused": true}) }]);
         assert!(pre.video.unwrap().reused);
-        let pre = super::precomputed_from_results(vec![(
-            "caption".to_string(),
-            json!({"frame_units": []}),
-        )]);
+        let pre = super::precomputed_from_results(vec![ChildResult { kind: "caption".to_string(), result: json!({"frame_units": []}) }]);
         assert!(!pre.video.unwrap().reused);
     }
 

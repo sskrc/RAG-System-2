@@ -111,84 +111,53 @@ pub(super) fn has_startable_endpoint(ai: &AiServices, configured: &[AiEndpoint],
         .any(|endpoint| !busy.contains(&endpoint.group) && !known_unreachable(ai, endpoint))
 }
 
-/// Take the slot of the first ranked candidate that is free. `busy` holds
-/// the groups this worker is already running a batch on: the slot table
-/// grants a *renewal* to a holder that already has the group
-/// (`api/tasks.rs::acquire_queue_slot`), so without this check a second
-/// batch of ours would be waved onto a resource that is already busy.
-pub(super) async fn try_take_slot(
+/// The groups of the ranked candidates, in rank order, less the ones this
+/// worker is already running a batch on.
+fn free_candidate_groups(ranked: &[AiEndpoint], busy: &HashSet<String>) -> Vec<String> {
+    let mut groups: Vec<String> = Vec::new();
+    for endpoint in ranked {
+        if !busy.contains(&endpoint.group) && !groups.contains(&endpoint.group) {
+            groups.push(endpoint.group.clone());
+        }
+    }
+    groups
+}
+
+/// Take the slot of the first ranked candidate's group that is free, in one
+/// request; or, when none is, the groups to wait for. `busy` holds the
+/// groups this worker is already running a batch on: the slot table grants
+/// a *renewal* to a holder that already has the group, so without this
+/// check a second batch of ours would be waved onto a resource that is
+/// already busy.
+pub(super) async fn take_slot(
     backend: &BackendClient,
     ranked: &[AiEndpoint],
     busy: &HashSet<String>,
     worker_id: &str,
     lease_seconds: u64,
-) -> Option<AiEndpoint> {
-    for endpoint in ranked {
-        if busy.contains(&endpoint.group) {
-            continue;
-        }
-        match backend
-            .acquire_group_slot(&endpoint.group, worker_id, lease_seconds)
-            .await
-        {
-            Ok(true) => return Some(endpoint.clone()),
-            Ok(false) => {}
-            Err(error) => tracing::warn!(%error, "RAG index worker slot error"),
+) -> Result<AiEndpoint, Vec<String>> {
+    let groups = free_candidate_groups(ranked, busy);
+    if groups.is_empty() {
+        return Err(groups);
+    }
+    let request = SlotRequest { groups: groups.clone(), holder: worker_id.to_string(), lease_seconds, wait_seconds: 0 };
+    match backend.acquire_slot(&request).await {
+        Ok(Some(granted)) => match ranked.iter().find(|endpoint| endpoint.group == granted) {
+            Some(endpoint) => Ok(endpoint.clone()),
+            None => Err(groups),
+        },
+        Ok(None) => Err(groups),
+        Err(error) => {
+            tracing::warn!(%error, "RAG index worker slot error");
+            Err(groups)
         }
     }
-    None
-}
-
-/// Block until one of the candidates' groups frees up. Only used when this
-/// worker has nothing else running: the batch is already claimed, and
-/// holding it (with heartbeats) beats handing it back and forth with
-/// whoever holds the slot.
-pub(super) async fn wait_for_slot(
-    backend: &BackendClient,
-    ranked: &[AiEndpoint],
-    worker_id: &str,
-    lease_seconds: u64,
-    poll_seconds: u64,
-    batch: &[Task],
-) -> AiEndpoint {
-    let mut waited = 0u64;
-    loop {
-        if let Some(endpoint) =
-            try_take_slot(backend, ranked, &HashSet::new(), worker_id, lease_seconds).await
-        {
-            return endpoint;
-        }
-        tokio::time::sleep(Duration::from_secs(poll_seconds)).await;
-        waited += poll_seconds;
-        if waited.is_multiple_of(60) {
-            let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-            let _ = backend
-                .heartbeat_tasks(&ids, worker_id, lease_seconds)
-                .await;
-        }
-    }
-}
-
-/// Hand a claimed batch straight back to the queue. Every group this stage
-/// could run on is busy with another stage of ours, and sitting on the
-/// tasks would keep them out of the next pass. No delay and no attempt
-/// spent: nothing failed, this stage just has to wait its turn.
-pub(super) async fn defer_batch(backend: &BackendClient, tasks: &[Task], stage: Stage) {
-    for task in tasks {
-        if let Err(error) = backend.release_task(&task.id, 0).await {
-            tracing::error!(task_id = task.id, %error, "RAG index worker failed to defer a task");
-        }
-    }
-    tracing::info!(
-        deferred = tasks.len(),
-        %stage,
-        "RAG index worker deferred a batch: every group it can use is busy"
-    );
 }
 
 /// The endpoints a queue is configured to run on, before any probing.
 /// Captions answer from the checked model rows; the other stages from the
-/// service's rows, falling back to the built-in table.
+/// service's rows. A table with no row for the service has no such service
+/// (AR-40): its tasks fail rather than go to a built-in address.
 pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) -> Vec<AiEndpoint> {
     let Some(service) = stage.service() else {
         return flags
@@ -197,16 +166,7 @@ pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) 
             .map(|row| row.to_endpoint())
             .collect();
     };
-    let all = flags.settings.ai_endpoints.clone();
-    let list = crate::common::config::endpoints_for_service(&all, service);
-    if list.is_empty() {
-        crate::common::config::endpoints_for_service(
-            &crate::common::config::default_ai_endpoints(),
-            service,
-        )
-    } else {
-        list
-    }
+    crate::common::config::endpoints_for_service(&flags.settings.ai_endpoints, service)
 }
 
 /// Narrow the configured endpoints to the ones this batch can actually use:
@@ -276,26 +236,13 @@ pub(super) fn claim_share(ai: &AiServices, configured: &[AiEndpoint], batch_limi
     batch_limit.div_ceil(groups.len().max(1)).max(1)
 }
 
-/// Claim from `queue_name` until `batch` holds `limit` tasks or the queue
-/// is empty.
-async fn claim_up_to(
-    ctx: &StageContext<'_>,
-    queue_name: &str,
-    batch: &mut Vec<Task>,
-    limit: usize,
-) {
-    while batch.len() < limit {
-        match ctx
-            .backend
-            .claim_task(&[queue_name], ctx.worker_id, ctx.lease_seconds)
-            .await
-        {
-            Ok(Some(task)) => batch.push(task),
-            Ok(None) => break,
-            Err(error) => {
-                tracing::error!(queue = %queue_name, %error, "RAG index worker claim error");
-                break;
-            }
+/// Claim up to `limit` tasks from `queue_name` in one request.
+async fn claim_batch(ctx: &StageContext<'_>, queue_name: &str, limit: usize) -> Vec<Task> {
+    match claim_now(ctx.backend, queue_name, ctx.worker_id, ctx.lease_seconds, limit).await {
+        Ok(batch) => batch,
+        Err(error) => {
+            tracing::error!(queue = %queue_name, %error, "RAG index worker claim error");
+            Vec::new()
         }
     }
 }
@@ -309,6 +256,9 @@ pub(super) enum StageOutcome {
     Handled,
     /// Nothing to do: no free group for this stage, or an empty queue.
     Idle,
+    /// Work, but every group it can run on is held by another worker: the
+    /// idle wait waits for one of these to be free.
+    Blocked(Vec<String>),
 }
 
 /// Everything a stage needs to start, gathered once per pass of the loop.
@@ -321,7 +271,6 @@ pub(super) struct StageContext<'a> {
     pub(super) worker_id: &'a str,
     pub(super) batch_limit: usize,
     pub(super) lease_seconds: u64,
-    pub(super) poll_seconds: u64,
 }
 
 /// What starts one stage's batch. The loop's is `start_stage_batch` on the
@@ -337,6 +286,8 @@ pub(super) trait StageStarter {
 pub(super) struct LiveStages<'a, 'b> {
     pub(super) ctx: &'a StageContext<'b>,
     pub(super) running: &'a mut tokio::task::JoinSet<(Stage, String)>,
+    /// The groups the stages found held by another worker this pass.
+    pub(super) blocked: Vec<String>,
 }
 
 impl StageStarter for LiveStages<'_, '_> {
@@ -345,7 +296,15 @@ impl StageStarter for LiveStages<'_, '_> {
         stage: Stage,
         in_flight: &[(Stage, String)],
     ) -> StageOutcome {
-        start_stage_batch(self.ctx, stage, in_flight, self.running).await
+        let outcome = start_stage_batch(self.ctx, stage, in_flight, self.running).await;
+        if let StageOutcome::Blocked(groups) = &outcome {
+            for group in groups {
+                if !self.blocked.contains(group) {
+                    self.blocked.push(group.clone());
+                }
+            }
+        }
+        outcome
     }
 }
 
@@ -374,7 +333,7 @@ pub(super) async fn dispatch_stages(
                 progressed = true;
             }
             StageOutcome::Handled => progressed = true,
-            StageOutcome::Idle => {}
+            StageOutcome::Idle | StageOutcome::Blocked(_) => {}
         }
     }
     loop {
@@ -387,7 +346,7 @@ pub(super) async fn dispatch_stages(
                     filled = true;
                 }
                 StageOutcome::Handled => progressed = true,
-                StageOutcome::Idle => {}
+                StageOutcome::Idle | StageOutcome::Blocked(_) => {}
             }
         }
         if !filled {
@@ -397,12 +356,13 @@ pub(super) async fn dispatch_stages(
     progressed
 }
 
-/// Claim a batch for `queue` and start it on a free group, if there is one.
+/// Take a free group for `stage`, claim its batch and start it there, if
+/// there is work and a group.
 ///
 /// `in_flight` is what this worker is already running, as (queue, group).
 /// A group in it is off limits — the slot table would grant it to us again,
-/// since we are the holder — and when it holds nothing at all we may block
-/// waiting for a slot another worker has, which is the old behaviour.
+/// since we are the holder. Nothing is claimed before a group is ours, so
+/// nothing has to be handed back when none is free.
 pub(super) async fn start_stage_batch(
     ctx: &StageContext<'_>,
     stage: Stage,
@@ -411,47 +371,41 @@ pub(super) async fn start_stage_batch(
 ) -> StageOutcome {
     let busy: HashSet<String> = in_flight.iter().map(|(_, group)| group.clone()).collect();
     // Nowhere to run: every group this stage could use is busy with a batch
-    // of ours, or its endpoint is known to be down. Leave the tasks queued
-    // rather than claiming them only to hand them back. An empty table is
-    // the misconfiguration below, which still claims so the tasks fail
-    // visibly instead of sitting there.
+    // of ours, or its endpoint is known to be down. Leave the tasks queued.
+    // An empty table is the misconfiguration below, which still claims so
+    // the tasks fail visibly instead of sitting there.
     let configured = configured_endpoints_for_stage(ctx.flags, stage);
     if !configured.is_empty() && !has_startable_endpoint(ctx.embedding_client, &configured, &busy) {
         return StageOutcome::Idle;
     }
 
     let queue_name = TaskKind::Stage(stage).queue();
-    let limit = claim_share(ctx.embedding_client, &configured, ctx.batch_limit);
-    // One task first. It says whether there is work at all, and it is all
-    // there is to hand back when no group turns out to be free: the loop
-    // comes round every few seconds while batches run, and claiming a whole
-    // batch each time only to defer it would be that many claims and
-    // releases per pass. The rest is claimed once the slot is ours.
-    let mut batch: Vec<Task> = Vec::new();
-    claim_up_to(ctx, queue_name, &mut batch, 1).await;
-    if batch.is_empty() {
-        return StageOutcome::Idle;
+    match ctx.backend.wait(&WaitRequest::has_work_now(&[queue_name])).await {
+        Ok(true) => {}
+        Ok(false) => return StageOutcome::Idle,
+        Err(error) => {
+            tracing::error!(queue = %queue_name, %error, "RAG index worker could not look at a queue");
+            return StageOutcome::Idle;
+        }
     }
+    let limit = claim_share(ctx.embedding_client, &configured, ctx.batch_limit);
 
     // The rows that answer captions are the model rows checked for RAG
     // index (llm-model-rows-2026-09-20.md). No row checked = index without
     // captions, which is a setting, not a failure.
     let is_caption_queue = stage == Stage::Caption;
     if is_caption_queue && ctx.flags.caption_candidates.is_empty() {
-        claim_up_to(ctx, queue_name, &mut batch, limit).await;
+        let batch = claim_batch(ctx, queue_name, limit).await;
         let mut flags = ctx.flags.clone();
         flags.active_caption = None;
         process_ollama_batch(ctx.backend, ctx.embedding_client, &batch, &flags).await;
         return StageOutcome::Handled;
     }
     if configured.is_empty() {
-        claim_up_to(ctx, queue_name, &mut batch, limit).await;
-        tracing::error!(%stage, "no endpoint configured; releasing the batch");
+        let batch = claim_batch(ctx, queue_name, limit).await;
+        tracing::error!(%stage, "no endpoint configured; failing the batch");
         for task in &batch {
-            let _ = ctx
-                .backend
-                .fail_task(&task.id, "no endpoint configured", true)
-                .await;
+            let _ = ctx.backend.fail(&task.id, "no endpoint configured", true).await;
         }
         return StageOutcome::Handled;
     }
@@ -462,9 +416,9 @@ pub(super) async fn start_stage_batch(
         usable_endpoints_for_stage(ctx.embedding_client, ctx.flags, stage, configured)
             .await;
     if usable.is_empty() {
-        // The whole share goes back with the delay, as it always did: one
-        // task at a time would come straight back round on the next pass.
-        claim_up_to(ctx, queue_name, &mut batch, limit).await;
+        // The whole share goes back with the delay, so it does not come
+        // straight back round on the next pass.
+        let batch = claim_batch(ctx, queue_name, limit).await;
         release_batch(ctx.backend, &batch, &format!("no reachable {stage} endpoint")).await;
         return StageOutcome::Handled;
     }
@@ -472,30 +426,17 @@ pub(super) async fn start_stage_batch(
     // nothing but LLM rows, so a shared GPU stays free for the stages that
     // have nowhere else to run.
     let ranked = rank_by_group_contention(usable, ctx.all_endpoints);
-    let chosen = match try_take_slot(ctx.backend, &ranked, &busy, ctx.worker_id, ctx.lease_seconds)
-        .await
-    {
-        Some(endpoint) => endpoint,
-        // Nothing of ours is running, so the slot is held by another
-        // worker: hold the batch and wait for it, as before.
-        None if in_flight.is_empty() => {
-            wait_for_slot(
-                ctx.backend,
-                &ranked,
-                ctx.worker_id,
-                ctx.lease_seconds,
-                ctx.poll_seconds,
-                &batch,
-            )
-            .await
-        }
-        None => {
-            defer_batch(ctx.backend, &batch, stage).await;
-            return StageOutcome::Handled;
-        }
+    let chosen = match take_slot(ctx.backend, &ranked, &busy, ctx.worker_id, ctx.lease_seconds).await {
+        Ok(endpoint) => endpoint,
+        Err(groups) => return StageOutcome::Blocked(groups),
     };
-    // The slot is ours: take the rest of this group's share.
-    claim_up_to(ctx, queue_name, &mut batch, limit).await;
+    let batch = claim_batch(ctx, queue_name, limit).await;
+    if batch.is_empty() {
+        if let Err(error) = ctx.backend.release_slot(&chosen.group, ctx.worker_id).await {
+            tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the slot");
+        }
+        return StageOutcome::Idle;
+    }
     tracing::info!(
         %stage,
         claimed = batch.len(),
@@ -589,21 +530,7 @@ pub(super) async fn run_model_batch(
     }
 
     // Keep leases and the group slot alive while the batch runs.
-    let heartbeat_ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-    let heartbeat_backend = backend.clone();
-    let heartbeat_worker = worker_id.clone();
-    let heartbeat_group = chosen.group.clone();
-    let heartbeat = tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(120)).await;
-            let _ = heartbeat_backend
-                .heartbeat_tasks(&heartbeat_ids, &heartbeat_worker, lease_seconds)
-                .await;
-            let _ = heartbeat_backend
-                .acquire_group_slot(&heartbeat_group, &heartbeat_worker, lease_seconds)
-                .await;
-        }
-    });
+    let leases = LeaseKeeper::start(&backend, &batch, &worker_id, lease_seconds, Some(&chosen.group));
 
     let processed = std::panic::AssertUnwindSafe(async {
         match stage {
@@ -640,8 +567,8 @@ pub(super) async fn run_model_batch(
         );
     }
 
-    heartbeat.abort();
-    if let Err(error) = backend.release_group_slot(&chosen.group, &worker_id).await {
+    drop(leases);
+    if let Err(error) = backend.release_slot(&chosen.group, &worker_id).await {
         tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the slot");
     }
     (stage, chosen.group)
@@ -897,6 +824,21 @@ mod tests {
         assert!(dispatch_stages(&QUEUES, &mut in_flight, &mut stages).await);
         assert!(in_flight.is_empty());
         assert_eq!(stages.0, 6, "one first-refusal round and one fill round");
+    }
+
+    /// The groups a stage asks the slot of: in rank order, once each, and
+    /// none this worker already runs a batch on.
+    #[test]
+    fn the_free_candidate_groups_skip_our_own_and_repeat_none() {
+        let ranked = vec![
+            endpoint("ollama", "http://10.0.0.9:11434", "H100"),
+            endpoint("ollama", "http://10.0.0.9:11435", "H100"),
+            endpoint("ollama", "http://127.0.0.1:11434", "gpu1"),
+            endpoint("ollama", "http://10.0.0.7:11434", "P40"),
+        ];
+        let busy: HashSet<String> = ["gpu1".to_string()].into();
+        assert_eq!(free_candidate_groups(&ranked, &busy), ["H100", "P40"]);
+        assert!(free_candidate_groups(&ranked[2..3], &busy).is_empty());
     }
 
     /// An endpoint nobody has probed yet counts as up, so a fresh worker

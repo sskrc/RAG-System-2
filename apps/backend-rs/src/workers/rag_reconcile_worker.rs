@@ -284,15 +284,9 @@ mod tests {
             super::EnqueueResult::InFlight
         ));
         // The queue still holds exactly one task for the file.
-        let claimed = queue
-            .claim(&[TaskKind::RagIndex.queue().to_string()], "w", 60)
-            .unwrap()
-            .unwrap();
+        let claimed = queue.claim_one_for_tests(TaskKind::RagIndex.queue(), "w").unwrap();
         assert_eq!(claimed.id, rag_index_task_id("blob-30"));
-        assert!(queue
-            .claim(&[TaskKind::RagIndex.queue().to_string()], "w", 60)
-            .unwrap()
-            .is_none());
+        assert!(queue.claim_one_for_tests(TaskKind::RagIndex.queue(), "w").is_none());
     }
 
     #[test]

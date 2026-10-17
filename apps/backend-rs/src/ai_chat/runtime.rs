@@ -1329,8 +1329,11 @@ pub(super) async fn wait_for_batch_to_yield(
     }
     on_wait();
     let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(500)).await;
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        // Woken when a batch marks itself yielded or gives its slot back;
+        // a lease that runs out is not signalled, so look again within a
+        // few seconds regardless.
+        state.task_queue.wait_for_slot_change(left.min(Duration::from_secs(5))).await;
         if gpu_busy_holders(state, group) <= 0 {
             return;
         }

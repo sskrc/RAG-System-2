@@ -1,417 +1,117 @@
-use crate::stores::task_kind::TaskKind;
 use crate::api::error::AppError;
+use crate::services::task_queue::protocol::{
+    ChildResultsQuery, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest, FailRequest,
+    GpuYieldRequest, HeartbeatRequest, PriorityAnswer, PriorityQuery, ReleaseRequest, ResetWorkerRequest,
+    SlotAnswer, SlotReleaseRequest, SlotRequest, SpawnChildrenRequest, WaitAnswer, WaitRequest,
+};
+use crate::services::task_queue::protocol::QueueClient;
+use crate::stores::task_kind::TaskKind;
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     response::{
         sse::{Event, Sse},
-        IntoResponse,
+        IntoResponse, Response,
     },
     Json,
 };
-use serde::Deserialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio_stream::StreamExt;
 
-use crate::workers::rag_index_state;
-
-// Every mutating endpoint in this module is part of the worker protocol
-// (claim / lease / ack): the workers' router (`/api/v1/worker`) carries
-// them, and only the internal token reaches it. The read-only dashboard
-// endpoints at the bottom (`get_queue_status` / `get_pending_tasks` /
+// The worker protocol's routes (`services::task_queue::protocol`): the
+// workers' router (`/api/v1/worker`) carries them, and only the internal
+// token reaches it. Each is the queue's own operation, the same one the
+// in-process photo index calls (`QueueClient`); what a task's end records
+// for its kind is the queue's outcomes', not a handler's (AR-47). The
+// read-only dashboard endpoints at the bottom (`get_queue_status` /
 // `task_events`) are for admins in the browser and use the admin check
 // instead.
 
-const DEFAULT_CLAIM_LEASE_SECONDS: u64 = 600;
-const MAX_LEASE_SECONDS: u64 = 4 * 3600;
-
-#[derive(Deserialize)]
-pub struct ClaimRequest {
-    pub queues: Vec<String>,
-    pub worker_id: String,
-    #[serde(default)]
-    pub lease_seconds: Option<u64>,
-    /// Hold the request open for up to this many seconds while the queue is
-    /// empty, instead of answering `204` straight away. Workers used to poll
-    /// every 2 s, which is about 43,200 requests a day per worker while idle.
-    #[serde(default)]
-    pub wait_seconds: Option<u64>,
-}
-
-/// Upper bound on how long a claim may block. Has to stay comfortably below
-/// the worker's request timeout.
-const MAX_CLAIM_WAIT_SECONDS: u64 = 20;
-const _: () = assert!(MAX_CLAIM_WAIT_SECONDS < 30, "must stay under the worker's 30 s timeout");
-
-/// Fallback re-check interval while a claim waits. Enqueues wake the waiter
-/// through `TaskQueue::claim_or_wait`, so this only bounds how long a missed
-/// signal (there should be none) or a delayed retry could sit unnoticed.
-/// It used to be 250 ms of writer transactions, wake or no wake
-/// (efficiency-fixes-2026-09-19.md 段 4).
-const CLAIM_WAIT_POLL: std::time::Duration = std::time::Duration::from_secs(5);
-
-pub async fn claim_task(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<ClaimRequest>,
-) -> impl IntoResponse {
-    let lease = request
-        .lease_seconds
-        .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
-        .clamp(1, MAX_LEASE_SECONDS);
-    let wait = std::time::Duration::from_secs(
-        request.wait_seconds.unwrap_or(0).min(MAX_CLAIM_WAIT_SECONDS),
-    );
-    let deadline = std::time::Instant::now() + wait;
-    loop {
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        match state
-            .task_queue
-            .claim_or_wait(
-                &request.queues,
-                &request.worker_id,
-                lease,
-                CLAIM_WAIT_POLL.min(remaining),
-            )
-            .await
-        {
-            Ok(Some(task)) => {
-                return Json(serde_json::to_value(task).unwrap_or_default()).into_response()
-            }
-            Ok(None) => {}
-            Err(e) => return AppError::internal(e.to_string()).into_response(),
-        }
-        if std::time::Instant::now() >= deadline {
-            return StatusCode::NO_CONTENT.into_response();
-        }
+fn answer<T: serde::Serialize>(result: Result<T, String>) -> Response {
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => AppError::internal(error).into_response(),
     }
 }
 
-#[derive(Deserialize)]
-pub struct CompleteRequest {
-    pub id: String,
-    /// The content version of the file *as the worker read it*. Stamping
-    /// the inode's current one instead would mark a file rewritten during the
-    /// run as "indexed and current" (see `record_rag_index_state`).
-    #[serde(default)]
-    pub indexed_version: Option<u64>,
-    /// `partial`: indexed with a stage that failed (a caption, OCR or
-    /// transcription that errored). Recorded as such, so the reconcile pass
-    /// runs it again later rather than calling the gap current (PA-95).
-    /// Anything else, or nothing, is `ok`.
-    #[serde(default)]
-    pub status: Option<String>,
-}
-
-pub async fn complete_task(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<CompleteRequest>,
-) -> impl IntoResponse {
-    // Read the task before it is deleted: this is the only moment the ack
-    // knows which file it was about.
-    let rag_task = rag_task_target(&state, &request.id);
-    match state.task_queue.complete(&request.id) {
-        Ok(_requeued) => {
-            match rag_task {
-                Some((RagTaskKind::Index, uuid)) => rag_index_state::record_index_ack(
-                    state.system.as_ref(),
-                    &uuid,
-                    request.status.as_deref(),
-                    request.indexed_version,
-                ),
-                Some((RagTaskKind::Delete, uuid)) => {
-                    let _ = state.system.clear_rag_index_state(&uuid);
-                }
-                None => {}
-            }
-            StatusCode::OK.into_response()
-        }
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
-}
-
-enum RagTaskKind {
-    Index,
-    Delete,
-}
-
-/// The file a `rag_index` / `rag_delete` task is about, if this task is one.
-fn rag_task_target(state: &super::ApiState, task_id: &str) -> Option<(RagTaskKind, String)> {
-    let (task_type, payload, _status) = state.task_queue.peek(task_id).ok().flatten()?;
-    let kind = match TaskKind::parse(&task_type)? {
-        TaskKind::RagIndex => RagTaskKind::Index,
-        TaskKind::RagDelete => RagTaskKind::Delete,
-        _ => return None,
-    };
-    Some((kind, rag_index_state::task_file_uuid(&payload)?))
-}
-
-#[derive(Deserialize)]
-pub struct FailRequest {
-    pub id: String,
-    #[serde(default)]
-    pub error: String,
-    #[serde(default = "default_true")]
-    pub requeue: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-pub async fn fail_task(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<FailRequest>,
-) -> impl IntoResponse {
-    // A task that used up its retries is parked; what that says about its
-    // file is recorded by the queue's outcomes (rag_index_state.rs).
-    match state
-        .task_queue
-        .fail(&request.id, &request.error, request.requeue)
-    {
+fn done(result: Result<(), String>) -> Response {
+    match result {
         Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
+        Err(error) => AppError::internal(error).into_response(),
     }
 }
 
-#[derive(Deserialize)]
-pub struct ReleaseRequest {
-    pub id: String,
-    /// Seconds before the task becomes claimable again.
-    #[serde(default)]
-    pub delay_seconds: u64,
+pub async fn claim_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<ClaimRequest>) -> Response {
+    answer(QueueClient::claim(state.task_queue.as_ref(), &request).await.map(|tasks| ClaimAnswer { tasks }))
 }
 
-/// Return a claimed task to the queue without counting an attempt. Used when
-/// the assigned AI service is unreachable: the work is preserved as-is until
-/// the service comes back instead of burning retries or completing empty.
-pub async fn release_task(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<ReleaseRequest>,
-) -> impl IntoResponse {
-    match state.task_queue.release(&request.id, request.delay_seconds) {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+pub async fn wait_for_tasks(State(state): State<Arc<super::ApiState>>, Json(request): Json<WaitRequest>) -> Response {
+    answer(QueueClient::wait(state.task_queue.as_ref(), &request).await.map(|ready| WaitAnswer { ready }))
 }
 
-#[derive(Deserialize)]
-pub struct HeartbeatRequest {
-    pub ids: Vec<String>,
-    pub worker_id: String,
-    #[serde(default)]
-    pub lease_seconds: Option<u64>,
+pub async fn complete_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<CompleteRequest>) -> Response {
+    done(QueueClient::complete(state.task_queue.as_ref(), &request.id, request.ack).await)
 }
 
-pub async fn heartbeat_tasks(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<HeartbeatRequest>,
-) -> impl IntoResponse {
-    let lease = request
-        .lease_seconds
-        .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
-        .clamp(1, MAX_LEASE_SECONDS);
-    match state
-        .task_queue
-        .heartbeat(&request.ids, &request.worker_id, lease)
-    {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+/// A task that used up its retries is parked; what that says about its
+/// file is recorded by the queue's outcomes (rag_index_state.rs).
+pub async fn fail_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<FailRequest>) -> Response {
+    done(QueueClient::fail(state.task_queue.as_ref(), &request.id, &request.error, request.requeue).await)
 }
 
-#[derive(Deserialize)]
-pub struct SlotRequest {
-    /// Resource group of the chosen endpoint (admin-defined: gpu1, remote1,
-    /// ...). A group is one physical resource, so its concurrency is 1.
-    pub group: String,
-    pub holder: String,
-    #[serde(default)]
-    pub lease_seconds: Option<u64>,
+/// Give claimed tasks back without counting an attempt: the assigned AI
+/// service is unreachable, or every group the stage can use is busy. The
+/// work is kept as it is until it can run.
+pub async fn release_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<ReleaseRequest>) -> Response {
+    done(QueueClient::release(state.task_queue.as_ref(), &request.ids, request.delay_seconds).await)
 }
 
-pub async fn acquire_queue_slot(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<SlotRequest>,
-) -> impl IntoResponse {
-    let lease = request
-        .lease_seconds
-        .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
-        .clamp(1, MAX_LEASE_SECONDS);
-    match state
-        .task_queue
-        .acquire_slot(&request.group, &request.holder, 1, lease)
-    {
-        Ok(Some(_)) => {
-            Json(serde_json::json!({"granted": true, "group": request.group})).into_response()
-        }
-        Ok(None) => {
-            Json(serde_json::json!({"granted": false, "group": request.group})).into_response()
-        }
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+pub async fn heartbeat_tasks(State(state): State<Arc<super::ApiState>>, Json(request): Json<HeartbeatRequest>) -> Response {
+    done(QueueClient::heartbeat(state.task_queue.as_ref(), &request.ids, &request.worker_id, request.lease_seconds).await)
 }
 
-#[derive(Deserialize)]
-pub struct WorkerResetRequest {
-    pub worker_id: String,
+pub async fn acquire_queue_slot(State(state): State<Arc<super::ApiState>>, Json(request): Json<SlotRequest>) -> Response {
+    answer(QueueClient::acquire_slot(state.task_queue.as_ref(), &request).await.map(|granted| SlotAnswer { granted }))
+}
+
+pub async fn release_queue_slot(State(state): State<Arc<super::ApiState>>, Json(request): Json<SlotReleaseRequest>) -> Response {
+    done(QueueClient::release_slot(state.task_queue.as_ref(), &request.group, &request.holder).await)
 }
 
 /// Called by a worker on startup so tasks and slots left over from its
-/// previous incarnation are recovered immediately instead of waiting for
-/// lease expiry.
-pub async fn reset_worker(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<WorkerResetRequest>,
-) -> impl IntoResponse {
-    match recover_worker(&state, &request.worker_id) {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+/// previous incarnation are recovered at once instead of at their leases'
+/// end. The ones it kept dying on are parked by the queue, and recorded
+/// against their files like a failed ack, so the reconcile pass does not
+/// revive them every cycle for the worker to die on again
+/// (security-review-2026-10-06.md SR-35).
+pub async fn reset_worker(State(state): State<Arc<super::ApiState>>, Json(request): Json<ResetWorkerRequest>) -> Response {
+    done(QueueClient::reset_worker(state.task_queue.as_ref(), &request.worker_id).await)
 }
 
-/// Give a restarted worker's tasks back. The ones it kept dying on are parked
-/// by the queue, and recorded against their files like a failed ack, so the
-/// reconcile pass does not revive them every cycle for the worker to die on
-/// again (security-review-2026-10-06.md SR-35).
-fn recover_worker(state: &super::ApiState, worker_id: &str) -> Result<(), rusqlite::Error> {
-    state.task_queue.reset_worker(worker_id)
+pub async fn spawn_children(State(state): State<Arc<super::ApiState>>, Json(request): Json<SpawnChildrenRequest>) -> Response {
+    done(QueueClient::spawn_children(state.task_queue.as_ref(), &request.parent_id, &request.children).await)
 }
 
-#[derive(Deserialize)]
-pub struct SpawnChildrenRequest {
-    pub parent_id: String,
-    /// Each goes to its kind's queue.
-    pub children: Vec<crate::stores::task_kind::Task>,
+pub async fn complete_child_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<CompleteChildRequest>) -> Response {
+    done(QueueClient::complete_child(state.task_queue.as_ref(), &request.id, &request.result).await)
 }
 
-pub async fn spawn_children(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<SpawnChildrenRequest>,
-) -> impl IntoResponse {
-    match state
-        .task_queue
-        .spawn_children(&request.parent_id, &request.children)
-    {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct CompleteChildRequest {
-    pub id: String,
-    pub result: serde_json::Value,
-}
-
-pub async fn complete_child_task(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<CompleteChildRequest>,
-) -> impl IntoResponse {
-    match state
-        .task_queue
-        .complete_child(&request.id, &request.result.to_string())
-    {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct ResultsQuery {
-    pub id: String,
-}
-
-pub async fn get_child_results(
-    axum::extract::Query(query): axum::extract::Query<ResultsQuery>,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    match state.task_queue.child_results(&query.id) {
-        Ok(results) => {
-            let payload: Vec<serde_json::Value> = results
-                .into_iter()
-                .map(|(kind, result)| {
-                    serde_json::json!({
-                        "kind": kind,
-                        "result": serde_json::from_str::<serde_json::Value>(&result)
-                            .unwrap_or(serde_json::Value::Null),
-                    })
-                })
-                .collect();
-            Json(payload).into_response()
-        }
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct GpuYieldRequest {
-    pub group: String,
-    pub holder: String,
-    pub yielded: bool,
-    #[serde(default)]
-    pub lease_seconds: Option<u64>,
+pub async fn get_child_results(Query(query): Query<ChildResultsQuery>, State(state): State<Arc<super::ApiState>>) -> Response {
+    answer(QueueClient::child_results(state.task_queue.as_ref(), &query.id).await)
 }
 
 /// Batch workers publish a "yielded" marker while they are paused for an
 /// interactive chat turn: the group slot stays held (the batch resumes
 /// later), but the GPU itself is free. The chat UI subtracts yielded
 /// holders from the held-slot count when deciding to leave "queue_wait".
-pub async fn set_gpu_yield(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<GpuYieldRequest>,
-) -> impl IntoResponse {
-    let group = format!("yield:{}", request.group);
-    let result = if request.yielded {
-        let lease = request
-            .lease_seconds
-            .unwrap_or(120)
-            .clamp(1, MAX_LEASE_SECONDS);
-        state
-            .task_queue
-            .acquire_slot(&group, &request.holder, u64::MAX, lease)
-            .map(|_| ())
-    } else {
-        state.task_queue.release_slot(&group, &request.holder)
-    };
-    match result {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-pub struct PriorityQuery {
-    #[serde(default)]
-    pub group: Option<String>,
+pub async fn set_gpu_yield(State(state): State<Arc<super::ApiState>>, Json(request): Json<GpuYieldRequest>) -> Response {
+    done(QueueClient::set_gpu_yield(state.task_queue.as_ref(), &request).await)
 }
 
 /// Whether an interactive priority claim (AI chat) is live for the group.
-/// Batch workers poll this at item boundaries and pause while it is set.
-pub async fn get_queue_priority(
-    axum::extract::Query(query): axum::extract::Query<PriorityQuery>,
-    State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-    let group = query.group.unwrap_or_else(|| {
-        let app = state.settings.current();
-        crate::common::config::default_chat_group(&app.ai_endpoints)
-    });
-    match state.task_queue.group_priority_active(&group) {
-        Ok(active) => Json(serde_json::json!({"active": active, "group": group})).into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
-}
-
-pub async fn release_queue_slot(
-    State(state): State<Arc<super::ApiState>>,
-    Json(request): Json<SlotRequest>,
-) -> impl IntoResponse {
-    match state
-        .task_queue
-        .release_slot(&request.group, &request.holder)
-    {
-        Ok(()) => StatusCode::OK.into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+/// Batch workers ask at item boundaries, and wait here while it is set.
+pub async fn get_queue_priority(Query(query): Query<PriorityQuery>, State(state): State<Arc<super::ApiState>>) -> Response {
+    answer(QueueClient::gpu_priority(state.task_queue.as_ref(), &query).await.map(|active| PriorityAnswer { active }))
 }
 
 /// Ensure the dashboard always sees the full queue roster (models first),
@@ -541,6 +241,24 @@ pub async fn task_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::task_queue::protocol::{Ack, AckStatus};
+    use crate::workers::rag_index_state::record_index_ack;
+
+    async fn recover_worker(state: &super::super::ApiState, worker_id: &str) {
+        QueueClient::reset_worker(state.task_queue.as_ref(), worker_id).await.unwrap();
+    }
+
+    async fn claim_one(state: &super::super::ApiState, queues: &[String]) -> Option<String> {
+        let request = ClaimRequest {
+            queues: queues.to_vec(),
+            worker_id: "rag-index-worker".to_string(),
+            lease_seconds: 3600,
+            limit: 1,
+            wait_seconds: 0,
+        };
+        let claimed = QueueClient::claim(state.task_queue.as_ref(), &request).await.unwrap();
+        claimed.into_iter().next().map(|task| task.id)
+    }
 
     /// SE-30: the queue's stream asks again at every tick whether the caller
     /// is an admin, and ends when it is not: it carries every user's tasks.
@@ -584,13 +302,14 @@ mod tests {
         let recorded = |uuid: &str| {
             state.system.get_rag_index_state(uuid).unwrap().map(|row| row.status)
         };
-        rag_index_state::record_index_ack(state.system.as_ref(), "blob-gone", None, Some(0));
+        let ack = |status| Ack { status, indexed_version: Some(0) };
+        record_index_ack(state.system.as_ref(), "blob-gone", ack(AckStatus::Ok));
         assert_eq!(recorded("blob-gone"), None);
-        rag_index_state::record_index_ack(state.system.as_ref(), "blob-a", Some("skipped"), Some(0));
+        record_index_ack(state.system.as_ref(), "blob-a", ack(AckStatus::Skipped));
         assert_eq!(recorded("blob-a"), None);
-        rag_index_state::record_index_ack(state.system.as_ref(), "blob-b", Some("partial"), Some(0));
+        record_index_ack(state.system.as_ref(), "blob-b", ack(AckStatus::Partial));
         assert_eq!(recorded("blob-b").as_deref(), Some("partial"));
-        rag_index_state::record_index_ack(state.system.as_ref(), "blob-c", None, Some(0));
+        record_index_ack(state.system.as_ref(), "blob-c", ack(AckStatus::Ok));
         assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
         state.metadata.remove_inode(12).unwrap();
         assert_eq!(recorded("blob-c"), None, "the state goes with the file");
@@ -628,50 +347,58 @@ mod tests {
         state.task_queue.enqueue(&task("next")).await.unwrap();
         let queues = vec![TaskKind::RagIndex.queue().to_string()];
         for _ in 0..DEFAULT_MAX_ATTEMPTS {
-            let claimed = state.task_queue.claim(&queues, "rag-index-worker", 3600).unwrap();
-            assert_eq!(claimed.unwrap().id, "rag_index:bomb");
+            assert_eq!(claim_one(&state, &queues).await.as_deref(), Some("rag_index:bomb"));
             // The worker dies; systemd starts it again.
-            recover_worker(&state, "rag-index-worker").unwrap();
+            recover_worker(&state, "rag-index-worker").await;
         }
         let (_, _, status) = state.task_queue.peek("rag_index:bomb").unwrap().unwrap();
         assert_eq!(status, "failed");
         let recorded = state.system.get_rag_index_state("bomb").unwrap();
         assert_eq!(recorded.map(|row| row.status).as_deref(), Some("failed"));
-        let claimed = state.task_queue.claim(&queues, "rag-index-worker", 3600).unwrap();
-        assert_eq!(claimed.unwrap().id, "rag_index:next");
+        assert_eq!(claim_one(&state, &queues).await.as_deref(), Some("rag_index:next"));
         // A restart with an attempt left gives the task back, unrecorded.
-        recover_worker(&state, "rag-index-worker").unwrap();
+        recover_worker(&state, "rag-index-worker").await;
         let (_, _, status) = state.task_queue.peek("rag_index:next").unwrap().unwrap();
         assert_eq!(status, "pending");
         assert!(state.system.get_rag_index_state("next").unwrap().is_none());
     }
 
-    /// The wait is what turns 2 s polling into one held request,
-    /// and it has to stay under the worker's request
-    /// timeout however large a value a caller sends.
-    #[test]
-    fn claim_wait_is_clamped_and_defaults_to_not_waiting() {
-        let parse = |json: &str| -> std::time::Duration {
-            let request: ClaimRequest = serde_json::from_str(json).unwrap();
-            std::time::Duration::from_secs(
-                request.wait_seconds.unwrap_or(0).min(MAX_CLAIM_WAIT_SECONDS),
-            )
-        };
-        let base = r#""queues":["q"],"worker_id":"w""#;
-        // Absent: answer immediately, as before.
-        assert_eq!(parse(&format!("{{{base}}}")), std::time::Duration::ZERO);
-        assert_eq!(
-            parse(&format!("{{{base},\"wait_seconds\":0}}")),
-            std::time::Duration::ZERO
+    /// AR-45・AR-47: a claim hands out a batch, waits while there is none,
+    /// and an ack goes to the kind's outcomes from the queue itself.
+    #[tokio::test]
+    async fn a_claim_takes_a_batch_and_an_ack_records_from_the_queue() {
+        let state = crate::api::test_support::test_state();
+        let mut inode = crate::api::test_support::make_inode(
+            10,
+            crate::common::metadata::ROOT_INODE,
+            "a",
+            crate::common::inode::FileKind::File,
+            1000,
         );
-        assert_eq!(
-            parse(&format!("{{{base},\"wait_seconds\":5}}")),
-            std::time::Duration::from_secs(5)
-        );
-        // Clamped, so a caller cannot hold a request past its own timeout.
-        assert_eq!(
-            parse(&format!("{{{base},\"wait_seconds\":9999}}")),
-            std::time::Duration::from_secs(MAX_CLAIM_WAIT_SECONDS)
-        );
+        inode.file_uuid = "blob-a".to_string();
+        state.metadata.save_inode(Arc::new(inode)).unwrap();
+        for uuid in ["blob-a", "blob-b", "blob-c"] {
+            let task = crate::stores::task_kind::Task {
+                id: TaskKind::RagIndex.file_task_id(uuid),
+                kind: TaskKind::RagIndex,
+                payload: serde_json::json!({"uuid": uuid, "filename": "f", "path": "/f"}),
+            };
+            state.task_queue.enqueue(&task).await.unwrap();
+        }
+        let queues = vec![TaskKind::RagIndex.queue().to_string()];
+        let request = ClaimRequest { queues: queues.clone(), worker_id: "w".into(), lease_seconds: 60, limit: 2, wait_seconds: 0 };
+        let first = QueueClient::claim(state.task_queue.as_ref(), &request).await.unwrap();
+        assert_eq!(first.len(), 2);
+        let second = QueueClient::claim(state.task_queue.as_ref(), &request).await.unwrap();
+        assert_eq!(second.len(), 1);
+        let started = std::time::Instant::now();
+        let empty = QueueClient::claim(state.task_queue.as_ref(), &ClaimRequest { wait_seconds: 1, ..request.clone() }).await.unwrap();
+        assert!(empty.is_empty() && started.elapsed() >= Duration::from_secs(1), "it waited for work");
+        assert!(!QueueClient::wait(state.task_queue.as_ref(), &WaitRequest { queues, free_groups: Vec::new(), wait_seconds: 0 }).await.unwrap());
+        // The ack of blob-a's task is recorded against its file by the queue.
+        let id = TaskKind::RagIndex.file_task_id("blob-a");
+        QueueClient::complete(state.task_queue.as_ref(), &id, Ack { status: AckStatus::Ok, indexed_version: Some(0) }).await.unwrap();
+        let recorded = state.system.get_rag_index_state("blob-a").unwrap();
+        assert_eq!(recorded.map(|row| row.status).as_deref(), Some("ok"));
     }
 }

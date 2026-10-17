@@ -524,14 +524,10 @@ mod tests {
         let tasks = state.task_queue.list_pending_tasks().await.unwrap();
         assert_eq!(repaths(tasks), vec!["rag_repath:uuid-21", "rag_repath:uuid-22"]);
 
-        let running = state
-            .task_queue
-            .claim(&[TaskKind::RagRepath.queue().to_string()], "w", 60)
-            .unwrap()
-            .unwrap();
+        let running = state.task_queue.claim_one_for_tests(TaskKind::RagRepath.queue(), "w").unwrap();
         handle_acl_change(metadata.as_ref(), &state.task_queue, 20).await;
         let tasks = state.task_queue.list_pending_tasks().await.unwrap();
         assert_eq!(repaths(tasks).len(), 2);
-        assert!(state.task_queue.complete(&running.id).unwrap(), "the running repath runs once more");
+        assert!(state.task_queue.finish_for_tests(&running.id, crate::services::task_queue::protocol::Ack::OK).unwrap(), "the running repath runs once more");
     }
 }

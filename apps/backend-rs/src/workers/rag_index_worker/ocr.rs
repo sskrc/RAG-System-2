@@ -196,7 +196,7 @@ pub(super) async fn process_yomitoku_batch(
                     // of attempts it reaches the parent as an error), instead
                     // of completing as an image without text (PA-170).
                     if let Some(failure) = ocr.failure.take() {
-                        if let Err(error) = backend.fail_task(&task.id, &failure, true).await {
+                        if let Err(error) = backend.fail(&task.id, &failure, true).await {
                             tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue a yomitoku task");
                         }
                         continue;

@@ -378,211 +378,6 @@ impl BackendClient {
         read_post_reply(path, response).await
     }
 
-    pub(super) async fn claim_task(
-        &self,
-        queues: &[&str],
-        worker_id: &str,
-        lease_seconds: u64,
-    ) -> Result<Option<Task>, String> {
-        self.claim_task_waiting(queues, worker_id, lease_seconds, 0).await
-    }
-
-    /// `claim_task`, but the server holds the request open for up to
-    /// `wait_seconds` while the queue is empty. The
-    /// request timeout has to outlast that wait.
-    pub(super) async fn claim_task_waiting(
-        &self,
-        queues: &[&str],
-        worker_id: &str,
-        lease_seconds: u64,
-        wait_seconds: u64,
-    ) -> Result<Option<Task>, String> {
-        let body = json!({
-            "queues": queues,
-            "worker_id": worker_id,
-            "lease_seconds": lease_seconds,
-            "wait_seconds": wait_seconds,
-        });
-        match self
-            .post_json_value("tasks/claim", &body, Duration::from_secs(30 + wait_seconds))
-            .await?
-        {
-            Some(value) => serde_json::from_value::<Task>(value)
-                .map(Some)
-                .map_err(|error| format!("failed to parse claimed task: {error}")),
-            None => Ok(None),
-        }
-    }
-
-    /// Ack a task. `indexed` is the content version the file had when the
-    /// worker read it, so the backend stamps `rag_index_state` with what was
-    /// indexed rather than with whatever the inode says now.
-    pub(super) async fn complete_task(
-        &self,
-        task_id: &str,
-        indexed: Option<u64>,
-        status: super::IndexAckStatus,
-    ) -> Result<(), String> {
-        let mut body = json!({"id": task_id});
-        match status {
-            super::IndexAckStatus::Ok => {}
-            super::IndexAckStatus::Partial => body["status"] = json!("partial"),
-            super::IndexAckStatus::Skipped => body["status"] = json!("skipped"),
-        }
-        if let Some(version) = indexed {
-            body["indexed_version"] = json!(version);
-        }
-        self.post_json("tasks/complete", &body, Duration::from_secs(30))
-            .await
-            .map(|_| ())
-    }
-
-    pub(super) async fn fail_task(
-        &self,
-        task_id: &str,
-        error_message: &str,
-        requeue: bool,
-    ) -> Result<(), String> {
-        self.post_json(
-            "tasks/fail",
-            &json!({"id": task_id, "error": error_message, "requeue": requeue}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    /// attempt を消費せずタスクをキューへ返す (到達不能なサービス待ち用)。
-    pub(super) async fn release_task(&self, task_id: &str, delay_seconds: u64) -> Result<(), String> {
-        self.post_json(
-            "tasks/release",
-            &json!({"id": task_id, "delay_seconds": delay_seconds}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    pub(super) async fn heartbeat_tasks(
-        &self,
-        task_ids: &[String],
-        worker_id: &str,
-        lease_seconds: u64,
-    ) -> Result<(), String> {
-        self.post_json(
-            "tasks/heartbeat",
-            &json!({"ids": task_ids, "worker_id": worker_id, "lease_seconds": lease_seconds}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    /// Take the exclusive slot for a resource group (gpu1, remote1, ...);
-    /// a group is one physical resource, so concurrency is always 1.
-    pub(super) async fn acquire_group_slot(
-        &self,
-        group: &str,
-        holder: &str,
-        lease_seconds: u64,
-    ) -> Result<bool, String> {
-        let value = self
-            .post_json_value(
-                "tasks/slots/acquire",
-                &json!({"group": group, "holder": holder, "lease_seconds": lease_seconds}),
-                Duration::from_secs(30),
-            )
-            .await?;
-        Ok(value
-            .as_ref()
-            .and_then(|value| value.get("granted"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false))
-    }
-
-    pub(super) async fn release_group_slot(&self, group: &str, holder: &str) -> Result<(), String> {
-        self.post_json(
-            "tasks/slots/release",
-            &json!({"group": group, "holder": holder}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    pub(super) async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> Result<(), String> {
-        self.post_json(
-            "tasks/spawn-children",
-            &json!({"parent_id": parent_id, "children": children}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    pub(super) async fn complete_child(&self, child_id: &str, result: &Value) -> Result<(), String> {
-        self.post_json(
-            "tasks/complete-child",
-            &json!({"id": child_id, "result": result}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    pub(super) async fn child_results(&self, parent_id: &str) -> Result<Vec<(String, Value)>, String> {
-        let value = self
-            .get_json(&format!("tasks/results?id={parent_id}"))
-            .await?
-            .unwrap_or(Value::Null);
-        Ok(value
-            .as_array()
-            .map(|rows| {
-                rows.iter()
-                    .filter_map(|row| {
-                        let kind = row.get("kind")?.as_str()?.to_string();
-                        let result = row.get("result").cloned().unwrap_or(Value::Null);
-                        Some((kind, result))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default())
-    }
-
-    /// Publish (or clear) this worker's "yielded" marker: the batch slot is
-    /// still held, but the GPU itself has been handed to interactive chat.
-    pub(super) async fn set_gpu_yield(
-        &self,
-        group: &str,
-        holder: &str,
-        yielded: bool,
-        lease_seconds: u64,
-    ) -> Result<(), String> {
-        self.post_json(
-            "tasks/gpu-yield",
-            &json!({"group": group, "holder": holder, "yielded": yielded, "lease_seconds": lease_seconds}),
-            Duration::from_secs(30),
-        )
-        .await
-        .map(|_| ())
-    }
-
-    /// Whether an interactive priority claim (AI chat) is live for the GPU
-    /// group. Treated as inactive on transport errors so indexing never
-    /// deadlocks on a broken backend.
-    pub(super) async fn gpu_priority_active(&self, group: &str) -> bool {
-        match self
-            .get_json(&format!("tasks/priority?group={group}"))
-            .await
-        {
-            Ok(Some(value)) => value
-                .get("active")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            _ => false,
-        }
-    }
-
     pub(super) async fn push_summary_event(&self, file_uuid: &str, event: Value) {
         // Best effort, but not silent: a rejected event (PA-257 was a 422)
         // leaves the file's sidebar stuck on its previous state.
@@ -722,14 +517,120 @@ impl ResolvedMetadata {
     }
 }
 
-/// The inode fields of a `metadata/uuid/...` response.
-///
-/// The backend serializes `InodeMetadataResponse` with the inode flattened,
-/// so the fields sit at the top level next to `virtual_path` — but the shape
-/// with a nested `inode` object is what the struct reads like, and this
-/// module's filename lookup already tolerates both. Keep both accepted here
-/// too: reading the wrong one silently yields "no owner, no ACL", which fails
-/// open into "let the post-filter sort it out" rather than loudly.
+/// The task queue over HTTP: the backend's queue, for this process of its
+/// own (`services::task_queue::protocol`).
+impl BackendClient {
+    /// POST one of the queue's requests and parse its answer. The timeout
+    /// outlasts the `wait_seconds` the server may hold the request open.
+    async fn ask_queue<A: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        request: &impl serde::Serialize,
+        wait_seconds: u64,
+    ) -> QueueResult<A> {
+        let body = serde_json::to_value(request).map_err(|error| error.to_string())?;
+        let answer = self
+            .post_json_value(path, &body, Duration::from_secs(30 + wait_seconds))
+            .await?
+            .ok_or_else(|| format!("{path}: no answer"))?;
+        serde_json::from_value(answer).map_err(|error| format!("{path}: failed to parse the answer: {error}"))
+    }
+
+    /// POST one of the queue's requests that answers nothing.
+    async fn tell_queue(&self, path: &str, request: &impl serde::Serialize) -> QueueResult<()> {
+        let body = serde_json::to_value(request).map_err(|error| error.to_string())?;
+        self.post_json(path, &body, Duration::from_secs(30)).await.map(|_| ())
+    }
+
+    /// GET one of the queue's answers, with its query.
+    async fn read_queue<A: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        wait_seconds: u64,
+    ) -> QueueResult<A> {
+        let query = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(query).finish();
+        let answer = self
+            .get_json_with_timeout(&format!("{path}?{query}"), Duration::from_secs(30 + wait_seconds))
+            .await?
+            .ok_or_else(|| format!("{path}: no answer"))?;
+        serde_json::from_value(answer).map_err(|error| format!("{path}: failed to parse the answer: {error}"))
+    }
+}
+
+#[async_trait::async_trait]
+impl QueueClient for BackendClient {
+    async fn claim(&self, request: &ClaimRequest) -> QueueResult<Vec<Task>> {
+        self.ask_queue::<ClaimAnswer>(task_path::CLAIM, request, request.wait_seconds)
+            .await
+            .map(|answer| answer.tasks)
+    }
+
+    async fn wait(&self, request: &WaitRequest) -> QueueResult<bool> {
+        self.ask_queue::<WaitAnswer>(task_path::WAIT, request, request.wait_seconds)
+            .await
+            .map(|answer| answer.ready)
+    }
+
+    async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()> {
+        self.tell_queue(task_path::COMPLETE, &CompleteRequest { id: id.to_string(), ack }).await
+    }
+
+    async fn fail(&self, id: &str, error: &str, requeue: bool) -> QueueResult<()> {
+        let request = FailRequest { id: id.to_string(), error: error.to_string(), requeue };
+        self.tell_queue(task_path::FAIL, &request).await
+    }
+
+    async fn release(&self, ids: &[String], delay_seconds: u64) -> QueueResult<()> {
+        self.tell_queue(task_path::RELEASE, &ReleaseRequest { ids: ids.to_vec(), delay_seconds }).await
+    }
+
+    async fn heartbeat(&self, ids: &[String], worker_id: &str, lease_seconds: u64) -> QueueResult<()> {
+        let request = HeartbeatRequest { ids: ids.to_vec(), worker_id: worker_id.to_string(), lease_seconds };
+        self.tell_queue(task_path::HEARTBEAT, &request).await
+    }
+
+    async fn reset_worker(&self, worker_id: &str) -> QueueResult<()> {
+        self.tell_queue(task_path::RESET_WORKER, &ResetWorkerRequest { worker_id: worker_id.to_string() }).await
+    }
+
+    async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> QueueResult<()> {
+        let request = SpawnChildrenRequest { parent_id: parent_id.to_string(), children: children.to_vec() };
+        self.tell_queue(task_path::SPAWN_CHILDREN, &request).await
+    }
+
+    async fn complete_child(&self, id: &str, result: &Value) -> QueueResult<()> {
+        let request = CompleteChildRequest { id: id.to_string(), result: result.clone() };
+        self.tell_queue(task_path::COMPLETE_CHILD, &request).await
+    }
+
+    async fn child_results(&self, parent_id: &str) -> QueueResult<Vec<ChildResult>> {
+        self.read_queue(task_path::CHILD_RESULTS, &[("id", parent_id.to_string())], 0).await
+    }
+
+    async fn acquire_slot(&self, request: &SlotRequest) -> QueueResult<Option<String>> {
+        self.ask_queue::<SlotAnswer>(task_path::SLOT_ACQUIRE, request, request.wait_seconds)
+            .await
+            .map(|answer| answer.granted)
+    }
+
+    async fn release_slot(&self, group: &str, holder: &str) -> QueueResult<()> {
+        let request = SlotReleaseRequest { group: group.to_string(), holder: holder.to_string() };
+        self.tell_queue(task_path::SLOT_RELEASE, &request).await
+    }
+
+    async fn set_gpu_yield(&self, request: &GpuYieldRequest) -> QueueResult<()> {
+        self.tell_queue(task_path::GPU_YIELD, request).await
+    }
+
+    async fn gpu_priority(&self, query: &PriorityQuery) -> QueueResult<bool> {
+        let pairs = [("group", query.group.clone()), ("wait_seconds", query.wait_seconds.to_string())];
+        self.read_queue::<PriorityAnswer>(task_path::PRIORITY, &pairs, query.wait_seconds)
+            .await
+            .map(|answer| answer.active)
+    }
+}
+
 pub(super) fn inode_object(value: &Value) -> &Value {
     match value.get("inode") {
         Some(inode) if inode.is_object() => inode,

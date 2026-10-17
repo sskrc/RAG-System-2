@@ -10,7 +10,9 @@ use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::stores::task_kind::{PhotoIndexPayload, Stage, TaskKind};
 use crate::stores::task_kind::Task;
-use crate::services::task_queue::TaskQueue;
+use crate::services::task_queue::protocol::{
+    Ack, ChildResult, ClaimRequest, GpuYieldRequest, PriorityQuery, QueueClient, SlotRequest, WaitRequest,
+};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use reqwest::Client;
@@ -1484,33 +1486,29 @@ fn stamp_analyzed_file(mut result: serde_json::Value, context: &PhotoIndexTaskCo
 
 /// Whether every stamped result analysed the file `context` describes now.
 /// Unstamped results (errors, and results from before the stamp) pass.
-fn results_describe(results: &[(String, String)], context: &PhotoIndexTaskContext) -> bool {
+fn results_describe(results: &[ChildResult], context: &PhotoIndexTaskContext) -> bool {
     let current = serde_json::json!({
         "file_uuid": context.file_uuid,
         "size": context.size,
         "modified_at": context.modified_at,
     });
-    results.iter().all(|(_, raw)| {
-        serde_json::from_str::<serde_json::Value>(raw)
-            .ok()
-            .and_then(|value| value.get("analyzed").cloned())
-            .is_none_or(|analyzed| analyzed == current)
-    })
+    results
+        .iter()
+        .all(|child| child.result.get("analyzed").is_none_or(|analyzed| *analyzed == current))
 }
 
 /// Phase 2 of a photo task: fold the children's answers into the asset's
 /// index result.
 fn combine_child_results(
     context: &PhotoIndexTaskContext,
-    results: Vec<(String, String)>,
+    results: Vec<ChildResult>,
 ) -> PhotoIndexResult {
     let mut result = build_base_result(context);
     result.status = Some("ready".to_string());
     let mut errors: Vec<String> = Vec::new();
     let mut unavailable: Vec<String> = Vec::new();
     let mut any_success = false;
-    for (kind, raw) in results {
-        let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    for ChildResult { kind, result: value } in results {
         // A failed or skipped stage leaves what it produces as it was: its
         // field stays unset (PA-24).
         if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
@@ -1600,7 +1598,7 @@ enum PhotoTaskError {
 /// fan out child tasks. Phase 2 (child results present): combine them into
 /// the final index result and apply it.
 async fn coordinate_photo_task(
-    task_queue: &TaskQueue,
+    queue: &dyn QueueClient,
     settings_store: &SettingsStore,
     photo_store: Arc<PhotoStore>,
     storage: &Storage,
@@ -1618,7 +1616,7 @@ async fn coordinate_photo_task(
     // Phase 2: all child results are in — combine and apply. Results of an
     // analysis of other content than the task now describes (it was
     // enqueued again meanwhile) are not applied: phase 1 runs again (PA-62).
-    let results = task_queue.child_results(&task.id).unwrap_or_default();
+    let results = queue.child_results(&task.id).await.unwrap_or_default();
     if !results.is_empty() && results_describe(&results, &context) {
         let result = combine_child_results(&context, results);
         let applied = apply_index_result(
@@ -1713,7 +1711,7 @@ async fn coordinate_photo_task(
             apply_skip("no Photo Explorer analysis features are enabled".to_string()).await,
         );
     }
-    match task_queue.spawn_children(&task.id, &children) {
+    match queue.spawn_children(&task.id, &children).await {
         Ok(()) => PhotoCoordinationOutcome::SpawnedChildren,
         Err(error) => PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(format!(
             "failed to spawn photo child tasks: {error}"
@@ -1723,30 +1721,44 @@ async fn coordinate_photo_task(
 
 /// Pause between items while an interactive chat turn holds the GPU
 /// priority claim, publishing a yield marker so the chat UI knows the GPU
-/// is free even though this worker still holds its queue slot.
+/// is free even though this worker still holds its queue slot. The queue
+/// wakes the wait when the priority ends.
 async fn pause_photo_for_chat_priority(
-    task_queue: &TaskQueue,
+    queue: &dyn QueueClient,
     group: &str,
     worker_id: &str,
     ai_client: &PhotoIndexAiClient,
 ) {
-    if !task_queue.group_priority_active(group).unwrap_or(false) {
+    let ask = |wait_seconds| PriorityQuery { group: group.to_string(), wait_seconds };
+    if !queue.gpu_priority(&ask(0)).await.unwrap_or(false) {
         return;
     }
     tracing::info!("photo worker pausing: AI chat holds GPU priority");
     ai_client.unload().await;
-    let yield_group = format!("yield:{group}");
-    let _ = task_queue.acquire_slot(&yield_group, worker_id, u64::MAX, 120);
+    let yielded = |yielded| GpuYieldRequest {
+        group: group.to_string(),
+        holder: worker_id.to_string(),
+        yielded,
+        lease_seconds: YIELD_MARK_SECONDS,
+    };
     loop {
-        sleep(Duration::from_secs(2)).await;
-        let _ = task_queue.acquire_slot(&yield_group, worker_id, u64::MAX, 120);
-        if !task_queue.group_priority_active(group).unwrap_or(false) {
-            let _ = task_queue.release_slot(&yield_group, worker_id);
-            tracing::info!("photo worker resuming: GPU priority released");
-            return;
+        let _ = queue.set_gpu_yield(&yielded(true)).await;
+        match queue.gpu_priority(&ask(crate::services::task_queue::protocol::MAX_WAIT_SECONDS)).await {
+            Ok(true) => continue,
+            Ok(false) => break,
+            Err(error) => {
+                tracing::warn!(%error, "photo worker could not ask about the chat's priority");
+                sleep(Duration::from_secs(2)).await;
+            }
         }
     }
+    let _ = queue.set_gpu_yield(&yielded(false)).await;
+    tracing::info!("photo worker resuming: GPU priority released");
 }
+
+/// How long a yield mark lasts unless renewed: longer than one wait for the
+/// priority to end.
+const YIELD_MARK_SECONDS: u64 = 120;
 
 /// Evict every OTHER endpoint sharing the chosen endpoint's group before a
 /// batch starts: a group is one physical resource, so whatever another
@@ -1825,11 +1837,10 @@ async fn photo_service_reachable(http: &reqwest::Client, base_url: &str) -> bool
 /// 渡してよいのは、一度も送っていないタスクだけ。送ったリクエストの直後に
 /// サービスが落ちたタスクを渡すと、その入力が落とし続けても数えられない
 /// (SE-56)。
-fn release_photo_tasks(task_queue: &TaskQueue, tasks: &[Task], reason: &str) {
-    for task in tasks {
-        if let Err(error) = task_queue.release(&task.id, UNREACHABLE_RELEASE_DELAY_SECONDS) {
-            tracing::error!(task_id = task.id, %error, "photo index worker failed to release a task");
-        }
+async fn release_photo_tasks(queue: &dyn QueueClient, tasks: &[Task], reason: &str) {
+    let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
+    if let Err(error) = queue.release(&ids, UNREACHABLE_RELEASE_DELAY_SECONDS).await {
+        tracing::error!(%error, "photo index worker failed to release its tasks");
     }
     tracing::warn!(
         released = tasks.len(),
@@ -1949,7 +1960,7 @@ async fn analyze_prepared_photo_tasks(
 /// 返す。戻すと、サービスのプロセスを終わらせる入力が attempt 0 のまま
 /// 約 60 秒ごとに配られ続け、退避されない (SE-56、SR-35 の上限と同じ形)。
 async fn settle_photo_results(
-    task_queue: &TaskQueue,
+    queue: &dyn QueueClient,
     stage: Stage,
     batch: &[Task],
     prepared: Vec<PreparedPhotoTask>,
@@ -1968,10 +1979,11 @@ async fn settle_photo_results(
             // 送らなかった入力を持つタスクと、その後ろは、まだ何も
             // 起こしていない。
             release_photo_tasks(
-                task_queue,
+                queue,
                 &batch[prepared_task.batch_index..],
                 &format!("{stage} service was unreachable before the task was sent"),
-            );
+            )
+            .await;
             return true;
         }
         let outcome = if lost {
@@ -1989,9 +2001,7 @@ async fn settle_photo_results(
         match outcome {
             Ok(result) => {
                 let result = stamp_analyzed_file(result, &prepared_task.context);
-                if let Err(error) =
-                    task_queue.complete_child(&prepared_task.task_id, &result.to_string())
-                {
+                if let Err(error) = queue.complete_child(&prepared_task.task_id, &result).await {
                     tracing::error!(
                         queue = %stage,
                         task_id = prepared_task.task_id,
@@ -2011,7 +2021,7 @@ async fn settle_photo_results(
                 // error result so the parent still finalizes. The attempt
                 // stays counted even when the service is gone now: this
                 // task's own request is what it stopped answering after.
-                let _ = task_queue.fail(&prepared_task.task_id, &error, true);
+                let _ = queue.fail(&prepared_task.task_id, &error, true).await;
                 // 落とした 1 枚の後ろは、まだ何も送っていない。リトライを
                 // 消費せずキューへ返して復帰を待つ。境目は round が持つ
                 // lost_at と unsent_from だけで決める。ここで改めて到達を
@@ -2019,10 +2029,11 @@ async fn settle_photo_results(
                 // 自身が数えられずに返される (SE-56)。
                 if lost {
                     release_photo_tasks(
-                        task_queue,
+                        queue,
                         &batch[prepared_task.batch_index + 1..],
                         &format!("{stage} service became unreachable"),
-                    );
+                    )
+                    .await;
                     return true;
                 }
             }
@@ -2050,7 +2061,9 @@ pub async fn start_photo_index_worker(
     // Stable across restarts so a new incarnation reclaims its
     // predecessor's tasks and slots immediately.
     let worker_id = "photo-index-worker".to_string();
-    if let Err(error) = task_queue.reset_worker(&worker_id) {
+    // The queue's operations, the ones the index worker calls over HTTP.
+    let queue: &dyn QueueClient = task_queue.as_ref();
+    if let Err(error) = queue.reset_worker(&worker_id).await {
         tracing::error!(%error, "photo index worker startup reset failed");
     }
     // Long enough for multi-frame video analysis; expires automatically if
@@ -2073,12 +2086,7 @@ pub async fn start_photo_index_worker(
         // Coordinator / finalize pass: fan assets out into the face / clip
         // queues, or apply the combined result once both models reported.
         // One transaction for the whole batch instead of one claim per task.
-        let coordinator_batch = match task_queue.claim_many(
-            queue_name,
-            &worker_id,
-            TASK_LEASE_SECONDS,
-            batch_limit,
-        ) {
+        let coordinator_batch = match claim_photo_batch(queue, queue_name, &worker_id, TASK_LEASE_SECONDS, batch_limit).await {
             Ok(batch) => batch,
             Err(error) => {
                 tracing::error!(queue = queue_name, %error, "photo index worker queue error");
@@ -2088,11 +2096,11 @@ pub async fn start_photo_index_worker(
         for task in coordinator_batch {
             progressed = true;
             if task.kind != TaskKind::PhotoIndex {
-                let _ = task_queue.fail(&task.id, "unsupported task type", false);
+                let _ = queue.fail(&task.id, "unsupported task type", false).await;
                 continue;
             }
             match coordinate_photo_task(
-                &task_queue,
+                queue,
                 &settings_store,
                 photo_store.clone(),
                 &storage,
@@ -2104,12 +2112,12 @@ pub async fn start_photo_index_worker(
             .await
             {
                 PhotoCoordinationOutcome::Completed(Ok(())) => {
-                    if let Err(error) = task_queue.complete(&task.id) {
+                    if let Err(error) = queue.complete(&task.id, Ack::OK).await {
                         tracing::error!(task_id = task.id, %error, "photo index worker failed to ack a task");
                     }
                 }
                 PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Gone)) => {
-                    let _ = task_queue.complete(&task.id);
+                    let _ = queue.complete(&task.id, Ack::OK).await;
                 }
                 PhotoCoordinationOutcome::Completed(Err(PhotoTaskError::Failed(error))) => {
                     tracing::error!(task_id = task.id, %error, "photo index worker failed for a task");
@@ -2117,33 +2125,30 @@ pub async fn start_photo_index_worker(
                     // photo scan holds a write lock) must not park the task on
                     // the first hit: requeue with backoff until the queue's
                     // attempt limit parks it for inspection.
-                    let _ = task_queue.fail(&task.id, &error, true);
+                    let _ = queue.fail(&task.id, &error, true).await;
                 }
                 PhotoCoordinationOutcome::SpawnedChildren => {}
             }
         }
 
         // Model queues: one model at a time, with that queue's own slot.
+        // The slot comes first and the batch after it, so nothing is
+        // claimed only to sit waiting for a group (or to be handed back);
+        // a stage whose groups are all held waits in the idle wait below.
+        let mut blocked_groups: Vec<String> = Vec::new();
+        let mut blocked_queues: Vec<&str> = Vec::new();
         for stage in Stage::PHOTO {
             let queue_key = TaskKind::Stage(stage).queue();
             let service = stage.service().expect("a photo stage has its service");
-            let batch: Vec<Task> = match task_queue.claim_many(
-                queue_key,
-                &worker_id,
-                TASK_LEASE_SECONDS,
-                batch_limit,
-            ) {
-                Ok(batch) => batch,
+            match queue.wait(&WaitRequest::has_work_now(&[queue_key])).await {
+                Ok(true) => {}
+                Ok(false) => continue,
                 Err(error) => {
                     tracing::error!(queue = %queue_key, %error, "photo index worker queue error");
-                    Vec::new()
+                    continue;
                 }
-            };
-            if batch.is_empty() {
-                continue;
             }
-            progressed = true;
-            tracing::info!(claimed = batch.len(), queue = %stage, "photo index worker claimed tasks");
+            let claim = || claim_photo_batch(queue, queue_key, &worker_id, TASK_LEASE_SECONDS, batch_limit);
 
             // Pick an endpoint for this service whose resource group is
             // free; a group is one physical resource (concurrency 1). A table
@@ -2151,8 +2156,9 @@ pub async fn start_photo_index_worker(
             // no new ones are made for it (AR-40).
             let service_endpoints = endpoints_for_service(&all_endpoints, service);
             if service_endpoints.is_empty() {
-                for task in &batch {
-                    let _ = task_queue.fail(&task.id, &format!("the endpoint table has no {service} row"), false);
+                for task in claim().await.unwrap_or_default() {
+                    progressed = true;
+                    let _ = queue.fail(&task.id, &format!("the endpoint table has no {service} row"), false).await;
                 }
                 continue;
             }
@@ -2169,43 +2175,48 @@ pub async fn start_photo_index_worker(
                 reachable
             };
             if service_endpoints.is_empty() {
-                release_photo_tasks(
-                    &task_queue,
-                    &batch,
-                    &format!("no reachable {stage} endpoint"),
-                );
+                let batch = claim().await.unwrap_or_default();
+                progressed |= !batch.is_empty();
+                release_photo_tasks(queue, &batch, &format!("no reachable {stage} endpoint")).await;
                 continue;
             }
-            let mut waited = 0u64;
-            let chosen = loop {
-                let mut chosen = None;
-                for endpoint in &service_endpoints {
-                    match task_queue.acquire_slot(
-                        &endpoint.group,
-                        &worker_id,
-                        1,
-                        TASK_LEASE_SECONDS,
-                    ) {
-                        Ok(Some(_)) => {
-                            chosen = Some(endpoint.clone());
-                            break;
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            tracing::warn!(%error, "photo index worker slot error");
-                        }
-                    }
+            let mut groups: Vec<String> = Vec::new();
+            for endpoint in &service_endpoints {
+                if !groups.contains(&endpoint.group) {
+                    groups.push(endpoint.group.clone());
                 }
-                if let Some(chosen) = chosen {
-                    break chosen;
+            }
+            let slot = SlotRequest { groups: groups.clone(), holder: worker_id.clone(), lease_seconds: TASK_LEASE_SECONDS, wait_seconds: 0 };
+            let chosen = match queue.acquire_slot(&slot).await {
+                Ok(Some(granted)) => service_endpoints
+                    .iter()
+                    .find(|endpoint| endpoint.group == granted)
+                    .cloned()
+                    .expect("the slot granted is one of the groups asked for"),
+                Ok(None) => {
+                    blocked_groups.extend(groups);
+                    blocked_queues.push(queue_key);
+                    continue;
                 }
-                sleep(Duration::from_secs(2)).await;
-                waited += 2;
-                if waited.is_multiple_of(60) {
-                    let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-                    let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
+                Err(error) => {
+                    tracing::warn!(%error, "photo index worker slot error");
+                    sleep(Duration::from_secs(2)).await;
+                    continue;
                 }
             };
+            let batch: Vec<Task> = match claim().await {
+                Ok(batch) => batch,
+                Err(error) => {
+                    tracing::error!(queue = %queue_key, %error, "photo index worker queue error");
+                    Vec::new()
+                }
+            };
+            if batch.is_empty() {
+                let _ = queue.release_slot(&chosen.group, &worker_id).await;
+                continue;
+            }
+            progressed = true;
+            tracing::info!(claimed = batch.len(), queue = %stage, "photo index worker claimed tasks");
             let slot_group = Some(chosen.group.clone());
             let task_ai_client = PhotoIndexAiClient::new(chosen.url.clone(), app.clients.ai.clone());
             // Whatever another service left on this resource must go first;
@@ -2221,15 +2232,20 @@ pub async fn start_photo_index_worker(
             let mut next_task = 0usize;
             'batches: while next_task < batch.len() {
                 if let Some(group) = slot_group.as_deref() {
-                    pause_photo_for_chat_priority(&task_queue, group, &worker_id, &task_ai_client)
+                    pause_photo_for_chat_priority(queue, group, &worker_id, &task_ai_client)
                         .await;
-                    let _ =
-                        task_queue.acquire_slot(group, &worker_id, u64::MAX, TASK_LEASE_SECONDS);
+                    let renewal = SlotRequest {
+                        groups: vec![group.to_string()],
+                        holder: worker_id.clone(),
+                        lease_seconds: TASK_LEASE_SECONDS,
+                        wait_seconds: 0,
+                    };
+                    let _ = queue.acquire_slot(&renewal).await;
                 }
                 // 1 リクエストが最長 PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS かかる
                 // ので、リースはバッチごとに必ず延長する。
                 let ids: Vec<String> = batch.iter().map(|task| task.id.clone()).collect();
-                let _ = task_queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS);
+                let _ = queue.heartbeat(&ids, &worker_id, TASK_LEASE_SECONDS).await;
 
                 // 入力 (画像バイト列 / 動画フレーム) を用意してバッチに詰める。
                 let mut prepared: Vec<PreparedPhotoTask> = Vec::new();
@@ -2244,7 +2260,7 @@ pub async fn start_photo_index_worker(
                     let context = match resolve_task_context(task) {
                         Ok(context) => context,
                         Err(error) => {
-                            let _ = task_queue.fail(&task.id, &error, false);
+                            let _ = queue.fail(&task.id, &error, false).await;
                             continue;
                         }
                     };
@@ -2271,7 +2287,7 @@ pub async fn start_photo_index_worker(
                             // went with it): nothing to look at, now or later.
                             if matches!(photo_store.get_asset(context.asset_id), Ok(None)) {
                                 tracing::debug!(queue = %stage, filename = context.filename, "photo deleted before its analysis");
-                                let _ = task_queue.fail(&task.id, "the file was deleted", false);
+                                let _ = queue.fail(&task.id, "the file was deleted", false).await;
                                 continue;
                             }
                             tracing::error!(
@@ -2280,11 +2296,9 @@ pub async fn start_photo_index_worker(
                                 %error,
                                 "photo input preparation failed"
                             );
-                            let _ = task_queue.fail(
-                                &task.id,
-                                &format!("{INPUT_UNAVAILABLE}{error}"),
-                                true,
-                            );
+                            let _ = queue
+                                .fail(&task.id, &format!("{INPUT_UNAVAILABLE}{error}"), true)
+                                .await;
                         }
                     }
                 }
@@ -2301,7 +2315,7 @@ pub async fn start_photo_index_worker(
                 )
                 .await;
                 let released = settle_photo_results(
-                    &task_queue,
+                    queue,
                     stage,
                     &batch,
                     prepared,
@@ -2317,20 +2331,51 @@ pub async fn start_photo_index_worker(
             task_ai_client.unload().await;
             crate::common::mem::trim_heap_throttled();
             if let Some(group) = slot_group.as_deref() {
-                let _ = task_queue.release_slot(group, &worker_id);
+                let _ = queue.release_slot(group, &worker_id).await;
             }
         }
 
         if !progressed {
-            // Woken early by any enqueue; the timeout only re-checks the
-            // config gate and expired leases.
-            task_queue.wait_for_work(Duration::from_secs(5)).await;
+            // Woken early by any enqueue, or when a group a stage is
+            // waiting for is free (a stage blocked on its groups is not
+            // waited on by its queue: it has work it cannot start). The
+            // timeout only re-checks the config gate.
+            let mut queues = vec![queue_name.to_string()];
+            for stage in Stage::PHOTO {
+                let queue_key = TaskKind::Stage(stage).queue();
+                if !blocked_queues.contains(&queue_key) {
+                    queues.push(queue_key.to_string());
+                }
+            }
+            let request = WaitRequest { queues, free_groups: blocked_groups, wait_seconds: 5 };
+            if queue.wait(&request).await.is_err() {
+                sleep(Duration::from_secs(2)).await;
+            }
         }
     }
 }
 
+/// Claim up to `limit` tasks from `queue_name` now.
+async fn claim_photo_batch(
+    queue: &dyn QueueClient,
+    queue_name: &str,
+    worker_id: &str,
+    lease_seconds: u64,
+    limit: usize,
+) -> Result<Vec<Task>, String> {
+    let request = ClaimRequest {
+        queues: vec![queue_name.to_string()],
+        worker_id: worker_id.to_string(),
+        lease_seconds,
+        limit,
+        wait_seconds: 0,
+    };
+    queue.claim(&request).await
+}
+
 #[cfg(test)]
 mod tests {
+    use crate::services::task_queue::protocol::ChildResult;
     use super::{
         analysis_timeout, clip_child_result, combine_child_results, even_interval_times_ms,
         face_child_result, photo_batch_is_full, photo_index_work, photo_index_work_for_media_type,
@@ -2420,8 +2465,12 @@ mod tests {
         }
     }
 
-    fn failed(kind: &str, message: &str) -> (String, String) {
-        (kind.to_string(), serde_json::json!({ "error": message }).to_string())
+    fn failed(kind: &str, message: &str) -> ChildResult {
+        child(kind, serde_json::json!({ "error": message }))
+    }
+
+    fn child(kind: &str, result: serde_json::Value) -> ChildResult {
+        ChildResult { kind: kind.to_string(), result }
     }
 
     /// PA-62: a child's result names the file it analysed; phase 2 only
@@ -2430,7 +2479,7 @@ mod tests {
     fn results_of_other_content_are_not_applied() {
         let old = context();
         let stamped = super::stamp_analyzed_file(serde_json::json!({ "faces": [] }), &old);
-        let results = vec![("face".to_string(), stamped.to_string())];
+        let results = vec![child("face", stamped)];
         assert!(super::results_describe(&results, &old));
         let mut changed = context();
         changed.size = 4096;
@@ -2443,9 +2492,9 @@ mod tests {
     /// child that worked still counts.
     #[test]
     fn a_stage_that_did_not_run_leaves_its_part_unset() {
-        let clip_ok = (
-            "clip".to_string(),
-            serde_json::json!({ "image_embedding_model": "m", "image_embedding": [0.5], "perceptual_hash": "phash64:0" }).to_string(),
+        let clip_ok = child(
+            "clip",
+            serde_json::json!({ "image_embedding_model": "m", "image_embedding": [0.5], "perceptual_hash": "phash64:0" }),
         );
         for face in [
             failed("face", &format!("{FACES_SKIPPED}face detection is disabled")),
@@ -2500,7 +2549,7 @@ mod tests {
         let result = combine_child_results(
             &context(),
             vec![
-                ("face".to_string(), serde_json::json!({ "faces": [] }).to_string()),
+                child("face", serde_json::json!({ "faces": [] })),
                 failed("clip", &format!("{INPUT_UNAVAILABLE}no decodable keyframes")),
             ],
         );
@@ -2807,6 +2856,7 @@ mod downscale_tests {
 #[cfg(test)]
 mod photo_service_loss_tests {
     use super::*;
+    use crate::services::task_queue::TaskQueue;
     use crate::stores::task_queue_store::{TaskQueueStore, DEFAULT_MAX_ATTEMPTS};
     use std::sync::Mutex;
     use std::time::Instant;
@@ -2942,7 +2992,14 @@ mod photo_service_loss_tests {
     /// One pass of the model-queue loop for the `face` queue, after the
     /// claim and up to the settling of the results.
     async fn one_pass(queue: &TaskQueue, client: &PhotoIndexAiClient) -> usize {
-        let batch = queue.claim_many("tasks:face", "w", 60, 128).unwrap();
+        let request = ClaimRequest {
+            queues: vec!["tasks:face".to_string()],
+            worker_id: "w".to_string(),
+            lease_seconds: 60,
+            limit: 128,
+            wait_seconds: 0,
+        };
+        let batch = queue.claim(&request).await.unwrap();
         let prepared: Vec<PreparedPhotoTask> = batch
             .iter()
             .enumerate()

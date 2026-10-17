@@ -13,6 +13,7 @@
 
 use super::*;
 use super::runtime::{wait_for_batch_to_yield, ChatGpuPriorityGuard};
+use crate::services::task_queue::protocol::{QueueClient, SlotRequest};
 use crate::common::config::{endpoints_for_service, AiEndpoint};
 use crate::common::media_probe::{clamp_seek, extract_frame_jpeg, probe_media, MediaProbe};
 use crate::common::transcription::{
@@ -687,10 +688,17 @@ impl WhisperTurn {
         let deadline = Instant::now() + limit;
         let mut said = false;
         loop {
-            match state
-                .task_queue
-                .acquire_slot(group, &holder, 1, WHISPER_SLOT_LEASE_SECONDS)
-            {
+            // The queue waits for the slot to be given back (at most
+            // MAX_WAIT_SECONDS a call); the first ask does not wait, so the
+            // waiting message goes out only when there is a wait.
+            let wait_seconds = if said { deadline.saturating_duration_since(Instant::now()).as_secs().max(1) } else { 0 };
+            let request = SlotRequest {
+                groups: vec![group.to_string()],
+                holder: holder.clone(),
+                lease_seconds: WHISPER_SLOT_LEASE_SECONDS,
+                wait_seconds,
+            };
+            match QueueClient::acquire_slot(state.task_queue.as_ref(), &request).await {
                 Ok(Some(_)) => break,
                 Ok(None) => {}
                 Err(error) => return Err(format!("GPU の順番を取れませんでした: {error}")),
@@ -705,16 +713,19 @@ impl WhisperTurn {
                 waiting();
                 said = true;
             }
-            tokio::time::sleep(Duration::from_millis(500)).await;
         }
         let refresher = tokio::spawn({
             let (state, group, holder) = (state.clone(), group.to_string(), holder.clone());
             async move {
                 loop {
                     tokio::time::sleep(Duration::from_secs(WHISPER_SLOT_LEASE_SECONDS / 3)).await;
-                    let _ = state
-                        .task_queue
-                        .acquire_slot(&group, &holder, 1, WHISPER_SLOT_LEASE_SECONDS);
+                    let renewal = SlotRequest {
+                        groups: vec![group.clone()],
+                        holder: holder.clone(),
+                        lease_seconds: WHISPER_SLOT_LEASE_SECONDS,
+                        wait_seconds: 0,
+                    };
+                    let _ = QueueClient::acquire_slot(state.task_queue.as_ref(), &renewal).await;
                 }
             }
         });
@@ -1768,7 +1779,7 @@ mod whisper_turn_tests {
         let quick = Duration::from_millis(600);
 
         // A batch worker holds the group: the tool waits, then gives up.
-        assert!(state.task_queue.acquire_slot(group, "batch", 1, 60).unwrap().is_some());
+        assert!(state.task_queue.take_slot_for_tests(group, "batch", 1).unwrap());
         let refused = WhisperTurn::take(&state, group, &Progress::Silent, quick).await;
         assert!(refused.is_err());
         assert!(!state.task_queue.group_priority_active(group).unwrap(), "no claim was raised");
@@ -1777,9 +1788,9 @@ mod whisper_turn_tests {
         // Free: the tool holds the slot, so a batch worker cannot take it.
         let turn = WhisperTurn::take(&state, group, &Progress::Silent, quick).await.unwrap();
         assert!(matches!(turn, WhisperTurn::Slot { .. }));
-        assert!(state.task_queue.acquire_slot(group, "batch", 1, 60).unwrap().is_none());
+        assert!(!state.task_queue.take_slot_for_tests(group, "batch", 1).unwrap());
         drop(turn);
-        assert!(state.task_queue.acquire_slot(group, "batch", 1, 60).unwrap().is_some());
+        assert!(state.task_queue.take_slot_for_tests(group, "batch", 1).unwrap());
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY", None);
     }
 }
