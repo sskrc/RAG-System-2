@@ -1,6 +1,6 @@
 use crate::fsops::staging::{Cap, Staged};
 use crate::fsops::Origin;
-use super::util::{check_visible, check_writable, extract_uid};
+use super::util::{check_visible, extract_uid};
 use crate::common::inode::{FileKind, Inode};
 use axum::{
     body::{Body, Bytes},
@@ -1025,10 +1025,10 @@ async fn handle_proppatch(
     if inode.id == crate::common::metadata::ROOT_INODE {
         return (StatusCode::METHOD_NOT_ALLOWED, "Cannot modify WebDAV root").into_response();
     }
-    // Dead properties are inode data (xattrs): changing them is a write, not
-    // something being able to see the resource -- or a directory only visible
-    // through its descendants -- allows.
-    if !check_writable(&state, &inode, uid) {
+    // Dead properties are inode data (xattrs): changing them is the file's
+    // owner's, or a writer's, not something being able to see the resource
+    // -- or a directory only visible through its descendants -- allows.
+    if !state.files.policy().may_change_xattrs(&inode, uid) {
         return (StatusCode::FORBIDDEN, "Write permission required").into_response();
     }
 
@@ -1065,22 +1065,13 @@ async fn handle_proppatch(
     }
 
     if failed.is_none() {
-        let (ino, parent_ino) = (staged.id, staged.parent_id);
         // The dead properties that changed, not the whole row as read before
-        // (PA-86).
-        let mut update = crate::common::metadata::InodeUpdate::xattrs_between(&inode, &staged);
-        update.ctime = Some(SystemTime::now());
-        if let Err(e) = state.metadata.update_inode(ino, &update) {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to save PROPPATCH changes: {}", e),
-            )
-                .into_response();
+        // (PA-86), through FileOps (the news and the audit row).
+        let update = crate::common::metadata::InodeUpdate::xattrs_between(&inode, &staged);
+        let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::WebDav);
+        if let Err(error) = state.files.set_xattrs(&ctx, staged.id, update.set_xattrs, update.remove_xattrs) {
+            return refused(error);
         }
-        // Dead properties changed: announce like any other inode write.
-        let _ = state
-            .event_tx
-            .send(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
 
         if prefer_contains(headers, "return=minimal") {
             return empty_response(StatusCode::NO_CONTENT);
@@ -2127,7 +2118,7 @@ mod tests {
             .files.sources().native()
             .import_file(shared.id, "a.txt", &source, 10003, 10003, 0o644, shared_acl, None)
             .unwrap();
-        assert!(check_writable(&state, &theirs, 10002), "Write comes with the folder");
+        assert!(crate::api::util::check_writable(&state, &theirs, 10002), "Write comes with the folder");
 
         let move_as = |uid: u32, to: &'static str| {
             let state = state.clone();

@@ -1,11 +1,10 @@
-use crate::common::event::FsEvent;
-use crate::common::metadata::{InodeUpdate};
+use crate::fsops::attributes::AttrChange;
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
 use fuser::{ReplyAttr, ReplyEntry, TimeOrNow};
 use crate::vfs::def::Caller;
-use libc::{EACCES, ENOENT, ENOTDIR, EPERM};
+use libc::{EACCES, ENOENT, ENOTDIR};
 use std::time::SystemTime;
 
 impl VirtualFS {
@@ -145,76 +144,10 @@ impl VirtualFS {
         }
     }
 
-    /// Returns `true` when the content length actually changed.
-    pub fn truncate(&self, ino: u64, size: u64) -> Result<bool, i32> {
-        let inode_arc = self
-            .metadata
-            .get_inode(ino)
-            .map_err(|_| libc::EIO)?
-            .ok_or(ENOENT)?;
-        let inode = (*inode_arc).clone();
-
-        if inode.size == size {
-            // POSIX: truncate to the current length still updates mtime/ctime.
-            self.update_content_metadata(ino, None)?;
-            return Ok(false);
-        }
-
-        self.sources.truncate(&inode, size).map_err(|error| error.errno())?;
-        self.update_content_metadata(ino, Some(size))?;
-        Ok(true)
-    }
-
-    // The attribute writes change their own columns only: writing back a
-    // whole inode read before undid what another writer changed meanwhile
-    // (PA-86).
-
-    /// `Err(EPERM)` when the backend would not change the mode: a file with
-    /// other hard links or a set-user-ID / set-group-ID bit on an fs backend
-    /// (SD-56). Any other failure was never reported and still is not.
-    pub fn chmod(&self, ino: u64, mode: u32) -> Result<(), i32> {
-        let update = InodeUpdate {
-            mode: Some(mode & 0o7777), // Keep all 12 bits (rwx + special)
-            ctime: Some(SystemTime::now()),
-            ..InodeUpdate::default()
-        };
-        match self.metadata.update_inode(ino, &update) {
-            Err(error)
-                if error
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied) =>
-            {
-                Err(EPERM)
-            }
-            _ => Ok(()),
-        }
-    }
-
-    pub fn chown(&self, ino: u64, uid: Option<u32>, gid: Option<u32>) {
-        let update = InodeUpdate {
-            owner_uid: uid,
-            owner_gid: gid,
-            ctime: Some(SystemTime::now()),
-            ..InodeUpdate::default()
-        };
-        let _ = self.metadata.update_inode(ino, &update);
-    }
-
-    pub fn utimens(&self, ino: u64, atime: Option<TimeOrNow>, mtime: Option<TimeOrNow>) {
-        let now = SystemTime::now();
-        let resolve = |time: TimeOrNow| match time {
-            TimeOrNow::SpecificTime(t) => t,
-            TimeOrNow::Now => now,
-        };
-        let update = InodeUpdate {
-            atime: atime.map(resolve),
-            mtime: mtime.map(resolve),
-            ctime: Some(now),
-            ..InodeUpdate::default()
-        };
-        let _ = self.metadata.update_inode(ino, &update);
-    }
-
+    /// `setattr`: the change is FileOps' ([`crate::fsops::FileOps::set_attributes`]).
+    /// A size change while a handle may write the file is announced at that
+    /// handle's close, so the handles open for writing are marked.
+    #[allow(clippy::too_many_arguments)]
     pub fn setattr(
         &self,
         req: &Caller,
@@ -236,128 +169,26 @@ impl VirtualFS {
         // Sizes still buffered by open write handles must be on the row before
         // a truncate is applied on top of them or attributes are reported.
         self.flush_pending_size_for_ino(ino);
-        if let Ok(Some(inode)) = self.metadata.get_inode(ino) {
-            // Visibility check first
-            if !self.is_visible(&inode, req.uid(), req.gid()) {
-                reply.error(ENOENT);
-                return;
-            }
-
-            // 基本的に所有者のみが chmod/chown/utimens 可能 (システム管理者は Root)
-            if req.uid() != 0
-                && req.uid() != inode.owner_uid
-                && !self.is_admin_uid(req.uid())
-                && (mode.is_some()
-                    || uid.is_some()
-                    || gid.is_some()
-                    || atime.is_some()
-                    || mtime.is_some()
-                    || crtime.is_some()
-                    || flags.is_some())
-            {
-                reply.error(EPERM);
-                return;
-            }
-
-            // The owner may not give the file to another uid, only move it to
-            // one of its own groups; that is for root and admins (PA-68).
-            let is_admin = self.is_admin_uid(req.uid());
-            if (uid.is_some() || gid.is_some())
-                && !inode.can_change_owner(req.uid(), is_admin, uid, gid, |gid| {
-                    crate::common::admin_groups::uid_is_member_of(req.uid(), gid)
-                })
-            {
-                reply.error(EPERM);
-                return;
-            }
-
-            // Truncate (size 変更) の場合は W 権限が必要
-            if size.is_some() {
-                // Check ACL for Write
-                if !self.check_acl(&inode, req.uid(), crate::common::inode::Permission::Write) {
-                    reply.error(EACCES);
-                    return;
-                }
-            }
-        } else {
-            reply.error(ENOENT);
-            return;
-        }
-
-        // What changed, so the matching FsEvent can be broadcast below. Every
-        // other inode-writing path emits one; setattr used to be silent.
-        let mut permission_changed = false;
-        let mut content_changed = false;
-        let mut attrs_changed = false;
-
-        if let Some(m) = mode {
-            if let Err(errno) = self.chmod(ino, m) {
-                reply.error(errno);
-                return;
-            }
-            permission_changed = true;
-        }
-
-        if uid.is_some() || gid.is_some() {
-            self.chown(ino, uid, gid);
-            permission_changed = true;
-        }
-
-        if let Some(s) = size {
-            match self.truncate(ino, s) {
-                Ok(true) => {
-                    content_changed = true;
-                    self.note_content_writer(ino, req.uid());
-                }
-                Ok(false) => attrs_changed = true,
-                Err(err) => {
-                    reply.error(err);
-                    return;
-                }
-            }
-        }
-
-        if atime.is_some() || mtime.is_some() {
-            self.utimens(ino, atime, mtime);
-            attrs_changed = true;
-        }
-
-        if ctime.is_some() || crtime.is_some() || flags.is_some() {
-            // `flags` has no column: setting them only moves ctime.
-            let update = InodeUpdate {
-                ctime: if flags.is_some() { Some(SystemTime::now()) } else { ctime },
-                crtime,
-                ..InodeUpdate::default()
-            };
-            if matches!(self.metadata.update_inode(ino, &update), Ok(true)) {
-                attrs_changed = true;
-            }
-        }
-
-        let inode = match self.metadata.get_inode(ino) {
-            Ok(Some(inode)) => inode,
-            _ => {
-                reply.error(ENOENT);
-                return;
-            }
+        let now = SystemTime::now();
+        let resolve = |time: TimeOrNow| match time {
+            TimeOrNow::SpecificTime(time) => time,
+            TimeOrNow::Now => now,
         };
-        let parent_ino = inode.parent_id;
-
-        if permission_changed {
-            self.send_event(FsEvent::AclUpdated { ino, parent_ino });
+        let change = AttrChange {
+            mode,
+            owner_uid: uid,
+            owner_gid: gid,
+            size,
+            atime: atime.map(resolve),
+            mtime: mtime.map(resolve),
+            ctime,
+            crtime,
+            flags: flags.is_some(),
+        };
+        let writing = size.is_some() && self.mark_writing_handles(ino);
+        match self.files.set_attributes(&Self::ctx(req), ino, &change, !writing) {
+            Ok(inode) => reply.attr(&ttl_for(&inode), &Self::file_attr(ino, &inode)),
+            Err(error) => reply.error(error.errno()),
         }
-        if content_changed {
-            // truncate(2) by path: no release will follow, so announce the
-            // new content here. ftruncate on a write handle is covered by
-            // that handle's release.
-            if !self.has_writable_handle(ino) {
-                self.send_event(FsEvent::FileModified { ino, parent_ino });
-            }
-        } else if attrs_changed && !permission_changed {
-            self.send_event(FsEvent::AttributesChanged { ino, parent_ino });
-        }
-
-        let attr = Self::file_attr(ino, &inode);
-        reply.attr(&ttl_for(&inode), &attr);
     }
 }

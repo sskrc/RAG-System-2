@@ -1242,110 +1242,8 @@ mod archive_listing_limit_tests {
 }
 
 #[cfg(test)]
-mod acl_update_tests {
+mod children_paging_tests {
     use super::*;
-    use crate::common::inode::{Acl, FileKind, Inode, Permission};
-    use crate::common::metadata::ROOT_INODE;
-    use crate::storage::tree::TreeStore;
-    use crate::stores::db::Database;
-    use std::sync::Arc;
-    use std::time::SystemTime;
-
-    fn make_inode(id: u64, kind: FileKind, owner_uid: u32) -> Inode {
-        let is_dir = matches!(kind, FileKind::Directory);
-        Inode {
-            id,
-            parent_id: 0,
-            name: String::new(),
-            kind,
-            owner_uid,
-            owner_gid: owner_uid,
-            mode: if is_dir { 0o755 } else { 0o644 },
-            acl: Acl::default(),
-            file_uuid: format!("uuid-{id}"),
-            size: 0,
-            content_version: 0,
-            mount_id: crate::common::inode::NATIVE_MOUNT,
-            atime: SystemTime::now(),
-            mtime: SystemTime::now(),
-            ctime: SystemTime::now(),
-            crtime: SystemTime::now(),
-            nlink: 1,
-            xattrs: Default::default(),
-            symlink_target: None,
-        }
-    }
-
-    #[test]
-    fn recursive_acl_update_propagates_to_descendants() {
-        let store = TreeStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        // root(1) -> child(2, dir) -> grandchild(3, file), all owned by 1000.
-        store
-            .save_inode(Arc::new(make_inode(2, FileKind::Directory, 1000)))
-            .unwrap();
-        store.link_child(ROOT_INODE, "child", 2).unwrap();
-        store
-            .save_inode(Arc::new(make_inode(3, FileKind::File, 1000)))
-            .unwrap();
-        store.link_child(2, "grandchild", 3).unwrap();
-
-        let mut new_acl = Acl::default();
-        new_acl
-            .entries
-            .insert("1001".to_string(), vec![Permission::Read]);
-
-        let outcome =
-            apply_acl_update(&store, 2, &new_acl, OwnerChange::default(), true, &|_| true, &|_| true).unwrap();
-
-        let child = store.get_inode(2).unwrap().unwrap();
-        let grandchild = store.get_inode(3).unwrap().unwrap();
-
-        assert_eq!(child.acl.entries.get("1001"), Some(&vec![Permission::Read]));
-        assert_eq!(
-            grandchild.acl.entries.get("1001"),
-            Some(&vec![Permission::Read])
-        );
-        // 1001 can now traverse the root because something below is visible.
-        assert!(store.is_visible_via_descendants(ROOT_INODE, 1001).unwrap());
-        assert!(outcome.modified.iter().any(|(ino, _)| *ino == 2));
-        assert!(outcome.modified.iter().any(|(ino, _)| *ino == 3));
-    }
-
-    /// SD-55: a file named in two folders loses a grantee through the Web
-    /// ACL edit. Both folders and their ancestors stop showing the folder
-    /// ghost to that grantee, not only the first name's.
-    #[test]
-    fn an_acl_edit_refreshes_the_folders_of_every_name_of_a_hard_link() {
-        let store = TreeStore::new(Arc::new(Database::open_temp().unwrap())).unwrap();
-        for (id, parent, name) in [(2, ROOT_INODE, "a"), (3, 2, "b"), (4, ROOT_INODE, "c"), (5, 4, "d")] {
-            store
-                .save_inode(Arc::new(make_inode(id, FileKind::Directory, 1000)))
-                .unwrap();
-            store.link_child(parent, name, id).unwrap();
-        }
-        let mut file = make_inode(6, FileKind::File, 1000);
-        file.acl.entries.insert("1001".to_string(), vec![Permission::Read]);
-        store.save_inode(Arc::new(file)).unwrap();
-        store.link_child(3, "f", 6).unwrap();
-        store.link_child(5, "g", 6).unwrap();
-        assert!(store.is_visible_via_descendants(4, 1001).unwrap());
-        let (events, mut heard) = tokio::sync::broadcast::channel(64);
-        store.announce_visibility_to(events);
-
-        apply_acl_update(&store, 6, &Acl::default(), OwnerChange::default(), false, &|_| true, &|_| true).unwrap();
-
-        for dir in [2, 3, 4, 5, ROOT_INODE] {
-            assert!(!store.is_visible_via_descendants(dir, 1001).unwrap(), "folder {dir}");
-        }
-        let mut announced = Vec::new();
-        while let Ok(crate::common::event::FsEvent::AclUpdated { ino, .. }) = heard.try_recv() {
-            announced.push(ino);
-        }
-        for dir in [3, 5] {
-            assert!(announced.contains(&dir), "folder {dir} is announced: {announced:?}");
-        }
-    }
-
     /// The JSON and SSE children handlers share one resolve now,
     /// and the JSON one pages. Paging has to happen
     /// *after* the visibility filter: slicing the raw children first would
@@ -3446,110 +3344,7 @@ pub struct BatchCopyResponse {
     pub skipped: Vec<u64>,
 }
 
-#[derive(Default)]
-struct AclUpdateOutcome {
-    modified: Vec<(u64, u64)>,
-    /// Entries below the target the caller may not change, left as they were.
-    skipped: usize,
-}
-
-/// The owner an ACL update sets, if any, and whether it goes below the target.
-#[derive(Clone, Copy, Default)]
-struct OwnerChange {
-    uid: Option<u32>,
-    gid: Option<u32>,
-    below: bool,
-}
-
-/// Why an ACL update stopped.
-#[derive(Debug)]
-enum AclUpdateFailure {
-    Failed(String),
-}
-
-impl From<String> for AclUpdateFailure {
-    fn from(message: String) -> Self {
-        Self::Failed(message)
-    }
-}
-
-/// Sets `acl` on `root_ino` (already authorized) and, with `recursive`, on
-/// everything below that `may_change_acl` allows; the rest is counted as
-/// skipped, as `setfacl -R` does (PA-6). The owner goes on the target, and
-/// below it only with `owner.below` and where `may_change_owner` allows.
-/// A folder below on a backend whose settings fix the ACL (a mount) is
-/// skipped with what is under it, which carries the same settings.
-fn apply_acl_update(
-    metadata: &crate::storage::tree::TreeStore,
-    root_ino: u64,
-    acl: &Acl,
-    owner: OwnerChange,
-    recursive: bool,
-    may_change_acl: &dyn Fn(&crate::common::inode::Inode) -> bool,
-    may_change_owner: &dyn Fn(&crate::common::inode::Inode) -> bool,
-) -> Result<AclUpdateOutcome, AclUpdateFailure> {
-    let mut outcome = AclUpdateOutcome::default();
-    let mut stack = vec![root_ino];
-    let mut visited = std::collections::HashSet::new();
-
-    while let Some(current_ino) = stack.pop() {
-        if !visited.insert(current_ino) {
-            continue;
-        }
-
-        let inode_arc = metadata
-            .get_inode(current_ino)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("Inode {} not found", current_ino))?;
-        let mut inode = (*inode_arc).clone();
-        let is_target = current_ino == root_ino;
-
-        let children_of = |inode: &crate::common::inode::Inode| -> Result<Vec<u64>, String> {
-            if !recursive || inode.kind != FileKind::Directory {
-                return Ok(Vec::new());
-            }
-            Ok(metadata
-                .get_children_metadata(inode.id)
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .map(|child| child.id)
-                .collect())
-        };
-
-        if !is_target && !may_change_acl(&inode) {
-            // Someone else's entry: left alone, but what is below it may
-            // still be the caller's.
-            outcome.skipped += 1;
-            stack.extend(children_of(&inode)?);
-            continue;
-        }
-
-        let mut update = crate::common::metadata::InodeUpdate {
-            acl: Some(acl.clone()),
-            ctime: Some(std::time::SystemTime::now()),
-            ..Default::default()
-        };
-        if is_target || (owner.below && may_change_owner(&inode)) {
-            update.owner_uid = owner.uid;
-            update.owner_gid = owner.gid;
-        }
-        update.apply_to(&mut inode);
-
-        let parent_ino = inode.parent_id;
-
-        // The ACL and owner columns alone: the rest of this copy was read
-        // before, and a write in between would have been undone (PA-86).
-        if let Err(error) = metadata.update_inode(inode.id, &update) {
-            return Err(AclUpdateFailure::Failed(error.to_string()));
-        }
-        outcome.modified.push((inode.id, parent_ino));
-
-        stack.extend(children_of(&inode)?);
-    }
-
-    Ok(outcome)
-}
-
+/// The Web's ACL editor: the change is FileOps' ([`crate::fsops::FileOps::change_access`]).
 pub async fn update_acl(
     headers: axum::http::HeaderMap,
     State(state): State<Arc<super::ApiState>>,
@@ -3557,112 +3352,54 @@ pub async fn update_acl(
     Json(payload): Json<UpdateAclRequest>,
 ) -> impl IntoResponse {
     let uid = extract_uid(&headers);
-
-    let inode_arc = match state.metadata.get_inode(ino) {
-        Ok(Some(i)) => i,
+    let inode = match state.metadata.get_inode(ino) {
+        Ok(Some(inode)) => inode,
         Ok(None) => return AppError::not_found("Inode not found").into_response(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    let inode = (*inode_arc).clone();
 
-    // Admin, owner or ACL Admin - the rule FUSE's setxattr / removexattr
-    // ask too (PA-27).
-    let is_admin = state.is_admin_uid(uid);
-    if !state.files.policy().may_change_acl(&inode, uid) {
-        if !check_visible(&state, &inode, uid) {
-            return AppError::not_found("Inode not found").into_response();
-        }
-        return AppError::forbidden("Permission denied").into_response();
+    // A user name in the entries is resolved to its uid.
+    let mut entries = std::collections::HashMap::new();
+    for (key, perms) in payload.entries {
+        let principal = if key == "*" || key.parse::<u32>().is_ok() {
+            key
+        } else {
+            match users::get_user_by_name(&key) {
+                Some(user) => user.uid().to_string(),
+                None => return AppError::bad_request(format!("User '{}' not found", key)).into_response(),
+            }
+        };
+        entries.insert(principal, perms);
     }
 
     // The owner fields count only when they change: the ACL editor sends the
     // current owner every time, and a recursive update used to write it over
     // everything below - every other user's file became the target owner's
-    // (PA-6). The same rule as FUSE's chown decides who may (PA-68).
-    let new_owner_uid = payload.owner_uid.filter(|new_uid| *new_uid != inode.owner_uid);
-    let new_owner_gid = payload.owner_gid.filter(|new_gid| *new_gid != inode.owner_gid);
-    let member_of = |gid: u32| crate::common::admin_groups::uid_is_member_of(uid, gid);
-    if !inode.can_change_owner(uid, is_admin, new_owner_uid, new_owner_gid, member_of) {
-        return AppError::forbidden("Only system administrators can change ownership")
-            .into_response();
-    }
-
-    // Resolve usernames to UIDs
-    let mut resolved_entries = std::collections::HashMap::new();
-    for (key, perms) in payload.entries {
-        if key == "*" {
-            resolved_entries.insert(key, perms);
-        } else {
-            // Try parse as UID
-            let uid_str = if key.parse::<u32>().is_ok() {
-                key
-            } else {
-                // Try resolve username
-                match users::get_user_by_name(&key) {
-                    Some(u) => u.uid().to_string(),
-                    None => {
-                        return AppError::bad_request(format!("User '{}' not found", key))
-                            .into_response()
-                    }
-                }
-            };
-            resolved_entries.insert(uid_str, perms);
+    // (PA-6).
+    let change = crate::fsops::attributes::AccessChange {
+        acl: crate::common::inode::Acl {
+            entries,
+            inherit: payload.inherit,
+            inherit_owner: payload.inherit_owner.unwrap_or(inode.acl.inherit_owner),
+        },
+        owner_uid: payload.owner_uid.filter(|new_uid| *new_uid != inode.owner_uid),
+        owner_gid: payload.owner_gid.filter(|new_gid| *new_gid != inode.owner_gid),
+        recursive: payload.recursive.unwrap_or(false),
+        owner_below: payload.recursive_owner.unwrap_or(false),
+    };
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
+    let files = state.files.clone();
+    match tokio::task::spawn_blocking(move || files.change_access(&ctx, ino, &change)).await {
+        Ok(Ok(outcome)) => {
+            (StatusCode::OK, Json(serde_json::json!({ "status": "updated", "skipped": outcome.skipped }))).into_response()
         }
-    }
-
-    let recursive = payload.recursive.unwrap_or(false) && inode.kind == FileKind::Directory;
-    let new_acl = crate::common::inode::Acl {
-        entries: resolved_entries,
-        inherit: payload.inherit,
-        inherit_owner: payload.inherit_owner.unwrap_or(inode.acl.inherit_owner),
-    };
-
-    let owner = OwnerChange {
-        uid: new_owner_uid,
-        gid: new_owner_gid,
-        below: recursive && payload.recursive_owner.unwrap_or(false),
-    };
-    // Below the target, each entry is the caller's to change or not, on its
-    // own terms: a directory owner could otherwise rewrite the ACL of every
-    // file other users keep in it.
-    let policy = state.files.policy();
-    let may_change_acl = |candidate: &crate::common::inode::Inode| policy.may_change_acl(candidate, uid);
-    let may_change_owner = |candidate: &crate::common::inode::Inode| {
-        candidate.can_change_owner(uid, is_admin, new_owner_uid, new_owner_gid, member_of)
-    };
-    let outcome = match apply_acl_update(
-        state.metadata.as_ref(),
-        inode.id,
-        &new_acl,
-        owner,
-        recursive,
-        &may_change_acl,
-        &may_change_owner,
-    ) {
-        Ok(outcome) => outcome,
-        Err(AclUpdateFailure::Failed(e)) => {
-            return AppError::internal(format!("Failed to update ACL: {}", e))
-                .into_response();
+        Ok(Err(crate::common::fs_error::FsError::NotFound)) => AppError::not_found("Inode not found").into_response(),
+        Ok(Err(crate::common::fs_error::FsError::NotPermitted(_))) => {
+            AppError::forbidden("Only system administrators can change ownership").into_response()
         }
-    };
-
-    let mut sent_events = std::collections::HashSet::new();
-    for (a_ino, a_parent_ino) in outcome.modified {
-        if sent_events.insert((a_ino, a_parent_ino)) {
-            let _ = state
-                .event_tx
-                .send(crate::common::event::FsEvent::AclUpdated {
-                    ino: a_ino,
-                    parent_ino: a_parent_ino,
-                });
-        }
+        Ok(Err(error)) => AppError::from(error).into_response(),
+        Err(error) => AppError::internal(error.to_string()).into_response(),
     }
-
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({ "status": "updated", "skipped": outcome.skipped })),
-    )
-        .into_response()
 }
 
 pub async fn delete_file(

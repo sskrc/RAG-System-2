@@ -1,5 +1,4 @@
 use crate::fsops::names::Node;
-use crate::common::event::FsEvent;
 use crate::vfs::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::common::inode::FileKind;
 use crate::util::ttl_for;
@@ -115,13 +114,15 @@ impl VirtualFS {
         // without writing take over a reference another user had written
         // into it, and made the reference resolve to what only the opener
         // can read (SE-18).
-        if (flags & libc::O_TRUNC) != 0 && (access_mask & WRITE_MASK) != 0 {
-            self.update_content_metadata(ino, Some(0))?;
-            self.note_content_writer(ino, req.uid());
+        let truncated = (flags & libc::O_TRUNC) != 0 && (access_mask & WRITE_MASK) != 0;
+        if truncated {
+            self.files.content_written(&Self::ctx(req), ino, Some(0)).map_err(|error| error.errno())?;
         }
 
         let writable = (access_mask & WRITE_MASK) != 0;
-        self.register_handle(crate::vfs::def::OpenedFile::new(ino, backend_file, writable))
+        let mut opened = crate::vfs::def::OpenedFile::new(ino, backend_file, writable);
+        opened.wrote = truncated;
+        self.register_handle(opened)
     }
 
     pub fn read(
@@ -205,10 +206,6 @@ impl VirtualFS {
             let Some(opened) = open_files.get_mut(&fh) else {
                 return Err(libc::EBADF);
             };
-            if !opened.audited {
-                opened.audited = true;
-                self.log_action(req.uid(), req.gid(), "write", &format!("ino:{}", ino), 0);
-            }
             (opened.file.clone(), opened.pending_size)
         };
         let written = {
@@ -225,7 +222,7 @@ impl VirtualFS {
             // Every write asks: the record reads on a reader and writes only
             // when it differs, and another user's open or write on the same
             // file in between changes it.
-            self.note_content_writer(ino, req.uid());
+            self.files.wrote(&Self::ctx(req), ino);
             // Track the size on the handle and persist it at most once per
             // WRITE_METADATA_FLUSH_INTERVAL (release / flush / fsync /
             // getattr force the final value), so a large copy is not one
@@ -246,6 +243,7 @@ impl VirtualFS {
                 };
                 let size = opened.pending_size.unwrap_or(base).max(far_end);
                 opened.pending_size = Some(size);
+                opened.wrote = true;
                 opened.last_meta_flush.elapsed() >= WRITE_METADATA_FLUSH_INTERVAL
             };
             if due {
@@ -257,10 +255,10 @@ impl VirtualFS {
 
     pub fn release(
         &self,
-        _req: &Caller,
+        req: &Caller,
         _ino: u64,
         fh: u64,
-        flags: i32,
+        _flags: i32,
         _lock_owner: Option<u64>,
         _flush: bool,
         reply: ReplyEmpty,
@@ -273,18 +271,7 @@ impl VirtualFS {
         let removed = self.open_files.lock().remove(&fh);
 
         if let Some(opened) = removed {
-            let crate::vfs::def::OpenedFile {
-                ino,
-                file,
-                writable,
-                ..
-            } = opened;
-            let access_mask = match flags & libc::O_ACCMODE {
-                libc::O_RDONLY => READ_MASK,
-                libc::O_WRONLY => WRITE_MASK,
-                libc::O_RDWR => READ_MASK | WRITE_MASK,
-                _ => READ_MASK,
-            };
+            let crate::vfs::def::OpenedFile { ino, file, wrote, .. } = opened;
             drop(file); // Close the handle before anything looks at the file.
             if let Err(err) = persisted {
                 self.log_error(
@@ -303,18 +290,10 @@ impl VirtualFS {
                 return;
             }
 
-            if writable || (access_mask & WRITE_MASK) != 0 {
-                if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-                    // Benchmark files opt out of every background task, but
-                    // the close itself must still succeed: returning without
-                    // reply.ok() makes fuser answer EIO on drop.
-                    if !inode_arc.name.starts_with(".noscan_benchmark") {
-                        self.send_event(FsEvent::FileModified {
-                            ino: inode_arc.id,
-                            parent_ino: inode_arc.parent_id,
-                        });
-                    }
-                }
+            // A handle that wrote: the news, and one audit row. One that only
+            // could write changed nothing.
+            if wrote {
+                self.files.finished_writing(&Self::ctx(req), ino);
             }
         }
         reply.ok();
@@ -410,8 +389,12 @@ impl VirtualFS {
         let result = file.lock().fallocate(mode, offset, length);
         result.map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
         // An allocation changes the content (zeros, or a punched hole): its
-        // caller is the last writer (SE-18).
-        self.note_content_writer(ino, req.uid());
+        // caller is the last writer (SE-18), and the handle's close announces
+        // it.
+        self.files.wrote(&Self::ctx(req), ino);
+        if let Some(opened) = self.open_files.lock().get_mut(&fh) {
+            opened.wrote = true;
+        }
         // Bring the row up to date with buffered writes first, then apply
         // the allocation on top of it.
         self.flush_handle_size(fh, true)?;
@@ -425,14 +408,8 @@ impl VirtualFS {
                 _ => None,
             }
         };
-        self.update_content_metadata(ino, new_size)?;
-        if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-            self.send_event(FsEvent::FileModified {
-                ino,
-                parent_ino: inode_arc.parent_id,
-            });
-        }
-        Ok(())
+        self.files.content_size(ino, new_size).map_err(|error| error.errno())
+
     }
 
     pub fn unlink(&self, req: &Caller, parent: u64, name: &OsStr, reply: ReplyEmpty) {

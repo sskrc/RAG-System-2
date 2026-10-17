@@ -10,6 +10,7 @@
 //! themselves, and each new one copied them with something missing (AR-10).
 
 pub mod actor;
+pub mod attributes;
 pub mod copy;
 pub mod create;
 mod delete;
@@ -143,16 +144,6 @@ mod tests {
     /// stores under it.
     const HOME: &[&str] = &["src/fsops/", "src/storage/", "src/stores/", "src/common/metadata.rs", "src/api/test_support.rs"];
 
-    /// The entrances that still change the tree themselves, each until the
-    /// stage of the plan (architecture-review-2026-10-16.md) that moves it
-    /// here. A file leaves the list when it moves; the test fails while a
-    /// listed file no longer needs to be listed.
-    const NOT_YET: &[(&str, &str)] = &[
-        ("src/vfs/attr.rs", "S12"),
-        ("src/vfs/def.rs", "S12"),
-        ("src/vfs/file.rs", "S12"),
-    ];
-
     /// Files that build a file event for something other than the bus.
     const REBUILDS_EVENTS: &[(&str, &str)] =
         &[("src/api/system.rs", "the browser's event stream sends a deletion without its name")];
@@ -176,11 +167,15 @@ mod tests {
         "place_mount",
         "remove_mount_row",
         "detach_name",
+        "update_inode",
+        "unlink_child",
+        "rename_entry",
     ];
 
     /// The events that say the tree or a file changed. Effects sends them,
     /// by the inode's kind (AR-13).
-    const TREE_EVENTS: &[&str] = &["FileCreated", "DirectoryCreated", "FileModified", "FileDeleted", "DirectoryDeleted", "Renamed"];
+    const TREE_EVENTS: &[&str] =
+        &["FileCreated", "DirectoryCreated", "FileModified", "FileDeleted", "DirectoryDeleted", "Renamed", "AclUpdated"];
 
     /// Where `text` builds one of [`TREE_EVENTS`]: `FsEvent::X { .. }` with
     /// no `..` in it that is not a pattern (followed by `=>`, `|`, `=` or a
@@ -236,14 +231,9 @@ mod tests {
                 outside.insert(rel, hits);
             }
         }
-        let new: Vec<String> = outside
-            .iter()
-            .filter(|(rel, _)| !NOT_YET.iter().any(|(listed, _)| listed == rel))
-            .flat_map(|(rel, hits)| hits.iter().map(move |hit| format!("{rel}:{hit}")))
-            .collect();
-        assert!(new.is_empty(), "change the tree through FileOps:\n{}", new.join("\n"));
-        let moved: Vec<&str> = NOT_YET.iter().map(|(rel, _)| *rel).filter(|rel| !outside.contains_key(*rel)).collect();
-        assert!(moved.is_empty(), "these go through FileOps now; take them off NOT_YET: {moved:?}");
+        let found: Vec<String> =
+            outside.iter().flat_map(|(rel, hits)| hits.iter().map(move |hit| format!("{rel}:{hit}"))).collect();
+        assert!(found.is_empty(), "change the tree through FileOps:\n{}", found.join("\n"));
     }
 
     #[test]

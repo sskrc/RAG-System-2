@@ -1,5 +1,4 @@
 use crate::common::inode::XattrLimit;
-use crate::common::metadata::{InodeUpdate};
 use crate::vfs::def::VirtualFS;
 use fuser::{ReplyEmpty, ReplyXattr};
 use crate::vfs::def::Caller;
@@ -140,46 +139,17 @@ impl VirtualFS {
         };
         let inode = (*inode_arc).clone();
 
-        // Special handling for ACL
+        // The ACL: FileOps' change (admin, owner or ACL Admin, PA-27).
         if name_str == "system.acl" {
-            if !self.can_change_acl(&inode, req.uid()) {
-                reply.error(libc::EACCES);
-                return;
-            }
-
-            let Ok(new_acl) = serde_json::from_slice::<crate::common::inode::Acl>(value) else {
+            let Ok(acl) = serde_json::from_slice::<crate::common::inode::Acl>(value) else {
                 reply.error(libc::EINVAL);
                 return;
             };
-            let mut changed = inode.clone();
-            changed.acl = new_acl;
-
-            // The ACL alone, not the rest of the row as read above (PA-86).
-            let update = InodeUpdate {
-                acl: Some(changed.acl),
-                ctime: Some(std::time::SystemTime::now()),
-                ..InodeUpdate::default()
-            };
-            match self.metadata.update_inode(ino, &update) {
-                Ok(true) => {}
-                Ok(false) => {
-                    reply.error(libc::ENOENT);
-                    return;
-                }
-                Err(_) => {
-                    reply.error(libc::EIO);
-                    return;
-                }
+            let change = crate::fsops::attributes::AccessChange { acl, ..Default::default() };
+            match self.files.change_access(&Self::ctx(req), ino, &change) {
+                Ok(_) => reply.ok(),
+                Err(error) => reply.error(error.errno()),
             }
-
-            // The inode's own permissions changed (the store brought the
-            // folders' visibility along in the same write).
-            self.send_event(crate::common::event::FsEvent::AclUpdated {
-                ino,
-                parent_ino: inode.parent_id,
-            });
-
-            reply.ok();
             return;
         }
 
@@ -212,28 +182,16 @@ impl VirtualFS {
             return;
         }
 
-        // The file's metadata: the owner or someone with Write (PA-27).
-        if !self.can_change_xattrs(&inode, req.uid()) {
-            reply.error(libc::EACCES);
-            return;
-        }
         // How many, and how much in all, as WebDAV's PROPPATCH (SR-20).
         if let Err(limit) = inode.xattr_fits(&name_string, value.len()) {
             reply.error(xattr_limit_errno(limit));
             return;
         }
-
-        let parent_ino = inode.parent_id;
-        let update = InodeUpdate {
-            set_xattrs: vec![(name_string, value.to_vec())],
-            ..InodeUpdate::default()
-        };
-        if self.metadata.update_inode(ino, &update).is_err() {
-            reply.error(libc::EIO);
-            return;
+        // The file's metadata: the owner or someone with Write (PA-27).
+        match self.files.set_xattrs(&Self::ctx(req), ino, vec![(name_string, value.to_vec())], Vec::new()) {
+            Ok(()) => reply.ok(),
+            Err(error) => reply.error(error.errno()),
         }
-        self.send_event(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
-        reply.ok();
     }
 
     pub fn listxattr(&self, req: &Caller, ino: u64, size: u32, reply: ReplyXattr) {
@@ -273,35 +231,11 @@ impl VirtualFS {
         };
 
         if name_str == "system.acl" {
-            if let Ok(Some(inode_arc)) = self.metadata.get_inode(ino) {
-                // The same three who may set it (PA-27). Clearing a shared
-                // directory's ACL cut everyone it was shared with off.
-                if !self.can_change_acl(&inode_arc, req.uid()) {
-                    reply.error(libc::EACCES);
-                    return;
-                }
-                let mut inode = (*inode_arc).clone();
-                let parent_id = inode.parent_id;
-                inode.acl = crate::common::inode::Acl::default();
-
-                let update = InodeUpdate {
-                    acl: Some(inode.acl),
-                    ctime: Some(std::time::SystemTime::now()),
-                    ..InodeUpdate::default()
-                };
-                if self.metadata.update_inode(ino, &update).is_err() {
-                    reply.error(libc::EIO);
-                    return;
-                }
-
-                self.send_event(crate::common::event::FsEvent::AclUpdated {
-                    ino,
-                    parent_ino: parent_id,
-                });
-
-                reply.ok();
-            } else {
-                reply.error(libc::ENOENT);
+            // The same three who may set it (PA-27). Clearing a shared
+            // directory's ACL cut everyone it was shared with off.
+            match self.files.change_access(&Self::ctx(req), ino, &crate::fsops::attributes::AccessChange::default()) {
+                Ok(_) => reply.ok(),
+                Err(error) => reply.error(error.errno()),
             }
             return;
         }
@@ -315,22 +249,11 @@ impl VirtualFS {
         };
         // Other attributes (user.*, WebDAV dead properties) are the file's
         // metadata: the owner or someone with Write (PA-27).
-        if !self.can_change_xattrs(&inode_arc, req.uid()) {
-            reply.error(libc::EACCES);
-            return;
-        }
         if inode_arc.xattrs.contains_key(name_str) {
-            let parent_ino = inode_arc.parent_id;
-            let update = InodeUpdate {
-                remove_xattrs: vec![name_str.to_string()],
-                ..InodeUpdate::default()
-            };
-            if self.metadata.update_inode(ino, &update).is_err() {
-                reply.error(libc::EIO);
-                return;
+            match self.files.set_xattrs(&Self::ctx(req), ino, Vec::new(), vec![name_str.to_string()]) {
+                Ok(()) => reply.ok(),
+                Err(error) => reply.error(error.errno()),
             }
-            self.send_event(crate::common::event::FsEvent::AttributesChanged { ino, parent_ino });
-            reply.ok();
         } else {
             #[cfg(target_os = "linux")]
             reply.error(libc::ENODATA);

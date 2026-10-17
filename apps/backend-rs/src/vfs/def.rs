@@ -74,14 +74,18 @@ pub type SharedBackendFile = Arc<Mutex<Box<dyn crate::storage::file::BackendFile
 pub struct OpenedFile {
     pub ino: u64,
     pub file: SharedBackendFile,
-    /// Opened with write access: `release` emits `FileModified` for it, so
-    /// `setattr(size)` on the same inode does not have to.
+    /// Opened with write access: a size change by path (`setattr`) on the
+    /// inode is left for this handle's close to announce.
     pub writable: bool,
+    /// The content was written through it (a write, a preallocation, the
+    /// truncation of the open, a size change while it was open): its close
+    /// announces the change.
+    pub wrote: bool,
     /// Size reached by writes that have not been persisted to the inode row
     /// yet (see `WRITE_METADATA_FLUSH_INTERVAL`).
     pub pending_size: Option<u64>,
     pub last_meta_flush: Instant,
-    /// `read` / `write` are audited once per handle, not once per chunk.
+    /// A read is audited once per handle, not once per chunk.
     pub audited: bool,
 }
 
@@ -91,6 +95,7 @@ impl OpenedFile {
             ino,
             file: Arc::new(Mutex::new(file)),
             writable,
+            wrote: false,
             pending_size: None,
             last_meta_flush: Instant::now(),
             audited: false,
@@ -140,7 +145,7 @@ impl VirtualFS {
         {
             let open_files = Arc::downgrade(&open_files);
             let size_writes = size_writes.clone();
-            let metadata = metadata.clone();
+            let files = files.clone();
             std::thread::Builder::new()
                 .name("fuse-idle-sizes".into())
                 .spawn(move || {
@@ -149,7 +154,7 @@ impl VirtualFS {
                         std::thread::sleep(IDLE_SIZE_CHECK_INTERVAL);
                         open_files.upgrade()
                     } {
-                        Self::flush_idle_sizes(&open_files, &size_writes, &metadata);
+                        Self::flush_idle_sizes(&open_files, &size_writes, &files);
                     }
                 })
                 .expect("failed to spawn the FUSE idle-size thread");
@@ -173,34 +178,6 @@ impl VirtualFS {
     /// account the kernel names, over the mount.
     pub(crate) fn ctx(req: &Caller) -> crate::fsops::OpCtx {
         crate::fsops::OpCtx::new(crate::fsops::Actor::Local { uid: req.uid(), gid: req.gid() }, crate::fsops::Source::Mount)
-    }
-
-    pub fn update_content_metadata(&self, ino: u64, size: Option<u64>) -> Result<(), i32> {
-        // Size, mtime and ctime only: this runs for every write, and the
-        // whole row written back from a copy read just before undid a chmod
-        // or an ACL change made in between (PA-86).
-        let update = crate::common::metadata::InodeUpdate::content_written(size, SystemTime::now());
-        match self.metadata.update_inode(ino, &update) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(libc::ENOENT),
-            Err(_) => Err(libc::EIO),
-        }
-    }
-
-    /// Record `uid` as the last to write `ino`'s content (SR-12). A failure
-    /// is logged: the open or write it belongs to goes on.
-    pub fn note_content_writer(&self, ino: u64, uid: u32) {
-        if let Err(error) = self.metadata.note_content_writer(ino, uid) {
-            self.log_error(ino, None, None, &format!("could not record who wrote the content: {error}"));
-        }
-    }
-
-    /// Audit a state-changing operation (create / unlink / rename / write /
-    /// setattr / xattr ...). Recorded unless the audit level is `off`.
-    pub fn log_action(&self, uid: u32, gid: u32, action: &str, path: &str, status: i32) {
-        if self.audit_level.get().logs_writes() {
-            self.enqueue_audit(uid, gid, action, path, status);
-        }
     }
 
     /// Audit a read-side operation (lookup / open for read / read / access).
@@ -231,7 +208,7 @@ impl VirtualFS {
     pub(crate) fn flush_idle_sizes(
         open_files: &Mutex<HashMap<u64, OpenedFile>>,
         size_writes: &Mutex<()>,
-        metadata: &TreeStore,
+        files: &crate::fsops::FileOps,
     ) {
         let _serial = size_writes.lock();
         let due: Vec<(u64, u64, u64)> = open_files
@@ -241,8 +218,7 @@ impl VirtualFS {
             .filter_map(|(fh, opened)| opened.pending_size.map(|size| (*fh, opened.ino, size)))
             .collect();
         for (fh, ino, size) in due {
-            let update = crate::common::metadata::InodeUpdate::content_written(Some(size), SystemTime::now());
-            if metadata.update_inode(ino, &update).is_err() {
+            if files.content_size(ino, Some(size)).is_err() {
                 continue;
             }
             if let Some(opened) = open_files.lock().get_mut(&fh) {
@@ -282,7 +258,7 @@ impl VirtualFS {
             opened.last_meta_flush = Instant::now();
             (opened.ino, size)
         };
-        self.update_content_metadata(ino, Some(size))?;
+        self.files.content_size(ino, Some(size)).map_err(|error| error.errno())?;
         // Cleared only once written: until then a getattr on another thread
         // still sees the size pending and waits here (`size_writes`) instead
         // of reading the old one from the row.
@@ -363,11 +339,16 @@ impl VirtualFS {
         self.open_files.lock().get(&fh).is_some_and(|opened| opened.writable)
     }
 
-    pub fn has_writable_handle(&self, ino: u64) -> bool {
-        self.open_files
-            .lock()
-            .values()
-            .any(|f| f.ino == ino && f.writable)
+    /// Mark the handles open for writing on `ino` as having written it (a
+    /// size change by path while they are open is theirs to announce at
+    /// close). Returns whether there was one.
+    pub fn mark_writing_handles(&self, ino: u64) -> bool {
+        let mut any = false;
+        for opened in self.open_files.lock().values_mut().filter(|opened| opened.ino == ino && opened.writable) {
+            opened.wrote = true;
+            any = true;
+        }
+        any
     }
 
     pub fn log_event(
@@ -566,15 +547,6 @@ impl VirtualFS {
         Ok(())
     }
 
-    /// Who may set or remove an attribute other than the ACL: root, an admin,
-    /// the owner, or someone with Write (PA-27).
-    pub fn can_change_xattrs(&self, inode: &Inode, uid: u32) -> bool {
-        uid == 0
-            || self.is_admin_uid(uid)
-            || inode.owner_uid == uid
-            || self.check_acl(inode, uid, crate::common::inode::Permission::Write)
-    }
-
     /// [`crate::fsops::Policy::grants`].
     pub fn check_acl(&self, inode: &Inode, uid: u32, required: crate::common::inode::Permission) -> bool {
         self.files.policy().grants(inode, uid, required)
@@ -734,9 +706,9 @@ mod tests {
         acl.insert("1003".to_string(), vec![Permission::Read, Permission::Write]);
         let inode = create_test_inode(1001, Some(acl));
 
-        assert!(vfs.can_change_xattrs(&inode, 1001));
-        assert!(vfs.can_change_xattrs(&inode, 1003));
-        assert!(!vfs.can_change_xattrs(&inode, 1002));
+        assert!(vfs.files.policy().may_change_xattrs(&inode, 1001));
+        assert!(vfs.files.policy().may_change_xattrs(&inode, 1003));
+        assert!(!vfs.files.policy().may_change_xattrs(&inode, 1002));
     }
 
     /// PA-68: the owner may not give a file to another uid; it may move it to
@@ -1309,7 +1281,7 @@ mod tests {
         vfs.open_files.lock().insert(1, handle(15, 123, Duration::from_secs(2)));
         vfs.open_files.lock().insert(2, handle(16, 456, Duration::ZERO));
 
-        VirtualFS::flush_idle_sizes(&vfs.open_files, &vfs.size_writes, &vfs.metadata);
+        VirtualFS::flush_idle_sizes(&vfs.open_files, &vfs.size_writes, &vfs.files);
         assert_eq!(vfs.metadata.get_inode(15).unwrap().unwrap().size, 123);
         assert_eq!(vfs.metadata.get_inode(15).unwrap().unwrap().content_version, 1, "new content");
         assert_eq!(vfs.open_files.lock()[&1].pending_size, None);
@@ -1338,18 +1310,23 @@ mod tests {
         file.xattrs.insert("user.tag".to_string(), b"x".to_vec());
         vfs.metadata.create_linked_inode(Arc::new(file), ROOT_INODE, "kept.txt").unwrap();
 
-        vfs.chmod(14, 0o600).unwrap();
-        vfs.chown(14, None, Some(7));
+        let root = crate::fsops::OpCtx::new(crate::fsops::Actor::Local { uid: 0, gid: 0 }, crate::fsops::Source::Mount);
         let when = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
-        vfs.utimens(14, None, Some(fuser::TimeOrNow::SpecificTime(when)));
-        vfs.update_content_metadata(14, Some(9)).unwrap();
+        let change = crate::fsops::attributes::AttrChange {
+            mode: Some(0o600),
+            owner_gid: Some(7),
+            mtime: Some(when),
+            ..Default::default()
+        };
+        vfs.files.set_attributes(&root, 14, &change, true).unwrap();
+        vfs.files.content_size(14, Some(9)).unwrap();
 
         let inode = vfs.metadata.get_inode(14).unwrap().unwrap();
         assert_eq!((inode.mode, inode.owner_uid, inode.owner_gid, inode.size), (0o600, 1000, 7, 9));
         assert!(inode.mtime > when, "the content write moved mtime on");
         assert_eq!(inode.acl.entries["1001"], vec![Permission::Read]);
         assert_eq!(inode.xattrs["user.tag"], b"x");
-        assert_eq!(vfs.update_content_metadata(999, Some(1)), Err(libc::ENOENT));
+        assert_eq!(vfs.files.content_size(999, Some(1)), Err(crate::common::fs_error::FsError::NotFound));
     }
 
     // --- SE-19: a request acts on what it authorized, not on what the name

@@ -67,7 +67,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 1. **複数のバックエンドを並べる構成は成り立っていなかった (AR-1〜AR-3)。** 2026-10-17 に木を 1 つの DB とネイティブのストア 1 つにした。外部マウント (fs・Google Drive) は、同じ木の中身の出どころとして戻す (方針の段 S13・S14)。写真の救いの経路と外部キー (AR-2) と、プールのパスを直接読む約 40 か所 (AR-3) も 2026-10-17 に直した。残るのは、木のストアに混ざった全体のデータ (AR-1)。
 2. **「1 か所に寄せた」部品の多くに、その後から 2 か所目ができている。**
-   - 書き込みの副作用 (AR-10): FsEvent・書いた人の記録・監査・可視性を、入口ごとに組み立てている
+   - 書き込みの副作用 (AR-10) は 2026-10-17 に全部の入口が `fsops::FileOps` を通るようにした (FUSE の名前・書き込み・属性、WebDAV の PROPPATCH、ACL の変更を含む)
    - 権限の判定 (AR-15) は 2026-10-17 に `common::acl` の 1 つにした (Rust・SQL・Qdrant・可視性の索引はそこから作る)。残るのは認可の抽出子の移行 (AR-25)
    - 設定の既定値 (AR-37): 読み手ごとに既定値が違う
    - Ollama のネイティブ API (AR-54): 持ち主が無く、7 か所に散っている
@@ -127,7 +127,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | `VisibleInode`・`AuthUid` で認可を 1 か所に (remaining.md 13) | `api/util.rs:22-31,83-90` | 使うのは media_meta と ai_chat だけで、移行が止まっている。抽出子が 4 系統に増えた | AR-25 |
 | 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る | AR-36 |
 | 監視の追加は config.rs のレジストリだけで UI に反映 | `api/service_health.rs:1-8` | /system/services には当てはまる。/ai/status・ベンチマーク・ダッシュボードの手書きの監視は残っていて、AI サービスを足すには 6 か所以上を直す | AR-53・AR-60 |
-| ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無い。FsEvent を作る場所が 22 か所あり、受け手の骨組みも 7 回書かれている | AR-10・AR-49 |
+| ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無かった (2026-10-17 に送る側は FileOps の 1 つにした)。受け手の骨組みは 7 回書かれている | AR-49 |
 | OpenAI 互換のワイヤ層は `common/openai_compat.rs` の 1 か所 | `openai_compat.rs:4-6` | Ollama のネイティブ経路を残すと決めたのに、持ち主を作らなかった。そのため 7 か所に散り、挙動がずれている | AR-54 |
 | インデックスワーカーを別のプロセスに分ける (権限を分ける) | SR-38・SC-18 | 分けたこと自体は妥当。問題はプロトコルを手で写したことで、キュー側の改善 (claim_many・通知) が届かずポーリングで補っている | AR-45 |
 | 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない | AR-44 |
@@ -151,7 +151,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | docs/frontend-preview.md:56「dds tga はブラウザでデコード」 | DDS はサーバーのサムネイルを `<img>` で出すだけ | AR-89 |
 | `fe/hooks/useReconnectingEventSource.ts:24-33`「Both use this now」 | 2026-10-15 に「All four use this now」と直した。残りの 3 つの購読は使わない | AR-91 |
 | `fe/components/FileExplorer/Viewers/Registry.tsx:59`「サイドバーから全画面へ運ぶ」 | 運ぶ元のサイドバーが無い | AR-115 |
-| `api/upload.rs:866-877`「チャット自身の書き込みも含め、アップロードの入口は全部ここを通る」 | run_code の保存は通らない | AR-10 |
 | `api/files.rs:1489`「same ETag」 | ETag を付けるのは WebDAV だけ | AR-29 |
 | docs/setup.md:272「onnxruntime-openvino を選べる」 | インストーラは CUDA 版か CPU 版しか入れない | AR-100 |
 | `apps/ai-worker/requirements-torch-pypi.txt:2-4` | 使われ方の説明が古い | AR-102 |
@@ -231,19 +230,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 ---
 
 ## 書き込み・権限・ストレージ
-
-### AR-10 書き込みの副作用 (FsEvent・書いた人の記録・監査) を、まだ組み立てている入口が 1 つある
-
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み
-- 根拠 (2026-10-17 の時点。フォルダとファイルの作成・中身の置き換え・コピー・移動・名前の変更・削除は、Web・共有・WebDAV・WOPI・共同編集・AI チャット・run_code・変換・高解像度化・画像の回転のどれも `fsops::FileOps` を通り、監査の行は全部の入口で同じ形 (source・action・authority_uid・actor_uid・ino・full_path) になった):
-  - FUSE の名前の操作 (mknod・create・mkdir・symlink・link・unlink・rmdir・rename) は 2026-10-17 に FileOps を通るようにした (prs `architecture-review-fuse-names-2026-10-17.md`)。
-  - FileOps を通らずにストアへ書き、イベント・書いた人・監査を自分で揃えている入口: FUSE の書き込み (書いた人・大きさ・版、閉じたときの FileModified) と属性 (chmod・chown・utimens・truncate・拡張属性・ACL) (`vfs/`)。
-  - `note_content_writer` は、各入口が自分で呼ぶ前提をトレイトのコメントで列挙している (`common/metadata.rs`)。
-  - 監査が無い入口: WebDAV の PROPPATCH・ACL の変更。
-  - FUSE の書き込みと属性の監査の行は、全体のパスの代わりに `ino:N` を書き、ino の列を埋めない。
-- 何が起きているか: 上の入口では、ストアは行を書くだけで、イベント・書いた人・監査の手順は呼ぶ側が揃える。
-- 影響: 1 つ漏れると、インデックスやサムネイルが古いまま残る、監査が欠ける、`/relative` の作者が違う、のどれかになる。
-- 過去の決定: 「ファイルの副作用は原則 FsEvent 駆動のワーカーで」は受け手の側の方針で、送る側を 1 か所に置く決まりは無い。
 
 ### AR-18 `Storage` 構造体の責務が混ざり、派生物の種類が散らばっている
 

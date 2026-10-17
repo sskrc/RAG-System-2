@@ -18,6 +18,10 @@ pub enum Op {
     Rename,
     Delete,
     Link,
+    Write,
+    SetAttr,
+    Acl,
+    Xattr,
 }
 
 impl Op {
@@ -30,6 +34,10 @@ impl Op {
             Op::Rename => "rename",
             Op::Delete => "delete",
             Op::Link => "link",
+            Op::Write => "write",
+            Op::SetAttr => "setattr",
+            Op::Acl => "acl",
+            Op::Xattr => "xattr",
         }
     }
 }
@@ -97,7 +105,7 @@ impl FileOps {
 
     /// Record who wrote `ino`'s content (security-review-fixes-2026-10-06.md
     /// SR-12). A failure is logged: the content is written either way.
-    fn note_writer(&self, ino: u64, writer: u32) {
+    pub(super) fn note_writer(&self, ino: u64, writer: u32) {
         if let Err(error) = self.metadata().note_content_writer(ino, writer) {
             tracing::warn!(ino, writer, %error, "could not record who wrote the content");
         }

@@ -55,6 +55,13 @@ impl Policy {
         self.is_admin(uid) || acl::writes(inode, Subject::of(uid))
     }
 
+    /// Who may change an inode's extended attributes (the mount's `user.*`,
+    /// WebDAV's dead properties), the file's metadata: an admin, its owner,
+    /// or someone it grants Write (PA-27).
+    pub fn may_change_xattrs(&self, inode: &Inode, uid: u32) -> bool {
+        inode.owner_uid == uid || self.grants(inode, uid, Permission::Write)
+    }
+
     /// Who may change an inode's ACL: an admin, its owner, or someone its ACL
     /// gives Admin. The Web's ACL change and the mount's `setxattr` /
     /// `removexattr("system.acl")` ask this (PA-27).

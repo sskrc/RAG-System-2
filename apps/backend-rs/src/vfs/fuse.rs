@@ -152,8 +152,6 @@ impl Filesystem for FuseDispatcher {
         reply: ReplyAttr,
     ) {
         let caller = Caller::from(req);
-        self.vfs
-            .log_action(caller.uid(), caller.gid(), "setattr", &format!("ino:{}", ino), 0);
         self.queue_write(move |vfs| {
             vfs.setattr(
                 &caller, ino, mode, uid, gid, size, atime, mtime, ctime, fh, crtime, chgtime,
@@ -235,14 +233,11 @@ impl Filesystem for FuseDispatcher {
     #[instrument(level = "debug", skip(self, req, reply))]
     fn open(&mut self, req: &Request, ino: u64, flags: i32, reply: ReplyOpen) {
         let caller = Caller::from(req);
-        // Opening for write is a state change (O_TRUNC, later writes); a
-        // read-only open is read-side and only audited at level `all`.
+        // A read-only open is read-side and only audited at level `all`;
+        // what a handle writes is audited when it closes (FileOps).
         if (flags & libc::O_ACCMODE) == libc::O_RDONLY {
             self.vfs
                 .log_read_action(caller.uid(), caller.gid(), "open", &format!("ino:{}", ino), 0);
-        } else {
-            self.vfs
-                .log_action(caller.uid(), caller.gid(), "open", &format!("ino:{}", ino), 0);
         }
         let writing = (flags & libc::O_ACCMODE) != libc::O_RDONLY;
         self.queue_on_handle(writing, move |vfs| vfs.open(&caller, ino, flags, reply));
@@ -446,13 +441,6 @@ impl Filesystem for FuseDispatcher {
         reply: ReplyEmpty,
     ) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "setxattr",
-            &format!("ino:{} name:{:?}", ino, name),
-            0,
-        );
         let name = name.to_owned();
         let value = value.to_vec();
         self.queue_write(move |vfs| {
@@ -467,13 +455,6 @@ impl Filesystem for FuseDispatcher {
 
     fn removexattr(&mut self, req: &Request, ino: u64, name: &OsStr, reply: ReplyEmpty) {
         let caller = Caller::from(req);
-        self.vfs.log_action(
-            caller.uid(),
-            caller.gid(),
-            "removexattr",
-            &format!("ino:{} name:{:?}", ino, name),
-            0,
-        );
         let name = name.to_owned();
         self.queue_write(move |vfs| vfs.removexattr(&caller, ino, &name, reply));
     }

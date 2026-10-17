@@ -303,8 +303,8 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S10 | `InodeLifecycle` (開いているハンドルの下では消さない、を全入口に) | 12 |✅ |
 | S11 | ACL の評価器を 1 つにし、SQL・Qdrant・compute_visibility を派生にする。一致の表駆動テスト | 15 |✅ |
 | S12a | FUSE の名前の操作 (mknod・create・mkdir・symlink・link・unlink・rmdir・rename) を FileOps に (`fsops::names`)。新しい子は `NewChild::derive`、監査は FileOps の行 (全体のパスと ino、マウントの監査の段階に従う)、ホストのフォルダの名前の EROFS を外す | 10・14 |✅ |
-| S12b | FUSE の書き込みの後始末 (書いた人・大きさ・版、閉じたときの FileModified) を FileOps に (`open_write` の口) | 10 | |
-| S12c | FUSE の属性 (chmod・chown・utimens・truncate) と拡張属性・ACL を FileOps に。番人の NOT_YET を空にする | 10 | |
+| S12b | FUSE の書き込みの後始末 (書いた人・大きさ・版、書いたハンドルを閉じたときの FileModified と監査) を FileOps に (`fsops::attributes` の `wrote`・`content_size`・`finished_writing`) | 10 |✅ |
+| S12c | FUSE の属性 (chmod・chown・utimens・truncate) と拡張属性・ACL を FileOps に (`set_attributes`・`change_access`・`set_xattrs`)。Web の ACL の変更と WebDAV の PROPPATCH も同じ口で監査を残す。番人の NOT_YET を消し、属性の書き込みと AclUpdated も番人に入れる | 10 |✅ |
 | S13a | スキーマ (`mounts`・`inodes.mount_id`・`external_entries`) と `storage::mounts` (設定の fs をマウントにし、木の中に根のフォルダを作る・設定から消えたら attached=0)。根 `/` は常にネイティブ | 1 |✅ |
 | S13b | `ContentSource` (Native・LocalDir)。LocalDir は消す前の安全のための開き方 (`open_beneath`・`open_regular_beneath`・書き込みの断り) と、記述子を持つ `LocalRead` を戻す。移す試験も | 1・3 |✅ |
 | S13c | FileOps と FUSE の中身の操作をマウントで振り分ける (読み・作成・置き換え・rewrite・mkdir・削除・名前の変更・コピー)。マウントをまたぐ rename は EXDEV、マウントの根の改名と削除は EBUSY | 1・3 |✅ |
@@ -326,7 +326,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。S13f ✅ (2026-10-17、prs `architecture-review-mount-removal-2026-10-17.md`)。
-5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。
+5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。
 
 ### 段 H: HTTP API と認証
 
