@@ -4165,14 +4165,12 @@ write_caddyfile() {
   fi
   log "Writing Caddy reverse proxy"
   local app_hostport app_scheme auth_hostport auth_scheme frontend_handle
-  # 内部トークンは「どの uid にもなりすませる万能鍵」で、X-User-ID / X-User-Is-Admin
-  # はバックエンドが認証済み uid を載せるヘッダ。どれもクライアントが送ってよい
-  # ものではないので、公開サイトを通る要求からは必ず剥がす。
-  # バックエンド側の送信元ガードとの二重防御。
+  # 内部トークンは管理者 (uid 0) として振る舞う万能鍵で、クライアントが送って
+  # よいものではないので、公開サイトを通る要求からは必ず剥がす。バックエンド側の
+  # 送信元ガードとの二重防御。身元はバックエンドが要求の内側に持ち、ヘッダには
+  # 載せない (architecture-review-identity-2026-10-17.md)。
   local strip_client_auth_headers
-  strip_client_auth_headers='            header_up -X-Internal-Token
-            header_up -X-User-ID
-            header_up -X-User-Is-Admin'
+  strip_client_auth_headers='            header_up -X-Internal-Token'
   # Caddy の中継の印。バックエンドはこれを持つ要求の X-Forwarded-For だけを
   # 送信元として信じ、ほかは TCP の相手を使う (SC-31)。header_up はクライアントが
   # 同じ名前で送った値を置き換える。

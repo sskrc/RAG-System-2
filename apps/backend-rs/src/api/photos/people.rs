@@ -6,13 +6,12 @@ use crate::api::error::AppError;
 use super::*;
 
 pub async fn list_people(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     match state.photo_store.list_people() {
         Ok(people) => (StatusCode::OK, Json(visible_people(&state, people, uid))).into_response(),
         Err(e) => AppError::internal(e.to_string()).into_response(),
@@ -20,13 +19,12 @@ pub async fn list_people(
 }
 
 pub async fn list_person_groups(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let people = match state.photo_store.list_people() {
         Ok(people) => people,
         Err(e) => return AppError::internal(e.to_string()).into_response(),
@@ -62,14 +60,13 @@ pub async fn list_person_groups(
 }
 
 pub async fn create_person_group(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<CreatePersonGroupRequest>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if !group_members_visible(&state, &payload.members, uid) {
         return AppError::not_found("Person not found").into_response();
     }
@@ -112,7 +109,7 @@ pub async fn create_person_group(
 }
 
 pub async fn move_people_to_person_group(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(group_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<MovePeopleToPersonGroupRequest>,
@@ -120,7 +117,6 @@ pub async fn move_people_to_person_group(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if let Err(response) = require_person_group_writable(&state, group_id, uid) {
         return response;
     }
@@ -154,14 +150,13 @@ pub async fn move_people_to_person_group(
 }
 
 pub async fn unassign_people_from_person_groups(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<MovePeopleToPersonGroupRequest>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if !group_members_visible(&state, &payload.person_ids, uid) {
         return AppError::not_found("Person not found").into_response();
     }
@@ -190,7 +185,7 @@ pub async fn unassign_people_from_person_groups(
 }
 
 pub async fn patch_person_group(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(group_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<PatchPersonGroupRequest>,
@@ -198,7 +193,6 @@ pub async fn patch_person_group(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     // The group, not only the new members: a rename asked nothing (PA-60),
     // and seeing its members was not enough (SC-61).
     if let Err(response) = require_person_group_writable(&state, group_id, uid) {
@@ -258,7 +252,7 @@ pub async fn patch_person_group(
 }
 
 pub async fn delete_person_group(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(group_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
@@ -267,7 +261,6 @@ pub async fn delete_person_group(
     }
     // Same rule as patch_person_group: the caller must be able to see the
     // people in the group, otherwise the group does not exist for them.
-    let uid = extract_uid(&headers);
     let group = match require_person_group_writable(&state, group_id, uid) {
         Ok(group) => group,
         Err(response) => return response,
@@ -330,14 +323,13 @@ fn person_store_error(error: Box<dyn std::error::Error + Send + Sync>) -> axum::
 }
 
 pub async fn create_person(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<CreatePersonRequest>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     // Taking a cluster changes it and the person who had it (SR-22).
     if let Err(response) = require_clusters_writable(&state, &payload.cluster_ids, uid) {
         return response;
@@ -380,7 +372,7 @@ pub async fn create_person(
 }
 
 pub async fn patch_person(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(person_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<PatchPersonRequest>,
@@ -388,7 +380,6 @@ pub async fn patch_person(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     // The person itself first: this answered with, and changed, anyone's
     // person by id (PA-22), and then anyone's who shared one photo with it
     // (SR-22).
@@ -454,7 +445,7 @@ pub async fn patch_person(
 }
 
 pub async fn merge_person(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(source_person_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<MergePersonRequest>,
@@ -462,7 +453,6 @@ pub async fn merge_person(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     // Both are changed: the source goes, the target takes its clusters and
     // name (SR-22).
     let mut people = Vec::new();

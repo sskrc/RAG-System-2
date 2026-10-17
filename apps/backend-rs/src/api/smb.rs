@@ -170,20 +170,15 @@ fn user_provisioned(username: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn session_uid(headers: &HeaderMap) -> Option<u32> {
-    headers.get("X-User-ID").and_then(|v| v.to_str().ok())?.parse().ok()
-}
-
-fn username_from_headers(headers: &HeaderMap) -> Option<String> {
-    let uid = session_uid(headers)?;
+fn username_of(uid: u32) -> Option<String> {
     users::get_user_by_uid(uid).map(|u| u.name().to_string_lossy().into_owned())
 }
 
-pub async fn get_status(headers: HeaderMap) -> impl IntoResponse {
+pub async fn get_status(super::util::AuthUid(uid): super::util::AuthUid) -> impl IntoResponse {
     if !smb_enabled() {
         return Json(serde_json::json!({ "enabled": false })).into_response();
     }
-    let Some(username) = username_from_headers(&headers) else {
+    let Some(username) = username_of(uid) else {
         return AppError::coded(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::UserLookupFailed, "")
             .into_response();
     };
@@ -213,11 +208,15 @@ enum SmbEnableFailure {
     Sync(String),
 }
 
-pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> impl IntoResponse {
+pub async fn enable(
+    super::util::AuthUid(uid): super::util::AuthUid,
+    headers: HeaderMap,
+    Json(req): Json<EnableSmbRequest>,
+) -> impl IntoResponse {
     if !smb_enabled() {
         return AppError::coded(StatusCode::BAD_REQUEST, ErrorCode::SmbDisabled, "").into_response();
     }
-    let Some(username) = username_from_headers(&headers) else {
+    let Some(username) = username_of(uid) else {
         return AppError::coded(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::UserLookupFailed, "")
             .into_response();
     };
@@ -227,12 +226,11 @@ pub async fn enable(headers: HeaderMap, Json(req): Json<EnableSmbRequest>) -> im
     let client = super::util::client_ip(&headers);
     let result = {
         let username = username.clone();
-        let session_uid = session_uid(&headers);
         tokio::task::spawn_blocking(move || {
             match super::webdav_login(&username, &req.password, &client) {
                 // The password has to be that of the signed-in user's own
                 // account, not of another that the name reached (SE-13).
-                Ok(uid) if Some(uid) == session_uid => {}
+                Ok(login) if login == uid => {}
                 Ok(_) => return Err(SmbEnableFailure::InvalidCredentials),
                 Err(super::WebdavLoginFailure::Throttled { retry_after_secs }) => {
                     return Err(SmbEnableFailure::Throttled(retry_after_secs));

@@ -1,5 +1,4 @@
 use crate::api::error::AppError;
-use super::util::extract_uid;
 use crate::common::inode::{FileKind, Inode};
 use axum::{
     extract::{Multipart, Path as AxumPath, Query, State},
@@ -14,11 +13,11 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 pub async fn upload_file(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     mut multipart: Multipart,
 ) -> impl IntoResponse {
-    let ctx = OpCtx::user(extract_uid(&headers), Source::Web);
+    let ctx = OpCtx::user(uid, Source::Web);
 
     let mut parent_id: Option<u64> = None;
     let mut overwrite = false;
@@ -97,11 +96,10 @@ pub struct CreateUploadDirsRequest {
 /// present, so re-uploading a folder merges instead of conflicting, exactly
 /// like the implicit chain built for files.
 pub async fn create_upload_dirs(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<CreateUploadDirsRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let mut created: Vec<Inode> = Vec::new();
     let mut reported: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -140,11 +138,10 @@ pub struct UploadInitResponse {
 }
 
 pub async fn upload_init(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<UploadInitRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let parent = match state.metadata.get_inode(payload.parent_id) {
         Ok(Some(parent)) => parent,
         Ok(None) => return AppError::not_found("Parent directory not found").into_response(),
@@ -332,13 +329,12 @@ fn chunk_body_limit() -> u64 {
 /// looked at, for any upload id, from any number of requests at once
 /// (security-review-2026-10-10.md SD-9).
 pub async fn upload_chunk(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
     State(_state): State<Arc<super::ApiState>>,
     AxumPath(upload_id): AxumPath<String>,
     Query(query): Query<ChunkQuery>,
     request: axum::extract::Request,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let temp_dir = upload_temp_dir(&upload_id);
     if let Err(response) = ensure_upload_session_owner(&temp_dir, uid).await {
         return response;
@@ -397,12 +393,11 @@ pub struct UploadFinishRequest {
 }
 
 pub async fn upload_finish(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     AxumPath(upload_id): AxumPath<String>,
     Json(payload): Json<UploadFinishRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let ctx = OpCtx::user(uid, Source::Web);
     let temp_dir = upload_temp_dir(&upload_id);
     if let Err(response) = ensure_upload_session_owner(&temp_dir, uid).await {
@@ -694,13 +689,11 @@ mod overwrite_tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        let mut alice = axum::http::HeaderMap::new();
-        alice.insert("x-user-id", "10000".parse().unwrap());
         let call = |paths: Vec<&str>| {
-            let (state, alice) = (state.clone(), alice.clone());
+            let state = state.clone();
             let paths = paths.into_iter().map(str::to_string).collect();
             async move {
-                let response = create_upload_dirs(alice, State(state), Json(CreateUploadDirsRequest { parent_id: 2, paths }))
+                let response = create_upload_dirs(crate::api::util::AuthUid(10000), State(state), Json(CreateUploadDirsRequest { parent_id: 2, paths }))
                     .await
                     .into_response();
                 let status = response.status();
@@ -765,10 +758,8 @@ mod chunk_upload_tests {
     use crate::api::test_support::test_state_with_pool;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     /// A body that records whether anything read it.
@@ -805,12 +796,12 @@ mod chunk_upload_tests {
             let (state, id) = (state.clone(), id.to_string());
             async move {
                 let read = Arc::new(AtomicBool::new(false));
-                let mut headers = as_user(uid);
+                let mut headers = axum::http::HeaderMap::new();
                 if let Some(declared) = declared {
                     headers.insert("content-length", declared.to_string().parse().unwrap());
                 }
                 let request = axum::http::Request::post("/").body(watched(&read, bytes)).unwrap();
-                let status = upload_chunk(headers, State(state), AxumPath(id), Query(ChunkQuery { index }), request)
+                let status = upload_chunk(as_user(uid), headers, State(state), AxumPath(id), Query(ChunkQuery { index }), request)
                     .await
                     .into_response()
                     .status();

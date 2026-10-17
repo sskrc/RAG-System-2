@@ -31,14 +31,13 @@ pub(crate) async fn lock_album_sharing(album_id: i64) -> tokio::sync::OwnedMutex
 }
 
 pub async fn list_albums(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<PhotoAlbumListQuery>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let page_size = query.limit.unwrap_or(100).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
     let mut albums = match state.photo_store.list_albums(uid, page_size + 1, offset) {
@@ -66,7 +65,7 @@ pub async fn list_albums(
 }
 
 pub async fn create_album(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<CreatePhotoAlbumRequest>,
 ) -> impl IntoResponse {
@@ -81,7 +80,6 @@ pub async fn create_album(
         Ok(description) => description,
         Err(message) => return AppError::bad_request(message).into_response(),
     };
-    let uid = extract_uid(&headers);
     match state.photo_store.create_album(uid, title, description) {
         Ok(album) => (
             StatusCode::CREATED,
@@ -93,7 +91,7 @@ pub async fn create_album(
 }
 
 pub async fn get_album(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(album_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<PhotoAlbumListQuery>,
@@ -101,7 +99,6 @@ pub async fn get_album(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let album = match state.photo_store.get_album(album_id, uid) {
         Ok(Some(album)) => album,
         Ok(None) => return AppError::not_found("Photo album not found").into_response(),
@@ -163,7 +160,7 @@ pub async fn get_album(
 }
 
 pub async fn patch_album(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(album_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<PatchPhotoAlbumRequest>,
@@ -171,7 +168,6 @@ pub async fn patch_album(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let current = match state.photo_store.get_album(album_id, uid) {
         Ok(Some(album)) => album,
         Ok(None) => return AppError::not_found("Photo album not found").into_response(),
@@ -206,14 +202,13 @@ pub async fn patch_album(
 }
 
 pub async fn delete_album(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(album_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     match state.photo_store.delete_album(album_id, uid) {
         Ok(true) => {
             crate::api::shares::delete_photo_album_shares(&state, album_id);
@@ -225,7 +220,7 @@ pub async fn delete_album(
 }
 
 pub async fn add_album_items(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(album_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<PhotoAlbumItemsRequest>,
@@ -233,7 +228,6 @@ pub async fn add_album_items(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if !album_exists_for_user(&state, album_id, uid) {
         return AppError::not_found("Photo album not found").into_response();
     }
@@ -276,7 +270,7 @@ pub async fn add_album_items(
 }
 
 pub async fn remove_album_items(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(album_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<PhotoAlbumItemsRequest>,
@@ -284,7 +278,6 @@ pub async fn remove_album_items(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if !album_exists_for_user(&state, album_id, uid) {
         return AppError::not_found("Photo album not found").into_response();
     }
@@ -303,7 +296,7 @@ pub async fn remove_album_items(
 }
 
 pub async fn set_album_cover(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(album_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<SetPhotoAlbumCoverRequest>,
@@ -311,7 +304,6 @@ pub async fn set_album_cover(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if let Some(asset_id) = payload.asset_id {
         let asset = match state.photo_store.get_asset(asset_id) {
             Ok(Some(asset)) => asset,

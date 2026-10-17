@@ -8,7 +8,7 @@ use axum::{
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
-use super::util::{check_visible, extract_uid, VisibleInode};
+use super::util::{check_visible, VisibleInode};
 use crate::stores::media_metadata::{
     ensure_media_metadata, ImageCaptionRecord,
 };
@@ -181,12 +181,11 @@ fn merge_rich_metadata(raw: Option<Value>, extra: Option<Value>) -> Option<Value
 }
 
 pub async fn post_transcription(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let Some(normalized_payload) = extract_transcription_payload(Some(&payload)) else {
         return AppError::bad_request("Transcription payload must be a JSON object")
             .into_response();
@@ -271,12 +270,11 @@ pub async fn get_fresh_frame_captions(
 /// POST .../metadata/frame-captions — store the captions the vision model
 /// produced, stamped with the content they describe.
 pub async fn post_frame_captions(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     if !payload.is_array() {
         return AppError::bad_request("Frame captions payload must be a JSON array of units")
             .into_response();
@@ -356,12 +354,11 @@ pub async fn get_subtitles(
 /// POST .../metadata/image-caption — store the caption the vision model
 /// produced for a still image, stamped with the content it describes.
 pub async fn post_image_caption(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<ImageCaptionRecord>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     // An empty caption is indistinguishable from "the model never ran", so
     // storing one would pin the file to no text forever — the reuse path
     // would keep finding a fresh row and keep skipping the vision model.
@@ -531,11 +528,10 @@ pub async fn get_transcription(
 }
 
 pub async fn get_media_metadata(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) if check_visible(&state, &inode, uid) => inode,
         Ok(_) => return AppError::not_found("File not found").into_response(),

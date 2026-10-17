@@ -128,9 +128,9 @@ impl BackendClient {
     pub(super) fn new(base_url: String, internal_token: Option<String>) -> Result<Self, String> {
         // Redirects are not followed (security-review-fixes-2026-10-12.md SE-43,
         // after SR-67 in common::http::ai_client_builder). reqwest follows
-        // them to any host and port, keeps `X-Internal-Token` and
-        // `X-User-ID` (only Authorization and Cookie are dropped across
-        // hosts) and, for 307/308, sends the body again. The AI service this
+        // them to any host and port, keeps `X-Internal-Token` (only
+        // Authorization and Cookie are dropped across hosts) and, for
+        // 307/308, sends the body again. The AI service this
         // client points at (yomitoku, on another node if so set) could so
         // turn the worker's requests, with the AI token, at the services on
         // the main node's loopback. Neither our backend nor an AI service
@@ -173,7 +173,6 @@ impl BackendClient {
                 .map_err(|reason| format!("not sending to {}: {reason}", self.base_url))?;
         }
         let mut request = self.client.request(method, self.url(path));
-        request = request.header("X-User-ID", "0");
         if let Some(token) = &self.internal_token {
             request = request.header("X-Internal-Token", token);
         }
@@ -885,7 +884,7 @@ mod tests {
     }
 
     /// SE-43: a 3xx from the service this client points at is handed back as
-    /// an error, not followed with the token and `X-User-ID: 0` (and, for 307
+    /// an error, not followed with the token (and, for 307
     /// and 308, the body) to wherever its Location points. The target here
     /// stands for a service on the main node's loopback.
     #[tokio::test]

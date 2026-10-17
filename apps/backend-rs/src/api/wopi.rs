@@ -229,12 +229,11 @@ fn validate_wopi_token(
 }
 
 pub async fn issue_wopi_token(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
     session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
 ) -> impl IntoResponse {
-    let uid = crate::api::util::extract_uid(&headers);
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
         Ok(None) => return AppError::not_found("File not found").into_response(),
@@ -619,10 +618,8 @@ mod tests {
         let (_, binding) = crate::api::auth::resolve_session_binding(&state, &value).unwrap();
 
         // Through the route, the token carries the session.
-        let mut headers = HeaderMap::new();
-        headers.insert("x-user-id", "1000".parse().unwrap());
         let issued = issue_wopi_token(
-            headers,
+            crate::api::util::AuthUid(1000),
             Path("uuid-2".to_string()),
             State(state.clone()),
             Some(axum::Extension(binding.clone())),

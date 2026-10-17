@@ -6,14 +6,13 @@ use crate::api::error::AppError;
 use super::*;
 
 pub async fn list_face_clusters(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<PageQuery>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let page_size = query
         .limit
         .unwrap_or(200)
@@ -60,7 +59,7 @@ pub async fn list_face_clusters(
 }
 
 pub async fn assign_cluster_to_person(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(cluster_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<AssignClusterRequest>,
@@ -68,7 +67,6 @@ pub async fn assign_cluster_to_person(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     // Seen was not enough: the cluster and the person it goes to are both
     // changed (SR-22).
     if let Err(response) = require_clusters_writable(&state, &[cluster_id], uid) {
@@ -102,7 +100,7 @@ pub async fn assign_cluster_to_person(
 }
 
 pub async fn move_face(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(face_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<FaceMoveRequest>,
@@ -110,7 +108,6 @@ pub async fn move_face(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if let Err(response) = require_face_writable(&state, face_id, uid) {
         return response;
     }
@@ -133,14 +130,13 @@ pub async fn move_face(
 }
 
 pub async fn mark_not_a_face(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(face_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> axum::response::Response {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     if let Err(response) = require_face_writable(&state, face_id, uid) {
         return response;
     }
@@ -158,7 +154,7 @@ pub async fn mark_not_a_face(
 }
 
 pub async fn list_similarity_groups(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<SimilarityQuery>,
 ) -> impl IntoResponse {
@@ -169,7 +165,6 @@ pub async fn list_similarity_groups(
         return (StatusCode::OK, Json(SimilarityGroupPage::<PhotoSimilarityGroupResponse>::disabled()))
             .into_response();
     }
-    let uid = extract_uid(&headers);
     let page_size = query
         .limit
         .unwrap_or(50)

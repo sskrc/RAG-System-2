@@ -15,7 +15,7 @@ use axum::{
 use serde_json::json;
 use std::sync::Arc;
 
-use super::util::{check_visible, extract_uid};
+use super::util::check_visible;
 
 fn media_conversion_enabled(state: &ApiState) -> bool {
     state
@@ -42,14 +42,13 @@ pub struct ConvertRequest {
 
 pub async fn convert_media(
     State(state): State<Arc<ApiState>>,
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Json(payload): Json<ConvertRequest>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
-    let uid = extract_uid(&headers);
     let save_to_storage = payload.save_to_storage.unwrap_or(true);
 
     // Resolve source to physical path and get parent info
@@ -175,10 +174,9 @@ pub async fn convert_media(
 /// foreign jobs both yield 404 so job ids of other users cannot be probed.
 fn load_owned_job(
     state: &ApiState,
-    headers: &axum::http::HeaderMap,
+    uid: u32,
     job_id: &str,
 ) -> Result<crate::workers::ffmpeg_worker::ConversionJob, axum::response::Response> {
-    let uid = extract_uid(headers);
     match state.conversion_manager.get_job(job_id) {
         Some(job) if job.owner_uid == uid || state.is_admin_uid(uid) => Ok(job),
         _ => Err(AppError::not_found("Job not found").into_response()),
@@ -187,14 +185,14 @@ fn load_owned_job(
 
 pub async fn get_job_status(
     State(state): State<Arc<ApiState>>,
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
-    match load_owned_job(&state, &headers, &job_id) {
+    match load_owned_job(&state, uid, &job_id) {
         Ok(job) => Json(json!(job)).into_response(),
         Err(response) => response,
     }
@@ -202,14 +200,14 @@ pub async fn get_job_status(
 
 pub async fn cancel_job(
     State(state): State<Arc<ApiState>>,
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
-    if let Err(response) = load_owned_job(&state, &headers, &job_id) {
+    if let Err(response) = load_owned_job(&state, uid, &job_id) {
         return response;
     }
     state.conversion_manager.cancel_job(&job_id);
@@ -247,14 +245,14 @@ pub async fn get_capabilities(State(state): State<Arc<ApiState>>) -> impl IntoRe
 
 pub async fn download_job_result(
     State(state): State<Arc<ApiState>>,
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
 ) -> impl IntoResponse {
     if !media_conversion_enabled(&state) {
         return AppError::forbidden("Media conversion is disabled").into_response();
     }
 
-    let job = match load_owned_job(&state, &headers, &job_id) {
+    let job = match load_owned_job(&state, uid, &job_id) {
         Ok(job) => job,
         Err(response) => return response,
     };
@@ -312,8 +310,6 @@ mod tests {
             .files.sources().native()
             .import_file(ROOT_INODE, "clip.mp4", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
             .unwrap();
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "1000".parse().unwrap());
         let request = || ConvertRequest {
             source: format!("uuid:{}", clip.file_uuid),
             target_format: "webm".to_string(),
@@ -322,7 +318,7 @@ mod tests {
         };
         {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
-            let response = convert_media(State(state.clone()), headers.clone(), Json(request()))
+            let response = convert_media(State(state.clone()), crate::api::util::AuthUid(1000), Json(request()))
                 .await
                 .into_response();
             assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);

@@ -166,10 +166,9 @@ pub struct PublicShellConfigResponse {
 /// only: the regular UI reads the redacted `/public/config/shell` instead, and
 /// workers call this with the internal token (which maps to uid 0).
 pub async fn get_config(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     if !state.is_admin_uid(uid) {
         return AppError::forbidden("Admin privileges required")
             .into_response();
@@ -322,7 +321,6 @@ pub struct PatchConfig {
     pub oidc_client_secret: Option<String>,
     pub oidc_redirect_url: Option<String>,
 }
-use crate::api::util::extract_uid;
 
 /// Whether a PATCH actually changes one of the preview settings. A field the
 /// body leaves out means "unchanged", the same rule every other field follows
@@ -359,11 +357,10 @@ fn root_mount_count(backends: &[BackendConfig]) -> usize {
 }
 
 pub async fn update_config(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Json(payload): Json<PatchConfig>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     if !state.is_admin_uid(uid) {
         return AppError::forbidden("Admin privileges required")
             .into_response();
@@ -645,11 +642,11 @@ pub async fn list_mounts(State(state): State<Arc<ApiState>>) -> Result<Json<Vec<
 /// keeps for it (architecture-review-2026-10-16.md 段 S13f). The host
 /// folder's and the Drive's own files stay.
 pub async fn delete_mount(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     axum::extract::Path(id): axum::extract::Path<u64>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let files = state.files.clone();
     let removed = tokio::task::spawn_blocking(move || files.delete_mount(&ctx, id)).await.map_err(|error| AppError::internal(error.to_string()))??;
     Ok(Json(serde_json::json!({ "removed": removed })))

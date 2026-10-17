@@ -1,6 +1,5 @@
 use crate::api::error::AppError;
 use super::media_meta::load_transcription_payload;
-use super::util::extract_uid;
 use crate::api::upload::resolve_user_default_gid;
 use crate::api::ApiState;
 use crate::common::config::Config;
@@ -166,7 +165,7 @@ pub async fn proxy_image_upscale_capabilities(
 }
 
 pub async fn proxy_image_upscale_start(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Json(payload): Json<ImageUpscaleStartRequest>,
 ) -> impl IntoResponse {
@@ -174,7 +173,6 @@ pub async fn proxy_image_upscale_start(
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
-    let uid = extract_uid(&headers);
     let save_to_storage = payload.save_to_storage.unwrap_or(true);
     let model_id = if payload.model_id.trim().is_empty() {
         default_image_upscale_model_id().to_string()
@@ -279,7 +277,7 @@ fn image_upscale_job_accessible(state: &ApiState, job: &ImageUpscaleJob, uid: u3
 }
 
 pub async fn proxy_image_upscale_job(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
@@ -287,7 +285,6 @@ pub async fn proxy_image_upscale_job(
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
-    let uid = extract_uid(&headers);
     match state.image_upscale_manager.get_job(&job_id) {
         Some(job) if image_upscale_job_accessible(&state, &job, uid) => Json(job).into_response(),
         _ => AppError::not_found("Job not found").into_response(),
@@ -295,7 +292,7 @@ pub async fn proxy_image_upscale_job(
 }
 
 pub async fn proxy_image_upscale_job_events(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
@@ -303,7 +300,6 @@ pub async fn proxy_image_upscale_job_events(
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
-    let uid = extract_uid(&headers);
     let accessible = state
         .image_upscale_manager
         .get_job(&job_id)
@@ -333,7 +329,7 @@ pub async fn proxy_image_upscale_job_events(
 }
 
 pub async fn proxy_image_upscale_cancel(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
@@ -341,7 +337,6 @@ pub async fn proxy_image_upscale_cancel(
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
-    let uid = extract_uid(&headers);
     let accessible = state
         .image_upscale_manager
         .get_job(&job_id)
@@ -356,7 +351,7 @@ pub async fn proxy_image_upscale_cancel(
 }
 
 pub async fn proxy_image_upscale_download(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(job_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
@@ -364,7 +359,6 @@ pub async fn proxy_image_upscale_download(
         return AppError::forbidden("Image upscaling is disabled").into_response();
     }
 
-    let uid = extract_uid(&headers);
     let Some(job) = state.image_upscale_manager.get_job(&job_id) else {
         return AppError::not_found("Job not found").into_response();
     };
@@ -1243,11 +1237,10 @@ async fn build_transcript_report(
 /// Index reports contain the RAG chunk text, OCR output and transcripts of the
 /// file, so they must be gated by the same visibility rule as the file itself.
 pub(crate) fn ensure_file_visible(
-    headers: &HeaderMap,
+    uid: u32,
     state: &ApiState,
     file_uuid: &str,
 ) -> Result<(), axum::response::Response> {
-    let uid = extract_uid(headers);
     match state.metadata.get_inode_by_uuid(file_uuid) {
         Ok(Some(inode)) if super::util::check_visible(state, &inode, uid) => Ok(()),
         Ok(Some(_)) | Ok(None) => Err(AppError::not_found("File not found").into_response()),
@@ -1256,12 +1249,12 @@ pub(crate) fn ensure_file_visible(
 }
 
 pub async fn proxy_summary(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(file_uuid): Path<String>,
     Query(query): Query<SummaryQuery>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_file_visible(&headers, &state, &file_uuid) {
+    if let Err(response) = ensure_file_visible(uid, &state, &file_uuid) {
         return response;
     }
     summary_response(&state, &file_uuid, query, ReportAudience::Owner).await
@@ -1292,11 +1285,11 @@ pub(crate) async fn summary_response(
 }
 
 pub async fn proxy_transcript(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(file_uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_file_visible(&headers, &state, &file_uuid) {
+    if let Err(response) = ensure_file_visible(uid, &state, &file_uuid) {
         return response;
     }
     transcript_response(&state, &file_uuid, ReportAudience::Owner).await
@@ -1327,8 +1320,6 @@ mod image_upscale_start_tests {
             .files.sources().native()
             .import_file(ROOT_INODE, "a.png", &upload, 1000, 1000, 0o644, crate::common::inode::Acl::default(), None)
             .unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "1000".parse().unwrap());
         let request = ImageUpscaleStartRequest {
             source: format!("uuid:{}", picture.file_uuid),
             model_id: String::new(),
@@ -1336,7 +1327,7 @@ mod image_upscale_start_tests {
         };
         {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
-            let response = proxy_image_upscale_start(headers, State(state.clone()), Json(request))
+            let response = proxy_image_upscale_start(crate::api::util::AuthUid(1000), State(state.clone()), Json(request))
                 .await
                 .into_response();
             assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);

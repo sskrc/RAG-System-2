@@ -19,7 +19,7 @@ use crate::workers::media_jobs::{self, MediaJobClass};
 pub(crate) const DERIVATIVE_REGENERATE_REASON: &str = "derivative_regenerate";
 
 pub async fn regenerate_asset_preview(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(asset_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
@@ -38,7 +38,6 @@ pub async fn regenerate_asset_preview(
             .into_response();
     }
 
-    let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
         Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
@@ -73,7 +72,7 @@ pub async fn regenerate_asset_preview(
 }
 
 pub async fn preview_asset(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
     Path(asset_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
@@ -92,7 +91,6 @@ pub async fn preview_asset(
             .into_response();
     }
 
-    let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
         Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
@@ -147,7 +145,7 @@ pub(crate) fn cached_photo_preview_path(
 }
 
 pub async fn high_quality_asset(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
     Path(asset_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
@@ -159,7 +157,6 @@ pub async fn high_quality_asset(
             .into_response();
     }
 
-    let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
         Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
@@ -188,14 +185,13 @@ pub async fn high_quality_asset(
 }
 
 pub async fn get_face_thumbnail(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(face_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let face = match state.photo_store.get_face(face_id) {
         Ok(Some(face)) => face,
         Ok(None) => return AppError::not_found("Face not found").into_response(),

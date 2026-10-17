@@ -1,6 +1,6 @@
 use crate::fsops::staging::{Cap, Staged};
 use crate::fsops::Origin;
-use super::util::{check_visible, extract_uid};
+use super::util::{check_visible, AuthUid};
 use crate::common::inode::{FileKind, Inode};
 use axum::{
     body::{Body, Bytes},
@@ -695,6 +695,7 @@ fn percent_encode(input: &str) -> String {
 pub(crate) const XML_BODY_LIMIT: usize = 1024 * 1024;
 
 pub async fn handle(
+    AuthUid(uid): AuthUid,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
@@ -711,7 +712,7 @@ pub async fn handle(
     // is: holding a PUT whole in memory capped files at 1 GiB and cost
     // more than twice their size (PA-46).
     if method.as_str() == "PUT" {
-        return handle_put(&headers, state, segments, body).await;
+        return handle_put(uid, &headers, state, segments, body).await;
     }
     let body = match axum::body::to_bytes(body, XML_BODY_LIMIT).await {
         Ok(body) => body,
@@ -722,14 +723,14 @@ pub async fn handle(
 
     match method.as_str() {
         "OPTIONS" => options_response(),
-        "PROPFIND" => handle_propfind(&headers, state, segments, body).await,
-        "GET" => handle_get(&headers, state, segments, false).await,
-        "HEAD" => handle_get(&headers, state, segments, true).await,
-        "MKCOL" => handle_mkcol(&headers, state, segments, body).await,
-        "PROPPATCH" => handle_proppatch(&headers, state, segments, body).await,
-        "DELETE" => handle_delete(&headers, state, segments).await,
-        "MOVE" => handle_copy_move(&headers, state, segments, true).await,
-        "COPY" => handle_copy_move(&headers, state, segments, false).await,
+        "PROPFIND" => handle_propfind(uid, &headers, state, segments, body).await,
+        "GET" => handle_get(uid, &headers, state, segments, false).await,
+        "HEAD" => handle_get(uid, &headers, state, segments, true).await,
+        "MKCOL" => handle_mkcol(uid, state, segments, body).await,
+        "PROPPATCH" => handle_proppatch(uid, &headers, state, segments, body).await,
+        "DELETE" => handle_delete(uid, &headers, state, segments).await,
+        "MOVE" => handle_copy_move(uid, &headers, state, segments, true).await,
+        "COPY" => handle_copy_move(uid, &headers, state, segments, false).await,
         _ => method_not_allowed_response(),
     }
 }
@@ -933,12 +934,12 @@ fn resolve_parent(
 }
 
 async fn handle_propfind(
+    uid: u32,
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
     body: Bytes,
 ) -> Response {
-    let uid = extract_uid(headers);
     let inode = match resolve_existing(&state, &segments, uid) {
         Ok(inode) => inode,
         Err(err) => return err.response(),
@@ -1012,12 +1013,12 @@ fn propfind_finite_depth_response() -> Response {
 }
 
 async fn handle_proppatch(
+    uid: u32,
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
     body: Bytes,
 ) -> Response {
-    let uid = extract_uid(headers);
     let inode = match resolve_existing(&state, &segments, uid) {
         Ok(inode) => inode,
         Err(err) => return err.response(),
@@ -1457,12 +1458,12 @@ fn apply_proppatch_instruction(
 }
 
 async fn handle_get(
+    uid: u32,
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
     head_only: bool,
 ) -> Response {
-    let uid = extract_uid(headers);
     let inode = match resolve_existing(&state, &segments, uid) {
         Ok(inode) => inode,
         Err(err) => return err.response(),
@@ -1554,6 +1555,7 @@ async fn handle_get(
 }
 
 async fn handle_put(
+    uid: u32,
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
@@ -1567,7 +1569,6 @@ async fn handle_put(
             .into_response();
     }
 
-    let uid = extract_uid(headers);
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::WebDav);
     let (parent, filename) = match resolve_parent(&state, &segments, uid) {
         Ok(result) => result,
@@ -1602,7 +1603,7 @@ fn refused(error: impl Into<super::error::AppError>) -> Response {
 }
 
 async fn handle_mkcol(
-    headers: &HeaderMap,
+    uid: u32,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
     body: Bytes,
@@ -1615,7 +1616,6 @@ async fn handle_mkcol(
             .into_response();
     }
 
-    let uid = extract_uid(headers);
     if resolve_existing(&state, &segments, uid).is_ok() {
         return (StatusCode::METHOD_NOT_ALLOWED, "Collection already exists").into_response();
     }
@@ -1641,11 +1641,11 @@ async fn handle_mkcol(
 }
 
 async fn handle_delete(
+    uid: u32,
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     segments: Vec<String>,
 ) -> Response {
-    let uid = extract_uid(headers);
     let Some(name) = segments.last().cloned() else {
         return (StatusCode::METHOD_NOT_ALLOWED, "Cannot delete WebDAV root").into_response();
     };
@@ -1685,13 +1685,13 @@ async fn handle_delete(
 }
 
 async fn handle_copy_move(
+    uid: u32,
     headers: &HeaderMap,
     state: Arc<super::ApiState>,
     source_segments: Vec<String>,
     is_move: bool,
 ) -> Response {
     use crate::common::fs_error::FsError;
-    let uid = extract_uid(headers);
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::WebDav);
     let Some(source_name) = source_segments.last().cloned() else {
         return (
@@ -1943,7 +1943,6 @@ mod tests {
 
     fn dav_request(destination: &str, overwrite: bool) -> HeaderMap {
         let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "0".parse().unwrap());
         headers.insert("destination", format!("http://localhost/dav{destination}").parse().unwrap());
         headers.insert("overwrite", if overwrite { "T" } else { "F" }.parse().unwrap());
         headers
@@ -2017,6 +2016,7 @@ mod tests {
             .unwrap();
 
         let response = handle_copy_move(
+            0,
             &dav_request("/Photos", true),
             state.clone(),
             vec!["Photos".to_string(), "Photos".to_string()],
@@ -2039,6 +2039,7 @@ mod tests {
             .unwrap();
         std::fs::remove_file(pool.join(&broken.file_uuid)).unwrap();
         let response = handle_copy_move(
+            0,
             &dav_request("/kept.txt", true),
             state.clone(),
             vec!["broken.txt".to_string()],
@@ -2051,6 +2052,7 @@ mod tests {
 
         // A copy that works replaces it, and leaves no staging entry.
         let response = handle_copy_move(
+            0,
             &dav_request("/copy.txt", true),
             state.clone(),
             vec!["kept.txt".to_string()],
@@ -2059,6 +2061,7 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::CREATED);
         let response = handle_copy_move(
+            0,
             &dav_request("/kept.txt", true),
             state.clone(),
             vec!["copy.txt".to_string()],
@@ -2071,9 +2074,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
-    fn dav_request_as(uid: u32, destination: Option<&str>) -> HeaderMap {
+    fn dav_request_as(destination: Option<&str>) -> HeaderMap {
         let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
         if let Some(destination) = destination {
             headers.insert("destination", format!("http://localhost/dav{destination}").parse().unwrap());
             headers.insert("overwrite", "F".parse().unwrap());
@@ -2124,7 +2126,8 @@ mod tests {
             let state = state.clone();
             async move {
                 handle_copy_move(
-                    &dav_request_as(uid, Some(to)),
+                    uid,
+                    &dav_request_as(Some(to)),
                     state,
                     vec!["shared".to_string(), "a.txt".to_string()],
                     true,
@@ -2167,7 +2170,8 @@ mod tests {
         state.metadata.link_child(mine.id, "link.txt", file.id).unwrap();
 
         let response = handle_copy_move(
-            &dav_request_as(1002, Some("/b/moved.txt")),
+            1002,
+            &dav_request_as(Some("/b/moved.txt")),
             state.clone(),
             vec!["b".to_string(), "link.txt".to_string()],
             true,
@@ -2178,7 +2182,8 @@ mod tests {
         assert_eq!(names(&state, theirs.id), vec!["x.txt"], "the first name stays");
 
         let response = handle_delete(
-            &dav_request_as(1002, None),
+            1002,
+            &dav_request_as(None),
             state.clone(),
             vec!["b".to_string(), "moved.txt".to_string()],
         )
@@ -2197,8 +2202,7 @@ mod tests {
     async fn a_put_streams_its_body_and_an_overwrite_keeps_the_file() {
         use crate::common::metadata::ROOT_INODE;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "0".parse().unwrap());
+        let headers = HeaderMap::new();
         let put = |chunks: Vec<&'static [u8]>| {
             let state = state.clone();
             let headers = headers.clone();
@@ -2207,6 +2211,7 @@ mod tests {
                     chunks.into_iter().map(|chunk| Ok::<_, std::io::Error>(Bytes::from_static(chunk))),
                 );
                 handle(
+                    AuthUid(0),
                     Method::PUT,
                     "/dav/note.txt".parse().unwrap(),
                     headers,
@@ -2233,6 +2238,7 @@ mod tests {
         assert_eq!((after.2, after.3.as_slice()), (6, b"second".as_slice()));
 
         let response = handle(
+            AuthUid(0),
             Method::from_bytes(b"PROPFIND").unwrap(),
             "/dav/".parse().unwrap(),
             headers.clone(),
@@ -2251,13 +2257,13 @@ mod tests {
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         let propfind = |depth: Option<&str>| {
             let mut headers = HeaderMap::new();
-            headers.insert("X-User-ID", "0".parse().unwrap());
             if let Some(depth) = depth {
                 headers.insert("depth", depth.parse().unwrap());
             }
             let state = state.clone();
             async move {
                 handle(
+                    AuthUid(0),
                     Method::from_bytes(b"PROPFIND").unwrap(),
                     "/dav/".parse().unwrap(),
                     headers,
@@ -2293,11 +2299,11 @@ mod tests {
             .unwrap();
         let send = |method: &'static [u8], body: String| {
             let mut headers = HeaderMap::new();
-            headers.insert("X-User-ID", "0".parse().unwrap());
             headers.insert("depth", "0".parse().unwrap());
             let state = state.clone();
             async move {
                 handle(
+                    AuthUid(0),
                     Method::from_bytes(method).unwrap(),
                     "/dav/note.txt".parse().unwrap(),
                     headers,
@@ -2357,11 +2363,11 @@ mod tests {
         let _ = import("note.txt");
         let send = |method: &'static [u8], path: &'static str, depth: &'static str, body: String| {
             let mut headers = HeaderMap::new();
-            headers.insert("X-User-ID", "0".parse().unwrap());
             headers.insert("depth", depth.parse().unwrap());
             let state = state.clone();
             async move {
                 let response = handle(
+                    AuthUid(0),
                     Method::from_bytes(method).unwrap(),
                     path.parse().unwrap(),
                     headers,
@@ -2445,9 +2451,9 @@ mod tests {
     async fn a_name_xml_cannot_hold_is_not_created_over_webdav() {
         let (state, pool) = crate::api::test_support::test_state_with_pool();
         for path in ["/dav/b%EF%BF%BE.txt", "/dav/b%EF%BF%BF.txt"] {
-            let mut headers = HeaderMap::new();
-            headers.insert("X-User-ID", "0".parse().unwrap());
+            let headers = HeaderMap::new();
             let response = handle(
+                AuthUid(0),
                 Method::PUT,
                 path.parse().unwrap(),
                 headers,
@@ -2580,10 +2586,10 @@ mod tests {
         let propfind = |uid: u32| {
             let state = state.clone();
             async move {
-                let mut headers = dav_request_as(uid, None);
+                let mut headers = dav_request_as(None);
                 headers.insert("depth", "0".parse().unwrap());
                 let response =
-                    handle_propfind(&headers, state, vec!["projects".to_string()], Bytes::new()).await;
+                    handle_propfind(uid, &headers, state, vec!["projects".to_string()], Bytes::new()).await;
                 assert_eq!(response.status().as_u16(), 207);
                 let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
                 String::from_utf8(body.to_vec()).unwrap()
@@ -2596,7 +2602,8 @@ mod tests {
         assert!(owner.contains("bonus list"), "{owner}");
 
         let copied = handle_copy_move(
-            &dav_request_as(1002, Some("/mine/projects")),
+            1002,
+            &dav_request_as(Some("/mine/projects")),
             state.clone(),
             vec!["projects".to_string()],
             false,

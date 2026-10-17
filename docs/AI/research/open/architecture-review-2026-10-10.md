@@ -247,25 +247,14 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: ビューアや写真のエンドポイントを 1 本足すと、内部のルート・公開のルートかダミーのハンドラ・ラッパ・フロントの対応表 2 か所・コンポーネントの共有の判定を直す必要がある。どれか 1 つを忘れると、共有のビューでだけ黙って 404 になる。
 - 過去の決定: `shares.rs:1777-1778`「所有者のギャラリーと同じ形にして、1 つの PhotoExplorer が送れるようにする」。2026-10-16 に、実害の 2 つを直した: 共有に `photos/places` を足し (場所の集計は `photos::place_options` の 1 つにして、所有者と共有で使い回す。地図のボタンの 404 が無くなった)、訪問者のフォルダの作成・改名・削除は `audit::Attribution::ShareVisitor` で「(Share)」と共有のリンクを付けて記録する (gid の 1000 の直書きもやめ、利用者の主グループにした)。`shares.rs:1304-1316` (W-15) の ScopedShare で範囲の確認の漏れはコンパイルエラーになった。ただ、身元をヘッダで渡す方式と URL の二重の構造は残った。
 
-### AR-25 呼び手の身元をリクエストのヘッダ X-User-ID で渡し、取り出し方が 4 系統ある。公開のルーターはミドルウェアの外にある
+### AR-25 公開のルーターはミドルウェアの外にあり、公開かどうかをルーターの構成と文字列の前方一致で二重に持つ
 
-- 分類: 破綻・複数経路・未使用 / 重さ: 高 / 確度: 確認済み
+- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
 - 根拠:
-  - auth_middleware が、X-User-ID と X-User-Is-Admin をリクエストのヘッダに書く (`api/mod.rs:1562-1571,1638-1649,1679-1684,1722-1731`)。
-    - X-User-Is-Admin はどこでも読まれない。管理者かどうかは `is_admin_uid` で 30 か所が引き直す。
-    - X-Role はミドルウェアが消すだけ。ai-worker の `backend_headers(admin=)` には admin=True で呼ぶ所が無い。
-  - 取り出し方:
-    - `extract_uid` (欠けていれば NOBODY_UID): 59 か所
-    - `try_extract_uid` (欠けていれば 401): 8 か所
-    - `AuthUid` 抽出子: `api/ai_chat.rs` の 10 か所だけ
-    - `VisibleInode` 抽出子: `api/media_meta.rs` の 7 か所だけ
-  - 公開のルーター (shares・pages・config・branding) は auth_middleware より後に登録され、ミドルウェアの外にある。クライアントが送った X-User-ID は剥がされずに届く。守っているのは「公開のハンドラは extract_uid を呼ばない」という約束と、Caddy の `header_up -X-User-ID` だけ。
-  - 公開かどうかを、ルーターの構成とミドルウェアの文字列の前方一致で二重に持つ。`/api/auth/*` と `/api/wopi/*` はミドルウェアの内側に登録したうえで、starts_with で素通しする (`api/mod.rs:995-1018,1696-1700`)。サブルーターの組み方も 3 通りある (直接 158 本、merge、with_state を付けて merge)。
-- 影響:
-  - 公開のルートに extract_uid を 1 つ足すと、Caddy を通らない経路 (`FS_API_BIND_HOST` を開けた構成、同じホストのプロセス) から任意の uid を名乗れる。
-  - `/api/auth/` の下に認証の要るルートを足すと、内側に登録しても素通しになる。
-  - 管理者の印が「ヘッダ」と「is_admin_uid」の 2 つに見え、読み手がどちらが正しいかを判断できない。
-- 過去の決定: `api/util.rs:22-31` (NOBODY_UID と「New handlers should take AuthUid」、remaining.md 13)。新しい方式は作られたが、移行が止まっている。
+  - 公開のルーター (shares・pages・config・branding) は auth_middleware より後に登録され、ミドルウェアの外にある。
+  - 公開かどうかを、ルーターの構成とミドルウェアの文字列の前方一致で二重に持つ。`/api/auth/*` と `/api/wopi/*` はミドルウェアの内側に登録したうえで、starts_with で素通しする。サブルーターの組み方も 3 通りある (直接 158 本、merge、with_state を付けて merge)。
+- 影響: `/api/auth/` の下に認証の要るルートを足すと、内側に登録しても素通しになる。
+- 過去の決定: 2026-10-17 に、身元をヘッダ (`X-User-ID`) で渡す形はやめた。ミドルウェアが `Principal` を要求の extensions に入れ、ハンドラは抽出子 `AuthUid` で受ける (prs `architecture-review-identity-2026-10-17.md`)。この項目に残るのは、ルーターの層の分け方 (段 H2)。
 
 ### AR-26 ワーカー専用の API とブラウザ用の API が同じ `/api/v1/internal` にあり、「ワーカー専用か」をハンドラごとに別の方法で判定している
 

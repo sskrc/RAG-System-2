@@ -68,10 +68,9 @@ fn fs_event_for_viewer(
 }
 
 pub async fn stream_events(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let uid = crate::api::util::extract_uid(&headers);
     let rx = state.event_tx.subscribe();
     let stream = BroadcastStream::new(rx).filter_map(move |res| {
         let event = res.ok()?;
@@ -86,16 +85,15 @@ pub async fn stream_events(
 }
 
 pub async fn stream_summary_events(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     axum::extract::Path(uuid): axum::extract::Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> axum::response::Response {
     // Same visibility rule as GET /ai/summary/:uuid: the stream carries the
     // summary text itself, so an invisible file must look like it does not exist.
-    if let Err(response) = crate::api::ai::ensure_file_visible(&headers, &state, &uuid) {
+    if let Err(response) = crate::api::ai::ensure_file_visible(uid, &state, &uuid) {
         return response;
     }
-    let uid = crate::api::util::extract_uid(&headers);
     let rx = state.event_tx.subscribe();
     let file = uuid.clone();
     let stream = BroadcastStream::new(rx)
@@ -221,14 +219,14 @@ pub struct FuseBenchmark {
 /// every start, writing at the mount's root. One measure at a time.
 pub async fn run_fuse_benchmark(
     State(state): State<Arc<ApiState>>,
-    headers: HeaderMap,
+    crate::api::util::AuthUid(caller): crate::api::util::AuthUid,
 ) -> Result<Json<FuseBenchmark>, AppError> {
     static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let Ok(_running) = RUNNING.try_lock() else {
         return Err(AppError::new(StatusCode::CONFLICT, "The mount is being measured already"));
     };
     let ctx = crate::fsops::OpCtx::new(
-        crate::fsops::Actor::User { uid: crate::api::util::extract_uid(&headers) },
+        crate::fsops::Actor::User { uid: caller },
         crate::fsops::Source::Web,
     );
     let measured = tokio::task::spawn_blocking(move || {
@@ -770,10 +768,9 @@ const DISK_USAGE_MAX_DEPTH: usize = 4;
 const DISK_USAGE_MAX_CHILDREN: usize = 16;
 
 pub async fn get_disk_usage(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    let uid = crate::api::util::extract_uid(&headers);
     if let Some(body) = disk_usage_cache().fresh(uid) {
         return disk_usage_response(body);
     }
@@ -1273,10 +1270,8 @@ mod visibility_leak_tests {
         use crate::common::event::SummaryEvent;
         let state = test_state();
         seed(&state);
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "10002".parse().unwrap());
         let response =
-            stream_summary_events(headers, axum::extract::Path("uuid-4".to_string()), State(state.clone()))
+            stream_summary_events(crate::api::util::AuthUid(10002), axum::extract::Path("uuid-4".to_string()), State(state.clone()))
                 .await;
         assert_eq!(response.status(), StatusCode::OK);
         let mut body = response.into_body().into_data_stream();

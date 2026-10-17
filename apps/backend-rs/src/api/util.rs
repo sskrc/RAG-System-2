@@ -19,65 +19,7 @@ pub fn is_expired(expires_at: Option<u64>) -> bool {
     now > exp
 }
 
-/// Uid a handler sees when `X-User-ID` is missing or malformed.
-///
-/// `auth_middleware` sets the header on every authenticated route, so a
-/// handler reached without it is a routing bug (a route mounted outside the
-/// middleware that still asks for the caller). The old default, 1000 — the
-/// first ordinary user — made that bug fail *open*. `u32::MAX` matches no
-/// owner, no ACL principal and no admin set, so it fails closed while still
-/// letting the handler answer 403/404 instead of panicking.
-/// An ACL's `*` does not speak for it either: [`check_visible`] leaves `*`
-/// out for this uid (SE-17).
-/// New handlers should take [`AuthUid`], which turns the same condition into
-/// a 401 before the handler body runs.
-pub use crate::fsops::policy::NOBODY_UID;
-
-/// The caller's uid from `X-User-ID`, if present and well-formed.
-pub fn try_extract_uid(headers: &axum::http::HeaderMap) -> Option<u32> {
-    headers
-        .get("X-User-ID")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse().ok())
-}
-
-pub fn extract_uid(headers: &axum::http::HeaderMap) -> u32 {
-    try_extract_uid(headers).unwrap_or_else(|| {
-        tracing::warn!(
-            source = "API",
-            uid = NOBODY_UID,
-            "handler reached without a valid X-User-ID; acting as nobody"
-        );
-        NOBODY_UID
-    })
-}
-
-/// Extractor: the authenticated caller's uid, or `401` when the header the
-/// middleware should have set is missing.
-///
-/// ```ignore
-/// async fn handler(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) { .. }
-/// ```
-pub struct AuthUid(pub u32);
-
-#[axum::async_trait]
-impl<S> axum::extract::FromRequestParts<S> for AuthUid
-where
-    S: Send + Sync,
-{
-    type Rejection = axum::response::Response;
-
-    async fn from_request_parts(
-        parts: &mut axum::http::request::Parts,
-        _state: &S,
-    ) -> Result<Self, Self::Rejection> {
-        use axum::response::IntoResponse;
-        try_extract_uid(&parts.headers).map(AuthUid).ok_or_else(|| {
-            AppError::new(axum::http::StatusCode::UNAUTHORIZED, "Missing or invalid X-User-ID")
-                .into_response()
-        })
-    }
-}
+pub use crate::api::principal::{AuthUid, Principal};
 
 /// Extractor: the inode named by the route's `:uuid` (or `:ino`) parameter,
 /// already checked with [`check_visible`] for the caller.
@@ -135,8 +77,8 @@ pub enum InodeRef {
 
 impl VisibleInode {
     /// Resolve + authorize outside the extractor path — for the public share
-    /// handlers, which act as the share's creator rather than as a logged-in
-    /// caller and therefore have no `X-User-ID` to extract.
+    /// handlers, which act as the share's creator rather than as a signed-in
+    /// caller.
     pub fn for_uid(state: &ApiState, uid: u32, uuid: &str) -> Result<Self, AppError> {
         Self::resolve(state, uid, &InodeRef::Uuid(uuid.to_string()))
     }
@@ -273,12 +215,11 @@ pub enum UntrustedInternalCaller {
     PublicPeer(std::net::IpAddr),
 }
 
-/// The internal token is a bearer credential that lets the caller pick any
-/// `X-User-ID` (including 0 = admin). It is meant for workers on the same
-/// host / private network, never for the Internet, but the token is also
-/// distributed to AI nodes and Caddy does not strip the header on the public
-/// site. Refuse to honour it when the request evidently did
-/// not come from a trusted network position.
+/// The internal token is a bearer credential that acts as the system (uid
+/// 0, an admin over every user's files: [`Principal::Worker`]). It is meant
+/// for workers on the same host / private network, never for the Internet.
+/// Refuse to honour it when the request evidently did not come from a
+/// trusted network position.
 ///
 /// `FS_INTERNAL_TOKEN_ALLOW_PROXIED=true` disables the proxy-header check for
 /// deployments that deliberately route a remote worker through the reverse
@@ -369,9 +310,8 @@ pub fn ensure_internal_request(
 /// the full internal token or the AI one, and nothing else.
 ///
 /// Handlers behind this must not consult the caller's uid — an AI-token
-/// request has no `X-User-ID` (the middleware strips it), so `extract_uid`
-/// would report [`NOBODY_UID`]. Only return data that is the same for every
-/// user.
+/// request is [`Principal::AiNode`], which has none ([`AuthUid`] refuses
+/// it). Only return data that is the same for every user.
 pub fn ensure_internal_or_ai_request(
     headers: &axum::http::HeaderMap,
     state: &ApiState,
@@ -650,7 +590,11 @@ pub async fn require_admin(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    let admin = try_extract_uid(request.headers()).is_some_and(|uid| state.is_admin_uid(uid));
+    let admin = request
+        .extensions()
+        .get::<Principal>()
+        .and_then(|principal| principal.uid())
+        .is_some_and(|uid| state.is_admin_uid(uid));
     if !admin {
         return AppError::forbidden("Admin privileges required").into_response();
     }
@@ -1048,20 +992,9 @@ mod tests {
             assert!(!ai_token_path_allowed(denied), "{denied} must be refused");
         }
         // Nothing may be added to the list without a matching middleware
-        // review; handlers behind it see NOBODY_UID, so anything user-scoped
-        // would 403/404 rather than serve the AI node.
+        // review; handlers behind it have no uid (Principal::AiNode), so
+        // anything user-scoped refuses the AI node.
         assert_eq!(AI_TOKEN_ALLOWED_PATHS.len(), 1);
-    }
-
-    #[test]
-    fn missing_user_header_is_nobody_not_the_first_user() {
-        let mut headers = axum::http::HeaderMap::new();
-        assert_eq!(try_extract_uid(&headers), None);
-        assert_eq!(extract_uid(&headers), NOBODY_UID);
-        headers.insert("X-User-ID", "abc".parse().unwrap());
-        assert_eq!(extract_uid(&headers), NOBODY_UID);
-        headers.insert("X-User-ID", " 1001 ".parse().unwrap());
-        assert_eq!(try_extract_uid(&headers), Some(1001));
     }
 
     /// The API layer must go through `check_visible` (or the `VisibleInode`

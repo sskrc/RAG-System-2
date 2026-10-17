@@ -19,7 +19,7 @@ use std::io::Write;
 use std::sync::Arc;
 use tokio::fs::File;
 
-use super::util::{check_visible, extract_uid};
+use super::util::check_visible;
 use crate::common::inode::{Acl, FileKind, Inode};
 use serde::{Deserialize, Serialize};
 use tokio_util::io::ReaderStream;
@@ -553,11 +553,10 @@ fn decode_thumbnail_image(
 }
 
 pub async fn get_link_status(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(ino): Path<u64>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let inode = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
         Ok(None) => return AppError::not_found("File not found").into_response(),
@@ -1080,9 +1079,7 @@ mod rom_detection_tests {
                 None,
             )
             .unwrap();
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "1000".parse().unwrap());
-        let response = detect_rom_type(headers, Path(inode.file_uuid.clone()), State(state))
+        let response = detect_rom_type(crate::api::util::AuthUid(1000), Path(inode.file_uuid.clone()), State(state))
             .await
             .into_response();
         assert_eq!(response.status(), StatusCode::OK);
@@ -1388,11 +1385,10 @@ mod thumbnail_decode_tests {
 }
 
 pub async fn get_metadata(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(ino): Path<u64>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     match state.metadata.get_inode(ino) {
         Ok(Some(inode_arc)) => {
             if check_visible(&state, &inode_arc, uid) {
@@ -1407,19 +1403,21 @@ pub async fn get_metadata(
 }
 
 pub async fn get_file_content(
+    caller: crate::api::util::AuthUid,
     headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    get_file_content_impl(headers, uuid, state).await
+    get_file_content_impl(caller, headers, uuid, state).await
 }
 
 pub async fn get_file_content_with_filename(
+    caller: crate::api::util::AuthUid,
     headers: axum::http::HeaderMap,
     Path((uuid, _filename)): Path<(String, String)>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    get_file_content_impl(headers, uuid, state).await
+    get_file_content_impl(caller, headers, uuid, state).await
 }
 
 /// How deep a single reference may reach. A texture path is a handful of
@@ -1540,12 +1538,11 @@ where
 /// matched by basename, so `tex/body.png` and `spa/body.png` collided
 /// (viewer-external-asset-api-2026-09-21.md).
 pub async fn get_file_relative_content(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     Query(query): Query<RelativeAssetQuery>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
 
     let base = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
@@ -1596,17 +1593,16 @@ pub async fn get_file_relative_content(
         Err(error) => return error.into_response(),
     };
 
-    get_file_content_impl(headers, target.file_uuid.clone(), state)
+    get_file_content_impl(crate::api::util::AuthUid(uid), headers, target.file_uuid.clone(), state)
         .await
         .into_response()
 }
 
 pub async fn get_file_content_impl(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
     uuid: String,
     state: Arc<super::ApiState>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
 
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode)) => inode,
@@ -1724,11 +1720,10 @@ fn is_zip_container(filename: &str) -> bool {
 }
 
 pub async fn list_archive_contents(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
 
     // 1. Get inode by UUID to check permission
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
@@ -1778,11 +1773,10 @@ pub async fn list_archive_contents(
 }
 
 pub async fn detect_rom_type(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
 
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
@@ -1877,12 +1871,11 @@ pub struct ListChildrenQuery {
 const DEFAULT_CHILDREN_LIMIT: usize = 10_000;
 
 pub async fn get_children(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(ino): Path<u64>,
     Query(query): Query<ListChildrenQuery>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     state.files.reconcile_before_listing_async(ino).await;
     let visible = match resolve_visible_children(&state, ino, uid) {
         Ok(visible) => visible,
@@ -1923,11 +1916,10 @@ pub async fn get_children(
 }
 
 pub async fn get_children_stream(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(ino): Path<u64>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     state.files.reconcile_before_listing_async(ino).await;
     let visible = match resolve_visible_children(&state, ino, uid) {
         Ok(visible) => visible,
@@ -1955,11 +1947,10 @@ pub async fn get_children_stream(
 }
 
 pub async fn get_metadata_by_uuid(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(inode_arc)) => {
             if check_visible(&state, &inode_arc, uid) {
@@ -1997,12 +1988,11 @@ fn json_content_slots() -> &'static tokio::sync::Semaphore {
 /// Write was looked at, for any uuid, existing or not
 /// (security-review-fixes-2026-10-06.md SR-88, the shape of SR-2).
 pub async fn update_file_content(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
     request: axum::extract::Request,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
 
     let is_json = headers
         .get(axum::http::header::CONTENT_TYPE)
@@ -2377,12 +2367,11 @@ pub struct RotateFileResponse {
 }
 
 pub async fn rotate_image_file(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<RotateFileRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
 
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => i,
@@ -2445,10 +2434,9 @@ pub async fn rotate_image_file(
 
 pub async fn get_file_thumbnail(
     State(state): State<Arc<super::ApiState>>,
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     tracing::debug!(uuid, uid, "thumbnail requested");
 
     // 1. Get inode by UUID to check permission
@@ -2765,10 +2753,8 @@ mod zip_selection_tests {
     #[tokio::test]
     async fn a_selection_past_the_cap_is_refused() {
         let state = crate::api::test_support::test_state();
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "1000".parse().unwrap());
         let response = download_batch(
-            headers,
+            crate::api::util::AuthUid(1000),
             State(state),
             Json(DownloadBatchRequest { ids: vec![1; ZIP_MAX_SELECTION + 1] }),
         )
@@ -2827,11 +2813,10 @@ pub struct DownloadBatchRequest {
 }
 
 pub async fn download_batch(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<DownloadBatchRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     if payload.ids.len() > ZIP_MAX_SELECTION {
         return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP").into_response();
     }
@@ -3255,11 +3240,11 @@ pub struct CreateDirectoryRequest {
 }
 
 pub async fn create_directory(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<CreateDirectoryRequest>,
 ) -> axum::response::Response {
-    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     create_directory_as(&state, &ctx, payload).await
 }
 
@@ -3344,12 +3329,11 @@ pub struct BatchCopyResponse {
 
 /// The Web's ACL editor: the change is FileOps' ([`crate::fsops::FileOps::change_access`]).
 pub async fn update_acl(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     Path(ino): Path<u64>,
     Json(payload): Json<UpdateAclRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let inode = match state.metadata.get_inode(ino) {
         Ok(Some(inode)) => inode,
         Ok(None) => return AppError::not_found("Inode not found").into_response(),
@@ -3401,11 +3385,11 @@ pub async fn update_acl(
 }
 
 pub async fn delete_file(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(ino): Path<u64>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let inode = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
         Ok(None) => return AppError::not_found("Inode not found").into_response(),
@@ -3434,12 +3418,12 @@ pub(crate) async fn delete_named_inode(
 pub const MAX_BATCH_COPY_INOS: usize = 1000;
 
 pub async fn rename_file(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(ino): Path<u64>,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<RenameFileRequest>,
 ) -> impl IntoResponse {
-    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let inode = match state.metadata.get_inode(ino) {
         Ok(Some(i)) => i,
         _ => return AppError::not_found("File not found").into_response(),
@@ -3464,11 +3448,11 @@ pub(crate) fn rename_named_inode(
 }
 
 pub async fn batch_move_files(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<BatchMoveRequest>,
 ) -> impl IntoResponse {
-    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Web);
     let dest_parent_ino = payload.destination_parent_ino;
     // The destination as a whole: one the caller cannot see is as invalid
     // as a missing one (SR-54). Each item is asked again by the move.
@@ -3508,11 +3492,10 @@ pub async fn batch_move_files(
 }
 
 pub async fn batch_copy_files(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<BatchCopyRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let dest_parent_ino = payload.destination_parent_ino;
 
     let dest_parent_arc = match state.metadata.get_inode(dest_parent_ino) {
@@ -3587,12 +3570,11 @@ pub async fn batch_copy_files(
         .into_response()
 }
 pub async fn get_archive_file_content(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let target_path = match params.get("path") {
         Some(p) => p.clone(),
         None => return AppError::bad_request("Missing path parameter").into_response(),
@@ -4028,10 +4010,8 @@ mod rename_move_authz_tests {
     use crate::common::inode::Permission;
     use crate::common::metadata::ROOT_INODE;
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     /// 1001's folder, which 1002 may read but not write, holding a file 1002
@@ -4097,10 +4077,8 @@ mod recursive_acl_owner_tests {
     use crate::common::inode::Permission;
     use crate::common::metadata::ROOT_INODE;
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     /// dir(2, owned by `dir_owner`) -> a.txt(3, 1001), b.txt(4, 1002)
@@ -4383,10 +4361,8 @@ mod batch_copy_tests {
             .files.sources().native()
             .create_directory(ROOT_INODE, "dest", 0, 0, 0o755, Acl::default())
             .unwrap();
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "0".parse().unwrap());
         let response = batch_copy_files(
-            headers,
+            crate::api::util::AuthUid(0),
             State(state.clone()),
             Json(BatchCopyRequest { inos: vec![file.id], destination_parent_ino: dest.id }),
         )
@@ -4422,10 +4398,8 @@ mod batch_copy_tests {
         inos: Vec<u64>,
         destination_parent_ino: u64,
     ) -> axum::response::Response {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "0".parse().unwrap());
         batch_copy_files(
-            headers,
+            crate::api::util::AuthUid(0),
             State(state.clone()),
             Json(BatchCopyRequest { inos, destination_parent_ino }),
         )
@@ -4507,10 +4481,8 @@ mod rotation_tests {
     use crate::api::test_support::{make_inode, test_state_with_pool};
     use crate::common::metadata::ROOT_INODE;
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     /// PA-149: rotations of one file that arrive together each count. They
@@ -4566,10 +4538,8 @@ mod unseen_inode_tests {
     use crate::common::inode::Permission;
     use crate::common::metadata::ROOT_INODE;
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     /// 1001's tree as 1002 meets it:
@@ -4632,6 +4602,7 @@ mod unseen_inode_tests {
         let put = |uuid: &str| {
             update_file_content(
                 as_user(1002),
+                axum::http::HeaderMap::new(),
                 Path(uuid.to_string()),
                 State(state.clone()),
                 axum::http::Request::new(axum::body::Body::from("changed")),
@@ -4675,7 +4646,7 @@ mod unseen_inode_tests {
         assert_eq!(status(acl(6).await).await, StatusCode::FORBIDDEN);
 
         let thumbnail =
-            get_file_thumbnail(State(state.clone()), as_user(1002), Path("uuid-3".to_string()));
+            get_file_thumbnail(State(state.clone()), as_user(1002), axum::http::HeaderMap::new(), Path("uuid-3".to_string()));
         assert_eq!(status(thumbnail.await).await, StatusCode::NOT_FOUND);
     }
 
@@ -4746,10 +4717,8 @@ mod relative_author_tests {
     use crate::common::inode::Permission;
     use crate::common::metadata::ROOT_INODE;
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     fn acl(entries: &[(&str, &[Permission])]) -> Acl {
@@ -4795,6 +4764,7 @@ mod relative_author_tests {
         let fetch = |path: &str| {
             get_file_relative_content(
                 as_user(1001),
+                axum::http::HeaderMap::new(),
                 Path(uuid.clone()),
                 Query(RelativeAssetQuery { path: path.to_string() }),
                 State(state.clone()),
@@ -4803,6 +4773,7 @@ mod relative_author_tests {
         let put = |uid: u32| {
             update_file_content(
                 as_user(uid),
+                axum::http::HeaderMap::new(),
                 Path(uuid.clone()),
                 State(state.clone()),
                 axum::http::Request::new(axum::body::Body::from("<img src=../private/secret.txt>")),
@@ -4851,7 +4822,7 @@ mod relative_author_tests {
     /// page's `../..` reach a file outside the share that `*` can read.
     #[tokio::test]
     async fn a_page_written_by_nobody_resolves_nothing_through_a_wildcard() {
-        use crate::api::util::NOBODY_UID;
+        use crate::fsops::policy::NOBODY_UID;
         let (state, pool) = test_state_with_pool();
         let everyone = [Permission::Read, Permission::Execute];
         let dir = |parent: u64, name: &str, owner: u32, acl: Acl| {
@@ -4890,6 +4861,7 @@ mod relative_author_tests {
         let fetch = |reader: u32, path: &str| {
             get_file_relative_content(
                 as_user(reader),
+                axum::http::HeaderMap::new(),
                 Path(uuid.clone()),
                 Query(RelativeAssetQuery { path: path.to_string() }),
                 State(state.clone()),
@@ -4926,10 +4898,8 @@ mod put_body_tests {
     use crate::common::metadata::ROOT_INODE;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     /// A body that records whether anything read it.
@@ -4969,11 +4939,11 @@ mod put_body_tests {
             let state = state.clone();
             async move {
                 let read = Arc::new(AtomicBool::new(false));
-                let mut header_map = as_user(uid);
+                let mut header_map = axum::http::HeaderMap::new();
                 if let Some((name, value)) = headers {
                     header_map.insert(name, value.parse().unwrap());
                 }
-                let status = update_file_content(header_map, Path(uuid), State(state), watched(&read, bytes))
+                let status = update_file_content(as_user(uid), header_map, Path(uuid), State(state), watched(&read, bytes))
                     .await
                     .into_response()
                     .status();
@@ -5027,7 +4997,7 @@ mod put_body_tests {
         let put = |json: bool, declared: Option<u64>, body: Vec<u8>| {
             let (state, uuid) = (state.clone(), uuid.clone());
             async move {
-                let mut headers = as_user(1001);
+                let mut headers = axum::http::HeaderMap::new();
                 if json {
                     headers.insert("content-type", "application/json".parse().unwrap());
                 }
@@ -5035,7 +5005,7 @@ mod put_body_tests {
                     headers.insert("content-length", declared.to_string().parse().unwrap());
                 }
                 let request = axum::http::Request::put("/").body(axum::body::Body::from(body)).unwrap();
-                update_file_content(headers, Path(uuid), State(state), request).await.into_response().status()
+                update_file_content(as_user(1001), headers, Path(uuid), State(state), request).await.into_response().status()
             }
         };
         // Declared past the JSON limit: refused. The raw form takes the same.
@@ -5311,10 +5281,8 @@ mod link_status_tests {
     use crate::common::inode::Permission;
     use crate::common::metadata::{PublishedPage, Share, ROOT_INODE};
 
-    fn as_user(uid: u32) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("x-user-id", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     async fn status(state: &Arc<super::super::ApiState>, uid: u32, ino: u64) -> serde_json::Value {
@@ -5401,10 +5369,8 @@ mod deep_tree_tests {
     /// thread (or of a tokio worker).
     const DEEP: usize = 6000;
 
-    fn as_root() -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", "0".parse().unwrap());
-        headers
+    fn as_root() -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(0)
     }
 
     fn put_file(state: &Arc<super::super::ApiState>, id: u64, parent: u64, name: &str, size: u64) {

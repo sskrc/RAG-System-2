@@ -1,5 +1,4 @@
 use crate::api::error::AppError;
-use super::util::extract_uid;
 use crate::api::ApiState;
 use crate::common::util::is_text_content;
 use axum::{
@@ -342,7 +341,7 @@ impl CollabSessionInner {
         match others.as_slice() {
             [] => owner,
             [only] => *only,
-            _ => crate::api::util::NOBODY_UID,
+            _ => crate::fsops::policy::NOBODY_UID,
         }
     }
 }
@@ -1729,14 +1728,13 @@ const EDITOR_WS_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 pub async fn websocket_events(
     ws: WebSocketUpgrade,
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(file_uuid): Path<String>,
     Query(query): Query<CollabStreamQuery>,
     State(state): State<Arc<ApiState>>,
     binding: Option<axum::Extension<crate::api::auth::SessionBinding>>,
     no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let client_id = query.client_id.trim();
     if client_id.is_empty() {
         return AppError::bad_request("client_id is required").into_response();
@@ -1842,12 +1840,11 @@ pub(crate) fn collab_save_body_limit() -> u64 {
 }
 
 pub async fn save_document(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: HeaderMap,
     Path(file_uuid): Path<String>,
     State(state): State<Arc<ApiState>>,
     request: axum::extract::Request,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
 
     // The file and the caller's Write before the body: a `Json` argument read
     // it first, up to the route's 1 GiB, whoever sent it
@@ -2425,8 +2422,8 @@ mod tests {
 
         // A change made outside the session joins with its writer.
         session.sync_disk_content(EditorText::from_file("start\nmore\n"), Some(1003)).await;
-        assert_eq!(author(owner).await, crate::api::util::NOBODY_UID);
-        assert_eq!(author(1002).await, crate::api::util::NOBODY_UID);
+        assert_eq!(author(owner).await, crate::fsops::policy::NOBODY_UID);
+        assert_eq!(author(1002).await, crate::fsops::policy::NOBODY_UID);
     }
 
     /// The cases both sides test: here against `EditorText`, and in
@@ -2711,12 +2708,11 @@ mod tests {
                     Ok::<_, std::io::Error>(axum::body::Bytes::from_static(bytes))
                 }));
                 let mut headers = HeaderMap::new();
-                headers.insert("X-User-ID", uid.to_string().parse().unwrap());
                 if let Some(length) = length {
                     headers.insert("content-length", length.to_string().parse().unwrap());
                 }
                 let request = axum::http::Request::post("/").body(body).unwrap();
-                let status = save_document(headers, Path(uuid), State(state), request)
+                let status = save_document(crate::api::util::AuthUid(uid), headers, Path(uuid), State(state), request)
                     .await
                     .into_response()
                     .status();

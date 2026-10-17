@@ -6,7 +6,7 @@ use crate::api::error::AppError;
 use super::*;
 
 pub async fn stream_photo_events(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<PhotoEventsQuery>,
 ) -> impl IntoResponse {
@@ -14,7 +14,6 @@ pub async fn stream_photo_events(
         return response;
     }
 
-    let uid = extract_uid(&headers);
     // A stream is a subscriber to every event of the process, and the cost of
     // judging each one for it is its own: how many one user keeps open is
     // bounded (SD-27).

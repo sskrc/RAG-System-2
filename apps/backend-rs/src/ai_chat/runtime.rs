@@ -1273,7 +1273,7 @@ pub struct ChatActivityRequest {
 }
 
 pub async fn chat_activity(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     body: Option<Json<ChatActivityRequest>>,
 ) -> StatusCode {
@@ -1283,7 +1283,6 @@ pub async fn chat_activity(
     // One user, one ping every few seconds; and the group's run of chat
     // claims has a length after which it takes a break
     // (security-review-fixes-2026-10-06.md SR-68).
-    let uid = extract_uid(&headers);
     if !typing_ping_allowed(uid, Instant::now()) {
         return StatusCode::TOO_MANY_REQUESTS;
     }
@@ -1588,13 +1587,12 @@ pub(super) async fn with_sse_stream(
 }
 
 pub async fn chat(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
     session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
     no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
     Json(request): Json<ChatRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     let accept_language = headers
         .get(axum::http::header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok())
@@ -1654,10 +1652,9 @@ pub struct StopTurnRequest {
 /// marked stopped (PA-194). 204 when a turn was stopped, 404 when none of
 /// the caller's was running.
 pub async fn stop(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Json(request): Json<StopTurnRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     if stop_turn(&request.session_id, uid) {
         StatusCode::NO_CONTENT
     } else {
@@ -1665,19 +1662,18 @@ pub async fn stop(
     }
 }
 
-pub async fn status(headers: HeaderMap, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let admin = state.is_admin_uid(extract_uid(&headers));
+pub async fn status(crate::api::util::AuthUid(uid): crate::api::util::AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    let admin = state.is_admin_uid(uid);
     (StatusCode::OK, Json(status_payload(&state, admin).await))
 }
 
 pub async fn execute_operation(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     session: Option<axum::Extension<crate::api::auth::SessionBinding>>,
     no_auth: Option<axum::Extension<crate::common::no_auth::NoAuthBinding>>,
     Json(payload): Json<ExecuteOperationRequest>,
 ) -> impl IntoResponse {
-    let uid = extract_uid(&headers);
     // An approved delegation runs the children's loops from this request, so
     // it is held to the session as a chat turn is: listed under the user
     // (a forced logout and a user who left reach it) and ended by the
@@ -2071,12 +2067,10 @@ mod approved_operation_session_tests {
         register_pending_operation(state, &pending, uid, None);
         let cookie = crate::api::auth::issue_session(state, uid, false, None).unwrap();
         let (_, binding) = crate::api::auth::resolve_session_binding(state, &cookie).unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
         let state = state.clone();
         tokio::spawn(async move {
             execute_operation(
-                headers,
+                crate::api::util::AuthUid(uid),
                 State(state),
                 Some(axum::Extension(binding)),
                 None,
@@ -2190,14 +2184,12 @@ mod session_owner_tests {
     async fn a_turn_for_someone_elses_conversation_takes_nothing() {
         let state = crate::api::test_support::test_state();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "2000".parse().unwrap());
         let request = ChatRequest {
             text: "hello".to_string(),
             session_id: Some(session.id.clone()),
             ..Default::default()
         };
-        let response = chat(headers, State(state.clone()), None, None, Json(request))
+        let response = chat(crate::api::util::AuthUid(2000), HeaderMap::new(), State(state.clone()), None, None, Json(request))
             .await
             .into_response();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
@@ -2207,14 +2199,12 @@ mod session_owner_tests {
             "the owner's conversation is not locked"
         );
         // An id that is nobody's is refused the same way.
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "1000".parse().unwrap());
         let request = ChatRequest {
             text: "hello".to_string(),
             session_id: Some("no-such-session".to_string()),
             ..Default::default()
         };
-        let response = chat(headers, State(state), None, None, Json(request)).await.into_response();
+        let response = chat(crate::api::util::AuthUid(1000), HeaderMap::new(), State(state), None, None, Json(request)).await.into_response();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }
@@ -2266,11 +2256,9 @@ mod chat_priority_tests {
     #[tokio::test]
     async fn a_ping_too_soon_is_refused() {
         let state = crate::api::test_support::test_state();
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "4242003".parse().unwrap());
-        assert_eq!(chat_activity(headers.clone(), State(state.clone()), None).await, StatusCode::OK);
+        assert_eq!(chat_activity(crate::api::util::AuthUid(4242003), State(state.clone()), None).await, StatusCode::OK);
         assert_eq!(
-            chat_activity(headers, State(state), None).await,
+            chat_activity(crate::api::util::AuthUid(4242003), State(state), None).await,
             StatusCode::TOO_MANY_REQUESTS
         );
     }

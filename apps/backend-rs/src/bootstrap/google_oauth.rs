@@ -86,11 +86,10 @@ async fn start_oauth(headers: HeaderMap, Json(payload): Json<GoogleOAuthStartReq
 }
 
 async fn runtime_start_oauth(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: HeaderMap,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<GoogleOAuthStartRequest>,
 ) -> Response {
-    let uid = crate::api::util::extract_uid(&headers);
     if !state.is_admin_uid(uid) {
         return json_error(StatusCode::FORBIDDEN, "Admin privileges required");
     }

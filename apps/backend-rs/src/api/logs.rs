@@ -13,7 +13,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio_stream::StreamExt;
 
-use super::util::{ensure_internal_request, extract_uid};
+use super::util::ensure_internal_request;
 
 #[derive(Deserialize)]
 pub struct LogQuery {
@@ -43,8 +43,7 @@ pub(crate) const SYSTEM_AUDIT_UID: u32 = 0;
 /// Who may see which audit entries: admins see everything, everyone else only
 /// their own actions (rows of their uid; never the system's). `None` means
 /// "no filter".
-fn audit_uid_filter(state: &ApiState, headers: &HeaderMap) -> Option<u32> {
-    let uid = extract_uid(headers);
+fn audit_uid_filter(state: &ApiState, uid: u32) -> Option<u32> {
     if state.is_admin_uid(uid) {
         None
     } else {
@@ -70,12 +69,12 @@ async fn load_audit_logs(
 }
 
 pub async fn get_logs(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Query(query): Query<LogQuery>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    let uid_filter = audit_uid_filter(&state, &headers);
+    let uid_filter = audit_uid_filter(&state, uid);
     match load_audit_logs(&state, query.limit, query.since_id, uid_filter).await {
         Ok(logs) => Json(logs).into_response(),
         Err(error) => {
@@ -85,7 +84,7 @@ pub async fn get_logs(
 }
 
 pub async fn stream_logs(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Query(query): Query<LogQuery>,
 ) -> Sse<impl tokio_stream::Stream<Item = Result<Event, Infallible>>> {
@@ -95,13 +94,12 @@ pub async fn stream_logs(
             .then(move |_| {
                 let state = Arc::clone(&state);
                 let last_id = Arc::clone(&last_id);
-                let headers = headers.clone();
                 async move {
                     // Asked at every tick, not once on connect: an admin's
                     // stream that outlives the admin's rights does not go on
                     // sending every user's rows (security-review-2026-10-12.md
                     // SE-30).
-                    let uid_filter = audit_uid_filter(&state, &headers);
+                    let uid_filter = audit_uid_filter(&state, uid);
                     let since_id = *last_id.lock().await;
                     // Filtered in the query, so the rows a client may not see
                     // are never read and the cursor moves over its own.
@@ -199,9 +197,7 @@ mod tests {
         let state = test_state();
         let admin = 20_101;
         state.admins.grants().grant(admin, u64::MAX);
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", admin.to_string().parse().unwrap());
-        let response = stream_logs(headers, State(state.clone()), Query(LogQuery { limit: 50, since_id: None }))
+        let response = stream_logs(crate::api::util::AuthUid(admin), State(state.clone()), Query(LogQuery { limit: 50, since_id: None }))
             .await
             .into_response();
         let mut frames = response.into_body().into_data_stream();
@@ -253,10 +249,8 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
 
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", "2000".parse().unwrap());
         let response = get_logs(
-            headers,
+            crate::api::util::AuthUid(2000),
             State(state.clone()),
             Query(LogQuery {
                 limit: usize::MAX,
@@ -315,10 +309,8 @@ mod tests {
         let seen_by = |uid: u32| {
             let state = state.clone();
             async move {
-                let mut headers = HeaderMap::new();
-                headers.insert("X-User-ID", uid.to_string().parse().unwrap());
                 let response = get_logs(
-                    headers,
+                    crate::api::util::AuthUid(uid),
                     State(state),
                     Query(LogQuery { limit: 50, since_id: None }),
                 )

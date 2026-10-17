@@ -6,14 +6,13 @@ use crate::api::error::AppError;
 use super::*;
 
 pub async fn get_asset(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(asset_id): Path<i64>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let asset = match state.photo_store.get_asset(asset_id) {
         Ok(Some(asset)) => asset,
         Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
@@ -37,14 +36,13 @@ pub async fn get_asset(
 }
 
 pub async fn get_asset_by_file_uuid(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(file_uuid): Path<String>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let assets = match state.photo_store.list_assets_by_file_uuid(&file_uuid) {
         Ok(assets) => assets,
         Err(e) => return AppError::internal(e.to_string()).into_response(),
@@ -70,13 +68,12 @@ pub async fn get_asset_by_file_uuid(
 }
 
 pub async fn get_summary(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     // This handler returns one integer, so it counts in SQL. Loading the whole
     // catalog to `.filter(asset_visible).count()` it in Rust cost 36 columns
     // per asset plus one `get_inode()` (3 queries) each, on every mount of the

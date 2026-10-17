@@ -1,4 +1,4 @@
-use crate::api::util::{check_visible, check_writable, extract_uid};
+use crate::api::util::{check_visible, check_writable};
 use crate::api::ApiState;
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::ROOT_INODE;

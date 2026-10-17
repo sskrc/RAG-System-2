@@ -77,14 +77,13 @@ pub(crate) struct NominatimReverseResponse {
 }
 
 pub async fn list_camera_options(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<ListCameraOptionsQuery>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let needle = query
         .q
         .as_deref()
@@ -169,13 +168,12 @@ pub async fn list_camera_options(
 pub(crate) const MAX_GEO_ASSETS: usize = 20_000;
 
 pub async fn list_place_options(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     // Unlike the camera list this cannot become a GROUP BY: it picks a cover
     // asset per place, averages GPS and builds the geo-asset list, all of which
     // need the rows. What it no longer does is one `get_inode` per row — the

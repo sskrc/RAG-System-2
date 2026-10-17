@@ -30,6 +30,7 @@ pub mod media_jobs;
 pub mod media_meta;
 pub mod pages;
 pub mod photos;
+pub mod principal;
 pub mod service_health;
 pub mod shares;
 pub mod smb;
@@ -1060,12 +1061,9 @@ async fn webdav_options_middleware(
 }
 
 async fn get_user_info(
-    headers: axum::http::HeaderMap,
+    util::AuthUid(uid): util::AuthUid,
     State(state): axum::extract::State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    let Some(uid) = util::try_extract_uid(&headers) else {
-        return AppError::from(axum::http::StatusCode::UNAUTHORIZED).into_response();
-    };
 
     let is_admin = state.is_admin_uid(uid);
     let username = users::get_user_by_uid(uid)
@@ -1095,11 +1093,10 @@ async fn get_branding_asset(
 }
 
 async fn upload_branding_favicon(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     mut multipart: Multipart,
 ) -> impl IntoResponse {
-    let uid = crate::api::util::extract_uid(&headers);
     if !state.is_admin_uid(uid) {
         return AppError::forbidden("Admin privileges required")
             .into_response();
@@ -1770,9 +1767,9 @@ pub async fn auth_middleware(
     crate::common::no_auth::set_auth_disabled(!auth_enabled);
 
     // Internal token shortcut (for worker / trusted backend callers). The
-    // token lets the caller choose `X-User-ID`, so it is only honoured from a
-    // trusted network position: not through the reverse proxy, not from a
-    // public peer. A token presented from anywhere else is
+    // token acts as the system (uid 0, `Principal::Worker`), so it is only
+    // honoured from a trusted network position: not through the reverse
+    // proxy, not from a public peer. A token presented from anywhere else is
     // refused outright rather than downgraded — a legitimate browser session
     // never sends this header.
     if util::internal_token_matches(req.headers(), &state) {
@@ -1790,16 +1787,7 @@ pub async fn auth_middleware(
             );
             return Err(AppError::from(axum::http::StatusCode::FORBIDDEN).into_response());
         }
-        let user_header_is_valid = req
-            .headers()
-            .get("X-User-ID")
-            .and_then(|h| h.to_str().ok())
-            .and_then(|v| v.parse::<u32>().ok())
-            .is_some();
-        if !user_header_is_valid {
-            req.headers_mut()
-                .insert("X-User-ID", axum::http::HeaderValue::from_static("0"));
-        }
+        req.extensions_mut().insert(principal::Principal::Worker);
         return Ok(next.run(req).await);
     }
 
@@ -1832,12 +1820,8 @@ pub async fn auth_middleware(
             );
             return Err(AppError::from(axum::http::StatusCode::FORBIDDEN).into_response());
         }
-        // Not "set to nobody": removed, so a handler that does look at the
-        // caller falls to `NOBODY_UID` and fails closed instead of inheriting
-        // whatever the AI node asked for.
-        req.headers_mut().remove("X-User-ID");
-        req.headers_mut().remove("X-User-Is-Admin");
-        req.headers_mut().remove("X-Role");
+        // No identity: a handler that asks for the caller refuses it.
+        req.extensions_mut().insert(principal::Principal::AiNode);
         return Ok(next.run(req).await);
     }
 
@@ -1879,18 +1863,7 @@ pub async fn auth_middleware(
                 "authentication is DISABLED; serving all requests without credentials, as this uid, with admin privileges, to everyone who reaches this site. Set auth_enabled=true if this is not intended."
             );
         });
-        if let Ok(header_val) =
-            axum::http::HeaderValue::from_str(&crate::common::no_auth::uid().to_string())
-        {
-            req.headers_mut().insert("X-User-ID", header_val);
-        }
-        // Set rather than left alone: the client's own value must not survive
-        // into a handler, the way the session branch below also decides it.
-        req.headers_mut().insert(
-            "X-User-Is-Admin",
-            axum::http::HeaderValue::from_static("true"),
-        );
-        req.headers_mut().remove("X-Role");
+        req.extensions_mut().insert(principal::Principal::User(crate::common::no_auth::uid()));
         // Nothing to steal here, but any page the operator opens — on any
         // site, since no cookie is involved — could post an upload or a form
         // as this admin.
@@ -1928,14 +1901,8 @@ pub async fn auth_middleware(
                 return Err(webdav_throttled_response(retry_after_secs));
             }
             if let Ok(uid) = auth_result {
-                if let Ok(header_val) = axum::http::HeaderValue::from_str(&uid.to_string()) {
-                    req.headers_mut().insert("X-User-ID", header_val);
-                    req.headers_mut().insert(
-                        "X-User-Is-Admin",
-                        axum::http::HeaderValue::from_static("false"),
-                    );
-                    return Ok(next.run(req).await);
-                }
+                req.extensions_mut().insert(principal::Principal::User(uid));
+                return Ok(next.run(req).await);
             }
         }
         // WebDAV clients authenticate with Basic only. The session cookie is
@@ -1971,23 +1938,13 @@ pub async fn auth_middleware(
                 return Err(refused);
             }
 
-            if let Ok(header_val) = axum::http::HeaderValue::from_str(&session.uid.to_string()) {
-                req.headers_mut().insert("X-User-ID", header_val);
-                req.headers_mut().insert(
-                    "X-User-Is-Admin",
-                    axum::http::HeaderValue::from_static(if session.oidc_admin {
-                        "true"
-                    } else {
-                        "false"
-                    }),
-                );
-                // What outlives the request (a stream, the editor's socket)
-                // is held to this session (SC-26).
-                binding.was_admin = state.is_admin_uid(session.uid);
-                req.extensions_mut().insert(binding.clone());
-                let response = next.run(req).await;
-                return Ok(auth::end_streams_with_session(response, state.clone(), binding));
-            }
+            req.extensions_mut().insert(principal::Principal::User(session.uid));
+            // What outlives the request (a stream, the editor's socket)
+            // is held to this session (SC-26).
+            binding.was_admin = state.is_admin_uid(session.uid);
+            req.extensions_mut().insert(binding.clone());
+            let response = next.run(req).await;
+            return Ok(auth::end_streams_with_session(response, state.clone(), binding));
         }
     }
 
@@ -2741,7 +2698,7 @@ mod auth_middleware_tests {
         // SC-6: the no-auth branch asks for the host first.
         let no_auth = &middleware[middleware.find("if !auth_enabled {").unwrap()..];
         let no_auth = &no_auth[..no_auth.find("end_streams_with_no_auth").unwrap()];
-        assert!(no_auth.find("util::host_is_this_site(req.headers())").unwrap() < no_auth.find("X-User-ID").unwrap());
+        assert!(no_auth.find("util::host_is_this_site(req.headers())").unwrap() < no_auth.find("Principal::User").unwrap());
     }
 
     /// SR-48: the logout route deletes the session's row, so the cookie it

@@ -6,13 +6,12 @@ use crate::api::error::AppError;
 use super::*;
 
 pub async fn get_index_settings(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     match build_index_settings_response(&state, uid) {
         Ok(response) => (StatusCode::OK, Json(response)).into_response(),
         Err(e) => AppError::internal(e.to_string()).into_response(),
@@ -20,14 +19,13 @@ pub async fn get_index_settings(
 }
 
 pub async fn patch_index_settings(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Json(payload): Json<PatchPhotoIndexSettingsRequest>,
 ) -> impl IntoResponse {
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let current = match state.photo_store.get_user_index_settings(uid) {
         Ok(settings) => settings,
         Err(e) => return AppError::internal(e.to_string()).into_response(),

@@ -120,11 +120,10 @@ fn follow(session_id: &str) -> Option<(Vec<Value>, broadcast::Receiver<Value>)> 
 /// 204 when there is none to join (it finished, or never ran here): the
 /// stored conversation is then the whole answer.
 pub async fn follow_turn(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     axum::extract::Path(session_id): axum::extract::Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> axum::response::Response {
-    let uid = extract_uid(&headers);
     match state.ai_chat_store.get_session(&session_id, uid) {
         Ok(Some(_)) => {}
         Ok(None) => return AppError::not_found("Chat session not found").into_response(),

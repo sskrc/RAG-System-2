@@ -545,12 +545,9 @@ const QUEUE_STATUS_MAX_AGE: Duration = Duration::from_millis(1500);
 /// Aggregated queue snapshot (per-queue counts, running/failed tasks, GPU
 /// slots, chat priority) for the dashboard queue monitor.
 pub async fn get_queue_status(
-    headers: axum::http::HeaderMap,
+    super::util::AuthUid(uid): super::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let Some(uid) = super::util::try_extract_uid(&headers) else {
-        return AppError::from(StatusCode::UNAUTHORIZED).into_response();
-    };
     if !state.is_admin_uid(uid) {
         return AppError::forbidden("Admin only").into_response();
     }
@@ -561,13 +558,9 @@ pub async fn get_queue_status(
 }
 
 pub async fn task_events(
-    headers: axum::http::HeaderMap,
+    super::util::AuthUid(uid): super::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    // Basic admin check
-    let Some(uid) = super::util::try_extract_uid(&headers) else {
-        return AppError::from(StatusCode::UNAUTHORIZED).into_response();
-    };
     let is_admin = state.is_admin_uid(uid);
 
     if !is_admin {
@@ -612,9 +605,7 @@ mod tests {
         let state = crate::api::test_support::test_state();
         let admin = 20_103;
         state.admins.grants().grant(admin, u64::MAX);
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert("X-User-ID", admin.to_string().parse().unwrap());
-        let response = task_events(headers, State(state.clone())).await.into_response();
+        let response = task_events(crate::api::util::AuthUid(admin), State(state.clone())).await.into_response();
         assert_eq!(response.status(), StatusCode::OK);
         let mut frames = response.into_body().into_data_stream();
         let first = tokio::time::timeout(Duration::from_secs(5), frames.next()).await.unwrap();

@@ -343,7 +343,7 @@ pub(crate) fn check_query(query: Option<&str>) -> Result<(), AppError> {
 
 /// `POST /api/v1/internal/photos/search`
 pub async fn search_photos(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(debug_query): Query<SearchDebugQuery>,
     Json(payload): Json<SearchPhotosRequest>,
@@ -351,7 +351,6 @@ pub async fn search_photos(
     if let Err(response) = ensure_enabled(&state) {
         return response;
     }
-    let uid = extract_uid(&headers);
     let scope = SearchScope::owner(&state, uid);
     let debug = matches!(debug_query.debug.as_deref(), Some("1" | "true")) && state.is_admin_uid(uid);
     match run(&state, &scope, payload, debug).await {

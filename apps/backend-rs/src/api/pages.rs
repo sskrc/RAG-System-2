@@ -9,7 +9,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::api::util::{check_visible, extract_uid};
+use crate::api::util::check_visible;
 use crate::api::ApiState;
 use crate::common::metadata::PublishedPage;
 use axum_extra::extract::cookie::{Cookie, SameSite};
@@ -179,7 +179,7 @@ pub struct PageListItem {
 }
 
 pub async fn publish_page(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Json(payload): Json<PublishRequest>,
 ) -> impl IntoResponse {
@@ -188,7 +188,6 @@ pub async fn publish_page(
             .into_response();
     }
 
-    let uid = extract_uid(&headers);
 
     // The slug is a URL path segment (`/pages/<slug>/`), part of a cookie name
     // and the DELETE route's parameter, so only characters that need no
@@ -293,7 +292,7 @@ pub async fn publish_page(
 }
 
 pub async fn unpublish_page(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Path(slug): Path<String>,
 ) -> impl IntoResponse {
@@ -302,7 +301,6 @@ pub async fn unpublish_page(
             .into_response();
     }
 
-    let uid = extract_uid(&headers);
     let is_admin = state.is_admin_uid(uid);
 
     if !is_admin {
@@ -334,14 +332,13 @@ pub struct ListQuery {
 }
 
 pub async fn list_pages(
-    headers: HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
     Query(q): Query<ListQuery>,
 ) -> impl IntoResponse {
     if !publishing_enabled(&state) {
         return Json(Vec::<PageListItem>::new()).into_response();
     }
-    let uid = extract_uid(&headers);
     let is_admin = state.is_admin_uid(uid);
 
     match state.system.list_pages() {
@@ -783,10 +780,8 @@ mod tests {
     use crate::common::inode::{FileKind, Permission};
     use crate::common::metadata::ROOT_INODE;
 
-    fn as_user(uid: u32) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", uid.to_string().parse().unwrap());
-        headers
+    fn as_user(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     /// ```text

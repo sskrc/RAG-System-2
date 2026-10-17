@@ -9,7 +9,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::sync::Arc;
 
-use super::util::{check_visible, extract_uid};
+use super::util::check_visible;
 
 #[derive(Serialize)]
 pub struct TableList {
@@ -48,11 +48,10 @@ const PREVIEW_MAX_TABLES: usize = 10_000;
 /// response when the caller may not see the file (404 rather than 403 so the
 /// existence of other users' files is not revealed).
 fn resolve_visible_db_path(
-    headers: &axum::http::HeaderMap,
+    uid: u32,
     state: &super::ApiState,
     uuid: &str,
 ) -> Result<crate::storage::local_read::LocalRead, axum::response::Response> {
-    let uid = extract_uid(headers);
     let inode = match state.metadata.get_inode_by_uuid(uuid) {
         Ok(Some(inode)) => inode,
         Ok(None) => return Err(AppError::not_found("File not found").into_response()),
@@ -192,11 +191,11 @@ fn preview_text(bytes: &[u8]) -> String {
 }
 
 pub async fn list_tables(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let db = match resolve_visible_db_path(&headers, &state, &uuid) {
+    let db = match resolve_visible_db_path(uid, &state, &uuid) {
         Ok(db) => db,
         Err(response) => return response,
     };
@@ -207,11 +206,11 @@ pub async fn list_tables(
 }
 
 pub async fn get_table_data(
-    headers: axum::http::HeaderMap,
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path((uuid, table)): Path<(String, String)>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let db = match resolve_visible_db_path(&headers, &state, &uuid) {
+    let db = match resolve_visible_db_path(uid, &state, &uuid) {
         Ok(db) => db,
         Err(response) => return response,
     };

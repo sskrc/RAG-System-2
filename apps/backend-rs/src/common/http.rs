@@ -25,10 +25,10 @@ pub fn internal_api_token_from_env() -> Option<String> {
 /// Credential shared with AI nodes, from `FS_AI_INTERNAL_API_TOKEN`.
 ///
 /// Separate from [`internal_api_token_from_env`] because the two grant very
-/// different things: the full internal token lets its bearer
-/// pick any `X-User-ID`, so an AI node holding it means one compromised
-/// inference box has admin access to every user's files. The AI token is only
-/// accepted on a small allowlist of endpoints and never selects a uid.
+/// different things: the full internal token acts as the system (uid 0), so
+/// an AI node holding it means one compromised inference box has admin
+/// access to every user's files. The AI token is only accepted on a small
+/// allowlist of endpoints and carries no identity.
 /// Setup always writes it; unset, nothing is sent to or accepted from AI
 /// services.
 pub fn ai_internal_api_token_from_env() -> Option<String> {

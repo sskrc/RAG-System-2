@@ -1,5 +1,5 @@
 use crate::api::error::AppError;
-use super::util::{check_visible, extract_uid};
+use super::util::check_visible;
 use crate::common::config::{
     Config, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
     DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
@@ -914,10 +914,8 @@ mod tests {
         assert!(heard(1000, &at_top, similar(Some(10))).is_some(), "inside the share");
     }
 
-    fn as_uid(uid: u32) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        headers.insert("X-User-ID", HeaderValue::from_str(&uid.to_string()).unwrap());
-        headers
+    fn as_uid(uid: u32) -> crate::api::util::AuthUid {
+        crate::api::util::AuthUid(uid)
     }
 
     fn json_body<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> axum::Json<T> {
