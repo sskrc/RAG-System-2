@@ -2055,7 +2055,13 @@
             "latency": "レイテンシ",
             "fusePerformance": "FUSEシステムパフォーマンス",
             "fuseOverhead": "FUSEオーバーヘッド",
-            "rawPerformance": "RAWディスクパフォーマンス"
+            "rawPerformance": "RAWディスクパフォーマンス",
+            "fuseNotMeasured": "まだ測っていません。測ると 128 MB のファイルをマウントに書いて読みます。",
+            "fuseMeasure": "測る",
+            "fuseMeasureAgain": "測り直す",
+            "fuseMeasuring": "測っています…",
+            "fuseMeasuredAt": "{{time}} に測定",
+            "fuseMeasureFailed": "測れませんでした"
         },
         "queueMonitor": {
             "title": "処理キュー",

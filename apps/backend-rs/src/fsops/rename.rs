@@ -114,7 +114,8 @@ mod tests {
         let item = state.metadata.get_inode(item.id).unwrap().unwrap();
         let mut events = state.event_tx.subscribe();
         state.files.rename(&other, &item, mine.id, "moved").unwrap();
-        assert!(matches!(events.try_recv().unwrap(), FsEvent::Renamed { new_name, .. } if new_name == "moved"));
+        let told = std::iter::from_fn(|| events.try_recv().ok()).find(|event| !matches!(event, FsEvent::AclUpdated { .. }));
+        assert!(matches!(told, Some(FsEvent::Renamed { new_name, .. }) if new_name == "moved"));
         // A folder does not go into itself; a taken name is taken.
         let moved = state.metadata.get_inode(item.id).unwrap().unwrap();
         assert_eq!(state.files.rename(&root, &mine, moved.id, "loop").unwrap_err(), FsError::IntoItself);

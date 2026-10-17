@@ -143,3 +143,54 @@ pub enum PhotoEvent {
     /// status they show stops pointing at a `preview_url` that now 404s.
     DerivativesInvalidated { count: usize, reason: String },
 }
+
+/// The bus the tree's changes are told on, with the one folder whose changes
+/// are not told: the mount's benchmark folder, whose file no background task
+/// is to take up (architecture-review-benchmark-2026-10-17.md, AR-23).
+/// FileOps tells through it, and so does the tree's own news of what each
+/// inode's readers are (`TreeStore::announce_visibility_to`), so neither
+/// passes the folder on.
+pub struct EventBus {
+    sender: tokio::sync::broadcast::Sender<FsEvent>,
+    /// The benchmark folder's inode; 0 for none.
+    quiet_folder: std::sync::atomic::AtomicU64,
+}
+
+impl EventBus {
+    pub fn new(sender: tokio::sync::broadcast::Sender<FsEvent>) -> Self {
+        Self { sender, quiet_folder: std::sync::atomic::AtomicU64::new(0) }
+    }
+
+    pub fn sender(&self) -> &tokio::sync::broadcast::Sender<FsEvent> {
+        &self.sender
+    }
+
+    pub fn quiet_folder(&self) -> Option<u64> {
+        Some(self.quiet_folder.load(std::sync::atomic::Ordering::Relaxed)).filter(|ino| *ino != 0)
+    }
+
+    pub fn set_quiet_folder(&self, ino: u64) {
+        self.quiet_folder.store(ino, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Tells the bus of `event`, unless it happened in the quiet folder, or
+    /// is the folder's own news of readers (they change as its file comes
+    /// and goes, and a task that hears it walks the folder). A move into or
+    /// out of the folder is told as the move it is.
+    pub fn announce(&self, event: FsEvent) {
+        let quiet = self.quiet_folder().is_some_and(|folder| match &event {
+            FsEvent::AclUpdated { ino, .. } if *ino == folder => true,
+            FsEvent::FileCreated { parent_ino, .. }
+            | FsEvent::FileDeleted { parent_ino, .. }
+            | FsEvent::FileModified { parent_ino, .. }
+            | FsEvent::DirectoryCreated { parent_ino, .. }
+            | FsEvent::DirectoryDeleted { parent_ino, .. }
+            | FsEvent::AclUpdated { parent_ino, .. }
+            | FsEvent::AttributesChanged { parent_ino, .. } => *parent_ino == folder,
+            _ => false,
+        });
+        if !quiet {
+            let _ = self.sender.send(event);
+        }
+    }
+}

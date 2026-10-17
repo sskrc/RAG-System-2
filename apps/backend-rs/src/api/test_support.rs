@@ -99,7 +99,9 @@ fn state_over_with_storage(
         admin_uids: std::collections::HashSet::new(),
         admins,
         db_type: "sqlite".to_string(),
-        mount_point: "/mnt/rag".to_string(),
+        // Not the machine's own mount: a test that asks whether the mount
+        // is up (the benchmark) must not find the dev's `/mnt/rag`.
+        mount_point: "/nonexistent/rag-test-mount".to_string(),
         conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(
             metadata.clone(),
             files.clone(),

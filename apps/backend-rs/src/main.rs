@@ -460,12 +460,12 @@ fn main() {
         }
     };
 
-    // The event bus: the stores announce on it too.
+    // The event bus. FileOps tells the tree's changes on it, and has the
+    // tree tell its news of readers through it too.
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);
 
     let metadata_store = Arc::new(TreeStore::new(runtime_db.clone()).unwrap());
     let system_store = Arc::new(fs::stores::system_store::SystemStore::new(runtime_db.clone()).unwrap());
-    metadata_store.announce_visibility_to(event_tx.clone());
     check_visibility_in_background(metadata_store.clone());
     // Before anything uses the pools: one whose disk is not mounted takes no
     // writes, copies or benchmark (PA-98).
@@ -632,7 +632,6 @@ fn main() {
     let api_mirror_metadata = metadata_store.clone();
     let api_system = system_store.clone();
     let api_mirror_storage = storage.clone();
-    let fuse_benchmark_storage = storage.clone();
     let api_mirror_rx = event_tx.subscribe();
 
     std::thread::spawn(move || {
@@ -820,22 +819,8 @@ fn main() {
     let fs = VirtualFS::new(
         files.clone(),
         admins,
-        event_tx,
         audit_level,
     );
-
-    // The dashboard's "FUSE system performance": measured once the mount is
-    // up. Nothing ran it, so the panel stayed empty (PA-323).
-    {
-        let mountpoint = mountpoint.clone();
-        std::thread::spawn(move || {
-            if fs::storage::wait_for_fuse_mount(&mountpoint, std::time::Duration::from_secs(60)) {
-                fuse_benchmark_storage.benchmark_fuse_mount(&mountpoint);
-            } else {
-                tracing::warn!(mountpoint, "FUSE mount not seen within 60 s; not benchmarking it");
-            }
-        });
-    }
 
     tracing::info!(mountpoint, "mounting filesystem");
     fuser::mount2(

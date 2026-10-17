@@ -142,7 +142,7 @@ impl FileOps {
         if !self.metadata().link_existing_child(parent.id, new_name, ino).map_err(FsError::from_store)? {
             return Err(FsError::NotFound);
         }
-        let _ = self.events().send(crate::common::event::FsEvent::FileCreated {
+        self.announce(crate::common::event::FsEvent::FileCreated {
             ino,
             parent_ino: parent.id,
             name: new_name.to_string(),

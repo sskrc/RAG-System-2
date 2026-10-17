@@ -204,11 +204,68 @@ pub async fn get_speed_test(headers: HeaderMap) -> impl IntoResponse {
     }
 }
 
+/// Where the mount's last measure is kept in the system's settings.
+const FUSE_BENCHMARK_PARAM: &str = "fuse_benchmark";
+
+/// The mount's last measure: its numbers, and when (seconds since the epoch).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct FuseBenchmark {
+    #[serde(flatten)]
+    pub stats: crate::storage::PerformanceStats,
+    pub measured_at: u64,
+}
+
+/// `POST /system/fuse-benchmark` (admin): measures the mount now, in its
+/// benchmark folder, and keeps the numbers for the dashboard
+/// (architecture-review-benchmark-2026-10-17.md, AR-23). It used to run at
+/// every start, writing at the mount's root. One measure at a time.
+pub async fn run_fuse_benchmark(
+    State(state): State<Arc<ApiState>>,
+    headers: HeaderMap,
+) -> Result<Json<FuseBenchmark>, AppError> {
+    static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_running) = RUNNING.try_lock() else {
+        return Err(AppError::new(StatusCode::CONFLICT, "The mount is being measured already"));
+    };
+    let ctx = crate::fsops::OpCtx::new(
+        crate::fsops::Actor::User { uid: crate::api::util::extract_uid(&headers) },
+        crate::fsops::Source::Web,
+    );
+    let measured = tokio::task::spawn_blocking(move || {
+        let mount_point = state.mount_point.clone();
+        if !crate::storage::wait_for_fuse_mount(&mount_point, std::time::Duration::ZERO) {
+            return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE, "The mount is not up"));
+        }
+        let (_, path) = state.files.benchmark_folder(&ctx)?;
+        let folder = std::path::Path::new(&mount_point).join(path.trim_start_matches('/'));
+        let stats = crate::storage::benchmarks::measure_mount(&folder).map_err(AppError::internal)?;
+        let measured_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or(0);
+        let record = FuseBenchmark { stats, measured_at };
+        let json = serde_json::to_string(&record).map_err(|e| AppError::internal(e.to_string()))?;
+        state
+            .system
+            .set_system_param(FUSE_BENCHMARK_PARAM.to_string(), json)
+            .map_err(|e| AppError::internal(e.to_string()))?;
+        Ok(record)
+    })
+    .await
+    .map_err(|e| AppError::internal(e.to_string()))??;
+    Ok(Json(measured))
+}
+
 pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let cpu_model = get_cpu_model();
     let (mem_total, mem_avail) = get_mem_info();
     let storage_stats = state.storage.get_pool_stats();
-    let fuse_perf = state.storage.get_fuse_performance();
+    let fuse_perf = state
+        .system
+        .get_system_param(FUSE_BENCHMARK_PARAM)
+        .ok()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<FuseBenchmark>(&json).ok());
     let os_info = get_os_info();
     let uptime = get_uptime();
 

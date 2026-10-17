@@ -761,6 +761,11 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
+            "/api/v1/internal/system/fuse-benchmark",
+            post(system::run_fuse_benchmark)
+                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
+        )
+        .route(
             "/api/v1/internal/system/disk-usage",
             get(system::get_disk_usage),
         )
@@ -3029,6 +3034,17 @@ mod auth_middleware_tests {
         }
         assert_ne!(get("/api/v1/internal/system/disk-usage", &user).await, StatusCode::FORBIDDEN);
         assert_eq!(get("/api/v1/internal/system/stats", &admin).await, StatusCode::OK);
+        // Measuring the mount is an admin's too (AR-23); here no mount is up.
+        let measure = |cookie: &String| {
+            let request = Request::post("/api/v1/internal/system/fuse-benchmark")
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap();
+            let router = build_router(state.clone());
+            async move { router.oneshot(request).await.unwrap().status() }
+        };
+        assert_eq!(measure(&user).await, StatusCode::FORBIDDEN);
+        assert_eq!(measure(&admin).await, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     /// SR-47: an empty settings table is not "auth off": a request with no

@@ -140,8 +140,10 @@ mod tests {
         let ctx = OpCtx::user(0, Source::Web);
         let chain = state.files.mkdir_p(&ctx, ROOT_INODE, &["2026", "09"]).unwrap();
         assert_eq!(chain.created.len(), 2);
+        // The tree's news of readers comes between (AclUpdated).
+        let mut told = std::iter::from_fn(|| events.try_recv().ok()).filter(|event| !matches!(event, FsEvent::AclUpdated { .. }));
         for made in &chain.created {
-            match events.try_recv().unwrap() {
+            match told.next().unwrap() {
                 FsEvent::DirectoryCreated { ino, .. } => assert_eq!(ino, made.id),
                 other => panic!("a folder was announced as {other:?}"),
             }

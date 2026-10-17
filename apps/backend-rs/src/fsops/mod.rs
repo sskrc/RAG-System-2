@@ -11,6 +11,7 @@
 
 pub mod actor;
 pub mod attributes;
+mod benchmark;
 pub mod copy;
 pub mod create;
 mod delete;
@@ -56,7 +57,8 @@ pub struct FileOps {
     /// Where the content of each inode is: the native store, or a mount's
     /// source.
     sources: Arc<Sources>,
-    events: broadcast::Sender<FsEvent>,
+    /// The event bus, quiet for the benchmark folder ([`FileOps::announce`]).
+    bus: Arc<crate::common::event::EventBus>,
     policy: Policy,
     /// One turn per file whose content is being written ([`Self::content_turn`]).
     turns: parking_lot::Mutex<HashMap<u64, Arc<parking_lot::Mutex<()>>>>,
@@ -88,12 +90,23 @@ impl FileOps {
     ) -> Self {
         let metadata = sources.tree().clone();
         let lifecycle = lifecycle::InodeLifecycle::new(sources.clone());
+        let bus = Arc::new(crate::common::event::EventBus::new(events));
+        if let Some(folder) = system
+            .get_system_param(benchmark::BENCHMARK_FOLDER_PARAM)
+            .ok()
+            .flatten()
+            .and_then(|ino| ino.parse().ok())
+        {
+            bus.set_quiet_folder(folder);
+        }
+        // The tree's news of readers goes out quiet for the folder too.
+        metadata.announce_visibility_to(bus.clone());
         Self {
             policy: Policy::new(admins, metadata.clone()),
             metadata,
             system,
             sources,
-            events,
+            bus,
             turns: Default::default(),
             vanished: Default::default(),
             compared: Default::default(),
@@ -138,9 +151,6 @@ impl FileOps {
         self.metadata.as_ref()
     }
 
-    pub(crate) fn events(&self) -> &broadcast::Sender<FsEvent> {
-        &self.events
-    }
 }
 
 #[cfg(test)]

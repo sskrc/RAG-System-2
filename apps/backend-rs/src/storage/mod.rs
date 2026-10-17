@@ -91,11 +91,6 @@ impl Storage {
         }
     }
 
-    /// Benchmarks the mount itself (FUSE).
-    pub fn benchmark_fuse_mount(&self, mount_point: &str) {
-        self.benchmarks.run_mount(mount_point);
-    }
-
     pub fn get_pools(&self) -> Vec<StoragePool> {
         self.pools.all().to_vec()
     }
@@ -449,11 +444,6 @@ impl Storage {
                 })
             })
             .collect()
-    }
-
-    /// The mount's (FUSE) benchmark numbers.
-    pub fn get_fuse_performance(&self) -> Option<PerformanceStats> {
-        self.benchmarks.mount()
     }
 
     fn get_cached_stats(&self, path: &str) -> CachedStats {

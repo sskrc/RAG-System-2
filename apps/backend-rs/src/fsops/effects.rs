@@ -61,13 +61,13 @@ impl FileOps {
         if inode.kind == FileKind::File {
             self.note_writer(inode.id, writer);
         }
-        let _ = self.events().send(event);
+        self.announce(event);
     }
 
     /// `inode`'s content was written.
     pub(crate) fn announce_modified(&self, ctx: &OpCtx, inode: &Inode, path: &str) {
         self.note_writer(inode.id, ctx.actor.author());
-        let _ = self.events().send(FsEvent::FileModified { ino: inode.id, parent_ino: inode.parent_id });
+        self.announce(FsEvent::FileModified { ino: inode.id, parent_ino: inode.parent_id });
         self.audit(ctx, Op::Replace, inode.id, path, Some(format!("size={}", inode.size)));
     }
 
@@ -89,12 +89,12 @@ impl FileOps {
                 path: join(self.path_of(parent).ok().flatten().as_deref(), name),
             },
         };
-        let _ = self.events().send(event);
+        self.announce(event);
     }
 
     /// `ino` went from `old_parent/old_name` to `new_parent/new_name`.
     pub(crate) fn renamed(&self, ino: u64, (old_parent, old_name): (u64, &str), (new_parent, new_name): (u64, &str)) {
-        let _ = self.events().send(FsEvent::Renamed {
+        self.announce(FsEvent::Renamed {
             ino,
             old_parent_ino: old_parent,
             new_parent_ino: new_parent,

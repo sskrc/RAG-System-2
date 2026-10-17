@@ -11,7 +11,6 @@ use crate::common::audit::{AuditEntry, AuditLevelHandle};
 // parking_lot: a panic while holding one of these locks must not poison it and
 // take every later FUSE request down with it.
 use parking_lot::Mutex;
-use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
 use crate::storage::tree::TreeStore;
 use fuser::FileAttr;
@@ -125,7 +124,6 @@ pub struct VirtualFS {
     // Shared with the API server, which populates it from OIDC session claims.
     // Reading it live keeps FUSE/SMB admin bypass identical to the Web API.
     pub admins: Arc<crate::common::admin::AdminResolver>,
-    pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Shared with the config API so a change applies without a remount.
     audit_level: Arc<AuditLevelHandle>,
 }
@@ -134,7 +132,6 @@ impl VirtualFS {
     pub fn new(
         files: Arc<crate::fsops::FileOps>,
         admins: Arc<crate::common::admin::AdminResolver>,
-        event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
         audit_level: Arc<AuditLevelHandle>,
     ) -> Self {
         let sources = files.sources().clone();
@@ -169,7 +166,6 @@ impl VirtualFS {
             open_dirs: Mutex::new(HashMap::new()),
             next_fh: AtomicU64::new(1),
             admins,
-            event_tx,
             audit_level,
         }
     }
@@ -195,9 +191,6 @@ impl VirtualFS {
         let _ = self.files.system().log_audit(entry);
     }
 
-    pub fn send_event(&self, event: FsEvent) {
-        let _ = self.event_tx.send(event);
-    }
 
     /// Writes the size reached by handles that wrote and then went quiet.
     /// The FUSE side writes it only on the next write, a stat or the close,
@@ -622,7 +615,6 @@ mod tests {
         let vfs = VirtualFS::new(
             files,
             admins,
-            event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
         (vfs, temp_root)
@@ -1233,7 +1225,6 @@ mod tests {
         let vfs = VirtualFS::new(
             files,
             admins,
-            event_tx,
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
         );
 

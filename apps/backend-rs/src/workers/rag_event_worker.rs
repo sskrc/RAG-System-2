@@ -244,9 +244,6 @@ async fn enqueue_rag_repath_for_subtree(
                     .next()
                     .unwrap_or_default()
                     .to_string();
-                if name.starts_with(".noscan_benchmark") {
-                    continue;
-                }
                 enqueue_rag_repath_task(task_queue, &file.file_uuid, &name, &file.path).await;
             }
             truncated
@@ -314,9 +311,6 @@ async fn enqueue_rag_repath_for_ino(
         }
     };
     if inode.kind != FileKind::File {
-        return;
-    }
-    if inode.name.starts_with(".noscan_benchmark") {
         return;
     }
     let full_path =
@@ -453,7 +447,7 @@ pub(crate) fn rag_index_task(
     inode: &Inode,
     force: bool,
 ) -> Option<Task> {
-    if inode.kind != FileKind::File || inode.name.starts_with(".noscan_benchmark") {
+    if inode.kind != FileKind::File {
         return None;
     }
     let uuid = inode.file_uuid.clone();

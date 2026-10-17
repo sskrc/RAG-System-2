@@ -20,10 +20,6 @@ use crate::fsops::{FileOps, OpCtx};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-/// The names of the benchmark's own files, which no background task takes
-/// up (the mount's benchmark writes and reads them).
-const BENCHMARK_PREFIX: &str = ".noscan_benchmark";
-
 /// What a `setattr` asks to change.
 #[derive(Debug, Clone, Default)]
 pub struct AttrChange {
@@ -89,8 +85,7 @@ impl FileOps {
 
     /// The mount finished writing `ino`'s content (a handle that wrote it
     /// closed, a truncation by path, a preallocation): the news, so what was
-    /// made of it is made again, and one audit row. The benchmark's own
-    /// files are not news.
+    /// made of it is made again, and one audit row.
     pub fn finished_writing(&self, ctx: &OpCtx, ino: u64) {
         if let Some(inode) = self.announce_content(ino) {
             let path = self.path_of(ino).ok().flatten().unwrap_or_else(|| inode.name.clone());
@@ -98,14 +93,12 @@ impl FileOps {
         }
     }
 
-    /// The news that `ino`'s content changed; `None` for the benchmark's own
-    /// files, which are not news, or an inode that is gone.
+    /// The news that `ino`'s content changed (not told of a file in the
+    /// benchmark folder, [`FileOps::announce`]); `None` for an inode that is
+    /// gone.
     fn announce_content(&self, ino: u64) -> Option<Arc<Inode>> {
         let inode = self.metadata().get_inode(ino).ok().flatten()?;
-        if inode.name.starts_with(BENCHMARK_PREFIX) {
-            return None;
-        }
-        let _ = self.events().send(FsEvent::FileModified { ino, parent_ino: inode.parent_id });
+        self.announce(FsEvent::FileModified { ino, parent_ino: inode.parent_id });
         Some(inode)
     }
 
@@ -174,7 +167,7 @@ impl FileOps {
         let inode = self.inode(ino)?;
         let path = self.path_of(ino)?.unwrap_or_else(|| inode.name.clone());
         if access_changed {
-            let _ = self.events().send(FsEvent::AclUpdated { ino, parent_ino: inode.parent_id });
+            self.announce(FsEvent::AclUpdated { ino, parent_ino: inode.parent_id });
         }
         if content_changed {
             self.wrote(ctx, ino);
@@ -182,7 +175,7 @@ impl FileOps {
                 self.announce_content(ino);
             }
         } else if times_changed && !access_changed {
-            let _ = self.events().send(FsEvent::AttributesChanged { ino, parent_ino: inode.parent_id });
+            self.announce(FsEvent::AttributesChanged { ino, parent_ino: inode.parent_id });
         }
         let detail = [
             change.mode.map(|mode| format!("mode={:o}", mode & 0o7777)),
@@ -251,7 +244,7 @@ impl FileOps {
             }
             if self.metadata().update_inode(current, &update).map_err(FsError::from_store)? {
                 outcome.changed += 1;
-                let _ = self.events().send(FsEvent::AclUpdated { ino: current, parent_ino: inode.parent_id });
+                self.announce(FsEvent::AclUpdated { ino: current, parent_ino: inode.parent_id });
             }
         }
         let path = self.path_of(ino)?.unwrap_or_else(|| target.name.clone());
@@ -287,7 +280,7 @@ impl FileOps {
         if !self.metadata().update_inode(ino, &update).map_err(FsError::from_store)? {
             return Err(FsError::NotFound);
         }
-        let _ = self.events().send(FsEvent::AttributesChanged { ino, parent_ino: inode.parent_id });
+        self.announce(FsEvent::AttributesChanged { ino, parent_ino: inode.parent_id });
         let path = self.path_of(ino)?.unwrap_or_else(|| inode.name.clone());
         self.audit(ctx, Op::Xattr, ino, &path, Some(names.join(" ")));
         Ok(())

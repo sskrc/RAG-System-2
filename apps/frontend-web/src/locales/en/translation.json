@@ -2055,7 +2055,13 @@
             "latency": "Latency",
             "fusePerformance": "FUSE System Performance",
             "fuseOverhead": "FUSE Overhead",
-            "rawPerformance": "Raw Disk Performance"
+            "rawPerformance": "Raw Disk Performance",
+            "fuseNotMeasured": "Not measured yet. Measuring writes a 128 MB file through the mount and reads it back.",
+            "fuseMeasure": "Measure",
+            "fuseMeasureAgain": "Measure again",
+            "fuseMeasuring": "Measuring…",
+            "fuseMeasuredAt": "Measured {{time}}",
+            "fuseMeasureFailed": "Could not measure"
         },
         "queueMonitor": {
             "title": "Processing Queues",

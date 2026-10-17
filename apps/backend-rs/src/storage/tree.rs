@@ -67,7 +67,7 @@ pub struct TreeStore {
     db: Arc<Database>,
     /// Where the folders whose visibility set changed are announced, as
     /// `AclUpdated` (the pages listing them look again).
-    visibility_events: std::sync::OnceLock<tokio::sync::broadcast::Sender<crate::common::event::FsEvent>>,
+    visibility_events: std::sync::OnceLock<Arc<crate::common::event::EventBus>>,
 }
 
 
@@ -599,13 +599,13 @@ impl TreeStore {
             return;
         };
         for (ino, parent_ino) in changed {
-            let _ = events.send(crate::common::event::FsEvent::AclUpdated { ino, parent_ino });
+            events.announce(crate::common::event::FsEvent::AclUpdated { ino, parent_ino });
         }
     }
 
     /// Where folders whose visibility set changed are announced. Set once,
-    /// by the process that owns the event bus.
-    pub fn announce_visibility_to(&self, events: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>) {
+    /// by the FileOps that changes the tree.
+    pub fn announce_visibility_to(&self, events: Arc<crate::common::event::EventBus>) {
         let _ = self.visibility_events.set(events);
     }
 
@@ -2668,7 +2668,7 @@ mod tests {
     fn descendant_visibility_follows_every_change_of_the_tree() {
         let store = store();
         let (events, mut heard) = tokio::sync::broadcast::channel(64);
-        store.announce_visibility_to(events);
+        store.announce_visibility_to(Arc::new(crate::common::event::EventBus::new(events)));
         let mut announced = || {
             let mut inos = Vec::new();
             while let Ok(crate::common::event::FsEvent::AclUpdated { ino, .. }) = heard.try_recv() {

@@ -223,12 +223,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## 書き込み・権限・ストレージ
 
-### AR-23 名前の接頭辞で、裏の処理から外すファイルを表している
-
-- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
-- 根拠: `.noscan_benchmark` の接頭辞で、裏の処理から外す。作る所は `storage/mod.rs` の FUSE のベンチマーク (利用者に見えるマウントの直下に書く)。判定するのは `vfs/file.rs` (FileModified だけを止める)、`rag_event_worker.rs` の 3 か所。サムネイル・写真・メディア・rebuild のワーカーは判定しないので、FileCreated と FileDeleted は届く。
-- 影響: 除外したい裏の処理を 1 つ足すたびに、文字列の判定を写すことになる。
-- 過去の決定: PA-323 (`.noscan_benchmark`)。2026-10-17 に、同じ項目にあった inline のファイル (FUSE で作った空のファイルが uuid を持たない) は、inode に必ず uuid を持たせて消した (段 S7a)。
+この領域の項目は、2026-10-17 の段 S で全部直した (最後は AR-23。prs `architecture-review-benchmark-2026-10-17.md`)。
 
 ---
 

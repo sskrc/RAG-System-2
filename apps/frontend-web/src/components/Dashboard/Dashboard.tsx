@@ -26,6 +26,7 @@ import { useUser } from '../UserContext';
 import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmModal';
 import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfirmModal';
 import BenchmarkCard from './BenchmarkCard';
+import FusePerformancePanel, { type FuseMeasure } from './FusePerformancePanel';
 import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 
 interface QueueSummary {
@@ -333,25 +334,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         setTimeout(() => setCopiedToken(null), 1500);
     };
 
-    const fuseMetrics = React.useMemo(() => {
-        if (!systemStats?.storage) return null;
-        const pools = systemStats.storage.pools || [];
-        const fusePerf = systemStats.storage.fuse_performance || null;
-
-        const rawMaxRead = Math.max(0, ...pools.map((p: any) => p.performance?.seq_read_mbps || 0));
-        const rawMaxWrite = Math.max(0, ...pools.map((p: any) => p.performance?.seq_write_mbps || 0));
-
-        const overheadRead = (fusePerf && rawMaxRead > 0) ? (1 - fusePerf.seq_read_mbps / rawMaxRead) * 100 : 0;
-        const overheadWrite = (fusePerf && rawMaxWrite > 0) ? (1 - fusePerf.seq_write_mbps / rawMaxWrite) * 100 : 0;
-
-        return {
-            rawMaxRead,
-            rawMaxWrite,
-            fusePerf,
-            overheadRead,
-            overheadWrite
-        };
-    }, [systemStats]);
+    const setFuseMeasure = (measure: FuseMeasure) => {
+        setSystemStats((prev: typeof systemStats) => (prev ? { ...prev, storage: { ...prev.storage, fuse_performance: measure } } : prev));
+    };
 
     useEffect(() => {
         const fetchPublishedPages = async () => {
@@ -1105,42 +1090,11 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                 return (
                                     <>
                                         {groupElements}
-                                        {fuseMetrics?.fusePerf && (
-                                            <div className={styles.fusePerf}>
-                                                <div className={styles.fuseTag}>
-                                                    <Activity size={12} />
-                                                    {t('dashboard.storagePool.fusePerformance')}
-                                                </div>
-
-                                                <div className={styles.fuseGrid}>
-                                                    <div>
-                                                        <div className={styles.fuseLabel}>{t('dashboard.storagePool.seqRead')}</div>
-                                                        <div className={styles.fuseValue}>
-                                                            {fuseMetrics.fusePerf.seq_read_mbps.toFixed(1)} <span className={styles.fuseUnit}>MiB/s</span>
-                                                        </div>
-                                                        <div className={styles.fuseOverhead}>
-                                                            <Zap size={10} className={styles.fuseOverheadIcon} />
-                                                            {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadRead.toFixed(1)}%
-                                                        </div>
-                                                    </div>
-                                                    <div>
-                                                        <div className={styles.fuseLabel}>{t('dashboard.storagePool.seqWrite')}</div>
-                                                        <div className={styles.fuseValue}>
-                                                            {fuseMetrics.fusePerf.seq_write_mbps.toFixed(1)} <span className={styles.fuseUnit}>MiB/s</span>
-                                                        </div>
-                                                        <div className={styles.fuseOverhead}>
-                                                            <Zap size={10} className={styles.fuseOverheadIcon} />
-                                                            {t('dashboard.storagePool.fuseOverhead')}: {fuseMetrics.overheadWrite.toFixed(1)}%
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <div className={styles.rawPerformance}>
-                                                    <span>{t('dashboard.storagePool.rawPerformance')}</span>
-                                                    <span className={styles.rawPerformanceValue}>{fuseMetrics.rawMaxRead.toFixed(1)} / {fuseMetrics.rawMaxWrite.toFixed(1)} MiB/s</span>
-                                                </div>
-                                            </div>
-                                        )}
+                                        <FusePerformancePanel
+                                            pools={pools}
+                                            measure={systemStats.storage.fuse_performance || null}
+                                            onMeasured={setFuseMeasure}
+                                        />
                                     </>
                                 );
                             })() : (

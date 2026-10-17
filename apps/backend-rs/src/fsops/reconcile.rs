@@ -299,7 +299,7 @@ impl FileOps {
             };
             store.update_inode(inode.id, &update).map_err(FsError::from_store)?;
             let _ = store.note_content_writer(inode.id, NOBODY_UID);
-            let _ = self.events().send(FsEvent::FileModified { ino: inode.id, parent_ino: inode.parent_id });
+            self.announce(FsEvent::FileModified { ino: inode.id, parent_ino: inode.parent_id });
             changed = true;
         }
         store.record_external(inode.id, &found.key, &found.version).map_err(FsError::from_store)?;
@@ -501,7 +501,7 @@ impl FileOps {
                 if outcome == crate::common::metadata::RemoveDirOutcome::Removed {
                     self.lifecycle().last_name_gone(child.id);
                 }
-                let _ = self.events().send(FsEvent::DirectoryDeleted { ino: child.id, parent_ino: folder, name });
+                self.announce(FsEvent::DirectoryDeleted { ino: child.id, parent_ino: folder, name });
             } else {
                 let outcome = store.unlink_child_if(folder, &name, child.id).map_err(FsError::from_store)?;
                 let last_name = matches!(outcome, crate::common::metadata::UnlinkOutcome::Removed { last_name: true });
@@ -514,7 +514,7 @@ impl FileOps {
         }
         self.lifecycle().last_name_gone(top.id);
         if top.kind == FileKind::Directory {
-            let _ = self.events().send(FsEvent::DirectoryDeleted { ino: top.id, parent_ino: gone.parent, name: gone.name.clone() });
+            self.announce(FsEvent::DirectoryDeleted { ino: top.id, parent_ino: gone.parent, name: gone.name.clone() });
         } else {
             self.announce_forgotten(&top, gone.parent, &gone.name, gone.path.clone(), true, gone.readers.clone());
         }
@@ -525,7 +525,7 @@ impl FileOps {
     /// when it was the last name, who could see it, and where it was.
     fn announce_forgotten(&self, inode: &Inode, parent: u64, name: &str, path: String, last_name: bool, readers: Vec<String>) {
         let readers = if readers.is_empty() { crate::common::acl::reader_list(inode) } else { readers };
-        let _ = self.events().send(FsEvent::FileDeleted {
+        self.announce(FsEvent::FileDeleted {
             ino: inode.id,
             parent_ino: parent,
             name: name.to_string(),
