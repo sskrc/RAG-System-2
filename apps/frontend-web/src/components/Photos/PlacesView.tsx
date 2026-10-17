@@ -14,8 +14,9 @@ import styles from './PlacesView.module.css';
 interface PhotoPlaceOption {
   key: string;
   label: string;
+  // 近くの場所を 1 つにまとめたときの見出しと、まとめた場所の名前。
+  // サーバーは label だけを返す (場所の名前は 1 つの規則で決まる)。
   display_label?: string | null;
-  // 同じ地名に解決された生のEXIF場所ラベル群。写真の絞り込みはこちらを使う。
   labels?: string[];
   asset_count: number;
   lat?: number | null;
@@ -149,10 +150,13 @@ const placeDisplayLabel = (place: PhotoPlaceOption) => place.display_label?.trim
 const placeFilterLabels = (place: PhotoPlaceOption) =>
   place.labels && place.labels.length > 0 ? place.labels : [place.label];
 
-/** The server-side filter of a selection: the place's labels, or the cluster's box. */
+/**
+ * The server-side filter of a selection: the place's names, matched exactly
+ * so the photos are the ones the list counted, or the cluster's box.
+ */
 const selectionRequestFilter = (current: PlaceSelection) =>
   current.type === 'place'
-    ? { places: placeFilterLabels(current.place) }
+    ? { place_labels: placeFilterLabels(current.place) }
     : { gps_bounds: current.bounds };
 
 const PlacesEmptyState: React.FC<{ icon: React.ReactNode; label: string }> = ({ icon, label }) => (

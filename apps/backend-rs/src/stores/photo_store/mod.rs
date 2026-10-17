@@ -33,7 +33,7 @@ pub use assets::{AssetVisibilityFilter, CatalogScope, RemovedPhoto};
 pub use faces::{SeenFaces, FACE_CLUSTERS_PAGE_MAX};
 pub use similarity::SIMILARITY_GROUPS_PAGE_MAX;
 pub use people::GroupsToLeave;
-pub use places::geocode_cache_key;
+pub use places::{GeoPoint, PlaceFacet};
 
 
 // photo root 概念は廃止。写真インデックスは (photo explorer 有効時)
@@ -126,9 +126,6 @@ impl std::error::Error for PhotoStoreError {}
 pub struct PhotoAssetUpsert {
     pub ino: u64,
     pub extension: String,
-    /// Where it was taken, for the place-name cache key.
-    pub gps_lat: Option<f64>,
-    pub gps_lon: Option<f64>,
 }
 
 impl PhotoAssetUpsert {
@@ -136,8 +133,6 @@ impl PhotoAssetUpsert {
         Self {
             ino: metadata.ino,
             extension: metadata.extension.clone(),
-            gps_lat: metadata.gps_lat,
-            gps_lon: metadata.gps_lon,
         }
     }
 }
@@ -376,6 +371,11 @@ pub struct MediaFilter {
     /// Words of the place name, address, postal code or path.
     pub places: Vec<String>,
     pub place_match: Match,
+    /// Places of the place list: photos whose place name (`media_places`) is
+    /// exactly one of these. The words above also match an address that
+    /// names the place, so a place opened by its words showed more photos
+    /// than the list counted.
+    pub place_labels: Vec<String>,
     pub gps_bounds: Option<PhotoGpsBounds>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
@@ -979,12 +979,7 @@ mod tests {
 
     impl TestPhoto {
         fn upsert(&self) -> PhotoAssetUpsert {
-            PhotoAssetUpsert {
-                ino: self.ino,
-                extension: self.extension.clone(),
-                gps_lat: self.gps_lat,
-                gps_lon: self.gps_lon,
-            }
+            PhotoAssetUpsert { ino: self.ino, extension: self.extension.clone() }
         }
     }
 
@@ -1394,19 +1389,32 @@ mod tests {
         assert_eq!(listed.id, 11);
     }
 
+    /// architecture-review-photo-places-2026-10-18.md: a photo's place name
+    /// is the file's when it has a readable one, else the geocoder's for its
+    /// spot, read through `media_places`; the geocoder's answer stays in its
+    /// own table and the file's columns keep what the file says.
     #[test]
-    fn geocode_metadata_is_persisted_on_photo_assets() {
+    fn a_place_name_is_the_files_else_the_geocoders() {
         let fx = fixture();
         let store = &fx.store;
         let mut input = test_asset_upsert("tokyo", 100, "tokyo.jpg");
         input.gps_lat = Some(35.685_175);
         input.gps_lon = Some(139.752_8);
         let asset = fx.seed(input).unwrap();
-        assert!(asset.full_address.is_none());
+        assert!(asset.place_label.is_none() && asset.full_address.is_none());
+        let mut named = test_asset_upsert("named", 102, "named.jpg");
+        named.gps_lat = Some(35.685_175);
+        named.gps_lon = Some(139.752_8);
+        named.place_label = Some("皇居".to_string());
+        let named = fx.seed(named).unwrap();
 
-        let cache_key = geocode_cache_key(35.685_175, 139.752_8);
-        // The photos a resolved place has to rebuild the lexical row of.
-        assert_eq!(store.inos_with_geocode_key(&cache_key).unwrap(), vec![asset.id]);
+        // The spot the geocoder is asked about, and the photos taken there.
+        let candidates = store.list_place_geocode_candidates().unwrap();
+        assert_eq!(candidates.len(), 1, "{candidates:?}");
+        let (cache_key, lat, lon) = candidates[0].clone();
+        assert_eq!(cache_key, "35.685175:139.752800");
+        assert_eq!((lat, lon), (35.685_175, 139.752_8));
+        assert_eq!(store.inos_with_geocode_key(&cache_key).unwrap(), vec![asset.id, named.id]);
         assert!(store.inos_with_geocode_key("elsewhere").unwrap().is_empty());
         store
             .upsert_geocode_metadata(&PhotoGeocodeMetadata {
@@ -1419,12 +1427,38 @@ mod tests {
 
         let updated = store.get_asset(asset.id).unwrap().unwrap();
         assert_eq!(updated.place_label.as_deref(), Some("東京都千代田区"));
-        assert_eq!(
-            updated.full_address.as_deref(),
-            Some("東京都千代田区千代田1-1")
-        );
+        assert_eq!(updated.full_address.as_deref(), Some("東京都千代田区千代田1-1"));
         assert_eq!(updated.postal_code.as_deref(), Some("100-8111"));
+        let kept = store.get_asset(named.id).unwrap().unwrap();
+        assert_eq!(kept.place_label.as_deref(), Some("皇居"), "the file's own name wins");
+        assert_eq!(kept.full_address.as_deref(), Some("東京都千代田区千代田1-1"), "the geocoder fills what the file lacks");
+        let stored: Option<String> = store
+            .reader()
+            .query_row("SELECT place_label FROM media_metadata WHERE blob_id = 'tokyo'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stored, None, "the geocoder's name is not copied onto the file");
         assert!(store.list_place_geocode_candidates().unwrap().is_empty());
+
+        // The place list and the filter read the same name.
+        let gate = AssetGate { index_uid: None, visibility: AssetVisibilityFilter { unrestricted: true, uid: 0 }, scope: CatalogScope::Everything };
+        let facets = store.place_facets(&gate).unwrap();
+        let labels: Vec<(&str, i64)> = facets.iter().map(|facet| (facet.label.as_str(), facet.asset_count)).collect();
+        assert_eq!(labels, vec![("東京都千代田区", 1), ("皇居", 1)]);
+        let opened = |filter: MediaFilter| {
+            store
+                .list_assets(PhotoAssetQuery { filter, limit: 10, ..Default::default() })
+                .unwrap()
+                .iter()
+                .map(|asset| asset.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(opened(MediaFilter { place_labels: vec![facets[0].label.clone()], ..Default::default() }), vec![asset.id]);
+        // The words match the other photo's address too.
+        assert_eq!(opened(MediaFilter { places: vec![facets[0].label.clone()], ..Default::default() }).len(), 2);
+        let (points, total) = store.geo_points(&gate, 10).unwrap();
+        assert_eq!((points.len(), total), (2, 2));
+        assert!(store.unresolved_spots(&gate).unwrap().is_empty());
+
         // What the Text job the resolve now enqueues does: the address
         // reaches the lexical index.
         let text = store.search_text_for_asset(asset.id).unwrap().unwrap();

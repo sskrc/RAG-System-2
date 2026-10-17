@@ -241,20 +241,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 「名前で検索」の挙動を変えると、2 つのハンドラを合わせて直す必要がある。
 - 過去の決定: image-search-unified-2026-09-20.md の 1 は「クエリが空なら既存の `search_assets` に委譲する」としたが、実装は `paged_sql_search` という写しを作った (`search_assets` は 2026-10-16 に消した)。
 
-### AR-69 場所の名前 (place_label) の置き場が 3 か所あり、どちらを優先するかの規則が 4 通りある
-
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: コードは確認済み。書き合いの順で実害が出るのは推測
-- 根拠:
-  - 置き場: 表 `photo_geocode_cache`、メモリの `PLACE_GEOCODE_CACHE` (`places.rs:60,729-740`)、`media_metadata` の place_label・full_address・postal_code。
-  - 規則:
-    1. `upsert_asset` (`photo_store/assets.rs:88-104`) は、逆ジオコーディングの結果で EXIF の値を上書きする。
-    2. `upsert_geocode_metadata` (`photo_store/places.rs:68-111`) も、同じ座標の写真の media_metadata へ同じように書き写す。
-    3. メタデータを取り直すとき (`media_metadata.rs:218-220`) は、`place_label = excluded.place_label` で EXIF の値 (座標の文字列の GPSPosition でも入る、`:1067-1076`) に戻す。full_address と postal_code は COALESCE で残す。
-    4. `/places` の一覧 (`api/photos/places.rs:236-256`) は「座標らしくない EXIF の名前 > 逆ジオコーディングの名前」の順で選ぶ。
-- 何が起きているか: 写真を回転したり上書きしたりすると、2 つのワーカーが同じ行を書き合う。列に何が入っているかは処理の順で決まる。places の絞り込みは列を見て、`/places` に出る名前はメモリのキャッシュで補うので、表示と絞り込みがずれうる (それを避けるために、応答に元の名前の一覧 `labels` を持たせている)。
-- 影響: 場所の出どころを 1 つ足す (例: 手で付けた地名) と、4 つの規則のそれぞれで優先順を決める必要がある。順を取り違えると、場所の一覧から開いた写真が 0 件になりうる。
-- 過去の決定: `upsert_geocode_metadata` のコメント「write it once, on the blob」。実際には 1 回で済んでいない。
-
 ### AR-71 起動時の走査と取りこぼしの回収が別の実装で、削除の副作用も違う
 
 - 分類: 複数経路 / 重さ: 中 / 確度: 確認済み

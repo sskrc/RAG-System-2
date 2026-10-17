@@ -4442,7 +4442,7 @@ mod share_search_scope_tests {
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|place| place["display_label"].as_str())
+            .filter_map(|place| place["label"].as_str())
             .collect();
         assert_eq!(labels, ["海"], "{places}");
         let cover = places["places"][0]["cover"]["thumbnail_url"].as_str().unwrap();

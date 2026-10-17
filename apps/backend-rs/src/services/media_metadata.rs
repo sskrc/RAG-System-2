@@ -99,8 +99,60 @@ pub async fn ensure_media_metadata(
         source_version: inode.content_version as i64,
     };
     store.upsert(&record)?;
-    Ok(Some(record))
+    // As every reader sees it: the place name the file has none of is the
+    // geocoder's (`media_places`).
+    match store.get_by_uuid(&record.file_uuid)? {
+        Some(stored) => Ok(Some(project_media_metadata(metadata_store, stored))),
+        None => Ok(Some(record)),
+    }
 }
+
+/// Whether a "place name" is coordinates written out (`GPSPosition`, ISO
+/// 6709, "35 deg 39' N, ..."): not a name a person reads. The file's name is
+/// kept only when it is one; otherwise the place is the geocoder's
+/// (`media_places`, architecture-review-photo-places-2026-10-18.md).
+pub fn coordinate_like_place_label(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("gpsposition") || lower.contains("iso6709") || lower.contains("deg") {
+        return true;
+    }
+    let sign_count = trimmed.chars().filter(|ch| matches!(ch, '+' | '-')).count();
+    if sign_count >= 2 && !trimmed.chars().any(|ch| ch.is_ascii_alphabetic()) {
+        return true;
+    }
+    if trimmed.contains('°')
+        || trimmed.contains('º')
+        || trimmed.contains('′')
+        || trimmed.contains('″')
+    {
+        return true;
+    }
+
+    let has_digit = trimmed.chars().any(|ch| ch.is_ascii_digit());
+    let has_cardinal = trimmed
+        .split(|ch: char| !ch.is_ascii_alphabetic())
+        .any(|token| {
+            matches!(
+                token.to_ascii_uppercase().as_str(),
+                "N" | "S" | "E" | "W" | "NORTH" | "SOUTH" | "EAST" | "WEST"
+            )
+        });
+    let numeric_chunks = trimmed
+        .split(|ch: char| !(ch.is_ascii_digit() || matches!(ch, '.' | '+' | '-' | ',')))
+        .filter(|chunk| chunk.chars().any(|ch| ch.is_ascii_digit()))
+        .count();
+
+    has_digit
+        && (has_cardinal
+            || (numeric_chunks >= 2
+                && (trimmed.contains(',') || trimmed.contains('+') || trimmed.contains('-'))))
+}
+
 
 #[derive(Default)]
 struct ParsedMediaMetadata {
@@ -143,16 +195,8 @@ fn parse_exif_metadata(value: &Value) -> ParsedMediaMetadata {
         gps_lat: parse_exif_coordinate(value, &["GPSLatitude"], &["GPSLatitudeRef"]),
         gps_lon: parse_exif_coordinate(value, &["GPSLongitude"], &["GPSLongitudeRef"]),
         gps_alt: get_f64(value, &["GPSAltitude"]),
-        place_label: first_string(
-            value,
-            &[
-                &["Location"],
-                &["City"],
-                &["State"],
-                &["Country"],
-                &["GPSPosition"],
-            ],
-        ),
+        place_label: first_string(value, &[&["Location"], &["City"], &["State"], &["Country"]])
+            .filter(|label| !coordinate_like_place_label(label)),
         full_address: first_string(
             value,
             &[
@@ -212,12 +256,9 @@ fn parse_ffprobe_metadata(value: &Value) -> ParsedMediaMetadata {
         captured_at: tags
             .and_then(|value| get_string(value, &["creation_time"]))
             .map(|value| normalize_capture_date(&value)),
-        place_label: tags.and_then(|value| {
-            first_string(
-                value,
-                &[&["location"], &["com.apple.quicktime.location.ISO6709"]],
-            )
-        }),
+        place_label: tags
+            .and_then(|value| first_string(value, &[&["location"]]))
+            .filter(|label| !coordinate_like_place_label(label)),
         camera_make: tags.and_then(|value| {
             get_string(value, &["com.apple.quicktime.make"])
                 .or_else(|| get_string(value, &["make"]))
@@ -413,6 +454,17 @@ fn project_media_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A coordinate string is not a place name; a name is.
+    #[test]
+    fn coordinate_like_place_label_detects_coordinate_strings() {
+        assert!(coordinate_like_place_label(
+            "35 deg 39' 43.0\" N, 139 deg 41' 30.0\" E"
+        ));
+        assert!(coordinate_like_place_label("+35.6895+139.6917/"));
+        assert!(!coordinate_like_place_label("Tokyo"));
+    }
+
 
     #[test]
     fn parses_exif_fields_into_normalized_metadata() {

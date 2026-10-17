@@ -325,7 +325,6 @@ CREATE TABLE media_image_captions (
 CREATE TABLE photo_assets (
     ino                   INTEGER PRIMARY KEY REFERENCES inodes(ino) ON DELETE CASCADE,
     extension             TEXT    NOT NULL,                -- name-derived, so it stays here
-    geocode_cache_key     TEXT,
     image_embedding_model TEXT,
     image_embedding       BLOB,
     -- The model whose vector is currently published to the photo vector
@@ -351,7 +350,6 @@ CREATE TABLE photo_assets (
 );
 CREATE INDEX idx_photo_assets_index_status ON photo_assets(photo_index_status);
 CREATE INDEX idx_photo_assets_phash ON photo_assets(perceptual_hash);
-CREATE INDEX idx_photo_assets_geocode_key ON photo_assets(geocode_cache_key);
 -- The startup reconcile asks "which assets have a vector that was never
 -- published", so the partial index only carries the rows that can answer yes.
 CREATE INDEX idx_photo_assets_clip_unpublished ON photo_assets(ino)
@@ -428,6 +426,36 @@ CREATE TABLE photo_asset_frames (
 -- every delete a table scan.
 CREATE VIRTUAL TABLE photo_search_fts USING fts5(grams, kanji, tokenize = 'unicode61');
 
+-- What the reverse geocoder said for one spot (the coordinates to six
+-- decimals, `media_places.geocode_key`). The geocoder's names live here only:
+-- they were copied into media_metadata too, where the next read of the file
+-- overwrote them, so a column held the file's name or the geocoder's by the
+-- order the workers ran in (architecture-review-photo-places-2026-10-18.md).
+CREATE TABLE photo_geocode_cache (
+    cache_key TEXT PRIMARY KEY,
+    place_label TEXT,
+    full_address TEXT,
+    postal_code TEXT,
+    resolved_at INTEGER NOT NULL
+);
+
+-- Where a file was taken, by name: what the file says (media_metadata keeps
+-- only that), else what the reverse geocoder said for its coordinates. The
+-- one rule for every reader: the photo rows, the place list, the filter,
+-- the search text and a file's media metadata. `geocode_key` is the spot the
+-- geocoder is asked about and its answer is kept under.
+CREATE VIEW media_places AS
+SELECT k.blob_id,
+       k.geocode_key,
+       COALESCE(k.place_label, g.place_label)   AS place_label,
+       COALESCE(k.full_address, g.full_address) AS full_address,
+       COALESCE(k.postal_code, g.postal_code)   AS postal_code
+FROM (SELECT blob_id, place_label, full_address, postal_code,
+             CASE WHEN gps_lat IS NOT NULL AND gps_lon IS NOT NULL
+                  THEN printf('%.6f:%.6f', gps_lat, gps_lon) END AS geocode_key
+      FROM media_metadata) k
+LEFT JOIN photo_geocode_cache g ON g.cache_key = k.geocode_key;
+
 -- The row shape photo_store reads (`ASSET_SELECT_COLUMNS`). `id` is the ino.
 CREATE VIEW photo_asset_view AS
 SELECT a.ino                                            AS id,
@@ -442,12 +470,15 @@ SELECT a.ino                                            AS id,
        i.size                                           AS size,
        m.width, m.height, m.duration_ms, m.captured_at,
        COALESCE(m.modified_at, i.mtime_ns / 1000000000) AS modified_at,
-       m.gps_lat, m.gps_lon, m.gps_alt, m.place_label, m.full_address, m.postal_code,
+       m.gps_lat, m.gps_lon, m.gps_alt,
+       (SELECT p.place_label FROM media_places p WHERE p.blob_id = i.uuid)  AS place_label,
+       (SELECT p.full_address FROM media_places p WHERE p.blob_id = i.uuid) AS full_address,
+       (SELECT p.postal_code FROM media_places p WHERE p.blob_id = i.uuid)  AS postal_code,
        m.camera_make, m.camera_model, m.lens_model, m.iso, m.f_number, m.exposure_time,
        m.focal_length, m.orientation,
        a.face_count, a.photo_index_status, a.last_indexed_at, a.last_error,
        a.derivative_status, a.derivative_error, a.derivative_updated_at,
-       a.geocode_cache_key, a.image_embedding_model, a.image_embedding, a.perceptual_hash,
+       a.image_embedding_model, a.image_embedding, a.perceptual_hash,
        a.created_at, a.updated_at,
        COALESCE(m.source_version, -1)                   AS source_version
 FROM photo_assets a
@@ -644,14 +675,6 @@ CREATE TABLE photo_user_index_extension_rules (
     enabled INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY(uid, extension)
-);
-
-CREATE TABLE photo_geocode_cache (
-    cache_key TEXT PRIMARY KEY,
-    place_label TEXT,
-    full_address TEXT,
-    postal_code TEXT,
-    resolved_at INTEGER NOT NULL
 );
 
 CREATE TABLE photo_albums (

@@ -178,8 +178,8 @@ impl MediaMetadataStore {
                 gps_lon = excluded.gps_lon,
                 gps_alt = excluded.gps_alt,
                 place_label = excluded.place_label,
-                full_address = COALESCE(excluded.full_address, media_metadata.full_address),
-                postal_code = COALESCE(excluded.postal_code, media_metadata.postal_code),
+                full_address = excluded.full_address,
+                postal_code = excluded.postal_code,
                 camera_make = excluded.camera_make,
                 camera_model = excluded.camera_model,
                 lens_model = excluded.lens_model,
@@ -601,11 +601,12 @@ fn media_metadata_select(filter: &str) -> String {
                COALESCE((SELECT i.ino FROM inodes i WHERE i.uuid = m.blob_id), 0) AS ino,
                m.media_type, m.mime, m.extension, m.size,
                m.width, m.height, m.duration_ms, m.captured_at, m.modified_at, m.gps_lat, m.gps_lon,
-               m.gps_alt, m.place_label, m.full_address, m.postal_code,
+               m.gps_alt, p.place_label, p.full_address, p.postal_code,
                m.camera_make, m.camera_model, m.lens_model, m.iso, m.f_number,
                m.exposure_time, m.focal_length, m.orientation, m.raw_metadata, m.extracted_at, m.updated_at,
                m.source_version
         FROM media_metadata m
+        JOIN media_places p ON p.blob_id = m.blob_id
         {filter}
         "#
     )

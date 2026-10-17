@@ -411,7 +411,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | P1 | 「有効な顔」の生成列とビュー、`ManualStatus` | 70 |✅ prs `architecture-review-photo-faces-2026-10-18.md`。`photo_asset_faces` の生成列 `effective_cluster_id`・`counted` と索引、Rust は `ManualStatus` (`counted()`、試験で列と突き合わせ)、API とフロントは `counted`、「顔が触れる人物とクラスタ」は `PhotoStore::face_scope_ids` の 1 つ。式の写しは番人が止める。ビューは読む所が無いので置かなかった |
 | P2 | 写真とファイルの 1:1、クラスタの文字列の鍵の削除 | 79 |✅ prs `architecture-review-photo-ids-2026-10-18.md`。写真は `get_asset`・`get_asset_by_file_uuid` (Option) と `delete_asset(ino)` の 1 つずつ。`cluster_keys` は要求・問い合わせ・SQL・人物・応答から消し、`extract_face_keys` と search_rag の人物の行の足し込み (`expand_photo_people_query`) も消した。`cluster_key` の欄は表示名に残る |
 | P3 | `MediaFilter` | 68 |✅ prs `architecture-review-photo-filter-2026-10-18.md`。`photo_store::MediaFilter` (複数の欄と `Match`、人物は `person_groups`) を要求 (flatten)・`PhotoAssetQuery`・チャットの photo_search・フロントが使い、SQL は `append_media_filter` の 1 本。メディアの検索の写しは前の段で消えていた。SSE の聞き手の絞り込みは目安として別に残した |
-| P4 | 場所の名前の優先と `/places` の SQL 化 | 69 | |
+| P4 | 場所の名前の優先と `/places` の SQL 化 | 69 |✅ prs `architecture-review-photo-places-2026-10-18.md`。`media_metadata` はファイルの値だけ (座標の文字列は名前にしない)、逆ジオは `photo_geocode_cache` だけ、優先はビュー `media_places` (地点の鍵もビューが作る)。`/places` は `place_facets`・`geo_points`・`unresolved_spots` の SQL で、メモリのキャッシュは消した。一覧から開く写真は `MediaFilter::place_labels` (名前の一致) |
 | P5 | FTS の dirty 表と `AssetChange` の列挙型 | 74・72 | |
 | P6 | `photo_reconcile` | 71 | |
 | P7 | 顔のクラスタ (導出の数・`is_primary`・代表の顔・通し番号) | 77 | |

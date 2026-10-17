@@ -67,55 +67,33 @@ impl PhotoStore {
 
     /// Register (or refresh) the Photo Explorer row for one file. Content
     /// metadata is expected to be in `media_metadata` already (the media
-    /// event worker writes it); this only records the photo-specific state
-    /// and applies any cached reverse-geocode result to the content row.
+    /// event worker writes it); this only records the photo-specific state.
+    /// Its place name is the view's (`media_places`).
     pub fn upsert_asset(
         &self,
         asset: PhotoAssetUpsert,
     ) -> Result<PhotoAsset, Box<dyn std::error::Error + Send + Sync>> {
         let now = unix_now();
-        let geocode_key = asset
-            .gps_lat
-            .zip(asset.gps_lon)
-            .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
-            .map(|(lat, lon)| geocode_cache_key(lat, lon));
         let conn = self.writer();
         // Only for a file that is still there: one deleted while it was
         // being read has nothing to come back to.
         conn.execute(
             r#"
             INSERT INTO photo_assets (
-                ino, extension, geocode_cache_key,
+                ino, extension,
                 photo_index_status, last_indexed_at, last_error, created_at, updated_at
             )
-            SELECT ?1, ?2, ?3, 'metadata', ?4, NULL, ?4, ?4
+            SELECT ?1, ?2, 'metadata', ?3, NULL, ?3, ?3
             WHERE EXISTS (SELECT 1 FROM inodes WHERE ino = ?1)
             ON CONFLICT(ino) DO UPDATE SET
                 extension = excluded.extension,
-                geocode_cache_key = excluded.geocode_cache_key,
                 photo_index_status = excluded.photo_index_status,
                 last_indexed_at = excluded.last_indexed_at,
                 last_error = excluded.last_error,
                 updated_at = excluded.updated_at
             "#,
-            params![asset.ino as i64, asset.extension, geocode_key, now],
+            params![asset.ino as i64, asset.extension, now],
         )?;
-        if let Some(key) = &geocode_key {
-            conn.execute(
-                "UPDATE media_metadata
-                 SET place_label = COALESCE((
-                        SELECT g.place_label FROM photo_geocode_cache g WHERE g.cache_key = ?1
-                     ), place_label),
-                     full_address = COALESCE((
-                        SELECT g.full_address FROM photo_geocode_cache g WHERE g.cache_key = ?1
-                     ), full_address),
-                     postal_code = COALESCE((
-                        SELECT g.postal_code FROM photo_geocode_cache g WHERE g.cache_key = ?1
-                     ), postal_code)
-                 WHERE blob_id = (SELECT uuid FROM inodes WHERE ino = ?2)",
-                params![key, asset.ino as i64],
-            )?;
-        }
         drop(conn);
         self.get_asset(asset.ino as i64)?
             .ok_or_else(|| format!("the file of photo {} is gone", asset.ino).into())
@@ -1049,6 +1027,15 @@ pub(super) fn append_media_filter(sql: &mut String, params: &mut Vec<Box<dyn ToS
             MatchColumn::Path(path_match),
         ],
     );
+    let place_labels = dedupe_strings(filter.place_labels);
+    if !place_labels.is_empty() {
+        sql.push_str(" AND place_label IN (");
+        append_placeholders(sql, place_labels.len());
+        sql.push(')');
+        for label in place_labels {
+            params.push(Box::new(label));
+        }
+    }
     if let Some(bounds) = filter.gps_bounds.map(PhotoGpsBounds::normalized) {
         sql.push_str(" AND gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND gps_lat >= ? AND gps_lat <= ?");
         params.push(Box::new(bounds.min_lat));

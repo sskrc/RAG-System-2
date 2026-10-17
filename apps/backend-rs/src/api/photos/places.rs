@@ -3,6 +3,7 @@
 //! Split out of the former single `api/photos.rs` (5,364 lines).
 
 use crate::api::error::AppError;
+use crate::stores::photo_store::AssetGate;
 use super::*;
 
 pub(crate) const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
@@ -19,15 +20,12 @@ pub(crate) fn coordinate_for_geocoder(value: f64) -> String {
     format!("{value:.5}")
 }
 
-/// The place names resolved from coordinates, kept in memory over their rows
-/// in SQLite, the coordinates being resolved now, and the one request at a
-/// time the geocoder's policy allows. One is in the API's state.
+/// The spots being sent to the reverse geocoder now, and the one request at
+/// a time its policy allows. One is in the API's state. What it answered is
+/// in SQLite only (`photo_geocode_cache`, read through `media_places`): a
+/// copy in memory made the place list's names and the filter's differ.
 #[derive(Default)]
 pub struct PlaceNames {
-    /// Seeded from SQLite once per process ([`Self::hydrate`]) so resolved
-    /// place names and postal addresses survive restarts.
-    cache: Mutex<HashMap<String, PhotoGeocodeMetadata>>,
-    hydrated: OnceLock<()>,
     inflight: Mutex<HashSet<String>>,
     /// Nominatim usage policy allows at most one request per second; the
     /// warmups take turns on this and keep it across the cooldown.
@@ -35,28 +33,6 @@ pub struct PlaceNames {
 }
 
 impl PlaceNames {
-    /// Seed the cache from SQLite, once.
-    pub(crate) fn hydrate(&self, store: &PhotoStore) {
-        self.hydrated.get_or_init(|| {
-            let Ok(rows) = store.list_geocode_metadata() else {
-                return;
-            };
-            if let Ok(mut cache) = self.cache.lock() {
-                for metadata in rows {
-                    cache.entry(metadata.cache_key.clone()).or_insert(metadata);
-                }
-            }
-        });
-    }
-
-    pub(crate) fn cached(&self, cache_key: &str) -> Option<PhotoGeocodeMetadata> {
-        self.cache.lock().ok().and_then(|cache| cache.get(cache_key).cloned())
-    }
-
-    fn is_cached(&self, cache_key: &str) -> bool {
-        self.cache.lock().map(|cache| cache.contains_key(cache_key)).unwrap_or(false)
-    }
-
     #[cfg(test)]
     pub(crate) fn is_resolving(&self, cache_key: &str) -> bool {
         self.inflight.lock().unwrap().contains(cache_key)
@@ -166,11 +142,9 @@ pub async fn list_camera_options(
 pub(crate) const MAX_GEO_ASSETS: usize = 20_000;
 
 /// The gallery's places and map points: what the places tab and the map
-/// area picker read, for its owner side or a share's visitor. It cannot
-/// become a GROUP BY: it picks a cover asset per place, averages GPS and
-/// builds the geo-asset list, all of which need the rows. The visibility
-/// check is a SQL predicate. Through a share it reads every photo of the
-/// share, so it runs in the heavy-read gate (SD-29).
+/// area picker read, for its owner side or a share's visitor. Gathered in
+/// SQL over the photos the caller sees. Through a share it reads every
+/// photo of the share, so it runs in the heavy-read gate (SD-29).
 pub async fn list_place_options(
     access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -181,192 +155,77 @@ pub async fn list_place_options(
     let response = access
         .heavy(move || {
             let uid = reader.uid();
-            let assets = state
-                .photo_store
-                .list_assets_for_index_catalog_visible(Some(uid), asset_visibility_filter(&state, uid), &reader.catalog_scope())
-                .map_err(|e| AppError::internal(e.to_string()))?;
-            Ok(place_options(
+            let gate = AssetGate {
+                index_uid: Some(uid),
+                visibility: asset_visibility_filter(&state, uid),
+                scope: reader.catalog_scope(),
+            };
+            place_options(
                 &state,
-                assets.into_iter(),
-                |asset| reader.file_url(&asset.file_uuid, "thumbnail"),
+                &gate,
+                |file_uuid| reader.file_url(file_uuid, "thumbnail"),
                 |asset| reader.asset_response(asset),
-            ))
+            )
         })
         .await?;
     Ok(Json(response))
 }
 
-/// The places and the map points of `assets`: what the places tab and the
-/// map area picker read. `thumbnail_url` and `cover` address an asset the
-/// way the caller reads assets, so the owner's gallery and a shared one
-/// answer from the same code; a share used to have no places at all, and
-/// its map picker's request was a 404 (AR-24).
+/// The places and the map points of the photos `gate` lets through. A
+/// place's name is the one the place filter matches (`media_places`: the
+/// file's readable name, else the geocoder's), so the list and the photos it
+/// opens agree. `thumbnail_url` and `cover` address a photo the way the
+/// caller reads photos, so the owner's gallery and a shared one answer from
+/// the same code (AR-24). Spots the geocoder has not answered are sent to it
+/// and counted as pending, while it may be asked (SR-85).
 pub(crate) fn place_options<C>(
     state: &Arc<crate::api::ApiState>,
-    assets: impl Iterator<Item = PhotoAsset>,
-    thumbnail_url: impl Fn(&PhotoAsset) -> String,
+    gate: &AssetGate,
+    thumbnail_url: impl Fn(&str) -> String,
     cover: impl Fn(PhotoAsset) -> C,
-) -> PhotoPlacesResponse<C> {
-    struct PlaceAccumulator {
-        label: String,
-        raw_labels: std::collections::BTreeSet<String>,
-        asset_count: i64,
-        lat_sum: f64,
-        lon_sum: f64,
-        gps_count: i64,
-        date_from: Option<String>,
-        date_to: Option<String>,
-        cover: PhotoAsset,
-        cover_time: (String, i64),
-    }
-
-    fn asset_sort_time(asset: &PhotoAsset) -> (String, i64) {
-        (
-            asset.captured_at.clone().unwrap_or_default(),
-            asset.modified_at.unwrap_or(0),
-        )
-    }
-
-    state.place_names.hydrate(&state.photo_store);
-
-    let mut places: BTreeMap<String, PlaceAccumulator> = BTreeMap::new();
-    let mut geo_assets: Vec<PhotoGeoAssetResponse> = Vec::new();
-    let mut geo_asset_total: i64 = 0;
-    let mut pending_geocode: HashSet<String> = HashSet::new();
-    // Off, a missing name is not "pending": nothing will resolve it (SR-85).
-    let geocoder = configured_reverse_geocoder(state);
-
-    for asset in assets {
-        let gps = asset
-            .gps_lat
-            .zip(asset.gps_lon)
-            .filter(|(lat, lon)| lat.is_finite() && lon.is_finite());
-        let cached_geocode = gps.and_then(|(lat, lon)| {
-            let cache_key = geocode_cache_key(lat, lon);
-            let cached = state.place_names.cached(&cache_key);
-            if let (None, Some(geocoder)) = (&cached, &geocoder) {
-                pending_geocode.insert(cache_key.clone());
-                spawn_place_label_warmup(state.clone(), geocoder.clone(), cache_key, lat, lon);
-            }
-            cached
-        });
-        let raw_label = normalize_camera_text(asset.place_label.as_deref());
-        let geocoded_label = cached_geocode
-            .as_ref()
-            .and_then(|metadata| metadata.place_label.clone());
-        let label = match raw_label {
-            Some(ref label) if !coordinate_like_place_label(label) => Some(label.clone()),
-            Some(label) => geocoded_label.clone().or(Some(label)),
-            None => geocoded_label.clone(),
-        };
-
-        if let Some((lat, lon)) = gps {
-            geo_asset_total += 1;
-            if geo_assets.len() < MAX_GEO_ASSETS {
-                geo_assets.push(PhotoGeoAssetResponse {
-                    id: asset.id,
-                    lat,
-                    lon,
-                    media_type: asset.media_type.clone(),
-                    captured_at: asset.captured_at.clone(),
-                    place_label: geocoded_label.or(asset.place_label.clone()),
-                    thumbnail_url: thumbnail_url(&asset),
-                });
-            }
-        }
-
-        let Some(label) = label else {
-            continue;
-        };
-        let key = label.to_lowercase();
-        let captured = asset.captured_at.clone().filter(|value| !value.is_empty());
-        let time = asset_sort_time(&asset);
-        let entry = places.entry(key).or_insert_with(|| PlaceAccumulator {
-            label: label.clone(),
-            raw_labels: std::collections::BTreeSet::new(),
-            asset_count: 0,
-            lat_sum: 0.0,
-            lon_sum: 0.0,
-            gps_count: 0,
-            date_from: None,
-            date_to: None,
-            cover: asset.clone(),
-            cover_time: time.clone(),
-        });
-        entry.raw_labels.insert(label);
-        entry.asset_count += 1;
-        if let (Some(lat), Some(lon)) = (asset.gps_lat, asset.gps_lon) {
-            if lat.is_finite() && lon.is_finite() {
-                entry.lat_sum += lat;
-                entry.lon_sum += lon;
-                entry.gps_count += 1;
-            }
-        }
-        if let Some(captured) = captured {
-            if entry
-                .date_from
-                .as_deref()
-                .map(|current| captured.as_str() < current)
-                .unwrap_or(true)
-            {
-                entry.date_from = Some(captured.clone());
-            }
-            if entry
-                .date_to
-                .as_deref()
-                .map(|current| captured.as_str() > current)
-                .unwrap_or(true)
-            {
-                entry.date_to = Some(captured);
-            }
-        }
-        if time > entry.cover_time {
-            entry.cover_time = time;
-            entry.cover = asset;
-        }
-    }
-
-    let mut responses = Vec::with_capacity(places.len());
-    for (key, entry) in places {
-        let lat = (entry.gps_count > 0).then(|| entry.lat_sum / entry.gps_count as f64);
-        let lon = (entry.gps_count > 0).then(|| entry.lon_sum / entry.gps_count as f64);
-        let raw_labels: Vec<String> = entry.raw_labels.into_iter().collect();
-        responses.push(PhotoPlaceOptionResponse {
-            key,
-            label: raw_labels
-                .first()
-                .cloned()
-                .unwrap_or_else(|| entry.label.clone()),
-            display_label: entry.label,
-            labels: raw_labels,
-            asset_count: entry.asset_count,
-            lat,
-            lon,
-            date_from: entry.date_from,
-            date_to: entry.date_to,
-            cover: Some(cover(entry.cover)),
+) -> Result<PhotoPlacesResponse<C>, AppError> {
+    let internal = |error: Box<dyn std::error::Error + Send + Sync>| AppError::internal(error.to_string());
+    let facets = state.photo_store.place_facets(gate).map_err(internal)?;
+    let mut places = Vec::with_capacity(facets.len());
+    for facet in facets {
+        let cover_asset = state.photo_store.get_asset(facet.cover_id).map_err(internal)?;
+        places.push(PhotoPlaceOptionResponse {
+            key: facet.label.to_lowercase(),
+            label: facet.label,
+            asset_count: facet.asset_count,
+            lat: facet.lat,
+            lon: facet.lon,
+            date_from: facet.date_from,
+            date_to: facet.date_to,
+            cover: cover_asset.map(&cover),
         });
     }
-    responses.sort_by(|left, right| {
-        right
-            .asset_count
-            .cmp(&left.asset_count)
-            .then_with(|| {
-                left.display_label
-                    .to_lowercase()
-                    .cmp(&right.display_label.to_lowercase())
-            })
-            .then_with(|| left.label.to_lowercase().cmp(&right.label.to_lowercase()))
-    });
-
-    PhotoPlacesResponse {
-        places: responses,
-        geo_assets,
-        geo_asset_total,
-        pending_geocode: pending_geocode.len() as i64,
-    }
+    let (points, geo_asset_total) = state.photo_store.geo_points(gate, MAX_GEO_ASSETS).map_err(internal)?;
+    let geo_assets = points
+        .into_iter()
+        .map(|point| PhotoGeoAssetResponse {
+            thumbnail_url: thumbnail_url(&point.file_uuid),
+            id: point.id,
+            lat: point.lat,
+            lon: point.lon,
+            media_type: point.media_type,
+            captured_at: point.captured_at,
+            place_label: point.place_label,
+        })
+        .collect();
+    let pending_geocode = match configured_reverse_geocoder(state) {
+        Some(geocoder) => {
+            let spots = state.photo_store.unresolved_spots(gate).map_err(internal)?;
+            let pending = spots.len() as i64;
+            for (key, lat, lon) in spots {
+                spawn_place_label_warmup(state.clone(), geocoder.clone(), key, lat, lon);
+            }
+            pending
+        }
+        None => 0,
+    };
+    Ok(PhotoPlacesResponse { places, geo_assets, geo_asset_total, pending_geocode })
 }
-
 
 pub(crate) fn normalize_camera_text(value: Option<&str>) -> Option<String> {
     let text = value
@@ -407,48 +266,6 @@ pub(crate) fn camera_option_search_text(
         })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-pub(crate) fn coordinate_like_place_label(value: &str) -> bool {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.contains("gpsposition") || lower.contains("iso6709") || lower.contains("deg") {
-        return true;
-    }
-    let sign_count = trimmed.chars().filter(|ch| matches!(ch, '+' | '-')).count();
-    if sign_count >= 2 && !trimmed.chars().any(|ch| ch.is_ascii_alphabetic()) {
-        return true;
-    }
-    if trimmed.contains('°')
-        || trimmed.contains('º')
-        || trimmed.contains('′')
-        || trimmed.contains('″')
-    {
-        return true;
-    }
-
-    let has_digit = trimmed.chars().any(|ch| ch.is_ascii_digit());
-    let has_cardinal = trimmed
-        .split(|ch: char| !ch.is_ascii_alphabetic())
-        .any(|token| {
-            matches!(
-                token.to_ascii_uppercase().as_str(),
-                "N" | "S" | "E" | "W" | "NORTH" | "SOUTH" | "EAST" | "WEST"
-            )
-        });
-    let numeric_chunks = trimmed
-        .split(|ch: char| !(ch.is_ascii_digit() || matches!(ch, '.' | '+' | '-' | ',')))
-        .filter(|chunk| chunk.chars().any(|ch| ch.is_ascii_digit()))
-        .count();
-
-    has_digit
-        && (has_cardinal
-            || (numeric_chunks >= 2
-                && (trimmed.contains(',') || trimmed.contains('+') || trimmed.contains('-'))))
 }
 
 pub(crate) fn address_component(address: &HashMap<String, String>, keys: &[&str]) -> Option<String> {
@@ -663,21 +480,10 @@ pub async fn run_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
             // applies from the next one (SR-85).
             let geocoder = configured_reverse_geocoder(&state);
             if let (true, Some(geocoder)) = (photo_explorer_enabled, geocoder) {
-                state.place_names.hydrate(&store);
-                let candidates = store.list_place_geocode_candidates().unwrap_or_default();
-                let mut seen = HashSet::new();
-                for (lat, lon) in candidates {
-                    if !(lat.is_finite() && lon.is_finite()) {
-                        continue;
+                for (cache_key, lat, lon) in store.list_place_geocode_candidates().unwrap_or_default() {
+                    if lat.is_finite() && lon.is_finite() {
+                        spawn_place_label_warmup(state.clone(), geocoder.clone(), cache_key, lat, lon);
                     }
-                    let cache_key = geocode_cache_key(lat, lon);
-                    if !seen.insert(cache_key.clone()) {
-                        continue;
-                    }
-                    if state.place_names.is_cached(&cache_key) {
-                        continue;
-                    }
-                    spawn_place_label_warmup(state.clone(), geocoder.clone(), cache_key, lat, lon);
                 }
             }
             tokio::time::sleep(Duration::from_secs(30 * 60)).await;
@@ -728,9 +534,6 @@ pub(crate) fn spawn_place_label_warmup(
                 None
             };
             if let Some(metadata) = resolved {
-                if let Ok(mut cache) = state.place_names.cache.lock() {
-                    cache.insert(cache_key.clone(), metadata.clone());
-                }
                 if state.photo_store.upsert_geocode_metadata(&metadata).is_ok() {
                     // The place name and address are part of each photo's
                     // lexical document, and resolving happens after the

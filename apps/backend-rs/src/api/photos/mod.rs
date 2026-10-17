@@ -8,9 +8,9 @@ use crate::services::photo_derivatives::*;
 use crate::services::photo_visibility::*;
 use crate::search::photos::SearchPhotosRequest;
 use crate::stores::photo_store::{
-    geocode_cache_key, GroupsToLeave, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
+    GroupsToLeave, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoAssetUpsert, PhotoGeocodeMetadata,
-    PhotoPerson, PhotoSimilarityGroup, PhotoStore,
+    PhotoPerson, PhotoSimilarityGroup,
 };
 use axum::{
     body::Body,
@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::Path as FsPath;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::fs::File;
 use tokio_stream::wrappers::BroadcastStream;
@@ -97,12 +97,8 @@ pub struct PhotoCameraOptionResponse {
 #[derive(Debug, Serialize)]
 pub struct PhotoPlaceOptionResponse<C = PhotoAssetResponse> {
     pub key: String,
+    /// The place's name: the one the place filter (`places`) matches.
     pub label: String,
-    pub display_label: String,
-    // Raw EXIF place labels merged into this place. Coordinate-like labels
-    // from different shots of the same spot resolve to one display label, so
-    // filtering the place's photos needs every underlying raw label.
-    pub labels: Vec<String>,
     pub asset_count: i64,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
@@ -493,7 +489,7 @@ fn similarity_group_response(access: &PhotoAccess, group: PhotoSimilarityGroup) 
 mod tests {
     use super::{
         build_legacy_image_preview_args, build_reverse_geocoded_full_address,
-        build_reverse_geocoded_place_label, build_video_preview_args, coordinate_like_place_label,
+        build_reverse_geocoded_place_label, build_video_preview_args,
         is_heic_extension, photo_preview_content_type, photo_preview_extension,
         serve_preview_file,
         video_preview_encoder_quality, video_preview_fps_filter, video_preview_scale_filter,
@@ -1715,17 +1711,7 @@ mod tests {
         let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["geo_asset_total"], 1, "{body}");
         assert_eq!(body["pending_geocode"], 0, "{body}");
-        let key = crate::stores::photo_store::geocode_cache_key(35.681_236, 139.767_125);
-        assert!(!state.place_names.is_resolving(&key));
-    }
-
-    #[test]
-    fn coordinate_like_place_label_detects_coordinate_strings() {
-        assert!(coordinate_like_place_label(
-            "35 deg 39' 43.0\" N, 139 deg 41' 30.0\" E"
-        ));
-        assert!(coordinate_like_place_label("+35.6895+139.6917/"));
-        assert!(!coordinate_like_place_label("Tokyo"));
+        assert!(!state.place_names.is_resolving("35.681236:139.767125"));
     }
 
     #[test]
