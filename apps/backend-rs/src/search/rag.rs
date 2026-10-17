@@ -9,6 +9,7 @@ use crate::services::context::AppContext;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use crate::common::embedding_profile;
 use crate::common::native_binaries;
 use std::sync::Mutex;
 
@@ -283,11 +284,12 @@ pub async fn search_units(
         }
     };
     let acl_prefilter = search_prefilter(state, uid, modalities, only_uuids);
+    let text_profile = embedding_profile::configured_text();
     let mut searched_embeddings: Vec<Vec<f64>> = Vec::new();
     for (variant, embedding) in search_variants.iter().zip(embeddings) {
         if searched_embeddings
             .iter()
-            .any(|done| is_near_duplicate_embedding(done, &embedding))
+            .any(|done| is_near_duplicate_embedding(done, &embedding, text_profile.same_query))
         {
             skipped_variants.push(variant.clone());
             continue;
@@ -325,7 +327,7 @@ pub async fn search_units(
         let projections = Arc::clone(projections);
         let query_kind = query_kind.clone();
         let variants = search_variants.clone();
-        let min_dense_score = min_dense_score();
+        let min_dense_score = text_profile.rag_dense_floor;
         tokio::task::spawn_blocking(move || {
             score_dense_hits(
                 &state,
@@ -818,29 +820,10 @@ async fn embed_queries(client: &reqwest::Client, texts: &[String]) -> Result<Vec
     Ok(embeddings)
 }
 
-/// Cosine similarity above which two variants count as the same dense query.
-/// Punctuation-only rewrites of a sentence score well above this with bge-m3;
-/// a path tail ("report.pdf") against its full path does not.
-const NEAR_DUPLICATE_VARIANT_COSINE: f64 = 0.97;
-
-fn is_near_duplicate_embedding(a: &[f64], b: &[f64]) -> bool {
-    cosine_similarity(a, b) >= NEAR_DUPLICATE_VARIANT_COSINE
-}
-
-fn cosine_similarity(a: &[f64], b: &[f64]) -> f64 {
-    if a.is_empty() || a.len() != b.len() {
-        return 0.0;
-    }
-    let (mut dot, mut norm_a, mut norm_b) = (0.0f64, 0.0f64, 0.0f64);
-    for (x, y) in a.iter().zip(b) {
-        dot += x * y;
-        norm_a += x * x;
-        norm_b += y * y;
-    }
-    if norm_a == 0.0 || norm_b == 0.0 {
-        return 0.0;
-    }
-    dot / (norm_a.sqrt() * norm_b.sqrt())
+/// Whether two variants are the same dense query: from the text model's
+/// `same_query` (`common::embedding_profile`).
+fn is_near_duplicate_embedding(a: &[f64], b: &[f64], same_query: f64) -> bool {
+    embedding_profile::cosine(a, b).is_some_and(|cosine| cosine >= same_query)
 }
 
 /// Narrow the vector search to points the caller could plausibly see, and to
@@ -948,13 +931,8 @@ fn resolve_current_projection_cached(
 /// as at 0.40 (84%), lost 2 points at 0.52 and 9 at 0.55. 0.50 is the
 /// highest floor that cost no match. Hits that overlap the query lexically
 /// are exempt: they are found by the words, and their cosine may be low.
-const DEFAULT_MIN_DENSE_SCORE: f64 = 0.50;
-
-fn min_dense_score() -> f64 {
-    crate::common::env::env_optional_f64("RAG_SEARCH_MIN_DENSE_SCORE")
-        .unwrap_or(DEFAULT_MIN_DENSE_SCORE)
-}
-
+/// The floor is the text model's `rag_dense_floor` (`common::embedding_profile`).
+///
 /// `true` when a hit found by the vector alone is too far from the query.
 fn below_dense_floor(dense_score: f64, floor: f64, lexical: f64, match_reason: &str) -> bool {
     dense_score < floor && lexical <= 0.0 && match_reason == "vector"
@@ -1948,12 +1926,13 @@ mod tests {
 
     #[test]
     fn near_duplicate_embeddings_are_detected_by_cosine() {
+        let same_query = embedding_profile::text("bge-m3").same_query;
         let base = vec![0.6, 0.8, 0.0];
-        assert!(is_near_duplicate_embedding(&base, &base));
-        assert!(is_near_duplicate_embedding(&base, &[0.61, 0.79, 0.02]));
-        assert!(!is_near_duplicate_embedding(&base, &[0.0, 0.0, 1.0]));
-        assert!(!is_near_duplicate_embedding(&base, &[0.6, 0.8]));
-        assert_eq!(cosine_similarity(&[], &[]), 0.0);
+        assert!(is_near_duplicate_embedding(&base, &base, same_query));
+        assert!(is_near_duplicate_embedding(&base, &[0.61, 0.79, 0.02], same_query));
+        assert!(!is_near_duplicate_embedding(&base, &[0.0, 0.0, 1.0], same_query));
+        assert!(!is_near_duplicate_embedding(&base, &[0.6, 0.8], same_query));
+        assert!(!is_near_duplicate_embedding(&[], &[], same_query));
     }
 
     #[test]

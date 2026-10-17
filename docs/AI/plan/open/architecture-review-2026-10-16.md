@@ -416,7 +416,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | P6 | `photo_reconcile` | 71 |✅ prs `architecture-review-photo-reconcile-2026-10-18.md`。起動時の走査 (`run_photo_index_scan`) を消し、写真のイベントのワーカーが始まるときに回収 (共有の木の走査) を頼む。削除は経路によらず同じ知らせ、走査の終わりに `ScanCompleted { scanned, changed, removed }`。「最新か」は `freshness` の純関数 (値は `AnalysisFacts::read`) |
 | P7 | 顔のクラスタ (導出の数・`is_primary`・代表の顔・通し番号) | 77 | ✅ |
 | P8 | 文字から人物を引く処理を 1 つに | 78 | ✅ |
-| P9 | `embedding_profile` と cosine の 1 実装 | 76 | |
+| P9 | `embedding_profile` と cosine の 1 実装 | 76 | ✅ |
 | P10 | `video_extract` と `frame_source` | 75 | |
 | P11 | 写真の検索の入口を 1 本に | 67 | |
 

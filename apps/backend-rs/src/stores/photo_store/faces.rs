@@ -343,6 +343,7 @@ pub(super) fn map_asset_face(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoA
 pub(super) struct ManualFace {
     frame_ms: Option<i64>,
     bbox: [f64; 4],
+    embedding_model: Option<String>,
     embedding: Option<Vec<f32>>,
     pub(super) manual_cluster_id: Option<i64>,
     pub(super) manual_status: ManualStatus,
@@ -351,7 +352,8 @@ pub(super) struct ManualFace {
 pub(super) fn load_manual_faces(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<ManualFace>> {
     let mut stmt = conn.prepare(
         r#"
-        SELECT frame_ms, bbox_x, bbox_y, bbox_w, bbox_h, embedding, manual_cluster_id, manual_status
+        SELECT frame_ms, bbox_x, bbox_y, bbox_w, bbox_h, embedding, manual_cluster_id, manual_status,
+               embedding_model
         FROM photo_asset_faces
         WHERE asset_id = ?1
           AND manual_status != 'none'
@@ -367,16 +369,13 @@ pub(super) fn load_manual_faces(conn: &Connection, asset_id: i64) -> rusqlite::R
                     .and_then(|blob| blob_to_f32_vec(&blob)),
                 manual_cluster_id: row.get(6)?,
                 manual_status: row.get(7)?,
+                embedding_model: row.get(8)?,
             })
         })?
         .collect();
     faces
 }
 
-/// Least cosine similarity between two face embeddings to call them the
-/// same face. The same person re-detected scores well above; two people
-/// rarely reach it.
-const SAME_FACE_COSINE: f64 = 0.6;
 /// Least box overlap (IoU) when a detection has no embedding to compare.
 const SAME_FACE_IOU: f64 = 0.5;
 
@@ -392,8 +391,9 @@ fn box_iou(a: [f64; 4], b: [f64; 4]) -> f64 {
 }
 
 /// For each new face, the manual face it continues, one to one and best
-/// match first: the embeddings when both have one, the boxes otherwise, and
-/// only within the same video frame. The detector's `insightface:{ms}:{n}`
+/// match first: the embeddings when both have one of the same model (from
+/// the model's `same_face`, `common::embedding_profile`), the boxes
+/// otherwise, and only within the same video frame. The detector's `insightface:{ms}:{n}`
 /// id is its output order (by score), so after a rotation or an edit the
 /// order changes and a person, a confirmation or a not-a-face went to
 /// another face (PA-61).
@@ -404,10 +404,10 @@ pub(super) fn match_manual_faces(old: &[ManualFace], new: &[PhotoIndexFaceInput]
             if manual.frame_ms != face.frame_ms {
                 continue;
             }
+            let comparable = manual.embedding_model.as_deref() == face.embedding_model.as_deref();
             let score = match (&manual.embedding, &face.embedding) {
-                (Some(left), Some(right)) => cosine_similarity(left, right)
-                    .map(f64::from)
-                    .filter(|score| *score >= SAME_FACE_COSINE),
+                (Some(left), Some(right)) if comparable => embedding_profile::cosine(left, right)
+                    .filter(|score| *score >= embedding_profile::face(face.embedding_model.as_deref()).same_face),
                 _ => Some(box_iou(manual.bbox, [face.bbox_x, face.bbox_y, face.bbox_w, face.bbox_h]))
                     .filter(|score| *score >= SAME_FACE_IOU),
             };
@@ -499,7 +499,7 @@ const FACE_CLUSTER_CANDIDATES_SQL: &str = r#"
     ORDER BY e.id
 "#;
 
-fn keep_best(best: &mut Option<(i64, f32)>, cluster_id: i64, score: Option<f32>) {
+fn keep_best(best: &mut Option<(i64, f64)>, cluster_id: i64, score: Option<f64>) {
     if let Some(score) = score {
         if best.is_none_or(|(_, best_score)| score > best_score) {
             *best = Some((cluster_id, score));
@@ -526,7 +526,7 @@ pub(super) struct FaceClusterPrematch {
     pub(super) seen_up_to: i64,
     /// Per face, in the order given: the best `(cluster, score)` among the
     /// exemplars up to `seen_up_to`, `None` when none could be compared.
-    pub(super) best: Vec<Option<(i64, f32)>>,
+    pub(super) best: Vec<Option<(i64, f64)>>,
 }
 
 impl FaceClusterPrematch {
@@ -545,7 +545,7 @@ impl FaceClusterPrematch {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct PriorFaceMatch {
     pub(super) seen_up_to: i64,
-    pub(super) best: Option<(i64, f32)>,
+    pub(super) best: Option<(i64, f64)>,
 }
 
 pub(super) fn face_match_version(conn: &Connection) -> rusqlite::Result<i64> {
@@ -596,7 +596,7 @@ pub(super) fn prematch_face_clusters(
                 continue;
             };
             for &(index, embedding) in &wanted {
-                keep_best(&mut best[index], cluster_id, cosine_similarity(embedding, &cluster_embedding));
+                keep_best(&mut best[index], cluster_id, embedding_profile::cosine(embedding, &cluster_embedding));
             }
         }
     }
@@ -643,11 +643,11 @@ pub(super) fn find_or_create_face_cluster(
         let Some(exemplar) = blob_to_f32_vec(&exemplar_blob) else {
             continue;
         };
-        keep_best(&mut best, cluster_id, cosine_similarity(&embedding, &exemplar));
+        keep_best(&mut best, cluster_id, embedding_profile::cosine(&embedding, &exemplar));
     }
 
     if let Some((cluster_id, score)) = best {
-        if score >= FACE_CLUSTER_COSINE_THRESHOLD {
+        if score >= embedding_profile::face(embedding_model).same_person {
             return Ok(cluster_id);
         }
     }

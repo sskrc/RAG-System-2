@@ -669,17 +669,17 @@
 ## 画像埋め込みモデルの読み込みで trust_remote_code を許すか
 #PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE = "false"
 
-## 写真検索で画像ベクトルの「当たり」とみなす最小コサイン (下げると緩く、上げると厳しく)
-#PHOTO_SEARCH_CLIP_MIN_SCORE = "0.06"
+## 写真検索で画像ベクトルの「当たり」とみなす最小コサイン (空=画像モデルの値。表に無いモデルを測るときに書く。下げると緩く、上げると厳しく)
+#PHOTO_SEARCH_CLIP_MIN_SCORE = ""
 
-## 写真検索で画像ベクトルの「当たり」とみなす、そのクエリ自身の中央値に対する倍率 (当たりの無いクエリを丸ごと落とす)
-#PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO = "1.5"
+## 写真検索で画像ベクトルの「当たり」とみなす、そのクエリ自身の中央値に対する倍率 (当たりの無いクエリを丸ごと落とす。空=画像モデルの値)
+#PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO = ""
 
-## 写真検索でキャプション/OCR の「当たり」とみなす最小コサイン
-#PHOTO_SEARCH_TEXT_MIN_SCORE = "0.52"
+## 写真検索でキャプション/OCR の「当たり」とみなす最小コサイン (空=テキストの埋め込みモデルの値)
+#PHOTO_SEARCH_TEXT_MIN_SCORE = ""
 
-## RAG 検索 (チャットの search_rag) でベクトルだけが見つけた hit を落とす最小コサイン (字句が一致する hit は対象外。0 で無効。下げると緩く、上げると厳しく)
-#RAG_SEARCH_MIN_DENSE_SCORE = "0.50"
+## RAG 検索 (チャットの search_rag) でベクトルだけが見つけた hit を落とす最小コサイン (空=テキストの埋め込みモデルの値。字句が一致する hit は対象外。0 で無効。下げると緩く、上げると厳しく)
+#RAG_SEARCH_MIN_DENSE_SCORE = ""
 
 ## 顔検出の入力解像度
 #PHOTO_FACE_DET_SIZE = "640"

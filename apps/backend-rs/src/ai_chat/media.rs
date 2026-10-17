@@ -13,6 +13,7 @@
 
 use super::*;
 use crate::common::config::{endpoints_for_service, AiEndpoint};
+use crate::common::embedding_profile::{self, ImageProfile};
 use crate::common::media_probe::{clamp_seek, extract_frame_jpeg, probe_media, MediaProbe};
 use crate::common::transcription::{
     extract_audio_for_transcription, media_transcription_payload, transcribe_via_whisper_service,
@@ -1048,23 +1049,6 @@ pub(super) async fn media_transcript_impl(
 // Frames
 // ---------------------------------------------------------------------
 
-fn cosine(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() {
-        return 0.0;
-    }
-    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
-    for (x, y) in a.iter().zip(b) {
-        dot += x * y;
-        na += x * x;
-        nb += y * y;
-    }
-    if na == 0.0 || nb == 0.0 {
-        0.0
-    } else {
-        dot / (na.sqrt() * nb.sqrt())
-    }
-}
-
 /// The `count` best-scoring moments, at least `min_gap` seconds apart,
 /// in time order. `scored` is `(seconds, score)`.
 pub(super) fn pick_best_moments(
@@ -1100,16 +1084,14 @@ pub(super) fn pick_best_moments(
 /// "ゆっくり霊夢と魔理沙", who are on screen throughout, scored 0.15-0.18
 /// everywhere -- a flat distribution that is flat because it matches, not
 /// because nothing does. So a frame is kept when it stands clearly above
-/// this video's median, *or* is high in absolute terms.
-const QUERY_MIN_SCORE: f32 = 0.06;
-const QUERY_MEDIAN_RATIO: f32 = 2.0;
-const QUERY_CLEAR_SCORE: f32 = 0.12;
-
-pub(super) fn query_cut(scores: &[f32]) -> f32 {
+/// this video's median, *or* is high in absolute terms. The numbers are the
+/// image model's (`frame_floor`, `frame_median_ratio` and `frame_clear` of
+/// `common::embedding_profile`).
+pub(super) fn query_cut(profile: &ImageProfile, scores: &[f32]) -> f32 {
     let mut sorted: Vec<f32> = scores.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let median = sorted.get(sorted.len() / 2).copied().unwrap_or(0.0);
-    QUERY_MIN_SCORE.max(median * QUERY_MEDIAN_RATIO).min(QUERY_CLEAR_SCORE)
+    let median = f64::from(sorted.get(sorted.len() / 2).copied().unwrap_or(0.0));
+    profile.frame_floor.max(median * profile.frame_median_ratio).min(profile.frame_clear) as f32
 }
 
 /// What a `query` found: the kept moments, or why none were.
@@ -1164,13 +1146,15 @@ async fn moments_matching_query(
     let (start, end) = range;
     let scored: Vec<(f64, f32)> = frames
         .iter()
-        .map(|(frame_ms, vector)| (*frame_ms as f64 / 1000.0, cosine(&query_vector, vector)))
+        .map(|(frame_ms, vector)| {
+            (*frame_ms as f64 / 1000.0, embedding_profile::cosine(&query_vector, vector).unwrap_or(0.0) as f32)
+        })
         .filter(|(seconds, _)| *seconds >= start && end.is_none_or(|end| *seconds < end))
         .collect();
     if scored.is_empty() {
         return Err(format!("指定の範囲に索引済みの場面がありません。{fallback}"));
     }
-    let cut = query_cut(&scored.iter().map(|(_, score)| *score).collect::<Vec<_>>());
+    let cut = query_cut(&embedding_profile::image(&model), &scored.iter().map(|(_, score)| *score).collect::<Vec<_>>());
     let best = scored.iter().map(|(_, score)| *score).fold(f32::MIN, f32::max);
     let kept: Vec<(f64, f32)> = scored.into_iter().filter(|(_, score)| *score >= cut).collect();
     if kept.is_empty() {
@@ -1642,7 +1626,9 @@ mod tests {
 
     #[test]
     fn the_query_cut_follows_the_measured_videos() {
-        // Shapes from the dev measurement in the `QUERY_*` comment.
+        // Shapes from the dev measurement in `query_cut`'s comment.
+        let profile = embedding_profile::image("google/siglip2-base-patch16-256");
+        let query_cut = |scores: &[f32]| query_cut(&profile, scores);
         let absent = [0.077, 0.071, 0.066, 0.06, 0.045, 0.045, 0.044, 0.04, 0.03];
         assert!(absent.iter().all(|score| *score < query_cut(&absent)));
         let one_hit = [0.162, 0.094, 0.094, 0.093, 0.07, 0.07, 0.07, 0.06, 0.05];

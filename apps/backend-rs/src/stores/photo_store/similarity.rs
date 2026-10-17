@@ -231,12 +231,10 @@ fn map_similarity_group_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoSi
     })
 }
 
-pub(super) const FACE_CLUSTER_COSINE_THRESHOLD: f32 = 0.55;
 const SIMILARITY_TIME_WINDOW_SECONDS: i64 = 60 * 60;
 const SIMILARITY_PHASH_STRICT_DISTANCE_THRESHOLD: u32 = 6;
 const SIMILARITY_PHASH_RELAXED_DISTANCE_THRESHOLD: u32 = 16;
 const SIMILARITY_LEGACY_HASH_DISTANCE_THRESHOLD: u32 = 1;
-pub(super) const SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD: f32 = 0.960;
 const SIMILARITY_ASPECT_RATIO_TOLERANCE: f64 = 0.08;
 
 pub(super) fn load_similarity_items(
@@ -271,6 +269,7 @@ pub(super) struct SimilarityPruneItem {
     asset_id: i64,
     rank: Option<i64>,
     perceptual_hash: Option<String>,
+    image_embedding_model: Option<String>,
     image_embedding: Option<Vec<u8>>,
     width: Option<i64>,
     height: Option<i64>,
@@ -289,7 +288,8 @@ pub(super) fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusq
                 a.perceptual_hash,
                 a.image_embedding,
                 a.width,
-                a.height
+                a.height,
+                a.image_embedding_model
             FROM photo_similarity_groups g
             JOIN photo_similarity_items i ON i.group_id = g.id
             JOIN photo_asset_view a ON a.ino = i.asset_id
@@ -308,6 +308,7 @@ pub(super) fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusq
                     image_embedding: row.get(4)?,
                     width: row.get(5)?,
                     height: row.get(6)?,
+                    image_embedding_model: row.get(7)?,
                 },
             ))
         })?;
@@ -382,10 +383,12 @@ pub(super) fn prune_invalid_pending_similarity_groups(conn: &Connection) -> rusq
             ) {
                 continue;
             }
+            let same_model = anchor.image_embedding_model.is_some()
+                && candidate.image_embedding_model == anchor.image_embedding_model;
             let embedding_score = match (&anchor_embedding, candidate.image_embedding.as_ref()) {
-                (Some(left), Some(blob)) => blob_to_f32_vec(blob)
-                    .and_then(|right| cosine_similarity(left, &right))
-                    .filter(|score| *score >= SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD),
+                (Some(left), Some(blob)) if same_model => {
+                    same_picture_score(anchor.image_embedding_model.as_deref(), left, blob)
+                }
                 _ => None,
             };
             if let Some(score) =
@@ -451,22 +454,14 @@ pub(super) fn blob_to_f32_vec(blob: &[u8]) -> Option<Vec<f32>> {
     )
 }
 
-pub(super) fn cosine_similarity(a: &[f32], b: &[f32]) -> Option<f32> {
-    if a.len() != b.len() || a.is_empty() {
-        return None;
-    }
-    let mut dot = 0.0f32;
-    let mut norm_a = 0.0f32;
-    let mut norm_b = 0.0f32;
-    for (left, right) in a.iter().zip(b.iter()) {
-        dot += left * right;
-        norm_a += left * left;
-        norm_b += right * right;
-    }
-    if norm_a <= f32::EPSILON || norm_b <= f32::EPSILON {
-        return None;
-    }
-    Some(dot / (norm_a.sqrt() * norm_b.sqrt()))
+/// The cosine of two image vectors of `model`, when it says they are the
+/// same picture (the model's `same_picture`, `common::embedding_profile`).
+pub(super) fn same_picture_score(model: Option<&str>, left: &[f32], right_blob: &[u8]) -> Option<f32> {
+    let same_picture = embedding_profile::image(model.unwrap_or_default()).same_picture;
+    blob_to_f32_vec(right_blob)
+        .and_then(|right| embedding_profile::cosine(left, &right))
+        .filter(|score| *score >= same_picture)
+        .map(|score| score as f32)
 }
 
 pub(super) fn refresh_similarity_for_asset(
@@ -577,9 +572,7 @@ pub(super) fn refresh_similarity_for_asset(
         // photos analyzed before and after it side by side (AR-73).
         let same_model = embedding_model.is_some() && candidate_model == embedding_model;
         let embedding_score = match (&image_embedding, candidate_embedding_blob.as_ref()) {
-            (Some(left), Some(blob)) if same_model => blob_to_f32_vec(blob)
-                .and_then(|right| cosine_similarity(left, &right))
-                .filter(|score| *score >= SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD),
+            (Some(left), Some(blob)) if same_model => same_picture_score(embedding_model.as_deref(), left, blob),
             _ => None,
         };
         let score = perceptual_similarity_score(&phash, &candidate_hash, embedding_score);

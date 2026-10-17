@@ -2,6 +2,7 @@ use crate::common::media_values::{
     capture_epoch, capture_epoch_upper_bound, capture_text, format_exposure_time,
     format_f_number, format_focal_length, format_iso,
 };
+use crate::common::embedding_profile;
 use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
 use serde::{Deserialize, Serialize};
@@ -2297,7 +2298,7 @@ mod tests {
         assert!(perceptual_similarity_score(
             "phash64:ffffffffffffffff",
             "phash64:ffffffffffffff00",
-            Some(SIMILARITY_EMBEDDING_CONFIRM_THRESHOLD),
+            Some(embedding_profile::image("google/siglip2-base-patch16-256").same_picture as f32),
         )
         .is_some());
     }

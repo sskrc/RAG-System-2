@@ -24,6 +24,7 @@ pub mod directory_accounts;
 pub mod disk_floor;
 pub mod egress_proxy;
 pub mod embedding_native;
+pub mod embedding_profile;
 pub mod encoding;
 pub mod env;
 pub mod gpu_group;

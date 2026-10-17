@@ -13,7 +13,7 @@
 //! Rust, exactly as the SQL-only path decides it, because that check is the
 //! authority and a vector payload is only a hint.
 
-use crate::common::{qdrant, rank_fusion};
+use crate::common::{embedding_profile, qdrant, rank_fusion};
 use crate::services::context::AppContext;
 use crate::services::photo_visibility::people_named;
 use crate::stores::photo_store::{AssetGate, MediaFilter, PathMatch, PhotoAsset, PhotoAssetQuery, PhotoPerson};
@@ -59,53 +59,39 @@ const CANDIDATES_PER_RETRIEVER: usize = 300;
 /// and the filter bar contributes parameters of its own.
 const SQL_CHUNK: usize = 300;
 
-/// Where a retriever's answer stops being an answer.
-///
-/// A nearest-neighbour search has no notion of "no match": ask it for 300 and
-/// it returns the 300 closest points however far away they are. With a
-/// library smaller than that, every photo comes back for every query, the
-/// fusion reorders the whole gallery, and typing in the box looks like it
-/// does nothing (dev, 521 assets, 2026-09-21: "ケーキ" returned 200 of 521,
-/// top rows figurines). These cut "the closest 300" down to "the ones that
-/// match".
-///
-/// Measured on dev with SigLIP 2, six real queries and two nonsense ones
-/// ("xyzzy存在しない語", "あ"). Two facts decided the shape:
-///
-/// - **The absolute cosine does not separate on its own.** The nonsense query
-///   scored 0.111 at the top where "ケーキ" scored 0.085: each query text
-///   sits at its own distance from the whole collection, so a single number
-///   cannot mean the same thing twice.
-/// - **The shape of the distribution does.** A query with an answer is
-///   peaked — its best is 2.1x to 4.5x its own median. A query with none is
-///   flat: 1.7x for the nonsense string, 1.3x for a bare "あ".
-///
-/// So the cut is the higher of a floor and a multiple of *this query's own*
-/// median, and the flat distributions fall away as a whole.
-const CLIP_MIN_SCORE: f64 = 0.06;
-const CLIP_MIN_MEDIAN_RATIO: f64 = 1.5;
-
-/// The same cut for the caption/OCR retriever, as a bge-m3 cosine.
-///
-/// Absolute and nothing else, because this space behaves the other way
-/// round: the scale is steady from query to query (every non-matching top
-/// score measured on dev landed in 0.39..0.49, every matching one above
-/// 0.55) but the distribution is flat either way, so a median ratio has
-/// nothing to grip. 0.52 is the midpoint of that gap.
-const TEXT_MIN_SCORE: f64 = 0.52;
-
-fn clip_min_score() -> f64 {
-    crate::common::env::env_optional_f64("PHOTO_SEARCH_CLIP_MIN_SCORE").unwrap_or(CLIP_MIN_SCORE)
-}
-
-fn clip_min_median_ratio() -> f64 {
-    crate::common::env::env_optional_f64("PHOTO_SEARCH_CLIP_MIN_MEDIAN_RATIO")
-        .unwrap_or(CLIP_MIN_MEDIAN_RATIO)
-}
-
-fn text_min_score() -> f64 {
-    crate::common::env::env_optional_f64("PHOTO_SEARCH_TEXT_MIN_SCORE").unwrap_or(TEXT_MIN_SCORE)
-}
+// Where a retriever's answer stops being an answer.
+//
+// A nearest-neighbour search has no notion of "no match": ask it for 300 and
+// it returns the 300 closest points however far away they are. With a
+// library smaller than that, every photo comes back for every query, the
+// fusion reorders the whole gallery, and typing in the box looks like it
+// does nothing (dev, 521 assets, 2026-09-21: "ケーキ" returned 200 of 521,
+// top rows figurines). These cut "the closest 300" down to "the ones that
+// match".
+//
+// Measured on dev with SigLIP 2, six real queries and two nonsense ones
+// ("xyzzy存在しない語", "あ"). Two facts decided the shape:
+//
+// - **The absolute cosine does not separate on its own.** The nonsense query
+//   scored 0.111 at the top where "ケーキ" scored 0.085: each query text
+//   sits at its own distance from the whole collection, so a single number
+//   cannot mean the same thing twice.
+// - **The shape of the distribution does.** A query with an answer is
+//   peaked — its best is 2.1x to 4.5x its own median. A query with none is
+//   flat: 1.7x for the nonsense string, 1.3x for a bare "あ".
+//
+// So the cut is the higher of a floor and a multiple of *this query's own*
+// median, and the flat distributions fall away as a whole.
+//
+// The caption/OCR retriever (a bge-m3 cosine) is cut on an absolute floor and
+// nothing else, because that space behaves the other way round: the scale is
+// steady from query to query (every non-matching top score measured on dev
+// landed in 0.39..0.49, every matching one above 0.55) but the distribution
+// is flat either way, so a median ratio has nothing to grip.
+//
+// The numbers are the models' (`common::embedding_profile`: the image
+// model's `search_floor` and `search_median_ratio`, the text model's
+// `photo_text_floor`), and can be set by hand while a new model is measured.
 
 /// Keep the candidates that score at least `min_score`, in the order the
 /// retriever gave them, and say in the log what was cut.
@@ -143,7 +129,8 @@ fn keep_above(retriever: &str, query: &str, min_score: f64, scored: &[(i64, f64)
 /// The middle score of a candidate list that is already sorted best first.
 ///
 /// Stands for "how close this query is to a photo it has nothing to do
-/// with", which is the baseline [`CLIP_MIN_MEDIAN_RATIO`] is a multiple of.
+/// with", which is the baseline the image model's `search_median_ratio` is a
+/// multiple of.
 /// Half of a 300-deep list cannot be answers on any library this search is
 /// built for.
 fn median_score(scored: &[(i64, f64)]) -> f64 {
@@ -842,10 +829,11 @@ async fn clip_candidates(
     // share of 40 photos it is a photo the query is about, and the cut would
     // rise above the best. A scope that small is cut at the floor alone.
     let ratio_applies = within.is_none_or(|inos| inos.len() >= depth.saturating_mul(2));
+    let profile = embedding_profile::configured_image();
     let min_score = if ratio_applies {
-        clip_min_score().max(median * clip_min_median_ratio())
+        profile.search_floor.max(median * profile.search_median_ratio)
     } else {
-        clip_min_score()
+        profile.search_floor
     };
     let retrieved = Retrieved::cut("clip", query, min_score, scored);
     let kept: HashSet<i64> = retrieved.kept.iter().copied().collect();
@@ -917,7 +905,7 @@ async fn text_candidates(
         .zip(scores)
         .filter_map(|(ino, score)| ino.map(|ino| (ino, score)))
         .collect();
-    Ok(Retrieved::cut("text", query, text_min_score(), scored_inos))
+    Ok(Retrieved::cut("text", query, embedding_profile::configured_text().photo_text_floor, scored_inos))
 }
 
 /// The lexical index: exact words, names and identifiers the vectors blur.
