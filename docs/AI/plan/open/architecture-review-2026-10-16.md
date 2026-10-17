@@ -338,7 +338,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | H2 | 層ごとのルーター。`/api/fs` を直接受け、ワーカー専用は `/api/v1/worker` | 26・27 |✅ |
 | H3 | `LinkGate`、HTML のエスケープとパーセントエンコードを 1 つに | 30 |✅ |
 | H4 | /share のページの index.html と CSP の正本 | 28 |✅ |
-| H5 | `serve_ranged` | 29 | |
+| H5 | `serve_ranged` | 29 |✅ |
 | H6 | 共有を同じハンドラで (`FileAccess`)。フロントのベースの URL を 1 か所に | 24・31 | |
 | H7 | `services/` への移動と層の検査 | 5・33 | |
 | H8 | `AppContext`・`Supervisor`・起動時の掃除・`admin_uids` と `db_type` の削除 | 6 | |
@@ -347,7 +347,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | H11 | 言語の型を common に。サーバーの HTML の文言の表、API の文言をコードに | 35 | |
 | H12 | rich metadata をパイプラインだけで作る。フロントの取得・解釈・型を 1 つに | 32 | |
 
-**H1** ✅ (2026-10-17、prs `architecture-review-identity-2026-10-17.md`)。AR-25 のうちルーターの層の分け方は H2 に残した。**H2** ✅ (2026-10-17、prs `architecture-review-routers-2026-10-17.md`)。AR-27 のうち、中継の表が Caddy と Vite の 2 つあることは残る (調査の本文に残した)。**H3** ✅ (2026-10-17、prs `architecture-review-links-2026-10-17.md`)。**H4** ✅ (2026-10-17、prs `architecture-review-share-page-2026-10-17.md`)。dev の /share が Vite に行くことは残る。
+**H1** ✅ (2026-10-17、prs `architecture-review-identity-2026-10-17.md`)。AR-25 のうちルーターの層の分け方は H2 に残した。**H2** ✅ (2026-10-17、prs `architecture-review-routers-2026-10-17.md`)。AR-27 のうち、中継の表が Caddy と Vite の 2 つあることは残る (調査の本文に残した)。**H3** ✅ (2026-10-17、prs `architecture-review-links-2026-10-17.md`)。**H4** ✅ (2026-10-17、prs `architecture-review-share-page-2026-10-17.md`)。dev の /share が Vite に行くことは残る。**H5** ✅ (2026-10-17、prs `architecture-review-serve-2026-10-17.md`)。
 
 ### 段 C: 設定
 

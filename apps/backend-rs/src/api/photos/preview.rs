@@ -401,94 +401,21 @@ pub(crate) fn load_photo_preview_settings(config_store: &ConfigStore) -> PhotoPr
     }
 }
 
-/// The shared parser (PA-120); the names stay for the callers here.
-pub(crate) use crate::common::http::{parse_byte_range as resolve_preview_range, ByteRange as PreviewRange};
-
+/// A derivative's bytes (`api::serve::serve_ranged`): opened once, as the
+/// backend's own file, and served from that handle. Preview files are made
+/// again in place (after an EXIF rotation), and the ETag of their time and
+/// size lets a browser's copy be checked with 304.
 pub(crate) async fn serve_preview_file(
     headers: &axum::http::HeaderMap,
     path: &FsPath,
     content_type: &'static str,
     cache_control: &'static str,
 ) -> Result<axum::response::Response, AppError> {
-    // Opened once, as the backend's own file, and served from that handle.
     let opened = open_derivative(path).map_err(|e| AppError::internal(e.to_string()))?;
-    let file_meta = opened
-        .metadata()
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    let file_size = file_meta.len();
-    // Preview files are regenerated in place (e.g. after an EXIF rotation), so tag
-    // responses with an mtime/size ETag and answer conditional requests with 304.
-    let etag = {
-        let mtime = file_meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        format!("\"{:x}-{:x}\"", mtime, file_size)
-    };
-    let range_header = headers
-        .get(header::RANGE)
-        .and_then(|value| value.to_str().ok());
-    if range_header.is_none() {
-        if let Some(if_none_match) = headers
-            .get(header::IF_NONE_MATCH)
-            .and_then(|value| value.to_str().ok())
-        {
-            if if_none_match == etag {
-                return axum::response::Response::builder()
-                    .status(StatusCode::NOT_MODIFIED)
-                    .header(header::ETAG, etag)
-                    .header(header::CACHE_CONTROL, cache_control)
-                    .body(Body::empty())
-                    .map_err(|e| AppError::internal(e.to_string()));
-            }
-        }
-    }
-
-    match resolve_preview_range(range_header, file_size) {
-        PreviewRange::NotSatisfiable => axum::response::Response::builder()
-            .status(StatusCode::RANGE_NOT_SATISFIABLE)
-            .header(header::CONTENT_RANGE, format!("bytes */{}", file_size))
-            .header(header::ACCEPT_RANGES, "bytes")
-            .body(Body::empty())
-            .map_err(|e| AppError::internal(e.to_string())),
-        PreviewRange::Partial { start, end } => {
-            let content_length = end - start + 1;
-            let mut file = File::from_std(opened);
-            use tokio::io::{AsyncReadExt, AsyncSeekExt};
-            file.seek(std::io::SeekFrom::Start(start))
-                .await
-                .map_err(|e| AppError::internal(e.to_string()))?;
-            let limited = file.take(content_length);
-            let stream = ReaderStream::new(limited);
-            axum::response::Response::builder()
-                .status(StatusCode::PARTIAL_CONTENT)
-                .header(
-                    header::CONTENT_RANGE,
-                    format!("bytes {}-{}/{}", start, end, file_size),
-                )
-                .header(header::CONTENT_LENGTH, content_length.to_string())
-                .header(header::ACCEPT_RANGES, "bytes")
-                .header(header::CONTENT_TYPE, content_type)
-                .header(header::CACHE_CONTROL, cache_control)
-                .body(Body::from_stream(stream))
-                .map_err(|e| AppError::internal(e.to_string()))
-        }
-        PreviewRange::Full => {
-            let file = File::from_std(opened);
-            let stream = ReaderStream::new(file);
-            axum::response::Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_LENGTH, file_size.to_string())
-                .header(header::ACCEPT_RANGES, "bytes")
-                .header(header::CONTENT_TYPE, content_type)
-                .header(header::CACHE_CONTROL, cache_control)
-                .header(header::ETAG, etag)
-                .body(Body::from_stream(stream))
-                .map_err(|e| AppError::internal(e.to_string()))
-        }
-    }
+    let base = axum::response::Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, cache_control);
+    Ok(crate::api::serve::serve_ranged(File::from_std(opened), headers, false, base).await)
 }
 
 pub(crate) const VIDEO_PREVIEW_TARGET_FPS: f64 = 30.0;

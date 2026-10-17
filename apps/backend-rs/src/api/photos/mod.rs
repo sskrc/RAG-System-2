@@ -577,9 +577,9 @@ mod tests {
         build_legacy_image_preview_args, build_reverse_geocoded_full_address,
         build_reverse_geocoded_place_label, build_video_preview_args, coordinate_like_place_label,
         is_heic_extension, photo_preview_content_type, photo_preview_extension,
-        resolve_preview_range, serve_preview_file,
+        serve_preview_file,
         video_preview_encoder_quality, video_preview_fps_filter, video_preview_scale_filter,
-        NominatimReverseResponse, PreviewRange, VideoPreviewEncoder,
+        NominatimReverseResponse, VideoPreviewEncoder,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
     use crate::stores::photo_store::CatalogScope;
@@ -1734,29 +1734,6 @@ mod tests {
     fn legacy_image_preview_args_allow_disable_resize() {
         let args = build_legacy_image_preview_args("png", 80, 0).unwrap();
         assert!(!args.iter().any(|arg| arg == "-resize"));
-    }
-
-    #[test]
-    fn preview_range_parser_handles_partial_and_unsatisfiable_ranges() {
-        match resolve_preview_range(Some("bytes=2-5"), 10) {
-            PreviewRange::Partial { start, end } => {
-                assert_eq!(start, 2);
-                assert_eq!(end, 5);
-            }
-            other => panic!(
-                "unexpected range result: {:?}",
-                std::mem::discriminant(&other)
-            ),
-        }
-
-        assert!(matches!(
-            resolve_preview_range(Some("bytes=20-"), 10),
-            PreviewRange::NotSatisfiable
-        ));
-        assert!(matches!(
-            resolve_preview_range(None, 10),
-            PreviewRange::Full
-        ));
     }
 
     #[tokio::test]

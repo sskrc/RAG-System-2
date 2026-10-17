@@ -32,6 +32,7 @@ pub mod media_meta;
 pub mod pages;
 pub mod photos;
 pub mod principal;
+pub mod serve;
 pub mod service_health;
 pub mod shares;
 pub mod smb;

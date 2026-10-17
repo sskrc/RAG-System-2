@@ -12,7 +12,6 @@ use crate::api::error::AppError;
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
 use crate::stores::ai_chat_store::{ChatMessage, ChatSearchHit, ChatSession, SessionPatch};
-use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -249,9 +248,6 @@ pub async fn get_attachment(
     State(state): State<Arc<ApiState>>,
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
-    use crate::api::photos::preview::{resolve_preview_range, PreviewRange};
-    use tokio::io::{AsyncReadExt, AsyncSeekExt};
-
     let (session_id, attachment) = match state.ai_chat_store.get_attachment(&attachment_id, uid) {
         Ok(Some(found)) => found,
         Ok(None) => return AppError::not_found("Attachment not found").into_response(),
@@ -262,52 +258,17 @@ pub async fn get_attachment(
         .storage
         .ai_chat_attachment_paths(&session_id, &attachment.id)
     {
-        let Ok(mut file) = tokio::fs::File::open(&path).await else {
+        let Ok(file) = tokio::fs::File::open(&path).await else {
             continue;
         };
-        let size = match file.metadata().await {
-            Ok(metadata) => metadata.len(),
-            Err(error) => return AppError::internal(error.to_string()).into_response(),
-        };
-        let builder = axum::response::Response::builder()
+        // A <video> seeks with Range requests; without them a recording in
+        // the bubble plays only from the start.
+        let base = axum::response::Response::builder()
             .header("Content-Type", &content_type)
             .header("Content-Disposition", &disposition)
             .header("X-Content-Type-Options", "nosniff")
-            .header("Cache-Control", "private, max-age=31536000, immutable")
-            .header("Accept-Ranges", "bytes");
-        // A <video> seeks with Range requests; without them a recording in
-        // the bubble plays only from the start.
-        let range = headers
-            .get(axum::http::header::RANGE)
-            .and_then(|value| value.to_str().ok());
-        return match resolve_preview_range(range, size) {
-            PreviewRange::Full => builder
-                .header("Content-Length", size.to_string())
-                .body(Body::from_stream(tokio_util::io::ReaderStream::new(file)))
-                .unwrap()
-                .into_response(),
-            PreviewRange::Partial { start, end } => {
-                if let Err(error) = file.seek(std::io::SeekFrom::Start(start)).await {
-                    return AppError::internal(error.to_string()).into_response();
-                }
-                let length = end - start + 1;
-                builder
-                    .status(StatusCode::PARTIAL_CONTENT)
-                    .header("Content-Range", format!("bytes {start}-{end}/{size}"))
-                    .header("Content-Length", length.to_string())
-                    .body(Body::from_stream(tokio_util::io::ReaderStream::new(
-                        file.take(length),
-                    )))
-                    .unwrap()
-                    .into_response()
-            }
-            PreviewRange::NotSatisfiable => axum::response::Response::builder()
-                .status(StatusCode::RANGE_NOT_SATISFIABLE)
-                .header("Content-Range", format!("bytes */{size}"))
-                .body(Body::empty())
-                .unwrap()
-                .into_response(),
-        };
+            .header("Cache-Control", "private, max-age=31536000, immutable");
+        return crate::api::serve::serve_ranged(file, &headers, false, base).await;
     }
     AppError::not_found("Attachment bytes are gone").into_response()
 }

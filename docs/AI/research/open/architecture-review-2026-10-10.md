@@ -264,16 +264,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: 共有のページの HTML は本番の構成でしか確かめられない。
 - 過去の決定: 2026-10-17 に、index.html の場所はセットアップが `FS_FRONTEND_SITE_DIR` で渡す形にし (相対パスを含む 5 つの候補と、`dist` のシンボリックリンクを消した)、CSP の正本を `deploy/content-security-policies.env` の 1 つにした (prs `architecture-review-share-page-2026-10-17.md`)。dev の Vite のページはインラインのスクリプトを要るので、アプリの CSP の下では動かない。
 
-### AR-29 ファイルの配信の Range の応答を、5 つの経路がそれぞれ組み立てている
-
-- 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `api/files.rs:1597-1668`、`api/webdav.rs:1405-1500`、`api/pages.rs:45-86`、`api/ai_chat.rs:245-310`、`api/photos/preview.rs:530-565`。
-  - パーサは `common::http::parse_byte_range` に統一済み。ai_chat.rs:251 は `preview.rs:486` の別名を経由して使う。
-  - ETag と HEAD を扱うのは WebDAV だけ。`api/files.rs:1489` のコメントは「same ETag」と書くが、本文は ETag を付けない。
-- 影響: キャッシュや Range の扱いを変えるには、5 か所を直す必要がある。
-- 過去の決定: なし。
-
 ### AR-32 rich metadata を作るきっかけが 4 種類あり、GET で抽出して保存もする。フロントも取得と解釈を 2 か所で行う
 
 - 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み (別のファイルのメタデータを使う件は推測)

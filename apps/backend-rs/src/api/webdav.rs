@@ -15,8 +15,6 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::SystemTime;
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tokio_util::io::ReaderStream;
 
 const DAV_NS: &str = "DAV:";
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
@@ -1471,72 +1469,15 @@ async fn handle_get(
     let Some(source) = source_file(&state, &inode) else {
         return (StatusCode::NOT_FOUND, "File content not found").into_response();
     };
-    let read_path = source.path().to_path_buf();
-    let file_size = match tokio::fs::metadata(&read_path).await {
-        Ok(meta) => meta.len(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
     // Scripts as text, as on every route of the app's origin (PA-193).
     let content_type = crate::api::files::served_content_type(
         &crate::common::media_types::content_type_for_name(&inode.name),
     );
-
-    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-    match crate::common::http::parse_byte_range(range, file_size) {
-        crate::common::http::ByteRange::Partial { start, end } => {
-            let content_length = end - start + 1;
-            if head_only {
-                return common_file_builder(&inode, StatusCode::PARTIAL_CONTENT, &content_type)
-                    .header(
-                        header::CONTENT_RANGE,
-                        format!("bytes {}-{}/{}", start, end, file_size),
-                    )
-                    .header(header::CONTENT_LENGTH, content_length.to_string())
-                    .body(Body::empty())
-                    .unwrap();
-            }
-
-            let mut file = match File::open(&read_path).await {
-                Ok(file) => file,
-                Err(e) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
-                }
-            };
-            if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
-                return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
-            }
-            let stream = ReaderStream::new(file.take(content_length));
-            common_file_builder(&inode, StatusCode::PARTIAL_CONTENT, &content_type)
-                .header(
-                    header::CONTENT_RANGE,
-                    format!("bytes {}-{}/{}", start, end, file_size),
-                )
-                .header(header::CONTENT_LENGTH, content_length.to_string())
-                .body(Body::from_stream(stream))
-                .unwrap()
-        }
-        crate::common::http::ByteRange::Full => {
-            if head_only {
-                return common_file_builder(&inode, StatusCode::OK, &content_type)
-                    .header(header::CONTENT_LENGTH, file_size.to_string())
-                    .body(Body::empty())
-                    .unwrap();
-            }
-
-            match File::open(&read_path).await {
-                Ok(file) => common_file_builder(&inode, StatusCode::OK, &content_type)
-                    .header(header::CONTENT_LENGTH, file_size.to_string())
-                    .body(Body::from_stream(ReaderStream::new(file)))
-                    .unwrap(),
-                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-            }
-        }
-        crate::common::http::ByteRange::NotSatisfiable => Response::builder()
-            .status(StatusCode::RANGE_NOT_SATISFIABLE)
-            .header(header::CONTENT_RANGE, format!("bytes */{}", file_size))
-            .body(Body::empty())
-            .unwrap(),
-    }
+    let file = match File::open(source.path()).await {
+        Ok(file) => file,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    crate::api::serve::serve_ranged(file, headers, head_only, common_file_builder(&inode, StatusCode::OK, &content_type)).await
 }
 
 async fn handle_put(

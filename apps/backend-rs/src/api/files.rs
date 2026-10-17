@@ -1621,83 +1621,19 @@ pub async fn get_file_content_impl(
 
     // The file its backend opened, not a path to open again (SR-91): this
     // serves the downloads, the previews and the index worker's reads.
-    let readable = state.files.read(&inode).ok();
-
-    if let Some(readable) = readable {
-        let path = readable.path();
-        // Get file size for Range support
-        let file_size = match tokio::fs::metadata(&path).await {
-            Ok(m) => m.len(),
-            Err(e) => return AppError::internal(e.to_string()).into_response(),
-        };
-
-        // The shared parser: this one read `bytes=-N` as the first N+1 bytes
-        // and a reversed range as far as the end (PA-110).
-        let range_header = headers.get("range").and_then(|v| v.to_str().ok());
-        match crate::common::http::parse_byte_range(range_header, file_size) {
-            crate::common::http::ByteRange::NotSatisfiable => {
-                return axum::response::Response::builder()
-                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
-                    .header("Content-Range", format!("bytes */{}", file_size))
-                    .body(Body::empty())
-                    .unwrap()
-                    .into_response();
-            }
-            crate::common::http::ByteRange::Full => {}
-            crate::common::http::ByteRange::Partial { start, end } => {
-                let content_length = end - start + 1;
-
-                match File::open(&path).await {
-                    Ok(mut file) => {
-                        use tokio::io::{AsyncReadExt, AsyncSeekExt};
-                        if let Err(e) = file.seek(std::io::SeekFrom::Start(start)).await {
-                            return AppError::internal(e.to_string())
-                                .into_response();
-                        }
-                        let limited = file.take(content_length);
-                        let stream = ReaderStream::new(limited);
-                        let content_type = served_content_type(&mime_type);
-                        let builder = axum::response::Response::builder()
-                            .status(StatusCode::PARTIAL_CONTENT)
-                            .header(
-                                "Content-Range",
-                                format!("bytes {}-{}/{}", start, end, file_size),
-                            )
-                            .header("Content-Length", content_length.to_string())
-                            .header("Accept-Ranges", "bytes")
-                            .header("Content-Type", &content_type);
-                        return guard_user_content(builder, &content_type)
-                            .body(Body::from_stream(stream))
-                            .unwrap()
-                            .into_response();
-                    }
-                    Err(e) => {
-                        return AppError::internal(e.to_string()).into_response()
-                    }
-                }
-            }
-        }
-
-        // No Range header: serve full file with Accept-Ranges
-        match File::open(&path).await {
-            Ok(file) => {
-                let stream = ReaderStream::new(file);
-                let content_type = served_content_type(&mime_type);
-                let builder = axum::response::Response::builder()
-                    .status(StatusCode::OK)
-                    .header("Content-Length", file_size.to_string())
-                    .header("Accept-Ranges", "bytes")
-                    .header("Content-Type", &content_type);
-                guard_user_content(builder, &content_type)
-                    .body(Body::from_stream(stream))
-                    .unwrap()
-                    .into_response()
-            }
-            Err(e) => AppError::internal(e.to_string()).into_response(),
-        }
-    } else {
-        AppError::not_found("File not found in any storage pool").into_response()
-    }
+    let Ok(readable) = state.files.read(&inode) else {
+        return AppError::not_found("File not found in any storage pool").into_response();
+    };
+    let file = match File::open(readable.path()).await {
+        Ok(file) => file,
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
+    };
+    let content_type = served_content_type(&mime_type);
+    let base = guard_user_content(
+        axum::response::Response::builder().header("Content-Type", &content_type),
+        &content_type,
+    );
+    crate::api::serve::serve_ranged(file, &headers, false, base).await
 }
 
 /// Formats whose container is a plain ZIP (comics, painting apps, design apps, iWork).

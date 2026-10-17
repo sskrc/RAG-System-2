@@ -64,42 +64,10 @@ async fn published_file_response(
     headers: &HeaderMap,
     page: &PublishedPage,
 ) -> axum::response::Response {
-    use crate::common::http::{parse_byte_range, ByteRange};
-    use tokio::io::{AsyncReadExt, AsyncSeekExt};
-
-    let Ok(mut file) = tokio::fs::File::open(path).await else {
+    let Ok(file) = tokio::fs::File::open(path).await else {
         return AppError::from(StatusCode::INTERNAL_SERVER_ERROR).into_response();
     };
-    // The size of the file opened, not of whatever the path names later.
-    let Ok(size) = file.metadata().await.map(|meta| meta.len()) else {
-        return AppError::from(StatusCode::INTERNAL_SERVER_ERROR).into_response();
-    };
-    let range = headers.get(axum::http::header::RANGE).and_then(|value| value.to_str().ok());
-    match parse_byte_range(range, size) {
-        ByteRange::NotSatisfiable => axum::response::Response::builder()
-            .status(StatusCode::RANGE_NOT_SATISFIABLE)
-            .header(axum::http::header::CONTENT_RANGE, format!("bytes */{size}"))
-            .body(axum::body::Body::empty())
-            .unwrap(),
-        ByteRange::Full => published_file_builder(content_type, page)
-            .header(axum::http::header::CONTENT_LENGTH, size)
-            .header(axum::http::header::ACCEPT_RANGES, "bytes")
-            .body(axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file)))
-            .unwrap(),
-        ByteRange::Partial { start, end } => {
-            if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
-                return AppError::from(StatusCode::INTERNAL_SERVER_ERROR).into_response();
-            }
-            let length = end - start + 1;
-            published_file_builder(content_type, page)
-                .status(StatusCode::PARTIAL_CONTENT)
-                .header(axum::http::header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}"))
-                .header(axum::http::header::CONTENT_LENGTH, length)
-                .header(axum::http::header::ACCEPT_RANGES, "bytes")
-                .body(axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file.take(length))))
-                .unwrap()
-        }
-    }
+    crate::api::serve::serve_ranged(file, headers, false, published_file_builder(content_type, page)).await
 }
 
 /// Whether the browser is fetching a published file to run it as a script
