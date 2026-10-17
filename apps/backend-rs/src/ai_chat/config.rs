@@ -1,39 +1,3 @@
-use super::*;
-
-/// Chat-side settings for an Ollama model row. The context window comes
-/// from `AI_OLLAMA_NUM_CTX`, as before.
-pub(super) fn ollama_config_for(row: &crate::common::config::LlmModel) -> OllamaConfig {
-    let (num_ctx, num_ctx_auto) = ollama_chat_num_ctx();
-    OllamaConfig {
-        base_url: row.url.trim_end_matches('/').to_string(),
-        chat_model: row.model.clone(),
-        num_ctx,
-        num_ctx_auto,
-    }
-}
-
-/// The chat context window, and whether it is still to be decided.
-///
-/// `AI_OLLAMA_NUM_CTX=auto` (the default) used to mean "ask for the maximum",
-/// which is not what the name says and asks a small model for a window it
-/// does not have (rag-score-threshold-2026-10-13.md). It now means what it reads
-/// like: the caller looks the model's own context length up from
-/// `/api/show` and clamps it to the configured bounds. The returned `usize`
-/// is the fallback for when that lookup fails.
-fn ollama_chat_num_ctx() -> (usize, bool) {
-    let (min, max) = ollama_chat_num_ctx_bounds();
-    let setting = crate::common::env::env_string("AI_OLLAMA_NUM_CTX", "auto").to_ascii_lowercase();
-    if matches!(setting.as_str(), "auto" | "default") {
-        return (max, true);
-    }
-    let explicit = setting
-        .parse::<usize>()
-        .ok()
-        .map(|value| value.clamp(min, max))
-        .unwrap_or(max);
-    (explicit, false)
-}
-
 /// The most past messages a turn's prompt reads.
 ///
 /// This used to be a hard 8 on both sides of the wire, and the client chose
@@ -54,11 +18,3 @@ pub fn chat_max_sessions_per_user() -> i64 {
 pub fn chat_empty_session_ttl_secs() -> i64 {
     crate::common::env::env_positive_u64("AI_CHAT_EMPTY_SESSION_TTL_SECS", 3600) as i64
 }
-
-pub(super) fn ollama_chat_num_ctx_bounds() -> (usize, usize) {
-    let min = env_optional_usize("AI_OLLAMA_NUM_CTX_MIN").unwrap_or(8192);
-    let max = env_optional_usize("AI_OLLAMA_NUM_CTX_MAX").unwrap_or(32768).max(min);
-    (min, max)
-}
-
-use crate::common::env::env_optional_usize;

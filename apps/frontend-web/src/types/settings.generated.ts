@@ -69,7 +69,8 @@ export type AiEndpoint = { service: string, url: string, group: string,
  * Bearer credential for `openai` rows (cloud APIs, or a llama-server
  * started with `--api-key`). Never attached to any other service, and
  * the internal token is never attached to `openai` rows: the two
- * credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5).
+ * credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5,
+ * `LlmProvider::takes_api_key`).
  */
 api_key?: string, 
 /**
@@ -98,16 +99,18 @@ caption: boolean,
  */
 chat_default: boolean, 
 /**
- * `openai` rows: sampling temperature as text. Absent = the default
- * (`DEFAULT_OPENAI_TEMPERATURE`); empty string = do not send the field
+ * LLM rows: sampling temperature as text. Absent = the default
+ * (`DEFAULT_LLM_TEMPERATURE`); empty string = do not send the field
  * (reasoning models that reject it).
  */
 temperature?: string, 
 /**
- * `openai` rows: the model's context window in tokens. A hosted API has
- * nowhere to ask for it (llama-server's `/props` still wins when it
- * answers). Absent = unknown, and the chat hides its ring rather than
- * guess a share of an unknown window.
+ * LLM rows: the context window in tokens. An Ollama is asked for this
+ * window (`num_ctx`); absent, for the model's own inside
+ * `AI_OLLAMA_NUM_CTX_MIN`..`MAX`. A hosted API has nowhere to ask for it,
+ * so this is the window its gauge counts against (llama-server's
+ * `/props` still wins when it answers); absent, the chat hides its ring
+ * rather than guess a share of an unknown window.
  */
 context_length?: number, 
 /**

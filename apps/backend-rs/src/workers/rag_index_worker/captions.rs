@@ -1,35 +1,9 @@
-//! Ollama model management and the image captioning that uses it.
+//! The image captions of the RAG index, on the LLM row each batch runs on
+//! (`common::llm`).
 //!
 //! Split out of the former single workers/rag_index_worker.rs (6,628 lines).
 
 use super::*;
-
-/// A missing model, pulled by the backend (the chat's progress table, one
-/// pull per model at a time): this worker asks it and waits.
-struct BackendPull<'a>(Option<&'a BackendClient>);
-
-impl crate::common::ollama::PullModel for BackendPull<'_> {
-    async fn pull(&self, ollama: &crate::common::ollama::Ollama, model: &str) -> Result<(), String> {
-        let Some(backend) = self.0 else {
-            return Err(format!("{model} is not on {} and there is no backend to pull it", ollama.base_url()));
-        };
-        backend
-            .post_json(
-                "ollama/pull",
-                &json!({ "base_url": ollama.base_url(), "model": model }),
-                Duration::from_secs(DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS),
-            )
-            .await
-            .map(|_| ())
-    }
-}
-
-/// The model's `/api/show` answer, pulled first (by the backend) when the
-/// server does not have it.
-pub(super) async fn ensure_ollama_model_available(client: &AiServices, base_url: &str, model: &str) -> Result<Value, String> {
-    let ollama = crate::common::ollama::Ollama::new(client.http.clone(), base_url);
-    crate::common::ollama::ensure_model(&ollama, &client.shows, &BackendPull(client.puller.as_ref()), model).await
-}
 
 pub(super) fn build_image_analysis_context(filename: &str, media_metadata: Option<&Value>) -> String {
     let mut lines = vec![format!("name={filename}")];
@@ -104,11 +78,7 @@ pub(super) async fn select_caption_model(
         },
         Ok(false) => CaptionModelSelection {
             model: None,
-            warnings: vec![format!(
-                "{} model does not support image input: {}",
-                row.provider.as_str(),
-                row.model
-            )],
+            warnings: vec![format!("{} does not support image input", row.label)],
         },
         Err(error) => CaptionModelSelection {
             model: None,
@@ -117,36 +87,15 @@ pub(super) async fn select_caption_model(
     }
 }
 
-/// Whether a caption row's model takes images. Ollama answers from
-/// `/api/show` (pulling the model if missing); llama-server from `/props`;
-/// a hosted API has no probe, so the row is trusted and a failure surfaces
-/// as a caption warning. `Err` = the server could not be asked.
+/// Whether a caption row's model takes images: what its server says
+/// (Ollama's `/api/show`, pulling the model if missing; llama-server's
+/// `/props`). A hosted API says nothing, so the row is trusted and a failure
+/// surfaces as a caption warning. `Err` = the server could not be asked.
 pub(super) async fn caption_row_supports_images(
     client: &AiServices,
     row: &crate::common::config::LlmModel,
 ) -> Result<bool, String> {
-    match row.provider {
-        crate::common::config::LlmProvider::Ollama => {
-            let show = ensure_ollama_model_available(client, &row.url, &row.model).await?;
-            Ok(crate::common::ollama::supports_images(&show))
-        }
-        crate::common::config::LlmProvider::OpenAi => {
-            use crate::common::openai_compat as oai;
-            let endpoint = openai_endpoint_for(row);
-            let props = oai::llama_server_props(&client.external, &endpoint, Duration::from_secs(5)).await;
-            Ok(props
-                .as_ref()
-                .and_then(oai::props_supports_vision)
-                .unwrap_or(true))
-        }
-    }
-}
-
-fn openai_endpoint_for(row: &crate::common::config::LlmModel) -> crate::common::openai_compat::Endpoint {
-    crate::common::openai_compat::Endpoint {
-        base_url: row.url.trim_end_matches('/').to_string(),
-        api_key: row.api_key.clone(),
-    }
+    Ok(client.llm(row).facts(&client.models).await?.images.unwrap_or(true))
 }
 
 /// Keep the candidates whose model takes images, in order; rows that do not
@@ -200,85 +149,18 @@ pub(super) async fn analyze_image(
     else {
         return Err("no model row is checked for RAG index captions".to_string());
     };
-    match row.provider {
-        crate::common::config::LlmProvider::Ollama => {
-            analyze_image_with_ollama(client, &row.url, model, bytes, context, language).await
-        }
-        crate::common::config::LlmProvider::OpenAi => {
-            use crate::common::openai_compat as oai;
-            let prompt = build_image_caption_prompt(language, context);
-            let image_b64 = BASE64_STANDARD.encode(bytes);
-            // The bytes were re-encoded by prepare_indexable_image_bytes, so
-            // the format is read off the payload rather than the file name.
-            let mime = oai::guess_image_mime(&image_b64);
-            oai::caption_image(
-                &client.external,
-                &openai_endpoint_for(row),
-                model,
-                row.temperature,
-                &prompt,
-                mime,
-                &image_b64,
-                Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS),
-            )
-            .await
-        }
-    }
-}
-
-pub(super) async fn analyze_image_with_ollama(
-    client: &AiServices,
-    base_url: &str,
-    model: &str,
-    bytes: &[u8],
-    context: &str,
-    language: crate::common::language::Language,
-) -> Result<String, String> {
-    ensure_ollama_model_available(client, base_url, model).await?;
-    let prompt = build_image_caption_prompt(language, context);
-    let image_b64 = BASE64_STANDARD.encode(bytes);
-    let body = json!({
-        "model": model,
-        "messages": [{
-            "role": "user",
-            "content": prompt,
-            "images": [image_b64],
-        }],
-        "stream": false,
-        // Let Ollama decide the default thinking behavior for the model.
-        // This avoids forcing thinking on vision models like llava that do not support it.
-        "options": {
-            "temperature": 0.2
-        }
-    });
-    let payload = crate::common::ollama::Ollama::new(client.http.clone(), base_url)
-        .chat(&body, Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS))
+    // The bytes were re-encoded by prepare_indexable_image_bytes, so the
+    // format is read off the payload rather than the file name.
+    client
+        .llm(row)
+        .describe_image(
+            &client.models,
+            &build_image_caption_prompt(language, context),
+            bytes,
+            None,
+            Duration::from_secs(DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS),
+        )
         .await
-        .map_err(|error| format!("ollama vision request failed: {error}"))?;
-    let text = payload
-        .get("message")
-        .and_then(Value::as_object)
-        .and_then(|message| message.get("content"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let thinking = payload
-        .get("message")
-        .and_then(Value::as_object)
-        .and_then(|message| message.get("thinking"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-
-    if !text.is_empty() {
-        return Ok(text);
-    }
-    if !thinking.is_empty() {
-        return Ok(thinking);
-    }
-    Err("ollama vision response contained no caption text".to_string())
 }
 
 pub(super) async fn caption_image_payload(
@@ -367,8 +249,6 @@ pub(super) async fn pause_for_interactive_gpu(flags: &RemoteFlags) {
     }
 }
 
-pub(super) use crate::common::gpu_group::unload_all_ollama_models;
-
 /// Drop the AI worker's loaded models (Yomitoku etc.) immediately instead of
 /// waiting for its idle unloader.
 pub(super) async fn unload_ai_worker_models(ocr_client: &crate::common::ai_service_client::AiService) {
@@ -429,15 +309,14 @@ async fn reused_caption_result(
     Some(result)
 }
 
-/// Caption every claimed ollama task while the vision model is resident,
-/// then unload Ollama entirely (verified).
-pub(super) async fn process_ollama_batch(
+/// Caption every claimed task while the vision model is resident, then let
+/// its server go of its models (verified).
+pub(super) async fn process_caption_batch(
     backend: &BackendClient,
     ollama_client: &AiServices,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
-    use crate::common::config::LlmProvider;
     let caption_selection = if remote_flags.settings.image_ai_processing_enabled {
         select_caption_model(ollama_client, remote_flags).await
     } else {
@@ -446,24 +325,13 @@ pub(super) async fn process_ollama_batch(
             warnings: Vec::new(),
         }
     };
-    let active_row = remote_flags.active_caption.clone();
-    let captions_on_ollama = active_row
-        .as_ref()
-        .is_some_and(|row| row.provider == LlmProvider::Ollama);
-    let caption_service = active_row
-        .as_ref()
-        .map(|row| row.provider.service())
-        .unwrap_or("ollama");
-    let caption_base_url = active_row
-        .as_ref()
-        .map(|row| row.url.clone())
-        .unwrap_or_default();
+    let captioner = remote_flags.active_caption.as_ref().map(|row| ollama_client.llm(row));
     // Clear anything resident (e.g. the chat model) before captioning.
-    if caption_selection.model.is_some() && captions_on_ollama {
-        unload_all_ollama_models(ollama_client, &caption_base_url).await;
+    if let (Some(_), Some(captioner)) = (caption_selection.model.as_ref(), captioner.as_ref()) {
+        captioner.server().release().await;
     }
-    if let (Some(model), Some(row)) = (caption_selection.model.as_deref(), active_row.as_ref()) {
-        if !captions_on_ollama && openai_endpoint_for(row).looks_remote() {
+    if let (Some(model), Some(row)) = (caption_selection.model.as_deref(), remote_flags.active_caption.as_ref()) {
+        if row.reach() == crate::common::config::RowReach::HostedApi {
             // Every image and video frame in this batch leaves the machine
             // and is billed (openai-compatible-chat-provider-2026-09-19.md §10-3).
             tracing::warn!(
@@ -495,21 +363,11 @@ pub(super) async fn process_ollama_batch(
             }
         }
         // キャプション先がバッチ途中で落ちたら、残りは空結果で完了させず返す。
-        if caption_selection.model.is_some()
-            && !service_reachable(
-                ollama_client,
-                caption_service,
-                &caption_base_url,
-            )
-            .await
-        {
-            release_batch(
-                backend,
-                &tasks[index..],
-                &format!("{caption_service} became unreachable"),
-            )
-            .await;
-            return;
+        if let (Some(_), Some(captioner)) = (caption_selection.model.as_ref(), captioner.as_ref()) {
+            if !captioner.server().reachable(Duration::from_secs(5)).await {
+                release_batch(backend, &tasks[index..], &format!("{} became unreachable", captioner.row().label)).await;
+                return;
+            }
         }
         let result = if let Some(model) = caption_selection.model.as_ref() {
             pause_for_interactive_gpu(remote_flags).await;
@@ -611,8 +469,8 @@ pub(super) async fn process_ollama_batch(
         report_stage(backend, task, result).await;
     }
 
-    if caption_selection.model.is_some() && captions_on_ollama {
-        unload_all_ollama_models(ollama_client, &caption_base_url).await;
+    if let (Some(_), Some(captioner)) = (caption_selection.model.as_ref(), captioner.as_ref()) {
+        captioner.server().release().await;
     }
 }
 
@@ -625,32 +483,46 @@ mod se62_tests {
         AiServices::new(&crate::common::http::Clients::new(None, None).unwrap())
     }
 
+    fn flags_on(url: &str) -> RemoteFlags {
+        let rows = crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "ollama", "url": url, "group": "gpu1", "model": "se62", "caption": true}]).to_string(),
+        );
+        let row = crate::common::config::llm_models(&rows).remove(0);
+        RemoteFlags {
+            settings: Default::default(),
+            caption_candidates: vec![row.clone()],
+            active_caption: Some(row),
+            turn: None,
+        }
+    }
+
+    async fn caption(client: &AiServices, url: &str) -> Result<String, String> {
+        analyze_image(client, &flags_on(url), "se62", b"png", "ctx", crate::common::language::Language::Ja).await
+    }
+
     /// SE-62: `/api/show` (twenty seconds) and the caption (three minutes)
     /// read what Ollama answers up to a limit, and what it answers to a
     /// failed request for its message only.
     #[tokio::test]
     async fn an_endless_ollama_reply_is_cut_at_the_limit() {
         let client = client();
-        let show = |url: &str| crate::common::ollama::Ollama::new(client.http.clone(), url);
 
         let server = endless_server::serve().await;
-        let error = endless_server::within(show(&server.url).show("m", Duration::from_secs(20))).await.unwrap_err();
-        assert!(error.to_string().contains("larger than"), "{error}");
+        let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
 
         // The model is there (a short answer to `/api/show`); the caption's
         // reply is the one that does not end.
         let server = endless_server::serve_answering("POST /api/show", "{\"capabilities\":[\"vision\"]}").await;
-        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", crate::common::language::Language::Ja))
-            .await
-            .unwrap_err();
+        let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
         assert!(error.contains("larger than"), "{error}");
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
 
         for status in ["500 Internal Server Error", "502 Bad Gateway"] {
             let server = endless_server::serve_with_status(status).await;
-            let error = endless_server::within(show(&server.url).show("m", Duration::from_secs(20))).await.unwrap_err();
-            assert!(error.to_string().starts_with("ollama show failed for m: HTTP 5"), "{error}");
+            let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
+            assert!(error.starts_with("ollama show failed for se62: HTTP 5"), "{error}");
             server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
         }
         // A caption that fails with a body that does not end.
@@ -660,9 +532,7 @@ mod se62_tests {
             "{\"capabilities\":[\"vision\"]}",
         )
         .await;
-        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", crate::common::language::Language::Ja))
-            .await
-            .unwrap_err();
+        let error = endless_server::within(caption(&client, &server.url)).await.unwrap_err();
         assert!(error.starts_with("ollama vision request failed: HTTP 500"), "{error}");
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
     }
@@ -680,16 +550,15 @@ mod se62_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let url = format!("http://{addr}");
         let client = client();
-        let caption = analyze_image_with_ollama(&client, &url, "se62-within", b"png", "ctx", crate::common::language::Language::Ja).await.unwrap();
-        assert_eq!(caption, "a cat");
+        assert_eq!(caption(&client, &format!("http://{addr}")).await.unwrap(), "a cat");
 
         let missing = axum::Router::new().fallback(|| async { (axum::http::StatusCode::NOT_FOUND, "{\"error\":\"model not found\"}") });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, missing).await.unwrap() });
-        let error = ensure_ollama_model_available(&client, &format!("http://{addr}"), "m").await.unwrap_err();
+        let row = flags_on(&format!("http://{addr}")).active_caption.unwrap();
+        let error = caption_row_supports_images(&client, &row).await.unwrap_err();
         assert!(error.contains("no backend to pull it"), "{error}");
     }
 }

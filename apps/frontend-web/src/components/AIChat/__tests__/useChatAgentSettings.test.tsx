@@ -13,7 +13,7 @@ const { useChatAgentSettings } = await import('../useChatAgentSettings');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type Settings = ReturnType<typeof useChatAgentSettings>;
-const row = (id: string, chatDefault = false) => ({ id, label: id, service: 'ollama', provider: 'ollama', model: id, chat_default: chatDefault });
+const row = (id: string, chatDefault = false) => ({ id, label: id, provider: 'ollama', model: id, chat_default: chatDefault });
 const status = { data: { models: { chat: { provider: 'ollama', model: 'a', available: [row('a', true), row('b')] } } } };
 
 let host: HTMLElement;

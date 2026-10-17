@@ -781,12 +781,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   const patch: Partial<AiEndpoint> = { service };
                                   const drop: OptionalEndpointField[] = [];
                                   // A hosted API uses no local GPU: default it to its own group so a
-                                  // chat turn never evicts the local batch models. Keys and
-                                  // temperature belong to openai rows; model fields to LLM rows.
+                                  // chat turn never evicts the local batch models. Keys belong to
+                                  // openai rows; model fields, temperature and window to LLM rows.
                                   if (service === 'openai' && entry.group === 'gpu1') patch.group = 'cloud';
-                                  if (service !== 'openai') drop.push('api_key', 'temperature', 'context_length');
+                                  if (service !== 'openai') drop.push('api_key');
                                   if (!nowLlm) {
-                                    drop.push('model', 'id', 'label', 'confirm_reads');
+                                    drop.push('model', 'id', 'label', 'confirm_reads', 'temperature', 'context_length');
                                     patch.caption = false;
                                     patch.chat_default = false;
                                   }
@@ -892,43 +892,39 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                     )}
                                   />
                                 </label>
-                                {entry.service === 'openai' && (
-                                  <label className={styles.endpointInlineField}>
-                                    {t('settings.ai.endpointTemperature')}
-                                    <input
-                                      type="text"
-                                      inputMode="decimal"
-                                      className={`glass-input ${styles.temperatureInput}`}
-                                      value={entry.temperature ?? '0.2'}
-                                      placeholder="0.2"
-                                      disabled={disableAiChildren}
-                                      onChange={(e) => updateRow({ temperature: e.target.value })}
-                                    />
-                                  </label>
-                                )}
-                                {entry.service === 'openai' && (
-                                  <label
-                                    className={styles.endpointInlineField}
-                                    title={t('settings.ai.endpointContextLengthHint')}
-                                  >
-                                    {t('settings.ai.endpointContextLength')}
-                                    <input
-                                      type="text"
-                                      inputMode="numeric"
-                                      className={`glass-input ${styles.contextLengthInput}`}
-                                      value={entry.context_length ?? ''}
-                                      placeholder="128000"
-                                      disabled={disableAiChildren}
-                                      onChange={(e) => {
-                                        const tokens = Number.parseInt(e.target.value.replace(/[^0-9]/g, ''), 10);
-                                        updateRow(
-                                          Number.isFinite(tokens) && tokens > 0 ? { context_length: tokens } : {},
-                                          Number.isFinite(tokens) && tokens > 0 ? [] : ['context_length'],
-                                        );
-                                      }}
-                                    />
-                                  </label>
-                                )}
+                                <label className={styles.endpointInlineField}>
+                                  {t('settings.ai.endpointTemperature')}
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    className={`glass-input ${styles.temperatureInput}`}
+                                    value={entry.temperature ?? '0.2'}
+                                    placeholder="0.2"
+                                    disabled={disableAiChildren}
+                                    onChange={(e) => updateRow({ temperature: e.target.value })}
+                                  />
+                                </label>
+                                <label
+                                  className={styles.endpointInlineField}
+                                  title={t('settings.ai.endpointContextLengthHint')}
+                                >
+                                  {t('settings.ai.endpointContextLength')}
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    className={`glass-input ${styles.contextLengthInput}`}
+                                    value={entry.context_length ?? ''}
+                                    placeholder={entry.service === 'openai' ? '128000' : 'auto'}
+                                    disabled={disableAiChildren}
+                                    onChange={(e) => {
+                                      const tokens = Number.parseInt(e.target.value.replace(/[^0-9]/g, ''), 10);
+                                      updateRow(
+                                        Number.isFinite(tokens) && tokens > 0 ? { context_length: tokens } : {},
+                                        Number.isFinite(tokens) && tokens > 0 ? [] : ['context_length'],
+                                      );
+                                    }}
+                                  />
+                                </label>
                               </div>
                             )}
                             {entry.service === 'openai' && (

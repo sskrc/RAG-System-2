@@ -592,29 +592,25 @@ mod tests {
     }
 }
 
-/// A model pull the index worker asks for: on an Ollama of the endpoint
-/// table only, in the chat's progress table, one per model at a time
-/// (architecture-review-ollama-2026-10-18.md). Answered when the model is
+/// A model the index worker needs made ready: the model of a row of the
+/// endpoint table only (`ai_chat::make_ready`, which pulls a missing Ollama
+/// model in the chat's progress table, one per model at a time;
+/// architecture-review-llm-client-2026-10-18.md). Answered when the model is
 /// there.
 #[derive(serde::Deserialize)]
-pub struct OllamaPullRequest {
+pub struct LlmReadyRequest {
     pub base_url: String,
     pub model: String,
 }
 
-pub async fn pull_ollama_model(State(state): State<Arc<ApiState>>, Json(request): Json<OllamaPullRequest>) -> axum::response::Response {
+pub async fn make_llm_ready(State(state): State<Arc<ApiState>>, Json(request): Json<LlmReadyRequest>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let base_url = request.base_url.trim().trim_end_matches('/');
-    let known = state
-        .settings
-        .current()
-        .ai_endpoints
-        .iter()
-        .any(|row| row.service == "ollama" && row.url.trim().trim_end_matches('/') == base_url);
-    if !known {
-        return crate::api::error::AppError::bad_request("not an Ollama of the endpoint table").into_response();
-    }
-    match crate::ai_chat::pull_for_worker(&state.chat_context(), base_url, request.model.trim()).await {
+    let models = crate::common::config::llm_models(&state.settings.current().ai_endpoints);
+    let Some(row) = models.iter().find(|row| row.url == base_url && row.model == request.model.trim()) else {
+        return crate::api::error::AppError::bad_request("not a model row of the endpoint table").into_response();
+    };
+    match crate::ai_chat::make_ready(&state.chat_context(), row).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => crate::api::error::AppError::new(StatusCode::BAD_GATEWAY, error).into_response(),
     }

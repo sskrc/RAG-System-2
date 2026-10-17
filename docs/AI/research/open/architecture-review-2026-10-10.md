@@ -278,21 +278,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 接続先やコレクションの既定値を変えると、2〜4 か所を直す必要がある。common で既定を変えても、要約の表示は古いコレクションを読み続ける。
 - 過去の決定: `common/qdrant.rs:4-8` そのものが「1 か所に置く」という決定。rag_search と見回りはまとめたが、インデックスワーカーと API が残った。
 
-### AR-58 LLM のプロバイダの抽象が `chat_once` の外で崩れていて、API の系統を 1 つ足すと約 15 か所を直す必要がある
-
-- 分類: 破綻・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `common/config.rs:33-34,42-78,137-139,182-190,226-235` (`"openai"` 以外の行から鍵と temperature を剥がす)。
-  - `ai_chat/provider.rs:28-31` の `ChatBackend` を、同じファイルの `:54-63,104-128,133-140,207-219` で match する。
-  - ほかの分岐: `runtime.rs:1352-1355`、`status_payload.rs:461-466`、`rag_index_worker/ollama.rs:283-294,357-379,657-663`、`service_health.rs:276-277`、`gpu_group.rs:109-118`、`photo_index_worker.rs:1791-1796`、`rag_index_worker/mod.rs:520-531`、`scheduler.rs:532`、`UnifiedConfigForm.tsx:832`。
-  - 内部のメッセージは Ollama の形で作り、送る直前に OpenAI の形へ直す (`openai_compat.rs:10-13`)。
-  - Ollama の行は temperature と context_length を持てない。num_ctx は env `AI_OLLAMA_NUM_CTX` が全行に共通 (`ai_chat/config.rs:5-13,84-95`)。それなのに `LlmModel::from_endpoint` は Ollama の行にも temperature を計算し (`config.rs:313-314`)、誰も読まない。
-  - 「この行の接続先は外か」の判定が 2 つあり、結果が違う。`openai_compat.rs:63-82` の `looks_remote` は https だけを外とし、`172.` で始まれば内とする (スケジューラが使う)。`config.rs:399-432` の `row_reach` は IP を解釈し、`.ts.net` も扱う (`confirm_reads` の既定と `delegable_rows` が使う)。
-- 影響:
-  - Anthropic のネイティブ API や、vLLM のように health の形が違うものを 1 系統足すと、10 ファイル前後に触る。Ollama の行ごとに温度を変えられるようにするだけでも、剥がす処理と直書き 3 か所を直す必要がある。
-  - `http://gpu.example.com` は、スケジューラには内側に見え、送り先の判定には外部の API に見える。
-- 過去の決定: openai-compatible-chat-provider-2026-09-19.md。2 系統に限れば筋が通っているが、拡張点は用意されていない。`provider.rs:1-9` の「エージェントのループはプロバイダに依存しない」は、`chat_once` の中でだけ成り立つ。
-
 ### AR-59 「画像を受けるモデルか」と画像の説明文の作り方が、チャットとインデックスで逆向きに決まっている
 
 - 分類: 一時しのぎ・複数経路 / 重さ: 中 / 確度: 確認済み

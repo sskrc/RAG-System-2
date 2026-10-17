@@ -16,7 +16,8 @@ const limits = [...rust.matchAll(/Duration::from_(secs|millis)\((\d+)\)/g)]
 
 describe('AI_STATUS_TIMEOUT_MS', () => {
     it('reads the checks the backend runs', () => {
-        expect(limits.length).toBeGreaterThanOrEqual(4);
+        // The chat row's server, Qdrant and the AI worker.
+        expect(limits.length).toBeGreaterThanOrEqual(3);
         // Run together: the reply waits for the longest one, not their sum.
         expect(rust).toMatch(/tokio::join!\(/);
     });

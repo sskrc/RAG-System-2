@@ -2,34 +2,16 @@
 //!
 //! The endpoint table holds one row per (endpoint, model). The chat turn
 //! names a row by `model_id`, or falls back to the `chat_default` row; the
-//! row decides the API family (Ollama native or OpenAI-compatible), the URL,
-//! the credential and the GPU group. Everything in the agent loop that used
-//! to call `ollama_*` directly goes through here, so the loop itself stays
-//! provider-neutral. The Ollama implementations keep their names in
-//! `ollama.rs` / `attachments.rs`; the OpenAI ones live in `openai.rs`.
+//! row is called through `common::llm::LlmClient`, which alone knows its API
+//! family (architecture-review-llm-client-2026-10-18.md), so the agent loop
+//! never asks which.
 
 use super::*;
 use crate::common::config::{
     caption_models, default_chat_model, find_llm_model, llm_models,
-    LlmModel, LlmProvider, DEFAULT_AI_ENDPOINT_GROUP,
+    LlmModel, DEFAULT_AI_ENDPOINT_GROUP,
 };
-use crate::common::openai_compat as oai;
-
-#[derive(Debug, Clone)]
-pub(super) struct OpenAiConfig {
-    pub(super) endpoint: oai::Endpoint,
-    pub(super) chat_model: String,
-    /// `None` when the row blanks `temperature`.
-    pub(super) temperature: Option<f64>,
-    /// The row's stated window, for servers that cannot be asked.
-    pub(super) context_length: Option<u64>,
-}
-
-#[derive(Debug, Clone)]
-pub(super) enum ChatBackend {
-    Ollama(OllamaConfig),
-    OpenAi(OpenAiConfig),
-}
+use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
 
 /// Every LLM row with a model, in table order (what the chat switcher lists).
 pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
@@ -47,19 +29,9 @@ pub(super) fn selected_chat_model(state: &ChatContext, model_id: Option<&str>) -
         .or_else(|| default_chat_model(&models).cloned())
 }
 
-pub(super) fn backend_for(row: &LlmModel) -> ChatBackend {
-    match row.provider {
-        LlmProvider::Ollama => ChatBackend::Ollama(ollama_config_for(row)),
-        LlmProvider::OpenAi => ChatBackend::OpenAi(OpenAiConfig {
-            endpoint: oai::Endpoint {
-                base_url: row.url.trim_end_matches('/').to_string(),
-                api_key: row.api_key.clone(),
-            },
-            chat_model: row.model.clone(),
-            temperature: row.temperature,
-            context_length: row.context_length,
-        }),
-    }
+/// `row`, ready to call.
+pub(super) fn client_for(state: &ChatContext, row: &LlmModel) -> LlmClient {
+    LlmClient::new(row, &LlmHttp::of(&state.clients))
 }
 
 pub(super) fn no_chat_model_error() -> String {
@@ -67,12 +39,9 @@ pub(super) fn no_chat_model_error() -> String {
         .to_string()
 }
 
-pub(super) fn resolve_chat_backend(
-    state: &ChatContext,
-    model_id: Option<&str>,
-) -> Result<ChatBackend, String> {
+pub(super) fn resolve_chat_client(state: &ChatContext, model_id: Option<&str>) -> Result<LlmClient, String> {
     selected_chat_model(state, model_id)
-        .map(|row| backend_for(&row))
+        .map(|row| client_for(state, &row))
         .ok_or_else(no_chat_model_error)
 }
 
@@ -84,59 +53,79 @@ pub(super) fn chat_group(state: &ChatContext, model_id: Option<&str>) -> String 
         .unwrap_or_else(|| DEFAULT_AI_ENDPOINT_GROUP.to_string())
 }
 
-/// One model step of the agent loop. While streaming, answer text goes to
-/// `content_tx` as `draft_token` and reasoning to `thinking_tx` as
-/// `thinking`, both tagged with `step`.
-pub(super) async fn chat_once(
-    state: &ChatContext,
-    backend: &ChatBackend,
-    messages: Vec<Value>,
-    tools: Option<Vec<Value>>,
-    stream: bool,
-    content_tx: Option<&mpsc::Sender<Value>>,
-    thinking_tx: Option<&mpsc::Sender<Value>>,
+/// A step's pieces as the chat's events: answer text as `draft_token`,
+/// reasoning as `thinking`, both tagged with `step`.
+struct StepEvents<'a> {
+    tx: Option<&'a mpsc::Sender<Value>>,
     step: Option<usize>,
-) -> Result<AssistantReply, String> {
-    match backend {
-        ChatBackend::Ollama(cfg) => {
-            ollama_chat_once(
-                state,
-                cfg,
-                messages,
-                tools,
-                stream,
-                content_tx,
-                thinking_tx,
-                step,
-            )
-            .await
+}
+
+impl ReplySink for StepEvents<'_> {
+    async fn content(&mut self, text: &str) {
+        if let Some(tx) = self.tx {
+            let _ = tx.send(step_chunk_event("draft_token", text, self.step)).await;
         }
-        ChatBackend::OpenAi(cfg) => {
-            openai_chat_once(
-                state,
-                cfg,
-                messages,
-                tools,
-                &cfg.chat_model,
-                stream,
-                content_tx,
-                thinking_tx,
-                step,
-            )
-            .await
+    }
+
+    async fn thinking(&mut self, text: &str) {
+        if let Some(tx) = self.tx {
+            let _ = tx.send(step_chunk_event("thinking", text, self.step)).await;
         }
     }
 }
 
-/// Whether `row`'s model takes images: Ollama says so in `/api/show`,
-/// llama-server in `/props`, a hosted API by its model name. Both lookups
-/// are cached for a minute.
+/// One model step of the agent loop. While streaming, the pieces go to
+/// `events` (`StepEvents`), and a stop of the turn ends the reply where it
+/// is (PA-194).
+pub(super) async fn chat_once(
+    state: &ChatContext,
+    client: &LlmClient,
+    messages: Vec<Value>,
+    tools: Option<Vec<Value>>,
+    stream: bool,
+    events: Option<&mpsc::Sender<Value>>,
+    step: Option<usize>,
+) -> Result<AssistantReply, String> {
+    let mut sink = StepEvents { tx: events, step };
+    client.chat(&state.chat.models, messages, tools, stream, &mut sink, until_turn_stopped()).await
+}
+
+/// A model the index worker needs (`api::ai_chat::make_llm_ready`): its
+/// server's facts, a missing Ollama model pulled in the chat's table, one
+/// pull per model at a time.
+pub(crate) async fn make_ready(state: &ChatContext, row: &LlmModel) -> Result<(), String> {
+    client_for(state, row).facts(&state.chat.models).await.map(|_| ())
+}
+
+/// Hosted models that take images. Cloud APIs expose no capability probe,
+/// so the name decides; anything not listed is treated as text-only, which
+/// makes the caller caption via the vision model instead of failing a turn
+/// with a 400.
+fn model_name_suggests_vision(model: &str) -> bool {
+    let lowered = model.trim().to_ascii_lowercase();
+    if lowered.is_empty() {
+        return false;
+    }
+    [
+        "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4", "gemini", "claude", "pixtral", "llava",
+        "-vl", "vl-", "vision", "gemma-3", "gemma3", "mistral-small", "minicpm-v", "moondream",
+        "internvl", "idefics", "smolvlm", "qwen3-vl", "qwen2.5-vl", "llama-4", "llama4",
+        "gemma-4", "gemma4",
+        "bonsai",
+    ]
+    .iter()
+    .any(|hint| lowered.contains(hint))
+}
+
+/// Whether `row`'s model takes images: what its server says (Ollama's
+/// `/api/show`, llama-server's `/props`, kept a minute), else its name.
 pub(super) async fn model_supports_images(state: &ChatContext, row: &LlmModel) -> bool {
-    match backend_for(row) {
-        ChatBackend::Ollama(cfg) => {
-            ollama_model_supports_images(&state.chat.ollama, &state.clients.ai, &cfg.base_url, &cfg.chat_model).await
+    match client_for(state, row).facts(&state.chat.models).await {
+        Ok(facts) => facts.images.unwrap_or_else(|| model_name_suggests_vision(&row.model)),
+        Err(error) => {
+            tracing::warn!(model = row.model, %error, "the vision check failed");
+            false
         }
-        ChatBackend::OpenAi(cfg) => openai_model_supports_images(state, &cfg, &cfg.chat_model).await,
     }
 }
 
@@ -214,14 +203,9 @@ pub(super) async fn analyze_image(
     mime: &str,
     prompt: &str,
 ) -> Result<String, String> {
-    match backend_for(row) {
-        ChatBackend::Ollama(cfg) => {
-            analyze_image_with_ollama(state, &cfg.base_url, &cfg.chat_model, bytes, mime, prompt).await
-        }
-        ChatBackend::OpenAi(cfg) => {
-            openai_analyze_image(state, &cfg, &cfg.chat_model, bytes, mime, prompt).await
-        }
-    }
+    client_for(state, row)
+        .describe_image(&state.chat.models, prompt, bytes, Some(mime), crate::common::http::INFERENCE_REQUEST_TIMEOUT)
+        .await
 }
 
 /// The chat switcher's view of the table, for `/ai/status`. `with_urls`:
@@ -234,7 +218,6 @@ pub(super) fn chat_models_json(models: &[LlmModel], with_urls: bool) -> Vec<Valu
             let mut entry = json!({
                 "id": row.id,
                 "label": row.label,
-                "service": row.service,
                 "provider": row.provider.as_str(),
                 "model": row.model,
                 "group": row.group,
@@ -247,6 +230,158 @@ pub(super) fn chat_models_json(models: &[LlmModel], with_urls: bool) -> Vec<Valu
             entry
         })
         .collect()
+}
+
+/// A stand-in OpenAI-compatible server for the tests of the turn loop.
+#[cfg(test)]
+pub(super) mod test_server {
+    use super::*;
+
+    /// A chat completions endpoint that streams `t0` … `t49`, one every
+    /// 100 ms.
+    pub(in crate::ai_chat) async fn slow_stream_server() -> String {
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                let chunks = futures::stream::unfold(0usize, |n| async move {
+                    if n > 50 {
+                        return None;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    let line = if n == 50 {
+                        "data: [DONE]\n\n".to_string()
+                    } else {
+                        format!("data: {}\n\n", json!({"choices": [{"delta": {"content": format!("t{n}")}}]}))
+                    };
+                    Some((Ok::<_, std::convert::Infallible>(bytes::Bytes::from(line)), n + 1))
+                });
+                axum::response::Response::builder()
+                    .header("Content-Type", "text/event-stream")
+                    .body(axum::body::Body::from_stream(chunks))
+                    .unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}/v1")
+    }
+
+    /// A chat completions endpoint that answers `status` with a body that
+    /// never ends: `piece` repeated for as long as the client reads.
+    pub(in crate::ai_chat) async fn endless_body_server(status: u16, content_type: &'static str, piece: &'static str) -> String {
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move || async move {
+                let chunks = futures::stream::repeat_with(move || Ok::<_, std::convert::Infallible>(bytes::Bytes::from(piece.repeat(1024))));
+                axum::response::Response::builder()
+                    .status(status)
+                    .header("Content-Type", content_type)
+                    .body(axum::body::Body::from_stream(chunks))
+                    .unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{address}/v1")
+    }
+}
+
+#[cfg(test)]
+mod chat_once_tests {
+    use super::*;
+
+    fn openai_row(base_url: String) -> LlmModel {
+        let rows = crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": base_url, "group": "cloud", "model": "m", "temperature": "", "context_length": 4096}]).to_string(),
+        );
+        llm_models(&rows).remove(0)
+    }
+
+    /// PA-194: a stop while the model streams ends the reply there, with
+    /// what streamed so far (what the screen shows), instead of reading the
+    /// rest of the answer.
+    #[tokio::test]
+    async fn a_stop_ends_the_reply_where_the_stream_is() {
+        let state = crate::api::test_support::test_chat();
+        let client = client_for(&state, &openai_row(test_server::slow_stream_server().await));
+        let stop = tokio_util::sync::CancellationToken::new();
+        let (tx, mut rx) = mpsc::channel::<Value>(128);
+        let watcher = {
+            let stop = stop.clone();
+            tokio::spawn(async move {
+                let mut seen = 0;
+                while let Some(event) = rx.recv().await {
+                    if event.get("type").and_then(Value::as_str) == Some("draft_token") {
+                        seen += 1;
+                        if seen == 3 {
+                            stop.cancel();
+                        }
+                    }
+                }
+                seen
+            })
+        };
+        let started = std::time::Instant::now();
+        let reply = run_turn_stoppable(stop, async { chat_once(&state, &client, vec![], None, true, Some(&tx), Some(1)).await })
+            .await
+            .expect("a stopped reply is still a reply");
+        drop(tx);
+        let streamed = watcher.await.unwrap();
+        assert!(reply.content.starts_with("t0t1t2"), "{}", reply.content);
+        assert!(streamed <= 4, "at most the chunk already in flight: {streamed}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    }
+
+    /// SD-23: a server that streams one line that never ends, or a body that
+    /// never ends, is cut off with an error at the limit; before, both grew
+    /// in the backend's memory until the 600-second timeout.
+    #[tokio::test]
+    async fn an_endless_reply_is_cut_off_with_an_error() {
+        let state = crate::api::test_support::test_chat();
+        let chat = |base: String, stream: bool| {
+            let client = client_for(&state, &openai_row(base));
+            let state = state.clone();
+            async move { chat_once(&state, &client, vec![], None, stream, None, None).await }
+        };
+        let started = std::time::Instant::now();
+        // A streamed line with no newline.
+        let error = chat(test_server::endless_body_server(200, "text/event-stream", "x").await, true).await.unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+        // A stream of events that never reaches [DONE].
+        let events = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n";
+        let error = chat(test_server::endless_body_server(200, "text/event-stream", events).await, true).await.unwrap_err();
+        assert!(error.contains("longer than"), "{error}");
+        // A non-stream body.
+        let error = chat(test_server::endless_body_server(200, "application/json", " ").await, false).await.unwrap_err();
+        assert!(error.contains("larger than"), "{error}");
+        // The body of a failed answer is read only for its message.
+        let error = chat(test_server::endless_body_server(500, "text/plain", "e").await, true).await.unwrap_err();
+        assert!(error.contains("HTTP 500"), "{error}");
+        assert!(error.len() < 2_000, "{}", error.len());
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn hosted_vision_models_are_recognised_by_name() {
+        for name in [
+            "gpt-4o-mini",
+            "gpt-5-mini",
+            "gemini-2.5-flash",
+            "claude-sonnet-4-6",
+            "Qwen2.5-VL-7B-Instruct",
+            "gemma-3-4b-it",
+            "ggml-org/Ternary-Bonsai-8B",
+        ] {
+            assert!(model_name_suggests_vision(name), "{name}");
+        }
+        for name in ["gpt-3.5-turbo", "deepseek-r1", "llama3.2:3b", ""] {
+            assert!(!model_name_suggests_vision(name), "{name}");
+        }
+    }
 }
 
 #[cfg(test)]

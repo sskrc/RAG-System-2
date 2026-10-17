@@ -54,29 +54,6 @@ impl Endpoint {
         let base = self.base_url.trim_end_matches('/');
         base.strip_suffix("/v1").unwrap_or(base).to_string()
     }
-
-    /// Whether the row points off the machine (a cloud API rather than a
-    /// local llama-server): what the caption batch warns about, because a
-    /// whole photo library is about to be billed.
-    pub fn looks_remote(&self) -> bool {
-        let lowered = self.base_url.to_ascii_lowercase();
-        if !lowered.starts_with("https://") {
-            return false;
-        }
-        let host = lowered
-            .trim_start_matches("https://")
-            .split(['/', ':'])
-            .next()
-            .unwrap_or("");
-        !(host == "localhost"
-            || host == "127.0.0.1"
-            || host == "::1"
-            || host.starts_with("10.")
-            || host.starts_with("192.168.")
-            || host.starts_with("172.")
-            || host.ends_with(".local")
-            || host.ends_with(".lan"))
-    }
 }
 
 /// `GET`/`POST` builder with the bearer key attached when the row has one.
@@ -976,9 +953,6 @@ mod tests {
         assert_eq!(gemini.server_root(), "https://generativelanguage.googleapis.com/v1beta/openai");
         let llama = endpoint("http://127.0.0.1:8080/v1");
         assert_eq!(llama.server_root(), "http://127.0.0.1:8080");
-        assert!(!llama.looks_remote());
-        assert!(endpoint("https://api.openai.com/v1").looks_remote());
-        assert!(!endpoint("https://192.168.5.4:8443/v1").looks_remote());
         assert!(!endpoint("").is_configured());
     }
 

@@ -16,7 +16,7 @@ fn cache_key(endpoint: &AiEndpoint) -> String {
     format!("{}|{}", endpoint.service, endpoint.url)
 }
 
-/// `service_reachable` with that short cache (`AiServices::reachability`).
+/// `endpoint_reachable` with that short cache (`AiServices::reachability`).
 /// Only the scheduler uses it: the batches keep probing fresh before each
 /// item, which is what catches a service that dies mid-batch.
 async fn endpoint_reachable_cached(http: &AiServices, endpoint: &AiEndpoint) -> bool {
@@ -28,7 +28,7 @@ async fn endpoint_reachable_cached(http: &AiServices, endpoint: &AiEndpoint) -> 
             }
         }
     }
-    let reachable = service_reachable(http, &endpoint.service, &endpoint.url).await;
+    let reachable = endpoint_reachable(http, endpoint).await;
     if let Ok(mut cache) = http.reachability.lock() {
         if cache.len() > 64 {
             cache.retain(|_, (at, _)| at.elapsed() < REACHABILITY_TTL);
@@ -149,7 +149,7 @@ impl StageProcessor for RagStages {
         if stage == Stage::Caption {
             let mut flags = self.flags.clone();
             flags.active_caption = None;
-            process_ollama_batch(&self.backend, &self.ai, &batch, &flags).await;
+            process_caption_batch(&self.backend, &self.ai, &batch, &flags).await;
         } else {
             tracing::error!(%stage, "the endpoint table has no row for the stage; failing the batch");
             fail_batch(&self.backend, &batch, &format!("the endpoint table has no row for {stage}")).await;
@@ -164,11 +164,11 @@ impl StageProcessor for RagStages {
         }
         flags.turn = Some(turn.clone());
         match stage {
-            Stage::Caption => process_ollama_batch(&self.backend, &self.ai, &batch, &flags).await,
+            Stage::Caption => process_caption_batch(&self.backend, &self.ai, &batch, &flags).await,
             Stage::Ocr => {
                 // The OCR service of the row the batch runs on: warm its
                 // model while we hold the group.
-                let ocr_client = crate::common::ai_service_client::AiService::new(self.ai.http.clone(), &turn.chosen.url);
+                let ocr_client = crate::common::ai_service_client::AiService::new(self.ai.llm.ai.clone(), &turn.chosen.url);
                 let _ = ocr_client.load(Some(&flags.settings.ai_ocr_device), Duration::from_secs(600)).await;
                 process_yomitoku_batch(&self.backend, &ocr_client, &self.ai, &turn.chosen.url, &batch, &flags).await
             }

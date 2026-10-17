@@ -10,34 +10,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use crate::common::config::AiEndpoint;
-
-/// Models currently resident in Ollama (via /api/ps).
-pub async fn loaded_ollama_models(client: &reqwest::Client, base_url: &str) -> Vec<String> {
-    crate::common::ollama::Ollama::new(client.clone(), base_url).ps(Duration::from_secs(10)).await.unwrap_or_default()
-}
-
-/// Ask Ollama to unload the model right away so the next stage gets the
-/// VRAM instead of waiting for Ollama's timer.
-pub async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &str) {
-    let _ = crate::common::ollama::Ollama::new(client.clone(), base_url).unload(model, Duration::from_secs(60)).await;
-}
-
-/// Unload EVERY model resident in Ollama (the AI-chat model included) and
-/// wait until /api/ps reports none, so the next stage never overlaps another
-/// model in VRAM. Bounded so a wedged Ollama cannot stall the caller.
-pub async fn unload_all_ollama_models(client: &reqwest::Client, base_url: &str) {
-    for _ in 0..30 {
-        let loaded = loaded_ollama_models(client, base_url).await;
-        if loaded.is_empty() {
-            return;
-        }
-        for model in &loaded {
-            unload_ollama_model(client, base_url, model).await;
-        }
-        tokio::time::sleep(Duration::from_millis(1000)).await;
-    }
-    tracing::warn!("Ollama still reports resident models after the unload requests; continuing");
-}
+use crate::common::llm::{LlmHttp, LlmServer};
 
 /// Ask one service endpoint (whisper, yomitoku, ...) to drop its model.
 /// `client` is the AI client (`Clients::ai`), which carries the AI token.
@@ -45,16 +18,17 @@ pub async fn unload_service(client: &reqwest::Client, url: &str) {
     let _ = crate::common::ai_service_client::AiService::new(client.clone(), url).unload(Duration::from_secs(120)).await;
 }
 
-/// Evict whatever is resident on every endpoint of `group` (Ollama models
-/// via keep_alive 0, service processes via their unload API), except the
-/// services named in `keep` -- the one the caller is about to use.
+/// Evict whatever is resident on every endpoint of `group` (an LLM server
+/// lets go of its models, `LlmServer::release`; a service process drops its
+/// own through its unload API), except the services named in `keep` -- the
+/// one the caller is about to use.
 pub async fn unload_group_endpoints(
-    http: &reqwest::Client,
+    http: &LlmHttp,
     endpoints: &[AiEndpoint],
     group: &str,
     keep: &[&str],
 ) {
-    // One row per model means the same Ollama url appears several times;
+    // One row per model means the same server appears several times;
     // evicting it once is enough.
     let mut seen_urls: HashSet<String> = HashSet::new();
     for endpoint in endpoints {
@@ -64,33 +38,9 @@ pub async fn unload_group_endpoints(
         if !seen_urls.insert(format!("{}|{}", endpoint.service, endpoint.url)) {
             continue;
         }
-        if endpoint.service == "openai" {
-            // Nothing to evict: a hosted API holds no local VRAM, and a
-            // llama-server keeps its model for its lifetime (unloading via
-            // router mode is a later step). Never send it the ai-worker
-            // unload call either.
-            continue;
+        match LlmServer::for_endpoint(endpoint, http) {
+            Some(server) => server.release().await,
+            None => unload_service(&http.ai, &endpoint.url).await,
         }
-        if endpoint.service == "ollama" {
-            unload_all_ollama_models(http, &endpoint.url).await;
-        } else {
-            unload_service(http, &endpoint.url).await;
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
-
-    /// SE-60: `/api/ps` is read up to the status limit.
-    #[tokio::test]
-    async fn an_endless_ollama_ps_reply_is_cut_at_the_limit() {
-        let server = endless_server::serve().await;
-        let client = reqwest::Client::new();
-        let models = endless_server::within(loaded_ollama_models(&client, &server.url)).await;
-        assert!(models.is_empty());
-        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
     }
 }

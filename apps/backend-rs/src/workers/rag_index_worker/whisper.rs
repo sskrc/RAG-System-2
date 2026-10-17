@@ -16,12 +16,7 @@ pub(super) async fn process_whisper_batch(
     for (index, task) in tasks.iter().enumerate() {
         // whisper サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
         if remote_flags.settings.whisper_transcription_enabled
-            && !service_reachable(
-                ollama_client,
-                "whisper",
-                service_url,
-            )
-            .await
+            && !service_reachable(ollama_client, service_url).await
         {
             release_batch(backend, &tasks[index..], "whisper service became unreachable").await;
             return;

@@ -1642,7 +1642,7 @@ pub async fn start_photo_index_worker(
     let queue: &dyn QueueClient = task_queue.as_ref();
     // Who holds the GPU groups: the arbiter, the index worker's too.
     let gpu = crate::common::arbiter::local_gpu();
-    let mut stages = StageRunner::new(task_queue.clone(), gpu.clone(), ai.clone(), &worker_id, TASK_LEASE_SECONDS);
+    let mut stages = StageRunner::new(task_queue.clone(), gpu.clone(), crate::common::llm::LlmHttp::of(&app.clients), &worker_id, TASK_LEASE_SECONDS);
     if let Err(error) = queue.reset_worker(&worker_id).await {
         tracing::error!(%error, "photo index worker startup reset failed");
     }
@@ -1794,8 +1794,6 @@ impl StageProcessor for PhotoStages {
 
         // 画像をまとめて送る。チャット優先の譲渡とリース延長はバッチ境界
         // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
-        // このエンドポイントが images[] を解すか。古い ai-worker なら
-        // 最初のバッチで判明し、以降はこの実行中ずっと 1 枚ずつ送る。
         let mut next_task = 0usize;
         'batches: while next_task < batch.len() {
             // A chat claims the group: step aside before the next round

@@ -37,6 +37,7 @@ pub mod hwaccel;
 pub mod imagemagick;
 pub mod keyed_locks;
 pub mod language;
+pub mod llm;
 pub mod image_upscale;
 pub mod inode;
 pub mod logging;

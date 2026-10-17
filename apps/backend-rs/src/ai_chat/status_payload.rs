@@ -1,134 +1,42 @@
 use super::*;
-use crate::common::config::LlmProvider;
 use crate::common::native_binaries;
-use crate::common::openai_compat as oai;
 use std::time::{Duration, Instant};
 
 const DEFAULT_QDRANT_URL: &str = "http://127.0.0.1:6333";
 
-/// `GET /models` on the configured OpenAI-compatible endpoint. A 401 is
-/// reported as such (the key is wrong) rather than as "down".
-async fn probe_openai(client: &reqwest::Client, cfg: &OpenAiConfig) -> Value {
-    let base_url = cfg.endpoint.base_url.clone();
-    if !cfg.endpoint.is_configured() {
-        return json!({
-            "status": "disabled",
-            "available": false,
-            "base_url": "",
-            "error": "no openai endpoint row is configured",
-            "latency_ms": null,
-            "monitored_by": "Rust",
-        });
-    }
-    let started = Instant::now();
-    let response = oai::request(client, reqwest::Method::GET, &cfg.endpoint, "models")
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await;
-    match response {
-        Ok(resp) => {
-            let latency_ms = started.elapsed().as_millis() as u64;
-            let status = resp.status();
-            let body = if status.is_success() {
-                crate::common::http::read_text_capped(
-                    resp,
-                    crate::common::http::AI_RESPONSE_MAX_BYTES,
-                )
-                .await
-                .unwrap_or_default()
-            } else {
-                crate::common::http::read_error_body(resp).await
-            };
-            if status.is_success() {
-                let listed = serde_json::from_str::<Value>(&body)
-                    .ok()
-                    .and_then(|payload| {
-                        payload
-                            .get("data")
-                            .and_then(Value::as_array)
-                            .map(|items| items.len())
-                    });
-                json!({
-                    "status": "operational",
-                    "available": true,
-                    "base_url": base_url,
-                    "models_listed": listed,
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                })
-            } else {
-                json!({
-                    "status": format!("http_{}", status.as_u16()),
-                    "available": false,
-                    "base_url": base_url,
-                    "error": format!("HTTP {status}: {}", oai::error_message(&body)),
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                })
-            }
-        }
-        Err(err) => json!({
-            "status": "down",
-            "available": false,
+/// The chat row's server, as the dashboard's card shows it
+/// (`LlmServer::probe`: Ollama's `/api/version`, an OpenAI-compatible
+/// server's `GET /models`, where a 401 is the key being wrong rather than
+/// "down").
+async fn probe_llm_row(state: &ChatContext, row: &crate::common::config::LlmModel) -> Value {
+    use crate::common::llm::ServerState;
+    let server = client_for(state, row).server().clone();
+    let probe = server.probe(Duration::from_secs(2)).await;
+    let base_url = server.base_url().to_string();
+    match probe.state {
+        ServerState::Up { version, models_listed } => json!({
+            "status": "operational",
+            "available": true,
             "base_url": base_url,
-            "error": err.to_string(),
-            "latency_ms": started.elapsed().as_millis() as u64,
+            "version": version,
+            "models_listed": models_listed,
+            "latency_ms": probe.latency_ms,
             "monitored_by": "Rust",
         }),
-    }
-}
-
-async fn probe_ollama(state: &ChatContext, base_url: &str) -> Value {
-    let base_url = base_url.trim().trim_end_matches('/').to_string();
-    if base_url.is_empty() {
-        return json!({
-            "status": "disabled",
-            "available": false,
-            "base_url": "",
-            "version": null,
-            "error": "the model row has no URL",
-            "latency_ms": null,
-            "monitored_by": "Rust",
-        });
-    }
-
-    use crate::common::http::ProbeOutcome;
-    let probe = crate::common::ollama::Ollama::new(state.clients.ai.clone(), &base_url).probe(Duration::from_secs(2)).await;
-    let latency_ms = probe.latency_ms;
-    match probe.outcome {
-        ProbeOutcome::Answered(_) | ProbeOutcome::Unreadable(_) => {
-            let version = match &probe.outcome {
-                ProbeOutcome::Answered(payload) => payload
-                    .get("version")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                _ => None,
-            };
-            json!({
-                "status": "operational",
-                "available": true,
-                "base_url": base_url,
-                "version": version,
-                "latency_ms": latency_ms,
-                "monitored_by": "Rust",
-            })
-        }
-        ProbeOutcome::Refused(status, _) => json!({
+        ServerState::Refused { status, message } => json!({
             "status": format!("http_{}", status.as_u16()),
             "available": false,
             "base_url": base_url,
-            "error": format!("HTTP {status}"),
-            "latency_ms": latency_ms,
+            "error": if message.is_empty() { format!("HTTP {status}") } else { format!("HTTP {status}: {message}") },
+            "latency_ms": probe.latency_ms,
             "monitored_by": "Rust",
         }),
-        ProbeOutcome::Down(error) => json!({
+        ServerState::Down(error) => json!({
             "status": "down",
             "available": false,
             "base_url": base_url,
             "error": error,
-            "latency_ms": latency_ms,
+            "latency_ms": probe.latency_ms,
             "monitored_by": "Rust",
         }),
     }
@@ -326,14 +234,6 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     let default_chat = default_chat_model(&models).cloned();
     let caption_rows: Vec<crate::common::config::LlmModel> =
         caption_models(&models).into_iter().cloned().collect();
-    let first_ollama_url = models
-        .iter()
-        .find(|row| row.provider == LlmProvider::Ollama)
-        .map(|row| row.url.clone());
-    let first_openai = models
-        .iter()
-        .find(|row| row.provider == LlmProvider::OpenAi)
-        .cloned();
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
         native_binaries::resolve_llama_binary()
             .or_else(native_binaries::resolve_llama_embedding_binary)
@@ -391,44 +291,20 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     // timeouts by its test): it waited 2s, and one unreachable model row lost
     // the whole reply (chat-model-switcher-missing-2026-10-16.md). The probes
     // are to move out of the request (ai-liveness-polling-2026-10-16.md).
-    let disabled_probe = |base_url: &str, error: &str| {
-        json!({
-            "status": "disabled",
-            "available": false,
-            "base_url": base_url,
-            "error": error,
-            "latency_ms": null,
-            "monitored_by": "Rust",
-        })
-    };
-    let probe_row = |row: &crate::common::config::LlmModel| {
-        let row = row.clone();
-        async move {
-            match backend_for(&row) {
-                ChatBackend::Ollama(cfg) => probe_ollama(state, &cfg.base_url).await,
-                ChatBackend::OpenAi(cfg) => probe_openai(&state.clients.external, &cfg).await,
-            }
-        }
-    };
-    let (ollama, qdrant, ai_worker, openai, chat_backend) = tokio::join!(
-        async {
-            match first_ollama_url.as_deref() {
-                Some(url) => probe_ollama(state, url).await,
-                None => disabled_probe("", "no ollama model row is configured"),
-            }
-        },
+    let (qdrant, ai_worker, chat_backend) = tokio::join!(
         probe_qdrant(state, &qdrant_base_url),
         probe_ai_worker(state, &ai_worker_base_url),
         async {
-            match first_openai.as_ref() {
-                Some(row) => probe_row(row).await,
-                None => Value::Null,
-            }
-        },
-        async {
             match default_chat.as_ref() {
-                Some(row) => probe_row(row).await,
-                None => disabled_probe("", "no chat model row is configured"),
+                Some(row) => probe_llm_row(state, row).await,
+                None => json!({
+                    "status": "disabled",
+                    "available": false,
+                    "base_url": "",
+                    "error": "no chat model row is configured",
+                    "latency_ms": null,
+                    "monitored_by": "Rust",
+                }),
             }
         },
     );
@@ -521,8 +397,6 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
         },
         "mcp": mcp_host_status(&state.chat.mcp, true).await,
         "photo": {"status": if app.photo_explorer_enabled { "enabled" } else { "disabled" }},
-        "ollama": ollama,
-        "openai": openai,
         "chat_backend": chat_backend,
         "resource_policy": {
             "runtime": "local",
@@ -572,7 +446,7 @@ mod tests {
         assert!(!text.contains("10.9.8.7"), "{text}");
         let mut names = Vec::new();
         keys(&payload, &mut names);
-        for hidden in ["url", "base_url", "error", "qdrant", "ai_worker", "ollama", "openai"] {
+        for hidden in ["url", "base_url", "error", "qdrant", "ai_worker", "chat_backend"] {
             assert!(!names.iter().any(|name| name == hidden), "{hidden} in {text}");
         }
         let rows = payload["models"]["chat"]["available"].as_array().unwrap();
@@ -596,7 +470,11 @@ mod se60_tests {
         state.app.ai_internal_token = Some("token".to_string());
 
         let server = endless_server::serve().await;
-        let payload = endless_server::within(probe_ollama(&state, &server.url)).await;
+        let rows = crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "ollama", "url": server.url, "group": "gpu1", "model": "m"}]).to_string(),
+        );
+        let row = crate::common::config::llm_models(&rows).remove(0);
+        let payload = endless_server::within(probe_llm_row(&state, &row)).await;
         assert_eq!(payload["available"], true, "{payload}");
         assert!(payload["version"].is_null(), "{payload}");
         server.assert_read_at_most(AI_STATUS_MAX_BYTES);

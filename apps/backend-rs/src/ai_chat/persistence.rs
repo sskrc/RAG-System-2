@@ -548,7 +548,7 @@ pub(super) async fn name_first_turn(
     if !llm_titles_enabled() || answer.trim().is_empty() {
         return;
     }
-    let Ok(backend) = resolve_chat_backend(state, model_id) else {
+    let Ok(client) = resolve_chat_client(state, model_id) else {
         return;
     };
     let messages = vec![
@@ -564,7 +564,7 @@ pub(super) async fn name_first_turn(
     ];
     let reply = match tokio::time::timeout(
         LLM_TITLE_TIMEOUT,
-        chat_once(state, &backend, messages, None, false, None, None, None),
+        chat_once(state, &client, messages, None, false, None, None),
     )
     .await
     {

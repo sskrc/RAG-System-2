@@ -541,7 +541,7 @@ mod tests {
             1,
             &EditError::of_file(format!("{SEARCH_NOT_FOUND}。類似する箇所 (3行目付近):\n3: 給与 900 万円")),
         );
-        let call = ParsedToolCall {
+        let call = ToolCall {
             id: "c1".to_string(),
             name: "edit_file_replace".to_string(),
             arguments: json!({"target": "/s.txt", "search": "x", "replace": "y"}),

@@ -2557,7 +2557,7 @@
             },
             "endpointTemperature": "Temperature",
             "endpointContextLength": "コンテキスト長",
-            "endpointContextLengthHint": "モデルのコンテキスト長 (トークン数)。チャットの入力欄に出るコンテキスト使用率の表示に使います。ホスト型 API からはこの値を取得できないため、空欄だと使用率は表示されません。llama-server では、サーバーから取得した値を優先します。",
+            "endpointContextLengthHint": "コンテキスト長 (トークン数)。Ollama はこの長さでモデルを読み込みます。空欄なら、モデル自身の長さを下限と上限 (AI_OLLAMA_NUM_CTX_MIN・MAX) の間に収めた長さです。ホスト型 API からはこの値を取得できないので、空欄だとチャットのコンテキスト使用率は表示されません。llama-server では、サーバーから取得した値を優先します。",
             "aiEndpoints": "AIサービス エンドポイント",
             "aiEndpointsDescription": "AI サービスはそれぞれ別のプロセスで動きます。同じグループ (gpu1、remote1 など) の行は同時には動かず、切り替えるときは前のモデルをアンロードしてから次のモデルをロードします。ollama と openai の行は 1 行が 1 モデルで、行ごとにモデル名を入れます。画像のキャプションに使ってよい行には「RAG index (キャプション) に使う」を付け (バッチはそのうち空いている行を使います)、1 行をチャット既定にします (チャット画面のヘッダーで切り替えられます)。openai 行の URL は SDK の base_url と同じく、バージョンの部分まで含めます (http://host:8080/v1、https://api.openai.com/v1、https://generativelanguage.googleapis.com/v1beta/openai、https://api.anthropic.com/v1)。クラウド API の行は専用のグループ (cloud) に入れます。ローカルのモデルと同じグループにすると、GPU を使わないのにチャットのたびにローカルのモデルがアンロードされるためです。キャプションをクラウドの行に任せると、すべての画像が外部へ送られ、1 枚ごとに課金されます。",
             "aiEndpointAdd": "エンドポイントを追加",

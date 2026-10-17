@@ -364,9 +364,8 @@ AI_CHAT_TRACE_LOG_PATH|cb|$RAG_CONTAINER_DATA_DIR/logs/ai_chat_trace.log|トレ�
 AI_CHAT_TRACE_INCLUDE_TEXT|cb|false|トレースに本文を含めるか
 AI_CHAT_TRACE_PREVIEW_CHARS|cb|240|トレースのプレビュー文字数
 AI_CHAT_TRACE_MAX_BYTES|cb|16777216|トレースログをローテーションするサイズ (バイト。世代は1つ保持するので最大2倍。0=無効)
-AI_OLLAMA_NUM_CTX|cb|auto|チャットのコンテキスト長 (auto=モデル自身の上限を見て MIN/MAX でクランプ)
-AI_OLLAMA_NUM_CTX_MIN|cb|8192|コンテキスト長の下限
-AI_OLLAMA_NUM_CTX_MAX|cb|32768|コンテキスト長の上限
+AI_OLLAMA_NUM_CTX_MIN|cb|8192|Ollama の行に context_length が無いときのコンテキスト長の下限 (モデル自身の長さをこの範囲に収める)
+AI_OLLAMA_NUM_CTX_MAX|cb|32768|同じく上限 (モデルが長さを言わないときはこの値)
 AI_AGENT_MAX_STEPS|cb|40|エージェントが 1 応答で回すツール実行の最大ステップ数
 AI_CHAT_HISTORY_MESSAGES|cb|40|1 ターンのプロンプトに積む過去メッセージの上限 (0=履歴なし)。実際に積むのは、窓の半分からシステムプロンプト・ツール定義・今回の発言を引いた残りに入る分
 AI_CHAT_MAX_SESSIONS_PER_USER|cb|200|1 ユーザーが保持できる会話数 (超えた分は古い順に消える。ピン留めは対象外)

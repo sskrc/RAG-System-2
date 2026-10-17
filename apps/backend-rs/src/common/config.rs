@@ -3,58 +3,19 @@ use serde::{Deserialize, Serialize};
 /// Default resource group for AI endpoints. Groups are admin-defined labels
 /// (gpu1, remote1, ...); endpoints sharing a group never run concurrently.
 pub const DEFAULT_AI_ENDPOINT_GROUP: &str = "gpu1";
-/// Group an `openai` row gets when the operator leaves it blank. A cloud API
-/// occupies no local GPU, so it must not share `gpu1` with the local models:
-/// sharing would make every chat turn evict the batch models for nothing. A
-/// local llama-server that does sit on the GPU is put in `gpu1` explicitly.
+/// Group an `openai` row gets when the operator leaves it blank
+/// (`LlmProvider::default_group`).
 pub const DEFAULT_OPENAI_ENDPOINT_GROUP: &str = "cloud";
 /// `openai` is any OpenAI-compatible `/chat/completions` server: llama-server,
 /// OpenAI itself, and the compatibility layers of Gemini and Anthropic
 /// (openai-compatible-chat-provider-2026-09-19.md).
 pub const AI_ENDPOINT_SERVICES: &[&str] =
     &["ollama", "openai", "whisper", "yomitoku", "face", "clip"];
-/// `temperature` sent to an OpenAI-compatible server unless the operator
-/// blanks the setting (some reasoning models reject the field).
-pub const DEFAULT_OPENAI_TEMPERATURE: &str = "0.2";
+/// `temperature` sent for an LLM row unless the operator blanks the setting
+/// (some reasoning models reject the field).
+pub const DEFAULT_LLM_TEMPERATURE: &str = "0.2";
 
-/// Which API family serves the chat / caption LLM calls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(Default)]
-pub enum LlmProvider {
-    /// Ollama's native API: `/api/chat`, `/api/show`, `/api/pull`, `/api/ps`.
-    #[default]
-    Ollama,
-    /// OpenAI-compatible `/chat/completions` (see `AI_ENDPOINT_SERVICES`).
-    OpenAi,
-}
-
-impl LlmProvider {
-    /// An endpoint row's `service`. Anything that is not an OpenAI spelling
-    /// is Ollama.
-    pub fn parse(value: Option<&str>) -> Self {
-        match value
-            .map(|value| value.trim().to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("openai" | "openai-compatible" | "openai_compatible" | "llama-server") => {
-                Self::OpenAi
-            }
-            _ => Self::Ollama,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ollama => "ollama",
-            Self::OpenAi => "openai",
-        }
-    }
-
-    /// Registry `service` name of this provider's endpoint rows.
-    pub fn service(self) -> &'static str {
-        self.as_str()
-    }
-}
+pub use crate::common::llm::LlmProvider;
 
 /// One AI service endpoint: which model service it is, where it listens,
 /// and which physical resource (group) it occupies while working.
@@ -72,7 +33,8 @@ pub struct AiEndpoint {
     /// Bearer credential for `openai` rows (cloud APIs, or a llama-server
     /// started with `--api-key`). Never attached to any other service, and
     /// the internal token is never attached to `openai` rows: the two
-    /// credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5).
+    /// credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5,
+    /// `LlmProvider::takes_api_key`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
     /// LLM rows: the one model this row serves (Ollama model name, or the
@@ -95,15 +57,17 @@ pub struct AiEndpoint {
     /// LLM rows: the chat model unless the user switches. At most one row.
     #[serde(default)]
     pub chat_default: bool,
-    /// `openai` rows: sampling temperature as text. Absent = the default
-    /// (`DEFAULT_OPENAI_TEMPERATURE`); empty string = do not send the field
+    /// LLM rows: sampling temperature as text. Absent = the default
+    /// (`DEFAULT_LLM_TEMPERATURE`); empty string = do not send the field
     /// (reasoning models that reject it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<String>,
-    /// `openai` rows: the model's context window in tokens. A hosted API has
-    /// nowhere to ask for it (llama-server's `/props` still wins when it
-    /// answers). Absent = unknown, and the chat hides its ring rather than
-    /// guess a share of an unknown window.
+    /// LLM rows: the context window in tokens. An Ollama is asked for this
+    /// window (`num_ctx`); absent, for the model's own inside
+    /// `AI_OLLAMA_NUM_CTX_MIN`..`MAX`. A hosted API has nowhere to ask for it,
+    /// so this is the window its gauge counts against (llama-server's
+    /// `/props` still wins when it answers); absent, the chat hides its ring
+    /// rather than guess a share of an unknown window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_length: Option<u64>,
     /// LLM rows: whether what the chat's read tools return waits for the
@@ -116,7 +80,7 @@ pub struct AiEndpoint {
 
 /// Services whose rows are LLM model rows.
 pub fn is_llm_service(service: &str) -> bool {
-    matches!(service, "ollama" | "openai")
+    LlmProvider::of(service).is_some()
 }
 
 /// Deterministic id for an LLM row that has none: the first 12 hex digits of
@@ -161,7 +125,7 @@ impl AiEndpoint {
     /// `OPENAI_API_KEY` environment fallback for env-only deployments. Note
     /// the fallback applies to every `openai` row without a key of its own.
     pub fn bearer_token(&self) -> Option<String> {
-        if self.service != "openai" {
+        if !LlmProvider::of(&self.service).is_some_and(LlmProvider::takes_api_key) {
             return None;
         }
         self.api_key
@@ -187,16 +151,12 @@ pub fn normalize_ai_endpoints(rows: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
             endpoint.url = endpoint.url.trim().trim_end_matches('/').to_string();
             endpoint.group = endpoint.group.trim().to_string();
             endpoint.api_key = trimmed(endpoint.api_key);
-            if endpoint.service != "openai" {
+            let provider = LlmProvider::of(&endpoint.service);
+            if !provider.is_some_and(LlmProvider::takes_api_key) {
                 endpoint.api_key = None;
-                endpoint.temperature = None;
             }
             if endpoint.group.is_empty() {
-                endpoint.group = if endpoint.service == "openai" {
-                    DEFAULT_OPENAI_ENDPOINT_GROUP.to_string()
-                } else {
-                    DEFAULT_AI_ENDPOINT_GROUP.to_string()
-                };
+                endpoint.group = provider.map_or(DEFAULT_AI_ENDPOINT_GROUP, LlmProvider::default_group).to_string();
             }
             endpoint.model = trimmed(endpoint.model);
             endpoint.label = trimmed(endpoint.label);
@@ -215,6 +175,9 @@ pub fn normalize_ai_endpoints(rows: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
                 endpoint.label = None;
                 endpoint.caption = false;
                 endpoint.chat_default = false;
+                endpoint.temperature = None;
+                endpoint.context_length = None;
+                endpoint.confirm_reads = None;
             }
             if endpoint.chat_default {
                 if seen_default || endpoint.model.is_none() {
@@ -276,12 +239,12 @@ pub fn check_ai_endpoints(rows: &[AiEndpoint], errors: &mut Vec<crate::common::s
 }
 
 /// An LLM row as the chat and caption code use it: the row's own model,
-/// resolved id and label, and the parsed temperature.
+/// resolved id and label, and the parsed temperature. It is called through
+/// `common::llm::LlmClient`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LlmModel {
     pub id: String,
     pub provider: LlmProvider,
-    pub service: String,
     pub url: String,
     pub group: String,
     pub api_key: Option<String>,
@@ -306,14 +269,11 @@ impl LlmModel {
         if model.is_empty() {
             return None;
         }
-        let provider = LlmProvider::parse(Some(&endpoint.service));
-        let temperature = match provider {
-            LlmProvider::Ollama => DEFAULT_OPENAI_TEMPERATURE.parse::<f64>().ok(),
-            LlmProvider::OpenAi => match endpoint.temperature.as_deref() {
-                None => DEFAULT_OPENAI_TEMPERATURE.parse::<f64>().ok(),
-                Some(text) if text.trim().is_empty() => None,
-                Some(text) => text.trim().parse::<f64>().ok(),
-            },
+        let provider = LlmProvider::of(&endpoint.service)?;
+        let temperature = match endpoint.temperature.as_deref() {
+            None => DEFAULT_LLM_TEMPERATURE.parse::<f64>().ok(),
+            Some(text) if text.trim().is_empty() => None,
+            Some(text) => text.trim().parse::<f64>().ok(),
         };
         Some(Self {
             id: endpoint
@@ -321,7 +281,6 @@ impl LlmModel {
                 .clone()
                 .unwrap_or_else(|| derive_llm_row_id(&endpoint.service, &endpoint.url, &model)),
             provider,
-            service: endpoint.service.clone(),
             url: endpoint.url.clone(),
             group: endpoint.group.clone(),
             api_key: endpoint.bearer_token(),
@@ -342,13 +301,14 @@ impl LlmModel {
 
     /// The row as an endpoint again (for code that still takes `AiEndpoint`).
     pub fn to_endpoint(&self) -> AiEndpoint {
-        let mut endpoint = AiEndpoint::new(&self.service, &self.url, &self.group);
+        let mut endpoint = AiEndpoint::new(self.provider.as_str(), &self.url, &self.group);
         endpoint.api_key = self.api_key.clone();
         endpoint.model = Some(self.model.clone());
         endpoint.id = Some(self.id.clone());
         endpoint.label = Some(self.label.clone());
         endpoint.caption = self.caption;
         endpoint.chat_default = self.chat_default;
+        endpoint.temperature = Some(self.temperature.map(|value| value.to_string()).unwrap_or_default());
         endpoint.context_length = self.context_length;
         endpoint.confirm_reads = Some(self.confirm_reads);
         endpoint
@@ -650,16 +610,6 @@ mod ai_endpoint_tests {
         assert!(rows.is_empty());
     }
 
-    #[test]
-    fn provider_parsing_defaults_to_ollama() {
-        assert_eq!(LlmProvider::parse(None), LlmProvider::Ollama);
-        assert_eq!(LlmProvider::parse(Some("ollama")), LlmProvider::Ollama);
-        assert_eq!(LlmProvider::parse(Some("")), LlmProvider::Ollama);
-        assert_eq!(LlmProvider::parse(Some("flagembedding")), LlmProvider::Ollama);
-        assert_eq!(LlmProvider::parse(Some(" OpenAI ")), LlmProvider::OpenAi);
-        assert_eq!(LlmProvider::parse(Some("llama-server")), LlmProvider::OpenAi);
-        assert_eq!(LlmProvider::OpenAi.service(), "openai");
-    }
 
     #[test]
     fn llm_rows_get_ids_and_one_default_and_non_llm_rows_lose_model_fields() {
@@ -756,6 +706,23 @@ mod ai_endpoint_tests {
         assert_eq!(models[0].to_endpoint().context_length, Some(128000));
         let saved = serde_json::to_value(&rows[2]).unwrap();
         assert!(saved.get("context_length").is_none(), "an unset window is not written back");
+    }
+
+    /// Every family's row has its temperature and its window (AR-58): an
+    /// Ollama row keeps both through the parse, and a row that is not an LLM
+    /// has neither.
+    #[test]
+    fn every_llm_row_keeps_its_temperature_and_window() {
+        let rows = parse_ai_endpoints(
+            r#"[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"m","temperature":"0.6","context_length":16384},
+                {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1","temperature":"0.6","context_length":16384}]"#,
+        );
+        assert_eq!(rows[0].temperature.as_deref(), Some("0.6"));
+        assert_eq!(rows[0].context_length, Some(16384));
+        assert_eq!((rows[1].temperature.as_deref(), rows[1].context_length), (None, None));
+        let models = llm_models(&rows);
+        assert_eq!(models[0].temperature, Some(0.6));
+        assert_eq!(models[0].context_length, Some(16384));
     }
 
     #[test]

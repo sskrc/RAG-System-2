@@ -159,67 +159,6 @@ pub(super) async fn prepare_attachment_context(
     }
 }
 
-pub(super) async fn analyze_image_with_ollama(
-    state: &ChatContext,
-    base_url: &str,
-    model: &str,
-    bytes: &[u8],
-    mime: &str,
-    prompt: &str,
-) -> Result<String, String> {
-    let model = model.trim();
-    if model.is_empty() {
-        return Err("Ollama image model is empty".to_string());
-    }
-    let image_b64 = BASE64_STANDARD.encode(bytes);
-    let messages = vec![json!({
-        "role": "user",
-        "content": prompt,
-        "images": [image_b64],
-    })];
-
-    let body = json!({
-        "model": model,
-        "messages": messages,
-        "stream": false,
-        "options": {
-            "temperature": 0.2
-        }
-    });
-    let payload = crate::common::ollama::Ollama::new(state.clients.ai.clone(), base_url)
-        .chat(&body, crate::common::http::INFERENCE_REQUEST_TIMEOUT)
-        .await
-        .map_err(|error| format!("ollama vision request failed: {error}"))?;
-    let text = payload
-        .get("message")
-        .and_then(Value::as_object)
-        .and_then(|msg| msg.get("content"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let thinking = payload
-        .get("message")
-        .and_then(Value::as_object)
-        .and_then(|msg| msg.get("thinking"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let mut out = String::new();
-    if !text.is_empty() {
-        out.push_str(&text);
-    }
-    if !thinking.is_empty() && out.is_empty() {
-        out.push_str(&thinking);
-    }
-    if out.is_empty() {
-        out.push_str("画像の解析結果を取得できませんでした。");
-    }
-    let _ = mime;
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,10 +171,11 @@ mod tests {
     async fn an_endless_ollama_vision_reply_is_cut_at_the_limit() {
         let state = crate::api::test_support::test_chat();
         let server = endless_server::serve().await;
-        let result = endless_server::within(analyze_image_with_ollama(
-            &state, &server.url, "m", b"x", "image/png", "q",
-        ))
-        .await;
+        let rows = crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "ollama", "url": server.url, "group": "gpu1", "model": "m"}]).to_string(),
+        );
+        let row = crate::common::config::llm_models(&rows).remove(0);
+        let result = endless_server::within(analyze_image(&state, &row, b"x", "image/png", "q")).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
     }

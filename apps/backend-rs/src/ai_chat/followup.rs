@@ -562,7 +562,7 @@ mod tests {
     async fn a_delegation_card_names_the_row_the_turn_ran_on_not_the_id_sent() {
         let state = crate::api::test_support::test_chat();
         two_rows(&state);
-        let call = ParsedToolCall {
+        let call = ToolCall {
             id: "c1".into(),
             name: TASK_TOOL_NAME.into(),
             arguments: json!({"tasks": [{"description": "d", "prompt": "p", "agent": "explore", "model_id": "row-y"}]}),

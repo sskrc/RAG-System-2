@@ -14,8 +14,6 @@ use crate::stores::task_kind::{
     RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageFailure, StageMedia, TaskKind,
 };
 use crate::stores::task_kind::Task;
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine;
 use futures::StreamExt;
 use image::ImageFormat;
 use regex::Regex;
@@ -38,7 +36,7 @@ mod child;
 mod backend;
 mod qdrant;
 mod whisper;
-mod ollama;
+mod captions;
 mod ocr;
 mod units;
 mod video;
@@ -57,7 +55,7 @@ use config::*;
 use backend::*;
 use qdrant::*;
 use whisper::*;
-use ollama::*;
+use captions::*;
 use ocr::*;
 use units::*;
 use video::*;
@@ -280,23 +278,18 @@ pub(super) const WORK_KIND: &str = "index";
 /// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わない
 /// (4xx/5xx でも応答があれば「生きている」)。接続拒否・タイムアウト・名前
 /// 解決失敗などトランスポートエラーのみ false。
-async fn service_reachable(ai: &AiServices, service: &str, base_url: &str) -> bool {
-    if service == "openai" {
-        // The external client: the AI client carries the AI token, which
-        // must not reach a third party. Any HTTP answer (401 included) means
-        // the server is up.
-        return ai
-            .external
-            .get(format!("{}/models", base_url.trim_end_matches('/')))
-            .timeout(Duration::from_secs(5))
-            .send()
-            .await
-            .is_ok();
+async fn service_reachable(ai: &AiServices, base_url: &str) -> bool {
+    crate::common::ai_service_client::AiService::new(ai.llm.ai.clone(), base_url).reachable(Duration::from_secs(5)).await
+}
+
+/// Whether an endpoint row answers: an LLM server through `common::llm`
+/// (an OpenAI-compatible one through the external client, which carries no
+/// token), an AI service through its client.
+async fn endpoint_reachable(ai: &AiServices, endpoint: &crate::common::config::AiEndpoint) -> bool {
+    match ai.llm_server(endpoint) {
+        Some(server) => server.reachable(Duration::from_secs(5)).await,
+        None => service_reachable(ai, &endpoint.url).await,
     }
-    if service == "ollama" {
-        return crate::common::ollama::Ollama::new(ai.http.clone(), base_url).reachable(Duration::from_secs(5)).await;
-    }
-    crate::common::ai_service_client::AiService::new(ai.http.clone(), base_url).reachable(Duration::from_secs(5)).await
 }
 
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
@@ -629,7 +622,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // the loop: while a batch runs, the loop keeps going round to drain the
     // cheap queues and to start more batches on groups that are still free
     // (`workers::stage_batch`).
-    let mut stages = StageRunner::new(queue.clone(), gpu, embedding_client.http.clone(), &worker_id, TASK_LEASE_SECONDS);
+    let mut stages = StageRunner::new(queue.clone(), gpu, crate::common::llm::LlmHttp::of(&config.clients), &worker_id, TASK_LEASE_SECONDS);
 
     loop {
         if last_remote_refresh.elapsed()

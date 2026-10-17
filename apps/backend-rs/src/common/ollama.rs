@@ -176,6 +176,23 @@ impl Ollama {
         }
     }
 
+    /// Unload every resident model (the chat's included) and wait until
+    /// `/api/ps` lists none, so the next stage never shares the VRAM with
+    /// another model. Bounded, so a wedged Ollama cannot stall the caller.
+    pub async fn unload_all(&self) {
+        for _ in 0..30 {
+            let loaded = self.ps(Duration::from_secs(10)).await.unwrap_or_default();
+            if loaded.is_empty() {
+                return;
+            }
+            for model in &loaded {
+                let _ = self.unload(model, Duration::from_secs(60)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(1000)).await;
+        }
+        tracing::warn!(base_url = self.base_url, "Ollama still reports resident models after the unload requests; continuing");
+    }
+
     /// `POST /api/pull` with `stream: true`, handing each progress line to
     /// `progress`. `Ok` once Ollama reports `success`. Only the backend
     /// pulls ([`PullModel`]).
@@ -364,6 +381,14 @@ impl ShowCache {
     fn get(&self, base_url: &str, model: &str) -> Option<Value> {
         let entries = self.entries.lock().ok()?;
         entries.get(&Self::key(base_url, model)).filter(|(at, _)| at.elapsed() < SHOW_TTL).map(|(_, show)| show.clone())
+    }
+
+    /// Drop the answer kept for the model: it was removed from the server
+    /// since, and the next [`ensure_model`] pulls it again.
+    pub fn forget(&self, base_url: &str, model: &str) {
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.remove(&Self::key(base_url, model));
+        }
     }
 
     fn put(&self, base_url: &str, model: &str, show: &Value) {
@@ -559,6 +584,16 @@ mod tests {
         let pulled = Ollama::new(reqwest::Client::new(), &pull_server(body).await).pull("ok:test", |_| seen += 1).await;
         assert_eq!(pulled, Ok(()));
         assert_eq!(seen, 50);
+    }
+
+    /// SE-60: `/api/ps` is read up to the status limit.
+    #[tokio::test]
+    async fn an_endless_ps_reply_is_cut_at_the_limit() {
+        use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
+        let server = endless_server::serve().await;
+        let ollama = Ollama::new(reqwest::Client::new(), &server.url);
+        assert!(endless_server::within(ollama.ps(Duration::from_secs(10))).await.is_err());
+        server.assert_read_at_most(AI_STATUS_MAX_BYTES);
     }
 
     /// Ollama's native paths are written here only: a caller that builds its

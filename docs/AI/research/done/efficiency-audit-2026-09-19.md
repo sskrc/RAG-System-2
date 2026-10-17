@@ -220,8 +220,8 @@ blocking スレッドで走り、スレッドが 10 秒で終了しても arena 
   [`tools.rs:301-308`](../../../../apps/backend-rs/src/ai_chat/tools.rs#L301-L308) で `take(max_entries ≤ 200)` する。5,000 件のディレクトリで 5,000 クエリ / 出力 200 行。
 - **RAG インデックス 1 ファイルの HTTP 往復 12〜18 回**: `resolve_virtual_metadata` 2〜3 回、`log_index_event` 6〜8 回 (それぞれ `POST /logs` → writer INSERT 1 本)、
   `push_summary_event` 3 回。`analyze_image_with_ollama` は呼ばれるたびに `/api/show` を叩く
-  ([`ollama.rs:288`](../../../../apps/backend-rs/src/workers/rag_index_worker/ollama.rs#L288))。`select_caption_model` がバッチ開始時に既に確認している。
-  チャットも 1 ステップごとに `/api/show` ([`ai_chat/ollama.rs:316`](../../../../apps/backend-rs/src/ai_chat/ollama.rs#L316)、最大 40 ステップ / ターン)。
+  (`ollama.rs:288`)。`select_caption_model` がバッチ開始時に既に確認している。
+  チャットも 1 ステップごとに `/api/show` (`ai_chat/ollama.rs:316`、最大 40 ステップ / ターン)。
 
 ---
 

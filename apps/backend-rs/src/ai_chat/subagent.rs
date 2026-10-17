@@ -344,7 +344,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     // The sub-agent's model is on its row's group: the same claim a turn
     // raises, let go when the run ends.
     let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&super::runtime::chat_gpu_group(run.state, Some(&row.id)));
-    let backend = backend_for(&row);
+    let client = client_for(run.state, &row);
     let tool_defs = subagent_tool_defs(run.state, &spec.agent).await;
     let tool_schema = native_tool_schema(&tool_defs);
     let mut messages = vec![
@@ -373,7 +373,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
         outcome.steps = step;
         let reply = match chat_once(
             run.state,
-            &backend,
+            &client,
             messages.clone(),
             if tool_schema.is_empty() {
                 None
@@ -381,7 +381,6 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                 Some(tool_schema.clone())
             },
             true,
-            None,
             None,
             None,
         )
@@ -562,7 +561,7 @@ const TASK_DELEGATE_APPROVED: &str = "task_delegate_approved";
 /// own reads only. The card shows each prompt and the row, and pins the rows
 /// so that what runs after the click is what it showed.
 fn delegation_card(
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     assignments: &[(SubagentSpec, LlmModel)],
     selected_parent_path: &str,
@@ -645,7 +644,7 @@ pub(super) async fn execute_task_delegate_operation(
     operation: &Value,
 ) -> Result<Value, String> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
-    let call = ParsedToolCall {
+    let call = ToolCall {
         id: field_str(operation, "operation_id").unwrap_or("approved-task").to_string(),
         name: TASK_TOOL_NAME.to_string(),
         arguments: args.get("arguments").cloned().unwrap_or_else(|| json!({})),
@@ -696,7 +695,7 @@ pub(super) async fn execute_task_delegate_operation(
 pub(super) async fn run_task_tool(
     state: &ChatContext,
     uid: u32,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
     parent_model_id: Option<&str>,
@@ -821,7 +820,7 @@ pub(super) async fn run_task_tool(
 pub(super) async fn dispatch_parent_tool(
     state: &ChatContext,
     uid: u32,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
     parent_model_id: Option<&str>,
@@ -907,7 +906,6 @@ mod tests {
         LlmModel {
             id: id.to_string(),
             provider: LlmProvider::Ollama,
-            service: "ollama".to_string(),
             url: "http://127.0.0.1:11434".to_string(),
             group: group.to_string(),
             api_key: None,
@@ -934,7 +932,7 @@ mod tests {
         };
         let mut remote = row("remote", "node2");
         remote.confirm_reads = true;
-        let call = ParsedToolCall { id: "c1".into(), name: TASK_TOOL_NAME.into(), arguments: json!({}) };
+        let call = ToolCall { id: "c1".into(), name: TASK_TOOL_NAME.into(), arguments: json!({}) };
         let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new() };
         let assignments = vec![(spec("社外秘の本文: ..."), remote.clone()), (spec("other"), row("b", "gpu2"))];
         let card = delegation_card(&call, 2, &assignments, "/", Some("a"), language::Language::Ja, true, &ask).unwrap();
@@ -1001,7 +999,6 @@ mod tests {
     fn row_at(id: &str, group: &str, url: &str) -> LlmModel {
         LlmModel {
             provider: LlmProvider::OpenAi,
-            service: "openai".to_string(),
             url: url.to_string(),
             chat_default: false,
             ..row(id, group)

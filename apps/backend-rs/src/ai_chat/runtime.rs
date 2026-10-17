@@ -8,8 +8,8 @@ pub(super) async fn run_chat_request(
     accept_language: Option<String>,
     tx: mpsc::Sender<Value>,
 ) {
-    let backend = match resolve_chat_backend(&state, request.model_id.as_deref()) {
-        Ok(backend) => backend,
+    let client = match resolve_chat_client(&state, request.model_id.as_deref()) {
+        Ok(client) => client,
         Err(error) => {
             let _ = tx
                 .send(json_event(
@@ -199,7 +199,7 @@ pub(super) async fn run_chat_request(
         .await;
         let reply = match chat_once(
             &state,
-            &backend,
+            &client,
             loop_messages.clone(),
             if tools_enabled {
                 Some(tool_schema.clone())
@@ -207,7 +207,6 @@ pub(super) async fn run_chat_request(
                 None
             },
             true,
-            Some(&tx),
             Some(&tx),
             Some(step),
         )
@@ -1126,90 +1125,43 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
     let _ = tx.try_send(json!({"type": "status", "stage": stage}));
 }
 
-fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
-    let normalize = |name: &str| name.trim().trim_end_matches(":latest").to_string();
-    normalize(loaded) == normalize(wanted)
-}
-
-/// Emit "model_loading" until the model is resident, then "inference"
-/// (prompt evaluation before the first token). The frontend ignores status
-/// events once real tokens arrive, so this poller can run concurrently with
-/// the actual chat request.
+/// Emit `model_downloading` (with the pulled blob's bytes) while a pull of
+/// the chat model is registered, `model_loading` while its server loads it,
+/// and `inference` once it is resident (`LlmClient::residency`). Each stage
+/// change is one event; a download re-sends whenever its byte count moves
+/// (the 500 ms poll is the throttle). The loop is bounded while loading, but
+/// a download keeps it alive for as long as the pull runs, since that is what
+/// the user waits on (ollama-pull-progress-in-chat-2026-09-20.md). The
+/// frontend ignores status events once real tokens arrive, so this poller
+/// runs beside the chat request.
 fn spawn_model_status_poller(
     state: ChatContext,
     tx: mpsc::Sender<Value>,
-    backend: ChatBackend,
+    client: crate::common::llm::LlmClient,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        match backend {
-            ChatBackend::Ollama(cfg) => ollama_model_status(&state, &cfg, &tx).await,
-            ChatBackend::OpenAi(cfg) => openai_model_status(&state.clients.external, &cfg, &tx).await,
+        let row = client.row();
+        let mut last_sent: Option<Value> = None;
+        let mut polls_without_download = 0usize;
+        while polls_without_download < 240 {
+            if client.residency().await == crate::common::llm::Residency::Loaded {
+                send_status_stage(&tx, "inference");
+                return;
+            }
+            let event = match active_pull(&state.chat.models.puller().progress, &row.url, &row.model) {
+                Some(progress) => download_status_event(&progress),
+                None => {
+                    polls_without_download += 1;
+                    json!({"type": "status", "stage": "model_loading"})
+                }
+            };
+            if last_sent.as_ref() != Some(&event) {
+                let _ = tx.try_send(event.clone());
+                last_sent = Some(event);
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
     })
-}
-
-/// llama-server answers `/health` with 503 while a model loads; a hosted API
-/// has no such route (`None`). One probe decides, so a cloud API is never
-/// polled in a loop (openai-compatible-chat-provider-2026-09-19.md §10-2);
-/// only a genuinely loading llama-server gets the same bounded wait as Ollama.
-async fn openai_model_status(client: &reqwest::Client, cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
-    use crate::common::openai_compat as oai;
-    let loading = |status: Option<reqwest::StatusCode>| {
-        status == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-    };
-    let health = oai::llama_server_health(client, &cfg.endpoint, Duration::from_secs(3)).await;
-    if !loading(health) {
-        send_status_stage(tx, "inference");
-        return;
-    }
-    send_status_stage(tx, "model_loading");
-    for _ in 0..240 {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        let health =
-            oai::llama_server_health(client, &cfg.endpoint, Duration::from_secs(3)).await;
-        if !loading(health) {
-            break;
-        }
-    }
-    send_status_stage(tx, "inference");
-}
-
-/// Emit `model_downloading` (with the pulled blob's bytes) while a pull of
-/// the chat model is registered, `model_loading` while Ollama loads it, and
-/// `inference` once `/api/ps` lists it. Each stage change is one event; a
-/// download re-sends whenever its byte count moves (the 500 ms poll is the
-/// throttle). The loop is bounded while loading, but a download keeps it
-/// alive for as long as the pull runs, since that is what the user waits on
-/// (ollama-pull-progress-in-chat-2026-09-20.md).
-async fn ollama_model_status(state: &ChatContext, cfg: &OllamaConfig, tx: &mpsc::Sender<Value>) {
-    let target_model = cfg.chat_model.clone();
-    // Shared client so the poll carries X-Internal-Token (needed when
-    // Ollama sits behind a remote AI gateway).
-    let ollama = crate::common::ollama::Ollama::new(state.clients.ai.clone(), &cfg.base_url);
-    let mut last_sent: Option<Value> = None;
-    let mut polls_without_download = 0usize;
-    while polls_without_download < 240 {
-        let loaded = ollama
-            .ps(Duration::from_secs(5))
-            .await
-            .is_ok_and(|models| models.iter().any(|name| ollama_model_matches(name, &target_model)));
-        if loaded {
-            send_status_stage(tx, "inference");
-            return;
-        }
-        let event = match active_pull(&state.chat.ollama.pulls.progress, &cfg.base_url, &target_model) {
-            Some(progress) => download_status_event(&progress),
-            None => {
-                polls_without_download += 1;
-                json!({"type": "status", "stage": "model_loading"})
-            }
-        };
-        if last_sent.as_ref() != Some(&event) {
-            let _ = tx.try_send(event.clone());
-            last_sent = Some(event);
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
 }
 
 /// `{"type":"status","stage":"model_downloading","completed":N,"total":M}`;
@@ -1233,14 +1185,14 @@ pub(super) async fn chat_stream_inner(
     tx: mpsc::Sender<Value>,
 ) {
     let model_id = request.model_id.clone();
-    let backend = resolve_chat_backend(&state, model_id.as_deref()).ok();
+    let client = resolve_chat_client(&state, model_id.as_deref()).ok();
     // The turn's claim on its group (`common::arbiter::gpu`): batches pause
     // at their next item; "queue_wait" until they let go of the device
     // (bounded). Let go when the turn ends, a panic included.
     let lease = InteractiveLease::for_turn(&chat_gpu_group(&state, model_id.as_deref()));
     lease.wait_for_batches(Duration::from_secs(60), || send_status_stage(&tx, "queue_wait")).await;
     let status_poller =
-        backend.map(|backend| spawn_model_status_poller(state.clone(), tx.clone(), backend));
+        client.map(|client| spawn_model_status_poller(state.clone(), tx.clone(), client));
     run_chat_request(state, uid, request, accept_language, tx).await;
     if let Some(poller) = status_poller {
         poller.abort();
@@ -1557,7 +1509,7 @@ mod stop_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stopped_turn_keeps_what_was_shown() {
         let state = crate::api::test_support::test_chat();
-        let base = super::super::openai::test_server::slow_stream_server().await;
+        let base = super::super::provider::test_server::slow_stream_server().await;
         let mut config = state.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])
@@ -1637,7 +1589,7 @@ mod session_end_tests {
         binding: Option<TurnBinding>,
         cut: impl FnOnce(),
     ) -> crate::stores::ai_chat_store::ChatMessage {
-        let base = super::super::openai::test_server::slow_stream_server().await;
+        let base = super::super::provider::test_server::slow_stream_server().await;
         let mut config = state.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "slow"}])

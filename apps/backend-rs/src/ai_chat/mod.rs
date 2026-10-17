@@ -29,6 +29,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
+use crate::common::llm::{AssistantReply, ContextUsage, ToolCall};
 
 // Non-zero default so a looping or injection-driven model cannot run the
 // tool/LLM loop unbounded. Operators can override via AI_AGENT_MAX_STEPS (set
@@ -108,19 +109,6 @@ pub struct ExecuteOperationRequest {
 #[derive(Debug, Clone)]
 struct ChatAttachmentContext {
     text: String,
-}
-
-/// An Ollama model row as the chat code uses it.
-#[derive(Debug, Clone)]
-struct OllamaConfig {
-    base_url: String,
-    chat_model: String,
-    /// Context window to request, or the fallback when `num_ctx_auto` is set
-    /// and the model's own length cannot be read.
-    num_ctx: usize,
-    /// `AI_OLLAMA_NUM_CTX=auto`: take the model's context length from
-    /// `/api/show` instead of asking for the configured maximum.
-    num_ctx_auto: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -353,51 +341,6 @@ impl ToolResult {
     }
 }
 
-#[derive(Debug, Clone)]
-struct AssistantReply {
-    content: String,
-    thinking: String,
-    tool_calls: Vec<ParsedToolCall>,
-    /// How many chunks the reply came in (the chunks are not kept).
-    raw_chunk_count: usize,
-    /// How full the window was for this step, when the backend says
-    /// (chat-context-gauge-2026-09-22.md).
-    usage: Option<ContextUsage>,
-}
-
-/// One step's token accounting, as the composer's context gauge needs it.
-///
-/// `prompt_tokens` already includes everything the step read -- system
-/// prompt, the history that survived the cap, and every tool result the
-/// loop has appended so far -- so the gauge takes the *latest* step's value
-/// and never sums across steps.
-#[derive(Debug, Clone, Copy)]
-struct ContextUsage {
-    prompt_tokens: u64,
-    completion_tokens: u64,
-    /// The window this step actually ran in. `None` for a hosted API, which
-    /// publishes no probe for it; the UI then draws no ring rather than a
-    /// guessed one.
-    context_length: Option<u64>,
-}
-
-impl ContextUsage {
-    fn to_json(self) -> Value {
-        json!({
-            "prompt_tokens": self.prompt_tokens,
-            "completion_tokens": self.completion_tokens,
-            "context_length": self.context_length,
-        })
-    }
-}
-
-#[derive(Debug, Clone)]
-struct ParsedToolCall {
-    id: String,
-    name: String,
-    arguments: Value,
-}
-
 #[derive(Debug, Clone, Default)]
 struct ChatSessionState {
     sources: Vec<Value>,
@@ -440,7 +383,7 @@ impl ChatSessionState {
     /// whole, and a miss that quoted the file went out through them after
     /// the tool result itself had been cut (security-review-2026-10-10.md
     /// SD-66).
-    fn note_failed_call(&mut self, call: &ParsedToolCall, signature: String, result: &ToolResult) {
+    fn note_failed_call(&mut self, call: &ToolCall, signature: String, result: &ToolResult) {
         let Some(error) = result.error_for_model(self.confirm_reads).map(str::to_string) else {
             return;
         };
@@ -473,8 +416,6 @@ mod loop_guard;
 mod mcp;
 mod media;
 mod model_pull;
-mod ollama;
-mod openai;
 mod operations;
 mod persistence;
 mod prompt;
@@ -513,8 +454,6 @@ use loop_guard::*;
 use mcp::*;
 use media::*;
 use model_pull::*;
-use ollama::*;
-use openai::*;
 use operations::*;
 use persistence::*;
 pub(crate) use status_info::status_payload;
@@ -528,7 +467,7 @@ pub(crate) use runtime::{note_typing, run_operation, start_turn, OperationRefusa
 use safety::*;
 use schema::*;
 use searxng::*;
-pub(crate) use ollama::pull_for_worker;
+pub(crate) use provider::make_ready;
 pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarks};
 use subagent::*;
 use text_diff::*;

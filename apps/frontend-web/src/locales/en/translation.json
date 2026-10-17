@@ -2557,7 +2557,7 @@
             },
             "endpointTemperature": "Temperature",
             "endpointContextLength": "Context length",
-            "endpointContextLengthHint": "Context window in tokens. Needed for the chat ring on hosted APIs; llama-server reports its own.",
+            "endpointContextLengthHint": "Context window in tokens. Ollama loads the model with it (blank: the model's own, within AI_OLLAMA_NUM_CTX_MIN/MAX). Needed for the chat ring on hosted APIs; llama-server reports its own.",
             "aiEndpoints": "AI Service Endpoints",
             "aiEndpointsDescription": "Each AI service runs as its own process. Endpoints sharing a group (gpu1, remote1, ...) never run at the same time: the scheduler evicts the previous model before the next one loads. ollama / openai rows are one row per model: give each its model name, tick \"Use for RAG index\" on the rows that may caption images (the batch picks a free one), and mark one row as the chat default (the chat header lets users switch). openai rows: the url is the SDK base_url including the version segment (http://host:8080/v1, https://api.openai.com/v1, https://generativelanguage.googleapis.com/v1beta/openai, https://api.anthropic.com/v1); put a hosted API in its own group (cloud) since it uses no local GPU. Captions on a hosted API send every image off-site and bill each one.",
             "aiEndpointAdd": "Add endpoint",

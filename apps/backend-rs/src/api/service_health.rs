@@ -50,17 +50,15 @@ pub struct ServiceHealth {
 }
 
 enum Probe {
-    /// GET `{url}/api/version`, report the `version` field (Ollama).
-    OllamaVersion,
+    /// An LLM server (`LlmServer::probe`: Ollama's `/api/version`, an
+    /// OpenAI-compatible server's `GET /models` with the row's key, through
+    /// the client its family takes).
+    Llm(crate::common::llm::LlmServer),
     /// GET `{url}/api/ai/status` with the internal token (every ai-worker
     /// style service: yomitoku/face/clip/whisper and future additions).
     AiWorkerStatus,
     /// GET `{url}{path}`; any 2xx means operational.
     HttpOk(&'static str),
-    /// GET `{url}/models` with the row's bearer key (OpenAI-compatible
-    /// servers: llama-server or a hosted API). Sent through the dedicated
-    /// client so the internal token never leaves the machine.
-    OpenAiModels,
 }
 
 struct ProbeTarget {
@@ -70,8 +68,6 @@ struct ProbeTarget {
     group: Option<String>,
     url: String,
     probe: Probe,
-    /// Only ever set for `openai` rows.
-    api_key: Option<String>,
     models: Vec<String>,
 }
 
@@ -93,71 +89,36 @@ fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHeal
 }
 
 async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
-    match target.probe {
+    let path = match &target.probe {
         Probe::AiWorkerStatus => return probe_ai_service(state, target).await,
-        Probe::OllamaVersion => return probe_ollama(state, target).await,
-        _ => {}
-    }
-    let path = match target.probe {
-        Probe::HttpOk(path) => path,
-        Probe::OpenAiModels | Probe::AiWorkerStatus | Probe::OllamaVersion => "/models",
-    };
-    let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
-    let request = match target.probe {
-        Probe::OpenAiModels => {
-            // No token: an OpenAI-compatible server may be a third party.
-            let mut builder = state.clients.external
-                .get(probe_url)
-                .timeout(PROBE_TIMEOUT);
-            if let Some(key) = target.api_key.as_deref().map(str::trim) {
-                if !key.is_empty() {
-                    builder = builder.bearer_auth(key);
-                }
-            }
-            builder
+        Probe::Llm(server) => {
+            let server = server.clone();
+            return probe_llm(target, &server).await;
         }
-        // The plain HTTP checks (Collabora, Qdrant, the embedding server) are
-        // not given the AI token (SD-45).
-        Probe::HttpOk(_) => state.clients.support.get(probe_url).timeout(PROBE_TIMEOUT),
-        _ => state.clients.ai.get(probe_url).timeout(PROBE_TIMEOUT),
+        Probe::HttpOk(path) => *path,
     };
-
+    // The plain HTTP checks (Collabora, Qdrant, the embedding server) are not
+    // given the AI token (SD-45), and only their status is read: they answer
+    // with HTML/XML.
+    let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
     let started = Instant::now();
-    let response = request.send().await;
+    let response = state.clients.support.get(probe_url).timeout(PROBE_TIMEOUT).send().await;
     let latency_ms = started.elapsed().as_millis() as u64;
     match response {
-        Ok(resp) if resp.status().is_success() => {
-            // Only the JSON status probes have a body worth reading; the
-            // plain HTTP checks answer with HTML/XML.
-            let payload = match target.probe {
-                Probe::HttpOk(_) => None,
-                _ => crate::common::http::read_status_json(resp).await,
-            };
-            let version = match target.probe {
-                Probe::OllamaVersion => payload
-                    .as_ref()
-                    .and_then(|payload| payload.get("version"))
-                    .and_then(serde_json::Value::as_str)
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| !value.is_empty()),
-                _ => None,
-            };
-            let busy = None;
-            ServiceHealth {
-                id: target.id,
-                service: target.service,
-                kind: target.kind,
-                group: target.group,
-                url: Some(target.url),
-                status: "operational".to_string(),
-                available: true,
-                latency_ms: Some(latency_ms),
-                error: None,
-                version,
-                busy,
-                models: target.models,
-            }
-        }
+        Ok(resp) if resp.status().is_success() => ServiceHealth {
+            id: target.id,
+            service: target.service,
+            kind: target.kind,
+            group: target.group,
+            url: Some(target.url),
+            status: "operational".to_string(),
+            available: true,
+            latency_ms: Some(latency_ms),
+            error: None,
+            version: None,
+            busy: None,
+            models: target.models,
+        },
         Ok(resp) => ServiceHealth {
             latency_ms: Some(latency_ms),
             ..unavailable(
@@ -211,40 +172,30 @@ async fn probe_ai_service(state: &ApiState, target: ProbeTarget) -> ServiceHealt
     }
 }
 
-/// An Ollama's `/api/version`, through `common::ollama`.
-async fn probe_ollama(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
-    use crate::common::http::ProbeOutcome;
-    let probe = crate::common::ollama::Ollama::new(state.clients.ai.clone(), &target.url).probe(PROBE_TIMEOUT).await;
+/// An LLM server's liveness (`common::llm`).
+async fn probe_llm(target: ProbeTarget, server: &crate::common::llm::LlmServer) -> ServiceHealth {
+    use crate::common::llm::ServerState;
+    let probe = server.probe(PROBE_TIMEOUT).await;
     let latency_ms = Some(probe.latency_ms);
-    match probe.outcome {
-        ProbeOutcome::Answered(_) | ProbeOutcome::Unreadable(_) => {
-            let version = match &probe.outcome {
-                ProbeOutcome::Answered(payload) => payload
-                    .get("version")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| !value.is_empty()),
-                _ => None,
-            };
-            ServiceHealth {
-                id: target.id,
-                service: target.service,
-                kind: target.kind,
-                group: target.group,
-                url: Some(target.url),
-                status: "operational".to_string(),
-                available: true,
-                latency_ms,
-                error: None,
-                version,
-                busy: None,
-                models: target.models,
-            }
-        }
-        ProbeOutcome::Refused(status, _) => {
+    match probe.state {
+        ServerState::Up { version, .. } => ServiceHealth {
+            id: target.id,
+            service: target.service,
+            kind: target.kind,
+            group: target.group,
+            url: Some(target.url),
+            status: "operational".to_string(),
+            available: true,
+            latency_ms,
+            error: None,
+            version,
+            busy: None,
+            models: target.models,
+        },
+        ServerState::Refused { status, .. } => {
             ServiceHealth { latency_ms, ..unavailable(&target, &format!("http_{}", status.as_u16()), format!("HTTP {status}")) }
         }
-        ProbeOutcome::Down(error) => ServiceHealth { latency_ms, ..unavailable(&target, "down", error) },
+        ServerState::Down(error) => ServiceHealth { latency_ms, ..unavailable(&target, "down", error) },
     }
 }
 
@@ -259,7 +210,6 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             group: None,
             url: crate::common::deployment::collabora_internal_url(),
             probe: Probe::HttpOk("/hosting/discovery"),
-            api_key: None,
             models: Vec::new(),
         },
         ProbeTarget {
@@ -269,7 +219,6 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             group: None,
             url: env_url("QDRANT_URL", DEFAULT_QDRANT_URL),
             probe: Probe::HttpOk("/healthz"),
-            api_key: None,
             models: Vec::new(),
         },
     ];
@@ -284,7 +233,6 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
                 group: None,
                 url,
                 probe: Probe::HttpOk("/health"),
-                api_key: None,
                 models: Vec::new(),
             });
         }
@@ -330,10 +278,9 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
         } else {
             endpoint.service.clone()
         };
-        let probe = match endpoint.service.as_str() {
-            "ollama" => Probe::OllamaVersion,
-            "openai" => Probe::OpenAiModels,
-            _ => Probe::AiWorkerStatus,
+        let probe = match crate::common::llm::LlmServer::for_endpoint(endpoint, &crate::common::llm::LlmHttp::of(&state.clients)) {
+            Some(server) => Probe::Llm(server),
+            None => Probe::AiWorkerStatus,
         };
         targets.push(ProbeTarget {
             id,
@@ -342,7 +289,6 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
             group: Some(endpoint.group.clone()),
             url: endpoint.url.clone(),
             probe,
-            api_key: endpoint.bearer_token(),
             models: models_by_index[index].clone(),
         });
     }
@@ -434,8 +380,13 @@ mod se60_tests {
             kind: "llm",
             group: None,
             url: server.url.clone(),
-            probe: Probe::OllamaVersion,
-            api_key: None,
+            probe: Probe::Llm(
+                crate::common::llm::LlmServer::for_endpoint(
+                    &crate::common::config::AiEndpoint::new("ollama", &server.url, "gpu1"),
+                    &crate::common::llm::LlmHttp::of(&state.clients),
+                )
+                .unwrap(),
+            ),
             models: Vec::new(),
         };
         let health = endless_server::within(run_probe(&state, target)).await;

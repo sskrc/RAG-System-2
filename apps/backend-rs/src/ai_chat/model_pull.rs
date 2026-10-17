@@ -8,8 +8,8 @@
 use super::*;
 use crate::common::ollama::{Ollama, PullModel, PullProgress};
 
-/// The pulls running now, by (Ollama, model). In the chat's state, with the
-/// answers of `/api/show` (`OllamaModels`).
+/// The pulls running now, by (Ollama, model). In the chat's state, with what
+/// the servers said of their models (`common::llm::ModelCatalog`).
 pub(super) type PullRegistry = std::sync::Mutex<HashMap<(String, String), PullProgress>>;
 
 fn pull_key(base_url: &str, model: &str) -> (String, String) {

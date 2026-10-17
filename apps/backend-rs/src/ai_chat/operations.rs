@@ -1252,7 +1252,7 @@ mod hidden_name_tests {
         let read = |path: &'static str| {
             let state = state.clone();
             async move {
-                let call = ParsedToolCall { id: "r".into(), name: "read_file".into(), arguments: json!({"target": path}) };
+                let call = ToolCall { id: "r".into(), name: "read_file".into(), arguments: json!({"target": path}) };
                 dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::Language::Ja).await.unwrap_err()
             }
         };
@@ -1262,7 +1262,7 @@ mod hidden_name_tests {
         let write = |path: &'static str| {
             let state = state.clone();
             async move {
-                let call = ParsedToolCall { id: "w".into(), name: "write_file".into(), arguments: json!({"target": path, "content": "x"}) };
+                let call = ToolCall { id: "w".into(), name: "write_file".into(), arguments: json!({"target": path, "content": "x"}) };
                 dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::Language::Ja).await
             }
         };
@@ -1299,7 +1299,7 @@ mod conversion_card_tests {
             state.metadata.save_inode(Arc::new(make_inode(id, 2, &name, FileKind::File, 1000))).unwrap();
             state.metadata.link_child(2, &name, id).unwrap();
         }
-        let call = |count: usize| ParsedToolCall {
+        let call = |count: usize| ToolCall {
             id: "c1".into(),
             name: "ffmpeg_convert".into(),
             arguments: json!({
@@ -1336,7 +1336,7 @@ mod conversion_card_tests {
         state.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
         state.metadata.save_inode(Arc::new(make_inode(10, 2, "v.mov", FileKind::File, 1000))).unwrap();
         state.metadata.link_child(2, "v.mov", 10).unwrap();
-        let call = ParsedToolCall {
+        let call = ToolCall {
             id: "c1".into(),
             name: "ffmpeg_convert".into(),
             arguments: json!({"sources": ["/mine/v.mov"], "target_format": "mp4"}),
@@ -1455,8 +1455,8 @@ mod create_directory_tests {
         state.clone()
     }
 
-    fn call(name: &str, arguments: Value) -> ParsedToolCall {
-        ParsedToolCall {
+    fn call(name: &str, arguments: Value) -> ToolCall {
+        ToolCall {
             id: "call-1".to_string(),
             name: name.to_string(),
             arguments,

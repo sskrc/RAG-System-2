@@ -238,7 +238,7 @@ ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何
 (バックエンドが使うのは OpenAI 互換の `POST /chat/completions` だけです)。
 
 1. 管理画面「AIサービス エンドポイント」(TOML なら `AI_ENDPOINTS`) に行を足す。LLM 行の列: `service` / `url` / `group` / `model` /
-   表示名 / 「RAG index (キャプション) に使う」/ 「チャット既定」/ (openai のみ) API キーと temperature。
+   表示名 / 「RAG index (キャプション) に使う」/ 「チャット既定」/ temperature / コンテキスト長 / (openai のみ) API キー。
 
    | 先 | url | group | model の例 | 備考 |
    | --- | --- | --- | --- | --- |

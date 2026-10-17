@@ -134,12 +134,7 @@ pub(super) async fn process_yomitoku_batch(
     for (index, task) in tasks.iter().enumerate() {
         // OCR サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
         if remote_flags.settings.yomitoku_ocr_enabled
-            && !service_reachable(
-                ollama_client,
-                "yomitoku",
-                service_url,
-            )
-            .await
+            && !service_reachable(ollama_client, service_url).await
         {
             release_batch(backend, &tasks[index..], "yomitoku service became unreachable").await;
             if ocr_ran {

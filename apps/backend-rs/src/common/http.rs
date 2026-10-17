@@ -612,15 +612,12 @@ mod tests {
     // The files that talk to AI services (the AI worker, Ollama and the
     // gateway, whisper, the LLM endpoints) with the AI client.
     const AI_SERVICE_FILES: &[&str] = &[
-        "ai_chat/attachments.rs",
         "ai_chat/media.rs",
-        "ai_chat/ollama.rs",
-        "ai_chat/provider.rs",
-        "ai_chat/runtime.rs",
         "ai_chat/startup_benchmarks.rs",
         "ai_chat/status_payload.rs",
         "api/service_health.rs",
         "common/http.rs",
+        "common/llm.rs",
         "search/photos.rs",
         "workers/photo_index_worker.rs",
         "workers/rag_index_worker/ai_services.rs",
@@ -673,7 +670,7 @@ mod tests {
                 // the match below.
                 if relative == "api/service_health.rs" {
                     assert!(
-                        text.contains("Probe::HttpOk(_) => state.clients.support.get(probe_url)"),
+                        text.contains("let response = state.clients.support.get(probe_url)"),
                         "the plain HTTP probes (Collabora, Qdrant, the embedding server) go through the support client"
                     );
                     continue;
@@ -694,22 +691,23 @@ mod tests {
         "ai_chat/attachments.rs",
         "ai_chat/media.rs",
         "ai_chat/model_pull.rs",
-        "ai_chat/ollama.rs",
-        "ai_chat/openai.rs",
         "ai_chat/provider.rs",
         "ai_chat/runtime.rs",
         "ai_chat/startup_benchmarks.rs",
         "ai_chat/status_payload.rs",
         "api/service_health.rs",
+        "common/ai_service_client.rs",
         "common/embedding_native.rs",
         "common/gpu_group.rs",
+        "common/llm.rs",
+        "common/ollama.rs",
         "common/openai_compat.rs",
         "common/transcription.rs",
         "services/clip.rs",
         "workers/photo_index_worker.rs",
         "workers/rag_index_worker/backend.rs",
+        "workers/rag_index_worker/captions.rs",
         "workers/rag_index_worker/ocr.rs",
-        "workers/rag_index_worker/ollama.rs",
         "workers/rag_index_worker/stages.rs",
         "workers/rag_index_worker/whisper.rs",
         "workers/whisper_service/runtime.rs",

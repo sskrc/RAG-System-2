@@ -57,7 +57,7 @@ pub trait StageProcessor: Send + Sync + 'static {
 pub struct GroupTurn {
     pub gpu: Arc<dyn GpuClient>,
     /// The AI client (it unloads the group's models).
-    pub http: reqwest::Client,
+    pub http: crate::common::llm::LlmHttp,
     /// The endpoint table, to empty the group.
     pub endpoints: Vec<AiEndpoint>,
     pub chosen: AiEndpoint,
@@ -74,8 +74,7 @@ impl GroupTurn {
     /// Whether the batch runs on a device of ours: a hosted API holds no
     /// local GPU, and pausing for a chat would free nothing.
     pub fn is_local(&self) -> bool {
-        !(self.chosen.service == "openai"
-            && crate::common::openai_compat::Endpoint::from_ai_endpoint(&self.chosen).looks_remote())
+        crate::common::config::row_reach(&self.chosen.url) != crate::common::config::RowReach::HostedApi
     }
 
     /// Unload every model of the group, so the next one never overlaps.
@@ -322,7 +321,7 @@ pub struct Dispatch {
 pub struct StageRunner {
     queue: Arc<dyn QueueClient>,
     gpu: Arc<dyn GpuClient>,
-    http: reqwest::Client,
+    http: crate::common::llm::LlmHttp,
     holder: String,
     lease_seconds: u64,
     running: tokio::task::JoinSet<(Stage, String)>,
@@ -330,7 +329,7 @@ pub struct StageRunner {
 }
 
 impl StageRunner {
-    pub fn new(queue: Arc<dyn QueueClient>, gpu: Arc<dyn GpuClient>, http: reqwest::Client, holder: &str, lease_seconds: u64) -> Self {
+    pub fn new(queue: Arc<dyn QueueClient>, gpu: Arc<dyn GpuClient>, http: crate::common::llm::LlmHttp, holder: &str, lease_seconds: u64) -> Self {
         Self {
             queue,
             gpu,
@@ -862,7 +861,7 @@ mod tests {
     fn a_hosted_api_is_not_a_local_device() {
         let turn = |endpoint: AiEndpoint| GroupTurn {
             gpu: Arc::new(crate::common::arbiter::gpu::GpuGroups::default()),
-            http: reqwest::Client::new(),
+            http: crate::common::llm::LlmHttp { ai: reqwest::Client::new(), external: reqwest::Client::new() },
             endpoints: Vec::new(),
             chosen: endpoint,
             holder: "w".to_string(),

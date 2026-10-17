@@ -118,7 +118,7 @@ pub(super) fn todo_summary(todos: &[Value]) -> String {
 /// Replaces the turn's list and tells the UI.
 pub(super) async fn todo_write_impl(
     ctx: &mut ChatSessionState,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     tx: &mpsc::Sender<Value>,
 ) -> Result<ToolResult, String> {

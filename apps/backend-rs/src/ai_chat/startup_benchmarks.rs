@@ -1,4 +1,4 @@
-use super::{ensure_ollama_model_available, ChatContext};
+use super::ChatContext;
 use crate::common::backend_runtime;
 use crate::common::settings::Settings;
 use crate::common::embedding_native;
@@ -6,7 +6,7 @@ use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
 use crate::services::user_jobs::upscale::benchmark_image_upscale;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -61,15 +61,15 @@ impl Default for StartupBenchmarksSnapshot {
     }
 }
 
-/// One LLM benchmark: one Ollama model row. Every row gets its own item,
-/// because rows are separate backends now — a second box is exactly the
-/// thing an admin adds to make indexing faster, and the dashboard has to
-/// say whether it is any faster (llm-rows-in-benchmarks-2026-09-21.md).
+/// One LLM benchmark: one model row. Every row gets its own item, because
+/// rows are separate backends now — a second box is exactly the thing an
+/// admin adds to make indexing faster, and the dashboard has to say whether
+/// it is any faster (llm-rows-in-benchmarks-2026-09-21.md). It is measured
+/// through the row's own client (`LlmClient::measure`), whichever family.
 ///
-/// `openai` rows are deliberately absent: an OpenAI-compatible server is
-/// monitored (`api/service_health.rs`) but not benchmarked — a hosted API
-/// would be billed for it, and its timings say more about the network than
-/// about this machine.
+/// Rows on a hosted API are deliberately absent: they are monitored
+/// (`api/service_health.rs`) but not benchmarked — the API would bill for
+/// it, and its timings say more about the network than about this machine.
 #[derive(Clone)]
 struct LlmBenchmarkConfig {
     /// `llm:<row id>`; the row id is stable, so a persisted result still
@@ -78,8 +78,7 @@ struct LlmBenchmarkConfig {
     /// `<model> @ <group>`, or the row's own label when it has one.
     label: String,
     enabled: bool,
-    base_url: String,
-    model: String,
+    row: crate::common::config::LlmModel,
     detail: String,
 }
 
@@ -225,15 +224,15 @@ fn sample_path(relative: &str) -> PathBuf {
     workspace_root().join(relative)
 }
 
-/// One benchmark per Ollama model row, the chat default first so the model
-/// people actually talk to is measured before the rest of the table
-/// (llm-model-rows-2026-09-20.md). `openai` rows are skipped.
+/// One benchmark per model row that is not on a hosted API, the chat
+/// default first so the model people actually talk to is measured before
+/// the rest of the table (llm-model-rows-2026-09-20.md).
 fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
-    use crate::common::config::{llm_models, LlmProvider};
+    use crate::common::config::{llm_models, RowReach};
     let models = llm_models(&app.ai_endpoints);
     let mut rows: Vec<&crate::common::config::LlmModel> = models
         .iter()
-        .filter(|row| row.provider == LlmProvider::Ollama)
+        .filter(|row| row.reach() != RowReach::HostedApi)
         .collect();
     // Stable sort: the chat default moves to the front, the table order
     // holds for everything else.
@@ -249,9 +248,8 @@ fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
                 key: format!("llm:{}", row.id),
                 label,
                 enabled: !row.url.trim().is_empty() && !row.model.trim().is_empty(),
-                base_url: row.url.trim_end_matches('/').to_string(),
-                model: row.model.clone(),
-                detail: format!("{} · prompt \"Hi\" · think=false", row.url),
+                row: row.clone(),
+                detail: format!("{} · prompt \"Hi\"", row.url),
             }
         })
         .collect()
@@ -259,13 +257,10 @@ fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
 
 /// Why the LLM slot is empty, for the placeholder item.
 fn llm_placeholder_detail(app: &Settings) -> String {
-    use crate::common::config::{llm_models, LlmProvider};
+    use crate::common::config::{llm_models, RowReach};
     let models = llm_models(&app.ai_endpoints);
-    if models
-        .iter()
-        .any(|row| row.provider == LlmProvider::OpenAi)
-    {
-        "OpenAI-compatible rows are monitored but not benchmarked".to_string()
+    if models.iter().any(|row| row.reach() == RowReach::HostedApi) {
+        "rows on a hosted API are monitored but not benchmarked".to_string()
     } else {
         "no chat model row is configured".to_string()
     }
@@ -817,55 +812,19 @@ async fn wait_for_ai_worker_ready(
     ))
 }
 
-async fn run_ollama_benchmark(
-    models: &super::OllamaModels,
-    client: &reqwest::Client,
-    config: &LlmBenchmarkConfig,
+/// One short generation on the row (`LlmClient::measure`), a missing
+/// Ollama model pulled first so the benchmark does not fail on it.
+async fn run_llm_benchmark(
+    models: &crate::common::llm::ModelCatalog<super::Pulls>,
+    client: &crate::common::llm::LlmClient,
 ) -> Result<BenchmarkResult, String> {
-    // Pull the model up front so the benchmark does not fail on a missing model.
-    ensure_ollama_model_available(models, client, &config.base_url, &config.model).await?;
-    let payload = json!({
-        "model": config.model,
-        "messages": [
-            {"role": "user", "content": "Hi"}
-        ],
-        "stream": false,
-        "think": false
-    });
-    let started = Instant::now();
-    let body = crate::common::ollama::Ollama::new(client.clone(), &config.base_url)
-        .chat(&payload, Duration::from_secs(120))
-        .await
-        .map_err(|error| error.to_string())?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-
-    let eval_count = body
-        .get("eval_count")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    let eval_duration_ns = body
-        .get("eval_duration")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    let throughput = if eval_count > 0.0 && eval_duration_ns > 0.0 {
-        Some(eval_count / (eval_duration_ns / 1_000_000_000.0))
-    } else {
-        None
-    };
+    let measured = client.measure(models, "Hi", Duration::from_secs(120)).await?;
     Ok(result_with_metric(
-        duration_ms,
+        measured.duration_ms,
         "tokens/sec",
-        throughput,
-        Some(format!("{} tokens", eval_count.round() as u64)),
+        measured.tokens_per_second,
+        measured.tokens.map(|tokens| format!("{tokens} tokens")),
     ))
-}
-
-/// Free the VRAM the benchmark just filled. Without this, a table with
-/// several rows on one machine leaves every model resident until Ollama's
-/// own timer expires — at startup, right when the index worker wants the
-/// GPU.
-async fn unload_ollama_model(client: &reqwest::Client, base_url: &str, model: &str) {
-    let _ = crate::common::ollama::Ollama::new(client.clone(), base_url).unload(model, Duration::from_secs(30)).await;
 }
 
 async fn run_embedding_benchmark(
@@ -1380,7 +1339,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn run_ollama_benchmark_pulls_missing_model_before_chat() {
+    async fn an_llm_benchmark_pulls_a_missing_model_before_the_chat() {
         let state = MockOllamaState::new();
         let app = Router::new()
             .route("/api/show", post(show))
@@ -1395,17 +1354,14 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
-        let client = reqwest::Client::new();
-        let config = LlmBenchmarkConfig {
-            key: "llm:test".to_string(),
-            label: "llama3.2:3b @ gpu1".to_string(),
-            enabled: true,
-            base_url: format!("http://{}", addr),
-            model: "llama3.2:3b".to_string(),
-            detail: "model llama3.2:3b · prompt \"Hi\" · think=false".to_string(),
-        };
+        let rows = crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "ollama", "url": format!("http://{addr}"), "group": "gpu1", "model": "llama3.2:3b"}]).to_string(),
+        );
+        let row = crate::common::config::llm_models(&rows).remove(0);
+        let http = crate::common::llm::LlmHttp { ai: reqwest::Client::new(), external: reqwest::Client::new() };
+        let client = crate::common::llm::LlmClient::new(&row, &http);
 
-        let result = run_ollama_benchmark(&crate::ai_chat::OllamaModels::default(), &client, &config)
+        let result = run_llm_benchmark(&Default::default(), &client)
             .await
             .expect("benchmark should succeed after pulling the model");
 
@@ -1727,7 +1683,12 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
             }
             set_item_running(&mut snapshot, &llm.key);
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_ollama_benchmark(&state.chat.ollama, &state.clients.ai, llm).await {
+            // Free the VRAM the benchmark just filled: a table of rows on one
+            // machine would otherwise leave every model resident until its
+            // server's own timer expires, at startup, right when the index
+            // worker wants the GPU.
+            let client = super::client_for(&state, &llm.row);
+            match run_llm_benchmark(&state.chat.models, &client).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, &llm.key, result);
                 }
@@ -1735,7 +1696,7 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
                     set_item_error(&mut snapshot, &llm.key, error);
                 }
             }
-            unload_ollama_model(&state.clients.ai, &llm.base_url, &llm.model).await;
+            client.unload().await;
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }
 
@@ -1862,6 +1823,7 @@ pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
 #[cfg(test)]
 mod readiness_tests {
     use super::*;
+    use serde_json::json;
 
     /// PA-90: each benchmark waits for its own part of the worker; a face
     /// model that is off no longer keeps OCR waiting, nor the other way.

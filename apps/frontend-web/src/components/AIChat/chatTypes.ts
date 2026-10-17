@@ -127,7 +127,6 @@ export type PermissionMode = 'ask' | 'full';
 export interface ChatModelOption {
     id: string;
     label: string;
-    service: string;
     provider: string;
     model: string;
     /** Only an admin is told where the row's server is (SR-51). */

@@ -192,7 +192,7 @@ pub(super) fn conversation_has_read(state: &ChatContext, session_id: &str) -> bo
 /// was read could put that into it with no click (SC-51). Before anything
 /// is read, the query holds only what the user wrote, and searches run.
 pub(super) fn web_search_confirmation_card(
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     has_read: bool,
     rows: &[&str],
@@ -285,7 +285,7 @@ fn reads_storage(name: &str, arguments: &Value) -> bool {
 pub(super) fn read_confirmation_card(
     row: &crate::common::config::LlmModel,
     confirm: bool,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
     policy: &ApprovalPolicy,
@@ -314,7 +314,7 @@ pub(super) fn read_confirmation_card_seen_by(
     row: &crate::common::config::LlmModel,
     seen_by: &[&str],
     confirm: bool,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
     policy: &ApprovalPolicy,
@@ -387,7 +387,7 @@ pub(super) async fn execute_read_tool_operation(
     if !reads_storage(&tool, &arguments) {
         return Err(format!("unsupported operation kind: {READ_TOOL_KIND} ({tool})"));
     }
-    let call = ParsedToolCall {
+    let call = ToolCall {
         id: field_str(operation, "operation_id").unwrap_or("approved-read").to_string(),
         name: tool.clone(),
         arguments,
@@ -550,8 +550,8 @@ mod read_confirmation_tests {
     use super::*;
     use crate::common::config::{llm_models, parse_ai_endpoints, RowReach};
 
-    fn call(name: &str, arguments: Value) -> ParsedToolCall {
-        ParsedToolCall {
+    fn call(name: &str, arguments: Value) -> ToolCall {
+        ToolCall {
             id: format!("call-{name}"),
             name: name.to_string(),
             arguments,
@@ -747,8 +747,8 @@ mod web_search_card_tests {
     use super::*;
     use crate::stores::ai_chat_store::{MessageCompletion, MessageRole, MessageStatus};
 
-    fn call(name: &str, arguments: Value) -> ParsedToolCall {
-        ParsedToolCall {
+    fn call(name: &str, arguments: Value) -> ToolCall {
+        ToolCall {
             id: format!("call-{name}"),
             name: name.to_string(),
             arguments,

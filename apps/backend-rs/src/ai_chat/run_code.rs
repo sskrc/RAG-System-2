@@ -397,7 +397,7 @@ async fn figure_copies_for_model(outputs: &[crate::common::code_sandbox::Sandbox
 pub(super) async fn run_code_impl(
     state: &ChatContext,
     uid: u32,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
     chat_model_id: Option<&str>,

@@ -172,7 +172,7 @@ fn image_upscale_source_parts(
 /// content is a result that carries both texts (`ToolResult::error_for_model`
 /// picks by the row); any other is the plain error, as before.
 fn edit_error_outcome(
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     error: EditError,
 ) -> Result<ToolResult, String> {
@@ -186,7 +186,7 @@ fn edit_error_outcome(
 pub(super) async fn dispatch_tool(
     state: &ChatContext,
     uid: u32,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
     chat_model_id: Option<&str>,
@@ -2242,8 +2242,8 @@ mod yt_dlp_list_tests {
 mod yt_dlp_card_tests {
     use super::*;
 
-    fn call(name: &str, arguments: Value) -> ParsedToolCall {
-        ParsedToolCall {
+    fn call(name: &str, arguments: Value) -> ToolCall {
+        ToolCall {
             id: format!("call-{name}"),
             name: name.to_string(),
             arguments,

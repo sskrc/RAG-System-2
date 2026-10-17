@@ -696,7 +696,7 @@ async fn run_whisper(
     };
     progress.say("GPU を空けています");
     crate::common::gpu_group::unload_group_endpoints(
-        &state.clients.ai,
+        &crate::common::llm::LlmHttp::of(&state.clients),
         endpoints,
         &whisper.group,
         &["whisper"],
@@ -903,7 +903,7 @@ fn chapter_lines(probe: Option<&MediaProbe>, limit: usize) -> Vec<String> {
 pub(super) async fn media_transcript_impl(
     state: &ChatContext,
     uid: u32,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     progress: Progress,
 ) -> Result<ToolResult, String> {
@@ -1233,7 +1233,7 @@ async fn store_frames(
 pub(super) async fn video_frames_impl(
     state: &ChatContext,
     uid: u32,
-    call: &ParsedToolCall,
+    call: &ToolCall,
     step: usize,
     chat_model_id: Option<&str>,
     turn: Option<&TurnRecord>,
