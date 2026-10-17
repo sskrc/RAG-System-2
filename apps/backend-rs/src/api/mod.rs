@@ -24,6 +24,7 @@ pub mod convert;
 pub mod db;
 pub mod editor_collab;
 pub mod error;
+pub mod file_access;
 pub mod files;
 pub mod link_gate;
 pub mod logs;
@@ -405,6 +406,40 @@ pub async fn start_api_server(
     Ok(())
 }
 
+/// The routes of one file (`files/:uuid/...`), which the owner side and a
+/// share's visitor read alike (`file_access::FileAccess`,
+/// architecture-review-file-access-2026-10-17.md, AR-24): mounted under
+/// `/api/fs` and under `/api/v1/public/shares/:token`. `owner` adds what only
+/// the owner side does with them (saving the file).
+pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
+    let content = if owner {
+        // PUT reads its own body, up to BODY_LIMIT_FILE (a JSON save: the
+        // collaborative editor's size, SD-9), after the file and the
+        // caller's Write are checked (SR-88).
+        get(files::get_file_content).put(files::update_file_content)
+    } else {
+        get(files::get_file_content)
+    };
+    let path = |sub: &str| format!("{prefix}/files/:uuid{sub}");
+    Router::new()
+        .route(&path(""), content)
+        // A reference inside the file (a texture, an image of a markdown
+        // file), resolved against its folder.
+        .route(&path("/relative"), get(files::get_file_relative_content))
+        // The content with the file's name as the last segment, for a
+        // consumer that reads the extension off the URL.
+        .route(&path("/:filename"), get(files::get_file_content_with_filename))
+        .route(&path("/thumbnail"), get(files::get_file_thumbnail))
+        .route(&path("/metadata/rich"), get(media_meta::get_rich_metadata))
+        .route(&path("/metadata/ocr"), get(media_meta::get_ocr_metadata))
+        .route(&path("/transcript"), get(ai::get_transcript))
+        .route(&path("/archive/contents"), get(files::list_archive_contents))
+        .route(&path("/archive/extract"), get(files::get_archive_file_content))
+        .route(&path("/rom/detect"), get(files::detect_rom_type))
+        .route(&path("/sqlite/tables"), get(db::list_tables))
+        .route(&path("/sqlite/tables/:table/content"), get(db::get_table_data))
+}
+
 /// What a signed-in user reaches: `/api/fs`, behind the session (or the
 /// no-auth operator) (architecture-review-routers-2026-10-17.md, AR-26).
 fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
@@ -428,10 +463,8 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         // collaborative editor's size, SD-9), after the file and the
         // caller's Write are checked (SR-88); a layer here would read as a
         // limit it no longer is.
-        .route(
-            "/api/fs/files/:uuid",
-            get(files::get_file_content).put(files::update_file_content),
-        )
+        // One file's routes, the same handlers a share's visitor reaches.
+        .merge(file_routes("/api/fs", true))
         // Origin checked before the upgrade: the browser sends the session
         // cookie with a handshake from another port of the host (SR-49).
         .route(
@@ -446,48 +479,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(editor_collab::save_document),
         )
         .route(
-            "/api/fs/files/:uuid/relative",
-            get(files::get_file_relative_content),
-        )
-        .route(
-            "/api/fs/files/:uuid/:filename",
-            get(files::get_file_content_with_filename),
-        )
-        .route(
-            "/api/fs/files/:uuid/archive/list",
-            get(files::list_archive_contents),
-        )
-        .route(
-            "/api/fs/files/:uuid/archive/contents",
-            get(files::list_archive_contents),
-        )
-        .route(
-            "/api/fs/files/:uuid/archive/extract",
-            get(files::get_archive_file_content),
-        )
-        .route(
-            "/api/fs/files/:uuid/rom/detect",
-            get(files::detect_rom_type),
-        )
-        .route(
             "/api/fs/files/download_batch",
             post(files::download_batch),
         )
         .route(
-            "/api/fs/files/:uuid/thumbnail",
-            get(files::get_file_thumbnail),
-        )
-        .route(
             "/api/fs/files/:uuid/rotate",
             post(files::rotate_image_file),
-        )
-        .route(
-            "/api/fs/files/:uuid/metadata/rich",
-            get(media_meta::get_rich_metadata),
-        )
-        .route(
-            "/api/fs/files/:uuid/metadata/ocr",
-            get(media_meta::get_ocr_metadata),
         )
         .route(
             "/api/fs/files/:uuid/subtitles",
@@ -608,14 +605,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/photos/similarity/groups",
             get(photos::list_similarity_groups),
-        )
-        .route(
-            "/api/fs/files/:uuid/sqlite/tables",
-            get(db::list_tables),
-        )
-        .route(
-            "/api/fs/files/:uuid/sqlite/tables/:table/content",
-            get(db::get_table_data),
         )
         .route(
             "/api/fs/fs/directories",
@@ -825,10 +814,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             get(ai::proxy_image_upscale_download),
         )
         .route("/api/fs/ai/summary/:uuid", get(ai::proxy_summary))
-        .route(
-            "/api/fs/ai/transcript/:uuid",
-            get(ai::proxy_transcript),
-        )
         .route(
             "/api/fs/wopi/token/:uuid",
             get(wopi::issue_wopi_token),

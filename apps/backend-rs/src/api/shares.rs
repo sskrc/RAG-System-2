@@ -1361,7 +1361,7 @@ pub(crate) fn resolve_shared_inode_by_uuid(
 /// owner's folders, and whether each is a file (SE-36). An album share is one
 /// folder whose entries are its photos, so its walk starts there and not in
 /// the photo's real folder.
-fn resolve_shared_relative(
+pub(crate) fn resolve_shared_relative(
     state: &Arc<ApiState>,
     root: &ShareNode,
     query_uuid: &str,
@@ -1657,68 +1657,6 @@ mod share_scope {
 
 use share_scope::{photo_asset_visible_for_share, ScopedShare};
 
-/// Which query key carries the path within the share for a given endpoint.
-///
-/// Historical split: the endpoints that address a file directly use `path`,
-/// while the ones that then reach *inside* that file (archive entries, SQLite
-/// tables) use `subpath` and keep `path` for the entry within the container.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum SharePathKey {
-    Path,
-    Subpath,
-}
-
-impl SharePathKey {
-    fn as_str(self) -> &'static str {
-        match self {
-            SharePathKey::Path => "path",
-            SharePathKey::Subpath => "subpath",
-        }
-    }
-}
-
-/// A public-share request that has been fully authorised: the token was valid
-/// and unexpired, the password cookie checked, and the requested `uuid`/`path`
-/// resolved to a file that actually lives under the shared root.
-///
-/// `owner` comes from a [`share_scope::ScopedShare`], so it can only exist
-/// for a target the share was checked to cover.
-pub(crate) struct PublicShareTarget {
-    pub uuid: String,
-    /// The share's creator: public callers act with that user's visibility.
-    pub owner_uid: u32,
-    /// The creator, as an internal handler is called; and the visitor's
-    /// headers that handler may see (`Range`).
-    pub owner: crate::api::util::AuthUid,
-    pub forwarded: axum::http::HeaderMap,
-}
-
-/// The single entry point for "resolve a public-share token + query to a file".
-///
-/// Replaces the copy of `load_public_share` -> resolve -> `file_uuid.ok_or` ->
-/// owner headers that each delegating handler used to carry.
-pub(crate) fn resolve_public_share_target(
-    state: &Arc<ApiState>,
-    token: &str,
-    headers: &axum::http::HeaderMap,
-    query: &std::collections::HashMap<String, String>,
-    path_key: SharePathKey,
-) -> Result<PublicShareTarget, AppError> {
-    let (share, root) = load_public_share(state, token, Some(headers))?;
-    let (node, scope) = share_scope::resolve_inode(
-        state,
-        headers,
-        &root,
-        share.created_by,
-        query.get("uuid"),
-        query.get(path_key.as_str()),
-    )?;
-    let uuid = node.into_inode()?.file_uuid.clone();
-    let owner_uid = scope.owner_uid();
-    let (owner, forwarded) = scope.owner();
-    Ok(PublicShareTarget { uuid, owner_uid, owner, forwarded })
-}
-
 #[derive(Clone)]
 enum SharePhotoScope {
     Directory {
@@ -1992,9 +1930,11 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             "/api/v1/public/shares/:token/verify",
             post(verify_public_share),
         )
+        // A folder of the share, by `?path=` (or a folder's `?uuid=`). A
+        // file's own routes are `file_routes`, merged below.
         .route(
-            "/api/v1/public/shares/:token/content",
-            get(get_public_share_content),
+            "/api/v1/public/shares/:token/children",
+            get(get_public_share_children),
         )
         .route(
             "/api/v1/public/shares/:token/preview",
@@ -2022,46 +1962,6 @@ pub fn public_router() -> Router<Arc<ApiState>> {
         .route(
             "/api/v1/public/shares/:token/download",
             get(get_public_share_download).post(post_public_share_download_selection),
-        )
-        .route(
-            "/api/v1/public/shares/:token/thumbnail",
-            get(get_public_share_thumbnail),
-        )
-        .route(
-            "/api/v1/public/shares/:token/metadata",
-            get(get_public_share_metadata),
-        )
-        .route(
-            "/api/v1/public/shares/:token/metadata/rich",
-            get(get_public_share_rich_metadata),
-        )
-        .route(
-            "/api/v1/public/shares/:token/metadata/ocr",
-            get(get_public_share_ocr_metadata),
-        )
-        .route(
-            "/api/v1/public/shares/:token/ai/transcript",
-            get(get_public_share_ai_transcript),
-        )
-        .route(
-            "/api/v1/public/shares/:token/archive/contents",
-            get(get_public_share_archive_contents),
-        )
-        .route(
-            "/api/v1/public/shares/:token/archive/extract",
-            get(get_public_share_archive_extract),
-        )
-        .route(
-            "/api/v1/public/shares/:token/sqlite/tables",
-            get(get_public_share_sqlite_tables),
-        )
-        .route(
-            "/api/v1/public/shares/:token/sqlite/tables/:table/content",
-            get(get_public_share_sqlite_table_content),
-        )
-        .route(
-            "/api/v1/public/shares/:token/rom/detect",
-            get(detect_public_share_rom_type),
         )
         // Same path shape as the owner's gallery so the one Photo Explorer
         // component posts to `${apiBase}/search` either way.
@@ -2117,6 +2017,9 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             "/api/v1/public/shares/:token/photos/similarity/groups",
             get(list_public_photo_similarity_groups),
         )
+        // A file's routes: the owner's handlers, with the file resolved
+        // inside the share (`file_access::FileAccess`, AR-24).
+        .merge(crate::api::file_routes("/api/v1/public/shares/:token", false))
         .route_layer(axum::middleware::from_fn(refuse_cross_site_share_change))
         // The heavy-read gate counts a visitor's slots against the share as
         // well as the address (SD-6).
@@ -3649,14 +3552,16 @@ pub async fn verify_public_share(
     share_gate(&share).unlock(&headers, payload.password).await
 }
 
-pub async fn get_public_share_content(
+/// The entries of a folder of the share (`?path=`, or a folder's `?uuid=`):
+/// names, sizes, times and the file uuids their own routes take.
+pub async fn get_public_share_children(
     State(state): State<Arc<ApiState>>,
     Path(token): Path<String>,
     Query(query): Query<std::collections::HashMap<String, String>>,
     headers: axum::http::HeaderMap,
 ) -> Result<impl IntoResponse, AppError> {
     let (share, root) = load_public_share(&state, &token, Some(&headers))?;
-    let (node, scope) = share_scope::resolve_inode(
+    let (node, _scope) = share_scope::resolve_inode(
         &state,
         &headers,
         &root,
@@ -3720,16 +3625,8 @@ pub async fn get_public_share_content(
         .await?;
         Ok(Json(children).into_response())
     } else {
-        // Serve the file content
-        let uuid = node.into_inode()?.file_uuid.clone();
-        Ok(
-            {
-                let (owner, forwarded) = scope.owner();
-                crate::api::files::get_file_content_impl(owner, forwarded, uuid, state)
-            }
-                .await
-                .into_response(),
-        )
+        // A file is read by its own routes (`files/:uuid`, `file_routes`).
+        Err(AppError::bad_request("Item is a file"))
     }
 }
 
@@ -3837,15 +3734,9 @@ pub async fn get_public_share_download(
     };
 
     if inode.kind == crate::common::inode::FileKind::File {
-        // Just Use the regular content endpoint logic for single file download
-        let uuid = inode.file_uuid.clone();
-        let mut response =
-            {
-                let (owner, forwarded) = scope.owner();
-                crate::api::files::get_file_content_impl(owner, forwarded, uuid, state)
-            }
-                .await
-                .into_response();
+        // The file's bytes, as an attachment.
+        let (_, forwarded) = scope.owner();
+        let mut response = crate::api::files::serve_file_content(&state, &inode, &forwarded).await;
 
         // Add Content-Disposition as attachment
         let content_disposition = crate::api::util::attachment_disposition(&inode.name);
@@ -3948,7 +3839,7 @@ async fn collect_share_zip(
 /// The path of `inode` inside the share, for what a visitor is shown (the AI
 /// report's path, a selection ZIP's entry names). `inode` is already known to
 /// be in the share; 404 when none of its names is below the share root.
-fn share_relative_path(
+pub(crate) fn share_relative_path(
     state: &Arc<ApiState>,
     root: &ShareNode,
     inode: &Arc<crate::common::inode::Inode>,
@@ -4018,223 +3909,6 @@ pub(crate) async fn verify_and_get_inode_uuid(
     }
 
     Ok((inode.file_uuid.clone(), (*inode).clone()))
-}
-
-pub async fn get_public_share_thumbnail(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
-    Ok(
-        crate::api::files::get_file_thumbnail(State(state), target.owner, target.forwarded, Path(target.uuid))
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn get_public_share_rich_metadata(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
-    let visible = crate::api::util::VisibleInode::for_uid(&state, target.owner_uid, &target.uuid)?;
-    Ok(
-        crate::api::media_meta::get_rich_metadata(visible, State(state))
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn get_public_share_ocr_metadata(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
-    let visible = crate::api::util::VisibleInode::for_uid(&state, target.owner_uid, &target.uuid)?;
-    Ok(
-        crate::api::media_meta::get_ocr_metadata(visible, Path(target.uuid), State(state))
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn get_public_share_metadata(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
-    let inode = state
-        .metadata
-        .get_inode_by_uuid(&target.uuid)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .ok_or(AppError::not_found("File not found".to_string()))?;
-    // Not the internal metadata response: that one carries the absolute
-    // virtual path (the creator's folders above the share), the ACL and the
-    // xattrs, none of which an anonymous link holder should learn.
-    Ok(Json(PublicInodeMetadata {
-        name: inode.name.clone(),
-        size: inode.size,
-        mtime: inode
-            .mtime
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0),
-        file_uuid: target.uuid,
-        mime_type: crate::common::media_types::content_type_for_name(&inode.name),
-    }))
-}
-
-#[derive(Serialize)]
-pub struct PublicInodeMetadata {
-    pub name: String,
-    pub size: u64,
-    /// Milliseconds since the epoch.
-    pub mtime: u64,
-    pub file_uuid: String,
-    pub mime_type: String,
-}
-
-/// The file a public share's AI report is about, and its path inside the
-/// share: the report names that path, not the creator's folders above the
-/// share (security-review-2026-10-06.md SR-72).
-fn resolve_public_share_report_target(
-    state: &Arc<ApiState>,
-    token: &str,
-    headers: &axum::http::HeaderMap,
-    query: &std::collections::HashMap<String, String>,
-) -> Result<(String, String), AppError> {
-    let (share, root) = load_public_share(state, token, Some(headers))?;
-    let (node, _scope) = share_scope::resolve_inode(
-        state,
-        headers,
-        &root,
-        share.created_by,
-        query.get("uuid"),
-        query.get(SharePathKey::Path.as_str()),
-    )?;
-    let inode = node.into_inode()?;
-    let uuid = inode.file_uuid.clone();
-    let shown = share_relative_path(state, &root, &inode)?;
-    Ok((uuid, format!("/{}", shown.trim_start_matches('/'))))
-}
-
-pub async fn get_public_share_ai_transcript(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (uuid, shown_path) = resolve_public_share_report_target(&state, &token, &headers, &query)?;
-
-    // Share access was already validated above; skip the session visibility check.
-    Ok(crate::api::ai::transcript_response(
-        &state,
-        &uuid,
-        crate::api::ai::ReportAudience::Share { path: &shown_path },
-    )
-    .await)
-}
-
-pub async fn get_public_share_archive_extract(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    // 'entry' is the file INSIDE the archive
-    let entry = query
-        .get("entry")
-        .or_else(|| query.get("path"))
-        .ok_or(AppError::bad_request("Missing entry parameter".to_string()))?
-        .clone();
-
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
-
-    let mut forwarded_query = query.clone();
-    forwarded_query.insert("path".to_string(), entry);
-    forwarded_query.remove("entry");
-    forwarded_query.remove("subpath");
-    forwarded_query.remove("uuid");
-
-    Ok(crate::api::files::get_archive_file_content(
-        target.owner,
-        Path(target.uuid),
-        axum::extract::Query(forwarded_query),
-        State(state),
-    )
-    .await
-    .into_response())
-}
-
-pub async fn get_public_share_archive_contents(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
-    Ok(
-        crate::api::files::list_archive_contents(target.owner, Path(target.uuid), State(state))
-            .await
-            .into_response(),
-    )
-}
-
-/// SQLite table listing for a shared .db/.sqlite file.
-///
-/// The share already serves the whole file through `/content`, so a viewer
-/// reading its table names discloses nothing extra; this only spares the
-/// browser from downloading and parsing the database itself. Both handlers
-/// delegate to the authenticated implementation under the share owner's
-/// identity, which is read-only and opens the file `immutable`.
-pub async fn get_public_share_sqlite_tables(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
-    Ok(
-        crate::api::db::list_tables(target.owner, Path(target.uuid), State(state))
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn get_public_share_sqlite_table_content(
-    State(state): State<Arc<ApiState>>,
-    Path((token, table)): Path<(String, String)>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Subpath)?;
-    Ok(
-        crate::api::db::get_table_data(target.owner, Path((target.uuid, table)), State(state))
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn detect_public_share_rom_type(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let target = resolve_public_share_target(&state, &token, &headers, &query, SharePathKey::Path)?;
-    Ok(
-        crate::api::files::detect_rom_type(target.owner, Path(target.uuid), State(state))
-            .await
-            .into_response(),
-    )
 }
 
 #[cfg(test)]
@@ -5015,52 +4689,6 @@ mod public_disclosure_tests {
         assert!(listed.get("match_frame_ms").is_none());
     }
 
-    #[tokio::test]
-    async fn public_file_metadata_has_no_path_acl_or_xattrs() {
-        let state = test_state();
-        for (id, parent, name, kind) in [
-            (2u64, ROOT_INODE, "home", FileKind::Directory),
-            (3, 2, "alice", FileKind::Directory),
-            (4, 3, "report.pdf", FileKind::File),
-        ] {
-            let mut inode = make_inode(id, parent, name, kind, 1000);
-            if id == 4 {
-                inode.xattrs.insert("user.secret".into(), b"x".to_vec());
-            }
-            state.metadata.save_inode(Arc::new(inode)).unwrap();
-            state.metadata.link_child(parent, name, id).unwrap();
-        }
-        state.system.create_share(Share {
-                token: "tok".into(),
-                target: ShareTarget::Tree(4),
-                password_hash: None,
-                expires_at: None,
-                created_at: 0,
-                created_by: 1000,
-                allow_write: false,
-                allow_photo_mode: false,
-            })
-            .unwrap();
-
-        let response = get_public_share_metadata(
-            State(state),
-            Path("tok".to_string()),
-            Query(serde_json::from_value(serde_json::json!({})).unwrap()),
-            axum::http::HeaderMap::new(),
-        )
-        .await
-        .unwrap()
-        .into_response();
-        assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(json["name"], "report.pdf");
-        let text = json.to_string();
-        for leak in ["/home/alice", "acl", "xattrs", "user.secret", "owner_uid"] {
-            assert!(!text.contains(leak), "{leak} leaked: {text}");
-        }
-    }
-
     /// security-review-2026-10-06.md SR-72: a shared file's transcript names
     /// its path inside the share, not the creator's folders above it (the
     /// summary takes the same path, and drops the index's owner and ACL:
@@ -5097,15 +4725,12 @@ mod public_disclosure_tests {
             })
             .unwrap();
 
-        let response = get_public_share_ai_transcript(
-            State(state),
-            Path("tok".to_string()),
-            Query([("uuid".to_string(), "uuid-4".to_string())].into()),
-            axum::http::HeaderMap::new(),
-        )
-        .await
-        .unwrap()
-        .into_response();
+        // The owner's handler, on the share's path (`file_routes`, AR-24).
+        use tower::ServiceExt;
+        let request = axum::http::Request::get("/api/v1/public/shares/tok/files/uuid-4/transcript")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = crate::api::build_router(state).oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -7141,16 +6766,20 @@ mod share_shown_path_tests {
         assert_eq!(shown(&state, ROOT_INODE, DEEP), Ok("a-archive/deep-copy.txt".to_string()));
     }
 
-    /// The AI report names the shown path, for a request by path and by uuid.
-    #[test]
-    fn the_report_names_the_path_inside_the_share() {
+    /// The AI report names the shown path: one of the file's names below
+    /// the share root, not its first name in the archive outside it.
+    #[tokio::test]
+    async fn the_report_names_the_path_inside_the_share() {
+        use tower::ServiceExt;
         let state = seed(SHARED);
-        for (key, value) in [("path", "report.pdf"), ("uuid", "uuid-60")] {
-            let query = std::collections::HashMap::from([(key.to_string(), value.to_string())]);
-            let (uuid, path) =
-                resolve_public_share_report_target(&state, TOKEN, &axum::http::HeaderMap::new(), &query).unwrap();
-            assert_eq!((uuid.as_str(), path.as_str()), ("uuid-60", "/report.pdf"), "{key}");
-        }
+        let request = axum::http::Request::get(format!("/api/v1/public/shares/{TOKEN}/files/uuid-60/transcript"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = crate::api::build_router(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["path"], "/report.pdf");
     }
 
     /// The selection ZIP's entries are named by the path inside the share.
@@ -7735,10 +7364,11 @@ mod password_share_cache_tests {
         let uris = vec![
             format!("/api/v1/public/shares/{locked}/info"),
             format!("/api/v1/public/shares/{locked}/wopi-token"),
-            format!("/api/v1/public/shares/{locked}/content"),
+            format!("/api/v1/public/shares/{locked}/children"),
             format!("/api/v1/public/shares/{locked}/download"),
-            format!("/api/v1/public/shares/{locked}/metadata"),
-            format!("/api/v1/public/shares/{locked}/thumbnail"),
+            // A file's own routes, merged into the share's router.
+            format!("/api/v1/public/shares/{locked}/files/uuid-2"),
+            format!("/api/v1/public/shares/{locked}/files/uuid-2/thumbnail"),
             format!("/share/{locked}"),
             format!("/share/{locked}/x.css"),
             // The token spelled with a percent sign still finds the share.

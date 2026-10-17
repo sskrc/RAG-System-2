@@ -1284,15 +1284,23 @@ pub(crate) async fn summary_response(
     Json(report).into_response()
 }
 
-pub async fn proxy_transcript(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(file_uuid): Path<String>,
+/// `GET files/:uuid/transcript`: the transcript report, for the owner side
+/// or a share's visitor (`FileAccess`). Through a share it names the file's
+/// path inside the share, not the creator's folders above it
+/// (security-review-2026-10-06.md SR-72).
+pub async fn get_transcript(
+    access: crate::api::file_access::FileAccess,
     State(state): State<Arc<ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_file_visible(uid, &state, &file_uuid) {
-        return response;
-    }
-    transcript_response(&state, &file_uuid, ReportAudience::Owner).await
+) -> axum::response::Response {
+    let file_uuid = access.inode().file_uuid.clone();
+    let Some(shared) = access.shared() else {
+        return transcript_response(&state, &file_uuid, ReportAudience::Owner).await;
+    };
+    let shown = match crate::api::shares::share_relative_path(&state, &shared.root, access.inode()) {
+        Ok(shown) => format!("/{}", shown.trim_start_matches('/')),
+        Err(error) => return error.into_response(),
+    };
+    transcript_response(&state, &file_uuid, ReportAudience::Share { path: &shown }).await
 }
 
 /// Transcript report without any access check; see `summary_response`.

@@ -161,9 +161,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // library has none.
     const fetchesPhotoDetail = photoDetail === undefined && Boolean(lookupPhotoFileUuid && hasInlineMediaPage);
     const photoDetailResource = useApiResource<PreviewPhotoDetail>(fetchesPhotoDetail && lookupPhotoFileUuid
-        ? (shareToken
-            ? api.public(`shares/${shareToken}/photos/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`)
-            : api.fs(`photos/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`))
+        ? `${api.photosRoot(shareToken)}/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`
         : null);
     const localPhotoDetail = photoDetailResource.data ?? null;
     // The listing of an archive; the preview shows its loading state until it is in.
@@ -394,9 +392,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         durationMs: finalPhotoDetail?.asset?.duration_ms ?? null,
         mediaType: finalPhotoDetail?.asset?.media_type || (showsAsVideo ? 'video' : (isImageFile(actualFilename) ? 'image' : null)),
     };
-    const mediaInfoFaceThumbnailUrl = shareToken
-        ? (faceId: number) => api.public(`shares/${shareToken}/photos/faces/${faceId}/thumbnail`)
-        : undefined;
+    const mediaInfoFaceThumbnailUrl = (faceId: number) => `${api.photosRoot(shareToken)}/faces/${faceId}/thumbnail`;
     // VideoPlayer の seekRequest は**オブジェクトの同一性**で発火するので、
     // 毎レンダーで作り直すと再生中に頭へ巻き戻る。ミリ秒が変わったときだけ
     // 新しい要求にする (requestId も同じ値でよい — 識別子として十分に一意)。

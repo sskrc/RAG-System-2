@@ -4,10 +4,12 @@ import {
     buildArchiveListUrl,
     buildChildrenUrl,
     buildContentUrl,
-    buildMetadataUrl,
+    buildNamedContentUrl,
+    buildRelativeAssetUrl,
     buildSqliteTableContentUrl,
     buildSqliteTablesUrl,
     buildThumbnailUrl,
+    buildTranscriptUrl,
 } from '../fileUrls';
 
 const TOKEN = 'shr_abc123';
@@ -17,8 +19,8 @@ describe('authenticated URLs', () => {
     it('addresses files by uuid under /api/fs', () => {
         expect(buildContentUrl(UUID)).toBe(`/api/fs/files/${UUID}`);
         expect(buildThumbnailUrl(UUID)).toBe(`/api/fs/files/${UUID}/thumbnail`);
-        expect(buildMetadataUrl(UUID)).toBe(`/api/fs/metadata/uuid/${UUID}`);
         expect(buildSqliteTablesUrl(UUID)).toBe(`/api/fs/files/${UUID}/sqlite/tables`);
+        expect(buildTranscriptUrl(UUID)).toBe(`/api/fs/files/${UUID}/transcript`);
     });
 
     it('lists children by inode', () => {
@@ -41,11 +43,13 @@ describe('share URLs', () => {
         const urls = [
             buildContentUrl(UUID, TOKEN),
             buildThumbnailUrl(UUID, TOKEN),
-            buildMetadataUrl(UUID, TOKEN),
             buildSqliteTablesUrl(UUID, TOKEN),
             buildSqliteTableContentUrl(UUID, 'users', TOKEN),
             buildArchiveListUrl(UUID, TOKEN),
             buildArchiveExtractUrl(UUID, 'a/b.txt', TOKEN),
+            buildRelativeAssetUrl(UUID, 'tex/a.png', TOKEN),
+            buildNamedContentUrl(UUID, 'game.gba', TOKEN),
+            buildTranscriptUrl(UUID, TOKEN),
             buildChildrenUrl(42, TOKEN, UUID),
         ];
         for (const url of urls) {
@@ -54,21 +58,21 @@ describe('share URLs', () => {
         }
     });
 
-    it('passes the uuid as a query parameter', () => {
-        expect(buildContentUrl(UUID, TOKEN))
-            .toBe(`/api/v1/public/shares/${TOKEN}/content?uuid=${UUID}`);
-        expect(buildThumbnailUrl(UUID, TOKEN))
-            .toBe(`/api/v1/public/shares/${TOKEN}/thumbnail?uuid=${UUID}`);
-    });
-
-    it('omits an empty uuid rather than sending uuid=', () => {
-        expect(buildContentUrl(undefined, TOKEN)).toBe(`/api/v1/public/shares/${TOKEN}/content`);
-        expect(buildContentUrl('   ', TOKEN)).toBe(`/api/v1/public/shares/${TOKEN}/content`);
+    // AR-24: the same file routes as the owner's, from the share's root.
+    it("takes the owner's route shape, from the share's root", () => {
+        for (const [owner, shared] of [
+            [buildContentUrl(UUID), buildContentUrl(UUID, TOKEN)],
+            [buildThumbnailUrl(UUID), buildThumbnailUrl(UUID, TOKEN)],
+            [buildArchiveExtractUrl(UUID, 'a.txt'), buildArchiveExtractUrl(UUID, 'a.txt', TOKEN)],
+            [buildRelativeAssetUrl(UUID, 'tex/a.png'), buildRelativeAssetUrl(UUID, 'tex/a.png', TOKEN)],
+        ]) {
+            expect(shared).toBe(owner.replace('/api/fs/', `/api/v1/public/shares/${TOKEN}/`));
+        }
     });
 
     it('resolves a directory listing through the parent uuid, not the inode', () => {
         expect(buildChildrenUrl(42, TOKEN, UUID))
-            .toBe(`/api/v1/public/shares/${TOKEN}/content?uuid=${UUID}`);
+            .toBe(`/api/v1/public/shares/${TOKEN}/children?uuid=${UUID}`);
         // Without the parent uuid there is nothing to list: the inode is
         // meaningless to a share visitor.
         expect(buildChildrenUrl(42, TOKEN, undefined)).toBeNull();
@@ -76,18 +80,10 @@ describe('share URLs', () => {
 
     it('encodes entry paths and table names', () => {
         expect(buildArchiveExtractUrl(UUID, 'dir/a b&c.txt', TOKEN))
-            .toContain('path=dir%2Fa%20b%26c.txt');
+            .toContain('path=dir%2Fa+b%26c.txt');
         expect(buildSqliteTableContentUrl(UUID, 'my table', TOKEN))
             .toContain('/sqlite/tables/my%20table/content');
         expect(buildSqliteTableContentUrl(UUID, 'my table'))
             .toBe(`/api/fs/files/${UUID}/sqlite/tables/my%20table/content`);
-    });
-
-    it('combines uuid and path parameters correctly', () => {
-        const url = buildArchiveExtractUrl(UUID, 'a.txt', TOKEN);
-        expect(url).toBe(
-            `/api/v1/public/shares/${TOKEN}/archive/extract?uuid=${UUID}&path=a.txt`
-        );
-        expect(url.match(/\?/g)).toHaveLength(1);
     });
 });

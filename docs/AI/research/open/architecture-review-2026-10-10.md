@@ -229,23 +229,19 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## HTTP API と認証
 
-### AR-24 未認証の共有のモードが 3 つの方式で書かれ、公開ルートは内部のルートを手で写している
+### AR-24 共有の写真の道・一覧・ダウンロードは、所有者のハンドラとは別に書かれ、フロントの写真は共有の判定が散らばる
 
-- 分類: 破綻・拡張性・複数経路 / 重さ: 高 / 確度: 確認済み (地図の 404 は手でも確認。ブラウザでは見ていない)
+- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
 - 根拠:
   - バックエンド:
-    - `api/shares.rs:1687-1871` の公開ルーターは 45 ルート。所有者側の写真のルート 40 本のうち 24 本を写し、そのうち 11 本 (`:3327-3453`) は 403 を返すだけ。ラッパの群は `:3582-4167`。
-    - URL の形が 2 通りある。内部は `/files/:uuid/<sub>`、公開は `/shares/:token/<sub>?uuid=`。path と subpath の使い分けには「Historical split」とコメントがある。
-    - 委譲の方式も 2 つある。合成した owner_headers で内部のハンドラを呼ぶ所が 27 か所 (`:1335-1349` の `ScopedShare::mint` が X-User-ID を合成する)。ほかは、権限を確かめた後でサービスの関数を呼ぶ。
-    - 共有のフォルダの一覧は、子の型に `PublicShareInfo` (共有そのものの情報の型) を流用し、has_password・expires_at・allow_write などにダミーの値を詰める (`:3616-3641`)。
+    - 共有の写真のルート (search・summary・cameras・places・events・assets・preview・high-quality・people・face-clusters・faces の thumbnail・similarity groups) は、所有者の写真のハンドラとは別のハンドラである。共有の写真の範囲 (`SharePhotoScope`) で絞り、一部は `ScopedShare::owner` の身元で所有者のハンドラを呼ぶ。
+    - 共有のフォルダの一覧 (`children`) は、子の型に `PublicShareInfo` (共有そのものの情報の型) を流用し、has_password・expires_at・allow_write などにダミーの値を詰める。
   - フロント:
-    - ビューアは `fe/components/FileExplorer/Viewers/Common/fileUrls.ts` の 12 関数がそれぞれ `if (shareToken)` で分かれ、`FullPreviewOverlay.tsx` にもその場の分岐が 11 か所ある。
-    - 写真は `PhotoExplorer.tsx:153` で apiBase を差し替える。`${apiBasePath}/…` が Photos の中に 54 か所あり、共有の判定 (`isSharedGallery` 32、`canEditPeople` 7、PeopleWorkspace の `groupsAvailable`・`canEdit` 37) が散らばっている。
+    - 写真は `PhotoExplorer` で apiBase を差し替える。`${apiBasePath}/…` が Photos の中に 54 か所あり、共有の判定 (`isSharedGallery`・`canEditPeople`・PeopleWorkspace の `groupsAvailable`・`canEdit`) が散らばっている。
     - ファイル一覧は `fe/pages/SharedView.tsx` が自前で書く (AR-84)。
-    - ビューアへの共有トークンの渡し方は 3 経路ある (ShareProvider のコンテキスト、`resolveViewerProps` が自動で混ぜる、propsMapper が明示で渡す。最後のものは 66 行のうち 52 行)。生の URL の組み立て関数を import するファイルが 54、`useFileUrls` を使うファイルが 19。
-- 何が起きているか: 写しはすでにずれている。所有者側の `GET photos/assets` は W-5 で外したが、公開側の GET は呼び手の無いまま残る。
-- 影響: ビューアや写真のエンドポイントを 1 本足すと、内部のルート・公開のルートかダミーのハンドラ・ラッパ・フロントの対応表 2 か所・コンポーネントの共有の判定を直す必要がある。どれか 1 つを忘れると、共有のビューでだけ黙って 404 になる。
-- 過去の決定: `shares.rs:1777-1778`「所有者のギャラリーと同じ形にして、1 つの PhotoExplorer が送れるようにする」。2026-10-16 に、実害の 2 つを直した: 共有に `photos/places` を足し (場所の集計は `photos::place_options` の 1 つにして、所有者と共有で使い回す。地図のボタンの 404 が無くなった)、訪問者のフォルダの作成・改名・削除は `audit::Attribution::ShareVisitor` で「(Share)」と共有のリンクを付けて記録する (gid の 1000 の直書きもやめ、利用者の主グループにした)。`shares.rs:1304-1316` (W-15) の ScopedShare で範囲の確認の漏れはコンパイルエラーになった。ただ、身元をヘッダで渡す方式と URL の二重の構造は残った。
+    - ビューアへ `shareSubPath` を渡す道が 64 ファイルに残る。URL を作る所はもう読まず、キャッシュの鍵に混ざるだけ。
+- 影響: 写真のエンドポイントを 1 本足すと、所有者のルートと共有のルートの両方、フロントの共有の判定を直す必要がある。
+- 過去の決定: 2026-10-17 に、1 つのファイルの道 (`files/:uuid` と、その下の中身・相対参照・サムネイル・rich metadata・OCR・文字起こし・アーカイブ・ROM・SQLite) は、所有者と共有で同じハンドラになった (`file_access::FileAccess`・`file_routes`、prs `architecture-review-file-access-2026-10-17.md`)。共有でも URL は `files/:uuid/<sub>` の形で、`?uuid=` と subpath はやめた。フロントのビューアの URL は `api.file` の 1 か所で根を決める。身元をヘッダで渡す方式は H1 で無くなった。
 
 ### AR-27 中継の表が Caddy と Vite の 2 つあり、検査は経路の先頭しか比べない
 

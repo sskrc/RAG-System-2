@@ -22,7 +22,6 @@ use tokio::fs::File;
 use super::util::check_visible;
 use crate::common::inode::{Acl, FileKind, Inode};
 use serde::{Deserialize, Serialize};
-use tokio_util::io::ReaderStream;
 use zip::write::SimpleFileOptions;
 
 #[derive(serde::Serialize)]
@@ -1079,7 +1078,8 @@ mod rom_detection_tests {
                 None,
             )
             .unwrap();
-        let response = detect_rom_type(crate::api::util::AuthUid(1000), Path(inode.file_uuid.clone()), State(state))
+        let access = crate::api::file_access::FileAccess::for_owner(&state, 1000, &inode.file_uuid).unwrap();
+        let response = detect_rom_type(access, State(state))
             .await
             .into_response();
         assert_eq!(response.status(), StatusCode::OK);
@@ -1403,21 +1403,21 @@ pub async fn get_metadata(
 }
 
 pub async fn get_file_content(
-    caller: crate::api::util::AuthUid,
+    access: crate::api::file_access::FileAccess,
     headers: axum::http::HeaderMap,
-    Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    get_file_content_impl(caller, headers, uuid, state).await
+    serve_file_content(&state, access.inode(), &headers).await
 }
 
+/// The same with the file's name as the last segment, for a consumer that
+/// reads the extension off the URL.
 pub async fn get_file_content_with_filename(
-    caller: crate::api::util::AuthUid,
+    access: crate::api::file_access::FileAccess,
     headers: axum::http::HeaderMap,
-    Path((uuid, _filename)): Path<(String, String)>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    get_file_content_impl(caller, headers, uuid, state).await
+    serve_file_content(&state, access.inode(), &headers).await
 }
 
 /// How deep a single reference may reach. A texture path is a handful of
@@ -1538,18 +1538,20 @@ where
 /// matched by basename, so `tex/body.png` and `spa/body.png` collided
 /// (viewer-external-asset-api-2026-09-21.md).
 pub async fn get_file_relative_content(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
-    Path(uuid): Path<String>,
+    access: crate::api::file_access::FileAccess,
+    headers: axum::http::HeaderMap,
     Query(query): Query<RelativeAssetQuery>,
     State(state): State<Arc<super::ApiState>>,
-) -> impl IntoResponse {
-
-    let base = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(inode)) => inode,
-        _ => return AppError::not_found("File not found").into_response(),
-    };
-    if !check_visible(&state, &base, uid) {
-        return AppError::not_found("File not found").into_response();
+) -> axum::response::Response {
+    let uid = access.uid();
+    let base = access.inode().clone();
+    // Through a share, the walk stays inside it and starts at the album for
+    // an album share (shares.rs `resolve_shared_relative`, SE-36).
+    if let Some(shared) = access.shared() {
+        return match crate::api::shares::resolve_shared_relative(&state, &shared.root, &base.file_uuid, &query.path, uid) {
+            Ok(target) => serve_file_content(&state, &target, &headers).await,
+            Err(error) => error.into_response(),
+        };
     }
 
     // References are relative to the directory *holding* the base file.
@@ -1593,35 +1595,20 @@ pub async fn get_file_relative_content(
         Err(error) => return error.into_response(),
     };
 
-    get_file_content_impl(crate::api::util::AuthUid(uid), headers, target.file_uuid.clone(), state)
-        .await
-        .into_response()
+    serve_file_content(&state, &target, &headers).await
 }
 
-pub async fn get_file_content_impl(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
-    uuid: String,
-    state: Arc<super::ApiState>,
-) -> impl IntoResponse {
-
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(inode)) => inode,
-        _ => {
-            return AppError::not_found("File not found").into_response();
-        }
-    };
-
-    if !check_visible(&state, &inode, uid) {
-        return AppError::not_found("File not found").into_response();
-    }
-
-    let filename = inode.name.clone();
-
-    let mime_type = crate::common::media_types::content_type_for_name(&filename);
-
+/// The bytes of `inode`, which the caller has already decided may be read
+/// (`api::serve::serve_ranged`).
+pub(crate) async fn serve_file_content(
+    state: &super::ApiState,
+    inode: &crate::common::inode::Inode,
+    headers: &axum::http::HeaderMap,
+) -> axum::response::Response {
+    let mime_type = crate::common::media_types::content_type_for_name(&inode.name);
     // The file its backend opened, not a path to open again (SR-91): this
     // serves the downloads, the previews and the index worker's reads.
-    let Ok(readable) = state.files.read(&inode) else {
+    let Ok(readable) = state.files.read(inode) else {
         return AppError::not_found("File not found in any storage pool").into_response();
     };
     let file = match File::open(readable.path()).await {
@@ -1633,7 +1620,7 @@ pub async fn get_file_content_impl(
         axum::response::Response::builder().header("Content-Type", &content_type),
         &content_type,
     );
-    crate::api::serve::serve_ranged(file, &headers, false, base).await
+    crate::api::serve::serve_ranged(file, headers, false, base).await
 }
 
 /// Formats whose container is a plain ZIP (comics, painting apps, design apps, iWork).
@@ -1656,20 +1643,10 @@ fn is_zip_container(filename: &str) -> bool {
 }
 
 pub async fn list_archive_contents(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(uuid): Path<String>,
+    access: crate::api::file_access::FileAccess,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-
-    // 1. Get inode by UUID to check permission
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => i,
-        _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
-    };
-
-    if !check_visible(&state, &inode, uid) {
-        return AppError::from(StatusCode::NOT_FOUND).into_response();
-    }
+    let inode = access.inode().clone();
 
     // 2. Open physical file (as its backend opened it: SR-91)
     let Some(readable) = state.files.read(&inode).ok() else {
@@ -1709,19 +1686,10 @@ pub async fn list_archive_contents(
 }
 
 pub async fn detect_rom_type(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(uuid): Path<String>,
+    access: crate::api::file_access::FileAccess,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => i,
-        _ => return AppError::not_found("File not found").into_response(),
-    };
-
-    if !check_visible(&state, &inode, uid) {
-        return AppError::not_found("File not found").into_response();
-    }
+    let inode = access.inode().clone();
 
     let filename = inode.name.to_ascii_lowercase();
     if !filename.ends_with(".zip") {
@@ -2370,79 +2338,33 @@ pub async fn rotate_image_file(
 
 pub async fn get_file_thumbnail(
     State(state): State<Arc<super::ApiState>>,
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
-    Path(uuid): Path<String>,
+    access: crate::api::file_access::FileAccess,
+    headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
-    tracing::debug!(uuid, uid, "thumbnail requested");
-
-    // 1. Get inode by UUID to check permission
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => i,
-        _ => {
-            tracing::debug!(uuid, "inode not found");
-            return AppError::from(StatusCode::NOT_FOUND).into_response();
-        }
-    };
-
-    if !check_visible(&state, &inode, uid) {
-        tracing::debug!(uuid, "permission denied for thumbnail");
-        return AppError::from(StatusCode::NOT_FOUND).into_response();
-    }
+    let inode = access.inode();
+    let uuid = inode.file_uuid.as_str();
+    tracing::debug!(uuid, uid = access.uid(), "thumbnail requested");
 
     let ext = inode.name.rsplit('.').next().unwrap_or("").to_lowercase();
     let is_heic = matches!(ext.as_str(), "heic" | "heif");
 
-    // 2. Try to find an existing thumbnail mirror.
-    // Thumbnails can be replaced in place (e.g. after an EXIF rotation), so serve
-    // them with a revalidation-based cache: an ETag derived from the cached file's
-    // mtime/size, and `no-cache` so browsers ask again (getting a cheap 304 while
-    // unchanged and fresh bytes as soon as the thumbnail is regenerated).
-    let storage = &state.storage;
-    let thumb_paths = storage.get_thumbnail_paths(&uuid);
-    let if_none_match = headers
-        .get(axum::http::header::IF_NONE_MATCH)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_string);
-
-    for path in &thumb_paths {
-        if path.exists() {
-            if is_heic && !crate::common::thumbnail::heic_primary_cache_marker_path(path).exists() {
-                continue;
-            }
+    // Thumbnails can be replaced in place (after an EXIF rotation), so they
+    // are served to be revalidated: the ETag of the file's time and size,
+    // and `no-cache` so a browser asks again (a cheap 304 while unchanged,
+    // the new bytes as soon as the thumbnail is made again).
+    for path in state.storage.get_thumbnail_paths(uuid) {
+        if !path.exists() {
+            continue;
+        }
+        if is_heic && !crate::common::thumbnail::heic_primary_cache_marker_path(&path).exists() {
+            continue;
+        }
+        if let Ok(file) = File::open(&path).await {
             tracing::debug!(uuid, "serving cached thumbnail");
-            let etag = tokio::fs::metadata(path).await.ok().map(|meta| {
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                format!("\"{:x}-{:x}\"", mtime, meta.len())
-            });
-            if let (Some(etag), Some(if_none_match)) = (&etag, &if_none_match) {
-                if if_none_match == etag {
-                    return axum::response::Response::builder()
-                        .status(StatusCode::NOT_MODIFIED)
-                        .header("ETag", etag.clone())
-                        .header("Cache-Control", "private, no-cache")
-                        .body(Body::empty())
-                        .unwrap()
-                        .into_response();
-                }
-            }
-            if let Ok(file) = File::open(path).await {
-                let stream = ReaderStream::new(file);
-                let mut builder = axum::response::Response::builder()
-                    .header("Content-Type", "image/webp")
-                    .header("Cache-Control", "private, no-cache");
-                if let Some(etag) = etag {
-                    builder = builder.header("ETag", etag);
-                }
-                return builder
-                    .body(Body::from_stream(stream))
-                    .unwrap()
-                    .into_response();
-            }
+            let base = axum::response::Response::builder()
+                .header("Content-Type", "image/webp")
+                .header("Cache-Control", "private, no-cache");
+            return crate::api::serve::serve_ranged(file, &headers, false, base).await;
         }
     }
 
@@ -3506,8 +3428,7 @@ pub async fn batch_copy_files(
         .into_response()
 }
 pub async fn get_archive_file_content(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(uuid): Path<String>,
+    access: crate::api::file_access::FileAccess,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
@@ -3515,16 +3436,7 @@ pub async fn get_archive_file_content(
         Some(p) => p.clone(),
         None => return AppError::bad_request("Missing path parameter").into_response(),
     };
-
-    // 1. Get inode to check permission
-    let inode = match state.metadata.get_inode_by_uuid(&uuid) {
-        Ok(Some(i)) => i,
-        _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
-    };
-
-    if !check_visible(&state, &inode, uid) {
-        return AppError::from(StatusCode::NOT_FOUND).into_response();
-    }
+    let inode = access.inode().clone();
 
     // 2. Open physical file
     // Held while the archive is read (a host folder's file is read through
@@ -4581,9 +4493,10 @@ mod unseen_inode_tests {
         assert_eq!(status(acl(3).await).await, StatusCode::NOT_FOUND);
         assert_eq!(status(acl(6).await).await, StatusCode::FORBIDDEN);
 
-        let thumbnail =
-            get_file_thumbnail(State(state.clone()), as_user(1002), axum::http::HeaderMap::new(), Path("uuid-3".to_string()));
-        assert_eq!(status(thumbnail.await).await, StatusCode::NOT_FOUND);
+        // What 1002 cannot see is not found, by any of the file's routes
+        // (`FileAccess`, which the thumbnail takes).
+        let unseen = crate::api::file_access::FileAccess::for_owner(&state, 1002, "uuid-3");
+        assert_eq!(unseen.err().map(|e| e.status()), Some(StatusCode::NOT_FOUND));
     }
 
     /// SR-50: an inode with no name has no folder to decide who may remove
@@ -4699,9 +4612,8 @@ mod relative_author_tests {
 
         let fetch = |path: &str| {
             get_file_relative_content(
-                as_user(1001),
+                crate::api::file_access::FileAccess::for_owner(&state, 1001, &uuid).unwrap(),
                 axum::http::HeaderMap::new(),
-                Path(uuid.clone()),
                 Query(RelativeAssetQuery { path: path.to_string() }),
                 State(state.clone()),
             )
@@ -4796,9 +4708,8 @@ mod relative_author_tests {
 
         let fetch = |reader: u32, path: &str| {
             get_file_relative_content(
-                as_user(reader),
+                crate::api::file_access::FileAccess::for_owner(&state, reader, &uuid).unwrap(),
                 axum::http::HeaderMap::new(),
-                Path(uuid.clone()),
                 Query(RelativeAssetQuery { path: path.to_string() }),
                 State(state.clone()),
             )

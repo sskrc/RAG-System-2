@@ -21,10 +21,27 @@ const walk = (dir: string, keep: (path: string) => boolean): string[] =>
         return keep(path) ? [path] : [];
     });
 
+const backendSources = walk(backendSrc, (path) => path.endsWith('.rs')).map((path) => readFileSync(path, 'utf8'));
+
+/**
+ * A file's routes are written once (`file_routes` in api/mod.rs, as
+ * `&path("/sub")`) and mounted under each prefix it is called with
+ * (`file_routes("/api/fs", ...)`, a share's root): every prefix with every
+ * sub-route.
+ */
+const fileRoutes = (): string[] => {
+    const all = backendSources.join('\n');
+    const body = /fn file_routes\([\s\S]*?\n\}\n/.exec(all)?.[0] ?? '';
+    const subs = [...body.matchAll(/&path\("([^"]*)"\)/g)].map((m) => m[1]);
+    const prefixes = [...all.matchAll(/file_routes\("(\/api\/[^"]+)"/g)].map((m) => m[1]);
+    return prefixes.flatMap((prefix) => subs.map((sub) => `${prefix}/files/:uuid${sub}`));
+};
+
 /** Every `.route("/api/...")` of the backend, as its path segments. */
-const backendRoutes: string[][] = walk(backendSrc, (path) => path.endsWith('.rs'))
-    .flatMap((path) => [...readFileSync(path, 'utf8').matchAll(/\.route\(\s*"(\/api\/[^"]+)"/g)].map((m) => m[1]))
-    .map((route) => route.split('/').filter(Boolean));
+const backendRoutes: string[][] = [
+    ...backendSources.flatMap((text) => [...text.matchAll(/\.route\(\s*"(\/api\/[^"]+)"/g)].map((m) => m[1])),
+    ...fileRoutes(),
+].map((route) => route.split('/').filter(Boolean));
 
 /** Where each frontend root lands on the backend: under the same path (the backend serves /api/fs itself). */
 const ROOTS: Record<string, string> = {
@@ -59,6 +76,12 @@ const collect = () => {
     );
     for (const file of sources) {
         const text = readFileSync(file, 'utf8');
+        // `api.file(uuid, 'sub', token)`: the file's sub-route, the same under
+        // the owner's root and a share's.
+        for (const match of text.matchAll(/\bapi\.file\(\s*[^,()]+(?:\([^()]*\))?[^,()]*,\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
+            const sub = match[2].split('?')[0];
+            calls.push({ file: relative(frontendSrc, file), path: `/api/fs/files/\${uuid}${sub ? `/${sub}` : ''}`, base: false });
+        }
         for (const match of text.matchAll(/\b(api\.fsBase|api\.publicBase|api\.fs|api\.public|api\.setup|fsPath|publicPath|setupPath)\(\s*([^)]?)/g)) {
             const root = ROOTS[match[1]];
             const rest = text.slice((match.index ?? 0) + match[0].length - match[2].length);

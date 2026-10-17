@@ -74,7 +74,7 @@ describe('normalizeAssetReference', () => {
             'https://example.com/a.png',
             '//cdn.example.com/a.png',
             api.fs('files/u1'),
-            api.public('shares/t/content?uuid=u1'),
+            api.public('shares/t/files/u1'),
         ]) {
             expect(normalizeAssetReference(url)).toBeNull();
         }
@@ -112,7 +112,7 @@ describe('createAssetResolver', () => {
     it('goes through the share endpoint when a token is bound', () => {
         const resolve = createAssetResolver({ baseFileUuid: 'model-uuid', shareToken: 'tok' });
         expect(resolve('tex/body.png')).toBe(
-            `${api.public('shares/tok/content')}?uuid=model-uuid&path=tex%2Fbody.png`
+            `${api.public('shares/tok/files/model-uuid/relative')}?path=tex%2Fbody.png`
         );
     });
 
@@ -157,7 +157,7 @@ describe('createAssetResolver', () => {
 describe('isResolvedAssetUrl', () => {
     it('recognizes both the authenticated and the share prefix', () => {
         expect(isResolvedAssetUrl(api.fs('files/u1'))).toBe(true);
-        expect(isResolvedAssetUrl(api.public('shares/t/content?uuid=u1'))).toBe(true);
+        expect(isResolvedAssetUrl(api.public('shares/t/files/u1'))).toBe(true);
     });
 
     it('rejects raw references', () => {

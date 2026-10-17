@@ -43,13 +43,16 @@ interface SharedPreviewFile {
     parentUuid?: string;
 }
 
-const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | 'preview', fileUuid?: string | null) => {
-    let url = api.public(`shares/${token}/${endpoint}`);
-    const uuid = fileUuid?.trim();
-    if (uuid) {
-        url += `?uuid=${encodeURIComponent(uuid)}`;
+/**
+ * A shared file's bytes and thumbnail are the owner's file routes from the
+ * share's root (`api.file`); the photo preview of a file is the share's own
+ * route.
+ */
+const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | 'preview', fileUuid: string) => {
+    if (endpoint === 'preview') {
+        return api.public(`shares/${encodeURIComponent(token)}/preview`) + api.query({ uuid: fileUuid.trim() });
     }
-    return url;
+    return api.file(fileUuid.trim(), endpoint === 'thumbnail' ? 'thumbnail' : '', token);
 };
 
 /** A shared file's preview has no close button (`hideCloseButton`). */
@@ -264,7 +267,7 @@ const SharedView: React.FC = () => {
     const fetchContents = async (shareTokenValue: string, directoryUuid: string = '') => {
         setContentsLoading(true);
         try {
-            const res = await apiClient.get(api.public(`shares/${shareTokenValue}/content`), {
+            const res = await apiClient.get(api.public(`shares/${shareTokenValue}/children`), {
                 params: { uuid: directoryUuid || undefined }
             });
             if (Array.isArray(res.data)) {

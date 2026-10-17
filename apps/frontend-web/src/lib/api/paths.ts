@@ -51,6 +51,27 @@ export const publishedPagePath = (slug: string) => `/pages/${encodeURIComponent(
 export const publishedPageUrl = (slug: string, origin = window.location.origin) =>
     `${origin}${publishedPagePath(slug)}`;
 
+/**
+ * Where a file's own routes start (`files/:uuid/...`): the owner's `/api/fs`,
+ * or a share's root for its visitor. The backend answers both with the same
+ * handlers (api/file_access.rs), so one URL is built either way, and the
+ * share is told here alone (AR-24).
+ */
+export const fileRoot = (shareToken?: string) =>
+    shareToken ? join(PUBLIC_ROOT, `shares/${encodeURIComponent(shareToken)}`) : FS_ROOT;
+
+/**
+ * Where the photo routes start: the owner's library, or a share's gallery,
+ * whose read routes take the same shapes (`photos/assets/...`,
+ * `photos/faces/:id/thumbnail`).
+ */
+export const photosRoot = (shareToken?: string) =>
+    shareToken ? join(PUBLIC_ROOT, `shares/${encodeURIComponent(shareToken)}/photos`) : join(FS_ROOT, 'photos');
+
+/** A file's route: its bytes (`sub` empty) or one of its sub-routes. */
+export const filePath = (uuid: string, sub = '', shareToken?: string) =>
+    join(fileRoot(shareToken), `files/${encodeURIComponent(uuid)}${sub ? `/${sub}` : ''}`);
+
 /** Slugs the server accepts for a new page (api/pages.rs). */
 export const isValidPageSlug = (slug: string) =>
     /^[A-Za-z0-9._-]{1,128}$/.test(slug) && slug !== '.' && slug !== '..';
@@ -75,8 +96,12 @@ export const api = {
      * One request per reference, and no directory listing: see
      * `Viewers/Common/siblings.ts`.
      */
-    fileRelative: (uuid: string, relativePath: string) =>
-        fsPath(`files/${encodeURIComponent(uuid)}/relative`) + query({ path: relativePath }),
+    fileRelative: (uuid: string, relativePath: string, shareToken?: string) =>
+        filePath(uuid, 'relative', shareToken) + query({ path: relativePath }),
+    /** A file's route, for its owner or through the share `shareToken`. */
+    file: filePath,
+    /** Where the photo routes start, for the owner or a share's gallery. */
+    photosRoot,
 
     /** The chat's conversations, kept server-side since 2026-09-23. */
     chatSessions: (params?: { limit?: number; offset?: number }) =>

@@ -14,11 +14,10 @@ describe('previewEndpoint', () => {
         expect(previewEndpoint('rom-detect', owner)).toBe('/api/fs/files/u-1/rom/detect');
     });
 
-    it("reads a shared file through the share, naming the file", () => {
+    it("reads a shared file by the same routes, from the share's root", () => {
         const shared = { ...owner, shareToken: 'tok' };
-        expect(previewEndpoint('content', shared)).toBe('/api/v1/public/shares/tok/content?uuid=u-1');
-        expect(previewEndpoint('metadata', shared)).toBe('/api/v1/public/shares/tok/metadata/rich?uuid=u-1');
-        expect(previewEndpoint('content', { ...shared, fileUuid: ' ' })).toBe('/api/v1/public/shares/tok/content');
+        expect(previewEndpoint('content', shared)).toBe('/api/v1/public/shares/tok/files/u-1');
+        expect(previewEndpoint('metadata', shared)).toBe('/api/v1/public/shares/tok/files/u-1/metadata/rich');
     });
 });
 

@@ -4,11 +4,13 @@ export type PreviewEndpointKind = 'content' | 'thumbnail' | 'metadata' | 'ocr' |
 
 export interface PreviewEndpointContext {
   fileUuid: string;
-  /** A shared file is read through the share's public routes, named by `?uuid=`. */
+  /** A shared file is read through the share's root: the same file routes. */
   shareToken?: string;
 }
 
-const SUB_PATHS: Record<Exclude<PreviewEndpointKind, 'content' | 'thumbnail'>, string> = {
+const SUB_PATHS: Record<PreviewEndpointKind, string> = {
+  content: '',
+  thumbnail: 'thumbnail',
   metadata: 'metadata/rich',
   ocr: 'metadata/ocr',
   archive: 'archive/contents',
@@ -18,15 +20,8 @@ const SUB_PATHS: Record<Exclude<PreviewEndpointKind, 'content' | 'thumbnail'>, s
 /**
  * Where the preview reads one thing about a file: its bytes, its thumbnail,
  * its rich metadata, its OCR, its archive listing, the ROM check. The owner
- * reads `files/:uuid/...`; a share link reads `shares/:token/...?uuid=`.
+ * and a share link read the same `files/:uuid/...` routes from different
+ * roots (`api.file`).
  */
-export const previewEndpoint = (kind: PreviewEndpointKind, context: PreviewEndpointContext): string => {
-  if (context.shareToken) {
-    const sub = kind === 'content' || kind === 'thumbnail' ? kind : SUB_PATHS[kind];
-    const uuid = context.fileUuid.trim();
-    const base = api.public(`shares/${context.shareToken}/${sub}`);
-    return uuid ? `${base}?uuid=${encodeURIComponent(uuid)}` : base;
-  }
-  const sub = kind === 'content' ? '' : kind === 'thumbnail' ? 'thumbnail' : SUB_PATHS[kind];
-  return sub ? api.fs(`files/${context.fileUuid}/${sub}`) : api.fs(`files/${context.fileUuid}`);
-};
+export const previewEndpoint = (kind: PreviewEndpointKind, context: PreviewEndpointContext): string =>
+  api.file(context.fileUuid, SUB_PATHS[kind], context.shareToken);

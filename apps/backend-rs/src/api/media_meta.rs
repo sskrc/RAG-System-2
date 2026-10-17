@@ -8,7 +8,8 @@ use axum::{
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
-use super::util::{check_visible, VisibleInode};
+use super::file_access::FileAccess;
+use super::util::check_visible;
 use crate::stores::media_metadata::{
     ensure_media_metadata, ImageCaptionRecord,
 };
@@ -229,11 +230,11 @@ pub async fn post_transcription(
 /// it instead of re-running whisper would silently index text for content that
 /// is gone. 204 means "recompute".
 pub async fn get_fresh_transcription(
-    visible: VisibleInode,
+    visible: FileAccess,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let source = crate::stores::media_metadata::ContentFingerprint::of(&visible.inode);
+    let source = crate::stores::media_metadata::ContentFingerprint::of(visible.inode());
     match state
         .media_metadata_store
         .get_fresh_transcription_by_uuid(&uuid, source)
@@ -252,11 +253,11 @@ pub async fn get_fresh_transcription(
 ///
 /// Same contract as [`get_fresh_transcription`]: 204 means "recompute".
 pub async fn get_fresh_frame_captions(
-    visible: VisibleInode,
+    visible: FileAccess,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let source = crate::stores::media_metadata::ContentFingerprint::of(&visible.inode);
+    let source = crate::stores::media_metadata::ContentFingerprint::of(visible.inode());
     match state
         .media_metadata_store
         .get_fresh_frame_captions_by_uuid(&uuid, source)
@@ -307,11 +308,11 @@ pub async fn post_frame_captions(
 ///
 /// Same contract as [`get_fresh_frame_captions`]: 204 means "recompute".
 pub async fn get_fresh_image_caption(
-    visible: VisibleInode,
+    visible: FileAccess,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let source = crate::stores::media_metadata::ContentFingerprint::of(&visible.inode);
+    let source = crate::stores::media_metadata::ContentFingerprint::of(visible.inode());
     match state
         .media_metadata_store
         .get_fresh_image_caption_by_uuid(&uuid, source)
@@ -330,18 +331,18 @@ pub async fn get_fresh_image_caption(
 /// Answered here rather than in the index worker so that a video is not
 /// downloaded just to find out that it carries no subtitles.
 pub async fn get_subtitles(
-    visible: VisibleInode,
+    visible: FileAccess,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     // As its backend opened it (SR-91).
-    let Some(readable) = state.files.read(&visible.inode).ok() else {
+    let Some(readable) = state.files.read(visible.inode()).ok() else {
         return (StatusCode::NO_CONTENT, "").into_response();
     };
     let local_path = readable.path().to_path_buf();
     // Index work, behind conversions and previews; the slot is taken inside.
     match crate::common::subtitles::transcription_from_subtitles(
         &local_path,
-        &visible.inode.name,
+        &visible.inode().name,
         crate::workers::media_jobs::MediaJobClass::Index,
     )
     .await
@@ -391,12 +392,12 @@ pub async fn post_image_caption(
 }
 
 pub async fn get_rich_metadata(
-    visible: VisibleInode,
+    visible: FileAccess,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
     // Resolution and the visibility check (admin sets, ghost traversal)
     // happen in the extractor.
-    let inode = (*visible.inode).clone();
+    let inode = (**visible.inode()).clone();
 
     let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
 
@@ -506,7 +507,7 @@ pub async fn get_rich_metadata(
 }
 
 pub async fn get_ocr_metadata(
-    _visible: VisibleInode,
+    _visible: FileAccess,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
@@ -517,7 +518,7 @@ pub async fn get_ocr_metadata(
 }
 
 pub async fn get_transcription(
-    _visible: VisibleInode,
+    _visible: FileAccess,
     Path(uuid): Path<String>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
@@ -589,7 +590,7 @@ mod tests {
             async move {
                 let mut inode = crate::api::test_support::make_inode(10, 1, "clip.mkv", crate::common::inode::FileKind::File, 1000);
                 inode.file_uuid = uuid.to_string();
-                let visible = VisibleInode { inode: Arc::new(inode) };
+                let visible = FileAccess::for_test(Arc::new(inode), 1000);
                 get_subtitles(visible, State(state)).await.into_response()
             }
         };
@@ -732,7 +733,7 @@ mod rich_metadata_extraction_tests {
 
     async fn get(state: &Arc<crate::api::ApiState>, inode: &crate::common::inode::Inode) -> StatusCode {
         let uuid = inode.file_uuid.clone();
-        let visible = VisibleInode::for_uid(state, 1000, &uuid).unwrap();
+        let visible = FileAccess::for_owner(state, 1000, &uuid).unwrap();
         get_rich_metadata(visible, State(state.clone())).await.into_response().status()
     }
 

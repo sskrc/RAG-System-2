@@ -9,7 +9,6 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::sync::Arc;
 
-use super::util::check_visible;
 
 #[derive(Serialize)]
 pub struct TableList {
@@ -47,21 +46,13 @@ const PREVIEW_MAX_TABLES: usize = 10_000;
 /// rules as the regular file download endpoint. Returns a ready-made error
 /// response when the caller may not see the file (404 rather than 403 so the
 /// existence of other users' files is not revealed).
-fn resolve_visible_db_path(
-    uid: u32,
+/// The database file the request may read, as its backend opened it
+/// (security-review-fixes-2026-10-06.md SR-91).
+fn readable_db(
+    access: &crate::api::file_access::FileAccess,
     state: &super::ApiState,
-    uuid: &str,
 ) -> Result<crate::storage::local_read::LocalRead, axum::response::Response> {
-    let inode = match state.metadata.get_inode_by_uuid(uuid) {
-        Ok(Some(inode)) => inode,
-        Ok(None) => return Err(AppError::not_found("File not found").into_response()),
-        Err(e) => return Err(AppError::internal(e.to_string()).into_response()),
-    };
-    if !check_visible(state, &inode, uid) {
-        return Err(AppError::not_found("File not found").into_response());
-    }
-    // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-    state.files.read(&inode).ok()
+    state.files.read(access.inode()).ok()
         .ok_or_else(|| AppError::not_found("File not found").into_response())
 }
 
@@ -191,11 +182,10 @@ fn preview_text(bytes: &[u8]) -> String {
 }
 
 pub async fn list_tables(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(uuid): Path<String>,
+    access: crate::api::file_access::FileAccess,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let db = match resolve_visible_db_path(uid, &state, &uuid) {
+    let db = match readable_db(&access, &state) {
         Ok(db) => db,
         Err(response) => return response,
     };
@@ -206,11 +196,12 @@ pub async fn list_tables(
 }
 
 pub async fn get_table_data(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path((uuid, table)): Path<(String, String)>,
+    access: crate::api::file_access::FileAccess,
+    Path(params): Path<std::collections::HashMap<String, String>>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    let db = match resolve_visible_db_path(uid, &state, &uuid) {
+    let table = params.get("table").cloned().unwrap_or_default();
+    let db = match readable_db(&access, &state) {
         Ok(db) => db,
         Err(response) => return response,
     };
