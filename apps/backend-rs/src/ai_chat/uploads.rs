@@ -61,7 +61,7 @@ fn valid_upload_id(id: &str) -> bool {
 fn upload_dir(state: &ApiState, uid: u32) -> Option<PathBuf> {
     state
         .storage
-        .derivative_dirs("ai-chat-uploads")
+        .area_dirs(crate::storage::PoolArea::ChatUploads)
         .into_iter()
         .next()
         .map(|root| root.join(uid.to_string()))
@@ -179,7 +179,7 @@ pub(crate) async fn run_staged_upload_sweeper(state: Arc<ApiState>) {
     let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
     loop {
         every_hour.tick().await;
-        for root in state.storage.derivative_dirs("ai-chat-uploads") {
+        for root in state.storage.area_dirs(crate::storage::PoolArea::ChatUploads) {
             let Ok(mut uids) = fs::read_dir(&root).await else {
                 continue;
             };

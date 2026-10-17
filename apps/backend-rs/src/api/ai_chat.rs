@@ -400,7 +400,7 @@ fn prune_sessions(state: &Arc<ApiState>, uid: u32) {
 /// never see the ids they removed; this catches up with them afterwards
 /// rather than making the common delete path slower.
 async fn sweep_orphan_attachment_dirs(state: &ApiState) {
-    for root in state.storage.derivative_dirs("ai-chat-attachments") {
+    for root in state.storage.area_dirs(crate::storage::PoolArea::ChatAttachments) {
         let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
             continue;
         };

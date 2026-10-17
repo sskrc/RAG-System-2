@@ -315,7 +315,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S14b | `Sources` に Drive の出どころ (`MountSource::Drive`・`Place::Drive`)。読み・作成・置き換え・mkdir・名前の変更と移動・削除 (Drive のゴミ箱へ)。FUSE からは読むだけ (作成・書き込み・truncate は EROFS) | 1・3 |✅ |
 | S14c | 照合を出どころに依らない形に (`list_source`・`stat_source`・`still_named`、id が書き込みで変わらない出どころでは鍵の違う同名は別の項目)。Drive の変更フィードを `mounts.sync_cursor` から追い、名指されたフォルダを照合する。裏の見回りは Drive を 6 時間ごと、ホストのフォルダを 10 分ごと | 1・3 |✅ |
 | S14d | 起動時に設定の fs と gdrive をつなぐ (`FileOps::attach_configured`)。設定画面にキャッシュの上限、docs/backends.md の Drive の節と制限の表。dev で確かめる | 1 |✅ |
-| S15 | `PoolSet`・`PoolArea`・`Benchmarks` | 18 | |
+| S15 | `PoolSet`・`PoolArea`・`Benchmarks` | 18 |✅ |
 | S16 | アルバムの共有の `ShareRoot`、FUSE のベンチマークの予約ディレクトリ、docs/backends.md の制限の表 | 31・23 | |
 
 S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新しい形で戻すのは S13・S14 で、その間の版は fs・gdrive の設定を起動時に断る (消す前の 2 つのバックエンドの挙動は [external-mounts-old-backends-2026-10-17.md](../../research/done/external-mounts-old-backends-2026-10-17.md) に控えた。S13・S14 の材料にする)。
@@ -326,7 +326,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。S13f ✅ (2026-10-17、prs `architecture-review-mount-removal-2026-10-17.md`)。
-5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。**S8 の後半** ✅ (2026-10-17、prs `architecture-review-system-store-2026-10-17.md`)。
+5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。**S8 の後半** ✅ (2026-10-17、prs `architecture-review-system-store-2026-10-17.md`)。**S15** ✅ (2026-10-17、prs `architecture-review-pools-2026-10-17.md`)。
 
 ### 段 H: HTTP API と認証
 

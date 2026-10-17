@@ -300,50 +300,9 @@ pub(crate) fn photo_derivative_generation_enabled(config_store: &ConfigStore) ->
         .unwrap_or(true)
 }
 
-pub(crate) fn safe_preview_cache_name(uuid: &str, extension: &str) -> String {
-    let mut safe = String::with_capacity(uuid.len() + extension.len() + 1);
-    for ch in uuid.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.' {
-            safe.push(ch);
-        } else {
-            safe.push('_');
-        }
-    }
-    safe.push('.');
-    safe.push_str(extension.trim_start_matches('.'));
-    safe
-}
-
-/// Where previews go for a file whose blob is not in a pool (a file of the
-/// fs or Google Drive backend): `PHOTO_PREVIEW_CACHE_DIR`, else below the
-/// data directory. It was a fixed name in /tmp, which a local user could
-/// make first, and the backend wrote, truncated and served through it as
-/// root (security-review-2026-10-07.md SC-21). Used only once
-/// [`prepare_fallback_dir`] has found it the backend's own.
-pub(crate) fn fallback_photo_preview_base_dir() -> std::path::PathBuf {
-    crate::common::env::env_path("PHOTO_PREVIEW_CACHE_DIR").unwrap_or_else(|| fallback_cache_root().join("photo-previews"))
-}
-
-fn fallback_cache_root() -> std::path::PathBuf {
-    cache_root_in(crate::common::env::env_path("RAG_DATA_DIR"))
-}
-
-/// `<data directory>/cache`, or a directory in the temp dir without one
-/// (tests, a run by hand).
-fn cache_root_in(data: Option<std::path::PathBuf>) -> std::path::PathBuf {
-    data.map(|data| data.join("cache"))
-        .unwrap_or_else(|| std::env::temp_dir().join("rag-photo-cache"))
-}
-
-/// Before a derivative is written into `parent`: when that is one of the
-/// fallback directories, it has to be the backend's own (SC-21); a pool's
-/// directory is made as before.
+/// Before a derivative is written into `parent`: its directory in the pool.
 pub(crate) fn prepare_derivative_dir(parent: &std::path::Path) -> std::io::Result<()> {
-    if parent == fallback_photo_preview_base_dir() || parent == fallback_photo_heic_high_quality_base_dir() {
-        crate::common::scratch::prepare_private_dir(parent)
-    } else {
-        std::fs::create_dir_all(parent)
-    }
+    std::fs::create_dir_all(parent)
 }
 
 /// A derivative file written whole: created anew (an old one removed, a
@@ -371,37 +330,11 @@ pub(crate) fn open_derivative(path: &std::path::Path) -> std::io::Result<std::fs
     Ok(file)
 }
 
-pub(crate) fn fallback_photo_preview_path(uuid: &str, extension: &str) -> std::path::PathBuf {
-    fallback_photo_preview_base_dir().join(safe_preview_cache_name(uuid, extension))
-}
-
-pub(crate) fn fallback_photo_preview_paths(uuid: &str) -> Vec<std::path::PathBuf> {
-    ["webp", "webm", "mp4"]
-        .into_iter()
-        .map(|extension| fallback_photo_preview_path(uuid, extension))
-        .collect()
-}
-
-/// [`fallback_photo_preview_base_dir`] for the HEIC high-quality PNGs.
-pub(crate) fn fallback_photo_heic_high_quality_base_dir() -> std::path::PathBuf {
-    crate::common::env::env_path("PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR")
-        .unwrap_or_else(|| fallback_cache_root().join("photo-heic-high-quality"))
-}
-
-pub(crate) fn fallback_photo_heic_high_quality_path(uuid: &str) -> std::path::PathBuf {
-    fallback_photo_heic_high_quality_base_dir().join(safe_preview_cache_name(uuid, "png"))
-}
-
 pub(crate) fn current_photo_heic_high_quality_paths(
     storage: &crate::storage::Storage,
     uuid: &str,
 ) -> Vec<std::path::PathBuf> {
-    let paths = storage.get_photo_heic_high_quality_paths(uuid);
-    if paths.is_empty() {
-        vec![fallback_photo_heic_high_quality_path(uuid)]
-    } else {
-        paths
-    }
+    storage.get_photo_heic_high_quality_paths(uuid)
 }
 
 pub(crate) fn current_photo_preview_paths(
@@ -409,12 +342,7 @@ pub(crate) fn current_photo_preview_paths(
     uuid: &str,
     extension: &str,
 ) -> Vec<std::path::PathBuf> {
-    let paths = storage.get_photo_preview_paths(uuid, extension);
-    if paths.is_empty() {
-        vec![fallback_photo_preview_path(uuid, extension)]
-    } else {
-        paths
-    }
+    storage.get_photo_preview_paths(uuid, extension)
 }
 
 /// Whether the cached derivative at `path` was made after the content it was
@@ -822,13 +750,10 @@ pub(crate) async fn remove_legacy_video_preview_paths(storage: &crate::storage::
     for path in storage.get_photo_preview_paths(uuid, "mp4") {
         let _ = tokio::fs::remove_file(path).await;
     }
-    let _ = tokio::fs::remove_file(fallback_photo_preview_path(uuid, "mp4")).await;
 }
 
 pub(crate) async fn remove_cached_photo_previews(storage: &crate::storage::Storage, uuid: &str) {
-    let mut paths = storage.get_all_photo_preview_paths(uuid);
-    paths.extend(fallback_photo_preview_paths(uuid));
-    for path in paths {
+    for path in storage.paths_everywhere(crate::storage::PoolArea::PhotoPreview, uuid) {
         let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&path);
         let _ = tokio::fs::remove_file(path).await;
         let _ = tokio::fs::remove_file(marker).await;
@@ -840,9 +765,7 @@ pub(crate) async fn remove_cached_photo_heic_high_quality(
     storage: &crate::storage::Storage,
     uuid: &str,
 ) {
-    let mut paths = storage.get_all_photo_heic_high_quality_paths(uuid);
-    paths.push(fallback_photo_heic_high_quality_path(uuid));
-    for path in paths {
+    for path in storage.paths_everywhere(crate::storage::PoolArea::HeicHq, uuid) {
         let _ = tokio::fs::remove_file(path).await;
     }
 }
@@ -851,13 +774,12 @@ pub(crate) async fn remove_cached_photo_heic_high_quality(
 /// backend restart takes its ffmpeg children down with it, and each one leaves
 /// a partial temp file that nothing would ever rename or clean up.
 pub async fn sweep_stale_derivative_temp_files(storage: &crate::storage::Storage) {
-    let mut dirs = storage.derivative_dirs("photo-previews");
-    dirs.extend(storage.derivative_dirs("photo-heic-high-quality"));
+    use crate::storage::PoolArea;
+    let mut dirs = storage.area_dirs(PoolArea::PhotoPreview);
+    dirs.extend(storage.area_dirs(PoolArea::HeicHq));
     // The thumbnail worker writes beside the old thumbnail and renames over
     // it (PA-144); a restart between the two leaves the temp file.
-    dirs.extend(storage.derivative_dirs("thumbnails"));
-    dirs.push(fallback_photo_preview_base_dir());
-    dirs.push(fallback_photo_heic_high_quality_base_dir());
+    dirs.extend(storage.area_dirs(PoolArea::Thumbnail));
 
     let mut removed = 0usize;
     for dir in dirs {
@@ -896,22 +818,15 @@ pub(crate) fn derivative_cache_generation() -> u64 {
 
 pub(crate) async fn clear_photo_preview_cache(storage: &crate::storage::Storage) {
     DERIVATIVE_CACHE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    for pool in storage.get_pools() {
-        let _ =
-            tokio::fs::remove_dir_all(std::path::PathBuf::from(pool.path).join("photo-previews"))
-                .await;
+    for dir in storage.area_dirs(crate::storage::PoolArea::PhotoPreview) {
+        let _ = tokio::fs::remove_dir_all(dir).await;
     }
-    let _ = tokio::fs::remove_dir_all(fallback_photo_preview_base_dir()).await;
 }
 
 pub(crate) async fn clear_photo_heic_high_quality_cache(storage: &crate::storage::Storage) {
-    for pool in storage.get_pools() {
-        let _ = tokio::fs::remove_dir_all(
-            std::path::PathBuf::from(pool.path).join("photo-heic-high-quality"),
-        )
-        .await;
+    for dir in storage.area_dirs(crate::storage::PoolArea::HeicHq) {
+        let _ = tokio::fs::remove_dir_all(dir).await;
     }
-    let _ = tokio::fs::remove_dir_all(fallback_photo_heic_high_quality_base_dir()).await;
 }
 
 /// Drop the derivative cache *and* make the rest of the system agree with
@@ -1590,11 +1505,10 @@ mod video_preview_gpu_tests {
 #[cfg(test)]
 mod derivative_file_tests {
     use super::*;
-    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+    use std::os::unix::fs::{symlink, MetadataExt};
 
-    /// SC-21: a derivative is written anew without following a link, served
-    /// only as this process's own regular file, and kept in a fallback
-    /// directory only when that directory is this process's own.
+    /// SC-21: a derivative is written anew without following a link, and
+    /// served only as this process's own regular file.
     #[test]
     fn a_derivative_is_neither_written_nor_served_through_a_link() {
         let base = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-sc21").unwrap();
@@ -1614,29 +1528,5 @@ mod derivative_file_tests {
         symlink(&target, &served).unwrap();
         assert!(open_derivative(&served).is_err());
         assert!(open_derivative(&preview).is_ok());
-
-        // A fallback directory someone else made first is not used.
-        let theirs = base.path().join("theirs");
-        std::fs::create_dir(&theirs).unwrap();
-        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o777)).unwrap();
-        // SAFETY: plain chown of a directory this test made.
-        if unsafe { libc::geteuid() } == 0 {
-            std::os::unix::fs::chown(&theirs, Some(65534), Some(65534)).unwrap();
-            assert!(crate::common::scratch::prepare_private_dir(&theirs).is_err());
-        }
-        let own = base.path().join("own");
-        crate::common::scratch::prepare_private_dir(&own).unwrap();
-        assert_eq!(std::fs::metadata(&own).unwrap().mode() & 0o777, 0o700);
-    }
-
-    /// The fallback directories are below the data directory, not fixed
-    /// names in /tmp. (The variables are not set here: they are the whole
-    /// process's, and other tests write scratch files below the data
-    /// directory.)
-    #[test]
-    fn the_fallback_directories_are_below_the_data_directory() {
-        let data = std::path::PathBuf::from("/srv/rag-data");
-        assert_eq!(cache_root_in(Some(data)), std::path::PathBuf::from("/srv/rag-data/cache"));
-        assert!(!cache_root_in(None).starts_with("/tmp/rag_photo_previews"));
     }
 }

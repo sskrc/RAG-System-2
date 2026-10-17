@@ -1,30 +1,33 @@
+//! The native store's pools, as the rest of the server uses them
+//! (architecture-review-pools-2026-10-17.md, AR-18): where a blob goes and
+//! is read from, where what is made of a file goes ([`PoolArea`]), what the
+//! disks hold, and the benchmarks' numbers. Which pools there are and which
+//! are there right now is [`PoolSet`]'s; the numbers are [`Benchmarks`]'.
+
+pub mod area;
+pub mod benchmarks;
 pub mod drive;
 pub mod durable;
 pub mod file;
 pub mod local_dir;
 pub mod local_read;
 pub mod native;
+pub mod pools;
 pub mod sources;
 #[cfg(test)]
 pub(crate) mod test_drive;
 pub mod tree;
 
 use crate::common::config::StoragePool;
+pub use area::PoolArea;
+pub use benchmarks::{Benchmarks, PerformanceStats};
+pub use pools::PoolSet;
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use parking_lot::{Mutex, RwLock};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct PerformanceStats {
-    pub latency_us: u128,
-    pub seq_read_mbps: f64,
-    pub seq_write_mbps: f64,
-    pub rand_read_iops: f64,
-}
 
 #[derive(Debug, Clone)]
 struct CachedStats {
@@ -34,29 +37,16 @@ struct CachedStats {
     timestamp: Instant,
 }
 
-/// The file in each pool that says which pool it is (PA-98).
-const POOL_ID_FILE: &str = ".rag-pool-id";
 /// The directory in each pool of blobs whose copy there is newer than the
 /// other mirrors' (PA-31).
 const PENDING_DIR: &str = ".mirror-pending";
-/// Where the pool identities are kept in the backend's metadata DB.
-const POOL_IDS_PARAM: &str = "storage_pool_ids";
-/// How often the pools' identity files are looked at again.
-const POOL_HEALTH_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
 pub struct Storage {
-    pools: Arc<RwLock<Vec<StoragePool>>>,
+    pools: Arc<PoolSet>,
     stats_cache: Arc<Mutex<HashMap<String, CachedStats>>>,
-    perf_stats: Arc<Mutex<HashMap<String, PerformanceStats>>>,
-    fuse_perf: Arc<Mutex<Option<PerformanceStats>>>,
     ttl: Duration,
-    /// Pool path → the id its identity file must hold.
-    identities: Arc<RwLock<HashMap<String, String>>>,
-    /// Pools left out of every read, write and copy: not mounted, or a
-    /// different disk mounted in their place (PA-98).
-    offline: Arc<RwLock<std::collections::HashSet<String>>>,
-    health_checked: Arc<Mutex<Option<Instant>>>,
+    benchmarks: Arc<Benchmarks>,
 }
 
 impl Storage {
@@ -66,26 +56,24 @@ impl Storage {
 
     fn with_pools(pools: Vec<StoragePool>) -> Self {
         Self {
-            pools: Arc::new(RwLock::new(pools)),
+            pools: Arc::new(PoolSet::new(pools)),
             stats_cache: Arc::new(Mutex::new(HashMap::new())),
-            perf_stats: Arc::new(Mutex::new(HashMap::new())),
-            fuse_perf: Arc::new(Mutex::new(None)),
             ttl: Duration::from_secs(5),
-            identities: Arc::new(RwLock::new(HashMap::new())),
-            offline: Arc::new(RwLock::new(std::collections::HashSet::new())),
-            health_checked: Arc::new(Mutex::new(None)),
+            benchmarks: Arc::new(Benchmarks::default()),
         }
     }
 
     pub fn new_with_pools(pools: Vec<StoragePool>) -> Self {
-        // Ensure directories exist
-        for p in &pools {
-            if let Err(e) = std::fs::create_dir_all(&p.path) {
-                tracing::error!(path = p.path, error = %e, "failed to create storage dir");
+        for pool in &pools {
+            if let Err(e) = std::fs::create_dir_all(&pool.path) {
+                tracing::error!(path = pool.path, error = %e, "failed to create storage dir");
             }
         }
-
         Self::with_pools(pools)
+    }
+
+    pub fn pools(&self) -> &PoolSet {
+        &self.pools
     }
 
     /// Runs the pool benchmark in the background. Called once the pools'
@@ -95,32 +83,21 @@ impl Storage {
         // Not under `cargo test`: the benchmark writes a 512 MB file into every
         // pool, and a unit test's pool is a throwaway directory under /tmp. The
         // thread outlives the test, so the file was usually still there (and
-        // still growing) when the process exited — 200-odd leftover test
-        // directories had filled /tmp with 86 GB of them.
+        // still growing) when the process exited.
         #[cfg(not(test))]
         {
-            let storage_clone = self.clone();
-            std::thread::spawn(move || {
-                let mut s = storage_clone;
-                s.run_full_benchmarks();
-            });
+            let (benchmarks, pools) = (self.benchmarks.clone(), self.pools.clone());
+            std::thread::spawn(move || benchmarks.run_pools(&pools));
         }
     }
 
-    pub fn get_pools(&self) -> Vec<StoragePool> {
-        self.pools.read().clone()
+    /// Benchmarks the mount itself (FUSE).
+    pub fn benchmark_fuse_mount(&self, mount_point: &str) {
+        self.benchmarks.run_mount(mount_point);
     }
 
-    /// The pools in use: every pool but the offline ones (PA-98).
-    fn online_pools(&self) -> Vec<StoragePool> {
-        self.refresh_pool_health();
-        let offline = self.offline.read();
-        self.pools
-            .read()
-            .iter()
-            .filter(|pool| !offline.contains(&pool.path))
-            .cloned()
-            .collect()
+    pub fn get_pools(&self) -> Vec<StoragePool> {
+        self.pools.all().to_vec()
     }
 
     /// The roots of the pools in use, in read order. Everything this
@@ -129,105 +106,12 @@ impl Storage {
     /// that is not mounted is the empty mount point on the disk below, and a
     /// write there lands on the root filesystem (PA-98).
     pub fn online_pool_paths(&self) -> Vec<PathBuf> {
-        self.online_pools()
-            .into_iter()
-            .map(|pool| PathBuf::from(pool.path))
-            .collect()
+        self.pools.online_paths()
     }
 
-    /// Settles which pool is which, against the identities recorded in
-    /// `metadata` from earlier runs. A pool with the identity file it had
-    /// before is online. A known pool without it — its disk not mounted, so
-    /// the directory is the empty mount point on the disk below — or with
-    /// another pool's is offline: nothing is written, read or mirrored
-    /// there. The mirror sync used to fill such a directory with a copy of
-    /// every blob, on the root filesystem (PA-98). A pool not seen before
-    /// gets a new identity. Call before the pools are used.
+    /// [`PoolSet::adopt_identities`].
     pub fn adopt_pool_identities(&self, system: &crate::stores::system_store::SystemStore) {
-        let mut known: HashMap<String, String> = system
-            .get_system_param(POOL_IDS_PARAM)
-            .ok()
-            .flatten()
-            .and_then(|json| serde_json::from_str(&json).ok())
-            .unwrap_or_default();
-        let before = known.clone();
-        for pool in self.pools.read().iter() {
-            let found = read_pool_id(&pool.path);
-            match (found, known.get(&pool.path)) {
-                (Some(found), Some(expected)) if &found != expected => {
-                    tracing::error!(
-                        pool = pool.path,
-                        found,
-                        expected,
-                        "a different storage pool is mounted here; leaving it offline"
-                    );
-                }
-                (Some(found), _) => {
-                    known.insert(pool.path.clone(), found);
-                }
-                (None, Some(_)) => {
-                    tracing::error!(
-                        pool = pool.path,
-                        "storage pool has lost its identity file (not mounted?); leaving it offline"
-                    );
-                }
-                (None, None) => match write_pool_id(&pool.path) {
-                    Ok(id) => {
-                        known.insert(pool.path.clone(), id);
-                    }
-                    Err(error) => tracing::error!(
-                        pool = pool.path,
-                        %error,
-                        "could not give the storage pool an identity; leaving it offline"
-                    ),
-                },
-            }
-        }
-        if known != before {
-            if let Ok(json) = serde_json::to_string(&known) {
-                if let Err(error) = system.set_system_param(POOL_IDS_PARAM.to_string(), json) {
-                    tracing::warn!(%error, "could not record the storage pool identities");
-                }
-            }
-        }
-        *self.identities.write() = known;
-        *self.health_checked.lock() = None;
-        self.refresh_pool_health();
-    }
-
-    /// Looks at the identity files again (at most every
-    /// `POOL_HEALTH_INTERVAL`): a pool whose disk went away goes offline,
-    /// one whose disk came back returns. Before `adopt_pool_identities`
-    /// (tests, `Storage::empty`), every pool is online.
-    fn refresh_pool_health(&self) {
-        {
-            let mut checked = self.health_checked.lock();
-            if checked.is_some_and(|at| at.elapsed() < POOL_HEALTH_INTERVAL) {
-                return;
-            }
-            *checked = Some(Instant::now());
-        }
-        let identities = self.identities.read().clone();
-        if identities.is_empty() {
-            return;
-        }
-        let mut offline = std::collections::HashSet::new();
-        for pool in self.pools.read().iter() {
-            let present = identities
-                .get(&pool.path)
-                .is_some_and(|expected| read_pool_id(&pool.path).as_deref() == Some(expected.as_str()));
-            if !present {
-                offline.insert(pool.path.clone());
-            }
-        }
-        let mut current = self.offline.write();
-        for pool in offline.difference(&current) {
-            tracing::error!(pool, "storage pool is offline (identity file missing or different)");
-        }
-        for pool in current.difference(&offline) {
-            tracing::info!(pool, "storage pool is back online");
-        }
-        *current = offline;
+        self.pools.adopt_identities(system);
     }
 
     /// Records that the copy of a blob at `blob_path` has content the other
@@ -256,7 +140,7 @@ impl Storage {
     /// The copy of `uuid` recorded as newer than its mirrors, if any (the
     /// most recently recorded one if several pools have one).
     pub fn pending_path(&self, uuid: &str) -> Option<PathBuf> {
-        self.online_pools()
+        self.pools.online()
             .iter()
             .filter_map(|pool| {
                 let marker = Path::new(&pool.path).join(PENDING_DIR).join(uuid);
@@ -272,7 +156,7 @@ impl Storage {
     /// mirrors now all have that content. A record made later (a handle
     /// that went on writing) stays.
     pub fn clear_pending(&self, uuid: &str, upto: Option<std::time::SystemTime>) {
-        for pool in self.pools.read().iter() {
+        for pool in self.pools.all() {
             let marker = Path::new(&pool.path).join(PENDING_DIR).join(uuid);
             let Ok(recorded) = std::fs::metadata(&marker).and_then(|meta| meta.modified()) else {
                 continue;
@@ -290,16 +174,9 @@ impl Storage {
     }
 
     /// Whether the pool holding `blob_path` has its disk there right now
-    /// (its identity file). Every pool is present before the identities are
-    /// adopted (tests, `Storage::empty`).
+    /// (its identity file).
     pub fn is_pool_present(&self, blob_path: &Path) -> bool {
-        let Some(pool) = blob_path.parent().and_then(Path::to_str) else {
-            return false;
-        };
-        match self.identities.read().get(pool) {
-            Some(expected) => read_pool_id(pool).as_deref() == Some(expected.as_str()),
-            None => self.identities.read().is_empty(),
-        }
+        blob_path.parent().and_then(Path::to_str).is_some_and(|pool| self.pools.is_present(pool))
     }
 
     /// Where a write to `uuid`'s blob goes: the copy already ahead of its
@@ -327,7 +204,7 @@ impl Storage {
     /// Allocates paths for a new UUID based on load balancing strategy.
     /// Returns all paths in the selected group (Mirroring).
     pub fn allocate_write_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.online_pools();
+        let pools = self.pools.online();
         let groups = self.get_groups(&pools);
 
         // Calculate capacity for each group
@@ -372,7 +249,7 @@ impl Storage {
         if let Some(pending) = self.pending_path(uuid) {
             return Some(pending);
         }
-        let pools = self.online_pools();
+        let pools = self.pools.online();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
             if path.exists() {
@@ -385,7 +262,7 @@ impl Storage {
     /// Returns ALL existing paths for a UUID (across all pools).
     /// Used for updates (write to all mirrors) and deletions.
     pub fn get_existing_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.online_pools();
+        let pools = self.pools.online();
         let mut paths = Vec::new();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
@@ -396,134 +273,72 @@ impl Storage {
         paths
     }
 
-    /// Returns ALL healthy pool paths that contain the given UUID.
-    fn get_pools_with_uuid(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.online_pools();
-        pools
-            .iter()
-            .filter(|p| Self::path_in_pool(&p.path, uuid).exists())
-            .map(|p| PathBuf::from(&p.path))
-            .collect()
-    }
-
-    /// Returns possible thumbnail locations (mirrored across all pools containing the file).
-    pub fn get_thumbnail_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        self.get_pools_with_uuid(uuid)
-            .into_iter()
-            .map(|pool| pool.join("thumbnails").join(format!("{}.webp", uuid)))
-            .collect()
-    }
-
-    /// Returns possible photo preview locations (mirrored across all pools containing the file).
-    pub fn get_photo_preview_paths(&self, uuid: &str, extension: &str) -> Vec<PathBuf> {
-        let extension = extension.trim_start_matches('.');
-        self.get_pools_with_uuid(uuid)
-            .into_iter()
-            .map(|pool| {
-                pool.join("photo-previews")
-                    .join(format!("{}.{}", uuid, extension))
-            })
-            .collect()
-    }
-
-    /// Returns possible full-resolution HEIC PNG derivative locations.
-    pub fn get_photo_heic_high_quality_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        self.get_pools_with_uuid(uuid)
-            .into_iter()
-            .map(|pool| {
-                pool.join("photo-heic-high-quality")
-                    .join(format!("{}.png", uuid))
-            })
-            .collect()
-    }
-
-    /// Returns all possible HEIC PNG derivative locations for cleanup.
-    pub fn get_all_photo_heic_high_quality_paths(&self, uuid: &str) -> Vec<PathBuf> {
+    /// The pools that hold `uuid`'s blob.
+    fn pools_with_blob(&self, uuid: &str) -> Vec<PathBuf> {
         self.pools
-            .read()
+            .online()
             .iter()
-            .map(|pool| {
-                PathBuf::from(&pool.path)
-                    .join("photo-heic-high-quality")
-                    .join(format!("{}.png", uuid))
-            })
+            .filter(|pool| Self::path_in_pool(&pool.path, uuid).exists())
+            .map(|pool| PathBuf::from(&pool.path))
             .collect()
     }
 
-    /// Returns possible photo preview locations across all pools.
-    /// Useful for cleanup after the original mirror has already been removed.
-    pub fn get_all_photo_preview_paths(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.pools.read();
-        let mut paths = Vec::new();
-        for p in pools.iter() {
-            let pool = PathBuf::from(&p.path);
-            for extension in ["webp", "webm", "mp4"] {
-                paths.push(
-                    pool.join("photo-previews")
-                        .join(format!("{}.{}", uuid, extension)),
-                );
-            }
+    /// The pools what is made of `uuid` goes in: the ones holding its blob,
+    /// or, for a file whose content is not in the pools (a file of a host
+    /// folder's or a Drive's mount), the first pool in use. Such a file had
+    /// no place for its thumbnails at all, and its previews went to a
+    /// directory beside the pools.
+    fn derivative_pools(&self, uuid: &str) -> Vec<PathBuf> {
+        let with_blob = self.pools_with_blob(uuid);
+        if !with_blob.is_empty() {
+            return with_blob;
         }
-        paths
+        self.pools.online_paths().into_iter().take(1).collect()
     }
 
-    /// Where an AI chat attachment's bytes live, in every pool.
-    ///
-    /// The metadata database holds only the row: this database is the whole
-    /// VFS's metadata, and a 12 MB image per chat message would be paid for
-    /// by every reader of it (ai-chat-session-storage-2026-09-23.md). The
-    /// name carries no extension — the row's `mime` is what the download
-    /// endpoint serves it as.
-    pub fn ai_chat_attachment_paths(&self, session_id: &str, attachment_id: &str) -> Vec<PathBuf> {
-        self.online_pool_paths()
-            .into_iter()
-            .map(|pool| {
-                pool.join("ai-chat-attachments")
-                    .join(session_id)
-                    .join(attachment_id)
-            })
-            .collect()
+    /// Where `uuid`'s things of `area` go: one name of the area in each of
+    /// its derivative pools.
+    fn derivative_paths(&self, area: PoolArea, uuid: &str, name: &str) -> Vec<PathBuf> {
+        self.derivative_pools(uuid).into_iter().map(|pool| pool.join(area.dir()).join(name)).collect()
     }
 
-    /// Every online pool's directory for one session's attachments, for
-    /// cleanup.
-    pub fn ai_chat_attachment_dirs(&self, session_id: &str) -> Vec<PathBuf> {
-        self.online_pool_paths()
-            .into_iter()
-            .map(|pool| pool.join("ai-chat-attachments").join(session_id))
-            .collect()
+    /// The file grid's thumbnail of `uuid`, in each place it may be.
+    pub fn get_thumbnail_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        self.derivative_paths(PoolArea::Thumbnail, uuid, &format!("{uuid}.webp"))
     }
 
-    /// Every online pool's directory for one derivative kind
-    /// (`photo-previews`, `ai-chat-uploads`, ...), in read order.
-    pub fn derivative_dirs(&self, kind: &str) -> Vec<PathBuf> {
-        self.online_pool_paths()
-            .into_iter()
-            .map(|pool| pool.join(kind))
-            .collect()
+    /// The photo viewer's preview of `uuid` in `extension`.
+    pub fn get_photo_preview_paths(&self, uuid: &str, extension: &str) -> Vec<PathBuf> {
+        self.derivative_paths(PoolArea::PhotoPreview, uuid, &format!("{uuid}.{}", extension.trim_start_matches('.')))
     }
 
-    /// Returns possible face thumbnail locations for a photo asset.
+    /// The full-resolution PNG of the HEIC photo `uuid`.
+    pub fn get_photo_heic_high_quality_paths(&self, uuid: &str) -> Vec<PathBuf> {
+        self.derivative_paths(PoolArea::HeicHq, uuid, &format!("{uuid}.png"))
+    }
+
+    /// The crop of face `face_id` of the photo `uuid`.
     pub fn get_photo_face_thumbnail_paths(&self, uuid: &str, face_id: i64) -> Vec<PathBuf> {
-        self.get_pools_with_uuid(uuid)
-            .into_iter()
-            .map(|pool| {
-                pool.join("photo-face-thumbnails")
-                    .join(uuid)
-                    .join(format!("{}.webp", face_id))
-            })
-            .collect()
+        self.derivative_paths(PoolArea::FaceCrops, uuid, &format!("{uuid}/{face_id}.webp"))
     }
 
-    /// The directory of `uuid`'s face crops in every pool, whether or not the
-    /// file itself is still there: a deleted photo's crops are looked for
-    /// after its blob is gone (PA-121).
+    /// Every pool in use's directory of `area`, in read order.
+    pub fn area_dirs(&self, area: PoolArea) -> Vec<PathBuf> {
+        self.pools.online_paths().into_iter().map(|pool| pool.join(area.dir())).collect()
+    }
+
+    /// Everything of the file `uuid` the area holds, in every pool in use,
+    /// whether the blob is still there or not (to remove it).
+    pub fn paths_everywhere(&self, area: PoolArea, uuid: &str) -> Vec<PathBuf> {
+        let names = area.names_of(uuid);
+        self.pools.online_paths().into_iter().flat_map(|pool| names.iter().map(move |name| pool.join(name))).collect()
+    }
+
+    /// The directory of `uuid`'s face crops in every pool in use, whether or
+    /// not the file itself is still there: a deleted photo's crops are looked
+    /// for after its blob is gone (PA-121).
     pub fn photo_face_thumbnail_dirs(&self, uuid: &str) -> Vec<PathBuf> {
-        self.pools
-            .read()
-            .iter()
-            .map(|pool| PathBuf::from(&pool.path).join("photo-face-thumbnails").join(uuid))
-            .collect()
+        self.paths_everywhere(PoolArea::FaceCrops, uuid)
     }
 
     /// Remove `uuid`'s face crops from every pool.
@@ -537,15 +352,30 @@ impl Storage {
         }
     }
 
-    /// Returns all paths that SHOULD have the file based on where it currently exists.
-    /// This keeps rebuilds within groups that already contain the file.
+    /// Where an AI chat attachment's bytes live, in every pool in use.
+    ///
+    /// The metadata database holds only the row: this database is the whole
+    /// VFS's metadata, and a 12 MB image per chat message would be paid for
+    /// by every reader of it (ai-chat-session-storage-2026-09-23.md). The
+    /// name carries no extension: the row's `mime` is what the download
+    /// endpoint serves it as.
+    pub fn ai_chat_attachment_paths(&self, session_id: &str, attachment_id: &str) -> Vec<PathBuf> {
+        self.area_dirs(PoolArea::ChatAttachments).into_iter().map(|dir| dir.join(session_id).join(attachment_id)).collect()
+    }
+
+    /// Every pool in use's directory for one session's attachments, for
+    /// cleanup.
+    pub fn ai_chat_attachment_dirs(&self, session_id: &str) -> Vec<PathBuf> {
+        self.area_dirs(PoolArea::ChatAttachments).into_iter().map(|dir| dir.join(session_id)).collect()
+    }
+
     /// Whether any pool group has two or more pools, i.e. whether there is
     /// anything for the mirror sync / sweep to do. With a single pool the
     /// sweep used to walk every blob (a stat per pool per blob, a writer
     /// transaction per page) and find nothing to copy, forever
     /// (efficiency-fixes-2026-09-19.md 段 4).
     pub fn has_mirror_groups(&self) -> bool {
-        let pools = self.online_pools();
+        let pools = self.pools.online();
         let mut per_group = std::collections::HashMap::<&str, usize>::new();
         for pool in pools.iter() {
             *per_group.entry(pool.group.as_str()).or_insert(0) += 1;
@@ -553,8 +383,10 @@ impl Storage {
         per_group.values().any(|count| *count >= 2)
     }
 
+    /// Where `uuid`'s blob should be: every pool of each group that holds it
+    /// (a rebuild stays within those groups).
     pub fn get_mirrors_for_uuid(&self, uuid: &str) -> Vec<PathBuf> {
-        let pools = self.online_pools();
+        let pools = self.pools.online();
         let mut groups_to_rebuild = std::collections::HashSet::new();
         for p in pools.iter() {
             let path = Self::path_in_pool(&p.path, uuid);
@@ -572,64 +404,56 @@ impl Storage {
         targets
     }
 
-    /// Delete the blob `uuid` from every pool, and what was made of it there:
-    /// thumbnails, photo previews, HEIC copies, face crops.
+    /// Delete the blob `uuid` from every pool, and everything made of it
+    /// there ([`PoolArea::OF_A_FILE`]): thumbnails with their markers,
+    /// previews, HEIC copies, face crops.
     pub fn delete_physical_file(&self, uuid: &str) {
-        let thumb_paths = self.get_thumbnail_paths(uuid);
-        let preview_paths = self.get_all_photo_preview_paths(uuid);
-        let heic_high_quality_paths = self.get_all_photo_heic_high_quality_paths(uuid);
-        let paths = self.get_existing_paths(uuid);
-        for p in paths {
-            let _ = std::fs::remove_file(p);
-        }
-        // Also delete thumbnails
-        for tp in thumb_paths {
-            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&tp);
-            let negative = crate::common::thumbnail::thumbnail_negative_marker_path(&tp);
-            let _ = std::fs::remove_file(tp);
-            let _ = std::fs::remove_file(marker);
-            let _ = std::fs::remove_file(negative);
-        }
-        for pp in preview_paths {
-            let marker = crate::common::thumbnail::heic_primary_cache_marker_path(&pp);
-            let _ = std::fs::remove_file(pp);
-            let _ = std::fs::remove_file(marker);
-        }
-        for path in heic_high_quality_paths {
+        for path in self.get_existing_paths(uuid) {
             let _ = std::fs::remove_file(path);
         }
-        // And the face crops: the photo's rows went with its inode, so
-        // nothing else would find them.
-        for dir in self.photo_face_thumbnail_dirs(uuid) {
-            let _ = std::fs::remove_dir_all(dir);
+        self.remove_derivatives(uuid);
+    }
+
+    /// Everything made of `uuid` in the pools in use, the blob left alone.
+    pub fn remove_derivatives(&self, uuid: &str) {
+        for area in PoolArea::OF_A_FILE.into_iter().filter(|area| *area != PoolArea::Blob) {
+            for path in self.paths_everywhere(area, uuid) {
+                match area {
+                    PoolArea::FaceCrops => {
+                        let _ = std::fs::remove_dir_all(&path);
+                    }
+                    _ => {
+                        let _ = std::fs::remove_file(crate::common::thumbnail::heic_primary_cache_marker_path(&path));
+                        let _ = std::fs::remove_file(crate::common::thumbnail::thumbnail_negative_marker_path(&path));
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
         }
     }
 
     /// Returns detailed stats for each pool (path, group, total, available, latency).
     pub fn get_pool_stats(&self) -> Vec<serde_json::Value> {
-        let pools = self.pools.read();
-        let perf_stats = self.perf_stats.lock();
-
-        pools
+        self.pools
+            .all()
             .iter()
             .map(|p| {
                 let stats = self.get_cached_stats(&p.path);
-                let perf = perf_stats.get(&p.path).cloned();
                 serde_json::json!({
                     "path": p.path,
                     "group": p.group,
                     "total_bytes": stats.total,
                     "available_bytes": stats.avail,
                     "used_bytes": stats.total.saturating_sub(stats.avail),
-                    "performance": perf,
+                    "performance": self.benchmarks.pool(&p.path),
                 })
             })
             .collect()
     }
 
-    /// Returns the FUSE system performance stats.
+    /// The mount's (FUSE) benchmark numbers.
     pub fn get_fuse_performance(&self) -> Option<PerformanceStats> {
-        self.fuse_perf.lock().clone()
+        self.benchmarks.mount()
     }
 
     fn get_cached_stats(&self, path: &str) -> CachedStats {
@@ -687,8 +511,7 @@ impl Storage {
         let mut total_avail = 0;
         let mut block_size = 4096; // Default
 
-        let pools = self.pools.read();
-        for p in pools.iter() {
+        for p in self.pools.all() {
             let stats = self.get_cached_stats(&p.path);
 
             // Re-calculate blocks roughly based on 4KB fragments
@@ -699,258 +522,6 @@ impl Storage {
             block_size = 4096;
         }
         (total_blocks, total_free, total_avail, block_size)
-    }
-
-    /// Benchmark storage pools and sort them by read latency (fastest first).
-    /// This optimization ensures that subsequent reads hit the fastest drive.
-    // Its only caller is gated out under `cargo test` (see `new_with_pools`),
-    // which would otherwise make this read as dead code there.
-    #[cfg_attr(test, allow(dead_code))]
-    fn run_full_benchmarks(&mut self) {
-        tracing::info!("running full storage benchmarks for performance analysis");
-        use rand::RngCore;
-
-        let pools_snapshot = self.online_pools();
-        let mut temporary_stats: HashMap<String, PerformanceStats> = HashMap::new();
-
-        for pool in pools_snapshot.iter() {
-            let test_file = PathBuf::from(&pool.path).join(".benchmark_full");
-            let chunk_size = 1024 * 1024; // 1MB
-            let num_chunks = 512; // 512MB total
-            let mut data = vec![0u8; chunk_size];
-            // Use random data to bypass deduplication
-            rand::thread_rng().fill_bytes(&mut data);
-
-            // 1. Sequential Write
-            let start_write = Instant::now();
-            let mut file = match std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&test_file)
-            {
-                Ok(f) => f,
-                Err(e) => {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark write open failed");
-                    continue;
-                }
-            };
-
-            for _ in 0..num_chunks {
-                if let Err(e) = file.write_all(&data) {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark write failed");
-                    break;
-                }
-            }
-            let _ = file.sync_all();
-            let write_duration = start_write.elapsed();
-            let seq_write_mbps = (num_chunks as f64) / write_duration.as_secs_f64();
-
-            // Flush page cache so the read benchmark hits actual disk
-            // Without this, Linux serves reads from RAM (inflated ~10x)
-            {
-                use std::os::unix::io::AsRawFd;
-                let fd = file.as_raw_fd();
-                let file_len = (num_chunks as i64) * (chunk_size as i64);
-                unsafe {
-                    libc::posix_fadvise(fd, 0, file_len, libc::POSIX_FADV_DONTNEED);
-                }
-            }
-            drop(file); // Close write handle
-
-            // 2. Sequential Read
-            let start_read = Instant::now();
-            let mut file = match std::fs::File::open(&test_file) {
-                Ok(f) => f,
-                Err(e) => {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark read open failed");
-                    continue;
-                }
-            };
-            let mut buffer = vec![0u8; chunk_size];
-            for _ in 0..num_chunks {
-                if let Err(e) = file.read_exact(&mut buffer) {
-                    tracing::warn!(pool = pool.path, error = %e, "benchmark read failed");
-                    break;
-                }
-            }
-            let read_duration = start_read.elapsed();
-            let seq_read_mbps = (num_chunks as f64) / read_duration.as_secs_f64();
-
-            // 3. Random Read (IOPS)
-            // Perform 1000 random 4KB reads
-            let num_rand_reads = 1000;
-            let rand_buffer_size = 4096;
-            let mut rand_buffer = vec![0u8; rand_buffer_size];
-            let file_size = num_chunks as u64 * chunk_size as u64;
-            let start_rand = Instant::now();
-            for _ in 0..num_rand_reads {
-                let offset = rand::random::<u64>() % (file_size - rand_buffer_size as u64);
-                let _ = file.seek(SeekFrom::Start(offset));
-                let _ = file.read_exact(&mut rand_buffer);
-            }
-            let rand_duration = start_rand.elapsed();
-            let rand_read_iops = (num_rand_reads as f64) / rand_duration.as_secs_f64();
-
-            // 4. Latency (already measured roughly, but let's do a dedicated small read)
-            let start_lat = Instant::now();
-            let _ = file.seek(SeekFrom::Start(0));
-            let _ = file.read_exact(&mut rand_buffer);
-            let latency_us = start_lat.elapsed().as_micros();
-
-            let stats = PerformanceStats {
-                latency_us,
-                seq_read_mbps,
-                seq_write_mbps,
-                rand_read_iops,
-            };
-
-            tracing::info!(
-                pool = pool.path,
-                latency_us,
-                seq_read_mibps = seq_read_mbps,
-                seq_write_mibps = seq_write_mbps,
-                rand_read_iops,
-                "storage pool benchmark"
-            );
-
-            temporary_stats.insert(pool.path.clone(), stats);
-
-            // Cleanup
-            drop(file);
-            let _ = std::fs::remove_file(&test_file);
-        }
-
-        // Store performance stats
-        {
-            let mut perf_lock = self.perf_stats.lock();
-            *perf_lock = temporary_stats.clone();
-        }
-
-        // Reorder, never shrink: the measured pools are only the online ones,
-        // and a pool offline right now has to stay in the list to come back
-        // when its disk does (refresh_pool_health looks only at the list).
-        {
-            let mut pools_lock = self.pools.write();
-            let ranked = rank_pools(&pools_lock, &temporary_stats);
-            *pools_lock = ranked;
-        }
-        tracing::info!("storage pools sorted by performance profile");
-    }
-
-    /// Benchmarks the FUSE system by performing I/O on the mount point.
-    /// This measures the overhead of the FUSE layer itself.
-    pub fn benchmark_fuse_mount(&self, mount_point: &str) {
-        use rand::RngCore;
-        let random_id = uuid::Uuid::new_v4().to_string();
-        let filename = format!(".noscan_benchmark_{}", random_id);
-        let test_file = PathBuf::from(mount_point).join(&filename);
-
-        tracing::info!(mount_point, "running FUSE system benchmark");
-
-        let chunk_size = 1024 * 1024; // 1MB
-        let num_chunks = 128; // 128MB total (fast enough for startup)
-        let mut data = vec![0u8; chunk_size];
-        rand::thread_rng().fill_bytes(&mut data);
-
-        // 1. Sequential Write
-        let start_write = Instant::now();
-        let mut file = match std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&test_file)
-        {
-            Ok(f) => f,
-            Err(e) => {
-                tracing::warn!(error = %e, "FUSE benchmark write open failed");
-                return;
-            }
-        };
-
-        for _ in 0..num_chunks {
-            if let Err(e) = file.write_all(&data) {
-                tracing::warn!(error = %e, "FUSE benchmark write failed");
-                break;
-            }
-        }
-        let _ = file.sync_all();
-        let write_duration = start_write.elapsed();
-        let seq_write_mbps = (num_chunks as f64) / write_duration.as_secs_f64();
-
-        // Flush page cache so read benchmark measures FUSE overhead, not RAM speed
-        {
-            use std::os::unix::io::AsRawFd;
-            let fd = file.as_raw_fd();
-            let file_len = (num_chunks as i64) * (chunk_size as i64);
-            unsafe {
-                libc::posix_fadvise(fd, 0, file_len, libc::POSIX_FADV_DONTNEED);
-            }
-        }
-        drop(file); // Close write handle
-
-        // 2. Sequential Read
-        let start_read = Instant::now();
-        let mut file = match std::fs::File::open(&test_file) {
-            Ok(f) => f,
-            Err(e) => {
-                tracing::warn!(error = %e, "FUSE benchmark read open failed");
-                return;
-            }
-        };
-        let mut buffer = vec![0u8; chunk_size];
-        for _ in 0..num_chunks {
-            if let Err(e) = file.read_exact(&mut buffer) {
-                tracing::warn!(error = %e, "FUSE benchmark read failed");
-                break;
-            }
-        }
-        let read_duration = start_read.elapsed();
-        let seq_read_mbps = (num_chunks as f64) / read_duration.as_secs_f64();
-
-        // 3. Random Read (IOPS)
-        let num_rand_reads = 500; // Fewer for FUSE
-        let rand_buffer_size = 4096;
-        let mut rand_buffer = vec![0u8; rand_buffer_size];
-        let file_size = num_chunks as u64 * chunk_size as u64;
-        let start_rand = Instant::now();
-        for _ in 0..num_rand_reads {
-            let offset = rand::random::<u64>() % (file_size - rand_buffer_size as u64);
-            let _ = file.seek(SeekFrom::Start(offset));
-            let _ = file.read_exact(&mut rand_buffer);
-        }
-        let rand_duration = start_rand.elapsed();
-        let rand_read_iops = (num_rand_reads as f64) / rand_duration.as_secs_f64();
-
-        // 4. Latency
-        let start_lat = Instant::now();
-        let _ = file.seek(SeekFrom::Start(0));
-        let _ = file.read_exact(&mut rand_buffer);
-        let latency_us = start_lat.elapsed().as_micros();
-
-        let stats = PerformanceStats {
-            latency_us,
-            seq_read_mbps,
-            seq_write_mbps,
-            rand_read_iops,
-        };
-
-        tracing::info!(
-            latency_us,
-            seq_read_mibps = seq_read_mbps,
-            seq_write_mibps = seq_write_mbps,
-            rand_read_iops,
-            "FUSE performance"
-        );
-
-        {
-            let mut fuse_lock = self.fuse_perf.lock();
-            *fuse_lock = Some(stats);
-        }
-
-        // Cleanup
-        drop(file);
-        let _ = std::fs::remove_file(&test_file);
     }
 }
 
@@ -998,45 +569,6 @@ pub fn create_mount_point(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The id in `pool`'s identity file, if it has one.
-/// `pools` in read order: the measured ones by sequential read speed
-/// (fastest first) and then latency, the rest (offline, or a benchmark that
-/// failed) after them in the order they had. Every pool is kept.
-fn rank_pools(
-    pools: &[StoragePool],
-    stats: &HashMap<String, PerformanceStats>,
-) -> Vec<StoragePool> {
-    let mut measured: Vec<(&StoragePool, &PerformanceStats)> = pools
-        .iter()
-        .filter_map(|pool| stats.get(&pool.path).map(|stats| (pool, stats)))
-        .collect();
-    measured.sort_by(|(_, a), (_, b)| {
-        b.seq_read_mbps
-            .partial_cmp(&a.seq_read_mbps)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.latency_us.cmp(&b.latency_us))
-    });
-    measured
-        .into_iter()
-        .map(|(pool, _)| pool.clone())
-        .chain(pools.iter().filter(|pool| !stats.contains_key(&pool.path)).cloned())
-        .collect()
-}
-
-fn read_pool_id(pool: &str) -> Option<String> {
-    let id = std::fs::read_to_string(Path::new(pool).join(POOL_ID_FILE)).ok()?;
-    let id = id.trim();
-    (!id.is_empty()).then(|| id.to_string())
-}
-
-/// Gives `pool` a new identity file and returns its id.
-fn write_pool_id(pool: &str) -> std::io::Result<String> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let path = Path::new(pool).join(POOL_ID_FILE);
-    crate::storage::durable::replace_all(&[path], id.as_bytes())?;
-    Ok(id)
-}
-
 #[cfg(test)]
 mod face_crop_tests {
     use super::*;
@@ -1073,37 +605,8 @@ mod pool_tests {
     fn pools(root: &Path, names: &[&str]) -> Vec<StoragePool> {
         names
             .iter()
-            .map(|name| StoragePool {
-                path: root.join(name).to_string_lossy().into_owned(),
-                group: (*name).to_string(),
-            })
+            .map(|name| StoragePool { path: root.join(name).to_string_lossy().into_owned(), group: (*name).to_string() })
             .collect()
-    }
-
-    fn stats(read: f64, latency: u128) -> PerformanceStats {
-        PerformanceStats {
-            latency_us: latency,
-            seq_read_mbps: read,
-            seq_write_mbps: 0.0,
-            rand_read_iops: 0.0,
-        }
-    }
-
-    /// AR-18: the benchmark measures the online pools only. A pool that was
-    /// offline then stays in the list, after the measured ones, so it is
-    /// used again once its disk is back.
-    #[test]
-    fn the_ranking_keeps_pools_it_did_not_measure() {
-        let all = pools(Path::new("/p"), &["slow", "offline", "fast"]);
-        let measured = HashMap::from([
-            ("/p/slow".to_string(), stats(100.0, 900)),
-            ("/p/fast".to_string(), stats(900.0, 100)),
-        ]);
-        let order: Vec<String> = rank_pools(&all, &measured)
-            .into_iter()
-            .map(|pool| pool.path)
-            .collect();
-        assert_eq!(order, ["/p/fast", "/p/slow", "/p/offline"]);
     }
 
     /// A pool whose disk is not mounted gets none of the files this process
@@ -1112,25 +615,49 @@ mod pool_tests {
     fn nothing_is_written_to_an_offline_pool_and_it_returns_with_its_disk() {
         let root = std::env::temp_dir().join(format!("rag-pools-{}", uuid::Uuid::new_v4()));
         let storage = Storage::new_with_pools(pools(&root, &["a", "b"]));
-        let id_a = write_pool_id(&root.join("a").to_string_lossy()).unwrap();
-        let id_b = write_pool_id(&root.join("b").to_string_lossy()).unwrap();
-        *storage.identities.write() = HashMap::from([
-            (root.join("a").to_string_lossy().into_owned(), id_a),
-            (root.join("b").to_string_lossy().into_owned(), id_b.clone()),
-        ]);
+        let system = crate::stores::system_store::SystemStore::new(Arc::new(crate::stores::db::Database::open_temp().unwrap())).unwrap();
+        storage.adopt_pool_identities(&system);
         // b's disk goes away: its directory loses the identity file.
-        std::fs::remove_file(root.join("b").join(POOL_ID_FILE)).unwrap();
-        *storage.health_checked.lock() = None;
+        let id_b = std::fs::read(root.join("b").join(pools::POOL_ID_FILE)).unwrap();
+        std::fs::remove_file(root.join("b").join(pools::POOL_ID_FILE)).unwrap();
+        storage.pools().recheck();
 
         let only_a = |paths: Vec<PathBuf>| paths.iter().all(|path| path.starts_with(root.join("a")));
         assert!(only_a(storage.ai_chat_attachment_paths("s", "att")));
         assert!(only_a(storage.ai_chat_attachment_dirs("s")));
-        assert!(only_a(storage.derivative_dirs("ai-chat-uploads")));
+        assert!(only_a(storage.area_dirs(PoolArea::ChatUploads)));
         assert_eq!(storage.online_pool_paths(), vec![root.join("a")]);
 
-        std::fs::write(root.join("b").join(POOL_ID_FILE), &id_b).unwrap();
-        *storage.health_checked.lock() = None;
+        std::fs::write(root.join("b").join(pools::POOL_ID_FILE), id_b).unwrap();
+        storage.pools().recheck();
         assert_eq!(storage.online_pool_paths(), vec![root.join("a"), root.join("b")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What is made of a file whose content is not in the pools (a host
+    /// folder's, a Drive's) goes to the first pool in use; what is made of a
+    /// blob goes beside it. Removing the file removes every kind of it.
+    #[test]
+    fn derivatives_have_a_place_and_go_with_their_file() {
+        let root = std::env::temp_dir().join(format!("rag-areas-{}", uuid::Uuid::new_v4()));
+        let storage = Storage::new_with_pools(pools(&root, &["a", "b"]));
+        assert_eq!(storage.get_thumbnail_paths("outside"), vec![root.join("a/thumbnails/outside.webp")]);
+        std::fs::write(root.join("b").join("inside"), b"blob").unwrap();
+        assert_eq!(storage.get_photo_preview_paths("inside", "webp"), vec![root.join("b/photo-previews/inside.webp")]);
+
+        for path in [
+            storage.get_thumbnail_paths("inside").remove(0),
+            storage.get_photo_preview_paths("inside", "webm").remove(0),
+            storage.get_photo_heic_high_quality_paths("inside").remove(0),
+            storage.get_photo_face_thumbnail_paths("inside", 3).remove(0),
+        ] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"x").unwrap();
+        }
+        storage.delete_physical_file("inside");
+        for area in PoolArea::OF_A_FILE {
+            assert!(storage.paths_everywhere(area, "inside").iter().all(|path| !path.exists()), "{area:?}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

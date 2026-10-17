@@ -315,12 +315,6 @@
 ## プレビュー生成ワーカーの並列数 (空=CPU数から自動、上限4)
 #PHOTO_PREVIEW_WORKERS = ""
 
-## プール外のファイル (fs・Google Drive のバックエンド) のプレビューの置き場 (空=コンテナのデータディレクトリの cache/photo-previews)。バックエンドだけの 0700 のディレクトリでなければ使わない。/tmp の決まった名前は、ローカルの利用者が先に作れた
-#PHOTO_PREVIEW_CACHE_DIR = ""
-
-## プール外のファイルの HEIC 高品質変換の置き場 (空=コンテナのデータディレクトリの cache/photo-heic-high-quality)。PHOTO_PREVIEW_CACHE_DIR と同じく、バックエンドだけのディレクトリでなければ使わない
-#PHOTO_HEIC_HIGH_QUALITY_CACHE_DIR = ""
-
 ## ユーザー間共有を許可するか
 #FS_ALLOW_SHARING = "true"
 
