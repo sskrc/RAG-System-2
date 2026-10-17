@@ -824,7 +824,7 @@ pub struct RemovedPhoto {
     pub face_count: i64,
 }
 
-/// The SQL form of `api::util::check_visible` for one user, so catalog-wide
+/// The SQL form of `services::access::check_visible` for one user, so catalog-wide
 /// aggregates can filter in the database instead of calling `get_inode()`
 /// (3 queries) per row. The API layer builds it, because it owns admin
 /// resolution.

@@ -208,6 +208,19 @@ impl From<crate::common::fs_error::FsError> for AppError {
     }
 }
 
+/// A search that gave no page: a query not to search 400, an index that
+/// could not be read 503.
+impl From<crate::search::photos::SearchError> for AppError {
+    fn from(error: crate::search::photos::SearchError) -> Self {
+        use crate::search::photos::SearchError;
+        match error {
+            SearchError::BadQuery(why) => Self::bad_request(why),
+            SearchError::Unavailable(why) => Self::new(StatusCode::SERVICE_UNAVAILABLE, why),
+            SearchError::Internal(why) => Self::internal(why),
+        }
+    }
+}
+
 /// A body not taken: too long 413, the disk's floor or a share's allowance
 /// 507, a sender that stopped half way 400.
 impl From<crate::fsops::staging::ReceiveError> for AppError {

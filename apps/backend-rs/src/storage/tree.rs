@@ -1968,7 +1968,7 @@ impl TreeStore {
     }
 
     /// [`Self::get_recursive_sizes`] over the files `uid` can see: the
-    /// condition `api::util::check_visible` gives a file (its owner, an ACL
+    /// condition `services::access::check_visible` gives a file (its owner, an ACL
     /// Read for the uid or `*`), so a folder's
     /// size does not carry the total of what the caller cannot read
     /// (security-review-2026-10-12.md SE-4). The caller answers for an admin

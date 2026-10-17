@@ -9,6 +9,8 @@ use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use std::sync::Arc;
 
+/// Cloned where work moves to a blocking thread: every field is a handle.
+#[derive(Clone)]
 pub struct AppContext {
     pub metadata: Arc<TreeStore>,
     /// What the server keeps beside the tree: the audit log, `system_kv`,

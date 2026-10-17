@@ -2687,7 +2687,7 @@ mod tests {
 
     /// `count_assets_for_index_catalog` replaced a Rust-side
     /// `.filter(check_visible)`, so its SQL predicate has to agree with the
-    /// ACL rules `api::util::check_visible` applies.
+    /// ACL rules `services::access::check_visible` applies.
     #[test]
     fn catalog_count_applies_the_same_acl_rules_as_check_visible() {
         let fx = fixture();

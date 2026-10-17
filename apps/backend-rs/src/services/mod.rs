@@ -9,3 +9,4 @@ pub mod context;
 pub mod media_metadata;
 pub mod photo_derivatives;
 pub mod photo_search_jobs;
+pub mod photo_visibility;

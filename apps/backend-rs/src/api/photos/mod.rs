@@ -5,8 +5,10 @@ use crate::common::inode::{FileKind, Inode};
 use crate::common::media_types::media_kind_for_name;
 use crate::services::media_metadata::ensure_media_metadata;
 use crate::services::photo_derivatives::*;
+use crate::services::photo_visibility::*;
+use crate::search::photos::{GpsBoundsRequest, SearchPhotosRequest};
 use crate::stores::photo_store::{
-    geocode_cache_key, AssetGate, GroupsToLeave, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
+    geocode_cache_key, GroupsToLeave, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds,
     PhotoPerson, PhotoSimilarityGroup, PhotoStore,
 };
@@ -129,39 +131,6 @@ pub struct PhotoPlacesResponse<C = PhotoAssetResponse> {
     // client can refetch until this drops to zero.
     pub pending_geocode: i64,
 }
-#[derive(Debug, Deserialize, Default)]
-pub struct SearchPhotosRequest {
-    pub query: Option<String>,
-    pub media_type: Option<String>,
-    pub camera: Option<String>,
-    #[serde(default)]
-    pub cameras: Vec<String>,
-    pub camera_match: Option<String>,
-    pub place: Option<String>,
-    #[serde(default)]
-    pub places: Vec<String>,
-    pub place_match: Option<String>,
-    pub gps_bounds: Option<GpsBoundsRequest>,
-    pub date_from: Option<String>,
-    pub date_to: Option<String>,
-    #[serde(default)]
-    pub dir_prefixes: Vec<String>,
-    #[serde(default)]
-    pub person_ids: Vec<i64>,
-    pub person_match: Option<String>,
-    /// One group per requested name, every group required: "佐藤 AND 鈴木"
-    /// where each name may resolve to several people. The chat tool's
-    /// `people_match=all` is expressed only here, so dropping it dropped the
-    /// person filter altogether (PA-20).
-    #[serde(default)]
-    pub person_id_groups: Vec<Vec<i64>>,
-    #[serde(default)]
-    pub cluster_ids: Vec<i64>,
-    #[serde(default)]
-    pub cluster_keys: Vec<String>,
-    pub limit: Option<i64>,
-    pub offset: Option<i64>,
-}
 #[derive(Debug, Serialize)]
 pub struct PhotoSearchResponse {
     pub assets: Vec<PhotoAssetResponse>,
@@ -229,13 +198,6 @@ pub struct PhotoAlbumItemsRequest {
 #[derive(Debug, Deserialize)]
 pub struct SetPhotoAlbumCoverRequest {
     pub asset_id: Option<i64>,
-}
-#[derive(Debug, Clone, Copy, Deserialize)]
-pub struct GpsBoundsRequest {
-    pub min_lat: f64,
-    pub max_lat: f64,
-    pub min_lon: f64,
-    pub max_lon: f64,
 }
 impl From<GpsBoundsRequest> for PhotoGpsBounds {
     fn from(value: GpsBoundsRequest) -> Self {
@@ -588,7 +550,7 @@ mod tests {
             .create_person("田中花子".to_string(), Vec::new(), vec![their_cluster])
             .unwrap();
         let names = |query: &str, uid: u32| {
-            super::resolve_people_from_query(&state, query, uid)
+            crate::search::photos::resolve_people_from_query(&state, query, uid)
                 .into_iter()
                 .map(|person| person.id)
                 .collect::<Vec<_>>()
@@ -813,7 +775,7 @@ mod tests {
             "the group of 2000's emptied person is listed for 1000"
         );
         for name in ["渡した人", "渡しの別名", "取られた人", "誰のでもない人"] {
-            assert!(super::resolve_people_from_query(&state, name, 1000).is_empty(), "{name} resolves for 1000");
+            assert!(crate::search::photos::resolve_people_from_query(&state, name, 1000).is_empty(), "{name} resolves for 1000");
         }
 
         // Its creator and an admin: still there.
@@ -822,7 +784,7 @@ mod tests {
         assert!(!seen.contains(&nobodys), "one nobody made is not 2000's");
         assert!(grouped(2000).await.iter().any(|g| g["id"].as_i64() == Some(group)));
         assert!(heard(2000, given_person));
-        assert_eq!(super::resolve_people_from_query(&state, "渡した人", 2000).len(), 1);
+        assert_eq!(crate::search::photos::resolve_people_from_query(&state, "渡した人", 2000).len(), 1);
         let seen = ids(&listed(0).await);
         assert!(emptied.into_iter().chain([nobodys]).all(|id| seen.contains(&id)), "an admin sees all");
         assert!(super::require_person_visible(&state, nobodys, 0).is_ok());

@@ -22,10 +22,6 @@ pub(super) fn shown_error(error: &str) -> String {
     shown
 }
 
-pub(super) fn normalize_whitespace(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 pub(super) use crate::common::env::env_opt_out;
 
 /// 同じ引数で再試行しても成功しない(権限・仕様上の制約による)エラーかどうか。
@@ -51,18 +47,6 @@ pub(super) fn error_is_permanent(error: &str) -> bool {
         "これ以上同じ引数では実行しません",
     ];
     MARKERS.iter().any(|marker| error.contains(marker))
-}
-
-pub(super) fn trim_text(text: &str, max_chars: usize) -> String {
-    if max_chars == 0 {
-        return String::new();
-    }
-    let text = text.trim();
-    if text.chars().count() <= max_chars {
-        text.to_string()
-    } else {
-        text.chars().take(max_chars).collect()
-    }
 }
 
 /// The search prefixes yt-dlp may be given (security-review-2026-10-06.md
@@ -143,25 +127,6 @@ pub(super) fn build_ytdlp_search_source(
         "search_source は {} のどれか、その検索式 (例: ytsearch5:語)、または検索ページの http/https の URL にしてください",
         YTDLP_SEARCH_PREFIXES.join(", ")
     ))
-}
-
-pub(super) fn normalize_virtual_path(path: &str) -> String {
-    let mut value = path.trim().replace('\\', "/");
-    if value.is_empty() {
-        return String::new();
-    }
-    while value.contains("//") {
-        value = value.replace("//", "/");
-    }
-    if !value.starts_with('/') {
-        value = format!("/{value}");
-    }
-    if value.len() > 1 {
-        while value.ends_with('/') {
-            value.pop();
-        }
-    }
-    value
 }
 
 pub(super) fn virtual_parent_and_name(path: &str) -> (String, String) {

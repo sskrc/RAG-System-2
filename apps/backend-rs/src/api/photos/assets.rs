@@ -214,42 +214,6 @@ pub(crate) fn parent_dir_path(path: &str) -> Option<String> {
     }
 }
 
-/// The people `query` names, among those `uid` can see: a person whose
-/// photos are all someone else's private ones used to come back here too,
-/// name and aliases, one guessed letter at a time (PA-55).
-pub(crate) fn resolve_people_from_query(state: &crate::api::ApiState, query: &str, uid: u32) -> Vec<PhotoPerson> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Vec::new();
-    }
-    let all_people = visible_people(state, state.photo_store.list_people().unwrap_or_default(), uid);
-    let visible_ids = all_people.iter().map(|person| person.id).collect::<HashSet<_>>();
-    let normalized_query = query.to_lowercase();
-    let mut resolved = Vec::new();
-    for person in all_people {
-        let name = person.display_name.to_lowercase();
-        let alias_hit = person.aliases.iter().any(|alias| {
-            !alias.trim().is_empty() && normalized_query.contains(&alias.to_lowercase())
-        });
-        if (!name.is_empty() && normalized_query.contains(&name)) || alias_hit {
-            resolved.push(person);
-        }
-    }
-    if resolved.is_empty() {
-        // Cut in SQL from the people the caller sees (SD-78).
-        visible_people(state, state.photo_store.resolve_people(query, &visible_ids).unwrap_or_default(), uid)
-    } else {
-        resolved
-    }
-}
-
-pub(crate) fn is_match_all(value: Option<&str>) -> bool {
-    matches!(
-        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
-        Some("all" | "and")
-    )
-}
-
 /// The media files at and below `ino` that `uid` sees, in tree order.
 ///
 /// A work list, not a call per folder: a tree can be as deep as the paths

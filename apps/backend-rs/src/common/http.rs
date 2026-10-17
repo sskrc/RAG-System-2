@@ -471,10 +471,10 @@ mod tests {
         "ai_chat/startup_benchmarks.rs",
         "ai_chat/status_payload.rs",
         "api/mod.rs",
-        "api/photos/search_unified.rs",
         "api/service_health.rs",
         "api/test_support.rs",
         "common/http.rs",
+        "search/photos.rs",
         "services/clip.rs",
         "services/context.rs",
     ];
@@ -571,7 +571,7 @@ mod tests {
     /// clients (this file and the state's), hold them (`AppContext`), hand
     /// one to `services::clip`, or hold the test doubles.
     const NO_REPLY_READ: &[&str] =
-        &["api/mod.rs", "api/photos/search_unified.rs", "api/test_support.rs", "common/http.rs", "services/context.rs"];
+        &["api/mod.rs", "api/test_support.rs", "common/http.rs", "search/photos.rs", "services/context.rs"];
 
     /// reqwest's `.json()`, `.text()` and `.bytes()` awaited, with or without a
     /// turbofish. The turbofish may hold parentheses and nested angle brackets

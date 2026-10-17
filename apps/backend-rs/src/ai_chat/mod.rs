@@ -485,7 +485,7 @@ mod prompt;
 mod run_code;
 mod provider;
 mod rag_search;
-pub(crate) use rag_search::{photo_modalities_for, rag_search_photo_scored_uuids};
+
 mod runtime;
 mod safety;
 mod schema;
@@ -540,6 +540,7 @@ use trace::*;
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status};
 use util::*;
+use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 
 /// The chat's scratch directory (`$RAG_DATA_DIR/tmp/chat`): yt-dlp
 /// downloads and write_file's staging before they are taken in.

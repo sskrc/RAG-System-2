@@ -1197,7 +1197,7 @@ pub(super) fn pick_best_moments(
 
 /// Which of one video's frames count as showing `query` (SigLIP 2 cosines).
 ///
-/// The photo search's cut (`search_unified.rs`: a floor, or 1.5x the
+/// The photo search's cut (`search::photos`: a floor, or 1.5x the
 /// query's own median) is too loose inside a single video, whose frames all
 /// resemble each other. Measured on a 13-minute dev video (ino 9): "地図",
 /// which it never shows, topped out at 0.077 over a 0.045 median (1.7x);

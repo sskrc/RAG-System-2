@@ -327,7 +327,7 @@ async fn album_assets_not_writable(
             if !already_checked.contains(&asset_id) {
                 let writable = matches!(
                     state.photo_store.get_asset(asset_id),
-                    Ok(Some(asset)) if crate::api::photos::asset_writable_by(&state, &asset, uid)
+                    Ok(Some(asset)) if crate::services::photo_visibility::asset_writable_by(&state, &asset, uid)
                 );
                 if !writable {
                     return Ok(Err(()));
@@ -1010,7 +1010,7 @@ fn album_share_gate(
     owner_uid: u32,
     album_id: i64,
 ) -> crate::stores::photo_store::AssetGate {
-    crate::api::photos::asset_gate(state, owner_uid, CatalogScope::Album { album_id, owner_uid })
+    crate::services::photo_visibility::asset_gate(state, owner_uid, CatalogScope::Album { album_id, owner_uid })
 }
 
 /// The sum of the sizes of an album share's photos: one aggregate query.
@@ -2329,7 +2329,7 @@ pub(crate) fn share_asset_gate(
     root: &SharePhotoScope,
     uid: u32,
 ) -> crate::stores::photo_store::AssetGate {
-    crate::api::photos::asset_gate(state, uid, root.as_catalog_scope())
+    crate::services::photo_visibility::asset_gate(state, uid, root.as_catalog_scope())
 }
 
 /// Run `work` on a worker thread inside the heavy-read gate, for a photo
@@ -2399,7 +2399,7 @@ pub(crate) fn resolve_public_photo_face_thumbnail_id(
         .representative_face_in_scope(
             face_ref_id,
             Some(uid),
-            crate::api::photos::asset_visibility_filter(state, uid),
+            crate::services::photo_visibility::asset_visibility_filter(state, uid),
             &root.as_catalog_scope(),
         )
         .map_err(|e| AppError::internal(e.to_string()))
@@ -2416,7 +2416,7 @@ fn build_share_person_summaries(
         .photo_store
         .list_assets_for_index_catalog_visible(
             Some(uid),
-            crate::api::photos::asset_visibility_filter(state, uid),
+            crate::services::photo_visibility::asset_visibility_filter(state, uid),
             &root.as_catalog_scope(),
         )
         .map_err(|e| AppError::internal(e.to_string()))?
@@ -2720,7 +2720,7 @@ fn album_event_relevant(
                 .get_asset(asset_id)
                 .ok()
                 .flatten()
-                .is_some_and(|asset| crate::api::photos::asset_visible_in_photo_index(state, &asset, owner_uid))
+                .is_some_and(|asset| crate::services::photo_visibility::asset_visible_in_photo_index(state, &asset, owner_uid))
     };
     match event {
         PhotoEvent::AssetChanged { asset_id, .. } => in_album_and_seen(*asset_id),

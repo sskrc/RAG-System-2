@@ -55,6 +55,7 @@ pub mod pe_icon;
 pub mod process;
 pub mod native_binaries;
 pub mod openai_compat;
+pub mod text;
 pub mod thumbnail;
 pub mod thumbnail_maker;
 pub mod whisper_cpp;

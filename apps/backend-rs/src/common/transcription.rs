@@ -108,7 +108,7 @@ pub fn transcription_from_stored(payload: &Value) -> Option<TranscriptionResult>
 
 /// The most query tokens a moment is looked for with. The scan is (tokens x
 /// segments) for each of up to 60 videos, on a shared worker thread; the
-/// search door refuses queries past `QUERY_TOKENS_MAX` (search_unified.rs), and
+/// search door refuses queries past `QUERY_TOKENS_MAX` (`search::photos`), and
 /// this keeps the cost of any other caller to the same order (SE-55).
 pub const MOMENT_TOKENS_MAX: usize = 64;
 

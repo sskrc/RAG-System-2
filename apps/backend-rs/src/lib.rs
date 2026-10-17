@@ -3,6 +3,7 @@ pub mod api;
 pub mod bootstrap;
 pub mod common;
 pub mod fsops;
+pub mod search;
 pub mod services;
 pub mod storage;
 pub mod stores;
@@ -18,7 +19,7 @@ mod layering {
     use crate::common::source_scan::{production_lines, rust_sources};
 
     const LAYERS: &[&str] =
-        &["common", "stores", "storage", "fsops", "services", "workers", "ai_chat", "vfs", "api", "bootstrap"];
+        &["common", "stores", "storage", "fsops", "services", "search", "workers", "ai_chat", "vfs", "api", "bootstrap"];
 
     /// The files that still name a layer above their own. Each stage of the
     /// plan takes some out (architecture-review-2026-10-16.md, 段 H7・H8);
@@ -26,10 +27,8 @@ mod layering {
     const NOT_YET: &[&str] = &[
         "src/ai_chat/live_turns.rs",
         "src/ai_chat/mod.rs",
-        "src/ai_chat/rag_search.rs",
         "src/ai_chat/runtime.rs",
         "src/ai_chat/startup_benchmarks.rs",
-        "src/ai_chat/tools.rs",
         "src/ai_chat/uploads.rs",
         "src/api/mod.rs",
     ];

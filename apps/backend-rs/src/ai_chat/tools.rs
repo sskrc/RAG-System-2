@@ -1401,7 +1401,7 @@ fn resolve_photo_people(
     requested: &[String],
     match_all: bool,
 ) -> Result<ResolvedPhotoPeople, String> {
-    let all_people = crate::api::photos::visible_people(
+    let all_people = crate::services::photo_visibility::visible_people(
         state,
         state.photo_store.list_people().map_err(|e| e.to_string())?,
         uid,
@@ -1518,8 +1518,7 @@ async fn unified_photo_records(
     filters: &PhotoMediaFilters,
     resolved: &ResolvedPhotoPeople,
 ) -> Result<(Vec<crate::stores::photo_store::PhotoAsset>, usize), String> {
-    use crate::api::photos::search_unified::{filtered_newest_first, ranked_assets, SearchScope};
-    use crate::api::photos::SearchPhotosRequest;
+    use crate::search::photos::{filtered_newest_first, ranked_assets, SearchPhotosRequest, SearchScope};
 
     let scope = SearchScope::owner(state, uid);
     let build = |query: Option<String>| SearchPhotosRequest {
@@ -1552,7 +1551,7 @@ async fn unified_photo_records(
         // the retrievers, which have nothing to rank by (PA-19).
         let (assets, _, _) =
             filtered_newest_first(state, &scope, &build(None), filters.limit_i64(), 0)
-                .map_err(|error| error.message().to_string())?;
+                .map_err(|error| error.to_string())?;
         return Ok((assets, 0));
     }
 
@@ -1560,7 +1559,7 @@ async fn unified_photo_records(
     for term in &filters.query_terms {
         let (rows, _) = ranked_assets(state, &scope, &build(Some(term.clone())))
             .await
-            .map_err(|error| error.message().to_string())?;
+            .map_err(|error| error.to_string())?;
         per_term.push(rows.into_iter().map(|row| row.asset).collect());
     }
     let candidate_count: usize = per_term.iter().map(Vec::len).sum();

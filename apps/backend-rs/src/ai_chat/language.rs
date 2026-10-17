@@ -78,7 +78,7 @@ impl ReplyLanguage {
     /// the video frames and both API families used to carry their own
     /// Japanese copy of it (AR-35).
     pub(super) fn image_description_prompt(self, context: &str) -> String {
-        let context = super::util::trim_text(context, 400);
+        let context = crate::common::text::trim_text(context, 400);
         match self {
             Self::Ja => format!(
                 "この画像を日本語で簡潔に説明してください。必要なら画像内テキストもできるだけ抽出してください。質問の文脈: {context}"

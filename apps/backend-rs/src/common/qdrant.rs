@@ -1,11 +1,11 @@
 //! Where the vector store is, and the one question the backend asks it
 //! outside of search.
 //!
-//! `ai_chat::rag_search` resolved these three environment variables privately,
-//! which was fine while it was the only caller. The reconcile worker needs the
-//! same answers, and two copies of "which collection are we using" is exactly
-//! the drift `scripts/check-settings-registry.sh` exists to catch — so they
-//! live here now and `rag_search` uses them too.
+//! The RAG search (`search::rag`) resolved these three environment variables
+//! privately, which was fine while it was the only caller. The reconcile
+//! worker needs the same answers, and two copies of "which collection are we
+//! using" is exactly the drift `scripts/check-settings-registry.sh` exists to
+//! catch — so they live here now and the search uses them too.
 
 use crate::common::env::{env_optional_string, env_url};
 use serde_json::{json, Value};
