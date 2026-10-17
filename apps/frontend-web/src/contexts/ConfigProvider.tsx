@@ -23,13 +23,13 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setError(null);
         try {
             const response = await apiClient.get(api.public('config/shell'));
-            setConfig(normalizeShellConfig(response.data, document.documentElement.lang || 'ja'));
+            setConfig(normalizeShellConfig(response.data));
             applyShellValue(response.data?.external_services);
             hasLoadedConfigRef.current = true;
         } catch (error) {
             console.error('Failed to fetch app config:', error);
             if (!hasLoadedConfigRef.current) {
-                setConfig(defaultShellConfig(document.documentElement.lang || 'ja'));
+                setConfig(defaultShellConfig());
             }
             // lib/api/errors.ts already unwrapped the string / {error} /
             // {detail} response shapes and pulled out the machine-readable

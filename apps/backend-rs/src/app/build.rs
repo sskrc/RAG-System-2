@@ -44,7 +44,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     // Drive folders (gdrive) are mounts of the same tree, attached below
     // once FileOps is there (architecture-review-2026-10-16.md 段 S13・S14).
     let backend_configs = settings.backends.clone();
-    let mut natives = backend_configs.iter().filter(|bc| bc.backend_type == "object");
+    let mut natives = backend_configs.iter().filter(|bc| bc.backend_type == crate::common::config::BackendType::Object);
     let native_config = natives.next().ok_or("FS_BACKENDS must define the native (object) store")?;
     if natives.next().is_some() {
         return Err("only one object backend is supported: the native store; its pools and groups place the files".into());

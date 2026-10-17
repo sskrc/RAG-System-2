@@ -8,6 +8,7 @@
 /// A language the backend answers in. As a setting, its primary subtag
 /// (`"ja"`, `"en"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
     #[default]

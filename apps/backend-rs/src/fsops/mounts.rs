@@ -3,7 +3,7 @@
 //! out of the settings detached (architecture-review-2026-10-16.md 段 S13・
 //! S14).
 
-use crate::common::config::BackendConfig;
+use crate::common::config::{BackendConfig, BackendType};
 use crate::common::fs_error::FsError;
 use crate::common::inode::{Acl, FileKind, Inode, NATIVE_MOUNT};
 use crate::common::metadata::ROOT_INODE;
@@ -49,11 +49,10 @@ pub struct MountSetting {
 impl MountSetting {
     /// The mount of one `FS_BACKENDS` entry: `None` for the native store.
     pub fn from_backend(config: &BackendConfig) -> Result<Option<Self>, String> {
-        let kind = match config.backend_type.as_str() {
-            "object" => return Ok(None),
-            "fs" => MountKind::LocalDir,
-            "gdrive" => MountKind::Drive,
-            other => return Err(format!("unknown backend type {other}")),
+        let kind = match config.backend_type {
+            BackendType::Object => return Ok(None),
+            BackendType::Fs => MountKind::LocalDir,
+            BackendType::Gdrive => MountKind::Drive,
         };
         let owner_uid = config.owner_uid.unwrap_or(0);
         let mut acl = Acl { inherit: true, ..Acl::default() };
@@ -76,17 +75,17 @@ impl MountSetting {
 
 /// The source of one `fs` or `gdrive` entry of `FS_BACKENDS`, opened.
 fn open_source(config: &BackendConfig) -> Result<MountSource, String> {
-    match config.backend_type.as_str() {
-        "fs" => {
+    match config.backend_type {
+        BackendType::Fs => {
             let path = config.path.as_deref().filter(|path| !path.trim().is_empty()).ok_or("a host folder's mount needs a path")?;
             let dir = LocalDir::new(std::path::Path::new(path)).map_err(|error| format!("{path}: {error}"))?;
             Ok(MountSource::Local(Arc::new(dir)))
         }
-        "gdrive" => {
+        BackendType::Gdrive => {
             let drive = Drive::new(DriveSettings::from_backend(config)?).map_err(|error| error.to_string())?;
             Ok(MountSource::Drive(Arc::new(drive)))
         }
-        other => Err(format!("{other} is not an external mount")),
+        BackendType::Object => Err("the native store is not an external mount".to_string()),
     }
 }
 
@@ -96,7 +95,7 @@ impl FileOps {
     /// be opened leaves its mount attached but empty of content, and is
     /// said so.
     pub fn attach_configured(&self, configs: &[BackendConfig]) {
-        let external: Vec<&BackendConfig> = configs.iter().filter(|config| config.backend_type != "object").collect();
+        let external: Vec<&BackendConfig> = configs.iter().filter(|config| config.backend_type != BackendType::Object).collect();
         let settings: Vec<MountSetting> = external
             .iter()
             .filter_map(|config| match MountSetting::from_backend(config) {

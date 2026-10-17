@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::time::SystemTime;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Permission {
     Read,
     Write,

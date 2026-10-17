@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import BackendOffline from './BackendOffline';
 import UnifiedConfigForm from './Config/UnifiedConfigForm';
 import type { UnifiedConfig } from '../types/config';
-import { checkSetupStatus, getSetupDefaults, setSetupToken, submitSetup, validateUnifiedConfig } from '../services/configService';
+import { checkSetupStatus, describeSettingErrors, getSetupDefaults, setSetupToken, settingErrorsOf, submitSetup } from '../services/configService';
+import { api } from '../lib/api';
 import { errorMessage } from '../lib/api';
 import styles from './SetupWizard.module.css';
 
 const SetupWizard: React.FC = () => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [config, setConfig] = useState<UnifiedConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -30,8 +31,13 @@ const SetupWizard: React.FC = () => {
       }
       setApiDown(status.apiDown);
       setTokenFile(status.tokenFile);
-      const defaults = await getSetupDefaults(i18n.language || 'ja');
-      setConfig(defaults);
+      const defaults = await getSetupDefaults();
+      // Where the identity provider sends the browser back: this page's own
+      // origin, unless the environment says otherwise.
+      setConfig({
+        ...defaults,
+        oidc_redirect_url: defaults.oidc_redirect_url || `${window.location.origin}${api.authCallback()}`,
+      });
     } finally {
       setLoading(false);
     }
@@ -63,12 +69,6 @@ const SetupWizard: React.FC = () => {
       setError(t('setup.errors.setupTokenRequired'));
       return;
     }
-    const validationError = validateUnifiedConfig(config, 'bootstrap');
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
     setSaving(true);
     setError(null);
     try {
@@ -78,7 +78,9 @@ const SetupWizard: React.FC = () => {
         window.location.href = '/';
       }, 3000);
     } catch (err) {
-      setError(errorMessage(err, t('setup.errors.saveConfiguration')));
+      // The server checks the settings and names each value it refused.
+      const refused = settingErrorsOf(err);
+      setError(refused.length > 0 ? describeSettingErrors(refused, t) : errorMessage(err, t('setup.errors.saveConfiguration')));
     } finally {
       setSaving(false);
     }

@@ -9,7 +9,7 @@ import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import OverlayScrollbar from '../common/OverlayScrollbar';
-import { normalizeConfig, type UnifiedConfig } from '../../types/config';
+import type { UnifiedConfig } from '../../types/config';
 import { THEME_PREFERENCES, useTheme, type ThemePreference } from '../../theme';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import { useShortcutHelp } from '../../shortcuts';
@@ -34,7 +34,7 @@ const THEME_FALLBACK_LABELS: Partial<Record<ThemePreference, string>> = {
 
 const themeLabel = (option: ThemePreference): string =>
   THEME_FALLBACK_LABELS[option] ?? option.charAt(0).toUpperCase() + option.slice(1);
-import { getRuntimeConfig, saveRuntimeConfig, validateUnifiedConfig } from '../../services/configService';
+import { describeSettingErrors, getRuntimeConfig, saveRuntimeConfig, settingErrorsOf } from '../../services/configService';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
 import DrawerMenuButton from '../common/DrawerMenuButton';
@@ -155,9 +155,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     const loadConfig = async () => {
       setLoading(true);
       try {
-        const runtimeConfig = await getRuntimeConfig(i18n.language || 'ja');
+        const runtimeConfig = await getRuntimeConfig();
         if (cancelled) return;
-        setConfig(normalizeConfig(runtimeConfig, i18n.language || 'ja'));
+        setConfig(runtimeConfig);
       } catch (error) {
         console.error('Failed to fetch runtime config:', error);
         if (!cancelled) {
@@ -334,20 +334,13 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     e.preventDefault();
     if (!config) return;
 
-    const validationError = validateUnifiedConfig(config, 'runtime');
-    if (validationError) {
-      setStatus({ type: 'error', message: validationError });
-      return;
-    }
-
     setSaving(true);
     setStatus(null);
     try {
       if (user?.is_admin) {
         await saveRuntimeConfig(config);
         try {
-          const refreshedConfig = await getRuntimeConfig(i18n.language || 'ja');
-          setConfig(normalizeConfig(refreshedConfig, i18n.language || 'ja'));
+          setConfig(await getRuntimeConfig());
         } catch (refreshError) {
           console.error('Failed to refresh runtime config after save:', refreshError);
         }
@@ -356,7 +349,12 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
       setStatus({ type: 'success', message: t('settings.save_success') });
     } catch (error) {
       console.error('Failed to update config:', error);
-      setStatus({ type: 'error', message: t('settings.save_error') });
+      // The server checks the settings and names each value it refused.
+      const refused = settingErrorsOf(error);
+      setStatus({
+        type: 'error',
+        message: refused.length > 0 ? `${t('settings.save_error')}: ${describeSettingErrors(refused, t)}` : t('settings.save_error'),
+      });
     } finally {
       setSaving(false);
     }

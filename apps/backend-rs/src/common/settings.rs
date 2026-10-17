@@ -16,13 +16,14 @@
 //! of the form and its words.
 
 use crate::common::audit::AuditLevel;
-use crate::common::config::BackendConfig;
+use crate::common::config::{BackendConfig, BackendType};
 use crate::common::language::Language;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// What is wrong with a value, as a code the screens translate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum Invalid {
     /// A number below `min`.
@@ -46,6 +47,7 @@ pub enum Invalid {
 /// One value that is wrong: the setting, and inside it the place of the
 /// value (`backends.1.path`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SettingError {
     pub field: String,
     #[serde(flatten)]
@@ -273,6 +275,7 @@ macro_rules! settings {
     )*) => {
         /// The settings as they apply: a value for each.
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[cfg_attr(test, derive(ts_rs::TS))]
         pub struct Settings {
             $( $(#[doc = $doc])* pub $key: $ty, )*
         }
@@ -562,8 +565,8 @@ fn check_backends(backends: &[BackendConfig], errors: &mut Vec<SettingError>) {
     for (index, backend) in backends.iter().enumerate() {
         let at = |what: &str| format!("backends.{index}.{what}");
         let given = |value: &Option<String>| value.as_deref().is_some_and(|value| !value.trim().is_empty());
-        match backend.backend_type.as_str() {
-            "object" => {
+        match backend.backend_type {
+            BackendType::Object => {
                 let pools = backend.storage_pools.as_deref().unwrap_or_default();
                 if pools.is_empty() {
                     push(at("storage_pools"), Invalid::Required);
@@ -577,12 +580,12 @@ fn check_backends(backends: &[BackendConfig], errors: &mut Vec<SettingError>) {
                     }
                 }
             }
-            "fs" => {
+            BackendType::Fs => {
                 if let Err(invalid) = absolute(backend.path.as_deref().unwrap_or_default()) {
                     push(at("path"), invalid);
                 }
             }
-            "gdrive" => {
+            BackendType::Gdrive => {
                 for (what, value) in [
                     ("google_client_id", &backend.google_client_id),
                     ("google_client_secret", &backend.google_client_secret),
@@ -601,7 +604,6 @@ fn check_backends(backends: &[BackendConfig], errors: &mut Vec<SettingError>) {
                     push(at("google_cache_max_gb"), invalid);
                 }
             }
-            _ => push(at("backend_type"), Invalid::Malformed),
         }
         for principal in backend.acl.iter().flat_map(|acl| acl.keys()) {
             if principal != "*" && principal.parse::<u32>().is_err() {
@@ -788,7 +790,7 @@ mod tests {
     fn secrets_are_not_shown_and_a_blank_one_keeps_the_configured() {
         let mut drive = BackendConfig::native("/srv/a");
         drive.name = "drive".into();
-        drive.backend_type = "gdrive".into();
+        drive.backend_type = BackendType::Gdrive;
         drive.google_client_secret = Some("client-secret".into());
         drive.google_refresh_token = Some("refresh".into());
         let configured = Settings { oidc_client_secret: "oidc".into(), backends: vec![drive.clone()], ..Settings::default() };
@@ -878,6 +880,75 @@ mod tests {
             }
         }
         assert!(found.is_empty(), "a setting's variable read outside the settings:\n{}", found.join("\n"));
+    }
+
+    /// AR-36: the web app's types of the settings are these, written by
+    /// this test into `apps/frontend-web/src/types/settings.generated.ts`. A
+    /// row added here changes the file, and the test fails until the file is
+    /// written again (`RAG_WRITE_GENERATED=1 cargo test --lib --
+    /// the_frontend_types`) and committed.
+    #[test]
+    fn the_frontend_types_are_generated_from_the_settings() {
+        use crate::common::audit::AuditLevel;
+        use crate::common::config::StoragePool;
+        use crate::common::inode::Permission;
+        use ts_rs::TS;
+        let cfg = ts_rs::Config::new().with_large_int("number");
+        let exported = |declaration: String| match declaration.strip_prefix("type ") {
+            Some(rest) => format!("export type {rest}\n\n"),
+            None => format!("{}\n\n", declaration.replacen("\ntype ", "\nexport type ", 1)),
+        };
+        let mut out = String::from(
+            "// Made from apps/backend-rs/src/common/settings.rs by its test\n\
+             // `the_frontend_types_are_generated_from_the_settings`. Not to be edited:\n\
+             // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
+        );
+        for declaration in [
+            Language::decl(&cfg),
+            AuditLevel::decl(&cfg),
+            Permission::decl(&cfg),
+            BackendType::decl(&cfg),
+            StoragePool::decl(&cfg),
+            BackendConfig::decl(&cfg),
+            Settings::decl(&cfg),
+            Invalid::decl(&cfg),
+            SettingError::decl(&cfg),
+        ] {
+            out.push_str(&exported(declaration));
+        }
+        let keys = |kind: Kind| {
+            SETTINGS.iter().filter(|setting| setting.is(kind)).map(|setting| format!("'{}'", setting.key)).collect::<Vec<_>>().join(" | ")
+        };
+        out.push_str(&format!(
+            "/** The rows the public shell configuration carries. */\nexport type PublicSettingKey = {};\n\nexport type PublicSettings = Pick<Settings, PublicSettingKey>;\n\n",
+            keys(Kind::Public)
+        ));
+        out.push_str(&format!(
+            "/** The rows the setup page leaves out (it names them in `configured_secrets`). */\nexport type SecretSettingKey = {};\n\n",
+            keys(Kind::Secret)
+        ));
+        out.push_str(&format!(
+            "/** The rows the setup sets: the settings screen sends them back unchanged. */\nexport type BootSettingKey = {};\n\n",
+            keys(Kind::Boot)
+        ));
+        out.push_str(&format!(
+            "/** The public rows' defaults, for the page before the server has answered. */\nexport const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {};\n",
+            serde_json::to_string_pretty(&Settings::default().public()).unwrap()
+        ));
+        let example = Settings { backends: vec![BackendConfig::native("/srv/rag-data/files")], ..Settings::default() };
+        out.push_str(&format!(
+            "\n/** Every setting at its default, the native store in the setup's data directory: where tests start. */\nexport const EXAMPLE_SETTINGS: Settings = {};\n",
+            serde_json::to_string_pretty(&example).unwrap()
+        ));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend-web/src/types/settings.generated.ts");
+        if std::env::var_os("RAG_WRITE_GENERATED").is_some() {
+            std::fs::write(&path, &out).unwrap();
+        }
+        let written = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            written == out,
+            "settings.generated.ts is not what the settings make: write it again with RAG_WRITE_GENERATED=1 and commit it"
+        );
     }
 
     /// The setup table in async-setup.sh writes each setting's default into

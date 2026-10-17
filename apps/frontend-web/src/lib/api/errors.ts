@@ -38,6 +38,8 @@ export interface ApiErrorInit {
      * translated fallback instead.
      */
     detail?: string;
+    /** The response's body as it came, JSON parsed (`fields` of `invalid_settings`). */
+    body?: unknown;
     url?: string;
     method?: string;
     cause?: unknown;
@@ -48,6 +50,7 @@ export class ApiError extends Error {
     readonly status?: number;
     readonly code?: string;
     readonly detail?: string;
+    readonly body?: unknown;
     readonly url?: string;
     readonly method?: string;
 
@@ -58,6 +61,7 @@ export class ApiError extends Error {
         this.status = init.status;
         this.code = init.code;
         this.detail = init.detail;
+        this.body = init.body;
         this.url = init.url;
         this.method = init.method;
     }

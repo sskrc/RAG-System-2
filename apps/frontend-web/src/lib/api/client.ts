@@ -73,6 +73,7 @@ const toApiError = (error: unknown): ApiError => {
             code: extractCode(error.response?.data),
             message: detail ?? (error.message || 'Request failed'),
             detail,
+            body: error.response?.data,
             url: error.config?.url,
             method: error.config?.method,
             cause: error,
@@ -213,6 +214,7 @@ export const apiFetch = async (url: string, init?: RequestInit): Promise<Respons
         code: extractCode(body),
         message: detail ?? `${response.status} ${response.statusText}`,
         detail,
+        body,
         url,
         method: init?.method,
     });

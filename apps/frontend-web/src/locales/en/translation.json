@@ -2704,6 +2704,16 @@
                     }
                 }
             }
+        },
+        "invalid": {
+            "at_least": "must be {{min}} or more",
+            "between": "must be from {{min}} to {{max}}",
+            "required": "is required",
+            "not_absolute": "must be an absolute path starting with /",
+            "malformed": "is not in the right form",
+            "one_root_mount": "only one backend can be mounted at /",
+            "not_a_uid": "must be a uid or *",
+            "set_at_setup": "is set by the setup only"
         }
     },
     "setup": {

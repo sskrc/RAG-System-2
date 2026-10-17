@@ -194,15 +194,12 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## 設定
 
-### AR-36 設定の型・既定値・検査が、フロントに手書きの写しで残る。エンドポイントの表と外部のサービスは JSON の文字列のまま
+### AR-36 エンドポイントの表と外部のサービスの設定が、JSON の文字列のまま
 
-- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - フロント: `fe/types/config.ts` (型と既定値の `defaultUnifiedConfig`)、`UnifiedConfigForm.tsx` (欄を手で並べる)、en/ja の翻訳。
-  - 値の検査が `fe/services/configService.ts` の `validateUnifiedConfig` にもある。英語の固定の文言で、i18n を通らない。サーバーの `Settings::validate()` と同じことを別に書いている。
-  - `ai_endpoints` と `external_services` は、設定の表の上でも JSON の文字列で、塊の中身は型で検査されない。フロントは `parseAiEndpoints` で読み直す。
-- 影響: 画面で変えられる設定を 1 つ足すと、TS の型・既定値・検査を手で足す必要があり、ずれても試験は落ちない (既定値の突き合わせの試験は 2026-10-17 に設定の表とセットアップの表だけになった)。
-- 過去の決定: 2026-10-17 に、バックエンドの 5 つの構造体と手書きの写し 6 本は、`common/settings.rs` の設定の表 1 つになった。読み方は `SettingsStore::current` の 1 つ、検査は `Settings::validate()` の 1 つ (prs `architecture-review-settings-2026-10-17.md`)。
+- 分類: 一時しのぎ / 重さ: 中 / 確度: 確認済み
+- 根拠: `ai_endpoints` と `external_services` は、設定の表の上でも JSON の文字列で、塊の中身は型で検査されない。サーバーは `parse_ai_endpoints` で、フロントは `parseAiEndpoints` で、それぞれ読み直す。フロントの `AiEndpointEntry` と `ExternalServicesConfig` は手書きの型。
+- 影響: 行の欄を 1 つ足すと、Rust・TS の 2 つの読み方と TS の型を直す必要があり、ずれても試験は落ちない。
+- 過去の決定: 2026-10-17 に、ほかの設定は `common/settings.rs` の表 1 つになり (prs `architecture-review-settings-2026-10-17.md`)、フロントの型はそこから作られ、フロントの検査は消えた (prs `architecture-review-settings-types-2026-10-17.md`)。`config.rs` が `external_services` を「設定の連鎖をもう一度通さないため」に JSON 1 本にした理由は、連鎖が無くなって消えた。
 
 ### AR-37 設定の既定値が、AI ワーカー (Python) にも重ねて書かれている
 

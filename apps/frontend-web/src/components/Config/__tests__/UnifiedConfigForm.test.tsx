@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import UnifiedConfigForm from '../UnifiedConfigForm';
-import { defaultUnifiedConfig } from '../../../types/config';
+import { EXAMPLE_SETTINGS } from '../../../types/settings.generated';
 import type { UnifiedConfig } from '../../../types/config';
 
 const render = (config: UnifiedConfig) =>
@@ -23,10 +23,10 @@ describe('UnifiedConfigForm chat switches', () => {
     // security-review-2026-10-06.md SR-4: the admin can take the chat's
     // yt-dlp tools out.
     it('offers the yt-dlp switch and shows its state', () => {
-        const on = checkbox(render(defaultUnifiedConfig('ja')), 'ai_chat_ytdlp_enabled');
+        const on = checkbox(render(EXAMPLE_SETTINGS), 'ai_chat_ytdlp_enabled');
         expect(on).toContain('type="checkbox"');
         expect(on).toContain('checked');
-        const off = checkbox(render({ ...defaultUnifiedConfig('ja'), ai_chat_ytdlp_enabled: false }), 'ai_chat_ytdlp_enabled');
+        const off = checkbox(render({ ...EXAMPLE_SETTINGS, ai_chat_ytdlp_enabled: false }), 'ai_chat_ytdlp_enabled');
         expect(off).toContain('type="checkbox"');
         expect(off).not.toContain('checked');
     });
@@ -35,7 +35,7 @@ describe('UnifiedConfigForm chat switches', () => {
     // reads wait for a click.
     it('offers the confirm-reads choice on model rows only', () => {
         const config = {
-            ...defaultUnifiedConfig('ja'),
+            ...EXAMPLE_SETTINGS,
             ai_endpoints: JSON.stringify([
                 { service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', id: 'a' },
                 { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
@@ -60,7 +60,7 @@ describe('UnifiedConfigForm backend access', () => {
     // security-review-fixes-2026-10-06.md SR-17: fs and gdrive carry one owner and
     // ACL from their settings, and the form shows and edits them.
     it('offers the owner and the ACL on fs and gdrive backends only', () => {
-        const base = defaultUnifiedConfig('ja');
+        const base = EXAMPLE_SETTINGS;
         const fs = render({
             ...base,
             backends: [{ name: 'docs', backend_type: 'fs', path: '/srv/docs', owner_uid: 20001, acl: { '*': ['Read', 'Execute'] } }],

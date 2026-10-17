@@ -2704,6 +2704,16 @@
                     }
                 }
             }
+        },
+        "invalid": {
+            "at_least": "{{min}} 以上にしてください",
+            "between": "{{min}}〜{{max}} にしてください",
+            "required": "入力してください",
+            "not_absolute": "/ から始まる絶対パスにしてください",
+            "malformed": "形式が正しくありません",
+            "one_root_mount": "/ にマウントできるバックエンドは 1 つだけです",
+            "not_a_uid": "uid か * にしてください",
+            "set_at_setup": "セットアップでだけ変えられます"
         }
     },
     "setup": {

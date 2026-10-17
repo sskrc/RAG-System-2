@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AiEndpointEntry, BackendType, UnifiedConfig } from '../../types/config';
+import type { AuditLevel } from '../../types/settings.generated';
 import { AI_ENDPOINT_SERVICES, isLlmService, parseAiEndpoints } from '../../types/config';
 import { randomUUID } from '../../utils/randomId';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
@@ -141,7 +142,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       meta: t(`settings.ai.endpointServices.${service}.meta`, info?.meta ?? ''),
     };
   });
-  const auditLevelOptions: SelectMenuOption[] = [
+  const auditLevelOptions: SelectMenuOption<AuditLevel>[] = [
     { value: 'off', icon: ShieldOff, label: t('settings.audit_level_off') },
     { value: 'write', icon: Pencil, label: t('settings.audit_level_write') },
     { value: 'all', icon: ListTree, label: t('settings.audit_level_all') },
@@ -389,7 +390,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             <SelectMenu
               icon={Globe}
               value={config.default_language}
-              onChange={(val: string) => {
+              onChange={(val) => {
                 i18n.changeLanguage(val);
                 setConfig((prev) => ({ ...prev, default_language: val }));
               }}

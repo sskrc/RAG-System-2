@@ -26,8 +26,9 @@ import { ShortcutModalScope } from '../../shortcuts';
  * row everywhere. See the `.ui-select-*` block in index.css.
  */
 
-export type SelectMenuOption = {
-    value: string;
+/** One choice; `T` narrows the values to a setting's own (a language, a level). */
+export type SelectMenuOption<T extends string = string> = {
+    value: T;
     label: string;
     /** Second line in the list: what picking this one means. */
     meta?: string;
@@ -36,10 +37,10 @@ export type SelectMenuOption = {
     disabled?: boolean;
 };
 
-type SelectMenuProps = {
-    value: string;
-    options: SelectMenuOption[];
-    onChange: (value: string) => void;
+type SelectMenuProps<T extends string> = {
+    value: T;
+    options: SelectMenuOption<T>[];
+    onChange: (value: T) => void;
     /** Icon for the closed control when the picked option carries none. */
     icon?: LucideIcon;
     disabled?: boolean;
@@ -57,7 +58,7 @@ const MENU_MAX_HEIGHT = 400;
 /** One row of the list, for deciding which way there is room to open. */
 const ROW_HEIGHT = 44;
 
-const SelectMenu = ({
+const SelectMenu = <T extends string = string>({
     value,
     options,
     onChange,
@@ -67,7 +68,7 @@ const SelectMenu = ({
     id,
     ariaLabel,
     placeholder,
-}: SelectMenuProps) => {
+}: SelectMenuProps<T>) => {
     const [open, setOpen] = useState(false);
     const [above, setAbove] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -115,7 +116,7 @@ const SelectMenu = ({
         if (refocus) triggerRef.current?.focus();
     };
 
-    const pick = (option: SelectMenuOption) => {
+    const pick = (option: SelectMenuOption<T>) => {
         if (option.disabled) return;
         onChange(option.value);
         closeMenu();

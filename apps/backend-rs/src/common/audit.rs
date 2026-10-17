@@ -79,6 +79,7 @@ impl AuditEntry {
 /// additionally records read-side operations (lookup / open for read /
 /// read / access), which on a busy mount means one row per syscall.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 #[repr(u8)]
 pub enum AuditLevel {

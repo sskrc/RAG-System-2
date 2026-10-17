@@ -1,39 +1,20 @@
-import { DEFAULT_EXTERNAL_SERVICES } from '../config/externalServices';
-import { api } from '../lib/api';
+import { DEFAULT_PUBLIC_SETTINGS } from './settings.generated';
+import type { Permission, PublicSettings, Settings } from './settings.generated';
 
-export type BackendType = 'object' | 'fs' | 'gdrive';
-
-export interface StoragePool {
-  path: string;
-  group: string;
-}
+// The settings' types are made from the backend's table (common/settings.rs):
+// a field there is a field here, and a test fails until this file's source is
+// written again (architecture-review-settings-2026-10-17.md).
+export type {
+  BackendConfig,
+  BackendType,
+  PublicSettings,
+  SettingError,
+  Settings,
+  StoragePool,
+} from './settings.generated';
 
 /** What an ACL entry grants (the backend's `Permission`). */
-export type BackendPermission = 'Read' | 'Write' | 'Delete' | 'Execute' | 'Admin';
-
-export interface BackendConfig {
-  name: string;
-  backend_type: BackendType;
-  path?: string;
-  storage_pools?: StoragePool[];
-  google_client_id?: string;
-  google_client_secret?: string;
-  google_refresh_token?: string;
-  google_root_folder_id?: string;
-  google_shared_drive_id?: string;
-  google_cache_dir?: string;
-  /** How many GiB the downloaded copies may take (10 when unset). */
-  google_cache_max_gb?: number | null;
-  /**
-   * `fs` and `gdrive` keep no owner or ACL per entry: every entry has these.
-   * Unset, the backend is root's with an empty ACL, so only admins see it
-   * (security-review-fixes-2026-10-06.md SR-17).
-   */
-  owner_uid?: number | null;
-  owner_gid?: number | null;
-  /** uid (or `*`) to what it may do. */
-  acl?: Record<string, BackendPermission[]> | null;
-}
+export type BackendPermission = Permission;
 
 export interface AiEndpointEntry {
   service: string;
@@ -105,197 +86,20 @@ export const parseAiEndpoints = (spec: string | undefined): AiEndpointEntry[] =>
   }
 };
 
-export interface UnifiedConfig {
-  mount_point: string;
-  auth_enabled: boolean;
-  allow_sharing: boolean;
-  allow_publishing: boolean;
-  photo_explorer_enabled: boolean;
-  photo_face_detection_enabled: boolean;
-  photo_derivative_generation_enabled: boolean;
-  photo_heic_high_quality_enabled: boolean;
-  photo_similarity_detection_enabled: boolean;
-  photo_semantic_search_enabled: boolean;
-  photo_video_analysis_enabled: boolean;
-  media_conversion_enabled: boolean;
-  image_upscale_enabled: boolean;
-  ai_chat_full_access_enabled: boolean;
-  code_sandbox_enabled: boolean;
-  ai_chat_ytdlp_enabled: boolean;
-  api_port: number;
-  ai_processing_enabled: boolean;
-  image_ai_processing_enabled: boolean;
-  yomitoku_ocr_enabled: boolean;
-  whisper_transcription_enabled: boolean;
-  /** FUSE audit level: 'off' | 'write' | 'all' (applies live). */
-  audit_level: string;
-  /** AI_OCR_DEVICE: where YomiToku runs ('auto' | 'cpu' | 'cuda:<n>'). Reaches the worker through worker-config. */
-  ai_ocr_device: string;
-  ai_index_require_idle: boolean;
-  ai_index_idle_grace_seconds: number;
-  ai_index_max_image_pixels: number;
-  ai_index_video_frame_interval_seconds: number;
-  ai_index_batch_size: number;
-  ai_endpoints: string;
-  /**
-   * JSON blob: which third-party hosts the viewers may contact and at what
-   * URL. Shaped by `config/externalServices.ts`; kept as a string here so the
-   * whole thing is one setting rather than five.
-   */
-  external_services: string;
-  photo_preview_max_edge: number;
-  photo_preview_webp_quality: number;
-  photo_preview_video_crf: number;
-  default_language: string;
-  instance_name: string;
-  oidc_issuer_url: string;
-  oidc_client_id: string;
-  oidc_client_secret: string;
-  /** Setup defaults only: a secret is configured server-side (the value itself is never sent). */
-  oidc_client_secret_configured?: boolean;
-  oidc_redirect_url: string;
-  backends: BackendConfig[];
-}
+/**
+ * The settings as the form holds them: every setting, and, on the setup
+ * page, whether the server has an OIDC client secret (the page is not sent
+ * the secret itself).
+ */
+export type UnifiedConfig = Settings & { oidc_client_secret_configured?: boolean };
 
-export interface ShellConfig {
-  /**
-   * JSON blob describing which third-party hosts the viewers may contact.
-   * Parsed by `config/externalServices.ts` — kept as the raw string here so
-   * this module stays a plain wire-shape declaration.
-   */
-  external_services: string;
-  default_language: string;
-  instance_name: string;
-  allow_sharing: boolean;
-  allow_publishing: boolean;
-  photo_explorer_enabled: boolean;
-  photo_derivative_generation_enabled: boolean;
-  photo_heic_high_quality_enabled: boolean;
-  ai_processing_enabled: boolean;
-  media_conversion_enabled: boolean;
-  image_upscale_enabled: boolean;
-  ai_chat_full_access_enabled: boolean;
-  code_sandbox_enabled: boolean;
-}
+/** The public rows of the settings: what the page knows before anyone signs in. */
+export type ShellConfig = PublicSettings;
 
-const browserOrigin = () => (
-  typeof window !== 'undefined' && window.location?.origin
-    ? window.location.origin
-    : 'http://127.0.0.1:3000'
-);
-
-// The backend's AppConfig::default() is the source of these values; a Rust
-// test (common/app_config.rs) fails when a literal here drifts from it
-// (rag-score-threshold-2026-10-13.md).
-export const defaultUnifiedConfig = (lang: string): UnifiedConfig => ({
-  mount_point: '/mnt/rag',
-  auth_enabled: false,
-  allow_sharing: true,
-  allow_publishing: true,
-  photo_explorer_enabled: true,
-  photo_face_detection_enabled: true,
-  photo_derivative_generation_enabled: true,
-  photo_heic_high_quality_enabled: true,
-  photo_similarity_detection_enabled: true,
-  photo_semantic_search_enabled: true,
-  photo_video_analysis_enabled: true,
-  media_conversion_enabled: true,
-  image_upscale_enabled: true,
-  ai_chat_full_access_enabled: true,
-  code_sandbox_enabled: false,
-  ai_chat_ytdlp_enabled: true,
-  api_port: 3000,
-  ai_processing_enabled: true,
-  image_ai_processing_enabled: true,
-  yomitoku_ocr_enabled: true,
-  whisper_transcription_enabled: true,
-  audit_level: 'write',
-  ai_ocr_device: 'auto',
-  ai_index_require_idle: true,
-  ai_index_idle_grace_seconds: 30,
-  ai_index_max_image_pixels: 1536 * 1024,
-  ai_index_video_frame_interval_seconds: 60,
-  ai_index_batch_size: 128,
-  ai_endpoints: JSON.stringify([
-    // The backend's default too: Ollama serves gemma4:e4b for chat and captions.
-    { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'gemma4:e4b', chat_default: true, caption: true },
-    { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
-    { service: 'yomitoku', url: 'http://127.0.0.1:8601', group: 'gpu1' },
-    { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu1' },
-    { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu1' },
-  ]),
-  external_services: JSON.stringify(DEFAULT_EXTERNAL_SERVICES),
-  photo_preview_max_edge: 1280,
-  photo_preview_webp_quality: 80,
-  photo_preview_video_crf: 63,
-  default_language: lang || 'ja',
-  instance_name: 'RAG-System',
-  oidc_issuer_url: '',
-  oidc_client_id: '',
-  oidc_client_secret: '',
-  oidc_redirect_url: `${browserOrigin()}${api.authCallback()}`,
-  backends: [
-    {
-      name: 'Default',
-      backend_type: 'object',
-      storage_pools: [{ path: '/srv/rag-data/files', group: 'default' }],
-    },
-  ],
+/** What the server sent, over the defaults of the rows it left out. */
+export const normalizeShellConfig = (raw: Partial<ShellConfig> | null | undefined): ShellConfig => ({
+  ...DEFAULT_PUBLIC_SETTINGS,
+  ...raw,
 });
 
-export const normalizeConfig = (raw: Partial<UnifiedConfig> | null | undefined, lang: string): UnifiedConfig => {
-  const base = defaultUnifiedConfig(lang);
-  if (!raw) return base;
-
-  const backends = Array.isArray(raw.backends) && raw.backends.length > 0 ? raw.backends : base.backends;
-  return {
-    ...base,
-    ...raw,
-    backends: backends.map((backend) => ({
-      ...backend,
-      backend_type: backend.backend_type === 'fs' || backend.backend_type === 'gdrive' ? backend.backend_type : 'object',
-      storage_pools: backend.storage_pools || [],
-      google_root_folder_id: backend.google_root_folder_id || 'root',
-    })),
-  };
-};
-
-export const defaultShellConfig = (lang: string): ShellConfig => ({
-  external_services: '',
-  default_language: lang || 'ja',
-  instance_name: 'RAG-System',
-  allow_sharing: true,
-  allow_publishing: true,
-  photo_explorer_enabled: true,
-  photo_derivative_generation_enabled: true,
-  photo_heic_high_quality_enabled: true,
-  ai_processing_enabled: true,
-  media_conversion_enabled: true,
-  image_upscale_enabled: true,
-  ai_chat_full_access_enabled: true,
-  code_sandbox_enabled: false,
-});
-
-export const normalizeShellConfig = (
-  raw: Partial<ShellConfig> | null | undefined,
-  lang: string,
-): ShellConfig => {
-  const base = defaultShellConfig(lang);
-  if (!raw) return base;
-
-  return {
-    ...base,
-    ...raw,
-  };
-};
-
-export const parseBackendsMaybeString = (value: unknown): BackendConfig[] | undefined => {
-  if (Array.isArray(value)) return value as BackendConfig[];
-  if (typeof value !== 'string' || value.trim().length === 0) return undefined;
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? (parsed as BackendConfig[]) : undefined;
-  } catch {
-    return undefined;
-  }
-};
+export const defaultShellConfig = (): ShellConfig => ({ ...DEFAULT_PUBLIC_SETTINGS });

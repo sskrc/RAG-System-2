@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { apiClient } from '../../lib/api';
-import { checkSetupStatus, setSetupToken, startGoogleDriveOAuth, submitSetup, uploadFavicon, validateBackendAccess, validateUnifiedConfig } from '../configService';
-import { defaultUnifiedConfig } from '../../types/config';
+import { ApiError, apiClient } from '../../lib/api';
+import { checkSetupStatus, describeSettingErrors, setSetupToken, settingErrorsOf, startGoogleDriveOAuth, submitSetup, uploadFavicon } from '../configService';
+import { EXAMPLE_SETTINGS } from '../../types/settings.generated';
 
 /** axios's adapter function type, without importing axios outside lib/api. */
 type AxiosAdapter = Extract<NonNullable<typeof apiClient.defaults.adapter>, (...args: never[]) => unknown>;
@@ -68,7 +68,7 @@ describe('the setup token (SR-7)', () => {
     it('goes with every change the wizard makes', async () => {
         apiClient.defaults.adapter = recordHeaders;
         setSetupToken('  0123abcd \n');
-        await submitSetup(defaultUnifiedConfig('ja'));
+        await submitSetup({ ...EXAMPLE_SETTINGS, oidc_client_secret_configured: true });
         await uploadFavicon(new File(['x'], 'favicon.png'), 'bootstrap');
         await startGoogleDriveOAuth({ client_id: 'id', client_secret: 'secret' });
         expect(sent).toEqual([
@@ -86,21 +86,32 @@ describe('the setup token (SR-7)', () => {
     });
 });
 
-describe('backend access (SR-17)', () => {
-    it('takes uids and * as ACL keys and whole numbers as owner ids', () => {
-        const fs = { name: 'docs', backend_type: 'fs' as const, path: '/srv/docs' };
-        expect(validateBackendAccess(fs)).toBeNull();
-        expect(validateBackendAccess({ ...fs, owner_uid: 20001, owner_gid: null, acl: { '*': ['Read'], '20002': ['Read', 'Write'] } })).toBeNull();
-        expect(validateBackendAccess({ ...fs, acl: { alice: ['Read'] } })).toContain('alice');
-        expect(validateBackendAccess({ ...fs, owner_uid: -1 })).toContain('owner uid');
-        expect(validateBackendAccess({ ...fs, owner_gid: 1.5 })).toContain('owner gid');
+describe('the settings the server refused (AR-36)', () => {
+    const refusal = new ApiError({
+        kind: 'client',
+        status: 400,
+        code: 'invalid_settings',
+        message: '',
+        body: {
+            error: 'invalid_settings',
+            message: '',
+            fields: [
+                { field: 'ai_index_batch_size', code: 'at_least', min: 1 },
+                { field: 'backends.0.acl', code: 'not_a_uid' },
+            ],
+        },
     });
 
-    it('refuses to save a backend whose ACL the server would not accept', () => {
-        const config = {
-            ...defaultUnifiedConfig('ja'),
-            backends: [{ name: '', backend_type: 'fs' as const, path: '/srv/docs', acl: { 'user name': ['Read' as const] } }],
-        };
-        expect(validateUnifiedConfig(config, 'runtime')).toContain('user name');
+    it('are read from the answer, each with its code', () => {
+        expect(settingErrorsOf(refusal).map((error) => error.code)).toEqual(['at_least', 'not_a_uid']);
+        expect(settingErrorsOf(new ApiError({ kind: 'client', status: 400, code: 'bad_request', message: '' }))).toEqual([]);
+        expect(settingErrorsOf(new Error('no'))).toEqual([]);
+    });
+
+    it('are said with the key and the translated reason', () => {
+        const t = ((key: string, values?: { min?: number }) => `${key}${values?.min ?? ''}`) as unknown as Parameters<typeof describeSettingErrors>[1];
+        expect(describeSettingErrors(settingErrorsOf(refusal), t)).toBe(
+            'ai_index_batch_size: settings.invalid.at_least1 / backends.0.acl: settings.invalid.not_a_uid',
+        );
     });
 });
