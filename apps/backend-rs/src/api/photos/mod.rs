@@ -262,7 +262,9 @@ pub struct MergePersonRequest {
 #[derive(Debug, Deserialize)]
 pub struct AssignClusterRequest {
     pub person_id: i64,
-    pub relation: Option<String>,
+    /// Make it the person's primary cluster (the one that shows them).
+    #[serde(default)]
+    pub primary: bool,
 }
 #[derive(Debug, Deserialize)]
 pub struct FaceMoveRequest {
@@ -679,7 +681,7 @@ mod tests {
             .create_person_as(Some(2000), "渡した人".into(), vec!["渡しの別名".into()], vec![given])
             .unwrap()
             .id;
-        store.assign_cluster_to_person(fx.hanako, given, "confirmed").unwrap();
+        store.assign_cluster_to_person(fx.hanako, given, false).unwrap();
         // 2. a person made with (or updated to) a list that has the cluster.
         let taken = on_hers("face_taken");
         let taken_person = store
@@ -1120,7 +1122,7 @@ mod tests {
         let both = state.photo_store.seed_face_for_tests(10, "face_both");
         state.photo_store.seed_face_for_tests(11, "face_both");
         let theirs_face = face_on(11, both);
-        state.photo_store.seed_cluster_representative_for_tests(both, theirs_face, 11);
+        state.photo_store.seed_cluster_representative_for_tests(both, theirs_face);
         let page = axum::response::IntoResponse::into_response(
             super::list_face_clusters(
                 super::PhotoAccess::owner_for_test(1000),

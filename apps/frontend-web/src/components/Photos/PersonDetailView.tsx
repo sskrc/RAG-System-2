@@ -173,10 +173,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     onError(null);
     try {
       const { data } = isClusterView
-        ? await apiClient.post(`${apiBasePath}/face-clusters/${subject.id}/person`, {
-          person_id: target.id,
-          relation: 'confirmed',
-        })
+        ? await apiClient.post(`${apiBasePath}/face-clusters/${subject.id}/person`, { person_id: target.id })
         : await apiClient.post(`${apiBasePath}/people/${subject.id}/merge`, { target_person_id: target.id });
       setMergeOpen(false);
       await onPeopleReload();

@@ -839,11 +839,10 @@ pub(super) const ASSET_SELECT_COLUMNS: [&str; 36] = [
 
 /// The detector's faces for `asset_id` replace the ones on record; the
 /// manual work on the old ones (moves, confirmations, not-a-face) is carried
-/// over to the new ones, and every cluster that lost or gained a face is
-/// recounted: the ones that lost one by the trigger
-/// `photo_asset_faces_recount`, the ones that gained one here. Only called
-/// when face detection actually ran (PA-24).
-/// `prematch` is [`prematch_face_clusters`] of the same `faces`.
+/// over to the new ones. A cluster's figures follow by themselves
+/// (`photo_face_cluster_stats`). Only called when face detection actually
+/// ran (PA-24). `prematch` is [`prematch_face_clusters`] of the same `faces`;
+/// it is used while it holds, asked before the photo's own writes.
 fn replace_asset_faces(
     tx: &rusqlite::Transaction<'_>,
     asset_id: i64,
@@ -851,6 +850,10 @@ fn replace_asset_faces(
     prematch: Option<&FaceClusterPrematch>,
     now: i64,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let prematch = match prematch {
+        Some(prematch) if prematch.holds(tx, photo_owner_uid(tx, asset_id)?)? => Some(prematch),
+        _ => None,
+    };
     let manual_faces = load_manual_faces(tx, asset_id)?;
     let continued = match_manual_faces(&manual_faces, faces);
     tx.execute(
@@ -858,34 +861,23 @@ fn replace_asset_faces(
         params![asset_id],
     )?;
 
-    let mut affected_cluster_ids = Vec::new();
     for (index, face) in faces.iter().enumerate() {
         let embedding_blob = face.embedding.as_ref().map(|v| f32_vec_to_blob(v));
-        let cluster_id = if let Some(blob) = embedding_blob.as_ref() {
-            let cluster_id = find_or_create_face_cluster(
+        let cluster_id = match embedding_blob.as_ref() {
+            Some(blob) => Some(find_or_create_face_cluster(
                 tx,
                 face.embedding_model.as_deref(),
                 blob,
                 asset_id,
                 now,
                 prematch.and_then(|prematch| prematch.for_face(index)),
-            )?;
-            if !affected_cluster_ids.contains(&cluster_id) {
-                affected_cluster_ids.push(cluster_id);
-            }
-            Some(cluster_id)
-        } else {
-            None
+            )?),
+            None => None,
         };
         let detector_face_id = clean_string_ref(face.detector_face_id.as_deref());
         let manual_override = continued[index].map(|old| &manual_faces[old]);
         let manual_cluster_id = manual_override.and_then(|manual| manual.manual_cluster_id);
         let manual_status = manual_override.map_or(ManualStatus::None, |manual| manual.manual_status);
-        if let Some(cluster_id) = manual_cluster_id {
-            if !affected_cluster_ids.contains(&cluster_id) {
-                affected_cluster_ids.push(cluster_id);
-            }
-        }
 
         tx.execute(
             r#"
@@ -914,10 +906,6 @@ fn replace_asset_faces(
                 now,
             ],
         )?;
-    }
-
-    for cluster_id in affected_cluster_ids {
-        recalculate_face_cluster(tx, cluster_id, now)?;
     }
     Ok(())
 }

@@ -414,7 +414,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | P4 | 場所の名前の優先と `/places` の SQL 化 | 69 |✅ prs `architecture-review-photo-places-2026-10-18.md`。`media_metadata` はファイルの値だけ (座標の文字列は名前にしない)、逆ジオは `photo_geocode_cache` だけ、優先はビュー `media_places` (地点の鍵もビューが作る)。`/places` は `place_facets`・`geo_points`・`unresolved_spots` の SQL で、メモリのキャッシュは消した。一覧から開く写真は `MediaFilter::place_labels` (名前の一致) |
 | P5 | FTS の dirty 表と `AssetChange` の列挙型 | 74・72 |✅ prs `architecture-review-photo-search-dirty-2026-10-18.md`。材料の表のトリガーが `photo_search_dirty` に印を付け、検索のインデックスのワーカーが 2 秒落ち着いた写真を 1 回だけ作り直す (書く場所の積み込みと `Text`・`TextIn`・`TextScope` は消した)。`AssetChange` の列挙型と `route()` (preview・vector)、組み立ては `PhotoAsset::changed`、送るのは `send_photo_event` の 1 つ |
 | P6 | `photo_reconcile` | 71 |✅ prs `architecture-review-photo-reconcile-2026-10-18.md`。起動時の走査 (`run_photo_index_scan`) を消し、写真のイベントのワーカーが始まるときに回収 (共有の木の走査) を頼む。削除は経路によらず同じ知らせ、走査の終わりに `ScanCompleted { scanned, changed, removed }`。「最新か」は `freshness` の純関数 (値は `AnalysisFacts::read`) |
-| P7 | 顔のクラスタ (導出の数・`is_primary`・代表の顔・通し番号) | 77 | |
+| P7 | 顔のクラスタ (導出の数・`is_primary`・代表の顔・通し番号) | 77 | ✅ |
 | P8 | 文字から人物を引く処理を 1 つに | 78 | |
 | P9 | `embedding_profile` と cosine の 1 実装 | 76 | |
 | P10 | `video_extract` と `frame_source` | 75 | |

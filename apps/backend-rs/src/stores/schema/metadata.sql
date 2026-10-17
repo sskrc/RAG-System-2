@@ -485,14 +485,14 @@ FROM photo_assets a
 JOIN inodes i              ON i.ino = a.ino
 LEFT JOIN media_metadata m ON m.blob_id = i.uuid;
 
+-- A face cluster: who a face belongs to, before anyone named them. How many
+-- faces it has and which one shows it are derived (photo_face_cluster_stats),
+-- and what a new face is matched against is its exemplars
+-- (photo_cluster_exemplars): the cluster stores no figure of its own to go
+-- stale (architecture-review-face-clusters-2026-10-18.md).
 CREATE TABLE photo_face_clusters (
     id INTEGER PRIMARY KEY,
     cluster_key TEXT NOT NULL UNIQUE,
-    representative_asset_id INTEGER,
-    representative_face_id INTEGER,
-    embedding_model TEXT,
-    embedding BLOB,
-    face_count INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'hidden')),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
@@ -536,27 +536,60 @@ CREATE TABLE photo_asset_faces (
 CREATE INDEX idx_photo_asset_faces_asset ON photo_asset_faces(asset_id);
 CREATE INDEX idx_photo_asset_faces_effective_cluster ON photo_asset_faces(effective_cluster_id);
 
--- A face that goes (its photo deleted, or detection run again) is counted out
--- of its cluster at once, and a cluster whose representative it was gets
--- the next one (PA-121): the same as `recalculate_face_cluster`, which the
--- moves between clusters call.
-CREATE TRIGGER photo_asset_faces_recount AFTER DELETE ON photo_asset_faces
-WHEN OLD.effective_cluster_id IS NOT NULL
+-- How many counted faces a cluster has, on how many photos, and the face
+-- that shows it (the most confident counted one) with its photo. Derived:
+-- the stored figures had to be recounted by every write that moved a face,
+-- ten places and a trigger, and the screens counted again anyway.
+CREATE VIEW photo_face_cluster_stats AS
+SELECT c.id AS cluster_id,
+       (SELECT COUNT(*) FROM photo_asset_faces f
+        WHERE f.effective_cluster_id = c.id AND f.counted) AS face_count,
+       (SELECT COUNT(DISTINCT f.asset_id) FROM photo_asset_faces f
+        WHERE f.effective_cluster_id = c.id AND f.counted) AS asset_count,
+       (SELECT f.id FROM photo_asset_faces f
+        WHERE f.effective_cluster_id = c.id AND f.counted
+        ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1) AS representative_face_id,
+       (SELECT f.asset_id FROM photo_asset_faces f
+        WHERE f.effective_cluster_id = c.id AND f.counted
+        ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1) AS representative_asset_id
+FROM photo_face_clusters c;
+
+-- What a new face is matched against: the face a cluster began with, and the
+-- faces moved into it, split off into it or confirmed in it by hand, the
+-- newest seven of them. A face joins the cluster with the most similar
+-- exemplar. The cluster kept the embedding of its first face only, so
+-- correcting a cluster by hand never changed what joined it next. Copies of
+-- the embeddings: a photo analysed again replaces its face rows, not what
+-- its cluster is.
+CREATE TABLE photo_cluster_exemplars (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    cluster_id      INTEGER NOT NULL REFERENCES photo_face_clusters(id) ON DELETE CASCADE,
+    embedding_model TEXT,
+    embedding       BLOB    NOT NULL,
+    added_at        INTEGER NOT NULL
+);
+CREATE INDEX idx_photo_cluster_exemplars_cluster ON photo_cluster_exemplars(cluster_id);
+
+-- A number that moves whenever what a face is matched against changes: an
+-- exemplar added or dropped, a cluster hidden or given to another owner. A
+-- match computed outside the write lock still holds under it when the number
+-- is the one it was computed at (face-cluster-match-outside-writer-2026-10-13.md).
+CREATE TABLE photo_face_match_version (
+    id      INTEGER PRIMARY KEY CHECK (id = 1),
+    version INTEGER NOT NULL
+);
+INSERT INTO photo_face_match_version (id, version) VALUES (1, 0);
+CREATE TRIGGER photo_cluster_exemplars_match_version_insert AFTER INSERT ON photo_cluster_exemplars
 BEGIN
-    UPDATE photo_face_clusters
-    SET face_count = (
-            SELECT COUNT(*) FROM photo_asset_faces f
-            WHERE f.effective_cluster_id = photo_face_clusters.id AND f.counted),
-        representative_face_id = (
-            SELECT f.id FROM photo_asset_faces f
-            WHERE f.effective_cluster_id = photo_face_clusters.id AND f.counted
-            ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1),
-        representative_asset_id = (
-            SELECT f.asset_id FROM photo_asset_faces f
-            WHERE f.effective_cluster_id = photo_face_clusters.id AND f.counted
-            ORDER BY f.confidence DESC NULLS LAST, f.id ASC LIMIT 1),
-        updated_at = CAST(strftime('%s', 'now') AS INTEGER)
-    WHERE id = OLD.effective_cluster_id;
+    UPDATE photo_face_match_version SET version = version + 1 WHERE id = 1;
+END;
+CREATE TRIGGER photo_cluster_exemplars_match_version_delete AFTER DELETE ON photo_cluster_exemplars
+BEGIN
+    UPDATE photo_face_match_version SET version = version + 1 WHERE id = 1;
+END;
+CREATE TRIGGER photo_face_clusters_match_version AFTER UPDATE OF status, owner_uid ON photo_face_clusters
+BEGIN
+    UPDATE photo_face_match_version SET version = version + 1 WHERE id = 1;
 END;
 
 -- A name is unique per creator (idx_photo_people_creator_name), not over
@@ -568,14 +601,12 @@ CREATE TABLE photo_people (
     display_name TEXT NOT NULL,
     normalized_name TEXT NOT NULL,
     aliases TEXT,
-    primary_cluster_id INTEGER,
     -- Who created it through the API (NULL: not recorded). A person with no
     -- cluster has no photo to decide who may change it, so its creator does
     -- (security-review-2026-10-06.md SR-22).
     created_by INTEGER,
     created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    FOREIGN KEY(primary_cluster_id) REFERENCES photo_face_clusters(id) ON DELETE SET NULL
+    updated_at INTEGER NOT NULL
 );
 
 CREATE TABLE photo_unnamed_people (
@@ -583,16 +614,20 @@ CREATE TABLE photo_unnamed_people (
     FOREIGN KEY(person_id) REFERENCES photo_people(id) ON DELETE CASCADE
 );
 
+-- The clusters of a person (a cluster is one person's at most), and which
+-- of them shows the person: `is_primary`, at most one per person. The person
+-- row kept a primary cluster too, and the two were repaired back together.
 CREATE TABLE photo_person_clusters (
     person_id INTEGER NOT NULL,
     cluster_id INTEGER NOT NULL,
-    relation TEXT NOT NULL DEFAULT 'confirmed',
+    is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
     created_at INTEGER NOT NULL,
     PRIMARY KEY(person_id, cluster_id),
     UNIQUE(cluster_id),
     FOREIGN KEY(person_id) REFERENCES photo_people(id) ON DELETE CASCADE,
     FOREIGN KEY(cluster_id) REFERENCES photo_face_clusters(id) ON DELETE CASCADE
 );
+CREATE UNIQUE INDEX idx_photo_person_clusters_primary ON photo_person_clusters(person_id) WHERE is_primary;
 
 CREATE TABLE photo_person_groups (
     id INTEGER PRIMARY KEY,
@@ -936,8 +971,6 @@ CREATE INDEX idx_photo_similarity_items_asset
 -- ON DELETE SET NULL from photo_assets / photo_face_clusters.
 CREATE INDEX idx_photo_albums_cover_asset
     ON photo_albums(cover_asset_id);
-CREATE INDEX idx_photo_people_primary_cluster
-    ON photo_people(primary_cluster_id);
 -- A person no creator was recorded for counts as one creator (-1).
 CREATE UNIQUE INDEX idx_photo_people_creator_name
     ON photo_people(COALESCE(created_by, -1), normalized_name);

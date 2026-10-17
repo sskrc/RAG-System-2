@@ -80,7 +80,7 @@ pub async fn assign_cluster_to_person(
     match state.photo_store.assign_cluster_to_person(
         payload.person_id,
         cluster_id,
-        payload.relation.as_deref().unwrap_or("confirmed"),
+        payload.primary,
     ) {
         Ok(Some(person)) => {
             emit_photo_event(

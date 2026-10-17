@@ -673,14 +673,12 @@ impl PhotoStore {
         cluster_id
     }
 
-    /// Sets a cluster's stored representative, for tests above the store.
-    pub(crate) fn seed_cluster_representative_for_tests(&self, cluster_id: i64, face_id: i64, asset_id: i64) {
-        self.writer()
-            .execute(
-                "UPDATE photo_face_clusters SET representative_face_id = ?1, representative_asset_id = ?2 WHERE id = ?3",
-                params![face_id, asset_id, cluster_id],
-            )
-            .unwrap();
+    /// Makes `face_id` its cluster's representative (the most confident
+    /// counted face, `photo_face_cluster_stats`), for tests above the store.
+    pub(crate) fn seed_cluster_representative_for_tests(&self, cluster_id: i64, face_id: i64) {
+        let conn = self.writer();
+        conn.execute("UPDATE photo_asset_faces SET confidence = 0.5 WHERE effective_cluster_id = ?1", params![cluster_id]).unwrap();
+        conn.execute("UPDATE photo_asset_faces SET confidence = 0.99 WHERE id = ?1", params![face_id]).unwrap();
     }
 
     /// A pending similarity group of `asset_ids` (by ino), for tests above
@@ -2216,7 +2214,7 @@ mod tests {
         );
 
         store
-            .assign_cluster_to_person(alice.id, cluster_id, "confirmed")
+            .assign_cluster_to_person(alice.id, cluster_id, false)
             .unwrap();
         let people = store.list_people().unwrap();
         assert_eq!(
@@ -2233,6 +2231,44 @@ mod tests {
             .unwrap()
             .cluster_ids
             .is_empty());
+    }
+
+    /// architecture-review-face-clusters-2026-10-18.md: a person's primary
+    /// cluster is one row (`is_primary`), at most one per person. When it
+    /// goes to someone else the person's oldest remaining cluster takes over;
+    /// asking for another makes that one primary; and a cluster's figures
+    /// follow its faces with no recount.
+    #[test]
+    fn a_person_has_one_primary_cluster_and_the_figures_are_derived() {
+        let fx = fixture();
+        let store = &fx.store;
+        let mut clusters = Vec::new();
+        for (ino, key) in [(901, "first"), (902, "second"), (903, "third")] {
+            let asset = fx.seed(test_asset_upsert(key, ino, &format!("{key}.jpg"))).unwrap();
+            clusters.push(store.seed_face_for_tests(asset.id, key));
+        }
+        let alice = store.create_person("アリス".to_string(), Vec::new(), clusters[..2].to_vec()).unwrap();
+        assert_eq!(alice.primary_cluster_id, Some(clusters[0]), "the first one given");
+        let bob = store.create_person("ボブ".to_string(), Vec::new(), vec![clusters[2]]).unwrap();
+
+        store.assign_cluster_to_person(bob.id, clusters[0], false).unwrap();
+        assert_eq!(store.get_person(alice.id).unwrap().unwrap().primary_cluster_id, Some(clusters[1]), "what is left");
+        assert_eq!(store.get_person(bob.id).unwrap().unwrap().primary_cluster_id, Some(clusters[2]), "bob keeps his");
+
+        store.assign_cluster_to_person(bob.id, clusters[0], true).unwrap();
+        assert_eq!(store.get_person(bob.id).unwrap().unwrap().primary_cluster_id, Some(clusters[0]));
+        let primaries: i64 = store
+            .reader()
+            .query_row("SELECT COUNT(*) FROM photo_person_clusters WHERE person_id = ?1 AND is_primary", params![bob.id], |row| row.get(0))
+            .unwrap();
+        assert_eq!(primaries, 1);
+
+        // A face marked as not a face leaves the figures by itself.
+        let face = store.list_asset_faces(901).unwrap()[0].id;
+        assert_eq!(store.get_face_cluster(clusters[0]).unwrap().unwrap().face_count, 1);
+        store.set_face_manual_status(face, ManualStatus::NotAFace).unwrap();
+        let cluster = store.get_face_cluster(clusters[0]).unwrap().unwrap();
+        assert_eq!((cluster.face_count, cluster.representative_face_id), (0, None));
     }
 
     #[test]
@@ -2426,13 +2462,7 @@ mod tests {
         store.seed_face_for_tests(b, "face_trip");
         store.seed_face_for_tests(c, "face_trip");
         let face_of = |asset_id: i64| store.list_asset_faces(asset_id).unwrap()[0].id;
-        store
-            .writer()
-            .execute(
-                "UPDATE photo_face_clusters SET representative_face_id = ?1, representative_asset_id = ?2 WHERE id = ?3",
-                params![face_of(c), c, cluster],
-            )
-            .unwrap();
+        store.seed_cluster_representative_for_tests(cluster, face_of(c));
         let as_1000 = AssetVisibilityFilter {
             unrestricted: false,
             uid: 1000,
@@ -3257,12 +3287,13 @@ mod tests {
         }
     }
 
-    /// face-cluster-match-outside-writer-2026-10-13.md: a photo's faces are
-    /// matched against the owner's clusters on a read connection before the
-    /// write lock, and under it only what may have changed since is read. A
-    /// cluster made in between is joined, a photo that changed owners is
-    /// matched again in full, and otherwise
-    /// the clusters the prematch saw are not read again.
+    /// face-cluster-match-outside-writer-2026-10-13.md, with the version of
+    /// architecture-review-face-clusters-2026-10-18.md: a photo's faces are
+    /// matched against the owner's exemplars on a read connection before the
+    /// write lock. Under it the match is used while the version is the one it
+    /// was read at, and then only the exemplars added since are read; a
+    /// cluster made in between, an exemplar added by hand, or another owner
+    /// moves the version, and the face is matched again in full.
     #[test]
     fn a_face_matched_before_the_lock_sees_what_changed_under_it() {
         let fx = fixture();
@@ -3314,6 +3345,7 @@ mod tests {
             cluster
         };
         let photo = fx.seed(test_asset_upsert("late", 830, "late.jpg")).unwrap();
+        let owner = |asset_id: i64| photo_owner_uid(&store.reader(), asset_id).unwrap();
 
         // The second face of one photo joins the cluster its first face made
         // under the same lock, which the prematch could not have seen.
@@ -3322,24 +3354,38 @@ mod tests {
         assert_eq!(alices[0], alices[1]);
         let alice_cluster = alices[0];
 
-        // A cluster made between the prematch and the lock is joined.
+        // A cluster made between the prematch and the lock: the version moved,
+        // the match no longer holds, and the full match joins it.
         let before_bob = prematch(photo.id, &bob);
         assert!(before_bob.best[0].is_some_and(|(_, score)| score < 0.5), "only alice's, below the threshold");
         let bob_photo = fx.seed(test_asset_upsert("bob", 832, "bob.jpg")).unwrap();
         let bob_cluster = index(bob_photo.id, vec![face(0, &bob)])[0];
-        assert_eq!(under_lock(photo.id, &bob, before_bob.for_face(0)), bob_cluster);
+        assert!(!before_bob.holds(&store.reader(), owner(photo.id)).unwrap());
+        assert_eq!(under_lock(photo.id, &bob, None), bob_cluster);
 
-        // Otherwise the clusters up to `seen_up_to` are not read under the
-        // lock: a prematch that found nothing for carol stands, though
-        // alice's cluster is up there too.
+        // While it holds, the exemplars it saw are not read again: a prematch
+        // that found nothing for carol stands, though alice's exemplar is
+        // among those it saw.
         let none_for_carol = prematch(photo.id, &carol);
-        assert!(none_for_carol.best[0].is_some_and(|(_, score)| score < 0.5));
+        assert!(none_for_carol.holds(&store.reader(), owner(photo.id)).unwrap());
         let stale = PriorFaceMatch { best: None, ..none_for_carol.for_face(0).unwrap() };
-        assert!(stale.seen_up_to >= alice_cluster);
         let trusted = under_lock(photo.id, &alice, Some(stale));
-        assert!(trusted > stale.seen_up_to, "a new cluster, not alice's");
-        // ...unless the photo's owner is not the one it was matched for.
-        let other_owner = PriorFaceMatch { owner: Some(2000), ..stale };
-        assert_eq!(under_lock(photo.id, &alice, Some(other_owner)), alice_cluster, "the oldest of alice's");
+        assert_ne!(trusted, alice_cluster, "a new cluster, not alice's");
+        // ...not for a photo of another owner than the one it was matched for.
+        assert!(!none_for_carol.holds(&store.reader(), Some(2000)).unwrap());
+
+        // A face moved by hand becomes an exemplar of the cluster it went to:
+        // the version moves, and the next face like it joins that cluster,
+        // not the one it was first matched to.
+        let carols = index(fx.seed(test_asset_upsert("carol", 833, "carol.jpg")).unwrap().id, vec![face(0, &carol)]);
+        let near_bob = vec![0.6, 0.8, 0.0];
+        let near_bob_face = fx.seed(test_asset_upsert("near-bob", 834, "near-bob.jpg")).unwrap();
+        index(near_bob_face.id, vec![face(0, &near_bob)]);
+        let before_move = prematch(photo.id, &carol);
+        let moved_face = store.list_asset_faces(near_bob_face.id).unwrap()[0].id;
+        store.move_face_to_cluster(moved_face, Some(carols[0])).unwrap();
+        assert!(!before_move.holds(&store.reader(), owner(photo.id)).unwrap());
+        let again = fx.seed(test_asset_upsert("near-bob-2", 835, "near-bob-2.jpg")).unwrap();
+        assert_eq!(index(again.id, vec![face(0, &near_bob)])[0], carols[0], "matched to the exemplar moved by hand");
     }
 }

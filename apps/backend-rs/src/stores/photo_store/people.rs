@@ -417,18 +417,10 @@ impl PhotoStore {
         tx.execute(
             r#"
             INSERT INTO photo_people (
-                display_name, normalized_name, aliases, primary_cluster_id, created_at, updated_at,
-                created_by
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+                display_name, normalized_name, aliases, created_at, updated_at, created_by
+            ) VALUES (?1, ?2, ?3, ?4, ?4, ?5)
             "#,
-            params![
-                display_name,
-                normalized_name,
-                aliases_json,
-                primary_cluster_id,
-                now,
-                creator.map(i64::from)
-            ],
+            params![display_name, normalized_name, aliases_json, now, creator.map(i64::from)],
         )
         .map_err(name_conflict)?;
         let person_id = tx.last_insert_rowid();
@@ -475,18 +467,10 @@ impl PhotoStore {
             SET display_name = ?1,
                 normalized_name = ?2,
                 aliases = ?3,
-                primary_cluster_id = ?4,
-                updated_at = ?5
-            WHERE id = ?6
+                updated_at = ?4
+            WHERE id = ?5
             "#,
-            params![
-                next_display,
-                normalize_person_name(&next_display),
-                aliases_json,
-                next_primary,
-                now,
-                person_id
-            ],
+            params![next_display, normalize_person_name(&next_display), aliases_json, now, person_id],
         )
         .map_err(name_conflict)?;
         if has_explicit_name {
@@ -495,8 +479,13 @@ impl PhotoStore {
                 params![person_id],
             )?;
         }
-        if let Some(cluster_ids) = cluster_ids {
-            replace_person_clusters(&conn, person_id, next_primary, &cluster_ids, now)?;
+        match cluster_ids {
+            Some(cluster_ids) => replace_person_clusters(&conn, person_id, next_primary, &cluster_ids, now)?,
+            None => {
+                if let Some(primary) = primary_cluster_id {
+                    set_primary_cluster(&conn, person_id, primary)?;
+                }
+            }
         }
         Ok(load_person(&conn, person_id)?)
     }
@@ -543,11 +532,14 @@ impl PhotoStore {
         Ok(people)
     }
 
+    /// Give `cluster_id` to `person_id` (a cluster is one person's at most),
+    /// as the person's primary cluster when `primary`, or when it is their
+    /// first.
     pub fn assign_cluster_to_person(
         &self,
         person_id: i64,
         cluster_id: i64,
-        relation: &str,
+        primary: bool,
     ) -> Result<Option<PhotoPerson>, Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
@@ -569,17 +561,19 @@ impl PhotoStore {
         )?;
         tx.execute(
             r#"
-            INSERT INTO photo_person_clusters (person_id, cluster_id, relation, created_at)
-            VALUES (?1, ?2, ?3, ?4)
-            ON CONFLICT(person_id, cluster_id) DO UPDATE SET relation = excluded.relation
+            INSERT INTO photo_person_clusters (person_id, cluster_id, created_at)
+            VALUES (?1, ?2, ?3)
+            ON CONFLICT(person_id, cluster_id) DO NOTHING
             "#,
-            params![person_id, cluster_id, clean_relation(relation), now],
+            params![person_id, cluster_id, now],
         )?;
-        tx.execute(
-            "UPDATE photo_people SET primary_cluster_id = COALESCE(primary_cluster_id, ?1), updated_at = ?2 WHERE id = ?3",
-            params![cluster_id, now, person_id],
-        )?;
-        repair_people_primary_clusters(&tx, &previous_owner_ids, now)?;
+        tx.execute("UPDATE photo_people SET updated_at = ?1 WHERE id = ?2", params![now, person_id])?;
+        if primary {
+            set_primary_cluster(&tx, person_id, cluster_id)?;
+        }
+        for person in previous_owner_ids.iter().copied().chain([person_id]) {
+            settle_primary_cluster(&tx, person)?;
+        }
         let person = load_person(&tx, person_id)?;
         tx.commit()?;
         Ok(person)
@@ -632,14 +626,8 @@ impl PhotoStore {
         let now = unix_now();
 
         tx.execute(
-            r#"
-            UPDATE photo_people
-            SET aliases = ?1,
-                primary_cluster_id = ?2,
-                updated_at = ?3
-            WHERE id = ?4
-            "#,
-            params![aliases_json, next_primary, now, target_person_id],
+            "UPDATE photo_people SET aliases = ?1, updated_at = ?2 WHERE id = ?3",
+            params![aliases_json, now, target_person_id],
         )?;
         replace_person_clusters(
             &tx,
@@ -668,10 +656,7 @@ impl PhotoStore {
                 .primary_cluster_id
                 .filter(|id| kept.contains(id))
                 .or(kept.first().copied());
-            tx.execute(
-                "UPDATE photo_people SET primary_cluster_id = ?1, updated_at = ?2 WHERE id = ?3",
-                params![kept_primary, now, source_person_id],
-            )?;
+            tx.execute("UPDATE photo_people SET updated_at = ?1 WHERE id = ?2", params![now, source_person_id])?;
             replace_person_clusters(&tx, source_person_id, kept_primary, &kept, now)?;
         }
 
@@ -726,13 +711,6 @@ pub(super) fn clean_group_name(value: String) -> Result<String, &'static str> {
         return Err("group name must contain between 1 and 100 characters");
     }
     Ok(value)
-}
-
-pub(super) fn clean_relation(value: &str) -> &str {
-    match value {
-        "primary" | "alias" | "confirmed" => value,
-        _ => "confirmed",
-    }
 }
 
 pub(super) fn load_person_group(
@@ -1077,6 +1055,9 @@ pub(super) fn delete_emptied_person_groups(
     Ok(())
 }
 
+/// Make `cluster_ids` (with `primary_cluster_id`) the whole set of
+/// `person_id`'s clusters, taking each from whoever had it, the primary one
+/// marked; every person who lost one keeps a primary of what is left.
 pub(super) fn replace_person_clusters(
     conn: &Connection,
     person_id: i64,
@@ -1086,20 +1067,14 @@ pub(super) fn replace_person_clusters(
 ) -> rusqlite::Result<()> {
     let mut affected_people = HashSet::new();
     affected_people.insert(person_id);
-    conn.execute(
-        "DELETE FROM photo_person_clusters WHERE person_id = ?1",
-        params![person_id],
-    )?;
+    conn.execute("DELETE FROM photo_person_clusters WHERE person_id = ?1", params![person_id])?;
     let mut all = cluster_ids.to_vec();
-    if let Some(primary) = primary_cluster_id {
-        all.push(primary);
-    }
+    all.extend(primary_cluster_id);
     all.sort_unstable();
     all.dedup();
     for cluster_id in all {
-        let mut owner_stmt = conn.prepare(
-            "SELECT person_id FROM photo_person_clusters WHERE cluster_id = ?1 AND person_id != ?2",
-        )?;
+        let mut owner_stmt =
+            conn.prepare("SELECT person_id FROM photo_person_clusters WHERE cluster_id = ?1 AND person_id != ?2")?;
         let previous_owner_ids = owner_stmt
             .query_map(params![cluster_id, person_id], |row| row.get::<_, i64>(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -1109,53 +1084,50 @@ pub(super) fn replace_person_clusters(
             "DELETE FROM photo_person_clusters WHERE cluster_id = ?1 AND person_id != ?2",
             params![cluster_id, person_id],
         )?;
-        let relation = if Some(cluster_id) == primary_cluster_id {
-            "primary"
-        } else {
-            "confirmed"
-        };
         conn.execute(
-            r#"
-            INSERT OR IGNORE INTO photo_person_clusters (person_id, cluster_id, relation, created_at)
-            VALUES (?1, ?2, ?3, ?4)
-            "#,
-            params![person_id, cluster_id, relation, now],
+            "INSERT OR IGNORE INTO photo_person_clusters (person_id, cluster_id, created_at) VALUES (?1, ?2, ?3)",
+            params![person_id, cluster_id, now],
         )?;
     }
-    repair_people_primary_clusters(conn, &affected_people.into_iter().collect::<Vec<_>>(), now)?;
+    if let Some(primary) = primary_cluster_id {
+        set_primary_cluster(conn, person_id, primary)?;
+    }
+    for person in affected_people {
+        settle_primary_cluster(conn, person)?;
+    }
     Ok(())
 }
 
-pub(super) fn repair_people_primary_clusters(
-    conn: &Connection,
-    person_ids: &[i64],
-    now: i64,
-) -> rusqlite::Result<()> {
-    for person_id in person_ids {
+/// Make `cluster_id` the one cluster that shows `person_id`, when it is one
+/// of theirs (`photo_person_clusters.is_primary`, at most one per person).
+pub(super) fn set_primary_cluster(conn: &Connection, person_id: i64, cluster_id: i64) -> rusqlite::Result<()> {
+    let theirs = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM photo_person_clusters WHERE person_id = ?1 AND cluster_id = ?2)",
+        params![person_id, cluster_id],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if theirs {
+        // Cleared first: the index allows one primary per person at a time.
+        conn.execute("UPDATE photo_person_clusters SET is_primary = 0 WHERE person_id = ?1 AND is_primary", params![person_id])?;
         conn.execute(
-            r#"
-            UPDATE photo_people
-            SET primary_cluster_id = (
-                    SELECT cluster_id
-                    FROM photo_person_clusters
-                    WHERE person_id = ?1
-                    ORDER BY CASE relation WHEN 'primary' THEN 0 ELSE 1 END, created_at, cluster_id
-                    LIMIT 1
-                ),
-                updated_at = ?2
-            WHERE id = ?1
-              AND (
-                    primary_cluster_id IS NULL
-                    OR NOT EXISTS (
-                        SELECT 1
-                        FROM photo_person_clusters
-                        WHERE person_id = ?1 AND cluster_id = photo_people.primary_cluster_id
-                    )
-              )
-            "#,
-            params![person_id, now],
+            "UPDATE photo_person_clusters SET is_primary = 1 WHERE person_id = ?1 AND cluster_id = ?2",
+            params![person_id, cluster_id],
         )?;
     }
+    Ok(())
+}
+
+/// A person with clusters and none primary (it went elsewhere) gets their
+/// oldest one as primary.
+pub(super) fn settle_primary_cluster(conn: &Connection, person_id: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE photo_person_clusters SET is_primary = 1
+         WHERE person_id = ?1
+           AND NOT EXISTS (SELECT 1 FROM photo_person_clusters WHERE person_id = ?1 AND is_primary)
+           AND cluster_id = (SELECT cluster_id FROM photo_person_clusters WHERE person_id = ?1
+                             ORDER BY created_at, cluster_id LIMIT 1)",
+        params![person_id],
+    )?;
     Ok(())
 }
 
@@ -1169,7 +1141,7 @@ pub(super) fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result
                 EXISTS(SELECT 1 FROM photo_unnamed_people unnamed WHERE unnamed.person_id = p.id),
                 p.normalized_name,
                 p.aliases,
-                p.primary_cluster_id,
+                (SELECT pc.cluster_id FROM photo_person_clusters pc WHERE pc.person_id = p.id AND pc.is_primary),
                 p.created_at,
                 p.updated_at
             FROM photo_people p
@@ -1206,11 +1178,11 @@ pub(super) fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result
 
     let mut stmt = conn.prepare(
         r#"
-        SELECT c.id, c.representative_face_id
+        SELECT s.cluster_id, s.representative_face_id
         FROM photo_person_clusters pc
-        JOIN photo_face_clusters c ON c.id = pc.cluster_id
+        JOIN photo_face_cluster_stats s ON s.cluster_id = pc.cluster_id
         WHERE pc.person_id = ?1
-        ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END, c.face_count DESC, c.id ASC
+        ORDER BY pc.is_primary DESC, s.face_count DESC, s.cluster_id ASC
         "#,
     )?;
     let clusters = stmt

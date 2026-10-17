@@ -99,7 +99,7 @@ impl PhotoStore {
             .to_string();
         let mut params: Vec<Box<dyn ToSql>> = Vec::new();
         push_gated_asset_ids(&mut tail, &mut params, gate);
-        tail.push_str(") ORDER BY c.face_count DESC, c.updated_at DESC LIMIT ? OFFSET ?");
+        tail.push_str(") ORDER BY s.face_count DESC, c.id DESC LIMIT ? OFFSET ?");
         params.push(Box::new(limit.clamp(1, FACE_CLUSTERS_PAGE_MAX)));
         params.push(Box::new(offset.max(0)));
         let mut stmt = conn.prepare(face_cluster_select_sql(&tail).as_str())?;
@@ -145,6 +145,11 @@ impl PhotoStore {
         } else {
             None
         };
+        // A face confirmed in its cluster is one the next faces are matched
+        // against.
+        if let Some(cluster_id) = manual_cluster_id {
+            add_face_as_exemplar(&tx, face_id, cluster_id, now)?;
+        }
         tx.execute(
             r#"
             UPDATE photo_asset_faces
@@ -155,12 +160,6 @@ impl PhotoStore {
             "#,
             params![manual_cluster_id, status, now, face_id],
         )?;
-        if let Some(cluster_id) = from_cluster_id {
-            recalculate_face_cluster(&tx, cluster_id, now)?;
-        }
-        if let Some(cluster_id) = manual_cluster_id {
-            recalculate_face_cluster(&tx, cluster_id, now)?;
-        }
         tx.commit()?;
         drop(conn);
         self.list_asset_faces(asset_id)
@@ -174,21 +173,26 @@ impl PhotoStore {
     ) -> Result<Option<PhotoAssetFace>, Box<dyn std::error::Error + Send + Sync>> {
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
-        let Some((asset_id, from_cluster_id, embedding_model, embedding_blob)) =
+        let Some((asset_id, _, embedding_model, embedding_blob)) =
             load_face_move_context(&tx, face_id)?
         else {
             return Ok(None);
         };
         let now = unix_now();
+        // Moved into a cluster, or split off into a new one: either way the
+        // face is one its cluster's next faces are matched against.
         let to_cluster_id = match target_cluster_id {
             Some(cluster_id) => {
                 ensure_cluster_exists(&tx, cluster_id)?;
+                if let Some(embedding) = embedding_blob.as_deref() {
+                    add_exemplar(&tx, cluster_id, embedding_model.as_deref(), embedding, now)?;
+                }
                 cluster_id
             }
             None => create_face_cluster(
                 &tx,
                 embedding_model.as_deref(),
-                embedding_blob.as_deref().unwrap_or(&[]),
+                embedding_blob.as_deref(),
                 asset_id,
                 now,
             )?,
@@ -203,10 +207,6 @@ impl PhotoStore {
             "#,
             params![to_cluster_id, now, face_id],
         )?;
-        if let Some(cluster_id) = from_cluster_id {
-            recalculate_face_cluster(&tx, cluster_id, now)?;
-        }
-        recalculate_face_cluster(&tx, to_cluster_id, now)?;
         tx.commit()?;
         drop(conn);
         self.list_asset_faces(asset_id)
@@ -221,35 +221,24 @@ pub(super) fn face_cluster_select_sql(tail: &str) -> String {
         SELECT
             c.id,
             c.cluster_key,
-            c.representative_asset_id,
-            c.representative_face_id,
-            c.embedding_model,
-            c.face_count,
-            (
-                SELECT COUNT(DISTINCT f.asset_id)
-                FROM photo_asset_faces f
-                WHERE f.effective_cluster_id = c.id
-                  AND f.counted
-            ) AS asset_count,
+            s.representative_asset_id,
+            s.representative_face_id,
+            (SELECT e.embedding_model FROM photo_cluster_exemplars e WHERE e.cluster_id = c.id ORDER BY e.id LIMIT 1) AS embedding_model,
+            s.face_count,
+            s.asset_count,
             c.status,
-            (
-                SELECT pc.person_id
-                FROM photo_person_clusters pc
-                WHERE pc.cluster_id = c.id
-                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
-                LIMIT 1
-            ) AS person_id,
+            -- A cluster is one person's at most (UNIQUE(cluster_id)).
+            (SELECT pc.person_id FROM photo_person_clusters pc WHERE pc.cluster_id = c.id) AS person_id,
             (
                 SELECT p.display_name
                 FROM photo_person_clusters pc
                 JOIN photo_people p ON p.id = pc.person_id
                 WHERE pc.cluster_id = c.id
-                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
-                LIMIT 1
             ) AS person_name,
             c.created_at,
             c.updated_at
         FROM photo_face_clusters c
+        JOIN photo_face_cluster_stats s ON s.cluster_id = c.id
         {tail}
         "#
     )
@@ -287,16 +276,12 @@ pub(super) fn asset_face_select_sql(tail: &str) -> String {
                 SELECT pc.person_id
                 FROM photo_person_clusters pc
                 WHERE pc.cluster_id = f.effective_cluster_id
-                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
-                LIMIT 1
             ) AS person_id,
             (
                 SELECT p.display_name
                 FROM photo_person_clusters pc
                 JOIN photo_people p ON p.id = pc.person_id
                 WHERE pc.cluster_id = f.effective_cluster_id
-                ORDER BY CASE pc.relation WHEN 'primary' THEN 0 ELSE 1 END
-                LIMIT 1
             ) AS person_name,
             EXISTS(
                 SELECT 1
@@ -500,17 +485,18 @@ pub(super) fn ensure_cluster_exists(conn: &Connection, cluster_id: i64) -> rusql
 
 /// The clusters a face of model `?1` on a photo of owner `?2` can join, with
 /// an id in `(?3, ?4]`, oldest first: of equal scores the older cluster wins.
+/// The exemplars a face of `?1`'s model in a photo of owner `?2` is
+/// compared with: those of the owner's shown clusters, with ids in
+/// `(?3, ?4]`.
 const FACE_CLUSTER_CANDIDATES_SQL: &str = r#"
-    SELECT id, embedding
-    FROM photo_face_clusters
-    WHERE status = 'active'
-      AND owner_uid = ?2
-      AND (
-        embedding_model = ?1 OR (embedding_model IS NULL AND ?1 IS NULL)
-      )
-      AND embedding IS NOT NULL
-      AND id > ?3 AND id <= ?4
-    ORDER BY id
+    SELECT e.cluster_id, e.embedding
+    FROM photo_cluster_exemplars e
+    JOIN photo_face_clusters c ON c.id = e.cluster_id
+    WHERE c.status = 'active'
+      AND c.owner_uid = ?2
+      AND (e.embedding_model = ?1 OR (e.embedding_model IS NULL AND ?1 IS NULL))
+      AND e.id > ?3 AND e.id <= ?4
+    ORDER BY e.id
 "#;
 
 fn keep_best(best: &mut Option<(i64, f32)>, cluster_id: i64, score: Option<f32>) {
@@ -523,42 +509,47 @@ fn keep_best(best: &mut Option<(i64, f32)>, cluster_id: i64, score: Option<f32>)
 
 /// What one photo's faces matched among its owner's clusters, read before
 /// the write lock is taken (face-cluster-match-outside-writer-2026-10-13.md).
-/// Matching reads and compares every active cluster of the owner; under the
-/// shared write connection that held every other metadata write for as long,
-/// and grew with the clusters.
+/// Matching reads and compares every exemplar of the owner's clusters; under
+/// the shared write connection that held every other metadata write for as
+/// long, and grew with the clusters.
 ///
-/// What was read still holds under the lock but for two things, which
-/// [`find_or_create_face_cluster`] checks: a cluster made since, and a merge
-/// that hid the best one. A cluster's embedding, model and owner are written
-/// once when it is made, a hidden cluster never comes back, and no cluster is
-/// deleted, so every cluster made after the read has an id above
-/// `seen_up_to` (a rowid is one more than the largest when it is taken, and
-/// SQLite commits one write at a time).
+/// What was read still holds under the lock while `version`
+/// (`photo_face_match_version`) is the one it was read at: the number moves
+/// with every exemplar added or dropped and every cluster hidden or given to
+/// another owner (architecture-review-face-clusters-2026-10-18.md). The
+/// exemplars this photo's own earlier faces add under the lock have ids above
+/// `seen_up_to` (AUTOINCREMENT), and are compared there.
 #[derive(Debug, Clone)]
 pub(super) struct FaceClusterPrematch {
     pub(super) owner: Option<i64>,
+    pub(super) version: i64,
     pub(super) seen_up_to: i64,
     /// Per face, in the order given: the best `(cluster, score)` among the
-    /// clusters up to `seen_up_to`, `None` when none could be compared.
+    /// exemplars up to `seen_up_to`, `None` when none could be compared.
     pub(super) best: Vec<Option<(i64, f32)>>,
 }
 
 impl FaceClusterPrematch {
+    /// Whether it still holds for a photo of `owner` under the lock, read
+    /// before the photo's own writes.
+    pub(super) fn holds(&self, conn: &Connection, owner: Option<i64>) -> rusqlite::Result<bool> {
+        Ok(self.owner == owner && face_match_version(conn)? == self.version)
+    }
+
     pub(super) fn for_face(&self, index: usize) -> Option<PriorFaceMatch> {
-        self.best.get(index).map(|best| PriorFaceMatch {
-            owner: self.owner,
-            seen_up_to: self.seen_up_to,
-            best: *best,
-        })
+        self.best.get(index).map(|best| PriorFaceMatch { seen_up_to: self.seen_up_to, best: *best })
     }
 }
 
-/// One face's share of a [`FaceClusterPrematch`].
+/// One face's share of a [`FaceClusterPrematch`] that holds.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct PriorFaceMatch {
-    pub(super) owner: Option<i64>,
     pub(super) seen_up_to: i64,
     pub(super) best: Option<(i64, f32)>,
+}
+
+pub(super) fn face_match_version(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT version FROM photo_face_match_version WHERE id = 1", [], |row| row.get(0))
 }
 
 /// Match `faces` of photo `asset_id` against its owner's clusters, on a read
@@ -568,14 +559,18 @@ pub(super) fn prematch_face_clusters(
     asset_id: i64,
     faces: &[PhotoIndexFaceInput],
 ) -> rusqlite::Result<FaceClusterPrematch> {
-    // Before the scan: a cluster committed after this has a higher id
-    // whether or not the scan sees it.
-    let seen_up_to: i64 =
-        conn.query_row("SELECT COALESCE(MAX(id), 0) FROM photo_face_clusters", [], |row| row.get(0))?;
+    // Before the scan, in one statement: a change committed after it moves
+    // the version, which the lock's check then sees.
+    let (version, seen_up_to): (i64, i64) = conn.query_row(
+        "SELECT (SELECT version FROM photo_face_match_version WHERE id = 1),
+                (SELECT COALESCE(MAX(id), 0) FROM photo_cluster_exemplars)",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     let owner = photo_owner_uid(conn, asset_id)?;
     let mut best = vec![None; faces.len()];
     let Some(owner_uid) = owner else {
-        return Ok(FaceClusterPrematch { owner, seen_up_to, best });
+        return Ok(FaceClusterPrematch { owner, version, seen_up_to, best });
     };
     let mut models: Vec<Option<&str>> = Vec::new();
     for face in faces.iter().filter(|face| face.embedding.is_some()) {
@@ -605,28 +600,23 @@ pub(super) fn prematch_face_clusters(
             }
         }
     }
-    Ok(FaceClusterPrematch { owner, seen_up_to, best })
+    Ok(FaceClusterPrematch { owner, version, seen_up_to, best })
 }
 
-/// The cluster for one face, under the write lock. With `prior` from
-/// [`prematch_face_clusters`] only the clusters made since are read; without
-/// it, or when it no longer holds, all of the owner's.
+/// The cluster for one face, under the write lock: the one with the most
+/// similar exemplar, when it is similar enough, else a new one. With `prior`
+/// from a [`prematch_face_clusters`] that still holds, only the exemplars
+/// added since are read; without it, all of the owner's.
 pub(super) fn find_or_create_face_cluster(
     conn: &Connection,
     embedding_model: Option<&str>,
     embedding_blob: &[u8],
-    representative_asset_id: i64,
+    asset_id: i64,
     now: i64,
     prior: Option<PriorFaceMatch>,
 ) -> rusqlite::Result<i64> {
     let Some(embedding) = blob_to_f32_vec(embedding_blob) else {
-        return create_face_cluster(
-            conn,
-            embedding_model,
-            embedding_blob,
-            representative_asset_id,
-            now,
-        );
+        return create_face_cluster(conn, embedding_model, Some(embedding_blob), asset_id, now);
     };
 
     // Among the photo's owner's clusters only. Matched against everyone's,
@@ -637,45 +627,23 @@ pub(super) fn find_or_create_face_cluster(
     // `owner_uid IS NULL` would join it to every NULL cluster, which hold
     // other users' photos' faces (SD-25). It starts a cluster of its own,
     // which no later face joins either.
-    let Some(owner) = photo_owner_uid(conn, representative_asset_id)? else {
-        return create_face_cluster(
-            conn,
-            embedding_model,
-            embedding_blob,
-            representative_asset_id,
-            now,
-        );
-    };
-    // The prematch stands for the clusters up to its `seen_up_to` while the
-    // photo has the owner it matched for and its best is still active.
-    let still_holds = match prior {
-        Some(prior) if prior.owner == Some(owner) => match prior.best {
-            Some((cluster_id, _)) => conn
-                .query_row(
-                    "SELECT status = 'active' FROM photo_face_clusters WHERE id = ?1",
-                    params![cluster_id],
-                    |row| row.get::<_, bool>(0),
-                )
-                .optional()?
-                .unwrap_or(false),
-            None => true,
-        },
-        _ => false,
+    let Some(owner) = photo_owner_uid(conn, asset_id)? else {
+        return create_face_cluster(conn, embedding_model, Some(embedding_blob), asset_id, now);
     };
     let (mut best, after) = match prior {
-        Some(prior) if still_holds => (prior.best, prior.seen_up_to),
-        _ => (None, i64::MIN),
+        Some(prior) => (prior.best, prior.seen_up_to),
+        None => (None, i64::MIN),
     };
     let mut stmt = conn.prepare(FACE_CLUSTER_CANDIDATES_SQL)?;
     let rows = stmt.query_map(params![embedding_model, owner, after, i64::MAX], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
     for row in rows {
-        let (cluster_id, cluster_blob) = row?;
-        let Some(cluster_embedding) = blob_to_f32_vec(&cluster_blob) else {
+        let (cluster_id, exemplar_blob) = row?;
+        let Some(exemplar) = blob_to_f32_vec(&exemplar_blob) else {
             continue;
         };
-        keep_best(&mut best, cluster_id, cosine_similarity(&embedding, &cluster_embedding));
+        keep_best(&mut best, cluster_id, cosine_similarity(&embedding, &exemplar));
     }
 
     if let Some((cluster_id, score)) = best {
@@ -683,43 +651,72 @@ pub(super) fn find_or_create_face_cluster(
             return Ok(cluster_id);
         }
     }
-
-    create_face_cluster(
-        conn,
-        embedding_model,
-        embedding_blob,
-        representative_asset_id,
-        now,
-    )
+    create_face_cluster(conn, embedding_model, Some(embedding_blob), asset_id, now)
 }
 
+/// A new cluster of the owner of `asset_id`'s file, its first exemplar the
+/// face it is made for (when that has an embedding).
 pub(super) fn create_face_cluster(
     conn: &Connection,
     embedding_model: Option<&str>,
-    embedding_blob: &[u8],
-    representative_asset_id: i64,
+    embedding_blob: Option<&[u8]>,
+    asset_id: i64,
     now: i64,
 ) -> rusqlite::Result<i64> {
     let raw = uuid::Uuid::new_v4().simple().to_string();
     let cluster_key = format!("face_{}", &raw[..12]);
-    let owner = photo_owner_uid(conn, representative_asset_id)?;
+    let owner = photo_owner_uid(conn, asset_id)?;
     conn.execute(
         r#"
-        INSERT INTO photo_face_clusters (
-            cluster_key, representative_asset_id, embedding_model, embedding,
-            face_count, status, created_at, updated_at, owner_uid
-        ) VALUES (?1, ?2, ?3, ?4, 0, 'active', ?5, ?5, ?6)
+        INSERT INTO photo_face_clusters (cluster_key, status, created_at, updated_at, owner_uid)
+        VALUES (?1, 'active', ?2, ?2, ?3)
         "#,
-        params![
-            cluster_key,
-            representative_asset_id,
-            embedding_model,
-            embedding_blob,
-            now,
-            owner
-        ],
+        params![cluster_key, now, owner],
     )?;
-    Ok(conn.last_insert_rowid())
+    let cluster_id = conn.last_insert_rowid();
+    if let Some(embedding) = embedding_blob.filter(|blob| !blob.is_empty()) {
+        add_exemplar(conn, cluster_id, embedding_model, embedding, now)?;
+    }
+    Ok(cluster_id)
+}
+
+/// How many exemplars a cluster keeps: the first, and the newest seven.
+const CLUSTER_EXEMPLARS_MAX: i64 = 8;
+
+/// Make `embedding` one of `cluster_id`'s exemplars, keeping the cluster's
+/// first and its newest others up to [`CLUSTER_EXEMPLARS_MAX`].
+pub(super) fn add_exemplar(
+    conn: &Connection,
+    cluster_id: i64,
+    embedding_model: Option<&str>,
+    embedding: &[u8],
+    now: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO photo_cluster_exemplars (cluster_id, embedding_model, embedding, added_at) VALUES (?1, ?2, ?3, ?4)",
+        params![cluster_id, embedding_model, embedding, now],
+    )?;
+    conn.execute(
+        "DELETE FROM photo_cluster_exemplars
+         WHERE cluster_id = ?1
+           AND id != (SELECT MIN(id) FROM photo_cluster_exemplars WHERE cluster_id = ?1)
+           AND id NOT IN (SELECT id FROM photo_cluster_exemplars WHERE cluster_id = ?1 ORDER BY id DESC LIMIT ?2)",
+        params![cluster_id, CLUSTER_EXEMPLARS_MAX - 1],
+    )?;
+    Ok(())
+}
+
+/// [`add_exemplar`] with the embedding of face `face_id`, when it has one.
+pub(super) fn add_face_as_exemplar(conn: &Connection, face_id: i64, cluster_id: i64, now: i64) -> rusqlite::Result<()> {
+    let face: Option<(Option<String>, Option<Vec<u8>>)> = conn
+        .query_row("SELECT embedding_model, embedding FROM photo_asset_faces WHERE id = ?1", params![face_id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?;
+    if let Some((model, Some(embedding))) = face {
+        add_exemplar(conn, cluster_id, model.as_deref(), &embedding, now)?;
+    }
+    Ok(())
 }
 
 /// The owner of photo `asset_id`'s file, whose clusters its faces go to
@@ -728,57 +725,6 @@ pub(super) fn create_face_cluster(
 pub(super) fn photo_owner_uid(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<i64>> {
     conn.query_row("SELECT uid FROM inodes WHERE ino = ?1", params![asset_id], |row| row.get(0))
         .optional()
-}
-
-/// Recount `cluster_id` and pick its representative, after faces moved into
-/// or out of it or were added. A face that is deleted is counted out by the
-/// trigger `photo_asset_faces_recount`, which does the same in SQL.
-pub(super) fn recalculate_face_cluster(conn: &Connection, cluster_id: i64, now: i64) -> rusqlite::Result<()> {
-    let face_count = conn.query_row(
-        r#"
-        SELECT COUNT(*)
-        FROM photo_asset_faces
-        WHERE effective_cluster_id = ?1
-          AND counted
-        "#,
-        params![cluster_id],
-        |row| row.get::<_, i64>(0),
-    )?;
-    let representative = conn
-        .query_row(
-            r#"
-            SELECT id, asset_id
-            FROM photo_asset_faces
-            WHERE effective_cluster_id = ?1
-              AND counted
-            ORDER BY confidence DESC NULLS LAST, id ASC
-            LIMIT 1
-            "#,
-            params![cluster_id],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
-        )
-        .optional()?;
-    let (representative_face_id, representative_asset_id) = representative
-        .map(|(face_id, asset_id)| (Some(face_id), Some(asset_id)))
-        .unwrap_or((None, None));
-    conn.execute(
-        r#"
-        UPDATE photo_face_clusters
-        SET face_count = ?1,
-            representative_face_id = ?2,
-            representative_asset_id = ?3,
-            updated_at = ?4
-        WHERE id = ?5
-        "#,
-        params![
-            face_count,
-            representative_face_id,
-            representative_asset_id,
-            now,
-            cluster_id
-        ],
-    )?;
-    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -820,14 +766,15 @@ impl PhotoStore {
         scope: &CatalogScope,
     ) -> Result<Option<i64>, Box<dyn std::error::Error + Send + Sync>> {
         // The cluster the old scan found first: the busiest one shown.
-        const CLUSTER: &str = "(SELECT id FROM photo_face_clusters
-                 WHERE status != 'hidden' AND (representative_face_id = ? OR representative_asset_id = ?)
-                 ORDER BY face_count DESC, updated_at DESC LIMIT 1)";
+        const CLUSTER: &str = "(SELECT s.cluster_id FROM photo_face_cluster_stats s
+                 JOIN photo_face_clusters c ON c.id = s.cluster_id
+                 WHERE c.status != 'hidden' AND (s.representative_face_id = ? OR s.representative_asset_id = ?)
+                 ORDER BY s.face_count DESC, c.id DESC LIMIT 1)";
         let mut sql = format!(
             "SELECT f.id
              FROM photo_asset_faces f
-             JOIN photo_face_clusters c ON c.id = f.effective_cluster_id
-             WHERE c.id = {CLUSTER}
+             JOIN photo_face_cluster_stats s ON s.cluster_id = f.effective_cluster_id
+             WHERE s.cluster_id = {CLUSTER}
                AND f.counted
                AND f.asset_id IN (SELECT id FROM photo_asset_view WHERE 1 = 1"
         );
@@ -838,7 +785,7 @@ impl PhotoStore {
         }
         append_asset_visibility_filter(&mut sql, &mut params, visibility);
         append_catalog_scope(&mut sql, &mut params, scope);
-        sql.push_str(") ORDER BY (f.id = c.representative_face_id) DESC, f.id LIMIT 1");
+        sql.push_str(") ORDER BY (f.id = s.representative_face_id) DESC, f.id LIMIT 1");
         let face_id = self
             .reader()
             .query_row(&sql, params_from_iter(params.iter().map(|p| &**p)), |row| row.get::<_, i64>(0))
@@ -910,12 +857,12 @@ impl PhotoStore {
         let (id_expr, join) = match owner {
             FaceOwner::Cluster => (
                 "f.effective_cluster_id",
-                "JOIN photo_face_clusters c ON c.id = f.effective_cluster_id",
+                "JOIN photo_face_cluster_stats s ON s.cluster_id = f.effective_cluster_id",
             ),
             FaceOwner::Person => (
                 "pc.person_id",
                 "JOIN photo_person_clusters pc ON pc.cluster_id = f.effective_cluster_id
-                 JOIN photo_face_clusters c ON c.id = pc.cluster_id",
+                 JOIN photo_face_cluster_stats s ON s.cluster_id = pc.cluster_id",
             ),
         };
         let conn = self.reader();
@@ -923,7 +870,7 @@ impl PhotoStore {
         for chunk in ids.chunks(VISIBLE_IDS_CHUNK) {
             let mut sql = format!(
                 "SELECT {id_expr} AS owner_id, COUNT(DISTINCT f.asset_id) AS assets, COUNT(*) AS faces,
-                        COALESCE(MIN(CASE WHEN f.id = c.representative_face_id THEN f.id END), MIN(f.id)) AS face_id
+                        COALESCE(MIN(CASE WHEN f.id = s.representative_face_id THEN f.id END), MIN(f.id)) AS face_id
                  FROM photo_asset_faces f
                  {join}
                  WHERE f.counted AND {id_expr} IN ("
