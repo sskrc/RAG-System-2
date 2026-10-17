@@ -155,25 +155,6 @@ impl PhotoStore {
         Ok(rows)
     }
 
-    /// The photos taken at one spot (one geocode key).
-    pub fn inos_with_geocode_key(
-        &self,
-        cache_key: &str,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut stmt = conn.prepare(
-            "SELECT a.ino FROM photo_assets a
-             JOIN inodes i ON i.ino = a.ino
-             JOIN media_places p ON p.blob_id = i.uuid
-             WHERE p.geocode_key = ?1
-             ORDER BY a.ino",
-        )?;
-        let inos = stmt
-            .query_map(params![cache_key], |row| row.get::<_, i64>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(inos)
-    }
-
     /// Keep what the geocoder said for a spot. The photos read it through
     /// `media_places`; nothing is copied onto them.
     pub fn upsert_geocode_metadata(

@@ -54,7 +54,7 @@ pub async fn regenerate_asset_preview(
     let updated = state.photo_store.get_asset(asset.id).ok().flatten();
     match updated {
         Some(asset) => {
-            emit_photo_asset_changed(&state, &asset, DERIVATIVE_REGENERATE_REASON);
+            emit_photo_asset_changed(&state, &asset, crate::common::event::AssetChange::PreviewRequested);
             (StatusCode::ACCEPTED, Json(access::owner_asset_response(asset))).into_response()
         }
         None => StatusCode::ACCEPTED.into_response(),

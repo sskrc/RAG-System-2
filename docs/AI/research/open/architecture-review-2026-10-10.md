@@ -249,21 +249,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 同じ削除なのに、人物と類似のタブが更新されるかどうかが経路で変わる。木を辿る処理が 2 つあり、対象の決め方 (オブジェクトのストレージだけ・メディアの名前) を両方に書いている。
 - 過去の決定: efficiency-fixes-2026-09-19.md の段 2、PA-64。どちらも「もう 1 本足す」形で直してきた。
 
-### AR-72 写真 1 枚が変わるたびに AssetChanged が 4 回出て、受け手が reason の文字列の接頭辞で処理を振り分けている
-
-- 分類: 破綻・一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠: プレビューのワーカーは `photo_preview_worker.rs:61-65` で `!reason.starts_with("preview_")` を見る。検索のインデックスのワーカーは `photo_search_index_worker.rs:699-702` で reason を問わず Clip を積み、Clip は必ず Text (FTS の作り直し) に続く (`:349-354`)。`:730` は `!reason.starts_with("person_group_")` を見る。AssetChanged を組み立てる関数が 4 つ (`events.rs:140`、`photo_event_worker.rs:692`、`photo_preview_worker.rs:28`、`photo_index_worker.rs:554`) あり、`emit_photo_event` も 3 つある。
-- 何が起きているか: 新しい写真 1 枚で filesystem_event → preview_generating → preview_ready → index_result の 4 回が出る。そのたびに FTS の文書を消して作り直し、書き込みの接続を取る。reason は列挙型ではなく自由な文字列で、振り分けの規則は受け手の側にある。
-- 影響: 新しい reason を足すと、名前の付け方しだいでプレビューの再生成や FTS の作り直しが起きたり起きなかったりし、どちらになるかはコンパイルのときに分からない。取り込みのとき、FTS への書き込みが写真の数の 4 倍以上になる (remaining.md 4 の書き込みの接続を握る時間に効く)。
-- 過去の決定: `photo_preview_worker.rs:296-302`「生のファイルイベントをやめて AssetChanged に寄せた」(efficiency-fixes-2026-09-19.md 段 2)。その結果、AssetChanged の役目が増えた。
-
-### AR-74 写真の全文検索 (FTS) の材料は 6 つの表にまたがり、作り直しの合図も 2 方式ある
-
-- 分類: 破綻・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠: 材料は `photo_store/search.rs:264-414` (photo_asset_view、人物、media_image_captions、media_transcriptions、media_frame_captions、media_metadata.raw_metadata)。合図 1 はイベントに付いていく (`photo_search_index_worker.rs:692-757`)。合図 2 は書いた場所で直接積む (`media_meta.rs:264,349,444`、`ai_chat/media.rs:488`、`places.rs:711-727`、`media_metadata_event_worker.rs` の古いキャプションを消す所)。
-- 影響: 材料を 1 つ足す (例: 音声の要約) と、書く場所の全部に enqueue を足す必要がある。忘れても、次の再起動の突き合わせまで検索に出ないだけで、気付きにくい。
-- 過去の決定: `photo_search_index_worker.rs:684-691` のコメント。
-
 ### AR-75 RAG のインデックスと写真のインデックスが互いの結果を当てにしているのに、順序の取り決めが無い。動画のフレームの抽出も 2 回実装している
 
 - 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み

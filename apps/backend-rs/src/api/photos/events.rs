@@ -149,11 +149,11 @@ pub(crate) fn redact_photo_event_for_client(event: PhotoEvent) -> PhotoEvent {
 }
 
 pub(crate) fn emit_photo_event(state: &crate::api::ApiState, event: PhotoEvent) {
-    let _ = state.event_tx.send(FsEvent::PhotoUpdate { event });
+    crate::common::event::send_photo_event(&state.event_tx, event);
 }
 
-pub(crate) fn emit_photo_asset_changed(state: &crate::api::ApiState, asset: &PhotoAsset, reason: &str) {
-    emit_photo_event(state, photo_asset_changed_event(asset, reason));
+pub(crate) fn emit_photo_asset_changed(state: &crate::api::ApiState, asset: &PhotoAsset, reason: crate::common::event::AssetChange) {
+    emit_photo_event(state, asset.changed(reason));
 }
 
 /// For an asset whose file is no longer a photo (the rescan's leftovers): the
@@ -170,18 +170,6 @@ pub(crate) fn emit_photo_asset_deleted(state: &crate::api::ApiState, asset: &Pho
             readers: Vec::new(),
         },
     );
-}
-
-pub(crate) fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
-    PhotoEvent::AssetChanged {
-        asset_id: asset.id,
-        ino: asset.ino,
-        file_uuid: asset.file_uuid.clone(),
-        virtual_path: asset.virtual_path.clone(),
-        media_type: asset.media_type.clone(),
-        status: asset.photo_index_status.clone(),
-        reason: reason.to_string(),
-    }
 }
 
 pub(crate) fn emit_photo_people_changed_for_asset(

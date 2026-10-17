@@ -8,15 +8,17 @@
 //!   collection before a text query can reach it;
 //! * the **lexical document** in `photo_search_fts` has to be rebuilt
 //!   whenever anything it draws on changes — the caption, the OCR text, the
-//!   place name, a person getting a name.
+//!   place name, a person getting a name. The tables it is made of mark the
+//!   photos they touch (`photo_search_dirty`, by trigger), and this rebuilds
+//!   a photo once its marks have settled: once per import, not once per
+//!   write (architecture-review-photo-search-dirty-2026-10-18.md).
 //!
-//! Both are derived from rows that are already committed, so this runs off a
-//! bounded queue rather than the event bus: a dropped job costs a reconcile
-//! pass at the next startup, never a lost write. That is the same shape as
-//! `photo_similarity_worker`, and the same reason.
+//! Both are derived from rows that are already committed: the vectors run
+//! off a bounded queue, where a dropped job costs a reconcile pass at the next
+//! startup, never a lost write; the documents off the marks, which are rows.
 
 use crate::services::context::AppContext;
-use crate::services::photo_search_jobs::{PhotoSearchIndexJob, TextScope};
+use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use crate::common::{photo_embedding, qdrant};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -43,27 +45,19 @@ const SEARCH_MERGE_IDLE: Duration = Duration::from_secs(30);
 /// transaction (a few hundred pages: more than an import leaves behind).
 const SEARCH_MERGE_IDLE_STEPS: usize = 64;
 
-/// Assets a [`TextScope`] walk reads per page.
-const TEXT_SCOPE_PAGE: i64 = 500;
+/// Assets the catch-up pass reads per page.
+const CATCH_UP_PAGE: i64 = 500;
 
-impl TextScope {
-    fn page(
-        &self,
-        store: &crate::stores::photo_store::PhotoStore,
-        after_ino: i64,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        match self {
-            TextScope::UnderPath(prefix) => {
-                store.inos_under_path_prefix(prefix, after_ino, TEXT_SCOPE_PAGE)
-            }
-            TextScope::People {
-                person_ids,
-                cluster_ids,
-            } => store.asset_inos_for_people(person_ids, cluster_ids, after_ino, TEXT_SCOPE_PAGE),
-            TextScope::Everything => store.asset_inos_after(after_ino, TEXT_SCOPE_PAGE),
-        }
-    }
-}
+/// How often the marked documents are looked at.
+const DIRTY_POLL: Duration = Duration::from_secs(1);
+
+/// How long a photo's marks have to be left alone before its document is
+/// rebuilt: the writes of one import (the row, the metadata, the caption, the
+/// OCR, the faces) come within it, and are answered by one rebuild.
+const DIRTY_SETTLE_SECS: i64 = 2;
+
+/// Documents one take rebuilds before the next take.
+const DIRTY_BATCH: usize = 200;
 
 /// Payload index list for the photo collection. `is_empty` never appears in
 /// its ACL filter, because every point here is written by this worker and
@@ -170,22 +164,29 @@ pub async fn start_photo_search_index_worker(
     reconcile(&state, &queue_tx).await;
     follow_photo_events(state.clone(), queue_tx.clone());
     tokio::spawn(queue_catch_up_passes(state.clone(), queue_tx.clone()));
-    let mut merged_since_last_job = true;
+    let mut merged = true;
+    let mut last_work = std::time::Instant::now();
+    let mut poll = tokio::time::interval(DIRTY_POLL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        let job = match tokio::time::timeout(SEARCH_MERGE_IDLE, queue_rx.recv()).await {
-            Ok(Some(job)) => job,
-            Ok(None) => break,
-            Err(_) => {
-                if !merged_since_last_job {
-                    merge_search_index_down(&state).await;
-                    merged_since_last_job = true;
+        tokio::select! {
+            job = queue_rx.recv() => {
+                let Some(job) = job else { break };
+                merged = false;
+                last_work = std::time::Instant::now();
+                if let Err(error) = handle(&state, &queue_tx, &mut worker, job.clone()).await {
+                    tracing::warn!(?job, %error, "photo search index job failed");
                 }
-                continue;
             }
-        };
-        merged_since_last_job = false;
-        if let Err(error) = handle(&state, &queue_tx, &mut worker, job.clone()).await {
-            tracing::warn!(?job, %error, "photo search index job failed");
+            _ = poll.tick() => {
+                if rebuild_dirty(&state, DIRTY_SETTLE_SECS).await > 0 {
+                    merged = false;
+                    last_work = std::time::Instant::now();
+                } else if !merged && last_work.elapsed() >= SEARCH_MERGE_IDLE {
+                    merge_search_index_down(&state).await;
+                    merged = true;
+                }
+            }
         }
     }
 }
@@ -258,30 +259,21 @@ async fn forget_marks_of_a_lost_collection<I: PhotoVectorIndex>(state: &AppConte
 /// lost because the collection was deleted out from under us.
 async fn reconcile(state: &AppContext, queue_tx: &mpsc::Sender<PhotoSearchIndexJob>) {
     let store = state.photo_store.clone();
-    let pending = tokio::task::spawn_blocking(move || {
+    let (clip_inos, lexical) = tokio::task::spawn_blocking(move || {
         (
             store.unpublished_clip_inos(RECONCILE_BATCH).unwrap_or_default(),
-            store
-                .inos_missing_search_text(RECONCILE_BATCH)
-                .unwrap_or_default(),
+            // A document a crash or an older run left unbuilt.
+            store.mark_search_dirty_missing(false).unwrap_or_default(),
         )
     })
     .await
     .unwrap_or_default();
-    let (clip_inos, text_inos) = pending;
-    if clip_inos.is_empty() && text_inos.is_empty() {
+    if clip_inos.is_empty() && lexical == 0 {
         return;
     }
-    tracing::info!(
-        vectors = clip_inos.len(),
-        lexical = text_inos.len(),
-        "photo search index reconcile queued"
-    );
+    tracing::info!(vectors = clip_inos.len(), lexical, "photo search index reconcile queued");
     for ino in clip_inos {
         let _ = queue_tx.try_send(PhotoSearchIndexJob::Clip { ino });
-    }
-    for ino in text_inos {
-        let _ = queue_tx.try_send(PhotoSearchIndexJob::Text { ino });
     }
 }
 
@@ -292,19 +284,7 @@ async fn handle<I: PhotoVectorIndex>(
     job: PhotoSearchIndexJob,
 ) -> Result<(), String> {
     match job {
-        PhotoSearchIndexJob::Clip { ino } => {
-            publish_vector(state, worker, ino).await?;
-            // `AssetChanged` only enqueues `Clip`, so this is where a new
-            // asset gets its lexical document.
-            let _ = queue_tx.try_send(PhotoSearchIndexJob::Text { ino });
-            Ok(())
-        }
-        PhotoSearchIndexJob::Text { ino } => rebuild_text(state, ino).await,
-        PhotoSearchIndexJob::TextIn { scope } => {
-            let rebuilt = rebuild_text_in(state, scope.clone()).await?;
-            tracing::debug!(?scope, rebuilt, "photo lexical documents rebuilt");
-            Ok(())
-        }
+        PhotoSearchIndexJob::Clip { ino } => publish_vector(state, worker, ino).await,
         PhotoSearchIndexJob::Visibility { ino } => refresh_visibility(state, worker, ino).await,
         PhotoSearchIndexJob::Delete { file_uuid } => worker.index.delete_asset(&file_uuid).await,
         PhotoSearchIndexJob::CatchUp => catch_up(state, queue_tx, worker).await,
@@ -324,8 +304,9 @@ async fn queue_catch_up_passes(state: Arc<AppContext>, queue_tx: mpsc::Sender<Ph
 }
 
 /// What the dropped events would have done, for every asset, since nothing
-/// says which assets they named: every lexical document is rebuilt (moves,
-/// people, new assets), the visibility of every published asset rewritten
+/// says which assets they named: every lexical document is marked out of date
+/// (the marks come by trigger, not by event, but a marked document is cheap
+/// to rebuild once more), the visibility of every published asset rewritten
 /// (owner and ACL changes), and the vectors still unpublished queued as at
 /// startup. A gone asset's rows went with it; its points are dropped by the
 /// photo event worker's tombstone (`photo_assets_removed`), and until then
@@ -335,13 +316,17 @@ async fn catch_up<I: PhotoVectorIndex>(
     queue_tx: &mpsc::Sender<PhotoSearchIndexJob>,
     worker: &WorkerState<I>,
 ) -> Result<(), String> {
-    let rebuilt = rebuild_text_in(state, TextScope::Everything).await?;
+    let store = state.photo_store.clone();
+    let marked = tokio::task::spawn_blocking(move || store.mark_search_dirty_missing(true))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
     let mut refreshed = 0;
     let mut after_ino = 0;
     loop {
         let store = state.photo_store.clone();
         let page = tokio::task::spawn_blocking(move || {
-            store.published_clip_inos_after(after_ino, TEXT_SCOPE_PAGE)
+            store.published_clip_inos_after(after_ino, CATCH_UP_PAGE)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -360,11 +345,7 @@ async fn catch_up<I: PhotoVectorIndex>(
         }
     }
     reconcile(state, queue_tx).await;
-    tracing::info!(
-        rebuilt,
-        refreshed,
-        "photo search index caught up with the dropped events"
-    );
+    tracing::info!(marked, refreshed, "photo search index caught up with the dropped events");
     Ok(())
 }
 
@@ -529,12 +510,38 @@ async fn ensure_collection<I: PhotoVectorIndex>(
     Ok(())
 }
 
-async fn rebuild_text(state: &AppContext, ino: i64) -> Result<(), String> {
+/// Rebuild the documents whose marks have been left alone for `settle_secs`
+/// (`photo_search_dirty`), a take at a time until none is left. A rebuild that
+/// fails is marked again. How many were rebuilt.
+async fn rebuild_dirty(state: &AppContext, settle_secs: i64) -> usize {
     let store = state.photo_store.clone();
-    tokio::task::spawn_blocking(move || rebuild_text_now(&store, ino))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+    tokio::task::spawn_blocking(move || {
+        let mut rebuilt = 0;
+        loop {
+            let inos = match store.take_settled_search_dirty(settle_secs, DIRTY_BATCH) {
+                Ok(inos) => inos,
+                Err(error) => {
+                    tracing::warn!(%error, "could not read the photos whose lexical documents are out of date");
+                    return rebuilt;
+                }
+            };
+            if inos.is_empty() {
+                return rebuilt;
+            }
+            for ino in inos {
+                match rebuild_text_now(&store, ino) {
+                    Ok(()) => rebuilt += 1,
+                    Err(error) => {
+                        tracing::warn!(ino, %error, "photo lexical document rebuild failed");
+                        let _ = store.mark_search_dirty(&[ino]);
+                        return rebuilt;
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .unwrap_or(0)
 }
 
 fn rebuild_text_now(
@@ -546,32 +553,6 @@ fn rebuild_text_now(
         // The asset is gone, and its row went with it (a trigger).
         None => Ok(()),
     }
-}
-
-/// Every asset of `scope`, a page at a time, however many there are. Its
-/// predecessor stopped at the first 2,000 under a moved folder (PA-126) and
-/// was never asked for a person's photos at all (PA-125). Returns how many
-/// documents it rebuilt.
-async fn rebuild_text_in(state: &AppContext, scope: TextScope) -> Result<usize, String> {
-    let store = state.photo_store.clone();
-    tokio::task::spawn_blocking(move || {
-        let mut after_ino = 0;
-        let mut rebuilt = 0;
-        loop {
-            let page = scope.page(&store, after_ino)?;
-            let Some(&last) = page.last() else {
-                return Ok(rebuilt);
-            };
-            after_ino = last;
-            for ino in page {
-                rebuild_text_now(&store, ino)?;
-                rebuilt += 1;
-            }
-        }
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error: Box<dyn std::error::Error + Send + Sync>| error.to_string())
 }
 
 /// A stable point id: the same asset — and, for a video, the same moment of
@@ -594,12 +575,8 @@ fn visibility_payload(state: &AppContext, ino: i64) -> (u64, Vec<String>) {
     (inode.owner_uid as u64, crate::common::acl::reader_list(&inode))
 }
 
-/// Turn the photo events the rest of the backend already emits into index
-/// jobs, so the enqueue sites are the events rather than a list of callers
-/// that has to be kept complete by hand.
-///
-/// Derived text that does not emit a photo event — a caption, an OCR layout,
-/// a resolved place name — enqueues a `Text` job directly at its write site.
+/// Turn the photo events the rest of the backend already emits into vector
+/// jobs. The lexical documents need none: the tables mark them.
 fn follow_photo_events(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
     use crate::common::event::{FsEvent, PhotoEvent};
     // A lag asks for a catch-up pass; a full queue holds the relay, the bus
@@ -613,44 +590,12 @@ fn follow_photo_events(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearc
         |event| -> Option<PhotoSearchIndexJob> {
             match event {
                 FsEvent::PhotoUpdate { event } => match event {
-                    PhotoEvent::AssetChanged { asset_id, .. } => {
-                        // Clip chains into Text, so this covers both halves.
+                    // A change the vector may follow: what it is says (AR-72).
+                    PhotoEvent::AssetChanged { asset_id, reason, .. } if reason.route().vector => {
                         Some(PhotoSearchIndexJob::Clip { ino: asset_id })
                     }
                     PhotoEvent::AssetDeleted { file_uuid, .. } => {
                         Some(PhotoSearchIndexJob::Delete { file_uuid })
-                    }
-                    PhotoEvent::PeopleChanged {
-                        asset_id: Some(asset_id),
-                        ..
-                    } => {
-                        Some(PhotoSearchIndexJob::Text { ino: asset_id })
-                    }
-                    // A person named, renamed or merged, a cluster assigned: the
-                    // name is in the document of every photo of them (PA-125).
-                    // A group's name is in no document; its events carry the
-                    // members' ids only so that who sees them hears of it
-                    // (security-review-2026-10-06.md SR-94).
-                    PhotoEvent::PeopleChanged {
-                        asset_id: None,
-                        person_ids,
-                        cluster_ids,
-                        reason,
-                    } if !(person_ids.is_empty() && cluster_ids.is_empty())
-                        && !reason.starts_with("person_group_") =>
-                    {
-                        Some(PhotoSearchIndexJob::TextIn {
-                            scope: TextScope::People {
-                                person_ids,
-                                cluster_ids,
-                            },
-                        })
-                    }
-                    PhotoEvent::AssetsMoved { new_path, .. } => {
-                        // The tail of the path is part of the lexical document.
-                        Some(PhotoSearchIndexJob::TextIn {
-                            scope: TextScope::UnderPath(new_path),
-                        })
                     }
                     _ => None,
                 },
@@ -948,10 +893,14 @@ mod tests {
         state.photo_store.update_search_text(71, "").unwrap();
         assert!(state.photo_store.search_fts("松島", 10, None).unwrap().is_empty());
 
+        rebuild_dirty(&state.app, -1).await;
+        state.photo_store.update_search_text(71, "").unwrap();
         let (queue_tx, _queue_rx) = mpsc::channel(16);
         handle(&state.app, &queue_tx, &mut worker, PhotoSearchIndexJob::CatchUp)
             .await
             .unwrap();
+        // The pass marks every document; the next take rebuilds them.
+        rebuild_dirty(&state.app, -1).await;
 
         let principals =
             worker.index.points.lock().values().next().unwrap()["payload"]["acl_principals"].clone();
@@ -960,12 +909,13 @@ mod tests {
         assert_eq!(*worker.index.upserts.lock(), 1, "no vector is sent again");
     }
 
-    /// PA-124 / PA-126: a moved folder's assets are found however its name
-    /// is spelt — `[` included, where a GLOB found none — and walked a page
-    /// at a time to the last one; a sibling that only starts with the same
-    /// name is not one of them.
+    /// architecture-review-photo-search-dirty-2026-10-18.md: a folder
+    /// renamed marks the documents of every photo below it (their paths
+    /// changed), and only those; one rebuild after the marks settle puts the
+    /// new name in them. The old walk found the folder's photos by a prefix
+    /// of the path, which `[` and `*` in a name broke (PA-124, PA-126).
     #[tokio::test]
-    async fn a_moved_folder_rebuilds_every_document_below_it() {
+    async fn a_renamed_folder_marks_and_rebuilds_every_document_below_it() {
         use crate::api::test_support::make_inode;
         use crate::common::inode::FileKind;
         let state = test_state();
@@ -983,26 +933,43 @@ mod tests {
             state.metadata.link_child(dir, &name, ino).unwrap();
         }
         let store = &state.photo_store;
-        let mut walked = Vec::new();
-        let mut after = 0;
-        while let Some(&ino) = store.inos_under_path_prefix("/旅行[2024]", after, 1).unwrap().first() {
-            walked.push(ino);
-            after = ino;
-        }
-        assert_eq!(walked, vec![101, 102, 103]);
-        assert!(store.search_fts("旅行", 10, None).unwrap().is_empty(), "the documents are stale");
+        // Settled: nothing is out of date until a material moves.
+        assert!(store.take_settled_search_dirty(-1, 100).unwrap().len() >= 4);
+        assert!(store.take_settled_search_dirty(-1, 100).unwrap().is_empty());
 
-        let rebuilt = rebuild_text_in(&state.app, TextScope::UnderPath("/旅行[2024]".to_string()))
-            .await
-            .unwrap();
-        assert_eq!(rebuilt, 3);
-        let mut found = store.search_fts("旅行", 10, None).unwrap();
+        state.metadata.rename_entry(1, "旅行[2024]", 1, "京都2025").unwrap();
+        // Not yet settled: the marks wait.
+        assert!(store.take_settled_search_dirty(DIRTY_SETTLE_SECS, 100).unwrap().is_empty());
+        assert_eq!(rebuild_dirty(&state.app, -1).await, 3, "the three photos below the folder, not its sibling's");
+        let mut found = store.search_fts("京都", 10, None).unwrap();
         found.sort();
         assert_eq!(found, vec![101, 102, 103]);
     }
 
-    /// PA-125: naming a person rebuilds the documents of their photos, found
-    /// by the person or by the cluster.
+    /// architecture-review-photo-search-dirty-2026-10-18.md: OCR text
+    /// written by whoever writes it (the index worker's API, the chat's media
+    /// tools) reaches the photo's document with no job queued by the writer.
+    #[tokio::test]
+    async fn text_read_off_a_photo_reaches_its_document_by_itself() {
+        let state = test_state();
+        seed_photo_asset(&state, 120, "sign.jpg", "image", None);
+        rebuild_dirty(&state.app, -1).await;
+        let inode = state.metadata.get_inode(120).unwrap().unwrap();
+        state
+            .media_metadata_store
+            .upsert_transcription(
+                "uuid-120",
+                120,
+                &json!({"text": "営業時間のお知らせ"}),
+                crate::stores::media_metadata::ContentFingerprint::of(&inode),
+            )
+            .unwrap();
+        assert_eq!(rebuild_dirty(&state.app, -1).await, 1);
+        assert_eq!(state.photo_store.search_fts("営業", 10, None).unwrap(), vec![120]);
+    }
+
+    /// PA-125: naming a person rebuilds the documents of their photos, and
+    /// renaming them again; the photos of other people are not marked.
     #[tokio::test]
     async fn naming_a_person_puts_the_name_in_their_photos_documents() {
         let state = test_state();
@@ -1011,27 +978,21 @@ mod tests {
         seed_photo_asset(&state, 112, "c.jpg", "image", None);
         let yamada = state.photo_store.seed_face_for_tests(110, "face_yamada");
         state.photo_store.seed_face_for_tests(111, "face_yamada");
-        let other = state.photo_store.seed_face_for_tests(112, "face_other");
+        state.photo_store.seed_face_for_tests(112, "face_other");
+        rebuild_dirty(&state.app, -1).await;
         let person = state
             .photo_store
             .create_person("山田".to_string(), Vec::new(), vec![yamada])
             .unwrap();
-        assert!(state.photo_store.search_fts("山田", 10, None).unwrap().is_empty());
-
-        let by_person = TextScope::People {
-            person_ids: vec![person.id],
-            cluster_ids: Vec::new(),
-        };
-        assert_eq!(rebuild_text_in(&state.app, by_person).await.unwrap(), 2);
+        assert_eq!(rebuild_dirty(&state.app, -1).await, 2);
         let mut found = state.photo_store.search_fts("山田", 10, None).unwrap();
         found.sort();
         assert_eq!(found, vec![110, 111]);
 
-        let by_cluster = TextScope::People {
-            person_ids: Vec::new(),
-            cluster_ids: vec![other],
-        };
-        assert_eq!(rebuild_text_in(&state.app, by_cluster).await.unwrap(), 1);
+        state.photo_store.update_person(person.id, Some("佐藤".to_string()), None, None, None).unwrap();
+        assert_eq!(rebuild_dirty(&state.app, -1).await, 2);
+        assert!(state.photo_store.search_fts("山田", 10, None).unwrap().is_empty());
+        assert_eq!(state.photo_store.search_fts("佐藤", 10, None).unwrap().len(), 2);
     }
 
     #[tokio::test]

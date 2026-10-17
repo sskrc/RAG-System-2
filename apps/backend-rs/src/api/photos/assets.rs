@@ -133,7 +133,7 @@ pub(crate) async fn run_photo_index_scan(state: Arc<crate::api::ApiState>) {
                             queued += 1;
                         }
                         if let Ok(Some(updated)) = state.photo_store.get_asset(asset.id) {
-                            emit_photo_asset_changed(&state, &updated, "index_scan");
+                            emit_photo_asset_changed(&state, &updated, crate::common::event::AssetChange::Rescan);
                         }
                     }
                     Err(e) => {

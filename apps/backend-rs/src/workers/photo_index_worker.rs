@@ -239,30 +239,6 @@ fn build_error_result(context: &PhotoIndexTaskContext, error: String) -> PhotoIn
     result
 }
 
-async fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEvent) {
-    let _ = event_tx.send(FsEvent::PhotoUpdate { event });
-}
-
-async fn emit_photo_asset_changed(
-    event_tx: &broadcast::Sender<FsEvent>,
-    asset: &crate::stores::photo_store::PhotoAsset,
-    reason: &str,
-) {
-    emit_photo_event(
-        event_tx,
-        PhotoEvent::AssetChanged {
-            asset_id: asset.id,
-            ino: asset.ino,
-            file_uuid: asset.file_uuid.clone(),
-            virtual_path: asset.virtual_path.clone(),
-            media_type: asset.media_type.clone(),
-            status: asset.photo_index_status.clone(),
-            reason: reason.to_string(),
-        },
-    )
-    .await;
-}
-
 async fn emit_photo_people_changed_for_asset(
     photo_store: &PhotoStore,
     event_tx: &broadcast::Sender<FsEvent>,
@@ -272,7 +248,7 @@ async fn emit_photo_people_changed_for_asset(
     let (person_ids, cluster_ids) = asset_id
         .map(|id| photo_store.face_scope_ids(id))
         .unwrap_or_default();
-    emit_photo_event(
+    crate::common::event::send_photo_event(
         event_tx,
         PhotoEvent::PeopleChanged {
             asset_id,
@@ -280,8 +256,7 @@ async fn emit_photo_people_changed_for_asset(
             cluster_ids,
             reason: reason.to_string(),
         },
-    )
-    .await;
+    );
 }
 
 async fn apply_index_result(
@@ -316,7 +291,7 @@ async fn apply_index_result(
     }
     generate_face_thumbnails(&photo_store, storage, files, &summary.asset).await;
 
-    emit_photo_asset_changed(event_tx, &summary.asset, "index_result").await;
+    crate::common::event::send_photo_event(event_tx, summary.asset.changed(crate::common::event::AssetChange::Analysed));
     emit_photo_people_changed_for_asset(
         &photo_store,
         event_tx,

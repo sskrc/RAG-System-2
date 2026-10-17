@@ -5340,7 +5340,7 @@ mod public_stream_tests {
             virtual_path: String::new(),
             media_type: "image".into(),
             status: "ready".into(),
-            reason: "test".into(),
+            reason: crate::common::event::AssetChange::FileEvent,
         };
         let deleted = |asset_id: i64| PhotoEvent::AssetDeleted {
             asset_id,

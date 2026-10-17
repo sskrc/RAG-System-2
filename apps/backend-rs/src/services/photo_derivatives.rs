@@ -8,11 +8,6 @@ use crate::common::arbiter::media::{self, MediaJobClass};
 use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetFace};
 
-/// Photo-event reason that asks the preview worker to rebuild an asset's
-/// derivatives. It deliberately avoids the `preview_` prefix, which the worker
-/// ignores to keep its own status updates from looping back in.
-pub const DERIVATIVE_REGENERATE_REASON: &str = "derivative_regenerate";
-
 /// The cached preview for an asset, or `None` when the pipeline has not
 /// written one yet. Never generates.
 pub fn cached_photo_preview_path(

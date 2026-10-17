@@ -1,4 +1,4 @@
-use crate::common::event::{FsEvent, PhotoEvent};
+use crate::common::event::{AssetChange, FsEvent, PhotoEvent};
 use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
 use crate::fsops::FileOps;
@@ -29,19 +29,9 @@ fn photo_preview_worker_count() -> usize {
 fn emit_asset_changed(
     event_tx: &broadcast::Sender<FsEvent>,
     asset: &crate::stores::photo_store::PhotoAsset,
-    reason: &str,
+    reason: AssetChange,
 ) {
-    let _ = event_tx.send(FsEvent::PhotoUpdate {
-        event: PhotoEvent::AssetChanged {
-            asset_id: asset.id,
-            ino: asset.ino,
-            file_uuid: asset.file_uuid.clone(),
-            virtual_path: asset.virtual_path.clone(),
-            media_type: asset.media_type.clone(),
-            status: asset.photo_index_status.clone(),
-            reason: reason.to_string(),
-        },
-    });
+    crate::common::event::send_photo_event(event_tx, asset.changed(reason));
 }
 
 /// Write the derivative status and say so when it fails. `let _ =` here is
@@ -57,12 +47,6 @@ fn set_derivative_status(photo_store: &PhotoStore, asset: &PhotoAsset, status: &
             "photo preview worker could not record the derivative status"
         );
     }
-}
-
-fn should_generate_preview(reason: &str) -> bool {
-    // Ignore preview-status updates emitted by this worker itself so we do
-    // not recursively retrigger preview generation for the same asset.
-    !reason.starts_with("preview_")
 }
 
 /// What the preview worker is asked to do.
@@ -147,7 +131,7 @@ async fn generate_for_asset(
         if asset.derivative_status != derivative_status::READY {
             set_derivative_status(&photo_store, &asset, derivative_status::READY, None);
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, "preview_ready");
+                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewReady);
             }
         }
         tracing::debug!(
@@ -162,7 +146,7 @@ async fn generate_for_asset(
         set_derivative_status(&photo_store, &asset, derivative_status::PENDING, None);
     }
     if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-        emit_asset_changed(&event_tx, &updated, "preview_generating");
+        emit_asset_changed(&event_tx, &updated, AssetChange::PreviewGenerating);
     }
     let cache_generation = app.derivative_runs.generation();
     match crate::services::photo_derivatives::ensure_cached_photo_preview(
@@ -178,7 +162,7 @@ async fn generate_for_asset(
         Ok(Some(path)) => {
             set_derivative_status(&photo_store, &asset, derivative_status::READY, None);
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, "preview_ready");
+                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewReady);
             }
             tracing::info!(
                 filename = asset.filename,
@@ -195,7 +179,7 @@ async fn generate_for_asset(
                 Some(derivative_status::ORIGINAL_NOT_FOUND),
             );
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, "preview_missing");
+                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewMissing);
             }
             tracing::warn!(
                 filename = asset.filename,
@@ -221,7 +205,7 @@ async fn generate_for_asset(
             }
             set_derivative_status(&photo_store, &asset, derivative_status::ERROR, Some(&e));
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
-                emit_asset_changed(&event_tx, &updated, "preview_error");
+                emit_asset_changed(&event_tx, &updated, AssetChange::PreviewError);
             }
             tracing::error!(
                 filename = asset.filename,
@@ -256,7 +240,7 @@ pub async fn start_photo_preview_worker(
         work_tx.clone(),
         |event| match event {
             FsEvent::PhotoUpdate { event: PhotoEvent::AssetChanged { asset_id, reason, .. } } => {
-                should_generate_preview(&reason).then_some(PreviewWork::Make(PreviewJob { asset_id, class: MediaJobClass::Preview }))
+                reason.route().preview.then_some(PreviewWork::Make(PreviewJob { asset_id, class: MediaJobClass::Preview }))
             }
             FsEvent::PhotoUpdate { event: PhotoEvent::AssetDeleted { file_uuid, .. } } => Some(PreviewWork::Forget(file_uuid)),
             FsEvent::PhotoUpdate { event: PhotoEvent::DerivativesInvalidated { count, reason } } => {
@@ -534,7 +518,7 @@ fn needs_derivatives(
 
 #[cfg(test)]
 mod tests {
-    use super::{error_retry_due, should_generate_preview, RECONCILE_ERROR_RETRY_AFTER};
+    use super::{error_retry_due, RECONCILE_ERROR_RETRY_AFTER};
 
     #[test]
     fn error_rows_are_retried_only_after_the_cooldown() {
@@ -549,30 +533,20 @@ mod tests {
         assert!(error_retry_due(None, now));
     }
 
+    /// AR-72: the preview worker makes previews for a change of the file,
+    /// the rescan, the analysis and an explicit request, and not for its own
+    /// progress (which would loop). The vector follows the content only.
     #[test]
-    fn ignores_preview_status_events() {
-        assert!(!should_generate_preview("preview_generating"));
-        assert!(!should_generate_preview("preview_ready"));
-        assert!(!should_generate_preview("preview_missing"));
-        assert!(!should_generate_preview("preview_error"));
-        assert!(!should_generate_preview("preview_regenerating"));
-    }
-
-    #[test]
-    fn keeps_source_change_events() {
-        assert!(should_generate_preview("filesystem_event"));
-        assert!(should_generate_preview("index_result"));
-        assert!(should_generate_preview("root_scan"));
-        assert!(should_generate_preview("reindex_queued"));
-    }
-
-    #[test]
-    fn acts_on_an_explicit_regenerate_request() {
-        // The regenerate endpoint and the rotate handler no longer generate
-        // anything themselves; they drop the cache and emit this reason, so
-        // dropping it here would leave the derivative missing forever.
-        assert!(should_generate_preview(
-            crate::services::photo_derivatives::DERIVATIVE_REGENERATE_REASON
-        ));
+    fn a_change_says_who_acts_on_it() {
+        use crate::common::event::AssetChange::*;
+        for own in [PreviewGenerating, PreviewReady, PreviewMissing, PreviewError] {
+            assert!(!own.route().preview && !own.route().vector, "{own:?}");
+        }
+        for source in [FileEvent, Rescan, Analysed] {
+            assert!(source.route().preview && source.route().vector, "{source:?}");
+        }
+        // The regenerate endpoint and the rotate handler drop the cache and
+        // ask: dropping the request would leave the derivative missing.
+        assert!(PreviewRequested.route().preview && !PreviewRequested.route().vector);
     }
 }

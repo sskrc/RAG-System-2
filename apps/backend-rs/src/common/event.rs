@@ -93,7 +93,7 @@ pub enum PhotoEvent {
         virtual_path: String,
         media_type: String,
         status: String,
-        reason: String,
+        reason: AssetChange,
     },
     AssetDeleted {
         asset_id: i64,
@@ -193,4 +193,56 @@ impl EventBus {
             let _ = self.sender.send(event);
         }
     }
+}
+
+/// Why a photo's row changed (`PhotoEvent::AssetChanged`), and with it who has
+/// work to do: the receivers ask [`AssetChange::route`], not the name. The
+/// reason was a free string, and each receiver read its own prefix out of it
+/// (`preview_`), so a new reason made previews or vectors again, or did not,
+/// by how it happened to be spelt
+/// (architecture-review-photo-search-dirty-2026-10-18.md AR-72).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetChange {
+    /// Its file was made, written or renamed (the photo event worker).
+    FileEvent,
+    /// The rescan found it changed.
+    Rescan,
+    /// The photo index wrote its analysis (faces, vector, caption).
+    Analysed,
+    /// Someone asked for its previews to be made again (the regenerate
+    /// endpoint, a rotation).
+    PreviewRequested,
+    /// The preview worker's own progress.
+    PreviewGenerating,
+    PreviewReady,
+    PreviewMissing,
+    PreviewError,
+}
+
+/// Who acts on an [`AssetChange`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssetChangeRoute {
+    /// The preview worker makes its previews.
+    pub preview: bool,
+    /// The search index publishes its image vector (unchanged ones are not
+    /// sent again).
+    pub vector: bool,
+}
+
+impl AssetChange {
+    pub fn route(self) -> AssetChangeRoute {
+        use AssetChange::*;
+        match self {
+            FileEvent | Rescan | Analysed => AssetChangeRoute { preview: true, vector: true },
+            PreviewRequested => AssetChangeRoute { preview: true, vector: false },
+            // Its own progress does not start it again.
+            PreviewGenerating | PreviewReady | PreviewMissing | PreviewError => AssetChangeRoute { preview: false, vector: false },
+        }
+    }
+}
+
+/// Put a photo event on the bus (nobody listening is not an error).
+pub fn send_photo_event(event_tx: &tokio::sync::broadcast::Sender<FsEvent>, event: PhotoEvent) {
+    let _ = event_tx.send(FsEvent::PhotoUpdate { event });
 }

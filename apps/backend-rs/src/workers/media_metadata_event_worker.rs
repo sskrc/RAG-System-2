@@ -5,7 +5,6 @@ use crate::storage::tree::TreeStore;
 use crate::services::media_metadata::ensure_media_metadata;
 use crate::stores::media_metadata::{ContentFingerprint, MediaMetadataStore};
 use crate::fsops::FileOps;
-use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -39,7 +38,6 @@ pub async fn start_media_metadata_event_worker(
     let metadata = app.metadata.clone();
     let files = app.files.clone();
     let media_metadata_store = app.media_metadata_store.clone();
-    let photo_search_index_tx = app.photo_search_index_tx.clone();
     let ops = app.ops_log();
     tracing::info!("media metadata event worker started, listening for FsEvents");
     let (queue_tx, mut queue_rx) = crate::workers::fs_subscriber::queue();
@@ -78,7 +76,6 @@ pub async fn start_media_metadata_event_worker(
                 metadata.as_ref(),
                 &files,
                 media_metadata_store.as_ref(),
-                &photo_search_index_tx,
                 item,
             )
             .await
@@ -233,7 +230,6 @@ async fn process_media_event(
     metadata: &TreeStore,
     files: &FileOps,
     media_metadata_store: &MediaMetadataStore,
-    photo_search_index_tx: &mpsc::Sender<PhotoSearchIndexJob>,
     item: MediaWorkItem,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let ino = item.ino();
@@ -270,11 +266,11 @@ async fn process_media_event(
             media_metadata_store.delete_stale_image_caption(file_uuid, current),
         ),
     ];
-    let mut any_dropped = false;
+    // All three are words of the photo's search document: deleting them
+    // marks it out of date (`photo_search_dirty`).
     for (what, outcome) in dropped {
         match outcome {
             Ok(true) => {
-                any_dropped = true;
                 tracing::info!(
                     ino,
                     file_uuid = %file_uuid,
@@ -289,14 +285,6 @@ async fn process_media_event(
             ),
         }
     }
-    // All three are words of the photo's search document, which nothing
-    // else rebuilds when they go: an overwritten photo kept answering
-    // searches for the picture it used to be. A full queue leaves it to
-    // the search index's reconcile, as for every other enqueue.
-    if any_dropped {
-        let _ = photo_search_index_tx.try_send(PhotoSearchIndexJob::Text { ino: ino as i64 });
-    }
-
     // The metadata row (EXIF and the like) is for the photo and video kinds
     // only; a file renamed out of them loses it. Any other file's
     // description (an audio file's tags, a ZIP's listing) is its own row.
@@ -431,13 +419,11 @@ mod tests {
             .native()
             .import_file(1, "board.zip", &source, 1000, 1000, 0o644, Default::default())
             .unwrap();
-        let (search_tx, _search_rx) = mpsc::channel(8);
         let process = || {
             process_media_event(
                 state.metadata.as_ref(),
                 &state.files,
                 state.media_metadata_store.as_ref(),
-                &search_tx,
                 MediaWorkItem::Upsert(inode.id),
             )
         };
@@ -494,13 +480,11 @@ mod tests {
             vec![MediaWorkItem::Upsert(22)]
         );
 
-        let (search_tx, mut search_rx) = mpsc::channel(8);
         for ino in [20, 21, 22] {
             process_media_event(
                 state.metadata.as_ref(),
                 &state.files,
                 store,
-                &search_tx,
                 MediaWorkItem::Upsert(ino),
             )
             .await
@@ -509,10 +493,6 @@ mod tests {
         assert!(store.get_transcription_by_uuid("uuid-20").unwrap().is_some());
         assert!(store.get_transcription_by_uuid("uuid-21").unwrap().is_some());
         assert_eq!(store.get_transcription_by_uuid("uuid-22").unwrap(), None);
-        // AR-74: what was dropped was in the photo's search document, which
-        // is rebuilt; the files that kept theirs are not touched.
-        assert!(matches!(search_rx.try_recv(), Ok(PhotoSearchIndexJob::Text { ino: 22 })));
-        assert!(search_rx.try_recv().is_err(), "only the overwritten file");
 
         // A deleted name of an inode that is still there is a change like any
         // other, not a reason to drop what its content produced.
@@ -520,7 +500,6 @@ mod tests {
             state.metadata.as_ref(),
             &state.files,
             store,
-            &search_tx,
             MediaWorkItem::Delete(20),
         )
         .await

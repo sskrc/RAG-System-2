@@ -81,6 +81,21 @@ pub struct PhotoAsset {
     pub source_version: i64,
 }
 
+impl PhotoAsset {
+    /// The bus's word that this photo changed, and why.
+    pub fn changed(&self, reason: crate::common::event::AssetChange) -> crate::common::event::PhotoEvent {
+        crate::common::event::PhotoEvent::AssetChanged {
+            asset_id: self.id,
+            ino: self.ino,
+            file_uuid: self.file_uuid.clone(),
+            virtual_path: self.virtual_path.clone(),
+            media_type: self.media_type.clone(),
+            status: self.photo_index_status.clone(),
+            reason,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PhotoGeocodeMetadata {
     pub cache_key: String,
@@ -1414,8 +1429,8 @@ mod tests {
         let (cache_key, lat, lon) = candidates[0].clone();
         assert_eq!(cache_key, "35.685175:139.752800");
         assert_eq!((lat, lon), (35.685_175, 139.752_8));
-        assert_eq!(store.inos_with_geocode_key(&cache_key).unwrap(), vec![asset.id, named.id]);
-        assert!(store.inos_with_geocode_key("elsewhere").unwrap().is_empty());
+        // Resolving the spot marks both photos' lexical documents.
+        store.take_settled_search_dirty(-1, 100).unwrap();
         store
             .upsert_geocode_metadata(&PhotoGeocodeMetadata {
                 cache_key,
@@ -1425,6 +1440,9 @@ mod tests {
             })
             .unwrap();
 
+        let mut marked = store.take_settled_search_dirty(-1, 100).unwrap();
+        marked.sort();
+        assert_eq!(marked, vec![asset.id, named.id]);
         let updated = store.get_asset(asset.id).unwrap().unwrap();
         assert_eq!(updated.place_label.as_deref(), Some("東京都千代田区"));
         assert_eq!(updated.full_address.as_deref(), Some("東京都千代田区千代田1-1"));

@@ -83,7 +83,7 @@ GPU の取り合いと重いメディア処理の数は、バックエンドの�
 | image_upscale_worker | Real-ESRGAN による画像の高解像度化 (アップスケール。x4plus / anime / animevideo) |
 | media_metadata_event_worker | 写真ライブラリの対象 (画像と動画) のメタデータ・EXIF 抽出 (動画は ffprobe、画像は exiftool) |
 | photo_event / index / preview / similarity_worker | 写真インデックス (ai-worker で顔検出と画像ベクトル)、プレビュー生成、類似グループ化 |
-| photo_search_index_worker | 写真検索のインデックス: 画像ベクトルを Qdrant の `photo_clip_v1` に登録し、字句インデックス (FTS5 の `photo_search_fts`) を作り直す |
+| photo_search_index_worker | 写真検索のインデックス: 画像ベクトルを Qdrant の `photo_clip_v1` に登録し、字句インデックス (FTS5 の `photo_search_fts`) を作り直す。作り直す写真は、材料の表 (写真・名前とパス・場所とカメラ・キャプション・OCR と文字起こし・顔と人物・逆ジオ) のトリガーが `photo_search_dirty` に付けた印で決まり、印が 2 秒落ち着いてから 1 回だけ作り直す |
 | rebuild_worker | ストレージプールのミラー: FUSE / SMB で書いたコピーを他のプールへ写す (イベントと定期の見回り) |
 | rag_event_worker / rag_reconcile_worker | ファイルイベントから RAG のインデックス・削除・改名のタスクを積む / インデックスされていないファイルを 30 分ごとに最大 200 件積み直す |
 | rag_index_worker | RAG インデックス ([ai-features.md](ai-features.md) 参照)。別プロセス (systemd サービス) として動作 |

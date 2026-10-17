@@ -89,9 +89,6 @@ pub async fn post_transcription(
         .upsert_transcription(&uuid, inode.id, &normalized_payload, source)
     {
         Ok(()) => {
-            // The OCR text of a photo is part of its lexical document, so the
-            // same write that makes it readable has to make it searchable.
-            crate::services::photo_search_jobs::enqueue_text_of_file(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
         Err(error) => AppError::internal(error.to_string()).into_response(),
@@ -169,10 +166,6 @@ pub async fn post_frame_captions(
         .upsert_frame_captions(&uuid, &payload, source)
     {
         Ok(()) => {
-            // The lexical index reads these; without the rebuild a video
-            // stayed findable by its spoken words but not by anything the
-            // vision model saw in it.
-            crate::services::photo_search_jobs::enqueue_text_of_file(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
         Err(error) => AppError::internal(error.to_string()).into_response(),
@@ -257,10 +250,6 @@ pub async fn post_image_caption(
         .upsert_image_caption(&uuid, &payload, source)
     {
         Ok(()) => {
-            // The caption is the richest material of the lexical document;
-            // without this the photo stays unfindable by its own contents
-            // until the next reconcile pass.
-            crate::services::photo_search_jobs::enqueue_text_of_file(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
         Err(error) => AppError::internal(error.to_string()).into_response(),

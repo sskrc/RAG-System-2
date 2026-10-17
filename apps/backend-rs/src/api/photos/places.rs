@@ -491,23 +491,6 @@ pub async fn run_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
     }
 }
 
-/// Queue a lexical rebuild for every photo taken at this place.
-fn enqueue_lexical_rebuild_for_place(state: &Arc<crate::api::ApiState>, cache_key: &str) {
-    let inos = match state.photo_store.inos_with_geocode_key(cache_key) {
-        Ok(inos) => inos,
-        Err(error) => {
-            tracing::warn!(cache_key, %error, "could not list the photos of a resolved place");
-            return;
-        }
-    };
-    for ino in inos {
-        crate::services::photo_search_jobs::enqueue(
-            &state.photo_search_index_tx,
-            crate::services::photo_search_jobs::PhotoSearchIndexJob::Text { ino },
-        );
-    }
-}
-
 pub(crate) fn spawn_place_label_warmup(
     state: Arc<crate::api::ApiState>,
     geocoder: String,
@@ -534,12 +517,10 @@ pub(crate) fn spawn_place_label_warmup(
                 None
             };
             if let Some(metadata) = resolved {
-                if state.photo_store.upsert_geocode_metadata(&metadata).is_ok() {
-                    // The place name and address are part of each photo's
-                    // lexical document, and resolving happens after the
-                    // photo was indexed: without this the name only arrived
-                    // with whatever next touched the photo.
-                    enqueue_lexical_rebuild_for_place(&state, &cache_key);
+                // The photos taken there are marked for their lexical
+                // documents by the cache's trigger (`photo_search_dirty`).
+                if let Err(error) = state.photo_store.upsert_geocode_metadata(&metadata) {
+                    tracing::warn!(cache_key, %error, "could not keep a resolved place name");
                 }
             }
             if still_allowed {

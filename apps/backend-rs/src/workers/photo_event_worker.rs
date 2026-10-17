@@ -531,7 +531,7 @@ fn handle_directory_moved(
     // clients are only told how many assets now live under the new path.
     match photo_store.count_assets_under_path(&new_path) {
         Ok(0) => {}
-        Ok(count) => emit_photo_event(
+        Ok(count) => crate::common::event::send_photo_event(
             event_tx,
             PhotoEvent::AssetsMoved {
                 old_path,
@@ -592,9 +592,9 @@ async fn handle_photo_file_event(
     )
     .await?;
     let changed = photo_store.get_asset(asset.id)?.unwrap_or(asset);
-    emit_photo_event(
+    crate::common::event::send_photo_event(
         &event_tx,
-        photo_asset_changed_event(&changed, "filesystem_event"),
+        changed.changed(crate::common::event::AssetChange::FileEvent),
     );
     Ok(())
 }
@@ -602,22 +602,6 @@ async fn handle_photo_file_event(
 fn photo_config_enabled(settings_store: &SettingsStore) -> bool {
     settings_store
         .current().photo_explorer_enabled
-}
-
-fn emit_photo_event(event_tx: &broadcast::Sender<FsEvent>, event: PhotoEvent) {
-    let _ = event_tx.send(FsEvent::PhotoUpdate { event });
-}
-
-fn photo_asset_changed_event(asset: &PhotoAsset, reason: &str) -> PhotoEvent {
-    PhotoEvent::AssetChanged {
-        asset_id: asset.id,
-        ino: asset.ino,
-        file_uuid: asset.file_uuid.clone(),
-        virtual_path: asset.virtual_path.clone(),
-        media_type: asset.media_type.clone(),
-        status: asset.photo_index_status.clone(),
-        reason: reason.to_string(),
-    }
 }
 
 /// A photo that went, from its row or its tombstone: what the stream, the
@@ -658,7 +642,7 @@ impl GonePhoto {
 
     fn announce(self, event_tx: &broadcast::Sender<FsEvent>, readers: &[String]) {
         let asset_id = self.ino as i64;
-        emit_photo_event(
+        crate::common::event::send_photo_event(
             event_tx,
             PhotoEvent::AssetDeleted {
                 asset_id,
@@ -670,7 +654,7 @@ impl GonePhoto {
             },
         );
         if self.had_faces {
-            emit_photo_event(
+            crate::common::event::send_photo_event(
                 event_tx,
                 PhotoEvent::PeopleChanged {
                     asset_id: Some(asset_id),
@@ -680,7 +664,7 @@ impl GonePhoto {
                 },
             );
         }
-        emit_photo_event(
+        crate::common::event::send_photo_event(
             event_tx,
             PhotoEvent::SimilarityChanged {
                 asset_id: Some(asset_id),

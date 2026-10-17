@@ -468,6 +468,8 @@ async fn save_transcript(
                 tracing::info!(uuid, "chat transcript not saved: the file changed while it ran");
                 return;
             }
+            // A photo's transcript is in its search document: the table marks
+            // it out of date (`photo_search_dirty`).
             if let Err(error) = state.media_metadata_store.upsert_transcription(
                 uuid,
                 current.id,
@@ -475,9 +477,7 @@ async fn save_transcript(
                 started_from,
             ) {
                 tracing::warn!(uuid, %error, "chat transcript could not be saved");
-                return;
             }
-            crate::services::photo_search_jobs::enqueue_text_of_file(state, uuid);
         }
         MediaOrigin::Attachment { .. } => {
             let sidecar = transcript_sidecar(&source.local_path);

@@ -941,3 +941,180 @@ CREATE INDEX idx_photo_people_primary_cluster
 -- A person no creator was recorded for counts as one creator (-1).
 CREATE UNIQUE INDEX idx_photo_people_creator_name
     ON photo_people(COALESCE(created_by, -1), normalized_name);
+
+-- The photos whose lexical document (photo_search_fts) is out of date, and
+-- when they were last marked. Every table the document is made of marks the
+-- photos it touches, by trigger, so a material written anywhere reaches the
+-- index without its writer knowing; the search index worker rebuilds a
+-- photo once its marks have settled, however many writes an import made
+-- (architecture-review-photo-search-dirty-2026-10-18.md). The writers used
+-- to queue a rebuild each, and one missed was not searchable until the next
+-- start's reconcile.
+CREATE TABLE photo_search_dirty (
+    ino       INTEGER PRIMARY KEY REFERENCES photo_assets(ino) ON DELETE CASCADE,
+    marked_at INTEGER NOT NULL
+);
+
+-- A new photo.
+CREATE TRIGGER photo_assets_search_dirty AFTER INSERT ON photo_assets
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT NEW.ino, unixepoch()
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+
+-- Its name and path (a folder renamed or moved rewrites the paths below it).
+CREATE TRIGGER inode_paths_search_dirty_insert AFTER INSERT ON inode_paths
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = NEW.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER inode_paths_search_dirty_update AFTER UPDATE ON inode_paths
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = NEW.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER inode_paths_search_dirty_delete AFTER DELETE ON inode_paths
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = OLD.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+
+-- Its content: what the models derived is read only for the bytes there now.
+CREATE TRIGGER inodes_search_dirty AFTER UPDATE OF content_version ON inodes
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = NEW.ino
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+
+-- Its place, camera and container text, and the derived captions, OCR and
+-- transcripts.
+CREATE TRIGGER media_metadata_search_dirty_insert AFTER INSERT ON media_metadata
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_metadata_search_dirty_delete AFTER DELETE ON media_metadata
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_metadata_search_dirty_update AFTER UPDATE OF place_label, full_address, postal_code, camera_make, camera_model, lens_model, raw_metadata, gps_lat, gps_lon ON media_metadata
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_image_captions_search_dirty_insert AFTER INSERT ON media_image_captions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_image_captions_search_dirty_delete AFTER DELETE ON media_image_captions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_image_captions_search_dirty_update AFTER UPDATE ON media_image_captions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_transcriptions_search_dirty_insert AFTER INSERT ON media_transcriptions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_transcriptions_search_dirty_delete AFTER DELETE ON media_transcriptions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_transcriptions_search_dirty_update AFTER UPDATE ON media_transcriptions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_frame_captions_search_dirty_insert AFTER INSERT ON media_frame_captions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_frame_captions_search_dirty_delete AFTER DELETE ON media_frame_captions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = OLD.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER media_frame_captions_search_dirty_update AFTER UPDATE ON media_frame_captions
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM inodes i JOIN photo_assets a ON a.ino = i.ino WHERE i.uuid = NEW.blob_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+
+-- A place name the reverse geocoder resolved, for every photo taken there.
+CREATE TRIGGER photo_geocode_cache_search_dirty_insert AFTER INSERT ON photo_geocode_cache
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM media_places p JOIN inodes i ON i.uuid = p.blob_id JOIN photo_assets a ON a.ino = i.ino WHERE p.geocode_key = NEW.cache_key
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER photo_geocode_cache_search_dirty_update AFTER UPDATE ON photo_geocode_cache
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM media_places p JOIN inodes i ON i.uuid = p.blob_id JOIN photo_assets a ON a.ino = i.ino WHERE p.geocode_key = NEW.cache_key
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+
+-- The people in it: a face moved, confirmed or marked, a cluster given to a
+-- person or taken away, a person named, renamed or given aliases.
+CREATE TRIGGER photo_asset_faces_search_dirty_insert AFTER INSERT ON photo_asset_faces
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT NEW.asset_id, unixepoch()
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER photo_asset_faces_search_dirty_update AFTER UPDATE OF cluster_id, manual_cluster_id, manual_status ON photo_asset_faces
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT NEW.asset_id, unixepoch()
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER photo_asset_faces_search_dirty_delete AFTER DELETE ON photo_asset_faces
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT a.ino, unixepoch() FROM photo_assets a WHERE a.ino = OLD.asset_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER photo_person_clusters_search_dirty_insert AFTER INSERT ON photo_person_clusters
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT DISTINCT f.asset_id, unixepoch() FROM photo_asset_faces f WHERE f.effective_cluster_id = NEW.cluster_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER photo_person_clusters_search_dirty_delete AFTER DELETE ON photo_person_clusters
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT DISTINCT f.asset_id, unixepoch() FROM photo_asset_faces f WHERE f.effective_cluster_id = OLD.cluster_id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;
+CREATE TRIGGER photo_people_search_dirty AFTER UPDATE OF display_name, aliases ON photo_people
+BEGIN
+    INSERT INTO photo_search_dirty (ino, marked_at)
+    SELECT DISTINCT f.asset_id, unixepoch() FROM photo_person_clusters pc JOIN photo_asset_faces f ON f.effective_cluster_id = pc.cluster_id WHERE pc.person_id = NEW.id
+    ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at;
+END;

@@ -707,113 +707,64 @@ impl PhotoStore {
             .collect())
     }
 
-    /// Assets at `prefix` or below it, for re-indexing after a move: the
-    /// next `limit` of them after `after_ino`, by ino, so a caller can walk
-    /// a folder of any size a page at a time (PA-126).
-    ///
-    /// "Below" is a range on the `inode_paths` key (`'0'` is the character
-    /// after `'/'`), as the filter bar's folder filter does. A `GLOB` took
-    /// the folder name as a pattern: `[` in it matched nothing, and `*` or
-    /// `?` matched other folders (PA-124).
-    pub fn inos_under_path_prefix(
+    /// Take the photos whose lexical document is out of date and whose
+    /// marks have settled (`photo_search_dirty`: nothing touched them for
+    /// `settle_secs`), at most `limit`, oldest marks first. Taken means
+    /// unmarked: a write after this marks the photo again.
+    pub fn take_settled_search_dirty(
         &self,
-        prefix: &str,
-        after_ino: i64,
-        limit: i64,
+        settle_secs: i64,
+        limit: usize,
     ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let prefix = prefix.trim_end_matches('/');
-        if prefix.is_empty() {
-            return Ok(Vec::new());
-        }
-        let conn = self.reader();
-        let mut stmt = conn.prepare(
-            "SELECT DISTINCT p.ino FROM inode_paths p
-             JOIN photo_assets a ON a.ino = p.ino
-             WHERE (p.path = ?1 OR (p.path >= ?1 || '/' AND p.path < ?1 || '0'))
-               AND p.ino > ?2
-             ORDER BY p.ino
-             LIMIT ?3",
-        )?;
-        let inos = stmt
-            .query_map(params![prefix, after_ino, limit.max(1)], |row| {
-                row.get::<_, i64>(0)
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let inos = {
+            let mut stmt = tx.prepare(
+                "DELETE FROM photo_search_dirty WHERE ino IN (
+                     SELECT ino FROM photo_search_dirty
+                     WHERE marked_at <= unixepoch() - ?1
+                     ORDER BY marked_at, ino LIMIT ?2
+                 ) RETURNING ino",
+            )?;
+            let inos = stmt
+                .query_map(params![settle_secs, limit as i64], |row| row.get::<_, i64>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            inos
+        };
+        tx.commit()?;
         Ok(inos)
     }
 
-    /// Assets with a face in one of `cluster_ids`, or in a cluster of one of
-    /// `person_ids`: the ones whose lexical document carries a person's
-    /// name. The next `limit` after `after_ino`, by ino.
-    ///
-    /// Both columns of a face are looked at, so an asset is found whether it
-    /// reaches the cluster by detection or by a manual move.
-    pub fn asset_inos_for_people(
-        &self,
-        person_ids: &[i64],
-        cluster_ids: &[i64],
-        after_ino: i64,
-        limit: i64,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        if person_ids.is_empty() && cluster_ids.is_empty() {
-            return Ok(Vec::new());
+    /// Mark photos out of date again (their rebuild failed).
+    pub fn mark_search_dirty(&self, inos: &[i64]) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        for ino in inos {
+            tx.execute(
+                "INSERT INTO photo_search_dirty (ino, marked_at)
+                 SELECT ino, unixepoch() FROM photo_assets WHERE ino = ?1
+                 ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at",
+                params![ino],
+            )?;
         }
-        let conn = self.reader();
-        // As JSON arrays, so a person with many clusters cannot run past
-        // SQLite's limit on bound parameters.
-        let clusters = serde_json::to_string(cluster_ids)?;
-        let people = serde_json::to_string(person_ids)?;
-        let mut stmt = conn.prepare(
-            "WITH wanted(cluster_id) AS (
-                 SELECT value FROM json_each(?1)
-                 UNION
-                 SELECT pc.cluster_id FROM photo_person_clusters pc
-                 WHERE pc.person_id IN (SELECT value FROM json_each(?2))
-             )
-             SELECT DISTINCT f.asset_id FROM photo_asset_faces f
-             WHERE f.asset_id > ?3
-               AND (f.cluster_id IN (SELECT cluster_id FROM wanted)
-                    OR f.manual_cluster_id IN (SELECT cluster_id FROM wanted))
-             ORDER BY f.asset_id
-             LIMIT ?4",
-        )?;
-        let inos = stmt
-            .query_map(params![clusters, people, after_ino, limit.max(1)], |row| {
-                row.get::<_, i64>(0)
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(inos)
+        tx.commit()?;
+        Ok(())
     }
 
-    /// Indexed assets with no lexical row yet (the startup reconcile).
-    pub fn inos_missing_search_text(
-        &self,
-        limit: i64,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut stmt = conn.prepare(
-            "SELECT a.ino FROM photo_assets a
+    /// Mark the photos with no lexical document (the startup reconcile), or
+    /// every photo (`everything`: the catch-up pass, when events were lost
+    /// and nothing says which). How many were marked.
+    pub fn mark_search_dirty_missing(&self, everything: bool) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+        let sql = if everything {
+            "INSERT INTO photo_search_dirty (ino, marked_at) SELECT ino, unixepoch() FROM photo_assets WHERE 1
+             ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at"
+        } else {
+            "INSERT INTO photo_search_dirty (ino, marked_at)
+             SELECT a.ino, unixepoch() FROM photo_assets a
              WHERE NOT EXISTS (SELECT 1 FROM photo_search_fts f WHERE f.rowid = a.ino)
-             ORDER BY a.ino LIMIT ?1",
-        )?;
-        let inos = stmt
-            .query_map(params![limit.max(1)], |row| row.get::<_, i64>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(inos)
-    }
-
-    /// Every asset after `after_ino`, a page at a time: the catch-up pass
-    /// rebuilds all documents (PA-329).
-    pub fn asset_inos_after(
-        &self,
-        after_ino: i64,
-        limit: i64,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
-        self.inos_after(
-            "SELECT ino FROM photo_assets WHERE ino > ?1 ORDER BY ino LIMIT ?2",
-            after_ino,
-            limit,
-        )
+             ON CONFLICT(ino) DO UPDATE SET marked_at = excluded.marked_at"
+        };
+        Ok(self.writer().execute(sql, [])?)
     }
 
     /// The assets with points in the collection, after `after_ino`: the
