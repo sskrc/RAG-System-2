@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useFileOperations } from '../../hooks/useFileOperations';
-import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
-import { useConversion } from '../../contexts/ConversionContext';
+import { useUserJobs } from '../../contexts/UserJobsContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -316,16 +315,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     useEffect(() => {
         void fetchFiles(currentIno);
     }, [currentIno, fetchFiles]);
-    const { onJobSaved: onConversionJobSaved } = useConversion();
-    const { onJobSaved: onImageUpscaleJobSaved } = useImageUpscale();
-    useEffect(() => {
-        const unsubscribeConversion = onConversionJobSaved(() => fetchFiles(currentIno));
-        const unsubscribeImageUpscale = onImageUpscaleJobSaved(() => fetchFiles(currentIno));
-        return () => {
-            unsubscribeConversion();
-            unsubscribeImageUpscale();
-        };
-    }, [currentIno, fetchFiles, onConversionJobSaved, onImageUpscaleJobSaved]);
+    const { onJobSaved } = useUserJobs();
+    useEffect(() => onJobSaved(() => fetchFiles(currentIno)), [currentIno, fetchFiles, onJobSaved]);
 
     // On a phone the listing opens scrolled past the search row (about 54px).
     useEffect(() => {

@@ -91,11 +91,8 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
             workers::rebuild_worker::start_mirror_sweep_worker(app)
         })),
         // The periodic sweeps.
-        WorkerSpec::new("conversion-cleanup", Kind::Restartable, with!(app, |app| {
-            app.conversion_manager.clone().run_temp_cleanup()
-        })),
-        WorkerSpec::new("upscale-cleanup", Kind::Restartable, with!(app, |app| {
-            app.image_upscale_manager.clone().run_temp_cleanup()
+        WorkerSpec::new("user-jobs-cleanup", Kind::Restartable, with!(app, |app| {
+            app.user_jobs.clone().run_cleanup()
         })),
         // run_code's containers a failed removal leaves, every ten minutes
         // (security-review-2026-10-07.md SC-49).

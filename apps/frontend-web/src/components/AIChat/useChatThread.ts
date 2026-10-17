@@ -42,7 +42,7 @@ import type { ChatSessionDetail } from './chatSessionsApi';
 import { createTurnController } from './turnController';
 import type { ChatTurn, ViewStamp } from './turnController';
 import type { OperationFollowUp } from './operationFollowUp';
-import { conversionJobIdsIn } from './useConversionJobRows';
+import { jobIdsIn } from './useJobRows';
 import type { useChatJobs } from './useChatJobs';
 import type { useChatSessions } from './useChatSessions';
 import type { useChatAgentSettings } from './useChatAgentSettings';
@@ -85,7 +85,7 @@ interface ChatThreadDeps {
     sessions: ReturnType<typeof useChatSessions>;
     agent: ReturnType<typeof useChatAgentSettings>;
     jobs: ReturnType<typeof useChatJobs>;
-    conversionRows: { lookUp: (jobIds: string[]) => void };
+    jobRows: { lookUp: (jobIds: string[]) => void };
     /** The file the chat is about (the preview's Ctrl+L panel). */
     selectedFileUuid?: string;
     /** A line under the composer: why something did not happen. */
@@ -107,7 +107,7 @@ const records = (value: unknown): Record<string, unknown>[] => (
  * Each mount (the tab and the preview panel) has its own turn controller;
  * anything that awaits checks its stamp before it draws (PA-195).
  */
-export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedFileUuid, notify }: ChatThreadDeps) => {
+export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid, notify }: ChatThreadDeps) => {
     const { t, i18n } = useTranslation();
     const [messages, setMessages] = useState<Message[]>([]);
     const [loading, setLoading] = useState(false);
@@ -144,8 +144,7 @@ export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedF
                 ...message,
                 presentedFiles: message.presentedFiles ? mergePresentedFiles([], message.presentedFiles) : undefined,
             }));
-        jobs.registerRestored(restored);
-        conversionRows.lookUp(conversionJobIdsIn(restored));
+        jobRows.lookUp(jobIdsIn(restored));
         setMessages(restored);
         // The gauge starts from where this conversation left off rather than
         // from nothing (chat-context-gauge-2026-09-22.md).
@@ -240,8 +239,7 @@ export const useChatThread = ({ sessions, agent, jobs, conversionRows, selectedF
                 updateLastAssistantMessage((message) => (agentId
                     ? appendChildTrace(message, agentId, String(event.agent_label || ''), trace)
                     : { ...message, toolTrace: [...(message.toolTrace || []), trace] }));
-                if (event.type === 'tool_result' && event.tool === 'ffmpeg_convert') jobs.registerConversions(records(event.jobs));
-                if (event.type === 'tool_result' && event.tool === 'image_upscale' && event.job_id) jobs.registerImageUpscales([event]);
+                if (event.type === 'tool_result') jobs.registerJobs(records(event.jobs));
                 updateLastAssistantMessage((message) => withEventFilesAndSources(message, event));
                 return;
             }

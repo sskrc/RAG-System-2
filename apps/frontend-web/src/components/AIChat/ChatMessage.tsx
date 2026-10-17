@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { Bot, ChevronDown, ChevronUp, Code2, Copy, Loader2, Pencil, User } from 'lucide-react';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
-import type { ImageUpscaleJob } from '../../services/ImageUpscaleService';
 import { formatSize } from '../../utils/fileUtils';
 import { isChatImageSrc } from './chatImagePolicy';
 import type { Message, PresentedFileItem, ToolTraceItem } from './chatTypes';
@@ -14,7 +13,7 @@ import {
     messageHasTimelineThinking,
 } from './chatMessages';
 import { downloadStageLabel } from './chatStreamEvents';
-import type { ConversionJobRow } from './useConversionJobRows';
+import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
 import ToolTraceView, { ThinkingStream, TodoList } from './ToolTraceView';
@@ -27,8 +26,7 @@ interface ChatMessageProps {
     /** Where the message sits in the thread: editing a message cuts the thread there. */
     index: number;
     isMobile: boolean;
-    imageUpscaleJobs: ImageUpscaleJob[];
-    conversionRows: { rowFor: (jobId: string) => ConversionJobRow };
+    jobRows: { rowFor: (jobId: string) => JobRow };
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
     onAllowKindAlways: (kind: string) => void;
@@ -67,8 +65,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     message,
     index,
     isMobile,
-    imageUpscaleJobs,
-    conversionRows,
+    jobRows,
     onExecuteOperation,
     onRejectOperation,
     onAllowKindAlways,
@@ -102,8 +99,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         <ToolTraceView
                             traces={message.toolTrace}
                             isMobile={isMobile}
-                            imageUpscaleJobs={imageUpscaleJobs}
-                            conversionRows={conversionRows}
+                            jobRows={jobRows}
                             onExecuteOperation={onExecuteOperation}
                             onRejectOperation={onRejectOperation}
                             onAllowKindAlways={onAllowKindAlways}

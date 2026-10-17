@@ -139,10 +139,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         let settings_store = settings_store.clone();
         move || crate::common::arbiter::local_group(&settings_store.current().ai_endpoints)
     });
-    let conversion_manager =
-        Arc::new(crate::services::conversion_jobs::ConversionManager::new(files.clone()));
-    let image_upscale_manager =
-        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(files.clone()));
+    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone()));
 
     let ai_internal_token = crate::common::http::ai_internal_api_token_from_env();
     // The AI client carries the *AI* token by default so every AI call
@@ -182,8 +179,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         audit_level,
         photo_search_index_tx,
         task_queue,
-        conversion_manager,
-        image_upscale_manager,
+        user_jobs,
         ai_internal_token,
         session_news: Default::default(),
         derivative_runs: Default::default(),

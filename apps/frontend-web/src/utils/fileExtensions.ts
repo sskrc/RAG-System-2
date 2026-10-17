@@ -64,7 +64,7 @@ export const FILE_KIND_EXTENSIONS = {
         'avif', 'bmp', 'heic', 'heif', 'jfif', 'jpeg', 'jpg', 'png', 'tif', 'tiff', 'webp',
     ],
     // Formats whose EXIF Orientation tag can be rewritten via exiftool — keep in sync
-    // with EXIF_ROTATABLE_EXTENSIONS in apps/backend-rs/src/common/media_types.rs.
+    // with the rows marked `rotate()` in apps/backend-rs/src/common/media_types.rs.
     exifRotatableImage: ['jpg', 'jpeg', 'tif', 'tiff', 'webp', 'png', 'heic', 'heif'],
     xbm: ['xbm'],
     xpm: ['xpm'],
@@ -261,11 +261,11 @@ export type FileKind = keyof typeof FILE_KIND_EXTENSIONS;
 export const FILE_KINDS = Object.keys(FILE_KIND_EXTENSIONS) as FileKind[];
 
 /**
- * Extensions the server makes a thumbnail for: `is_thumbnail_supported_extension`
- * in the backend's `common/media_types.rs`, the union of seven tables there
- * (photo images and videos, conversion inputs for audio, video and images,
- * 3D models, Windows executables). For anything else the thumbnail API answers
- * 415, so asking is a wasted request and a console error every time.
+ * Extensions the server may make a thumbnail for: `may_have_thumbnail` in the
+ * backend's `common/media_types.rs`, the rows of its format table that are
+ * images, videos, audio, 3D models or Windows executables (and `.ts`, which
+ * its first bytes can make a video). For anything else the thumbnail API
+ * answers 415, so asking is a wasted request and a console error every time.
  *
  * A copy rather than a request, so the list and grid need not wait before
  * drawing, and shared pages behave the same. `serverThumbnailExtensions.test.ts`

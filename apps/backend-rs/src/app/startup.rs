@@ -41,8 +41,7 @@ pub async fn on_runtime(app: &AppContext) {
     // Outputs and frames of the previous run's jobs: they lived in memory
     // and are gone, so nobody will take these any more.
     for kind in [
-        crate::services::conversion_jobs::CONVERSION_WORK_KIND,
-        crate::services::upscale_jobs::UPSCALE_WORK_KIND,
+        crate::services::user_jobs::USER_JOBS_WORK_KIND,
         crate::workers::photo_index_worker::PHOTO_INDEX_WORK_KIND,
         crate::ai_chat::CHAT_WORK_KIND,
     ] {

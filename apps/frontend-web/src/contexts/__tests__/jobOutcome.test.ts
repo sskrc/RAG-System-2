@@ -3,8 +3,8 @@ import { ApiError } from '../../lib/api';
 import {
     pollFailureIsFinal,
     pollRetryDelayMs,
-    serverJobOutcome,
     uploadJobOutcome,
+    userJobOutcome,
     withoutSucceeded,
 } from '../jobOutcome';
 
@@ -14,11 +14,11 @@ describe('job outcomes', () => {
         expect(uploadJobOutcome('completed')).toBe('completed');
         expect(uploadJobOutcome('cancelled')).toBe('cancelled');
         expect(uploadJobOutcome('deleting')).toBe('active');
-        expect(serverJobOutcome({ Failed: 'ffmpeg exited 1' })).toBe('failed');
-        expect(serverJobOutcome('Failed')).toBe('failed');
-        expect(serverJobOutcome('Completed')).toBe('completed');
-        expect(serverJobOutcome('Running')).toBe('active');
-        expect(serverJobOutcome('Cancelled')).toBe('cancelled');
+        expect(userJobOutcome('failed')).toBe('failed');
+        expect(userJobOutcome('completed')).toBe('completed');
+        expect(userJobOutcome('pending')).toBe('active');
+        expect(userJobOutcome('running')).toBe('active');
+        expect(userJobOutcome('cancelled')).toBe('cancelled');
     });
 
     it('clear only the successes, and keep the same array when there are none', () => {
@@ -30,7 +30,7 @@ describe('job outcomes', () => {
     });
 });
 
-describe('conversion polling', () => {
+describe('asking about a job', () => {
     it('ends the job on 404 and 403, and keeps asking after a network or server failure (PA-245)', () => {
         expect(pollFailureIsFinal(new ApiError({ kind: 'client', status: 404, message: 'Job not found' }))).toBe(true);
         expect(pollFailureIsFinal(new ApiError({ kind: 'auth', status: 403, message: 'disabled' }))).toBe(true);

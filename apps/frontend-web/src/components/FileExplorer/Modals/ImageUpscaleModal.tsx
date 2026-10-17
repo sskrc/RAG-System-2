@@ -6,8 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { Thumbnail } from '../Components/Thumbnail';
 import { formatSize, isUpscaleableImageFile } from '../../../utils/fileUtils';
 import { useIsMobile } from '../../../hooks/useIsMobile';
-import { useImageUpscale } from '../../../contexts/ImageUpscaleContext';
-import { getCapabilities, type ImageUpscaleCapabilities, type ImageUpscaleModelSpec } from '../../../services/ImageUpscaleService';
+import { useUserJobs } from '../../../contexts/UserJobsContext';
+import { getJobCapabilities, type JobCapabilities, type UpscaleModel } from '../../../services/UserJobService';
 import type { Inode } from '../../../types';
 import { errorMessage } from '../../../lib/api';
 import styles from './ImageUpscaleModal.module.css';
@@ -23,9 +23,9 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
     const { t } = useTranslation();
     const modalLayerRef = useModalLayer();
     const titleId = useId();
-    const { addJob } = useImageUpscale();
+    const { start } = useUserJobs();
     const isCompact = useIsMobile();
-    const [capabilities, setCapabilities] = useState<ImageUpscaleCapabilities | null>(null);
+    const [capabilities, setCapabilities] = useState<JobCapabilities['upscale']>(null);
     const [selectedModelId, setSelectedModelId] = useState('');
     const [loadingCapabilities, setLoadingCapabilities] = useState(false);
     const [startingMode, setStartingMode] = useState<'save' | 'download' | null>(null);
@@ -46,8 +46,13 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
             setLoadingCapabilities(true);
             setError(null);
             try {
-                const caps = await getCapabilities();
+                const caps = (await getJobCapabilities()).upscale;
                 if (!mounted) return;
+                if (!caps) {
+                    setCapabilities(null);
+                    setError(t('upscale.errors.fetchFailed'));
+                    return;
+                }
                 setCapabilities(caps);
                 setSelectedModelId((current) => {
                     if (current && caps.models.some(model => model.id === current)) return current;
@@ -107,7 +112,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
         setStartingMode(saveToStorage ? 'save' : 'download');
         setError(null);
         try {
-            await addJob(`uuid:${file.file_uuid}`, selectedModelId, saveToStorage);
+            await start({ kind: 'upscale', source_uuid: file.file_uuid, model_id: selectedModelId, save_to_storage: saveToStorage });
             onClose();
         } catch (err) {
             console.error('Failed to start image upscale job', err);
@@ -209,7 +214,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                                     </div>
                                 ) : (
                                     <div className={styles.modelList}>
-                                        {models.map((model: ImageUpscaleModelSpec) => {
+                                        {models.map((model: UpscaleModel) => {
                                             const selected = model.id === selectedModelId;
                                             return (
                                                 <button

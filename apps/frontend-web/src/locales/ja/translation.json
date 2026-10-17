@@ -2533,13 +2533,11 @@
             "embeddingDevice": "埋め込みデバイス",
             "indexingGroupTitle": "RAG インデックス設定",
             "indexingGroupDescription": "RAG インデックスを作るときの実行条件 (デバイス、アイドル猶予、画像の大きさ、バッチ) と、使う AI サービスを設定します。",
-            "idleGraceSeconds": "アイドル猶予秒数",
             "maxImagePixels": "最大画像ピクセル数",
             "videoFrameIntervalSeconds": "動画フレーム取得間隔（秒）",
             "videoFrameIntervalDescription": "指定した間隔で1フレームを取得します。最初のフレームは、5秒以上の動画では固定で5秒目、5秒未満では動画の先頭です。",
             "indexBatchSize": "インデックスバッチサイズ",
             "indexBatchSizeDescription": "一度にまとめて処理するファイルの数。まとめた分のキャプションをすべて終えてから OCR に移るため、重いモデルは同時に 1 つしかロードされません。",
-            "requireIdleBeforeIndexing": "インデックス前にアイドル状態を要求",
             "mediaProcessingGroupTitle": "メディア処理",
             "mediaProcessingDescription": "インデックスで使うモデルを、画像キャプション・OCR・音声と動画の文字起こしごとに切り替えます。",
             "whisperTranscriptionEnabled": "Whisper 文字起こし",
@@ -2856,7 +2854,7 @@
         "conversionStartFailed": "変換を開始できませんでした。詳細はコンソールを確認してください。",
         "imageUpscaleStartFailed": "高解像度化を開始できませんでした。詳細はコンソールを確認してください。",
         "failedCount": "{{count}} 件のタスクが失敗しました",
-        "conversionGone": "サーバーにこの変換ジョブがありません (再起動などで失われました)"
+        "jobGone": "サーバーにこのジョブがありません (再起動などで失われました)"
     },
     "logs": {
         "title": "システム監査ログ",

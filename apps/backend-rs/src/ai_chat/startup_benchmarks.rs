@@ -4,7 +4,7 @@ use crate::common::settings::Settings;
 use crate::common::embedding_native;
 use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
-use crate::services::upscale_jobs::benchmark_image_upscale;
+use crate::services::user_jobs::upscale::benchmark_image_upscale;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

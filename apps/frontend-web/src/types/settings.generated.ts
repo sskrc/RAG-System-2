@@ -198,7 +198,7 @@ audit_level: AuditLevel,
 /**
  * Where YomiToku runs: `auto`, `cpu` or `cuda:<n>`.
  */
-ai_ocr_device: string, ai_index_require_idle: boolean, ai_index_idle_grace_seconds: number, ai_index_max_image_pixels: number, ai_index_video_frame_interval_seconds: number, ai_index_batch_size: number, 
+ai_ocr_device: string, ai_index_max_image_pixels: number, ai_index_video_frame_interval_seconds: number, ai_index_batch_size: number, 
 /**
  * The AI services: where each listens and which resource (group) it
  * occupies; a model row per model of the chat and the captions.
@@ -323,8 +323,6 @@ export const EXAMPLE_SETTINGS: Settings = {
   "whisper_transcription_enabled": true,
   "audit_level": "write",
   "ai_ocr_device": "auto",
-  "ai_index_require_idle": true,
-  "ai_index_idle_grace_seconds": 30,
   "ai_index_max_image_pixels": 1572864,
   "ai_index_video_frame_interval_seconds": 60,
   "ai_index_batch_size": 128,

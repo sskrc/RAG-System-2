@@ -268,7 +268,7 @@ mod tests {
 
     /// The chat's probe and audio cut, the subtitle transcript and the
     /// thumbnail, run on the concat list: none of them reads the blob it
-    /// names (the conversion's test is in services::conversion_jobs).
+    /// names (the conversion's test is in services::user_jobs::conversion).
     #[tokio::test]
     async fn the_media_helpers_refuse_a_concat_list() {
         use crate::common::arbiter::media::MediaJobClass;
@@ -453,7 +453,7 @@ mod tests {
         // Other tools whose input flag is also `-i`.
         const OTHER_TOOLS: &[(&str, &str)] = &[
             ("src/common/thumbnail.rs", "JxrDecApp"),
-            ("src/services/upscale_jobs.rs", "realesrgan-ncnn-vulkan"),
+            ("src/services/user_jobs/upscale.rs", "realesrgan-ncnn-vulkan"),
         ];
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {

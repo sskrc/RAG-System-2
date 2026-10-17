@@ -2,10 +2,10 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Play, AlertTriangle, FileVideo } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useConversion } from '../../../contexts/ConversionContext';
+import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { useTranslation } from 'react-i18next';
 import { isWebmAudioOnly } from '../../../utils/fileUtils';
-import { getCapabilities, type Capabilities } from '../../../services/ConversionService';
+import { getJobCapabilities, type JobCapabilities } from '../../../services/UserJobService';
 import type { Inode } from '../../../types';
 import styles from './ConversionModal.module.css';
 import { useModalLayer } from '../../../hooks/useModalLayer';
@@ -34,18 +34,18 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
     const { t } = useTranslation();
     const modalLayerRef = useModalLayer();
     const titleId = useId();
-    const { addJob } = useConversion();
+    const { start } = useUserJobs();
     const [targetFormat, setTargetFormat] = useState('mp4');
     const [quality, setQuality] = useState('medium');
     const [fetchError, setFetchError] = useState<string | null>(null);
-    const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+    const [capabilities, setCapabilities] = useState<JobCapabilities['conversion']>(null);
 
     useEffect(() => {
         const fetchCaps = async () => {
             try {
-                const caps = await getCapabilities();
+                const caps = (await getJobCapabilities()).conversion;
                 setCapabilities(caps);
-                setFetchError(null);
+                setFetchError(caps ? null : t('conversion.errors.fetchFailed'));
             } catch (err) {
                 console.error("Failed to fetch conversion capabilities", err);
                 setFetchError(t('conversion.errors.fetchFailed'));
@@ -105,8 +105,11 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
 
         files.forEach(file => {
             if (!file.file_uuid) return;
-            // Backend resolves uuid: prefix to physical path
-            addJob(`uuid:${file.file_uuid}`, targetFormat, save, { quality });
+            start({ kind: 'conversion', source_uuid: file.file_uuid, target_format: targetFormat, save_to_storage: save, options: { quality } })
+                .catch((err: unknown) => {
+                    console.error('Failed to start conversion job', err);
+                    alert(t('jobs.conversionStartFailed'));
+                });
         });
         onClose();
     };

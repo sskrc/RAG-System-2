@@ -19,13 +19,13 @@ pub mod auth;
 pub mod branding;
 pub mod collabora;
 pub mod config;
-pub mod convert;
 pub mod db;
 pub mod download;
 pub mod editor_collab;
 pub mod error;
 pub mod file_access;
 pub mod files;
+pub mod jobs;
 pub mod google_oauth;
 pub mod link_gate;
 pub mod logs;
@@ -550,19 +550,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/files/:uuid/summary/events",
             get(system::stream_summary_events),
         )
-        .route("/api/fs/convert", post(convert::convert_media))
-        .route(
-            "/api/fs/convert/capabilities",
-            get(convert::get_capabilities),
-        )
-        .route(
-            "/api/fs/convert/jobs/:job_id",
-            get(convert::get_job_status).delete(convert::cancel_job),
-        )
-        .route(
-            "/api/fs/convert/jobs/:job_id/download",
-            get(convert::download_job_result),
-        )
+        .route("/api/fs/jobs", get(jobs::list).post(jobs::start))
+        .route("/api/fs/jobs/events", get(jobs::events))
+        .route("/api/fs/jobs/capabilities", get(jobs::capabilities))
+        .route("/api/fs/jobs/:job_id", get(jobs::get).delete(jobs::cancel))
+        .route("/api/fs/jobs/:job_id/download", get(jobs::download))
         .route(
             "/api/fs/config",
             get(config::get_config).patch(config::update_config),
@@ -631,26 +623,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(ai_chat::execute_operation),
         )
         .route("/api/fs/ai/status", get(ai_chat::status))
-        .route(
-            "/api/fs/ai/image-upscale",
-            post(ai::proxy_image_upscale_start),
-        )
-        .route(
-            "/api/fs/ai/image-upscale/capabilities",
-            get(ai::proxy_image_upscale_capabilities),
-        )
-        .route(
-            "/api/fs/ai/image-upscale/jobs/:job_id",
-            get(ai::proxy_image_upscale_job).delete(ai::proxy_image_upscale_cancel),
-        )
-        .route(
-            "/api/fs/ai/image-upscale/jobs/:job_id/events",
-            get(ai::proxy_image_upscale_job_events),
-        )
-        .route(
-            "/api/fs/ai/image-upscale/jobs/:job_id/download",
-            get(ai::proxy_image_upscale_download),
-        )
         .route("/api/fs/ai/summary/:uuid", get(ai::proxy_summary))
         .route(
             "/api/fs/wopi/token/:uuid",

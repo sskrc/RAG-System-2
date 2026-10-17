@@ -30,8 +30,7 @@ const view = (trace: ToolTraceItem) => (
     <ToolTraceView
         traces={[trace]}
         isMobile={false}
-        imageUpscaleJobs={[]}
-        conversionRows={{ rowFor: () => ({ kind: 'unknown' }) }}
+        jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
         onExecuteOperation={async () => undefined}
         onRejectOperation={noop}
         onAllowKindAlways={noop}

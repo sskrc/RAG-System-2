@@ -465,12 +465,6 @@
 ## GPU不可時に CPU で実行するか
 #AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK = "false"
 
-## アップスケールジョブの保持秒数
-#AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS = "86400"
-
-## アップスケールの並列数
-#AI_IMAGE_UPSCALE_MAX_WORKERS = "1"
-
 ## llama.cpp バイナリの探索ルート
 #LLAMA_CPP_BIN = "$RAG_NATIVE_BINARY_ROOT"
 
@@ -701,12 +695,6 @@
 
 ## 動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)
 #PHOTO_VIDEO_KEYFRAME_MAX_FPS = "2.0"
-
-## インデックスをアイドル時のみ実行するか
-#AI_INDEX_REQUIRE_IDLE = "true"
-
-## アイドル判定の猶予秒
-#AI_INDEX_IDLE_GRACE_SECONDS = "30"
 
 ## 1ファイルあたりの最大インデックスユニット数
 #AI_INDEX_MAX_UNITS_PER_FILE = "2"

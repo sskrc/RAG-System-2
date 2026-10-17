@@ -1,32 +1,31 @@
 /**
- * What a conversion job row in the chat shows.
+ * What a job's row in the chat shows: a conversion's or an upscale's card.
  *
  * The row used to look the job up only in the transfer widget's list and
  * draw "Pending · 0%" when it was not there. Since PA-196 the widget drops a
  * job 3 s after it succeeds, and a conversation opened again later has none
- * of its jobs in the list, so a finished conversion went back to looking
- * like one that never started (PA-287). This keeps the last state seen of
- * every finished job, and asks the server once about the jobs of a
- * conversation that is opened: one still running goes back to the widget,
- * which polls it; a finished one is remembered here; one the server no
- * longer has (it restarted, or the job expired) is shown as such.
+ * of its jobs in the list, so a finished job went back to looking like one
+ * that never started (PA-287). This keeps the last state seen of every
+ * finished job, and asks the server once about the jobs of a conversation
+ * that is opened: one still running goes back to the widget, which follows
+ * it; a finished one is remembered here; one the server no longer has (it
+ * restarted, or the job expired) is shown as such.
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useConversion } from '../../contexts/ConversionContext';
-import { pollFailureIsFinal, serverJobOutcome } from '../../contexts/jobOutcome';
-import { getJobStatus, getStatusString } from '../../services/ConversionService';
-import type { ConversionJob } from '../../services/ConversionService';
+import { useUserJobs } from '../../contexts/UserJobsContext';
+import { pollFailureIsFinal } from '../../contexts/jobOutcome';
+import { getJob, isActiveState, type JobState, type UserJob } from '../../services/UserJobService';
 import type { Message } from './chatTypes';
 
 /** A job's row: `gone` when the server has no record of it, `unknown` while it is being asked. */
-export type ConversionJobRow =
-    | { kind: 'known'; status: string; progress: number }
+export type JobRow =
+    | { kind: 'known'; state: JobState; progress: number; stage: string | null }
     | { kind: 'gone' }
     | { kind: 'unknown' };
 
-/** The ids of the conversion jobs a thread's tool cards show. */
-export const conversionJobIdsIn = (messages: Message[]): string[] => {
+/** The ids of the jobs a thread's tool cards show. */
+export const jobIdsIn = (messages: Message[]): string[] => {
     const ids = new Set<string>();
     messages.forEach((message) => {
         (message.toolTrace || []).forEach((trace) => {
@@ -39,24 +38,23 @@ export const conversionJobIdsIn = (messages: Message[]): string[] => {
     return Array.from(ids);
 };
 
-/** The row for a job from what is known of it: tracked by the widget, or last seen finished. */
-export const conversionJobRow = (job: ConversionJob | 'gone' | undefined): ConversionJobRow => {
+/** The row for a job from what is known of it: followed by the widget, or last seen finished. */
+export const jobRow = (job: UserJob | 'gone' | undefined): JobRow => {
     if (job === 'gone') return { kind: 'gone' };
     if (!job) return { kind: 'unknown' };
-    const status = getStatusString(job.status);
-    const progress = status === 'Completed' ? 100 : Math.max(0, Math.min(100, job.progress ?? 0));
-    return { kind: 'known', status, progress };
+    const progress = job.state === 'completed' ? 100 : Math.max(0, Math.min(100, job.progress ?? 0));
+    return { kind: 'known', state: job.state, progress, stage: job.stage };
 };
 
-export const useConversionJobRows = () => {
-    const { jobs, registerJob } = useConversion();
-    const [finished, setFinished] = useState<Record<string, ConversionJob | 'gone'>>({});
+export const useJobRows = () => {
+    const { jobs, track } = useUserJobs();
+    const [finished, setFinished] = useState<Record<string, UserJob | 'gone'>>({});
     // The widget's list as of the last render: a job that finished in it is
     // remembered before the widget lets it go.
     const [seenJobs, setSeenJobs] = useState(jobs);
     if (seenJobs !== jobs) {
         setSeenJobs(jobs);
-        const done = jobs.filter((job) => serverJobOutcome(job.status) !== 'active' && finished[job.id] !== job);
+        const done = jobs.filter((job) => !isActiveState(job.state) && finished[job.id] !== job);
         if (done.length > 0) {
             setFinished((previous) => ({ ...previous, ...Object.fromEntries(done.map((job) => [job.id, job])) }));
         }
@@ -68,10 +66,12 @@ export const useConversionJobRows = () => {
         jobIds.forEach((id) => {
             if (asked.current.has(id)) return;
             asked.current.add(id);
-            void getJobStatus(id)
+            void getJob(id)
                 .then((job) => {
-                    if (serverJobOutcome(job.status) === 'active') {
-                        registerJob(job);
+                    if (isActiveState(job.state)) {
+                        // Followed again, but not downloaded here: the page
+                        // that started it did.
+                        track(job, { downloaded: true });
                     } else {
                         setFinished((previous) => ({ ...previous, [id]: job }));
                     }
@@ -85,10 +85,10 @@ export const useConversionJobRows = () => {
                     }
                 });
         });
-    }, [registerJob]);
+    }, [track]);
 
-    const rowFor = useCallback((jobId: string): ConversionJobRow => (
-        conversionJobRow(jobs.find((job) => job.id === jobId) ?? finished[jobId])
+    const rowFor = useCallback((jobId: string): JobRow => (
+        jobRow(jobs.find((job) => job.id === jobId) ?? finished[jobId])
     ), [finished, jobs]);
 
     // One object while the jobs stand still: the chat's message rows are

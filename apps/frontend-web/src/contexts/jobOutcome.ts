@@ -1,14 +1,14 @@
 import { errorStatus } from '../lib/api';
-import { getStatusString } from '../services/ConversionService';
+import type { JobState } from '../services/UserJobService';
 import type { UploadJob } from './FileUploadContext';
 
 /**
  * Where a job in the transfer widget stands, whichever provider owns it.
  *
- * Uploads and deletes spell their states in lower case; conversion and
- * upscale jobs use the server's `Pending` / `Running` / ... or `{ Failed }`.
- * The widget used to count only the active ones, so a failure looked the same
- * as a success: "all tasks complete", then gone after 3 s (PA-196).
+ * Uploads and deletes spell their states their own way; the jobs a user
+ * waits for (conversions, upscales) carry the server's `state`. The widget
+ * used to count only the active ones, so a failure looked the same as a
+ * success: "all tasks complete", then gone after 3 s (PA-196).
  */
 export type JobOutcome = 'active' | 'completed' | 'failed' | 'cancelled';
 
@@ -27,14 +27,14 @@ export const uploadJobOutcome = (status: UploadJob['status']): JobOutcome => {
     }
 };
 
-export const serverJobOutcome = (status: unknown): JobOutcome => {
-    switch (getStatusString(status)) {
-        case 'Pending':
-        case 'Running':
+export const userJobOutcome = (state: JobState): JobOutcome => {
+    switch (state) {
+        case 'pending':
+        case 'running':
             return 'active';
-        case 'Completed':
+        case 'completed':
             return 'completed';
-        case 'Cancelled':
+        case 'cancelled':
             return 'cancelled';
         default:
             return 'failed';
@@ -48,18 +48,17 @@ export const withoutSucceeded = <T>(jobs: T[], outcome: (job: T) => JobOutcome):
 };
 
 /**
- * What a failed status poll means for a conversion job.
+ * What a failed request for a job means.
  *
  * 404 is a job the backend no longer has (it restarted, or the job expired)
- * and 403 is conversion switched off: neither will ever answer differently,
- * so the job ends there. Before, every failure was only logged, the job stayed
- * Pending and the 1 s poll ran until reload (PA-245). Anything else — the
- * network, a 5xx — is worth asking again, later.
+ * and 403 is a request it will never answer: neither will ever answer
+ * differently, so the job ends there (PA-245). Anything else — the network,
+ * a 5xx — is worth asking again, later.
  */
 export const pollFailureIsFinal = (error: unknown): boolean => {
     const status = errorStatus(error);
     return status === 404 || status === 403;
 };
 
-/** Wait before the next poll after `failures` failed polls in a row: 2 s, 4 s, 8 s ... at most 30 s. */
+/** Wait before the next try after `failures` failed ones in a row: 2 s, 4 s, 8 s ... at most 30 s. */
 export const pollRetryDelayMs = (failures: number): number => Math.min(1000 * 2 ** failures, 30_000);

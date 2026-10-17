@@ -79,8 +79,8 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 4. **同じ仕組みの 2 本目が多い。** 次のものが、それぞれ別の規則で 2 本以上ある。
    - GPU と重い処理の順番待ち (AR-42、3 系統。2026-10-17 に調停役 `common::arbiter` の 1 つにした。prs `architecture-review-arbiter-2026-10-17.md`)
    - ステージ主導バッチ (AR-43、RAG と写真。2026-10-17 に runner `workers::stage_batch` の 1 つにし、チャットの側は `InteractiveLease` の 1 つにした。prs `architecture-review-stage-batch-2026-10-17.md`)
+   - ユーザーが待つジョブ (AR-50、変換と高解像度化。2026-10-18 に枠組み `services::user_jobs` の 1 つにし、API・チャット・フロントも 1 組にした。prs `architecture-review-user-jobs-2026-10-18.md`)
    - タスクキューのクライアント (AR-45、同じプロセス内と HTTP。2026-10-17 に、操作の型 1 組と `QueueClient` 1 つにし、写真のインデックスも同じものを呼ぶ。prs `architecture-review-task-protocol-2026-10-17.md`)
-   - ユーザーが待つジョブ (AR-50、変換と高解像度化。バックエンドのマネージャ・API・チャット・フロントの全層で 2 本ずつ)
    - 未認証の共有 (AR-24、3 方式。2026-10-17 に、ファイル・写真・ダウンロードとも所有者と同じハンドラにした)
    - ファイル一覧の操作 (AR-84、FileExplorer と SharedView)
 5. **拡張点が表になっていない。** 1 つ足すのに直す場所の数は次のとおり。どれも、漏れても検出されない。
@@ -219,41 +219,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 根拠: ダッシュボードの内部のキューの一覧 (`Dashboard.tsx` の `INTERNAL_QUEUES`) に `rag_repath` が無く、モデルの段として「GPU 待ち」と出うる。
 - 影響: キューの種類を 1 つ足すと、ダッシュボードの一覧を手で直す必要がある。
 - 過去の決定: 2026-10-17 に、タスクの種類 (`TaskKind`)・段 (`Stage`)・キューの名前・payload を型にし、子タスクの結果も型 (`StageReport`、段ごとの `StageOutput`・`PhotoStageOutput`) にした。キューが自分で決めた失敗も、どの段のなぜの失敗かを持つ (prs `architecture-review-stage-results-2026-10-17.md`)。ダッシュボードは死活の方針の後に直す。
-### AR-50 ユーザーが待つジョブ (変換と高解像度化) が、バックエンドのマネージャ・API・チャット・フロントの全層で 2 本ずつ実装されている
-
-- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - マネージャ: `ffmpeg_worker.rs:73-145,320-792` と `image_upscale_worker.rs:155-160,501-567,1040-1140,1338-1390`。両方とも、メモリ上のジョブ表・実行中のタスク表・1 時間ごとの掃除・get_activity (同一) を持つ。違いは次のとおり。
-
-    | 項目 | 変換 | 高解像度化 |
-    | --- | --- | --- |
-    | 取り消し | トークン方式 (PA-99) | `handle.abort()` (kill_on_drop 頼み) |
-    | 進捗の通知 | ポーリング | watch と SSE |
-    | ACL の継承 | 自前 | `api::upload` の関数 |
-    | gid | 1000 を直書き | resolve_owner |
-    | 書き込み権の確認 | API が差し込む write_check | is_physical_storage と can_write |
-    | 可視性の伝播 | 呼ばない | 呼ぶ |
-  - API: `api/convert.rs:19-307` と `api/ai.rs:36-49,157-427`。start・status・cancel・download・activity・capabilities の同じ形を別々に実装している。cancel は一方が 204、もう一方が JSON を返し、SSE は高解像度化だけ。Content-Disposition は、convert が SR-55 の共通の関数を使い、ai.rs は手で組み立てる。
-  - チャット: 承認の後の実行が、API とは別に始める。
-    - 高解像度化: `ai_chat/operations.rs:592-712` と `api/ai.rs:175-297`
-    - 変換: `ai_chat/operations.rs:490-590` と `api/convert.rs:95-180`。出力の名前が `{stem}_{uuid}.{fmt}` と `{stem}.{fmt}` で違う。
-    - 変換先の形式の一覧は、チャット側が直書きしている (`fs_helpers.rs:772-789`)。本体の表は `media_types.rs:40-42,275`。
-    - 中身が同じ関数の写しもある: `sanitize_filename_piece` (`ai_chat/tools.rs:3-39`・`api/ai.rs:62-98`)。
-  - フロント:
-    - service (`fe/services/ConversionService.ts`・`ImageUpscaleService.ts`)、provider (`fe/contexts/ConversionProvider.tsx` 183 行・`ImageUpscaleProvider.tsx` 294 行) が 2 本ずつ。
-    - 変換にだけ、ジョブごとの待ち時間の伸長・同時に 1 本の制限・`pollFailureIsFinal` (PA-245) がある。
-    - 高解像度化は、ジョブごとの SSE と 1 秒ごとの問い合わせを同時に走らせる。
-- 影響: ジョブの種類を 1 つ足す (例: 文字起こしのジョブ) と、マネージャ・API の 6 ルート・チャットの開始・フロントの service と provider・`PrivateAppShell` の入れ子・`hasJobs`・ウィジェットの対応づけを、3 つ目の写しとして作る。片方に入れた修正 (取り消し・権限の確認・可視性・PA-245) が、もう片方には入らない。`media_types.rs` に変換先の形式を足しても、チャットからは受け付けられない。
-- 過去の決定: PA-99、SC-37 (write_check)。関連: SD-18・SD-19。 2026-10-17 に、rich metadata の扱いの違い (高解像度化だけが保存の前に抽出していた) は無くなった。どちらもメタデータのワーカーが抽出する (prs `architecture-review-rich-metadata-2026-10-17.md`)。
-
-### AR-51 「インデックスの前にアイドルを要求」が写真のインデックスにしか効かない
-
-- 分類: 破綻・複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠: `photo_index_worker.rs:427-453` (ConversionManager の活動を見る)、`main.rs:813` (ConversionManager を写真のインデックスワーカーへ渡す)、`rag_index_worker/config.rs:84-109` (RemoteFlags に項目が無い)、`fe/locales/ja/translation.json:2516`。
-- 何が起きているか: 「変換をインデックスより先に」は media_jobs の優先度でも実現されている。それとは別に、`ai_index_require_idle` が写真のインデックスだけを止める。RAG のインデックスは別のプロセスで、ConversionManager を見られず、この設定も受け取らない。
-- 影響: 画面の説明はインデックス全般に効くように読めるが、RAG のインデックスは止まらない。
-- 過去の決定: なし。
-
 ---
 
 ## AI・LLM
@@ -889,7 +854,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 - 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
 - 根拠:
-  - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`sanitize_filename_piece` (AR-50)、`photo_asset_changed_event` (AR-72)。
+  - 本体が同一の写し (空白とコメントを除いて一致): `ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision` (AR-54)、`photo_asset_changed_event` (AR-72)。
   - 同じ名前で中身を写したもの: Ollama のクライアントの一式 6 組、`emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)、`unload_ollama_model` (`startup_benchmarks.rs:1048`・`gpu_group.rs:46`)。
 - 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。
 - 過去の決定: `vfs/def.rs:597` の「VFS Cheeky Hack」(0777 を報告する) は、意図的で理由がコメントにあるので除いた。

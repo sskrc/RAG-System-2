@@ -1,0 +1,157 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+    cancelJob as cancelJobRequest,
+    isActiveState,
+    jobDownloadUrl,
+    jobEventsUrl,
+    startJob,
+    type StartJobRequest,
+    type UserJob,
+} from '../services/UserJobService';
+import { UserJobsContext, type JobSeed, type TrackedJob } from './UserJobsContext';
+import { userJobOutcome, withoutSucceeded } from './jobOutcome';
+import { useReconnectingEventSource } from '../hooks/useReconnectingEventSource';
+
+/**
+ * The jobs this page follows (conversions, upscales), for the transfer widget
+ * and the chat's cards: one provider for every kind
+ * (architecture-review-user-jobs-2026-10-18.md). The two kinds had a provider
+ * each, one polling every second with a back-off and the other polling and
+ * holding an event stream per job at once.
+ *
+ * While a job is active, one event stream (`/jobs/events`, reconnecting
+ * after a drop) brings the server's word on all of the user's jobs: a
+ * snapshot when it opens (and again after it fell behind), then each change.
+ * A job the page follows that a snapshot does not name is one the server no
+ * longer has (PA-245).
+ */
+export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+    const { t } = useTranslation();
+    const [jobs, setJobs] = useState<TrackedJob[]>([]);
+    // The server's latest word on each of the user's jobs, followed here or
+    // not yet: a job started a moment before its answer came back may have
+    // changed in between, and that news is not lost.
+    const latestRef = useRef(new Map<string, UserJob>());
+    const savedCallbacksRef = useRef(new Set<() => void>());
+    const notifiedRef = useRef(new Set<string>());
+    const downloadedRef = useRef(new Set<string>());
+
+    const hasActive = jobs.some((job) => isActiveState(job.state));
+
+    const follow = useCallback((job: TrackedJob) => {
+        const latest = latestRef.current.get(job.id);
+        const next = latest ? { ...job, ...latest } : job;
+        setJobs((prev) => (prev.some((existing) => existing.id === job.id) ? prev : [...prev, next]));
+    }, []);
+
+    useReconnectingEventSource({
+        url: jobEventsUrl,
+        enabled: hasActive,
+        onMessage: (event) => {
+            let message: { snapshot?: UserJob[]; job?: UserJob };
+            try {
+                message = JSON.parse(String(event.data));
+            } catch (err) {
+                console.error('Failed to read a job event', err);
+                return;
+            }
+            const snapshot = Array.isArray(message.snapshot);
+            const incoming = snapshot ? message.snapshot! : message.job ? [message.job] : [];
+            incoming.forEach((job) => latestRef.current.set(job.id, job));
+            const byId = new Map(incoming.map((job) => [job.id, job]));
+            setJobs((prev) => {
+                let changed = false;
+                const next = prev.map((job): TrackedJob => {
+                    const fresh = byId.get(job.id);
+                    if (fresh) {
+                        changed = true;
+                        return { ...job, ...fresh };
+                    }
+                    if (snapshot && isActiveState(job.state)) {
+                        changed = true;
+                        return { ...job, state: 'failed', error: t('jobs.jobGone'), stage: null };
+                    }
+                    return job;
+                });
+                return changed ? next : prev;
+            });
+        },
+    });
+
+    // A finished download-only job is downloaded once; a saved one tells the
+    // folder views to read their listings again.
+    useEffect(() => {
+        const ready = jobs.filter((job) => job.state === 'completed' && !job.save_to_storage && !job.downloaded && !downloadedRef.current.has(job.id));
+        ready.forEach((job) => {
+            downloadedRef.current.add(job.id);
+            const link = document.createElement('a');
+            link.href = jobDownloadUrl(job.id);
+            link.download = job.output_name || 'download';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+        const saved = jobs.filter((job) => job.state === 'completed' && job.save_to_storage && job.output_uuid && !notifiedRef.current.has(job.id));
+        if (saved.length > 0) {
+            saved.forEach((job) => notifiedRef.current.add(job.id));
+            savedCallbacksRef.current.forEach((callback) => callback());
+        }
+    }, [jobs]);
+
+    const start = useCallback(async (request: StartJobRequest) => {
+        const job = await startJob(request);
+        follow(job);
+        return job;
+    }, [follow]);
+
+    const track = useCallback((seed: JobSeed, options?: { downloaded?: boolean }) => {
+        follow({
+            state: 'pending',
+            error: null,
+            progress: 0,
+            stage: 'queued',
+            created_at: Date.now() / 1000,
+            source_name: '',
+            output_name: '',
+            output_uuid: null,
+            save_to_storage: true,
+            ...seed,
+            downloaded: options?.downloaded,
+        });
+    }, [follow]);
+
+    const cancel = useCallback(async (id: string) => {
+        try {
+            await cancelJobRequest(id);
+            setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, state: 'cancelled', stage: null } : job)));
+        } catch (err) {
+            console.error(`Failed to cancel job ${id}`, err);
+        }
+    }, []);
+
+    const cancelAll = useCallback(async () => {
+        await Promise.all(jobs.filter((job) => isActiveState(job.state)).map((job) => cancel(job.id)));
+    }, [cancel, jobs]);
+
+    const clearCompleted = useCallback(() => {
+        setJobs((prev) => prev.filter((job) => isActiveState(job.state)));
+    }, []);
+
+    const clearSucceeded = useCallback(() => {
+        setJobs((prev) => withoutSucceeded(prev, (job) => userJobOutcome(job.state)));
+    }, []);
+
+    const onJobSaved = useCallback((callback: () => void) => {
+        savedCallbacksRef.current.add(callback);
+        return () => {
+            savedCallbacksRef.current.delete(callback);
+        };
+    }, []);
+
+    const value = useMemo(
+        () => ({ jobs, start, track, cancel, cancelAll, clearCompleted, clearSucceeded, onJobSaved }),
+        [jobs, start, track, cancel, cancelAll, clearCompleted, clearSucceeded, onJobSaved],
+    );
+    return <UserJobsContext.Provider value={value}>{children}</UserJobsContext.Provider>;
+};

@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import useTimedNotice from '../../hooks/useTimedNotice';
 import useEventCallback from '../../hooks/useEventCallback';
-import { useImageUpscale } from '../../contexts/ImageUpscaleContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -16,7 +15,7 @@ import ChatMessage from './ChatMessage';
 import ChatThreadView from './ChatThreadView';
 import ChatComposer from './ChatComposer';
 import { useChatSessions } from './useChatSessions';
-import { useConversionJobRows } from './useConversionJobRows';
+import { useJobRows } from './useJobRows';
 import { useChatJobs } from './useChatJobs';
 import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
@@ -40,7 +39,6 @@ interface ChatInterfaceProps {
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
     const { t } = useTranslation();
     const { config: shellConfig } = useConfig();
-    const { jobs: imageUpscaleJobs } = useImageUpscale();
     // Icon sizes and the labels that drop off the session buttons. Same
     // condition the stylesheet uses, so a short screen gets the compact
     // answer too.
@@ -51,14 +49,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     const sessions = useChatSessions(true);
     const [sessionsDrawerOpen, setSessionsDrawerOpen] = useState(false);
     const jobs = useChatJobs();
-    // Conversion job rows keep their last state after the transfer widget
-    // lets a job go (PA-287).
-    const conversionRows = useConversionJobRows();
+    // Job rows keep their last state after the transfer widget lets a job
+    // go (PA-287).
+    const jobRows = useJobRows();
     const filePreview = useChatFilePreview(onNavigate);
     const composerNotice = useTimedNotice(7000);
     const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
     const composer = useChatComposer(() => agent.current().modelId);
-    const thread = useChatThread({ sessions, agent, jobs, conversionRows, selectedFileUuid, notify: composerNotice.show });
+    const thread = useChatThread({ sessions, agent, jobs, jobRows, selectedFileUuid, notify: composerNotice.show });
     const approvals = useOperationApprovals(thread, jobs);
 
     const togglePermissionMode = () => {
@@ -208,8 +206,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
                             message={msg}
                             index={i}
                             isMobile={isMobile}
-                            imageUpscaleJobs={imageUpscaleJobs}
-                            conversionRows={conversionRows}
+                            jobRows={jobRows}
                             onExecuteOperation={approvals.execute}
                             onRejectOperation={approvals.reject}
                             onAllowKindAlways={agent.allowKindAlways}

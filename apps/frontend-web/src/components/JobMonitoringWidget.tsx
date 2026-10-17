@@ -2,47 +2,51 @@ import React, { useState, useEffect, useEffectEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Check, ChevronDown, ChevronUp, FileCode, FileVideo, AlertCircle, AlertTriangle, X, Trash2, Sparkles } from 'lucide-react';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
-import { useConversion } from '../contexts/ConversionContext';
-import { useImageUpscale } from '../contexts/ImageUpscaleContext';
-import { serverJobOutcome, uploadJobOutcome } from '../contexts/jobOutcome';
-import { getErrorMessage, getStatusString } from '../services/ConversionService';
+import { useUserJobs } from '../contexts/UserJobsContext';
+import { uploadJobOutcome, userJobOutcome } from '../contexts/jobOutcome';
+import { isActiveState } from '../services/UserJobService';
 import { useTranslation } from 'react-i18next';
 import styles from './JobMonitoringWidget.module.css';
 
 const JobMonitoringWidget: React.FC = () => {
     const { t } = useTranslation();
     const { jobs: fsJobs, clearCompleted: clearFsJobs, clearSucceeded: clearFsSucceeded, cancelJob: cancelFsJob, cancelAllJobs: cancelAllFsJobs } = useFileUploadGlobal();
-    const { jobs: conversionJobs, clearCompleted: clearConversions, clearSucceeded: clearConversionsSucceeded, cancelJob, cancelAllJobs: cancelAllConversions } = useConversion();
-    const { jobs: imageUpscaleJobs, clearCompleted: clearImageUpscaleJobs, clearSucceeded: clearImageUpscaleSucceeded, cancelJob: cancelImageUpscaleJob, cancelAllJobs: cancelAllImageUpscaleJobs } = useImageUpscale();
+    const { jobs: userJobs, clearCompleted: clearUserJobs, clearSucceeded: clearUserJobsSucceeded, cancel: cancelUserJob, cancelAll: cancelAllUserJobs } = useUserJobs();
     const [expanded, setExpanded] = useState(false);
 
     const activeFsJobs = fsJobs.filter(j => j.status === 'uploading' || j.status === 'pending' || j.status === 'deleting');
-    const activeConversions = conversionJobs.filter(j => {
-        const s = getStatusString(j.status);
-        return s === 'Pending' || s === 'Running';
-    });
-    const activeImageUpscales = imageUpscaleJobs.filter(j => {
-        const s = getStatusString(j.status);
-        return s === 'Pending' || s === 'Running';
-    });
+    const activeUserJobs = userJobs.filter(j => isActiveState(j.state));
 
+    // One row shape for both lists: the uploads' and deletes' own states,
+    // and the jobs' server state.
     const allJobs = [
-        ...fsJobs.map(j => ({ ...j, type: j.type || 'upload' })),
-        ...conversionJobs.map(j => ({ ...j, type: 'conversion' as const, name: j.output_filename || j.source.replace('uuid:', '').substring(0, 8) })),
-        ...imageUpscaleJobs.map(j => ({
-            ...j,
-            type: 'upscale' as const,
-            name: j.output_filename || j.source_label || j.source.replace('uuid:', '').substring(0, 8),
-        }))
+        ...fsJobs.map(j => ({
+            id: j.id,
+            type: j.type || 'upload',
+            name: j.name,
+            progress: j.progress,
+            outcome: uploadJobOutcome(j.status),
+            detail: undefined as string | undefined,
+            error: j.error,
+            cancel: () => cancelFsJob(j.id),
+        })),
+        ...userJobs.map(j => ({
+            id: j.id,
+            type: j.kind,
+            name: j.output_name || j.source_name,
+            progress: j.progress,
+            outcome: userJobOutcome(j.state),
+            detail: j.stage ?? undefined,
+            error: j.error ?? undefined,
+            cancel: () => { void cancelUserJob(j.id); },
+        })),
     ];
 
-    const activeCount = activeFsJobs.length + activeConversions.length + activeImageUpscales.length;
+    const activeCount = activeFsJobs.length + activeUserJobs.length;
     const totalCount = allJobs.length;
     // A failed upload is the one thing here the user must not miss: the list
     // still shows the old file, so "all complete" read as "it worked" (PA-196).
-    const failedCount = fsJobs.filter(j => uploadJobOutcome(j.status) === 'failed').length
-        + conversionJobs.filter(j => serverJobOutcome(j.status) === 'failed').length
-        + imageUpscaleJobs.filter(j => serverJobOutcome(j.status) === 'failed').length;
+    const failedCount = allJobs.filter(j => j.outcome === 'failed').length;
 
     // Once nothing is running, tidy up after 3 s: everything when all went
     // well, only the successes when something failed — the failures stay
@@ -50,12 +54,10 @@ const JobMonitoringWidget: React.FC = () => {
     const clearFinished = useEffectEvent((keepFailures: boolean) => {
         if (keepFailures) {
             clearFsSucceeded();
-            clearConversionsSucceeded();
-            clearImageUpscaleSucceeded();
+            clearUserJobsSucceeded();
         } else {
             clearFsJobs();
-            clearConversions();
-            clearImageUpscaleJobs();
+            clearUserJobs();
         }
     });
 
@@ -69,15 +71,14 @@ const JobMonitoringWidget: React.FC = () => {
     if (totalCount === 0) return null;
 
     // Average progress
-    const activeJobs = [...activeFsJobs, ...activeConversions, ...activeImageUpscales];
+    const activeJobs = [...activeFsJobs, ...activeUserJobs];
     const totalProgress = activeJobs.reduce((acc, j) => acc + j.progress, 0);
     const avgProgress = activeCount > 0 ? totalProgress / activeCount : (totalCount > 0 ? 100 : 0);
 
     const handleClearAll = (e: React.MouseEvent) => {
         e.stopPropagation();
         clearFsJobs();
-        clearConversions();
-        clearImageUpscaleJobs();
+        clearUserJobs();
     };
 
     return (
@@ -134,24 +135,10 @@ const JobMonitoringWidget: React.FC = () => {
                     >
                         <div className="job-monitor-list ui-list-scroll">
                             {allJobs.map(job => {
-                                const isUpload = job.type === 'upload';
-                                const status = isUpload ? job.status : getStatusString(job.status);
-                                const statusLower = status.toLowerCase();
-                                const isError = statusLower === 'error' || statusLower === 'failed';
-                                const isDone = statusLower === 'completed';
-                                const isCancelled = statusLower === 'cancelled';
-                                const upscaleDetail = job.type === 'upscale'
-                                    ? [
-                                        (job as any).stage,
-                                        (job as any).stage_detail,
-                                        typeof (job as any).tile_index === 'number' && typeof (job as any).tile_total === 'number'
-                                            ? `tile ${(job as any).tile_index}/${(job as any).tile_total}`
-                                            : null,
-                                    ].filter(Boolean).join(' · ')
-                                    : '';
-                                const failureReason = isError
-                                    ? (isUpload || job.type === 'delete' ? (job as { error?: string }).error : getErrorMessage(job.status))
-                                    : undefined;
+                                const isError = job.outcome === 'failed';
+                                const isDone = job.outcome === 'completed';
+                                const isCancelled = job.outcome === 'cancelled';
+                                const failureReason = isError ? job.error : undefined;
 
                                 return (
                                     <div key={job.id} className="job-monitor-item ui-list-row">
@@ -170,9 +157,9 @@ const JobMonitoringWidget: React.FC = () => {
                                                     {job.name}
                                                 </span>
                                             </div>
-                                            {job.type === 'upscale' && upscaleDetail && (
+                                            {job.detail && !isDone && !isError && !isCancelled && (
                                                 <div className={`ui-text-ellipsis ${styles.upscaleDetail}`}>
-                                                    {upscaleDetail}
+                                                    {job.detail}
                                                 </div>
                                             )}
                                             {failureReason && (
@@ -195,11 +182,7 @@ const JobMonitoringWidget: React.FC = () => {
                                             )}
                                             {!isDone && !isError && !isCancelled && (
                                                 <button
-                                                    onClick={() => job.type === 'conversion'
-                                                        ? cancelJob((job as any).id)
-                                                        : job.type === 'upscale'
-                                                            ? cancelImageUpscaleJob(job.id)
-                                                            : cancelFsJob(job.id)}
+                                                    onClick={job.cancel}
                                                     className="job-monitor-btn-cancel"
                                                     title={t('jobs.cancel')}
                                                 >
@@ -214,7 +197,7 @@ const JobMonitoringWidget: React.FC = () => {
                         <div className="job-monitor-footer">
                             <div className={styles.footerActions}>
                                 {activeCount > 0 && (
-                                    <button className={`job-monitor-btn-clear job-monitor-btn-clear--danger ${styles.footerAction}`} onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllConversions(); void cancelAllImageUpscaleJobs(); }}>
+                                    <button className={`job-monitor-btn-clear job-monitor-btn-clear--danger ${styles.footerAction}`} onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllUserJobs(); }}>
                                         {t('jobs.cancelAll')}
                                     </button>
                                 )}

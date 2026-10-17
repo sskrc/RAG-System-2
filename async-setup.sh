@@ -341,8 +341,6 @@ AI_IMAGE_UPSCALE_MODEL_DIR|cb|/usr/local/lib/realesrgan-ncnn-vulkan/models|reale
 AI_IMAGE_UPSCALE_TILE_SIZES|cb|128,96,64|アップスケールのタイルサイズ候補
 AI_IMAGE_UPSCALE_DEVICE_POLICY|cb|auto|アップスケールのデバイス選択ポリシー
 AI_IMAGE_UPSCALE_ALLOW_CPU_FALLBACK|cb|false|GPU不可時に CPU で実行するか
-AI_IMAGE_UPSCALE_JOB_RETENTION_SECONDS|cb|86400|アップスケールジョブの保持秒数
-AI_IMAGE_UPSCALE_MAX_WORKERS|cb|1|アップスケールの並列数
 LLAMA_CPP_BIN|cbiwl|$RAG_NATIVE_BINARY_ROOT|llama.cpp バイナリの探索ルート
 LLAMA_CPP_BACKEND|cbiwl|auto|llama.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
 AI_EMBEDDING_NATIVE_BIN|cbiwl||llama-embedding バイナリの明示パス (空=自動探索)
@@ -420,8 +418,6 @@ RAG_SEARCH_MIN_DENSE_SCORE|cb|0.50|RAG 検索 (チャットの search_rag) で�
 PHOTO_FACE_DET_SIZE|ca|640|顔検出の入力解像度
 PHOTO_VIDEO_MAX_FRAMES|cb|3|動画から解析する最大フレーム数
 PHOTO_VIDEO_KEYFRAME_MAX_FPS|cb|2.0|動画の索引に使うキーフレームの上限レート (動画1秒あたりの枚数。0で無制限。尺に対する上限ではない)
-AI_INDEX_REQUIRE_IDLE|cb|true|インデックスをアイドル時のみ実行するか
-AI_INDEX_IDLE_GRACE_SECONDS|cb|30|アイドル判定の猶予秒
 AI_INDEX_MAX_UNITS_PER_FILE|cb|2|1ファイルあたりの最大インデックスユニット数
 AI_INDEX_MAX_IMAGE_PIXELS|cb|1572864|インデックス対象画像の最大ピクセル数
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cb|60|動画インデックスのフレーム間隔秒 (シーン情報が無いときの既定。写真索引が済んでいればシーンから選ぶ)

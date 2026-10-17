@@ -1,51 +1,12 @@
 use super::*;
 
-fn sanitize_filename_piece(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for ch in value.chars() {
-        if ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.' | '(' | ')') {
-            out.push(ch);
-        } else {
-            out.push('_');
-        }
-    }
-    let trimmed = out.trim_matches(|ch: char| ch == '.' || ch == ' ' || ch == '_');
-    if trimmed.is_empty() {
-        "upscaled".to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn image_upscale_model_slug(model_id: &str) -> String {
-    let raw = model_id.rsplit('/').next().unwrap_or(model_id);
-    sanitize_filename_piece(&raw.to_ascii_lowercase())
-}
-
 pub(super) fn image_upscale_output_filename(source_name: &str, model_id: &str) -> String {
-    let source_stem = FsPath::new(source_name)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .map(sanitize_filename_piece)
-        .filter(|stem| !stem.is_empty())
-        .unwrap_or_else(|| "upscaled".to_string());
-    let request_nonce = Uuid::new_v4().simple().to_string();
-    format!(
-        "{}__upscaled-{}-{}.png",
-        source_stem,
-        image_upscale_model_slug(model_id),
-        &request_nonce[..8]
-    )
+    crate::services::user_jobs::upscale_output_name(source_name, model_id)
 }
 
 fn image_upscale_output_filename_from_name(name: &str) -> String {
-    let stem = FsPath::new(name)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .map(sanitize_filename_piece)
-        .filter(|stem| !stem.is_empty())
-        .unwrap_or_else(|| "upscaled".to_string());
-    format!("{stem}.png")
+    let stem = FsPath::new(name).file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    format!("{}.png", crate::services::user_jobs::sanitize_name_piece(stem, "upscaled"))
 }
 
 fn join_virtual_path(parent: &str, name: &str) -> String {

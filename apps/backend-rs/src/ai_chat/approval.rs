@@ -467,28 +467,12 @@ fn lift_operation_outcome(result: &mut ToolResult, outcome: &Value) {
         result.sources = sources.clone();
         result.source_count = Some(sources.len());
     }
-    if let Some(job) = outcome
-        .get("image_upscale_jobs")
-        .and_then(Value::as_array)
-        .and_then(|jobs| jobs.first())
-    {
+    // The first job's id, which the trace's card follows (an upscale's
+    // progress).
+    if let Some(job) = result.jobs.first() {
         result.job_id = text(job.get("job_id")).or(result.job_id.take());
-        result.status_url = text(job.get("status_url")).or(result.status_url.take());
-        result.download_url = text(job.get("download_url")).or(result.download_url.take());
-        result.output_filename = text(job.get("output_filename")).or(result.output_filename.take());
-        result.model_id = text(job.get("model_id")).or(result.model_id.take());
-        result.source_uuid = text(job.get("source_uuid")).or(result.source_uuid.take());
-        result.source_label = text(job.get("source_label")).or(result.source_label.take());
-        result.source_path = text(job.get("source")).or(result.source_path.take());
-        result.scale = job
-            .get("scale")
-            .and_then(Value::as_u64)
-            .map(|value| value as u32)
-            .or(result.scale);
-        result.save_to_storage = job
-            .get("save_to_storage")
-            .and_then(Value::as_bool)
-            .or(result.save_to_storage);
+        result.output_filename = text(job.get("output_name")).or(result.output_filename.take());
+        result.save_to_storage = job.get("save_to_storage").and_then(Value::as_bool).or(result.save_to_storage);
     }
 }
 
@@ -524,20 +508,15 @@ mod tests {
         lift_operation_outcome(
             &mut result,
             &json!({
-                "jobs": [{"job_id": "j1"}],
+                "jobs": [{"job_id": "u1", "kind": "upscale", "save_to_storage": false, "output_name": "a_x4.png"}],
                 "uploaded": [{"path": "/a.mp4"}],
                 "sources": [{"path": "/a.mp4"}],
-                "image_upscale_jobs": [{
-                    "job_id": "u1", "scale": 4, "save_to_storage": false,
-                    "output_filename": "a_x4.png", "model_id": "realesrgan-x4plus",
-                }],
             }),
         );
         assert_eq!(result.jobs.len(), 1);
         assert_eq!(result.uploaded_count, Some(1));
         assert_eq!(result.source_count, Some(1));
         assert_eq!(result.job_id.as_deref(), Some("u1"));
-        assert_eq!(result.scale, Some(4));
         assert_eq!(result.save_to_storage, Some(false));
         assert_eq!(result.output_filename.as_deref(), Some("a_x4.png"));
     }

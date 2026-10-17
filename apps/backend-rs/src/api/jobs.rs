@@ -1,0 +1,292 @@
+//! The jobs a user waits for (`services::user_jobs`): one set of routes for
+//! every kind (architecture-review-user-jobs-2026-10-18.md AR-50). The
+//! conversions and the upscales had six routes each, a cancel answered 204
+//! by one and JSON by the other, an event stream for one only, and a
+//! download header built by hand on one side (SR-55).
+
+use crate::api::error::AppError;
+use crate::api::ApiState;
+use crate::services::user_jobs::{StartError, StartRequest, UserJob, WorkRequest};
+use axum::extract::{Path, State};
+use axum::http::{header, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::Arc;
+
+fn yes() -> bool {
+    true
+}
+
+/// A job to start, by its kind.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum StartJobRequest {
+    Conversion {
+        source_uuid: String,
+        target_format: String,
+        #[serde(default)]
+        options: Option<HashMap<String, String>>,
+        #[serde(default = "yes")]
+        save_to_storage: bool,
+    },
+    Upscale {
+        source_uuid: String,
+        #[serde(default)]
+        model_id: Option<String>,
+        #[serde(default = "yes")]
+        save_to_storage: bool,
+    },
+}
+
+pub(crate) fn start_error(error: StartError) -> Response {
+    let message = error.to_string();
+    match error {
+        StartError::Disabled | StartError::Denied => AppError::forbidden(message),
+        StartError::NotFound(_) => AppError::not_found(message),
+        StartError::Unsupported(_) => AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, message),
+        StartError::BadRequest(_) => AppError::bad_request(message),
+        // As many as this user (or the server) may have (SD-19).
+        StartError::TooManyForUser | StartError::Busy => AppError::new(StatusCode::TOO_MANY_REQUESTS, message),
+        // The disk is at its floor: 507, as an upload is (SE-59).
+        StartError::DiskFull => AppError::new(StatusCode::INSUFFICIENT_STORAGE, message),
+        StartError::Failed(_) => AppError::internal(message),
+    }
+    .into_response()
+}
+
+/// `POST /jobs`: the job as it starts.
+pub async fn start(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<StartJobRequest>,
+) -> Response {
+    let (source_uuid, work, save_to_storage) = match request {
+        StartJobRequest::Conversion { source_uuid, target_format, options, save_to_storage } => {
+            (source_uuid, WorkRequest::Conversion { target_format, options }, save_to_storage)
+        }
+        StartJobRequest::Upscale { source_uuid, model_id, save_to_storage } => {
+            (source_uuid, WorkRequest::Upscale { model_id }, save_to_storage)
+        }
+    };
+    let source = match state.metadata.get_inode_by_uuid(source_uuid.trim()) {
+        Ok(Some(source)) => source,
+        Ok(None) => return AppError::not_found("Source file not found").into_response(),
+        Err(error) => return AppError::internal(error.to_string()).into_response(),
+    };
+    match crate::services::user_jobs::start_job(&state, uid, StartRequest { source, work, save_to_storage, into: None }).await {
+        Ok(job) => Json(job).into_response(),
+        Err(error) => start_error(error),
+    }
+}
+
+/// `GET /jobs`: the caller's jobs.
+pub async fn list(crate::api::util::AuthUid(uid): crate::api::util::AuthUid, State(state): State<Arc<ApiState>>) -> Json<Vec<UserJob>> {
+    Json(state.user_jobs.list(uid))
+}
+
+/// `GET /jobs/:id`: theirs, or anyone's for an admin; 404 for the others,
+/// so the ids of other users' jobs cannot be probed.
+pub async fn get(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    Path(id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> Response {
+    match state.user_jobs.get(&id, uid, state.is_admin_uid(uid)) {
+        Some(job) => Json(job).into_response(),
+        None => AppError::not_found("Job not found").into_response(),
+    }
+}
+
+/// `DELETE /jobs/:id`: cancel it.
+pub async fn cancel(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    Path(id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> Response {
+    if state.user_jobs.get(&id, uid, state.is_admin_uid(uid)).is_none() {
+        return AppError::not_found("Job not found").into_response();
+    }
+    state.user_jobs.cancel(&id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// `GET /jobs/:id/download`: a finished job's output kept for download.
+pub async fn download(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    Path(id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+) -> Response {
+    if state.user_jobs.get(&id, uid, state.is_admin_uid(uid)).is_none() {
+        return AppError::not_found("Job not found").into_response();
+    }
+    let Some((path, name)) = state.user_jobs.download(&id) else {
+        return AppError::bad_request("The job has no output to download").into_response();
+    };
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(file) => file,
+        Err(_) => return AppError::not_found("The output expired or was removed").into_response(),
+    };
+    // The name is the source's stem, which can hold a quote or a control
+    // character: the header is made by the one function that escapes it
+    // (security-review-fixes-2026-10-06.md SR-55).
+    let disposition = axum::http::HeaderValue::from_str(&crate::api::util::attachment_disposition(&name))
+        .unwrap_or_else(|_| axum::http::HeaderValue::from_static("attachment"));
+    let content_type = crate::common::media_types::content_type_for_name(&name);
+    (
+        [(header::CONTENT_DISPOSITION, disposition), (header::CONTENT_TYPE, content_type.parse().unwrap_or(header::HeaderValue::from_static("application/octet-stream")))],
+        axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+    )
+        .into_response()
+}
+
+/// `GET /jobs/events`: the caller's jobs as they change. First
+/// `{"snapshot": [...]}` with all of them (and again after the stream fell
+/// behind), then `{"job": ...}` per change of one of them. A job the client
+/// follows that a snapshot does not name is one the server no longer has (it
+/// restarted, or the job expired).
+pub async fn events(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    State(state): State<Arc<ApiState>>,
+) -> Sse<impl futures::Stream<Item = Result<Event, Infallible>>> {
+    // Subscribed before the snapshot is read: a change between the two is
+    // sent after it, never lost.
+    let news = state.user_jobs.news();
+    let snapshot = |jobs: Vec<UserJob>| Event::default().data(serde_json::json!({ "snapshot": jobs }).to_string());
+    let first = snapshot(state.user_jobs.list(uid));
+    let stream = futures::stream::unfold((Some(first), news, state), move |(pending, mut news, state)| async move {
+        if let Some(event) = pending {
+            return Some((Ok(event), (None, news, state)));
+        }
+        loop {
+            match news.recv().await {
+                Ok((owner, job)) if owner == uid => {
+                    let event = Event::default().data(serde_json::json!({ "job": job }).to_string());
+                    return Some((Ok(event), (None, news, state)));
+                }
+                Ok(_) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let event = snapshot(state.user_jobs.list(uid));
+                    return Some((Ok(event), (None, news, state)));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+#[derive(Debug, Serialize)]
+pub struct ConversionCapabilities {
+    /// Extension → what a conversion reads it as (audio, video, image).
+    pub extensions: HashMap<String, String>,
+    /// audio, video, image → the targets.
+    pub formats: HashMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UpscaleModel {
+    pub id: &'static str,
+    pub scale: u32,
+    pub label: &'static str,
+    pub description: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UpscaleCapabilities {
+    pub default_model_id: &'static str,
+    pub output_format: &'static str,
+    pub supported_input_extensions: Vec<&'static str>,
+    pub models: Vec<UpscaleModel>,
+}
+
+/// What each kind takes; `null` for a kind switched off.
+#[derive(Debug, Serialize)]
+pub struct Capabilities {
+    pub conversion: Option<ConversionCapabilities>,
+    pub upscale: Option<UpscaleCapabilities>,
+}
+
+/// `GET /jobs/capabilities`.
+pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabilities> {
+    let settings = state.settings.current();
+    let conversion = settings.media_conversion_enabled.then(|| ConversionCapabilities {
+        extensions: crate::common::media_types::conversion_extensions_map(),
+        formats: crate::common::media_types::conversion_formats_map()
+            .into_iter()
+            .map(|(kind, formats)| (kind, formats.into_iter().map(str::to_string).collect()))
+            .collect(),
+    });
+    let upscale = settings.image_upscale_enabled.then(|| UpscaleCapabilities {
+        default_model_id: crate::common::image_upscale::default_image_upscale_model_id(),
+        output_format: crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT,
+        supported_input_extensions: crate::common::image_upscale::image_upscale_input_extensions().collect(),
+        models: crate::common::image_upscale::IMAGE_UPSCALE_MODELS
+            .iter()
+            .map(|spec| UpscaleModel { id: spec.id, scale: spec.scale, label: spec.label, description: spec.description })
+            .collect(),
+    });
+    Json(Capabilities { conversion, upscale })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// SE-59: a job asked for on a disk at its free-space floor is answered
+    /// 507 (and not 429 or 500), and starts nothing; one on a source the
+    /// caller cannot see is 404.
+    #[tokio::test]
+    async fn a_job_on_a_disk_at_its_floor_is_answered_507() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let upload = pool.join("upload");
+        std::fs::write(&upload, b"x").unwrap();
+        let clip = state
+            .files
+            .sources()
+            .native()
+            .import_file(ROOT_INODE, "clip.mp4", &upload, 1000, 1000, 0o600, crate::common::inode::Acl::default())
+            .unwrap();
+        let request = || StartJobRequest::Conversion {
+            source_uuid: clip.file_uuid.clone(),
+            target_format: "webm".to_string(),
+            options: None,
+            save_to_storage: false,
+        };
+        {
+            let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
+            let response = start(crate::api::util::AuthUid(1000), State(state.clone()), Json(request())).await;
+            assert_eq!(response.status(), StatusCode::INSUFFICIENT_STORAGE);
+        }
+        assert!(state.user_jobs.list(1000).is_empty(), "no job was made");
+        let response = start(crate::api::util::AuthUid(20_777), State(state.clone()), Json(request())).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "another user's file is not found");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// The kinds are told by their `kind`, and an unknown one is refused.
+    #[test]
+    fn a_request_names_its_kind() {
+        let conversion: StartJobRequest =
+            serde_json::from_value(serde_json::json!({"kind": "conversion", "source_uuid": "u", "target_format": "mp3"})).unwrap();
+        assert!(matches!(conversion, StartJobRequest::Conversion { save_to_storage: true, .. }));
+        let upscale: StartJobRequest =
+            serde_json::from_value(serde_json::json!({"kind": "upscale", "source_uuid": "u", "save_to_storage": false})).unwrap();
+        assert!(matches!(upscale, StartJobRequest::Upscale { save_to_storage: false, model_id: None, .. }));
+        assert!(serde_json::from_value::<StartJobRequest>(serde_json::json!({"kind": "transcription", "source_uuid": "u"})).is_err());
+    }
+
+    /// SR-55: a result named after a source with a quote, a control
+    /// character or non-ASCII text still gets a valid header.
+    #[tokio::test]
+    async fn a_download_of_any_name_has_a_valid_header() {
+        for name in ["report\".mp3", "line\nbreak.mp4", "議事録.mp3"] {
+            let value = crate::api::util::attachment_disposition(name);
+            assert!(axum::http::HeaderValue::from_str(&value).is_ok(), "{value}");
+        }
+    }
+}

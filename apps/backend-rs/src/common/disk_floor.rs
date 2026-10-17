@@ -503,8 +503,8 @@ mod disk_floor_tests {
             "src/ai_chat/persistence.rs",
             "src/fsops/staging.rs",
             "src/storage/native.rs",
-            "src/services/conversion_jobs.rs",
-            "src/services/upscale_jobs.rs",
+            "src/services/user_jobs/mod.rs",
+            "src/services/user_jobs/upscale.rs",
             "src/ai_chat/operations.rs",
             "src/ai_chat/safety.rs",
         ] {

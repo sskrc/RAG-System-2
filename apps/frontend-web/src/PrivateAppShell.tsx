@@ -5,10 +5,8 @@ import Sidebar from './components/Sidebar';
 import { UserProvider } from './components/UserProvider';
 import { useUser } from './components/UserContext';
 import { applyBrandingFavicon, applyDefaultFavicon } from './utils/favicon';
-import { ConversionProvider } from './contexts/ConversionProvider';
-import { useConversion } from './contexts/ConversionContext';
-import { ImageUpscaleProvider } from './contexts/ImageUpscaleProvider';
-import { useImageUpscale } from './contexts/ImageUpscaleContext';
+import { UserJobsProvider } from './contexts/UserJobsProvider';
+import { useUserJobs } from './contexts/UserJobsContext';
 import { FileUploadProvider } from './contexts/FileUploadProvider';
 import { useFileUploadGlobal } from './contexts/FileUploadContext';
 import { ConfigProvider } from './contexts/ConfigProvider';
@@ -52,10 +50,9 @@ const isApiDownError = (error: ConfigLoadError | null) => {
 
 const JobMonitoringHost = () => {
   const { jobs: fsJobs } = useFileUploadGlobal();
-  const { jobs: conversionJobs } = useConversion();
-  const { jobs: imageUpscaleJobs } = useImageUpscale();
+  const { jobs: userJobs } = useUserJobs();
 
-  const hasJobs = fsJobs.length > 0 || conversionJobs.length > 0 || imageUpscaleJobs.length > 0;
+  const hasJobs = fsJobs.length > 0 || userJobs.length > 0;
   if (!hasJobs) return null;
 
   return (
@@ -270,14 +267,12 @@ const PrivateAppShell = () => {
   return (
     <ConfigProvider>
       <UserProvider>
-        <ConversionProvider>
-          <ImageUpscaleProvider>
-            <FileUploadProvider>
-              <AppContent />
-              <JobMonitoringHost />
-            </FileUploadProvider>
-          </ImageUpscaleProvider>
-        </ConversionProvider>
+        <UserJobsProvider>
+          <FileUploadProvider>
+            <AppContent />
+            <JobMonitoringHost />
+          </FileUploadProvider>
+        </UserJobsProvider>
       </UserProvider>
     </ConfigProvider>
   );

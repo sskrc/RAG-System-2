@@ -2533,13 +2533,11 @@
             "embeddingDevice": "Embedding Device",
             "indexingGroupTitle": "RAG Indexing Controls",
             "indexingGroupDescription": "Control how RAG indexing runs (device, idle grace, image size, batch) and which AI services it uses.",
-            "idleGraceSeconds": "Idle Grace Seconds",
             "maxImagePixels": "Max Image Pixels",
             "videoFrameIntervalSeconds": "Video Frame Interval (seconds)",
             "videoFrameIntervalDescription": "Extract one frame at this interval. The first frame is fixed at 5 seconds for videos at least 5 seconds long, otherwise at the beginning.",
             "indexBatchSize": "Index Batch Size",
             "indexBatchSizeDescription": "Files indexed per stage-major batch: all captions run first, then all OCR, so only one heavy model is loaded at a time.",
-            "requireIdleBeforeIndexing": "Require Idle Before Indexing",
             "mediaProcessingGroupTitle": "Media Processing",
             "mediaProcessingDescription": "Per-model switches for indexing: image captioning, OCR and audio/video transcription.",
             "whisperTranscriptionEnabled": "Whisper Transcription",
@@ -2856,7 +2854,7 @@
         "conversionStartFailed": "Failed to start conversion. Check console for details.",
         "imageUpscaleStartFailed": "Failed to start upscaling. Check console for details.",
         "failedCount": "{{count}} task(s) failed",
-        "conversionGone": "The server no longer has this conversion job (it may have restarted)"
+        "jobGone": "The server no longer has this job (it may have restarted)"
     },
     "logs": {
         "title": "System Audit Logs",

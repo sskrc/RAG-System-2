@@ -539,8 +539,6 @@ settings! {
     audit_level: AuditLevel = AuditLevel::default(), env("FS_AUDIT_LEVEL"), [];
     /// Where YomiToku runs: `auto`, `cpu` or `cuda:<n>`.
     ai_ocr_device: String = "auto".to_string(), env("AI_OCR_DEVICE"), [], check(|value| required(value));
-    ai_index_require_idle: bool = true, env("AI_INDEX_REQUIRE_IDLE"), [];
-    ai_index_idle_grace_seconds: u64 = 30, env("AI_INDEX_IDLE_GRACE_SECONDS"), [];
     ai_index_max_image_pixels: u64 = 1_572_864, env("AI_INDEX_MAX_IMAGE_PIXELS"), [], check(|value| at_least(*value, 1));
     ai_index_video_frame_interval_seconds: u64 = 60, env("AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS"), [], check(|value| at_least(*value, 1));
     ai_index_batch_size: u64 = 128, env("AI_INDEX_BATCH_SIZE"), [], check(|value| at_least(*value, 1));

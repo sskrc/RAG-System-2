@@ -496,59 +496,21 @@ pub(super) async fn execute_ffmpeg_operation(
     )];
     for source in sources {
         let inode = ensure_conversion_output_writable(state, uid, &source).await?;
-        if inode.kind == FileKind::Directory {
-            return Err(
-                "ffmpeg source はファイル path を指定してください。ディレクトリは変換できません"
-                    .to_string(),
-            );
-        }
-        let uuid = inode.file_uuid.as_str();
-        // Opened now and held by the job (security-review-2026-10-06.md
-        // SR-93).
-        let source_read = state.files.read_uuid(uuid).ok()
-            .ok_or_else(|| "Physical file not found".to_string())?;
-        let source_ext = crate::common::media_types::extension_lower(&inode.name)
-            .ok_or_else(|| "Source file has no extension".to_string())?;
-        let source_media_type = crate::common::media_types::conversion_media_type_at(&source_ext, source_read.path())
+        // What the API starts too (`services::user_jobs::start_job`).
+        let request = crate::services::user_jobs::StartRequest {
+            source: inode,
+            work: crate::services::user_jobs::WorkRequest::Conversion {
+                target_format: target_format.clone(),
+                options: ffmpeg_options.clone(),
+            },
+            save_to_storage: true,
+            into: None,
+        };
+        let job = crate::services::user_jobs::start_job(state, uid, request)
             .await
-            .ok_or_else(|| format!("Unsupported conversion input extension: {source_ext}"))?;
-        if !crate::common::media_types::conversion_target_allowed(source_media_type, &target_format)
-        {
-            return Err(format!(
-                "Target format {target_format} is not supported for {source_media_type} inputs"
-            ));
-        }
-        let output_filename = format!(
-            "{}_{}.{}",
-            FsPath::new(&inode.name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("converted"),
-            Uuid::new_v4().simple(),
-            target_format
-        );
-        let job_id = state
-            .conversion_manager
-            .start_job(
-                source_read,
-                source_media_type,
-                target_format.to_string(),
-                ffmpeg_options.clone(),
-                output_filename.clone(),
-                inode.parent_id,
-                uid,
-                true,
-            )
-            .map_err(|refused| refused.to_string())?;
+            .map_err(|error| error.to_string())?;
         lines.push(format!("- {source}"));
-        jobs.push(json!({
-            "job_id": job_id,
-            "source": source,
-            "source_uuid": uuid,
-            "target_format": target_format,
-            "options": ffmpeg_options.clone().unwrap_or_default(),
-            "save_to_storage": true,
-        }));
+        jobs.push(chat_job(&job, &source));
     }
     Ok(json!({
         "status": "executed",
@@ -585,23 +547,10 @@ pub(super) async fn execute_image_upscale_operation(
         return Err("output_path は save_to_storage=true のときだけ指定できます".to_string());
     }
 
-    let (inode, source_uuid, source_path) =
+    let (inode, _source_uuid, source_path) =
         resolve_pinned_image_upscale_source(state, uid, args).await?;
     let source_name = inode.name.clone();
-    let source_ext = crate::common::media_types::extension_lower(&source_name);
-    if source_ext
-        .as_deref()
-        .map(crate::common::image_upscale::is_image_upscale_supported_extension)
-        != Some(true)
-    {
-        return Err("Unsupported image file for high resolution".to_string());
-    }
-
-    // Opened now and held by the job (security-review-fixes-2026-10-06.md SR-93).
-    let source_read = state.files.read_uuid(&source_uuid).ok()
-        .ok_or_else(|| "Physical file not found".to_string())?;
-
-    let (parent_ino, output_filename, output_path) = if save_to_storage {
+    let (into, output_path) = if save_to_storage {
         let source_parent_path = virtual_parent_and_name(&source_path).0;
         let destination = resolve_image_upscale_output_destination(
             state,
@@ -613,64 +562,48 @@ pub(super) async fn execute_image_upscale_operation(
             true,
         )
         .await?;
-        (
-            destination.parent_ino,
-            destination.output_filename,
-            destination.output_path,
-        )
+        (Some((destination.parent_ino, destination.output_filename)), Some(destination.output_path))
     } else {
-        let output_filename = image_upscale_output_filename(&source_name, &model_id);
-        (inode.parent_id, output_filename.clone(), output_filename)
+        (None, None)
     };
-    let user_default_gid = crate::common::directory_accounts::primary_gid(uid);
-    let params = crate::services::upscale_jobs::ImageUpscaleStartJobParams {
-        source: format!("uuid:{source_uuid}"),
-        source_uuid: source_uuid.clone(),
-        source_label: source_name.clone(),
-        source_name: source_name.clone(),
-        source_ino: inode.id,
-        source_read: std::sync::Arc::new(source_read),
-        target_path: std::path::PathBuf::new(),
-        parent_ino,
-        uid,
-        user_default_gid,
-        model_id: model_id.clone(),
+    // What the API starts too (`services::user_jobs::start_job`).
+    let request = crate::services::user_jobs::StartRequest {
+        source: inode,
+        work: crate::services::user_jobs::WorkRequest::Upscale { model_id: Some(model_id) },
         save_to_storage,
-        output_filename: output_filename.clone(),
+        into,
     };
-    let response = state
-        .image_upscale_manager
-        .start_job(params)
+    let job = crate::services::user_jobs::start_job(state, uid, request)
+        .await
         .map_err(|error| format!("Failed to start image upscale job: {error}"))?;
-
+    let output_path = output_path.unwrap_or_else(|| job.output_name.clone());
     let context = if save_to_storage {
-        format!("画像高解像度化が完了しました。保存先: {output_path}")
+        format!("画像の高解像度化を開始しました。保存先: {output_path}")
     } else {
-        format!("画像高解像度化が完了しました。ダウンロード名: {output_filename}")
+        format!("画像の高解像度化を開始しました。ダウンロード名: {}", job.output_name)
     };
-
     Ok(json!({
         "status": "executed",
         "action": "image_upscale",
         "context": context,
         "target": {
             "path": output_path,
-            "name": output_filename,
+            "name": job.output_name,
         },
-        "image_upscale_jobs": [{
-            "job_id": response.job_id,
-            "source": source_path,
-            "source_uuid": response.source_uuid,
-            "source_label": response.source_label,
-            "model_id": response.model_id,
-            "scale": response.scale,
-            "save_to_storage": response.save_to_storage,
-            "output_filename": response.output_filename,
-            "status_url": response.status_url,
-            "download_url": response.download_url,
-            "events_url": response.events_url,
-        }],
+        "jobs": [chat_job(&job, &source_path)],
     }))
+}
+
+/// A job the chat started, as its tool event carries it: the transfer
+/// widget tracks it by `job_id` (which the model does not see).
+fn chat_job(job: &crate::services::user_jobs::UserJob, source: &str) -> Value {
+    json!({
+        "job_id": job.id,
+        "kind": job.kind,
+        "source": source,
+        "output_name": job.output_name,
+        "save_to_storage": job.save_to_storage,
+    })
 }
 
 async fn resolve_ytdlp_destination(

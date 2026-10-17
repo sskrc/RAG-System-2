@@ -84,10 +84,7 @@ fn state_over_with_storage(
         Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
         Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone(), crate::fsops::ops_log::OpsLog::new(system.clone(), metadata.clone()))),
     ));
-    let conversion_manager =
-        Arc::new(crate::services::conversion_jobs::ConversionManager::new(files.clone()));
-    let image_upscale_manager =
-        Arc::new(crate::services::upscale_jobs::ImageUpscaleManager::new(files.clone()));
+    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone()));
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,
@@ -115,8 +112,7 @@ fn state_over_with_storage(
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
         photo_search_index_tx,
         task_queue,
-        conversion_manager,
-        image_upscale_manager,
+        user_jobs,
         ai_internal_token: None,
         session_news: Default::default(),
         derivative_runs: Default::default(),

@@ -660,12 +660,6 @@ mod tests {
             "status": "executed",
             "jobs": [{"job_id": JOB_ID, "source": "/a.mov", "source_uuid": FILE_UUID}],
             "uploaded": [{"path": "/dl/v.mp4", "uuid": FILE_UUID, "size": 1}],
-            "image_upscale_jobs": [{
-                "job_id": JOB_ID,
-                "status_url": format!("/api/fs/ai/image-upscale/jobs/{JOB_ID}"),
-                "download_url": format!("/api/fs/ai/image-upscale/jobs/{JOB_ID}/download"),
-                "events_url": format!("/api/fs/ai/image-upscale/jobs/{JOB_ID}/events"),
-            }],
             "ino": 42,
             "parent_ino": 7,
         }));

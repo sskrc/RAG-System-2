@@ -371,34 +371,6 @@ fn photo_video_max_frames() -> usize {
     env_positive_usize(PHOTO_VIDEO_MAX_FRAMES_ENV, DEFAULT_PHOTO_VIDEO_MAX_FRAMES)
 }
 
-/// Credential for the outbound calls to face / CLIP services. The AI-node
-/// token, not the full internal one: these go *to* the box we are containing.
-fn index_block_reason(
-    config: &Settings,
-    conversion_manager: &crate::services::conversion_jobs::ConversionManager,
-    last_busy_end: &mut Option<std::time::Instant>,
-) -> Option<String> {
-    if !config.ai_index_require_idle {
-        return None;
-    }
-
-    let activity = conversion_manager.get_activity();
-    if activity.active > 0 {
-        *last_busy_end = Some(std::time::Instant::now());
-        return Some(format!("backend_active={}", activity.active));
-    }
-
-    if let Some(last_busy_end) = last_busy_end.as_ref() {
-        let grace = Duration::from_secs(config.ai_index_idle_grace_seconds);
-        let elapsed = last_busy_end.elapsed();
-        if elapsed < grace {
-            return Some(format!("backend_grace={}s", (grace - elapsed).as_secs()));
-        }
-    }
-
-    None
-}
-
 /// A photo the AI worker cannot read as it is: it is analysed through the
 /// raster the thumbnail pipeline makes (the row's `browser`).
 fn thumbnail_required_extension(extension: &str) -> bool {
@@ -1916,13 +1888,11 @@ pub async fn start_photo_index_worker(
     let photo_store = app.photo_store.clone();
     let storage = app.storage.clone();
     let files = app.files.clone();
-    let conversion_manager = app.conversion_manager.clone();
     let event_tx = app.event_tx.clone();
     // The reachability probes' client; the analysis goes through a client of
     // the endpoint each batch picks.
     let ai = app.clients.ai.clone();
     let queue_name = TaskKind::PhotoIndex.queue();
-    let mut last_busy_end: Option<std::time::Instant> = None;
     // Stable across restarts so a new incarnation reclaims its
     // predecessor's tasks and slots immediately.
     let worker_id = "photo-index-worker".to_string();
@@ -1942,11 +1912,6 @@ pub async fn start_photo_index_worker(
 
     loop {
         let config = settings_store.current();
-        if let Some(_reason) = index_block_reason(&config, &conversion_manager, &mut last_busy_end)
-        {
-            sleep(Duration::from_secs(2)).await;
-            continue;
-        }
         let batch_limit = config.ai_index_batch_size as usize;
         let all_endpoints = config.ai_endpoints.clone();
         let mut progressed = false;

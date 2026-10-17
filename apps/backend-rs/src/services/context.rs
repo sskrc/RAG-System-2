@@ -57,11 +57,9 @@ pub struct AppContext {
     /// The durable task queue (AI stages, RAG indexing), shared by the API,
     /// the in-process workers and the chat.
     pub task_queue: Arc<crate::services::task_queue::TaskQueue>,
-    /// The conversion tool's jobs (ffmpeg, ImageMagick), started from the
-    /// API and the chat.
-    pub conversion_manager: Arc<crate::services::conversion_jobs::ConversionManager>,
-    /// The image upscaler's jobs, started from the API and the chat.
-    pub image_upscale_manager: Arc<crate::services::upscale_jobs::ImageUpscaleManager>,
+    /// The jobs users wait for (conversions, upscales), started from the API
+    /// and the chat.
+    pub user_jobs: Arc<crate::services::user_jobs::UserJobManager>,
     /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`): the AI
     /// client carries it to the AI services. The backend accepts it on no
     /// route of its own.

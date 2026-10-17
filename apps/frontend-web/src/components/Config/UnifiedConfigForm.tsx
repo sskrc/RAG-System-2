@@ -699,20 +699,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     <div className="ui-field-hint">{t('settings.ai.ocrDeviceHint')}</div>
                   </div>
                   <div>
-                    <label className="ui-field-label">{t('settings.ai.idleGraceSeconds')}</label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      name="ai_index_idle_grace_seconds"
-                      value={config.ai_index_idle_grace_seconds}
-                      onChange={handleChange}
-                      className="glass-input"
-                      required
-                      disabled={disableAiChildren}
-                    />
-                  </div>
-                  <div>
                     <label className="ui-field-label">{t('settings.ai.maxImagePixels')}</label>
                     <input
                       type="number"
@@ -988,13 +974,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       {t('settings.ai.aiEndpointsDescription')}
                     </div>
                   </div>
-                  <ToggleRow
-                    name="ai_index_require_idle"
-                    checked={config.ai_index_require_idle}
-                    onChange={handleChange}
-                    label={t('settings.ai.requireIdleBeforeIndexing')}
-                    disabled={disableAiChildren}
-                  />
                 </div>
               </div>
             </div>

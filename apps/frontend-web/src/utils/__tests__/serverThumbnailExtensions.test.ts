@@ -10,52 +10,32 @@ import { hasServerThumbnail } from '../fileUtils';
 
 const rust = readFileSync(fileURLToPath(new URL('../../../../backend-rs/src/common/media_types.rs', import.meta.url)), 'utf8');
 
-/** Every `pub const NAME: &[&str] = &[...]` table in the file. */
-const tables = new Map<string, string[]>(
-    [...rust.matchAll(/pub const (\w+): &\[&str\] =\s*&\[([\s\S]*?)\];/g)]
-        .map((m) => [m[1], [...m[2].matchAll(/"([^"]+)"/g)].map((v) => v[1])]),
-);
+/** The kinds whose rows get a thumbnail (`ExtInfo::thumb`): not text, not documents. */
+const DRAWN = new Set(['image', 'video', 'audio', 'model', 'executable']);
 
-/** The body of `fn name(...)`, up to the brace that closes it. */
-const body = (name: string): string => {
-    const start = rust.search(new RegExp(`pub fn ${name}\\(`));
-    if (start < 0) throw new Error(`media_types.rs has no fn ${name}`);
-    const open = rust.indexOf('{', start);
-    let depth = 0;
-    for (let i = open; i < rust.length; i++) {
-        if (rust[i] === '{') depth++;
-        else if (rust[i] === '}' && --depth === 0) return rust.slice(open + 1, i);
-    }
-    throw new Error(`fn ${name} does not close`);
-};
+/** Every row of `FORMATS`: `kind("ext")...`, one per extension. */
+const rows = [...rust.matchAll(/^\s+(image|video|audio|text|document|model|executable)\("([^"]+)"\)/gm)]
+    .map((m) => ({ kind: m[1], ext: m[2] }));
 
-/** The tables a predicate's body reads through `contains_extension`. */
-const tablesIn = (source: string) => [...source.matchAll(/contains_extension\((\w+),/g)].map((m) => m[1]);
+/** The rows a file's first bytes can make an extension (`SHARED`): `.ts` as a transport stream. */
+const shared = [...rust.matchAll(/SharedExt \{ ext: "([^"]+)",[\s\S]*?row: (\w+)\(/g)]
+    .map((m) => ({ kind: m[2], ext: m[1] }));
 
-/** The extensions `is_thumbnail_supported_extension` says yes to. */
+/** The extensions `may_have_thumbnail` says yes to: a row, or a shared row, that is drawn. */
 const serverExtensions = (): Set<string> => {
-    const predicate = body('is_thumbnail_supported_extension');
-    // Anything it calls besides these is a rule the copy cannot express.
-    const calls = new Set([...predicate.matchAll(/(\w+)\(/g)].map((m) => m[1]));
-    expect([...calls].sort()).toEqual(['contains_extension', 'conversion_media_type_for_extension', 'is_some']);
-    const names = [...tablesIn(predicate), ...tablesIn(body('conversion_media_type_for_extension'))];
-    const extensions = new Set<string>();
-    for (const name of names) {
-        const table = tables.get(name);
-        if (!table) throw new Error(`media_types.rs has no table ${name}`);
-        for (const extension of table) extensions.add(extension);
-    }
-    return extensions;
+    expect(rust).toMatch(/pub fn may_have_thumbnail\(extension: &str\) -> bool \{\s*ext_rows\(extension\)\.any\(\|row\| row\.thumb\(\)\.is_some\(\)\)/);
+    return new Set([...rows, ...shared].filter((row) => DRAWN.has(row.kind)).map((row) => row.ext));
 };
 
 describe('server thumbnail extensions', () => {
     it('reads the Rust tables (parser health)', () => {
         // A parser that silently finds nothing would make the next test agree with an empty copy.
-        expect(tables.get('THUMBNAIL_EXECUTABLE_EXTENSIONS')).toEqual(['exe']);
+        expect(rows.filter((row) => row.kind === 'executable').map((row) => row.ext)).toEqual(['exe']);
+        expect(shared).toEqual([{ kind: 'video', ext: 'ts' }]);
         expect(serverExtensions().size).toBeGreaterThan(150);
     });
 
-    it('is the same set as is_thumbnail_supported_extension', () => {
+    it('is the same set as may_have_thumbnail', () => {
         expect([...SERVER_THUMBNAIL_EXTENSIONS].sort()).toEqual([...serverExtensions()].sort());
     });
 

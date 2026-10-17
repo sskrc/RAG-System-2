@@ -16,10 +16,8 @@ import { api } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
-import { getStatusString } from '../../services/ConversionService';
-import type { ImageUpscaleJob } from '../../services/ImageUpscaleService';
 import type { Message, ToolTraceItem } from './chatTypes';
-import type { ConversionJobRow } from './useConversionJobRows';
+import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
 import styles from './ToolTraceView.module.css';
 
@@ -103,8 +101,7 @@ export const TodoList: React.FC<{ message: Message }> = ({ message }) => {
 interface ToolTraceViewProps {
     traces: ToolTraceItem[];
     isMobile: boolean;
-    imageUpscaleJobs: ImageUpscaleJob[];
-    conversionRows: { rowFor: (jobId: string) => ConversionJobRow };
+    jobRows: { rowFor: (jobId: string) => JobRow };
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
     /** "Always allow": the operation kind runs without a click for the rest of the page session. */
@@ -115,8 +112,7 @@ interface ToolTraceViewProps {
 const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     traces,
     isMobile,
-    imageUpscaleJobs,
-    conversionRows,
+    jobRows,
     onExecuteOperation,
     onRejectOperation,
     onAllowKindAlways,
@@ -189,26 +185,25 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         if (!mediaTool) return null;
         // 未承認の pending 操作は承認カード側で状態を表すため、進捗バーは出さない
         if (trace.pending_operation) return null;
-        const trackedImageUpscaleJob = imageUpscaleTool && trace.job_id
-            ? imageUpscaleJobs.find((item) => item.id === trace.job_id)
-            : undefined;
-        const trackedImageUpscaleStatus = trackedImageUpscaleJob ? getStatusString(trackedImageUpscaleJob.status) : undefined;
-        const trackedImageUpscaleDetail = trackedImageUpscaleJob?.stage_detail || trackedImageUpscaleJob?.stage || undefined;
+        const trackedRow = imageUpscaleTool && trace.job_id ? jobRows.rowFor(trace.job_id) : undefined;
+        const trackedImageUpscaleJob = trackedRow?.kind === 'known' ? trackedRow : undefined;
+        const trackedImageUpscaleStatus = trackedImageUpscaleJob?.state;
+        const trackedImageUpscaleDetail = trackedImageUpscaleJob?.stage || undefined;
         const isImageUpscaleRunning = imageUpscaleTool
             && (
                 trace.type === 'tool_start'
-                || trackedImageUpscaleStatus === 'Pending'
-                || trackedImageUpscaleStatus === 'Running'
+                || trackedImageUpscaleStatus === 'pending'
+                || trackedImageUpscaleStatus === 'running'
             );
         const isRunning = trace.type === 'tool_start'
             || (imageUpscaleTool && isImageUpscaleRunning);
         if (trace.type === 'tool_start' && trace.call_id && settledCallIds.has(trace.call_id)) return null;
         const isError = trace.type === 'tool_error'
-            || (imageUpscaleTool && trackedImageUpscaleStatus === 'Failed');
+            || (imageUpscaleTool && trackedImageUpscaleStatus === 'failed');
         // 追跡中のジョブが無い tool_result (パネルからクリア済み・ジョブ期限切れ)
         // は完了扱いにする。さもないと「実行中」表示に退行する。
         const isCompleted = imageUpscaleTool
-            ? (trackedImageUpscaleStatus === 'Completed'
+            ? (trackedImageUpscaleStatus === 'completed'
                 || (trace.type === 'tool_result' && !trackedImageUpscaleJob))
             : trace.type === 'tool_result';
         const percent = imageUpscaleTool
@@ -245,16 +240,17 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     };
 
     const renderFfmpegJobs = (trace: ToolTraceItem) => {
-        if (!trace.jobs || trace.jobs.length === 0) return null;
+        // An upscale's one job is its inline progress.
+        if (!trace.jobs || trace.jobs.length === 0 || trace.tool === 'image_upscale') return null;
         return (
             <div className={styles.ffmpegJobList}>
                 {trace.jobs.map((job) => {
                     const jobId = String(job.job_id || job.id || '');
-                    const row = conversionRows.rowFor(jobId);
-                    const status = row.kind === 'known' ? row.status : '';
+                    const row = jobRows.rowFor(jobId);
+                    const status = row.kind === 'known' ? row.state : '';
                     const progress = row.kind === 'known' ? row.progress : 0;
-                    const failed = status === 'Failed' || status === 'Cancelled';
-                    const complete = status === 'Completed';
+                    const failed = status === 'failed' || status === 'cancelled';
+                    const complete = status === 'completed';
                     return (
                         <div
                             key={jobId || `${job.source_path || job.source_label}-${job.target_format}`}

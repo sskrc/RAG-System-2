@@ -2,7 +2,7 @@ import { apiClient, api, isApiError } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import type { SourceItem, ToolTraceItem } from './chatTypes';
 import { mergePresentedFiles, mergeSources, presentedFilesFromUploaded } from './chatMessages';
-import type { useChatJobs } from './useChatJobs';
+import { chatJobId, type useChatJobs } from './useChatJobs';
 import type { useChatThread } from './useChatThread';
 
 /** An approval card's operation, as the server sent it. */
@@ -61,12 +61,11 @@ export const useOperationApprovals = (
                 : typeof operationResult.uploaded_count === 'number'
                     ? operationResult.uploaded_count
                     : (resultUploaded.length > 0 ? resultUploaded.length : undefined);
-            const upscales = firstList(result.image_upscale_jobs, operationResult.image_upscale_jobs);
             // The transfer widget is the whole app's, not the conversation's:
-            // the jobs are tracked whichever thread is on screen.
-            if (resultJobs.length > 0) jobs.registerConversions(resultJobs);
-            if (upscales.length > 0) jobs.registerImageUpscales(upscales);
-            const upscale = upscales[0];
+            // the jobs are followed whichever thread is on screen.
+            if (resultJobs.length > 0) jobs.registerJobs(resultJobs);
+            // The first job is the one the card follows (an upscale's progress).
+            const firstJob = resultJobs[0];
             const uploadedFiles = presentedFilesFromUploaded(resultUploaded);
             const sources = (Array.isArray(result.sources) ? result.sources : []) as SourceItem[];
             thread.updateOperationCardIn(
@@ -74,14 +73,10 @@ export const useOperationApprovals = (
                 operationId,
                 (trace) => ({
                     ...trace,
-                    ...(upscale ? {
-                        job_id: String(upscale.job_id || upscale.id || '') || trace.job_id,
-                        model_id: str(upscale.model_id) || trace.model_id,
-                        scale: typeof upscale.scale === 'number' ? upscale.scale : trace.scale,
-                        output_filename: str(upscale.output_filename) || trace.output_filename,
-                        save_to_storage: typeof upscale.save_to_storage === 'boolean' ? upscale.save_to_storage : trace.save_to_storage,
-                        status_url: str(upscale.status_url) || trace.status_url,
-                        download_url: str(upscale.download_url) || trace.download_url,
+                    ...(firstJob ? {
+                        job_id: chatJobId(firstJob) || trace.job_id,
+                        output_filename: str(firstJob.output_name) || trace.output_filename,
+                        save_to_storage: typeof firstJob.save_to_storage === 'boolean' ? firstJob.save_to_storage : trace.save_to_storage,
                     } : {}),
                     operation_status: 'executed',
                     operation_result: operationResult,
