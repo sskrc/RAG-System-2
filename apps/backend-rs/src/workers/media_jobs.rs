@@ -370,7 +370,7 @@ pub async fn acquire(class: MediaJobClass) -> MediaJobPermit {
 }
 
 /// Makes this process borrow its media-job slots from the backend at
-/// `internal_api_url` (`.../api/v1/internal`) instead of keeping a gate of
+/// `internal_api_url` (`.../api/v1/worker`) instead of keeping a gate of
 /// its own (PA-203). Called once at startup by processes other than the
 /// backend.
 ///

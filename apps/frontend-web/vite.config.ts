@@ -453,7 +453,6 @@ export default defineConfig(({ mode }) => {
           target: backendUrl,
           changeOrigin: true,
           ws: true,
-          rewrite: (path) => path.replace(/^\/api\/fs/, '/api/v1/internal')
         },
         '/api/auth': {
           target: backendUrl,

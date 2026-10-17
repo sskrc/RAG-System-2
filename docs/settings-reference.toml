@@ -744,8 +744,8 @@
 ## OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 #OPENAI_API_KEY = ""
 
-## インデックスワーカーと AI ワーカーから見たバックエンド内部API
-#INTERNAL_BACKEND_API_URL = "http://127.0.0.1:${FS_API_PORT}/api/v1/internal"
+## インデックスワーカーと AI ワーカーから見たバックエンドのワーカー用 API (公開サイトからは届かない)
+#INTERNAL_BACKEND_API_URL = "http://127.0.0.1:${FS_API_PORT}/api/v1/worker"
 
 ## sssd のドメイン名
 #SSSD_DOMAIN = "authentik"
@@ -771,13 +771,13 @@
 ## LDAP バインドパスワード (自動生成)
 #AUTHENTIK_LDAP_BIND_PASSWORD = "(自動生成)"
 
-## 内部API共有トークン (X-Internal-Token、自動生成)。uid を自由に選べる万能鍵なので、AI ノードには配らない
+## ワーカー用の内部トークン (X-Internal-Token、自動生成)。/api/v1/worker に管理者 (uid 0) として通る万能鍵なので、AI ノードには配らない
 #FS_INTERNAL_API_TOKEN = "(自動生成)"
 
-## AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/internal/ai/worker-config だけに通り、uid を選べない。AI ノードにはこちらだけを配る
+## AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/worker/ai/worker-config だけに通り、身元を持たない。AI ノードにはこちらだけを配る
 #FS_AI_INTERNAL_API_TOKEN = "(自動生成)"
 
-## true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路からの uid 詐称を防ぐ)
+## true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路から内部トークンを使わせない)
 #FS_INTERNAL_TOKEN_ALLOW_PROXIED = "false"
 
 ## WOPI トークン署名鍵 (自動生成)

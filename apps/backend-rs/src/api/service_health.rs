@@ -316,7 +316,7 @@ fn health_cache() -> &'static HealthCache {
 /// while extra tabs (and extra windows) collapse onto one probe round.
 const HEALTH_CACHE_TTL: Duration = Duration::from_secs(10);
 
-/// GET /api/v1/internal/system/services — health of every backend service.
+/// GET /api/fs/system/services — health of every backend service.
 pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     if let Some(services) = cached_health() {
         return Json(serde_json::json!({ "services": services }));

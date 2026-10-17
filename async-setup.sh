@@ -413,7 +413,7 @@ OLLAMA_HOST|c|127.0.0.1:11434|Ollama サーバのバインド (host:port)
 OLLAMA_MODELS|c|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|c|1|Ollama のクラウド機能を無効化
 OPENAI_API_KEY|cbi||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
-INTERNAL_BACKEND_API_URL|cbai|http://127.0.0.1:${FS_API_PORT}/api/v1/internal|インデックスワーカーと AI ワーカーから見たバックエンド内部API
+INTERNAL_BACKEND_API_URL|cbai|http://127.0.0.1:${FS_API_PORT}/api/v1/worker|インデックスワーカーと AI ワーカーから見たバックエンドのワーカー用 API (公開サイトからは届かない)
 SSSD_DOMAIN|c|authentik|sssd のドメイン名
 SSSD_LDAP_URI|cb|ldap://127.0.0.1:389|SSSD と backend (WebDAV の認証) が接続する LDAP URI。ループバック以外は ldaps:// (平文の ldap:// はセットアップが止める)
 SSSD_WAIT_TIMEOUT_SECONDS|c|900|sssd 起動待ちのタイムアウト秒
@@ -422,9 +422,9 @@ AUTHENTIK_SECRET_KEY|c|!secret:60|Authentik のアプリ秘密鍵 (自動生成)
 AUTHENTIK_PG_PASS|c|!secret:36|Authentik 用 PostgreSQL パスワード (自動生成)
 OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自動生成)
 AUTHENTIK_LDAP_BIND_PASSWORD|c|!secret:24|LDAP バインドパスワード (自動生成)
-FS_INTERNAL_API_TOKEN|cbi|!secret:36|内部API共有トークン (X-Internal-Token、自動生成)。uid を自由に選べる万能鍵なので、AI ノードには配らない
-FS_AI_INTERNAL_API_TOKEN|cbaiw|!secret:36|AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/internal/ai/worker-config だけに通り、uid を選べない。AI ノードにはこちらだけを配る
-FS_INTERNAL_TOKEN_ALLOW_PROXIED|cb|false|true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路からの uid 詐称を防ぐ)
+FS_INTERNAL_API_TOKEN|cbi|!secret:36|ワーカー用の内部トークン (X-Internal-Token、自動生成)。/api/v1/worker に管理者 (uid 0) として通る万能鍵なので、AI ノードには配らない
+FS_AI_INTERNAL_API_TOKEN|cbaiw|!secret:36|AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/worker/ai/worker-config だけに通り、身元を持たない。AI ノードにはこちらだけを配る
+FS_INTERNAL_TOKEN_ALLOW_PROXIED|cb|false|true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路から内部トークンを使わせない)
 FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
 FS_PROXY_SECRET|cb|!secret:36|Caddy がバックエンドへ中継する要求に付ける鍵 (X-Rag-Proxy、自動生成)。これを持つ要求だけ X-Forwarded-For を送信元として信じ、無認証の構成 (FS_AUTH_ENABLED=false) では、これを持つ要求だけを管理者として通す
 FS_ALLOWED_HOSTS|cb||無認証の構成 (FS_AUTH_ENABLED=false) で受ける Host 名 (カンマ区切り)。APP_PUBLIC_URL のホスト・localhost・IP アドレスの直書きは指定しなくても受ける
@@ -3924,10 +3924,6 @@ caddy_proxy_handle() {
 "
   fi
   case "$path" in
-    /api/fs)
-      pre="        uri replace /api/fs /api/v1/internal
-"
-      ;;
     /api/setup)
       # 初回セットアップは、サーバーの上 (か SSH のトンネル) から開いたときだけ。
       # LXD の proxy は PROXY protocol で本当の送信元を渡すので、外からは
@@ -4247,7 +4243,9 @@ ${security_headers}
     # vite.config.ts sends the same header in dev).
     header /libs/ruffle/* Access-Control-Allow-Origin *
 
-    handle /api/v1/internal* {
+    # ワーカー用の API (内部トークンだけが通る) は公開サイトからは届かない
+    # (architecture-review-routers-2026-10-17.md)。
+    handle /api/v1/worker* {
         respond 404
     }
 

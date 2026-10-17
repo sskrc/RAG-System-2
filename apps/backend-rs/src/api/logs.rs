@@ -2,7 +2,6 @@ use crate::api::error::AppError;
 use crate::api::ApiState;
 use axum::{
     extract::{Query, State},
-    http::HeaderMap,
     response::sse::{Event, Sse},
     Json,
 };
@@ -13,7 +12,6 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio_stream::StreamExt;
 
-use super::util::ensure_internal_request;
 
 #[derive(Deserialize)]
 pub struct LogQuery {
@@ -159,14 +157,10 @@ fn audit_row_owner(state: &ApiState, req: &InternalLogRequest) -> (u32, Option<u
 /// Workers append audit rows on behalf of a user. Because the request names an
 /// arbitrary `uid`, only trusted callers (internal token) may use it.
 pub async fn post_log(
-    headers: HeaderMap,
     State(state): State<Arc<ApiState>>,
     Json(req): Json<InternalLogRequest>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let (owner, ino) = audit_row_owner(&state, &req);
     let entry = crate::common::audit::AuditEntry {
         ino,

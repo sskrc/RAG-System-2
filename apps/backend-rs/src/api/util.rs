@@ -191,12 +191,12 @@ pub fn ai_internal_token_matches(headers: &axum::http::HeaderMap, state: &ApiSta
 
 /// Everything an AI node may reach on the backend with its own token.
 ///
-/// Deliberately an exact-match list rather than a prefix: `/api/v1/internal/`
+/// Deliberately an exact-match list rather than a prefix: `/api/v1/worker/`
 /// is 200-odd routes over every user's files, and a prefix rule would quietly
 /// grant each new one. The AI worker's only inbound call is its config fetch
 /// ([`crate::api::config::get_ai_worker_config`]); everything else an AI node
 /// does is the backend calling *out* to it.
-pub const AI_TOKEN_ALLOWED_PATHS: &[&str] = &["/api/v1/internal/ai/worker-config"];
+pub const AI_TOKEN_ALLOWED_PATHS: &[&str] = &["/api/v1/worker/ai/worker-config"];
 
 /// Whether an AI-node token may be used on `path`.
 pub fn ai_token_path_allowed(path: &str) -> bool {
@@ -279,55 +279,6 @@ pub fn is_loopback_or_private(ip: std::net::IpAddr) -> bool {
             let seg = v6.segments();
             v6.is_loopback() || (seg[0] & 0xfe00) == 0xfc00 || (seg[0] & 0xffc0) == 0xfe80
         }
-    }
-}
-
-/// Guard for worker-only endpoints (task queue claim/ack, index-result
-/// callbacks, ...). The auth middleware lets any logged-in user reach
-/// `/api/v1/internal/*`, so handlers that must only be driven by trusted
-/// workers have to check the internal token themselves.
-pub fn ensure_internal_request(
-    headers: &axum::http::HeaderMap,
-    state: &ApiState,
-) -> Result<(), axum::response::Response> {
-    use axum::http::StatusCode;
-    use axum::response::IntoResponse;
-    if state.internal_token.is_none() {
-        return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Internal API token is not configured")
-            .into_response());
-    }
-    // The middleware already refused proxied callers, but this is the last
-    // line for worker-only endpoints, so re-apply the header half of the
-    // check (the peer address is not available from headers alone).
-    if internal_token_matches(headers, state) && internal_caller_check(headers, None).is_ok() {
-        Ok(())
-    } else {
-        Err(AppError::from(StatusCode::FORBIDDEN).into_response())
-    }
-}
-
-/// Guard for endpoints an AI node may call with its own token: accepts either
-/// the full internal token or the AI one, and nothing else.
-///
-/// Handlers behind this must not consult the caller's uid — an AI-token
-/// request is [`Principal::AiNode`], which has none ([`AuthUid`] refuses
-/// it). Only return data that is the same for every user.
-pub fn ensure_internal_or_ai_request(
-    headers: &axum::http::HeaderMap,
-    state: &ApiState,
-) -> Result<(), axum::response::Response> {
-    use axum::http::StatusCode;
-    use axum::response::IntoResponse;
-    if state.internal_token.is_none() && state.ai_internal_token.is_none() {
-        return Err(AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Internal API token is not configured")
-            .into_response());
-    }
-    let presented =
-        internal_token_matches(headers, state) || ai_internal_token_matches(headers, state);
-    if presented && internal_caller_check(headers, None).is_ok() {
-        Ok(())
-    } else {
-        Err(AppError::from(StatusCode::FORBIDDEN).into_response())
     }
 }
 
@@ -976,17 +927,18 @@ mod tests {
 
     /// The AI-node allowlist is what keeps a compromised inference box from
     /// reaching the file API. Prefix rules are the failure mode to guard
-    /// against: `/api/v1/internal/` is every user's files.
+    /// against: the workers' routes reach every user's files.
     #[test]
     fn ai_token_reaches_only_its_config_endpoint() {
-        assert!(ai_token_path_allowed("/api/v1/internal/ai/worker-config"));
+        assert!(ai_token_path_allowed("/api/v1/worker/ai/worker-config"));
         for denied in [
-            "/api/v1/internal/config",
-            "/api/v1/internal/files",
-            "/api/v1/internal/metadata/1",
-            "/api/v1/internal/ai/worker-config/",
-            "/api/v1/internal/ai/worker-config/../config",
-            "/api/v1/internal",
+            "/api/v1/worker/config",
+            "/api/v1/worker/files",
+            "/api/v1/worker/metadata/uuid/1",
+            "/api/v1/worker/ai/worker-config/",
+            "/api/v1/worker/ai/worker-config/../config",
+            "/api/v1/worker",
+            "/api/fs/ai/worker-config",
             "/",
         ] {
             assert!(!ai_token_path_allowed(denied), "{denied} must be refused");

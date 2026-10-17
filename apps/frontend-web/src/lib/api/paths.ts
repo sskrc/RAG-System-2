@@ -11,7 +11,7 @@
  * its own.
  */
 
-/** Authenticated app API. The dev proxy rewrites this to /api/v1/internal. */
+/** Authenticated app API: the backend serves it under this path itself. */
 const FS_ROOT = '/api/fs';
 /** Unauthenticated endpoints: share links, published pages, shell config. */
 const PUBLIC_ROOT = '/api/v1/public';

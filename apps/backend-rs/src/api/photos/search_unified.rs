@@ -341,7 +341,7 @@ pub(crate) fn check_query(query: Option<&str>) -> Result<(), AppError> {
     Ok(())
 }
 
-/// `POST /api/v1/internal/photos/search`
+/// `POST /api/fs/photos/search`
 pub async fn search_photos(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -1021,7 +1021,7 @@ async fn lexical_candidates(
     })
 }
 
-/// `GET /api/v1/internal/photos/assets/by-file/:uuid/caption-frames`
+/// `GET /api/v1/worker/photos/assets/by-file/:uuid/caption-frames`
 ///
 /// Which moments of a video a vision model should describe, from the vectors
 /// the photo index already produced. Internal: the RAG worker asks before it
@@ -1032,13 +1032,9 @@ async fn lexical_candidates(
 /// is the honest answer when the photo index has not reached this file yet,
 /// and it is why this returns 200 with nothing rather than 404.
 pub async fn caption_frames(
-    headers: axum::http::HeaderMap,
     Path(uuid): Path<String>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = crate::api::util::ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let Ok(Some(asset)) = state.photo_store.get_asset_by_file_uuid(&uuid) else {
         return (StatusCode::OK, Json(CaptionFramesResponse { frames: Vec::new() }))
             .into_response();

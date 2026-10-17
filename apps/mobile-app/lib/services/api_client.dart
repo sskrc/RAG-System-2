@@ -30,8 +30,8 @@ class ApiException implements Exception {
 
 /// RAG-System backend-rs のクライアント。
 ///
-/// Caddy が公開パス /api/fs/* を内部パス /api/v1/internal/* にリライトするため、
-/// ここではすべて /api/fs/... を叩く。認証は Authentik OIDC で得た
+/// バックエンドは公開パス /api/fs/* をそのまま受けるので、ここではすべて
+/// /api/fs/... を叩く。認証は Authentik OIDC で得た
 /// rag_session Cookie を Cookie ヘッダとして、サーバーと同じ origin への
 /// リクエストにだけ付与する (PA-158)。
 class ApiClient {

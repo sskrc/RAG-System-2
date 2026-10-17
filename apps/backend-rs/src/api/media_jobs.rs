@@ -4,22 +4,15 @@
 
 use crate::api::error::AppError;
 use crate::workers::media_jobs::{self, LeaseGrant, LeaseRef, LeaseRequest, MediaJobClass};
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use std::sync::Arc;
 
 /// Waits up to `LEASE_WAIT` for a slot of the requested class; 204 when none
 /// came, and the borrower asks again.
 pub async fn acquire(
-    headers: HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
     Json(request): Json<LeaseRequest>,
 ) -> Response {
-    if let Err(rejection) = super::util::ensure_internal_request(&headers, &state) {
-        return rejection;
-    }
     let Some(class) = MediaJobClass::parse(&request.class) else {
         return AppError::bad_request("unknown media job class").into_response();
     };
@@ -34,13 +27,8 @@ pub async fn acquire(
 }
 
 pub async fn heartbeat(
-    headers: HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
     Json(lease): Json<LeaseRef>,
 ) -> Response {
-    if let Err(rejection) = super::util::ensure_internal_request(&headers, &state) {
-        return rejection;
-    }
     if media_jobs::leases().renew(&lease.lease_id) {
         StatusCode::NO_CONTENT.into_response()
     } else {
@@ -49,13 +37,8 @@ pub async fn heartbeat(
 }
 
 pub async fn release(
-    headers: HeaderMap,
-    State(state): State<Arc<super::ApiState>>,
     Json(lease): Json<LeaseRef>,
 ) -> Response {
-    if let Err(rejection) = super::util::ensure_internal_request(&headers, &state) {
-        return rejection;
-    }
     media_jobs::leases().give_back(&lease.lease_id);
     StatusCode::NO_CONTENT.into_response()
 }

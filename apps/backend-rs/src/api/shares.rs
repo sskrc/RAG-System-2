@@ -1942,13 +1942,13 @@ pub async fn serve_public_share_page(
 pub fn internal_router() -> Router<Arc<ApiState>> {
     Router::new()
         .route(
-            "/api/v1/internal/files/:ino/shares",
+            "/api/fs/files/:ino/shares",
             post(create_share).get(list_shares),
         )
-        .route("/api/v1/internal/shares", get(list_all_shares))
-        .route("/api/v1/internal/shares/:token", delete(delete_share))
+        .route("/api/fs/shares", get(list_all_shares))
+        .route("/api/fs/shares/:token", delete(delete_share))
         .route(
-            "/api/v1/internal/photos/albums/:id/shares",
+            "/api/fs/photos/albums/:id/shares",
             post(create_photo_album_share).get(list_photo_album_shares),
         )
 }

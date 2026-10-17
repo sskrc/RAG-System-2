@@ -10,7 +10,7 @@ use super::*;
 /// default in async-setup.sh and ai-worker's fallback are the same shape.
 pub(super) fn default_internal_api_url() -> String {
     format!(
-        "http://127.0.0.1:{}/api/v1/internal",
+        "http://127.0.0.1:{}/api/v1/worker",
         env_string("FS_API_PORT", "3000")
     )
 }
@@ -228,9 +228,9 @@ mod tests {
         use crate::common::env::set_for_test;
         let saved = std::env::var("FS_API_PORT").ok();
         set_for_test("FS_API_PORT", Some("3100"));
-        assert_eq!(default_internal_api_url(), "http://127.0.0.1:3100/api/v1/internal");
+        assert_eq!(default_internal_api_url(), "http://127.0.0.1:3100/api/v1/worker");
         set_for_test("FS_API_PORT", None);
-        assert_eq!(default_internal_api_url(), "http://127.0.0.1:3000/api/v1/internal");
+        assert_eq!(default_internal_api_url(), "http://127.0.0.1:3000/api/v1/worker");
         set_for_test("FS_API_PORT", saved.as_deref());
     }
 }

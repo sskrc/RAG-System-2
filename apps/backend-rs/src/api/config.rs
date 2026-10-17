@@ -200,14 +200,10 @@ pub struct AiWorkerConfigResponse {
     pub ai_ocr_device: String,
 }
 
-/// GET /api/v1/internal/ai/worker-config — AI feature switches for workers.
+/// GET /api/v1/worker/ai/worker-config — AI feature switches for workers.
 pub async fn get_ai_worker_config(
-    headers: axum::http::HeaderMap,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = crate::api::util::ensure_internal_or_ai_request(&headers, &state) {
-        return response;
-    }
     let app = resolve_app_config(&state);
     Json(AiWorkerConfigResponse {
         yomitoku_ocr_enabled: app.yomitoku_ocr_enabled,

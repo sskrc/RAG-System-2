@@ -247,37 +247,15 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 - 影響: ビューアや写真のエンドポイントを 1 本足すと、内部のルート・公開のルートかダミーのハンドラ・ラッパ・フロントの対応表 2 か所・コンポーネントの共有の判定を直す必要がある。どれか 1 つを忘れると、共有のビューでだけ黙って 404 になる。
 - 過去の決定: `shares.rs:1777-1778`「所有者のギャラリーと同じ形にして、1 つの PhotoExplorer が送れるようにする」。2026-10-16 に、実害の 2 つを直した: 共有に `photos/places` を足し (場所の集計は `photos::place_options` の 1 つにして、所有者と共有で使い回す。地図のボタンの 404 が無くなった)、訪問者のフォルダの作成・改名・削除は `audit::Attribution::ShareVisitor` で「(Share)」と共有のリンクを付けて記録する (gid の 1000 の直書きもやめ、利用者の主グループにした)。`shares.rs:1304-1316` (W-15) の ScopedShare で範囲の確認の漏れはコンパイルエラーになった。ただ、身元をヘッダで渡す方式と URL の二重の構造は残った。
 
-### AR-25 公開のルーターはミドルウェアの外にあり、公開かどうかをルーターの構成と文字列の前方一致で二重に持つ
+### AR-27 中継の表が Caddy と Vite の 2 つあり、検査は経路の先頭しか比べない
 
-- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
+- 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
 - 根拠:
-  - 公開のルーター (shares・pages・config・branding) は auth_middleware より後に登録され、ミドルウェアの外にある。
-  - 公開かどうかを、ルーターの構成とミドルウェアの文字列の前方一致で二重に持つ。`/api/auth/*` と `/api/wopi/*` はミドルウェアの内側に登録したうえで、starts_with で素通しする。サブルーターの組み方も 3 通りある (直接 158 本、merge、with_state を付けて merge)。
-- 影響: `/api/auth/` の下に認証の要るルートを足すと、内側に登録しても素通しになる。
-- 過去の決定: 2026-10-17 に、身元をヘッダ (`X-User-ID`) で渡す形はやめた。ミドルウェアが `Principal` を要求の extensions に入れ、ハンドラは抽出子 `AuthUid` で受ける (prs `architecture-review-identity-2026-10-17.md`)。この項目に残るのは、ルーターの層の分け方 (段 H2)。
-
-### AR-26 ワーカー専用の API とブラウザ用の API が同じ `/api/v1/internal` にあり、「ワーカー専用か」をハンドラごとに別の方法で判定している
-
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (セキュリティとしての評価は対象外)
-- 根拠:
-  - Caddy は `/api/v1/internal*` への直接の要求を 404 にする。しかし `/api/fs` からの書き換え (async-setup.sh:3906-3907) で、ワーカー専用のものを含む全ルートにブラウザから届く。
-  - ワーカー専用の判定は、ハンドラの冒頭に手で書いた `ensure_internal_request` で 22 か所 (tasks.rs 14、media_jobs.rs 3、logs.rs、system.rs:140、`api/photos/assets.rs:47`、`search_unified.rs:939`)。
-  - 同じ「インデックスの結果の書き戻し」でも判定が違う。index-result と caption-frames は内部トークンで、transcription・frame-captions・image-caption の POST (`api/media_meta.rs:226,319,413`) は、そのファイルへの Write を呼び手が持つか (check_writable) で判定する。
-  - 内部トークン付きの要求は、X-User-ID を省くと uid 0 として通る (`api/mod.rs:1562-1571`)。
-- 影響: ワーカー用のルートを足すときに `ensure_internal_request` を書き忘れると、ログイン済みの全利用者が `/api/fs/...` から呼べる。どのルートがどの層 (公開・利用者・管理者・ワーカー) かは、ルーターを見ても分からず、ハンドラの本文を読むしかない。
-- 過去の決定: `api/util.rs:496-499`、`api/tasks.rs:16-22`「ミドルウェアは全ログイン利用者を通すので、ハンドラで確認する」。意図した選択だが、分類をルーターの構成で表していないので、追加のたびに事故の余地が残る。
-
-### AR-27 `/api/fs` を `/api/v1/internal` に書き換える知識が 5 か所にあり、バックエンドが応答の中に書き換え前のパスを埋めている
-
-- 分類: 破綻・拡張性・複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 書き換え: `apps/frontend-web/vite.config.ts` の proxy の rewrite と、async-setup.sh:3906-3908 の `uri replace`。中継の表も、Caddy の `CADDY_PROXY_ROUTES` (async-setup.sh:3859-3958) と Vite の `server.proxy` (vite.config.ts:323-410) の 2 つ。
-  - `fe/lib/api/paths.ts:16` の `FS_ROOT`、`apps/mobile-app/lib/services/api_client.dart:33-36`。
-  - バックエンドが `/api/fs/...` の URL を自分で組み立てて返す所が 11 か所: `api/photos/mod.rs:527-536`、`api/photos/places.rs:274`、`workers/image_upscale_worker.rs:581-583`、`ai_chat/prompt.rs:646-648`。
-  - `bootstrap/setup.rs:256` のルート `/api/fs/config` には、書き換えが先に起きるので要求が届かない。
-  - `scripts/check-proxy-routes.sh:29-33` が比べるのは、2 つの表の先頭部分の集合だけ。書き換え先・本文の上限・ヘッダの剥がし・ブロックするパスは比べない。Vite の既定のバックエンドは 3000 で、`FS_API_PORT` に従わない (vite.config.ts:246-247)。
-- 影響: 公開の接頭辞を変えると、プロキシ 2 か所・フロント・モバイルに加えて、Rust の 4 ファイルも直す必要がある。経路を 1 つ足すと 2 つの表を直し、Vite の側の挙動の違いは検査をすり抜ける。
-- 過去の決定: PA-163 (async-setup.sh:3859-3864)。
+  - 中継の表が、Caddy の `CADDY_PROXY_ROUTES` (async-setup.sh) と Vite の `server.proxy` (vite.config.ts) の 2 つある。
+  - `scripts/check-proxy-routes.sh` が比べるのは、2 つの表の先頭部分の集合だけ。本文の上限・ヘッダの剥がし・ブロックするパスは比べない。
+  - Vite の既定のバックエンドは 3000 で、`FS_API_PORT` に従わない (vite.config.ts)。
+- 影響: 経路を 1 つ足すと 2 つの表を直し、Vite の側の挙動の違いは検査をすり抜ける。
+- 過去の決定: PA-163。2026-10-17 に、`/api/fs` を `/api/v1/internal` に書き換える知識 (Caddy・Vite の rewrite、モバイルとフロントの注記、バックエンドが応答に埋める書き換え前のパス) は無くなった。バックエンドが `/api/fs` をそのまま受ける (prs `architecture-review-routers-2026-10-17.md`)。
 
 ### AR-28 `/share` のページは、バックエンドがフロントのビルドの成果物を決め打ちのパスで読んで組み立てる。dev と本番で経路が違う
 

@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn a_listener_of_another_uid_is_not_the_backend() {
         let root = v4(&[(LOOPBACK_3000, "0A", 0), ("0100007F:1F90", "0A", 993)]);
-        assert_eq!(owners(&root, "", "http://127.0.0.1:3000/api/v1/internal"), vec![0]);
+        assert_eq!(owners(&root, "", "http://127.0.0.1:3000/api/v1/worker"), vec![0]);
         assert_eq!(check_owners(&[0], BACKEND_UID, 3000), Ok(()));
 
         let squatted = v4(&[(LOOPBACK_3000, "0A", 993)]);

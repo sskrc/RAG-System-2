@@ -18,7 +18,7 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 | Ollama | ネイティブ (任意。`INSTALL_OLLAMA`、既定で入る) | チャット・ビジョンの LLM (`127.0.0.1:11434`)。OpenAI 互換 API の行に置き換えてもよい |
 | mobile-app | Flutter ([apps/mobile-app/](../apps/mobile-app/)) | 写真同期アプリ (Android / iOS) |
 | サポートサービス | Docker Compose | Qdrant (ベクトル DB)、Collabora (Office 編集)、Authentik (認証)、SearXNG (Web 検索) |
-| Caddy | リバースプロキシ | フロントエンド配信・API プロキシ。ブラウザの `/api/fs/*` を内部 API (`/api/v1/internal/*`) に書き換えて渡し、`/api/v1/internal*` への直接のアクセスは 404 にし、内部トークンと利用者を名乗るヘッダは取り除く |
+| Caddy | リバースプロキシ | フロントエンド配信・API プロキシ。ブラウザの `/api/fs/*` をそのままバックエンドに渡し、ワーカー用の `/api/v1/worker*` は 404 にし、内部トークンのヘッダは取り除く |
 
 ## backend-rs の内部構成
 
@@ -96,12 +96,12 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
                      └→ Qdrant / SearXNG
 ```
 
-内部 API (`/api/v1/internal*`, `/api/ai*`) への直接のアクセスは Caddy が 404 にし (ブラウザは `/api/fs/*` 経由で使う)、Caddy は `X-Internal-Token` と利用者を名乗るヘッダを取り除きます。
+バックエンドのルーターは呼び手の種類で分かれています。利用者の `/api/fs` (セッション、無認証なら運用者)、ワーカーの `/api/v1/worker` (内部トークン)、WebDAV の `/dav` (Basic)、公開の `/api/v1/public` などです。ワーカー用 (`/api/v1/worker*`) と AI サービス (`/api/ai*`) は Caddy が 404 にし、Caddy は `X-Internal-Token` を取り除きます。
 サービス間の呼び出しは `X-Internal-Token` で認証します。バックエンドは、プロキシを経由したリクエストや、ループバック・プライベートアドレス以外から来たトークンを受け付けません。
 
 トークンは 2 本あります。
 ワーカー用の `FS_INTERNAL_API_TOKEN` はバックエンドに管理者 (uid 0) として通るので、持っていれば全ユーザーのファイルを読み書きできます (uid をヘッダで選ぶことはできません。身元はバックエンドが要求の内側に持ちます)。これを同じホストの外に出さないために、分離した AI ノードには `FS_AI_INTERNAL_API_TOKEN` だけを配ります。
-`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` だけで、uid も選べません。AI ノードが侵害されても、このトークンではユーザーのファイルを読み書きできません。
+`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/worker/ai/worker-config` だけで、身元も持ちません。AI ノードが侵害されても、このトークンではユーザーのファイルを読み書きできません。
 
 同じノードの中でも、全権のトークンを持つのはバックエンド (root) と索引ワーカー (利用者 rag-index) だけです。
 細工したファイルを解析する AI サービス・whisper・埋め込みサーバーは利用者 rag-ai で動き、env ファイルには AI 用のトークンしか入れません。
@@ -146,4 +146,4 @@ Collabora は Docker で `127.0.0.1:9980` にプレーン HTTP で起動し、�
 - マウント (FUSE) の速さは起動時には測りません。ダッシュボードのストレージプールの欄の「測る」で、管理者が測ります (`POST /api/fs/system/fuse-benchmark`)。結果は再起動しても残ります
 - AI モデルのレイテンシ: Ollama のチャット LLM (OpenAI 互換の行は死活だけで測らない)、BGE-M3 埋め込み、whisper.cpp 文字起こし、Real-ESRGAN の高解像度化、ai-worker の OCR・顔認識・画像検索のクエリ埋め込み (埋め込み・OCR・顔・クエリ埋め込みは 1 回捨ててから測る)
 
-`GET /api/fs/ai/status` (内部 API の `/api/v1/internal/ai/status`) では、チャット LLM (`chat_backend`: 既定のチャットの行を実際に確かめた結果) / Ollama (バージョン付き) / OpenAI 互換 / Qdrant / ai-worker (OCR のサービス) の死活とレイテンシ、埋め込みと文字起こしが使うバイナリ・デバイス・モデル (設定から解決したもので、実際には呼ばない)、ベンチマークの結果、MCP の状態を返します。
+`GET /api/fs/ai/status` では、チャット LLM (`chat_backend`: 既定のチャットの行を実際に確かめた結果) / Ollama (バージョン付き) / OpenAI 互換 / Qdrant / ai-worker (OCR のサービス) の死活とレイテンシ、埋め込みと文字起こしが使うバイナリ・デバイス・モデル (設定から解決したもので、実際には呼ばない)、ベンチマークの結果、MCP の状態を返します。

@@ -200,7 +200,7 @@ FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値
 ```
 
 - `FS_AI_INTERNAL_API_TOKEN` は必須です (未設定なら自動生成せずエラーで止まります)。メインノードと一致しないとゲートウェイもサービスも全リクエストを拒否します
-- **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (書いてあってもセットアップは使わずに空にし、警告を出します。ほかの秘密も同じ)。このトークンはバックエンドに管理者 (uid 0) として通るので、AI ノード 1 台が侵害されると、全ユーザーのファイルを管理者として読み書きできるようになります。`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/internal/ai/worker-config` (AI 機能スイッチ 3 個) だけで、uid は選べません
+- **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (書いてあってもセットアップは使わずに空にし、警告を出します。ほかの秘密も同じ)。このトークンはバックエンドに管理者 (uid 0) として通るので、AI ノード 1 台が侵害されると、全ユーザーのファイルを管理者として読み書きできるようになります。`FS_AI_INTERNAL_API_TOKEN` でバックエンドに通るのは `GET /api/v1/worker/ai/worker-config` (AI 機能スイッチ 3 個) だけで、身元を持ちません
 - セットアップ完了時にメインノードへ登録する URL の一覧が表示されます
 - 通信は平文 HTTP + 共有トークンなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
 - AI ノードにはバックエンドが無いので、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を読みに行きません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` / `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` 等を与えます

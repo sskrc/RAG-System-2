@@ -393,7 +393,7 @@ pub async fn start_api_server(
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!(addr, "core API server listening");
 
-    // `ConnectInfo` gives `auth_middleware` the TCP peer for the internal
+    // `ConnectInfo` gives `worker_middleware` the TCP peer for the internal
     // token's source check.
     axum::serve(
         listener,
@@ -403,24 +403,21 @@ pub async fn start_api_server(
     Ok(())
 }
 
-/// Every route of the API server, with its layers.
-pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
-    let auth_state = auth::AuthState {
-        api_state: state.clone(),
-    };
-
+/// What a signed-in user reaches: `/api/fs`, behind the session (or the
+/// no-auth operator) (architecture-review-routers-2026-10-17.md, AR-26).
+fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
     Router::new()
-        .route("/api/v1/internal/metadata/:ino", get(files::get_metadata))
+        .route("/api/fs/metadata/:ino", get(files::get_metadata))
         .route(
-            "/api/v1/internal/metadata/uuid/:uuid",
+            "/api/fs/metadata/uuid/:uuid",
             get(files::get_metadata_by_uuid),
         )
         .route(
-            "/api/v1/internal/metadata/:ino/children",
+            "/api/fs/metadata/:ino/children",
             get(files::get_children),
         )
         .route(
-            "/api/v1/internal/metadata/:ino/children/events",
+            "/api/fs/metadata/:ino/children/events",
             get(files::get_children_stream),
         )
         // Shares (Internal)
@@ -430,96 +427,72 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         // caller's Write are checked (SR-88); a layer here would read as a
         // limit it no longer is.
         .route(
-            "/api/v1/internal/files/:uuid",
+            "/api/fs/files/:uuid",
             get(files::get_file_content).put(files::update_file_content),
         )
         // Origin checked before the upgrade: the browser sends the session
         // cookie with a handshake from another port of the host (SR-49).
         .route(
-            "/api/v1/internal/files/:uuid/editor/ws",
+            "/api/fs/files/:uuid/editor/ws",
             get(editor_collab::websocket_events)
                 .layer(axum::middleware::from_fn(util::require_same_origin)),
         )
         // The save reads its own body, up to a bound from the collaborative
         // size cap, after the file and the caller's Write (SR-90).
         .route(
-            "/api/v1/internal/files/:uuid/editor/save",
+            "/api/fs/files/:uuid/editor/save",
             post(editor_collab::save_document),
         )
         .route(
-            "/api/v1/internal/files/:uuid/relative",
+            "/api/fs/files/:uuid/relative",
             get(files::get_file_relative_content),
         )
         .route(
-            "/api/v1/internal/files/:uuid/:filename",
+            "/api/fs/files/:uuid/:filename",
             get(files::get_file_content_with_filename),
         )
         .route(
-            "/api/v1/internal/files/:uuid/archive/list",
+            "/api/fs/files/:uuid/archive/list",
             get(files::list_archive_contents),
         )
         .route(
-            "/api/v1/internal/files/:uuid/archive/contents",
+            "/api/fs/files/:uuid/archive/contents",
             get(files::list_archive_contents),
         )
         .route(
-            "/api/v1/internal/files/:uuid/archive/extract",
+            "/api/fs/files/:uuid/archive/extract",
             get(files::get_archive_file_content),
         )
         .route(
-            "/api/v1/internal/files/:uuid/rom/detect",
+            "/api/fs/files/:uuid/rom/detect",
             get(files::detect_rom_type),
         )
         .route(
-            "/api/v1/internal/files/download_batch",
+            "/api/fs/files/download_batch",
             post(files::download_batch),
         )
         .route(
-            "/api/v1/internal/files/:uuid/thumbnail",
+            "/api/fs/files/:uuid/thumbnail",
             get(files::get_file_thumbnail),
         )
         .route(
-            "/api/v1/internal/files/:uuid/rotate",
+            "/api/fs/files/:uuid/rotate",
             post(files::rotate_image_file),
         )
         .route(
-            "/api/v1/internal/files/:uuid/metadata/rich",
+            "/api/fs/files/:uuid/metadata/rich",
             get(media_meta::get_rich_metadata),
         )
         .route(
-            "/api/v1/internal/files/:uuid/metadata/ocr",
+            "/api/fs/files/:uuid/metadata/ocr",
             get(media_meta::get_ocr_metadata),
         )
         .route(
-            "/api/v1/internal/files/:uuid/metadata/transcription",
-            get(media_meta::get_transcription).post(media_meta::post_transcription),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/metadata/transcription/fresh",
-            get(media_meta::get_fresh_transcription),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/metadata/frame-captions",
-            post(media_meta::post_frame_captions),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/metadata/frame-captions/fresh",
-            get(media_meta::get_fresh_frame_captions),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/metadata/image-caption",
-            post(media_meta::post_image_caption),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/metadata/image-caption/fresh",
-            get(media_meta::get_fresh_image_caption),
-        )
-        .route(
-            "/api/v1/internal/files/:uuid/subtitles",
+            "/api/fs/files/:uuid/subtitles",
             get(media_meta::get_subtitles),
         )
         .route(
-            "/api/v1/internal/files/:uuid/metadata/media",
+            "/api/fs/files/:uuid/metadata/media",
             get(media_meta::get_media_metadata),
         )
         // The one photo search: the image vector, the caption/OCR vectors and
@@ -527,148 +500,137 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         // replaced `/photos/semantic-search`, which reached only the caption
         // vectors, returned at most 60 rows and could not page.
         .route(
-            "/api/v1/internal/photos/search",
+            "/api/fs/photos/search",
             post(photos::search_unified::search_photos),
         )
-        .route("/api/v1/internal/photos/summary", get(photos::get_summary))
+        .route("/api/fs/photos/summary", get(photos::get_summary))
         .route(
-            "/api/v1/internal/photos/albums",
+            "/api/fs/photos/albums",
             get(photos::list_albums).post(photos::create_album),
         )
         .route(
-            "/api/v1/internal/photos/albums/:id",
+            "/api/fs/photos/albums/:id",
             get(photos::get_album)
                 .patch(photos::patch_album)
                 .delete(photos::delete_album),
         )
         .route(
-            "/api/v1/internal/photos/albums/:id/items",
+            "/api/fs/photos/albums/:id/items",
             post(photos::add_album_items).delete(photos::remove_album_items),
         )
         .route(
-            "/api/v1/internal/photos/albums/:id/cover",
+            "/api/fs/photos/albums/:id/cover",
             put(photos::set_album_cover),
         )
         .route(
-            "/api/v1/internal/photos/cameras",
+            "/api/fs/photos/cameras",
             get(photos::list_camera_options),
         )
         .route(
-            "/api/v1/internal/photos/places",
+            "/api/fs/photos/places",
             get(photos::list_place_options),
         )
         .route(
-            "/api/v1/internal/photos/index-settings",
+            "/api/fs/photos/index-settings",
             get(photos::get_index_settings).patch(photos::patch_index_settings),
         )
-        // The media-job gate, lent to the index worker (PA-203).
-        .route("/api/v1/internal/media-jobs/acquire", post(media_jobs::acquire))
-        .route("/api/v1/internal/media-jobs/heartbeat", post(media_jobs::heartbeat))
-        .route("/api/v1/internal/media-jobs/release", post(media_jobs::release))
         .route(
-            "/api/v1/internal/photos/events",
+            "/api/fs/photos/events",
             get(photos::stream_photo_events),
         )
         .route(
-            "/api/v1/internal/photos/assets/by-file/:uuid",
+            "/api/fs/photos/assets/by-file/:uuid",
             get(photos::get_asset_by_file_uuid),
         )
-        // Which moments the vision model should describe. Internal: the RAG
-        // worker asks before it samples, so the expensive pass follows the
-        // cheap one instead of a fixed interval.
+        .route("/api/fs/photos/assets/:id", get(photos::get_asset))
         .route(
-            "/api/v1/internal/photos/assets/by-file/:uuid/caption-frames",
-            get(photos::search_unified::caption_frames),
-        )
-        .route("/api/v1/internal/photos/assets/:id", get(photos::get_asset))
-        .route(
-            "/api/v1/internal/photos/assets/:id/preview",
+            "/api/fs/photos/assets/:id/preview",
             get(photos::preview_asset),
         )
         .route(
-            "/api/v1/internal/photos/assets/:id/high-quality",
+            "/api/fs/photos/assets/:id/high-quality",
             get(photos::high_quality_asset),
         )
         .route(
-            "/api/v1/internal/photos/assets/:id/preview/regenerate",
+            "/api/fs/photos/assets/:id/preview/regenerate",
             post(photos::regenerate_asset_preview),
         )
         .route(
-            "/api/v1/internal/photos/people",
+            "/api/fs/photos/people",
             get(photos::list_people).post(photos::create_person),
         )
         .route(
-            "/api/v1/internal/photos/people/:id",
+            "/api/fs/photos/people/:id",
             axum::routing::patch(photos::patch_person),
         )
         .route(
-            "/api/v1/internal/photos/people/:id/merge",
+            "/api/fs/photos/people/:id/merge",
             post(photos::merge_person),
         )
         .route(
-            "/api/v1/internal/photos/person-groups",
+            "/api/fs/photos/person-groups",
             get(photos::list_person_groups).post(photos::create_person_group),
         )
         .route(
-            "/api/v1/internal/photos/person-groups/:id",
+            "/api/fs/photos/person-groups/:id",
             axum::routing::patch(photos::patch_person_group).delete(photos::delete_person_group),
         )
         .route(
-            "/api/v1/internal/photos/person-groups/:id/members/move",
+            "/api/fs/photos/person-groups/:id/members/move",
             post(photos::move_people_to_person_group),
         )
         .route(
-            "/api/v1/internal/photos/person-groups/members/unassign",
+            "/api/fs/photos/person-groups/members/unassign",
             post(photos::unassign_people_from_person_groups),
         )
         .route(
-            "/api/v1/internal/photos/face-clusters",
+            "/api/fs/photos/face-clusters",
             get(photos::list_face_clusters),
         )
         .route(
-            "/api/v1/internal/photos/face-clusters/:id/person",
+            "/api/fs/photos/face-clusters/:id/person",
             post(photos::assign_cluster_to_person),
         )
         .route(
-            "/api/v1/internal/photos/faces/:id/move",
+            "/api/fs/photos/faces/:id/move",
             post(photos::move_face),
         )
         .route(
-            "/api/v1/internal/photos/faces/:id/not-a-face",
+            "/api/fs/photos/faces/:id/not-a-face",
             post(photos::mark_not_a_face),
         )
         .route(
-            "/api/v1/internal/photos/faces/:id/thumbnail",
+            "/api/fs/photos/faces/:id/thumbnail",
             get(photos::get_face_thumbnail),
         )
         .route(
-            "/api/v1/internal/photos/similarity/groups",
+            "/api/fs/photos/similarity/groups",
             get(photos::list_similarity_groups),
         )
         .route(
-            "/api/v1/internal/files/:uuid/sqlite/tables",
+            "/api/fs/files/:uuid/sqlite/tables",
             get(db::list_tables),
         )
         .route(
-            "/api/v1/internal/files/:uuid/sqlite/tables/:table/content",
+            "/api/fs/files/:uuid/sqlite/tables/:table/content",
             get(db::get_table_data),
         )
         .route(
-            "/api/v1/internal/fs/directories",
+            "/api/fs/fs/directories",
             post(files::create_directory),
         )
         .route(
-            "/api/v1/internal/fs/upload",
+            "/api/fs/fs/upload",
             post(upload::upload_file).layer(DefaultBodyLimit::max(BODY_LIMIT_FILE)),
         )
         .route(
-            "/api/v1/internal/fs/upload/dirs",
+            "/api/fs/fs/upload/dirs",
             post(upload::create_upload_dirs),
         )
         // New routes
-        .route("/api/v1/internal/fs/upload/init", post(upload::upload_init))
+        .route("/api/fs/fs/upload/init", post(upload::upload_init))
         .route(
-            "/api/v1/internal/fs/upload/chunk/:upload_id",
+            "/api/fs/fs/upload/chunk/:upload_id",
             // Chunks are 10 MB (web) and 4 MB (mobile). The handler streams
             // the body to the session's directory after the session's owner
             // is known, and holds it to `upload::chunk_body_limit` itself
@@ -676,260 +638,340 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             post(upload::upload_chunk).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),
         )
         .route(
-            "/api/v1/internal/fs/upload/finish/:upload_id",
+            "/api/fs/fs/upload/finish/:upload_id",
             post(upload::upload_finish),
         )
-        .route("/api/v1/internal/fs/files/:ino", delete(files::delete_file))
+        .route("/api/fs/fs/files/:ino", delete(files::delete_file))
         .route(
-            "/api/v1/internal/files/batch-move",
+            "/api/fs/files/batch-move",
             post(files::batch_move_files),
         )
         .route(
-            "/api/v1/internal/files/batch-copy",
+            "/api/fs/files/batch-copy",
             post(files::batch_copy_files),
         )
         .route(
-            "/api/v1/internal/files/:ino/rename",
+            "/api/fs/files/:ino/rename",
             post(files::rename_file),
         )
         .route(
-            "/api/v1/internal/files/:ino/link-status",
+            "/api/fs/files/:ino/link-status",
             get(files::get_link_status),
         )
-        .route("/api/v1/internal/files/:ino/acl", put(files::update_acl))
-        .route("/api/v1/internal/tasks/claim", post(tasks::claim_task))
+        .route("/api/fs/files/:ino/acl", put(files::update_acl))
         .route(
-            "/api/v1/internal/tasks/complete",
-            post(tasks::complete_task),
-        )
-        .route("/api/v1/internal/tasks/fail", post(tasks::fail_task))
-        .route("/api/v1/internal/tasks/release", post(tasks::release_task))
-        .route(
-            "/api/v1/internal/tasks/heartbeat",
-            post(tasks::heartbeat_tasks),
-        )
-        .route(
-            "/api/v1/internal/tasks/slots/acquire",
-            post(tasks::acquire_queue_slot),
-        )
-        .route(
-            "/api/v1/internal/tasks/slots/release",
-            post(tasks::release_queue_slot),
-        )
-        .route(
-            "/api/v1/internal/tasks/priority",
-            get(tasks::get_queue_priority),
-        )
-        .route(
-            "/api/v1/internal/tasks/gpu-yield",
-            post(tasks::set_gpu_yield),
-        )
-        .route(
-            "/api/v1/internal/tasks/spawn-children",
-            post(tasks::spawn_children),
-        )
-        .route(
-            "/api/v1/internal/tasks/worker-reset",
-            post(tasks::reset_worker),
-        )
-        .route(
-            "/api/v1/internal/tasks/complete-child",
-            post(tasks::complete_child_task),
-        )
-        .route(
-            "/api/v1/internal/tasks/results",
-            get(tasks::get_child_results),
-        )
-        .route(
-            "/api/v1/internal/tasks/status",
+            "/api/fs/tasks/status",
             get(tasks::get_queue_status),
         )
-        .route("/api/v1/internal/tasks/events", get(tasks::task_events))
-        .route(
-            "/api/v1/internal/logs",
-            get(logs::get_logs).post(logs::post_log),
-        )
-        .route("/api/v1/internal/logs/events", get(logs::stream_logs))
-        .route("/api/v1/internal/user/info", get(get_user_info))
-        .route("/api/v1/internal/smb/status", get(smb::get_status))
-        .route("/api/v1/internal/smb/enable", post(smb::enable))
+        .route("/api/fs/tasks/events", get(tasks::task_events))
+        .route("/api/fs/logs", get(logs::get_logs))
+        .route("/api/fs/logs/events", get(logs::stream_logs))
+        .route("/api/fs/user/info", get(get_user_info))
+        .route("/api/fs/smb/status", get(smb::get_status))
+        .route("/api/fs/smb/enable", post(smb::enable))
         // The dashboard's (admin only): pool paths, internal URLs and the
         // probes' error text are not for every user (SR-51). disk-usage is
         // walked per user and stays open.
         .route(
-            "/api/v1/internal/system/stats",
+            "/api/fs/system/stats",
             get(system::get_system_stats)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
-            "/api/v1/internal/system/fuse-benchmark",
+            "/api/fs/system/fuse-benchmark",
             post(system::run_fuse_benchmark)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
-            "/api/v1/internal/system/disk-usage",
+            "/api/fs/system/disk-usage",
             get(system::get_disk_usage),
         )
         // The external mounts, and removing one the settings dropped (段 S13f).
         .route(
-            "/api/v1/internal/admin/mounts",
+            "/api/fs/admin/mounts",
             get(config::list_mounts)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
-            "/api/v1/internal/admin/mounts/:id",
+            "/api/fs/admin/mounts/:id",
             delete(config::delete_mount)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         // Log one user out everywhere (SC-33).
         .route(
-            "/api/v1/internal/admin/sessions/:uid",
+            "/api/fs/admin/sessions/:uid",
             delete(auth::end_user_sessions)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
-            "/api/v1/internal/system/office-status",
+            "/api/fs/system/office-status",
             get(system::get_office_status)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
-            "/api/v1/internal/system/services",
+            "/api/fs/system/services",
             get(service_health::get_service_health)
                 .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
         )
         .route(
-            "/api/v1/internal/system/speed-test",
+            "/api/fs/system/speed-test",
             get(system::get_speed_test),
         )
-        .route("/api/v1/internal/fs/events", get(system::stream_events))
+        .route("/api/fs/fs/events", get(system::stream_events))
         .route(
-            "/api/v1/internal/files/:uuid/summary/events",
+            "/api/fs/files/:uuid/summary/events",
             get(system::stream_summary_events),
         )
+        .route("/api/fs/convert", post(convert::convert_media))
         .route(
-            "/api/v1/internal/files/:uuid/summary/push",
-            post(system::push_summary_event),
-        )
-        .route("/api/v1/internal/convert", post(convert::convert_media))
-        .route(
-            "/api/v1/internal/convert/capabilities",
+            "/api/fs/convert/capabilities",
             get(convert::get_capabilities),
         )
         .route(
-            "/api/v1/internal/convert/jobs/:job_id",
+            "/api/fs/convert/jobs/:job_id",
             get(convert::get_job_status).delete(convert::cancel_job),
         )
         .route(
-            "/api/v1/internal/convert/jobs/:job_id/download",
+            "/api/fs/convert/jobs/:job_id/download",
             get(convert::download_job_result),
         )
         .route(
-            "/api/v1/internal/config",
+            "/api/fs/config",
             get(config::get_config).patch(config::update_config),
         )
         .route(
-            "/api/v1/internal/ai/worker-config",
-            get(config::get_ai_worker_config),
-        )
-        .route(
-            "/api/v1/internal/config/favicon",
+            "/api/fs/config/favicon",
             post(upload_branding_favicon),
         )
         .merge(crate::bootstrap::google_oauth::runtime_start_router())
         // Images and documents ride in the message as data URLs (24 MiB of
         // binaries at most, 4/3 of that once encoded).
         // Stops the caller's running turn (PA-194).
-        .route("/api/v1/internal/ai/chat/stop", post(ai_chat::stop))
+        .route("/api/fs/ai/chat/stop", post(ai_chat::stop))
         .route(
-            "/api/v1/internal/ai/chat",
+            "/api/fs/ai/chat",
             post(ai_chat::chat).layer(DefaultBodyLimit::max(BODY_LIMIT_LARGE_JSON)),
         )
         .route(
-            "/api/v1/internal/ai/chat/activity",
+            "/api/fs/ai/chat/activity",
             post(ai_chat::chat_activity),
         )
         .route(
-            "/api/v1/internal/ai/chat/sessions",
+            "/api/fs/ai/chat/sessions",
             get(ai_chat::list_sessions).post(ai_chat::create_session),
         )
         .route(
-            "/api/v1/internal/ai/chat/sessions/:session_id",
+            "/api/fs/ai/chat/sessions/:session_id",
             get(ai_chat::get_session)
                 .patch(ai_chat::update_session)
                 .delete(ai_chat::delete_session),
         )
         .route(
-            "/api/v1/internal/ai/chat/sessions/:session_id/truncate",
+            "/api/fs/ai/chat/sessions/:session_id/truncate",
             post(ai_chat::truncate_session),
         )
         .route(
-            "/api/v1/internal/ai/chat/search",
+            "/api/fs/ai/chat/search",
             get(ai_chat::search_sessions),
         )
         // Join a turn that is still running, from its first event.
         .route(
-            "/api/v1/internal/ai/chat/sessions/:session_id/stream",
+            "/api/fs/ai/chat/sessions/:session_id/stream",
             get(ai_chat::follow_turn),
         )
         // Flat, not under the session: the id is a uuid the store resolves
         // to its owner, so naming the session again would only be a second
         // thing to keep in step.
         .route(
-            "/api/v1/internal/ai/chat/attachments/:attachment_id",
+            "/api/fs/ai/chat/attachments/:attachment_id",
             get(ai_chat::get_attachment),
         )
         // Audio / video for the next message. The upload enforces its own
         // size cap while streaming (AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES), so
         // the router-wide body limit is lifted for this route only.
         .route(
-            "/api/v1/internal/ai/chat/uploads",
+            "/api/fs/ai/chat/uploads",
             post(ai_chat::upload_media).layer(DefaultBodyLimit::disable()),
         )
         .route(
-            "/api/v1/internal/ai/chat/uploads/:upload_id",
+            "/api/fs/ai/chat/uploads/:upload_id",
             get(ai_chat::upload_media_status),
         )
         .route(
-            "/api/v1/internal/ai/operations/execute",
+            "/api/fs/ai/operations/execute",
             post(ai_chat::execute_operation),
         )
-        .route("/api/v1/internal/ai/status", get(ai_chat::status))
+        .route("/api/fs/ai/status", get(ai_chat::status))
         .route(
-            "/api/v1/internal/ai/image-upscale",
+            "/api/fs/ai/image-upscale",
             post(ai::proxy_image_upscale_start),
         )
         .route(
-            "/api/v1/internal/ai/image-upscale/capabilities",
+            "/api/fs/ai/image-upscale/capabilities",
             get(ai::proxy_image_upscale_capabilities),
         )
         .route(
-            "/api/v1/internal/ai/image-upscale/jobs/:job_id",
+            "/api/fs/ai/image-upscale/jobs/:job_id",
             get(ai::proxy_image_upscale_job).delete(ai::proxy_image_upscale_cancel),
         )
         .route(
-            "/api/v1/internal/ai/image-upscale/jobs/:job_id/events",
+            "/api/fs/ai/image-upscale/jobs/:job_id/events",
             get(ai::proxy_image_upscale_job_events),
         )
         .route(
-            "/api/v1/internal/ai/image-upscale/jobs/:job_id/download",
+            "/api/fs/ai/image-upscale/jobs/:job_id/download",
             get(ai::proxy_image_upscale_download),
         )
-        .route("/api/v1/internal/ai/summary/:uuid", get(ai::proxy_summary))
+        .route("/api/fs/ai/summary/:uuid", get(ai::proxy_summary))
         .route(
-            "/api/v1/internal/ai/transcript/:uuid",
+            "/api/fs/ai/transcript/:uuid",
             get(ai::proxy_transcript),
         )
         .route(
-            "/api/v1/internal/wopi/token/:uuid",
+            "/api/fs/wopi/token/:uuid",
             get(wopi::issue_wopi_token),
         )
         .merge(pages::internal_router().with_state(state.clone()))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), user_middleware))
+}
+
+/// What the workers of this machine reach with the internal token:
+/// `/api/v1/worker`, which the public site answers 404 for. A worker-only
+/// route used to share `/api/v1/internal` with the browser's and ask for
+/// the token in its handler (AR-26); a few that the index also reads (a
+/// file's content and thumbnail, its metadata, the settings) are on both.
+fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
+    Router::new()
+        .route(
+            "/api/v1/worker/metadata/uuid/:uuid",
+            get(files::get_metadata_by_uuid),
+        )
+        // The index reads a file's content.
+        .route("/api/v1/worker/files/:uuid", get(files::get_file_content))
+        .route(
+            "/api/v1/worker/files/:uuid/thumbnail",
+            get(files::get_file_thumbnail),
+        )
+        .route(
+            "/api/v1/worker/files/:uuid/metadata/transcription",
+            get(media_meta::get_transcription).post(media_meta::post_transcription),
+        )
+        .route(
+            "/api/v1/worker/files/:uuid/metadata/transcription/fresh",
+            get(media_meta::get_fresh_transcription),
+        )
+        .route(
+            "/api/v1/worker/files/:uuid/metadata/frame-captions",
+            post(media_meta::post_frame_captions),
+        )
+        .route(
+            "/api/v1/worker/files/:uuid/metadata/frame-captions/fresh",
+            get(media_meta::get_fresh_frame_captions),
+        )
+        .route(
+            "/api/v1/worker/files/:uuid/metadata/image-caption",
+            post(media_meta::post_image_caption),
+        )
+        .route(
+            "/api/v1/worker/files/:uuid/metadata/image-caption/fresh",
+            get(media_meta::get_fresh_image_caption),
+        )
+        .route(
+            "/api/v1/worker/files/:uuid/metadata/media",
+            get(media_meta::get_media_metadata),
+        )
+        // The media-job gate, lent to the index worker (PA-203).
+        .route("/api/v1/worker/media-jobs/acquire", post(media_jobs::acquire))
+        .route("/api/v1/worker/media-jobs/heartbeat", post(media_jobs::heartbeat))
+        .route("/api/v1/worker/media-jobs/release", post(media_jobs::release))
+        // Which moments the vision model should describe. Internal: the RAG
+        // worker asks before it samples, so the expensive pass follows the
+        // cheap one instead of a fixed interval.
+        .route(
+            "/api/v1/worker/photos/assets/by-file/:uuid/caption-frames",
+            get(photos::search_unified::caption_frames),
+        )
+        .route("/api/v1/worker/tasks/claim", post(tasks::claim_task))
+        .route(
+            "/api/v1/worker/tasks/complete",
+            post(tasks::complete_task),
+        )
+        .route("/api/v1/worker/tasks/fail", post(tasks::fail_task))
+        .route("/api/v1/worker/tasks/release", post(tasks::release_task))
+        .route(
+            "/api/v1/worker/tasks/heartbeat",
+            post(tasks::heartbeat_tasks),
+        )
+        .route(
+            "/api/v1/worker/tasks/slots/acquire",
+            post(tasks::acquire_queue_slot),
+        )
+        .route(
+            "/api/v1/worker/tasks/slots/release",
+            post(tasks::release_queue_slot),
+        )
+        .route(
+            "/api/v1/worker/tasks/priority",
+            get(tasks::get_queue_priority),
+        )
+        .route(
+            "/api/v1/worker/tasks/gpu-yield",
+            post(tasks::set_gpu_yield),
+        )
+        .route(
+            "/api/v1/worker/tasks/spawn-children",
+            post(tasks::spawn_children),
+        )
+        .route(
+            "/api/v1/worker/tasks/worker-reset",
+            post(tasks::reset_worker),
+        )
+        .route(
+            "/api/v1/worker/tasks/complete-child",
+            post(tasks::complete_child_task),
+        )
+        .route(
+            "/api/v1/worker/tasks/results",
+            get(tasks::get_child_results),
+        )
+        .route("/api/v1/worker/logs", post(logs::post_log))
+        .route(
+            "/api/v1/worker/files/:uuid/summary/push",
+            post(system::push_summary_event),
+        )
+        // The index worker reads the settings.
+        .route("/api/v1/worker/config", get(config::get_config))
+        .route(
+            "/api/v1/worker/ai/worker-config",
+            get(config::get_ai_worker_config),
+        )
+        .layer(axum::middleware::from_fn_with_state(state.clone(), worker_middleware))
+}
+
+/// WebDAV, behind its Basic login (or the no-auth operator).
+fn dav_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
+    Router::new()
         // WebDAV reads its own bodies: PUT streams to disk with no cap (a
         // filesystem has none), everything else is XML read up to
         // `webdav::XML_BODY_LIMIT` (PA-46).
         .route("/dav", any(webdav::handle).layer(DefaultBodyLimit::disable()))
         .route("/dav/", any(webdav::handle).layer(DefaultBodyLimit::disable()))
         .route("/dav/*path", any(webdav::handle).layer(DefaultBodyLimit::disable()))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), dav_middleware))
+}
+
+/// Every route of the API server, with its layers.
+pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
+    let auth_state = auth::AuthState {
+        api_state: state.clone(),
+    };
+
+    Router::new()
+        .merge(user_router(&state))
+        .merge(worker_router(&state))
+        .merge(dav_router(&state))
+        // The login flow and Collabora's WOPI calls check their own
+        // credentials (the OIDC state, the WOPI access token).
         // WOPI routes for Collabora Online
         // We do not have wopi::router or auth::router as sub-routers correctly merging with state in Axum 0.7 without WithState wrappers
         // For auth routes, since they require ApiState anyway, we map them directly here:
@@ -957,10 +999,6 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             get(wopi::get_file).post(wopi::put_file),
         )
         .route("/api/wopi/files/:uuid", get(wopi::check_file_info))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ))
         .route(
             "/browser/dist/cool.html",
             any(system::proxy_collabora_cool_html).layer(DefaultBodyLimit::max(BODY_LIMIT_PUBLIC)),
@@ -980,7 +1018,7 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
                 shares::keep_password_share_out_of_caches,
             )),
         )
-        // Shares (Public) - These bypass auth_middleware completely
+        // Shares (public): no middleware of a caller
         .merge(crate::bootstrap::google_oauth::callback_router())
         // Unauthenticated: small bodies only (the share upload route sets its
         // own). The layer on each router is inside the app-wide one, so it
@@ -1025,7 +1063,7 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
 }
 
 /// Cache-Control for an answer that sets none (SE-26). What a login decides
-/// (a file body, a WOPI token, any JSON of /api/v1/internal) used to leave
+/// (a file body, a WOPI token, any JSON of /api/fs) used to leave
 /// with no directive, and `files/:uuid/:filename` ignores its last segment, so
 /// a cache in front that keeps by URL (a `.css` ending, say) could hand one
 /// user's answer to a visitor with no cookie. `private` keeps it out of any
@@ -1728,11 +1766,10 @@ fn refuse_cross_site_change(req: &axum::extract::Request) -> Option<axum::respon
     Some(AppError::forbidden("Cross-origin request refused").into_response())
 }
 
-pub async fn auth_middleware(
-    State(state): State<Arc<ApiState>>,
-    mut req: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> Result<axum::response::Response, axum::response::Response> {
+/// Whether the saved settings ask for authentication, failing closed, and
+/// published for `is_admin_uid` (the API's and the mount's) before a
+/// handler runs.
+fn authentication_required(state: &ApiState) -> bool {
     // Fail closed on config-load errors: a failure to read the config must never
     // silently degrade the whole API to unauthenticated access. Only the saved
     // settings turn on the single-user no-auth mode. An empty table is not
@@ -1765,7 +1802,63 @@ pub async fn auth_middleware(
     // branch below runs a handler, so `is_admin_uid` (API *and* FUSE) always
     // sees the state this request was routed under.
     crate::common::no_auth::set_auth_disabled(!auth_enabled);
+    auth_enabled
+}
 
+/// `/api/fs`: a signed-in user's session, or, with authentication off, the
+/// operator through the proxy (architecture-review-routers-2026-10-17.md,
+/// AR-26). The workers' token is not taken here: the workers have their own
+/// routes (`worker_middleware`).
+pub async fn user_middleware(
+    State(state): State<Arc<ApiState>>,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, axum::response::Response> {
+    if !authentication_required(&state) {
+        return operator_without_authentication(req, next).await;
+    }
+    // Try extracting session cookie from PrivateCookieJar (encrypted)
+    let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
+    if let Some(cookie) = jar.get(auth::COOKIE_SESSION.name()) {
+        // The cookie names a session row; a logout deleted it (SR-48).
+        if let Some((session, mut binding)) = auth::resolve_session_binding(&state, cookie.value()) {
+            // Mirror the session's admin claim into the process-wide set. This
+            // does NOT consult the IdP: a role revoked there is only noticed
+            // when the session is re-issued, which is why admin sessions have
+            // the short `FS_ADMIN_SESSION_MAX_AGE_SECONDS` lifetime (see
+            // `auth::admin_session_max_age_secs`). To cut every session at
+            // once, bump `FS_SESSION_GENERATION` and restart.
+            state.set_oidc_admin_uid(
+                session.uid,
+                session.oidc_admin,
+                auth::admin_grant_until(session.issued_at),
+            );
+            if let Some(refused) = refuse_cross_site_change(&req) {
+                return Err(refused);
+            }
+
+            req.extensions_mut().insert(principal::Principal::User(session.uid));
+            // What outlives the request (a stream, the editor's socket)
+            // is held to this session (SC-26).
+            binding.was_admin = state.is_admin_uid(session.uid);
+            req.extensions_mut().insert(binding.clone());
+            let response = next.run(req).await;
+            return Ok(auth::end_streams_with_session(response, state.clone(), binding));
+        }
+    }
+
+    Err(unauthorized_response(req.uri().path()))
+}
+
+/// `/api/v1/worker`: a worker of this machine with the internal token, or an
+/// AI node with its own token on the paths it is allowed. Caddy answers 404
+/// for these routes from the public site.
+pub async fn worker_middleware(
+    State(state): State<Arc<ApiState>>,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, axum::response::Response> {
+    authentication_required(&state);
     // Internal token shortcut (for worker / trusted backend callers). The
     // token acts as the system (uid 0, `Principal::Worker`), so it is only
     // honoured from a trusted network position: not through the reverse
@@ -1825,131 +1918,107 @@ pub async fn auth_middleware(
         return Ok(next.run(req).await);
     }
 
-    if !auth_enabled {
-        // Only what came through Caddy: with no credential, the operator is
-        // whoever reaches the port, and the backend's own port is reached by
-        // every uid of this machine (an Ollama runner, an MCP server, the AI
-        // services). Caddy's key is held by root and the proxy alone. No key
-        // configured is no request through the proxy (SE-14).
-        if req.extensions().get::<util::ThroughProxy>().is_none() {
-            tracing::warn!(
-                source = "API",
-                method = %req.method(),
-                path = req.uri().path(),
-                "refused a request that did not come through the proxy (no-auth mode)"
-            );
-            return Err(AppError::forbidden("Not through the proxy").into_response());
-        }
-        // Only under this site's own name: with no credential, a page whose
-        // name was pointed at this server would be the admin (SC-6). Reads
-        // too, not only changes.
-        if !util::host_is_this_site(req.headers()) {
-            tracing::warn!(
-                source = "API",
-                host = ?req.headers().get(axum::http::header::HOST),
-                "refused a request under a name that is not this site's (no-auth mode)"
-            );
-            return Err(AppError::forbidden("Host not allowed").into_response());
-        }
-        // Running unauthenticated is a deliberate single-user mode, but it is also
-        // what a misconfigured deployment falls into. Warn loudly (once) so an
-        // operator who did not intend this notices instead of silently serving the
-        // whole API as the no-auth operator.
-        static WARN_NO_AUTH: std::sync::Once = std::sync::Once::new();
-        WARN_NO_AUTH.call_once(|| {
-            tracing::warn!(
-                source = "API",
-                uid = crate::common::no_auth::uid(),
-                "authentication is DISABLED; serving all requests without credentials, as this uid, with admin privileges, to everyone who reaches this site. Set auth_enabled=true if this is not intended."
-            );
-        });
-        req.extensions_mut().insert(principal::Principal::User(crate::common::no_auth::uid()));
-        // Nothing to steal here, but any page the operator opens — on any
-        // site, since no cookie is involved — could post an upload or a form
-        // as this admin.
-        if let Some(refused) = refuse_cross_site_change(&req) {
-            return Err(refused);
-        }
-        // What outlives the request (a stream, the editor's socket) is held
-        // to authentication staying off (SE-30).
-        let binding = crate::common::no_auth::NoAuthBinding::now();
-        req.extensions_mut().insert(binding);
-        let response = next.run(req).await;
-        return Ok(auth::end_streams_with_no_auth(response, binding));
-    }
+    Err(AppError::forbidden("Workers only").into_response())
+}
 
-    // Auth is enabled. Check if the path is auth-related to bypass the check.
+/// `/dav`: a WebDAV login (Basic), or, with authentication off, the operator
+/// through the proxy.
+pub async fn dav_middleware(
+    State(state): State<Arc<ApiState>>,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, axum::response::Response> {
+    if !authentication_required(&state) {
+        return operator_without_authentication(req, next).await;
+    }
     let path = req.uri().path();
-    if path.starts_with("/dav") {
-        if let Some((username, password)) = parse_basic_auth(req.headers()) {
-            let client = webdav_client(&req);
-            let auth_result = tokio::task::spawn_blocking(move || {
-                // Authentik just verified this plaintext; mirror it into
-                // Samba so the same credentials keep working over SMB.
-                // The account is the login's uid's own name, not the
-                // string typed (SE-13). Only when the directory checked it
-                // (SE-28).
-                mirror_verified_login(
-                    webdav_login_verified(&username, &password, &client),
-                    &password,
-                    smb::sync_after_webdav_auth,
-                )
-            })
-            .await
-            .unwrap_or(Err(WebdavLoginFailure::Unavailable));
-            if let Err(WebdavLoginFailure::Throttled { retry_after_secs }) = auth_result {
-                return Err(webdav_throttled_response(retry_after_secs));
-            }
-            if let Ok(uid) = auth_result {
-                req.extensions_mut().insert(principal::Principal::User(uid));
-                return Ok(next.run(req).await);
-            }
+    if let Some((username, password)) = parse_basic_auth(req.headers()) {
+        let client = webdav_client(&req);
+        let auth_result = tokio::task::spawn_blocking(move || {
+            // Authentik just verified this plaintext; mirror it into
+            // Samba so the same credentials keep working over SMB.
+            // The account is the login's uid's own name, not the
+            // string typed (SE-13). Only when the directory checked it
+            // (SE-28).
+            mirror_verified_login(
+                webdav_login_verified(&username, &password, &client),
+                &password,
+                smb::sync_after_webdav_auth,
+            )
+        })
+        .await
+        .unwrap_or(Err(WebdavLoginFailure::Unavailable));
+        if let Err(WebdavLoginFailure::Throttled { retry_after_secs }) = auth_result {
+            return Err(webdav_throttled_response(retry_after_secs));
         }
-        // WebDAV clients authenticate with Basic only. The session cookie is
-        // not accepted here: a browser sends it on any top-level navigation
-        // to /dav/..., which would let a shared HTML file open in the app's
-        // origin with the viewer's session behind it.
-        return Err(unauthorized_response(path));
-    }
-
-    // `/api/auth/*` is the OIDC login flow itself; `/api/wopi/*` is Collabora's
-    // callback and validates its own signed access_token per request.
-    if path.starts_with("/api/auth/") || path.starts_with("/api/wopi/") {
-        return Ok(next.run(req).await);
-    }
-
-    // Try extracting session cookie from PrivateCookieJar (encrypted)
-    let jar = PrivateCookieJar::from_headers(req.headers(), state.cookie_key.clone());
-    if let Some(cookie) = jar.get(auth::COOKIE_SESSION.name()) {
-        // The cookie names a session row; a logout deleted it (SR-48).
-        if let Some((session, mut binding)) = auth::resolve_session_binding(&state, cookie.value()) {
-            // Mirror the session's admin claim into the process-wide set. This
-            // does NOT consult the IdP: a role revoked there is only noticed
-            // when the session is re-issued, which is why admin sessions have
-            // the short `FS_ADMIN_SESSION_MAX_AGE_SECONDS` lifetime (see
-            // `auth::admin_session_max_age_secs`). To cut every session at
-            // once, bump `FS_SESSION_GENERATION` and restart.
-            state.set_oidc_admin_uid(
-                session.uid,
-                session.oidc_admin,
-                auth::admin_grant_until(session.issued_at),
-            );
-            if let Some(refused) = refuse_cross_site_change(&req) {
-                return Err(refused);
-            }
-
-            req.extensions_mut().insert(principal::Principal::User(session.uid));
-            // What outlives the request (a stream, the editor's socket)
-            // is held to this session (SC-26).
-            binding.was_admin = state.is_admin_uid(session.uid);
-            req.extensions_mut().insert(binding.clone());
-            let response = next.run(req).await;
-            return Ok(auth::end_streams_with_session(response, state.clone(), binding));
+        if let Ok(uid) = auth_result {
+            req.extensions_mut().insert(principal::Principal::User(uid));
+            return Ok(next.run(req).await);
         }
     }
-
-    // Missing or invalid session cookie
+    // WebDAV clients authenticate with Basic only. The session cookie is
+    // not accepted here: a browser sends it on any top-level navigation
+    // to /dav/..., which would let a shared HTML file open in the app's
+    // origin with the viewer's session behind it.
     Err(unauthorized_response(path))
+}
+
+/// With authentication off: the operator, for a request through the proxy
+/// under this site's own name.
+async fn operator_without_authentication(
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, axum::response::Response> {
+    // Only what came through Caddy: with no credential, the operator is
+    // whoever reaches the port, and the backend's own port is reached by
+    // every uid of this machine (an Ollama runner, an MCP server, the AI
+    // services). Caddy's key is held by root and the proxy alone. No key
+    // configured is no request through the proxy (SE-14).
+    if req.extensions().get::<util::ThroughProxy>().is_none() {
+        tracing::warn!(
+            source = "API",
+            method = %req.method(),
+            path = req.uri().path(),
+            "refused a request that did not come through the proxy (no-auth mode)"
+        );
+        return Err(AppError::forbidden("Not through the proxy").into_response());
+    }
+    // Only under this site's own name: with no credential, a page whose
+    // name was pointed at this server would be the admin (SC-6). Reads
+    // too, not only changes.
+    if !util::host_is_this_site(req.headers()) {
+        tracing::warn!(
+            source = "API",
+            host = ?req.headers().get(axum::http::header::HOST),
+            "refused a request under a name that is not this site's (no-auth mode)"
+        );
+        return Err(AppError::forbidden("Host not allowed").into_response());
+    }
+    // Running unauthenticated is a deliberate single-user mode, but it is also
+    // what a misconfigured deployment falls into. Warn loudly (once) so an
+    // operator who did not intend this notices instead of silently serving the
+    // whole API as the no-auth operator.
+    static WARN_NO_AUTH: std::sync::Once = std::sync::Once::new();
+    WARN_NO_AUTH.call_once(|| {
+        tracing::warn!(
+            source = "API",
+            uid = crate::common::no_auth::uid(),
+            "authentication is DISABLED; serving all requests without credentials, as this uid, with admin privileges, to everyone who reaches this site. Set auth_enabled=true if this is not intended."
+        );
+    });
+    req.extensions_mut().insert(principal::Principal::User(crate::common::no_auth::uid()));
+    // Nothing to steal here, but any page the operator opens — on any
+    // site, since no cookie is involved — could post an upload or a form
+    // as this admin.
+    if let Some(refused) = refuse_cross_site_change(&req) {
+        return Err(refused);
+    }
+    // What outlives the request (a stream, the editor's socket) is held
+    // to authentication staying off (SE-30).
+    let binding = crate::common::no_auth::NoAuthBinding::now();
+    req.extensions_mut().insert(binding);
+    let response = next.run(req).await;
+    Ok(auth::end_streams_with_no_auth(response, binding))
 }
 
 #[cfg(test)]
@@ -2007,8 +2076,12 @@ mod auth_middleware_tests {
     fn app(state: Arc<ApiState>) -> axum::Router {
         axum::Router::new()
             .route("/dav/*path", axum::routing::any(|| async { "reached" }))
-            .route("/api/v1/internal/ping", axum::routing::get(|| async { "reached" }))
-            .layer(axum::middleware::from_fn_with_state(state, auth_middleware))
+            .layer(axum::middleware::from_fn_with_state(state.clone(), dav_middleware))
+            .merge(
+                axum::Router::new()
+                    .route("/api/fs/ping", axum::routing::get(|| async { "reached" }))
+                    .layer(axum::middleware::from_fn_with_state(state, user_middleware)),
+            )
     }
 
     /// The key Caddy puts on what it passes on (`FS_PROXY_SECRET`). Set once
@@ -2022,7 +2095,7 @@ mod auth_middleware_tests {
     }
 
     /// SE-26: what a login decides (the file body, a WOPI token, any JSON
-    /// under /api/v1/internal) went out with no Cache-Control, and the file
+    /// under /api/fs) went out with no Cache-Control, and the file
     /// route ignores its last segment, so a cache in front that keys on the
     /// URL (a `.css` ending, say) could keep one user's answer for everyone.
     /// The router now marks every answer that has no directive of its own
@@ -2071,7 +2144,7 @@ mod auth_middleware_tests {
 
         // The body, whole and in part, under the bare id and with any ending.
         for tail in ["", "/notes.txt", "/x.css", "/x.jpg", "/x.pdf"] {
-            let uri = format!("/api/v1/internal/files/{uuid}{tail}");
+            let uri = format!("/api/fs/files/{uuid}{tail}");
             let whole = get(uri.clone(), None, Some(cookie.clone())).await;
             assert_eq!(whole.status(), StatusCode::OK, "{uri}");
             assert_eq!(directive(&whole), private, "{uri}");
@@ -2081,13 +2154,13 @@ mod auth_middleware_tests {
         }
 
         // The WOPI token, JSON, and a refusal.
-        let token = get(format!("/api/v1/internal/wopi/token/{uuid}"), None, Some(cookie.clone())).await;
+        let token = get(format!("/api/fs/wopi/token/{uuid}"), None, Some(cookie.clone())).await;
         assert_eq!(token.status(), StatusCode::OK);
         assert_eq!(directive(&token), private);
-        let info = get("/api/v1/internal/user/info".to_string(), None, Some(cookie.clone())).await;
+        let info = get("/api/fs/user/info".to_string(), None, Some(cookie.clone())).await;
         assert_eq!(info.status(), StatusCode::OK);
         assert_eq!(directive(&info), private);
-        let refused = get(format!("/api/v1/internal/files/{uuid}/x.css"), None, None).await;
+        let refused = get(format!("/api/fs/files/{uuid}/x.css"), None, None).await;
         assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(directive(&refused), private);
 
@@ -2112,11 +2185,11 @@ mod auth_middleware_tests {
             )
             .unwrap();
         let image_uuid = image.file_uuid.clone();
-        let not_ready = get(format!("/api/v1/internal/files/{image_uuid}/thumbnail"), None, Some(cookie.clone())).await;
+        let not_ready = get(format!("/api/fs/files/{image_uuid}/thumbnail"), None, Some(cookie.clone())).await;
         assert_eq!(not_ready.status(), StatusCode::NOT_FOUND);
         assert_eq!(directive(&not_ready), vec!["no-store".to_string()]);
         // A kind that has no thumbnail (415) names no rule, so it is private.
-        let unsupported = get(format!("/api/v1/internal/files/{uuid}/thumbnail"), None, Some(cookie.clone())).await;
+        let unsupported = get(format!("/api/fs/files/{uuid}/thumbnail"), None, Some(cookie.clone())).await;
         assert_eq!(unsupported.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
         assert_eq!(directive(&unsupported), private);
         let _ = std::fs::remove_dir_all(&pool);
@@ -2154,10 +2227,10 @@ mod auth_middleware_tests {
         assert_eq!(status("POST", public, BODY_LIMIT_PUBLIC + 1).await, too_large);
         assert_ne!(status("POST", public, 1024).await, too_large);
         assert_eq!(status("POST", "/browser/dist/cool.html", BODY_LIMIT_PUBLIC + 1).await, too_large);
-        let command = "/api/v1/internal/fs/directories";
+        let command = "/api/fs/fs/directories";
         assert_eq!(status("POST", command, BODY_LIMIT_DEFAULT + 1).await, too_large);
         assert_ne!(status("POST", command, BODY_LIMIT_PUBLIC + 1).await, too_large);
-        let chat = "/api/v1/internal/ai/chat";
+        let chat = "/api/fs/ai/chat";
         assert_ne!(status("POST", chat, BODY_LIMIT_DEFAULT + 1).await, too_large);
     }
 
@@ -2192,7 +2265,7 @@ mod auth_middleware_tests {
                 .to_string();
             let response = app(state.clone())
                 .oneshot(
-                    Request::get("/api/v1/internal/ping")
+                    Request::get("/api/fs/ping")
                         .header(header::COOKIE, cookie)
                         .body(Body::empty())
                         .unwrap(),
@@ -2239,7 +2312,7 @@ mod auth_middleware_tests {
             async move {
                 let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
                 let mut request = format!(
-                    "GET /api/v1/internal/files/uuid-2/editor/ws?client_id=c1 HTTP/1.1\r\n\
+                    "GET /api/fs/files/uuid-2/editor/ws?client_id=c1 HTTP/1.1\r\n\
                      Host: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
                      Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
                      Cookie: {cookie}\r\n"
@@ -2320,7 +2393,7 @@ mod auth_middleware_tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
         let request = format!(
-            "GET /api/v1/internal/files/{file_uuid}/editor/ws?client_id={client_id} HTTP/1.1\r\n\
+            "GET /api/fs/files/{file_uuid}/editor/ws?client_id={client_id} HTTP/1.1\r\n\
              Host: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
              Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
              {headers}\r\n"
@@ -2638,12 +2711,12 @@ mod auth_middleware_tests {
             let router = build_router(state.clone());
             async move { router.oneshot(request).await.unwrap().status() }
         };
-        let upload = "/api/v1/internal/fs/upload";
+        let upload = "/api/fs/fs/upload";
         let other_port = Some("http://files.example:28081");
         assert_eq!(send("POST", upload, other_port, Some("same-site")).await, StatusCode::FORBIDDEN);
         assert_eq!(send("POST", upload, other_port, None).await, StatusCode::FORBIDDEN);
         assert_eq!(
-            send("DELETE", "/api/v1/internal/fs/files/2", Some("http://evil.example"), Some("cross-site")).await,
+            send("DELETE", "/api/fs/fs/files/2", Some("http://evil.example"), Some("cross-site")).await,
             StatusCode::FORBIDDEN
         );
         assert_eq!(send("POST", upload, Some("null"), None).await, StatusCode::FORBIDDEN);
@@ -2657,7 +2730,7 @@ mod auth_middleware_tests {
             assert_ne!(status, StatusCode::UNAUTHORIZED, "{origin:?} {site:?}");
         }
         assert_eq!(
-            send("GET", "/api/v1/internal/user/info", other_port, Some("same-site")).await,
+            send("GET", "/api/fs/user/info", other_port, Some("same-site")).await,
             StatusCode::OK
         );
     }
@@ -2671,7 +2744,7 @@ mod auth_middleware_tests {
         let request = |method: &str, origin: Option<&str>| {
             let mut builder = Request::builder()
                 .method(method)
-                .uri("/api/v1/internal/fs/upload")
+                .uri("/api/fs/fs/upload")
                 .header(header::HOST, "files.example:28080");
             if let Some(origin) = origin {
                 builder = builder.header(header::ORIGIN, origin);
@@ -2688,16 +2761,18 @@ mod auth_middleware_tests {
             assert!(refuse_cross_site_change(&request(method, foreign)).is_none(), "{method}");
         }
         let source = include_str!("mod.rs");
-        let middleware = &source[source.find("pub async fn auth_middleware").unwrap()..];
-        let middleware = &middleware[..middleware.find("\n}\n").unwrap()];
+        let function = |name: &str| {
+            let body = &source[source.find(name).unwrap()..];
+            body[..body.find("\n}\n").unwrap()].to_string()
+        };
+        let session = function("pub async fn user_middleware");
+        let no_auth = function("async fn operator_without_authentication");
         assert_eq!(
-            middleware.matches("refuse_cross_site_change(&req)").count(),
+            session.matches("refuse_cross_site_change(&req)").count() + no_auth.matches("refuse_cross_site_change(&req)").count(),
             2,
             "the no-auth and the session branches both ask"
         );
         // SC-6: the no-auth branch asks for the host first.
-        let no_auth = &middleware[middleware.find("if !auth_enabled {").unwrap()..];
-        let no_auth = &no_auth[..no_auth.find("end_streams_with_no_auth").unwrap()];
         assert!(no_auth.find("util::host_is_this_site(req.headers())").unwrap() < no_auth.find("Principal::User").unwrap());
     }
 
@@ -2722,7 +2797,7 @@ mod auth_middleware_tests {
             let router = build_router(state.clone());
             async move { router.oneshot(request).await.unwrap() }
         };
-        assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::OK);
+        assert_eq!(get("/api/fs/user/info").await.status(), StatusCode::OK);
         let post = |site: &'static str| {
             let request = Request::post("/api/auth/logout")
                 .header(header::COOKIE, &cookie)
@@ -2737,10 +2812,10 @@ mod auth_middleware_tests {
         // SC-29: not by a link or an image, nor from another site's page.
         assert_eq!(get("/api/auth/logout").await.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(post("cross-site").await.status(), StatusCode::FORBIDDEN);
-        assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::OK);
+        assert_eq!(get("/api/fs/user/info").await.status(), StatusCode::OK);
         let logout = post("same-origin").await;
         assert_eq!(logout.status(), StatusCode::SEE_OTHER);
-        assert_eq!(get("/api/v1/internal/user/info").await.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(get("/api/fs/user/info").await.status(), StatusCode::UNAUTHORIZED);
     }
 
     /// SC-26: a stream opened with a session ends when the session does: at
@@ -2769,7 +2844,7 @@ mod auth_middleware_tests {
 
         // Logged out: the stream ends at once.
         let cookie = session_cookie_for(&state, 20_000, false);
-        let events = open("/api/v1/internal/fs/events", cookie.clone()).await;
+        let events = open("/api/fs/fs/events", cookie.clone()).await;
         assert_eq!(events.status(), StatusCode::OK);
         let (_, body) = events.into_parts();
         let reader = tokio::spawn(ends_within(body, std::time::Duration::from_secs(5)));
@@ -2784,7 +2859,7 @@ mod auth_middleware_tests {
 
         // No longer an admin: the admin's stream ends at the next look.
         let admin = session_cookie_for(&state, 20_001, true);
-        let queue = open("/api/v1/internal/tasks/events", admin.clone()).await;
+        let queue = open("/api/fs/tasks/events", admin.clone()).await;
         assert_eq!(queue.status(), StatusCode::OK);
         let (_, body) = queue.into_parts();
         let reader = tokio::spawn(ends_within(body, std::time::Duration::from_secs(5)));
@@ -2794,7 +2869,7 @@ mod auth_middleware_tests {
         assert!(reader.await.unwrap(), "the admin stream ended with the admin's rights");
 
         // A plain answer is the same as before.
-        let info = open("/api/v1/internal/user/info", session_cookie_for(&state, 20_002, false)).await;
+        let info = open("/api/fs/user/info", session_cookie_for(&state, 20_002, false)).await;
         assert_eq!(info.status(), StatusCode::OK);
         assert!(axum::body::to_bytes(info.into_body(), usize::MAX).await.is_ok());
     }
@@ -2829,7 +2904,7 @@ mod auth_middleware_tests {
         };
 
         let mut readers = Vec::new();
-        for uri in ["/api/v1/internal/logs/events", "/api/v1/internal/tasks/events"] {
+        for uri in ["/api/fs/logs/events", "/api/fs/tasks/events"] {
             let response = open(uri).await;
             assert_eq!(response.status(), StatusCode::OK, "{uri}");
             let (_, body) = response.into_parts();
@@ -2848,7 +2923,7 @@ mod auth_middleware_tests {
         state.config_store.save(&config(true)).unwrap();
         crate::common::no_auth::set_auth_disabled(false);
         auth::announce_sessions_ended();
-        let plain = open("/api/v1/internal/user/info").await;
+        let plain = open("/api/fs/user/info").await;
         assert_eq!(plain.status(), StatusCode::UNAUTHORIZED, "authentication is on");
         for (uri, reader) in readers {
             assert!(reader.await.unwrap(), "the stream ended when authentication went on: {uri}");
@@ -2866,7 +2941,7 @@ mod auth_middleware_tests {
             .config_store
             .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
-        let request = Request::get("/api/v1/internal/logs/events").header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
+        let request = Request::get("/api/fs/logs/events").header("x-rag-proxy", PROXY_KEY).body(Body::empty()).unwrap();
         let response = build_router(state.clone()).oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let (_, body) = response.into_parts();
@@ -2893,7 +2968,7 @@ mod auth_middleware_tests {
             .save(&crate::common::config::Config { auth_enabled: Some(false), ..Default::default() })
             .unwrap();
         let ask = |key: Option<&'static str>, host: &'static str| {
-            let mut request = Request::get("/api/v1/internal/user/info").header(header::HOST, host);
+            let mut request = Request::get("/api/fs/user/info").header(header::HOST, host);
             if let Some(key) = key {
                 request = request.header("x-rag-proxy", key);
             }
@@ -2917,7 +2992,7 @@ mod auth_middleware_tests {
         }
         // The other direct paths in: a forwarded address is not the key, and
         // a state change does not pass for want of an Origin either.
-        let forged = Request::post("/api/v1/internal/fs/directories")
+        let forged = Request::post("/api/fs/fs/directories")
             .header(header::HOST, "127.0.0.1:3000")
             .header("x-forwarded-for", "203.0.113.9")
             .body(Body::empty())
@@ -2941,7 +3016,7 @@ mod auth_middleware_tests {
         let user = session_cookie_for(&state, 20_006, false);
         let admin = session_cookie_for(&state, 20_007, true);
         let end = |cookie: &String| {
-            let request = Request::delete("/api/v1/internal/admin/sessions/20005")
+            let request = Request::delete("/api/fs/admin/sessions/20005")
                 .header(header::COOKIE, cookie)
                 .body(Body::empty())
                 .unwrap();
@@ -2949,7 +3024,7 @@ mod auth_middleware_tests {
             async move { router.oneshot(request).await.unwrap().status() }
         };
         let info = |cookie: &String| {
-            let request = Request::get("/api/v1/internal/user/info").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+            let request = Request::get("/api/fs/user/info").header(header::COOKIE, cookie).body(Body::empty()).unwrap();
             let router = build_router(state.clone());
             async move { router.oneshot(request).await.unwrap().status() }
         };
@@ -2983,17 +3058,17 @@ mod auth_middleware_tests {
             async move { router.oneshot(request).await.unwrap().status() }
         };
         for uri in [
-            "/api/v1/internal/system/stats",
-            "/api/v1/internal/system/services",
-            "/api/v1/internal/system/office-status",
+            "/api/fs/system/stats",
+            "/api/fs/system/services",
+            "/api/fs/system/office-status",
         ] {
             assert_eq!(get(uri, &user).await, StatusCode::FORBIDDEN, "{uri}");
         }
-        assert_ne!(get("/api/v1/internal/system/disk-usage", &user).await, StatusCode::FORBIDDEN);
-        assert_eq!(get("/api/v1/internal/system/stats", &admin).await, StatusCode::OK);
+        assert_ne!(get("/api/fs/system/disk-usage", &user).await, StatusCode::FORBIDDEN);
+        assert_eq!(get("/api/fs/system/stats", &admin).await, StatusCode::OK);
         // Measuring the mount is an admin's too (AR-23); here no mount is up.
         let measure = |cookie: &String| {
-            let request = Request::post("/api/v1/internal/system/fuse-benchmark")
+            let request = Request::post("/api/fs/system/fuse-benchmark")
                 .header(header::COOKIE, cookie)
                 .body(Body::empty())
                 .unwrap();
@@ -3010,7 +3085,7 @@ mod auth_middleware_tests {
     async fn an_empty_settings_table_requires_authentication() {
         let state = test_support::test_state();
         assert!(state.config_store.load().unwrap().is_none());
-        for path in ["/api/v1/internal/ping", "/dav/home/a.txt"] {
+        for path in ["/api/fs/ping", "/dav/home/a.txt"] {
             let response = app(state.clone())
                 .oneshot(Request::get(path).body(Body::empty()).unwrap())
                 .await
@@ -3033,7 +3108,7 @@ mod auth_middleware_tests {
 
         let api = app(state.clone())
             .oneshot(
-                Request::get("/api/v1/internal/ping")
+                Request::get("/api/fs/ping")
                     .header(header::COOKIE, &cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -3308,10 +3383,10 @@ mod webdav_login_tests {
         // text up to the first test module is the middleware's own: this
         // file's tests spell out the same strings.
         let source = include_str!("mod.rs");
-        let from = source.find("pub async fn auth_middleware").unwrap();
+        let from = source.find("pub async fn dav_middleware").unwrap();
         let middleware = &source[from..from + source[from..].find("#[cfg(test)]").unwrap()];
         assert!(middleware.contains(
-            "mirror_verified_login(\n                    webdav_login_verified(&username, &password, &client),"
+            "mirror_verified_login(\n                webdav_login_verified(&username, &password, &client),"
         ));
         assert!(middleware.contains("smb::sync_after_webdav_auth,"));
         assert_eq!(middleware.matches("sync_after_webdav_auth").count(), 1, "another path into Samba");
@@ -3575,7 +3650,7 @@ mod webdav_login_tests {
             .unwrap();
         let app = axum::Router::new()
             .route("/dav/*path", axum::routing::any(|| async { "reached" }))
-            .layer(axum::middleware::from_fn_with_state(state, auth_middleware));
+            .layer(axum::middleware::from_fn_with_state(state, dav_middleware));
         let basic = format!(
             "Basic {}",
             base64::engine::general_purpose::STANDARD.encode("sr9-wire:guess")

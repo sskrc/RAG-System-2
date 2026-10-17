@@ -147,8 +147,8 @@ pub fn public_router() -> Router<Arc<ApiState>> {
 
 pub fn internal_router() -> Router<Arc<ApiState>> {
     Router::new()
-        .route("/api/v1/internal/pages", post(publish_page).get(list_pages))
-        .route("/api/v1/internal/pages/:slug", delete(unpublish_page))
+        .route("/api/fs/pages", post(publish_page).get(list_pages))
+        .route("/api/fs/pages/:slug", delete(unpublish_page))
 }
 
 #[derive(Deserialize)]

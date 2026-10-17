@@ -132,14 +132,10 @@ pub struct SummaryPushRequest {
 /// Without the internal token any logged-in user could inject fake summaries
 /// into other viewers' screens.
 pub async fn push_summary_event(
-    headers: HeaderMap,
     axum::extract::Path(uuid): axum::extract::Path<String>,
     State(state): State<Arc<ApiState>>,
     Json(payload): Json<SummaryPushRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = crate::api::util::ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let _ = state
         .event_tx
         .send(crate::common::event::FsEvent::SummaryUpdate {

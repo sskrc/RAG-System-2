@@ -2,7 +2,7 @@ use crate::workers::task_kind::TaskKind;
 use crate::api::error::AppError;
 use axum::{
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     response::{
         sse::{Event, Sse},
         IntoResponse,
@@ -13,16 +13,14 @@ use serde::Deserialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio_stream::StreamExt;
 
-use super::util::ensure_internal_request;
 use crate::workers::rag_index_state;
 
 // Every mutating endpoint in this module is part of the worker protocol
-// (claim / lease / ack) and must only be driven by trusted workers carrying
-// `X-Internal-Token`. The auth middleware alone would let any logged-in user
-// claim, complete or fail other users' tasks, so each handler re-checks the
-// token via `ensure_internal_request`. The read-only dashboard endpoints at the
-// bottom (`get_queue_status` / `get_pending_tasks` / `task_events`) are for
-// admins in the browser and use the admin check instead.
+// (claim / lease / ack): the workers' router (`/api/v1/worker`) carries
+// them, and only the internal token reaches it. The read-only dashboard
+// endpoints at the bottom (`get_queue_status` / `get_pending_tasks` /
+// `task_events`) are for admins in the browser and use the admin check
+// instead.
 
 const DEFAULT_CLAIM_LEASE_SECONDS: u64 = 600;
 const MAX_LEASE_SECONDS: u64 = 4 * 3600;
@@ -53,13 +51,9 @@ const _: () = assert!(MAX_CLAIM_WAIT_SECONDS < 30, "must stay under the worker's
 const CLAIM_WAIT_POLL: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub async fn claim_task(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<ClaimRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let lease = request
         .lease_seconds
         .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
@@ -109,13 +103,9 @@ pub struct CompleteRequest {
 }
 
 pub async fn complete_task(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<CompleteRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     // Read the task before it is deleted: this is the only moment the ack
     // knows which file it was about.
     let rag_task = rag_task_target(&state, &request.id);
@@ -169,13 +159,9 @@ fn default_true() -> bool {
 }
 
 pub async fn fail_task(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<FailRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     // A task that used up its retries is parked; what that says about its
     // file is recorded by the queue's outcomes (rag_index_state.rs).
     match state
@@ -199,13 +185,9 @@ pub struct ReleaseRequest {
 /// the assigned AI service is unreachable: the work is preserved as-is until
 /// the service comes back instead of burning retries or completing empty.
 pub async fn release_task(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<ReleaseRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     match state.task_queue.release(&request.id, request.delay_seconds) {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => AppError::internal(e.to_string()).into_response(),
@@ -221,13 +203,9 @@ pub struct HeartbeatRequest {
 }
 
 pub async fn heartbeat_tasks(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<HeartbeatRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let lease = request
         .lease_seconds
         .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
@@ -252,13 +230,9 @@ pub struct SlotRequest {
 }
 
 pub async fn acquire_queue_slot(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<SlotRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let lease = request
         .lease_seconds
         .unwrap_or(DEFAULT_CLAIM_LEASE_SECONDS)
@@ -286,13 +260,9 @@ pub struct WorkerResetRequest {
 /// previous incarnation are recovered immediately instead of waiting for
 /// lease expiry.
 pub async fn reset_worker(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<WorkerResetRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     match recover_worker(&state, &request.worker_id) {
         Ok(()) => StatusCode::OK.into_response(),
         Err(e) => AppError::internal(e.to_string()).into_response(),
@@ -315,13 +285,9 @@ pub struct SpawnChildrenRequest {
 }
 
 pub async fn spawn_children(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<SpawnChildrenRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     match state
         .task_queue
         .spawn_children(&request.parent_id, &request.children)
@@ -338,13 +304,9 @@ pub struct CompleteChildRequest {
 }
 
 pub async fn complete_child_task(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<CompleteChildRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     match state
         .task_queue
         .complete_child(&request.id, &request.result.to_string())
@@ -360,13 +322,9 @@ pub struct ResultsQuery {
 }
 
 pub async fn get_child_results(
-    headers: HeaderMap,
     axum::extract::Query(query): axum::extract::Query<ResultsQuery>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     match state.task_queue.child_results(&query.id) {
         Ok(results) => {
             let payload: Vec<serde_json::Value> = results
@@ -399,13 +357,9 @@ pub struct GpuYieldRequest {
 /// later), but the GPU itself is free. The chat UI subtracts yielded
 /// holders from the held-slot count when deciding to leave "queue_wait".
 pub async fn set_gpu_yield(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<GpuYieldRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let group = format!("yield:{}", request.group);
     let result = if request.yielded {
         let lease = request
@@ -434,13 +388,9 @@ pub struct PriorityQuery {
 /// Whether an interactive priority claim (AI chat) is live for the group.
 /// Batch workers poll this at item boundaries and pause while it is set.
 pub async fn get_queue_priority(
-    headers: HeaderMap,
     axum::extract::Query(query): axum::extract::Query<PriorityQuery>,
     State(state): State<Arc<super::ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     let group = query.group.unwrap_or_else(|| {
         let app = super::config::resolve_app_config(&state);
         crate::common::config::default_chat_group(Some(&app.ai_endpoints))
@@ -452,13 +402,9 @@ pub async fn get_queue_priority(
 }
 
 pub async fn release_queue_slot(
-    headers: HeaderMap,
     State(state): State<Arc<super::ApiState>>,
     Json(request): Json<SlotRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_internal_request(&headers, &state) {
-        return response;
-    }
     match state
         .task_queue
         .release_slot(&request.group, &request.holder)
