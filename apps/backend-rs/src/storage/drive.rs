@@ -242,6 +242,18 @@ fn default_cache_dir(name: &str) -> PathBuf {
         .join(folder)
 }
 
+/// The copies of a removed mount named `name`, kept where the settings put
+/// them when they named no `google_cache_dir`. One the settings put
+/// elsewhere is the admin's to remove.
+pub fn forget_default_cache(name: &str) {
+    let dir = default_cache_dir(name);
+    if dir.is_dir() {
+        if let Err(error) = fs::remove_dir_all(&dir) {
+            tracing::warn!(cache = %dir.display(), %error, "a removed Drive mount's copies could not be removed");
+        }
+    }
+}
+
 #[derive(Clone)]
 struct CachedToken {
     access_token: String,

@@ -550,6 +550,12 @@ fn main() {
     // jobs that write files (architecture-review-2026-10-16.md 段 S).
     let files = Arc::new(fs::fsops::FileOps::new(sources.clone(), event_tx.clone(), admins.clone()));
     files.attach_configured(&backend_configs);
+    // What an external mount's source took away and was not found again
+    // before the stop waits again (段 S13f).
+    let waiting = files.adopt_waiting();
+    if waiting > 0 {
+        tracing::info!(waiting, "entries of the mounts wait again to be found under another name");
+    }
     let conversion_manager = Arc::new(fs::workers::ffmpeg_worker::ConversionManager::new(
         metadata_store.clone(),
         files.clone(),

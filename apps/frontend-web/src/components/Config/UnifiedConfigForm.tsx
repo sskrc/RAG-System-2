@@ -36,6 +36,7 @@ import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configServi
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
 import BackendAccessFields from './BackendAccessFields';
+import DetachedMounts from './DetachedMounts';
 import SelectMenu from '../common/SelectMenu';
 import type { SelectMenuOption } from '../common/SelectMenu';
 import styles from './UnifiedConfigForm.module.css';
@@ -550,6 +551,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             </div>
           ))}
         </div>
+        {mode === 'runtime' && <DetachedMounts reloadKey={Number(saving)} />}
       </div>
 
       <div className={styles.formSection}>

@@ -141,6 +141,7 @@ mod tests {
         "rename_entry_if",
         "create_mount",
         "place_mount",
+        "remove_mount_row",
         "detach_name",
     ];
 

@@ -543,6 +543,7 @@ pub async fn update_config(
     if let Some(val) = payload.oidc_redirect_url {
         cfg.oidc_redirect_url = clean_patch_string(val);
     }
+    let backends_changed = payload.backends.is_some();
     if let Some(backends) = payload.backends {
         if root_mount_count(&backends) > 1 {
             return AppError::bad_request("Only one backend can be mounted at /".to_string())
@@ -610,6 +611,15 @@ pub async fn update_config(
         .await;
     }
 
+    // The external mounts follow the settings at once: new ones attached,
+    // dropped ones detached, changed ones opened again (段 S13f). The native
+    // store's pools are read at the start only.
+    if backends_changed {
+        let files = state.files.clone();
+        let backends = cfg.backends.clone().unwrap_or_default();
+        let _ = tokio::task::spawn_blocking(move || files.attach_configured(&backends)).await;
+    }
+
     // Re-run startup benchmarks so dashboard metrics reflect the new config.
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
 
@@ -621,6 +631,28 @@ pub async fn update_config(
     );
 
     (axum::http::StatusCode::OK, "Config updated").into_response()
+}
+
+/// The external mounts, the ones the settings no longer name too (admin
+/// only, by the route's layer).
+pub async fn list_mounts(State(state): State<Arc<ApiState>>) -> Result<Json<Vec<crate::fsops::mounts::MountListing>>, AppError> {
+    let files = state.files.clone();
+    let listed = tokio::task::spawn_blocking(move || files.list_external_mounts()).await.map_err(|error| AppError::internal(error.to_string()))??;
+    Ok(Json(listed))
+}
+
+/// Remove a mount the settings no longer name, with every entry the tree
+/// keeps for it (architecture-review-2026-10-16.md 段 S13f). The host
+/// folder's and the Drive's own files stay.
+pub async fn delete_mount(
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<ApiState>>,
+    axum::extract::Path(id): axum::extract::Path<u64>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let ctx = crate::fsops::OpCtx::user(extract_uid(&headers), crate::fsops::Source::Web);
+    let files = state.files.clone();
+    let removed = tokio::task::spawn_blocking(move || files.delete_mount(&ctx, id)).await.map_err(|error| AppError::internal(error.to_string()))??;
+    Ok(Json(serde_json::json!({ "removed": removed })))
 }
 
 fn clean_patch_string(value: String) -> Option<String> {

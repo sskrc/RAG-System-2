@@ -40,6 +40,11 @@ impl FileOps {
                     FsError::NotFound
                 });
             }
+            // A detached mount's root has no name either: it goes with its
+            // mount (`delete_mount`), not on its own.
+            if self.metadata().list_mounts().map_err(FsError::from_store)?.iter().any(|mount| mount.root_ino == target.id) {
+                return Err(FsError::Busy);
+            }
             self.sources().remove_inode_data(target.id)?;
             self.unnamed(target, 0, &target.name, true);
             self.audit(ctx, Op::Delete, target.id, &target.name, Some("unnamed".to_string()));

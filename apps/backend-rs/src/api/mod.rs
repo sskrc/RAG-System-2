@@ -760,6 +760,17 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             "/api/v1/internal/system/disk-usage",
             get(system::get_disk_usage),
         )
+        // The external mounts, and removing one the settings dropped (段 S13f).
+        .route(
+            "/api/v1/internal/admin/mounts",
+            get(config::list_mounts)
+                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
+        )
+        .route(
+            "/api/v1/internal/admin/mounts/:id",
+            delete(config::delete_mount)
+                .layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
+        )
         // Log one user out everywhere (SC-33).
         .route(
             "/api/v1/internal/admin/sessions/:uid",

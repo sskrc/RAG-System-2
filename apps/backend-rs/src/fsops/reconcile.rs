@@ -219,6 +219,45 @@ impl FileOps {
         .await;
     }
 
+    /// The inodes an external mount's source took the name of, that were
+    /// waiting to be found when the server stopped: they wait again, from
+    /// now, and go as any other ([`Self::settle_vanished`]) unless found.
+    /// Returns how many there were.
+    pub fn adopt_waiting(&self) -> usize {
+        let store = self.metadata();
+        let inos = match store.list_waiting_external_inodes() {
+            Ok(inos) => inos,
+            Err(error) => {
+                tracing::warn!(%error, "the entries waiting to be found could not be listed");
+                return 0;
+            }
+        };
+        let places: HashMap<u64, String> = store
+            .list_mounts()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mount| (mount.id, format!("/{}", mount.config_id.trim_matches('/'))))
+            .collect();
+        let mut vanished = self.vanished.lock();
+        let mut adopted = 0;
+        for ino in inos {
+            let Ok(Some(inode)) = store.get_inode(ino) else {
+                continue;
+            };
+            vanished.entry(ino).or_insert_with(|| {
+                adopted += 1;
+                Vanished {
+                    parent: 0,
+                    name: inode.name.clone(),
+                    path: places.get(&inode.mount_id).cloned().unwrap_or_default(),
+                    readers: inode.readers_for_event(),
+                    since: Instant::now(),
+                }
+            });
+        }
+        adopted
+    }
+
     /// The inodes whose name the source took away more than `grace` ago and
     /// that were not found again: they go, with everything below them.
     /// Returns how many inodes went.
@@ -388,6 +427,43 @@ impl FileOps {
             }
             _ => Ok(Arrival::Skipped),
         }
+    }
+
+    /// Every inode of `mount` out of the tree, as if its source had deleted
+    /// them all: its root's tree, the deepest first, then what of it no name
+    /// reaches (waiting to be found). The source is left alone. Returns how
+    /// many inodes went.
+    pub(crate) fn forget_mount_inodes(&self, mount: &crate::storage::tree::MountRow) -> Result<usize, FsError> {
+        let store = self.metadata();
+        let place = format!("/{}", mount.config_id.trim_matches('/'));
+        let root = Vanished {
+            parent: 0,
+            name: place.rsplit('/').next().unwrap_or_default().to_string(),
+            path: place.clone(),
+            readers: Vec::new(),
+            since: Instant::now(),
+        };
+        let mut removed = self.forget_tree(mount.root_ino, &root)?;
+        for ino in store.inodes_of_mount(mount.id).map_err(FsError::from_store)? {
+            let waiting = self.vanished.lock().remove(&ino);
+            let gone = match waiting {
+                Some(gone) => gone,
+                None => {
+                    let Some(left) = store.get_inode(ino).map_err(FsError::from_store)? else {
+                        continue;
+                    };
+                    Vanished {
+                        parent: 0,
+                        name: left.name.clone(),
+                        path: format!("{place}/{}", left.name),
+                        readers: Vec::new(),
+                        since: Instant::now(),
+                    }
+                }
+            };
+            removed += self.forget_tree(ino, &gone)?;
+        }
+        Ok(removed)
     }
 
     /// Take the waiting inode `ino` and everything below it out of the tree,
@@ -607,6 +683,38 @@ mod tests {
         assert_eq!(m.at(sub, "inner"), Some(inner));
         assert_eq!(m.state.metadata.get_path(inner).unwrap().as_deref(), Some("/host/moved/inner"));
         assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 0, "nothing was lost");
+    }
+
+    /// An entry waiting to be found when the server stopped is not swept as
+    /// a nameless native file at the start (no deletion would be announced,
+    /// and a vector would stay): it waits again and goes as a deletion goes.
+    /// The root of a detached mount is not swept either.
+    #[test]
+    fn what_was_waiting_at_a_restart_waits_again() {
+        let m = mounted();
+        std::fs::write(m.host.join("a.txt"), "a").unwrap();
+        m.reconcile(m.root);
+        let a = m.at(m.root, "a.txt").unwrap();
+        let uuid = m.state.metadata.get_inode(a).unwrap().unwrap().file_uuid.clone();
+        std::fs::remove_file(m.host.join("a.txt")).unwrap();
+        assert_eq!(m.reconcile(m.root).vanished, 1);
+        // A restart: the waiting list is in memory only.
+        m.state.files.vanished.lock().clear();
+        m.state.files.attach_mounts(&[]);
+        assert!(m.state.metadata.list_nameless_inodes().unwrap().is_empty(), "neither the waiting file nor the detached root");
+        assert_eq!(m.state.metadata.list_waiting_external_inodes().unwrap(), vec![a]);
+
+        assert_eq!(m.state.files.adopt_waiting(), 1);
+        assert_eq!(m.state.files.adopt_waiting(), 0, "once");
+        let mut events = m.state.event_tx.subscribe();
+        assert_eq!(m.state.files.settle_vanished(Duration::ZERO), 1);
+        assert!(m.state.metadata.get_inode(a).unwrap().is_none());
+        assert!(m.state.metadata.get_inode(m.root).unwrap().is_some(), "the detached root stays");
+        let deleted = std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
+            FsEvent::FileDeleted { file_uuid, .. } => Some(file_uuid),
+            _ => None,
+        });
+        assert_eq!(deleted, Some(Some(uuid)));
     }
 
     /// 段 S14: a Google Drive folder mounted at `/drive`, its feed started.

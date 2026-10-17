@@ -1204,6 +1204,49 @@ impl TreeStore {
 }
 
 impl TreeStore {
+    /// The inodes of mount `id`, named or not.
+    pub fn inodes_of_mount(&self, id: u64) -> Result<Vec<u64>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached("SELECT ino FROM inodes WHERE mount_id = ?1 ORDER BY ino")?;
+        let rows = stmt.query_map(params![id as i64], |row| row.get::<_, i64>(0))?;
+        Ok(rows.map(|row| row.map(|ino| ino as u64)).collect::<Result<_, _>>()?)
+    }
+
+    /// How many inodes mount `id` holds.
+    pub fn count_mount_inodes(&self, id: u64) -> Result<u64, BoxError> {
+        let conn = self.reader();
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM inodes WHERE mount_id = ?1", params![id as i64], |row| row.get(0))?;
+        Ok(count as u64)
+    }
+
+    /// Take away the row of mount `id`: one the settings no longer name
+    /// (detached) and that holds no inode any more. The native store's row
+    /// stays.
+    pub fn remove_mount_row(&self, id: u64) -> Result<(), BoxError> {
+        use crate::common::fs_error::FsError;
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let attached: Option<i64> =
+            tx.query_row("SELECT attached FROM mounts WHERE id = ?1", params![id as i64], |row| row.get(0)).optional()?;
+        match attached {
+            None => return Err(FsError::NotFound.into()),
+            Some(_) if id == crate::common::inode::NATIVE_MOUNT => {
+                return Err(FsError::Denied("The native store is not a mount to remove".to_string()).into())
+            }
+            Some(attached) if attached != 0 => return Err(FsError::Busy.into()),
+            Some(_) => {}
+        }
+        let left: i64 = tx.query_row("SELECT COUNT(*) FROM inodes WHERE mount_id = ?1", params![id as i64], |row| row.get(0))?;
+        if left > 0 {
+            return Err(FsError::NotEmpty.into());
+        }
+        tx.execute("DELETE FROM mounts WHERE id = ?1", params![id as i64])?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+impl TreeStore {
     /// Where mount `id`'s source's change feed stood when last followed.
     pub fn mount_cursor(&self, id: u64) -> Result<Option<String>, BoxError> {
         let conn = self.reader();
@@ -1417,16 +1460,41 @@ impl TreeStore {
         Ok(found)
     }
 
+    /// The native store's inodes no name reaches (a file that was open when
+    /// its last name went, then a crash). An external mount's are not among
+    /// them: its root has no name while the mount is detached, and the
+    /// others wait to be found under another name
+    /// ([`Self::list_waiting_external_inodes`]).
     pub fn list_nameless_inodes(&self) -> Result<Vec<u64>, BoxError> {
         let conn = self.reader();
         let mut stmt = conn.prepare(
             "SELECT i.ino FROM inodes i
              WHERE i.ino != ?1
+               AND i.mount_id = ?2
                AND NOT EXISTS (SELECT 1 FROM dir_entries d WHERE d.child_ino = i.ino)
              ORDER BY i.ino",
         )?;
         let inos = stmt
-            .query_map(params![ROOT_INODE as i64], |row| row.get::<_, i64>(0))?
+            .query_map(params![ROOT_INODE as i64, crate::common::inode::NATIVE_MOUNT as i64], |row| row.get::<_, i64>(0))?
+            .map(|ino| ino.map(|ino| ino as u64))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(inos)
+    }
+
+    /// The inodes of external mounts that no name reaches and that are not
+    /// a mount's root: their source took their name away, and they were
+    /// waiting to be found under another one when the server stopped.
+    pub fn list_waiting_external_inodes(&self) -> Result<Vec<u64>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare(
+            "SELECT i.ino FROM inodes i
+             WHERE i.mount_id != ?1
+               AND NOT EXISTS (SELECT 1 FROM dir_entries d WHERE d.child_ino = i.ino)
+               AND NOT EXISTS (SELECT 1 FROM mounts m WHERE m.root_ino = i.ino)
+             ORDER BY i.ino",
+        )?;
+        let inos = stmt
+            .query_map(params![crate::common::inode::NATIVE_MOUNT as i64], |row| row.get::<_, i64>(0))?
             .map(|ino| ino.map(|ino| ino as u64))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(inos)

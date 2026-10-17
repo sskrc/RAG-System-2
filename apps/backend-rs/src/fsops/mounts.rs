@@ -7,7 +7,8 @@ use crate::common::config::BackendConfig;
 use crate::common::fs_error::FsError;
 use crate::common::inode::{Acl, FileKind, Inode, NATIVE_MOUNT};
 use crate::common::metadata::ROOT_INODE;
-use crate::fsops::FileOps;
+use crate::fsops::effects::Op;
+use crate::fsops::{FileOps, OpCtx};
 use crate::storage::drive::{Drive, DriveSettings};
 use crate::storage::local_dir::LocalDir;
 use crate::storage::sources::{AttachedMount, MountSource};
@@ -15,6 +16,20 @@ use crate::storage::tree::{MountKind, MountRow};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::SystemTime;
+
+/// One external mount, as the admin's list shows it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MountListing {
+    pub id: u64,
+    /// Its place in the tree, as the settings named it.
+    pub config_id: String,
+    pub kind: &'static str,
+    /// Whether the settings name it (a detached one keeps its inodes until
+    /// it is removed or named again).
+    pub attached: bool,
+    /// How many inodes it holds.
+    pub entries: u64,
+}
 
 /// A mount the settings ask for.
 #[derive(Debug, Clone)]
@@ -92,7 +107,8 @@ impl FileOps {
                 }
             })
             .collect();
-        for row in self.attach_mounts(&settings) {
+        let attached = self.attach_mounts(&settings);
+        for row in &attached {
             let Some(config) = external.iter().find(|config| config.name == row.config_id) else {
                 continue;
             };
@@ -101,9 +117,73 @@ impl FileOps {
                     tracing::info!(mount = row.config_id, kind = row.kind.as_str(), "mount's source attached");
                     self.sources().attach(row.id, Some(AttachedMount { source, root_ino: row.root_ino }));
                 }
-                Err(error) => tracing::error!(mount = row.config_id, %error, "the mount's source cannot be opened"),
+                Err(error) => {
+                    tracing::error!(mount = row.config_id, %error, "the mount's source cannot be opened");
+                    self.sources().attach(row.id, None);
+                }
             }
         }
+        // A mount the settings dropped (or could not attach) has no source.
+        for row in self.metadata().list_mounts().unwrap_or_default() {
+            if row.id != NATIVE_MOUNT && !attached.iter().any(|kept| kept.id == row.id) {
+                self.sources().attach(row.id, None);
+            }
+        }
+    }
+
+    /// The external mounts, the detached ones too, with how many inodes each
+    /// holds (the admin's list).
+    pub fn list_external_mounts(&self) -> Result<Vec<MountListing>, FsError> {
+        let store = self.metadata();
+        store
+            .list_mounts()
+            .map_err(FsError::from_store)?
+            .into_iter()
+            .filter(|row| row.id != NATIVE_MOUNT)
+            .map(|row| {
+                Ok(MountListing {
+                    entries: store.count_mount_inodes(row.id).map_err(FsError::from_store)?,
+                    id: row.id,
+                    config_id: row.config_id,
+                    kind: row.kind.as_str(),
+                    attached: row.attached,
+                })
+            })
+            .collect()
+    }
+
+    /// Remove mount `id`, which the settings no longer name: every inode of
+    /// it goes from the tree (its shares, pages, photos and vectors with it,
+    /// as when its source deletes a file), then its row. The source is left
+    /// alone: the host folder's files and the Drive's stay. An admin's act;
+    /// a mount still attached is [`FsError::Busy`] (take it out of the
+    /// settings first). Returns how many inodes went.
+    pub fn delete_mount(&self, ctx: &OpCtx, id: u64) -> Result<usize, FsError> {
+        if !self.policy().is_admin(ctx.actor.authority()) {
+            return Err(FsError::Denied("Only an administrator can remove a mount".to_string()));
+        }
+        let store = self.metadata();
+        let row = store
+            .list_mounts()
+            .map_err(FsError::from_store)?
+            .into_iter()
+            .find(|row| row.id == id)
+            .ok_or(FsError::NotFound)?;
+        if row.id == NATIVE_MOUNT {
+            return Err(FsError::Denied("The native store is not a mount to remove".to_string()));
+        }
+        if row.attached {
+            return Err(FsError::Busy);
+        }
+        self.sources().attach(id, None);
+        let removed = self.forget_mount_inodes(&row)?;
+        store.remove_mount_row(id).map_err(FsError::from_store)?;
+        if row.kind == MountKind::Drive {
+            crate::storage::drive::forget_default_cache(&row.config_id);
+        }
+        self.audit(ctx, Op::Delete, row.root_ino, &row.config_id, Some(format!("mount, {removed} entries")));
+        tracing::info!(mount = row.config_id, removed, "mount removed");
+        Ok(removed)
     }
 
     /// Put the mounts of `settings` in the tree and detach the ones the
@@ -317,6 +397,89 @@ mod tests {
         assert_eq!(state.metadata.lookup(row.root_ino, "docs").unwrap(), None);
         let _ = std::fs::remove_dir_all(&host);
         let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// 段 S13f: a mount the settings dropped is removed by an admin, with
+    /// every inode of it (each file's deletion announced with its uuid), and
+    /// its row; the host's files stay. An attached mount, the native store,
+    /// and a user who is not an admin are refused.
+    #[tokio::test]
+    async fn an_admin_removes_a_detached_mount_and_its_inodes() {
+        use crate::common::event::FsEvent;
+        use crate::fsops::{OpCtx, Source};
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let host = std::env::temp_dir().join(format!("rag-mount-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(host.join("d")).unwrap();
+        std::fs::write(host.join("d/a.txt"), "a").unwrap();
+        let config: BackendConfig = serde_json::from_value(serde_json::json!({
+            "name": "/host", "backend_type": "fs", "path": host, "acl": {"*": ["Read"]}
+        }))
+        .unwrap();
+        state.files.attach_configured(std::slice::from_ref(&config));
+        let row = state.metadata.list_mounts().unwrap().into_iter().find(|row| row.config_id == "/host").unwrap();
+        let root = state.metadata.get_inode(row.root_ino).unwrap().unwrap();
+        state.files.reconcile_folder(&root).unwrap();
+        let d = state.metadata.lookup(row.root_ino, "d").unwrap().unwrap();
+        state.files.reconcile_folder(&state.metadata.get_inode(d).unwrap().unwrap()).unwrap();
+        let a = state.metadata.lookup(d, "a.txt").unwrap().unwrap();
+        let a_uuid = state.metadata.get_inode(a).unwrap().unwrap().file_uuid.clone();
+        let admin = OpCtx::user(0, Source::Web);
+        assert_eq!(state.files.delete_mount(&admin, row.id), Err(FsError::Busy), "still in the settings");
+        assert!(matches!(state.files.delete_mount(&admin, NATIVE_MOUNT), Err(FsError::Denied(_))));
+
+        state.files.attach_configured(&[]);
+        assert!(state.files.sources().mount(row.id).is_none(), "a dropped mount has no source");
+        let detached_root = state.metadata.get_inode(row.root_ino).unwrap().unwrap();
+        assert_eq!(detached_root.parent_id, 0);
+        assert_eq!(state.files.delete(&admin, &detached_root).await, Err(FsError::Busy), "the root goes with its mount");
+        let listed = state.files.list_external_mounts().unwrap();
+        assert_eq!((listed.len(), listed[0].attached, listed[0].entries), (1, false, 3));
+        assert!(matches!(state.files.delete_mount(&OpCtx::user(1000, Source::Web), row.id), Err(FsError::Denied(_))));
+
+        let mut events = state.event_tx.subscribe();
+        assert_eq!(state.files.delete_mount(&admin, row.id), Ok(3));
+        for ino in [row.root_ino, d, a] {
+            assert!(state.metadata.get_inode(ino).unwrap().is_none());
+        }
+        assert!(state.files.list_external_mounts().unwrap().is_empty());
+        assert!(host.join("d/a.txt").exists(), "the host's files stay");
+        let deleted = std::iter::from_fn(|| events.try_recv().ok()).find_map(|event| match event {
+            FsEvent::FileDeleted { file_uuid, path, .. } => Some((file_uuid, path)),
+            _ => None,
+        });
+        assert_eq!(deleted, Some((Some(a_uuid), "/host/d/a.txt".to_string())));
+        let _ = std::fs::remove_dir_all(&host);
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// Saved settings take effect at once: a mount whose folder changed
+    /// reads the new folder, and one dropped loses its source.
+    #[test]
+    fn changed_settings_attach_the_mounts_again() {
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let first = std::env::temp_dir().join(format!("rag-mount-{}", uuid::Uuid::new_v4()));
+        let second = std::env::temp_dir().join(format!("rag-mount-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(second.join("only-here.txt"), "x").unwrap();
+        let config = |path: &std::path::Path| -> BackendConfig {
+            serde_json::from_value(serde_json::json!({"name": "/host", "backend_type": "fs", "path": path})).unwrap()
+        };
+        state.files.attach_configured(&[config(&first)]);
+        let row = state.metadata.list_mounts().unwrap().into_iter().find(|row| row.config_id == "/host").unwrap();
+        let root = state.metadata.get_inode(row.root_ino).unwrap().unwrap();
+        assert_eq!(state.files.reconcile_folder(&root).unwrap().found, 0);
+
+        state.files.attach_configured(&[config(&second)]);
+        assert_eq!(state.files.reconcile_folder(&root).unwrap().found, 1);
+        assert!(state.metadata.lookup(row.root_ino, "only-here.txt").unwrap().is_some());
+
+        state.files.attach_configured(&[]);
+        assert!(state.files.sources().mount(row.id).is_none());
+        assert_eq!(state.metadata.lookup(ROOT_INODE, "host").unwrap(), None);
+        for dir in [first, second, pool] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     /// The settings' ACL: a mistyped principal grants nothing at all.

@@ -308,7 +308,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S13c | FileOps と FUSE の中身の操作をマウントで振り分ける (読み・作成・置き換え・rewrite・mkdir・削除・名前の変更・コピー)。マウントをまたぐ rename は EXDEV、マウントの根の改名と削除は EBUSY | 1・3 |✅ |
 | S13d | `Reconciler`: 一覧・lookup・getattr で、フォルダの mtime が記録と違えば差を取る (新しい項目に inode と uuid、消えた項目は `FileOps::forget`、鍵と大きさと mtime が合えば移動)。中身が変わったら版を上げて FileModified。裏の見回り | 1・3 |✅ |
 | S13e | 設定画面と docs/backends.md (制限の表)。dev でホストのフォルダをマウントして確かめる | 1 |✅ |
-| S13f | 管理者が外したマウントを消す操作 (行と下の inode)、設定の保存で再起動せずにつなぎ直す | 1 | |
+| S13f | 管理者が外したマウントを消す操作 (行と下の inode)、設定の保存で再起動せずにつなぎ直す。起動時の名前の無い inode の掃除が、外したマウントの根と、待っている項目を消さないようにする (待っている項目は起動時に待ち直す) | 1 |✅ |
 | S14a | `storage::drive`: Drive の API の客 (型付きのエラー `DriveError`、ランタイムの上でも止めない `off_runtime`)。写しは id と版の名で持ち、版ごとに 1 回だけ取る。キャッシュは大きさの上限 (`google_cache_max_gb`) とディスクの下限を守り、古く読んだものから消す。偽の Drive (`storage::test_drive`) で試す | 1・3 |✅ |
 | S14b | `Sources` に Drive の出どころ (`MountSource::Drive`・`Place::Drive`)。読み・作成・置き換え・mkdir・名前の変更と移動・削除 (Drive のゴミ箱へ)。FUSE からは読むだけ (作成・書き込み・truncate は EROFS) | 1・3 |✅ |
 | S14c | 照合を出どころに依らない形に (`list_source`・`stat_source`・`still_named`、id が書き込みで変わらない出どころでは鍵の違う同名は別の項目)。Drive の変更フィードを `mounts.sync_cursor` から追い、名指されたフォルダを照合する。裏の見回りは Drive を 6 時間ごと、ホストのフォルダを 10 分ごと | 1・3 |✅ |
@@ -323,7 +323,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
    **S7b** ✅ (2026-10-17): 全体のデータから inodes への外部キー、写真の foreign 系と `photo_assets.owner_uid` を消す。DB はデータディレクトリに置く。
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
-4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。
+4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。S13f ✅ (2026-10-17、prs `architecture-review-mount-removal-2026-10-17.md`)。
 
 ### 段 H: HTTP API と認証
 
