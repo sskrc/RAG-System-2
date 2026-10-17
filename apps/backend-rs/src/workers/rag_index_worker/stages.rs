@@ -168,14 +168,8 @@ impl StageProcessor for RagStages {
             Stage::Ocr => {
                 // The OCR service of the row the batch runs on: warm its
                 // model while we hold the group.
-                let ocr_client = BackendClient::new(turn.chosen.url.clone(), self.ai.http.clone());
-                let _ = ocr_client
-                    .post_json_value(
-                        &format!("api/ai/load?{}", crate::common::config::ocr_device_query(&flags.settings.ai_ocr_device)),
-                        &json!({}),
-                        Duration::from_secs(600),
-                    )
-                    .await;
+                let ocr_client = crate::common::ai_service_client::AiService::new(self.ai.http.clone(), &turn.chosen.url);
+                let _ = ocr_client.load(Some(&flags.settings.ai_ocr_device), Duration::from_secs(600)).await;
                 process_yomitoku_batch(&self.backend, &ocr_client, &self.ai, &turn.chosen.url, &batch, &flags).await
             }
             Stage::Transcription => process_whisper_batch(&self.backend, &self.ai, &turn.chosen.url, &batch, &flags).await,

@@ -293,12 +293,10 @@ async fn service_reachable(ai: &AiServices, service: &str, base_url: &str) -> bo
             .await
             .is_ok();
     }
-    let url = if service == "ollama" {
-        format!("{}/api/version", base_url.trim_end_matches('/'))
-    } else {
-        format!("{}/api/ai/status", base_url.trim_end_matches('/'))
-    };
-    ai.http.get(url).timeout(Duration::from_secs(5)).send().await.is_ok()
+    if service == "ollama" {
+        return ai.http.get(format!("{}/api/version", base_url.trim_end_matches('/'))).timeout(Duration::from_secs(5)).send().await.is_ok();
+    }
+    crate::common::ai_service_client::AiService::new(ai.http.clone(), base_url).reachable(Duration::from_secs(5)).await
 }
 
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は

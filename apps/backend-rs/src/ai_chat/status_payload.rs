@@ -167,7 +167,6 @@ async fn probe_ai_worker(state: &ChatContext, base_url: &str) -> Value {
     }
 
     // The AI client carries the token; without one the worker refuses.
-    let request = state.clients.ai.get(format!("{}/api/ai/status", base_url)).timeout(Duration::from_secs(2));
     if state.ai_internal_token.as_deref().is_none_or(|value| value.trim().is_empty()) {
         return json!({
             "status": "disabled",
@@ -189,94 +188,47 @@ async fn probe_ai_worker(state: &ChatContext, base_url: &str) -> Value {
         });
     }
 
-    let started = Instant::now();
-    let response = request.send().await;
-    match response {
-        Ok(resp) => {
-            let latency_ms = started.elapsed().as_millis() as u64;
-            if resp.status().is_success() {
-                let payload = match crate::common::http::read_json_capped(
-                    resp,
-                    crate::common::http::AI_STATUS_MAX_BYTES,
-                )
-                .await
-                {
-                    Ok(value) => value,
-                    Err(err) => json!({
-                        "status": "error",
-                        "error": format!("failed to parse ai-worker status: {}", err),
-                    }),
-                };
-                let worker_status = payload
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .map(|value| value.trim())
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or("ok");
-                let ocr = payload.get("ocr").cloned().unwrap_or_else(|| {
-                    json!({
-                        "provider": "disabled",
-                        "device": "none",
-                        "status": "disabled"
-                    })
-                });
-                let face = payload.get("face").cloned().unwrap_or_else(|| {
-                    json!({
-                        "provider": "disabled",
-                        "device": "none",
-                        "status": "disabled"
-                    })
-                });
-                json!({
-                    "status": "operational",
-                    "worker_status": worker_status,
-                    "available": true,
-                    "base_url": base_url,
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                    "ocr": ocr,
-                    "face": face,
-                })
-            } else {
-                json!({
-                    "status": format!("http_{}", resp.status().as_u16()),
-                    "available": false,
-                    "base_url": base_url,
-                    "error": format!("HTTP {}", resp.status()),
-                    "latency_ms": latency_ms,
-                    "monitored_by": "Rust",
-                    "ocr": {
-                        "provider": "down",
-                        "device": "none",
-                        "status": "down"
-                    },
-                    "face": {
-                        "provider": "down",
-                        "device": "none",
-                        "status": "down"
-                    }
-                })
-            }
-        }
-        Err(err) => json!({
-            "status": "down",
+    use crate::common::ai_service_client::{AiService, ProbeOutcome};
+    let probe = AiService::new(state.clients.ai.clone(), &base_url).probe(Duration::from_secs(2)).await;
+    let latency_ms = probe.latency_ms;
+    let down = |status: String, error: String| {
+        json!({
+            "status": status,
             "available": false,
             "base_url": base_url,
-            "error": err.to_string(),
-            "latency_ms": started.elapsed().as_millis() as u64,
+            "error": error,
+            "latency_ms": latency_ms,
             "monitored_by": "Rust",
-            "ocr": {
-                "provider": "down",
-                "device": "none",
-                "status": "down"
-            },
-            "face": {
-                "provider": "down",
-                "device": "none",
-                "status": "down"
-            }
+            "ocr": { "provider": "down", "device": "none", "status": "down" },
+            "face": { "provider": "down", "device": "none", "status": "down" }
+        })
+    };
+    let payload = match probe.outcome {
+        ProbeOutcome::Answered(payload) => payload,
+        ProbeOutcome::Unreadable(error) => json!({
+            "status": "error",
+            "error": format!("failed to parse ai-worker status: {error}"),
         }),
-    }
+        ProbeOutcome::Refused(status, _) => return down(format!("http_{}", status.as_u16()), format!("HTTP {status}")),
+        ProbeOutcome::Down(error) => return down("down".to_string(), error),
+    };
+    let worker_status = payload
+        .get("status")
+        .and_then(Value::as_str)
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("ok");
+    let disabled = || json!({ "provider": "disabled", "device": "none", "status": "disabled" });
+    json!({
+        "status": "operational",
+        "worker_status": worker_status,
+        "available": true,
+        "base_url": base_url,
+        "latency_ms": latency_ms,
+        "monitored_by": "Rust",
+        "ocr": payload.get("ocr").cloned().unwrap_or_else(disabled),
+        "face": payload.get("face").cloned().unwrap_or_else(disabled),
+    })
 }
 
 async fn probe_qdrant(state: &ChatContext, base_url: &str) -> Value {

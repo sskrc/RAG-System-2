@@ -166,36 +166,10 @@ pub async fn transcribe_via_whisper_service(
     media_path: &Path,
     filename: &str,
 ) -> Result<TranscriptionResult, String> {
-    let file = tokio::fs::File::open(media_path)
+    crate::common::ai_service_client::AiService::new(http.clone(), service_url)
+        .transcribe(media_path, filename, Duration::from_secs(3600))
         .await
-        .map_err(|error| format!("failed to open media file: {error}"))?;
-    let stream = tokio_util::io::ReaderStream::new(file);
-    let part = reqwest::multipart::Part::stream(reqwest::Body::wrap_stream(stream))
-        .file_name(filename.to_string());
-    let form = reqwest::multipart::Form::new().part("file", part);
-    let response = http
-        .post(format!(
-            "{}/api/ai/transcribe",
-            service_url.trim_end_matches('/')
-        ))
-        .multipart(form)
-        .timeout(Duration::from_secs(3600))
-        .send()
-        .await
-        .map_err(|error| format!("whisper service request failed: {error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = crate::common::http::read_error_body(response).await;
-        return Err(format!("whisper service failed: HTTP {status}: {body}"));
-    }
-    // The wait above is an hour; the limit is what stops a service that
-    // never ends its answer (SE-60).
-    crate::common::http::read_json_as_capped::<TranscriptionResult>(
-        response,
-        crate::common::http::AI_RESPONSE_MAX_BYTES,
-    )
-    .await
-    .map_err(|error| format!("whisper service returned invalid JSON: {error}"))
+        .map_err(|error| format!("whisper service failed: {error}"))
 }
 
 /// Cut the audio out of `source` into a 16 kHz mono FLAC at `target`,

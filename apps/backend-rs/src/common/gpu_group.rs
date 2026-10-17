@@ -76,11 +76,7 @@ pub async fn unload_all_ollama_models(client: &reqwest::Client, base_url: &str) 
 /// Ask one service endpoint (whisper, yomitoku, ...) to drop its model.
 /// `client` is the AI client (`Clients::ai`), which carries the AI token.
 pub async fn unload_service(client: &reqwest::Client, url: &str) {
-    let _ = client
-        .post(format!("{}/api/ai/unload", url.trim_end_matches('/')))
-        .timeout(Duration::from_secs(120))
-        .send()
-        .await;
+    let _ = crate::common::ai_service_client::AiService::new(client.clone(), url).unload(Duration::from_secs(120)).await;
 }
 
 /// Evict whatever is resident on every endpoint of `group` (Ollama models

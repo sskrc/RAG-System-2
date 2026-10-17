@@ -12,9 +12,6 @@ pub(super) struct BackendClient {
     /// `FS_AI_INTERNAL_API_TOKEN`) for an AI service such as yomitoku.
     pub(super) client: reqwest::Client,
     pub(super) base_url: String,
-    /// Latched once a worker answers 415 to a multipart upload, so the rest
-    /// of the process goes straight to the base64 JSON shape.
-    multipart_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The uid the listener at `base_url` must belong to, on the loopback,
     /// before a request leaves with the credential (SE-80). Only the client
     /// of our own backend asks: the AI services are other uids' and carry
@@ -126,7 +123,6 @@ impl BackendClient {
         Self {
             client,
             base_url: base_url.trim().trim_end_matches('/').to_string(),
-            multipart_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             listener_owner: None,
         }
     }
@@ -347,37 +343,6 @@ impl BackendClient {
     /// this retries as JSON once, remembering the answer so the cost is one
     /// wasted request per process, not per image. `json_fallback` is a
     /// closure so the base64 encoding never runs on the normal path.
-    pub(super) async fn post_multipart_value(
-        &self,
-        path: &str,
-        form: impl Fn() -> reqwest::multipart::Form,
-        json_fallback: impl Fn() -> Value,
-        timeout: Duration,
-    ) -> Result<Option<Value>, String> {
-        if self.multipart_unsupported.load(std::sync::atomic::Ordering::Relaxed) {
-            return self.post_json_value(path, &json_fallback(), timeout).await;
-        }
-        let response = self
-            .request(reqwest::Method::POST, path)?
-            .timeout(timeout)
-            .multipart(form())
-            .send()
-            .await
-            .map_err(|error| error.to_string())?;
-        let status = response.status();
-        if status == reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE {
-            tracing::info!(
-                source = "RAG",
-                path,
-                "AI worker does not accept multipart uploads; using base64 JSON for the rest of this process"
-            );
-            self.multipart_unsupported
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-            return self.post_json_value(path, &json_fallback(), timeout).await;
-        }
-        read_post_reply(path, response).await
-    }
-
     pub(super) async fn push_summary_event(&self, file_uuid: &str, event: Value) {
         // Best effort, but not silent: a rejected event (PA-257 was a 422)
         // leaves the file's sidebar stuck on its previous state.
@@ -940,15 +905,10 @@ mod tests {
         use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES};
         let wait = Duration::from_secs(60);
 
+        // The OCR, through the AI services' client.
         let server = endless_server::serve().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
-        let result = endless_server::within(client.post_multipart_value(
-            "api/ai/ocr",
-            || reqwest::multipart::Form::new().text("x", "y"),
-            || json!({}),
-            wait,
-        ))
-        .await;
+        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None, None).unwrap().ai, &server.url);
+        let result = endless_server::within(ocr.ocr(b"png", "a.png", "image/png", "auto", wait)).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
 
@@ -975,16 +935,9 @@ mod tests {
         let failing = || endless_server::serve_with_status("500 Internal Server Error");
 
         let server = failing().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
-        let error = endless_server::within(client.post_multipart_value(
-            "api/ai/ocr",
-            || reqwest::multipart::Form::new().text("x", "y"),
-            || json!({}),
-            wait,
-        ))
-        .await
-        .unwrap_err();
-        assert!(error.starts_with("POST api/ai/ocr failed: HTTP 500"), "{error}");
+        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None, None).unwrap().ai, &server.url);
+        let error = endless_server::within(ocr.ocr(b"png", "a.png", "image/png", "auto", wait)).await.unwrap_err();
+        assert!(error.starts_with("HTTP 500"), "{error}");
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
@@ -1062,12 +1015,6 @@ mod tests {
         let wait = Duration::from_secs(5);
 
         let value = client.post_json_value("any", &json!({}), wait).await.unwrap().unwrap();
-        assert_eq!(value["ok"], true);
-        let value = client
-            .post_multipart_value("any", || reqwest::multipart::Form::new().text("x", "y"), || json!({}), wait)
-            .await
-            .unwrap()
-            .unwrap();
         assert_eq!(value["ok"], true);
         assert_eq!(client.get_json("any").await.unwrap().unwrap()["ok"], true);
         assert!(client.post_json_value("empty", &json!({}), wait).await.unwrap().is_none());

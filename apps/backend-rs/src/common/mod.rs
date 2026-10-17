@@ -3,6 +3,7 @@ pub mod acl;
 pub mod admin;
 pub mod admin_grants;
 pub mod admin_groups;
+pub mod ai_service_client;
 pub mod ai_unit_storage;
 pub mod settings;
 pub mod archive;

@@ -44,7 +44,7 @@ impl Default for OcrOutcome {
 
 pub(super) async fn ocr_image_payload(
     backend: &BackendClient,
-    ocr_client: &BackendClient,
+    ocr_client: &crate::common::ai_service_client::AiService,
     file_uuid: &str,
     filename: &str,
     payload: &[u8],
@@ -53,35 +53,11 @@ pub(super) async fn ocr_image_payload(
 ) -> OcrOutcome {
     let mut outcome = OcrOutcome::default();
     let started = Instant::now();
-    // multipart first: the worker streams the part straight into its temp
-    // file, so neither side holds the base64 text. The
-    // JSON body is only built if a worker turns out not to accept multipart.
-    let make_form = || {
-        let part = reqwest::multipart::Part::bytes(payload.to_vec())
-            .file_name(filename.to_string())
-            .mime_str(mime)
-            .unwrap_or_else(|_| {
-                reqwest::multipart::Part::bytes(payload.to_vec()).file_name(filename.to_string())
-            });
-        reqwest::multipart::Form::new().part("image", part)
-    };
-    let json_fallback = || {
-        json!({
-            "image_b64": BASE64_STANDARD.encode(payload),
-            "filename": filename,
-            "mime": mime,
-        })
-    };
     match ocr_client
-        .post_multipart_value(
-            &format!("api/ai/ocr?{}", crate::common::config::ocr_device_query(device)),
-            make_form,
-            json_fallback,
-            Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS),
-        )
+        .ocr(payload, filename, mime, device, Duration::from_secs(DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS))
         .await
     {
-        Ok(Some(value)) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
+        Ok(value) => match serde_json::from_value::<ImageOcrResponse>(value.clone()) {
             Ok(response) => {
                 if response.provider != "disabled" {
                     if let Err(error) = backend
@@ -113,7 +89,6 @@ pub(super) async fn ocr_image_payload(
                 outcome.failure = Some(message);
             }
         },
-        Ok(None) => {}
         Err(error) => {
             outcome.warnings.push(error.clone());
             outcome.failure = Some(error);
@@ -149,7 +124,7 @@ pub(super) async fn ocr_image_payload(
 /// the AI worker's models.
 pub(super) async fn process_yomitoku_batch(
     backend: &BackendClient,
-    ocr_client: &BackendClient,
+    ocr_client: &crate::common::ai_service_client::AiService,
     ollama_client: &AiServices,
     service_url: &str,
     tasks: &[Task],

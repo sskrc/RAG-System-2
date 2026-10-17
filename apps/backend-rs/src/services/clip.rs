@@ -5,7 +5,6 @@
 
 use crate::common::photo_embedding::{model_id, MAX_EMBEDDING_DIM};
 use crate::stores::settings_store::SettingsStore;
-use serde::Deserialize;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -22,14 +21,6 @@ pub fn clip_service_url(config: &SettingsStore) -> Option<String> {
         .map(|endpoint| endpoint.url)
 }
 
-#[derive(Debug, Deserialize)]
-struct EncodeTextResponse {
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    vectors: Vec<Option<Vec<f32>>>,
-}
-
 /// Encode text into the image embedding space.
 ///
 /// Returns the model the worker actually used alongside the vectors, so a
@@ -44,31 +35,10 @@ pub async fn encode_texts(
         return Ok((model_id(), Vec::new()));
     }
     let base_url = clip_service_url(config).ok_or_else(|| "clip service is not configured".to_string())?;
-    let url = format!(
-        "{}/api/ai/photo/encode-text",
-        base_url.trim_end_matches('/')
-    );
-    let response = client
-        .post(url)
-        .json(&serde_json::json!({ "texts": texts }))
-        .timeout(ENCODE_TIMEOUT)
-        .send()
+    let payload = crate::common::ai_service_client::AiService::new(client.clone(), &base_url)
+        .encode_text(texts, ENCODE_TIMEOUT)
         .await
-        .map_err(|error| format!("text encode request failed: {error}"))?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = crate::common::http::read_error_body(response).await;
-        return Err(format!(
-            "text encode failed: HTTP {status}: {}",
-            body.chars().take(300).collect::<String>()
-        ));
-    }
-    // Read up to a limit: the worker may be one that was taken over (SD-28).
-    let body = crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES)
-        .await
-        .map_err(|error| format!("text encode returned an unreadable body: {error}"))?;
-    let payload: EncodeTextResponse = serde_json::from_str(&body)
-        .map_err(|error| format!("text encode returned an unreadable body: {error}"))?;
+        .map_err(|error| format!("text encode failed: {error}"))?;
     if payload.vectors.len() != texts.len() {
         return Err(format!(
             "text encode returned {} vectors for {} texts",

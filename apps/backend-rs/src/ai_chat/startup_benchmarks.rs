@@ -5,7 +5,6 @@ use crate::common::embedding_native;
 use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
 use crate::services::user_jobs::upscale::benchmark_image_upscale;
-use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -804,8 +803,7 @@ async fn wait_for_ai_worker_ready(
     // ensure_loaded=true asks the worker to actually load its models and
     // report verified devices; plain status polls leave them unloaded so the
     // worker can keep VRAM free between requests.
-    let device = ocr_device.map(|device| format!("&{}", crate::common::config::ocr_device_query(device))).unwrap_or_default();
-    let status_url = format!("{base_url}/api/ai/status?ensure_loaded=true{device}");
+    let service = crate::common::ai_service_client::AiService::new(client.clone(), base_url);
     let started = Instant::now();
     let deadline = started + timeout;
     let mut last_error: Option<String> = None;
@@ -819,41 +817,27 @@ async fn wait_for_ai_worker_ready(
 
         attempt += 1;
         let remaining = deadline.saturating_duration_since(now);
-        let request = client
-            .get(&status_url)
-            .timeout(remaining);
-
-        match request.send().await {
-            Ok(response) => {
-                let (status, payload) = read_answer(response).await?;
-
-                if status.is_success() && ai_worker_payload_is_ready(&payload, part) {
+        use crate::common::ai_service_client::ProbeOutcome;
+        match service.probe_with(true, ocr_device, remaining).await.outcome {
+            ProbeOutcome::Answered(payload) => {
+                if ai_worker_payload_is_ready(&payload, part) {
                     tracing::info!(purpose, "AI worker is ready");
                     return Ok(());
                 }
-
-                // A rejected token will not fix itself by waiting: fail the
-                // item now instead of polling until the deadline.
-                if status == reqwest::StatusCode::UNAUTHORIZED
-                    || status == reqwest::StatusCode::FORBIDDEN
-                {
-                    return Err(format!(
-                        "{purpose}: AI worker rejected the internal token ({})",
-                        error_text_from_response(status, &payload)
-                    ));
-                }
-                last_error = Some(if status.is_success() {
-                    format!(
-                        "AI worker status is not ready yet: {}",
-                        ai_worker_status_summary(&payload)
-                    )
-                } else {
-                    error_text_from_response(status, &payload)
-                });
+                last_error = Some(format!("AI worker status is not ready yet: {}", ai_worker_status_summary(&payload)));
             }
-            Err(error) => {
-                last_error = Some(format!("AI worker status request failed: {error}"));
+            // A rejected token will not fix itself by waiting: fail the item
+            // now instead of polling until the deadline.
+            ProbeOutcome::Refused(status, detail)
+                if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN =>
+            {
+                return Err(format!("{purpose}: AI worker rejected the internal token (HTTP {}: {detail})", status.as_u16()));
             }
+            ProbeOutcome::Refused(status, detail) => last_error = Some(format!("HTTP {}: {detail}", status.as_u16())),
+            // An answer past the status limit is not waited out: the item
+            // fails now (SE-60).
+            ProbeOutcome::Unreadable(error) => return Err(format!("{purpose}: AI worker status is unreadable: {error}")),
+            ProbeOutcome::Down(error) => last_error = Some(format!("AI worker status request failed: {error}")),
         }
 
         if Instant::now() >= deadline {
@@ -988,46 +972,14 @@ async fn run_ocr_benchmark(
     let image_bytes = fs::read(&config.sample_path)
         .await
         .map_err(|error| format!("failed to read {}: {}", config.sample_path.display(), error))?;
-    let payload = json!({
-        "image_b64": base64::engine::general_purpose::STANDARD.encode(image_bytes),
-        "filename": "OCR.jpg",
-        "mime": "image/jpeg"
-    });
-    let endpoint = format!(
-        "{}/api/ai/ocr?{}",
-        config.base_url.trim().trim_end_matches('/'),
-        crate::common::config::ocr_device_query(&config.device)
-    );
-
-    // Warm up the OCR worker once so model download / lazy initialization does not
-    // contaminate the measured benchmark.
-    let warmup_response = state
-        .clients.ai
-        .post(&endpoint)
-        .timeout(Duration::from_secs(120))
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let (warmup_status, warmup_body) = read_answer(warmup_response).await?;
-    if !warmup_status.is_success() {
-        return Err(error_text_from_response(warmup_status, &warmup_body));
-    }
-
+    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &config.base_url);
+    let ocr = || service.ocr(&image_bytes, "OCR.jpg", "image/jpeg", &config.device, Duration::from_secs(120));
+    // Warm up the OCR worker once so model download / lazy initialization does
+    // not contaminate the measured benchmark.
+    ocr().await?;
     let started = Instant::now();
-    let response = state
-        .clients.ai
-        .post(&endpoint)
-        .timeout(Duration::from_secs(120))
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
+    let body = ocr().await?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let (status, body) = read_answer(response).await?;
-    if !status.is_success() {
-        return Err(error_text_from_response(status, &body));
-    }
     let mut result = result_from_duration(
         duration_ms,
         Some("benchmarks/OCR.jpg (2nd request)".to_string()),
@@ -1042,20 +994,10 @@ async fn run_ocr_benchmark(
 }
 
 async fn fetch_ai_worker_face_device(state: &ChatContext, base_url: &str) -> Option<String> {
-    let response = state
-        .clients.ai
-        .get(format!(
-            "{}/api/ai/status",
-            base_url.trim().trim_end_matches('/')
-        ))
-        .timeout(Duration::from_secs(10))
-        .send()
+    let payload = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), base_url)
+        .status(false, None, Duration::from_secs(10))
         .await
         .ok()?;
-    if !response.status().is_success() {
-        return None;
-    }
-    let payload = crate::common::http::read_status_json(response).await?;
     payload
         .get("face")
         .and_then(|face| face.get("device"))
@@ -1082,46 +1024,17 @@ async fn run_face_benchmark(
     let image_bytes = fs::read(&config.sample_path)
         .await
         .map_err(|error| format!("failed to read {}: {}", config.sample_path.display(), error))?;
-    let payload = json!({
-        "image_b64": base64::engine::general_purpose::STANDARD.encode(image_bytes),
-        "frame_ms": 0,
-        "include_embedding": false,
-        "include_faces": true,
-        "include_perceptual_hash": false
-    });
-    let endpoint = format!(
-        "{}/api/ai/photo/analyze",
-        config.base_url.trim().trim_end_matches('/')
-    );
-
-    // Warm up the face worker once so model download / lazy initialization does not
-    // contaminate the measured benchmark.
-    let warmup_response = state
-        .clients.ai
-        .post(&endpoint)
-        .timeout(Duration::from_secs(120))
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let (warmup_status, warmup_body) = read_answer(warmup_response).await?;
-    if !warmup_status.is_success() {
-        return Err(error_text_from_response(warmup_status, &warmup_body));
-    }
-
+    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &config.base_url);
+    let image = [crate::common::ai_service_client::ImageInput { bytes: &image_bytes, frame_ms: Some(0) }];
+    let faces = || service.faces::<Value>(&image, Duration::from_secs(120));
+    // Warm up the face worker once so model download / lazy initialization
+    // does not contaminate the measured benchmark.
+    faces().await?;
     let started = Instant::now();
-    let response = state
-        .clients.ai
-        .post(&endpoint)
-        .timeout(Duration::from_secs(120))
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
+    let reply = faces().await?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let (status, body) = read_answer(response).await?;
-    if !status.is_success() {
-        return Err(error_text_from_response(status, &body));
+    if let Some(error) = reply.first().and_then(|result| result.get("error")).and_then(Value::as_str) {
+        return Err(error.to_string());
     }
     let mut result = result_from_duration(
         duration_ms,
@@ -1154,41 +1067,18 @@ async fn run_photo_embedding_benchmark(
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
     .await?;
-    let endpoint = format!("{base_url}/api/ai/photo/encode-text");
-    let payload = json!({ "texts": PHOTO_EMBEDDING_BENCHMARK_QUERIES });
-    let post = || {
-        state
-            .clients.ai
-            .post(&endpoint)
-            .timeout(Duration::from_secs(120))
-            .json(&payload)
-    };
+    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &base_url);
+    let queries: Vec<String> = PHOTO_EMBEDDING_BENCHMARK_QUERIES.iter().map(|query| query.to_string()).collect();
+    let encode = || service.encode_text(&queries, Duration::from_secs(120));
     // The first request loads the model; only the second is the search's cost.
-    let warmup = post().send().await.map_err(|error| error.to_string())?;
-    let warmup_status = warmup.status();
-    if !warmup_status.is_success() {
-        let (_, body) = read_answer(warmup).await.unwrap_or((warmup_status, Value::Null));
-        return Err(error_text_from_response(warmup_status, &body));
-    }
-    // Only the second request is measured; the first one's body is not read.
-    drop(warmup);
-
+    encode().await?;
     let started = Instant::now();
-    let response = post().send().await.map_err(|error| error.to_string())?;
+    let encoded = encode().await?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let status = response.status();
-    let body = crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES).await?;
-    if !status.is_success() {
-        return Err(error_text_from_response(status, &body));
-    }
-    let returned = body
-        .get("vectors")
-        .and_then(Value::as_array)
-        .map(Vec::len)
-        .unwrap_or(0);
-    if returned != PHOTO_EMBEDDING_BENCHMARK_QUERIES.len() {
+    if encoded.vectors.len() != PHOTO_EMBEDDING_BENCHMARK_QUERIES.len() {
         return Err(format!(
-            "encode-text returned {returned} vectors for {} queries",
+            "encode-text returned {} vectors for {} queries",
+            encoded.vectors.len(),
             PHOTO_EMBEDDING_BENCHMARK_QUERIES.len()
         ));
     }
@@ -1253,19 +1143,8 @@ fn parse_worker_image_embedding(status: &Value) -> WorkerImageEmbedding {
 }
 
 async fn fetch_ai_worker_image_embedding(state: &ChatContext, base_url: &str) -> WorkerImageEmbedding {
-    let Ok(response) = state
-        .clients.ai
-        .get(format!("{base_url}/api/ai/status"))
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-    else {
-        return WorkerImageEmbedding::default();
-    };
-    if !response.status().is_success() {
-        return WorkerImageEmbedding::default();
-    }
-    crate::common::http::read_status_json(response)
+    crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), base_url)
+        .status(false, None, Duration::from_secs(10))
         .await
         .map(|status| parse_worker_image_embedding(&status))
         .unwrap_or_default()

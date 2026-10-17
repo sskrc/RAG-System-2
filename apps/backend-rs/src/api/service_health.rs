@@ -93,11 +93,13 @@ fn unavailable(target: &ProbeTarget, status: &str, error: String) -> ServiceHeal
 }
 
 async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
+    if matches!(target.probe, Probe::AiWorkerStatus) {
+        return probe_ai_service(state, target).await;
+    }
     let path = match target.probe {
         Probe::OllamaVersion => "/api/version",
-        Probe::AiWorkerStatus => "/api/ai/status",
         Probe::HttpOk(path) => path,
-        Probe::OpenAiModels => "/models",
+        Probe::OpenAiModels | Probe::AiWorkerStatus => "/models",
     };
     let probe_url = format!("{}{}", target.url.trim_end_matches('/'), path);
     let request = match target.probe {
@@ -113,21 +115,11 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
             }
             builder
         }
-        // The AI services take the AI client (its token); the plain HTTP checks
-        // (Collabora, Qdrant, the embedding server) are not given it (SD-45).
+        // The plain HTTP checks (Collabora, Qdrant, the embedding server) are
+        // not given the AI token (SD-45).
         Probe::HttpOk(_) => state.clients.support.get(probe_url).timeout(PROBE_TIMEOUT),
         _ => state.clients.ai.get(probe_url).timeout(PROBE_TIMEOUT),
     };
-    // The AI client carries the token; without one the worker refuses.
-    if matches!(target.probe, Probe::AiWorkerStatus)
-        && state.ai_internal_token.as_deref().is_none_or(|value| value.trim().is_empty())
-    {
-        return unavailable(
-            &target,
-            "disabled",
-            "FS_AI_INTERNAL_API_TOKEN is not configured".to_string(),
-        );
-    }
 
     let started = Instant::now();
     let response = request.send().await;
@@ -149,13 +141,7 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
                     .filter(|value| !value.is_empty()),
                 _ => None,
             };
-            let busy = match target.probe {
-                Probe::AiWorkerStatus => payload
-                    .as_ref()
-                    .and_then(|payload| payload.get("busy"))
-                    .and_then(serde_json::Value::as_bool),
-                _ => None,
-            };
+            let busy = None;
             ServiceHealth {
                 id: target.id,
                 service: target.service,
@@ -183,6 +169,44 @@ async fn run_probe(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
             latency_ms: Some(latency_ms),
             ..unavailable(&target, "down", err.to_string())
         },
+    }
+}
+
+/// An AI service's status (yomitoku/face/clip/whisper), through the AI
+/// services' client, which carries the token.
+async fn probe_ai_service(state: &ApiState, target: ProbeTarget) -> ServiceHealth {
+    use crate::common::ai_service_client::{AiService, ProbeOutcome};
+    // Without the token the service refuses.
+    if state.ai_internal_token.as_deref().is_none_or(|value| value.trim().is_empty()) {
+        return unavailable(&target, "disabled", "FS_AI_INTERNAL_API_TOKEN is not configured".to_string());
+    }
+    let probe = AiService::new(state.clients.ai.clone(), &target.url).probe(PROBE_TIMEOUT).await;
+    let latency_ms = Some(probe.latency_ms);
+    match probe.outcome {
+        ProbeOutcome::Answered(_) | ProbeOutcome::Unreadable(_) => {
+            let busy = match &probe.outcome {
+                ProbeOutcome::Answered(payload) => payload.get("busy").and_then(serde_json::Value::as_bool),
+                _ => None,
+            };
+            ServiceHealth {
+                id: target.id,
+                service: target.service,
+                kind: target.kind,
+                group: target.group,
+                url: Some(target.url),
+                status: "operational".to_string(),
+                available: true,
+                latency_ms,
+                error: None,
+                version: None,
+                busy,
+                models: target.models,
+            }
+        }
+        ProbeOutcome::Refused(status, _) => {
+            ServiceHealth { latency_ms, ..unavailable(&target, &format!("http_{}", status.as_u16()), format!("HTTP {status}")) }
+        }
+        ProbeOutcome::Down(error) => ServiceHealth { latency_ms, ..unavailable(&target, "down", error) },
     }
 }
 

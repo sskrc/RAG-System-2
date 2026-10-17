@@ -637,17 +637,10 @@ pub(super) async fn obtain_transcript(
 
 
 async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
-    let Ok(response) = state
-        .clients.ai
-        .get(format!("{}/api/ai/status", whisper.url.trim_end_matches('/')))
-        .timeout(Duration::from_secs(5))
-        .send()
+    crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &whisper.url)
+        .status(false, None, Duration::from_secs(5))
         .await
-    else {
-        return false;
-    };
-    crate::common::http::read_status_json(response)
-        .await
+        .ok()
         .and_then(|status| status.get("busy").and_then(Value::as_bool))
         .unwrap_or(false)
 }

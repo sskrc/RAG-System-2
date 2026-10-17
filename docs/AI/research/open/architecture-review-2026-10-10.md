@@ -129,7 +129,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | キーボードは単一のディスパッチャで | `fe/shortcuts/registry.ts:1-6` | エクスプローラ系にしか適用されていない。'photos'・'chat' のスコープは宣言だけで、定義は 0 行 | AR-92 |
 | SidebarPreview が渡す `compact` は配置の variant | style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」 | SidebarPreview は一度も描かれていないので、前提が誤り | AR-115 |
 | 静的な管理者の指定は無効にする | `main.rs:649-650` | 無効にした後も、常に空の `admin_uids` が型と引数として全層に残る | AR-6 |
-| 旧い JSON の画像の受け渡しを受け続ける | `apps/ai-worker/main.py:162-166` | 「いつまで」の基準が無い。415 からの戻り方を、クライアントごとに別に持っている | AR-108 |
+| 旧い JSON の画像の受け渡しを受け続ける | `apps/ai-worker/main.py:162-166` | 「いつまで」の基準が無い。415 からの戻り方を、クライアントごとに別に持っている (2026-10-18 に multipart だけにし、クライアントを 1 つにした。prs `architecture-review-ai-worker-2026-10-18.md`) | AR-108 |
 
 ## 文書・コメントと食い違うもの
 
@@ -746,14 +746,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: x86 の CPU だけの機械も、arm64・CUDA・ROCm のバンドルを含む 2 GB 超の束を取る。配布の不具合を直すときに 2 か所を直す必要がある。バックエンドや機械を 1 つ足すと、すべてのノードの取得が大きくなる。
 - 過去の決定: `web-assets-dist.sh:7`「仕組みは native-stack-dist.sh と同じ」。
 
-### AR-104 ai-worker の 3 つのモードの分離を if で守っている。テストは本番で使わない all モードで回る
-
-- 分類: 破綻 / 重さ: 中 / 確度: コードで確認済み (VRAM は測っていない)
-- 根拠: `apps/ai-worker/main.py:94-98` (既定は "all")。219・363・503・515-516・597・690-696 の 9 か所がモードを確かめる。`tests/test_device_status_api.py:94-135` は all モードで動く。face_worker.py は顔 (InsightFace) と画像の埋め込み (SigLIP) の 2 群を持ち、ファイルの分け方とモードが一致しない。`/api/ai/device-status` の別名はテストからしか呼ばれない。
-- 何が起きているか: 「1 プロセスは 1 つのモデル群だけ」という不変条件を、構造ではなくハンドラごとの if で守っている。
-- 影響: モードを 1 つ足すたびに、ハンドラごとに if を足す。漏れると、そのモードのプロセスが他のモデル群を読み込む。2026-10-16 に、状態の取得 (`collect_device_status`) が他のモデル群を読み込んでいた漏れは直した (自分のモデル群の欄だけを返し、`ensure_loaded` でもそれだけを読み込む)。
-- 過去の決定: `main.py:90-93`「all (legacy combined worker, used by tests)」。
-
 ### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る
 
 - 分類: 破綻 / 重さ: 中 / 確度: 確認済み
@@ -783,16 +775,8 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - pub の死蔵 (`scripts/dead-pub-scan.sh` はあるが、CI では回していない)
   - フロントとバックエンドのルートの対応 (AR-83)
 - 何が起きているか: ai-worker のテストは全部の venv (数 GB) が要る作りで、dev のコンテナでしか回らない。Flutter には実行環境が無い。
-- 影響: AR-104 の分離の漏れ・ロックのずれ・モバイルの退行は、どれも CI では見つからない。
+- 影響: ai-worker の退行 (2026-10-18 までのモードの分離の漏れなど)・ロックのずれ・モバイルの退行は、どれも CI では見つからない。
 - 過去の決定: ci.yml の冒頭のコメント「最小の CI」。
-
-### AR-108 画像の受け渡しの形式が JSON (base64) と multipart の 2 系統で、Rust の側のクライアントがそれぞれ別に 415 のときの戻り方を持つ
-
-- 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠: `apps/ai-worker/main.py:153-171,330-357,414-494`。Rust の側は `photo_index_worker.rs:187-236` (`multipart_unsupported` の印)、`rag_index_worker/ocr.rs:61-89` (`post_multipart_value` と json_fallback)、`startup_benchmarks.rs:1131-1150,1252-1272` (JSON だけ)。python-multipart はすべての一覧に入っている。
-- 何が起きているか: このセットアップで入れたワーカーは、常に multipart を受け付ける。415 からの戻りが効くのは、入れ直していない古い AI ノードだけ。
-- 影響: 画像を送るエンドポイントやクライアントを足すたびに、2 つの形式と戻り方を実装する。
-- 過去の決定: `main.py:162-166`「The JSON shapes stay accepted forever」(W-20 は解決済み)。「いつまで」の基準が無い。
 
 ### AR-110 yomitoku の内部の 3 か所にモンキーパッチを当てている
 

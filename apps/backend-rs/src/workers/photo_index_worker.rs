@@ -14,8 +14,6 @@ use crate::services::task_queue::protocol::{Ack, ChildResult, ClaimRequest, Queu
 use crate::workers::stage_batch::{fail_batch, GroupTurn, StageProcessor, StageRunner, UNREACHABLE_RELEASE_DELAY_SECONDS};
 use crate::stores::photo_store::FrameEmbedding;
 use crate::stores::task_kind::{FailureCause, StageFailure};
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -38,31 +36,6 @@ const PHOTO_ANALYZE_BATCH_MAX_BYTES: usize = 48 * 1024 * 1024;
 /// バッチ 1 回の上限秒数。タスクリース (1800s) より必ず短く保つ。
 const PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS: u64 = 1200;
 
-#[derive(Debug, Clone, Serialize)]
-struct PhotoAnalyzeRequest {
-    image_b64: String,
-    frame_ms: Option<i64>,
-    include_embedding: bool,
-    include_faces: bool,
-    include_perceptual_hash: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct PhotoAnalyzeBatchItem {
-    image_b64: String,
-    frame_ms: Option<i64>,
-}
-
-/// `images[]` 形式のバッチ入力。単体形式 (`PhotoAnalyzeRequest`) も残っており、
-/// バッチを解さない旧 ai-worker にはそちらで送り直す。
-#[derive(Debug, Clone, Serialize)]
-struct PhotoAnalyzeBatchRequest {
-    images: Vec<PhotoAnalyzeBatchItem>,
-    include_embedding: bool,
-    include_faces: bool,
-    include_perceptual_hash: bool,
-}
-
 #[derive(Debug, Clone, Default, Deserialize)]
 struct PhotoAnalyzeResponse {
     image_embedding_model: Option<String>,
@@ -70,31 +43,8 @@ struct PhotoAnalyzeResponse {
     perceptual_hash: Option<String>,
     #[serde(default)]
     faces: Vec<PhotoIndexFaceInput>,
-    /// バッチ応答で、その 1 枚だけが失敗したときに入る。単体形式では常に None
-    /// (失敗は HTTP エラーになる)。
+    /// その 1 枚だけが失敗したときに入る。
     error: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct PhotoAnalyzeBatchResponse {
-    results: Vec<PhotoAnalyzeResponse>,
-}
-
-/// An analysis reply of the AI worker, read to the end only up to
-/// [`crate::common::http::AI_RESPONSE_MAX_BYTES`]. The worker may be one
-/// that was taken over, and this process holds the web API, WebDAV and FUSE
-/// as well (SD-28).
-async fn read_analysis<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Result<T, String> {
-    let text = crate::common::http::read_text_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES).await?;
-    serde_json::from_str(&text).map_err(|error| error.to_string())
-}
-
-/// バッチ送信の失敗理由。`Unsupported` は「このエンドポイントは `images[]` を
-/// 解さない」= 以後 1 枚ずつ送る、`Failed` は「今回のバッチが失敗した」=
-/// 要素ごとに送り直す。
-enum PhotoBatchError {
-    Unsupported(String),
-    Failed(String),
 }
 
 /// 1 回の解析リクエストに載せる 1 枚分の入力。静止画なら 1 件、動画なら
@@ -144,214 +94,47 @@ struct PhotoIndexTaskContext {
     modified_at: Option<i64>,
 }
 
+/// The face or clip service a photo batch runs on (`common::ai_service_client`).
 #[derive(Clone)]
 struct PhotoIndexAiClient {
-    /// The AI client (`Clients::ai`): it carries the AI token, which Ollama
-    /// group-neighbor unloads and reachability probes need too behind a
-    /// remote AI gateway.
-    client: Client,
-    base_url: String,
-    /// 415 を一度でも受けたら以降は base64 JSON で送る。
-    /// AI ノードはバックエンドと別に構築されるので、multipart を解さない
-    /// 旧ワーカーが相手でも動き続ける必要がある。
-    multipart_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    service: crate::common::ai_service_client::AiService,
 }
 
 impl PhotoIndexAiClient {
     fn new(base_url: String, client: Client) -> Self {
-        Self {
-            client,
-            base_url,
-            multipart_unsupported: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        }
+        Self { service: crate::common::ai_service_client::AiService::new(client, &base_url) }
     }
 
-    /// `/api/ai/photo/analyze` へ 1 往復。既定は multipart で、画像 1 枚あたり
-    /// base64 の 33% 増と、ワーカー側で本文全体を JSON パースするときの
-    /// ピーク (元サイズ × 約 2.33) が両方消える。415 が返ったワーカーは
-    /// multipart を解さないので、その場で JSON に落として以後も JSON にする。
-    async fn post_analyze(
-        &self,
-        form: impl Fn() -> reqwest::multipart::Form,
-        json_body: impl Fn() -> serde_json::Value,
-        timeout: Duration,
-    ) -> Result<reqwest::Response, String> {
-        let url = format!(
-            "{}/api/ai/photo/analyze",
-            self.base_url.trim_end_matches('/')
-        );
-        let send_json = || self.client.post(url.clone()).json(&json_body()).timeout(timeout).send();
-        if self
-            .multipart_unsupported
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
-            return send_json().await.map_err(|error| error.to_string());
+    /// The analysis of `stage` for each input, in one round trip: the face
+    /// service's faces, or the clip service's embedding and perceptual hash.
+    /// An input that failed carries its `error`.
+    async fn analyze_images(&self, stage: Stage, inputs: &[&PhotoAnalyzeInput]) -> Result<Vec<PhotoAnalyzeResponse>, String> {
+        let images: Vec<crate::common::ai_service_client::ImageInput> = inputs
+            .iter()
+            .map(|input| crate::common::ai_service_client::ImageInput { bytes: &input.bytes, frame_ms: input.frame_ms })
+            .collect();
+        let timeout = analysis_timeout(images.len());
+        match stage {
+            Stage::Face => self.service.faces(&images, timeout).await,
+            _ => self.service.embed(&images, true, timeout).await,
         }
-        let response = self
-            .client
-            .post(url.clone())
-            .multipart(form())
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|error| error.to_string())?;
-        if response.status() != reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE {
-            return Ok(response);
-        }
-        tracing::info!(
-            source = "PHOTO",
-            url = %url,
-            "AI worker does not accept multipart uploads; using base64 JSON for the rest of this process"
-        );
-        self.multipart_unsupported
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-        send_json().await.map_err(|error| error.to_string())
+        .map_err(|error| format!("photo analysis failed: {error}"))
     }
 
-    /// multipart の 1 枚分のパート。ファイル名は拡張子でコーデックを選ばせる
-    /// ためではなく (ワーカーは中身で判定する)、ログの読みやすさのため。
-    fn image_part(index: usize, bytes: &[u8]) -> reqwest::multipart::Part {
-        reqwest::multipart::Part::bytes(bytes.to_vec()).file_name(format!("image-{index}"))
+    /// One input's analysis (the one-by-one retry after a batch failed).
+    async fn analyze_image(&self, stage: Stage, input: &PhotoAnalyzeInput) -> Result<PhotoAnalyzeResponse, String> {
+        let mut results = self.analyze_images(stage, &[input]).await?;
+        Ok(results.remove(0))
     }
 
-    /// 1 枚だけを解析する (従来形式)。バッチ非対応のエンドポイント向けの
-    /// フォールバックと、要素ごとの再送に使う。
-    async fn analyze_image(
-        &self,
-        image_bytes: &[u8],
-        frame_ms: Option<i64>,
-        include_embedding: bool,
-        include_faces: bool,
-        include_perceptual_hash: bool,
-    ) -> Result<PhotoAnalyzeResponse, String> {
-        let options = serde_json::json!({
-            "batch": false,
-            "frame_ms": [frame_ms],
-            "include_embedding": include_embedding,
-            "include_faces": include_faces,
-            "include_perceptual_hash": include_perceptual_hash,
-        });
-        let form = || {
-            reqwest::multipart::Form::new()
-                .part("images", Self::image_part(0, image_bytes))
-                .text("options", options.to_string())
-        };
-        let json_body = || {
-            serde_json::to_value(PhotoAnalyzeRequest {
-                image_b64: BASE64_STANDARD.encode(image_bytes),
-                frame_ms,
-                include_embedding,
-                include_faces,
-                include_perceptual_hash,
-            })
-            .unwrap_or_default()
-        };
-
-        let response = self
-            .post_analyze(form, json_body, analysis_timeout(1))
-            .await?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let detail = crate::common::http::read_error_body(response).await;
-            return Err(format!(
-                "photo analysis failed: HTTP {}{}{}",
-                status.as_u16(),
-                if detail.trim().is_empty() { "" } else { ": " },
-                detail.trim()
-            ));
-        }
-
-        read_analysis(response).await
-    }
-
-    /// 複数枚を 1 往復で解析する。CLIP はワーカー側で 1 回の forward にまとめ
-    /// られる。`images[]` を解さない旧 ai-worker は 400/404/422 を返すので、
-    /// それは `Unsupported` に畳んで呼び出し側の 1 枚ずつ送信へ落とす。
-    async fn analyze_images(
-        &self,
-        inputs: &[&PhotoAnalyzeInput],
-        include_embedding: bool,
-        include_faces: bool,
-        include_perceptual_hash: bool,
-    ) -> Result<Vec<PhotoAnalyzeResponse>, PhotoBatchError> {
-        let options = serde_json::json!({
-            "batch": true,
-            "frame_ms": inputs.iter().map(|input| input.frame_ms).collect::<Vec<_>>(),
-            "include_embedding": include_embedding,
-            "include_faces": include_faces,
-            "include_perceptual_hash": include_perceptual_hash,
-        });
-        let form = || {
-            let mut form = reqwest::multipart::Form::new();
-            for (index, input) in inputs.iter().enumerate() {
-                form = form.part("images", Self::image_part(index, &input.bytes));
-            }
-            form.text("options", options.to_string())
-        };
-        let json_body = || {
-            serde_json::to_value(PhotoAnalyzeBatchRequest {
-                images: inputs
-                    .iter()
-                    .map(|input| PhotoAnalyzeBatchItem {
-                        image_b64: BASE64_STANDARD.encode(&input.bytes),
-                        frame_ms: input.frame_ms,
-                    })
-                    .collect(),
-                include_embedding,
-                include_faces,
-                include_perceptual_hash,
-            })
-            .unwrap_or_default()
-        };
-
-        let response = self
-            .post_analyze(form, json_body, analysis_timeout(inputs.len()))
-            .await
-            .map_err(PhotoBatchError::Failed)?;
-        let status = response.status();
-        if !status.is_success() {
-            let detail = crate::common::http::read_error_body(response).await;
-            let detail = format!(
-                "HTTP {}{}{}",
-                status.as_u16(),
-                if detail.trim().is_empty() { "" } else { ": " },
-                detail.trim()
-            );
-            // 400 / 404 / 422 はリクエスト形式の不一致、つまりバッチ入力を
-            // 知らないエンドポイント (古い ai-worker) の可能性が高い。
-            return Err(if matches!(status.as_u16(), 400 | 404 | 422) {
-                PhotoBatchError::Unsupported(detail)
-            } else {
-                PhotoBatchError::Failed(detail)
-            });
-        }
-
-        let body = read_analysis::<PhotoAnalyzeBatchResponse>(response)
-            .await
-            // 単体形式の応答が返ってきた場合もここに落ちる = バッチ非対応。
-            .map_err(|error| {
-                PhotoBatchError::Unsupported(format!("unexpected batch response: {error}"))
-            })?;
-        if body.results.len() != inputs.len() {
-            return Err(PhotoBatchError::Failed(format!(
-                "batch response has {} result(s) for {} image(s)",
-                body.results.len(),
-                inputs.len()
-            )));
-        }
-        Ok(body.results)
-    }
-
-    /// Whether the service process answers at all (see
-    /// [`photo_service_reachable`]).
+    /// Whether the service process answers at all.
     async fn reachable(&self) -> bool {
-        photo_service_reachable(&self.client, &self.base_url).await
+        self.service.reachable(Duration::from_secs(5)).await
     }
 
     /// Warm this service's model ahead of a batch.
     async fn load(&self) {
-        let url = format!("{}/api/ai/load", self.base_url.trim_end_matches('/'));
-        let _ = self.client.post(url).timeout(Duration::from_secs(600)).send().await;
+        let _ = self.service.load(None, Duration::from_secs(600)).await;
     }
 }
 
@@ -1399,10 +1182,8 @@ struct IndividualAnalysis {
 /// (SE-56)。
 async fn analyze_inputs_individually(
     ai_client: &PhotoIndexAiClient,
+    stage: Stage,
     inputs: &[&PhotoAnalyzeInput],
-    include_embedding: bool,
-    include_faces: bool,
-    include_perceptual_hash: bool,
 ) -> IndividualAnalysis {
     let mut analysis = IndividualAnalysis {
         results: Vec::with_capacity(inputs.len()),
@@ -1417,15 +1198,7 @@ async fn analyze_inputs_individually(
             break;
         }
         verified = false;
-        let result = ai_client
-            .analyze_image(
-                &input.bytes,
-                input.frame_ms,
-                include_embedding,
-                include_faces,
-                include_perceptual_hash,
-            )
-            .await;
+        let result = ai_client.analyze_image(stage, input).await;
         match result {
             Ok(result) => analysis.results.push(result),
             Err(error) => {
@@ -1662,13 +1435,6 @@ async fn coordinate_photo_task(
     }
 }
 
-/// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わず、
-/// トランスポートエラー (接続拒否/タイムアウト等) のみ false。
-async fn photo_service_reachable(http: &reqwest::Client, base_url: &str) -> bool {
-    let url = format!("{}/api/ai/status", base_url.trim_end_matches('/'));
-    http.get(url).timeout(Duration::from_secs(5)).send().await.is_ok()
-}
-
 /// タスクを attempt 消費なしでキューへ返す。サービスが到達不能な間は
 /// 失敗扱いにせず、仕事をそのまま保存して復帰を待つ。
 /// 渡してよいのは、一度も送っていないタスクだけ。送ったリクエストの直後に
@@ -1730,23 +1496,15 @@ async fn analyze_prepared_photo_tasks(
     ai_client: &PhotoIndexAiClient,
     stage: Stage,
     prepared: &[PreparedPhotoTask],
-    batch_input_supported: &mut bool,
     recovery_wait: Duration,
 ) -> PhotoAnalysisRound {
-    let (include_embedding, include_faces, include_perceptual_hash) = match stage {
-        Stage::Face => (false, true, false),
-        _ => (true, false, true),
-    };
     let inputs: Vec<&PhotoAnalyzeInput> = prepared
         .iter()
         .flat_map(|prepared_task| prepared_task.inputs.iter())
         .collect();
-    // 1 枚しかないならバッチ形式を使う理由がない。
-    if *batch_input_supported && inputs.len() > 1 {
-        match ai_client
-            .analyze_images(&inputs, include_embedding, include_faces, include_perceptual_hash)
-            .await
-        {
+    // 1 枚しかないならバッチで送る意味がない。
+    if inputs.len() > 1 {
+        match ai_client.analyze_images(stage, &inputs).await {
             Ok(results) => {
                 return PhotoAnalysisRound {
                     results,
@@ -1754,16 +1512,7 @@ async fn analyze_prepared_photo_tasks(
                     lost_at: None,
                 };
             }
-            Err(PhotoBatchError::Unsupported(detail)) => {
-                *batch_input_supported = false;
-                tracing::info!(
-                    queue = %stage,
-                    detail,
-                    "photo endpoint does not accept batched images; \
-                     falling back to one image per request"
-                );
-            }
-            Err(PhotoBatchError::Failed(detail)) => {
+            Err(detail) => {
                 tracing::warn!(
                     queue = %stage,
                     images = inputs.len(),
@@ -1774,14 +1523,7 @@ async fn analyze_prepared_photo_tasks(
             }
         }
     }
-    let analysis = analyze_inputs_individually(
-        ai_client,
-        &inputs,
-        include_embedding,
-        include_faces,
-        include_perceptual_hash,
-    )
-    .await;
+    let analysis = analyze_inputs_individually(ai_client, stage, &inputs).await;
     PhotoAnalysisRound {
         results: analysis.results,
         unsent_from: analysis.unsent_from,
@@ -2031,7 +1773,7 @@ impl StageProcessor for PhotoStages {
     async fn usable(&self, _stage: Stage, configured: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
         let mut reachable = Vec::new();
         for endpoint in configured {
-            if photo_service_reachable(&self.ai, &endpoint.url).await {
+            if crate::common::ai_service_client::AiService::new(self.ai.clone(), &endpoint.url).reachable(Duration::from_secs(5)).await {
                 reachable.push(endpoint);
             }
         }
@@ -2054,7 +1796,6 @@ impl StageProcessor for PhotoStages {
         // で行う (1 バッチは最大 PHOTO_ANALYZE_BATCH_SIZE 枚)。
         // このエンドポイントが images[] を解すか。古い ai-worker なら
         // 最初のバッチで判明し、以降はこの実行中ずっと 1 枚ずつ送る。
-        let mut batch_input_supported = true;
         let mut next_task = 0usize;
         'batches: while next_task < batch.len() {
             // A chat claims the group: step aside before the next round
@@ -2122,7 +1863,6 @@ impl StageProcessor for PhotoStages {
                 &task_ai_client,
                 stage,
                 &prepared,
-                &mut batch_input_supported,
                 PHOTO_SERVICE_RECOVERY_WAIT,
             )
             .await;
@@ -2192,8 +1932,9 @@ mod tests {
                 });
             }
         });
-        let response = reqwest::Client::new().get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
-        let error = super::read_analysis::<PhotoAnalyzeResponse>(response).await.unwrap_err();
+        let client = super::PhotoIndexAiClient::new(format!("http://127.0.0.1:{port}"), reqwest::Client::new());
+        let input = super::PhotoAnalyzeInput { frame_ms: None, bytes: b"image".to_vec() };
+        let error = client.analyze_images(crate::stores::task_kind::Stage::Face, &[&input]).await.unwrap_err();
         assert!(error.contains("larger than"), "{error}");
     }
 
@@ -2734,14 +2475,10 @@ mod photo_service_loss_tests {
                             *state.lock().unwrap() = Instant::now() + down_for;
                             return; // the process dies mid-request
                         }
-                        let batched = String::from_utf8_lossy(body).contains("\"batch\":true");
-                        let text = if batched {
-                            let count = String::from_utf8_lossy(body).matches("name=\"images\"").count();
-                            let results = vec!["{\"faces\":[]}"; count].join(",");
-                            format!("{{\"results\":[{results}]}}")
-                        } else {
-                            "{\"faces\":[]}".to_string()
-                        };
+                        let count = String::from_utf8_lossy(body).matches("name=\"images\"").count();
+                        let batched = count > 1;
+                        let results = vec!["{\"faces\":[]}"; count].join(",");
+                        let text = format!("{{\"results\":[{results}]}}");
                         log.lock().unwrap().push(if batched { "batch" } else { "single" }.to_string());
                         let _ = stream.write_all(reply(&text).as_bytes()).await;
                     });
@@ -2800,12 +2537,10 @@ mod photo_service_loss_tests {
                 }],
             })
             .collect();
-        let mut batch_input_supported = true;
         let round = analyze_prepared_photo_tasks(
             client,
             Stage::Face,
             &prepared,
-            &mut batch_input_supported,
             RECOVERY_WAIT,
         )
         .await;

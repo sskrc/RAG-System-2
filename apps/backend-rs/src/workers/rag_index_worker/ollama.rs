@@ -538,10 +538,8 @@ pub(super) use crate::common::gpu_group::unload_all_ollama_models;
 
 /// Drop the AI worker's loaded models (Yomitoku etc.) immediately instead of
 /// waiting for its idle unloader.
-pub(super) async fn unload_ai_worker_models(ocr_client: &BackendClient) {
-    let _ = ocr_client
-        .post_json_value("api/ai/unload", &json!({}), Duration::from_secs(60))
-        .await;
+pub(super) async fn unload_ai_worker_models(ocr_client: &crate::common::ai_service_client::AiService) {
+    let _ = ocr_client.unload(Duration::from_secs(60)).await;
 }
 
 /// The result this caption child would report, rebuilt from the captions
