@@ -373,7 +373,6 @@ pub struct PhotoAssetQuery {
     pub person_match_all: bool,
     pub person_id_groups: Vec<Vec<i64>>,
     pub cluster_ids: Vec<i64>,
-    pub cluster_keys: Vec<String>,
     /// A share's subtree or album (`CatalogScope::Album` was `album_id` and
     /// `album_owner_uid`).
     pub scope: CatalogScope,
@@ -433,7 +432,6 @@ pub struct PhotoPerson {
     pub primary_cluster_id: Option<i64>,
     pub representative_face_id: Option<i64>,
     pub cluster_ids: Vec<i64>,
-    pub cluster_keys: Vec<String>,
     pub asset_count: i64,
     pub face_count: i64,
     pub created_at: i64,

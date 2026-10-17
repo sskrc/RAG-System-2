@@ -215,26 +215,6 @@ impl PhotoStore {
 
 }
 
-pub(super) fn extract_face_keys(query: &str) -> Vec<String> {
-    query
-        .split(|ch: char| {
-            ch.is_whitespace() || matches!(ch, ',' | ';' | '"' | '\'' | '(' | ')' | '[' | ']')
-        })
-        .filter_map(|part| {
-            let value = part
-                .strip_prefix("face=")
-                .or_else(|| part.strip_prefix("{face="))
-                .unwrap_or(part)
-                .trim_matches(|ch| matches!(ch, '{' | '}' | '"' | '\''));
-            if value.starts_with("face_") {
-                Some(value.to_string())
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 pub(super) fn face_cluster_select_sql(tail: &str) -> String {
     format!(
         r#"

@@ -97,11 +97,10 @@ pub async fn rag_search_photo_files(
     modalities: &'static [&'static str],
     only_uuids: Option<&[String]>,
 ) -> Result<Vec<Value>, String> {
-    // The queries as typed, without the `person=` / `face=<key>` lines the
-    // search_rag tool appends for a known name. No photo unit carries those
-    // lines, so they only moved the vector away from the words, and the
-    // search for the words alone was gone (PA-309). Who is in the photo is
-    // the SQL person filter's question, asked after fusion.
+    // The queries as typed. Who is in the photo is the SQL person filter's
+    // question, asked after fusion: no unit carries a person's name or face
+    // key, so lines of them only moved the vector away from the words
+    // (PA-309).
     let queries = dedupe_strings(
         queries
             .iter()
@@ -1370,79 +1369,6 @@ fn build_search_variants(query_text: &str) -> Vec<String> {
         }
     }
     dedupe_strings(variants).into_iter().take(4).collect()
-}
-
-pub fn expand_photo_people_query(
-    state: &AppContext,
-    uid: u32,
-    query_text: &str,
-) -> (String, Vec<Value>) {
-    let query = normalize_whitespace(query_text);
-    if query.is_empty() || !state.settings.current().photo_explorer_enabled {
-        return (query_text.to_string(), Vec::new());
-    }
-    let people = state.photo_store.list_people().unwrap_or_default();
-    let lowered = query.to_lowercase();
-    let mut matched = Vec::new();
-    let mut face_lines = Vec::new();
-    for person in people {
-        // Cheap test first: only a person whose name actually appears in the
-        // query pays for the visibility lookup (one query, the same one the
-        // Web's people list uses: PA-58). It used to run for every person on
-        // every query (efficiency-fixes-2026-09-19.md 段 6).
-        let names = std::iter::once(person.display_name.clone())
-            .chain(person.aliases.clone())
-            .filter(|name| !name.trim().is_empty())
-            .collect::<Vec<_>>();
-        if !names
-            .iter()
-            .any(|candidate| lowered.contains(&candidate.to_lowercase()))
-        {
-            continue;
-        }
-        if !crate::services::photo_visibility::person_has_visible_assets(state, &person, uid) {
-            continue;
-        }
-        let cluster_keys = person
-            .cluster_keys
-            .iter()
-            .filter(|key| key.starts_with("face_"))
-            .cloned()
-            .collect::<Vec<_>>();
-        if cluster_keys.is_empty() {
-            continue;
-        }
-        matched.push(json!({
-            "id": person.id,
-            "display_name": person.display_name,
-            "cluster_keys": cluster_keys,
-        }));
-        let name = matched
-            .last()
-            .and_then(|item| item.get("display_name"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        face_lines.push(format!("person={name}"));
-        if let Some(keys) = matched
-            .last()
-            .and_then(|item| item.get("cluster_keys"))
-            .and_then(Value::as_array)
-        {
-            for key in keys.iter().filter_map(Value::as_str) {
-                face_lines.push(format!("face={key}"));
-                face_lines.push(format!("{{face={key}}}"));
-            }
-        }
-    }
-    if face_lines.is_empty() {
-        return (query_text.to_string(), Vec::new());
-    }
-    let expanded = std::iter::once(query)
-        .chain(std::iter::once("Photo person search tags:".to_string()))
-        .chain(dedupe_strings(face_lines))
-        .collect::<Vec<_>>()
-        .join("\n");
-    (expanded, matched)
 }
 
 /// One search variant, tokenized once: its normalized lower-cased text and

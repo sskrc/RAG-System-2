@@ -35,7 +35,6 @@ pub(crate) struct SharePersonSummary {
     representative_face_id: Option<i64>,
     primary_cluster_id: Option<i64>,
     cluster_ids: Vec<i64>,
-    cluster_keys: Vec<String>,
     asset_count: i64,
     face_count: i64,
 }
@@ -2427,26 +2426,12 @@ fn build_share_person_summaries(
                 summary.representative_face_id = Some(face.id);
             }
 
-            if let Some(cluster_id) = face.effective_cluster_id.or(face.cluster_id) {
+            if let Some(cluster_id) = face.effective_cluster_id {
                 if !summary.cluster_ids.contains(&cluster_id) {
                     summary.cluster_ids.push(cluster_id);
                 }
                 if summary.primary_cluster_id.is_none() {
                     summary.primary_cluster_id = Some(cluster_id);
-                }
-            }
-
-            if let Some(cluster_key) = face
-                .effective_cluster_key
-                .as_deref()
-                .or(face.cluster_key.as_deref())
-            {
-                if !summary
-                    .cluster_keys
-                    .iter()
-                    .any(|existing| existing == cluster_key)
-                {
-                    summary.cluster_keys.push(cluster_key.to_string());
                 }
             }
         }
@@ -2473,7 +2458,6 @@ pub(crate) fn person_for_share_response(mut person: PhotoPerson, summary: &Share
     person.representative_face_id = summary.representative_face_id;
     person.primary_cluster_id = summary.primary_cluster_id;
     person.cluster_ids = summary.cluster_ids.clone();
-    person.cluster_keys = summary.cluster_keys.clone();
     person.asset_count = summary.asset_count;
     person.face_count = summary.face_count;
     person

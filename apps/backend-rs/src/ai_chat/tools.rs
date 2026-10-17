@@ -1465,7 +1465,6 @@ async fn unified_photo_records(
         // (PA-20).
         person_id_groups: resolved.person_id_groups.clone(),
         cluster_ids: Vec::new(),
-        cluster_keys: Vec::new(),
         limit: Some(filters.limit_i64()),
         offset: Some(0),
     };

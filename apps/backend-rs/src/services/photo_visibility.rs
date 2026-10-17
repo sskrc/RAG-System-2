@@ -169,19 +169,12 @@ pub fn people_as_seen_by(
     people
         .into_iter()
         .map(|mut person| {
-            let (cluster_ids, cluster_keys): (Vec<i64>, Vec<String>) = person
-                .cluster_ids
-                .iter()
-                .copied()
-                .zip(person.cluster_keys.iter().cloned())
-                .filter(|(id, _)| visible_clusters.contains(id))
-                .unzip();
+            let cluster_ids: Vec<i64> = person.cluster_ids.iter().copied().filter(|id| visible_clusters.contains(id)).collect();
             person.primary_cluster_id = person
                 .primary_cluster_id
                 .filter(|id| visible_clusters.contains(id))
                 .or(cluster_ids.first().copied());
             person.cluster_ids = cluster_ids;
-            person.cluster_keys = cluster_keys;
             let faces = seen.get(&person.id).cloned().unwrap_or_default();
             person.asset_count = faces.assets;
             person.face_count = faces.faces;

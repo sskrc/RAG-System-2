@@ -1206,7 +1206,7 @@ pub(super) fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result
 
     let mut stmt = conn.prepare(
         r#"
-        SELECT c.id, c.cluster_key, c.representative_face_id
+        SELECT c.id, c.representative_face_id
         FROM photo_person_clusters pc
         JOIN photo_face_clusters c ON c.id = pc.cluster_id
         WHERE pc.person_id = ?1
@@ -1215,24 +1215,11 @@ pub(super) fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result
     )?;
     let clusters = stmt
         .query_map(params![id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<i64>>(2)?,
-            ))
+            Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let cluster_ids = clusters
-        .iter()
-        .map(|(cluster_id, _, _)| *cluster_id)
-        .collect::<Vec<_>>();
-    let representative_face_id = clusters
-        .iter()
-        .find_map(|(_, _, representative_face_id)| *representative_face_id);
-    let cluster_keys = clusters
-        .into_iter()
-        .map(|(_, cluster_key, _)| cluster_key)
-        .collect::<Vec<_>>();
+    let cluster_ids = clusters.iter().map(|(cluster_id, _)| *cluster_id).collect::<Vec<_>>();
+    let representative_face_id = clusters.iter().find_map(|(_, representative_face_id)| *representative_face_id);
     let face_count = conn.query_row(
         r#"
         SELECT COUNT(*)
@@ -1264,7 +1251,6 @@ pub(super) fn load_person(conn: &Connection, person_id: i64) -> rusqlite::Result
         primary_cluster_id,
         representative_face_id,
         cluster_ids,
-        cluster_keys,
         asset_count,
         face_count,
         created_at,

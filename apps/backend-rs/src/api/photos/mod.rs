@@ -135,7 +135,6 @@ pub struct PhotoPlacesResponse<C = PhotoAssetResponse> {
 pub struct PhotoSearchResponse {
     pub assets: Vec<PhotoAssetResponse>,
     pub resolved_people: Vec<PhotoPerson>,
-    pub cluster_keys: Vec<String>,
     // DB offset consumed to build this page; pass back as `offset` to page.
     pub next_offset: i64,
     pub has_more: bool,
@@ -1134,7 +1133,6 @@ mod tests {
 
         let mixed = mixed_for(&listed(1000).await);
         assert_eq!(mixed["cluster_ids"], serde_json::json!([fx.mixed_mine]), "{mixed}");
-        assert_eq!(mixed["cluster_keys"], serde_json::json!(["face_mixed_mine"]));
         assert_eq!((mixed["asset_count"].as_i64(), mixed["face_count"].as_i64()), (Some(1), Some(1)));
         assert_eq!(mixed["primary_cluster_id"], fx.mixed_mine);
         assert_eq!(mixed["representative_face_id"], face_on(10, fx.mixed_mine));

@@ -12,7 +12,6 @@ import { LIVE_RELOAD, photoAssetsPage, usePagedPhotoQuery } from './usePagedPhot
 interface PhotoSearchResponse {
   assets?: PhotoAsset[];
   resolved_people?: PhotoPerson[];
-  cluster_keys?: string[];
   // サーバーがACLフィルタ後に消費したDBオフセット。返却件数はフィルタで
   // ページサイズを下回り得るため、続きはこの値から要求する。
   next_offset?: number;

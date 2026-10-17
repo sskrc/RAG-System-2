@@ -470,16 +470,13 @@ async fn run_photo_work_item(
             // or no longer a photo: its row is deleted here, its face crops
             // with it.
             let mut gone: Vec<GonePhoto> = Vec::new();
-            let assets = photo_store.list_assets_by_ino(ino).unwrap_or_default();
-            if !assets.is_empty() {
-                if let Err(e) = photo_store.delete_assets_by_ino(ino) {
+            if let Some(asset) = photo_store.get_asset(ino as i64).ok().flatten() {
+                if let Err(e) = photo_store.delete_asset(asset.id) {
                     tracing::error!(ino, error = %e, "photo event worker failed to remove an ino");
                     return;
                 }
-                for asset in &assets {
-                    storage.remove_photo_face_thumbnails(&asset.file_uuid).await;
-                }
-                gone.extend(assets.iter().map(GonePhoto::from_asset));
+                storage.remove_photo_face_thumbnails(&asset.file_uuid).await;
+                gone.push(GonePhoto::from_asset(&asset));
             }
             // A deleted file's row went with its inode; the tombstone says
             // what it was, and its crops went with the blob.
@@ -738,7 +735,7 @@ mod tests {
     fn no_photo_analysis_is_queued_while_ai_processing_is_off() {
         let (state, _metadata) = test_state_for_workers();
         seed_photo_asset(&state, 10, "a.jpg", "image", None);
-        let asset = state.photo_store.list_assets_by_ino(10).unwrap().remove(0);
+        let asset = state.photo_store.get_asset(10).unwrap().unwrap();
         let save = |enabled: bool| {
             state
                 .settings
@@ -877,7 +874,7 @@ mod tests {
         seed_photo_asset(&state, 10, "a.jpg", "image", None);
         state.metadata.unlink_child(1, "a.jpg").unwrap();
         state.metadata.remove_inode(10).unwrap();
-        assert!(state.photo_store.list_assets_by_ino(10).unwrap().is_empty(), "gone with the inode");
+        assert!(state.photo_store.get_asset(10).unwrap().is_none(), "gone with the inode");
         let mut events = state.event_tx.subscribe();
         run_photo_work_item(
             &metadata,
@@ -920,14 +917,14 @@ mod tests {
         state.metadata.unlink_child(1, "a.jpg").unwrap();
 
         run(&state, &metadata, 10, PhotoWorkKind::Delete).await;
-        assert_eq!(state.photo_store.list_assets_by_ino(10).unwrap().len(), 1);
+        assert!(state.photo_store.get_asset(10).unwrap().is_some());
 
         // The last name goes while FUSE still holds it open (PA-69): the
         // inode row stays, nameless, and the asset still goes.
         state.metadata.unlink_child(1, "album-a.jpg").unwrap();
         assert!(state.metadata.get_inode(10).unwrap().is_some());
         run(&state, &metadata, 10, PhotoWorkKind::Delete).await;
-        assert!(state.photo_store.list_assets_by_ino(10).unwrap().is_empty());
+        assert!(state.photo_store.get_asset(10).unwrap().is_none());
         // Closed at last: nothing is left to announce twice.
         state.metadata.remove_inode(10).unwrap();
         assert_eq!(state.photo_store.take_removed_photo(10).unwrap(), None);

@@ -52,7 +52,6 @@ pub async fn search_photos(
                 })
                 .collect(),
             resolved_people: page.resolved_people,
-            cluster_keys: page.cluster_keys,
             next_offset: page.next_offset,
             has_more: page.has_more,
         },
@@ -84,17 +83,6 @@ async fn shared_page(
     let query_text = payload.query.clone().unwrap_or_default();
     let resolved_people = shares::resolve_people_for_share_query(state, &summaries, &query_text);
     payload.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.dir_prefixes));
-    let cluster_keys = {
-        let mut keys: Vec<String> = payload
-            .cluster_keys
-            .iter()
-            .cloned()
-            .chain(resolved_people.iter().flat_map(|person| person.cluster_keys.clone()))
-            .collect();
-        keys.sort();
-        keys.dedup();
-        keys
-    };
     let (visible_state, visible_root) = (state.clone(), root.clone());
     let visible = move |asset: &PhotoAsset| shares::photo_asset_visible_for_share(&visible_state, &visible_root, asset, creator);
     let has_words = payload.query.as_deref().is_some_and(|query| !query.trim().is_empty());
@@ -123,7 +111,6 @@ async fn shared_page(
     };
     let mut page = run_page(state, &scope, payload).await?;
     page.resolved_people = resolved_people;
-    page.cluster_keys = cluster_keys;
     Ok(page)
 }
 

@@ -5,28 +5,15 @@
 use super::*;
 
 impl PhotoStore {
-    pub fn delete_assets_by_ino(
-        &self,
-        ino: u64,
-    ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        self.delete_asset_row(ino as i64)
-    }
-
-    pub fn delete_asset(
-        &self,
-        asset_id: i64,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.delete_asset_row(asset_id)? > 0)
-    }
-
-    /// Delete one asset, for a file that is still there but no longer a
+    /// Delete the photo of the file `ino` (a photo is its file: the row is
+    /// keyed by the ino), for a file that is still there but no longer a
     /// photo. Its faces go by cascade, and the trigger
     /// `photo_asset_faces_recount` recounts their clusters in the same
     /// statement (PA-121); its search text goes by another. The caller
     /// removes the face crops (`Storage::remove_photo_face_thumbnails`). A
-    /// deleted file's asset goes with its inode instead.
-    fn delete_asset_row(&self, asset_id: i64) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(self.writer().execute("DELETE FROM photo_assets WHERE ino = ?1", params![asset_id])?)
+    /// deleted file's asset goes with its inode instead. Whether there was one.
+    pub fn delete_asset(&self, ino: i64) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.writer().execute("DELETE FROM photo_assets WHERE ino = ?1", params![ino])? > 0)
     }
 
     /// Take the tombstone of photo `ino`, if its file was deleted: what the
@@ -162,40 +149,6 @@ impl PhotoStore {
             )
             .optional()?;
         Ok(asset)
-    }
-
-    pub fn list_assets_by_file_uuid(
-        &self,
-        file_uuid: &str,
-    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut stmt = conn.prepare(
-            asset_select_sql(
-                "WHERE file_uuid = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
-            )
-            .as_str(),
-        )?;
-        let assets = stmt
-            .query_map(params![file_uuid], map_asset)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(assets)
-    }
-
-    pub fn list_assets_by_ino(
-        &self,
-        ino: u64,
-    ) -> Result<Vec<PhotoAsset>, Box<dyn std::error::Error + Send + Sync>> {
-        let conn = self.reader();
-        let mut stmt = conn.prepare(
-            asset_select_sql(
-                "WHERE ino = ?1 ORDER BY COALESCE(captured_at, 0) DESC, COALESCE(modified_at, 0) DESC, id DESC",
-            )
-            .as_str(),
-        )?;
-        let assets = stmt
-            .query_map(params![ino as i64], map_asset)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(assets)
     }
 
     /// Number of assets whose path is below `dir`. Paths are derived from the
@@ -606,7 +559,6 @@ impl PhotoStore {
             }
         }
 
-        let mut cluster_keys = query.cluster_keys;
         if let Some(q) = clean_optional(query.q) {
             let columns = [
                 MatchColumn::Plain("filename"),
@@ -619,7 +571,6 @@ impl PhotoStore {
                 MatchColumn::Plain("lens_model"),
             ];
             append_text_match_group_over(&mut sql, &mut params, std::slice::from_ref(&q), false, &columns);
-            cluster_keys.extend(extract_face_keys(&q));
         }
 
         let mut person_ids = query.person_ids;
@@ -666,16 +617,6 @@ impl PhotoStore {
             sql.push_str("))");
             for cluster_id in query.cluster_ids {
                 params.push(Box::new(cluster_id));
-            }
-        }
-
-        cluster_keys = dedupe_strings(cluster_keys);
-        if !cluster_keys.is_empty() {
-            sql.push_str(" AND id IN (SELECT DISTINCT f.asset_id FROM photo_asset_faces f JOIN photo_face_clusters c ON c.id = f.effective_cluster_id WHERE f.counted AND c.cluster_key IN (");
-            append_placeholders(&mut sql, cluster_keys.len());
-            sql.push_str("))");
-            for cluster_key in cluster_keys {
-                params.push(Box::new(cluster_key));
             }
         }
 

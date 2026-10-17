@@ -3,13 +3,13 @@
 
 use super::*;
 use crate::search::rag::{
-    build_query_profile, build_rag_review_targets, dedupe_strings, expand_photo_people_query, new_projection_cache,
+    build_query_profile, build_rag_review_targets, dedupe_strings, new_projection_cache,
     search_units, search_units_boolean,
 };
 
 /// Queries one `search_rag` call runs (security-review-2026-10-06.md SR-75).
 /// Each one is its own run of embeddings, a Qdrant search of up to 600
-/// points per variant and a pass over the people list, one after another on
+/// points per variant, one after another on
 /// the single-slot embedding server; the count had no bound. photo_search
 /// cuts its queries to the same number (SR-86).
 pub(super) const MAX_RAG_QUERIES: usize = 8;
@@ -48,30 +48,15 @@ pub(super) async fn rag_search_impl(
         "any"
     };
     let top_k = as_usize(args.get("top_k"), 3).clamp(1, 10);
-    let mut expanded_queries = Vec::new();
-    let mut photo_people_matches = Vec::new();
-    let mut seen_people = HashSet::new();
-    for query in &queries {
-        let (expanded, matches) = expand_photo_people_query(state, uid, query);
-        expanded_queries.push(expanded);
-        for person in matches {
-            let key = person
-                .get("id")
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| person.to_string());
-            if seen_people.insert(key) {
-                photo_people_matches.push(person);
-            }
-        }
-    }
-
+    // The words as asked: a person's name and face keys added as lines only
+    // moved the vector away from them (PA-309, architecture-review-photo-ids-2026-10-18.md).
     let projections = new_projection_cache();
-    let search_result = if expanded_queries.len() == 1 {
-        let profile = build_query_profile(&expanded_queries[0], top_k);
+    let search_result = if queries.len() == 1 {
+        let profile = build_query_profile(&queries[0], top_k);
         let mut result = search_units(
             state,
             uid,
-            &expanded_queries[0],
+            &queries[0],
             top_k,
             Some(profile),
             &projections,
@@ -91,7 +76,7 @@ pub(super) async fn rag_search_impl(
         search_units_boolean(
             state,
             uid,
-            &expanded_queries,
+            &queries,
             query_match,
             top_k,
             &projections,
@@ -161,11 +146,9 @@ pub(super) async fn rag_search_impl(
         "queries": queries,
         "dropped_queries": dropped_queries,
         "query_match": query_match,
-        "expanded_queries": expanded_queries,
         "stats": search_result.stats,
         "files": search_result.files,
         "sources": search_result.sources,
-        "photo_people_matches": photo_people_matches,
         "review_recommended": !review_targets.is_empty(),
         "review_targets": review_targets,
     }));

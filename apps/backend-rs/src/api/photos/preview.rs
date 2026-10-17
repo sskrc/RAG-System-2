@@ -94,13 +94,11 @@ pub async fn file_preview(
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> axum::response::Response {
     let inode = access.inode();
-    let assets = match state.photo_store.list_assets_by_file_uuid(&inode.file_uuid) {
-        Ok(assets) => assets,
+    let asset = match state.photo_store.get_asset(inode.id as i64) {
+        Ok(asset) => asset,
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    let asset = assets.into_iter().find(|asset| {
-        asset.ino == inode.id && state.photo_store.asset_index_visible_for_user(access.uid(), asset).unwrap_or(true)
-    });
+    let asset = asset.filter(|asset| state.photo_store.asset_index_visible_for_user(access.uid(), asset).unwrap_or(true));
     match asset {
         Some(asset) => serve_asset_preview(&state, &headers, &asset).await,
         None => AppError::not_found("Photo preview not available").into_response(),

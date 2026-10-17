@@ -43,7 +43,6 @@ export interface PhotoPerson {
   primary_cluster_id?: number | null;
   representative_face_id?: number | null;
   cluster_ids: number[];
-  cluster_keys: string[];
   asset_count: number;
   face_count: number;
 }
@@ -63,7 +62,6 @@ export const clusterAsPhotoPerson = (cluster: FaceCluster): PhotoPerson => ({
   aliases: cluster.person_name ? [cluster.cluster_key] : [],
   primary_cluster_id: cluster.id,
   cluster_ids: [cluster.id],
-  cluster_keys: [cluster.cluster_key],
   asset_count: cluster.asset_count,
   face_count: cluster.face_count,
 });

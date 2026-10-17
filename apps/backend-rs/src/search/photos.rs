@@ -48,8 +48,6 @@ pub struct SearchPhotosRequest {
     pub person_id_groups: Vec<Vec<i64>>,
     #[serde(default)]
     pub cluster_ids: Vec<i64>,
-    #[serde(default)]
-    pub cluster_keys: Vec<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -437,7 +435,6 @@ pub struct RankedAsset {
 pub struct SearchPage {
     pub assets: Vec<RankedAsset>,
     pub resolved_people: Vec<PhotoPerson>,
-    pub cluster_keys: Vec<String>,
     pub next_offset: i64,
     pub has_more: bool,
     pub search_meta: SearchMeta,
@@ -468,21 +465,6 @@ pub async fn run_page_with_debug(
     // everything else the query asked for.
     // As whoever's index this is: the signed-in user, or a share's creator.
     let resolved_people = resolve_people_from_query(state, &query_text, scope.index_uid);
-    let cluster_keys: Vec<String> = {
-        let mut keys: Vec<String> = payload
-            .cluster_keys
-            .iter()
-            .cloned()
-            .chain(
-                resolved_people
-                    .iter()
-                    .flat_map(|person| person.cluster_keys.clone()),
-            )
-            .collect();
-        keys.sort();
-        keys.dedup();
-        keys
-    };
 
     if query_text.is_empty() {
         let (assets, next_offset, has_more) =
@@ -496,7 +478,6 @@ pub async fn run_page_with_debug(
                 })
                 .collect(),
             resolved_people,
-            cluster_keys,
             next_offset,
             has_more,
             search_meta: SearchMeta::default(),
@@ -510,7 +491,6 @@ pub async fn run_page_with_debug(
     Ok(SearchPage {
         assets: page,
         resolved_people,
-        cluster_keys,
         next_offset,
         has_more,
         search_meta: meta,
@@ -807,7 +787,6 @@ fn base_query(scope: &SearchScope<'_>, payload: &SearchPhotosRequest) -> PhotoAs
         person_match_all: is_match_all(payload.person_match.as_deref()),
         person_id_groups: payload.person_id_groups.clone(),
         cluster_ids: payload.cluster_ids.clone(),
-        cluster_keys: payload.cluster_keys.clone(),
         scope: scope.gate.as_ref().map(|gate| gate.scope.clone()).unwrap_or_default(),
         path_match: scope.path_match.clone(),
         index_uid: Some(scope.index_uid),

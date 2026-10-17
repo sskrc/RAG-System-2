@@ -2092,7 +2092,6 @@ pub(super) fn build_person_value(person: &crate::stores::photo_store::PhotoPerso
         "primary_cluster_id": person.primary_cluster_id,
         "representative_face_id": person.representative_face_id,
         "cluster_ids": person.cluster_ids,
-        "cluster_keys": person.cluster_keys,
         "asset_count": person.asset_count,
         "face_count": person.face_count,
         "created_at": person.created_at,

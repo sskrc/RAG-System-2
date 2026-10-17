@@ -409,7 +409,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
 | P1 | 「有効な顔」の生成列とビュー、`ManualStatus` | 70 |✅ prs `architecture-review-photo-faces-2026-10-18.md`。`photo_asset_faces` の生成列 `effective_cluster_id`・`counted` と索引、Rust は `ManualStatus` (`counted()`、試験で列と突き合わせ)、API とフロントは `counted`、「顔が触れる人物とクラスタ」は `PhotoStore::face_scope_ids` の 1 つ。式の写しは番人が止める。ビューは読む所が無いので置かなかった |
-| P2 | 写真とファイルの 1:1、クラスタの文字列の鍵の削除 | 79 | |
+| P2 | 写真とファイルの 1:1、クラスタの文字列の鍵の削除 | 79 |✅ prs `architecture-review-photo-ids-2026-10-18.md`。写真は `get_asset`・`get_asset_by_file_uuid` (Option) と `delete_asset(ino)` の 1 つずつ。`cluster_keys` は要求・問い合わせ・SQL・人物・応答から消し、`extract_face_keys` と search_rag の人物の行の足し込み (`expand_photo_people_query`) も消した。`cluster_key` の欄は表示名に残る |
 | P3 | `MediaFilter` | 68 | |
 | P4 | 場所の名前の優先と `/places` の SQL 化 | 69 | |
 | P5 | FTS の dirty 表と `AssetChange` の列挙型 | 74・72 | |

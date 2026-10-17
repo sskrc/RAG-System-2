@@ -325,16 +325,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 「佐藤」で引いたとき、ギャラリーのチップ・共有のページ・チャットで別の人物が候補になりうる。別名の規則を変えると 4 か所を直す必要がある。
 - 過去の決定: なし。
 
-### AR-79 ファイルとアセットが 1:1 なのに複数あるかのような API が残り、顔のクラスタの識別子も 2 系統ある
-
-- 分類: 未使用・複数経路 / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - `list_assets_by_file_uuid` と `list_assets_by_ino` (`photo_store/assets.rs:143-178`) は Vec を返し、呼ぶ側は for で回す。`delete_assets_by_ino` と `delete_asset` (`:8-20`) は同じ関数で、asset_id という名前の引数で WHERE ino を引く。
-  - 向きの更新が 2 回走る: `api/files.rs:2413-2415` と `:2432` は、どちらも `UPDATE media_metadata SET orientation`。
-  - 顔のクラスタの識別子は、数値の id と cluster_key (`face_xxxx`) の 2 系統。cluster_ids と cluster_keys が要求・問い合わせ・SQL に並存する (`assets.rs:645-656`)。自由文から `face=` を拾う `extract_face_keys` (`faces.rs:387-405`)、RAG のクエリに `face=<key>` の行を足す処理 (`rag_search.rs:1531-1536`) が残るが、`:242-246` のコメント (PA-309) は「この行を持つ unit は無い」と書く。フロントは cluster_ids だけを送る。
-- 影響: 「同じ blob に複数のアセット」を前提にした分岐が増え続ける。クラスタで絞る経路が 2 本あり、片方は使われていないのに保守が要る。
-- 過去の決定: dedup の削除 (blob と inode は 1:1)、PA-309。 2026-10-17 に、文字起こし・OCR を読むときの 3 段目のフォールバック (rich metadata からの代用) と、そのキーを書く経路は無くなった (prs `architecture-review-rich-metadata-2026-10-17.md`)。
-
 ---
 
 ## フロントエンド

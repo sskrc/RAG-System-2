@@ -31,10 +31,9 @@ pub async fn get_asset_by_file_uuid(
     let file_uuid: String = access::path_param(&params, "uuid")?;
     let asset = state
         .photo_store
-        .list_assets_by_file_uuid(&file_uuid)
+        .get_asset_by_file_uuid(&file_uuid)
         .map_err(|e| AppError::internal(e.to_string()))?
-        .into_iter()
-        .find(|asset| access.sees(&state, asset))
+        .filter(|asset| access.sees(&state, asset))
         .ok_or(AppError::not_found("Photo asset not found"))?;
     asset_detail(&state, &access, asset)
 }
