@@ -177,7 +177,7 @@ impl VirtualFS {
 
         // A WebDAV property's name has to be one PROPFIND can write as an
         // element (SC-42).
-        if !crate::api::webdav::xattr_name_allowed(&name_string) {
+        if !crate::common::dead_props::xattr_name_allowed(&name_string) {
             reply.error(libc::EINVAL);
             return;
         }

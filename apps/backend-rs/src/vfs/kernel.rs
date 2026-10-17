@@ -1,3 +1,7 @@
+//! What the kernel is told about an inode: its file type, and how long it
+//! may cache the dentry and the attributes (`allow_other` makes those caches
+//! every user's).
+
 use crate::common::inode::FileKind;
 use fuser::FileType;
 use std::time::Duration;
@@ -81,82 +85,6 @@ pub fn file_kind_to_file_type(kind: FileKind) -> FileType {
         FileKind::NamedPipe => FileType::NamedPipe,
         FileKind::Socket => FileType::Socket,
     }
-}
-
-/// Absolute virtual path of `ino`. One indexed lookup in the metadata store
-/// (`inode_paths`); an inode that is not linked anywhere resolves to "/".
-pub fn get_full_path(
-    metadata: &crate::storage::tree::TreeStore,
-    ino: u64,
-) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-    Ok(metadata.get_path(ino)?.unwrap_or_else(|| "/".to_string()))
-}
-
-/// Whether some inode still points at the blob `uuid`. Used by subscribers of
-/// `FileDeleted { file_uuid }` before discarding per-uuid state (vectors,
-/// thumbnail / preview caches): a hard-linked inode outlives the name that
-/// was removed, and `FileDeleted` fires per name.
-pub fn uuid_still_referenced(
-    metadata: &crate::storage::tree::TreeStore,
-    uuid: &str,
-) -> bool {
-    matches!(metadata.get_inode_by_uuid(uuid), Ok(Some(_)))
-}
-
-pub fn log_event(
-    metadata: &crate::storage::tree::TreeStore,
-    service: &str,
-    action: &str,
-    level: &str,
-    ino: u64,
-    uuid: Option<&str>,
-    path: Option<&str>,
-    message: &str,
-) {
-    let final_uuid = match uuid {
-        Some(u) => Some(u.to_string()),
-        None => metadata.get_inode(ino).ok().flatten().map(|inode| inode.file_uuid.clone()),
-    };
-
-    let final_path = if let Some(p) = path {
-        p.to_string()
-    } else {
-        get_full_path(metadata, ino).unwrap_or_else(|_| "unknown".to_string())
-    };
-
-    // `level` is a runtime string, and the `tracing` macros need a const
-    // level, so the dispatch is spelled out. Unknown levels fall back to INFO
-    // rather than being dropped.
-    macro_rules! emit {
-        ($level:ident) => {
-            tracing::$level!(
-                service,
-                action,
-                ino,
-                uuid = final_uuid.as_deref(),
-                path = %final_path,
-                "{message}"
-            )
-        };
-    }
-    match level.to_ascii_uppercase().as_str() {
-        "ERROR" => emit!(error),
-        "WARN" | "WARNING" => emit!(warn),
-        "DEBUG" => emit!(debug),
-        "TRACE" => emit!(trace),
-        _ => emit!(info),
-    }
-}
-
-// Deprecated alias for transition
-pub fn log_structured_error(
-    metadata: &crate::storage::tree::TreeStore,
-    ino: u64,
-    uuid: Option<&str>,
-    path: Option<&str>,
-    message: &str,
-) {
-    log_event(metadata, "FS", "ERROR", "ERROR", ino, uuid, path, message);
 }
 
 #[cfg(test)]

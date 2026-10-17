@@ -327,7 +327,7 @@ fn decode_with_imagemagick(source_path: &Path, extension: &str) -> Option<Dynami
         &["-auto-orient".to_string()],
         &crate::common::imagemagick::Sink::Stdout("png"),
         Duration::from_secs(120),
-        Some(crate::workers::media_jobs::MediaJobClass::ConvertImage),
+        Some(crate::common::media_jobs::MediaJobClass::ConvertImage),
     )
     .ok()?;
     image::load_from_memory(&output.stdout).ok()
@@ -639,8 +639,7 @@ impl ImageUpscaleManager {
             );
         }
 
-        crate::util::log_event(
-            self.metadata.as_ref(),
+        self.metadata.log_event(
             "IMAGE_UPSCALE",
             "START",
             "INFO",
@@ -760,8 +759,7 @@ impl ImageUpscaleManager {
                     job.stage = Some("failed".to_string());
                     job.stage_detail = Some(error.clone());
                 });
-                crate::util::log_event(
-                    metadata.as_ref(),
+                metadata.log_event(
                     "IMAGE_UPSCALE",
                     "ERROR",
                     "ERROR",
@@ -870,8 +868,7 @@ impl ImageUpscaleManager {
                             tile_size,
                             device_label
                         );
-                        crate::util::log_event(
-                            metadata.as_ref(),
+                        metadata.log_event(
                             "IMAGE_UPSCALE",
                             "UPSCALE",
                             "INFO",
@@ -905,8 +902,7 @@ impl ImageUpscaleManager {
                             device_label,
                             error
                         );
-                        crate::util::log_event(
-                            metadata.as_ref(),
+                        metadata.log_event(
                             "IMAGE_UPSCALE",
                             "ERROR",
                             "ERROR",
@@ -970,8 +966,7 @@ impl ImageUpscaleManager {
                 job.stage = Some("failed".to_string());
                 job.stage_detail = Some(message.clone());
             });
-            crate::util::log_event(
-                metadata.as_ref(),
+            metadata.log_event(
                 "IMAGE_UPSCALE",
                 "ERROR",
                 "ERROR",
@@ -1059,8 +1054,7 @@ impl ImageUpscaleManager {
             output_uuid = Some(new_inode.file_uuid.clone());
             output_filename = new_inode.name.clone();
 
-            crate::util::log_event(
-                metadata.as_ref(),
+            metadata.log_event(
                 "IMAGE_UPSCALE",
                 "STOP",
                 "INFO",
@@ -1074,8 +1068,7 @@ impl ImageUpscaleManager {
                 ),
             );
         } else {
-            crate::util::log_event(
-                metadata.as_ref(),
+            metadata.log_event(
                 "IMAGE_UPSCALE",
                 "STOP",
                 "INFO",

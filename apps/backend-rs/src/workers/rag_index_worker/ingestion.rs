@@ -1185,7 +1185,7 @@ pub(super) async fn build_media_modality(
                     crate::common::subtitles::transcription_from_subtitles(
                         temp_path,
                         filename,
-                        crate::workers::media_jobs::MediaJobClass::Index,
+                        crate::common::media_jobs::MediaJobClass::Index,
                     )
                     .await
                 }

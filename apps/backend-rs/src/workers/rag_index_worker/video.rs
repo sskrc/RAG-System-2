@@ -114,8 +114,8 @@ pub(super) async fn extract_video_frame(
     let timestamp = format!("{seek_seconds:.3}");
     // Indexing is the lowest media-job class: it yields to the conversion tool
     // and to the upload pipeline's thumbnails/previews.
-    let _permit = crate::workers::media_jobs::acquire(
-        crate::workers::media_jobs::MediaJobClass::Index,
+    let _permit = crate::common::media_jobs::acquire(
+        crate::common::media_jobs::MediaJobClass::Index,
     )
     .await;
     let mut command = crate::common::ffmpeg::ffmpeg();

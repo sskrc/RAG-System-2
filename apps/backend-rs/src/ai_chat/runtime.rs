@@ -98,7 +98,7 @@ pub(super) async fn run_chat_request(
         if !selected_uuid.is_empty() {
             if let Ok(Some(inode)) = state.metadata.get_inode_by_uuid(selected_uuid) {
                 if check_visible(&state, &inode, uid) {
-                    if let Ok(path) = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+                    if let Ok(path) = state.metadata.full_path(inode.id)
                     {
                         selected_parent_path = if inode.kind == FileKind::Directory {
                             normalize_virtual_path(&path)

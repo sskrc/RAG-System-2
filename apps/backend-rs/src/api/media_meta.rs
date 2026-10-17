@@ -10,9 +10,8 @@ use std::sync::Arc;
 
 use super::file_access::FileAccess;
 use super::util::check_visible;
-use crate::stores::media_metadata::{
-    ensure_media_metadata, ImageCaptionRecord,
-};
+use crate::services::media_metadata::ensure_media_metadata;
+use crate::stores::media_metadata::ImageCaptionRecord;
 
 /// Ask for this file's lexical photo document to be rebuilt.
 ///
@@ -343,7 +342,7 @@ pub async fn get_subtitles(
     match crate::common::subtitles::transcription_from_subtitles(
         &local_path,
         &visible.inode().name,
-        crate::workers::media_jobs::MediaJobClass::Index,
+        crate::common::media_jobs::MediaJobClass::Index,
     )
     .await
     {

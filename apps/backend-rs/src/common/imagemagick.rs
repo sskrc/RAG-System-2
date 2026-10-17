@@ -18,7 +18,7 @@
 //! ([`crate::common::thumbnail::render_svg_png`]).
 
 use crate::common::converter::Converter;
-use crate::workers::media_jobs::MediaJobClass;
+use crate::common::media_jobs::MediaJobClass;
 use std::os::fd::RawFd;
 use std::path::Path;
 use std::time::Duration;

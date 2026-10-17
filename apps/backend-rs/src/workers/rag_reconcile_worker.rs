@@ -195,8 +195,7 @@ async fn enqueue_index(
         );
         return EnqueueResult::Skipped;
     }
-    crate::util::log_event(
-        metadata,
+    metadata.log_event(
         "AI_index",
         "RECONCILE",
         "INFO",
@@ -261,7 +260,8 @@ mod tests {
     #[tokio::test]
     async fn enqueue_index_skips_a_file_whose_task_is_already_queued() {
         use crate::stores::task_queue_store::TaskQueueStore;
-        use crate::workers::task_queue::{TaskKind, TaskQueue};
+        use crate::stores::task_kind::TaskKind;
+        use crate::workers::task_queue::TaskQueue;
         let rag_index_task_id = |uuid: &str| TaskKind::RagIndex.file_task_id(uuid);
 
         let store = store();

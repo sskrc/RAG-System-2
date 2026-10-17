@@ -5,9 +5,7 @@
 use super::*;
 
 pub(super) fn native_log_root() -> PathBuf {
-    env_optional_string("RAG_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/var/lib/rag-system"))
+    crate::common::data_dir::root()
         .join("logs")
         .join("native")
 }

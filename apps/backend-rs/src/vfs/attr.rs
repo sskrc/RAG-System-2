@@ -1,7 +1,7 @@
 use crate::fsops::attributes::AttrChange;
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
-use crate::util::ttl_for;
+use crate::vfs::kernel::ttl_for;
 use fuser::{ReplyAttr, ReplyEntry, TimeOrNow};
 use crate::vfs::def::Caller;
 use libc::{EACCES, ENOENT, ENOTDIR};

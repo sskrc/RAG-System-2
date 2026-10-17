@@ -148,20 +148,6 @@ pub fn strip_dir_prefix(path: &str, dir_path: &str) -> Option<String> {
     (!below.is_empty()).then(|| below.to_string())
 }
 
-/// Whether the index's points for `inode`'s blob were made from the bytes it
-/// has now: the last run that wrote them (`ok` or `partial`) read this
-/// content version. Anything else (written since, a run that failed, nothing
-/// recorded) and the points may hold text the owner has since overwritten.
-/// The old points stay until a new run succeeds, which with AI processing off
-/// or a run that keeps failing is never, so search and the summary leave them
-/// out (security-review-fixes-2026-10-06.md SR-76).
-pub fn rag_index_is_current(system: &crate::stores::system_store::SystemStore, inode: &Inode) -> bool {
-    let Ok(Some(state)) = system.get_rag_index_state(&inode.file_uuid) else {
-        return false;
-    };
-    matches!(state.status.as_str(), "ok" | "partial") && state.indexed_version == inode.content_version
-}
-
 /// The columns of one inode to change, and only those: every column left
 /// `None` keeps whatever the row holds at the moment of the write. Writing a
 /// whole `Inode` read earlier put back, from that stale copy, whatever other

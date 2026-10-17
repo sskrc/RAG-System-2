@@ -733,7 +733,7 @@ fn resolve_current_projection(
     } else {
         Some(inode.name.clone())
     };
-    let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+    let path = state.metadata.full_path(inode.id)
         .ok()
         .filter(|value| !value.is_empty());
     (filename, path)
@@ -1012,7 +1012,7 @@ fn index_report_from_points(
         .ok()
         .flatten()
         .is_some_and(|inode| {
-            crate::common::metadata::rag_index_is_current(state.system.as_ref(), &inode)
+            state.system.rag_index_is_current(&inode)
         });
     if !current {
         let mut report = build_empty_summary_report(file_uuid, filename, path);

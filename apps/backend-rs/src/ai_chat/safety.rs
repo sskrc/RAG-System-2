@@ -240,7 +240,7 @@ pub(super) fn edit_backup_root(state: &ApiState) -> (std::path::PathBuf, bool) {
     backup_root_choice(
         env_optional_string("AI_EDIT_BACKUP_DIR"),
         state.storage.online_pool_paths().into_iter().next(),
-        crate::common::env::env_path("RAG_DATA_DIR"),
+        crate::common::data_dir::configured(),
     )
 }
 

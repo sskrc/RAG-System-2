@@ -353,8 +353,7 @@ impl VirtualFS {
         path: Option<&str>,
         message: &str,
     ) {
-        crate::util::log_event(
-            &self.metadata,
+        self.metadata.log_event(
             "FS",
             action,
             level,
@@ -408,7 +407,7 @@ impl VirtualFS {
             mtime: inode.mtime,
             ctime: inode.ctime,
             crtime: inode.crtime,
-            kind: crate::util::file_kind_to_file_type(inode.kind.clone()),
+            kind: crate::vfs::kernel::file_kind_to_file_type(inode.kind.clone()),
             // VFS Cheeky Hack:
             // Report full logical permissions (0o777) to the kernel so VFS doesn't block requests.
             // We enforce actual permissions in the FUSE callbacks (open, write, etc.) via check_acl.

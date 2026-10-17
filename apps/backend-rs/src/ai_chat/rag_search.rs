@@ -1296,10 +1296,10 @@ fn resolve_current_projection(
     // their text may be what the owner overwrote, and a user given access
     // after the overwrite was never meant to read it
     // (security-review-fixes-2026-10-06.md SR-76).
-    if !crate::common::metadata::rag_index_is_current(state.system.as_ref(), &inode) {
+    if !state.system.rag_index_is_current(&inode) {
         return None;
     }
-    let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id).ok()?;
+    let path = state.metadata.full_path(inode.id).ok()?;
     Some((inode.name.clone(), path))
 }
 

@@ -106,7 +106,7 @@ pub fn prepare_private_dir(dir: &Path) -> std::io::Result<()> {
 /// upload or an upscale's tiles held memory until they were deleted (PA-103).
 /// Without `RAG_DATA_DIR` (tests, bare runs) it falls back to the temp dir.
 pub fn work_dir(kind: &str) -> PathBuf {
-    let root = crate::common::env::env_path("RAG_DATA_DIR")
+    let root = crate::common::data_dir::configured()
         .map(|data| data.join("tmp"))
         .unwrap_or_else(|| std::env::temp_dir().join("rag-system-work"));
     let dir = root.join(kind);

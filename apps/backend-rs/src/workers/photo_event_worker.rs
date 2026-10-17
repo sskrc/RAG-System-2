@@ -3,7 +3,8 @@ use crate::common::inode::FileKind;
 use crate::common::media_types::{media_kind_for_extension, media_kind_for_name};
 use crate::storage::tree::TreeStore;
 use crate::stores::config_store::ConfigStore;
-use crate::stores::media_metadata::{ensure_media_metadata, MediaMetadataStore};
+use crate::services::media_metadata::ensure_media_metadata;
+use crate::stores::media_metadata::MediaMetadataStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore, RemovedPhoto};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
@@ -547,12 +548,12 @@ fn handle_directory_moved(
     if inode.kind != FileKind::Directory {
         return;
     }
-    let old_parent_path = match crate::util::get_full_path(metadata.as_ref(), old_parent_ino) {
+    let old_parent_path = match metadata.full_path(old_parent_ino) {
         Ok(path) => path,
         Err(_) => return,
     };
     let old_path = join_virtual_path(&old_parent_path, old_name);
-    let new_path = match crate::util::get_full_path(metadata.as_ref(), ino) {
+    let new_path = match metadata.full_path(ino) {
         Ok(path) => path,
         Err(_) => return,
     };

@@ -94,7 +94,7 @@ fn photos_root(shared: Option<&SharedGallery>) -> String {
         None => "/api/fs/photos".to_string(),
         Some(gallery) => format!(
             "/api/v1/public/shares/{}/photos",
-            crate::api::util::percent_encode_component(&gallery.token)
+            crate::common::encoding::percent_encode_component(&gallery.token)
         ),
     }
 }

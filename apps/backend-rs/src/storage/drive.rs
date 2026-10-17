@@ -235,8 +235,7 @@ fn default_cache_dir(name: &str) -> PathBuf {
     let hash: String = hash.iter().take(6).map(|byte| format!("{byte:02x}")).collect();
     let readable: String = sanitize_filename(name).chars().filter(|c| *c != '_').take(32).collect();
     let folder = if readable.is_empty() { hash } else { format!("{readable}-{hash}") };
-    crate::common::env::env_path("RAG_DATA_DIR")
-        .unwrap_or_else(crate::stores::config_store::default_state_dir)
+    crate::common::data_dir::root()
         .join("cache")
         .join("gdrive")
         .join(folder)

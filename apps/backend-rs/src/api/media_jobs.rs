@@ -1,9 +1,9 @@
 //! The backend's media-job slots, lent to the other processes on this node
 //! (the RAG index worker) so there is one queue and one bound for every
-//! ffmpeg / ImageMagick job (PA-203). See `workers::media_jobs`.
+//! ffmpeg / ImageMagick job (PA-203). See `common::media_jobs`.
 
 use crate::api::error::AppError;
-use crate::workers::media_jobs::{self, LeaseGrant, LeaseRef, LeaseRequest, MediaJobClass};
+use crate::common::media_jobs::{self, LeaseGrant, LeaseRef, LeaseRequest, MediaJobClass};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;

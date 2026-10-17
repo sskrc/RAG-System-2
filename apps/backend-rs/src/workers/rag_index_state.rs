@@ -42,7 +42,7 @@ pub fn record(system: &SystemStore, uuid: &str, status: &str, indexed: Option<u6
     }
 }
 
-/// The file a queued task (serialized [`crate::workers::task_queue::Task`])
+/// The file a queued task (serialized [`crate::stores::task_kind::Task`])
 /// is about, from its payload's `uuid`.
 pub fn task_file_uuid(task_json: &str) -> Option<String> {
     let task: serde_json::Value = serde_json::from_str(task_json).ok()?;
@@ -69,7 +69,7 @@ impl TaskOutcomes for RagIndexOutcomes {
     /// so the reconcile pass does not queue the same doomed file every cycle
     /// (SR-35); it becomes eligible again only when the file is written.
     fn failed(&self, task: &FailedTask) {
-        if task.kind != Some(crate::workers::task_kind::TaskKind::RagIndex) {
+        if task.kind != Some(crate::stores::task_kind::TaskKind::RagIndex) {
             return;
         }
         if let Some(uuid) = task_file_uuid(&task.payload) {
@@ -99,7 +99,7 @@ mod tests {
         let outcomes = RagIndexOutcomes::new(state.system.clone());
         let parked = |task_type: &str| FailedTask {
             id: format!("{task_type}:blob-f"),
-            kind: crate::workers::task_kind::TaskKind::parse(task_type),
+            kind: crate::stores::task_kind::TaskKind::parse(task_type),
             payload: serde_json::json!({
                 "id": format!("{task_type}:blob-f"),
                 "task_type": task_type,

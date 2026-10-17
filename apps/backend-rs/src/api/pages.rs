@@ -468,7 +468,7 @@ pub async fn serve_page(
             format!("/pages/{}/{}", slug, remaining.join("/"))
         };
 
-        let escape = crate::api::util::escape_html;
+        let escape = crate::common::encoding::escape_html;
 
         let mut html = String::new();
         html.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>Index of ");
@@ -622,7 +622,7 @@ pub async fn serve_page_unlock_script() -> impl IntoResponse {
     )
 }
 
-use crate::api::util::escape_html;
+use crate::common::encoding::escape_html;
 
 fn build_page_password_html(slug: &str, language: &str) -> String {
     let is_ja = language.to_lowercase().starts_with("ja");

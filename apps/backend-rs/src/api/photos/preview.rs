@@ -11,7 +11,7 @@
 
 use crate::api::error::AppError;
 use super::*;
-use crate::workers::media_jobs::{self, MediaJobClass};
+use crate::common::media_jobs::{self, MediaJobClass};
 
 /// Photo-event reason that asks the preview worker to rebuild an asset's
 /// derivatives. It deliberately avoids the `preview_` prefix, which the worker

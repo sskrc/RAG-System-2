@@ -3,10 +3,10 @@ use crate::common::config::DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS;
 use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::native_binaries;
-use crate::workers::task_kind::{
+use crate::stores::task_kind::{
     RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageMedia, TaskKind,
 };
-use crate::workers::task_queue::Task;
+use crate::stores::task_kind::Task;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use chrono::Utc;
@@ -796,7 +796,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Both send nothing to a loopback listener that is not root's: the port
     // is free while the backend restarts, and the token is a key to every
     // user (SE-80).
-    crate::workers::media_jobs::use_backend_gate(
+    crate::common::media_jobs::use_backend_gate(
         config.internal_api_url.clone(),
         backend_token.clone(),
         Some(crate::common::loopback_owner::BACKEND_UID),

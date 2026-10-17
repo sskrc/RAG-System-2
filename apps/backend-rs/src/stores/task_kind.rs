@@ -226,3 +226,30 @@ mod tests {
         assert_eq!(TaskKind::parse("ollama"), None);
     }
 }
+
+/// One task of the queue: its id, its kind and its payload.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Task {
+    pub id: String,
+    /// Its queue follows from it ([`TaskKind::queue`]).
+    #[serde(rename = "task_type")]
+    pub kind: TaskKind,
+    pub payload: serde_json::Value,
+}
+
+impl Task {
+    pub fn new(kind: TaskKind, id: impl Into<String>, payload: &impl Serialize) -> Self {
+        Self {
+            id: id.into(),
+            kind,
+            // The payloads are plain structs of strings and numbers.
+            payload: serde_json::to_value(payload).expect("a task payload serializes"),
+        }
+    }
+
+    /// The payload as the struct its kind is queued with.
+    pub fn payload<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
+        serde_json::from_value(self.payload.clone())
+            .map_err(|error| format!("invalid {} payload: {error}", self.kind))
+    }
+}

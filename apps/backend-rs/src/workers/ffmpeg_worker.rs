@@ -11,7 +11,7 @@ use crate::common::converter::Converter;
 use crate::common::process::{self, GroupedChild};
 use crate::common::hwaccel::FfmpegHwAccel;
 use crate::storage::tree::TreeStore;
-use crate::workers::media_jobs::{self, MediaJobClass};
+use crate::common::media_jobs::{self, MediaJobClass};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum JobStatus {
@@ -133,7 +133,7 @@ pub struct ConversionManager {
 
 /// Which slot class a conversion queues under. Image inputs finish in seconds,
 /// so they go ahead of video/audio; both go ahead of the upload pipeline and
-/// the indexers (see `workers::media_jobs`).
+/// the indexers (see `common::media_jobs`).
 fn job_class(source_media_type: &str) -> MediaJobClass {
     if source_media_type == "image" {
         MediaJobClass::ConvertImage
@@ -259,8 +259,7 @@ impl ConversionManager {
         jobs.insert(job_id.clone(), job);
         drop(jobs);
 
-        crate::util::log_event(
-            self.metadata.as_ref(),
+        self.metadata.log_event(
             "FFMPEG",
             "START",
             "INFO",
@@ -369,8 +368,7 @@ impl ConversionManager {
                     )
                     .await;
                 } else {
-                    crate::util::log_event(
-                        metadata.as_ref(),
+                    metadata.log_event(
                         "FFMPEG",
                         "STOP",
                         "INFO",
@@ -409,8 +407,7 @@ impl ConversionManager {
                 job.status = JobStatus::Cancelled;
             }
 
-            crate::util::log_event(
-                self.metadata.as_ref(),
+            self.metadata.log_event(
                 "FFMPEG",
                 "CANCEL",
                 "INFO",
@@ -486,8 +483,7 @@ impl ConversionManager {
             }
         };
         if !Path::new(temp_path).exists() {
-            crate::util::log_event(
-                metadata.as_ref(),
+            metadata.log_event(
                 "FFMPEG",
                 "ERROR",
                 "ERROR",
@@ -512,8 +508,10 @@ impl ConversionManager {
             Ok(written) => written,
             Err(error) => {
                 use crate::common::fs_error::FsError;
-                crate::util::log_structured_error(
-                    metadata.as_ref(),
+                metadata.log_event(
+                    "FS",
+                    "ERROR",
+                    "ERROR",
                     parent_ino,
                     None,
                     Some(temp_path),
@@ -532,8 +530,7 @@ impl ConversionManager {
             job.output_uuid = Some(written.inode.file_uuid.clone());
             job.output_filename = Some(written.inode.name.clone());
         }
-        crate::util::log_event(
-            metadata.as_ref(),
+        metadata.log_event(
             "FFMPEG",
             "STOP",
             "INFO",
@@ -857,8 +854,7 @@ impl ConversionManager {
             let timed_out = matches!(&attempt_kind, Some(std::io::ErrorKind::TimedOut | std::io::ErrorKind::StorageFull));
             if let (Some(accel), false) = (hw, timed_out) {
                 hw = None;
-                crate::util::log_event(
-                    metadata.as_ref(),
+                metadata.log_event(
                     "FFMPEG",
                     "RETRY",
                     "WARN",

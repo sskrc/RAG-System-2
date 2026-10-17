@@ -1,7 +1,7 @@
 use crate::vfs::def::DirEntrySnapshot;
 use crate::vfs::def::VirtualFS;
 use crate::common::inode::FileKind;
-use crate::util::ttl_for;
+use crate::vfs::kernel::ttl_for;
 use fuser::{FileType, ReplyDirectory, ReplyEmpty, ReplyEntry, ReplyOpen};
 use crate::vfs::def::Caller;
 use libc::{ENOENT, ENOTDIR};
@@ -89,7 +89,7 @@ impl VirtualFS {
                 if reply.add(
                     entry.ino,
                     next_offset,
-                    crate::util::file_kind_to_file_type(entry.kind.clone()),
+                    crate::vfs::kernel::file_kind_to_file_type(entry.kind.clone()),
                     &entry.name,
                 ) {
                     break;

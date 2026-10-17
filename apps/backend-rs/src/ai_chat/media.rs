@@ -20,7 +20,7 @@ use crate::common::transcription::{
     transcription_from_stored, TranscriptionChunk, TranscriptionResult,
 };
 use crate::stores::media_metadata::ContentFingerprint;
-use crate::workers::media_jobs::MediaJobClass;
+use crate::common::media_jobs::MediaJobClass;
 use std::path::PathBuf;
 
 pub(super) const MEDIA_TRANSCRIPT_TOOL: &str = "media_transcript";
@@ -179,7 +179,7 @@ pub(super) async fn resolve_media_source(
     let read = state.files.read_uuid(&uuid).ok()
         .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
     let local_path = read.path().to_path_buf();
-    let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+    let path = state.metadata.full_path(inode.id)
         .unwrap_or_else(|_| target.to_string());
     Ok(MediaSource {
         target: path.clone(),
@@ -1255,7 +1255,7 @@ async fn moments_matching_query(
         .embedding_model_for(ino)
         .map_err(|error| error.to_string())?;
     let (model, vectors) =
-        crate::common::photo_embedding::encode_texts(state, &[query.to_string()]).await?;
+        crate::services::clip::encode_texts(&state.config_store, &state.ai_client, &[query.to_string()]).await?;
     if stored_model.as_deref().is_some_and(|stored| stored != model) {
         return Err(format!(
             "この動画の索引は別のモデル ({}) で作られているため query で照合できません。{fallback}",

@@ -4,7 +4,7 @@ use crate::fsops::FileOps;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use crate::workers::catch_up::{CatchUp, Wake};
-use crate::workers::media_jobs::{self, MediaJobClass};
+use crate::common::media_jobs::{self, MediaJobClass};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{broadcast, Semaphore};
@@ -307,7 +307,7 @@ pub async fn start_thumbnail_worker(
         {
             // Thumbnails are keyed by uuid: only remove them once no
             // inode (hard link) refers to that content any more.
-            if !crate::util::uuid_still_referenced(metadata.as_ref(), uuid) {
+            if !metadata.uuid_in_use(uuid) {
                 remove_cached_thumbnails(&storage, uuid).await;
             }
             continue;

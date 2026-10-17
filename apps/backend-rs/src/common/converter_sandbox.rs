@@ -246,10 +246,10 @@ pub(crate) fn hidden_for(
 /// Cover what `config` names from the converters from now on: called when the
 /// backend has its configuration, and again whenever the admin saves it.
 pub fn hide_from_converters(config: &Config) {
-    let data_dir = crate::common::env::env_path("RAG_DATA_DIR");
+    let data_dir = crate::common::data_dir::configured();
     let databases = [
-        crate::stores::config_store::system_config_db_path(),
-        crate::stores::db::metadata_db_path(),
+        crate::common::data_dir::system_config_db_path(),
+        crate::common::data_dir::metadata_db_path(),
     ];
     let mut hidden = hidden_for(
         &config.mount_point,

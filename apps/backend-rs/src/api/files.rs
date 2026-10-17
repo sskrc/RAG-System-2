@@ -200,7 +200,7 @@ fn metadata_response(
     uid: u32,
 ) -> InodeMetadataResponse {
     let inode = inode_for_viewer(state, inode_arc, uid);
-    let virtual_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+    let virtual_path = state.metadata.full_path(inode.id)
         .unwrap_or_else(|_| {
             if inode.name.is_empty() {
                 "/".to_string()

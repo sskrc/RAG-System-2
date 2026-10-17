@@ -15,8 +15,9 @@ use crate::stores::photo_store::{PhotoAsset, PhotoStore};
 use crate::workers::photo_index_worker::{
     photo_index_work_for_media_type, PhotoIndexSwitches, PhotoIndexWork,
 };
-use crate::workers::task_kind::{PhotoIndexPayload, TaskKind};
-use crate::workers::task_queue::{Task, TaskQueue};
+use crate::stores::task_kind::{PhotoIndexPayload, TaskKind};
+use crate::stores::task_kind::Task;
+use crate::workers::task_queue::TaskQueue;
 
 /// What the photo index would do with an asset of `media_type` under
 /// `config`: nothing while AI processing or the photo explorer is off.

@@ -1,34 +1,7 @@
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::stores::task_queue_store::{Claimed, FailedTask, TaskQueueStore};
-pub use crate::workers::task_kind::TaskKind;
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Task {
-    pub id: String,
-    /// Its queue follows from it ([`TaskKind::queue`]).
-    #[serde(rename = "task_type")]
-    pub kind: TaskKind,
-    pub payload: serde_json::Value,
-}
-
-impl Task {
-    pub fn new(kind: TaskKind, id: impl Into<String>, payload: &impl Serialize) -> Self {
-        Self {
-            id: id.into(),
-            kind,
-            // The payloads are plain structs of strings and numbers.
-            payload: serde_json::to_value(payload).expect("a task payload serializes"),
-        }
-    }
-
-    /// The payload as the struct its kind is queued with.
-    pub fn payload<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
-        serde_json::from_value(self.payload.clone())
-            .map_err(|error| format!("invalid {} payload: {error}", self.kind))
-    }
-}
+use crate::stores::task_kind::Task;
 
 /// What a task's end means beyond the queue, by kind. The queue is generic;
 /// what a parked `rag_index` task says about its file is not, and lives

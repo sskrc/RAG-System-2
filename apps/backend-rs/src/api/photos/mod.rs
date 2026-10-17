@@ -8,7 +8,7 @@ use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::inode::{FileKind, Inode};
 use crate::common::media_types::media_kind_for_name;
 use crate::stores::config_store::ConfigStore;
-use crate::stores::media_metadata::ensure_media_metadata;
+use crate::services::media_metadata::ensure_media_metadata;
 use crate::stores::photo_store::{
     geocode_cache_key, AssetGate, GroupsToLeave, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds,

@@ -235,7 +235,7 @@ fn attachment_headers(mime: &str, name: &str) -> (String, String) {
         format!(
             "attachment; filename=\"{}\"; filename*=UTF-8''{}",
             fallback,
-            crate::api::util::percent_encode_component(name)
+            crate::common::encoding::percent_encode_component(name)
         ),
     )
 }

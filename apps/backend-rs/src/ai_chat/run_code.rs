@@ -353,7 +353,7 @@ pub(super) async fn execute_code_sandbox_save(
             .await
             .map_err(|error| error.to_string())?
             .inode;
-        let path_str = crate::util::get_full_path(state.metadata.as_ref(), imported.id)
+        let path_str = state.metadata.full_path(imported.id)
             .unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), row.name));
         uploaded.push(json!({
             "path": path_str,

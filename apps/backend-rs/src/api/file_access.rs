@@ -23,9 +23,9 @@ use std::sync::Arc;
 pub(crate) fn file_url(share_token: Option<&str>, file_uuid: &str, sub: &str) -> String {
     let root = match share_token {
         None => "/api/fs".to_string(),
-        Some(token) => format!("/api/v1/public/shares/{}", crate::api::util::percent_encode_component(token)),
+        Some(token) => format!("/api/v1/public/shares/{}", crate::common::encoding::percent_encode_component(token)),
     };
-    let file = format!("{root}/files/{}", crate::api::util::percent_encode_component(file_uuid));
+    let file = format!("{root}/files/{}", crate::common::encoding::percent_encode_component(file_uuid));
     if sub.is_empty() { file } else { format!("{file}/{sub}") }
 }
 

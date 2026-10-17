@@ -144,8 +144,8 @@ async fn run_whisper_cli(command: Command, limit: Duration) -> Result<std::proce
 }
 
 pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: &Path) -> Result<(), String> {
-    let _permit = crate::workers::media_jobs::acquire(
-        crate::workers::media_jobs::MediaJobClass::Index,
+    let _permit = crate::common::media_jobs::acquire(
+        crate::common::media_jobs::MediaJobClass::Index,
     )
     .await;
     // Through the converter launcher, which empties the environment as

@@ -185,7 +185,7 @@ pub(super) async fn resolve_pinned_image_upscale_source(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Source file not found".to_string())?;
     let path =
-        crate::util::get_full_path(state.metadata.as_ref(), pinned.id).map_err(|e| e.to_string())?;
+        state.metadata.full_path(pinned.id).map_err(|e| e.to_string())?;
     let inode = resolve_inode_by_path(state, &path, uid).await?;
     if inode.id != pinned.id {
         return Err("Source file not found".to_string());
@@ -202,7 +202,7 @@ fn image_upscale_source_parts(
         return Err("source is a directory".to_string());
     }
     let source_uuid = inode.file_uuid.clone();
-    let source_path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+    let source_path = state.metadata.full_path(inode.id)
         .unwrap_or_else(|_| requested.to_string());
     Ok((inode, source_uuid, source_path))
 }
@@ -376,7 +376,7 @@ pub(super) async fn dispatch_tool(
                 format!("read_file: {target}\n\n{}", trim_text(&content, max_chars))
             };
             let mut result = ToolResult::ok(&call.name, &call.id, step, result_text);
-            let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+            let path = state.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
             record_text_read_for_edit(state, uid, &inode, &path);
             result.sources = vec![build_file_source(
@@ -410,7 +410,7 @@ pub(super) async fn dispatch_tool(
                 ),
             );
             result.llm_images = content.llm_images;
-            let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+            let path = state.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
             if !image_exts().contains(file_ext_lower(&inode.name).as_str()) {
                 record_text_read_for_edit(state, uid, &inode, &path);
@@ -430,7 +430,7 @@ pub(super) async fn dispatch_tool(
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
-            let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+            let path = state.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
             let text = summarize_file(&inode, &path);
             let mut result = ToolResult::ok(&call.name, &call.id, step, text);

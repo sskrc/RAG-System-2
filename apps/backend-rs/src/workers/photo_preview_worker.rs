@@ -5,7 +5,7 @@ use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::workers::catch_up::{CatchUp, Wake};
-use crate::workers::media_jobs::MediaJobClass;
+use crate::common::media_jobs::MediaJobClass;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, Notify, Semaphore};
@@ -312,7 +312,7 @@ pub async fn start_photo_preview_worker(
             } => {
                 // Previews are keyed by uuid; another inode (hard link) may
                 // still present the same content.
-                if !crate::util::uuid_still_referenced(metadata.as_ref(), &file_uuid) {
+                if !metadata.uuid_in_use(&file_uuid) {
                     crate::api::photos::remove_cached_photo_previews(&storage, &file_uuid).await;
                 }
             }

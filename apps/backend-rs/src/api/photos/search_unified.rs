@@ -15,7 +15,7 @@
 
 use crate::api::error::AppError;
 use super::*;
-use crate::common::{photo_embedding, qdrant, rank_fusion};
+use crate::common::{qdrant, rank_fusion};
 use crate::stores::photo_store::{PathMatch, PhotoAsset, PhotoAssetQuery};
 
 /// Candidates pulled from each retriever before fusion.
@@ -897,6 +897,13 @@ pub(crate) fn paged_sql_search(
 
 // ------------------------------------------------------------- retrievers
 
+/// The query's vector in the image space, from the `clip` worker (through
+/// the AI client, which carries the AI token).
+async fn encode_photo_query(state: &crate::api::ApiState, query: &str) -> Result<Vec<f32>, String> {
+    let (_model, vector) = crate::services::clip::encode_query(&state.config_store, &state.ai_client, query).await?;
+    Ok(vector)
+}
+
 /// Text → image, through the shared embedding space.
 ///
 /// Grouped by asset: a video holds one point per keyframe, so an ungrouped
@@ -918,7 +925,7 @@ async fn clip_candidates(
         // question Qdrant has to be asked.
         return Ok((Retrieved::empty(), HashMap::new()));
     }
-    let (_model, vector) = photo_embedding::encode_query(state, query).await?;
+    let vector = encode_photo_query(state, query).await?;
     let collection = qdrant::photo_collection_name();
     let search = |filter| {
         qdrant::query_point_groups(

@@ -297,46 +297,9 @@ impl ConfigStore {
     }
 }
 
-/// Where the system config SQLite lives, and therefore where `branding/` is
-/// created next to it ([`ConfigStore::branding_dir`]).
-///
-/// `FS_SYSTEM_CONFIG_DB` and `RAG_DATA_DIR` are both set by `async-setup.sh`,
-/// so this only decides what a bare `cargo run` does: the user data
-/// directory, never the current one (a root-owned `system_config.db` and
-/// `branding/` kept appearing in the work tree).
-pub fn system_config_db_path() -> PathBuf {
-    use crate::common::env::{env_optional_string, env_path};
-
-    if let Some(explicit) = env_path("FS_SYSTEM_CONFIG_DB") {
-        return explicit;
-    }
-    if let Some(data_dir) = env_optional_string("RAG_DATA_DIR") {
-        return PathBuf::from(data_dir.trim_end_matches('/'))
-            .join("system")
-            .join("system_config.db");
-    }
-
-    default_state_dir().join("system").join("system_config.db")
-}
-
-/// `$XDG_DATA_HOME/rag-system`, falling back to `~/.local/share/rag-system`
-/// and finally to a temp directory, so an unconfigured run always has a
-/// writable home that is not the source tree.
-pub(crate) fn default_state_dir() -> PathBuf {
-    use crate::common::env::env_path;
-
-    env_path("XDG_DATA_HOME")
-        .or_else(|| env_path("HOME").map(|home| home.join(".local").join("share")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("rag-system")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-
-    static GUARD: Mutex<()> = Mutex::new(());
 
     /// PA-71: the switch is read as saved now; a save is seen at once.
     #[test]
@@ -360,39 +323,5 @@ mod tests {
         store.save(&config).unwrap();
         assert!(store.ai_processing_enabled());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// Production always sets one of the two variables, so the branch this
-    /// changes is the unconfigured one: it must not put a database (and a
-    /// `branding/` beside it) into whatever directory the process was started
-    /// from.
-    #[test]
-    fn an_unconfigured_run_stays_out_of_the_working_directory() {
-        use crate::common::env::set_for_test;
-        let _lock = GUARD.lock().unwrap_or_else(|error| error.into_inner());
-        let home = std::env::temp_dir().join(format!("rag-w19-{}", uuid::Uuid::new_v4()));
-        set_for_test("FS_SYSTEM_CONFIG_DB", None);
-        set_for_test("RAG_DATA_DIR", None);
-        set_for_test("XDG_DATA_HOME", home.to_str());
-
-        let path = system_config_db_path();
-        assert_eq!(path, home.join("rag-system/system/system_config.db"));
-        assert!(
-            !path.starts_with(std::env::current_dir().unwrap()),
-            "an unconfigured run must not write into the work tree: {path:?}"
-        );
-
-        // Both explicit settings still win, in the documented order.
-        set_for_test("RAG_DATA_DIR", Some("/srv/rag-data/"));
-        assert_eq!(
-            system_config_db_path(),
-            PathBuf::from("/srv/rag-data/system/system_config.db")
-        );
-        set_for_test("FS_SYSTEM_CONFIG_DB", Some("/tmp/explicit.db"));
-        assert_eq!(system_config_db_path(), PathBuf::from("/tmp/explicit.db"));
-
-        set_for_test("FS_SYSTEM_CONFIG_DB", None);
-        set_for_test("RAG_DATA_DIR", None);
-        set_for_test("XDG_DATA_HOME", None);
     }
 }

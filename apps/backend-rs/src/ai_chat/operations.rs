@@ -113,7 +113,7 @@ pub(super) async fn resolve_move_destination(
     if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
         return Err("destination name already exists".to_string());
     }
-    let parent_path = crate::util::get_full_path(state.metadata.as_ref(), parent.id)
+    let parent_path = state.metadata.full_path(parent.id)
         .unwrap_or_else(|_| "/".to_string());
     let path = format!("{}/{name}", parent_path.trim_end_matches('/'));
     Ok(MoveDestination { parent, name, path })
@@ -1008,7 +1008,7 @@ pub(super) async fn execute_yt_dlp_operation(
             .await
             .map_err(|error| error.to_string())?
             .inode;
-        let path_str = crate::util::get_full_path(state.metadata.as_ref(), imported.id)
+        let path_str = state.metadata.full_path(imported.id)
             .unwrap_or_else(|_| format!("{}/{}", save_path.trim_end_matches('/'), filename));
         uploaded.push(json!({
             "path": path_str,
@@ -1172,7 +1172,7 @@ pub(super) async fn execute_edit_operation(
                 let imported = state.files.commit_create(&ctx, &plan, crate::fsops::Origin::Spent(tmp.path())).await;
                 drop(tmp);
                 let inode = imported.map_err(|e| e.to_string())?.inode;
-                let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id)
+                let path = state.metadata.full_path(inode.id)
                     .unwrap_or_else(|_| normalized.clone());
                 // 作成した内容は AI が既知なので、続けて編集できるように read 記録を残す
                 record_file_read(uid, &normalized, &sha256_text(content));

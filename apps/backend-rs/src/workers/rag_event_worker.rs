@@ -2,8 +2,9 @@ use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
 use crate::storage::tree::TreeStore;
 use crate::workers::catch_up::CatchUp;
-use crate::workers::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
-use crate::workers::task_queue::{Task, TaskQueue};
+use crate::stores::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
+use crate::stores::task_kind::Task;
+use crate::workers::task_queue::TaskQueue;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};
 
@@ -314,7 +315,7 @@ async fn enqueue_rag_repath_for_ino(
         return;
     }
     let full_path =
-        crate::util::get_full_path(metadata, ino).unwrap_or_else(|_| inode.name.clone());
+        metadata.full_path(ino).unwrap_or_else(|_| inode.name.clone());
     enqueue_rag_repath_task(task_queue, &inode.file_uuid, &inode.name, &full_path).await;
 }
 
@@ -352,9 +353,8 @@ async fn enqueue_rag_delete(
     // to the content, so they stay as long as any inode still points at it —
     // but the name and path we indexed were the ones that just disappeared,
     // so point them at a surviving link instead of leaving a dangling path.
-    if crate::util::uuid_still_referenced(metadata, file_uuid) {
-        crate::util::log_event(
-            metadata,
+    if metadata.uuid_in_use(file_uuid) {
+        metadata.log_event(
             "AI_index",
             "DELETE_SKIPPED",
             "INFO",
@@ -380,8 +380,7 @@ async fn enqueue_rag_delete(
             "RAG event worker failed to enqueue rag_delete"
         );
     } else {
-        crate::util::log_event(
-            metadata,
+        metadata.log_event(
             "AI_index",
             "DELETE",
             "INFO",
@@ -421,8 +420,7 @@ async fn enqueue_rag_index_for_ino(
             "RAG event worker failed to enqueue rag_index"
         );
     } else {
-        crate::util::log_event(
-            metadata,
+        metadata.log_event(
             "AI_index",
             "START",
             "INFO",
@@ -451,7 +449,7 @@ pub(crate) fn rag_index_task(
         return None;
     }
     let uuid = inode.file_uuid.clone();
-    let path = crate::util::get_full_path(metadata, inode.id).unwrap_or_else(|_| inode.name.clone());
+    let path = metadata.full_path(inode.id).unwrap_or_else(|_| inode.name.clone());
     Some(Task::new(
         TaskKind::RagIndex,
         TaskKind::RagIndex.file_task_id(&uuid),

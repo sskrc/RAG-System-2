@@ -283,8 +283,8 @@ mod link_password_tests {
 mod guard_tests {
     use crate::common::source_scan::{production_lines, rust_sources};
 
-    /// AR-30: one HTML escape (`api::util::escape_html`) and one
-    /// percent-encoding (`api::util::percent_encode_component`). The XML of
+    /// AR-30: one HTML escape (`common::encoding::escape_html`) and one
+    /// percent-encoding (`common::encoding::percent_encode_component`). The XML of
     /// WebDAV has its own escape: it also replaces the characters XML 1.0
     /// cannot hold.
     #[test]
@@ -295,13 +295,13 @@ mod guard_tests {
         for (rel, path) in rust_sources() {
             let text = std::fs::read_to_string(&path).unwrap();
             for (n, line) in production_lines(&text) {
-                let escape_here = escape.is_match(line) && rel != "src/api/util.rs" && rel != "src/api/webdav.rs";
-                let encode_here = hex_table.is_match(line) && rel != "src/api/util.rs";
+                let escape_here = escape.is_match(line) && rel != "src/common/encoding.rs" && rel != "src/api/webdav.rs";
+                let encode_here = hex_table.is_match(line) && rel != "src/common/encoding.rs";
                 if escape_here || encode_here {
                     found.push(format!("{rel}:{}: {}", n + 1, line.trim()));
                 }
             }
         }
-        assert!(found.is_empty(), "use api::util's escape and encoding:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "use common::encoding's escape and encoding:\n{}", found.join("\n"));
     }
 }

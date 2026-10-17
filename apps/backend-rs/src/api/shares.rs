@@ -544,7 +544,7 @@ pub struct PublicShareInfo {
     pub password_verified: bool,
 }
 
-use crate::api::util::escape_html;
+use crate::common::encoding::escape_html;
 
 fn request_origin(headers: &axum::http::HeaderMap) -> String {
     let scheme = headers

@@ -8,8 +8,9 @@ use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{PhotoIndexFaceInput, PhotoIndexResult, PhotoStore, PhotoStoreError};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
-use crate::workers::task_kind::{PhotoIndexPayload, Stage, TaskKind};
-use crate::workers::task_queue::{Task, TaskQueue};
+use crate::stores::task_kind::{PhotoIndexPayload, Stage, TaskKind};
+use crate::stores::task_kind::Task;
+use crate::workers::task_queue::TaskQueue;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use reqwest::Client;
@@ -830,8 +831,8 @@ async fn load_image_bytes_for_analysis(
     let readable = files.read_uuid(file_uuid).map_err(|_| format!("photo file not found: {}", file_uuid))?;
     let read_path = readable.path().to_path_buf();
     if thumbnail_required_extension(extension) {
-        let _permit = crate::workers::media_jobs::acquire(
-            crate::workers::media_jobs::MediaJobClass::Index,
+        let _permit = crate::common::media_jobs::acquire(
+            crate::common::media_jobs::MediaJobClass::Index,
         )
         .await;
         generate_thumbnail_data(&read_path, extension)
@@ -893,7 +894,7 @@ async fn probe(command: Converter) -> Result<std::process::Output, String> {
 /// the slot held until ffmpeg is gone (PA-254).
 async fn extract(command: Converter, limit: Duration) -> Result<std::process::Output, String> {
     command
-        .run_media(limit, crate::workers::media_jobs::MediaJobClass::Index)
+        .run_media(limit, crate::common::media_jobs::MediaJobClass::Index)
         .await
         .map_err(|error| format!("ffmpeg {error}"))
 }
@@ -1186,7 +1187,7 @@ async fn extract_evenly_spaced_frames(path: &Path) -> Result<Vec<PhotoAnalyzeInp
     let mut last_error = None;
     for frame_ms in even_interval_times_ms(duration_ms) {
         let _permit =
-            crate::workers::media_jobs::acquire(crate::workers::media_jobs::MediaJobClass::Index)
+            crate::common::media_jobs::acquire(crate::common::media_jobs::MediaJobClass::Index)
                 .await;
         match extract_scaled_frame_at(path, frame_ms).await {
             Ok(bytes) => inputs.push(PhotoAnalyzeInput {

@@ -1,7 +1,7 @@
 use crate::fsops::names::Node;
 use crate::vfs::def::{VirtualFS, WRITE_METADATA_FLUSH_INTERVAL};
 use crate::common::inode::FileKind;
-use crate::util::ttl_for;
+use crate::vfs::kernel::ttl_for;
 use fuser::{ReplyCreate, ReplyEmpty, ReplyEntry, ReplyOpen};
 use crate::vfs::def::Caller;
 use libc::EISDIR;

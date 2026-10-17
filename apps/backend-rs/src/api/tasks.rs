@@ -1,4 +1,4 @@
-use crate::workers::task_kind::TaskKind;
+use crate::stores::task_kind::TaskKind;
 use crate::api::error::AppError;
 use axum::{
     extract::State,
@@ -281,7 +281,7 @@ fn recover_worker(state: &super::ApiState, worker_id: &str) -> Result<(), rusqli
 pub struct SpawnChildrenRequest {
     pub parent_id: String,
     /// Each goes to its kind's queue.
-    pub children: Vec<crate::workers::task_queue::Task>,
+    pub children: Vec<crate::stores::task_kind::Task>,
 }
 
 pub async fn spawn_children(
@@ -621,7 +621,7 @@ mod tests {
                 .link_child(crate::common::metadata::ROOT_INODE, uuid, ino)
                 .unwrap();
         }
-        let task = |uuid: &str| crate::workers::task_queue::Task {
+        let task = |uuid: &str| crate::stores::task_kind::Task {
             id: TaskKind::RagIndex.file_task_id(uuid),
             kind: TaskKind::RagIndex,
             payload: serde_json::json!({"uuid": uuid, "filename": "f", "path": "/f"}),

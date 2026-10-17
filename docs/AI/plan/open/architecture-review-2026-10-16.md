@@ -341,14 +341,18 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | H5 | `serve_ranged` | 29 |✅ |
 | H6a | 1 つのファイルの道を所有者と共有で同じハンドラに (`FileAccess`・`file_routes`)。フロントのビューアの URL の根を `api.file` の 1 か所に | 24 |✅ |
 | H6b | 共有の写真の道・一覧・ダウンロードも同じハンドラで (写真の範囲を `PhotoAccess` に)。フロントの写真の apiBase と共有の判定、ビューアの `shareSubPath` の受け渡しを消す | 24 |✅ |
-| H7 | `services/` への移動と層の検査 | 5・33 | |
+| H7a | 層の検査 (試験 `layering`: 下の層が上の層を参照すると落ちる。まだ直していない逆向きは表に書き、段ごとに減らす)。下の層を上に依存させない: media_jobs の門を common へ、タスクの型を stores へ、DB のパスを common へ、xattr の名前の規則を common へ、`photo_embedding` は ApiState を受けない、`media_metadata` の FileOps を使う関数を上へ | 5 |✅ |
+| H7b | `services/`: サムネイル・写真の派生物・取り込み・アプリの設定の解決・セッション・メディアのメタデータの部品を api から移す。ワーカーは api を参照しない | 5 | |
+| H7c | `search/`: 写真の検索 (search_unified の本体・人の可視性) を移す。ai_chat は api の写真を参照しない | 5 | |
+| H7d | ai_chat の HTTP のハンドラを `api/ai_chat.rs` へ。ai_chat は `AuthUid`・`AppError`・api の関数を参照しない (残る `ApiState` は H8 の AppContext で消す) | 5 | |
+| H7e | api のファイルの責務を分ける: `api/mod.rs` はルーターだけにし、認証のミドルウェアと WebDAV のログインを `api/auth.rs` の側へ、ブランディングを `branding.rs` へ、Collabora の中継を `api/collabora.rs` へ。`api/files.rs` のアーカイブの解析・ROM の判定・ZIP のストリームを `services/` へ。Google の OAuth のルーターを bootstrap から api へ | 33 | |
 | H8 | `AppContext`・`Supervisor`・起動時の掃除・`admin_uids` と `db_type` の削除 | 6 | |
 | H9 | static を AppContext へ。`AdminResolver`・認証の on/off | 7 | |
 | H10 | `Clients` と、クライアントとトークンの番人 | 34 | |
 | H11 | 言語の型を common に。サーバーの HTML の文言の表、API の文言をコードに | 35 | |
 | H12 | rich metadata をパイプラインだけで作る。フロントの取得・解釈・型を 1 つに | 32 | |
 
-**H1** ✅ (2026-10-17、prs `architecture-review-identity-2026-10-17.md`)。AR-25 のうちルーターの層の分け方は H2 に残した。**H2** ✅ (2026-10-17、prs `architecture-review-routers-2026-10-17.md`)。AR-27 のうち、中継の表が Caddy と Vite の 2 つあることは残る (調査の本文に残した)。**H3** ✅ (2026-10-17、prs `architecture-review-links-2026-10-17.md`)。**H4** ✅ (2026-10-17、prs `architecture-review-share-page-2026-10-17.md`)。dev の /share が Vite に行くことは残る。**H5** ✅ (2026-10-17、prs `architecture-review-serve-2026-10-17.md`)。**H6a** ✅ (2026-10-17、prs `architecture-review-file-access-2026-10-17.md`)。**H6b** ✅ (2026-10-17、prs `architecture-review-photo-access-2026-10-17.md`)。AR-24 はこれで全部済んだ。
+**H1** ✅ (2026-10-17、prs `architecture-review-identity-2026-10-17.md`)。AR-25 のうちルーターの層の分け方は H2 に残した。**H2** ✅ (2026-10-17、prs `architecture-review-routers-2026-10-17.md`)。AR-27 のうち、中継の表が Caddy と Vite の 2 つあることは残る (調査の本文に残した)。**H3** ✅ (2026-10-17、prs `architecture-review-links-2026-10-17.md`)。**H4** ✅ (2026-10-17、prs `architecture-review-share-page-2026-10-17.md`)。dev の /share が Vite に行くことは残る。**H5** ✅ (2026-10-17、prs `architecture-review-serve-2026-10-17.md`)。**H6a** ✅ (2026-10-17、prs `architecture-review-file-access-2026-10-17.md`)。**H6b** ✅ (2026-10-17、prs `architecture-review-photo-access-2026-10-17.md`)。AR-24 はこれで全部済んだ。**H7a** ✅ (2026-10-17、prs `architecture-review-layering-2026-10-17.md`)。
 
 ### 段 C: 設定
 

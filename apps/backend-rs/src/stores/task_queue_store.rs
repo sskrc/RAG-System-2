@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::stores::db::Database;
-use crate::workers::task_queue::Task;
+use crate::stores::task_kind::Task;
 
 /// A task is retried this many times (lease expiry or explicit requeue)
 /// before it is parked as `failed` for inspection.
@@ -55,7 +55,7 @@ pub enum EnqueueOutcome {
 pub struct FailedTask {
     pub id: String,
     /// `None`: a kind this build does not know.
-    pub kind: Option<crate::workers::task_kind::TaskKind>,
+    pub kind: Option<crate::stores::task_kind::TaskKind>,
     /// The task as queued (serialized [`Task`]), possibly unreadable.
     pub payload: String,
 }
@@ -406,7 +406,7 @@ impl TaskQueueStore {
             |row| {
                 Ok(FailedTask {
                     id: id.to_string(),
-                    kind: crate::workers::task_kind::TaskKind::parse(&row.get::<_, String>(0)?),
+                    kind: crate::stores::task_kind::TaskKind::parse(&row.get::<_, String>(0)?),
                     payload: row.get(1)?,
                 })
             },
@@ -1274,7 +1274,7 @@ impl TaskQueueStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workers::task_kind::{Stage, TaskKind};
+    use crate::stores::task_kind::{Stage, TaskKind};
     use serde_json::json;
 
     fn make_task(id: &str, kind: TaskKind) -> Task {

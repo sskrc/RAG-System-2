@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
 
-use crate::workers::media_jobs::MediaJobClass;
+use crate::common::media_jobs::MediaJobClass;
 
 /// whisper.cpp wants 16 kHz mono; every audio path normalizes to it.
 pub const TRANSCRIPTION_SAMPLE_RATE: u32 = 16_000;

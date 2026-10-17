@@ -471,10 +471,11 @@ mod tests {
         "ai_chat/startup_benchmarks.rs",
         "ai_chat/status_payload.rs",
         "api/mod.rs",
+        "api/photos/search_unified.rs",
         "api/service_health.rs",
         "api/test_support.rs",
         "common/http.rs",
-        "common/photo_embedding.rs",
+        "services/clip.rs",
     ];
 
     #[test]
@@ -551,8 +552,8 @@ mod tests {
         "common/embedding_native.rs",
         "common/gpu_group.rs",
         "common/openai_compat.rs",
-        "common/photo_embedding.rs",
         "common/transcription.rs",
+        "services/clip.rs",
         "workers/photo_index_worker.rs",
         "workers/rag_index_worker/backend.rs",
         "workers/rag_index_worker/ocr.rs",
@@ -562,8 +563,9 @@ mod tests {
     ];
 
     /// The files in AI_SERVICE_FILES that read no reply: they build the
-    /// clients (this file and the state's) or hold the test doubles.
-    const NO_REPLY_READ: &[&str] = &["api/mod.rs", "api/test_support.rs", "common/http.rs"];
+    /// clients (this file and the state's), hand one to `services::clip`, or
+    /// hold the test doubles.
+    const NO_REPLY_READ: &[&str] = &["api/mod.rs", "api/photos/search_unified.rs", "api/test_support.rs", "common/http.rs"];
 
     /// reqwest's `.json()`, `.text()` and `.bytes()` awaited, with or without a
     /// turbofish. The turbofish may hold parentheses and nested angle brackets

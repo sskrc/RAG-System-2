@@ -3,6 +3,7 @@ pub mod def;
 mod dir;
 mod file;
 mod fuse;
+mod kernel;
 mod link;
 mod lock;
 mod statfs;

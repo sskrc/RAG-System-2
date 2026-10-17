@@ -1066,7 +1066,7 @@ pub(super) async fn list_children_as_values(
     uid: u32,
     limit: usize,
 ) -> Result<Vec<Value>, String> {
-    let dir_path = crate::util::get_full_path(state.metadata.as_ref(), dir.id)
+    let dir_path = state.metadata.full_path(dir.id)
         .unwrap_or_else(|_| "/".to_string());
     let dir_prefix = if dir_path == "/" {
         String::new()
@@ -1154,7 +1154,7 @@ pub(super) async fn read_file_content(
 /// The path a tool result names a file by, or its bare name when the tree
 /// walk fails.
 fn display_path_of(state: &ApiState, inode: &Inode) -> String {
-    crate::util::get_full_path(state.metadata.as_ref(), inode.id).unwrap_or_else(|_| inode.name.clone())
+    state.metadata.full_path(inode.id).unwrap_or_else(|_| inode.name.clone())
 }
 
 /// open_original_file の解析結果。

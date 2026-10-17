@@ -162,7 +162,7 @@ fn main() {
     }
 
     // 1. Initialize System Config Store (localized SQLite)
-    let config_db_path = fs::stores::config_store::system_config_db_path();
+    let config_db_path = fs::common::data_dir::system_config_db_path();
     if let Some(parent) = config_db_path.parent() {
         if let Err(e) = std_fs::create_dir_all(parent) {
             tracing::error!(dir = ?parent, error = %e, "failed to create the system config DB directory");
@@ -444,7 +444,7 @@ fn main() {
         }
     };
     let storage = Storage::new_with_pools(pools.clone());
-    let metadata_db = fs::stores::db::metadata_db_path();
+    let metadata_db = fs::common::data_dir::metadata_db_path();
     if let Some(parent) = metadata_db.parent() {
         if let Err(e) = std_fs::create_dir_all(parent) {
             tracing::error!(dir = ?parent, error = %e, "failed to create the metadata DB directory");
@@ -674,7 +674,7 @@ fn main() {
                 });
                 // Initialise the media-job gate here rather than on first use, so
                 // its slot count and priority order are in the startup log.
-                let _ = fs::workers::media_jobs::gate();
+                let _ = fs::common::media_jobs::gate();
                 // The photo search index worker runs inside the API server
                 // (it needs the HTTP client), but the media worker also asks
                 // it to rebuild a document when it drops stale captions.

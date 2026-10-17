@@ -539,48 +539,10 @@ pub(crate) fn attachment_disposition(filename: &str) -> String {
     format!(
         "attachment; filename=\"{}\"; filename*=UTF-8''{}",
         fallback,
-        percent_encode_component(filename)
+        crate::common::encoding::percent_encode_component(filename)
     )
 }
 
-/// Escape text for HTML, in an element's text or an attribute's value
-/// (quoted with either quote). The one escape for the HTML the server makes
-/// (architecture-review-links-2026-10-17.md, AR-30).
-pub(crate) fn escape_html(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
-    for ch in value.chars() {
-        match ch {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(ch),
-        }
-    }
-    escaped
-}
-
-/// Percent-encode a string for a URL component or an RFC 5987
-/// `filename*=UTF-8''...` value: everything outside the unreserved set goes
-/// to `%XX`.
-pub(crate) fn percent_encode_component(value: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut encoded = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                encoded.push(byte as char);
-            }
-            _ => {
-                encoded.push('%');
-                encoded.push(HEX[(byte >> 4) as usize] as char);
-                encoded.push(HEX[(byte & 0x0f) as usize] as char);
-            }
-        }
-    }
-    encoded
-}
 
 #[cfg(test)]
 mod authorize_unlink_tests {

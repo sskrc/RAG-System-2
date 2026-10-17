@@ -79,8 +79,10 @@ pub fn start_rebuild_worker(
                     .await
                     .unwrap_or(Ok(0));
                     if let Err(error) = copied {
-                        crate::util::log_structured_error(
-                            metadata.as_ref(),
+                        metadata.log_event(
+                            "FS",
+                            "ERROR",
+                            "ERROR",
                             0,
                             None,
                             None,
@@ -292,8 +294,10 @@ fn sweep_iteration(
         match sync_mirrors(storage, uuid) {
             Ok(0) => {}
             Ok(copied) => tracing::info!(copied, uuid, "mirror sweep repaired mirrors"),
-            Err(error) => crate::util::log_structured_error(
-                metadata.as_ref(),
+            Err(error) => metadata.log_event(
+                "FS",
+                "ERROR",
+                "ERROR",
                 0,
                 Some(uuid),
                 None,

@@ -363,7 +363,7 @@ pub(super) async fn grep_files_impl(
 ) -> Result<ToolResult, String> {
     let options = GrepOptions::from_args(args)?;
     let root = resolve_inode_by_path(state, &options.root, uid).await?;
-    let root_path = crate::util::get_full_path(state.metadata.as_ref(), root.id)
+    let root_path = state.metadata.full_path(root.id)
         .map(|path| normalize_virtual_path(&path))
         .unwrap_or_else(|_| options.root.clone());
     let state_for_walk = state.clone();
