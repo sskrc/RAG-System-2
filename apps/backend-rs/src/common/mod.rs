@@ -56,6 +56,7 @@ pub mod process;
 pub mod native_binaries;
 pub mod openai_compat;
 pub mod thumbnail;
+pub mod thumbnail_maker;
 pub mod whisper_cpp;
 pub mod transcription;
 pub mod util;

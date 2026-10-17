@@ -180,7 +180,7 @@ pub async fn list_shares(
 
     // What the caller cannot see is as good as absent (404, as above); what
     // it sees but cannot read is 403 (SE-77).
-    if !crate::api::util::check_visible(&state, &inode, uid) {
+    if !crate::services::access::check_visible(&state, &inode, uid) {
         return Err(AppError::not_found("File not found".to_string()));
     }
     if !state.files.policy().grants(&inode, uid, crate::common::inode::Permission::Read) {
@@ -1146,7 +1146,7 @@ pub(crate) fn load_public_share(
         share.created_by,
     ));
 
-    if !crate::api::util::check_visible(state, &root_inode, share.created_by) {
+    if !crate::services::access::check_visible(state, &root_inode, share.created_by) {
         return Err(AppError::not_found("Share not found".to_string()));
     }
 
@@ -1222,7 +1222,7 @@ fn walk_shared_path(
                 .get_inode(child_ino)
                 .map_err(|e| AppError::internal(e.to_string()))?
                 .ok_or(AppError::not_found("File not found".to_string()))?;
-            if !crate::api::util::check_visible(state, &child, uid) {
+            if !crate::services::access::check_visible(state, &child, uid) {
                 return Err(AppError::not_found("File not found".to_string()));
             }
             parent = Some((current, part.to_string()));
@@ -1292,7 +1292,7 @@ fn ensure_under_share_root(
                         .asset_index_visible_for_user(uid, &asset)
                         .unwrap_or(true)
                 });
-            if listed && in_index && crate::api::util::check_visible(state, candidate, uid) {
+            if listed && in_index && crate::services::access::check_visible(state, candidate, uid) {
                 return Ok(());
             }
             return Err(missing());
@@ -1301,7 +1301,7 @@ fn ensure_under_share_root(
 
     let mut current_inode = candidate.clone();
     loop {
-        if !crate::api::util::check_visible(state, &current_inode, uid) {
+        if !crate::services::access::check_visible(state, &current_inode, uid) {
             return Err(missing());
         }
 
@@ -1404,7 +1404,7 @@ pub(crate) fn resolve_shared_relative(
     }
     folders.insert(0, root.clone());
 
-    let visible = |inode: &crate::common::inode::Inode| crate::api::util::check_visible(state, inode, uid);
+    let visible = |inode: &crate::common::inode::Inode| crate::services::access::check_visible(state, inode, uid);
     let mut current = folders.last().cloned().ok_or_else(missing)?;
     let last = steps.len() - 1;
     for (n, part) in steps.into_iter().enumerate() {
@@ -1589,7 +1589,7 @@ mod share_scope {
             Ok(Some(inode)) => inode,
             _ => return false,
         };
-        crate::api::util::check_visible(state, &inode, uid)
+        crate::services::access::check_visible(state, &inode, uid)
             && state
                 .photo_store
                 .asset_index_visible_for_user(uid, asset)
@@ -1753,7 +1753,7 @@ pub async fn serve_public_share_page(
         Err(error) => return error.into_response(),
     };
 
-    let app_config = crate::api::config::resolve_app_config(&state);
+    let app_config = state.config_store.app_config();
     let instance_name = app_config.instance_name.trim().to_string();
     let default_language = app_config.default_language.trim().to_string();
     let origin = request_origin(&headers);
@@ -2037,7 +2037,7 @@ fn ensure_share_writable_dir(
     if inode.kind != crate::common::inode::FileKind::Directory {
         return Err(AppError::bad_request("Target is not a directory".to_string()));
     }
-    if !crate::api::util::check_writable(state, &inode, share.created_by) {
+    if !crate::services::access::check_writable(state, &inode, share.created_by) {
         return Err(AppError::forbidden("Write access denied".to_string()));
     }
     Ok((share, inode, scope))
@@ -2865,7 +2865,7 @@ pub async fn get_public_share_children(
             let mut children = Vec::new();
             for (name, child_ino) in share_children(&state, &node)? {
                 if let Ok(Some(child_arc)) = state.metadata.get_inode(child_ino) {
-                    if !crate::api::util::check_visible(&state, &child_arc, owner_uid) {
+                    if !crate::services::access::check_visible(&state, &child_arc, owner_uid) {
                         continue;
                     }
                     let child = inode_for_response(&state, &child_arc, owner_uid);
@@ -3582,7 +3582,7 @@ mod share_token_disclosure_tests {
         assert!(served(&state), "a directory that has everyone");
 
         // alice (1000) is gone; the directory answers.
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000, 3000], Some(true)).directory();
+        crate::api::test_support::set_directory(&mut state, ScriptedDirectory::of(&[2000, 3000], Some(true)).directory());
         let gone = load_public_share_record(&state, "alice-secret-token", None).err().unwrap();
         assert_eq!(gone.status(), StatusCode::NOT_FOUND);
         let verify = verify_public_share(
@@ -3595,13 +3595,13 @@ mod share_token_disclosure_tests {
         assert_eq!(verify.err().unwrap().status(), StatusCode::NOT_FOUND);
 
         // The same lookups with the directory silent: served.
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000, 3000], Some(false)).directory();
+        crate::api::test_support::set_directory(&mut state, ScriptedDirectory::of(&[2000, 3000], Some(false)).directory());
         assert!(served(&state));
         // ... and with no group to ask.
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[2000, 3000], None).directory();
+        crate::api::test_support::set_directory(&mut state, ScriptedDirectory::of(&[2000, 3000], None).directory());
         assert!(served(&state));
         // alice still there: served.
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[1000], Some(true)).directory();
+        crate::api::test_support::set_directory(&mut state, ScriptedDirectory::of(&[1000], Some(true)).directory());
         assert!(served(&state));
     }
 
@@ -4074,7 +4074,7 @@ mod album_share_listing_tests {
         for asset_id in state.photo_store.list_album_asset_ids(album_id, owner_uid).unwrap() {
             let Some(asset) = state.photo_store.get_asset(asset_id).unwrap() else { continue };
             let Some(inode) = state.metadata.get_inode(asset.ino).unwrap() else { continue };
-            if !crate::api::util::check_visible(state, &inode, owner_uid)
+            if !crate::services::access::check_visible(state, &inode, owner_uid)
                 || !state.photo_store.asset_index_visible_for_user(owner_uid, &asset).unwrap_or(true)
             {
                 continue;

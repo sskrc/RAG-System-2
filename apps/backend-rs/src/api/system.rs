@@ -35,7 +35,7 @@ fn fs_event_for_viewer(
             .get_inode(ino)
             .ok()
             .flatten()
-            .is_some_and(|inode| crate::api::util::check_visible(state, &inode, uid))
+            .is_some_and(|inode| crate::services::access::check_visible(state, &inode, uid))
     };
     match event {
         FsEvent::FileCreated { ino, .. }
@@ -113,7 +113,7 @@ pub async fn stream_summary_events(
                 .get_inode_by_uuid(&uuid)
                 .ok()
                 .flatten()
-                .is_some_and(|inode| crate::api::util::check_visible(&state, &inode, uid));
+                .is_some_and(|inode| crate::services::access::check_visible(&state, &inode, uid));
             visible.then(|| Event::default().json_data(event).ok())
         })
         .filter_map(|event| event.map(Ok::<Event, Infallible>));
@@ -851,7 +851,7 @@ fn open_usage(state: &ApiState, ino: u64, uid: u32, depth: usize) -> Result<Usag
     let Ok(Some(inode)) = state.metadata.get_inode(ino) else {
         return Ok(UsageNode::leaf("unknown".to_string(), "error", 0));
     };
-    if !crate::api::util::check_visible(state, &inode, uid) {
+    if !crate::services::access::check_visible(state, &inode, uid) {
         // Nameless: the caller drops these, and an entry the user cannot see
         // must not reach them by name through the usage tree either.
         return Ok(UsageNode::leaf(String::new(), "denied", 0));

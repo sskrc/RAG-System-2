@@ -9,7 +9,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::api::util::check_visible;
+use crate::services::access::check_visible;
 use crate::api::ApiState;
 use crate::common::metadata::PublishedPage;
 
@@ -823,13 +823,13 @@ mod tests {
         assert_eq!(publish(&state, 10000, "t", 8).await, StatusCode::OK);
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK);
 
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[12000], Some(true)).directory();
+        crate::api::test_support::set_directory(&mut state, ScriptedDirectory::of(&[12000], Some(true)).directory());
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::NOT_FOUND);
 
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[12000], Some(false)).directory();
+        crate::api::test_support::set_directory(&mut state, ScriptedDirectory::of(&[12000], Some(false)).directory());
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK, "the directory is not answering");
 
-        Arc::get_mut(&mut state).unwrap().directory = ScriptedDirectory::of(&[10000], Some(true)).directory();
+        crate::api::test_support::set_directory(&mut state, ScriptedDirectory::of(&[10000], Some(true)).directory());
         assert_eq!(serve(&state, "t/").await.status(), StatusCode::OK);
     }
 

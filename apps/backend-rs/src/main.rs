@@ -514,8 +514,6 @@ fn main() {
     }
 
     // Admin privileges are now derived from OIDC role claims in auth callback.
-    // Static FS_ADMIN_USERS / admin_uids are intentionally disabled.
-    let admin_uids: std::collections::HashSet<u32> = std::collections::HashSet::new();
     // OIDC-derived admin uids, shared between the API server (which populates it
     // from session claims) and the FUSE layer, so SMB/FUSE access gets the same
     // admin bypass as the Web API.
@@ -582,7 +580,6 @@ fn main() {
     let api_session_store = session_store.clone();
     let api_share_uploads = share_uploads.clone();
     let api_task_queue = task_queue.clone();
-    let api_admin_uids = admin_uids.clone();
     let api_admins = admins.clone();
     let api_files = files.clone();
     let api_db_type = db_type.clone();
@@ -649,7 +646,7 @@ fn main() {
                 // half-written temp file behind. Nothing would ever rename or
                 // remove those, so clear them before the workers start writing new
                 // ones (media-job-queue-2026-09-16.md).
-                fs::api::photos::sweep_stale_derivative_temp_files(&api_sweep_storage).await;
+                fs::services::photo_derivatives::sweep_stale_derivative_temp_files(&api_sweep_storage).await;
                 // Likewise the converters' workspaces a restart left
                 // (security-review-2026-10-06.md SR-44). Their removal runs
                 // processes, so off the runtime's threads; the converters'
@@ -679,7 +676,7 @@ fn main() {
                 // (it needs the HTTP client), but the media worker also asks
                 // it to rebuild a document when it drops stale captions.
                 let (photo_search_index_tx, photo_search_index_rx) = tokio::sync::mpsc::channel(
-                    fs::workers::photo_search_index_worker::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY,
+                    fs::services::photo_search_jobs::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY,
                 );
                 tokio::spawn(
                     fs::workers::media_metadata_event_worker::start_media_metadata_event_worker(
@@ -789,7 +786,6 @@ fn main() {
                     session_store: api_session_store,
                     share_uploads: api_share_uploads,
                     task_queue: api_task_queue,
-                    admin_uids: api_admin_uids,
                     admins: api_admins,
                     files: api_files,
                     db_type: api_db_type,

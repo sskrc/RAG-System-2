@@ -349,7 +349,7 @@ async fn probe_qdrant(state: &ApiState, base_url: &str) -> Value {
 /// it either.
 async fn user_status_payload(state: &Arc<ApiState>) -> Value {
     use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints};
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
     let chat = match default_chat_model(&models) {
         Some(row) => json!({
@@ -392,7 +392,7 @@ pub(super) async fn status_payload(state: &Arc<ApiState>, admin: bool) -> Value 
     let config = state.config_store.load().ok().flatten();
     // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
     // checked for RAG index captions, and the whole list for the switcher.
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
     let default_chat = default_chat_model(&models).cloned();
     let caption_rows: Vec<crate::common::config::LlmModel> =

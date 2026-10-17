@@ -48,7 +48,7 @@ pub(crate) fn reverse_geocoding_endpoint(external_services: &str) -> Option<Stri
 
 /// The geocoder for this moment's settings (see [`reverse_geocoding_endpoint`]).
 pub(crate) fn configured_reverse_geocoder(state: &crate::api::ApiState) -> Option<String> {
-    reverse_geocoding_endpoint(&crate::api::config::resolve_app_config(state).external_services)
+    reverse_geocoding_endpoint(&state.config_store.app_config().external_services)
 }
 
 /// A coordinate as it is sent: five decimals, about a metre, which is all a
@@ -717,9 +717,9 @@ fn enqueue_lexical_rebuild_for_place(state: &Arc<crate::api::ApiState>, cache_ke
         }
     };
     for ino in inos {
-        crate::workers::photo_search_index_worker::enqueue(
-            state,
-            crate::workers::photo_search_index_worker::PhotoSearchIndexJob::Text { ino },
+        crate::services::photo_search_jobs::enqueue(
+            &state.photo_search_index_tx,
+            crate::services::photo_search_jobs::PhotoSearchIndexJob::Text { ino },
         );
     }
 }

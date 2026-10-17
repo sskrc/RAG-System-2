@@ -1,6 +1,6 @@
 use crate::api::error::AppError;
 use crate::fsops::staging::{Cap, Staged};
-use crate::api::util::{check_visible, check_writable};
+use crate::services::access::{check_visible, check_writable};
 use crate::api::ApiState;
 use axum::body::Body;
 use axum::{

@@ -1,5 +1,5 @@
 use crate::common::config::{
-    default_ai_endpoints_json, default_external_services_json, DEFAULT_AI_INDEX_BATCH_SIZE,
+    default_ai_endpoints_json, default_external_services_json, Config, DEFAULT_AI_INDEX_BATCH_SIZE,
     DEFAULT_AI_INDEX_IDLE_GRACE_SECONDS, DEFAULT_AI_INDEX_MAX_IMAGE_PIXELS,
     DEFAULT_AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED,
     DEFAULT_PHOTO_PREVIEW_MAX_EDGE, DEFAULT_PHOTO_PREVIEW_VIDEO_CRF,
@@ -115,6 +115,135 @@ pub fn ai_processing_enabled(config: Option<&crate::common::config::Config>) -> 
     config
         .and_then(|config| config.ai_processing_enabled)
         .unwrap_or_else(|| AppConfig::default().ai_processing_enabled)
+}
+
+impl AppConfig {
+    /// The settings the environment gives (`Config::load_from_env`) over the
+    /// defaults.
+    pub fn from_env() -> Self {
+        let mut app = AppConfig::default();
+        if let Ok(cfg) = Config::load_from_env() {
+            app.overlay(cfg);
+        }
+        app
+    }
+
+    /// `cfg`'s settings over these: each one it sets wins.
+    pub fn overlay(&mut self, cfg: Config) {
+        self.auth_enabled = cfg.auth_enabled.unwrap_or(self.auth_enabled);
+        self.allow_sharing = cfg.allow_sharing.unwrap_or(self.allow_sharing);
+        self.allow_publishing = cfg.allow_publishing.unwrap_or(self.allow_publishing);
+        self.photo_explorer_enabled = cfg
+            .photo_explorer_enabled
+            .unwrap_or(self.photo_explorer_enabled);
+        self.photo_face_detection_enabled = cfg
+            .photo_face_detection_enabled
+            .unwrap_or(self.photo_face_detection_enabled);
+        self.photo_derivative_generation_enabled = cfg
+            .photo_derivative_generation_enabled
+            .unwrap_or(self.photo_derivative_generation_enabled);
+        self.photo_heic_high_quality_enabled = cfg
+            .photo_heic_high_quality_enabled
+            .unwrap_or(self.photo_heic_high_quality_enabled);
+        self.photo_similarity_detection_enabled = cfg
+            .photo_similarity_detection_enabled
+            .unwrap_or(self.photo_similarity_detection_enabled);
+        self.photo_semantic_search_enabled = cfg
+            .photo_semantic_search_enabled
+            .unwrap_or(self.photo_semantic_search_enabled);
+        self.photo_video_analysis_enabled = cfg
+            .photo_video_analysis_enabled
+            .unwrap_or(self.photo_video_analysis_enabled);
+        self.media_conversion_enabled = cfg
+            .media_conversion_enabled
+            .unwrap_or(self.media_conversion_enabled);
+        self.image_upscale_enabled = cfg
+            .image_upscale_enabled
+            .unwrap_or(self.image_upscale_enabled);
+        self.ai_chat_full_access_enabled = cfg
+            .ai_chat_full_access_enabled
+            .unwrap_or(self.ai_chat_full_access_enabled);
+        self.code_sandbox_enabled = cfg
+            .code_sandbox_enabled
+            .unwrap_or(self.code_sandbox_enabled);
+        self.ai_chat_ytdlp_enabled = cfg
+            .ai_chat_ytdlp_enabled
+            .unwrap_or(self.ai_chat_ytdlp_enabled);
+        self.ai_processing_enabled = cfg
+            .ai_processing_enabled
+            .unwrap_or(self.ai_processing_enabled);
+        self.image_ai_processing_enabled = cfg
+            .image_ai_processing_enabled
+            .unwrap_or(self.image_ai_processing_enabled);
+        self.yomitoku_ocr_enabled = cfg.yomitoku_ocr_enabled.unwrap_or(self.yomitoku_ocr_enabled);
+        self.whisper_transcription_enabled = cfg
+            .whisper_transcription_enabled
+            .unwrap_or(self.whisper_transcription_enabled);
+        if let Some(value) = cfg.audit_level {
+            self.audit_level = crate::common::audit::AuditLevel::parse(&value)
+                .as_str()
+                .to_string();
+        }
+        if let Some(value) = cfg.ai_embedding_model {
+            self.ai_embedding_model = value;
+        }
+        if let Some(value) = cfg.ai_ocr_device {
+            self.ai_ocr_device = value;
+        }
+        self.ai_index_require_idle = cfg
+            .ai_index_require_idle
+            .unwrap_or(self.ai_index_require_idle);
+        self.ai_index_idle_grace_seconds = cfg
+            .ai_index_idle_grace_seconds
+            .unwrap_or(self.ai_index_idle_grace_seconds);
+        self.ai_index_max_image_pixels = cfg
+            .ai_index_max_image_pixels
+            .unwrap_or(self.ai_index_max_image_pixels);
+        self.ai_index_video_frame_interval_seconds = cfg
+            .ai_index_video_frame_interval_seconds
+            .filter(|value| *value > 0)
+            .unwrap_or(self.ai_index_video_frame_interval_seconds);
+        self.ai_index_batch_size = cfg
+            .ai_index_batch_size
+            .filter(|value| *value > 0)
+            .unwrap_or(self.ai_index_batch_size);
+        if let Some(value) = cfg.ai_endpoints {
+            self.ai_endpoints = value;
+        }
+        if let Some(value) = cfg.external_services {
+            self.external_services = value;
+        }
+        self.photo_preview_max_edge = cfg
+            .photo_preview_max_edge
+            .unwrap_or(self.photo_preview_max_edge);
+        self.photo_preview_webp_quality = cfg
+            .photo_preview_webp_quality
+            .unwrap_or(self.photo_preview_webp_quality);
+        self.photo_preview_video_crf = cfg
+            .photo_preview_video_crf
+            .unwrap_or(self.photo_preview_video_crf);
+        if let Some(value) = cfg.default_language {
+            self.default_language = value;
+        }
+        if let Some(value) = cfg.instance_name {
+            self.instance_name = value;
+        }
+        if let Some(value) = cfg.oidc_issuer_url {
+            self.oidc_issuer_url = Some(value);
+        }
+        if let Some(value) = cfg.oidc_client_id {
+            self.oidc_client_id = Some(value);
+        }
+        if let Some(value) = cfg.oidc_client_secret {
+            self.oidc_client_secret = Some(value);
+        }
+        if let Some(value) = cfg.oidc_redirect_url {
+            self.oidc_redirect_url = Some(value);
+        }
+        if let Some(backends) = cfg.backends {
+            self.backends = backends;
+        }
+    }
 }
 
 #[cfg(test)]

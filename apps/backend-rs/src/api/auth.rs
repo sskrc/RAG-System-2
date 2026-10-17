@@ -1431,7 +1431,7 @@ mod tests {
         let mut state = crate::api::test_support::test_state();
         let alone = issue_session(&state, 20_020, false, None).unwrap();
         let script = ScriptedDirectory::of(&[20_001], Some(true));
-        Arc::get_mut(&mut state).unwrap().directory = script.directory();
+        crate::api::test_support::set_directory(&mut state, script.directory());
         // The directory answers and has not this user: the only session goes.
         assert_eq!(sweep_departed_once(&state).await, vec![20_020]);
         assert!(resolve_session(&state, &alone).is_none());

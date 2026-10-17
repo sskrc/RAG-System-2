@@ -685,6 +685,28 @@ pub(crate) fn derive_media_mime(filename: &str) -> Option<String> {
     crate::common::media_types::content_type_for_name_opt(filename)
 }
 
+/// The transcription (or OCR) a stored `raw_metadata` holds, however it was
+/// written: under `transcription`, under `ocr`, or the row itself.
+pub fn transcription_payload(raw: Option<&Value>) -> Option<Value> {
+    let value = raw.cloned()?;
+    let root = value.as_object()?;
+    if let Some(transcription) = root.get("transcription").and_then(Value::as_object) {
+        return Some(Value::Object(transcription.clone()));
+    }
+    if let Some(ocr) = root.get("ocr").and_then(Value::as_object) {
+        return Some(Value::Object(ocr.clone()));
+    }
+    if root.contains_key("chunks")
+        || root.contains_key("transcription_chunks")
+        || root.contains_key("text")
+        || root.contains_key("provider")
+        || root.contains_key("transcription_provider")
+    {
+        return Some(value);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

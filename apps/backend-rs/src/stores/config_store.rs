@@ -16,6 +16,16 @@ pub struct ConfigStore {
 }
 
 impl ConfigStore {
+    /// The settings as they apply now: the saved ones over the
+    /// environment's, over the defaults.
+    pub fn app_config(&self) -> crate::common::app_config::AppConfig {
+        let mut app = crate::common::app_config::AppConfig::from_env();
+        if let Ok(Some(cfg)) = self.load() {
+            app.overlay(cfg);
+        }
+        app
+    }
+
     /// The settings database at `path`, with its own schema
     /// ([`crate::stores::db::CONFIG`]).
     pub fn new(path: PathBuf) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {

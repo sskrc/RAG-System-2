@@ -86,16 +86,16 @@ async fn generate_for_asset(
     let Some(asset) = photo_store.get_asset(job.asset_id)? else {
         return Ok(());
     };
-    let preview_enabled = crate::api::photos::photo_derivative_generation_enabled(&config_store);
+    let preview_enabled = crate::services::photo_derivatives::photo_derivative_generation_enabled(&config_store);
     let heic_high_quality_enabled =
-        crate::api::photos::photo_heic_high_quality_enabled(&config_store)
-            && crate::api::photos::is_heic_asset(&asset);
+        crate::services::photo_derivatives::photo_heic_high_quality_enabled(&config_store)
+            && crate::services::photo_derivatives::is_heic_asset(&asset);
     if !preview_enabled && !heic_high_quality_enabled {
         return Ok(());
     }
 
     if heic_high_quality_enabled {
-        match crate::api::photos::ensure_cached_photo_heic_high_quality(
+        match crate::services::photo_derivatives::ensure_cached_photo_heic_high_quality(
             &storage,
             &files,
             &asset,
@@ -129,7 +129,7 @@ async fn generate_for_asset(
     // Most triggers (photo event + index result + index scan) arrive for an
     // asset whose preview already exists. Answer those with a stat, not with
     // two status writes and two broadcasts.
-    if let Some(path) = crate::api::photos::fresh_cached_photo_preview(&storage, &files, &asset) {
+    if let Some(path) = crate::services::photo_derivatives::fresh_cached_photo_preview(&storage, &files, &asset) {
         if asset.derivative_status != derivative_status::READY {
             set_derivative_status(&photo_store, &asset, derivative_status::READY, None);
             if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
@@ -150,8 +150,8 @@ async fn generate_for_asset(
     if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
         emit_asset_changed(&event_tx, &updated, "preview_generating");
     }
-    let cache_generation = crate::api::photos::derivative_cache_generation();
-    match crate::api::photos::ensure_cached_photo_preview(
+    let cache_generation = crate::services::photo_derivatives::derivative_cache_generation();
+    match crate::services::photo_derivatives::ensure_cached_photo_preview(
         &storage,
         &files,
         &config_store,
@@ -195,7 +195,7 @@ async fn generate_for_asset(
             // asset's fault: leave it `pending` for the reconcile pass the
             // drop has just requested, instead of parking it in `error`
             // (seen on dev with two settings changes 70 s apart).
-            if crate::api::photos::derivative_cache_generation() != cache_generation {
+            if crate::services::photo_derivatives::derivative_cache_generation() != cache_generation {
                 tracing::info!(
                     filename = asset.filename,
                     error = %e,
@@ -313,7 +313,7 @@ pub async fn start_photo_preview_worker(
                 // Previews are keyed by uuid; another inode (hard link) may
                 // still present the same content.
                 if !metadata.uuid_in_use(&file_uuid) {
-                    crate::api::photos::remove_cached_photo_previews(&storage, &file_uuid).await;
+                    crate::services::photo_derivatives::remove_cached_photo_previews(&storage, &file_uuid).await;
                 }
             }
             FsEvent::PhotoUpdate {
@@ -458,8 +458,8 @@ async fn reconcile_pass(
     cursor: &mut i64,
 ) -> ReconcileOutcome {
     let mut outcome = ReconcileOutcome::default();
-    let preview_enabled = crate::api::photos::photo_derivative_generation_enabled(config_store);
-    let heic_enabled = crate::api::photos::photo_heic_high_quality_enabled(config_store);
+    let preview_enabled = crate::services::photo_derivatives::photo_derivative_generation_enabled(config_store);
+    let heic_enabled = crate::services::photo_derivatives::photo_heic_high_quality_enabled(config_store);
     if !preview_enabled && !heic_enabled {
         return outcome;
     }
@@ -543,11 +543,11 @@ fn needs_derivatives(
         return false;
     }
     let preview_missing = preview_enabled
-        && crate::api::photos::photo_preview_extension(&asset.media_type).is_some()
-        && crate::api::photos::fresh_cached_photo_preview(storage, files, asset).is_none();
+        && crate::services::photo_derivatives::photo_preview_extension(&asset.media_type).is_some()
+        && crate::services::photo_derivatives::fresh_cached_photo_preview(storage, files, asset).is_none();
     let heic_missing = heic_enabled
-        && crate::api::photos::is_heic_asset(asset)
-        && crate::api::photos::fresh_cached_photo_heic_high_quality(storage, files, asset)
+        && crate::services::photo_derivatives::is_heic_asset(asset)
+        && crate::services::photo_derivatives::fresh_cached_photo_heic_high_quality(storage, files, asset)
             .is_none();
     preview_missing || heic_missing
 }
@@ -592,7 +592,7 @@ mod tests {
         // anything themselves; they drop the cache and emit this reason, so
         // dropping it here would leave the derivative missing forever.
         assert!(should_generate_preview(
-            crate::api::photos::DERIVATIVE_REGENERATE_REASON
+            crate::services::photo_derivatives::DERIVATIVE_REGENERATE_REASON
         ));
     }
 }

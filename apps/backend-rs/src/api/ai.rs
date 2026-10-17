@@ -1,6 +1,5 @@
 use crate::api::error::AppError;
 use super::media_meta::load_transcription_payload;
-use crate::api::upload::resolve_user_default_gid;
 use crate::api::ApiState;
 use crate::common::config::Config;
 use crate::common::env::env_optional_string;
@@ -199,7 +198,7 @@ pub async fn proxy_image_upscale_start(
         Ok(None) => return AppError::not_found("Source file not found").into_response(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    if !super::util::check_visible(&state, &inode, uid) {
+    if !crate::services::access::check_visible(&state, &inode, uid) {
         return AppError::forbidden("Read access denied").into_response();
     }
 
@@ -245,7 +244,7 @@ pub async fn proxy_image_upscale_start(
     };
 
     let output_filename = upscale_output_filename(&source_name, &model_id);
-    let user_default_gid = resolve_user_default_gid(uid);
+    let user_default_gid = crate::common::directory_accounts::primary_gid(uid);
     let params = ImageUpscaleStartJobParams {
         source: source.clone(),
         source_uuid: source_uuid.clone(),
@@ -1242,7 +1241,7 @@ pub(crate) fn ensure_file_visible(
     file_uuid: &str,
 ) -> Result<(), axum::response::Response> {
     match state.metadata.get_inode_by_uuid(file_uuid) {
-        Ok(Some(inode)) if super::util::check_visible(state, &inode, uid) => Ok(()),
+        Ok(Some(inode)) if crate::services::access::check_visible(state, &inode, uid) => Ok(()),
         Ok(Some(_)) | Ok(None) => Err(AppError::not_found("File not found").into_response()),
         Err(e) => Err(AppError::internal(e.to_string()).into_response()),
     }

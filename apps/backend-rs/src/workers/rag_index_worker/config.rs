@@ -198,7 +198,7 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
         }
         // The caption candidates come from the model rows; the legacy
         // `ollama_*` / `openai_*` / provider keys were folded into those rows
-        // by the backend (`resolve_app_config`), so nothing reads them here.
+        // by the backend (`ConfigStore::app_config`), so nothing reads them here.
         let models = crate::common::config::llm_models(
             &crate::common::config::resolve_ai_endpoints(Some(&flags.ai_endpoints)),
         );

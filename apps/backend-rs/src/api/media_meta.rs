@@ -9,26 +9,9 @@ use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use super::file_access::FileAccess;
-use super::util::check_visible;
+use crate::services::access::check_visible;
 use crate::services::media_metadata::ensure_media_metadata;
 use crate::stores::media_metadata::ImageCaptionRecord;
-
-/// Ask for this file's lexical photo document to be rebuilt.
-///
-/// The caption and the OCR text are both materials of `photo_search_fts`, and
-/// both are written here by the index worker long after the asset row existed
-/// — nothing downstream would otherwise notice that the document changed. The
-/// job is best-effort by design: `enqueue` drops it when the queue is full and
-/// the worker's reconcile pass collects the gap at the next start, which is
-/// cheaper than blocking a metadata write on the index.
-pub(crate) fn enqueue_photo_search_text(state: &Arc<super::ApiState>, uuid: &str) {
-    if let Some(asset) = state.photo_store.get_asset_by_file_uuid(uuid).ok().flatten() {
-        crate::workers::photo_search_index_worker::enqueue(
-            state,
-            crate::workers::photo_search_index_worker::PhotoSearchIndexJob::Text { ino: asset.id },
-        );
-    }
-}
 
 fn parse_json_string(raw: Option<&String>) -> Option<Value> {
     raw.and_then(|value| serde_json::from_str::<Value>(value).ok())
@@ -66,26 +49,6 @@ fn strip_rich_metadata_ocr(raw: Option<Value>) -> Option<Value> {
     })
 }
 
-pub(crate) fn extract_transcription_payload(raw: Option<&Value>) -> Option<Value> {
-    let value = raw.cloned()?;
-    let root = value.as_object()?;
-    if let Some(transcription) = root.get("transcription").and_then(Value::as_object) {
-        return Some(Value::Object(transcription.clone()));
-    }
-    if let Some(ocr) = root.get("ocr").and_then(Value::as_object) {
-        return Some(Value::Object(ocr.clone()));
-    }
-    if root.contains_key("chunks")
-        || root.contains_key("transcription_chunks")
-        || root.contains_key("text")
-        || root.contains_key("provider")
-        || root.contains_key("transcription_provider")
-    {
-        return Some(value);
-    }
-    None
-}
-
 fn extract_ocr_payload(raw: Option<&Value>) -> Option<Value> {
     let value = raw.cloned()?;
     let root = value.as_object()?;
@@ -106,7 +69,7 @@ pub(crate) fn load_transcription_payload(
     uuid: &str,
 ) -> Option<Value> {
     if let Ok(Some(stored)) = state.media_metadata_store.get_transcription_by_uuid(uuid) {
-        if let Some(payload) = extract_transcription_payload(Some(&stored)) {
+        if let Some(payload) = crate::stores::media_metadata::transcription_payload(Some(&stored)) {
             return Some(payload);
         }
     }
@@ -117,13 +80,13 @@ pub(crate) fn load_transcription_payload(
         .media_metadata_store
         .get_transcription_by_ino(inode.id)
     {
-        if let Some(payload) = extract_transcription_payload(Some(&stored)) {
+        if let Some(payload) = crate::stores::media_metadata::transcription_payload(Some(&stored)) {
             return Some(payload);
         }
     }
 
     let stored = state.metadata.get_rich_metadata(inode.id).ok().flatten();
-    parse_json_string(stored.as_ref()).and_then(|raw| extract_transcription_payload(Some(&raw)))
+    parse_json_string(stored.as_ref()).and_then(|raw| crate::stores::media_metadata::transcription_payload(Some(&raw)))
 }
 
 fn load_ocr_payload(state: &Arc<super::ApiState>, uuid: &str) -> Option<Value> {
@@ -186,7 +149,7 @@ pub async fn post_transcription(
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
-    let Some(normalized_payload) = extract_transcription_payload(Some(&payload)) else {
+    let Some(normalized_payload) = crate::stores::media_metadata::transcription_payload(Some(&payload)) else {
         return AppError::bad_request("Transcription payload must be a JSON object")
             .into_response();
     };
@@ -196,7 +159,7 @@ pub async fn post_transcription(
         _ => return AppError::not_found("File not found").into_response(),
     };
 
-    if !super::util::check_writable(&state, &inode, uid) {
+    if !crate::services::access::check_writable(&state, &inode, uid) {
         return AppError::not_found("Not found").into_response();
     }
 
@@ -214,7 +177,7 @@ pub async fn post_transcription(
         Ok(()) => {
             // The OCR text of a photo is part of its lexical document, so the
             // same write that makes it readable has to make it searchable.
-            enqueue_photo_search_text(&state, &uuid);
+            crate::services::photo_search_jobs::enqueue_text_of_file(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
         Err(error) => AppError::internal(error.to_string()).into_response(),
@@ -238,7 +201,7 @@ pub async fn get_fresh_transcription(
         .media_metadata_store
         .get_fresh_transcription_by_uuid(&uuid, source)
     {
-        Ok(Some(stored)) => match extract_transcription_payload(Some(&stored)) {
+        Ok(Some(stored)) => match crate::stores::media_metadata::transcription_payload(Some(&stored)) {
             Some(payload) => (StatusCode::OK, Json(payload)).into_response(),
             None => (StatusCode::NO_CONTENT, "").into_response(),
         },
@@ -283,7 +246,7 @@ pub async fn post_frame_captions(
         Ok(Some(i)) => (*i).clone(),
         _ => return AppError::not_found("File not found").into_response(),
     };
-    if !super::util::check_writable(&state, &inode, uid) {
+    if !crate::services::access::check_writable(&state, &inode, uid) {
         return AppError::not_found("Not found").into_response();
     }
     let source = crate::stores::media_metadata::ContentFingerprint::of(&inode);
@@ -295,7 +258,7 @@ pub async fn post_frame_captions(
             // The lexical index reads these; without the rebuild a video
             // stayed findable by its spoken words but not by anything the
             // vision model saw in it.
-            enqueue_photo_search_text(&state, &uuid);
+            crate::services::photo_search_jobs::enqueue_text_of_file(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
         Err(error) => AppError::internal(error.to_string()).into_response(),
@@ -369,7 +332,7 @@ pub async fn post_image_caption(
         Ok(Some(i)) => (*i).clone(),
         _ => return AppError::not_found("File not found").into_response(),
     };
-    if !super::util::check_writable(&state, &inode, uid) {
+    if !crate::services::access::check_writable(&state, &inode, uid) {
         return AppError::not_found("Not found").into_response();
     }
     // Stamped here, not by the worker: the worker captioned a downloaded copy
@@ -383,7 +346,7 @@ pub async fn post_image_caption(
             // The caption is the richest material of the lexical document;
             // without this the photo stays unfindable by its own contents
             // until the next reconcile pass.
-            enqueue_photo_search_text(&state, &uuid);
+            crate::services::photo_search_jobs::enqueue_text_of_file(&state, &uuid);
             (StatusCode::NO_CONTENT, "").into_response()
         }
         Err(error) => AppError::internal(error.to_string()).into_response(),
@@ -615,7 +578,7 @@ mod tests {
             }
         });
 
-        let extracted = extract_transcription_payload(Some(&payload)).unwrap();
+        let extracted = crate::stores::media_metadata::transcription_payload(Some(&payload)).unwrap();
         assert_eq!(extracted["text"], "hello");
         assert!(extracted.get("transcription").is_none());
     }
@@ -627,7 +590,7 @@ mod tests {
             "chunks": []
         });
 
-        let extracted = extract_transcription_payload(Some(&payload)).unwrap();
+        let extracted = crate::stores::media_metadata::transcription_payload(Some(&payload)).unwrap();
         assert_eq!(extracted["text"], "hello");
     }
 
@@ -640,7 +603,7 @@ mod tests {
             }
         });
 
-        let extracted = extract_transcription_payload(Some(&payload)).unwrap();
+        let extracted = crate::stores::media_metadata::transcription_payload(Some(&payload)).unwrap();
         assert_eq!(extracted["text"], "hello");
         assert!(extracted.get("ocr").is_none());
     }

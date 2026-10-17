@@ -63,7 +63,7 @@ pub(crate) async fn download_one(
                         continue;
                     };
                     if child.kind == crate::common::inode::FileKind::File
-                        && crate::api::util::check_visible(&list_state, &child, uid)
+                        && crate::services::access::check_visible(&list_state, &child, uid)
                     {
                         entries.push((name.clone(), child.file_uuid.clone()));
                     }

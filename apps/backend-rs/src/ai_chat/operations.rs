@@ -277,7 +277,7 @@ pub(super) async fn plan_create_directory(
     let mut parent_path = base_path.clone();
     for (index, name) in missing.iter().enumerate() {
         if index == 0 {
-            crate::api::util::ensure_new_folder_fits(state, base.id, name)?;
+            crate::services::access::ensure_new_folder_fits(state, base.id, name)?;
         } else {
             crate::common::names::ensure_path_fits(&parent_path, name)?;
         }
@@ -345,8 +345,7 @@ pub(super) async fn execute_move_file(
         .get_inode(inode_arc.parent_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "parent not found".to_string())?;
-    crate::api::util::authorize_unlink(state, &source_parent, &inode_arc, uid, false)
-        .map_err(|error| error.message().to_string())?;
+    authorize_unlink(state, &source_parent, &inode_arc, uid, false)?;
     let inode = (*inode_arc).clone();
     let destination = resolve_move_destination(state, uid, &inode, args).await?;
     let dest_parent_ino = destination.parent.id;
@@ -391,8 +390,7 @@ pub(super) async fn execute_delete_file(
         .get_inode(inode_arc.parent_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "parent not found".to_string())?;
-    crate::api::util::authorize_unlink(state, &parent, &inode_arc, uid, true)
-        .map_err(|error| error.message().to_string())?;
+    authorize_unlink(state, &parent, &inode_arc, uid, true)?;
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
     forget_file_read(uid, &normalized_target);
@@ -624,7 +622,7 @@ pub(super) async fn execute_image_upscale_operation(
         let output_filename = image_upscale_output_filename(&source_name, &model_id);
         (inode.parent_id, output_filename.clone(), output_filename)
     };
-    let user_default_gid = crate::api::upload::resolve_user_default_gid(uid);
+    let user_default_gid = crate::common::directory_accounts::primary_gid(uid);
     let params = crate::workers::image_upscale_worker::ImageUpscaleStartJobParams {
         source: format!("uuid:{source_uuid}"),
         source_uuid: source_uuid.clone(),
@@ -812,7 +810,7 @@ pub(super) async fn execute_yt_dlp_operation(
     // stayed in /tmp before (PA-53). On the data disk, so the take-in below
     // is a rename.
     let output_scratch = crate::common::scratch::ScratchPath::directory_in(
-        &crate::common::scratch::work_dir(crate::api::CHAT_WORK_KIND),
+        &crate::common::scratch::work_dir(super::CHAT_WORK_KIND),
         "ytdlp",
     )
     .map_err(|e| e.to_string())?;
@@ -1165,7 +1163,7 @@ pub(super) async fn execute_edit_operation(
                     other => other.to_string(),
                 })?;
                 let tmp = crate::common::scratch::ScratchPath::new(
-                    crate::common::scratch::work_dir(crate::api::CHAT_WORK_KIND)
+                    crate::common::scratch::work_dir(super::CHAT_WORK_KIND)
                         .join(format!("ai-chat-write-{}.txt", Uuid::new_v4())),
                 );
                 fs::write(tmp.path(), content).await.map_err(|e| e.to_string())?;
@@ -1225,6 +1223,22 @@ pub(super) async fn execute_pending_operation(
         "code_sandbox_save" => execute_code_sandbox_save(state, uid, operation).await,
         _ => Err(format!("unsupported operation kind: {kind}")),
     }
+}
+
+/// Whether `uid` may take `target`'s name out of `parent` (and, with
+/// `with_contents`, everything below it): the tree's policy, said as the
+/// tools' error text.
+fn authorize_unlink(
+    state: &ApiState,
+    parent: &Inode,
+    target: &Inode,
+    uid: u32,
+    with_contents: bool,
+) -> Result<(), String> {
+    state.files.policy().authorize_unlink(parent, target, uid, with_contents).map_err(|denied| match denied {
+        crate::common::fs_error::FsError::NotFound => "File not found".to_string(),
+        other => other.to_string(),
+    })
 }
 
 #[cfg(test)]

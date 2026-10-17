@@ -15,7 +15,7 @@ use axum::{
 use serde_json::json;
 use std::sync::Arc;
 
-use super::util::check_visible;
+use crate::services::access::check_visible;
 
 fn media_conversion_enabled(state: &ApiState) -> bool {
     state

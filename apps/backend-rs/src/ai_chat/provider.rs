@@ -33,7 +33,7 @@ pub(super) enum ChatBackend {
 
 /// Every LLM row with a model, in table order (what the chat switcher lists).
 pub(super) fn chat_models(state: &ApiState) -> Vec<LlmModel> {
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)))
 }
 

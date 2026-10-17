@@ -1,14 +1,10 @@
 use crate::api::error::AppError;
-use super::util::check_visible;
-use crate::common::config::{
-    Config, DEFAULT_PHOTO_HEIC_HIGH_QUALITY_ENABLED, DEFAULT_PHOTO_PREVIEW_MAX_EDGE,
-    DEFAULT_PHOTO_PREVIEW_VIDEO_CRF, DEFAULT_PHOTO_PREVIEW_WEBP_QUALITY,
-};
+use crate::services::access::check_visible;
 use crate::common::event::{FsEvent, PhotoEvent};
 use crate::common::inode::{FileKind, Inode};
 use crate::common::media_types::media_kind_for_name;
-use crate::stores::config_store::ConfigStore;
 use crate::services::media_metadata::ensure_media_metadata;
+use crate::services::photo_derivatives::*;
 use crate::stores::photo_store::{
     geocode_cache_key, AssetGate, GroupsToLeave, AssetVisibilityFilter, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
     PhotoAssetUpsert, PhotoGeocodeMetadata, PhotoGpsBounds,

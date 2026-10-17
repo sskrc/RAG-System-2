@@ -427,7 +427,7 @@ fn stored_transcript(state: &Arc<ApiState>, source: &MediaSource) -> Option<Tran
                 .get_fresh_transcription_by_uuid(uuid, ContentFingerprint::of(inode))
                 .ok()
                 .flatten()?;
-            let payload = crate::api::media_meta::extract_transcription_payload(Some(&stored))?;
+            let payload = crate::stores::media_metadata::transcription_payload(Some(&stored))?;
             transcription_from_stored(&payload)
         }
         MediaOrigin::Attachment { .. } => {
@@ -477,7 +477,7 @@ async fn save_transcript(
                 tracing::warn!(uuid, %error, "chat transcript could not be saved");
                 return;
             }
-            crate::api::media_meta::enqueue_photo_search_text(state, uuid);
+            crate::services::photo_search_jobs::enqueue_text_of_file(state, uuid);
         }
         MediaOrigin::Attachment { .. } => {
             let sidecar = transcript_sidecar(&source.local_path);
@@ -555,7 +555,7 @@ pub(super) async fn obtain_transcript(
         }
     }
 
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     if !app.whisper_transcription_enabled {
         return Err(
             "このファイルにはまだ文字起こしが無く、管理者設定で Whisper の文字起こしが無効になっているため作れません"
@@ -1589,7 +1589,7 @@ pub(super) async fn media_overview(
         .get_fresh_transcription_by_uuid(uuid, fingerprint)
         .ok()
         .flatten()
-        .and_then(|stored| crate::api::media_meta::extract_transcription_payload(Some(&stored)))
+        .and_then(|stored| crate::stores::media_metadata::transcription_payload(Some(&stored)))
         .and_then(|payload| transcription_from_stored(&payload));
     match transcript {
         Some(transcript) => {

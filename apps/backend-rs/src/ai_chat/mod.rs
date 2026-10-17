@@ -1,4 +1,4 @@
-use crate::api::util::{check_visible, check_writable};
+use crate::services::access::{check_visible, check_writable};
 use crate::api::ApiState;
 use crate::common::inode::{FileKind, Inode};
 use crate::common::metadata::ROOT_INODE;
@@ -540,3 +540,7 @@ use trace::*;
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status};
 use util::*;
+
+/// The chat's scratch directory (`$RAG_DATA_DIR/tmp/chat`): yt-dlp
+/// downloads and write_file's staging before they are taken in.
+pub const CHAT_WORK_KIND: &str = "chat";

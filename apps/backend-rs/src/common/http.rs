@@ -476,6 +476,7 @@ mod tests {
         "api/test_support.rs",
         "common/http.rs",
         "services/clip.rs",
+        "services/context.rs",
     ];
 
     #[test]
@@ -514,7 +515,11 @@ mod tests {
                 );
                 let window = lines[index.saturating_sub(2)..(index + 7).min(lines.len())].join("\n").to_ascii_lowercase();
                 // The definitions and the test list of this file name them.
-                if relative == "common/http.rs" || relative == "api/mod.rs" || relative == "api/test_support.rs" {
+                if relative == "common/http.rs"
+                    || relative == "api/mod.rs"
+                    || relative == "api/test_support.rs"
+                    || relative == "services/context.rs"
+                {
                     continue;
                 }
                 // The probes name Qdrant and Collabora; which client each gets is
@@ -563,9 +568,10 @@ mod tests {
     ];
 
     /// The files in AI_SERVICE_FILES that read no reply: they build the
-    /// clients (this file and the state's), hand one to `services::clip`, or
-    /// hold the test doubles.
-    const NO_REPLY_READ: &[&str] = &["api/mod.rs", "api/photos/search_unified.rs", "api/test_support.rs", "common/http.rs"];
+    /// clients (this file and the state's), hold them (`AppContext`), hand
+    /// one to `services::clip`, or hold the test doubles.
+    const NO_REPLY_READ: &[&str] =
+        &["api/mod.rs", "api/photos/search_unified.rs", "api/test_support.rs", "common/http.rs", "services/context.rs"];
 
     /// reqwest's `.json()`, `.text()` and `.bytes()` awaited, with or without a
     /// turbofish. The turbofish may hold parentheses and nested angle brackets

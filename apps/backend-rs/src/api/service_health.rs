@@ -237,7 +237,7 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
 
     // One probe per (service, url): the table lists LLM endpoints once per
     // model, and probing the same server three times tells nothing new.
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     let endpoints = crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints));
     let mut merged: Vec<crate::common::config::AiEndpoint> = Vec::new();
     let mut models_by_index: Vec<Vec<String>> = Vec::new();

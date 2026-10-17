@@ -79,7 +79,7 @@ fn owner_file(state: &ApiState, uid: u32, uuid: &str) -> Result<Arc<Inode>, AppE
         .get_inode_by_uuid(uuid)
         .map_err(|e| AppError::internal(e.to_string()))?
         .ok_or(AppError::not_found("Not found"))?;
-    if !crate::api::util::check_visible(state, &inode, uid) {
+    if !crate::services::access::check_visible(state, &inode, uid) {
         return Err(AppError::not_found("Not found"));
     }
     Ok(inode)

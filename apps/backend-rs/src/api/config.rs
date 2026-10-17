@@ -1,142 +1,9 @@
 use crate::api::error::AppError;
 use crate::api::ApiState;
-use crate::common::app_config::AppConfig;
 use crate::common::config::{BackendConfig, Config};
 use axum::{extract::State, response::IntoResponse, routing::get, Json, Router};
 use serde::Serialize;
 use std::sync::Arc;
-
-fn apply_config_to_app(app: &mut AppConfig, cfg: Config) {
-    app.auth_enabled = cfg.auth_enabled.unwrap_or(app.auth_enabled);
-    app.allow_sharing = cfg.allow_sharing.unwrap_or(app.allow_sharing);
-    app.allow_publishing = cfg.allow_publishing.unwrap_or(app.allow_publishing);
-    app.photo_explorer_enabled = cfg
-        .photo_explorer_enabled
-        .unwrap_or(app.photo_explorer_enabled);
-    app.photo_face_detection_enabled = cfg
-        .photo_face_detection_enabled
-        .unwrap_or(app.photo_face_detection_enabled);
-    app.photo_derivative_generation_enabled = cfg
-        .photo_derivative_generation_enabled
-        .unwrap_or(app.photo_derivative_generation_enabled);
-    app.photo_heic_high_quality_enabled = cfg
-        .photo_heic_high_quality_enabled
-        .unwrap_or(app.photo_heic_high_quality_enabled);
-    app.photo_similarity_detection_enabled = cfg
-        .photo_similarity_detection_enabled
-        .unwrap_or(app.photo_similarity_detection_enabled);
-    app.photo_semantic_search_enabled = cfg
-        .photo_semantic_search_enabled
-        .unwrap_or(app.photo_semantic_search_enabled);
-    app.photo_video_analysis_enabled = cfg
-        .photo_video_analysis_enabled
-        .unwrap_or(app.photo_video_analysis_enabled);
-    app.media_conversion_enabled = cfg
-        .media_conversion_enabled
-        .unwrap_or(app.media_conversion_enabled);
-    app.image_upscale_enabled = cfg
-        .image_upscale_enabled
-        .unwrap_or(app.image_upscale_enabled);
-    app.ai_chat_full_access_enabled = cfg
-        .ai_chat_full_access_enabled
-        .unwrap_or(app.ai_chat_full_access_enabled);
-    app.code_sandbox_enabled = cfg
-        .code_sandbox_enabled
-        .unwrap_or(app.code_sandbox_enabled);
-    app.ai_chat_ytdlp_enabled = cfg
-        .ai_chat_ytdlp_enabled
-        .unwrap_or(app.ai_chat_ytdlp_enabled);
-    app.ai_processing_enabled = cfg
-        .ai_processing_enabled
-        .unwrap_or(app.ai_processing_enabled);
-    app.image_ai_processing_enabled = cfg
-        .image_ai_processing_enabled
-        .unwrap_or(app.image_ai_processing_enabled);
-    app.yomitoku_ocr_enabled = cfg.yomitoku_ocr_enabled.unwrap_or(app.yomitoku_ocr_enabled);
-    app.whisper_transcription_enabled = cfg
-        .whisper_transcription_enabled
-        .unwrap_or(app.whisper_transcription_enabled);
-    if let Some(value) = cfg.audit_level {
-        app.audit_level = crate::common::audit::AuditLevel::parse(&value)
-            .as_str()
-            .to_string();
-    }
-    if let Some(value) = cfg.ai_embedding_model {
-        app.ai_embedding_model = value;
-    }
-    if let Some(value) = cfg.ai_ocr_device {
-        app.ai_ocr_device = value;
-    }
-    app.ai_index_require_idle = cfg
-        .ai_index_require_idle
-        .unwrap_or(app.ai_index_require_idle);
-    app.ai_index_idle_grace_seconds = cfg
-        .ai_index_idle_grace_seconds
-        .unwrap_or(app.ai_index_idle_grace_seconds);
-    app.ai_index_max_image_pixels = cfg
-        .ai_index_max_image_pixels
-        .unwrap_or(app.ai_index_max_image_pixels);
-    app.ai_index_video_frame_interval_seconds = cfg
-        .ai_index_video_frame_interval_seconds
-        .filter(|value| *value > 0)
-        .unwrap_or(app.ai_index_video_frame_interval_seconds);
-    app.ai_index_batch_size = cfg
-        .ai_index_batch_size
-        .filter(|value| *value > 0)
-        .unwrap_or(app.ai_index_batch_size);
-    if let Some(value) = cfg.ai_endpoints {
-        app.ai_endpoints = value;
-    }
-    if let Some(value) = cfg.external_services {
-        app.external_services = value;
-    }
-    app.photo_preview_max_edge = cfg
-        .photo_preview_max_edge
-        .unwrap_or(app.photo_preview_max_edge);
-    app.photo_preview_webp_quality = cfg
-        .photo_preview_webp_quality
-        .unwrap_or(app.photo_preview_webp_quality);
-    app.photo_preview_video_crf = cfg
-        .photo_preview_video_crf
-        .unwrap_or(app.photo_preview_video_crf);
-    if let Some(value) = cfg.default_language {
-        app.default_language = value;
-    }
-    if let Some(value) = cfg.instance_name {
-        app.instance_name = value;
-    }
-    if let Some(value) = cfg.oidc_issuer_url {
-        app.oidc_issuer_url = Some(value);
-    }
-    if let Some(value) = cfg.oidc_client_id {
-        app.oidc_client_id = Some(value);
-    }
-    if let Some(value) = cfg.oidc_client_secret {
-        app.oidc_client_secret = Some(value);
-    }
-    if let Some(value) = cfg.oidc_redirect_url {
-        app.oidc_redirect_url = Some(value);
-    }
-    if let Some(backends) = cfg.backends {
-        app.backends = backends;
-    }
-}
-
-fn app_config_from_env() -> AppConfig {
-    let mut app = AppConfig::default();
-    if let Ok(cfg) = Config::load_from_env() {
-        apply_config_to_app(&mut app, cfg);
-    }
-    app
-}
-
-pub(crate) fn resolve_app_config(state: &ApiState) -> AppConfig {
-    let mut app = app_config_from_env();
-    if let Ok(Some(cfg)) = state.config_store.load() {
-        apply_config_to_app(&mut app, cfg);
-    }
-    app
-}
 
 #[derive(Serialize)]
 pub struct PublicShellConfigResponse {
@@ -173,7 +40,7 @@ pub async fn get_config(
         return AppError::forbidden("Admin privileges required")
             .into_response();
     }
-    Json(resolve_app_config(&state)).into_response()
+    Json(state.config_store.app_config()).into_response()
 }
 
 /// The slice of the config an AI worker actually consumes.
@@ -204,7 +71,7 @@ pub struct AiWorkerConfigResponse {
 pub async fn get_ai_worker_config(
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    let app = resolve_app_config(&state);
+    let app = state.config_store.app_config();
     Json(AiWorkerConfigResponse {
         yomitoku_ocr_enabled: app.yomitoku_ocr_enabled,
         photo_face_detection_enabled: app.photo_face_detection_enabled,
@@ -222,7 +89,7 @@ pub struct PublicLanguageResponse {
 }
 
 pub async fn get_public_language(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let app = resolve_app_config(&state);
+    let app = state.config_store.app_config();
 
     Json(PublicLanguageResponse {
         default_language: app.default_language,
@@ -245,7 +112,7 @@ fn browser_external_services(raw: &str) -> String {
 }
 
 pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let app = resolve_app_config(&state);
+    let app = state.config_store.app_config();
     let has_object_backend = app
         .backends
         .iter()

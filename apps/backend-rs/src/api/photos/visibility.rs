@@ -361,7 +361,7 @@ pub(crate) fn group_listed_for(group: &PhotoPersonGroup, visible_people: &HashSe
 /// answers with).
 pub(crate) fn asset_writable_by(state: &crate::api::ApiState, asset: &PhotoAsset, uid: u32) -> bool {
     match state.metadata.get_inode(asset.ino) {
-        Ok(Some(inode)) => crate::api::util::check_writable(state, &inode, uid),
+        Ok(Some(inode)) => crate::services::access::check_writable(state, &inode, uid),
         _ => false,
     }
 }
@@ -488,7 +488,7 @@ pub(crate) fn require_asset_writable(
     }
     match state.metadata.get_inode(asset.ino) {
         Ok(Some(inode))
-            if inode.owner_uid == uid || crate::api::util::check_writable(state, &inode, uid) =>
+            if inode.owner_uid == uid || crate::services::access::check_writable(state, &inode, uid) =>
         {
             Ok(())
         }

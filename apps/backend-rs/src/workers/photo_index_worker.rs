@@ -1,4 +1,4 @@
-use crate::api::files::generate_thumbnail_data;
+use crate::common::thumbnail_maker::generate_thumbnail_data;
 use crate::workers::photo_similarity_worker::PhotoSimilarityJob;
 use crate::common::config::Config;
 use crate::common::config::{endpoints_for_service, resolve_ai_endpoints, AiEndpoint};
@@ -673,7 +673,7 @@ async fn generate_face_thumbnails(
         return;
     };
     let read_path = readable.path().to_path_buf();
-    let is_heic = crate::api::photos::is_heic_asset(asset);
+    let is_heic = crate::services::photo_derivatives::is_heic_asset(asset);
 
     for face in faces {
         let crop_paths = storage.get_photo_face_thumbnail_paths(&asset.file_uuid, face.id);
@@ -689,7 +689,7 @@ async fn generate_face_thumbnails(
             continue;
         }
 
-        let Some(data) = crate::api::photos::generate_face_thumbnail_data(
+        let Some(data) = crate::services::photo_derivatives::generate_face_thumbnail_data(
             read_path.clone(),
             asset.extension.clone(),
             asset.media_type.clone(),

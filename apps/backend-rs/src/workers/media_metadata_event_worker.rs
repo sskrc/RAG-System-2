@@ -6,7 +6,7 @@ use crate::services::media_metadata::ensure_media_metadata;
 use crate::stores::media_metadata::{ContentFingerprint, MediaMetadataStore};
 use crate::fsops::FileOps;
 use crate::workers::catch_up::CatchUp;
-use crate::workers::photo_search_index_worker::PhotoSearchIndexJob;
+use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc};

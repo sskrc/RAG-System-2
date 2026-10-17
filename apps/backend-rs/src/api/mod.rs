@@ -47,50 +47,14 @@ pub mod util;
 pub mod webdav;
 pub mod wopi;
 
+/// The API's state: the shared handles (`AppContext`, which it derefs to)
+/// and what only the HTTP layer and the jobs it starts hold.
 pub struct ApiState {
-    pub metadata: Arc<TreeStore>,
-    /// What the server keeps beside the tree: the audit log, `system_kv`,
-    /// the share links, the published pages, the files' index state.
-    pub system: Arc<crate::stores::system_store::SystemStore>,
-    /// The one way the tree and file contents change, and who may see or
-    /// change what (`fsops`).
-    pub files: Arc<crate::fsops::FileOps>,
-    pub config_store: Arc<crate::stores::config_store::ConfigStore>,
-    pub storage: Storage,
-    pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
-    pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
-    /// The chat's conversations. The browser keeps no copy
-    /// (ai-chat-session-storage-2026-09-23.md).
-    pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
-    /// The rows behind the session cookie (security-review-fixes-2026-10-06.md SR-48).
-    pub session_store: Arc<crate::stores::session_store::SessionStore>,
-    /// Whether the accounts behind shares and pages are still the directory's
-    /// (security-review-2026-10-10.md SD-43).
-    pub directory: Arc<crate::common::directory_accounts::Directory>,
-    /// What visitors have put into each writable share (SC-40).
-    pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
-    /// Rebuilds of the photo vector points and the lexical index. Bounded and
-    /// lossy on purpose: every job is recomputable and the worker's startup
-    /// reconcile picks up whatever a full queue dropped.
-    pub photo_search_index_tx:
-        tokio::sync::mpsc::Sender<crate::workers::photo_search_index_worker::PhotoSearchIndexJob>,
+    pub app: Arc<crate::services::context::AppContext>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
-    pub admin_uids: std::collections::HashSet<u32>,
-    pub admins: Arc<crate::common::admin::AdminResolver>,
     pub db_type: String,
-    pub mount_point: String,
     pub conversion_manager: Arc<crate::workers::ffmpeg_worker::ConversionManager>,
     pub image_upscale_manager: Arc<crate::workers::image_upscale_worker::ImageUpscaleManager>,
-    /// For the AI services only: it carries the AI gateway's token in every
-    /// request. Anything else (SearXNG, Qdrant, Collabora) is asked through
-    /// [`Self::support_client`] (SD-45; a test holds the call sites to it).
-    pub ai_client: reqwest::Client,
-    /// The same without any default header, for the services that are not AI
-    /// services.
-    pub support_client: reqwest::Client,
-    pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
-    /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
-    pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
     pub editor_collab: Arc<editor_collab::CollabManager>,
     pub cookie_key: Key,
     pub internal_token: Option<String>,
@@ -105,24 +69,11 @@ pub struct ApiState {
     pub startup_benchmarks_generation: Arc<AtomicU64>,
 }
 
-impl ApiState {
-    /// Track OIDC-derived admin status for `uid` based on the *current* session's
-    /// claim. This is authoritative per call: passing `is_admin = false` revokes a
-    /// previously-remembered admin, so a downgrade in the IdP takes effect on the
-    /// user's next login/session instead of persisting for the life of the process.
-    /// What a verified session (login, or a request carrying the cookie)
-    /// says about `uid`: an admin grant until `admin_until` (unix seconds,
-    /// when that admin session expires), or none at all.
-    pub fn set_oidc_admin_uid(&self, uid: u32, is_admin: bool, admin_until: u64) {
-        if is_admin {
-            self.admins.grants().grant(uid, admin_until);
-        } else {
-            self.admins.grants().revoke(uid);
-        }
-    }
+impl std::ops::Deref for ApiState {
+    type Target = crate::services::context::AppContext;
 
-    pub fn is_admin_uid(&self, uid: u32) -> bool {
-        self.admins.is_admin(uid) || self.admin_uids.contains(&uid)
+    fn deref(&self) -> &Self::Target {
+        &self.app
     }
 }
 
@@ -196,7 +147,6 @@ pub struct ServerDeps {
     pub session_store: Arc<crate::stores::session_store::SessionStore>,
     pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
     pub task_queue: Arc<crate::workers::task_queue::TaskQueue>,
-    pub admin_uids: std::collections::HashSet<u32>,
     pub admins: Arc<crate::common::admin::AdminResolver>,
     pub files: Arc<crate::fsops::FileOps>,
     pub db_type: String,
@@ -206,18 +156,15 @@ pub struct ServerDeps {
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
     pub photo_search_index_tx:
-        tokio::sync::mpsc::Sender<crate::workers::photo_search_index_worker::PhotoSearchIndexJob>,
+        tokio::sync::mpsc::Sender<crate::services::photo_search_jobs::PhotoSearchIndexJob>,
     pub photo_search_index_rx:
-        tokio::sync::mpsc::Receiver<crate::workers::photo_search_index_worker::PhotoSearchIndexJob>,
+        tokio::sync::mpsc::Receiver<crate::services::photo_search_jobs::PhotoSearchIndexJob>,
 }
 
 // Request body limits (PA-13). Axum's extractors read the whole body before
 // the handler runs, so a limit is memory the server commits to per request —
 // before it knows whether the token, share or session is any good. One
 // 1 GiB limit on every route let an unauthenticated POST allocate that much.
-/// The chat's scratch directory (`$RAG_DATA_DIR/tmp/chat`): yt-dlp
-/// downloads and write_file's staging before they are taken in.
-pub(crate) const CHAT_WORK_KIND: &str = "chat";
 
 /// Everything not listed below: JSON commands, worker results.
 pub(crate) const BODY_LIMIT_DEFAULT: usize = 16 * 1024 * 1024;
@@ -242,7 +189,6 @@ pub async fn start_api_server(
         session_store,
         share_uploads,
         task_queue,
-        admin_uids,
         admins,
         files,
         db_type,
@@ -280,7 +226,7 @@ pub async fn start_api_server(
         });
     let branding_assets = Arc::new(branding::BrandingAssets::new(config_store.branding_dir()));
     let editor_collab = Arc::new(editor_collab::CollabManager::new());
-    let state = Arc::new(ApiState {
+    let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system: files.system().clone(),
         files,
@@ -292,18 +238,20 @@ pub async fn start_api_server(
         session_store,
         directory: Arc::new(crate::common::directory_accounts::Directory::new()),
         share_uploads,
-        photo_search_index_tx: photo_search_index_tx.clone(),
-        task_queue,
-        admin_uids,
         admins,
-        db_type,
         mount_point,
-        conversion_manager,
-        image_upscale_manager,
         ai_client,
         support_client,
         event_tx,
         audit_level,
+        photo_search_index_tx: photo_search_index_tx.clone(),
+    });
+    let state = Arc::new(ApiState {
+        app,
+        task_queue,
+        db_type,
+        conversion_manager,
+        image_upscale_manager,
         editor_collab: editor_collab.clone(),
         cookie_key,
         internal_token,
@@ -333,7 +281,7 @@ pub async fn start_api_server(
     // worker which only touches SQLite.
     tokio::spawn(
         crate::workers::photo_search_index_worker::start_photo_search_index_worker(
-            state.clone(),
+            state.app.clone(),
             photo_search_index_rx,
             photo_search_index_tx,
         ),
@@ -384,7 +332,7 @@ pub async fn start_api_server(
     tokio::spawn(crate::ai_chat::run_staged_upload_sweeper(state.clone()));
     // Scratch of the chat's own operations (yt-dlp, write_file) that a
     // previous run was stopped in the middle of.
-    crate::common::scratch::clear_work_dir(CHAT_WORK_KIND);
+    crate::common::scratch::clear_work_dir(crate::ai_chat::CHAT_WORK_KIND);
     // The status page, the chat and the index ask which native binaries to
     // run; the first answer probes the hardware, so it is paid here (PA-116).
     tokio::task::spawn_blocking(crate::common::native_binaries::warm_resolution_cache);

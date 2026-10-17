@@ -916,7 +916,7 @@ async fn clip_candidates(
     depth: usize,
     media_type: Option<&str>,
 ) -> Result<(Retrieved, HashMap<i64, i64>), String> {
-    if !crate::api::config::resolve_app_config(state).photo_semantic_search_enabled {
+    if !state.config_store.app_config().photo_semantic_search_enabled {
         return Ok((Retrieved::empty(), HashMap::new()));
     }
     let within = scope.within.as_ref().map(|refs| refs.inos.as_slice());

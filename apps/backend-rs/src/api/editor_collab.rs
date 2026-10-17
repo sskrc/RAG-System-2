@@ -620,7 +620,7 @@ impl ReceiveBudget {
 /// the first snapshot, every save - and Write alone (a drop box) is no right
 /// to read (SC-35).
 fn collab_denial(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> Option<StatusCode> {
-    if !super::util::check_visible(state, inode, uid) {
+    if !crate::services::access::check_visible(state, inode, uid) {
         return Some(StatusCode::NOT_FOUND);
     }
     super::util::write_denial(state, inode, uid)

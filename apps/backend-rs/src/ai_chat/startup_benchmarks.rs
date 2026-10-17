@@ -303,7 +303,7 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
 /// environment alone, so a row changed in the settings screen was not the
 /// one benchmarked (PA-135).
 fn ai_worker_url(state: &ApiState, service: &str) -> String {
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints))
         .into_iter()
         .find(|endpoint| endpoint.service == service)
@@ -375,7 +375,7 @@ fn resolve_photo_embedding_config(state: &ApiState) -> PhotoEmbeddingBenchmarkCo
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some();
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     let wanted = app.photo_semantic_search_enabled || app.photo_similarity_detection_enabled;
     let base_url = ai_worker_url(state, "clip");
     let detail = if !internal_token_ok {
@@ -1769,7 +1769,7 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
 }
 
 fn build_resolved_benchmarks(state: &ApiState, config: Option<&Config>) -> ResolvedBenchmarks {
-    let app = crate::api::config::resolve_app_config(state);
+    let app = state.config_store.app_config();
     let llms = resolve_llm_configs(&app);
     let placeholder_detail = llm_placeholder_detail(&app);
     let embedding = resolve_embedding_config(config);

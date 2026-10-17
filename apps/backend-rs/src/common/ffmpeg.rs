@@ -291,8 +291,8 @@ mod tests {
         };
         assert_eq!(subtitles(victim.clone()).await.as_deref(), Some("the other user's words"));
         assert_eq!(subtitles(list.clone()).await, None);
-        assert!(crate::api::files::generate_thumbnail_data(&victim, "mkv").await.is_some());
-        assert!(crate::api::files::generate_thumbnail_data(&list, "mkv").await.is_none());
+        assert!(crate::common::thumbnail_maker::generate_thumbnail_data(&victim, "mkv").await.is_some());
+        assert!(crate::common::thumbnail_maker::generate_thumbnail_data(&list, "mkv").await.is_none());
         let _ = std::fs::remove_dir_all(&pool);
     }
 

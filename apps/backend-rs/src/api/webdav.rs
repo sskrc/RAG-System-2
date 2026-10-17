@@ -3,7 +3,8 @@ use crate::common::dead_props::{
 };
 use crate::fsops::staging::{Cap, Staged};
 use crate::fsops::Origin;
-use super::util::{check_visible, AuthUid};
+use super::util::AuthUid;
+use crate::services::access::check_visible;
 use crate::common::inode::{FileKind, Inode};
 use axum::{
     body::{Body, Bytes},
@@ -977,7 +978,7 @@ fn collect_propfind_entries(
         // A folder seen only through something below it is listed without
         // its properties, as the Web and FUSE show it (SR-53, SR-60): they
         // describe what the caller cannot read (SC-43).
-        let shown = if super::util::seen_only_through_descendants(state, &inode, uid) {
+        let shown = if crate::services::access::seen_only_through_descendants(state, &inode, uid) {
             let mut bare = (*inode).clone();
             bare.xattrs.clear();
             Arc::new(bare)
@@ -1891,7 +1892,7 @@ mod tests {
             .files.sources().native()
             .import_file(shared.id, "a.txt", &source, 10003, 10003, 0o644, shared_acl, None)
             .unwrap();
-        assert!(crate::api::util::check_writable(&state, &theirs, 10002), "Write comes with the folder");
+        assert!(crate::services::access::check_writable(&state, &theirs, 10002), "Write comes with the folder");
 
         let move_as = |uid: u32, to: &'static str| {
             let state = state.clone();

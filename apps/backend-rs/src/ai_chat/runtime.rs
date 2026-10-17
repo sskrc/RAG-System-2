@@ -24,7 +24,7 @@ pub(super) async fn run_chat_request(
     let language = language::resolve_reply_language(
         request.language.as_deref(),
         accept_language.as_deref(),
-        &crate::api::config::resolve_app_config(&state).default_language,
+        &state.config_store.app_config().default_language,
     );
     let approval = ApprovalPolicy::from_request(&state, &request);
     let request_text = normalize_whitespace(&request.text);

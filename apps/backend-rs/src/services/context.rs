@@ -1,0 +1,69 @@
+//! The handles the work below the HTTP layer shares: the stores, the files,
+//! the pools, the HTTP clients, the event channel and who is an admin. Made
+//! once at the start; the API's state holds it (`ApiState` derefs to it),
+//! and the services, the workers and the chat take it instead of the API's
+//! state (architecture-review-2026-10-10.md AR-5).
+
+use crate::services::photo_search_jobs::PhotoSearchIndexJob;
+use crate::storage::tree::TreeStore;
+use crate::storage::Storage;
+use std::sync::Arc;
+
+pub struct AppContext {
+    pub metadata: Arc<TreeStore>,
+    /// What the server keeps beside the tree: the audit log, `system_kv`,
+    /// the share links, the published pages, the files' index state.
+    pub system: Arc<crate::stores::system_store::SystemStore>,
+    /// The one way the tree and file contents change, and who may see or
+    /// change what (`fsops`).
+    pub files: Arc<crate::fsops::FileOps>,
+    pub config_store: Arc<crate::stores::config_store::ConfigStore>,
+    pub storage: Storage,
+    pub media_metadata_store: Arc<crate::stores::media_metadata::MediaMetadataStore>,
+    pub photo_store: Arc<crate::stores::photo_store::PhotoStore>,
+    /// The chat's conversations. The browser keeps no copy
+    /// (ai-chat-session-storage-2026-09-23.md).
+    pub ai_chat_store: Arc<crate::stores::ai_chat_store::AiChatStore>,
+    /// The rows behind the session cookie (security-review-fixes-2026-10-06.md SR-48).
+    pub session_store: Arc<crate::stores::session_store::SessionStore>,
+    /// Whether the accounts behind shares and pages are still the directory's
+    /// (security-review-2026-10-10.md SD-43).
+    pub directory: Arc<crate::common::directory_accounts::Directory>,
+    /// What visitors have put into each writable share (SC-40).
+    pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
+    pub admins: Arc<crate::common::admin::AdminResolver>,
+    pub mount_point: String,
+    /// For the AI services only: it carries the AI gateway's token in every
+    /// request. Anything else (SearXNG, Qdrant, Collabora) is asked through
+    /// [`Self::support_client`] (SD-45; a test holds the call sites to it).
+    pub ai_client: reqwest::Client,
+    /// The same without any default header, for the services that are not AI
+    /// services.
+    pub support_client: reqwest::Client,
+    pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
+    /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
+    pub audit_level: Arc<crate::common::audit::AuditLevelHandle>,
+    /// Rebuilds of the photo vector points and the lexical index. Bounded and
+    /// lossy on purpose: every job is recomputable and the worker's startup
+    /// reconcile picks up whatever a full queue dropped.
+    pub photo_search_index_tx: tokio::sync::mpsc::Sender<PhotoSearchIndexJob>,
+}
+
+impl AppContext {
+    /// What a verified session (login, or a request carrying the cookie)
+    /// says about `uid`: an admin grant until `admin_until` (unix seconds,
+    /// when that admin session expires), or none at all. Authoritative per
+    /// call: `is_admin = false` revokes a remembered grant, so a downgrade in
+    /// the IdP takes effect at the user's next session.
+    pub fn set_oidc_admin_uid(&self, uid: u32, is_admin: bool, admin_until: u64) {
+        if is_admin {
+            self.admins.grants().grant(uid, admin_until);
+        } else {
+            self.admins.grants().revoke(uid);
+        }
+    }
+
+    pub fn is_admin_uid(&self, uid: u32) -> bool {
+        self.admins.is_admin(uid)
+    }
+}

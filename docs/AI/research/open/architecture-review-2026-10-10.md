@@ -161,18 +161,15 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 - 分類: 破綻 / 重さ: 高 / 確度: 確認済み
 - 根拠:
-  - サムネイルの生成が `api/files.rs:302-530,2031-2311` にある。API のハンドラからは呼ばれず、呼ぶのは `workers/thumbnail_worker.rs:168,182,546` と `photo_index_worker.rs:887` だけ。
-  - ACL の関数 (`api/util.rs` の check_visible・check_writable・authorize_unlink など) を ai_chat が 27 行で使う。ffmpeg_worker にはクロージャで差し込む (`api/mod.rs:310-317`)。
-  - ai_chat が呼ぶ API 層の関数: `api::upload::import_uploaded_file`・`resolve_owner`、`api::files::delete_and_announce`、`api::config::resolve_app_config` (8 か所)、`api::media_meta::folder_visible` など、合わせて 30 余り。
-  - そのほかの逆向きの依存: workers → api (`photo_preview_worker.rs` の写真の派生物、`thumbnail_worker.rs`・`photo_index_worker.rs` のサムネイル、`photo_search_index_worker.rs` の `ApiState`)。
-  - 逆に、API は FUSE のアダプタの `vfs::def::propagate_visibility_and_notify` を 9 か所、`VirtualFS::get_direct_visible_users` を 5 か所で呼ぶ。
+  - ai_chat が HTTP のハンドラ (`runtime.rs`・`live_turns.rs` の `AuthUid` を受ける関数) と、`AppError` を返す添付の受け取り (`uploads.rs`) を持ち、`ApiState` を受け取る。セッションの束縛 (`api::auth::SessionBinding`・`session_ended`) と写真の検索 (`api::photos::search_unified`・`visible_people`) を api から借りる。
+  - api が bootstrap の Google の OAuth のルーターを載せる (`api/mod.rs`)。
 - 何が起きているか: 権限・取り込み・派生物の生成・設定の解決が、HTTP ハンドラのモジュールに置かれている。`ApiState` (25 フィールド) が実質のサービスコンテナで、ワーカーの多くはこれを丸ごと受け取る。
 - 影響:
   - `api/files.rs` のサムネイルの部分を直すと、ワーカーの出力が変わる。API 側の ACL の規則を変えると、AI チャットの振る舞いも変わる。
   - ワーカーを単体で試験したり別のプロセスに分けたりするには、`ApiState` を丸ごと作る必要がある。
   - 別のバイナリ (rag_index_worker・whisper_service) が common を使うと、api の型も一緒にリンクされる。
   - 関数の写し (AR-119) の多くは、この依存を避けるために作られている。
-- 過去の決定: 2026-10-17 に、層の検査の試験 (`lib.rs` の `layering`) を置き、common・stores・vfs の逆向きの依存は無くした (prs `architecture-review-layering-2026-10-17.md`)。まだ上を参照するファイルは試験の `NOT_YET` に並ぶ。`api/mod.rs:330-332,343-345`「ApiState が要るのでここで起動する」。ApiState をサービスコンテナとして使う前提の判断で、逆転そのものは解消していない。media-job-queue-2026-09-16.md で生成を要求のときからワーカーに移したとき、コードの置き場所は `api/files.rs` に残った。
+- 過去の決定: 2026-10-17 に、層の検査の試験 (`lib.rs` の `layering`) を置き、common・stores・vfs の逆向きの依存は無くした (prs `architecture-review-layering-2026-10-17.md`)。まだ上を参照するファイルは試験の `NOT_YET` に並ぶ。同じ日に、ワーカーは api を参照しなくなり (サムネイルの生成は common、写真の派生物・ACL の部品は services)、共有の部品は `services::context::AppContext` にまとめた (prs `architecture-review-app-context-2026-10-17.md`)。`api/mod.rs:330-332,343-345`「ApiState が要るのでここで起動する」。ApiState をサービスコンテナとして使う前提の判断で、逆転そのものは解消していない。media-job-queue-2026-09-16.md で生成を要求のときからワーカーに移したとき、コードの置き場所は `api/files.rs` に残った。
 
 ### AR-6 起動の組み立てが `main.rs` と `start_api_server` の 2 か所に分かれ、ワーカーは監督されず、死んだ配線が残る
 

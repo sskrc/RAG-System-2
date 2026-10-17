@@ -21,20 +21,6 @@ pub fn is_expired(expires_at: Option<u64>) -> bool {
 
 pub use crate::api::principal::{AuthUid, Principal};
 
-/// [`crate::fsops::Policy::may_see`].
-pub fn check_visible(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
-    state.files.policy().may_see(inode, uid)
-}
-
-/// [`crate::fsops::Policy::sees_only_through_descendants`].
-pub fn seen_only_through_descendants(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
-    state.files.policy().sees_only_through_descendants(inode, uid)
-}
-
-/// [`crate::fsops::Policy::may_write`].
-pub fn check_writable(state: &ApiState, inode: &crate::common::inode::Inode, uid: u32) -> bool {
-    state.files.policy().may_write(inode, uid)
-}
 /// Why `uid` may not write `inode`, as the status to answer
 /// ([`crate::fsops::Policy::require_write`]): `None` when it may, 403 when it
 /// can see the inode, 404 when it cannot.
@@ -469,48 +455,6 @@ pub async fn require_admin(
     next.run(request).await
 }
 
-/// Whether a folder called `name` may be made under `parent_id`
-/// ([`crate::common::names::ensure_path_fits`]): the parent's path is one
-/// lookup. The error is safe to return to clients.
-pub fn ensure_new_folder_fits(
-    state: &ApiState,
-    parent_id: u64,
-    name: &str,
-) -> Result<(), String> {
-    match state.metadata.get_path(parent_id) {
-        Ok(Some(parent_path)) => crate::common::names::ensure_path_fits(&parent_path, name),
-        // No path on record (a synthetic parent): nothing to measure.
-        _ => Ok(()),
-    }
-}
-
-/// Whether the folder `source` (and the folders of it that `uid` sees, the
-/// ones a copy makes) fits at `dest_parent_id/name`: a copy puts a whole tree
-/// at a new path without going through the creation of each folder that
-/// measures it ([`ensure_new_folder_fits`], SE-54). A file has no folders.
-pub fn ensure_copy_fits(
-    state: &ApiState,
-    uid: u32,
-    dest_parent_id: u64,
-    name: &str,
-    source: &crate::common::inode::Inode,
-) -> Result<(), String> {
-    if source.kind != crate::common::inode::FileKind::Directory {
-        return Ok(());
-    }
-    let Ok(Some(parent_path)) = state.metadata.get_path(dest_parent_id) else {
-        // No path on record (a synthetic parent): nothing to measure.
-        return Ok(());
-    };
-    let below = state
-        .metadata
-        .folder_chain_below(source.id, crate::common::names::MAX_PATH_BYTES, &|folder| {
-            check_visible(state, folder, uid)
-        })
-        .map_err(|e| e.to_string())?;
-    crate::common::names::ensure_tree_fits(&parent_path, name, below)
-}
-
 pub fn log_api_error(ino: u64, uuid: Option<&str>, path: Option<&str>, message: &str) {
     tracing::error!(source = "API", ino, uuid, path, "{message}");
 }
@@ -618,8 +562,8 @@ mod authorize_unlink_tests {
         locked.mode = 0o000;
         let locked = put(&state, locked);
 
-        assert!(check_visible(&state, &locked, 10001));
-        assert!(!check_visible(&state, &locked, 10002), "nobody else");
+        assert!(crate::services::access::check_visible(&state, &locked, 10001));
+        assert!(!crate::services::access::check_visible(&state, &locked, 10002), "nobody else");
         assert!(authorize_unlink(&state, &shared, &locked, 10001, false).is_ok());
     }
 }

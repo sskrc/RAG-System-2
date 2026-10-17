@@ -510,12 +510,6 @@ pub(crate) async fn cleanup_temp_dir(path: &FsPath) {
     let _ = tokio::fs::remove_dir_all(path).await;
 }
 
-pub(crate) fn resolve_user_default_gid(uid: u32) -> u32 {
-    users::get_user_by_uid(uid)
-        .map(|u| u.primary_group_id())
-        .unwrap_or(uid)
-}
-
 #[cfg(test)]
 mod overwrite_tests {
     use super::*;

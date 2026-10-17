@@ -168,7 +168,7 @@ pub(crate) async fn generate_for_inode(
         return Ok(false);
     }
 
-    if !crate::api::files::is_thumbnail_supported_ext(&ext) {
+    if !crate::common::thumbnail_maker::is_thumbnail_supported_ext(&ext) {
         remove_cached_thumbnails(&storage, uuid).await;
         return Ok(false);
     }
@@ -182,7 +182,7 @@ pub(crate) async fn generate_for_inode(
     // it was gone from every listing for as long as the generation waited
     // at the media-job gate (PA-144).
     let _permit = media_jobs::acquire(class).await;
-    let Some(thumb_data) = crate::api::files::generate_thumbnail_data(&read_path, &ext).await
+    let Some(thumb_data) = crate::common::thumbnail_maker::generate_thumbnail_data(&read_path, &ext).await
     else {
         if !crate::common::converter::can_start() {
             // Not the file's doing: no converter could start (the converter
@@ -548,7 +548,7 @@ fn needs_thumbnail(
     }
     let uuid = inode.file_uuid.as_str();
     let ext = thumbnail_ext(&inode.name);
-    if ext == "zip" || !crate::api::files::is_thumbnail_supported_ext(&ext) {
+    if ext == "zip" || !crate::common::thumbnail_maker::is_thumbnail_supported_ext(&ext) {
         return false;
     }
     let paths = storage.get_thumbnail_paths(uuid);

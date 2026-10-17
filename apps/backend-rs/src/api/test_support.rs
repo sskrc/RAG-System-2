@@ -1,7 +1,7 @@
 //! Test-only scaffolding shared by the API tests.
 //!
 //! `test_state` builds a *real* `ApiState` over a temporary SQLite database:
-//! the tree walks under test read `metadata`, `photo_store` and `admin_uids`
+//! the tree walks under test read `metadata`, `photo_store` and `admins`
 //! directly, so a stub would not exercise the traversal they are about.
 
 use super::ApiState;
@@ -15,7 +15,7 @@ use std::sync::RwLock;
 use std::time::SystemTime;
 
 /// A minimal but *real* `ApiState`: the share code reads `metadata`,
-/// `photo_store` and `admin_uids` directly, so a stub would not exercise
+/// `photo_store` and `admins` directly, so a stub would not exercise
 /// the traversal we care about here.
 pub(crate) fn test_state() -> Arc<ApiState> {
     let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
@@ -73,10 +73,18 @@ fn state_over_with_storage(
         admins.clone(),
         Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Write)),
     ));
-    Arc::new(ApiState {
-        metadata: metadata.clone(),
-        system: system.clone(),
-        files: files.clone(),
+    let task_queue = Arc::new(crate::workers::task_queue::TaskQueue::new(
+        Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
+        Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone())),
+    ));
+    let conversion_manager =
+        Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(metadata.clone(), files.clone()));
+    let image_upscale_manager =
+        Arc::new(crate::workers::image_upscale_worker::ImageUpscaleManager::new(metadata.clone(), files.clone()));
+    let app = Arc::new(crate::services::context::AppContext {
+        metadata,
+        system,
+        files,
         config_store: Arc::new(
             crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
         ),
@@ -91,28 +99,22 @@ fn state_over_with_storage(
         session_store: Arc::new(crate::stores::session_store::SessionStore::new(db.clone())),
         directory: crate::common::directory_accounts::ScriptedDirectory::everyone().directory(),
         share_uploads: Arc::new(crate::stores::share_uploads::ShareUploadStore::new(db.clone())),
-        photo_search_index_tx,
-        task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(
-            Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
-            Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone())),
-        )),
-        admin_uids: std::collections::HashSet::new(),
         admins,
-        db_type: "sqlite".to_string(),
         // Not the machine's own mount: a test that asks whether the mount
         // is up (the benchmark) must not find the dev's `/mnt/rag`.
         mount_point: "/nonexistent/rag-test-mount".to_string(),
-        conversion_manager: Arc::new(crate::workers::ffmpeg_worker::ConversionManager::new(
-            metadata.clone(),
-            files.clone(),
-        )),
-        image_upscale_manager: Arc::new(
-            crate::workers::image_upscale_worker::ImageUpscaleManager::new(metadata.clone(), files),
-        ),
         ai_client: reqwest::Client::new(),
         support_client: reqwest::Client::new(),
         event_tx,
         audit_level: Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Off)),
+        photo_search_index_tx,
+    });
+    Arc::new(ApiState {
+        app,
+        task_queue,
+        db_type: "sqlite".to_string(),
+        conversion_manager,
+        image_upscale_manager,
         editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),
         cookie_key: Key::generate(),
         internal_token: None,
@@ -228,4 +230,11 @@ pub(crate) fn seed_photo_asset(
         .unwrap();
     let text = state.photo_store.search_text_for_asset(ino as i64).unwrap().unwrap();
     state.photo_store.update_search_text(ino as i64, &text).unwrap();
+}
+
+/// `state` with its directory swapped for `directory` (the state is the
+/// test's alone: no clone of it is held).
+pub(crate) fn set_directory(state: &mut Arc<ApiState>, directory: Arc<crate::common::directory_accounts::Directory>) {
+    let api = Arc::get_mut(state).expect("the test holds the only state");
+    Arc::get_mut(&mut api.app).expect("the test holds the only context").directory = directory;
 }

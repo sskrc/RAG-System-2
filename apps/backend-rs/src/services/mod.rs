@@ -3,5 +3,9 @@
 //! (architecture-review-2026-10-10.md AR-5). It reads the stores and the
 //! files (`fsops`), and knows neither the HTTP layer nor the workers.
 
+pub mod access;
 pub mod clip;
+pub mod context;
 pub mod media_metadata;
+pub mod photo_derivatives;
+pub mod photo_search_jobs;

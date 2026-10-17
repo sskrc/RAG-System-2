@@ -25,21 +25,13 @@ mod layering {
     /// a file that no longer does fails here too, so the list only shrinks.
     const NOT_YET: &[&str] = &[
         "src/ai_chat/live_turns.rs",
-        "src/ai_chat/media.rs",
         "src/ai_chat/mod.rs",
-        "src/ai_chat/operations.rs",
-        "src/ai_chat/provider.rs",
         "src/ai_chat/rag_search.rs",
         "src/ai_chat/runtime.rs",
         "src/ai_chat/startup_benchmarks.rs",
-        "src/ai_chat/status_payload.rs",
         "src/ai_chat/tools.rs",
         "src/ai_chat/uploads.rs",
         "src/api/mod.rs",
-        "src/workers/photo_index_worker.rs",
-        "src/workers/photo_preview_worker.rs",
-        "src/workers/photo_search_index_worker.rs",
-        "src/workers/thumbnail_worker.rs",
     ];
 
     fn rank(module: &str) -> Option<usize> {
