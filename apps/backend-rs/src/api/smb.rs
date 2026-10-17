@@ -19,14 +19,14 @@
 use crate::api::error::{AppError, ErrorCode};
 use axum::http::StatusCode;
 use crate::common::env::env_optional_string;
-use axum::extract::Json;
+use axum::extract::{Json, State};
 use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 pub fn smb_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -44,14 +44,6 @@ fn log_smb(level: &str, message: String) {
         "DEBUG" => tracing::debug!(source = "SMB", "{message}"),
         _ => tracing::info!(source = "SMB", "{message}"),
     }
-}
-
-/// Salted fingerprints of the credentials last pushed to Samba, so repeated
-/// WebDAV requests don't re-exec smbpasswd. The salt is per-process and random:
-/// the map must never become an offline-crackable digest of user passwords.
-fn sync_cache() -> &'static Mutex<HashMap<String, [u8; 32]>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, [u8; 32]>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn process_salt() -> &'static [u8; 32] {
@@ -72,7 +64,7 @@ pub(crate) fn credential_fingerprint(username: &str, password: &str) -> [u8; 32]
     hasher.finalize().into()
 }
 
-/// What `sync_password_if_changed` says of a name sssd would split, in words
+/// What `Passdb::sync_if_changed` says of a name sssd would split, in words
 /// of its own so a test tells it from `validate_credentials`' refusal.
 const NOT_A_PLAIN_NAME: &str = "not a plain account name";
 
@@ -98,8 +90,9 @@ fn validate_credentials(username: &str, password: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn run_smbpasswd(username: &str, password: &str) -> Result<(), String> {
-    let mut child = std::process::Command::new("smbpasswd")
+fn run_smbpasswd(passdb: &Passdb, username: &str, password: &str) -> Result<(), String> {
+    let mut child = passdb
+        .command("smbpasswd")
         .args(["-s", "-a", username])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
@@ -127,33 +120,6 @@ fn run_smbpasswd(username: &str, password: &str) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-/// Push the (already Authentik-verified) credentials to Samba unless the exact
-/// same pair was already synced by this process. Returns true when smbpasswd
-/// actually ran. Blocking: call from a blocking context.
-pub fn sync_password_if_changed(username: &str, password: &str) -> Result<bool, String> {
-    validate_credentials(username, password)?;
-    // The name smbpasswd resolves through NSS again: nothing sssd would split.
-    if !crate::common::directory_accounts::login_name_is_plain(username) {
-        return Err(NOT_A_PLAIN_NAME.to_string());
-    }
-    let fingerprint = credential_fingerprint(username, password);
-    {
-        let cache = sync_cache().lock();
-        if cache.get(username) == Some(&fingerprint) {
-            return Ok(false);
-        }
-    }
-    run_smbpasswd(username, password)?;
-    sync_cache()
-        .lock()
-        .insert(username.to_string(), fingerprint);
-    log_smb(
-        "INFO",
-        format!("synced SMB credentials for user '{username}'"),
-    );
-    Ok(true)
 }
 
 /// Whether the user already has a Samba passdb entry. Blocking.
@@ -210,6 +176,7 @@ enum SmbEnableFailure {
 
 pub async fn enable(
     super::util::AuthUid(uid): super::util::AuthUid,
+    State(state): State<Arc<super::ApiState>>,
     headers: HeaderMap,
     Json(req): Json<EnableSmbRequest>,
 ) -> impl IntoResponse {
@@ -226,8 +193,10 @@ pub async fn enable(
     let client = super::util::client_ip(&headers);
     let result = {
         let username = username.clone();
+        let logins = state.webdav_logins.clone();
+        let passdb = state.passdb.clone();
         tokio::task::spawn_blocking(move || {
-            match super::webdav_login::webdav_login(&username, &req.password, &client) {
+            match logins.login(&username, &req.password, &client) {
                 // The password has to be that of the signed-in user's own
                 // account, not of another that the name reached (SE-13).
                 Ok(login) if login == uid => {}
@@ -237,7 +206,7 @@ pub async fn enable(
                 }
                 Err(_) => return Err(SmbEnableFailure::InvalidCredentials),
             }
-            sync_password_if_changed(&username, &req.password).map_err(SmbEnableFailure::Sync)
+            passdb.sync_if_changed(&username, &req.password).map_err(SmbEnableFailure::Sync)
         })
         .await
         .unwrap_or_else(|e| Err(SmbEnableFailure::Sync(format!("sync task panicked: {e}"))))
@@ -269,32 +238,6 @@ pub async fn enable(
             );
             AppError::coded(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::SyncFailed, "").into_response()
         }
-    }
-}
-
-/// Best-effort sync hook for the WebDAV Basic-auth path. Never fails the
-/// request; logs and moves on. Blocking: call from a blocking context.
-///
-/// The account written is the one the login's uid has on the host, named by
-/// the host, not the string the client typed: smbpasswd resolves a name
-/// through NSS again, and an alias there is another account's passdb entry
-/// (security-review-2026-10-12.md SE-13).
-pub fn sync_after_webdav_auth(uid: u32, password: &str) {
-    if !smb_enabled() {
-        return;
-    }
-    let Some(username) = account_name_of_uid(uid) else {
-        log_smb(
-            "WARN",
-            format!("SMB credential sync after WebDAV auth skipped: uid {uid} has no plain account name on the host"),
-        );
-        return;
-    };
-    if let Err(message) = sync_password_if_changed(&username, password) {
-        log_smb(
-            "WARN",
-            format!("SMB credential sync after WebDAV auth failed for '{username}': {message}"),
-        );
     }
 }
 
@@ -367,10 +310,16 @@ pub(crate) struct PassdbEntry {
     pub changed_at: u64,
 }
 
-/// The passdb tools, with the config they are told to read (none: Samba's own).
+/// The passdb tools, with the config they are told to read (none: Samba's
+/// own), and what this process pushed into it. One is in the API's state.
 #[derive(Clone, Default)]
-pub(crate) struct Passdb {
+pub struct Passdb {
     config: Option<PathBuf>,
+    /// Salted fingerprints of the credentials last pushed to Samba, so
+    /// repeated WebDAV requests don't re-exec smbpasswd. The salt is
+    /// per-process and random: the map must never become an
+    /// offline-crackable digest of user passwords.
+    pushed: Arc<Mutex<HashMap<String, [u8; 32]>>>,
 }
 
 /// `name:uid:LM hash:NT hash:[flags]:LCT-<hex seconds>:` per line. The hashes
@@ -432,6 +381,48 @@ pub(crate) fn entries_to_remove(
 }
 
 impl Passdb {
+    /// Push the (already Authentik-verified) credentials to Samba unless the
+    /// exact same pair was already synced by this process. Returns true when
+    /// smbpasswd actually ran. Blocking: call from a blocking context.
+    pub(crate) fn sync_if_changed(&self, username: &str, password: &str) -> Result<bool, String> {
+        validate_credentials(username, password)?;
+        // The name smbpasswd resolves through NSS again: nothing sssd would split.
+        if !crate::common::directory_accounts::login_name_is_plain(username) {
+            return Err(NOT_A_PLAIN_NAME.to_string());
+        }
+        let fingerprint = credential_fingerprint(username, password);
+        if self.pushed.lock().get(username) == Some(&fingerprint) {
+            return Ok(false);
+        }
+        run_smbpasswd(self, username, password)?;
+        self.pushed.lock().insert(username.to_string(), fingerprint);
+        log_smb("INFO", format!("synced SMB credentials for user '{username}'"));
+        Ok(true)
+    }
+
+    /// Best-effort sync hook for the WebDAV Basic-auth path. Never fails the
+    /// request; logs and moves on. Blocking: call from a blocking context.
+    ///
+    /// The account written is the one the login's uid has on the host, named
+    /// by the host, not the string the client typed: smbpasswd resolves a name
+    /// through NSS again, and an alias there is another account's passdb entry
+    /// (security-review-2026-10-12.md SE-13).
+    pub(crate) fn sync_after_webdav_auth(&self, uid: u32, password: &str) {
+        if !smb_enabled() {
+            return;
+        }
+        let Some(username) = account_name_of_uid(uid) else {
+            log_smb(
+                "WARN",
+                format!("SMB credential sync after WebDAV auth skipped: uid {uid} has no plain account name on the host"),
+            );
+            return;
+        };
+        if let Err(message) = self.sync_if_changed(&username, password) {
+            log_smb("WARN", format!("SMB credential sync after WebDAV auth failed for '{username}': {message}"));
+        }
+    }
+
     fn command(&self, program: &str) -> std::process::Command {
         let mut command = std::process::Command::new(program);
         if let Some(config) = &self.config {
@@ -471,7 +462,7 @@ impl Passdb {
             .stderr(std::process::Stdio::piped())
             .output()
             .map_err(|error| format!("failed to run pdbedit: {error}"))?;
-        sync_cache().lock().remove(name);
+        self.pushed.lock().remove(name);
         if !output.status.success() {
             return Err(format!(
                 "pdbedit exited with {}: {}",
@@ -549,36 +540,39 @@ fn name_is_unresolved(name: &str) -> bool {
     users::get_user_by_name(name).is_none()
 }
 
-/// A user was logged out everywhere or left the directory: their SMB password
-/// is removed too (SD-41). Does nothing unless SMB is on. Runs on a blocking
-/// thread when called inside the runtime (the tools are processes), so the
-/// caller does not wait for it.
-pub(crate) fn forget_user(uid: u32, directory: std::sync::Arc<crate::common::directory_accounts::Directory>) {
-    if !smb_enabled() {
-        return;
-    }
-    let work = move || {
-        Passdb::default().forget_uid(uid, &directory);
-    };
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) => {
-            handle.spawn_blocking(work);
+impl Passdb {
+    /// A user was logged out everywhere or left the directory: their SMB
+    /// password is removed too (SD-41). Does nothing unless SMB is on. Runs on
+    /// a blocking thread when called inside the runtime (the tools are
+    /// processes), so the caller does not wait for it.
+    pub(crate) fn forget_user(&self, uid: u32, directory: Arc<crate::common::directory_accounts::Directory>) {
+        if !smb_enabled() {
+            return;
         }
-        Err(_) => work(),
+        let passdb = self.clone();
+        let work = move || {
+            passdb.forget_uid(uid, &directory);
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn_blocking(work);
+            }
+            Err(_) => work(),
+        }
     }
-}
 
-/// The sweep of the passdb: entries of users who left the directory, and the
-/// old ones. Blocking; a no-op unless SMB is on.
-pub(crate) fn purge_stale_passwords(directory: &crate::common::directory_accounts::Directory) -> usize {
-    if !smb_enabled() {
-        return 0;
+    /// The sweep of the passdb: entries of users who left the directory, and
+    /// the old ones. Blocking; a no-op unless SMB is on.
+    pub(crate) fn purge_stale(&self, directory: &crate::common::directory_accounts::Directory) -> usize {
+        if !smb_enabled() {
+            return 0;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or(0);
+        self.purge(directory, now, PASSDB_MAX_AGE)
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or(0);
-    Passdb::default().purge(directory, now, PASSDB_MAX_AGE)
 }
 
 #[cfg(test)]
@@ -598,9 +592,10 @@ mod passdb_tests {
         // A name sssd would split is not handed to smbpasswd: `@` passes
         // `validate_credentials`, so only the plain-name check stops it before
         // `run_smbpasswd`.
-        assert_eq!(sync_password_if_changed("victim@authentik", "pw"), Err(NOT_A_PLAIN_NAME.to_string()));
+        let passdb = Passdb::default();
+        assert_eq!(passdb.sync_if_changed("victim@authentik", "pw"), Err(NOT_A_PLAIN_NAME.to_string()));
         for refused in ["authentik\\victim", "-victim", ""] {
-            assert_eq!(sync_password_if_changed(refused, "pw"), Err("invalid username".to_string()), "{refused:?}");
+            assert_eq!(passdb.sync_if_changed(refused, "pw"), Err("invalid username".to_string()), "{refused:?}");
         }
     }
 
@@ -760,7 +755,7 @@ mod passdb_tests {
             cleanup(&dir);
             return None;
         }
-        let passdb = Passdb { config: Some(config) };
+        let passdb = Passdb { config: Some(config), ..Default::default() };
         match passdb.list() {
             Ok(listed) if listed.len() == 1 && listed[0].name == gone => Some((passdb, dir, gone)),
             _ => {
@@ -802,14 +797,14 @@ mod passdb_tests {
         let Some((passdb, dir, gone)) = passdb_of_a_user_who_left() else {
             return;
         };
-        sync_cache().lock().insert(gone.clone(), [2u8; 32]);
+        passdb.pushed.lock().insert(gone.clone(), [2u8; 32]);
         let silent = ScriptedDirectory::of(&[], Some(false)).directory();
         assert_eq!(passdb.forget_uid(20_000, &silent), 0);
         assert_eq!(passdb.list().unwrap().len(), 1);
         let directory = ScriptedDirectory::of(&[], Some(true)).directory();
         assert_eq!(passdb.forget_uid(20_000, &directory), 1);
         assert!(passdb.list().unwrap().is_empty(), "{gone} is still in the passdb");
-        assert!(sync_cache().lock().get(&gone).is_none());
+        assert!(passdb.pushed.lock().get(&gone).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -855,19 +850,19 @@ mod passdb_tests {
             let _ = std::fs::remove_dir_all(&dir);
             return;
         }
-        let passdb = Passdb { config: Some(config) };
+        let passdb = Passdb { config: Some(config), ..Default::default() };
         let listed = passdb.list().unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, name);
         assert_eq!(listed[0].uid, user.uid());
         assert!(listed[0].changed_at > 1_700_000_000);
         // The WebDAV cache thinks it is pushed; removing forgets that.
-        sync_cache().lock().insert(name.clone(), [1u8; 32]);
+        passdb.pushed.lock().insert(name.clone(), [1u8; 32]);
         let directory = crate::common::directory_accounts::ScriptedDirectory::everyone().directory();
         assert_eq!(passdb.forget_uid(user.uid() + 1, &directory), 0, "another uid's entry is not this one's");
         assert_eq!(passdb.forget_uid(user.uid(), &directory), 1);
         assert!(passdb.list().unwrap().is_empty());
-        assert!(sync_cache().lock().get(&name).is_none());
+        assert!(passdb.pushed.lock().get(&name).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

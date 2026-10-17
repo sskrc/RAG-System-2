@@ -1,7 +1,6 @@
 use crate::common::event::FsEvent;
 use crate::common::inode::{FileKind, Inode};
 use crate::storage::tree::TreeStore;
-use crate::workers::catch_up::CatchUp;
 use crate::stores::task_kind::{RagDeletePayload, RagFilePayload, TaskKind};
 use crate::stores::task_kind::Task;
 use crate::services::task_queue::TaskQueue;
@@ -18,10 +17,6 @@ const RAG_EVENT_QUEUE_CAPACITY: usize = 8192;
 /// degrades gracefully, whereas an unbounded walk under a rename of `/` would
 /// not.
 const REPATH_SUBTREE_LIMIT: usize = 20_000;
-
-/// Dropped events of this worker. The pass that finds the files they named
-/// is `rag_reconcile_worker`'s, which waits on this as well as on its clock.
-pub(crate) static RAG_CATCH_UP: CatchUp = CatchUp::new("RAG event worker");
 
 enum RagWorkItem {
     /// Index (or re-index) the file behind this inode.
@@ -70,9 +65,10 @@ pub async fn start_rag_event_worker(
     let dispatch_config = config_store.clone();
     let (queue_tx, mut queue_rx) = mpsc::channel::<RagWorkItem>(RAG_EVENT_QUEUE_CAPACITY);
 
+    let dispatcher_app = app.clone();
     let dispatcher = tokio::spawn(async move {
-        // A lag asks rag_reconcile_worker for a pass (RAG_CATCH_UP).
-        while let Some(event) = RAG_CATCH_UP.recv(&mut event_rx).await {
+        // A lag asks rag_reconcile_worker for a pass (`CatchUps::rag`).
+        while let Some(event) = dispatcher_app.catch_ups.rag.recv(&mut event_rx).await {
             let item = match event {
                 FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
                     // Indexing is opt-in, but stale-vector cleanup below is not.

@@ -5,7 +5,6 @@ use crate::storage::tree::TreeStore;
 use crate::services::media_metadata::ensure_media_metadata;
 use crate::stores::media_metadata::{ContentFingerprint, MediaMetadataStore};
 use crate::fsops::FileOps;
-use crate::workers::catch_up::CatchUp;
 use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,13 +20,12 @@ const MEDIA_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
 const MEDIA_EVENT_MAX_WAIT: Duration = Duration::from_secs(10);
 const MEDIA_EVENT_QUEUE_CAPACITY: usize = 4096;
 
-/// Dropped events of this worker (PA-329). The pass that finds what they
-/// named is [`catch_up_items`]. Nothing else would: a missing row is filled
-/// when someone reads it, but a media search reads only the rows there are,
-/// and a stale caption keeps answering the photo search.
-static MEDIA_CATCH_UP: CatchUp = CatchUp::new("media metadata event worker");
-/// Quiet time on the bus before that pass runs, so an import that keeps
-/// lagging the bus is scanned once, after it.
+/// Quiet time on the bus before the catch-up pass ([`catch_up_items`]) runs
+/// after dropped events (PA-329), so an import that keeps lagging the bus is
+/// scanned once, after it. Nothing else would find what they named: a
+/// missing row is filled when someone reads it, but a media search reads
+/// only the rows there are, and a stale caption keeps answering the photo
+/// search.
 const MEDIA_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
 /// Inodes listed per page by the catch-up pass.
 const CATCH_UP_PAGE: usize = 500;
@@ -61,9 +59,10 @@ pub async fn start_media_metadata_event_worker(
         let queue_tx = queue_tx.clone();
         let metadata = metadata.clone();
         let store = media_metadata_store.clone();
+        let app = app.clone();
         tokio::spawn(async move {
             loop {
-                MEDIA_CATCH_UP.requested(MEDIA_CATCH_UP_SETTLE).await;
+                app.catch_ups.media_metadata.requested(MEDIA_CATCH_UP_SETTLE).await;
                 let (metadata, store) = (metadata.clone(), store.clone());
                 let items = match tokio::task::spawn_blocking(move || {
                     catch_up_items(metadata.as_ref(), &store)
@@ -90,9 +89,9 @@ pub async fn start_media_metadata_event_worker(
     }
 
     tokio::spawn(async move {
-        // A lag asks for a catch-up pass (MEDIA_CATCH_UP); only a closed bus
-        // ends the dispatcher.
-        while let Some(event) = MEDIA_CATCH_UP.recv(&mut event_rx).await {
+        // A lag asks for a catch-up pass; only a closed bus ends the
+        // dispatcher.
+        while let Some(event) = app.catch_ups.media_metadata.recv(&mut event_rx).await {
             let item = match event {
                 FsEvent::FileCreated { ino, .. }
                 | FsEvent::FileModified { ino, .. }

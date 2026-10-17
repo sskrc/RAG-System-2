@@ -32,7 +32,9 @@ pub mod logs;
 pub mod media_jobs;
 pub mod media_meta;
 pub mod middleware;
+pub mod open_counts;
 pub mod pages;
+pub mod password_limits;
 pub mod photos;
 pub mod principal;
 pub mod serve;
@@ -50,7 +52,9 @@ pub mod webdav_login;
 pub mod wopi;
 
 /// The API's state: the shared handles (`AppContext`, which it derefs to)
-/// and what only the HTTP layer and the jobs it starts hold.
+/// and what only the HTTP layer and the jobs it starts hold. What the
+/// handlers keep between requests (the registries, the caches, the counts)
+/// is here too, not in statics (architecture-review-2026-10-10.md AR-7).
 pub struct ApiState {
     pub app: Arc<crate::services::context::AppContext>,
     pub editor_collab: Arc<editor_collab::CollabManager>,
@@ -61,6 +65,74 @@ pub struct ApiState {
     /// The chat's measurements of the AI services at start and after a
     /// settings change.
     pub startup_benchmarks: Arc<crate::ai_chat::StartupBenchmarks>,
+    /// The shares' public photo streams: how many are open, and the news
+    /// that a share changed.
+    pub share_streams: shares::ShareStreams,
+    /// The gallery's event streams each signed-in user holds open (SD-27).
+    pub photo_streams: open_counts::OpenCounts<u32>,
+    /// The budgets of the public links' passwords (SD-13).
+    pub link_passwords: password_limits::PasswordLimits,
+    /// The WebDAV logins' cache, flights and budgets (SR-9, SE-28, SE-74).
+    pub webdav_logins: Arc<webdav_login::WebdavLogins>,
+    /// Samba's passdb, and the passwords this process pushed into it.
+    pub passdb: smb::Passdb,
+    /// The identity provider's discovery document.
+    pub oidc_discovery: auth::OidcDiscovery,
+    /// The sign-ins with Google that wait for Google's redirect.
+    pub google_sign_ins: google_oauth::PendingSignIns,
+    /// The gallery's place names resolved from coordinates.
+    pub place_names: photos::PlaceNames,
+    /// Held while sharing an album and while adding photos to one, from the
+    /// check to the write. Each asked "is it shared?" or "may every photo be
+    /// shared?" and then wrote separately, so the two sent together let a
+    /// photo its owner may only read into a public link
+    /// (security-review-fixes-2026-10-07.md SC-38). One process writes both,
+    /// and these are the only two paths, so one lock per album is all the two
+    /// need. It is held only across the cheap part: what takes time (the
+    /// check of a whole album, Argon2) is done before taking it, and inside
+    /// only what changed since is checked again (SD-77; it was one lock for
+    /// the whole process, held across all of it).
+    pub album_sharing: crate::common::keyed_locks::KeyedLocks<i64>,
+    /// The dashboard's caches: the disk usage per user, the folder sizes,
+    /// the queue snapshot and the services' health.
+    pub disk_usage: system::DiskUsageCache,
+    pub dir_sizes: files::DirSizes,
+    pub queue_status: tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
+    pub service_health: service_health::HealthCache,
+    /// Held while the mount is measured: one measure at a time.
+    pub fuse_benchmark: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// What the API signs and checks with: the session cookies' key, the
+/// workers' token and the WOPI access tokens' key.
+pub struct ApiKeys {
+    pub cookie_key: Key,
+    pub internal_token: Option<String>,
+    pub wopi_token_secret: String,
+}
+
+impl ApiKeys {
+    pub fn from_env() -> Self {
+        // Dedicated signing key for WOPI access tokens. Never falls back to
+        // the internal API token: a leaked WOPI token must not double as a
+        // worker credential (or vice versa). Without the variable a
+        // per-process key is generated, so open Collabora sessions break on
+        // restart — hence the ERROR.
+        let wopi_token_secret = env_optional_string("FS_WOPI_TOKEN_SECRET").unwrap_or_else(|| {
+            tracing::error!(
+                source = "API",
+                "FS_WOPI_TOKEN_SECRET is not set; using a per-process WOPI signing key (Office sessions will not survive a restart)."
+            );
+            let mut bytes = [0u8; 32];
+            rand::thread_rng().fill_bytes(&mut bytes);
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        });
+        Self {
+            cookie_key: load_cookie_key(),
+            internal_token: crate::common::http::internal_api_token_from_env(),
+            wopi_token_secret,
+        }
+    }
 }
 
 impl std::ops::Deref for ApiState {
@@ -137,33 +209,39 @@ pub(crate) const BODY_LIMIT_LARGE_JSON: usize = 64 * 1024 * 1024;
 pub(crate) const BODY_LIMIT_FILE: usize = 1024 * 1024 * 1024;
 
 impl ApiState {
-    /// The API's state over the shared handles: the cookie key, the worker
-    /// tokens, the WOPI signing key, the branding assets, the collaborative
-    /// editor's sessions and the chat's measurements.
+    /// The API's state over the shared handles, with the keys from the
+    /// environment.
     pub fn new(app: Arc<crate::services::context::AppContext>) -> Self {
-        // Dedicated signing key for WOPI access tokens. Never falls back to
-        // the internal API token: a leaked WOPI token must not double as a
-        // worker credential (or vice versa). Without the variable a
-        // per-process key is generated, so open Collabora sessions break on
-        // restart — hence the ERROR.
-        let wopi_token_secret = env_optional_string("FS_WOPI_TOKEN_SECRET").unwrap_or_else(|| {
-            tracing::error!(
-                source = "API",
-                "FS_WOPI_TOKEN_SECRET is not set; using a per-process WOPI signing key (Office sessions will not survive a restart)."
-            );
-            let mut bytes = [0u8; 32];
-            rand::thread_rng().fill_bytes(&mut bytes);
-            base64::engine::general_purpose::STANDARD.encode(bytes)
-        });
+        Self::with_keys(app, ApiKeys::from_env())
+    }
+
+    /// The API's state over the shared handles and `keys`: the branding
+    /// assets, the collaborative editor's sessions, the chat's measurements,
+    /// and the registries and caches empty.
+    pub fn with_keys(app: Arc<crate::services::context::AppContext>, keys: ApiKeys) -> Self {
         let branding_assets = Arc::new(branding::BrandingAssets::new(app.config_store.branding_dir()));
         Self {
             app,
             editor_collab: Arc::new(editor_collab::CollabManager::new()),
-            cookie_key: load_cookie_key(),
-            internal_token: crate::common::http::internal_api_token_from_env(),
-            wopi_token_secret,
+            cookie_key: keys.cookie_key,
+            internal_token: keys.internal_token,
+            wopi_token_secret: keys.wopi_token_secret,
             branding_assets,
             startup_benchmarks: Arc::new(crate::ai_chat::StartupBenchmarks::default()),
+            share_streams: shares::ShareStreams::default(),
+            photo_streams: Default::default(),
+            link_passwords: Default::default(),
+            webdav_logins: Arc::new(webdav_login::WebdavLogins::from_env()),
+            passdb: Default::default(),
+            oidc_discovery: Default::default(),
+            google_sign_ins: Default::default(),
+            place_names: Default::default(),
+            album_sharing: Default::default(),
+            disk_usage: Default::default(),
+            dir_sizes: Default::default(),
+            queue_status: Default::default(),
+            service_health: Default::default(),
+            fuse_benchmark: Default::default(),
         }
     }
 }
@@ -764,7 +842,7 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
             )),
         )
         // Shares (public): no middleware of a caller
-        .merge(crate::api::google_oauth::callback_router())
+        .merge(crate::api::google_oauth::callback_router(state.google_sign_ins.clone()))
         // Unauthenticated: small bodies only (the share upload route sets its
         // own). The layer on each router is inside the app-wide one, so it
         // is the one that applies (PA-13).

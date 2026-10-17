@@ -3,7 +3,8 @@ use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{derivative_status, PhotoAsset, PhotoStore};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
-use crate::workers::catch_up::{CatchUp, Wake};
+use crate::services::context::AppContext;
+use crate::common::catch_up::Wake;
 use crate::common::media_jobs::MediaJobClass;
 use std::sync::Arc;
 use std::time::Duration;
@@ -75,13 +76,16 @@ struct PreviewJob {
 }
 
 async fn generate_for_asset(
-    config_store: Arc<ConfigStore>,
-    photo_store: Arc<PhotoStore>,
-    storage: Storage,
-    files: Arc<FileOps>,
-    event_tx: broadcast::Sender<FsEvent>,
+    app: Arc<AppContext>,
     job: PreviewJob,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let (config_store, photo_store, storage, files, event_tx) = (
+        app.config_store.clone(),
+        app.photo_store.clone(),
+        app.storage.clone(),
+        app.files.clone(),
+        app.event_tx.clone(),
+    );
     let Some(asset) = photo_store.get_asset(job.asset_id)? else {
         return Ok(());
     };
@@ -95,6 +99,7 @@ async fn generate_for_asset(
 
     if heic_high_quality_enabled {
         match crate::services::photo_derivatives::ensure_cached_photo_heic_high_quality(
+            &app.derivative_runs,
             &storage,
             &files,
             &asset,
@@ -149,8 +154,9 @@ async fn generate_for_asset(
     if let Ok(Some(updated)) = photo_store.get_asset(asset.id) {
         emit_asset_changed(&event_tx, &updated, "preview_generating");
     }
-    let cache_generation = crate::services::photo_derivatives::derivative_cache_generation();
+    let cache_generation = app.derivative_runs.generation();
     match crate::services::photo_derivatives::ensure_cached_photo_preview(
+        &app.derivative_runs,
         &storage,
         &files,
         &config_store,
@@ -194,7 +200,7 @@ async fn generate_for_asset(
             // asset's fault: leave it `pending` for the reconcile pass the
             // drop has just requested, instead of parking it in `error`
             // (seen on dev with two settings changes 70 s apart).
-            if crate::services::photo_derivatives::derivative_cache_generation() != cache_generation {
+            if app.derivative_runs.generation() != cache_generation {
                 tracing::info!(
                     filename = asset.filename,
                     error = %e,
@@ -227,7 +233,6 @@ pub async fn start_photo_preview_worker(
     let photo_store = app.photo_store.clone();
     let storage = app.storage.clone();
     let files = app.files.clone();
-    let event_tx = app.event_tx.clone();
     let mut event_rx = app.event_tx.subscribe();
     let worker_count = photo_preview_worker_count();
     let semaphore = Arc::new(Semaphore::new(worker_count));
@@ -237,33 +242,16 @@ pub async fn start_photo_preview_worker(
     // forwards, a separate task takes permits, so a burst cannot lag the bus.
     let (work_tx, mut work_rx) = mpsc::channel::<PreviewJob>(WORK_QUEUE_DEPTH);
     {
-        let config_store = config_store.clone();
-        let photo_store = photo_store.clone();
-        let storage = storage.clone();
-        let files = files.clone();
-        let event_tx = event_tx.clone();
+        let app = app.clone();
         tokio::spawn(async move {
             while let Some(job) = work_rx.recv().await {
                 let Ok(permit) = semaphore.clone().acquire_owned().await else {
                     break;
                 };
-                let config_store = config_store.clone();
-                let photo_store = photo_store.clone();
-                let storage = storage.clone();
-                let files = files.clone();
-                let event_tx = event_tx.clone();
+                let app = app.clone();
                 tokio::spawn(async move {
                     let _permit = permit;
-                    if let Err(e) = generate_for_asset(
-                        config_store,
-                        photo_store,
-                        storage,
-                        files,
-                        event_tx,
-                        job,
-                    )
-                    .await
-                    {
+                    if let Err(e) = generate_for_asset(app, job).await {
                         tracing::error!(asset_id = job.asset_id, error = %e, "photo preview worker failed");
                     }
                 });
@@ -275,6 +263,7 @@ pub async fn start_photo_preview_worker(
     // same queue, so backfills and uploads share one pool and one gate.
     let reconcile_notify = Arc::new(Notify::new());
     tokio::spawn(run_reconcile_loop(
+        app.clone(),
         config_store.clone(),
         photo_store.clone(),
         storage.clone(),
@@ -283,9 +272,8 @@ pub async fn start_photo_preview_worker(
         reconcile_notify.clone(),
     ));
 
-    // A lag asks the reconcile loop for a walk of the library
-    // (PREVIEW_CATCH_UP).
-    while let Some(event) = PREVIEW_CATCH_UP.recv(&mut event_rx).await {
+    // A lag asks the reconcile loop for a walk of the library.
+    while let Some(event) = app.catch_ups.photo_previews.recv(&mut event_rx).await {
         match event {
             FsEvent::PhotoUpdate {
                 event:
@@ -304,7 +292,7 @@ pub async fn start_photo_preview_worker(
                     // A drop like a lag: the walk finds it once the burst is
                     // over.
                     tracing::warn!(asset_id, %error, "photo preview work queue is full; dropping event");
-                    PREVIEW_CATCH_UP.request();
+                    app.catch_ups.photo_previews.request();
                 }
             }
             FsEvent::PhotoUpdate {
@@ -340,10 +328,8 @@ pub async fn start_photo_preview_worker(
     }
 }
 
-/// Dropped events of the preview worker; the pass that finds what they
-/// named is the reconcile walk (PA-329).
-static PREVIEW_CATCH_UP: CatchUp = CatchUp::new("photo preview worker");
-/// Quiet time on the bus before that walk.
+/// Quiet time on the bus after the preview worker dropped events before the
+/// reconcile walk that finds what they named (PA-329).
 const PREVIEW_CATCH_UP_SETTLE: Duration = Duration::from_secs(60);
 
 /// Depth of the hand-off queue between the event bus and the bounded
@@ -384,6 +370,7 @@ const RECONCILE_ERROR_RETRY_AFTER: Duration = Duration::from_secs(60 * 60);
 /// and woken at once by `PhotoEvent::DerivativesInvalidated`, or once the
 /// bus has dropped events and gone quiet (PA-329).
 async fn run_reconcile_loop(
+    app: Arc<AppContext>,
     config_store: Arc<ConfigStore>,
     photo_store: Arc<PhotoStore>,
     storage: Storage,
@@ -400,7 +387,7 @@ async fn run_reconcile_loop(
     let mut delay = RECONCILE_FIRST_PASS_DELAY;
     loop {
         let woken = tokio::select! {
-            wake = PREVIEW_CATCH_UP.next_pass(delay, PREVIEW_CATCH_UP_SETTLE) => {
+            wake = app.catch_ups.photo_previews.next_pass(delay, PREVIEW_CATCH_UP_SETTLE) => {
                 wake == Wake::Requested
             }
             _ = notify.notified() => true,

@@ -26,7 +26,7 @@ pub async fn stream_photo_events(
     // A stream is a subscriber to every event of the process, and the cost of
     // judging each one for it is its own: how many one user keeps open is
     // bounded (SD-27).
-    let slot = match PhotoStreamSlot::take(uid) {
+    let slot = match take_photo_stream(&state.photo_streams, uid, PHOTO_STREAMS_PER_USER) {
         Ok(slot) => slot,
         Err(response) => return response,
     };
@@ -45,42 +45,15 @@ pub async fn stream_photo_events(
 /// gallery in a few tabs, with room to spare.
 const PHOTO_STREAMS_PER_USER: usize = 16;
 
-fn photo_stream_counts() -> &'static std::sync::Mutex<HashMap<u32, usize>> {
-    static COUNTS: std::sync::OnceLock<std::sync::Mutex<HashMap<u32, usize>>> = std::sync::OnceLock::new();
-    COUNTS.get_or_init(Default::default)
-}
-
-/// One open photo event stream of `uid`, counted until it is dropped (with
-/// the stream).
-struct PhotoStreamSlot(u32);
-
-impl PhotoStreamSlot {
-    fn take(uid: u32) -> Result<Self, axum::response::Response> {
-        Self::take_within(uid, PHOTO_STREAMS_PER_USER)
-    }
-
-    fn take_within(uid: u32, limit: usize) -> Result<Self, axum::response::Response> {
-        let mut counts = photo_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let open = counts.entry(uid).or_insert(0);
-        if *open >= limit {
-            return Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, "Too many event streams are open; close one and retry")
-                .into_response());
-        }
-        *open += 1;
-        Ok(Self(uid))
-    }
-}
-
-impl Drop for PhotoStreamSlot {
-    fn drop(&mut self) {
-        let mut counts = photo_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(open) = counts.get_mut(&self.0) {
-            *open = open.saturating_sub(1);
-            if *open == 0 {
-                counts.remove(&self.0);
-            }
-        }
-    }
+/// A place for one more photo event stream of `uid` (SD-27), or the refusal.
+fn take_photo_stream(
+    open: &crate::api::open_counts::OpenCounts<u32>,
+    uid: u32,
+    limit: usize,
+) -> Result<crate::api::open_counts::OpenSlot<u32>, axum::response::Response> {
+    open.take(&[(uid, limit)]).ok_or_else(|| {
+        AppError::new(StatusCode::TOO_MANY_REQUESTS, "Too many event streams are open; close one and retry").into_response()
+    })
 }
 
 pub(crate) fn photo_event_stream(
@@ -712,16 +685,17 @@ mod stream_slot_tests {
     /// and a closed one gives its place back.
     #[test]
     fn a_user_keeps_a_bounded_number_of_streams() {
+        let open = crate::api::open_counts::OpenCounts::default();
         let uid = 4_000_001;
-        let first = PhotoStreamSlot::take_within(uid, 2).unwrap();
-        let second = PhotoStreamSlot::take_within(uid, 2).unwrap();
-        let refused = PhotoStreamSlot::take_within(uid, 2).err().expect("a third is refused");
+        let first = take_photo_stream(&open, uid, 2).unwrap();
+        let second = take_photo_stream(&open, uid, 2).unwrap();
+        let refused = take_photo_stream(&open, uid, 2).err().expect("a third is refused");
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
         // Another user is not held to it.
-        let _other = PhotoStreamSlot::take_within(uid + 1, 2).unwrap();
+        let _other = take_photo_stream(&open, uid + 1, 2).unwrap();
         drop(first);
-        let third = PhotoStreamSlot::take_within(uid, 2).unwrap();
+        let third = take_photo_stream(&open, uid, 2).unwrap();
         drop((second, third));
-        assert!(!photo_stream_counts().lock().unwrap().contains_key(&uid), "nothing left behind");
+        assert!(open.holds_none(&uid), "nothing left behind");
     }
 }

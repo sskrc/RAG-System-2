@@ -3,10 +3,10 @@ use crate::common::inode::FileKind;
 use crate::fsops::FileOps;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
-use crate::workers::catch_up::{CatchUp, Wake};
+use crate::common::catch_up::Wake;
 use crate::common::media_jobs::{self, MediaJobClass};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, Semaphore};
 
 const MAX_THUMBNAIL_WORKERS: usize = 20;
@@ -14,20 +14,21 @@ const MAX_THUMBNAIL_WORKERS: usize = 20;
 /// Inodes with a generation already running, and whether another event asked
 /// for a rerun while it ran. The event bus happily delivers several
 /// `FileCreated`/`FileModified` for one upload (VFS write, mirror, metadata
-/// refresh); without this each one would decode the file again.
-fn inflight_inodes() -> &'static Mutex<HashMap<u64, bool>> {
-    static INFLIGHT: OnceLock<Mutex<HashMap<u64, bool>>> = OnceLock::new();
-    INFLIGHT.get_or_init(|| Mutex::new(HashMap::new()))
-}
+/// refresh); without this each one would decode the file again. Each run of
+/// the worker makes its own.
+type Inflight = Arc<Mutex<HashMap<u64, bool>>>;
 
 /// RAII claim on one inode's thumbnail generation.
-struct InflightGuard(u64);
+struct InflightGuard {
+    table: Inflight,
+    ino: u64,
+}
 
 impl InflightGuard {
     /// `None` when another task already holds this inode; that task is asked
     /// to run once more, so a file modified mid-generation is not missed.
-    fn claim(ino: u64) -> Option<Self> {
-        let mut inflight = inflight_inodes().lock().ok()?;
+    fn claim(table: &Inflight, ino: u64) -> Option<Self> {
+        let mut inflight = table.lock().ok()?;
         match inflight.entry(ino) {
             std::collections::hash_map::Entry::Occupied(mut entry) => {
                 entry.insert(true);
@@ -35,18 +36,18 @@ impl InflightGuard {
             }
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(false);
-                Some(InflightGuard(ino))
+                Some(InflightGuard { table: table.clone(), ino })
             }
         }
     }
 
     /// Whether an event arrived during the run, clearing the request.
     fn take_rerun(&self) -> bool {
-        let Ok(mut inflight) = inflight_inodes().lock() else {
+        let Ok(mut inflight) = self.table.lock() else {
             return false;
         };
         inflight
-            .get_mut(&self.0)
+            .get_mut(&self.ino)
             .map(|rerun| std::mem::replace(rerun, false))
             .unwrap_or(false)
     }
@@ -54,8 +55,8 @@ impl InflightGuard {
 
 impl Drop for InflightGuard {
     fn drop(&mut self) {
-        if let Ok(mut inflight) = inflight_inodes().lock() {
-            inflight.remove(&self.0);
+        if let Ok(mut inflight) = self.table.lock() {
+            inflight.remove(&self.ino);
         }
     }
 }
@@ -259,6 +260,7 @@ pub async fn start_thumbnail_worker(
     // (`Lagged`). Inodes are handed to a deep mpsc queue and a separate task
     // pulls them through the semaphore (efficiency-fixes-2026-09-19.md 段 4).
     let (work_tx, mut work_rx) = tokio::sync::mpsc::channel::<u64>(WORK_QUEUE_DEPTH);
+    let inflight_table = Inflight::default();
     {
         let metadata = metadata.clone();
         let storage = storage.clone();
@@ -272,9 +274,10 @@ pub async fn start_thumbnail_worker(
                 let storage = storage.clone();
                 let files = files.clone();
                 let event_tx = event_tx.clone();
+                let inflight_table = inflight_table.clone();
                 tokio::spawn(async move {
                     let _permit = permit;
-                    let Some(inflight) = InflightGuard::claim(ino) else {
+                    let Some(inflight) = InflightGuard::claim(&inflight_table, ino) else {
                         tracing::debug!(ino, "thumbnail worker: generation already running");
                         return;
                     };
@@ -300,7 +303,7 @@ pub async fn start_thumbnail_worker(
         });
     }
 
-    while let Some(event) = THUMBNAIL_CATCH_UP.recv(&mut event_rx).await {
+    while let Some(event) = app.catch_ups.thumbnails.recv(&mut event_rx).await {
         if let FsEvent::FileDeleted {
             file_uuid: Some(uuid),
             ..
@@ -322,7 +325,7 @@ pub async fn start_thumbnail_worker(
             // shedding here beats stalling the event bus — and it is a drop
             // like a lag, so the pass runs as soon as the burst is over.
             tracing::warn!(ino, %error, "thumbnail worker work queue is full; dropping event");
-            THUMBNAIL_CATCH_UP.request();
+            app.catch_ups.thumbnails.request();
         }
     }
 }
@@ -346,10 +349,8 @@ fn ino_to_regenerate(event: &FsEvent) -> Option<u64> {
     }
 }
 
-/// Dropped events of the thumbnail worker; the pass that finds what they
-/// named is the reconcile sweep.
-static THUMBNAIL_CATCH_UP: CatchUp = CatchUp::new("thumbnail worker");
-/// Quiet time on the bus before a sweep after dropped events.
+/// Quiet time on the bus before a sweep after the thumbnail worker dropped
+/// events (`CatchUps::thumbnails`).
 const CATCH_UP_SETTLE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Depth of the per-worker hand-off queue between the event bus and the
@@ -388,9 +389,8 @@ pub async fn start_thumbnail_reconcile_worker(
         interval_secs = RECONCILE_PASS_INTERVAL.as_secs(),
         "thumbnail reconcile worker started"
     );
-    let mut wake = THUMBNAIL_CATCH_UP
-        .next_pass(RECONCILE_FIRST_PASS_DELAY, CATCH_UP_SETTLE)
-        .await;
+    let catch_up = &app.catch_ups.thumbnails;
+    let mut wake = catch_up.next_pass(RECONCILE_FIRST_PASS_DELAY, CATCH_UP_SETTLE).await;
     let mut cursor = load_reconcile_cursor(files.system());
     loop {
         let outcome = match wake {
@@ -412,9 +412,7 @@ pub async fn start_thumbnail_reconcile_worker(
                 "thumbnail reconcile pass generated backfills"
             );
         }
-        wake = THUMBNAIL_CATCH_UP
-            .next_pass(RECONCILE_PASS_INTERVAL, CATCH_UP_SETTLE)
-            .await;
+        wake = catch_up.next_pass(RECONCILE_PASS_INTERVAL, CATCH_UP_SETTLE).await;
     }
 }
 

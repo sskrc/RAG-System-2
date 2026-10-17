@@ -184,6 +184,10 @@ pub fn build(config: &Config, config_store: Arc<ConfigStore>, mountpoint: &str) 
         conversion_manager,
         image_upscale_manager,
         ai_internal_token,
+        session_news: Default::default(),
+        derivative_runs: Default::default(),
+        clip_queries: Default::default(),
+        catch_ups: Default::default(),
     });
     let api = Arc::new(ApiState::new(app.clone()));
     Ok(Built {

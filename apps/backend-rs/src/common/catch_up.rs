@@ -95,6 +95,38 @@ pub enum Wake {
     Requested,
 }
 
+/// The catch-up requests of every subscriber that can lose work, made once
+/// with the shared handles: a subscriber and its pass share one (the RAG and
+/// thumbnail passes are workers of their own), the settings ask the photo
+/// worker's for a pass, and a worker started again after a panic finds a
+/// request made while it was down.
+pub struct CatchUps {
+    pub media_metadata: CatchUp,
+    /// Its pass is the photo worker's own; the settings ask for one too:
+    /// assets indexed before a photo index switch changed may lack what is
+    /// asked of them now.
+    pub photos: CatchUp,
+    pub photo_previews: CatchUp,
+    pub photo_search_index: CatchUp,
+    /// Asked by the RAG event worker, answered by the RAG reconcile worker.
+    pub rag: CatchUp,
+    /// Asked by the thumbnail worker, answered by its reconcile worker.
+    pub thumbnails: CatchUp,
+}
+
+impl Default for CatchUps {
+    fn default() -> Self {
+        Self {
+            media_metadata: CatchUp::new("media metadata event worker"),
+            photos: CatchUp::new("photo event worker"),
+            photo_previews: CatchUp::new("photo preview worker"),
+            photo_search_index: CatchUp::new("photo search index worker"),
+            rag: CatchUp::new("RAG event worker"),
+            thumbnails: CatchUp::new("thumbnail worker"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

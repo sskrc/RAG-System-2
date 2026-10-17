@@ -4,7 +4,7 @@
 //! routers in `api` layer these on.
 
 use super::*;
-use crate::api::webdav_login::{mirror_verified_login, webdav_login_verified, WebdavLoginFailure};
+use crate::api::webdav_login::{mirror_verified_login, WebdavLoginFailure};
 
 pub(crate) async fn default_cache_control(
     req: axum::extract::Request,
@@ -233,6 +233,8 @@ pub async fn dav_middleware(
     let path = req.uri().path();
     if let Some((username, password)) = parse_basic_auth(req.headers()) {
         let client = webdav_client(&req);
+        let logins = state.webdav_logins.clone();
+        let passdb = state.passdb.clone();
         let auth_result = tokio::task::spawn_blocking(move || {
             // Authentik just verified this plaintext; mirror it into
             // Samba so the same credentials keep working over SMB.
@@ -240,9 +242,9 @@ pub async fn dav_middleware(
             // string typed (SE-13). Only when the directory checked it
             // (SE-28).
             mirror_verified_login(
-                webdav_login_verified(&username, &password, &client),
+                logins.login_verified(&username, &password, &client),
                 &password,
-                smb::sync_after_webdav_auth,
+                |uid, password| passdb.sync_after_webdav_auth(uid, password),
             )
         })
         .await
@@ -758,7 +760,7 @@ mod auth_middleware_tests {
 
         // What the settings do: publish the verdict, tell the connections.
         state.admins.auth().set_disabled(false);
-        crate::services::sessions::announce_sessions_ended();
+        state.session_news.announce();
         let mut closed = false;
         while let Some((opcode, _)) = next_ws_frame(&mut stream, &mut pending, std::time::Duration::from_secs(10)).await {
             if opcode == 8 {
@@ -1192,10 +1194,10 @@ mod auth_middleware_tests {
         // That update_config does the last two is looked at below.
         let settings = include_str!("config.rs");
         let verdict = settings.find("state.admins.auth().set_disabled(!cfg.auth_enabled").unwrap();
-        assert!(settings[verdict..].contains("announce_sessions_ended()"));
+        assert!(settings[verdict..].contains("state.session_news.announce();"));
         state.config_store.save(&config(true)).unwrap();
         state.admins.auth().set_disabled(false);
-        crate::services::sessions::announce_sessions_ended();
+        state.session_news.announce();
         let plain = open("/api/fs/user/info").await;
         assert_eq!(plain.status(), StatusCode::UNAUTHORIZED, "authentication is on");
         for (uri, reader) in readers {

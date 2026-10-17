@@ -6,6 +6,7 @@
 //! change to one had to be made to the other.
 
 use crate::api::error::AppError;
+use crate::api::password_limits::PasswordLimits;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 
@@ -66,14 +67,19 @@ impl<'a> LinkGate<'a> {
         }
     }
 
-    /// The unlock: the password checked against the link's budgets (unless
-    /// the request already holds the cookie: it is not asked again, and not
-    /// counted, SD-13), then 200 with the unlock cookie; 401 for a wrong
-    /// password, 429 for a visitor past its budget.
-    pub(crate) async fn unlock(&self, headers: &HeaderMap, provided: Option<String>) -> Result<Response, AppError> {
+    /// The unlock: the password checked against the link's budgets in
+    /// `limits` (unless the request already holds the cookie: it is not asked
+    /// again, and not counted, SD-13), then 200 with the unlock cookie; 401
+    /// for a wrong password, 429 for a visitor past its budget.
+    pub(crate) async fn unlock(
+        &self,
+        limits: &PasswordLimits,
+        headers: &HeaderMap,
+        provided: Option<String>,
+    ) -> Result<Response, AppError> {
         if let Some(hash) = self.password_hash {
             if !self.unlocked(headers) {
-                match check_link_password(self.scope.name(), self.id, headers, hash, provided).await {
+                match check_link_password(limits, self.scope.name(), self.id, headers, hash, provided).await {
                     LinkPasswordCheck::Right => {}
                     LinkPasswordCheck::Wrong => return Err(AppError::new(StatusCode::UNAUTHORIZED, "Invalid password")),
                     LinkPasswordCheck::Throttled(retry) => {
@@ -128,27 +134,26 @@ enum LinkPasswordCheck {
 /// everyone). Whoever holds a valid unlock cookie must not come here: they
 /// are not counted.
 async fn check_link_password(
+    limits: &PasswordLimits,
     scope: &str,
     link_id: &str,
     headers: &axum::http::HeaderMap,
     stored_hash: &str,
     provided: Option<String>,
 ) -> LinkPasswordCheck {
-    use crate::common::util::{
-        clear_password_attempts, pace_password_attempt, reserve_password_attempt,
-        trust_password_source, verify_password_blocking, PasswordGate, PASSWORD_MAX_ATTEMPTS,
-    };
+    use crate::api::password_limits::{PasswordGate, PASSWORD_MAX_ATTEMPTS};
+    use crate::common::util::verify_password_blocking;
     let (link_key, client_key) = password_attempt_keys(scope, link_id, headers);
     // Counted before it is checked (SE-74): the budget of this visitor, and
     // the link's failures for the pacing, include the checks still running.
-    let mut attempt = match reserve_password_attempt(&[
+    let mut attempt = match limits.reserve(&[
         (&client_key, Some(PASSWORD_MAX_ATTEMPTS)),
         (&link_key, None),
     ]) {
         Ok(attempt) => attempt,
         Err(retry) => return LinkPasswordCheck::Throttled(retry),
     };
-    match pace_password_attempt(&link_key, &client_key, attempt.count_before(&link_key)) {
+    match limits.pace(&link_key, &client_key, attempt.count_before(&link_key)) {
         PasswordGate::Open => {}
         PasswordGate::Wait(wait) => tokio::time::sleep(wait).await,
         PasswordGate::Refused { retry_after_secs } => {
@@ -161,8 +166,8 @@ async fn check_link_password(
         // The right password is not a failure of the link; the visitor's own
         // count is cleared as a whole.
         attempt.give_back(&[&link_key]);
-        clear_password_attempts(&client_key);
-        trust_password_source(&client_key);
+        limits.clear(&client_key);
+        limits.trust_source(&client_key);
         LinkPasswordCheck::Right
     } else {
         attempt.keep();
@@ -197,6 +202,7 @@ mod link_password_tests {
     /// failed ones are turned into waits rather than a refusal for all.
     #[tokio::test]
     async fn a_guessed_link_still_opens_for_the_right_password() {
+        let limits = PasswordLimits::default();
         let hash = crate::common::util::hash_password("right");
         let link = "guessed-link";
         for i in 0..4 {
@@ -204,17 +210,17 @@ mod link_password_tests {
             // Each guesser stays within its own budget of 10. The link has
             // the 20 free failures by the end; the checks were not paced.
             for _ in 0..5 {
-                let _ = check_link_password("share", link, &from_here, &hash, Some("wrong".into())).await;
+                let _ = check_link_password(&limits, "share", link, &from_here, &hash, Some("wrong".into())).await;
             }
         }
         let reader = from("198.51.100.200");
-        match check_link_password("share", link, &reader, &hash, Some("right".into())).await {
+        match check_link_password(&limits, "share", link, &reader, &hash, Some("right".into())).await {
             LinkPasswordCheck::Right => {}
             LinkPasswordCheck::Wrong => panic!("the right password was refused"),
             LinkPasswordCheck::Throttled(_) => panic!("a new visitor was locked out"),
         }
         // Having got in once, the same visitor is no longer held back.
-        match check_link_password("share", link, &reader, &hash, Some("right".into())).await {
+        match check_link_password(&limits, "share", link, &reader, &hash, Some("right".into())).await {
             LinkPasswordCheck::Right => {}
             _ => panic!("a trusted visitor was held back"),
         }
@@ -223,18 +229,19 @@ mod link_password_tests {
     /// One visitor still has its own small budget, and is turned away past it.
     #[tokio::test]
     async fn one_visitor_is_limited_to_its_own_budget() {
+        let limits = PasswordLimits::default();
         let hash = crate::common::util::hash_password("right");
         let guesser = from("2001:db8:9:9::5");
         for _ in 0..10 {
             assert!(matches!(
-                check_link_password("share", "own-budget", &guesser, &hash, Some("x".into())).await,
+                check_link_password(&limits, "share", "own-budget", &guesser, &hash, Some("x".into())).await,
                 LinkPasswordCheck::Wrong
             ));
         }
         // An address elsewhere in the /64 shares the count.
         let neighbour = from("2001:db8:9:9::77");
         assert!(matches!(
-            check_link_password("share", "own-budget", &neighbour, &hash, Some("right".into())).await,
+            check_link_password(&limits, "share", "own-budget", &neighbour, &hash, Some("right".into())).await,
             LinkPasswordCheck::Throttled(_)
         ));
     }
@@ -244,11 +251,12 @@ mod link_password_tests {
     /// in flight when the 10th was recorded used to be checked as well.
     #[tokio::test]
     async fn concurrent_guesses_from_one_source_stay_within_its_budget() {
-        use crate::common::util::PASSWORD_MAX_ATTEMPTS;
+        use crate::api::password_limits::PASSWORD_MAX_ATTEMPTS;
+        let limits = PasswordLimits::default();
         let hash = crate::common::util::hash_password("right");
         let guesser = from("203.0.113.77");
         let tries = (0..24).map(|_| {
-            check_link_password("share", "race-link-one-source", &guesser, &hash, Some("wrong".into()))
+            check_link_password(&limits, "share", "race-link-one-source", &guesser, &hash, Some("wrong".into()))
         });
         let results = futures::future::join_all(tries).await;
         let checked = results.iter().filter(|r| matches!(r, LinkPasswordCheck::Wrong)).count();
@@ -262,18 +270,19 @@ mod link_password_tests {
     /// it back.
     #[tokio::test]
     async fn a_guess_that_is_dropped_while_it_is_checked_still_counts() {
-        use crate::common::util::{failed_password_count, PASSWORD_MAX_ATTEMPTS};
+        use crate::api::password_limits::PASSWORD_MAX_ATTEMPTS;
+        let limits = PasswordLimits::default();
         let hash = crate::common::util::hash_password("right");
         let guesser = from("203.0.113.78");
         let (_, client_key) = password_attempt_keys("share", "race-link-dropped", &guesser);
         for _ in 0..PASSWORD_MAX_ATTEMPTS {
-            let attempt = check_link_password("share", "race-link-dropped", &guesser, &hash, Some("x".into()));
+            let attempt = check_link_password(&limits, "share", "race-link-dropped", &guesser, &hash, Some("x".into()));
             // Polled once (so the check has started), then dropped.
             let _ = tokio::time::timeout(std::time::Duration::from_millis(1), attempt).await;
         }
-        assert_eq!(failed_password_count(&client_key), PASSWORD_MAX_ATTEMPTS);
+        assert_eq!(limits.failed_count(&client_key), PASSWORD_MAX_ATTEMPTS);
         assert!(matches!(
-            check_link_password("share", "race-link-dropped", &guesser, &hash, Some("right".into())).await,
+            check_link_password(&limits, "share", "race-link-dropped", &guesser, &hash, Some("right".into())).await,
             LinkPasswordCheck::Throttled(_)
         ));
     }

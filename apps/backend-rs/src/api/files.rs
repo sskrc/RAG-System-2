@@ -121,7 +121,7 @@ fn recursive_sizes(
 ) -> std::collections::HashMap<u64, u64> {
     use std::collections::HashMap;
     let viewer = (!state.is_admin_uid(uid)).then_some(uid);
-    let cache = dir_size_cache();
+    let cache = &state.dir_sizes;
     let mut out = HashMap::with_capacity(inos.len());
     let mut missing = Vec::new();
     {
@@ -164,17 +164,9 @@ const DIR_SIZE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 /// Bounded so a walk of a huge tree cannot pin memory; pruned on insert.
 const DIR_SIZE_CACHE_MAX: usize = 50_000;
 
-#[allow(clippy::type_complexity)]
-fn dir_size_cache() -> &'static parking_lot::Mutex<
-    std::collections::HashMap<(Option<u32>, u64), (std::time::Instant, u64)>,
-> {
-    static CACHE: std::sync::OnceLock<
-        parking_lot::Mutex<
-            std::collections::HashMap<(Option<u32>, u64), (std::time::Instant, u64)>,
-        >,
-    > = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| parking_lot::Mutex::new(std::collections::HashMap::new()))
-}
+/// The folder sizes [`recursive_sizes`] computed, by (viewer, folder), with
+/// when. One is in the API's state.
+pub type DirSizes = parking_lot::Mutex<std::collections::HashMap<(Option<u32>, u64), (std::time::Instant, u64)>>;
 
 fn metadata_response(
     state: &super::ApiState,

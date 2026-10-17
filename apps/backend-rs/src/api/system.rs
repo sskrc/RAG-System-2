@@ -214,8 +214,7 @@ pub async fn run_fuse_benchmark(
     State(state): State<Arc<ApiState>>,
     crate::api::util::AuthUid(caller): crate::api::util::AuthUid,
 ) -> Result<Json<FuseBenchmark>, AppError> {
-    static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let Ok(_running) = RUNNING.try_lock() else {
+    let Ok(_running) = state.fuse_benchmark.clone().try_lock_owned() else {
         return Err(AppError::new(StatusCode::CONFLICT, "The mount is being measured already"));
     };
     let ctx = crate::fsops::OpCtx::new(
@@ -296,8 +295,10 @@ pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoRe
 /// slow and pure CPU: without the lock, N dashboard tabs started N identical
 /// full-tree walks, and `spawn_blocking` does not cancel when the client gives
 /// up.
+///
+/// One is in the API's state.
 #[derive(Default)]
-struct DiskUsageCache {
+pub struct DiskUsageCache {
     ready: parking_lot::Mutex<std::collections::HashMap<u32, (std::time::Instant, Bytes)>>,
     walks: parking_lot::Mutex<std::collections::HashMap<u32, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -330,11 +331,6 @@ impl DiskUsageCache {
     }
 }
 
-fn disk_usage_cache() -> &'static DiskUsageCache {
-    static CACHE: std::sync::OnceLock<DiskUsageCache> = std::sync::OnceLock::new();
-    CACHE.get_or_init(DiskUsageCache::default)
-}
-
 /// Longer than the dashboard's own 60 s refresh, so a poll lands on a warm
 /// cache instead of arriving exactly as the previous entry expires.
 const DISK_USAGE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
@@ -353,14 +349,14 @@ pub async fn get_disk_usage(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    if let Some(body) = disk_usage_cache().fresh(uid) {
+    if let Some(body) = state.disk_usage.fresh(uid) {
         return disk_usage_response(body);
     }
 
-    let walk_lock = disk_usage_cache().walk_lock(uid);
+    let walk_lock = state.disk_usage.walk_lock(uid);
     let _walking = walk_lock.lock().await;
     // Another request may have finished the walk while we waited for the lock.
-    if let Some(body) = disk_usage_cache().fresh(uid) {
+    if let Some(body) = state.disk_usage.fresh(uid) {
         return disk_usage_response(body);
     }
 
@@ -380,7 +376,7 @@ pub async fn get_disk_usage(
         Ok(bytes) => Bytes::from(bytes),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    disk_usage_cache().store(uid, body.clone());
+    state.disk_usage.store(uid, body.clone());
     disk_usage_response(body)
 }
 

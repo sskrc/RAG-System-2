@@ -277,7 +277,7 @@ pub async fn create_photo_album_share(
     ensure_share_quota(&state, uid, mine.len())?;
     let password_hash = hash_requested_password(requested_password).await?;
 
-    let _sharing = crate::api::photos::lock_album_sharing(album_id).await;
+    let _sharing = state.album_sharing.lock(album_id).await;
     match album_assets_not_writable(&state, album_id, uid, checked).await {
         Ok(Ok(_)) => {}
         Ok(Err(())) => return Ok(crate::api::photos::album_photo_not_writable()),
@@ -384,7 +384,7 @@ pub(crate) fn delete_photo_album_shares(state: &ApiState, album_id: i64) {
     for share in shares {
         let _ = state.system.delete_share(&share.token);
     }
-    announce_shares_changed();
+    state.share_streams.announce_changed();
 }
 
 pub async fn list_all_shares(
@@ -514,7 +514,7 @@ pub async fn delete_share(
         state.system.delete_share(&token).map_err(|e| {
             AppError::internal(format!("Database error: {}", e))
         })?;
-        announce_shares_changed();
+        state.share_streams.announce_changed();
     }
 
     Ok(StatusCode::NO_CONTENT)
@@ -2561,71 +2561,54 @@ const SHARE_STREAM_RECHECK: std::time::Duration = std::time::Duration::from_mill
 const PUBLIC_STREAMS_PER_SHARE: usize = 64;
 const PUBLIC_STREAMS_PER_SOURCE: usize = 8;
 
-fn shares_changed_channel() -> &'static tokio::sync::broadcast::Sender<()> {
-    static CHANNEL: std::sync::OnceLock<tokio::sync::broadcast::Sender<()>> = std::sync::OnceLock::new();
-    CHANNEL.get_or_init(|| tokio::sync::broadcast::channel(16).0)
+/// The public photo streams of the shares: how many each share and each
+/// address hold open, and the news that a share changed, on which each
+/// stream looks at its share again. The API's (`ApiState::share_streams`).
+pub struct ShareStreams {
+    changed: tokio::sync::broadcast::Sender<()>,
+    open: crate::api::open_counts::OpenCounts<String>,
 }
 
-/// Tell every public stream to look at its share now: one was deleted.
-pub(crate) fn announce_shares_changed() {
-    let _ = shares_changed_channel().send(());
+impl Default for ShareStreams {
+    fn default() -> Self {
+        Self { changed: tokio::sync::broadcast::channel(16).0, open: Default::default() }
+    }
 }
 
-/// One open public stream, counted against its share and its address until
-/// it is dropped (with the stream).
-struct PublicStreamSlot {
-    keys: [String; 2],
-}
+impl ShareStreams {
+    /// Tell every public stream to look at its share now: one was deleted.
+    pub(crate) fn announce_changed(&self) {
+        let _ = self.changed.send(());
+    }
 
-fn public_stream_counts() -> &'static std::sync::Mutex<HashMap<String, usize>> {
-    static COUNTS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, usize>>> = std::sync::OnceLock::new();
-    COUNTS.get_or_init(Default::default)
-}
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<()> {
+        self.changed.subscribe()
+    }
 
-impl PublicStreamSlot {
     /// A place for one more stream of `token` from this address, or the
     /// refusal (SD-74: nothing bounded how many an anonymous visitor kept
     /// open, each one a subscriber to every event of the process).
-    fn take(token: &str, headers: &axum::http::HeaderMap) -> Result<Self, AppError> {
-        Self::take_within(token, headers, PUBLIC_STREAMS_PER_SHARE, PUBLIC_STREAMS_PER_SOURCE)
+    fn take(&self, token: &str, headers: &axum::http::HeaderMap) -> Result<PublicStreamSlot, AppError> {
+        self.take_within(token, headers, PUBLIC_STREAMS_PER_SHARE, PUBLIC_STREAMS_PER_SOURCE)
     }
 
     fn take_within(
+        &self,
         token: &str,
         headers: &axum::http::HeaderMap,
         per_share: usize,
         per_source: usize,
-    ) -> Result<Self, AppError> {
-        let keys = [
-            format!("share:{token}"),
-            format!("source:{}", crate::common::heavy_read::source_key(&crate::api::util::client_ip(headers))),
-        ];
-        let mut counts = public_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if counts.get(&keys[0]).copied().unwrap_or(0) >= per_share
-            || counts.get(&keys[1]).copied().unwrap_or(0) >= per_source
-        {
-            return Err(AppError::new(StatusCode::TOO_MANY_REQUESTS, "Too many event streams are open; close one and retry".to_string()));
-        }
-        for key in &keys {
-            *counts.entry(key.clone()).or_insert(0) += 1;
-        }
-        Ok(Self { keys })
+    ) -> Result<PublicStreamSlot, AppError> {
+        let source = crate::common::heavy_read::source_key(&crate::api::util::client_ip(headers));
+        self.open
+            .take(&[(format!("share:{token}"), per_share), (format!("source:{source}"), per_source)])
+            .ok_or_else(|| AppError::new(StatusCode::TOO_MANY_REQUESTS, "Too many event streams are open; close one and retry"))
     }
 }
 
-impl Drop for PublicStreamSlot {
-    fn drop(&mut self) {
-        let mut counts = public_stream_counts().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        for key in &self.keys {
-            if let Some(count) = counts.get_mut(key) {
-                *count = count.saturating_sub(1);
-                if *count == 0 {
-                    counts.remove(key);
-                }
-            }
-        }
-    }
-}
+/// One open public stream, counted against its share and its address until
+/// it is dropped (with the stream).
+type PublicStreamSlot = crate::api::open_counts::OpenSlot<String>;
 
 /// Whether a photo share still lets its visitor in: the checks that opened
 /// the stream, asked again. The share is there, not expired, sharing and the
@@ -2647,7 +2630,7 @@ fn photo_share_still_open(
 /// visitor in: at the next look after a deletion (at once) or the periodic
 /// one.
 async fn public_share_closed(state: Arc<ApiState>, token: String, headers: axum::http::HeaderMap) {
-    let mut changed = shares_changed_channel().subscribe();
+    let mut changed = state.share_streams.subscribe();
     let mut recheck = tokio::time::interval_at(
         tokio::time::Instant::now() + SHARE_STREAM_RECHECK,
         SHARE_STREAM_RECHECK,
@@ -2754,7 +2737,7 @@ pub(crate) async fn shared_gallery_events(
 ) -> Result<axum::response::Response, AppError> {
     let token = gallery.token.clone();
     let root = gallery.scope.clone();
-    let slot = PublicStreamSlot::take(&token, &headers)?;
+    let slot = state.share_streams.take(&token, &headers)?;
     if let Some((directory_path, scope)) = share_scope::scope_photo_directory(&root, creator) {
         // Anonymous viewers may not choose what the stream covers: their own
         // `dir_prefixes` would otherwise be OR-ed with the share root.
@@ -2818,7 +2801,7 @@ pub async fn verify_public_share(
     }
     is_share_valid(&share)?;
 
-    share_gate(&share).unlock(&headers, payload.password).await
+    share_gate(&share).unlock(&state.link_passwords, &headers, payload.password).await
 }
 
 /// One entry of a shared folder: what the visitor's listing shows, and the
@@ -3889,7 +3872,7 @@ mod album_share_write_tests {
         // An add waits while a share is being made; once the share is in,
         // the photo it may only read is refused.
         let album = state.photo_store.create_album(20_001, "a".into(), None).unwrap();
-        let held = crate::api::photos::lock_album_sharing(album.id).await;
+        let held = state.album_sharing.lock(album.id).await;
         let adding = tokio::spawn({
             let state = state.clone();
             async move { add(&state, album.id, 20_001, 11).await }
@@ -3914,7 +3897,7 @@ mod album_share_write_tests {
         // the share is refused.
         let album = state.photo_store.create_album(20_001, "b".into(), None).unwrap();
         state.photo_store.add_album_items(album.id, 20_001, &[10]).unwrap();
-        let held = crate::api::photos::lock_album_sharing(album.id).await;
+        let held = state.album_sharing.lock(album.id).await;
         let sharing = tokio::spawn({
             let state = state.clone();
             async move { share(&state, album.id, 20_001).await }
@@ -4007,7 +3990,7 @@ mod album_share_write_tests {
         let busy = state.photo_store.create_album(1000, "busy".into(), None).unwrap();
         let other = state.photo_store.create_album(1000, "other".into(), None).unwrap();
         state.photo_store.add_album_items(other.id, 1000, &[10]).unwrap();
-        let held = crate::api::photos::lock_album_sharing(busy.id).await;
+        let held = state.album_sharing.lock(busy.id).await;
         let (status, body) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             share(&state, other.id, 1000),
@@ -4017,7 +4000,7 @@ mod album_share_write_tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         drop(held);
         // The table of locks forgets albums nobody holds.
-        let _ = crate::api::photos::lock_album_sharing(busy.id).await;
+        let _ = state.album_sharing.lock(busy.id).await;
     }
 
     /// SD-77: the check of a whole album is done before the lock; inside it
@@ -5296,7 +5279,7 @@ mod public_stream_tests {
         let response = open(&state, token, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         state.system.delete_share(token).unwrap();
-        announce_shares_changed();
+        state.share_streams.announce_changed();
         assert!(ends_within(response, 5).await, "the stream stayed open after its share was deleted");
     }
 
@@ -5361,7 +5344,7 @@ mod public_stream_tests {
         let response = open(&state, token, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         state.photo_store.delete_album(album.id, 20_001).unwrap();
-        announce_shares_changed();
+        state.share_streams.announce_changed();
         assert!(ends_within(response, 5).await);
     }
 
@@ -5372,7 +5355,7 @@ mod public_stream_tests {
         let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab15";
         seed_folder_share(&state, token, None);
         let response = open(&state, token, None).await;
-        announce_shares_changed();
+        state.share_streams.announce_changed();
         assert!(!ends_within(response, 1).await);
     }
 
@@ -5424,24 +5407,25 @@ mod public_stream_tests {
 
     #[test]
     fn open_streams_are_counted_per_share_and_per_address_and_given_back() {
+        let streams = ShareStreams::default();
         let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab16";
         let a = from("198.51.100.1");
         let mut held = Vec::new();
         for _ in 0..3 {
-            held.push(PublicStreamSlot::take_within(token, &a, 100, 3).unwrap());
+            held.push(streams.take_within(token, &a, 100, 3).unwrap());
         }
         // The address is at its limit (even on another share); another address is not.
-        assert!(PublicStreamSlot::take_within(token, &a, 100, 3).is_err());
-        assert!(PublicStreamSlot::take_within("another-share-token", &a, 100, 3).is_err());
+        assert!(streams.take_within(token, &a, 100, 3).is_err());
+        assert!(streams.take_within("another-share-token", &a, 100, 3).is_err());
         let b = from("198.51.100.2");
-        held.push(PublicStreamSlot::take_within(token, &b, 4, 3).unwrap());
+        held.push(streams.take_within(token, &b, 4, 3).unwrap());
         // The share is at its limit of 4, whoever asks.
-        assert!(PublicStreamSlot::take_within(token, &from("198.51.100.3"), 4, 3).is_err());
+        assert!(streams.take_within(token, &from("198.51.100.3"), 4, 3).is_err());
         // A closed stream gives its place back.
         held.pop();
-        assert!(PublicStreamSlot::take_within(token, &from("198.51.100.3"), 4, 3).is_ok());
+        assert!(streams.take_within(token, &from("198.51.100.3"), 4, 3).is_ok());
         drop(held);
-        assert!(public_stream_counts().lock().unwrap().keys().all(|key| !key.contains(token)));
+        assert!(streams.open.none_held(|key| key.contains(token)));
     }
 
     #[tokio::test]

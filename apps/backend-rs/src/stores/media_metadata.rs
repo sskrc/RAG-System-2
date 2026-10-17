@@ -102,6 +102,9 @@ pub struct MediaMetadataStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
     db: Arc<Database>,
+    /// One lock per file uuid, held while its row is rebuilt from the file
+    /// (`services::media_metadata::ensure_media_metadata`).
+    probes: crate::common::keyed_locks::KeyedLocks<String>,
 }
 
 impl MediaMetadataStore {
@@ -125,7 +128,15 @@ impl MediaMetadataStore {
     pub fn new(db: Arc<Database>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         Ok(Self {
             db,
+            probes: Default::default(),
         })
+    }
+
+    /// Held while the row of `file_uuid` is rebuilt from the file: two
+    /// workers that see the same change wait for each other instead of both
+    /// starting the probe tools.
+    pub async fn lock_probe(&self, file_uuid: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        self.probes.lock(file_uuid.to_string()).await
     }
 
     pub fn upsert(

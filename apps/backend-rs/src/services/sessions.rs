@@ -7,7 +7,7 @@
 use crate::common::env::{env_optional_u64, env_string};
 use crate::services::context::AppContext;
 use crate::stores::session_store::{SessionRow, SessionSweep};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub struct SessionClaims {
@@ -203,32 +203,41 @@ impl SessionBinding {
 }
 
 /// How often a long connection looks at its session again. A logout also
-/// tells them to look at once ([`announce_sessions_ended`]).
+/// tells them to look at once ([`SessionNews::announce`]).
 #[cfg(not(test))]
 const SESSION_RECHECK: Duration = Duration::from_secs(30);
 #[cfg(test)]
 const SESSION_RECHECK: Duration = Duration::from_millis(200);
 
-pub(crate) fn sessions_ended_channel() -> &'static tokio::sync::broadcast::Sender<()> {
-    static CHANNEL: OnceLock<tokio::sync::broadcast::Sender<()>> = OnceLock::new();
-    CHANNEL.get_or_init(|| tokio::sync::broadcast::channel(16).0)
+/// The news that sessions ended (a logout, authentication turned on), for
+/// every long connection to look at its own at once. One is in the shared
+/// handles.
+#[derive(Clone)]
+pub struct SessionNews(tokio::sync::broadcast::Sender<()>);
+
+impl Default for SessionNews {
+    fn default() -> Self {
+        Self(tokio::sync::broadcast::channel(16).0)
+    }
 }
 
-/// Tell every long connection to look at its session now: some ended.
-pub fn announce_sessions_ended() {
-    let _ = sessions_ended_channel().send(());
+impl SessionNews {
+    /// Tell every long connection to look at its session now: some ended.
+    pub fn announce(&self) {
+        let _ = self.0.send(());
+    }
 }
 
 /// Resolves once `binding` no longer holds: at the next look after a logout
 /// (at once) or at the periodic one.
 pub async fn session_ended(state: Arc<AppContext>, binding: SessionBinding) {
-    let mut ended = sessions_ended_channel().subscribe();
+    let mut ended = state.session_news.0.subscribe();
     let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + SESSION_RECHECK, SESSION_RECHECK);
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             _ = recheck.tick() => {}
-            // Lagged or not, look; the sender lives as long as the process.
+            // Lagged or not, look; the sender lives as long as the handles.
             _ = ended.recv() => {}
         }
         if !binding.still_holds(&state) {
@@ -240,8 +249,12 @@ pub async fn session_ended(state: Arc<AppContext>, binding: SessionBinding) {
 /// Resolves once authentication has been on since `binding` was made: at the
 /// next look after the settings turned it on (at once, the settings tell the
 /// connections) or at the periodic one.
-pub async fn no_auth_ended(auth: Arc<crate::common::no_auth::AuthSwitch>, binding: crate::common::no_auth::NoAuthBinding) {
-    let mut ended = sessions_ended_channel().subscribe();
+pub async fn no_auth_ended(
+    news: SessionNews,
+    auth: Arc<crate::common::no_auth::AuthSwitch>,
+    binding: crate::common::no_auth::NoAuthBinding,
+) {
+    let mut ended = news.0.subscribe();
     let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + SESSION_RECHECK, SESSION_RECHECK);
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {

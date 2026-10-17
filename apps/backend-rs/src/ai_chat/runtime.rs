@@ -1517,9 +1517,9 @@ pub(super) fn bind_turn_to_session(
         Some(TurnBinding::NoAuth(binding)) => {
             let auth = state.admins.auth().clone();
             let watcher = {
-                let (stop, auth) = (stop.clone(), auth.clone());
+                let (stop, news, auth) = (stop.clone(), state.session_news.clone(), auth.clone());
                 tokio::spawn(async move {
-                    crate::services::sessions::no_auth_ended(auth, binding).await;
+                    crate::services::sessions::no_auth_ended(news, auth, binding).await;
                     stop.cancel();
                 })
             };
@@ -1924,7 +1924,7 @@ mod session_end_tests {
         let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::Session(binding)), || {
             // The logout: the row goes, and the turn is told.
             assert!(crate::services::sessions::end_session(&state, &cookie).is_some());
-            crate::services::sessions::announce_sessions_ended();
+            state.session_news.announce();
         })
         .await;
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
@@ -1938,10 +1938,10 @@ mod session_end_tests {
         let state = crate::api::test_support::test_state();
         state.admins.auth().set_disabled(true);
         let binding = state.admins.auth().binding();
-        let auth = state.admins.auth().clone();
+        let (auth, news) = (state.admins.auth().clone(), state.session_news.clone());
         let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::NoAuth(binding)), move || {
             auth.set_disabled(false);
-            crate::services::sessions::announce_sessions_ended();
+            news.announce();
         })
         .await;
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);

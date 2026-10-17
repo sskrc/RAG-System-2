@@ -542,7 +542,7 @@ pub async fn verify_public_page(
         return AppError::new(StatusCode::GONE, "Published page has expired").into_response();
     }
 
-    match page_gate(&page).unlock(&headers, payload.password).await {
+    match page_gate(&page).unlock(&state.link_passwords, &headers, payload.password).await {
         Ok(response) => response,
         Err(error) => error.into_response(),
     }

@@ -124,6 +124,9 @@ pub async fn start_mirror_sweep_worker(app: Arc<crate::services::context::AppCon
     {
         tracing::info!("mirror sweep worker started (periodic backstop)");
         let mut pages_since_cursor_save = 0usize;
+        // Where the sweep has got to; the persisted copy lags by up to
+        // `SWEEP_CURSOR_SAVE_EVERY_PAGES` pages, and `None` reads it.
+        let mut cursor: Option<String> = None;
         loop {
             // Nothing to mirror with a single pool per group; check again
             // each idle interval in case pools are added at runtime.
@@ -139,10 +142,17 @@ pub async fn start_mirror_sweep_worker(app: Arc<crate::services::context::AppCon
             if save_cursor {
                 pages_since_cursor_save = 0;
             }
+            let page = cursor.take();
             let outcome = tokio::task::spawn_blocking(move || {
-                sweep_iteration(&metadata, &system, &storage, save_cursor)
+                let mut page = page;
+                let outcome = sweep_iteration(&metadata, &system, &storage, &mut page, save_cursor);
+                (outcome, page)
             })
-            .await;
+            .await
+            .map(|(outcome, page)| {
+                cursor = page;
+                outcome
+            });
             match outcome {
                 Ok(Ok(true)) => tokio::time::sleep(SWEEP_STEP_INTERVAL).await,
                 Ok(Ok(false)) => tokio::time::sleep(SWEEP_IDLE_INTERVAL).await,
@@ -265,19 +275,20 @@ fn sync_mirrors(
     Ok(copied)
 }
 
-/// One page of the background sweep. Returns whether more blobs remain.
+/// One page of the background sweep, from `cursor` (the last blob of the
+/// page before; `None` reads the persisted one), which it moves on. Returns
+/// whether more blobs remain.
 fn sweep_iteration(
     metadata: &Arc<TreeStore>,
     system: &crate::stores::system_store::SystemStore,
     storage: &Storage,
+    cursor: &mut Option<String>,
     save_cursor: bool,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     // Walk every blob in id order, a page at a time; the cursor survives
     // restarts in system_kv (persisted every SWEEP_CURSOR_SAVE_EVERY_PAGES
     // pages) and wraps around when the end is reached.
-    let last_blob = SWEEP_CURSOR
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    let last_blob = cursor
         .clone()
         .or(system
             .get_system_param("rebuild_last_blob")?
@@ -285,9 +296,7 @@ fn sweep_iteration(
 
     let blobs = metadata.list_blob_ids(last_blob.clone(), SWEEP_PAGE)?;
     if blobs.is_empty() {
-        *SWEEP_CURSOR
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        *cursor = None;
         if last_blob.is_some() {
             system.set_system_param("rebuild_last_blob".to_string(), String::new())?;
         }
@@ -311,19 +320,13 @@ fn sweep_iteration(
     }
 
     if let Some(last) = blobs.last() {
-        *SWEEP_CURSOR
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(last.clone());
+        *cursor = Some(last.clone());
         if save_cursor {
             system.set_system_param("rebuild_last_blob".to_string(), last.clone())?;
         }
     }
     Ok(true)
 }
-
-/// In-memory resume point of the sweep; the persisted copy lags by up to
-/// `SWEEP_CURSOR_SAVE_EVERY_PAGES` pages.
-static SWEEP_CURSOR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
 mod tests {

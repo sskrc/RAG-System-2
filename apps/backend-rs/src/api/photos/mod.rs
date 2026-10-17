@@ -1764,7 +1764,7 @@ mod tests {
         assert_eq!(body["geo_asset_total"], 1, "{body}");
         assert_eq!(body["pending_geocode"], 0, "{body}");
         let key = crate::stores::photo_store::geocode_cache_key(35.681_236, 139.767_125);
-        assert!(!super::place_label_inflight().lock().unwrap().contains(&key));
+        assert!(!state.place_names.is_resolving(&key));
     }
 
     #[test]

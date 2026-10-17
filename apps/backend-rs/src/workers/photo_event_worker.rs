@@ -8,7 +8,6 @@ use crate::stores::media_metadata::MediaMetadataStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore, RemovedPhoto};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
-use crate::workers::catch_up::CatchUp;
 use crate::workers::photo_reconcile::{asset_is_current, queue_photo_index};
 use crate::services::task_queue::TaskQueue;
 use std::collections::HashMap;
@@ -21,18 +20,10 @@ use tokio::time::{sleep_until, Duration, Instant};
 const PHOTO_EVENT_DEBOUNCE: Duration = Duration::from_secs(2);
 const PHOTO_EVENT_QUEUE_CAPACITY: usize = 4096;
 
-/// Dropped events of this worker. The pass that finds what they named is
-/// [`catch_up_items`]; a restart has its own, the boot scan.
-static PHOTO_CATCH_UP: CatchUp = CatchUp::new("photo event worker");
-/// Quiet time on the bus before that pass runs, so an import that keeps
-/// lagging the bus is scanned once, after it.
+/// Quiet time on the bus after dropped events before the pass that finds
+/// what they named ([`catch_up_items`]; a restart has its own, the boot scan)
+/// runs, so an import that keeps lagging the bus is scanned once, after it.
 const PHOTO_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
-
-/// Ask for a catch-up pass: the photo index switches changed, and assets
-/// indexed before may lack what is asked of them now.
-pub fn request_photo_catch_up() {
-    PHOTO_CATCH_UP.request();
-}
 /// Inodes listed per page by the catch-up pass.
 const CATCH_UP_PAGE: usize = 500;
 
@@ -112,9 +103,10 @@ pub async fn start_photo_event_worker(
         let config_store = config_store.clone();
         let task_queue = task_queue.clone();
         let queue_tx = queue_tx.clone();
+        let app = app.clone();
         tokio::spawn(async move {
             loop {
-                PHOTO_CATCH_UP.requested(PHOTO_CATCH_UP_SETTLE).await;
+                app.catch_ups.photos.requested(PHOTO_CATCH_UP_SETTLE).await;
                 if !photo_config_enabled(&config_store) {
                     continue;
                 }
@@ -146,8 +138,9 @@ pub async fn start_photo_event_worker(
     };
 
     let dispatcher_deleted = deleted_files.clone();
+    let dispatcher_app = app.clone();
     let dispatcher = tokio::spawn(async move {
-        while let Some(event) = PHOTO_CATCH_UP.recv(&mut event_rx).await {
+        while let Some(event) = dispatcher_app.catch_ups.photos.recv(&mut event_rx).await {
             match event {
                 FsEvent::FileCreated { ino, .. } | FsEvent::FileModified { ino, .. } => {
                     if queue_tx.send(PhotoWorkItem::Upsert(ino)).await.is_err() {

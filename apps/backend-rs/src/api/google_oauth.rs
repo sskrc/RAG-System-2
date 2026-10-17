@@ -10,7 +10,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use parking_lot::Mutex;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use url::Url;
 
@@ -58,31 +58,53 @@ struct GoogleTokenResponse {
     error_description: Option<String>,
 }
 
-static PENDING_GOOGLE_OAUTH: OnceLock<Mutex<HashMap<String, PendingGoogleOAuth>>> = OnceLock::new();
+/// The sign-ins with Google that were started and wait for Google's
+/// redirect, by their `state`. The API's state holds one; the setup server,
+/// which runs before it, makes its own for its start and its callback.
+#[derive(Clone, Default)]
+pub struct PendingSignIns(Arc<Mutex<HashMap<String, PendingGoogleOAuth>>>);
+
+impl PendingSignIns {
+    fn insert(&self, state: String, pending: PendingGoogleOAuth) {
+        let mut sessions = self.0.lock();
+        sessions.retain(|_, pending| pending.created_at.elapsed() < OAUTH_STATE_TTL);
+        sessions.insert(state, pending);
+    }
+
+    fn take(&self, state: &str) -> Option<PendingGoogleOAuth> {
+        let mut sessions = self.0.lock();
+        sessions.retain(|_, pending| pending.created_at.elapsed() < OAUTH_STATE_TTL);
+        sessions.remove(state)
+    }
+}
 
 /// The setup wizard's start, before any user exists. The setup server puts
 /// it behind the setup token (SR-7); the callback is Google's redirect and
-/// is served by [`callback_router`].
-pub fn setup_start_router<S>() -> Router<S>
+/// is served by [`callback_router`] over the same `pending`.
+pub fn setup_start_router<S>(pending: PendingSignIns) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    Router::new().route("/api/google-drive/oauth/start", post(start_oauth))
+    Router::new().route("/api/google-drive/oauth/start", post(start_oauth)).with_state(pending)
 }
 
 pub fn runtime_start_router() -> Router<Arc<crate::api::ApiState>> {
     Router::new().route("/api/google-drive/oauth/start", post(runtime_start_oauth))
 }
 
-pub fn callback_router<S>() -> Router<S>
+pub fn callback_router<S>(pending: PendingSignIns) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    Router::new().route("/api/google-drive/oauth/callback", get(oauth_callback))
+    Router::new().route("/api/google-drive/oauth/callback", get(oauth_callback)).with_state(pending)
 }
 
-async fn start_oauth(headers: HeaderMap, Json(payload): Json<GoogleOAuthStartRequest>) -> Response {
-    start_oauth_inner(headers, payload).await
+async fn start_oauth(
+    State(pending): State<PendingSignIns>,
+    headers: HeaderMap,
+    Json(payload): Json<GoogleOAuthStartRequest>,
+) -> Response {
+    start_oauth_inner(&pending, headers, payload).await
 }
 
 async fn runtime_start_oauth(
@@ -93,10 +115,10 @@ async fn runtime_start_oauth(
     if !state.is_admin_uid(uid) {
         return json_error(StatusCode::FORBIDDEN, "Admin privileges required");
     }
-    start_oauth_inner(headers, payload).await
+    start_oauth_inner(&state.google_sign_ins, headers, payload).await
 }
 
-async fn start_oauth_inner(headers: HeaderMap, payload: GoogleOAuthStartRequest) -> Response {
+async fn start_oauth_inner(pending: &PendingSignIns, headers: HeaderMap, payload: GoogleOAuthStartRequest) -> Response {
     let client_id = payload.client_id.trim().to_string();
     let client_secret = payload.client_secret.trim().to_string();
     if client_id.is_empty() || client_secret.is_empty() {
@@ -120,8 +142,7 @@ async fn start_oauth_inner(headers: HeaderMap, payload: GoogleOAuthStartRequest)
     };
 
     let state = random_state();
-    cleanup_pending_sessions();
-    pending_sessions().lock().insert(
+    pending.insert(
         state.clone(),
         PendingGoogleOAuth {
             client_id: client_id.clone(),
@@ -154,7 +175,10 @@ async fn start_oauth_inner(headers: HeaderMap, payload: GoogleOAuthStartRequest)
         .into_response()
 }
 
-async fn oauth_callback(Query(query): Query<GoogleOAuthCallbackQuery>) -> impl IntoResponse {
+async fn oauth_callback(
+    State(pending): State<PendingSignIns>,
+    Query(query): Query<GoogleOAuthCallbackQuery>,
+) -> impl IntoResponse {
     if let Some(error) = query.error {
         let message = query.error_description.unwrap_or(error);
         return popup_response(false, Some(message), None, None, None);
@@ -179,9 +203,7 @@ async fn oauth_callback(Query(query): Query<GoogleOAuthCallbackQuery>) -> impl I
         );
     };
 
-    cleanup_pending_sessions();
-    let pending = pending_sessions().lock().remove(&state);
-    let Some(pending) = pending else {
+    let Some(pending) = pending.take(&state) else {
         return popup_response(
             false,
             Some("OAuth session expired. Please try again.".to_string()),
@@ -282,15 +304,6 @@ async fn oauth_callback(Query(query): Query<GoogleOAuthCallbackQuery>) -> impl I
         pending.backend_name,
         token.scope,
     )
-}
-
-fn pending_sessions() -> &'static Mutex<HashMap<String, PendingGoogleOAuth>> {
-    PENDING_GOOGLE_OAUTH.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn cleanup_pending_sessions() {
-    let mut sessions = pending_sessions().lock();
-    sessions.retain(|_, pending| pending.created_at.elapsed() < OAUTH_STATE_TTL);
 }
 
 fn random_state() -> String {

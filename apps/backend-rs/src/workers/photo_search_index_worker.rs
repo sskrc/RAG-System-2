@@ -18,7 +18,6 @@
 use crate::services::context::AppContext;
 use crate::services::photo_search_jobs::{PhotoSearchIndexJob, TextScope};
 use crate::common::{photo_embedding, qdrant};
-use crate::workers::catch_up::CatchUp;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,11 +28,10 @@ use tokio::sync::mpsc;
 /// the queue ahead of live edits.
 const RECONCILE_BATCH: i64 = 2_000;
 
-/// Dropped events of [`follow_photo_events`]. The pass that redoes what they
-/// asked for is [`PhotoSearchIndexJob::CatchUp`] (PA-329).
-static SEARCH_INDEX_CATCH_UP: CatchUp = CatchUp::new("photo search index worker");
-/// Quiet time on the bus before that pass is queued, so an import that keeps
-/// lagging the bus is caught up once, after it.
+/// Quiet time on the bus after [`follow_photo_events`] dropped events before
+/// the pass that redoes what they asked for ([`PhotoSearchIndexJob::CatchUp`],
+/// PA-329) is queued, so an import that keeps lagging the bus is caught up
+/// once, after it.
 const SEARCH_INDEX_CATCH_UP_SETTLE: Duration = Duration::from_secs(30);
 
 /// Quiet time on the queue before the full-text index is merged down: the
@@ -186,7 +184,7 @@ pub async fn start_photo_search_index_worker(
     configure_search_index(&state).await;
     reconcile(&state, &queue_tx).await;
     tokio::spawn(follow_photo_events(state.clone(), queue_tx.clone()));
-    tokio::spawn(queue_catch_up_passes(queue_tx.clone()));
+    tokio::spawn(queue_catch_up_passes(state.clone(), queue_tx.clone()));
     let mut merged_since_last_job = true;
     loop {
         let job = match tokio::time::timeout(SEARCH_MERGE_IDLE, queue_rx.recv()).await {
@@ -331,11 +329,9 @@ async fn handle<I: PhotoVectorIndex>(
 /// Queue a [`PhotoSearchIndexJob::CatchUp`] each time the bus has dropped
 /// events and gone quiet again. Through the queue, so the pass runs between
 /// jobs like any other, never beside one.
-async fn queue_catch_up_passes(queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
+async fn queue_catch_up_passes(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
     loop {
-        SEARCH_INDEX_CATCH_UP
-            .requested(SEARCH_INDEX_CATCH_UP_SETTLE)
-            .await;
+        state.catch_ups.photo_search_index.requested(SEARCH_INDEX_CATCH_UP_SETTLE).await;
         if queue_tx.send(PhotoSearchIndexJob::CatchUp).await.is_err() {
             return;
         }
@@ -622,8 +618,8 @@ fn visibility_payload(state: &AppContext, ino: i64) -> (u64, Vec<String>) {
 async fn follow_photo_events(state: Arc<AppContext>, queue_tx: mpsc::Sender<PhotoSearchIndexJob>) {
     use crate::common::event::{FsEvent, PhotoEvent};
     let mut events = state.event_tx.subscribe();
-    // A lag asks for a catch-up pass (SEARCH_INDEX_CATCH_UP).
-    while let Some(event) = SEARCH_INDEX_CATCH_UP.recv(&mut events).await {
+    // A lag asks for a catch-up pass.
+    while let Some(event) = state.catch_ups.photo_search_index.recv(&mut events).await {
         match event {
             FsEvent::PhotoUpdate { event } => match event {
                 PhotoEvent::AssetChanged { asset_id, .. } => {

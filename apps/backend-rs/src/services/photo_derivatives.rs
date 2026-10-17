@@ -11,8 +11,6 @@ use crate::common::config::{
 use crate::common::media_jobs::{self, MediaJobClass};
 use crate::stores::config_store::ConfigStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetFace};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
 
 /// Photo-event reason that asks the preview worker to rebuild an asset's
 /// derivatives. It deliberately avoids the `preview_` prefix, which the worker
@@ -509,21 +507,32 @@ pub async fn sweep_stale_derivative_temp_files(storage: &crate::storage::Storage
     }
 }
 
-/// Bumped every time the preview cache is dropped as a whole. A generation
-/// that runs across a drop loses its output directory under ffmpeg; the
-/// worker compares this before and after to tell that apart from a real
-/// failure (see `photo_preview_worker::generate_for_asset`).
-static DERIVATIVE_CACHE_GENERATION: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-
-pub fn derivative_cache_generation() -> u64 {
-    DERIVATIVE_CACHE_GENERATION.load(std::sync::atomic::Ordering::Acquire)
+/// The derivatives being made now, and how many times the preview cache was
+/// dropped as a whole. One is in the shared handles.
+#[derive(Default)]
+pub struct DerivativeRuns {
+    /// Per-output-path locks, so two triggers for the same derivative
+    /// collapse into one run instead of two ffmpeg processes racing to
+    /// rename over the same file. The loser waits, then finds the winner's
+    /// output in the cache.
+    locks: crate::common::keyed_locks::KeyedLocks<std::path::PathBuf>,
+    /// Bumped every time the preview cache is dropped as a whole. A
+    /// generation that runs across a drop loses its output directory under
+    /// ffmpeg; the worker compares this before and after to tell that apart
+    /// from a real failure (see `photo_preview_worker::generate_for_asset`).
+    generation: std::sync::atomic::AtomicU64,
 }
 
-pub async fn clear_photo_preview_cache(storage: &crate::storage::Storage) {
-    DERIVATIVE_CACHE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    for dir in storage.area_dirs(crate::storage::PoolArea::PhotoPreview) {
-        let _ = tokio::fs::remove_dir_all(dir).await;
+impl DerivativeRuns {
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub async fn clear_photo_preview_cache(&self, storage: &crate::storage::Storage) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        for dir in storage.area_dirs(crate::storage::PoolArea::PhotoPreview) {
+            let _ = tokio::fs::remove_dir_all(dir).await;
+        }
     }
 }
 
@@ -531,33 +540,6 @@ pub async fn clear_photo_heic_high_quality_cache(storage: &crate::storage::Stora
     for dir in storage.area_dirs(crate::storage::PoolArea::HeicHq) {
         let _ = tokio::fs::remove_dir_all(dir).await;
     }
-}
-
-/// Per-output-path locks, so two triggers for the same derivative collapse
-/// into one run instead of two ffmpeg processes racing to rename over the same
-/// file. The loser waits, then finds the winner's output in the cache.
-fn derivative_locks() -> &'static Mutex<HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>> {
-    static LOCKS: OnceLock<Mutex<HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
-        OnceLock::new();
-    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-async fn lock_derivative(path: &std::path::Path) -> tokio::sync::OwnedMutexGuard<()> {
-    let lock = {
-        let Ok(mut locks) = derivative_locks().lock() else {
-            // A poisoned map would mean giving up the dedup entirely; a fresh
-            // lock is still correct, just not shared.
-            return Arc::new(tokio::sync::Mutex::new(())).lock_owned().await;
-        };
-        if locks.len() > 256 {
-            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
-        }
-        locks
-            .entry(path.to_path_buf())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
-    };
-    lock.lock_owned().await
 }
 
 /// The cached HEIC high-quality PNG that is still current for `asset`, if
@@ -582,6 +564,7 @@ pub fn fresh_cached_photo_heic_high_quality(
 /// `class` is the media-job class the conversion queues under: `Preview`
 /// from the upload pipeline, `Index` from the reconcile pass.
 pub async fn ensure_cached_photo_heic_high_quality(
+    runs: &DerivativeRuns,
     storage: &crate::storage::Storage,
     files: &crate::fsops::FileOps,
     asset: &PhotoAsset,
@@ -611,7 +594,7 @@ pub async fn ensure_cached_photo_heic_high_quality(
         .first()
         .cloned()
         .ok_or_else(|| "No HEIC high-quality cache path available".to_string())?;
-    let _guard = lock_derivative(&primary).await;
+    let _guard = runs.locks.lock(primary.clone()).await;
     // Another run may have finished while we waited for the lock.
     if let Some(current) = output_paths
         .iter()
@@ -697,6 +680,7 @@ pub fn fresh_cached_photo_preview(
 /// `class` is the media-job class the conversion queues under: `Preview`
 /// from the upload pipeline, `Index` from the reconcile pass.
 pub async fn ensure_cached_photo_preview(
+    runs: &DerivativeRuns,
     storage: &crate::storage::Storage,
     files: &crate::fsops::FileOps,
     config_store: &ConfigStore,
@@ -743,7 +727,7 @@ pub async fn ensure_cached_photo_preview(
     // asset (a photo event per index stage, a regenerate, a client that asked
     // before the first run finished) started its own full transcode, and all
     // but the last renamed its result away.
-    let _guard = lock_derivative(&primary).await;
+    let _guard = runs.locks.lock(primary.clone()).await;
     if let Some(current) = fresh_cached(&preview_paths) {
         if asset.media_type == "video" {
             remove_legacy_video_preview_paths(storage, &asset.file_uuid).await;

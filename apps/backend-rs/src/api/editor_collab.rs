@@ -1579,7 +1579,7 @@ async fn handle_editor_socket(
     // Opened with no sign-in, it ends when authentication is turned on (SE-30).
     let mut session_ended: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = match (binding, no_auth) {
         (Some(binding), _) => Box::pin(crate::services::sessions::session_ended(state.app.clone(), binding)),
-        (None, Some(no_auth)) => Box::pin(crate::services::sessions::no_auth_ended(state.admins.auth().clone(), no_auth)),
+        (None, Some(no_auth)) => Box::pin(crate::services::sessions::no_auth_ended(state.session_news.clone(), state.admins.auth().clone(), no_auth)),
         (None, None) => Box::pin(futures::future::pending()),
     };
     let mut recheck = tokio::time::interval_at(

@@ -466,9 +466,7 @@ fn enrich_queue_status(
 /// [`QUEUE_STATUS_MAX_AGE`] however many viewers are polling, and off the
 /// async threads (PA-84).
 async fn queue_status_snapshot(state: &Arc<super::ApiState>) -> Result<serde_json::Value, String> {
-    static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>> =
-        std::sync::OnceLock::new();
-    let mut cached = CACHE.get_or_init(Default::default).lock().await;
+    let mut cached = state.queue_status.lock().await;
     if let Some((at, status)) = cached.as_ref() {
         if at.elapsed() < QUEUE_STATUS_MAX_AGE {
             return Ok(status.clone());

@@ -5,31 +5,6 @@
 use crate::api::error::AppError;
 use super::*;
 
-/// Held while sharing an album and while adding photos to one, from the check
-/// to the write. Each asked "is it shared?" or "may every photo be shared?"
-/// and then wrote separately, so the two sent together let a photo its owner
-/// may only read into a public link (security-review-fixes-2026-10-07.md SC-38).
-/// One process writes both, and these are the only two paths, so one lock per
-/// album is all the two need. It is held only across the cheap part: what
-/// takes time (the check of a whole album, Argon2) is done before taking it,
-/// and inside only what changed since is checked again (SD-77; it was one
-/// lock for the whole process, held across all of it).
-pub(crate) async fn lock_album_sharing(album_id: i64) -> tokio::sync::OwnedMutexGuard<()> {
-    static LOCKS: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<i64, std::sync::Arc<tokio::sync::Mutex<()>>>>,
-    > = std::sync::OnceLock::new();
-    let lock = {
-        let mut locks = LOCKS
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // An album nobody holds or waits for needs no entry.
-        locks.retain(|_, lock| std::sync::Arc::strong_count(lock) > 1);
-        locks.entry(album_id).or_default().clone()
-    };
-    lock.lock_owned().await
-}
-
 pub async fn list_albums(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     State(state): State<Arc<crate::api::ApiState>>,
@@ -246,7 +221,7 @@ pub async fn add_album_items(
     }
     // A shared album is a public link to every photo in it: what goes in
     // must be its owner's to share, as the share itself asked (SR-57).
-    let _sharing = lock_album_sharing(album_id).await;
+    let _sharing = state.album_sharing.lock(album_id).await;
     let shared = match state.system.list_shares_for_photo_album(album_id) {
         Ok(shares) => !shares.is_empty(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),

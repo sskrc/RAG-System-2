@@ -416,7 +416,7 @@ pub async fn update_config(
     if crate::workers::photo_reconcile::PhotoIndexSettings::of(Some(&cfg))
         != photo_index_settings_before
     {
-        crate::workers::photo_event_worker::request_photo_catch_up();
+        state.catch_ups.photos.request();
     }
 
     // The storage the admin set is out of the converters' sight from now on,
@@ -440,7 +440,7 @@ pub async fn update_config(
     // The streams and sockets opened without a sign-in look at once, so
     // turning authentication on does not wait for their periodic look
     // (security-review-fixes-2026-10-12.md SE-30).
-    crate::services::sessions::announce_sessions_ended();
+    state.session_news.announce();
 
     // The FUSE layer reads the shared handle, so the new level applies
     // immediately without a remount.

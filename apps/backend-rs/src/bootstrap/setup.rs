@@ -225,14 +225,16 @@ fn setup_router(state: Arc<SetupState>) -> Router {
             "setup_token_file": state.setup_token_file,
         }))
     };
+    // The sign-ins with Google the wizard starts, for its callback.
+    let google_sign_ins = crate::api::google_oauth::PendingSignIns::default();
     Router::new()
         .route("/api/setup", post(handle_setup).layer(token_gate.clone()))
         .route("/api/setup/favicon", post(handle_favicon_upload).layer(token_gate.clone()))
         .route("/api/setup/status", get(status))
         .route("/api/setup/defaults", get(get_setup_defaults))
         .merge(public_branding_router().with_state(state.clone()))
-        .merge(crate::api::google_oauth::setup_start_router().route_layer(token_gate))
-        .merge(crate::api::google_oauth::callback_router())
+        .merge(crate::api::google_oauth::setup_start_router(google_sign_ins.clone()).route_layer(token_gate))
+        .merge(crate::api::google_oauth::callback_router(google_sign_ins))
         .route(
             "/api/fs/config",
             get(|| async { setup_required() }),

@@ -301,15 +301,22 @@ fn probe_targets(state: &ApiState) -> Vec<ProbeTarget> {
 ///
 /// A background prober would let the endpoint return without ever waiting, but
 /// it would also probe while nobody is looking; this keeps probing demand-driven.
+///
+/// One is in the API's state.
 #[derive(Default)]
-struct HealthCache {
+pub struct HealthCache {
     ready: parking_lot::Mutex<Option<(Instant, Vec<ServiceHealth>)>>,
     probing: tokio::sync::Mutex<()>,
 }
 
-fn health_cache() -> &'static HealthCache {
-    static CACHE: std::sync::OnceLock<HealthCache> = std::sync::OnceLock::new();
-    CACHE.get_or_init(HealthCache::default)
+impl HealthCache {
+    fn fresh(&self) -> Option<Vec<ServiceHealth>> {
+        self.ready
+            .lock()
+            .as_ref()
+            .filter(|(probed_at, _)| probed_at.elapsed() < HEALTH_CACHE_TTL)
+            .map(|(_, services)| services.clone())
+    }
 }
 
 /// Below the dashboard's 15 s refresh, so a single tab still sees fresh data
@@ -318,28 +325,20 @@ const HEALTH_CACHE_TTL: Duration = Duration::from_secs(10);
 
 /// GET /api/fs/system/services — health of every backend service.
 pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    if let Some(services) = cached_health() {
+    let cache = &state.service_health;
+    if let Some(services) = cache.fresh() {
         return Json(serde_json::json!({ "services": services }));
     }
 
-    let _probing = health_cache().probing.lock().await;
+    let _probing = cache.probing.lock().await;
     // Another request may have refreshed while we waited for the lock.
-    if let Some(services) = cached_health() {
+    if let Some(services) = cache.fresh() {
         return Json(serde_json::json!({ "services": services }));
     }
 
     let services = probe_all(&state).await;
-    *health_cache().ready.lock() = Some((Instant::now(), services.clone()));
+    *cache.ready.lock() = Some((Instant::now(), services.clone()));
     Json(serde_json::json!({ "services": services }))
-}
-
-fn cached_health() -> Option<Vec<ServiceHealth>> {
-    health_cache()
-        .ready
-        .lock()
-        .as_ref()
-        .filter(|(probed_at, _)| probed_at.elapsed() < HEALTH_CACHE_TTL)
-        .map(|(_, services)| services.clone())
 }
 
 async fn probe_all(state: &ApiState) -> Vec<ServiceHealth> {

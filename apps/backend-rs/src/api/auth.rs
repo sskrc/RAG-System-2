@@ -1,7 +1,7 @@
 use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::services::sessions::{
-    admin_grant_until, announce_sessions_ended, end_session, issue_session, no_auth_ended, session_ended, unix_now_secs,
+    admin_grant_until, end_session, issue_session, no_auth_ended, session_ended, unix_now_secs,
     SessionBinding,
 };
 use crate::common::env::env_optional_string;
@@ -56,31 +56,37 @@ struct CachedProviderMetadata {
     metadata: ProviderMetadataWithLogout,
 }
 
-static PROVIDER_METADATA_CACHE: Mutex<Option<CachedProviderMetadata>> = Mutex::new(None);
+/// The identity provider's discovery document, as the sign-in last fetched
+/// it. One is in the API's state.
+#[derive(Default)]
+pub struct OidcDiscovery {
+    cached: Mutex<Option<CachedProviderMetadata>>,
+}
 
-async fn discover_provider_metadata(
-    issuer_url: IssuerUrl,
-    http_client: &Client,
-) -> Result<ProviderMetadataWithLogout, String> {
-    if let Some(cached) = PROVIDER_METADATA_CACHE.lock().as_ref() {
-        if cached.issuer == issuer_url.as_str()
-            && cached.fetched_at.elapsed() < PROVIDER_METADATA_TTL
-        {
-            return Ok(cached.metadata.clone());
+impl OidcDiscovery {
+    async fn discover(
+        &self,
+        issuer_url: IssuerUrl,
+        http_client: &Client,
+    ) -> Result<ProviderMetadataWithLogout, String> {
+        if let Some(cached) = self.cached.lock().as_ref() {
+            if cached.issuer == issuer_url.as_str() && cached.fetched_at.elapsed() < PROVIDER_METADATA_TTL {
+                return Ok(cached.metadata.clone());
+            }
         }
+
+        let metadata = ProviderMetadataWithLogout::discover_async(issuer_url.clone(), http_client)
+            .await
+            .map_err(|e| format!("OIDC Discovery failed: {:?}", e))?;
+
+        *self.cached.lock() = Some(CachedProviderMetadata {
+            issuer: issuer_url.as_str().to_string(),
+            fetched_at: Instant::now(),
+            metadata: metadata.clone(),
+        });
+
+        Ok(metadata)
     }
-
-    let metadata = ProviderMetadataWithLogout::discover_async(issuer_url.clone(), http_client)
-        .await
-        .map_err(|e| format!("OIDC Discovery failed: {:?}", e))?;
-
-    *PROVIDER_METADATA_CACHE.lock() = Some(CachedProviderMetadata {
-        issuer: issuer_url.as_str().to_string(),
-        fetched_at: Instant::now(),
-        metadata: metadata.clone(),
-    });
-
-    Ok(metadata)
 }
 
 // Configuration keys for OIDC (from system_config.db / env fallback)
@@ -187,7 +193,7 @@ pub(crate) fn end_streams_with_no_auth(
     state: &ApiState,
     binding: crate::common::no_auth::NoAuthBinding,
 ) -> axum::response::Response {
-    end_stream_when(response, no_auth_ended(state.admins.auth().clone(), binding))
+    end_stream_when(response, no_auth_ended(state.session_news.clone(), state.admins.auth().clone(), binding))
 }
 
 /// End every session of `uid`: its rows, its admin grant, and its streams and
@@ -196,15 +202,15 @@ pub(crate) fn end_streams_with_no_auth(
 pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, String> {
     let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
     state.admins.grants().revoke(uid);
-    announce_sessions_ended();
+    state.session_news.announce();
     // The WebDAV logins the cache still answers for go first, or the next
     // /dav request with the old password would not reach the directory; and
     // a login already asking the directory is no longer mirrored into Samba
     // behind the row removed next (SE-28).
-    crate::api::webdav_login::forget_webdav_logins_of(uid);
+    state.webdav_logins.forget(uid);
     // Their SMB password goes too: Samba keeps its own copy of the NT hash,
     // which the end of a session does not reach (SD-41).
-    crate::api::smb::forget_user(uid, state.directory.clone());
+    state.passdb.forget_user(uid, state.directory.clone());
     // The chat turns that run as this user (they outlive their request, so
     // the streams above do not reach them) (SD-42).
     let turns = crate::ai_chat::stop_turns_of(uid);
@@ -262,6 +268,7 @@ pub(crate) async fn sweep_departed_once(state: &Arc<ApiState>) -> Vec<u32> {
         }
     };
     let directory = state.directory.clone();
+    let passdb = state.passdb.clone();
     let departed = tokio::task::spawn_blocking(move || {
         if directory.is_answering() == Some(false) {
             tracing::warn!(
@@ -271,7 +278,7 @@ pub(crate) async fn sweep_departed_once(state: &Arc<ApiState>) -> Vec<u32> {
         }
         // The SMB passwords of users who left and of those that got old (SD-41),
         // whether or not they still have a session.
-        crate::api::smb::purge_stale_passwords(&directory);
+        passdb.purge_stale(&directory);
         directory.departed(&uids)
     })
     .await
@@ -488,7 +495,7 @@ async fn build_oidc_logout_redirect(
     );
 
     let oidc_http_client = build_oidc_http_client().ok()?;
-    let provider_metadata = match discover_provider_metadata(issuer_url, &oidc_http_client).await {
+    let provider_metadata = match state.api_state.oidc_discovery.discover(issuer_url, &oidc_http_client).await {
         Ok(metadata) => metadata,
         Err(err) => {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
@@ -590,7 +597,7 @@ pub async fn login_handler(
     .map_err(|e| AppError::internal(e.to_string()))?;
 
     let oidc_http_client = build_oidc_http_client()?;
-    let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
+    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, &oidc_http_client)
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
@@ -762,7 +769,7 @@ pub async fn callback_handler(
     .map_err(|e| AppError::internal(e.to_string()))?;
 
     let oidc_http_client = build_oidc_http_client()?;
-    let provider_metadata = discover_provider_metadata(issuer_url, &oidc_http_client)
+    let provider_metadata = state.api_state.oidc_discovery.discover(issuer_url, &oidc_http_client)
         .await
         .map_err(|err| {
             tracing::error!(error = %err, "OIDC provider metadata discovery failed");
@@ -897,7 +904,7 @@ pub async fn logout_handler(
     {
         state.api_state.admins.grants().revoke(uid);
         // Its streams and sockets end now, not at their next look (SC-26).
-        announce_sessions_ended();
+        state.api_state.session_news.announce();
     }
     let updated_jar = clear_auth_cookies(jar);
     // 303, so the browser follows with a GET: the IdP's end-session page is
@@ -944,7 +951,7 @@ pub async fn frontchannel_logout_handler(
     for uid in uids {
         state.api_state.admins.grants().revoke(uid);
     }
-    announce_sessions_ended();
+    state.api_state.session_news.announce();
     (clear_auth_cookies(jar), StatusCode::NO_CONTENT).into_response()
 }
 

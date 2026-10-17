@@ -108,18 +108,19 @@ fn state_over_with_storage(
         conversion_manager,
         image_upscale_manager,
         ai_internal_token: None,
+        session_news: Default::default(),
+        derivative_runs: Default::default(),
+        clip_queries: Default::default(),
+        catch_ups: Default::default(),
     });
-    Arc::new(ApiState {
+    Arc::new(ApiState::with_keys(
         app,
-        editor_collab: Arc::new(crate::api::editor_collab::CollabManager::new()),
-        cookie_key: Key::generate(),
-        internal_token: None,
-        wopi_token_secret: "test-secret".to_string(),
-        branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(
-            config_dir.join("branding"),
-        )),
-        startup_benchmarks: Arc::new(crate::ai_chat::StartupBenchmarks::default()),
-    })
+        crate::api::ApiKeys {
+            cookie_key: Key::generate(),
+            internal_token: None,
+            wopi_token_secret: "test-secret".to_string(),
+        },
+    ))
 }
 
 /// `depth` folders called `name`, each in the one before and the first in

@@ -2,7 +2,9 @@
 //! the pools, the HTTP clients, the event channel and who is an admin. Made
 //! once at the start; the API's state holds it (`ApiState` derefs to it),
 //! and the services, the workers and the chat take it instead of the API's
-//! state (architecture-review-2026-10-10.md AR-5).
+//! state (architecture-review-2026-10-10.md AR-5). What the work keeps
+//! between calls (who is doing what now, what was answered lately) is here
+//! too, not in statics (AR-7).
 
 use crate::services::photo_search_jobs::PhotoSearchIndexJob;
 use crate::storage::tree::TreeStore;
@@ -67,6 +69,15 @@ pub struct AppContext {
     /// uid. The matcher refuses it when it equals the internal token: a node
     /// given that value would hold the full token.
     pub ai_internal_token: Option<String>,
+    /// The news that sessions ended, for the long connections and the chat
+    /// turns to look at theirs at once.
+    pub session_news: crate::services::sessions::SessionNews,
+    /// The photo derivatives being made now, and the drops of their cache.
+    pub derivative_runs: Arc<crate::services::photo_derivatives::DerivativeRuns>,
+    /// The search queries encoded lately.
+    pub clip_queries: Arc<crate::services::clip::QueryVectors>,
+    /// The catch-up requests of the event-bus subscribers that can lose work.
+    pub catch_ups: Arc<crate::common::catch_up::CatchUps>,
 }
 
 impl AppContext {

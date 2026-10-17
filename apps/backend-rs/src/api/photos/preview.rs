@@ -299,7 +299,7 @@ pub(crate) async fn invalidate_photo_derivatives(
         return;
     }
     if previews {
-        clear_photo_preview_cache(&state.storage).await;
+        state.derivative_runs.clear_photo_preview_cache(&state.storage).await;
     }
     if heic_high_quality {
         clear_photo_heic_high_quality_cache(&state.storage).await;

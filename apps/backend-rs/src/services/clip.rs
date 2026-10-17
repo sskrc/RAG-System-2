@@ -7,7 +7,6 @@ use crate::common::photo_embedding::{model_id, MAX_EMBEDDING_DIM};
 use crate::stores::config_store::ConfigStore;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 /// A text encode is one short HTTP round trip to a local service. Anything
@@ -95,36 +94,41 @@ pub async fn encode_texts(
 /// Encode one query, or fail. A thin wrapper so callers do not unwrap a
 /// one-element vector by hand.
 ///
-/// Answered from [`QueryVectorCache`] when the same text was encoded for the
-/// same model recently: a search is re-run from scratch for every page (that
-/// is what keeps paging stateless), so scrolling to page three would
-/// otherwise ask the worker for the same vector three times.
+/// Answered from `queries` when the same text was encoded for the same model
+/// recently: a search is re-run from scratch for every page (that is what
+/// keeps paging stateless), so scrolling to page three would otherwise ask
+/// the worker for the same vector three times.
 pub async fn encode_query(
     config: &ConfigStore,
     client: &reqwest::Client,
+    queries: &QueryVectors,
     text: &str,
 ) -> Result<(String, Vec<f32>), String> {
     let key = (model_id(), text.trim().to_string());
-    if let Some(hit) = query_cache().lock().get(&key) {
+    if let Some(hit) = queries.0.lock().get(&key) {
         return Ok(hit);
     }
     let (model, mut vectors) = encode_texts(config, client, &[text.to_string()]).await?;
     match vectors.pop().flatten() {
         Some(vector) if !vector.is_empty() => {
-            query_cache().lock().insert(key, (model.clone(), vector.clone()));
+            queries.0.lock().insert(key, (model.clone(), vector.clone()));
             Ok((model, vector))
         }
         _ => Err("text encode produced no vector (is the embedding model loaded?)".to_string()),
     }
 }
 
-/// Encoded queries kept per process. 768 floats is 3 KiB, so this is under
-/// 1 MiB, and a person rarely has more distinct queries than this in flight.
+/// Encoded queries kept. 768 floats is 3 KiB, so this is under 1 MiB, and a
+/// person rarely has more distinct queries than this in flight.
 const QUERY_CACHE_CAPACITY: usize = 256;
 
-fn query_cache() -> &'static parking_lot::Mutex<QueryVectorCache> {
-    static CACHE: OnceLock<parking_lot::Mutex<QueryVectorCache>> = OnceLock::new();
-    CACHE.get_or_init(|| parking_lot::Mutex::new(QueryVectorCache::new(QUERY_CACHE_CAPACITY)))
+/// The queries encoded lately. One is in the shared handles.
+pub struct QueryVectors(parking_lot::Mutex<QueryVectorCache>);
+
+impl Default for QueryVectors {
+    fn default() -> Self {
+        Self(parking_lot::Mutex::new(QueryVectorCache::new(QUERY_CACHE_CAPACITY)))
+    }
 }
 
 /// The least recently used entry goes first. Keyed by `(model, text)`: a

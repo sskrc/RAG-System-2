@@ -1,4 +1,3 @@
-pub mod catch_up;
 pub mod media_metadata_event_worker;
 pub mod mount_reconcile_worker;
 pub mod photo_event_worker;

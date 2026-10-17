@@ -57,12 +57,65 @@ pub(crate) fn coordinate_for_geocoder(value: f64) -> String {
     format!("{value:.5}")
 }
 
-pub(crate) static NOMINATIM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-pub(crate) static PLACE_GEOCODE_CACHE: OnceLock<Mutex<HashMap<String, PhotoGeocodeMetadata>>> =
-    OnceLock::new();
-pub(crate) static PLACE_LABEL_INFLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-pub(crate) static PLACE_LABEL_CACHE_HYDRATED: OnceLock<()> = OnceLock::new();
-pub(crate) static NOMINATIM_SERIAL_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+/// The place names resolved from coordinates, kept in memory over their rows
+/// in SQLite, the coordinates being resolved now, and the one request at a
+/// time the geocoder's policy allows. One is in the API's state.
+pub struct PlaceNames {
+    client: reqwest::Client,
+    /// Seeded from SQLite once per process ([`Self::hydrate`]) so resolved
+    /// place names and postal addresses survive restarts.
+    cache: Mutex<HashMap<String, PhotoGeocodeMetadata>>,
+    hydrated: OnceLock<()>,
+    inflight: Mutex<HashSet<String>>,
+    /// Nominatim usage policy allows at most one request per second; the
+    /// warmups take turns on this and keep it across the cooldown.
+    serial: tokio::sync::Mutex<()>,
+}
+
+impl Default for PlaceNames {
+    fn default() -> Self {
+        Self {
+            client: reqwest::Client::builder()
+                .user_agent(NOMINATIM_USER_AGENT)
+                .timeout(Duration::from_secs(5))
+                .build()
+                .expect("failed to build Nominatim client"),
+            cache: Mutex::new(HashMap::new()),
+            hydrated: OnceLock::new(),
+            inflight: Mutex::new(HashSet::new()),
+            serial: tokio::sync::Mutex::new(()),
+        }
+    }
+}
+
+impl PlaceNames {
+    /// Seed the cache from SQLite, once.
+    pub(crate) fn hydrate(&self, store: &PhotoStore) {
+        self.hydrated.get_or_init(|| {
+            let Ok(rows) = store.list_geocode_metadata() else {
+                return;
+            };
+            if let Ok(mut cache) = self.cache.lock() {
+                for metadata in rows {
+                    cache.entry(metadata.cache_key.clone()).or_insert(metadata);
+                }
+            }
+        });
+    }
+
+    pub(crate) fn cached(&self, cache_key: &str) -> Option<PhotoGeocodeMetadata> {
+        self.cache.lock().ok().and_then(|cache| cache.get(cache_key).cloned())
+    }
+
+    fn is_cached(&self, cache_key: &str) -> bool {
+        self.cache.lock().map(|cache| cache.contains_key(cache_key)).unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_resolving(&self, cache_key: &str) -> bool {
+        self.inflight.lock().unwrap().contains(cache_key)
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct NominatimReverseResponse {
@@ -228,7 +281,7 @@ pub(crate) fn place_options<C>(
         )
     }
 
-    hydrate_place_label_cache(&state.photo_store);
+    state.place_names.hydrate(&state.photo_store);
 
     let mut places: BTreeMap<String, PlaceAccumulator> = BTreeMap::new();
     let mut geo_assets: Vec<PhotoGeoAssetResponse> = Vec::new();
@@ -244,10 +297,7 @@ pub(crate) fn place_options<C>(
             .filter(|(lat, lon)| lat.is_finite() && lon.is_finite());
         let cached_geocode = gps.and_then(|(lat, lon)| {
             let cache_key = geocode_cache_key(lat, lon);
-            let cached = place_geocode_cache()
-                .lock()
-                .ok()
-                .and_then(|cache| cache.get(&cache_key).cloned());
+            let cached = state.place_names.cached(&cache_key);
             if let (None, Some(geocoder)) = (&cached, &geocoder) {
                 pending_geocode.insert(cache_key.clone());
                 spawn_place_label_warmup(state.clone(), geocoder.clone(), cache_key, lat, lon);
@@ -411,20 +461,6 @@ pub(crate) fn camera_option_search_text(
         })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-pub(crate) fn place_geocode_cache() -> &'static Mutex<HashMap<String, PhotoGeocodeMetadata>> {
-    PLACE_GEOCODE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-pub(crate) fn nominatim_client() -> &'static reqwest::Client {
-    NOMINATIM_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .user_agent(NOMINATIM_USER_AGENT)
-            .timeout(Duration::from_secs(5))
-            .build()
-            .expect("failed to build Nominatim client")
-    })
 }
 
 pub(crate) fn coordinate_like_place_label(value: &str) -> bool {
@@ -624,6 +660,7 @@ pub(crate) fn build_reverse_geocoded_full_address(result: &NominatimReverseRespo
 }
 
 pub(crate) async fn reverse_geocode_metadata(
+    client: &reqwest::Client,
     geocoder: &str,
     cache_key: String,
     lat: f64,
@@ -631,7 +668,7 @@ pub(crate) async fn reverse_geocode_metadata(
 ) -> Option<PhotoGeocodeMetadata> {
     let lat = coordinate_for_geocoder(lat);
     let lon = coordinate_for_geocoder(lon);
-    let response = nominatim_client()
+    let response = client
         .get(geocoder)
         .query(&[
             ("format", "jsonv2"),
@@ -681,7 +718,7 @@ pub async fn run_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
             // applies from the next one (SR-85).
             let geocoder = configured_reverse_geocoder(&state);
             if let (true, Some(geocoder)) = (photo_explorer_enabled, geocoder) {
-                hydrate_place_label_cache(&store);
+                state.place_names.hydrate(&store);
                 let candidates = store.list_place_geocode_candidates().unwrap_or_default();
                 let mut seen = HashSet::new();
                 for (lat, lon) in candidates {
@@ -692,11 +729,7 @@ pub async fn run_place_geocode_backfill(state: Arc<crate::api::ApiState>) {
                     if !seen.insert(cache_key.clone()) {
                         continue;
                     }
-                    let cached = place_geocode_cache()
-                        .lock()
-                        .map(|cache| cache.contains_key(&cache_key))
-                        .unwrap_or(false);
-                    if cached {
+                    if state.place_names.is_cached(&cache_key) {
                         continue;
                     }
                     spawn_place_label_warmup(state.clone(), geocoder.clone(), cache_key, lat, lon);
@@ -724,29 +757,6 @@ fn enqueue_lexical_rebuild_for_place(state: &Arc<crate::api::ApiState>, cache_ke
     }
 }
 
-// Seed the in-memory geocoding cache from SQLite once per process so resolved
-// place names and postal addresses survive restarts.
-pub(crate) fn hydrate_place_label_cache(store: &Arc<PhotoStore>) {
-    PLACE_LABEL_CACHE_HYDRATED.get_or_init(|| {
-        let Ok(rows) = store.list_geocode_metadata() else {
-            return;
-        };
-        if let Ok(mut cache) = place_geocode_cache().lock() {
-            for metadata in rows {
-                cache.entry(metadata.cache_key.clone()).or_insert(metadata);
-            }
-        }
-    });
-}
-
-pub(crate) fn place_label_inflight() -> &'static Mutex<HashSet<String>> {
-    PLACE_LABEL_INFLIGHT.get_or_init(|| Mutex::new(HashSet::new()))
-}
-
-pub(crate) fn nominatim_serial_lock() -> &'static tokio::sync::Mutex<()> {
-    NOMINATIM_SERIAL_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-}
-
 pub(crate) fn spawn_place_label_warmup(
     state: Arc<crate::api::ApiState>,
     geocoder: String,
@@ -755,7 +765,7 @@ pub(crate) fn spawn_place_label_warmup(
     lon: f64,
 ) {
     {
-        let Ok(mut inflight) = place_label_inflight().lock() else {
+        let Ok(mut inflight) = state.place_names.inflight.lock() else {
             return;
         };
         if !inflight.insert(cache_key.clone()) {
@@ -764,18 +774,16 @@ pub(crate) fn spawn_place_label_warmup(
     }
     tokio::spawn(async move {
         {
-            // Nominatim usage policy allows at most one request per second;
-            // serialize warmups and keep the lock across the cooldown.
-            let _serial = nominatim_serial_lock().lock().await;
+            let _serial = state.place_names.serial.lock().await;
             // The settings may have changed while this waited for the lock.
             let still_allowed = configured_reverse_geocoder(&state).as_deref() == Some(geocoder.as_str());
             let resolved = if still_allowed {
-                reverse_geocode_metadata(&geocoder, cache_key.clone(), lat, lon).await
+                reverse_geocode_metadata(&state.place_names.client, &geocoder, cache_key.clone(), lat, lon).await
             } else {
                 None
             };
             if let Some(metadata) = resolved {
-                if let Ok(mut cache) = place_geocode_cache().lock() {
+                if let Ok(mut cache) = state.place_names.cache.lock() {
                     cache.insert(cache_key.clone(), metadata.clone());
                 }
                 if state.photo_store.upsert_geocode_metadata(&metadata).is_ok() {
@@ -790,7 +798,7 @@ pub(crate) fn spawn_place_label_warmup(
                 tokio::time::sleep(Duration::from_millis(1100)).await;
             }
         }
-        if let Ok(mut inflight) = place_label_inflight().lock() {
+        if let Ok(mut inflight) = state.place_names.inflight.lock() {
             inflight.remove(&cache_key);
         }
     });
