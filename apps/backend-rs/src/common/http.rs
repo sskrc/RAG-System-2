@@ -674,6 +674,7 @@ mod tests {
         "workers/rag_index_worker/ollama.rs",
         "workers/rag_index_worker/scheduler.rs",
         "workers/rag_index_worker/whisper.rs",
+        "workers/whisper_service/runtime.rs",
     ];
 
     /// The files in AI_SERVICE_FILES that read no reply: they build the

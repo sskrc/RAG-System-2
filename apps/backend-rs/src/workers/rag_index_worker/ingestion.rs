@@ -7,9 +7,7 @@ use super::*;
 pub(super) async fn process_ingestion(
     config: &RuntimeConfig,
     backend: &BackendClient,
-    ocr_client: &BackendClient,
     qdrant: &QdrantClient,
-    embedding_client: &AiServices,
     task: &Task,
     remote_flags: &RemoteFlags,
     precomputed: Option<PrecomputedMedia>,
@@ -132,14 +130,11 @@ pub(super) async fn process_ingestion(
         .await;
 
     let ext = file_ext_lower(&filename);
-    let is_text = is_text_extension(&ext) || ext.is_empty();
-    let is_document = is_document_extension(&ext);
-    let is_image = media_types::media_kind_for_name(&filename) == Some("image");
+    // The same classing phase 1 spawned the children by (AR-44).
+    let plan = IndexPlan::for_file(backend, &file_uuid, &filename, &remote_flags.settings).await;
     let ctx = IngestionContext {
         config,
         backend,
-        ocr_client,
-        embedding_client,
         remote_flags,
         task_id,
         file_uuid: &file_uuid,
@@ -150,14 +145,13 @@ pub(super) async fn process_ingestion(
         acl_principals: &acl_principals,
     };
 
-    let outcome = if is_image {
-        build_image_modality(&ctx, &mut precomputed).await
-    } else if is_text {
-        build_text_modality(&ctx).await
-    } else if is_document {
-        build_document_modality(&ctx).await
-    } else {
-        build_media_modality(&ctx, &mut precomputed).await
+    let outcome = match plan.class {
+        FileClass::Image => build_image_modality(&ctx, &mut precomputed).await,
+        FileClass::Text => build_text_modality(&ctx).await,
+        FileClass::Document => build_document_modality(&ctx).await,
+        FileClass::Video | FileClass::Audio | FileClass::Other => {
+            build_media_modality(&ctx, plan, &mut precomputed).await
+        }
     };
     // `None` means the branch already logged its own ERROR.
     let Some(ModalityOutcome { units, stage }) = outcome else {
@@ -558,8 +552,6 @@ pub(super) async fn finalize_units(
 pub(super) struct IngestionContext<'a> {
     pub(super) config: &'a RuntimeConfig,
     pub(super) backend: &'a BackendClient,
-    pub(super) ocr_client: &'a BackendClient,
-    pub(super) embedding_client: &'a AiServices,
     pub(super) remote_flags: &'a RemoteFlags,
     pub(super) task_id: &'a str,
     pub(super) file_uuid: &'a str,
@@ -591,8 +583,6 @@ pub(super) async fn build_image_modality(
 ) -> ModalityResult {
     let IngestionContext {
         backend,
-        ocr_client,
-        embedding_client,
         remote_flags,
         task_id,
         file_uuid,
@@ -600,152 +590,53 @@ pub(super) async fn build_image_modality(
         path,
         ..
     } = *ctx;
-    let mut media_metadata: Option<Value> = None;
-    let mut stage = "fetch";
-    let units = {
-        let mut precomputed_image = precomputed.image.take();
-        // Phase 2 without an image result: the children ran (or gave up), so
-        // nothing here runs the vision model or OCR in their place — that
-        // would have no GPU slot and no attempt limit (AR-44). The file is
-        // indexed by its path and recorded as partial.
-        if precomputed.from_children && precomputed_image.is_none() {
-            precomputed
-                .failures
-                .push("image: the child tasks produced no result".to_string());
-            precomputed_image = Some(PrecomputedImage {
-                caption_selection: CaptionModelSelection {
-                    model: None,
-                    warnings: Vec::new(),
-                },
-                caption_text: String::new(),
-                caption_warnings: Vec::new(),
-                caption_reused: false,
-                ocr: OcrOutcome::default(),
-            });
-        }
-        // The caption already in the RDB describes exactly these bytes, so
-        // the vision model has nothing to add — and the model probe that
-        // picks it has nothing to decide either. Same trade as
-        // `reusable_frame_captions` on the video side, and the same gate:
-        // reuse exists to skip the work the feature would otherwise do, so
-        // it does not resurrect captions while the feature is off.
-        let reused_caption = if precomputed_image.is_none()
-            && remote_flags.settings.image_ai_processing_enabled
-        {
-            reusable_image_caption(backend, file_uuid).await
-        } else {
-            None
-        };
-        let caption_selection = if let Some(pre) = precomputed_image.as_ref() {
-            pre.caption_selection.clone()
-        } else if let Some(stored) = reused_caption.as_ref() {
-            // Carry the stored model id through as the "selection" so the
-            // caption unit's metadata reads the same as it did when the
-            // caption was first produced.
-            CaptionModelSelection {
-                model: Some(stored.caption_model.clone()),
-                warnings: Vec::new(),
-            }
-        } else if remote_flags.settings.image_ai_processing_enabled {
-            select_caption_model(embedding_client, remote_flags).await
-        } else {
-            CaptionModelSelection {
-                model: None,
-                warnings: Vec::new(),
-            }
-        };
-        let caption_enabled = caption_selection.model.is_some();
-        let ocr_enabled = remote_flags.settings.yomitoku_ocr_enabled;
-        if !caption_enabled && !ocr_enabled {
-            log_index_event(
-                backend,
-                "METADATA_ONLY",
-                Some(file_uuid),
-                Some(filename),
-                Some(path),
-                Some(task_id),
-                Some("image"),
-                0,
-                Some("path-only image indexing"),
-            )
-            .await;
-            vec![build_path_only_unit(filename, Some(path), "image")]
-        } else {
-            stage = "analyze";
-            backend
-                .push_summary_event(
-                    file_uuid,
-                    json!({
-                        "status": "generating",
-                        "stage": "analyzing",
-                    }),
-                )
-                .await;
-            log_index_event(
-                backend,
-                "ANALYZE",
-                Some(file_uuid),
-                Some(filename),
-                Some(path),
-                Some(task_id),
-                Some(stage),
-                0,
-                Some(&format!(
-                    "caption_generation={}; ocr_generation={}",
-                    if caption_enabled {
-                        "enabled"
-                    } else {
-                        "disabled"
-                    },
-                    if ocr_enabled { "enabled" } else { "disabled" }
-                )),
-            )
-            .await;
-            if let Some(stored) = reused_caption.as_ref() {
-                // Said separately from the line above, which reports what is
-                // *enabled*: the caption is enabled and still will not run.
-                log_index_event(
-                    backend,
-                    "ANALYZE",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    0,
-                    Some(&format!(
-                        "reused the stored image caption (content unchanged); caption_chars={}",
-                        stored.caption_text.chars().count()
-                    )),
-                )
-                .await;
-            }
-            if media_metadata.is_none() {
-                media_metadata = match backend.get_media_metadata(file_uuid).await {
-                    Ok(value) => value,
-                    Err(error) => {
-                        tracing::warn!(filename, %error, "image metadata fetch failed");
-                        None
-                    }
-                };
-            }
-            build_image_units(
-                backend,
-                ocr_client,
-                embedding_client,
-                file_uuid,
-                filename,
-                Some(path),
-                task_id,
-                remote_flags,
-                media_metadata.as_ref(),
-                &caption_selection,
-                reused_caption,
-                precomputed_image,
-            )
-            .await
-        }
+    // No caption or OCR stage reported (none was planned, or the ones that
+    // were gave up, which `failures` already says): the image is indexed by
+    // its path. Nothing here runs the models in their place — that would
+    // have no GPU slot and no attempt limit (AR-44).
+    let Some(image) = precomputed.image.take() else {
+        log_index_event(
+            backend,
+            "METADATA_ONLY",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some("image"),
+            0,
+            Some("path-only image indexing"),
+        )
+        .await;
+        return Some(ModalityOutcome { units: vec![build_path_only_unit(filename, Some(path), "image")], stage: "fetch" });
     };
+    let stage = "analyze";
+    backend
+        .push_summary_event(
+            file_uuid,
+            json!({
+                "status": "generating",
+                "stage": "analyzing",
+            }),
+        )
+        .await;
+    log_index_event(
+        backend,
+        "ANALYZE",
+        Some(file_uuid),
+        Some(filename),
+        Some(path),
+        Some(task_id),
+        Some(stage),
+        0,
+        Some(&format!(
+            "caption_chars={}; caption_reused={}; ocr_chars={}",
+            image.caption.text.chars().count(),
+            image.caption.reused,
+            image.ocr.text.chars().count()
+        )),
+    )
+    .await;
+    let units = build_image_units(backend, file_uuid, filename, Some(path), remote_flags, image).await;
     Some(ModalityOutcome { units, stage })
 }
 
@@ -996,13 +887,11 @@ pub(super) async fn build_document_modality(ctx: &IngestionContext<'_>) -> Modal
 
 pub(super) async fn build_media_modality(
     ctx: &IngestionContext<'_>,
+    plan: IndexPlan,
     precomputed: &mut PrecomputedMedia,
 ) -> ModalityResult {
     let IngestionContext {
-        config,
         backend,
-        embedding_client,
-        remote_flags,
         task_id,
         file_uuid,
         filename,
@@ -1010,463 +899,81 @@ pub(super) async fn build_media_modality(
         ext,
         ..
     } = *ctx;
-    let mut media_metadata: Option<Value> = None;
-    let mut stage = "fetch";
-    let units = {
-        if media_metadata.is_none() {
-            media_metadata = match backend.get_media_metadata(file_uuid).await {
-                Ok(value) => value,
-                Err(error) => {
-                    log_index_event(
-                        backend,
-                        "ERROR",
-                        Some(file_uuid),
-                        Some(filename),
-                        Some(path),
-                        Some(task_id),
-                        Some(stage),
-                        1,
-                        Some(&error),
-                    )
-                    .await;
-                    None
-                }
-            };
-        }
-        let media_kind = media_kind_for_filename(filename, media_metadata.as_ref());
-        if let Some(media_kind) = media_kind {
-            stage = "transcribe";
-            backend
-                .push_summary_event(
-                    file_uuid,
-                    json!({
-                        "status": "generating",
-                        "stage": "transcribing",
-                    }),
-                )
-                .await;
-            log_index_event(
-                backend,
-                "TRANSCRIBE",
-                Some(file_uuid),
-                Some(filename),
-                Some(path),
-                Some(task_id),
-                Some(stage),
-                0,
-                Some(&format!(
-                    "media_kind={media_kind}; extension={}",
-                    if ext.is_empty() { "none" } else { ext }
-                )),
-            )
-            .await;
-
-            let suffix = if ext.is_empty() {
-                ".bin".to_string()
-            } else {
-                format!(".{ext}")
-            };
-            // Child tasks may have produced the transcription and frame
-            // captions already; only download the media when some part must
-            // still run inline.
-            //
-            // A re-index of content that did not change (an event replayed, a
-            // task retried) can also reuse the transcription already in the
-            // RDB, which skips both whisper and the download.
-            // The backend only answers when its stored fingerprint still
-            // matches the live inode, so an overwritten file re-transcribes.
-            let mut transcription_was_reused = false;
-            let precomputed_transcription = match precomputed.transcription.take() {
-                Some(pre) => Some(pre),
-                None if remote_flags.settings.whisper_transcription_enabled => {
-                    let stored = reusable_transcription(backend, file_uuid).await;
-                    if let Some(stored) = stored.as_ref() {
-                        transcription_was_reused = true;
-                        log_index_event(
-                            backend,
-                            "TRANSCRIBE",
-                            Some(file_uuid),
-                            Some(filename),
-                            Some(path),
-                            Some(task_id),
-                            Some(stage),
-                            0,
-                            Some(&format!(
-                                "reused the stored transcription (content unchanged); text_chars={}; chunks={}",
-                                stored.text.chars().count(),
-                                stored.chunks.len()
-                            )),
-                        )
-                        .await;
-                    }
-                    stored
-                }
-                None => None,
-            };
-            // Same idea for the vision pass, which is the expensive half of
-            // indexing a video.
-            let mut reused_frame_units: Option<Vec<IndexUnit>> = None;
-            if inline_frame_captions_allowed(&media_kind, remote_flags, precomputed) {
-                reused_frame_units = reusable_frame_captions(backend, file_uuid).await;
-                if let Some(units) = reused_frame_units.as_ref() {
-                    log_index_event(
-                        backend,
-                        "VIDEO_FRAME",
-                        Some(file_uuid),
-                        Some(filename),
-                        Some(path),
-                        Some(task_id),
-                        Some(stage),
-                        0,
-                        Some(&format!(
-                            "reused {} stored frame caption(s) (content unchanged)",
-                            units.len()
-                        )),
-                    )
-                    .await;
-                }
-            }
-            let needs_download = (remote_flags.settings.whisper_transcription_enabled
-                && precomputed_transcription.is_none())
-                || (inline_frame_captions_allowed(&media_kind, remote_flags, precomputed)
-                    && reused_frame_units.is_none());
-            // Holds the downloaded file; removed when this goes out of scope,
-            // on every path out (PA-96).
-            let mut download_guard = None;
-            let downloaded_path = if let Some(temp) = precomputed
-                .video
-                .as_ref()
-                .and_then(|pre| pre.temp_path.clone())
-            {
-                Some(temp)
-            } else if needs_download {
-                match backend
-                    .download_to_temp(
-                        &format!("files/{file_uuid}"),
-                        &suffix,
-                        Duration::from_secs(300),
-                    )
-                    .await
-                {
-                    Ok(Some(scratch)) => {
-                        let temp_path = scratch.path().to_path_buf();
-                        download_guard = Some(scratch);
-                        Some(temp_path)
-                    }
-                    Ok(None) => None,
-                    Err(error) => {
-                        log_index_event(
-                            backend,
-                            "ERROR",
-                            Some(file_uuid),
-                            Some(filename),
-                            Some(path),
-                            Some(task_id),
-                            Some(stage),
-                            1,
-                            Some(&error),
-                        )
-                        .await;
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-
-            // A file that already carries its words needs no model. This is
-            // checked before the whisper switch on purpose: reading an
-            // existing subtitle track is a remux, and refusing to do it
-            // because ASR is turned off would throw away a transcript that
-            // costs nothing.
-            let subtitle_transcription = match (&precomputed_transcription, downloaded_path.as_ref())
-            {
-                (None, Some(temp_path)) => {
-                    crate::common::subtitles::transcription_from_subtitles(
-                        temp_path,
-                        filename,
-                        crate::common::media_jobs::MediaJobClass::Index,
-                    )
-                    .await
-                }
-                _ => None,
-            };
-            if let Some(found) = &subtitle_transcription {
-                log_index_event(
-                    backend,
-                    "TRANSCRIBE",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    0,
-                    Some(&format!(
-                        "provider=subtitles; language={}; text_chars={}; chunks={}; media_kind={}",
-                        found.language,
-                        found.text.chars().count(),
-                        found.chunks.len(),
-                        media_kind
-                    )),
-                )
-                .await;
-            }
-            let transcription = if let Some(pre) = precomputed_transcription {
-                Some(pre)
-            } else if let Some(found) = subtitle_transcription {
-                Some(found)
-            } else if !remote_flags.settings.whisper_transcription_enabled {
-                None
-            } else if precomputed.from_children {
-                // The whisper child ran and gave up (its error is already a
-                // `partial` failure, PA-95). Running whisper-cli here, in the
-                // coordinator, had neither a GPU slot nor a timeout (PA-94):
-                // finalize without a transcription instead.
-                log_index_event(
-                    backend,
-                    "TRANSCRIBE",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    1,
-                    Some("no transcription: the whisper child did not produce one"),
-                )
-                .await;
-                None
-            } else if let Some(temp_path) = downloaded_path.as_ref() {
-                let transcription_started_at = Instant::now();
-                let result = config
-                    .whisper
-                    .transcribe_media_file(temp_path, filename, &media_kind)
-                    .await;
-                let transcription_duration_ms = elapsed_ms(&transcription_started_at);
-                match result {
-                    Ok(transcription) => {
-                        let transcription_provider = transcription.provider.as_str();
-                        let transcription_model = transcription.model.as_str();
-                        let transcription_device = transcription.device.as_str();
-                        let transcription_language = if transcription.language.is_empty() {
-                            "unknown"
-                        } else {
-                            transcription.language.as_str()
-                        };
-                        log_index_event(
-                                backend,
-                                "TRANSCRIBE",
-                                Some(file_uuid),
-                                Some(filename),
-                                Some(path),
-                                Some(task_id),
-                                Some(stage),
-                                0,
-                                Some(&format!(
-                                    "duration_ms={}; provider={}; model={}; device={}; language={}; text_chars={}; chunks={}; media_kind={}; extension={}",
-                                    transcription_duration_ms,
-                                    transcription_provider,
-                                    transcription_model,
-                                    transcription_device,
-                                    transcription_language,
-                                    transcription.text.chars().count(),
-                                    transcription.chunks.len(),
-                                    media_kind,
-                                    if ext.is_empty() { "none" } else { ext }
-                                )),
-                            )
-                            .await;
-                        Some(transcription)
-                    }
-                    Err(error) => {
-                        log_index_event(
-                                backend,
-                                "ERROR",
-                                Some(file_uuid),
-                                Some(filename),
-                                Some(path),
-                                Some(task_id),
-                                Some(stage),
-                                1,
-                                Some(&format!(
-                                    "duration_ms={transcription_duration_ms}; transcription failed: {error}"
-                                )),
-                            )
-                            .await;
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-
-            // Nothing to write back when the text came from the store.
-            let to_persist = transcription.as_ref().filter(|_| !transcription_was_reused);
-            if let Some(transcription) = to_persist {
-                if let Err(error) =
-                    persist_media_transcription(backend, file_uuid, transcription).await
-                {
-                    tracing::error!(
-                        filename,
-                        %error,
-                        "failed to persist media transcription metadata"
-                    );
-                }
-            }
-
-            let mut media_units = if let Some(transcription) = transcription {
-                build_media_units(
-                    filename,
-                    Some(path),
-                    &media_kind,
-                    Some(transcription),
-                    media_metadata.as_ref(),
-                )
-            } else {
-                build_media_units(
-                    filename,
-                    Some(path),
-                    &media_kind,
-                    None,
-                    media_metadata.as_ref(),
-                )
-            };
-
-            if let Some(pre) = precomputed.video.take() {
-                // Frame captions were produced during the batch caption pass
-                // while the Ollama model was resident — or replayed from the
-                // RDB by that pass, and so already stored (PA-93).
-                if !pre.reused {
-                    if let Err(error) =
-                        persist_frame_captions(backend, file_uuid, &pre.frame_units).await
-                    {
-                        tracing::error!(filename, %error, "failed to persist video frame captions");
-                    }
-                }
-                let mut frame_units = pre.frame_units;
-                media_units.append(&mut frame_units);
-            } else if let Some(mut frame_units) = reused_frame_units {
-                media_units.append(&mut frame_units);
-            } else if precomputed.from_children
-                && media_kind == "video"
-                && remote_flags.settings.image_ai_processing_enabled
-            {
-                // The caption child ran and gave up, or never reported (its
-                // error is already a `partial` failure). Captioning the frames
-                // here had neither a GPU slot nor an attempt limit: a video
-                // that killed the worker five times ran again unguarded
-                // (AR-44). Finalize without frame captions instead.
-                log_index_event(
-                    backend,
-                    "VIDEO_FRAME",
-                    Some(file_uuid),
-                    Some(filename),
-                    Some(path),
-                    Some(task_id),
-                    Some(stage),
-                    1,
-                    Some("no frame captions: the caption child did not produce them"),
-                )
-                .await;
-            } else if media_kind == "video" && remote_flags.settings.image_ai_processing_enabled {
-                let caption_selection = select_caption_model(embedding_client, remote_flags).await;
-                if !caption_selection.warnings.is_empty() {
-                    tracing::warn!(
-                        filename,
-                        warnings = %caption_selection.warnings.join("; "),
-                        "video frame caption model selection warnings"
-                    );
-                }
-                if let (Some(temp_path), Some(_)) =
-                    (downloaded_path.as_ref(), caption_selection.model.as_ref())
-                {
-                    stage = "video_frames";
-                    backend
-                        .push_summary_event(
-                            file_uuid,
-                            json!({
-                                "status": "generating",
-                                "stage": "analyzing_video_frames",
-                            }),
-                        )
-                        .await;
-                    log_index_event(
-                        backend,
-                        "VIDEO_FRAME",
-                        Some(file_uuid),
-                        Some(filename),
-                        Some(path),
-                        Some(task_id),
-                        Some(stage),
-                        0,
-                        Some(&format!(
-                            "interval_seconds={}",
-                            remote_flags.settings.ai_index_video_frame_interval_seconds
-                        )),
-                    )
-                    .await;
-                    let mut frame_units = build_video_frame_caption_units(
-                        backend,
-                        embedding_client,
-                        temp_path,
-                        file_uuid,
-                        filename,
-                        Some(path),
-                        task_id,
-                        remote_flags,
-                        media_metadata.as_ref(),
-                        &caption_selection,
-                    )
-                    .await;
-                    if let Err(error) =
-                        persist_frame_captions(backend, file_uuid, &frame_units).await
-                    {
-                        tracing::error!(filename, %error, "failed to persist video frame captions");
-                    }
-                    media_units.append(&mut frame_units);
-                }
-            }
-
-            if let Some(temp_path) = downloaded_path {
-                let _ = fs::remove_file(temp_path).await;
-            }
-            drop(download_guard);
-            media_units
-        } else {
-            log_index_event(
-                backend,
-                "METADATA_ONLY",
-                Some(file_uuid),
-                Some(filename),
-                Some(path),
-                Some(task_id),
-                Some("metadata"),
-                0,
-                Some("unsupported extension"),
-            )
-            .await;
-            vec![build_path_only_unit(filename, Some(path), "file")]
-        }
+    let Some(media_kind) = plan.class.media_kind() else {
+        log_index_event(
+            backend,
+            "METADATA_ONLY",
+            Some(file_uuid),
+            Some(filename),
+            Some(path),
+            Some(task_id),
+            Some("metadata"),
+            0,
+            Some("unsupported extension"),
+        )
+        .await;
+        return Some(ModalityOutcome { units: vec![build_path_only_unit(filename, Some(path), "file")], stage: "fetch" });
     };
+    let stage = "transcribe";
+    backend
+        .push_summary_event(
+            file_uuid,
+            json!({
+                "status": "generating",
+                "stage": "transcribing",
+            }),
+        )
+        .await;
+    // The words and the frame captions are the children's: from the RDB, a
+    // subtitle track or whisper, and from the caption model. Nothing here
+    // downloads the media or runs whisper or the vision model in their place
+    // — the coordinator has neither a GPU slot nor an attempt limit (AR-44,
+    // PA-94).
+    let words = precomputed.transcription.take().unwrap_or_default();
+    log_index_event(
+        backend,
+        "TRANSCRIBE",
+        Some(file_uuid),
+        Some(filename),
+        Some(path),
+        Some(task_id),
+        Some(stage),
+        0,
+        Some(&format!(
+            "media_kind={media_kind}; extension={}; text_chars={}; reused={}",
+            if ext.is_empty() { "none" } else { ext },
+            words.transcription.as_ref().map_or(0, |found| found.text.chars().count()),
+            words.reused
+        )),
+    )
+    .await;
+    // Nothing to write back when the text came from the store.
+    if let (Some(transcription), false) = (words.transcription.as_ref(), words.reused) {
+        if let Err(error) = persist_media_transcription(backend, file_uuid, transcription).await {
+            tracing::error!(filename, %error, "failed to persist media transcription metadata");
+        }
+    }
+    let media_metadata = match plan.media_metadata {
+        Some(metadata) => Some(metadata),
+        None => backend.get_media_metadata(file_uuid).await.unwrap_or(None),
+    };
+    let mut units = build_media_units(filename, Some(path), media_kind, words.transcription, media_metadata.as_ref());
+    if let Some(frames) = precomputed.video.take() {
+        // Captioned by the caption child while the model was resident — or
+        // replayed from the RDB by it, and so already stored (PA-93).
+        if !frames.reused {
+            if let Err(error) = persist_frame_captions(backend, file_uuid, &frames.frame_units).await {
+                tracing::error!(filename, %error, "failed to persist video frame captions");
+            }
+        }
+        units.extend(frames.frame_units);
+    }
     Some(ModalityOutcome { units, stage })
 }
 
 /// The `completed` event for a file with nothing to index. `summary` is
 /// required by the event's schema: without it the push was rejected (422)
 /// and the sidebar never left "indexing" (PA-257).
-/// Whether this run captions a video's frames itself (or reuses stored
-/// captions in place of doing so): only in a run with no child tasks behind
-/// it. In phase 2 the caption child is the one that does it (AR-44).
-pub(super) fn inline_frame_captions_allowed(
-    media_kind: &str,
-    remote_flags: &RemoteFlags,
-    precomputed: &PrecomputedMedia,
-) -> bool {
-    media_kind == "video"
-        && remote_flags.settings.image_ai_processing_enabled
-        && precomputed.video.is_none()
-        && !precomputed.from_children
-}
-
 pub(super) fn empty_file_completed_event(stage: &str) -> Value {
     json!({
         "status": "completed",
@@ -1479,26 +986,6 @@ pub(super) fn empty_file_completed_event(stage: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// AR-44: a run behind child tasks never captions a video's frames
-    /// itself, whatever the children returned; a run without children (the
-    /// AI flags decided none) still does.
-    #[test]
-    fn only_a_run_without_children_captions_frames_itself() {
-        let flags = RemoteFlags::default();
-        let alone = PrecomputedMedia::default();
-        assert!(inline_frame_captions_allowed("video", &flags, &alone));
-        assert!(!inline_frame_captions_allowed("audio", &flags, &alone));
-        let behind_children = PrecomputedMedia {
-            from_children: true,
-            failures: vec!["ollama: out of attempts".to_string()],
-            ..PrecomputedMedia::default()
-        };
-        assert!(!inline_frame_captions_allowed("video", &flags, &behind_children));
-        let mut off = RemoteFlags::default();
-        off.settings.image_ai_processing_enabled = false;
-        assert!(!inline_frame_captions_allowed("video", &off, &alone));
-    }
 
     fn unit_with(metadata: Value) -> IndexUnit {
         IndexUnit {

@@ -6,8 +6,10 @@
 //! operation is one request type, one route and one method of each side,
 //! not five hand copies that drifted apart (AR-45).
 
-use crate::stores::task_kind::Task;
+use crate::stores::task_kind::{StageFailure, Task};
 use serde::{Deserialize, Serialize};
+
+pub use crate::stores::task_kind::ChildResult;
 
 /// The paths, under the workers' router (`/api/v1/worker/`).
 pub mod path {
@@ -117,8 +119,8 @@ pub struct CompleteRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FailRequest {
     pub id: String,
-    #[serde(default)]
-    pub error: String,
+    /// What went wrong. A child out of attempts reports it to its parent.
+    pub failure: StageFailure,
     /// Retry (an attempt spent) rather than park.
     pub requeue: bool,
 }
@@ -151,6 +153,8 @@ pub struct SpawnChildrenRequest {
     pub children: Vec<Task>,
 }
 
+/// A child's result: what its stage produced, in the type its worker reads
+/// it back with (the report's `done`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompleteChildRequest {
     pub id: String,
@@ -160,13 +164,6 @@ pub struct CompleteChildRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChildResultsQuery {
     pub id: String,
-}
-
-/// One child's result: its kind (`TaskKind::as_str`) and what it reported.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ChildResult {
-    pub kind: String,
-    pub result: serde_json::Value,
 }
 
 /// A resource group's slot (gpu1, remote1, ...): one physical resource, so
@@ -231,7 +228,7 @@ pub trait QueueClient: Send + Sync {
     async fn claim(&self, request: &ClaimRequest) -> QueueResult<Vec<Task>>;
     async fn wait(&self, request: &WaitRequest) -> QueueResult<bool>;
     async fn complete(&self, id: &str, ack: Ack) -> QueueResult<()>;
-    async fn fail(&self, id: &str, error: &str, requeue: bool) -> QueueResult<()>;
+    async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()>;
     async fn release(&self, ids: &[String], delay_seconds: u64) -> QueueResult<()>;
     async fn heartbeat(&self, ids: &[String], worker_id: &str, lease_seconds: u64) -> QueueResult<()>;
     async fn reset_worker(&self, worker_id: &str) -> QueueResult<()>;

@@ -488,14 +488,6 @@ pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
     ]
 }
 
-/// Default URL for one service from the default endpoint table.
-pub fn default_service_url(service: &str) -> Option<String> {
-    default_ai_endpoints()
-        .into_iter()
-        .find(|endpoint| endpoint.service == service)
-        .map(|endpoint| endpoint.url)
-}
-
 /// The query of a call to the OCR worker (`/api/ai/ocr`, `/api/ai/load`,
 /// `/api/ai/status?ensure_loaded=true`): the device setting (`ai_ocr_device`),
 /// which the worker loads the OCR on. It goes with each call, so the admin

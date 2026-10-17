@@ -265,7 +265,6 @@ pub(super) enum StageOutcome {
 pub(super) struct StageContext<'a> {
     pub(super) backend: &'a BackendClient,
     pub(super) embedding_client: &'a std::sync::Arc<AiServices>,
-    pub(super) ocr_client: &'a BackendClient,
     pub(super) flags: &'a RemoteFlags,
     pub(super) all_endpoints: &'a [AiEndpoint],
     pub(super) worker_id: &'a str,
@@ -405,7 +404,7 @@ pub(super) async fn start_stage_batch(
         let batch = claim_batch(ctx, queue_name, limit).await;
         tracing::error!(%stage, "no endpoint configured; failing the batch");
         for task in &batch {
-            let _ = ctx.backend.fail(&task.id, "no endpoint configured", true).await;
+            let _ = ctx.backend.fail(&task.id, &StageFailure::processing("no endpoint configured"), true).await;
         }
         return StageOutcome::Handled;
     }
@@ -464,7 +463,6 @@ pub(super) async fn start_stage_batch(
     running.spawn(run_model_batch(
         ctx.backend.clone(),
         ctx.embedding_client.clone(),
-        ctx.ocr_client.clone(),
         ctx.worker_id.to_string(),
         ctx.lease_seconds,
         BatchRun {
@@ -493,7 +491,6 @@ pub(super) struct BatchRun {
 pub(super) async fn run_model_batch(
     backend: BackendClient,
     embedding_client: std::sync::Arc<AiServices>,
-    ocr_client: BackendClient,
     worker_id: String,
     lease_seconds: u64,
     run: BatchRun,
@@ -512,23 +509,6 @@ pub(super) async fn run_model_batch(
     unload_group_endpoints(&embedding_client, &flags, &chosen.group).await;
     crate::common::mem::trim_heap_throttled();
 
-    let batch_ocr_client = if stage == Stage::Ocr {
-        Some(BackendClient::new(chosen.url.clone(), embedding_client.http.clone()))
-    } else {
-        None
-    };
-    let batch_ocr_client = batch_ocr_client.as_ref().unwrap_or(&ocr_client);
-    if stage == Stage::Ocr {
-        // Warm the OCR model while we hold the resource.
-        let _ = batch_ocr_client
-            .post_json_value(
-                &format!("api/ai/load?{}", crate::common::config::ocr_device_query(&flags.settings.ai_ocr_device)),
-                &json!({}),
-                Duration::from_secs(600),
-            )
-            .await;
-    }
-
     // Keep leases and the group slot alive while the batch runs.
     let leases = LeaseKeeper::start(&backend, &batch, &worker_id, lease_seconds, Some(&chosen.group));
 
@@ -536,15 +516,17 @@ pub(super) async fn run_model_batch(
         match stage {
             Stage::Caption => process_ollama_batch(&backend, &embedding_client, &batch, &flags).await,
             Stage::Ocr => {
-                process_yomitoku_batch(
-                    &backend,
-                    batch_ocr_client,
-                    &embedding_client,
-                    &chosen.url,
-                    &batch,
-                    &flags,
-                )
-                .await
+                // The OCR service of the row the batch runs on: warm its
+                // model while we hold the resource.
+                let ocr_client = BackendClient::new(chosen.url.clone(), embedding_client.http.clone());
+                let _ = ocr_client
+                    .post_json_value(
+                        &format!("api/ai/load?{}", crate::common::config::ocr_device_query(&flags.settings.ai_ocr_device)),
+                        &json!({}),
+                        Duration::from_secs(600),
+                    )
+                    .await;
+                process_yomitoku_batch(&backend, &ocr_client, &embedding_client, &chosen.url, &batch, &flags).await
             }
             Stage::Transcription => {
                 process_whisper_batch(&backend, &embedding_client, &chosen.url, &batch, &flags)

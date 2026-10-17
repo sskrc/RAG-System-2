@@ -576,8 +576,8 @@ impl QueueClient for BackendClient {
         self.tell_queue(task_path::COMPLETE, &CompleteRequest { id: id.to_string(), ack }).await
     }
 
-    async fn fail(&self, id: &str, error: &str, requeue: bool) -> QueueResult<()> {
-        let request = FailRequest { id: id.to_string(), error: error.to_string(), requeue };
+    async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()> {
+        let request = FailRequest { id: id.to_string(), failure: failure.clone(), requeue };
         self.tell_queue(task_path::FAIL, &request).await
     }
 

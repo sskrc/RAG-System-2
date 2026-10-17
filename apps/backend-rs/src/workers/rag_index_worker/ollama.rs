@@ -231,8 +231,8 @@ pub(super) struct CaptionModelSelection {
 }
 
 /// The model that captions images this batch: the row the batch was
-/// scheduled on (`active_caption`), or the first checked row when the
-/// caller is the inline path that has no batch (llm-model-rows-2026-09-20.md).
+/// scheduled on (`active_caption`), else the first checked row
+/// (llm-model-rows-2026-09-20.md).
 pub(super) async fn select_caption_model(
     client: &AiServices,
     flags: &RemoteFlags,
@@ -604,16 +604,12 @@ async fn reused_caption_result(
     path: Option<&str>,
     task_id: &str,
     is_video: bool,
-) -> Option<Value> {
+) -> Option<StageOutput> {
     let (result, stage, detail) = if is_video {
         let units = reusable_frame_captions(backend, file_uuid).await?;
         let detail = format!("reused {} stored frame caption(s) (content unchanged)", units.len());
         (
-            json!({
-                "frame_units": units,
-                "caption_reused": true,
-                "selection_warnings": [],
-            }),
+            StageOutput::FrameCaptions(FrameCaptions { frame_units: units, reused: true, ..Default::default() }),
             "VIDEO_FRAME",
             detail,
         )
@@ -624,12 +620,11 @@ async fn reused_caption_result(
             stored.caption_text.chars().count()
         );
         (
-            json!({
-                "caption_model": stored.caption_model,
-                "caption_text": stored.caption_text,
-                "caption_warnings": [],
-                "caption_reused": true,
-                "selection_warnings": [],
+            StageOutput::ImageCaption(ImageCaption {
+                model: Some(stored.caption_model),
+                text: stored.caption_text,
+                reused: true,
+                ..Default::default()
             }),
             "ANALYZE",
             detail,
@@ -711,9 +706,7 @@ pub(super) async fn process_ollama_batch(
                 reused_caption_result(backend, &file_uuid, &filename, path.as_deref(), &task.id, is_video)
                     .await
             {
-                if let Err(error) = complete_child_for(backend, task, &result).await {
-                    tracing::error!(task_id = task.id, %error, "RAG index worker failed to report an ollama result");
-                }
+                report_stage(backend, task, result).await;
                 continue;
             }
         }
@@ -767,15 +760,16 @@ pub(super) async fn process_ollama_batch(
                         )
                         .await;
                         drop(temp_path);
-                        json!({
-                            "frame_units": frame_units,
-                            "selection_warnings": caption_selection.warnings,
+                        StageOutput::FrameCaptions(FrameCaptions {
+                            frame_units,
+                            selection_warnings: caption_selection.warnings.clone(),
+                            ..Default::default()
                         })
                     }
-                    _ => json!({
-                        "frame_units": [],
-                        "selection_warnings": caption_selection.warnings,
-                        "error": "failed to download video for frame captioning",
+                    _ => StageOutput::FrameCaptions(FrameCaptions {
+                        selection_warnings: caption_selection.warnings.clone(),
+                        failure: Some("failed to download video for frame captioning".to_string()),
+                        ..Default::default()
                     }),
                 }
             } else {
@@ -800,39 +794,37 @@ pub(super) async fn process_ollama_batch(
                             &payload.bytes,
                         )
                         .await;
+                        // What the model call said when it failed is its
+                        // last warning.
+                        let failure = caption_failed.then(|| {
+                            caption_warnings.last().cloned().unwrap_or_else(|| "the caption model call failed".to_string())
+                        });
                         if let Some(warning) = payload.warning {
                             caption_warnings.push(warning);
                         }
-                        json!({
-                            "caption_model": model,
-                            "caption_text": caption_text,
-                            "caption_warnings": caption_warnings,
-                            "caption_failed": caption_failed,
-                            "selection_warnings": caption_selection.warnings,
+                        StageOutput::ImageCaption(ImageCaption {
+                            model: Some(model.clone()),
+                            text: caption_text,
+                            warnings: caption_warnings,
+                            selection_warnings: caption_selection.warnings.clone(),
+                            reused: false,
+                            failure,
                         })
                     }
-                    Err(()) => json!({
-                        "caption_model": model,
-                        "caption_text": "",
-                        "caption_warnings": ["failed to fetch image payload"],
-                        "caption_failed": true,
-                        "selection_warnings": caption_selection.warnings,
+                    Err(()) => StageOutput::ImageCaption(ImageCaption {
+                        model: Some(model.clone()),
+                        selection_warnings: caption_selection.warnings.clone(),
+                        failure: Some("failed to fetch image payload".to_string()),
+                        ..Default::default()
                     }),
                 }
             }
         } else if is_video {
-            json!({"frame_units": [], "selection_warnings": caption_selection.warnings})
+            StageOutput::FrameCaptions(FrameCaptions { selection_warnings: caption_selection.warnings.clone(), ..Default::default() })
         } else {
-            json!({
-                "caption_model": null,
-                "caption_text": "",
-                "caption_warnings": [],
-                "selection_warnings": caption_selection.warnings,
-            })
+            StageOutput::ImageCaption(ImageCaption { selection_warnings: caption_selection.warnings.clone(), ..Default::default() })
         };
-        if let Err(error) = complete_child_for(backend, task, &result).await {
-            tracing::error!(task_id = task.id, %error, "RAG index worker failed to report an ollama result");
-        }
+        report_stage(backend, task, result).await;
     }
 
     if caption_selection.model.is_some() && captions_on_ollama {

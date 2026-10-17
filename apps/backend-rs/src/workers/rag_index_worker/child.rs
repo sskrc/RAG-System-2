@@ -7,7 +7,7 @@
 //! SC-18). This process holds the full internal token, `QDRANT_API_KEY` and
 //! the AI token in its environment, and a child inherits all of it unless told
 //! otherwise: code run inside a parser had the keys for a getenv. Every child
-//! is made through [`contained`], which empties its environment down to what
+//! is made through [`crate::common::process::contained`], which empties its environment down to what
 //! `common::process::clear_environment` keeps.
 //!
 //! That alone does not close it. The children run as this process's user
@@ -17,37 +17,13 @@
 //! without `CAP_SYS_PTRACE`. A child becomes dumpable again at its exec; that
 //! is fine, it holds nothing.
 
-use super::*;
-
-/// A command this worker can start: std's or tokio's.
-pub(super) trait ChildCommand {
-    fn std_mut(&mut self) -> &mut std::process::Command;
-}
-
-impl ChildCommand for std::process::Command {
-    fn std_mut(&mut self) -> &mut std::process::Command {
-        self
-    }
-}
-
-impl ChildCommand for Command {
-    fn std_mut(&mut self) -> &mut std::process::Command {
-        self.as_std_mut()
-    }
-}
-
-/// `command`, to start with an emptied environment. Every program this worker
-/// runs is built inside a call to this (`every_child_is_contained` checks).
-pub(super) fn contained<C: ChildCommand>(mut command: C) -> C {
-    crate::common::process::clear_environment(command.std_mut());
-    command
-}
-
 pub use crate::common::process::forbid_inspection;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::forbid_inspection;
+    use crate::common::process::contained;
+    use tokio::process::Command;
 
     /// A child gets none of the worker's secrets, keeps what it needs to run
     /// (PATH), and keeps what the caller set on the command, whether before or
@@ -89,10 +65,15 @@ mod tests {
     /// call site that builds a command any other way fails here.
     #[test]
     fn every_child_is_contained() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workers/rag_index_worker");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let converters = ["ffmpeg::ffmpeg(", "ffmpeg::ffprobe(", "Converter::new(", "Converter::in_workspace(", "Converter::with_network("];
         let (mut contained_seen, mut converters_seen) = (0, 0);
-        for entry in std::fs::read_dir(&dir).unwrap() {
+        // This worker's files, and the Whisper service's, which runs the
+        // whisper.cpp binaries.
+        let entries = ["src/workers/rag_index_worker", "src/workers/whisper_service"]
+            .into_iter()
+            .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap());
+        for entry in entries {
             let path = entry.unwrap().path();
             let source = std::fs::read_to_string(&path).unwrap();
             // The code, not its tests.
@@ -111,8 +92,8 @@ mod tests {
                 }
             }
         }
-        // The two whisper.cpp binaries; ffprobe and ffmpeg for frames,
-        // ffmpeg for transcription, pdftotext and soffice.
+        // The two whisper.cpp binaries (the Whisper service's); ffprobe and
+        // ffmpeg for frames, pdftotext and soffice.
         assert!(contained_seen >= 2, "found only {contained_seen} commands; did the files move?");
         assert!(converters_seen >= 5, "found only {converters_seen} converters; did the files move?");
 

@@ -572,135 +572,55 @@ pub(super) async fn fetch_image_payload(
     })
 }
 
-/// Results of the batch caption / OCR stage passes for one file, computed
-/// while the corresponding model was resident so the per-file pass never
-/// touches Ollama or the OCR worker again.
-#[derive(Clone)]
+/// What the caption and OCR children reported for an image (phase 2).
+#[derive(Debug, Clone, Default)]
 pub(super) struct PrecomputedImage {
-    pub(super) caption_selection: CaptionModelSelection,
-    pub(super) caption_text: String,
-    pub(super) caption_warnings: Vec<String>,
-    /// The child replayed the caption already in the RDB instead of running
-    /// the model (PA-93): it is not written back.
-    pub(super) caption_reused: bool,
+    pub(super) caption: ImageCaption,
     pub(super) ocr: OcrOutcome,
 }
 
-pub(super) struct PrecomputedVideo {
-    pub(super) temp_path: Option<PathBuf>,
-    pub(super) frame_units: Vec<IndexUnit>,
-    /// Same as [`PrecomputedImage::caption_reused`], for frame captions.
-    pub(super) reused: bool,
-}
-
+/// Phase 2's inputs: what each stage child reported ([`stage_results`]).
 #[derive(Default)]
 pub(super) struct PrecomputedMedia {
     pub(super) image: Option<PrecomputedImage>,
-    pub(super) video: Option<PrecomputedVideo>,
-    pub(super) transcription: Option<TranscriptionResult>,
-    /// Stages whose model call failed (a caption that errored, a child that
-    /// gave up). The file is still indexed with what did work, but recorded
-    /// as `partial` so the reconcile pass runs it again, instead of `ok` with
+    pub(super) video: Option<FrameCaptions>,
+    pub(super) transcription: Option<TranscriptionOutput>,
+    /// Stages that failed (a caption that errored, a child that gave up).
+    /// The file is still indexed with what did work, but recorded as
+    /// `partial` so the reconcile pass runs it again, instead of `ok` with
     /// the gap fixed in until the file changes (PA-95).
     pub(super) failures: Vec<String>,
-    /// Phase 2: the child tasks ran the models (or gave up on them), so
-    /// nothing runs them again inline (PA-94).
-    pub(super) from_children: bool,
-    /// The content version the children were spawned for (PA-35).
+    /// The content version the children read (PA-35).
     pub(super) analyzed_version: Option<u64>,
 }
 
+/// An image's units from what its children reported: its path, its
+/// caption and its OCR text. Nothing here runs a model or reads the image
+/// (AR-44).
 pub(super) async fn build_image_units(
     backend: &BackendClient,
-    ocr_client: &BackendClient,
-    ollama_client: &AiServices,
     file_uuid: &str,
     filename: &str,
-    _path: Option<&str>,
-    task_id: &str,
+    path: Option<&str>,
     remote_flags: &RemoteFlags,
-    media_metadata: Option<&Value>,
-    caption_selection: &CaptionModelSelection,
-    reused_caption: Option<StoredImageCaption>,
-    precomputed: Option<PrecomputedImage>,
+    image: PrecomputedImage,
 ) -> Vec<IndexUnit> {
-    let mut units = vec![build_path_only_unit(filename, _path, "image")];
-
-    if !caption_selection.warnings.is_empty() {
+    let mut units = vec![build_path_only_unit(filename, path, "image")];
+    let PrecomputedImage { caption, ocr } = image;
+    if !caption.selection_warnings.is_empty() {
         tracing::warn!(
             filename,
-            warnings = %caption_selection.warnings.join("; "),
+            warnings = %caption.selection_warnings.join("; "),
             "image caption model selection warnings"
         );
     }
-
-    let use_caption = caption_selection.model.is_some();
-    let use_ocr = remote_flags.settings.yomitoku_ocr_enabled;
-    if !use_caption && !use_ocr {
-        return units;
-    }
-
+    let caption_selection = CaptionModelSelection { model: caption.model.clone(), warnings: caption.selection_warnings };
+    let caption_text = caption.text;
+    let caption_warnings = caption.warnings;
     // A reused caption must not be written back: it is already in the RDB
     // under this same fingerprint, and re-posting it would only churn the
     // lexical index.
-    let reused = reused_caption.is_some()
-        || precomputed.as_ref().is_some_and(|pre| pre.caption_reused);
-    let (caption_text, caption_warnings, ocr) = if let Some(pre) = precomputed {
-        (pre.caption_text, pre.caption_warnings, pre.ocr)
-    } else if let (Some(stored), false) = (reused_caption.as_ref(), use_ocr) {
-        // Caption from the RDB and no OCR pass: nothing left needs the
-        // pixels, so skip the download that every other branch pays for.
-        (stored.caption_text.clone(), Vec::new(), OcrOutcome::default())
-    } else {
-        let Ok(payload) =
-            fetch_image_payload(backend, file_uuid, remote_flags.settings.ai_index_max_image_pixels).await
-        else {
-            return units;
-        };
-
-        let mut caption_text = String::new();
-        let mut caption_warnings = Vec::new();
-        if let Some(stored) = reused_caption {
-            caption_text = stored.caption_text;
-        } else if let Some(model) = caption_selection.model.as_ref() {
-            let (text, warnings, _failed) = caption_image_payload(
-                backend,
-                ollama_client,
-                file_uuid,
-                filename,
-                _path,
-                task_id,
-                remote_flags,
-                media_metadata,
-                model,
-                &payload.bytes,
-            )
-            .await;
-            caption_text = text;
-            caption_warnings = warnings;
-        }
-
-        let mut ocr = if use_ocr {
-            ocr_image_payload(
-                backend,
-                ocr_client,
-                file_uuid,
-                filename,
-                &payload.bytes,
-                &payload.mime,
-                &remote_flags.settings.ai_ocr_device,
-            )
-            .await
-        } else {
-            OcrOutcome::default()
-        };
-
-        if let Some(warning) = payload.warning {
-            caption_warnings.push(warning.clone());
-            ocr.warnings.push(warning);
-        }
-        (caption_text, caption_warnings, ocr)
-    };
+    let reused = caption.reused;
     let ocr_text = ocr.text;
     let ocr_provider = ocr.provider;
     let ocr_device = ocr.device;

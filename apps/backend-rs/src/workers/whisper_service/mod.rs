@@ -21,9 +21,9 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::rag_index_worker::{
-    transcription_looks_degenerate, WhisperRuntime, WhisperServerSession,
-};
+mod runtime;
+
+pub(crate) use runtime::{transcription_looks_degenerate, WhisperRuntime, WhisperServerSession};
 
 struct ServiceState {
     runtime: WhisperRuntime,
@@ -270,7 +270,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     crate::common::scratch::clear_work_dir(WORK_KIND);
     let state = Arc::new(ServiceState {
         // Its whisper-server children are on the loopback and take no token.
-        runtime: WhisperRuntime::from_env(WORK_KIND, crate::common::http::Clients::new(None, None)?.ai),
+        runtime: WhisperRuntime::from_env(crate::common::http::Clients::new(None, None)?.ai),
         session: Mutex::new(None),
         loaded: AtomicBool::new(false),
         // AI-side service: it verifies what the backend sends, and the
@@ -303,7 +303,7 @@ mod tests {
 
     fn test_state() -> Arc<ServiceState> {
         Arc::new(ServiceState {
-            runtime: WhisperRuntime::from_env(WORK_KIND, crate::common::http::Clients::new(None, None).unwrap().ai),
+            runtime: WhisperRuntime::from_env(crate::common::http::Clients::new(None, None).unwrap().ai),
             session: Mutex::new(None),
             loaded: AtomicBool::new(true),
             internal_token: Some("test-token".to_string()),

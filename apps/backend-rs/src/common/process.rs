@@ -323,6 +323,31 @@ pub fn child_keeps_variable(name: &str) -> bool {
             .any(|prefix| name.len() > prefix.len() && name.starts_with(prefix))
 }
 
+/// A command a worker can start: std's or tokio's.
+pub trait ChildCommand {
+    fn std_mut(&mut self) -> &mut std::process::Command;
+}
+
+impl ChildCommand for std::process::Command {
+    fn std_mut(&mut self) -> &mut std::process::Command {
+        self
+    }
+}
+
+impl ChildCommand for tokio::process::Command {
+    fn std_mut(&mut self) -> &mut std::process::Command {
+        self.as_std_mut()
+    }
+}
+
+/// `command`, to start with an emptied environment ([`clear_environment`]).
+/// Every program the index worker and the Whisper service run is built
+/// inside a call to this (`every_child_is_contained` checks).
+pub fn contained<C: ChildCommand>(mut command: C) -> C {
+    clear_environment(command.std_mut());
+    command
+}
+
 /// Empty `command`'s environment down to what [`child_keeps_variable`] lets
 /// through, keeping what was set (or removed) on `command` itself, whichever
 /// side of this call that was done on. A child inherits the whole of its

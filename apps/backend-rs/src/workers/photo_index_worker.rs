@@ -13,6 +13,8 @@ use crate::stores::task_kind::Task;
 use crate::services::task_queue::protocol::{
     Ack, ChildResult, ClaimRequest, GpuYieldRequest, PriorityQuery, QueueClient, SlotRequest, WaitRequest,
 };
+use crate::stores::photo_store::FrameEmbedding;
+use crate::stores::task_kind::{FailureCause, StageFailure};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use reqwest::Client;
@@ -79,10 +81,6 @@ struct PhotoAnalyzeResponse {
     perceptual_hash: Option<String>,
     #[serde(default)]
     faces: Vec<PhotoIndexFaceInput>,
-    /// Why no faces were looked for (face detection is switched off): not
-    /// the same as looking and finding nobody (PA-24).
-    #[serde(default)]
-    faces_skipped: Option<String>,
     /// バッチ応答で、その 1 枚だけが失敗したときに入る。単体形式では常に None
     /// (失敗は HTTP エラーになる)。
     error: Option<String>,
@@ -768,16 +766,47 @@ pub(crate) fn photo_index_work_for_media_type(
     )
 }
 
-/// What a child's error says when the file itself could not be turned into
-/// model input: a still that will not rasterise, a video with no decodable
-/// frame. Retried like any failure (it can be a busy ffmpeg), but once the
-/// retries are spent it is a fact about the file, and the parent records it
-/// as such instead of an error the boot scan would retry on every start.
-const INPUT_UNAVAILABLE: &str = "input unavailable: ";
+/// What a photo stage child reports: the file it analysed, as its task
+/// described it, so phase 2 can tell whether it still describes the
+/// parent's file (PA-62), and what the stage made. A failure is the queue's
+/// [`StageFailure`]: one of [`FailureCause::Input`] (a still that will not
+/// rasterise, a video with no decodable frame) is a fact about the file,
+/// which the parent records as such instead of an error the boot scan would
+/// retry on every start. Both were the prefix of an error's text
+/// (`input unavailable: `・`faces skipped: `, AR-8).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PhotoStageReport {
+    analyzed: AnalyzedFile,
+    output: PhotoStageOutput,
+}
 
-/// The face child's answer when the ai-worker did not look for faces (face
-/// detection is off there). Phase 2 leaves the faces on record alone.
-const FACES_SKIPPED: &str = "faces skipped: ";
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct AnalyzedFile {
+    file_uuid: String,
+    size: u64,
+    modified_at: Option<i64>,
+}
+
+impl AnalyzedFile {
+    fn of(context: &PhotoIndexTaskContext) -> Self {
+        Self { file_uuid: context.file_uuid.clone(), size: context.size, modified_at: context.modified_at }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum PhotoStageOutput {
+    /// The faces found, in every frame that answered.
+    Faces { faces: Vec<PhotoIndexFaceInput> },
+    /// The asset's vector (a video's first keyframe), its perceptual hash,
+    /// and a video's per-moment vectors.
+    Clip {
+        image_embedding_model: Option<String>,
+        image_embedding: Vec<f32>,
+        perceptual_hash: Option<String>,
+        frame_embeddings: Vec<FrameEmbedding>,
+    },
+}
 
 fn is_supported_photo_media(media_type: &str, filename: &str) -> bool {
     media_type.eq_ignore_ascii_case("image")
@@ -1287,14 +1316,11 @@ async fn prepare_clip_inputs(
 fn face_child_result(
     filename: &str,
     results: Vec<PhotoAnalyzeResponse>,
-) -> Result<serde_json::Value, String> {
+) -> Result<PhotoStageOutput, String> {
     if results.is_empty() {
         return Err("no analysis result".to_string());
     }
     let total = results.len();
-    if let Some(reason) = results.iter().find_map(|result| result.faces_skipped.clone()) {
-        return Err(format!("{FACES_SKIPPED}{reason}"));
-    }
     let mut faces: Vec<PhotoIndexFaceInput> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     for result in results {
@@ -1315,7 +1341,7 @@ fn face_child_result(
             "photo face analysis skipped frames"
         );
     }
-    Ok(serde_json::json!({ "faces": faces }))
+    Ok(PhotoStageOutput::Faces { faces })
 }
 
 /// CLIP の子タスク結果 (画像埋め込み + 知覚ハッシュ)。
@@ -1327,7 +1353,7 @@ fn face_child_result(
 fn clip_child_result(
     inputs: &[PhotoAnalyzeInput],
     results: Vec<PhotoAnalyzeResponse>,
-) -> Result<serde_json::Value, String> {
+) -> Result<PhotoStageOutput, String> {
     if results.is_empty() {
         return Err("no analysis result".to_string());
     }
@@ -1360,13 +1386,13 @@ fn clip_child_result(
             .unwrap_or(0);
         frames.push((frame_ms, embedding));
     }
-    if first_embedding.is_none() {
+    let Some(first_embedding) = first_embedding else {
         return Err(if errors.is_empty() {
             "no embedding was produced".to_string()
         } else {
             errors.join("; ")
         });
-    }
+    };
     if !errors.is_empty() {
         tracing::warn!(
             skipped = errors.len(),
@@ -1378,26 +1404,24 @@ fn clip_child_result(
 
     // Only a video has more than one, and only a video lands in the per-frame
     // table; a still is fully described by the column on photo_assets.
-    let frame_embeddings: Vec<serde_json::Value> = if frames.len() > 1 {
+    let frame_embeddings: Vec<FrameEmbedding> = if frames.len() > 1 {
         crate::common::video_frames::dedupe_frames(
             frames,
             crate::common::video_frames::FRAME_DEDUPE_COSINE,
         )
         .into_iter()
-        .map(|(frame_ms, embedding)| {
-            serde_json::json!({ "frame_ms": frame_ms, "embedding": embedding })
-        })
+        .map(|(frame_ms, embedding)| FrameEmbedding { frame_ms, embedding })
         .collect()
     } else {
         Vec::new()
     };
 
-    Ok(serde_json::json!({
-        "image_embedding_model": model,
-        "image_embedding": first_embedding,
-        "perceptual_hash": perceptual_hash,
-        "frame_embeddings": frame_embeddings,
-    }))
+    Ok(PhotoStageOutput::Clip {
+        image_embedding_model: model,
+        image_embedding: first_embedding,
+        perceptual_hash,
+        frame_embeddings,
+    })
 }
 
 /// 1 枚ずつ送った結果と、サービスが途中で落ちたときの境目。
@@ -1468,33 +1492,19 @@ async fn analyze_inputs_individually(
     analysis
 }
 
-/// A child's result with the file it analysed (as its task described it), so
-/// phase 2 can tell whether it still describes the parent's file.
-fn stamp_analyzed_file(mut result: serde_json::Value, context: &PhotoIndexTaskContext) -> serde_json::Value {
-    if let Some(object) = result.as_object_mut() {
-        object.insert(
-            "analyzed".to_string(),
-            serde_json::json!({
-                "file_uuid": context.file_uuid,
-                "size": context.size,
-                "modified_at": context.modified_at,
-            }),
-        );
-    }
-    result
+/// A child's report: its output, with the file it analysed.
+fn photo_report(output: PhotoStageOutput, context: &PhotoIndexTaskContext) -> serde_json::Value {
+    let report = PhotoStageReport { analyzed: AnalyzedFile::of(context), output };
+    serde_json::to_value(report).expect("a photo stage report serializes")
 }
 
-/// Whether every stamped result analysed the file `context` describes now.
-/// Unstamped results (errors, and results from before the stamp) pass.
+/// Whether every result analysed the file `context` describes now. A
+/// failure analysed nothing, and passes.
 fn results_describe(results: &[ChildResult], context: &PhotoIndexTaskContext) -> bool {
-    let current = serde_json::json!({
-        "file_uuid": context.file_uuid,
-        "size": context.size,
-        "modified_at": context.modified_at,
-    });
+    let current = AnalyzedFile::of(context);
     results
         .iter()
-        .all(|child| child.result.get("analyzed").is_none_or(|analyzed| *analyzed == current))
+        .all(|child| child.read::<PhotoStageReport>().map_or(true, |report| report.analyzed == current))
 }
 
 /// Phase 2 of a photo task: fold the children's answers into the asset's
@@ -1508,60 +1518,33 @@ fn combine_child_results(
     let mut errors: Vec<String> = Vec::new();
     let mut unavailable: Vec<String> = Vec::new();
     let mut any_success = false;
-    for ChildResult { kind, result: value } in results {
-        // A failed or skipped stage leaves what it produces as it was: its
-        // field stays unset (PA-24).
-        if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
-            // The marker stays in the text: what the row keeps of it is
-            // its class (`stored_failure`, SC-65).
-            if error.starts_with(FACES_SKIPPED) {
-                unavailable.push(format!("{kind}: {error}"));
-            } else if error.starts_with(INPUT_UNAVAILABLE) {
-                unavailable.push(format!("{kind}: {error}"));
+    for child in results {
+        let stage = child.stage;
+        match child.read::<PhotoStageReport>().map(|report| report.output) {
+            Ok(PhotoStageOutput::Faces { faces }) => {
+                result.faces = Some(faces);
+                any_success = true;
+            }
+            Ok(PhotoStageOutput::Clip { image_embedding_model, image_embedding, perceptual_hash, frame_embeddings }) => {
+                result.clip_analyzed = Some(true);
+                result.image_embedding_model = image_embedding_model;
+                result.image_embedding = Some(image_embedding);
+                result.perceptual_hash = perceptual_hash;
+                result.frame_embeddings = frame_embeddings;
+                any_success = true;
+            }
+            // A failed stage leaves what it produces as it was: its field
+            // stays unset (PA-24).
+            Err(failure) if failure.cause == FailureCause::Input => {
+                unavailable.push(format!("{stage}: {failure}"));
                 // Analysed with today's model, and it has no vector to
                 // give: not stale until the model changes.
-                if Stage::parse(&kind) == Some(Stage::Clip) {
+                if stage == Stage::Clip {
                     result.image_embedding_model = Some(crate::common::photo_embedding::model_id());
                     result.clip_analyzed = Some(true);
                 }
-            } else {
-                errors.push(format!("{kind}: {error}"));
             }
-            continue;
-        }
-        match Stage::parse(&kind) {
-            Some(Stage::Face) => {
-                result.faces = Some(
-                    value
-                        .get("faces")
-                        .cloned()
-                        .and_then(|faces| serde_json::from_value(faces).ok())
-                        .unwrap_or_default(),
-                );
-                any_success = true;
-            }
-            Some(Stage::Clip) => {
-                result.clip_analyzed = Some(true);
-                result.image_embedding_model = value
-                    .get("image_embedding_model")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string);
-                result.image_embedding = value
-                    .get("image_embedding")
-                    .cloned()
-                    .and_then(|embedding| serde_json::from_value(embedding).ok());
-                result.perceptual_hash = value
-                    .get("perceptual_hash")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string);
-                result.frame_embeddings = value
-                    .get("frame_embeddings")
-                    .cloned()
-                    .and_then(|frames| serde_json::from_value(frames).ok())
-                    .unwrap_or_default();
-                any_success = true;
-            }
-            _ => {}
+            Err(failure) => errors.push(format!("{stage}: {failure}")),
         }
     }
     if any_success {
@@ -1999,8 +1982,8 @@ async fn settle_photo_results(
             }
         };
         match outcome {
-            Ok(result) => {
-                let result = stamp_analyzed_file(result, &prepared_task.context);
+            Ok(output) => {
+                let result = photo_report(output, &prepared_task.context);
                 if let Err(error) = queue.complete_child(&prepared_task.task_id, &result).await {
                     tracing::error!(
                         queue = %stage,
@@ -2021,7 +2004,7 @@ async fn settle_photo_results(
                 // error result so the parent still finalizes. The attempt
                 // stays counted even when the service is gone now: this
                 // task's own request is what it stopped answering after.
-                let _ = queue.fail(&prepared_task.task_id, &error, true).await;
+                let _ = queue.fail(&prepared_task.task_id, &StageFailure::processing(error), true).await;
                 // 落とした 1 枚の後ろは、まだ何も送っていない。リトライを
                 // 消費せずキューへ返して復帰を待つ。境目は round が持つ
                 // lost_at と unsent_from だけで決める。ここで改めて到達を
@@ -2096,7 +2079,7 @@ pub async fn start_photo_index_worker(
         for task in coordinator_batch {
             progressed = true;
             if task.kind != TaskKind::PhotoIndex {
-                let _ = queue.fail(&task.id, "unsupported task type", false).await;
+                let _ = queue.fail(&task.id, &StageFailure::processing("unsupported task type"), false).await;
                 continue;
             }
             match coordinate_photo_task(
@@ -2125,7 +2108,7 @@ pub async fn start_photo_index_worker(
                     // photo scan holds a write lock) must not park the task on
                     // the first hit: requeue with backoff until the queue's
                     // attempt limit parks it for inspection.
-                    let _ = queue.fail(&task.id, &error, true).await;
+                    let _ = queue.fail(&task.id, &StageFailure::processing(error), true).await;
                 }
                 PhotoCoordinationOutcome::SpawnedChildren => {}
             }
@@ -2158,7 +2141,8 @@ pub async fn start_photo_index_worker(
             if service_endpoints.is_empty() {
                 for task in claim().await.unwrap_or_default() {
                     progressed = true;
-                    let _ = queue.fail(&task.id, &format!("the endpoint table has no {service} row"), false).await;
+                    let failure = StageFailure::processing(format!("the endpoint table has no {service} row"));
+                    let _ = queue.fail(&task.id, &failure, false).await;
                 }
                 continue;
             }
@@ -2260,7 +2244,7 @@ pub async fn start_photo_index_worker(
                     let context = match resolve_task_context(task) {
                         Ok(context) => context,
                         Err(error) => {
-                            let _ = queue.fail(&task.id, &error, false).await;
+                            let _ = queue.fail(&task.id, &StageFailure::processing(error), false).await;
                             continue;
                         }
                     };
@@ -2287,7 +2271,7 @@ pub async fn start_photo_index_worker(
                             // went with it): nothing to look at, now or later.
                             if matches!(photo_store.get_asset(context.asset_id), Ok(None)) {
                                 tracing::debug!(queue = %stage, filename = context.filename, "photo deleted before its analysis");
-                                let _ = queue.fail(&task.id, "the file was deleted", false).await;
+                                let _ = queue.fail(&task.id, &StageFailure::input("the file was deleted"), false).await;
                                 continue;
                             }
                             tracing::error!(
@@ -2296,9 +2280,7 @@ pub async fn start_photo_index_worker(
                                 %error,
                                 "photo input preparation failed"
                             );
-                            let _ = queue
-                                .fail(&task.id, &format!("{INPUT_UNAVAILABLE}{error}"), true)
-                                .await;
+                            let _ = queue.fail(&task.id, &StageFailure::input(error), true).await;
                         }
                     }
                 }
@@ -2376,11 +2358,12 @@ async fn claim_photo_batch(
 #[cfg(test)]
 mod tests {
     use crate::services::task_queue::protocol::ChildResult;
+    use crate::stores::task_kind::{Stage, StageFailure, StageReport};
     use super::{
         analysis_timeout, clip_child_result, combine_child_results, even_interval_times_ms,
         face_child_result, photo_batch_is_full, photo_index_work, photo_index_work_for_media_type,
         showinfo_times_ms, PhotoAnalyzeInput, PhotoIndexSwitches, PhotoIndexTaskContext,
-        PhotoIndexWork, FACES_SKIPPED, INPUT_UNAVAILABLE,
+        PhotoIndexWork, PhotoStageOutput,
         thumbnail_required_extension, video_frame_timestamps, PhotoAnalyzeResponse,
         PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS, PHOTO_ANALYSIS_TIMEOUT_SECS,
         PHOTO_ANALYZE_BATCH_MAX_BYTES, PHOTO_ANALYZE_BATCH_SIZE,
@@ -2465,12 +2448,25 @@ mod tests {
         }
     }
 
-    fn failed(kind: &str, message: &str) -> ChildResult {
-        child(kind, serde_json::json!({ "error": message }))
+    fn failed(stage: Stage, message: &str) -> ChildResult {
+        ChildResult { stage, report: StageReport::Failed(StageFailure::processing(message)) }
     }
 
-    fn child(kind: &str, result: serde_json::Value) -> ChildResult {
-        ChildResult { kind: kind.to_string(), result }
+    fn unreadable(stage: Stage, message: &str) -> ChildResult {
+        ChildResult { stage, report: StageReport::Failed(StageFailure::input(message)) }
+    }
+
+    fn done(stage: Stage, output: PhotoStageOutput, context: &PhotoIndexTaskContext) -> ChildResult {
+        ChildResult { stage, report: StageReport::Done(super::photo_report(output, context)) }
+    }
+
+    fn clip_ok() -> PhotoStageOutput {
+        PhotoStageOutput::Clip {
+            image_embedding_model: Some("m".into()),
+            image_embedding: vec![0.5],
+            perceptual_hash: Some("phash64:0".into()),
+            frame_embeddings: Vec::new(),
+        }
     }
 
     /// PA-62: a child's result names the file it analysed; phase 2 only
@@ -2478,53 +2474,24 @@ mod tests {
     #[test]
     fn results_of_other_content_are_not_applied() {
         let old = context();
-        let stamped = super::stamp_analyzed_file(serde_json::json!({ "faces": [] }), &old);
-        let results = vec![child("face", stamped)];
+        let results = vec![done(Stage::Face, PhotoStageOutput::Faces { faces: Vec::new() }, &old)];
         assert!(super::results_describe(&results, &old));
         let mut changed = context();
         changed.size = 4096;
         assert!(!super::results_describe(&results, &changed));
-        assert!(super::results_describe(&[failed("clip", "worker returned 500")], &changed));
+        assert!(super::results_describe(&[failed(Stage::Clip, "worker returned 500")], &changed));
     }
 
-    /// PA-24: a face child that did not look (detection off on the worker)
-    /// or failed leaves `faces` unset, so the faces on record stay; a clip
-    /// child that worked still counts.
+    /// PA-24: a face child that failed leaves `faces` unset, so the faces on
+    /// record stay; a clip child that worked still counts.
     #[test]
     fn a_stage_that_did_not_run_leaves_its_part_unset() {
-        let clip_ok = child(
-            "clip",
-            serde_json::json!({ "image_embedding_model": "m", "image_embedding": [0.5], "perceptual_hash": "phash64:0" }),
-        );
-        for face in [
-            failed("face", &format!("{FACES_SKIPPED}face detection is disabled")),
-            failed("face", "worker returned 500"),
-        ] {
-            let result = combine_child_results(&context(), vec![face, clip_ok.clone()]);
-            assert_eq!(result.status.as_deref(), Some("ready"));
-            assert!(result.faces.is_none());
-            assert_eq!(result.clip_analyzed, Some(true));
-        }
-        let result = combine_child_results(
-            &context(),
-            vec![failed("face", &format!("{FACES_SKIPPED}face detection is disabled"))],
-        );
-        assert_eq!(result.status.as_deref(), Some("skipped"));
+        let clip = done(Stage::Clip, clip_ok(), &context());
+        let result = combine_child_results(&context(), vec![failed(Stage::Face, "worker returned 500"), clip]);
+        assert_eq!(result.status.as_deref(), Some("ready"));
         assert!(result.faces.is_none());
-        assert!(!result.clip_ran());
-
-        let skipped = face_child_result(
-            "a.jpg",
-            vec![PhotoAnalyzeResponse {
-                image_embedding_model: None,
-                image_embedding: None,
-                perceptual_hash: None,
-                faces: Vec::new(),
-                faces_skipped: Some("face detection is disabled".to_string()),
-                error: None,
-            }],
-        );
-        assert!(skipped.unwrap_err().starts_with(FACES_SKIPPED));
+        assert_eq!(result.clip_analyzed, Some(true));
+        assert_eq!(result.image_embedding, Some(vec![0.5]));
     }
 
     /// A file nothing can be read out of is skipped, which the boot scan
@@ -2534,8 +2501,8 @@ mod tests {
         let result = combine_child_results(
             &context(),
             vec![
-                failed("face", &format!("{INPUT_UNAVAILABLE}failed to generate thumbnail")),
-                failed("clip", &format!("{INPUT_UNAVAILABLE}failed to generate thumbnail")),
+                unreadable(Stage::Face, "failed to generate thumbnail"),
+                unreadable(Stage::Clip, "failed to generate thumbnail"),
             ],
         );
         assert_eq!(result.status.as_deref(), Some("skipped"));
@@ -2549,8 +2516,8 @@ mod tests {
         let result = combine_child_results(
             &context(),
             vec![
-                child("face", serde_json::json!({ "faces": [] })),
-                failed("clip", &format!("{INPUT_UNAVAILABLE}no decodable keyframes")),
+                done(Stage::Face, PhotoStageOutput::Faces { faces: Vec::new() }, &context()),
+                unreadable(Stage::Clip, "no decodable keyframes"),
             ],
         );
         assert_eq!(result.status.as_deref(), Some("ready"));
@@ -2564,7 +2531,7 @@ mod tests {
     /// A failure of the model itself is still an error, retried later.
     #[test]
     fn an_analysis_failure_stays_an_error() {
-        let result = combine_child_results(&context(), vec![failed("clip", "worker returned 500")]);
+        let result = combine_child_results(&context(), vec![failed(Stage::Clip, "worker returned 500")]);
         assert_eq!(result.status.as_deref(), Some("error"));
         assert!(result.image_embedding_model.is_none());
     }
@@ -2692,6 +2659,11 @@ mod tests {
         }
     }
 
+    /// An output as its report carries it.
+    fn as_json(output: PhotoStageOutput) -> serde_json::Value {
+        serde_json::to_value(output).unwrap()
+    }
+
     fn analyze_err(error: &str) -> PhotoAnalyzeResponse {
         PhotoAnalyzeResponse {
             error: Some(error.to_string()),
@@ -2724,6 +2696,7 @@ mod tests {
     #[test]
     fn face_child_result_keeps_frames_that_succeeded() {
         let result = face_child_result("clip.mp4", vec![analyze_ok("a"), analyze_err("boom")])
+            .map(as_json)
             .expect("partial frame failure must not fail the task");
         assert!(result.get("faces").is_some());
     }
@@ -2744,6 +2717,7 @@ mod tests {
             "decode failed"
         );
         let ok = clip_child_result(&one, vec![analyze_ok("phash64:00")])
+            .map(as_json)
             .expect("first item is fine");
         assert_eq!(
             ok.get("perceptual_hash").and_then(|value| value.as_str()),
@@ -2753,7 +2727,7 @@ mod tests {
 
     #[test]
     fn a_still_gets_no_per_frame_rows() {
-        let ok = clip_child_result(&[frame_input(0)], vec![analyze_ok("phash64:00")]).unwrap();
+        let ok = as_json(clip_child_result(&[frame_input(0)], vec![analyze_ok("phash64:00")]).unwrap());
         assert_eq!(
             ok.get("frame_embeddings").and_then(|value| value.as_array()),
             Some(&Vec::new())
@@ -2775,7 +2749,7 @@ mod tests {
             analyze_vector(&[0.0, 1.0]),
             analyze_vector(&[0.0, 1.0]),
         ];
-        let ok = clip_child_result(&inputs, results).unwrap();
+        let ok = as_json(clip_child_result(&inputs, results).unwrap());
         let frames = ok
             .get("frame_embeddings")
             .and_then(|value| value.as_array())
@@ -2803,7 +2777,7 @@ mod tests {
             analyze_err("decode failed"),
             analyze_vector(&[0.0, 1.0]),
         ];
-        let ok = clip_child_result(&inputs, results).unwrap();
+        let ok = as_json(clip_child_result(&inputs, results).unwrap());
         let frames = ok
             .get("frame_embeddings")
             .and_then(|value| value.as_array())
@@ -3080,7 +3054,7 @@ mod photo_service_loss_tests {
         );
         let poisoned = store.child_results("p2").unwrap();
         assert_eq!(poisoned.len(), 1, "{poisoned:?}");
-        assert!(poisoned[0].1.contains("error"), "{poisoned:?}");
+        assert!(matches!(poisoned[0].report, crate::stores::task_kind::StageReport::Failed(_)), "{poisoned:?}");
         // Behind the killing input, the others wait only until it is spent:
         // one more pass takes them.
         store.make_pending_claimable_for_tests();
@@ -3088,7 +3062,7 @@ mod photo_service_loss_tests {
         for name in ["p1", "p3", "p4"] {
             let results = store.child_results(name).unwrap();
             assert_eq!(results.len(), 1, "{name} did not finish: {results:?}");
-            assert!(!results[0].1.contains("error"), "{name}: {results:?}");
+            assert!(matches!(results[0].report, crate::stores::task_kind::StageReport::Done(_)), "{name}: {results:?}");
         }
     }
 
@@ -3165,6 +3139,6 @@ mod photo_service_loss_tests {
         );
         let poisoned = store.child_results("p2").unwrap();
         assert_eq!(poisoned.len(), 1, "{poisoned:?}");
-        assert!(poisoned[0].1.contains("error"), "{poisoned:?}");
+        assert!(matches!(poisoned[0].report, crate::stores::task_kind::StageReport::Failed(_)), "{poisoned:?}");
     }
 }

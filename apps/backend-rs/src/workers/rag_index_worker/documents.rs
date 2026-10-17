@@ -4,12 +4,6 @@
 
 use super::*;
 
-pub(super) fn native_log_root() -> PathBuf {
-    crate::common::data_dir::root()
-        .join("logs")
-        .join("native")
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct DocumentTextResult {
     pub(super) text: String,

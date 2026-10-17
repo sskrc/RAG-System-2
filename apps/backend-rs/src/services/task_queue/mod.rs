@@ -3,7 +3,7 @@ pub mod protocol;
 use std::sync::Arc;
 
 use crate::stores::task_queue_store::{Claimed, FailedTask, FinishedTask, TaskQueueStore};
-use crate::stores::task_kind::Task;
+use crate::stores::task_kind::{StageFailure, StageReport, Task};
 use protocol::{
     Ack, ChildResult, ClaimRequest, GpuYieldRequest, PriorityQuery, QueueClient, QueueResult, SlotRequest, WaitRequest,
 };
@@ -267,8 +267,8 @@ impl QueueClient for TaskQueue {
         self.finish(id, ack).map(|_| ()).map_err(queue_error)
     }
 
-    async fn fail(&self, id: &str, error: &str, requeue: bool) -> QueueResult<()> {
-        let failed = self.store.fail(id, error, requeue).map_err(queue_error)?;
+    async fn fail(&self, id: &str, failure: &StageFailure, requeue: bool) -> QueueResult<()> {
+        let failed = self.store.fail(id, failure, requeue).map_err(queue_error)?;
         self.report_failed(failed.as_slice());
         // A retry is scheduled with a delay; waking now costs one claim that
         // finds nothing, which is cheaper than a consumer sleeping past it.
@@ -305,20 +305,13 @@ impl QueueClient for TaskQueue {
     }
 
     async fn complete_child(&self, id: &str, result: &serde_json::Value) -> QueueResult<()> {
-        let completed = self.store.complete_child(id, &result.to_string());
+        let completed = self.store.complete_child(id, &StageReport::Done(result.clone()));
         self.signal_work();
         completed.map_err(queue_error)
     }
 
     async fn child_results(&self, parent_id: &str) -> QueueResult<Vec<ChildResult>> {
-        let results = self.store.child_results(parent_id).map_err(queue_error)?;
-        Ok(results
-            .into_iter()
-            .map(|(kind, result)| ChildResult {
-                kind,
-                result: serde_json::from_str(&result).unwrap_or(serde_json::Value::Null),
-            })
-            .collect())
+        self.store.child_results(parent_id).map_err(queue_error)
     }
 
     /// The first of `request.groups` whose slot the holder gets (one holder

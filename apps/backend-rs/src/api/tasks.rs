@@ -56,7 +56,7 @@ pub async fn complete_task(State(state): State<Arc<super::ApiState>>, Json(reque
 /// A task that used up its retries is parked; what that says about its
 /// file is recorded by the queue's outcomes (rag_index_state.rs).
 pub async fn fail_task(State(state): State<Arc<super::ApiState>>, Json(request): Json<FailRequest>) -> Response {
-    done(QueueClient::fail(state.task_queue.as_ref(), &request.id, &request.error, request.requeue).await)
+    done(QueueClient::fail(state.task_queue.as_ref(), &request.id, &request.failure, request.requeue).await)
 }
 
 /// Give claimed tasks back without counting an attempt: the assigned AI

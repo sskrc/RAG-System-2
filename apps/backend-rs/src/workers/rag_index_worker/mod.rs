@@ -1,4 +1,3 @@
-use crate::common::backend_runtime;
 use crate::services::task_queue::protocol::{
     path as task_path, Ack, AckStatus, ChildResult, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest,
     FailRequest, GpuYieldRequest, HeartbeatRequest, PriorityAnswer, PriorityQuery, QueueClient, QueueResult,
@@ -9,12 +8,11 @@ use crate::common::embedding_native;
 use crate::common::media_types;
 use crate::common::native_binaries;
 use crate::stores::task_kind::{
-    RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageMedia, TaskKind,
+    RagDeletePayload, RagFilePayload, RagStagePayload, Stage, StageFailure, StageMedia, TaskKind,
 };
 use crate::stores::task_kind::Task;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
-use chrono::Utc;
 use futures::StreamExt;
 use image::ImageFormat;
 use regex::Regex;
@@ -22,13 +20,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use crate::common::transcription::{transcribe_via_whisper_service, TranscriptionResult};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 use uuid::Uuid;
 
 
@@ -45,6 +42,8 @@ mod video;
 mod documents;
 mod ingestion;
 mod scheduler;
+mod plan;
+mod stage_output;
 
 // Private glob imports rather than re-exports: every submodule's
 // `use super::*` picks these back up, so the modules call each other
@@ -52,7 +51,6 @@ mod scheduler;
 // beyond `rag_index_worker`.
 use ai_services::*;
 use config::*;
-use child::*;
 use backend::*;
 use qdrant::*;
 use whisper::*;
@@ -63,14 +61,13 @@ use video::*;
 use documents::*;
 use ingestion::*;
 use scheduler::*;
+use plan::*;
+use stage_output::*;
 
 // Called first thing by the worker's binary (security-review-2026-10-06.md
 // SR-38).
 pub use child::forbid_inspection;
 
-// Consumed by `workers/whisper_service.rs`, which runs the same whisper
-// runtime as a standalone service.
-pub(crate) use whisper::{transcription_looks_degenerate, WhisperRuntime, WhisperServerSession};
 
 /// Stable identity of this worker (also the queue-slot holder). Stable
 /// across restarts so a new incarnation can reclaim its predecessor's tasks
@@ -80,126 +77,6 @@ fn worker_identity() -> &'static str {
     static ID: OnceLock<String> = OnceLock::new();
     ID.get_or_init(|| env_string("RAG_WORKER_ID", "rag-index-worker"))
         .as_str()
-}
-
-/// Rebuild the finalize-stage inputs from the per-model child results.
-fn precomputed_from_results(results: Vec<ChildResult>) -> PrecomputedMedia {
-    let mut pre = PrecomputedMedia {
-        from_children: true,
-        ..PrecomputedMedia::default()
-    };
-    let string_list = |value: Option<&Value>| -> Vec<String> {
-        value
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let ensure_image = |pre: &mut PrecomputedMedia| {
-        if pre.image.is_none() {
-            pre.image = Some(PrecomputedImage {
-                caption_selection: CaptionModelSelection {
-                    model: None,
-                    warnings: Vec::new(),
-                },
-                caption_text: String::new(),
-                caption_warnings: Vec::new(),
-                caption_reused: false,
-                ocr: OcrOutcome::default(),
-            });
-        }
-    };
-    for ChildResult { kind, result } in results {
-        if let Some(version) = result.get("analyzed_version").and_then(Value::as_u64) {
-            pre.analyzed_version = Some(version);
-        }
-        // A child that gave up (out of attempts) reports `error`; a caption
-        // whose model call failed says so itself (PA-95).
-        if let Some(error) = result.get("error").and_then(Value::as_str) {
-            pre.failures.push(format!("{kind}: {error}"));
-        } else if result.get("caption_failed").and_then(Value::as_bool) == Some(true) {
-            pre.failures.push(format!("{kind}: caption failed"));
-        }
-        match Stage::parse(&kind) {
-            Some(Stage::Caption) => {
-                if let Some(units) = result.get("frame_units") {
-                    let frame_units: Vec<IndexUnit> =
-                        serde_json::from_value(units.clone()).unwrap_or_default();
-                    pre.video = Some(PrecomputedVideo {
-                        temp_path: None,
-                        frame_units,
-                        reused: result.get("caption_reused").and_then(Value::as_bool)
-                            == Some(true),
-                    });
-                } else {
-                    ensure_image(&mut pre);
-                    let image = pre.image.as_mut().unwrap();
-                    image.caption_selection = CaptionModelSelection {
-                        model: result
-                            .get("caption_model")
-                            .and_then(Value::as_str)
-                            .map(str::to_string),
-                        warnings: string_list(result.get("selection_warnings")),
-                    };
-                    image.caption_text = result
-                        .get("caption_text")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    image.caption_warnings = string_list(result.get("caption_warnings"));
-                    image.caption_reused =
-                        result.get("caption_reused").and_then(Value::as_bool) == Some(true);
-                    if let Some(error) = result.get("error").and_then(Value::as_str) {
-                        image.caption_warnings.push(error.to_string());
-                    }
-                }
-            }
-            Some(Stage::Ocr) => {
-                ensure_image(&mut pre);
-                let image = pre.image.as_mut().unwrap();
-                image.ocr = OcrOutcome {
-                    text: result
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string(),
-                    provider: result
-                        .get("provider")
-                        .and_then(Value::as_str)
-                        .unwrap_or("disabled")
-                        .to_string(),
-                    device: result
-                        .get("device")
-                        .and_then(Value::as_str)
-                        .unwrap_or("disabled")
-                        .to_string(),
-                    warnings: string_list(result.get("warnings")),
-                    duration_ms: result
-                        .get("duration_ms")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0),
-                    // The child only reports once OCR worked; a failure is
-                    // retried there and arrives as `error` when it gives up.
-                    failure: result.get("error").and_then(Value::as_str).map(str::to_string),
-                };
-                if let Some(error) = result.get("error").and_then(Value::as_str) {
-                    image.ocr.warnings.push(error.to_string());
-                }
-            }
-            Some(Stage::Transcription) => {
-                pre.transcription = result
-                    .get("transcription")
-                    .and_then(|value| serde_json::from_value(value.clone()).ok());
-            }
-            _ => {}
-        }
-    }
-    pre
 }
 
 enum CoordinationOutcome {
@@ -230,9 +107,7 @@ fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
 async fn coordinate_or_finalize(
     config: &RuntimeConfig,
     backend: &BackendClient,
-    ocr_client: &BackendClient,
     qdrant: &QdrantClient,
-    embedding_client: &AiServices,
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
@@ -263,7 +138,7 @@ async fn coordinate_or_finalize(
     }
 
     let results = backend.child_results(&task.id).await.unwrap_or_default();
-    let mut pre = (!results.is_empty()).then(|| precomputed_from_results(results));
+    let mut pre = (!results.is_empty()).then(|| stage_results(results));
     // The children read bytes the file no longer has (it was written while
     // they ran): nothing of theirs is persisted or acked as current; phase 1
     // below spawns them again for the new content (PA-35).
@@ -291,9 +166,7 @@ async fn coordinate_or_finalize(
         let success = process_ingestion(
             config,
             backend,
-            ocr_client,
             qdrant,
-            embedding_client,
             task,
             remote_flags,
             Some(pre),
@@ -315,86 +188,30 @@ async fn coordinate_or_finalize(
                 // check SKIP it (PA-93). Spawning here ran the vision model
                 // and OCR only for phase 2 to throw the result away.
                 if resolved.is_indexed_and_current() && !file.force {
-                    return finalize_inline(
-                        config,
-                        backend,
-                        ocr_client,
-                        qdrant,
-                        embedding_client,
-                        task,
-                        remote_flags,
-                    )
-                    .await;
+                    return finalize_without_children(config, backend, qdrant, task, remote_flags).await;
                 }
-                // Classification must mirror process_ingestion: images by
-                // extension, audio/video via media metadata + the wider
-                // conversion extension lists (plain extension mapping does
-                // not know audio formats).
-                let is_image =
-                    media_types::media_kind_for_name(&resolved.filename) == Some("image");
-                let media_kind = if is_image {
-                    None
-                } else {
-                    let media_metadata =
-                        backend.get_media_metadata(file_uuid).await.unwrap_or(None);
-                    media_kind_for_filename(&resolved.filename, media_metadata.as_ref())
-                };
-                let kind: Option<&str> = if is_image {
-                    Some("image")
-                } else {
-                    media_kind.as_deref()
-                };
-                // The bytes the children will read are the ones this
-                // fingerprint describes; phase 2 checks it (PA-35).
-                let staged = |media: StageMedia| RagStagePayload {
-                    file: RagFilePayload {
-                        uuid: file.uuid.clone(),
-                        filename: resolved.filename.clone(),
-                        path: resolved.path.clone(),
-                        force: file.force,
-                    },
-                    media,
-                    analyzed_version: resolved.content_version,
-                };
-                match kind {
-                    Some("image") => {
-                        let image = staged(StageMedia::Image);
-                        if remote_flags.settings.image_ai_processing_enabled {
-                            children.push(child_task(task, Stage::Caption, &image));
-                        }
-                        if remote_flags.settings.yomitoku_ocr_enabled {
-                            children.push(child_task(task, Stage::Ocr, &image));
-                        }
-                    }
-                    Some("video") => {
-                        let video = staged(StageMedia::Video);
-                        if remote_flags.settings.image_ai_processing_enabled {
-                            children.push(child_task(task, Stage::Caption, &video));
-                        }
-                        // Even with whisper off: the child still reads a
-                        // subtitle track, which needs no model (PA-92).
-                        children.push(child_task(task, Stage::Transcription, &video));
-                    }
-                    Some("audio") if remote_flags.settings.whisper_transcription_enabled => {
-                        children.push(child_task(task, Stage::Transcription, &staged(StageMedia::Audio)));
-                    }
-                    _ => {}
+                let plan = IndexPlan::for_file(backend, file_uuid, &resolved.filename, &remote_flags.settings).await;
+                if let Some(media) = plan.class.stage_media() {
+                    // The bytes the children will read are the ones this
+                    // fingerprint describes; phase 2 checks it (PA-35).
+                    let staged = RagStagePayload {
+                        file: RagFilePayload {
+                            uuid: file.uuid.clone(),
+                            filename: resolved.filename.clone(),
+                            path: resolved.path.clone(),
+                            force: file.force,
+                        },
+                        media,
+                        analyzed_version: resolved.content_version,
+                    };
+                    children = plan.stages.iter().map(|&stage| child_task(task, stage, &staged)).collect();
                 }
             }
         }
     }
 
     if children.is_empty() {
-        return finalize_inline(
-            config,
-            backend,
-            ocr_client,
-            qdrant,
-            embedding_client,
-            task,
-            remote_flags,
-        )
-        .await;
+        return finalize_without_children(config, backend, qdrant, task, remote_flags).await;
     }
 
     match backend.spawn_children(&task.id, &children).await {
@@ -414,13 +231,12 @@ async fn coordinate_or_finalize(
     }
 }
 
-/// Index the file in this task, with no child results to draw on.
-async fn finalize_inline(
+/// Index the file with no stage to wait for: its plan has none, or its
+/// bytes are the ones last indexed (and phase 2 skips it).
+async fn finalize_without_children(
     config: &RuntimeConfig,
     backend: &BackendClient,
-    ocr_client: &BackendClient,
     qdrant: &QdrantClient,
-    embedding_client: &AiServices,
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
@@ -428,9 +244,7 @@ async fn finalize_inline(
     let success = process_ingestion(
         config,
         backend,
-        ocr_client,
         qdrant,
-        embedding_client,
         task,
         remote_flags,
         None,
@@ -440,16 +254,6 @@ async fn finalize_inline(
     CoordinationOutcome::finished(success, AckStatus::Ok, indexed_fingerprint)
 }
 
-/// Report a child's result with the content version its task was spawned
-/// for, so phase 2 can tell a result of since-overwritten bytes (PA-35).
-async fn complete_child_for(backend: &BackendClient, task: &Task, result: &Value) -> Result<(), String> {
-    let mut result = result.clone();
-    if let (Some(object), Ok(staged)) = (result.as_object_mut(), task.payload::<RagStagePayload>()) {
-        object.insert("analyzed_version".to_string(), json!(staged.analyzed_version));
-    }
-    backend.complete_child(&task.id, &result).await
-}
-
 /// The payload of a stage child, or `None` once the task has been failed for
 /// one this build cannot read: it would fail the same way every time.
 async fn stage_payload(backend: &BackendClient, task: &Task) -> Option<RagStagePayload> {
@@ -457,7 +261,7 @@ async fn stage_payload(backend: &BackendClient, task: &Task) -> Option<RagStageP
         Ok(payload) => Some(payload),
         Err(error) => {
             tracing::error!(task_id = task.id, %error, "RAG index worker cannot read a stage task");
-            let _ = backend.fail(&task.id, &error, false).await;
+            let _ = backend.fail(&task.id, &StageFailure::processing(error), false).await;
             None
         }
     }
@@ -778,7 +582,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // X-Internal-Token header lets it pass a remote node's AI gateway.
     // It keeps what the AI services answered lately (`AiServices`).
     let embedding_client = std::sync::Arc::new(AiServices::new(&config.clients));
-    let ocr_client = BackendClient::new(config.ocr_api_url.clone(), config.clients.ai.clone());
 
     let mut remote_flags = RemoteFlags::default();
     let mut last_remote_refresh = Instant::now()
@@ -892,16 +695,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             let _leases = LeaseKeeper::start(&backend, &coordinated, &worker_id, TASK_LEASE_SECONDS, None);
             for task in &coordinated {
                 tracing::info!(task_id = task.id, kind = %task.kind, "RAG index worker coordinating a task");
-                match coordinate_or_finalize(
-                    &config,
-                    &backend,
-                    &ocr_client,
-                    &qdrant,
-                    &embedding_client,
-                    task,
-                    &remote_flags,
-                )
-                .await
+                match coordinate_or_finalize(&config, &backend, &qdrant, task, &remote_flags).await
                 {
                     CoordinationOutcome::Finalized { success, ack } => {
                         settle(&backend, task, success.then_some(ack), "rag_index failed").await;
@@ -925,7 +719,6 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let stage = StageContext {
             backend: &backend,
             embedding_client: &embedding_client,
-            ocr_client: &ocr_client,
             flags: &remote_flags,
             all_endpoints: &all_endpoints,
             worker_id: &worker_id,
@@ -1013,7 +806,7 @@ async fn claim_now(
 async fn settle(queue: &impl QueueClient, task: &Task, ack: Option<Ack>, failure: &str) {
     let settled = match ack {
         Some(ack) => queue.complete(&task.id, ack).await,
-        None => queue.fail(&task.id, failure, true).await,
+        None => queue.fail(&task.id, &StageFailure::processing(failure), true).await,
     };
     if let Err(error) = settled {
         tracing::error!(task_id = task.id, %error, "RAG index worker failed to ack a task");
@@ -1064,34 +857,6 @@ impl Drop for LeaseKeeper {
 
 #[cfg(test)]
 mod tests {
-    use crate::services::task_queue::protocol::ChildResult;
-
-    /// PA-95: a stage that failed is remembered, so the ack says `partial`;
-    /// stages that worked are not.
-    #[test]
-    fn failed_stages_are_collected_for_a_partial_ack() {
-        use serde_json::json;
-        let pre = super::precomputed_from_results(vec![
-            ChildResult { kind: "caption".to_string(), result: json!({"caption_text": "", "caption_failed": true}) },
-            ChildResult { kind: "ocr".to_string(), result: json!({"text": "", "error": "OCR worker returned 500"}) },
-        ]);
-        assert_eq!(pre.failures.len(), 2, "{:?}", pre.failures);
-        // PA-94: phase 2 knows the children ran, so whisper is not run
-        // again inline when theirs gave up.
-        assert!(pre.from_children);
-        assert!(!super::PrecomputedMedia::default().from_children);
-        // PA-35: the content version the children were spawned for comes
-        // back with their results, for phase 2 to compare with the live file.
-        let pre = super::precomputed_from_results(vec![ChildResult { kind: "transcription".to_string(), result: json!({"disabled": true, "analyzed_version": 7}) }]);
-        assert_eq!(pre.analyzed_version, Some(7));
-        let pre = super::precomputed_from_results(vec![
-            ChildResult { kind: "caption".to_string(), result: json!({"caption_text": "a cat", "caption_failed": false}) },
-            ChildResult { kind: "ocr".to_string(), result: json!({"text": "hello", "provider": "yomitoku"}) },
-        ]);
-        assert!(pre.failures.is_empty());
-        assert!(!pre.image.as_ref().unwrap().caption_reused);
-    }
-
     /// PA-257: every summary event the worker pushes has to parse as the
     /// backend's `SummaryEvent`, or the push is a 422.
     #[test]
@@ -1101,20 +866,6 @@ mod tests {
         assert!(matches!(parsed, crate::common::event::SummaryEvent::Completed { .. }));
     }
 
-    /// PA-93: a child that replayed the stored captions says so, and phase 2
-    /// keeps that so it does not write them back.
-    #[test]
-    fn replayed_captions_are_marked_as_reused() {
-        use serde_json::json;
-        let pre = super::precomputed_from_results(vec![ChildResult { kind: "caption".to_string(), result: json!({"caption_model": "m", "caption_text": "a cat", "caption_reused": true}) }]);
-        let image = pre.image.unwrap();
-        assert!(image.caption_reused);
-        assert_eq!(image.caption_text, "a cat");
-        let pre = super::precomputed_from_results(vec![ChildResult { kind: "caption".to_string(), result: json!({"frame_units": [], "caption_reused": true}) }]);
-        assert!(pre.video.unwrap().reused);
-        let pre = super::precomputed_from_results(vec![ChildResult { kind: "caption".to_string(), result: json!({"frame_units": []}) }]);
-        assert!(!pre.video.unwrap().reused);
-    }
 
     /// This worker holds two credentials that are *not* interchangeable: the
     /// full `FS_INTERNAL_API_TOKEN`, which our own backend requires and which

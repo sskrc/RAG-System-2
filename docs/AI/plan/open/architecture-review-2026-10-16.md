@@ -379,7 +379,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
 | J1 | タスクキューのプロトコルの型・`QueueClient`・まとめての claim・待ち。結末の状態機械をストアに | 45・47 | ✅ prs `architecture-review-task-protocol-2026-10-17.md`。プロトコルは `services/task_queue/protocol.rs` (方針の `workers/task_queue/` から、段 Z で services に移っていた)。スロットとチャットの優先もサーバーで待つ |
-| J2 | `IndexPlan`・`StageResult`。その場のモデルの呼び出しを消す。写真の子タスクの結果も接頭辞の文でなく型に | 44・8 | |
+| J2 | `IndexPlan`・`StageResult`。その場のモデルの呼び出しを消す。写真の子タスクの結果も接頭辞の文でなく型に | 44・8 | ✅ prs `architecture-review-stage-results-2026-10-17.md`。結果の型はキューの層の `StageReport` (済み/失敗+原因) と、段ごとの `StageOutput`・`PhotoStageOutput`。`WhisperRuntime` は Whisper サービスに移した。AR-38 の残り (子の外の OCR のクライアント) も消えた。AR-48 はダッシュボードの一覧だけ残る |
 | J3 | `ResourceArbiter` | 42 | |
 | J4 | `stage_batch` の runner と `InteractiveLease` | 43 | |
 | J5 | `FsSubscriber` と回復の走査 1 つ | 49 | |

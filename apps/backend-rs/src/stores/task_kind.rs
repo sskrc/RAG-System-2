@@ -1,6 +1,7 @@
 //! What a task is, as a type. Its kind decides its queue, and the payloads
 //! of the kinds the producers make are structs rather than a `json!` written
-//! at each producer (architecture-review-2026-10-10.md AR-48).
+//! at each producer, and so are the results of the stage children
+//! (`StageReport`, architecture-review-stage-results-2026-10-17.md AR-48).
 //!
 //! The queue keeps the kind as text (`task_queue.task_type`); this is the one
 //! place that spells it.
@@ -9,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 /// A model stage: one AI service call per file, run in batches on a
 /// resource group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Stage {
     /// An image's or a video frame's caption, by an LLM row checked for the
     /// RAG index.
@@ -222,8 +224,86 @@ mod tests {
         }
         for stage in Stage::RAG.into_iter().chain(Stage::PHOTO) {
             assert_eq!(Stage::parse(stage.as_str()), Some(stage));
+            // A child's report names its stage the way the queue's rows do.
+            assert_eq!(serde_json::to_value(stage).unwrap(), serde_json::json!(stage.as_str()));
         }
         assert_eq!(TaskKind::parse("ollama"), None);
+    }
+}
+
+/// What a child task reported to its parent (a row of `task_results`): what
+/// its stage produced, or why it produced nothing. The queue writes the
+/// failures it decides on its own (out of attempts, a lease that kept
+/// running out) in the same form, so a parent always knows which stage
+/// failed and why (AR-48). The result of a stage that worked was untyped
+/// JSON the parent read by its keys, and a failure an `{"error"}` that read
+/// as an image caption.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum StageReport {
+    /// The stage's own result, typed by the worker that runs it and reads
+    /// it (`rag_index_worker::StageOutput`, `photo_index_worker::PhotoStageOutput`).
+    Done(serde_json::Value),
+    Failed(StageFailure),
+}
+
+/// Why a stage produced nothing.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct StageFailure {
+    pub cause: FailureCause,
+    pub error: String,
+}
+
+impl StageFailure {
+    pub fn processing(error: impl Into<String>) -> Self {
+        Self { cause: FailureCause::Processing, error: error.into() }
+    }
+
+    pub fn input(error: impl Into<String>) -> Self {
+        Self { cause: FailureCause::Input, error: error.into() }
+    }
+
+    pub fn abandoned(error: impl Into<String>) -> Self {
+        Self { cause: FailureCause::Abandoned, error: error.into() }
+    }
+}
+
+impl std::fmt::Display for StageFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.error)
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureCause {
+    /// The input could not be read (a file that does not decode, a video
+    /// with no frame to take): there is nothing in it for the stage, now or
+    /// later.
+    Input,
+    /// The stage's processing failed: the model, the service.
+    Processing,
+    /// The task kept dying with its worker, or its lease kept running out.
+    Abandoned,
+}
+
+/// One child's report, with the stage it ran.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ChildResult {
+    pub stage: Stage,
+    pub report: StageReport,
+}
+
+impl ChildResult {
+    /// The stage's result as the type its worker wrote it with, or the
+    /// failure. A result that does not read as `T` is a failure of the
+    /// stage: the writer and the reader are one module.
+    pub fn read<T: serde::de::DeserializeOwned>(&self) -> Result<T, StageFailure> {
+        match &self.report {
+            StageReport::Done(value) => serde_json::from_value(value.clone())
+                .map_err(|error| StageFailure::processing(format!("an unreadable {} result: {error}", self.stage))),
+            StageReport::Failed(failure) => Err(failure.clone()),
+        }
     }
 }
 

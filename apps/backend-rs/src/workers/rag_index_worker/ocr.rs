@@ -13,7 +13,7 @@ pub(super) struct ImageOcrResponse {
     pub(super) warnings: Vec<String>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct OcrOutcome {
     pub(super) text: String,
     pub(super) provider: String,
@@ -24,7 +24,8 @@ pub(super) struct OcrOutcome {
     pub(super) duration_ms: u64,
     /// The OCR worker failed (an error answer, or one that did not parse):
     /// not "no text". The caller retries rather than recording empty text
-    /// (PA-170).
+    /// (PA-170), so it never reaches a report.
+    #[serde(skip)]
     pub(super) failure: Option<String>,
 }
 
@@ -196,7 +197,7 @@ pub(super) async fn process_yomitoku_batch(
                     // of attempts it reaches the parent as an error), instead
                     // of completing as an image without text (PA-170).
                     if let Some(failure) = ocr.failure.take() {
-                        if let Err(error) = backend.fail(&task.id, &failure, true).await {
+                        if let Err(error) = backend.fail(&task.id, &StageFailure::processing(failure), true).await {
                             tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue a yomitoku task");
                         }
                         continue;
@@ -204,25 +205,14 @@ pub(super) async fn process_yomitoku_batch(
                     if let Some(warning) = payload.warning {
                         ocr.warnings.push(warning);
                     }
-                    json!({
-                        "text": ocr.text,
-                        "provider": ocr.provider,
-                        "device": ocr.device,
-                        "warnings": ocr.warnings,
-                        "duration_ms": ocr.duration_ms,
-                    })
+                    ocr
                 }
-                Err(()) => json!({
-                    "text": "", "provider": "disabled", "device": "disabled",
-                    "warnings": ["failed to fetch image payload"],
-                }),
+                Err(()) => OcrOutcome { warnings: vec!["failed to fetch image payload".to_string()], ..OcrOutcome::default() },
             }
         } else {
-            json!({"text": "", "provider": "disabled", "device": "disabled", "warnings": []})
+            OcrOutcome::default()
         };
-        if let Err(error) = complete_child_for(backend, task, &result).await {
-            tracing::error!(task_id = task.id, %error, "RAG index worker failed to report a yomitoku result");
-        }
+        report_stage(backend, task, StageOutput::Ocr(result)).await;
     }
     if ocr_ran {
         unload_ai_worker_models(ocr_client).await;

@@ -31,7 +31,6 @@ pub(super) const DEFAULT_IMAGE_CAPTION_TIMEOUT_SECONDS: u64 = 180;
 pub(super) const DEFAULT_IMAGE_OCR_TIMEOUT_SECONDS: u64 = 300;
 pub(super) const DEFAULT_OLLAMA_PULL_TIMEOUT_SECONDS: u64 = 1800;
 pub(super) const TEXT_PAYLOAD_TRIM_LIMIT: usize = 12_000;
-pub(super) use crate::common::transcription::TRANSCRIPTION_SAMPLE_RATE;
 pub(super) const VIDEO_FIRST_FRAME_SECONDS: f64 = 5.0;
 
 pub(super) fn elapsed_ms(started: &Instant) -> u128 {
@@ -54,13 +53,11 @@ pub(super) struct RuntimeConfig {
     /// The clients: the full token to our own backend (`internal_api_url`),
     /// the AI token to the AI services, which may be a separate node.
     pub(super) clients: crate::common::http::Clients,
-    pub(super) ocr_api_url: String,
     pub(super) collection_name: String,
     pub(super) vector_size: usize,
     pub(super) qdrant_url: String,
     pub(super) qdrant_api_key: Option<String>,
     pub(super) embedding: EmbeddingRuntime,
-    pub(super) whisper: WhisperRuntime,
     pub(super) remote_config_refresh_seconds: u64,
     pub(super) pdf_to_text_timeout_seconds: u64,
     pub(super) soffice_timeout_seconds: u64,
@@ -110,13 +107,11 @@ impl RuntimeConfig {
         Ok(Self {
             internal_api_url: env_optional_string("INTERNAL_BACKEND_API_URL")
                 .unwrap_or_else(default_internal_api_url),
-            ocr_api_url: crate::common::config::default_service_url("yomitoku").unwrap_or_default(),
             collection_name: env_string("RAG_COLLECTION_NAME", DEFAULT_COLLECTION_NAME),
             vector_size: env_positive_usize("AI_VECTOR_SIZE", DEFAULT_VECTOR_SIZE),
             qdrant_url: env_string("QDRANT_URL", DEFAULT_QDRANT_URL),
             qdrant_api_key: env_optional_string("QDRANT_API_KEY"),
             embedding,
-            whisper: WhisperRuntime::from_env(super::WORK_KIND, clients.ai.clone()),
             clients,
             remote_config_refresh_seconds: env_u64(
                 "AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS",

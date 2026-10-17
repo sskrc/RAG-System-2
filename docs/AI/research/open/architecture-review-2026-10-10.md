@@ -120,7 +120,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無かった (2026-10-17 に送る側は FileOps の 1 つにした)。受け手の骨組みは 7 回書かれている | AR-49 |
 | OpenAI 互換のワイヤ層は `common/openai_compat.rs` の 1 か所 | `openai_compat.rs:4-6` | Ollama のネイティブ経路を残すと決めたのに、持ち主を作らなかった。そのため 7 か所に散り、挙動がずれている | AR-54 |
 | インデックスワーカーを別のプロセスに分ける (権限を分ける) | SR-38・SC-18 | 分けたこと自体は妥当。問題はプロトコルを手で写したことで、キュー側の改善 (claim_many・通知) が届かずポーリングで補っている (2026-10-17 に、プロトコルを型にし、claim はまとめて、待つのはサーバーにした。prs `architecture-review-task-protocol-2026-10-17.md`) | AR-45 |
-| 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない | AR-44 |
+| 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない (2026-10-17 に、分類を `IndexPlan` の 1 つにし、仕上げの段はモデルを呼ばなくなった。prs `architecture-review-stage-results-2026-10-17.md`) | AR-44 |
 | media_jobs の門を 1 つにまとめる (PA-203) | media-job-gate-shared-2026-09-30.md | 借りに来るのはインデックスワーカーだけ。whisper サービスと高解像度化は外にある | AR-42 |
 | グループ単位のスケジューリング (RAG だけが対象) | index-group-aware-scheduling-2026-09-21.md | 同じスロット表を写真のワーカーも使うのに、共通の土台が無い | AR-43 |
 | API のパスは `paths.ts` で組み立てる (ESLint) | `fe/lib/api/paths.ts:1-12` | ESLint が禁じるのは `/api/` の接頭辞だけ。名前付きの関数を通るのは 28 件で、外に 157 件ある | AR-83 |
@@ -158,9 +158,8 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - 型の内訳: `Box<dyn Error + Send + Sync>` 396、`Result<_, String>` 352。ストアとバックエンドは、型の付いた失敗 (`FsError` など) も `Box<dyn Error>` に包んで返し、受け手は downcast で見分ける。
   - 文言で分岐する所が残っている。
     - チャットのツールの失敗が「再試行しても無駄か」を、`ai_chat/util.rs` の `error_is_permanent` が文言の印 21 個で決める。`ai_chat/tools.rs` は "path not found" で始まる失敗を言い換える。
-    - 写真の子タスクの結果は、失敗の文の接頭辞 (`INPUT_UNAVAILABLE`・`FACES_SKIPPED`、`photo_index_worker.rs`) で種類を表す。
 - 影響: 文言を直したり訳したりすると、チャットの再試行の扱いが黙って変わる。
-- 過去の決定: 2026-10-17 に、FUSE の EEXIST・写真の「消えた」・7z の見出しの断り方を型で決め、HTTP の失敗の答えを `{"error": <コード>, "message"}` の 1 つ (`api::error::AppError`) にした。残りは、チャットのツールの結果の型 (段 L7) と子タスクの結果の型 (段 J2) で直す。`Box<dyn Error>` の型付けは、ストアを作り直す段 S で行う。
+- 過去の決定: 2026-10-17 に、FUSE の EEXIST・写真の「消えた」・7z の見出しの断り方を型で決め、HTTP の失敗の答えを `{"error": <コード>, "message"}` の 1 つ (`api::error::AppError`) にした。同じ日に、写真の子タスクの失敗の種類も、文の接頭辞でなく型 (`StageFailure` の `FailureCause`) にした (prs `architecture-review-stage-results-2026-10-17.md`)。残りは、チャットのツールの結果の型 (段 L7) で直す。`Box<dyn Error>` の型付けは、ストアを作り直す段 S で行う。
 
 ---
 
@@ -202,13 +201,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - AI ワーカーは、バックエンドの worker-config の 5 つの値を、自分の `DEFAULT_REMOTE_CONFIG` の既定に重ねる。
 - 影響: 既定値を変えるには Python の写しを探す必要がある。
 - 過去の決定: 2026-10-17 に、バックエンドの読み方は `SettingsStore::current` の 1 つになり (読み手ごとの `unwrap_or` は無い)、Rust では 1 つの env を読むファイルは 1 つだけになった (番人 `each_variable_is_read_in_one_file`)。`FS_THUMBNAIL_FFMPEG_HWACCEL` の `auto` は `RAG_FFMPEG_HWACCEL` と同じ意味になった (prs `architecture-review-settings-2026-10-17.md`)。worker-config と AI ワーカーの設定の取り口は段 C7 で消す。
-
-### AR-38 インデックスワーカーが子タスクの外で使う OCR のクライアントが、既定の表の URL を指す
-
-- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
-- 根拠: インデックスワーカーの `RuntimeConfig.ocr_api_url` は、既定の表の yomitoku の URL で、設定のエンドポイントの表の行ではない。
-- 影響: 表の yomitoku の行を別のノードに向けても、子タスクの外の経路は既定の URL を呼ぶ。
-- 過去の決定: 子タスクの外の経路ごと AR-44 で消える。2026-10-17 に、もう読まれない設定の名前を出すエラー (`OLLAMA_BASE_URL`・`FS_INTERNAL_API_TOKEN`) と、ダッシュボードの旧いバックエンドのための読み替え (`chat_backend || ollama`) は無くなった (prs `architecture-review-settings-2026-10-17.md`)。
 
 ### AR-39 Qdrant の接続先を、いくつものモジュールがそれぞれ読む
 
@@ -264,17 +256,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - スロットの規則を変えると、2 か所を別々に直す必要がある。実際、グループ単位の並行化は RAG にだけ入った。
 - 過去の決定: index-group-aware-scheduling-2026-09-21.md は RAG だけを対象にした。2026-10-16 に、チャットのメディアツール (whisper) の優先権を `ChatGpuPriorityGuard` に載せ、スイッチと SR-68 の休みが効くようにした (優先権が使えないときは、バッチと同じくグループのスロットを取って待つ)。
 
-### AR-44 インデックスワーカーの「その場で処理する」経路が、子タスクの経路と分類・判断の手順を写している
-
-- 分類: 複数経路・一時しのぎ / 重さ: 高 / 確度: 経路は確認済み (実機では見ていない)
-- 根拠:
-  - `rag_index_worker/mod.rs` に「Classification must mirror process_ingestion」とあり、`ingestion.rs` は同じ分類をもう一度行う。子を作らない実行 (AI の旗で子が 1 つも無いとき) は、画像のキャプションと OCR・動画のフレームのキャプション・whisper をその場で行う。
-  - whisper の判断の手順 (保存済みの再利用 → 字幕 → 無効なら止める → whisper) は、子 (`whisper.rs`) とその場 (`ingestion.rs`) の 2 か所にある。その場の経路はローカルの whisper-cli を動かす。
-  - 試行回数を使い切った子は `{"error":…}` だけを結果にする (`task_queue_store.rs`)。`mod.rs` は、frame_units を持たない ollama の結果を画像として扱う。
-  - 独立したサービスの whisper_service が、インデックスワーカーの内部の `WhisperRuntime` を pub(crate) で借りている。
-- 影響: 子の経路に入れた修正 (PA-92・93・94・140 の類) を、その場の経路にも入れる必要がある。子の結果は型の無い JSON で、どの段の失敗かを持たない。
-- 過去の決定: 2026-10-16 に、子を作れなかったときにその場で処理する経路 (GPU のスロットも試行回数の上限も無かった) をやめて親を失敗にし、子の後の段 (phase 2) ではフレームのキャプションも画像のモデルも走らせないようにした。分類の写しと型の無い結果は段 J2 で直す。関連: SD-63。
-
 ### AR-46 「メディアかどうか」の判定が 3 通りある
 
 - 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (手でも確認)
@@ -286,15 +267,12 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 新しい音声・動画の形式を 1 つ足すとき、どの表に足すかでワーカーごとの扱いが変わる。
 - 過去の決定: `media_metadata_event_worker.rs`「ファイル固有のメタデータだけを持つ」。2026-10-16 に、メディアのメタデータのワーカーが「写真の表に無い」ファイル (音声・.flv など) の文字起こしとキャプションを消していた実害は直した。中身由来の行の寿命は blob と指紋だけで決め、表の違いが削除に効かないようにした。表が複数あること自体は残る。
 
-### AR-48 子タスクの結果が型の無い JSON で、どの段の結果かを持たない
+### AR-48 ダッシュボードの内部のキューの一覧に、rag_repath が無い
 
-- 分類: 一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 子の結果は `task_results` に型の無い JSON で入り、親が鍵の文字列 (`caption_text`・`frame_units`・`error` など) を拾う (`rag_index_worker/mod.rs` の `precomputed_from_results`、`photo_index_worker.rs` の `combine_child_results`)。キューが試行切れで作る `{"error"}` も同じ形で、どの段の失敗かは鍵の段の名前でしか分からない (AR-44 の誤読の原因)。
-  - ダッシュボードの内部のキューの一覧 (`Dashboard.tsx` の `INTERNAL_QUEUES`) に `rag_repath` が無く、モデルの段として「GPU 待ち」と出うる。
-- 影響: 段の結果に欄を 1 つ足すと、書く側と読む側を手で合わせる必要があり、ずれても気づかない。
-- 過去の決定: 2026-10-17 に、タスクの種類 (`TaskKind`)・段 (`Stage`)・キューの名前・payload を型にした (`workers/task_kind.rs`)。キャプションのキューは `tasks:caption`、OCR は `tasks:ocr`、文字起こしは `tasks:transcription`。結果の型は段 J2 で、ダッシュボードは死活の方針の後に直す。
-
+- 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
+- 根拠: ダッシュボードの内部のキューの一覧 (`Dashboard.tsx` の `INTERNAL_QUEUES`) に `rag_repath` が無く、モデルの段として「GPU 待ち」と出うる。
+- 影響: キューの種類を 1 つ足すと、ダッシュボードの一覧を手で直す必要がある。
+- 過去の決定: 2026-10-17 に、タスクの種類 (`TaskKind`)・段 (`Stage`)・キューの名前・payload を型にし、子タスクの結果も型 (`StageReport`、段ごとの `StageOutput`・`PhotoStageOutput`) にした。キューが自分で決めた失敗も、どの段のなぜの失敗かを持つ (prs `architecture-review-stage-results-2026-10-17.md`)。ダッシュボードは死活の方針の後に直す。
 ### AR-49 FsEvent の受け手の骨組みが 7 回手書きされ、溢れたときの方針がばらばら
 
 - 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
