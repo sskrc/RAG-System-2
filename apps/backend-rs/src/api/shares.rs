@@ -577,26 +577,19 @@ fn absolute_url(origin: &str, path: &str) -> String {
     format!("{}{}", origin.trim_end_matches('/'), path)
 }
 
-fn share_kind_label(info: &PublicShareInfo, language: &str) -> &'static str {
-    let is_ja = language.to_lowercase().starts_with("ja");
+fn share_kind_label(info: &PublicShareInfo, language: crate::common::language::Language) -> &'static str {
+    let text = crate::api::page_text::page_text(language);
     if info.is_photo_album {
-        return if is_ja {
-            "共有写真アルバム"
-        } else {
-            "Shared photo album"
-        };
+        return text.shared_photo_album;
     }
-    match (info.allow_photo_mode, info.is_dir, is_ja) {
-        (true, true, true) => "写真ギャラリー",
-        (true, true, false) => "Photo gallery",
-        (_, true, true) => "共有フォルダ",
-        (_, true, false) => "Shared folder",
-        (_, false, true) => "共有ファイル",
-        (_, false, false) => "Shared file",
+    match (info.allow_photo_mode, info.is_dir) {
+        (true, true) => text.photo_gallery,
+        (_, true) => text.shared_folder,
+        (_, false) => text.shared_file,
     }
 }
 
-fn share_description(info: &PublicShareInfo, language: &str) -> String {
+fn share_description(info: &PublicShareInfo, language: crate::common::language::Language) -> String {
     let name = info.name.trim();
     let label = share_kind_label(info, language);
     if name.is_empty() {
@@ -606,14 +599,14 @@ fn share_description(info: &PublicShareInfo, language: &str) -> String {
     }
 }
 
-fn share_title(info: &PublicShareInfo, instance_name: &str) -> String {
+fn share_title(info: &PublicShareInfo, instance_name: &str, language: crate::common::language::Language) -> String {
     let name = info.name.trim();
     let instance = instance_name.trim();
     match (!name.is_empty(), !instance.is_empty()) {
         (true, true) => format!("{name} | {instance}"),
         (true, false) => name.to_string(),
         (false, true) => instance.to_string(),
-        (false, false) => "Share".to_string(),
+        (false, false) => crate::api::page_text::page_text(language).share.to_string(),
     }
 }
 
@@ -675,13 +668,8 @@ fn inject_into_head(html: &str, injection: &str) -> String {
     updated
 }
 
-fn apply_html_lang(html: &str, language: &str) -> String {
-    let lang = if language.to_lowercase().starts_with("ja") {
-        "ja"
-    } else {
-        "en"
-    };
-
+fn apply_html_lang(html: &str, language: crate::common::language::Language) -> String {
+    let lang = language.tag();
     if html.contains("<html lang=") {
         return html.to_string();
     }
@@ -691,7 +679,7 @@ fn apply_html_lang(html: &str, language: &str) -> String {
 
 fn build_share_page_html(
     base_html: &str,
-    language: &str,
+    language: crate::common::language::Language,
     instance_name: &str,
     title: &str,
     description: &str,
@@ -700,11 +688,7 @@ fn build_share_page_html(
 ) -> String {
     let html = apply_html_lang(base_html, language);
     let html = replace_first_title_tag(&html, title);
-    let locale = if language.to_lowercase().starts_with("ja") {
-        "ja_JP"
-    } else {
-        "en_US"
-    };
+    let locale = language.og_locale();
 
     let escaped_title = escape_html(title);
     let escaped_description = escape_html(description);
@@ -1755,10 +1739,10 @@ pub async fn serve_public_share_page(
 
     let app_config = state.config_store.app_config();
     let instance_name = app_config.instance_name.trim().to_string();
-    let default_language = app_config.default_language.trim().to_string();
+    let language = crate::common::language::Language::of_request(&headers, &app_config.default_language);
     let origin = request_origin(&headers);
-    let title = share_title(&info, &instance_name);
-    let description = share_description(&info, &default_language);
+    let title = share_title(&info, &instance_name, language);
+    let description = share_description(&info, language);
     let canonical_url = format!("{}/share/{}", origin.trim_end_matches('/'), token);
     let image_url = share_og_image_url(&origin, &info);
 
@@ -1773,7 +1757,7 @@ pub async fn serve_public_share_page(
 
     let html = build_share_page_html(
         &base_html,
-        &default_language,
+        language,
         &instance_name,
         &title,
         &description,

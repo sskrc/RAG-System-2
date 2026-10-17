@@ -1329,7 +1329,7 @@ pub(super) async fn video_frames_impl(
     step: usize,
     chat_model_id: Option<&str>,
     turn: Option<&TurnRecord>,
-    language: super::language::ReplyLanguage,
+    language: super::language::Language,
     progress: Progress,
 ) -> Result<ToolResult, String> {
     let args = &call.arguments;

@@ -1,4 +1,4 @@
-use super::language::ReplyLanguage;
+use super::language::Language;
 use super::*;
 
 pub(super) fn merge_unique_items(target: &mut Vec<Value>, incoming: &[Value]) {
@@ -226,7 +226,7 @@ pub(super) fn tool_result_message(result: &ToolResult, ctx: &ChatSessionState) -
 
 pub(super) fn system_prompt(
     tool_defs: &[ToolDef],
-    language: ReplyLanguage,
+    language: Language,
     approval: &ApprovalPolicy,
 ) -> String {
     let tool_names = tool_defs
@@ -450,7 +450,7 @@ fn ai_visible_text(text: &str, limit: usize) -> String {
 }
 
 
-pub(super) fn direct_system_prompt(language: ReplyLanguage) -> String {
+pub(super) fn direct_system_prompt(language: Language) -> String {
     format!(
         "あなたは社内向けのRAG/メディア操作アシスタントです。この応答では Tool は提供されていません。{}検索、ファイル操作、メディア取得/変換など実データ確認が必要な場合は、必要な操作をユーザーに伝えてください。返答は拡張Markdownとして表示されます (表・タスクリスト、$...$ / $$...$$ の KaTeX 数式、```mermaid / ```plantuml の図、> [!NOTE] などの注記)。数式に \\( \\) / \\[ \\] は使わないでください。",
         language.direct_reply_instruction()

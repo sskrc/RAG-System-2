@@ -1,11 +1,11 @@
 export interface AiIndexUnit {
     point_id?: string;
     unit_index: number;
+    /** A code: the catalogs name it (`sidebar.aiIndexUnitTypes`). */
     unit_type: string;
-    unit_type_label?: string;
     modality: string;
+    /** A code: the catalogs name it (`sidebar.aiIndexSearchRoles`). */
     search_role: string;
-    search_role_label?: string;
     filename?: string | null;
     path?: string | null;
     summary?: string | null;
@@ -30,6 +30,12 @@ export interface AiIndexUnit {
 
 export interface AiIndexReport {
     summary?: string | null;
+    /**
+     * Where the summary stands: `ready`, `none` (nothing indexed yet), or
+     * `stale` (the file changed after it was indexed; nothing is shown until
+     * it is indexed again).
+     */
+    summary_status?: 'ready' | 'none' | 'stale';
     file_uuid?: string | null;
     filename?: string | null;
     path?: string | null;

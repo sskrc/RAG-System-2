@@ -6,7 +6,7 @@ import { firstLines, getUnitPrimaryText, lineClamp3Class } from './aiIndexUtils'
 import styles from './AiSummarySection.module.css';
 
 interface AiSummarySectionProps {
-    status: 'none' | 'queued' | 'indexing' | 'completed' | 'error';
+    status: 'none' | 'queued' | 'indexing' | 'completed' | 'stale' | 'error';
     report: AiIndexReport | null;
     loading: boolean;
     onOpenFullIndex?: () => void;
@@ -23,6 +23,7 @@ const AiSummarySection: React.FC<AiSummarySectionProps> = ({ status, report, loa
         if (status === 'indexing') return t('sidebar.generating');
         if (status === 'error') return t('sidebar.indexError') || 'Index failed';
         if (status === 'completed') return t('sidebar.aiIndexReady') || 'Index ready';
+        if (status === 'stale') return t('sidebar.aiIndexStale');
         return t('sidebar.noSummary');
     }, [status, t]);
 

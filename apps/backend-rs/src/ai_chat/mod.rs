@@ -421,7 +421,7 @@ struct ChatSessionState {
     context_usage: Option<ContextUsage>,
     /// Language the user is reading the UI in; tool feedback that tells the
     /// model how to phrase things back has to agree with the system prompt.
-    language: language::ReplyLanguage,
+    language: language::Language,
     /// The conversation holds what a tool read (files, search results, MCP
     /// results, attachments): from then on a web search is a card
     /// (security-review-2026-10-07.md SC-51).
@@ -508,6 +508,7 @@ use followup::*;
 use fs_helpers::*;
 use grep_tool::*;
 use live_turns::*;
+use language::ChatPhrases;
 use loop_guard::*;
 use mcp::*;
 use media::*;

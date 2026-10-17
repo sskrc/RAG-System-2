@@ -1179,7 +1179,7 @@ pub(super) async fn analyze_original_file(
     query: &str,
     max_chars: usize,
     chat_model_id: Option<&str>,
-    language: super::language::ReplyLanguage,
+    language: super::language::Language,
 ) -> Result<OriginalFileContent, String> {
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let readable = state.files.read(inode).ok()

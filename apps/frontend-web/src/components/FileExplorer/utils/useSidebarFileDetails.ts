@@ -8,7 +8,7 @@ import {
     type AiIndexModalState,
 } from './useAiIndexModal';
 
-export type SidebarSummaryStatus = 'none' | 'queued' | 'indexing' | 'completed' | 'error';
+export type SidebarSummaryStatus = 'none' | 'queued' | 'indexing' | 'completed' | 'stale' | 'error';
 
 /**
  * `GET /fs/files/:uuid/metadata/rich` — ffprobe / exiftool output, whose shape
@@ -44,17 +44,6 @@ export interface SidebarRichMetadata {
     streams?: SidebarRichStream[];
     [key: string]: unknown;
 }
-
-/**
- * Summaries the backend returns when there is nothing indexed yet. They are a
- * "no data" answer wearing a summary's clothes, so they must not be cached or
- * shown as a completed report.
- */
-const AI_INDEX_PLACEHOLDER_SUMMARIES = new Set([
-    'No summary available for this file.',
-    'このファイルの要約はまだありません。',
-    'No index data available yet.',
-]);
 
 /**
  * How long the summary panel stays off after the AI summary endpoint itself
@@ -228,9 +217,18 @@ export function useSidebarFileDetails(
             const summaryText = typeof data.summary === 'string' ? data.summary : '';
             const units = Array.isArray(data.units) ? data.units : [];
             const hasIndexData = units.length > 0 || (typeof data.point_count === 'number' && data.point_count > 0);
-            const hasSummary = Boolean(summaryText) && !AI_INDEX_PLACEHOLDER_SUMMARIES.has(summaryText.trim());
+            // The backend says where the summary stands; "no summary" is a
+            // status, not a sentence to recognise (AR-35).
+            const hasSummary = data.summary_status === 'ready';
 
-            if (hasSummary || hasIndexData) {
+            if (data.summary_status === 'stale') {
+                // Indexed before the file changed: nothing of it is shown, and
+                // the reindex the change asked for is on its way.
+                if (activeUuidRef.current !== uuid) return;
+                aiIndexCacheRef.current.delete(uuid);
+                setAiIndexReport(null);
+                setSummaryStatus('stale');
+            } else if (hasSummary || hasIndexData) {
                 const report: AiIndexReport = {
                     ...data,
                     summary: summaryText,

@@ -173,7 +173,7 @@ impl FileOperationLedger {
 pub(super) fn unfinished_work_reprompt(
     ledger: &FileOperationLedger,
     todos: &[Value],
-    language: super::language::ReplyLanguage,
+    language: super::language::Language,
 ) -> Option<Value> {
     let open_todos = todos
         .iter()
@@ -281,7 +281,7 @@ mod tests {
             json!({"content": "index.html", "status": "completed"}),
             json!({"content": "style.css", "status": "pending"}),
         ];
-        let reprompt = unfinished_work_reprompt(&ledger, &todos, super::language::ReplyLanguage::Ja).expect("reprompt");
+        let reprompt = unfinished_work_reprompt(&ledger, &todos, super::language::Language::Ja).expect("reprompt");
         let text = reprompt["content"].as_str().unwrap();
         assert!(text.contains("/GemmaTest/style.css"), "{text}");
         assert!(text.contains("(path 未指定)"), "{text}");
@@ -296,7 +296,7 @@ mod tests {
         // that failure, the path-less one, and its own.
         ledger.record("edit_file_lines", &json!({"target": "/GemmaTest/style.css"}), None);
         assert!(ledger.failed.is_empty(), "{:?}", ledger.failed);
-        assert!(unfinished_work_reprompt(&ledger, &todos[..1], super::language::ReplyLanguage::Ja).is_none());
+        assert!(unfinished_work_reprompt(&ledger, &todos[..1], super::language::Language::Ja).is_none());
 
         // Another file does not settle this one.
         ledger.record("write_file", &json!({"target": "/a/index.html"}), Some("boom"));

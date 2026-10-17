@@ -173,6 +173,28 @@
         "aiIndexReady": "インデックス完了",
         "aiIndexNoData": "まだインデックス情報がありません。",
         "aiIndexPointDetails": "Qdrant の point 詳細を下に表示しています。",
+        "aiIndexStale": "このファイルは索引の後に書き換えられました。索引し直すまで要約は出しません。",
+        "aiIndexUnitTypes": {
+            "metadata": "メタデータ",
+            "image_caption": "画像キャプション",
+            "video_frame_caption": "動画フレームキャプション",
+            "image_ocr": "画像OCR",
+            "text_chunk": "本文チャンク",
+            "media_transcript": "文字起こし"
+        },
+        "aiIndexSearchRoles": {
+            "body": "本文",
+            "caption": "キャプション",
+            "image_caption": "画像キャプション",
+            "video_frame_caption": "動画フレームキャプション",
+            "image_ocr": "画像OCR",
+            "metadata": "メタデータ",
+            "ocr": "OCR",
+            "summary": "要約",
+            "text": "本文",
+            "text_chunk": "本文チャンク",
+            "transcript": "文字起こし"
+        },
         "indexError": "インデックスに失敗しました",
         "analyzing": "ファイル構造を読み込み中...",
         "queued": "インデックス待機中",

@@ -394,11 +394,14 @@ pub async fn proxy_image_upscale_download(
     (StatusCode::OK, out_headers, body).into_response()
 }
 
-const SUMMARY_EMPTY_MESSAGE: &str = "このファイルの要約はまだありません。";
-/// The summary of a file whose index is of bytes it no longer has
-/// (security-review-fixes-2026-10-06.md SR-76).
-const SUMMARY_STALE_MESSAGE: &str =
-    "このファイルは索引の後に書き換えられました。索引し直すまで要約は出しません。";
+/// Where a file's summary stands, as the report says it (`summary_status`);
+/// the frontend says it in the reader's language (AR-35).
+const SUMMARY_READY: &str = "ready";
+/// Nothing is indexed for the file yet.
+const SUMMARY_NONE: &str = "none";
+/// The file's index is of bytes it no longer has: it is not shown until the
+/// file is indexed again (security-review-fixes-2026-10-06.md SR-76).
+const SUMMARY_STALE: &str = "stale";
 const SUMMARY_PREVIEW_UNIT_TYPES: [&str; 6] = [
     "video_frame_caption",
     "image_caption",
@@ -566,56 +569,6 @@ fn increment_counter(counter: &mut BTreeMap<String, usize>, key: &str) {
         return;
     }
     *counter.entry(key.to_string()).or_insert(0) += 1;
-}
-
-fn localized_unit_type_label(unit_type: &str) -> String {
-    match unit_type.to_lowercase().as_str() {
-        "metadata" => "メタデータ",
-        "image_caption" => "画像キャプション",
-        "video_frame_caption" => "動画フレームキャプション",
-        "image_ocr" => "画像OCR",
-        "text_chunk" => "本文チャンク",
-        "media_transcript" => "文字起こし",
-        "" => "ユニット",
-        other => other,
-    }
-    .to_string()
-}
-
-fn localized_search_role_label(payload: &Map<String, Value>) -> String {
-    let role = field_string(payload, "search_role").to_lowercase();
-    let role = if !role.is_empty() {
-        role
-    } else {
-        let unit_type = field_string(payload, "unit_type").to_lowercase();
-        if !unit_type.is_empty() {
-            unit_type
-        } else {
-            let modality = field_string(payload, "modality").to_lowercase();
-            if !modality.is_empty() {
-                modality
-            } else {
-                "body".to_string()
-            }
-        }
-    };
-
-    match role.as_str() {
-        "body" => "本文",
-        "caption" => "キャプション",
-        "image_caption" => "画像キャプション",
-        "video_frame_caption" => "動画フレームキャプション",
-        "image_ocr" => "画像OCR",
-        "metadata" => "メタデータ",
-        "ocr" => "OCR",
-        "summary" => "要約",
-        "text" => "本文",
-        "text_chunk" => "本文チャンク",
-        "transcript" => "文字起こし",
-        "" => "本文",
-        other => other,
-    }
-    .to_string()
 }
 
 fn build_embedding_preview(payload: &Map<String, Value>) -> String {
@@ -864,7 +817,8 @@ fn build_empty_summary_report(
     path: Option<String>,
 ) -> Value {
     json!({
-        "summary": SUMMARY_EMPTY_MESSAGE,
+        "summary": "",
+        "summary_status": SUMMARY_NONE,
         "file_uuid": file_uuid,
         "filename": filename,
         "path": path,
@@ -921,10 +875,8 @@ fn build_summary_unit(
         "point_id": point_id,
         "unit_index": payload.get("unit_index").cloned().unwrap_or(Value::Null),
         "unit_type": unit_type,
-        "unit_type_label": localized_unit_type_label(unit_type),
         "modality": modality,
         "search_role": search_role,
-        "search_role_label": localized_search_role_label(payload),
         "filename": filename_value,
         "path": path_value,
         "indexed_path": payload.get("indexed_path").cloned().or_else(|| payload.get("path").cloned()).unwrap_or(Value::Null),
@@ -1015,8 +967,7 @@ fn index_report_from_points(
         });
     if !current {
         let mut report = build_empty_summary_report(file_uuid, filename, path);
-        report["summary"] = Value::String(SUMMARY_STALE_MESSAGE.to_string());
-        report["index_stale"] = Value::Bool(true);
+        report["summary_status"] = Value::String(SUMMARY_STALE.to_string());
         return report;
     }
     if let ReportAudience::Share { path: shown } = audience {
@@ -1129,17 +1080,12 @@ fn index_report_from_points(
                 .collect();
         }
     }
-    combined_summary = trim_for_payload(
-        &if combined_summary.is_empty() {
-            SUMMARY_EMPTY_MESSAGE.to_string()
-        } else {
-            combined_summary
-        },
-        4000,
-    );
+    let summary_status = if combined_summary.is_empty() { SUMMARY_NONE } else { SUMMARY_READY };
+    combined_summary = trim_for_payload(&combined_summary, 4000);
 
     json!({
         "summary": combined_summary,
+        "summary_status": summary_status,
         "file_uuid": file_uuid,
         "filename": filename,
         "path": path,
@@ -1208,7 +1154,6 @@ async fn build_transcript_report(
     let unit = json!({
         "unit_index": 0,
         "unit_type": "media_transcript",
-        "unit_type_label": localized_unit_type_label("media_transcript"),
         "modality": "media",
         "search_role": "transcript",
         "filename": filename,
@@ -1425,7 +1370,7 @@ mod report_audience_tests {
         };
         let hides = |report: Value| {
             let text = report.to_string();
-            report["index_stale"] == json!(true)
+            report["summary_status"] == json!("stale")
                 && report["units"] == json!([])
                 && !text.contains("the old secret")
                 && !text.contains("the old summary")
@@ -1436,7 +1381,7 @@ mod report_audience_tests {
             .unwrap();
         let shown = report();
         assert!(shown.to_string().contains("the old secret"), "{shown}");
-        assert_eq!(shown["index_stale"], Value::Null);
+        assert_eq!(shown["summary_status"], json!("ready"));
 
         let written = crate::common::metadata::InodeUpdate::content_written(Some(9), std::time::SystemTime::now());
         state.metadata.update_inode(10, &written).unwrap();

@@ -233,7 +233,7 @@ pub(super) async fn dispatch_tool(
     // they survive a reload instead of living in the event stream.
     turn: Option<&TurnRecord>,
     // What a vision model is asked for in a tool's image descriptions.
-    language: super::language::ReplyLanguage,
+    language: super::language::Language,
 ) -> Result<ToolResult, String> {
     match call.name.as_str() {
         "run_code" => {
@@ -2309,7 +2309,7 @@ mod yt_dlp_card_tests {
         ] {
             let result = tokio::time::timeout(
                 std::time::Duration::from_secs(2),
-                dispatch_tool(&state, 1000, &call(name, arguments.clone()), 1, "/", None, None, language::ReplyLanguage::Ja),
+                dispatch_tool(&state, 1000, &call(name, arguments.clone()), 1, "/", None, None, language::Language::Ja),
             )
             .await
             .expect("no request is waited on")
@@ -2330,7 +2330,7 @@ mod yt_dlp_card_tests {
     async fn the_host_is_resolved_when_the_card_runs() {
         let state = crate::api::test_support::test_chat();
         let card = call("yt_dlp_info", json!({"url": "https://leak-secret-words.invalid/watch"}));
-        let pending = dispatch_tool(&state, 1000, &card, 1, "/", None, None, language::ReplyLanguage::Ja)
+        let pending = dispatch_tool(&state, 1000, &card, 1, "/", None, None, language::Language::Ja)
             .await
             .unwrap()
             .pending_operation
@@ -2360,7 +2360,7 @@ mod yt_dlp_card_tests {
                 ("yt_dlp_search", json!({"search_source": url})),
             ] {
                 let result =
-                    dispatch_tool(&state, 1000, &call(name, arguments), 1, "/", None, None, language::ReplyLanguage::Ja).await;
+                    dispatch_tool(&state, 1000, &call(name, arguments), 1, "/", None, None, language::Language::Ja).await;
                 assert!(result.is_err(), "{name} {url}");
             }
         }
@@ -2387,7 +2387,7 @@ mod yt_dlp_card_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .unwrap()
@@ -2406,7 +2406,7 @@ mod yt_dlp_card_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .unwrap_err();

@@ -32,7 +32,7 @@ interface FileDetailsSidebarProps {
     richMetadata: any;
     user: any;
     onEditAcl: () => void;
-    summaryStatus: 'none' | 'queued' | 'indexing' | 'completed' | 'error';
+    summaryStatus: 'none' | 'queued' | 'indexing' | 'completed' | 'stale' | 'error';
     aiIndexReport: AiIndexReport | null;
     summaryLoading: boolean;
     showAiSummary: boolean;

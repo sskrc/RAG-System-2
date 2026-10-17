@@ -90,7 +90,9 @@ pub(super) struct RemoteFlags {
     /// False when the batch runs against a hosted API: no local GPU is
     /// involved, so pausing for an interactive chat turn would free nothing.
     pub(super) active_group_is_local_resource: bool,
-    pub(super) default_language: String,
+    /// The instance's language (`FS_DEFAULT_LANGUAGE`): what the captions
+    /// are asked in, and the headings of the indexed text.
+    pub(super) default_language: crate::common::language::Language,
 }
 
 impl Default for RemoteFlags {
@@ -109,7 +111,7 @@ impl Default for RemoteFlags {
             caption_candidates: Vec::new(),
             active_caption: None,
             active_group_is_local_resource: true,
-            default_language: "ja".to_string(),
+            default_language: crate::common::language::Language::Ja,
         }
     }
 }
@@ -208,10 +210,9 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
         if let Some(language) = value
             .get("default_language")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
+            .and_then(crate::common::language::Language::from_tag)
         {
-            flags.default_language = language.to_string();
+            flags.default_language = language;
         }
     }
     flags

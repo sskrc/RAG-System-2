@@ -135,10 +135,10 @@ const UnitDetailsCard: React.FC<{ unit: AiIndexUnit; index: number }> = ({ unit,
                     <div className={styles.unitInfo}>
                         <div className={styles.unitTitleRow}>
                             <div className={styles.unitTitle}>
-                                {`${index + 1}. ${unit.unit_type_label || unit.unit_type}`}
+                                {`${index + 1}. ${t(`sidebar.aiIndexUnitTypes.${unit.unit_type}`, { defaultValue: unit.unit_type })}`}
                             </div>
                             <span className={styles.searchRoleBadge}>
-                                {unit.search_role_label || unit.search_role}
+                                {t(`sidebar.aiIndexSearchRoles.${unit.search_role}`, { defaultValue: unit.search_role })}
                             </span>
                             <span
                                 className={styles.modalityBadge}

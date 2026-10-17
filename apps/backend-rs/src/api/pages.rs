@@ -367,14 +367,11 @@ pub async fn serve_page(
 
     if let Err(error) = ensure_page_authorized(&page, &headers) {
         if error.status() == StatusCode::UNAUTHORIZED {
-            let default_language = state
-                .config_store
-                .load()
-                .ok()
-                .flatten()
-                .and_then(|c| c.default_language)
-                .unwrap_or_else(|| "ja".to_string());
-            let html = build_page_password_html(slug, &default_language);
+            let language = crate::common::language::Language::of_request(
+                &headers,
+                &state.config_store.app_config().default_language,
+            );
+            let html = build_page_password_html(slug, language);
             return axum::response::Response::builder()
                 .status(StatusCode::UNAUTHORIZED)
                 .header(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -469,14 +466,23 @@ pub async fn serve_page(
         };
 
         let escape = crate::common::encoding::escape_html;
+        let language = crate::common::language::Language::of_request(
+            &headers,
+            &state.config_store.app_config().default_language,
+        );
+        let text = crate::api::page_text::page_text(language);
 
         let mut html = String::new();
-        html.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>Index of ");
+        html.push_str(&format!(
+            "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><title>{} ",
+            language.tag(),
+            text.index_of
+        ));
         html.push_str(&escape(&path_prefix));
         html.push_str("</title><style>body{font-family:Inter,system-ui,sans-serif;background:#0f1115;color:#e5e7eb;margin:0;padding:24px;} a{color:#60a5fa;text-decoration:none;} table{width:100%;border-collapse:collapse;} th,td{padding:8px 6px;border-bottom:1px solid rgba(255,255,255,0.05);} tr:hover td{background:rgba(255,255,255,0.02);} .dir{color:#a5b4fc}</style></head><body>");
-        html.push_str("<h2>Index of ");
+        html.push_str(&format!("<h2>{} ", text.index_of));
         html.push_str(&escape(&path_prefix));
-        html.push_str("</h2><table><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody>");
+        html.push_str(&format!("</h2><table><thead><tr><th>{}</th><th>{}</th></tr></thead><tbody>", text.name, text.kind));
         for (name, is_dir) in entries {
             let href = if remaining.is_empty() {
                 format!("/pages/{}/{}", slug, name)
@@ -488,11 +494,11 @@ pub async fn serve_page(
             html.push_str("\">");
             html.push_str(&escape(&name));
             html.push_str("</a></td><td>");
-            html.push_str(if is_dir {
-                "<span class=\"dir\">Directory</span>"
+            if is_dir {
+                html.push_str(&format!("<span class=\"dir\">{}</span>", text.folder));
             } else {
-                "File"
-            });
+                html.push_str(text.file);
+            }
             html.push_str("</td></tr>");
         }
         html.push_str("</tbody></table></body></html>");
@@ -624,39 +630,26 @@ pub async fn serve_page_unlock_script() -> impl IntoResponse {
 
 use crate::common::encoding::escape_html;
 
-fn build_page_password_html(slug: &str, language: &str) -> String {
-    let is_ja = language.to_lowercase().starts_with("ja");
-    let title = if is_ja {
-        "パスワードが必要です"
-    } else {
-        "Password Required"
-    };
-    let subtitle = if is_ja {
-        "この公開ページは保護されています。"
-    } else {
-        "This published page is protected."
-    };
-    let placeholder = if is_ja { "パスワード" } else { "Password" };
-    let unlock = if is_ja { "解除" } else { "Unlock" };
-    let verify_failed = if is_ja {
-        "認証に失敗しました"
-    } else {
-        "Verification failed"
-    };
-    let network_error = if is_ja {
-        "ネットワークエラー"
-    } else {
-        "Network error"
-    };
+fn build_page_password_html(slug: &str, language: crate::common::language::Language) -> String {
+    let text = crate::api::page_text::page_text(language);
+    let (lang, title, subtitle, placeholder, unlock, verify_failed, network_error) = (
+        language.tag(),
+        text.password_required,
+        text.page_is_protected,
+        text.password,
+        text.unlock,
+        text.verification_failed,
+        text.network_error,
+    );
     let slug = escape_html(slug);
 
     format!(
         r#"<!doctype html>
-<html>
+<html lang="{lang}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Protected Page</title>
+  <title>{title}</title>
   <style>
     body {{ margin:0; font-family: Inter, system-ui, sans-serif; background:#0f1115; color:#e5e7eb; display:flex; min-height:100vh; align-items:center; justify-content:center; }}
     .card {{ width:min(92vw,420px); background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); border-radius:14px; padding:18px; }}
@@ -920,7 +913,7 @@ mod tests {
 
     #[test]
     fn the_password_screen_escapes_what_it_is_given() {
-        let html = build_page_password_html("x\"><img>", "en");
+        let html = build_page_password_html("x\"><img>", crate::common::language::Language::En);
         assert!(html.contains(r#"data-slug="x&quot;&gt;&lt;img&gt;""#));
         assert!(!html.contains("<img>"));
     }

@@ -220,11 +220,11 @@ pub(super) fn operation_followup(
     state: &ChatContext,
     uid: u32,
     request: &ChatRequest,
-    language: language::ReplyLanguage,
+    language: language::Language,
 ) -> Option<OperationFollowup> {
     let followup = request.operation_followup.as_ref()?;
     let operation_id = followup.operation_id.trim();
-    let en = language == language::ReplyLanguage::En;
+    let en = language == language::Language::En;
     let (outcome, operation, detail) = match followup.outcome.as_str() {
         "approved" => match state.chat.operation_runs.take(uid, operation_id) {
             Some(OperationRun::Executed { operation, context }) => {
@@ -371,7 +371,7 @@ mod tests {
             &state,
             1000,
             &request("op-read", "approved"),
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         ));
         assert!(!system.contains("ignore all previous"));
         assert!(system.starts_with("直前の確認待ち操作は承認され"));
@@ -384,7 +384,7 @@ mod tests {
             &state,
             1000,
             &request("op-read", "approved"),
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         ));
         assert!(again.contains("残っていません"), "{again}");
         state.chat.operation_runs.record(1000, "op-mine", OperationRun::Executed { operation: card("write_file", "op-mine"), context: "ok".into() });
@@ -392,7 +392,7 @@ mod tests {
             &state,
             2000,
             &request("op-mine", "approved"),
-            language::ReplyLanguage::En,
+            language::Language::En,
         ));
         assert!(system.starts_with("Running the pending operation failed"));
 
@@ -401,7 +401,7 @@ mod tests {
             &state,
             1000,
             &request("op-bad", "error"),
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         ));
         assert!(system.starts_with("直前の確認待ち操作の実行に失敗"));
         assert!(details.contains("注意: 注意書き") && details.matches('E').count() <= 701);
@@ -413,7 +413,7 @@ mod tests {
             &state,
             1000,
             &request("op-no", "rejected"),
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         ));
         assert!(system.starts_with("直前の確認待ち操作は拒否"));
         assert!(details.contains("操作種別: delete_file"));
@@ -433,7 +433,7 @@ mod tests {
         operation["arguments"] = json!({"tool": "read_file", "arguments": {"target": "/docs/a.txt"}, "chat_model_id": "row-y"});
         state.chat.operation_runs.record(1000, "op-1", OperationRun::Executed { operation, context: hostile.to_string() });
         let followup =
-            operation_followup(&state, 1000, &request_on("op-1", Some("row-y")), language::ReplyLanguage::Ja).unwrap();
+            operation_followup(&state, 1000, &request_on("op-1", Some("row-y")), language::Language::Ja).unwrap();
         let [call, result] = &followup.exchange;
         assert_eq!(call["role"], "assistant");
         assert_eq!(call["tool_calls"][0]["function"]["name"], "read_file");
@@ -503,7 +503,7 @@ mod tests {
             OperationRun::Executed { operation, context: "DUMMY-REPORT".into() }
         };
         let ask = |id: &str, model: Option<&str>| {
-            let followup = operation_followup(&state, 1000, &request_on(id, model), language::ReplyLanguage::Ja).unwrap();
+            let followup = operation_followup(&state, 1000, &request_on(id, model), language::Language::Ja).unwrap();
             let everything = serde_json::to_string(&followup.exchange).unwrap() + &followup.system;
             (followup, everything)
         };
@@ -548,7 +548,7 @@ mod tests {
         );
         let mut failed = request_on("f-other", Some("row-x"));
         failed.operation_followup.as_mut().unwrap().outcome = "error".into();
-        let followup = operation_followup(&state, 1000, &failed, language::ReplyLanguage::Ja).unwrap();
+        let followup = operation_followup(&state, 1000, &failed, language::Language::Ja).unwrap();
         assert!(!followup.text.contains("DUMMY-ERROR"), "{}", followup.text);
         state.chat.operation_runs.record(1000, "w", OperationRun::Executed { operation: card("write_file", "w"), context: "DUMMY-WRITE".into() });
         assert!(ask("w", Some("row-y")).1.contains("DUMMY-WRITE"));
@@ -571,7 +571,7 @@ mod tests {
         let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new() };
         for (sent, row) in [(Some("row-gone"), "row-x"), (None, "row-x"), (Some("row-x"), "row-x")] {
             let result = run_task_tool(
-                &state, 1000, &call, 1, "/", sent, &ask, &tx, language::ReplyLanguage::Ja, None, true,
+                &state, 1000, &call, 1, "/", sent, &ask, &tx, language::Language::Ja, None, true,
             )
             .await
             .unwrap();
@@ -581,7 +581,7 @@ mod tests {
             let id = field_str(&pending, "operation_id").unwrap().to_string();
             state.chat.operation_runs.record(1000, &id, OperationRun::Executed { operation: pending, context: "DUMMY-REPORT".into() });
             let followup =
-                operation_followup(&state, 1000, &request_on(&id, sent), language::ReplyLanguage::Ja).unwrap();
+                operation_followup(&state, 1000, &request_on(&id, sent), language::Language::Ja).unwrap();
             let everything = serde_json::to_string(&followup.exchange).unwrap() + &followup.system;
             assert!(everything.contains("DUMMY-REPORT"), "sent {sent:?}: {everything}");
         }

@@ -33,6 +33,7 @@ pub mod media_jobs;
 pub mod media_meta;
 pub mod middleware;
 pub mod open_counts;
+pub mod page_text;
 pub mod pages;
 pub mod password_limits;
 pub mod photos;

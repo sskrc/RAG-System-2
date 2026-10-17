@@ -324,20 +324,16 @@ pub(super) async fn vision_capable_caption_rows(
     out
 }
 
-pub(super) fn language_is_japanese(language: &str) -> bool {
-    language.trim().to_ascii_lowercase().starts_with("ja")
-}
-
-pub(super) fn build_image_caption_prompt(language: &str, context: &str) -> String {
+pub(super) fn build_image_caption_prompt(language: crate::common::language::Language, context: &str) -> String {
+    use crate::common::language::Language;
     let context = trim_text_for_prompt(context, 400);
-    if language_is_japanese(language) {
-        format!(
+    match language {
+        Language::Ja => format!(
             "あなたは非公開RAGのために画像を索引化しています。見えている事実だけを述べ、足りない情報は推測しないでください。出力は必ず日本語で、以下を簡潔にまとめてください。\n1) 全体説明\n2) 重要な可視テキスト\n3) 検索に役立つ物体やUI要素\n4) この画像を探す人が使いそうな検索キーワード(5〜10個。同義語・言い換え・上位概念を含める)\n\nファイル情報: {context}"
-        )
-    } else {
-        format!(
+        ),
+        Language::En => format!(
             "You are indexing an image for a private RAG system. State only what is visible and do not guess missing information. Respond in English and cover the following concisely:\n1) Overall description\n2) Important visible text\n3) Objects or UI elements useful for search\n4) 5-10 search keywords someone might use to find this image (include synonyms, paraphrases, and broader terms)\n\nFile info: {context}"
-        )
+        ),
     }
 }
 
@@ -348,7 +344,7 @@ pub(super) async fn analyze_image(
     model: &str,
     bytes: &[u8],
     context: &str,
-    language: &str,
+    language: crate::common::language::Language,
 ) -> Result<String, String> {
     let Some(row) = flags
         .active_caption
@@ -390,7 +386,7 @@ pub(super) async fn analyze_image_with_ollama(
     model: &str,
     bytes: &[u8],
     context: &str,
-    language: &str,
+    language: crate::common::language::Language,
 ) -> Result<String, String> {
     ensure_ollama_model_available(client, base_url, model).await?;
     let prompt = build_image_caption_prompt(language, context);
@@ -475,7 +471,7 @@ pub(super) async fn caption_image_payload(
         model,
         payload,
         &analysis_context,
-        &remote_flags.default_language,
+        remote_flags.default_language,
     )
     .await
     {
@@ -864,7 +860,7 @@ mod se62_tests {
         // The model is there (a short answer to `/api/show`); the caption's
         // reply is the one that does not end.
         let server = endless_server::serve_answering("POST /api/show", "{\"capabilities\":[\"vision\"]}").await;
-        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", "ja"))
+        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", crate::common::language::Language::Ja))
             .await
             .unwrap_err();
         assert!(error.contains("larger than"), "{error}");
@@ -888,7 +884,7 @@ mod se62_tests {
             "{\"capabilities\":[\"vision\"]}",
         )
         .await;
-        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", "ja"))
+        let error = endless_server::within(analyze_image_with_ollama(&client, &server.url, "se62", b"png", "ctx", crate::common::language::Language::Ja))
             .await
             .unwrap_err();
         assert!(error.starts_with("ollama vision request failed: HTTP 500"), "{error}");
@@ -915,7 +911,7 @@ mod se62_tests {
         assert_eq!(shown["capabilities"][0], "vision");
         let error = ollama_pull_model(&client, &url, "m").await.unwrap_err();
         assert_eq!(error, "ollama pull failed for m: no such model");
-        let caption = analyze_image_with_ollama(&client, &url, "se62-within", b"png", "ctx", "ja").await.unwrap();
+        let caption = analyze_image_with_ollama(&client, &url, "se62-within", b"png", "ctx", crate::common::language::Language::Ja).await.unwrap();
         assert_eq!(caption, "a cat");
     }
 }

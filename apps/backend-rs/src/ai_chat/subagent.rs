@@ -232,7 +232,7 @@ fn subagent_system_prompt(
     spec: &SubagentSpec,
     tool_defs: &[ToolDef],
     approval: &ApprovalPolicy,
-    language: language::ReplyLanguage,
+    language: language::Language,
 ) -> String {
     let tool_names = tool_defs
         .iter()
@@ -283,7 +283,7 @@ struct SubagentRun<'a> {
     uid: u32,
     approval: &'a ApprovalPolicy,
     tx: &'a mpsc::Sender<Value>,
-    language: language::ReplyLanguage,
+    language: language::Language,
     selected_parent_path: &'a str,
     parent_step: usize,
     parent_call_id: &'a str,
@@ -567,7 +567,7 @@ fn delegation_card(
     assignments: &[(SubagentSpec, LlmModel)],
     selected_parent_path: &str,
     parent_model_id: Option<&str>,
-    language: language::ReplyLanguage,
+    language: language::Language,
     parent_has_read: bool,
     approval: &ApprovalPolicy,
 ) -> Option<ToolResult> {
@@ -651,7 +651,7 @@ pub(super) async fn execute_task_delegate_operation(
         arguments: args.get("arguments").cloned().unwrap_or_else(|| json!({})),
     };
     let language = field_str(args, "language")
-        .and_then(language::ReplyLanguage::from_tag)
+        .and_then(language::Language::from_tag)
         .unwrap_or_default();
     let (tx, mut rx) = mpsc::channel::<Value>(64);
     let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
@@ -702,7 +702,7 @@ pub(super) async fn run_task_tool(
     parent_model_id: Option<&str>,
     approval: &ApprovalPolicy,
     tx: &mpsc::Sender<Value>,
-    language: language::ReplyLanguage,
+    language: language::Language,
     turn: Option<&TurnRecord>,
     parent_has_read: bool,
 ) -> Result<ToolResult, String> {
@@ -937,7 +937,7 @@ mod tests {
         let call = ParsedToolCall { id: "c1".into(), name: TASK_TOOL_NAME.into(), arguments: json!({}) };
         let ask = ApprovalPolicy { full_access: false, auto_kinds: HashSet::new() };
         let assignments = vec![(spec("社外秘の本文: ..."), remote.clone()), (spec("other"), row("b", "gpu2"))];
-        let card = delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &ask).unwrap();
+        let card = delegation_card(&call, 2, &assignments, "/", Some("a"), language::Language::Ja, true, &ask).unwrap();
         let pending = card.pending_operation.unwrap();
         assert_eq!(pending["kind"], TASK_DELEGATE_KIND);
         assert!(pending["preview"]["arguments"].as_str().unwrap().contains("社外秘の本文"));
@@ -945,23 +945,23 @@ mod tests {
         assert_eq!(pending["arguments"]["arguments"]["tasks"][1]["model_id"], "b");
 
         let local_only = vec![(spec("x"), row("b", "gpu2"))];
-        assert!(delegation_card(&call, 2, &local_only, "/", Some("a"), language::ReplyLanguage::Ja, true, &ask).is_none());
+        assert!(delegation_card(&call, 2, &local_only, "/", Some("a"), language::Language::Ja, true, &ask).is_none());
         let always = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from(["task_delegate:a+remote".to_string()]) };
         assert_eq!(pending["approval_key"], "task_delegate:a+remote");
-        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &always).is_none());
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::Language::Ja, true, &always).is_none());
         // SD-73: not for another parent row, another child row, or the bare kind.
-        assert!(delegation_card(&call, 2, &assignments, "/", Some("z"), language::ReplyLanguage::Ja, true, &always).is_some());
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("z"), language::Language::Ja, true, &always).is_some());
         let mut other = row("remote2", "node3");
         other.confirm_reads = true;
         let moved = vec![(spec("x"), other)];
-        assert!(delegation_card(&call, 2, &moved, "/", Some("a"), language::ReplyLanguage::Ja, true, &always).is_some());
+        assert!(delegation_card(&call, 2, &moved, "/", Some("a"), language::Language::Ja, true, &always).is_some());
         let bare = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_KIND.to_string()]) };
-        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &bare).is_some());
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::Language::Ja, true, &bare).is_some());
         // The approved card's own run makes no card.
         let approved = ApprovalPolicy { full_access: false, auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]) };
-        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &approved).is_none());
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::Language::Ja, true, &approved).is_none());
         let full = ApprovalPolicy { full_access: true, auto_kinds: HashSet::new() };
-        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::ReplyLanguage::Ja, true, &full).is_none());
+        assert!(delegation_card(&call, 2, &assignments, "/", Some("a"), language::Language::Ja, true, &full).is_none());
     }
 
     #[test]

@@ -206,7 +206,7 @@ pub(super) async fn resolve_image_model(
 }
 
 /// Describe an image with `row`'s vision model; `prompt` is
-/// [`super::language::ReplyLanguage::image_description_prompt`].
+/// [`super::language::Language::image_description_prompt`].
 pub(super) async fn analyze_image(
     state: &ChatContext,
     row: &LlmModel,

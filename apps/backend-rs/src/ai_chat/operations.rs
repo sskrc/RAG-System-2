@@ -1320,7 +1320,7 @@ mod hidden_name_tests {
             let state = state.clone();
             async move {
                 let call = ParsedToolCall { id: "r".into(), name: "read_file".into(), arguments: json!({"target": path}) };
-                dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::ReplyLanguage::Ja).await.unwrap_err()
+                dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::Language::Ja).await.unwrap_err()
             }
         };
         assert_eq!(read("/shared/secret.txt").await, read("/shared/nothing.txt").await.replace("nothing", "secret"));
@@ -1330,7 +1330,7 @@ mod hidden_name_tests {
             let state = state.clone();
             async move {
                 let call = ParsedToolCall { id: "w".into(), name: "write_file".into(), arguments: json!({"target": path, "content": "x"}) };
-                dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::ReplyLanguage::Ja).await
+                dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::Language::Ja).await
             }
         };
         assert_eq!(write("/shared/secret.txt").await.unwrap_err(), write("/shared/nothing.txt").await.unwrap_err());
@@ -1374,7 +1374,7 @@ mod conversion_card_tests {
                 "target_format": "mp4",
             }),
         };
-        let card = dispatch_tool(&state, 1000, &call(3), 1, "/", None, None, language::ReplyLanguage::Ja).await.unwrap();
+        let card = dispatch_tool(&state, 1000, &call(3), 1, "/", None, None, language::Language::Ja).await.unwrap();
         let pending = card.pending_operation.unwrap();
         let summary = pending["preview"]["summary"].as_str().unwrap();
         assert!(summary.contains("3 件") && summary.contains("ほか 2 件"), "{summary}");
@@ -1382,7 +1382,7 @@ mod conversion_card_tests {
         assert_eq!(listed.lines().count(), 3, "{listed}");
         assert!(listed.contains("/mine/v02.mov"));
 
-        let error = dispatch_tool(&state, 1000, &call(MAX_CONVERSIONS_PER_CARD + 1), 1, "/", None, None, language::ReplyLanguage::Ja)
+        let error = dispatch_tool(&state, 1000, &call(MAX_CONVERSIONS_PER_CARD + 1), 1, "/", None, None, language::Language::Ja)
             .await
             .unwrap_err();
         assert!(error.contains("20 件まで"), "{error}");
@@ -1408,7 +1408,7 @@ mod conversion_card_tests {
             name: "ffmpeg_convert".into(),
             arguments: json!({"sources": ["/mine/v.mov"], "target_format": "mp4"}),
         };
-        let card = dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::ReplyLanguage::Ja)
+        let card = dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::Language::Ja)
             .await
             .unwrap()
             .pending_operation
@@ -1417,7 +1417,7 @@ mod conversion_card_tests {
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.media_conversion_enabled = Some(false);
         state.config_store.save(&config).unwrap();
-        let error = dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::ReplyLanguage::Ja).await.unwrap_err();
+        let error = dispatch_tool(&state, 1000, &call, 1, "/", None, None, language::Language::Ja).await.unwrap_err();
         assert_eq!(error, MEDIA_CONVERSION_DISABLED);
         let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();
         assert_eq!(error, MEDIA_CONVERSION_DISABLED);
@@ -1581,7 +1581,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .unwrap();
@@ -1599,7 +1599,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .unwrap();
@@ -1634,7 +1634,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await;
         match proposed {
@@ -1699,7 +1699,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .unwrap();
@@ -1731,7 +1731,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .err()
@@ -1746,7 +1746,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .err()
@@ -1761,7 +1761,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .unwrap();
@@ -1815,7 +1815,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .unwrap();
@@ -1832,7 +1832,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .err()
@@ -1848,7 +1848,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .err()
@@ -1860,7 +1860,7 @@ mod create_directory_tests {
     async fn a_folder_given_as_a_file_says_what_to_send_instead() {
         let state = state_with_bob();
         for tool in ["read_file", "open_original_file"] {
-            let err = dispatch_tool(&state, 12000, &call(tool, json!({"target": "/bob"})), 1, "/", None, None, language::ReplyLanguage::Ja)
+            let err = dispatch_tool(&state, 12000, &call(tool, json!({"target": "/bob"})), 1, "/", None, None, language::Language::Ja)
                 .await
                 .err()
                 .unwrap();
@@ -1874,7 +1874,7 @@ mod create_directory_tests {
             "/",
             None,
             None,
-            language::ReplyLanguage::Ja,
+            language::Language::Ja,
         )
         .await
         .err()

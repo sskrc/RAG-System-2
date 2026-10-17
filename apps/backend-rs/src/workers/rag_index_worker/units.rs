@@ -705,16 +705,9 @@ pub(super) async fn build_image_units(
     let ocr_device = ocr.device;
     let ocr_warnings = ocr.warnings;
 
-    let japanese_output = language_is_japanese(&remote_flags.default_language);
-    let caption_heading = if japanese_output {
-        "## 画像キャプション"
-    } else {
-        "## Image Caption"
-    };
-    let ocr_heading = if japanese_output {
-        "## OCR内容"
-    } else {
-        "## OCR Text"
+    let (caption_heading, ocr_heading) = match remote_flags.default_language {
+        crate::common::language::Language::Ja => ("## 画像キャプション", "## OCR内容"),
+        crate::common::language::Language::En => ("## Image Caption", "## OCR Text"),
     };
 
     if !caption_text.is_empty() {

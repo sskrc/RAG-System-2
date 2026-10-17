@@ -246,7 +246,7 @@ pub(super) async fn build_video_frame_caption_units(
             model,
             &caption_bytes,
             &context,
-            &remote_flags.default_language,
+            remote_flags.default_language,
         )
         .await
         {
@@ -310,10 +310,9 @@ pub(super) async fn build_video_frame_caption_units(
             );
         }
 
-        let heading = if language_is_japanese(&remote_flags.default_language) {
-            format!("## 動画フレームキャプション ({formatted_timestamp})")
-        } else {
-            format!("## Video Frame Caption ({formatted_timestamp})")
+        let heading = match remote_flags.default_language {
+            crate::common::language::Language::Ja => format!("## 動画フレームキャプション ({formatted_timestamp})"),
+            crate::common::language::Language::En => format!("## Video Frame Caption ({formatted_timestamp})"),
         };
         units.push(IndexUnit {
             unit_type: "video_frame_caption".to_string(),

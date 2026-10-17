@@ -172,6 +172,28 @@
         "aiIndexReady": "Index ready",
         "aiIndexNoData": "No index data available yet.",
         "aiIndexPointDetails": "Qdrant point details are listed below.",
+        "aiIndexStale": "The file changed after it was indexed. Its summary is shown once it is indexed again.",
+        "aiIndexUnitTypes": {
+            "metadata": "Metadata",
+            "image_caption": "Image caption",
+            "video_frame_caption": "Video frame caption",
+            "image_ocr": "Image OCR",
+            "text_chunk": "Text chunk",
+            "media_transcript": "Transcript"
+        },
+        "aiIndexSearchRoles": {
+            "body": "Body",
+            "caption": "Caption",
+            "image_caption": "Image caption",
+            "video_frame_caption": "Video frame caption",
+            "image_ocr": "Image OCR",
+            "metadata": "Metadata",
+            "ocr": "OCR",
+            "summary": "Summary",
+            "text": "Body",
+            "text_chunk": "Text chunk",
+            "transcript": "Transcript"
+        },
         "indexError": "Index failed",
         "analyzing": "Reading and structuring file...",
         "queued": "Queued for indexing",

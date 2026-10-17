@@ -45,7 +45,7 @@ pub(super) async fn prepare_attachment_context(
     uid: u32,
     request: &ChatRequest,
     query_text: &str,
-    language: super::language::ReplyLanguage,
+    language: super::language::Language,
     progress: &Progress,
 ) -> ChatAttachmentContext {
     let mut text_blocks = Vec::new();

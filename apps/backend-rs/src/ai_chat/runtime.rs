@@ -20,7 +20,7 @@ pub(super) async fn run_chat_request(
             return;
         }
     };
-    let language = language::resolve_reply_language(
+    let language = language::Language::resolve(
         request.language.as_deref(),
         accept_language.as_deref(),
         &state.config_store.app_config().default_language,
@@ -1040,7 +1040,7 @@ pub(super) fn retryable_tool_error_reprompt(ctx: &ChatSessionState) -> Value {
 /// the rest of the prompt; only the language of the answer they ask for
 /// follows the turn. This one used to ask for the final answer "in
 /// Japanese" whatever the user's language (AR-35).
-fn generic_tool_result_reprompt(language: language::ReplyLanguage) -> Value {
+fn generic_tool_result_reprompt(language: language::Language) -> Value {
     json!({
         "role": "user",
         "content": format!(
@@ -1725,7 +1725,7 @@ mod reply_language_tests {
     /// description the vision model is asked for.
     #[test]
     fn an_english_turn_is_not_nudged_into_japanese() {
-        let en = language::ReplyLanguage::En;
+        let en = language::Language::En;
         let ctx = ChatSessionState {
             language: en,
             ..Default::default()
