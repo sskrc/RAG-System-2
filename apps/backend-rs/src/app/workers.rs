@@ -121,10 +121,8 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("place-geocode", Kind::Restartable, with!(api, |api| {
             crate::api::photos::run_place_geocode_backfill(api)
         })),
-        // The start-up passes.
-        WorkerSpec::new("photo-index-scan", Kind::Once, with!(api, |api| {
-            crate::api::photos::run_photo_index_scan(api)
-        })),
+        // The start-up passes. (The photos' is the catch-up walk the photo
+        // event worker asks for when it starts.)
         WorkerSpec::new("startup-benchmarks", Kind::Once, with!(api, |api| async move {
             crate::benchmarks::spawn_startup_benchmarks((*api.app).clone(), api.chat.startup_benchmarks.clone());
         })),

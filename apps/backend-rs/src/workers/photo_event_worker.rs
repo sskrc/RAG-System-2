@@ -8,7 +8,7 @@ use crate::stores::media_metadata::MediaMetadataStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetUpsert, PhotoStore, RemovedPhoto};
 use crate::fsops::FileOps;
 use crate::storage::Storage;
-use crate::workers::photo_reconcile::{asset_is_current, queue_photo_index};
+use crate::workers::photo_reconcile::{freshness, queue_photo_index, AnalysisFacts};
 use crate::services::task_queue::TaskQueue;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -110,14 +110,17 @@ pub async fn start_photo_event_worker(
         },
     );
     // What the dropped events named is found by the tree walk, through the
-    // same queue, so the debounce folds a file found by both into one run (a
-    // restart has its own, the boot scan).
+    // same queue, so the debounce folds a file found by both into one run.
+    // A start asks for one walk too: what changed while the backend was down
+    // is found, and deleted, the same way (architecture-review-photo-reconcile-2026-10-18.md).
     app.catch_ups.tree.register(Arc::new(PhotoRecovery {
         photo_store: photo_store.clone(),
         task_queue: task_queue.clone(),
         settings_store: settings_store.clone(),
         queue: queue_tx,
+        event_tx: event_tx.clone(),
     }));
+    app.catch_ups.photos.request();
 
     process_photo_queue(
         metadata,
@@ -296,6 +299,7 @@ struct PhotoRecovery {
     task_queue: Arc<TaskQueue>,
     settings_store: Arc<SettingsStore>,
     queue: mpsc::Sender<PhotoWorkItem>,
+    event_tx: broadcast::Sender<FsEvent>,
 }
 
 impl crate::common::catch_up::TreeRecovery for PhotoRecovery {
@@ -324,7 +328,9 @@ impl crate::common::catch_up::TreeRecovery for PhotoRecovery {
             task_queue: self.task_queue.clone(),
             settings: self.settings_store.current(),
             queue: self.queue.clone(),
+            event_tx: self.event_tx.clone(),
             upserts: Vec::new(),
+            scanned: 0,
         }))
     }
 }
@@ -344,12 +350,18 @@ struct PhotoWalk {
     task_queue: Arc<TaskQueue>,
     settings: Arc<crate::common::settings::Settings>,
     queue: mpsc::Sender<PhotoWorkItem>,
+    event_tx: broadcast::Sender<FsEvent>,
     upserts: Vec<u64>,
+    /// The photo files the walk saw.
+    scanned: usize,
 }
 
 #[async_trait::async_trait]
 impl crate::common::catch_up::TreeWalk for PhotoWalk {
     fn file(&mut self, inode: &crate::common::inode::Inode) {
+        if inode.kind == FileKind::File && media_kind_for_name(&inode.name).is_some() {
+            self.scanned += 1;
+        }
         if let Some(ino) = photo_needs(&mut self.unseen, &self.settings, &self.photo_store, &self.task_queue, inode) {
             self.upserts.push(ino);
         }
@@ -361,14 +373,19 @@ impl crate::common::catch_up::TreeWalk for PhotoWalk {
     }
 
     async fn finish(self: Box<Self>, complete: bool) {
-        let PhotoWalk { unseen, photo_store, queue, upserts, .. } = *self;
+        let PhotoWalk { unseen, photo_store, queue, event_tx, upserts, scanned, .. } = *self;
+        let changed = upserts.len();
         let items = photo_walk_items(upserts, unseen, &photo_store, complete);
-        tracing::info!(items = items.len(), "photo: the tree walk queued the files the dropped events named");
+        let removed = items.len() - changed;
+        tracing::info!(scanned, changed, removed, "photo: the tree walk queued what changed unseen");
         for item in items {
             if queue.send(item).await.is_err() {
                 return;
             }
         }
+        // The lists reload once the walk is over; each photo also says when
+        // it is done.
+        crate::common::event::send_photo_event(&event_tx, PhotoEvent::ScanCompleted { scanned, changed, removed });
     }
 }
 
@@ -385,7 +402,7 @@ fn photo_needs(
         return None;
     }
     match unseen.remove(&inode.id) {
-        Some(asset) if asset_is_current(settings, photo_store, task_queue, &asset, inode) => None,
+        Some(asset) if freshness(settings, &asset, inode, &AnalysisFacts::read(photo_store, task_queue, &asset)) => None,
         _ => Some(inode.id),
     }
 }

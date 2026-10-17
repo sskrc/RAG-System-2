@@ -241,14 +241,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 「名前で検索」の挙動を変えると、2 つのハンドラを合わせて直す必要がある。
 - 過去の決定: image-search-unified-2026-09-20.md の 1 は「クエリが空なら既存の `search_assets` に委譲する」としたが、実装は `paged_sql_search` という写しを作った (`search_assets` は 2026-10-16 に消した)。
 
-### AR-71 起動時の走査と取りこぼしの回収が別の実装で、削除の副作用も違う
-
-- 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: 起動時は `api/photos/assets.rs` の `run_photo_index_scan` (木全体を readdir で辿ってメモリに集める `collect_media_inodes`)。回収は `photo_event_worker.rs` の `catch_up_items` (ページごとに読む)。「最新か」の判定は両方とも `photo_reconcile::asset_is_current`。削除は `run_photo_index_scan` の後半と `photo_event_worker.rs` の `run_photo_work_item` の 2 か所。持ち主の列の埋め直し (`sync_asset_owner`) は起動時だけ。
-- 何が起きているか: 削除のとき、起動時は `AssetDeleted` だけを出し、回収は `AssetDeleted`・`PeopleChanged`・`SimilarityChanged` を出す。
-- 影響: 同じ削除なのに、人物と類似のタブが更新されるかどうかが経路で変わる。木を辿る処理が 2 つあり、対象の決め方 (オブジェクトのストレージだけ・メディアの名前) を両方に書いている。
-- 過去の決定: efficiency-fixes-2026-09-19.md の段 2、PA-64。どちらも「もう 1 本足す」形で直してきた。
-
 ### AR-75 RAG のインデックスと写真のインデックスが互いの結果を当てにしているのに、順序の取り決めが無い。動画のフレームの抽出も 2 回実装している
 
 - 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み

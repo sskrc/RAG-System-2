@@ -5362,7 +5362,7 @@ mod public_stream_tests {
         // ... except that it is gone, for a gallery that still holds it.
         assert!(relevant(&deleted(10)));
         assert!(!relevant(&deleted(99)));
-        assert!(!relevant(&PhotoEvent::ScanCompleted { scanned: 1, indexed: 1, queued: 0, skipped: 0 }));
+        assert!(!relevant(&PhotoEvent::ScanCompleted { scanned: 1, changed: 1, removed: 0 }));
     }
 
     #[test]

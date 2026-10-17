@@ -1,15 +1,12 @@
 use crate::api::error::AppError;
-use crate::services::access::check_visible;
 use crate::common::event::{FsEvent, PhotoEvent};
-use crate::common::inode::{FileKind, Inode};
-use crate::common::media_types::media_kind_for_name;
-use crate::services::media_metadata::ensure_media_metadata;
+use crate::common::inode::FileKind;
 use crate::services::photo_derivatives::*;
 use crate::services::photo_visibility::*;
 use crate::search::photos::SearchPhotosRequest;
 use crate::stores::photo_store::{
     GroupsToLeave, CatalogScope, PhotoAlbum, PhotoAsset, PhotoAssetFace,
-    PhotoAssetUpsert, PhotoGeocodeMetadata,
+    PhotoGeocodeMetadata,
     PhotoPerson, PhotoSimilarityGroup,
 };
 use axum::{
@@ -786,11 +783,11 @@ mod tests {
                 .flatten()
         };
 
-        let scan = PhotoEvent::ScanCompleted { scanned: 9, indexed: 8, queued: 7, skipped: 6 };
+        let scan = PhotoEvent::ScanCompleted { scanned: 9, changed: 8, removed: 7 };
         assert!(heard(1000, &in_a_share, scan.clone()).is_none());
         assert!(matches!(
             heard(1000, &everywhere, scan.clone()),
-            Some(PhotoEvent::ScanCompleted { scanned: 0, indexed: 0, queued: 0, skipped: 0 })
+            Some(PhotoEvent::ScanCompleted { scanned: 0, changed: 0, removed: 0 })
         ));
         assert!(matches!(heard(0, &everywhere, scan), Some(PhotoEvent::ScanCompleted { scanned: 9, .. })));
         let dropped = PhotoEvent::DerivativesInvalidated { count: 5, reason: "settings".into() };

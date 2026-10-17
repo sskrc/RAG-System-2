@@ -119,11 +119,12 @@ pub enum PhotoEvent {
         status: Option<String>,
         reason: String,
     },
+    /// The catch-up walk is over (it runs at every start): the photo files it
+    /// saw, the ones queued to be read again, and the ones gone.
     ScanCompleted {
         scanned: usize,
-        indexed: usize,
-        queued: usize,
-        skipped: usize,
+        changed: usize,
+        removed: usize,
     },
     /// A directory was renamed or moved, so the path of every asset below it
     /// changed (paths come from the inode tree). Clients should reload any

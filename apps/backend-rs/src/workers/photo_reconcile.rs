@@ -1,17 +1,17 @@
 //! Whether a photo asset still answers for its file, and the one way an asset
 //! is queued for the photo index.
 //!
-//! The startup scan and the catch-up pass of the photo event worker both ask
-//! "is this asset current?". They used to ask it two ways: only the startup
-//! scan looked at the analysis (the model of the vector, a task still
-//! queued), so an asset the catch-up pass met after a model change was left
-//! as it was. And neither knew whether faces had been looked for, so turning
-//! face detection on never reached the photos indexed while it was off.
+//! One pass asks "is this asset current?": the tree walk of the photo event
+//! worker's catch-up, which the start of the backend requests too
+//! (architecture-review-photo-reconcile-2026-10-18.md). A startup scan of its
+//! own walked the tree again, decided its own deletions and announced less
+//! of them. The answer is [`freshness`], a function of values: what the walk
+//! read ([`AnalysisFacts::read`]) is passed in.
 
 use crate::common::settings::Settings;
 use crate::common::inode::Inode;
 use crate::stores::settings_store::SettingsStore;
-use crate::stores::photo_store::{PhotoAsset, PhotoStore};
+use crate::stores::photo_store::{AnalysisOnRecord, PhotoAsset, PhotoStore};
 use crate::workers::photo_index_worker::{
     photo_index_work_for_media_type, PhotoIndexSwitches, PhotoIndexWork,
 };
@@ -54,17 +54,41 @@ impl PhotoIndexSettings {
     }
 }
 
+/// What the photo index has on record for an asset beside its row, read by
+/// the caller so that [`freshness`] is a function of values.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AnalysisFacts {
+    pub(crate) record: Recorded,
+    /// Its index task is queued or running.
+    pub(crate) task_active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Recorded {
+    Known(AnalysisOnRecord),
+    Missing,
+    /// A read failure is not evidence of staleness: re-queueing the whole
+    /// library because SQLite hiccuped would be the worse answer.
+    Unreadable,
+}
+
+impl AnalysisFacts {
+    pub(crate) fn read(photo_store: &PhotoStore, task_queue: &TaskQueue, asset: &PhotoAsset) -> Self {
+        let record = match photo_store.analysis_on_record(asset.id) {
+            Ok(Some(record)) => Recorded::Known(record),
+            Ok(None) => Recorded::Missing,
+            Err(_) => Recorded::Unreadable,
+        };
+        let task_active = task_queue.is_active(&TaskKind::PhotoIndex.file_task_id(&asset.file_uuid)).unwrap_or(false);
+        Self { record, task_active }
+    }
+}
+
 /// Whether `asset` was made from the content `inode` holds now (same blob,
 /// size, modification time and name) and holds what the photo index would
-/// produce for it today.
-pub(crate) fn asset_is_current(
-    settings: &Settings,
-    photo_store: &PhotoStore,
-    task_queue: &TaskQueue,
-    asset: &PhotoAsset,
-    inode: &Inode,
-) -> bool {
-    describes_content(asset, inode) && analysis_is_current(settings, photo_store, task_queue, asset)
+/// produce for it today under `settings`.
+pub(crate) fn freshness(settings: &Settings, asset: &PhotoAsset, inode: &Inode, facts: &AnalysisFacts) -> bool {
+    describes_content(asset, inode) && analysis_is_current(settings, asset, facts)
 }
 
 /// Whether the asset's media metadata was read from the file's content as
@@ -80,23 +104,16 @@ fn describes_content(asset: &PhotoAsset, inode: &Inode) -> bool {
         && asset.filename == inode.name
 }
 
-fn analysis_is_current(
-    settings: &Settings,
-    photo_store: &PhotoStore,
-    task_queue: &TaskQueue,
-    asset: &PhotoAsset,
-) -> bool {
+fn analysis_is_current(settings: &Settings, asset: &PhotoAsset, facts: &AnalysisFacts) -> bool {
     let work = wanted_work(settings, &asset.media_type);
     // Nothing would run: queueing it again would only mark it queued.
     if !work.any() {
         return true;
     }
     match asset.photo_index_status.as_str() {
-        "ready" => outputs_are_current(photo_store, asset.id, work),
+        "ready" => outputs_are_current(&facts.record, work),
         "skipped" => true,
-        "queued" | "metadata" => task_queue
-            .is_active(&TaskKind::PhotoIndex.file_task_id(&asset.file_uuid))
-            .unwrap_or(false),
+        "queued" | "metadata" => facts.task_active,
         _ => false,
     }
 }
@@ -105,13 +122,11 @@ fn analysis_is_current(
 /// model is not comparable to the ones the search asks about, and the
 /// publisher skips it, so the asset would quietly leave vector search. An
 /// asset indexed while face detection was off was never looked at for faces.
-fn outputs_are_current(photo_store: &PhotoStore, asset_id: i64, work: PhotoIndexWork) -> bool {
-    let record = match photo_store.analysis_on_record(asset_id) {
-        Ok(Some(record)) => record,
-        Ok(None) => return false,
-        // A read failure is not evidence of staleness; re-queueing the whole
-        // library because SQLite hiccuped would be the worse answer.
-        Err(_) => return true,
+fn outputs_are_current(record: &Recorded, work: PhotoIndexWork) -> bool {
+    let record = match record {
+        Recorded::Known(record) => record,
+        Recorded::Missing => return false,
+        Recorded::Unreadable => return true,
     };
     let vector_current = !work.clip
         || record.image_embedding_model.as_deref()
@@ -153,4 +168,51 @@ pub(crate) async fn queue_photo_index(
     task_queue.enqueue(&task).await?;
     photo_store.mark_asset_index_queued(asset.id)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// architecture-review-photo-reconcile-2026-10-18.md: whether an asset is
+    /// current is decided by the values passed in: the content, the
+    /// analysis on record and whether its task is waiting.
+    #[test]
+    fn freshness_is_decided_by_the_facts_passed_in() {
+        let state = crate::api::test_support::test_state();
+        crate::api::test_support::seed_photo_asset(&state, 40, "a.jpg", "image", None);
+        let mut asset = state.photo_store.get_asset(40).unwrap().unwrap();
+        let inode = state.metadata.get_inode(40).unwrap().unwrap();
+        // The row as read from the content the inode holds now.
+        asset.modified_at = inode.mtime.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
+        asset.source_version = inode.content_version as i64;
+        let mut settings = (*state.settings.current()).clone();
+        settings.ai_processing_enabled = true;
+        settings.photo_explorer_enabled = true;
+        settings.photo_face_detection_enabled = true;
+        settings.photo_semantic_search_enabled = true;
+        let model = crate::common::photo_embedding::model_id();
+        let known = |model: &str, faces: bool| AnalysisFacts {
+            record: Recorded::Known(AnalysisOnRecord { image_embedding_model: Some(model.to_string()), faces_analyzed: faces }),
+            task_active: false,
+        };
+
+        asset.photo_index_status = "ready".to_string();
+        assert!(freshness(&settings, &asset, &inode, &known(&model, true)));
+        assert!(!freshness(&settings, &asset, &inode, &known("another-model", true)), "a vector of another model");
+        assert!(!freshness(&settings, &asset, &inode, &known(&model, false)), "faces never looked for");
+        let unreadable = AnalysisFacts { record: Recorded::Unreadable, task_active: false };
+        assert!(freshness(&settings, &asset, &inode, &unreadable), "a failed read is not staleness");
+
+        asset.photo_index_status = "queued".to_string();
+        assert!(!freshness(&settings, &asset, &inode, &known(&model, true)));
+        assert!(freshness(&settings, &asset, &inode, &AnalysisFacts { task_active: true, ..known(&model, true) }));
+
+        asset.photo_index_status = "ready".to_string();
+        let mut renamed = (*inode).clone();
+        renamed.name = "b.jpg".to_string();
+        assert!(!freshness(&settings, &asset, &renamed, &known(&model, true)), "the content row names another file");
+        settings.ai_processing_enabled = false;
+        assert!(freshness(&settings, &asset, &inode, &known("another-model", false)), "nothing would run");
+    }
 }

@@ -156,22 +156,6 @@ pub(crate) fn emit_photo_asset_changed(state: &crate::api::ApiState, asset: &Pho
     emit_photo_event(state, asset.changed(reason));
 }
 
-/// For an asset whose file is no longer a photo (the rescan's leftovers): the
-/// rescan does not say who saw it, so only admins hear of it (SR-62).
-pub(crate) fn emit_photo_asset_deleted(state: &crate::api::ApiState, asset: &PhotoAsset) {
-    emit_photo_event(
-        state,
-        PhotoEvent::AssetDeleted {
-            asset_id: asset.id,
-            ino: asset.ino,
-            file_uuid: asset.file_uuid.clone(),
-            virtual_path: asset.virtual_path.clone(),
-            media_type: asset.media_type.clone(),
-            readers: Vec::new(),
-        },
-    );
-}
-
 pub(crate) fn emit_photo_people_changed_for_asset(
     state: &crate::api::ApiState,
     asset_id: Option<i64>,
@@ -351,12 +335,7 @@ pub(crate) fn photo_event_as_seen_by(
 ) -> Option<PhotoEvent> {
     let admin = state.is_admin_uid(uid) && query.scope_root.is_none();
     match event {
-        PhotoEvent::ScanCompleted { .. } if !admin => Some(PhotoEvent::ScanCompleted {
-            scanned: 0,
-            indexed: 0,
-            queued: 0,
-            skipped: 0,
-        }),
+        PhotoEvent::ScanCompleted { .. } if !admin => Some(PhotoEvent::ScanCompleted { scanned: 0, changed: 0, removed: 0 }),
         PhotoEvent::DerivativesInvalidated { reason, .. } if !admin => {
             Some(PhotoEvent::DerivativesInvalidated { count: 0, reason })
         }
