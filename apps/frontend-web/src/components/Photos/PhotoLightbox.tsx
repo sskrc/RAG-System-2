@@ -7,7 +7,6 @@ import type { PhotoLightboxState } from './utils/usePhotoLightbox';
 
 interface PhotoLightboxProps {
   lightbox: PhotoLightboxState;
-  apiBasePath: string;
   shareToken?: string;
   /** A face in the preview: open that person or face cluster. */
   onFaceSelect: (personId: number | null, clusterId: number | null) => void;
@@ -37,7 +36,7 @@ const photoAssetInode = (asset: PhotoAsset): Inode => ({
 });
 
 /** The open photo, in the file preview, with stepping through the list it was opened from. */
-const PhotoLightbox: React.FC<PhotoLightboxProps> = ({ lightbox, apiBasePath, shareToken, onFaceSelect, onFacesChanged }) => {
+const PhotoLightbox: React.FC<PhotoLightboxProps> = ({ lightbox, shareToken, onFaceSelect, onFacesChanged }) => {
   const { asset, detail, startMs, hasPrev, hasNext, move, requestClose } = lightbox;
   const inode = useMemo(() => (asset ? photoAssetInode(asset) : undefined), [asset]);
   if (!asset) return null;
@@ -49,7 +48,6 @@ const PhotoLightbox: React.FC<PhotoLightboxProps> = ({ lightbox, apiBasePath, sh
       photoDetail={detail}
       onClose={requestClose}
       onPhotoFaceSelect={onFaceSelect}
-      photoApiBase={apiBasePath}
       onPhotoFacesChanged={onFacesChanged}
       videoStartMs={startMs}
       onPrev={hasPrev ? () => move(-1) : undefined}
@@ -57,7 +55,6 @@ const PhotoLightbox: React.FC<PhotoLightboxProps> = ({ lightbox, apiBasePath, sh
       hasPrev={hasPrev}
       hasNext={hasNext}
       shareToken={shareToken}
-      shareSubPath={asset.share_path || asset.virtual_path.replace(/^\/+/, '')}
     />
   );
 };

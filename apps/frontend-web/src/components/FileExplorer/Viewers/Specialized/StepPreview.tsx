@@ -14,7 +14,6 @@ interface StepPreviewProps {
     filename: string;
     compact?: boolean;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 interface MeshStats {
@@ -133,7 +132,7 @@ const disposeObject = (object: THREE.Object3D) => {
     });
 };
 
-const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact = false, shareToken, shareSubPath }) => {
+const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -330,7 +329,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
             rendererRef.current = null;
             modelRef.current = null;
         };
-    }, [fileUuid, filename, shareToken, shareSubPath, resolveUrl]);
+    }, [fileUuid, filename, shareToken, resolveUrl]);
 
     const handleResetView = () => {
         if (modelRef.current) {

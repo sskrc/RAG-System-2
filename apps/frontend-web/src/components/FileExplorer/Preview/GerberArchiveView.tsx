@@ -17,7 +17,6 @@ interface GerberArchiveViewProps {
   filename: string;
   richMetadata: PreviewRichMetadata | null;
   shareToken?: string;
-  shareSubPath?: string;
 }
 
 /** A zip of Gerber files: the boards rendered, or the plain listing, on two tabs. */
@@ -29,7 +28,6 @@ const GerberArchiveView: React.FC<GerberArchiveViewProps> = ({
   filename,
   richMetadata,
   shareToken,
-  shareSubPath,
 }) => {
   const { t } = useTranslation();
   return (
@@ -51,7 +49,6 @@ const GerberArchiveView: React.FC<GerberArchiveViewProps> = ({
             filename={filename}
             richMetadata={richMetadata}
             shareToken={shareToken}
-            shareSubPath={shareSubPath}
           />
         ) : (
           <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>

@@ -15,7 +15,6 @@ interface PlistPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 // ── XML plist ───────────────────────────────────────────────────────────────

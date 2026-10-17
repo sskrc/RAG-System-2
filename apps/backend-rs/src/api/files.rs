@@ -2604,25 +2604,6 @@ mod zip_collection_tests {
 }
 
 #[cfg(test)]
-mod zip_selection_tests {
-    use super::*;
-
-    /// A selection past the cap is refused before anything is looked up.
-    #[tokio::test]
-    async fn a_selection_past_the_cap_is_refused() {
-        let state = crate::api::test_support::test_state();
-        let response = download_batch(
-            crate::api::util::AuthUid(1000),
-            State(state),
-            Json(DownloadBatchRequest { ids: vec![1; ZIP_MAX_SELECTION + 1] }),
-        )
-        .await
-        .into_response();
-        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
-    }
-}
-
-#[cfg(test)]
 mod zip_entry_name_tests {
     use super::*;
 
@@ -2663,47 +2644,6 @@ mod zip_entry_name_tests {
         let names: Vec<_> = archive.file_names().map(str::to_string).collect();
         assert_eq!(names, ["d/.._.._x.bat", "d/a_b", "d/.._.._x (2).bat"]);
     }
-}
-
-#[derive(serde::Deserialize)]
-pub struct DownloadBatchRequest {
-    pub ids: Vec<u64>,
-}
-
-pub async fn download_batch(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    State(state): State<Arc<super::ApiState>>,
-    Json(payload): Json<DownloadBatchRequest>,
-) -> impl IntoResponse {
-    if payload.ids.len() > ZIP_MAX_SELECTION {
-        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP").into_response();
-    }
-    let roots: Vec<(u64, Option<String>)> = payload.ids.into_iter().map(|id| (id, None)).collect();
-    // One of a few ZIP streams at a time per requester (SD-3).
-    let Some(slot) = crate::common::heavy_read::enter_stream().await else {
-        return AppError::from(crate::common::heavy_read::Busy).into_response();
-    };
-    let collect_state = state.clone();
-    let files_to_zip = match tokio::task::spawn_blocking(move || {
-        collect_zip_entries(&collect_state, &roots, uid)
-    })
-    .await
-    {
-        Ok(Ok(files)) => files,
-        Ok(Err(rejection)) => return rejection.into_response(),
-        Err(error) => return AppError::internal(error.to_string()).into_response(),
-    };
-
-    if files_to_zip.is_empty() {
-        return AppError::not_found("No accessible files found").into_response();
-    }
-
-    stream_zip_response(
-        state,
-        files_to_zip,
-        "attachment; filename=\"download.zip\"".to_string(),
-        slot,
-    )
 }
 
 /// Chunk size handed from the ZIP writer thread to the HTTP response.
@@ -2760,8 +2700,7 @@ impl Write for ChannelWriter {
 /// Stream a ZIP of `(archive_path, file_uuid)` entries as the response body.
 /// Files are copied through a fixed-size buffer and the archive is emitted
 /// incrementally (data-descriptor mode), so memory use is independent of the
-/// total download size. Shared by the batch download and the public share
-/// download endpoints.
+/// total download size. Shared by the downloads (`api::download`).
 ///
 /// `slot` (from [`crate::common::heavy_read::enter_stream`]) goes into the
 /// thread that builds the archive and is given back when that thread ends,

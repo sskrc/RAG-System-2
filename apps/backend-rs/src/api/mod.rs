@@ -22,6 +22,7 @@ pub mod branding;
 pub mod config;
 pub mod convert;
 pub mod db;
+pub mod download;
 pub mod editor_collab;
 pub mod error;
 pub mod file_access;
@@ -430,6 +431,8 @@ pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
         // consumer that reads the extension off the URL.
         .route(&path("/:filename"), get(files::get_file_content_with_filename))
         .route(&path("/thumbnail"), get(files::get_file_thumbnail))
+        // The photo preview of the file, when it is in the photo index.
+        .route(&path("/preview"), get(photos::preview::file_preview))
         .route(&path("/metadata/rich"), get(media_meta::get_rich_metadata))
         .route(&path("/metadata/ocr"), get(media_meta::get_ocr_metadata))
         .route(&path("/transcript"), get(ai::get_transcript))
@@ -438,6 +441,37 @@ pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
         .route(&path("/rom/detect"), get(files::detect_rom_type))
         .route(&path("/sqlite/tables"), get(db::list_tables))
         .route(&path("/sqlite/tables/:table/content"), get(db::get_table_data))
+}
+
+/// The gallery's routes (`photos/...`), which the owner side and a share's
+/// visitor read alike (`photos::PhotoAccess`,
+/// architecture-review-photo-access-2026-10-17.md, AR-24): mounted under
+/// `/api/fs` and under `/api/v1/public/shares/:token`. `owner` adds what only
+/// the owner side does there (naming a person). The changes to people,
+/// albums and faces are the owner's routes alone.
+pub(crate) fn photo_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
+    let people = if owner {
+        get(photos::list_people).post(photos::create_person)
+    } else {
+        get(photos::list_people)
+    };
+    let path = |sub: &str| format!("{prefix}/photos{sub}");
+    Router::new()
+        // The one photo search: the image vector, the caption/OCR vectors
+        // and the lexical index, fused by rank, then the filter bar as SQL.
+        .route(&path("/search"), post(photos::search_unified::search_photos))
+        .route(&path("/summary"), get(photos::get_summary))
+        .route(&path("/cameras"), get(photos::list_camera_options))
+        .route(&path("/places"), get(photos::list_place_options))
+        .route(&path("/events"), get(photos::stream_photo_events))
+        .route(&path("/assets/:id"), get(photos::get_asset))
+        .route(&path("/assets/by-file/:uuid"), get(photos::get_asset_by_file_uuid))
+        .route(&path("/assets/:id/preview"), get(photos::preview_asset))
+        .route(&path("/assets/:id/high-quality"), get(photos::high_quality_asset))
+        .route(&path("/people"), people)
+        .route(&path("/face-clusters"), get(photos::list_face_clusters))
+        .route(&path("/faces/:id/thumbnail"), get(photos::get_face_thumbnail))
+        .route(&path("/similarity/groups"), get(photos::list_similarity_groups))
 }
 
 /// What a signed-in user reaches: `/api/fs`, behind the session (or the
@@ -463,8 +497,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         // collaborative editor's size, SD-9), after the file and the
         // caller's Write are checked (SR-88); a layer here would read as a
         // limit it no longer is.
-        // One file's routes, the same handlers a share's visitor reaches.
+        // One file's routes, the gallery's and the downloads: the same
+        // handlers a share's visitor reaches.
         .merge(file_routes("/api/fs", true))
+        .merge(photo_routes("/api/fs", true))
+        .merge(download::download_routes("/api/fs"))
         // Origin checked before the upgrade: the browser sends the session
         // cookie with a handshake from another port of the host (SR-49).
         .route(
@@ -479,10 +516,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(editor_collab::save_document),
         )
         .route(
-            "/api/fs/files/download_batch",
-            post(files::download_batch),
-        )
-        .route(
             "/api/fs/files/:uuid/rotate",
             post(files::rotate_image_file),
         )
@@ -494,15 +527,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/files/:uuid/metadata/media",
             get(media_meta::get_media_metadata),
         )
-        // The one photo search: the image vector, the caption/OCR vectors and
-        // the lexical index, fused by rank, then the filter bar as SQL. It
-        // replaced `/photos/semantic-search`, which reached only the caption
-        // vectors, returned at most 60 rows and could not page.
-        .route(
-            "/api/fs/photos/search",
-            post(photos::search_unified::search_photos),
-        )
-        .route("/api/fs/photos/summary", get(photos::get_summary))
         .route(
             "/api/fs/photos/albums",
             get(photos::list_albums).post(photos::create_album),
@@ -522,41 +546,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             put(photos::set_album_cover),
         )
         .route(
-            "/api/fs/photos/cameras",
-            get(photos::list_camera_options),
-        )
-        .route(
-            "/api/fs/photos/places",
-            get(photos::list_place_options),
-        )
-        .route(
             "/api/fs/photos/index-settings",
             get(photos::get_index_settings).patch(photos::patch_index_settings),
         )
         .route(
-            "/api/fs/photos/events",
-            get(photos::stream_photo_events),
-        )
-        .route(
-            "/api/fs/photos/assets/by-file/:uuid",
-            get(photos::get_asset_by_file_uuid),
-        )
-        .route("/api/fs/photos/assets/:id", get(photos::get_asset))
-        .route(
-            "/api/fs/photos/assets/:id/preview",
-            get(photos::preview_asset),
-        )
-        .route(
-            "/api/fs/photos/assets/:id/high-quality",
-            get(photos::high_quality_asset),
-        )
-        .route(
             "/api/fs/photos/assets/:id/preview/regenerate",
             post(photos::regenerate_asset_preview),
-        )
-        .route(
-            "/api/fs/photos/people",
-            get(photos::list_people).post(photos::create_person),
         )
         .route(
             "/api/fs/photos/people/:id",
@@ -583,10 +578,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(photos::unassign_people_from_person_groups),
         )
         .route(
-            "/api/fs/photos/face-clusters",
-            get(photos::list_face_clusters),
-        )
-        .route(
             "/api/fs/photos/face-clusters/:id/person",
             post(photos::assign_cluster_to_person),
         )
@@ -597,14 +588,6 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/photos/faces/:id/not-a-face",
             post(photos::mark_not_a_face),
-        )
-        .route(
-            "/api/fs/photos/faces/:id/thumbnail",
-            get(photos::get_face_thumbnail),
-        )
-        .route(
-            "/api/fs/photos/similarity/groups",
-            get(photos::list_similarity_groups),
         )
         .route(
             "/api/fs/fs/directories",

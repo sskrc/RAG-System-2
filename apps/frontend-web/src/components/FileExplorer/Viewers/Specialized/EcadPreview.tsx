@@ -45,7 +45,6 @@ interface EcadPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     shareParentUuid?: string;
     parentIno?: number;
     /** Already-fetched text, handed over by the .sch/.sym/.lib dispatcher. */

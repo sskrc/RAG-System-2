@@ -53,7 +53,6 @@ export interface PreviewViewerContext {
   actualFilename: string;
   file?: Inode;
   shareToken?: string;
-  shareSubPath?: string;
   shareParentUuid?: string;
   midiHandoff?: MidiHandoff;
   setMidiHandoff?: (state: MidiHandoff) => void;

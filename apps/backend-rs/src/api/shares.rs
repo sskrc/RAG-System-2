@@ -13,7 +13,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     convert::Infallible,
     sync::Arc,
 };
@@ -22,10 +22,7 @@ use uuid::Uuid;
 
 use crate::api::files::inode_for_response;
 use crate::api::ApiState;
-use crate::stores::photo_store::{
-    CatalogScope, PathMatch, PhotoAsset, PhotoFaceCluster, PhotoPerson,
-    PhotoSimilarityGroup,
-};
+use crate::stores::photo_store::{CatalogScope, PathMatch, PhotoAsset, PhotoPerson};
 
 fn sharing_enabled(state: &Arc<ApiState>) -> bool {
     state
@@ -38,7 +35,7 @@ fn sharing_enabled(state: &Arc<ApiState>) -> bool {
 }
 
 #[derive(Default, Clone)]
-struct SharePersonSummary {
+pub(crate) struct SharePersonSummary {
     representative_face_id: Option<i64>,
     primary_cluster_id: Option<i64>,
     cluster_ids: Vec<i64>,
@@ -1031,7 +1028,7 @@ fn album_share_total_size(
 
 /// The entries of a folder of a share: a folder's in the tree, an album's
 /// from the photo store.
-fn share_children(
+pub(crate) fn share_children(
     state: &Arc<ApiState>,
     folder: &ShareNode,
 ) -> Result<Vec<(String, u64)>, AppError> {
@@ -1052,7 +1049,7 @@ fn share_children(
 /// than on an async worker. An album's scan (a listing with one inode read
 /// per photo, a ZIP's entries) is also one of the few heavy reads at a time,
 /// the slot held by the thread that scans (`gated`; SD-14).
-async fn scan_share<T: Send + 'static>(
+pub(crate) async fn scan_share<T: Send + 'static>(
     gated: bool,
     work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
@@ -1447,58 +1444,44 @@ pub(crate) fn resolve_shared_relative(
     Ok(current)
 }
 
-/// Everything that can act as a share's owner.
+/// The checks that narrow a share visitor's request to what the share
+/// covers, and the proof they ran.
 ///
-/// A public-share endpoint runs unauthenticated but calls internal handlers as
-/// the share's *creator*, so the entire permission boundary is "was the target
-/// checked against the share's scope first". Each handler used to synthesise
-/// the owner's headers itself after its own preamble, and one handler
-/// forgetting a check would have let a share visitor reach the creator's whole
-/// tree.
-///
-/// Those headers now exist only inside [`ScopedShare`], whose fields are
-/// private to this module: the parent module cannot build one, and every
-/// function here that hands one out performs the check its name describes.
-/// Forgetting the check is a compile error rather than a silent hole.
+/// A public-share endpoint runs unauthenticated but acts with the share's
+/// *creator*'s rights (a change through a writable share is the creator's,
+/// as `Actor::ShareVisitor`), so the entire permission boundary is "was the
+/// target checked against the share's scope first". The creator's uid for
+/// that comes only from [`ScopedShare`], whose fields are private to this
+/// module: the parent module cannot build one, and every function here that
+/// hands one out performs the check its name describes. Forgetting the check
+/// is a compile error rather than a silent hole. The reads of a file or a
+/// photo are the owner's handlers, which resolve the share themselves
+/// (`FileAccess`, `PhotoAccess`); no handler is called with an identity
+/// made for the creator.
 mod share_scope {
     use super::{ApiState, PhotoAsset, ShareNode, SharePhotoScope};
     use crate::api::error::AppError;
-    use axum::http::HeaderMap;
     use std::sync::Arc;
 
     type Inode = Arc<crate::common::inode::Inode>;
     type Failure = AppError;
 
     /// Proof that a public-share request was narrowed to something the share
-    /// covers, and the source of the owner's identity an internal handler is
-    /// called with.
+    /// covers, and the creator whose rights it acts with.
     pub(super) struct ScopedShare {
         owner_uid: u32,
-        forwarded: HeaderMap,
     }
 
     impl ScopedShare {
         /// Private on purpose: the checked constructors below are the only
         /// callers, which is what makes holding a `ScopedShare` mean something.
-        fn mint(visitor_headers: &HeaderMap, owner_uid: u32) -> Self {
-            // `Range` is the visitor's own and is the only header carried
-            // across; nothing else from an unauthenticated request is trusted.
-            let mut forwarded = HeaderMap::new();
-            if let Some(range) = visitor_headers.get("Range") {
-                forwarded.insert("Range", range.clone());
-            }
-            Self { owner_uid, forwarded }
+        fn mint(owner_uid: u32) -> Self {
+            Self { owner_uid }
         }
 
-        /// The share's creator: public callers act with that user's visibility.
+        /// The share's creator: public callers act with that user's rights.
         pub(super) fn owner_uid(&self) -> u32 {
             self.owner_uid
-        }
-
-        /// For calling an internal handler on the owner's behalf: the owner,
-        /// and the visitor's headers it may see.
-        pub(super) fn owner(self) -> (crate::api::util::AuthUid, HeaderMap) {
-            (crate::api::util::AuthUid(self.owner_uid), self.forwarded)
         }
     }
 
@@ -1506,7 +1489,6 @@ mod share_scope {
     /// root — the check every file-tree endpoint depends on.
     pub(super) fn resolve_inode(
         state: &Arc<ApiState>,
-        visitor_headers: &HeaderMap,
         root: &ShareNode,
         owner_uid: u32,
         query_uuid: Option<&String>,
@@ -1526,7 +1508,7 @@ mod share_scope {
             }
             (None, path) => super::resolve_shared_path(state, root, path, owner_uid)?,
         };
-        Ok((node, ScopedShare::mint(visitor_headers, owner_uid)))
+        Ok((node, ScopedShare::mint(owner_uid)))
     }
 
     /// An entry of the share and the name it was reached by: what a request
@@ -1554,7 +1536,6 @@ mod share_scope {
     /// check on the first name of its result (`ensure_under_share_root`).
     pub(super) fn resolve_named_entry(
         state: &Arc<ApiState>,
-        visitor_headers: &HeaderMap,
         root: &ShareNode,
         owner_uid: u32,
         query_uuid: Option<&String>,
@@ -1562,7 +1543,7 @@ mod share_scope {
     ) -> Result<(NamedEntry, ScopedShare), Failure> {
         let by_uuid = query_uuid.filter(|uuid| !uuid.trim().is_empty()).is_some();
         let entry = if by_uuid {
-            let (target, _) = resolve_inode(state, visitor_headers, root, owner_uid, query_uuid, query_path)?;
+            let (target, _) = resolve_inode(state, root, owner_uid, query_uuid, query_path)?;
             let target = target.into_inode()?;
             let parent = match root {
                 ShareNode::Inode(root_inode) if target.id == root_inode.id => None,
@@ -1589,14 +1570,13 @@ mod share_scope {
                 None => NamedEntry { parent: None, target },
             }
         };
-        Ok((entry, ScopedShare::mint(visitor_headers, owner_uid)))
+        Ok((entry, ScopedShare::mint(owner_uid)))
     }
 
-    /// Whether the share's scope covers `asset` and its owner can see it.
-    /// Exposed as a plain predicate for the listing filters; the endpoints that
-    /// go on to call an internal handler use [`scope_photo_asset`] instead, so
-    /// that both answers come from this one implementation.
-    pub(super) fn photo_asset_visible_for_share(
+    /// Whether the share's scope covers `asset` and its owner can see it: what
+    /// a share's visitor is shown of the gallery (`PhotoAccess::sees`, and
+    /// the listings' filters).
+    pub(crate) fn photo_asset_visible_for_share(
         state: &ApiState,
         root: &SharePhotoScope,
         asset: &PhotoAsset,
@@ -1616,49 +1596,23 @@ mod share_scope {
                 .unwrap_or(true)
     }
 
-    /// [`photo_asset_visible_for_share`], as the permission to act for the
-    /// owner on that one asset.
-    pub(super) fn scope_photo_asset(
-        state: &ApiState,
-        visitor_headers: &HeaderMap,
-        root: &SharePhotoScope,
-        asset: &PhotoAsset,
-        owner_uid: u32,
-    ) -> Option<ScopedShare> {
-        photo_asset_visible_for_share(state, root, asset, owner_uid)
-            .then(|| ScopedShare::mint(visitor_headers, owner_uid))
-    }
-
-    /// The face behind a thumbnail request, resolved to one the share covers.
-    pub(super) fn scope_photo_face(
-        state: &ApiState,
-        visitor_headers: &HeaderMap,
-        root: &SharePhotoScope,
-        face_ref_id: i64,
-        owner_uid: u32,
-    ) -> Result<Option<(i64, ScopedShare)>, Failure> {
-        Ok(
-            super::resolve_public_photo_face_thumbnail_id(state, root, face_ref_id, owner_uid)?
-                .map(|face_id| (face_id, ScopedShare::mint(visitor_headers, owner_uid))),
-        )
-    }
-
     /// The photo event stream is scoped by directory prefix rather than by one
     /// asset, so the check is that the share is a directory share at all.
     pub(super) fn scope_photo_directory(
-        visitor_headers: &HeaderMap,
         root: &SharePhotoScope,
         owner_uid: u32,
     ) -> Option<(String, ScopedShare)> {
         root.directory_path()
-            .map(|path| (path.to_string(), ScopedShare::mint(visitor_headers, owner_uid)))
+            .map(|path| (path.to_string(), ScopedShare::mint(owner_uid)))
     }
 }
 
-use share_scope::{photo_asset_visible_for_share, ScopedShare};
+pub(crate) use share_scope::photo_asset_visible_for_share;
+use share_scope::ScopedShare;
 
+/// The photos a share covers: a folder's tree, or an album's items.
 #[derive(Clone)]
-enum SharePhotoScope {
+pub(crate) enum SharePhotoScope {
     Directory {
         virtual_path: String,
     },
@@ -1670,7 +1624,7 @@ enum SharePhotoScope {
 }
 
 impl SharePhotoScope {
-    fn contains(&self, asset: &PhotoAsset) -> bool {
+    pub(crate) fn contains(&self, asset: &PhotoAsset) -> bool {
         match self {
             Self::Directory { virtual_path } => {
                 let root_path = virtual_path.trim_end_matches('/');
@@ -1682,7 +1636,7 @@ impl SharePhotoScope {
         }
     }
 
-    fn directory_path(&self) -> Option<&str> {
+    pub(crate) fn directory_path(&self) -> Option<&str> {
         match self {
             Self::Directory { virtual_path } => Some(virtual_path),
             Self::Album { .. } => None,
@@ -1692,7 +1646,7 @@ impl SharePhotoScope {
     /// The path a visitor's words are matched against: the one the response
     /// shows (`share_relative_photo_path`), never the folders above the
     /// share (security-review-2026-10-12.md SE-5).
-    fn path_match(&self) -> PathMatch {
+    pub(crate) fn path_match(&self) -> PathMatch {
         match self {
             Self::Directory { virtual_path } => PathMatch::BelowRoot(virtual_path.clone()),
             Self::Album { .. } => PathMatch::Hidden,
@@ -1706,7 +1660,7 @@ impl SharePhotoScope {
     /// above the share. `/` is the whole share. A filter that steps out
     /// with `..` names nothing, and an album's has no folders to name, so
     /// it is dropped (SE-5).
-    fn dir_prefixes_for_visitor(&self, prefixes: Vec<String>) -> Vec<String> {
+    pub(crate) fn dir_prefixes_for_visitor(&self, prefixes: Vec<String>) -> Vec<String> {
         let Self::Directory { virtual_path } = self else {
             return Vec::new();
         };
@@ -1738,7 +1692,7 @@ impl SharePhotoScope {
     /// `asset_ids` came from in the first place
     /// ([`PhotoStore::list_album_asset_ids`]), so the two agree by
     /// construction.
-    fn as_catalog_scope(&self) -> CatalogScope {
+    pub(crate) fn as_catalog_scope(&self) -> CatalogScope {
         match self {
             Self::Directory { virtual_path } => CatalogScope::Directory(virtual_path.clone()),
             Self::Album {
@@ -1937,10 +1891,6 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             get(get_public_share_children),
         )
         .route(
-            "/api/v1/public/shares/:token/preview",
-            get(get_public_share_preview),
-        )
-        .route(
             "/api/v1/public/shares/:token/upload",
             // A file's content, streamed; the router's small public limit is
             // for everything else under it (PA-13).
@@ -1959,64 +1909,12 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             "/api/v1/public/shares/:token/files/rename",
             post(rename_public_share_path),
         )
-        .route(
-            "/api/v1/public/shares/:token/download",
-            get(get_public_share_download).post(post_public_share_download_selection),
-        )
-        // Same path shape as the owner's gallery so the one Photo Explorer
-        // component posts to `${apiBase}/search` either way.
-        .route(
-            "/api/v1/public/shares/:token/photos/search",
-            post(search_public_photo_assets),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/summary",
-            get(get_public_photo_summary),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/cameras",
-            get(list_public_photo_camera_options),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/places",
-            get(list_public_photo_places),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/events",
-            get(stream_public_photo_events),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/assets/:id",
-            get(get_public_photo_asset),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/assets/by-file/:uuid",
-            get(get_public_photo_asset_by_file_uuid),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/assets/:id/preview",
-            get(preview_public_photo_asset),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/assets/:id/high-quality",
-            get(high_quality_public_photo_asset),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/people",
-            get(list_public_photo_people),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/face-clusters",
-            get(list_public_photo_face_clusters),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/faces/:id/thumbnail",
-            get(get_public_photo_face_thumbnail),
-        )
-        .route(
-            "/api/v1/public/shares/:token/photos/similarity/groups",
-            get(list_public_photo_similarity_groups),
-        )
+        // The gallery's routes: the owner's handlers, with the photos the
+        // share covers (`photos::PhotoAccess`, AR-24).
+        .merge(crate::api::photo_routes("/api/v1/public/shares/:token", false))
+        // One item or a selection, as a download: the owner's handlers
+        // (`download`, AR-24).
+        .merge(crate::api::download::download_routes("/api/v1/public/shares/:token"))
         // A file's routes: the owner's handlers, with the file resolved
         // inside the share (`file_access::FileAccess`, AR-24).
         .merge(crate::api::file_routes("/api/v1/public/shares/:token", false))
@@ -2117,14 +2015,6 @@ pub struct PublicRenameRequest {
     pub new_name: String,
 }
 
-#[derive(Deserialize)]
-pub struct PublicDownloadSelectionRequest {
-    #[serde(default)]
-    pub uuids: Vec<String>,
-    #[serde(default)]
-    pub paths: Vec<String>,
-}
-
 fn ensure_share_writable_dir(
     state: &Arc<ApiState>,
     token: &str,
@@ -2139,7 +2029,7 @@ fn ensure_share_writable_dir(
     if !root.is_dir() {
         return Err(AppError::bad_request("Writable shares require a directory".to_string()));
     }
-    let (node, scope) = share_scope::resolve_inode(state, headers, &root, share.created_by, uuid, path)?;
+    let (node, scope) = share_scope::resolve_inode(state, &root, share.created_by, uuid, path)?;
     // An album share is never writable (`create_photo_album_share`).
     let ShareNode::Inode(inode) = node else {
         return Err(AppError::forbidden("Share is read-only".to_string()));
@@ -2218,7 +2108,6 @@ pub async fn delete_public_share_path(
     // the store keeps for the file (SE-2).
     let (entry, scope) = share_scope::resolve_named_entry(
         &state,
-        &headers,
         &root,
         share.created_by,
         query.get("uuid"),
@@ -2247,7 +2136,6 @@ pub async fn rename_public_share_path(
     }
     let (entry, scope) = share_scope::resolve_named_entry(
         &state,
-        &headers,
         &root,
         share.created_by,
         payload.uuid.as_ref(),
@@ -2366,60 +2254,6 @@ pub async fn upload_public_share_file(
     Err(AppError::bad_request("No file field found".to_string()))
 }
 
-#[derive(Serialize)]
-pub struct PublicPhotoAssetResponse {
-    #[serde(flatten)]
-    pub asset: PhotoAsset,
-    pub thumbnail_url: String,
-    pub content_url: String,
-    pub preview_url: String,
-    pub high_quality_url: Option<String>,
-    pub share_path: String,
-    /// As in the owner's search: the moment of a video its picture matched.
-    /// The share's search computed it and dropped it here, so the gallery
-    /// showed no time badge and played from the start (PA-256).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub match_frame_ms: Option<i64>,
-}
-
-#[derive(Serialize)]
-pub struct PublicPhotoAssetDetailResponse {
-    pub asset: PublicPhotoAssetResponse,
-    pub faces: Vec<crate::stores::photo_store::PhotoAssetFace>,
-}
-
-#[derive(Serialize)]
-pub struct PublicPhotoSearchResponse {
-    pub assets: Vec<PublicPhotoAssetResponse>,
-    pub resolved_people: Vec<PhotoPerson>,
-    pub cluster_keys: Vec<String>,
-    /// Paging, so a shared gallery stops guessing end-of-list from a short
-    /// page the way it had to when this route returned neither.
-    pub next_offset: i64,
-    pub has_more: bool,
-}
-
-#[derive(Serialize)]
-pub struct PublicPhotoSimilarityItemResponse {
-    pub asset: PublicPhotoAssetResponse,
-    pub score: Option<f64>,
-    pub rank: Option<i64>,
-}
-
-#[derive(Serialize)]
-pub struct PublicPhotoSimilarityGroupResponse {
-    pub id: i64,
-    pub group_key: String,
-    pub reason: String,
-    pub time_window_seconds: Option<i64>,
-    pub representative_asset_id: Option<i64>,
-    pub score: Option<f64>,
-    pub status: String,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub items: Vec<PublicPhotoSimilarityItemResponse>,
-}
-
 fn ensure_photo_feature_enabled(state: &ApiState) -> Result<(), AppError> {
     let enabled = state
         .config_store
@@ -2438,7 +2272,7 @@ fn ensure_photo_feature_enabled(state: &ApiState) -> Result<(), AppError> {
 // Scope resolution shared by photo-mode endpoints and per-asset detail endpoints.
 // Accepts any share kind: album shares scope to album assets, directory shares to
 // the subtree, and single-file shares to the file itself (its full path).
-fn ensure_photo_share_asset_context(
+pub(crate) fn ensure_photo_share_asset_context(
     state: &Arc<ApiState>,
     token: &str,
     headers: &axum::http::HeaderMap,
@@ -2464,19 +2298,7 @@ fn ensure_photo_share_asset_context(
     Ok((share, scope))
 }
 
-fn ensure_photo_share_context(
-    state: &Arc<ApiState>,
-    token: &str,
-    headers: &axum::http::HeaderMap,
-) -> Result<(Share, SharePhotoScope), AppError> {
-    let (share, root) = ensure_photo_share_asset_context(state, token, headers)?;
-    if !share.allow_photo_mode {
-        return Err(AppError::forbidden("Photo mode is not allowed".to_string()));
-    }
-    Ok((share, root))
-}
-
-fn share_relative_photo_path(root: &SharePhotoScope, asset: &PhotoAsset) -> String {
+pub(crate) fn share_relative_photo_path(root: &SharePhotoScope, asset: &PhotoAsset) -> String {
     let Some(directory_path) = root.directory_path() else {
         return asset.filename.clone();
     };
@@ -2495,70 +2317,14 @@ fn share_relative_photo_path(root: &SharePhotoScope, asset: &PhotoAsset) -> Stri
         .to_string()
 }
 
-/// A shared file's own route (`file_routes`): its bytes (`sub` empty) or a
-/// sub-route, from the share's root.
-fn public_share_file_url(token: &str, file_uuid: &str, sub: &str) -> String {
-    let file = format!(
-        "/api/v1/public/shares/{}/files/{}",
-        crate::api::util::percent_encode_component(token),
-        crate::api::util::percent_encode_component(file_uuid)
-    );
-    if sub.is_empty() { file } else { format!("{file}/{sub}") }
-}
-
-/// A shared file's photo preview (the share's own route).
+/// A shared file's photo preview: the file's own route from the share's root.
 fn public_share_preview_url(token: &str, file_uuid: &str) -> String {
-    format!(
-        "/api/v1/public/shares/{}/preview?uuid={}",
-        crate::api::util::percent_encode_component(token),
-        crate::api::util::percent_encode_component(file_uuid)
-    )
-}
-
-fn public_photo_asset_response(
-    token: &str,
-    root: &SharePhotoScope,
-    mut asset: PhotoAsset,
-) -> PublicPhotoAssetResponse {
-    let share_path = share_relative_photo_path(root, &asset);
-    // The stored path starts at the VFS root, i.e. it names the creator's
-    // folders above the shared one. Anonymous viewers get the path inside
-    // the share instead (the gallery filters on it, so keep the field).
-    asset.virtual_path = format!("/{}", share_path.trim_start_matches('/'));
-    let content_url = public_share_file_url(token, &asset.file_uuid, "");
-    let high_quality_url = crate::api::photos::is_heic_asset(&asset).then(|| {
-        format!(
-            "/api/v1/public/shares/{}/photos/assets/{}/high-quality",
-            token, asset.id
-        )
-    });
-    PublicPhotoAssetResponse {
-        thumbnail_url: public_share_file_url(token, &asset.file_uuid, "thumbnail"),
-        preview_url: public_share_preview_url(token, &asset.file_uuid),
-        content_url,
-        high_quality_url,
-        share_path,
-        asset,
-        match_frame_ms: None,
-    }
-}
-
-/// One row of a shared gallery's search: the asset as the share shows it,
-/// and the moment of a video the search matched (PA-256).
-fn public_search_hit(
-    token: &str,
-    root: &SharePhotoScope,
-    row: crate::api::photos::search_unified::RankedAsset,
-) -> PublicPhotoAssetResponse {
-    PublicPhotoAssetResponse {
-        match_frame_ms: row.match_frame_ms,
-        ..public_photo_asset_response(token, root, row.asset)
-    }
+    crate::api::file_access::file_url(Some(token), file_uuid, "preview")
 }
 
 /// What a share's photo listing may show, as SQL: the creator's index rules
 /// and visibility, and the share's scope.
-fn share_asset_gate(
+pub(crate) fn share_asset_gate(
     state: &ApiState,
     root: &SharePhotoScope,
     uid: u32,
@@ -2570,7 +2336,7 @@ fn share_asset_gate(
 /// listing of a share that scans the share's photos. A share link reaches it
 /// without an account; run on an async worker, a few requests at once held
 /// them all (SD-29, as SC-10 for the people).
-async fn share_heavy_read<T: Send + 'static>(
+pub(crate) async fn share_heavy_read<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
     let Some(slot) = crate::common::heavy_read::enter().await else {
@@ -2600,7 +2366,7 @@ fn face_visible_for_share(
     }
 }
 
-fn resolve_public_photo_face_thumbnail_id(
+pub(crate) fn resolve_public_photo_face_thumbnail_id(
     state: &ApiState,
     root: &SharePhotoScope,
     face_ref_id: i64,
@@ -2718,7 +2484,7 @@ fn build_share_person_summaries(
 /// share link reaches it without an account. Run on a worker thread, a few
 /// requests at once stalled the whole web API (security-review-2026-10-07.md
 /// SC-10).
-async fn share_person_summaries(
+pub(crate) async fn share_person_summaries(
     state: &Arc<ApiState>,
     root: &SharePhotoScope,
     uid: u32,
@@ -2727,7 +2493,7 @@ async fn share_person_summaries(
     share_heavy_read(move || build_share_person_summaries(&state, &root, uid)).await
 }
 
-fn person_for_share_response(mut person: PhotoPerson, summary: &SharePersonSummary) -> PhotoPerson {
+pub(crate) fn person_for_share_response(mut person: PhotoPerson, summary: &SharePersonSummary) -> PhotoPerson {
     person.representative_face_id = summary.representative_face_id;
     person.primary_cluster_id = summary.primary_cluster_id;
     person.cluster_ids = summary.cluster_ids.clone();
@@ -2737,193 +2503,7 @@ fn person_for_share_response(mut person: PhotoPerson, summary: &SharePersonSumma
     person
 }
 
-fn public_similarity_group_response(
-    token: &str,
-    root: &SharePhotoScope,
-    group: PhotoSimilarityGroup,
-    state: &ApiState,
-    uid: u32,
-) -> Option<PublicPhotoSimilarityGroupResponse> {
-    let items = group
-        .items
-        .into_iter()
-        .filter(|item| photo_asset_visible_for_share(state, root, &item.asset, uid))
-        .map(|item| PublicPhotoSimilarityItemResponse {
-            asset: public_photo_asset_response(token, root, item.asset),
-            score: item.score,
-            rank: item.rank,
-        })
-        .collect::<Vec<_>>();
-    if items.len() < 2 {
-        return None;
-    }
-    let (group_key, score) = crate::api::photos::similarity_key_and_score_as_seen(
-        group.id,
-        &group.group_key,
-        group.representative_asset_id,
-        items.iter().map(|item| (item.asset.asset.id, item.score)),
-    );
-    let representative_asset_id = group
-        .representative_asset_id
-        .filter(|id| items.iter().any(|item| item.asset.asset.id == *id))
-        .or_else(|| items.first().map(|item| item.asset.asset.id));
-    Some(PublicPhotoSimilarityGroupResponse {
-        id: group.id,
-        group_key,
-        reason: group.reason,
-        time_window_seconds: group.time_window_seconds,
-        representative_asset_id,
-        score,
-        status: group.status,
-        created_at: group.created_at,
-        updated_at: group.updated_at,
-        items,
-    })
-}
-
-pub async fn get_public_photo_summary(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    // 整数 1 個なので SQL で数える。
-    let asset_count = state
-        .photo_store
-        .count_assets_for_index_catalog(
-            Some(share.created_by),
-            crate::api::photos::asset_visibility_filter(&state, share.created_by),
-            &root.as_catalog_scope(),
-        )
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    Ok(Json(crate::api::photos::PhotoSummaryResponse {
-        asset_count,
-        similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(
-            &state.config_store,
-        ),
-        clip_pending: None,
-    }))
-}
-
-/// The shared gallery's places and map points: what its map area picker
-/// reads. The owner's `/photos/places` from the same code, over the photos
-/// the share shows, addressed through the share; the picker used to ask for
-/// a route the share did not have and got a 404 (AR-24). It reads every
-/// photo of the share, so it runs in the heavy-read gate (SD-29).
-pub async fn list_public_photo_places(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let creator = share.created_by;
-    let response = share_heavy_read(move || {
-        let assets = state
-            .photo_store
-            .list_assets_for_index_catalog_visible(
-                Some(creator),
-                crate::api::photos::asset_visibility_filter(&state, creator),
-                &root.as_catalog_scope(),
-            )
-            .map_err(|e| AppError::internal(e.to_string()))?;
-        Ok(crate::api::photos::place_options(
-            &state,
-            assets.into_iter(),
-            |asset| public_share_file_url(&token, &asset.file_uuid, "thumbnail"),
-            |asset| public_photo_asset_response(&token, &root, asset),
-        ))
-    })
-    .await?;
-    Ok(Json(response))
-}
-
-pub async fn list_public_photo_camera_options(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Query(query): Query<crate::api::photos::ListCameraOptionsQuery>,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let needle = query
-        .q
-        .as_deref()
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty());
-
-    // SQL が生の (make, model) で束ね、このループは正規化後のマージだけをする
-    // — 本体側の /photos/cameras と同じ形。
-    let camera_counts = state
-        .photo_store
-        .group_catalog_cameras(
-            Some(share.created_by),
-            crate::api::photos::asset_visibility_filter(&state, share.created_by),
-            &root.as_catalog_scope(),
-        )
-        .map_err(|e| AppError::internal(e.to_string()))?;
-
-    #[derive(Debug)]
-    struct CameraOptionAccumulator {
-        key: String,
-        label: String,
-        search_text: String,
-        asset_count: i64,
-    }
-
-    let mut options: BTreeMap<String, CameraOptionAccumulator> = BTreeMap::new();
-    for (raw_make, raw_model, count) in camera_counts {
-        let make = crate::api::photos::normalize_camera_text(raw_make.as_deref());
-        let model = crate::api::photos::normalize_camera_text(raw_model.as_deref());
-        if make.is_none() && model.is_none() {
-            continue;
-        }
-
-        let label = model.clone().or_else(|| make.clone()).unwrap_or_default();
-        let search_text = crate::api::photos::camera_option_search_text(
-            &label,
-            make.as_deref(),
-            model.as_deref(),
-        );
-        if let Some(needle) = &needle {
-            if !search_text.to_ascii_lowercase().contains(needle) {
-                continue;
-            }
-        }
-
-        let key = format!(
-            "{}|{}",
-            make.as_deref().unwrap_or("").to_ascii_lowercase(),
-            model.as_deref().unwrap_or("").to_ascii_lowercase(),
-        );
-        let entry = options
-            .entry(key.clone())
-            .or_insert_with(|| CameraOptionAccumulator {
-                key,
-                label: label.clone(),
-                search_text: search_text.clone(),
-                asset_count: 0,
-            });
-        entry.asset_count += count;
-    }
-
-    let mut responses = options
-        .into_values()
-        .map(|entry| crate::api::photos::PhotoCameraOptionResponse {
-            key: entry.key,
-            label: entry.label,
-            search_text: entry.search_text,
-            asset_count: entry.asset_count,
-        })
-        .collect::<Vec<_>>();
-    responses.sort_by(|left, right| {
-        left.label
-            .to_ascii_lowercase()
-            .cmp(&right.label.to_ascii_lowercase())
-    });
-
-    Ok(Json(responses))
-}
-
-fn resolve_people_for_share_query(
+pub(crate) fn resolve_people_for_share_query(
     state: &ApiState,
     summaries: &HashMap<i64, SharePersonSummary>,
     query: &str,
@@ -2968,328 +2548,6 @@ fn resolve_people_for_share_query(
             .collect();
     }
     people
-}
-
-pub async fn search_public_photo_assets(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<crate::api::photos::SearchPhotosRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    // Before the person summaries and the heavy-read gate: a query too long
-    // to search is not worth a slot (SE-55).
-    crate::api::photos::search_unified::check_query(payload.query.as_deref())?;
-    let summaries = share_person_summaries(&state, &root, share.created_by).await?;
-    let query_text = payload.query.clone().unwrap_or_default();
-    let resolved_people = resolve_people_for_share_query(&state, &summaries, &query_text);
-
-    let mut payload = payload;
-    payload.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.dir_prefixes));
-    // Names typed into the box are offered as chips, as in the owner's
-    // search; they are not ANDed onto the query. The share used to push them
-    // into the filter, so the same words found different photos in a shared
-    // gallery than in the owner's (AR-67). The people are the share's own
-    // (`share_person_summaries`), not every person of the creator's library.
-    let cluster_keys = {
-        let mut keys: Vec<String> = payload
-            .cluster_keys
-            .iter()
-            .cloned()
-            .chain(resolved_people.iter().flat_map(|person| person.cluster_keys.clone()))
-            .collect();
-        keys.sort();
-        keys.dedup();
-        keys
-    };
-
-    // A shared gallery searches the same three ways the owner's does. It used
-    // to be the SQL `LIKE` only, which is why the AI toggle was hidden on a
-    // share: there was nothing behind it. The share's own visibility rule
-    // replaces the owner's, and the pre-filter speaks for the share creator
-    // because the points carry their ACL.
-    let share_state = state.clone();
-    let share_root = root.clone();
-    let creator = share.created_by;
-    let visible = move |asset: &crate::stores::photo_store::PhotoAsset| {
-        photo_asset_visible_for_share(&share_state, &share_root, asset, creator)
-    };
-    // The share's root and its creator's visibility in SQL as well: the
-    // payload's prefixes, places and people searched the creator's whole
-    // library, and the offsets counted it (security-review-2026-10-06.md
-    // SR-21). With words, the photos it shows are also named to the vector
-    // indexes, so their best 300 and the cut taken from them are the share's
-    // own (SD-76). Built on a worker thread inside the gate: naming the
-    // photos reads the share's rows.
-    let has_words = payload.query.as_deref().is_some_and(|query| !query.trim().is_empty());
-    let (work_state, work_root) = (state.clone(), root.clone());
-    let (gate, within) = share_heavy_read(move || {
-        let gate = share_asset_gate(&work_state, &work_root, creator);
-        let within = if has_words {
-            work_state
-                .photo_store
-                .gated_asset_refs(&gate, crate::api::photos::search_unified::SCOPE_REFS_MAX)
-                .map_err(|e| AppError::internal(e.to_string()))?
-                .map(crate::api::photos::search_unified::ScopeRefs::from_pairs)
-        } else {
-            None
-        };
-        Ok((gate, within))
-    })
-    .await?;
-    let scope = crate::api::photos::search_unified::SearchScope {
-        index_uid: share.created_by,
-        prefilter_uid: Some(share.created_by),
-        gate: Some(gate),
-        within,
-        visible: crate::api::photos::search_unified::Visibility::Custom(&visible),
-        path_match: root.path_match(),
-    };
-    let page = crate::api::photos::search_unified::run_page(&state, &scope, payload).await?;
-    Ok(Json(PublicPhotoSearchResponse {
-        assets: page
-            .assets
-            .into_iter()
-            .map(|row| public_search_hit(&token, &root, row))
-            .collect(),
-        resolved_people,
-        cluster_keys,
-        next_offset: page.next_offset,
-        has_more: page.has_more,
-    }))
-}
-
-pub async fn get_public_photo_asset(
-    State(state): State<Arc<ApiState>>,
-    Path((token, asset_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
-    let asset = state
-        .photo_store
-        .get_asset(asset_id)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .ok_or(AppError::not_found("Photo asset not found".to_string()))?;
-    if !photo_asset_visible_for_share(&state, &root, &asset, share.created_by) {
-        return Err(AppError::not_found("Photo asset not found".to_string()));
-    }
-    let faces = state
-        .photo_store
-        .list_asset_faces(asset.id)
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    Ok(Json(PublicPhotoAssetDetailResponse {
-        asset: public_photo_asset_response(&token, &root, asset),
-        faces,
-    }))
-}
-
-pub async fn get_public_photo_asset_by_file_uuid(
-    State(state): State<Arc<ApiState>>,
-    Path((token, file_uuid)): Path<(String, String)>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
-    let asset = state
-        .photo_store
-        .list_assets_by_file_uuid(&file_uuid)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .into_iter()
-        .find(|asset| photo_asset_visible_for_share(&state, &root, asset, share.created_by))
-        .ok_or(AppError::not_found("Photo asset not found".to_string()))?;
-    let faces = state
-        .photo_store
-        .list_asset_faces(asset.id)
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    Ok(Json(PublicPhotoAssetDetailResponse {
-        asset: public_photo_asset_response(&token, &root, asset),
-        faces,
-    }))
-}
-
-pub async fn preview_public_photo_asset(
-    State(state): State<Arc<ApiState>>,
-    Path((token, asset_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
-    let asset = state
-        .photo_store
-        .get_asset(asset_id)
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .ok_or(AppError::not_found("Photo asset not found".to_string()))?;
-    let Some(scope) =
-        share_scope::scope_photo_asset(&state, &headers, &root, &asset, share.created_by)
-    else {
-        return Err(AppError::not_found("Photo asset not found".to_string()));
-    };
-    Ok(
-        {
-            let (owner, forwarded) = scope.owner();
-            crate::api::photos::preview_asset(owner, forwarded, Path(asset_id), State(state))
-        }
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn high_quality_public_photo_asset(
-    State(state): State<Arc<ApiState>>,
-    Path((token, asset_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
-    let asset = state
-        .photo_store
-        .get_asset(asset_id)
-        .map_err(|error| AppError::internal(error.to_string()))?
-        .ok_or(AppError::not_found("Photo asset not found".to_string()))?;
-    let Some(scope) =
-        share_scope::scope_photo_asset(&state, &headers, &root, &asset, share.created_by)
-    else {
-        return Err(AppError::not_found("Photo asset not found".to_string()));
-    };
-    Ok(
-        {
-            let (owner, forwarded) = scope.owner();
-            crate::api::photos::high_quality_asset(owner, forwarded, Path(asset_id), State(state))
-        }
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn get_public_photo_face_thumbnail(
-    State(state): State<Arc<ApiState>>,
-    Path((token, face_id)): Path<(String, i64)>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_asset_context(&state, &token, &headers)?;
-    let Some((resolved_face_id, scope)) =
-        share_scope::scope_photo_face(&state, &headers, &root, face_id, share.created_by)?
-    else {
-        return Err(AppError::not_found("Face not found".to_string()));
-    };
-    Ok(crate::api::photos::get_face_thumbnail(
-        scope.owner().0,
-        Path(resolved_face_id),
-        State(state),
-    )
-    .await
-    .into_response())
-}
-
-pub async fn list_public_photo_people(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    let summaries = share_person_summaries(&state, &root, share.created_by).await?;
-    let people = state
-        .photo_store
-        .list_people()
-        .map_err(|e| AppError::internal(e.to_string()))?
-        .into_iter()
-        .filter_map(|person| {
-            summaries
-                .get(&person.id)
-                .map(|summary| person_for_share_response(person, summary))
-        })
-        .collect::<Vec<_>>();
-    Ok(Json(people))
-}
-
-pub async fn list_public_photo_face_clusters(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Query(query): Query<crate::api::photos::PageQuery>,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    // Paged like the owner's list (PA-59): filtering a SQL page made short
-    // pages and gave no way on.
-    let page_size = query
-        .limit
-        .unwrap_or(200)
-        .clamp(1, crate::stores::photo_store::FACE_CLUSTERS_PAGE_MAX);
-    let offset = query.offset.unwrap_or(0);
-    let creator = share.created_by;
-    let page = share_heavy_read(move || {
-        let (state, root) = (state, root);
-        // Cut in SQL from the clusters the share shows (SR-21). The gate is
-        // the share's whole rule, so a cluster it returns has a photo the
-        // share shows and is not asked about again (SD-29).
-        let gate = share_asset_gate(&state, &root, creator);
-        crate::api::photos::fill_page(
-            offset,
-            page_size,
-            |offset, limit| state.photo_store.list_visible_face_clusters(limit, offset, &gate),
-            |clusters: Vec<PhotoFaceCluster>| {
-                // Counted over the share, not the creator's whole library and
-                // everyone else's (security-review-2026-10-06.md SR-63).
-                crate::api::photos::clusters_as_seen_by(&state, clusters, creator, &root.as_catalog_scope())
-                .into_iter()
-                .map(Some)
-                .collect()
-            },
-        )
-        .map_err(|e| AppError::internal(e.to_string()))
-    })
-    .await?;
-    let (clusters, next_offset, has_more) = page;
-    Ok(Json(crate::api::photos::FaceClusterPage {
-        clusters,
-        next_offset,
-        has_more,
-    }))
-}
-
-pub async fn list_public_photo_similarity_groups(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Query(query): Query<crate::api::photos::SimilarityQuery>,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
-    if !crate::workers::photo_similarity_worker::similarity_enabled(&state.config_store) {
-        return Ok(Json(crate::api::photos::SimilarityGroupPage::disabled()));
-    }
-    let page_size = query
-        .limit
-        .unwrap_or(50)
-        .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
-    let creator = share.created_by;
-    let offset = query.offset.unwrap_or(0);
-    let status = query.status;
-    // Scans the share's photos like the face-cluster list, so it runs on a
-    // worker thread inside the heavy-read gate (SE-69, as SD-29).
-    let (groups, next_offset, has_more) = share_heavy_read(move || {
-        // Cut in SQL from the groups the share shows two photos of (SR-21).
-        let gate = share_asset_gate(&state, &root, creator);
-        crate::api::photos::fill_page(
-            offset,
-            page_size,
-            |offset, limit| {
-                state
-                    .photo_store
-                    .list_visible_similarity_groups(status.clone(), limit, offset, &gate)
-            },
-            |groups| {
-                groups
-                    .into_iter()
-                    .map(|group| public_similarity_group_response(&token, &root, group, &state, creator))
-                    .collect()
-            },
-        )
-        .map_err(|e| AppError::internal(e.to_string()))
-    })
-    .await?;
-    Ok(Json(crate::api::photos::SimilarityGroupPage {
-        groups,
-        next_offset,
-        has_more,
-        enabled: true,
-    }))
 }
 
 /// How often a public stream looks at its share again. A deleted share also
@@ -3483,23 +2741,27 @@ fn album_event_relevant(
     }
 }
 
-pub async fn stream_public_photo_events(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
+/// A shared gallery's photo event stream (`photos::events::stream_photo_events`
+/// answers a share's visitor with it). It is counted by the share and the
+/// address (`PublicStreamSlot`), not by the creator's own gallery's slots
+/// (SE-57), and ends when the share stops letting the visitor in (SD-74).
+pub(crate) async fn shared_gallery_events(
+    state: Arc<ApiState>,
+    gallery: &crate::api::photos::access::SharedGallery,
+    creator: u32,
     headers: axum::http::HeaderMap,
-    Query(mut query): Query<crate::api::photos::PhotoEventsQuery>,
+    mut query: crate::api::photos::PhotoEventsQuery,
 ) -> Result<axum::response::Response, AppError> {
-    let (share, root) = ensure_photo_share_context(&state, &token, &headers)?;
+    let token = gallery.token.clone();
+    let root = gallery.scope.clone();
     let slot = PublicStreamSlot::take(&token, &headers)?;
-    if let Some((directory_path, scope)) =
-        share_scope::scope_photo_directory(&headers, &root, share.created_by)
-    {
+    if let Some((directory_path, scope)) = share_scope::scope_photo_directory(&root, creator) {
         // Anonymous viewers may not choose what the stream covers: their own
         // `dir_prefixes` would otherwise be OR-ed with the share root.
         query.dir_prefixes = None;
         query.scope_root = Some(directory_path.clone());
         query.dir_prefix = Some(directory_path);
-        // Not stream_photo_events: that takes a slot of the creator's own
+        // Not the owner side's slot: that is one of the creator's own
         // gallery (16 a user), and a visitor's stream is counted by the
         // share and the address (`slot`) alone (SE-57).
         let stream = crate::api::photos::photo_event_stream(
@@ -3559,6 +2821,21 @@ pub async fn verify_public_share(
     share_gate(&share).unlock(&headers, payload.password).await
 }
 
+/// One entry of a shared folder: what the visitor's listing shows, and the
+/// file uuid its own routes take. The share's settings are the share's
+/// (`PublicShareInfo`); an entry used to be one of those with its password,
+/// expiry and permissions made up.
+#[derive(Serialize)]
+pub struct ShareEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub mtime: u64,
+    pub file_uuid: String,
+    pub preview_url: Option<String>,
+    pub mime_type: Option<String>,
+}
+
 /// The entries of a folder of the share (`?path=`, or a folder's `?uuid=`):
 /// names, sizes, times and the file uuids their own routes take.
 pub async fn get_public_share_children(
@@ -3570,7 +2847,6 @@ pub async fn get_public_share_children(
     let (share, root) = load_public_share(&state, &token, Some(&headers))?;
     let (node, _scope) = share_scope::resolve_inode(
         &state,
-        &headers,
         &root,
         share.created_by,
         query.get("uuid"),
@@ -3602,7 +2878,7 @@ pub async fn get_public_share_children(
                         ))
                     };
 
-                    children.push(PublicShareInfo {
+                    children.push(ShareEntry {
                         name: name.clone(),
                         is_dir,
                         size: child.size,
@@ -3611,19 +2887,9 @@ pub async fn get_public_share_children(
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap()
                             .as_secs(),
-                        file_uuid: Some(child.file_uuid.clone()),
-                        preview_url: if is_dir {
-                            None
-                        } else {
-                            Some(public_share_preview_url(&token, &child.file_uuid))
-                        },
-                        has_password: false,
-                        expires_at: None,
+                        preview_url: (!is_dir).then(|| public_share_preview_url(&token, &child.file_uuid)),
+                        file_uuid: child.file_uuid.clone(),
                         mime_type,
-                        password_verified: true,
-                        allow_write: false,
-                        allow_photo_mode: false,
-                        is_photo_album: false,
                     });
                 }
             }
@@ -3635,212 +2901,6 @@ pub async fn get_public_share_children(
         // A file is read by its own routes (`files/:uuid`, `file_routes`).
         Err(AppError::bad_request("Item is a file"))
     }
-}
-
-pub async fn get_public_share_preview(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let requested_uuid = query
-        .get("uuid")
-        .filter(|uuid| !uuid.trim().is_empty())
-        .ok_or(AppError::bad_request("UUID is required".to_string()))?;
-    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
-    let (node, scope) = share_scope::resolve_inode(
-        &state,
-        &headers,
-        &root,
-        share.created_by,
-        Some(requested_uuid),
-        None,
-    )?;
-    let inode = node.into_inode()?;
-    if inode.kind == crate::common::inode::FileKind::Directory {
-        return Err(AppError::bad_request("Item is a directory".to_string()));
-    }
-
-    let file_uuid = inode.file_uuid.clone();
-    let assets = state
-        .photo_store
-        .list_assets_by_file_uuid(&file_uuid)
-        .map_err(|e| AppError::internal(e.to_string()))?;
-    let is_preview_visible = |asset: &PhotoAsset| -> bool {
-        match state.metadata.get_inode(asset.ino) {
-            Ok(Some(asset_inode)) => {
-                crate::api::util::check_visible(&state, asset_inode.as_ref(), share.created_by)
-                    && state
-                        .photo_store
-                        .asset_index_visible_for_user(share.created_by, asset)
-                        .unwrap_or(true)
-            }
-            _ => false,
-        }
-    };
-    let asset = assets
-        .iter()
-        .find(|asset| asset.ino == inode.id && is_preview_visible(asset))
-        .or_else(|| assets.iter().find(|asset| is_preview_visible(asset)))
-        .cloned()
-        .ok_or(AppError::not_found("Photo preview not available".to_string()))?;
-
-    Ok(
-        {
-            let (owner, forwarded) = scope.owner();
-            crate::api::photos::preview_asset(owner, forwarded, Path(asset.id), State(state))
-        }
-            .await
-            .into_response(),
-    )
-}
-
-pub async fn get_public_share_download(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, AppError> {
-    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
-    let (node, scope) = share_scope::resolve_inode(
-        &state,
-        &headers,
-        &root,
-        share.created_by,
-        query.get("uuid"),
-        query.get("path"),
-    )?;
-    let inode = match node {
-        ShareNode::Inode(inode) => inode,
-        ShareNode::Album(album) => {
-            // The entries are collected on a blocking thread, in a heavy
-            // read slot (it was a scan on this async worker, before any
-            // slot was taken: SD-14).
-            let collect_state = state.clone();
-            let owner_uid = share.created_by;
-            let filename = format!("{}.zip", album.title);
-            let folder = ShareNode::Album(album);
-            let files_to_zip = scan_share(true, move || {
-                let mut files_to_zip = Vec::new();
-                for (name, child_ino) in share_children(&collect_state, &folder)? {
-                    let Ok(Some(child)) = collect_state.metadata.get_inode(child_ino) else {
-                        continue;
-                    };
-                    if child.kind != crate::common::inode::FileKind::File
-                        || !crate::api::util::check_visible(&collect_state, &child, owner_uid)
-                    {
-                        continue;
-                    }
-                    files_to_zip.push((name.clone(), child.file_uuid.clone()));
-                }
-                Ok(files_to_zip)
-            })
-            .await?;
-            return build_zip_download_response(state, files_to_zip, filename).await;
-        }
-    };
-
-    if inode.kind == crate::common::inode::FileKind::File {
-        // The file's bytes, as an attachment.
-        let (_, forwarded) = scope.owner();
-        let mut response = crate::api::files::serve_file_content(&state, &inode, &forwarded).await;
-
-        // Add Content-Disposition as attachment
-        let content_disposition = crate::api::util::attachment_disposition(&inode.name);
-        response.headers_mut().insert(
-            axum::http::header::CONTENT_DISPOSITION,
-            axum::http::HeaderValue::from_str(&content_disposition).unwrap(),
-        );
-        Ok(response)
-    } else {
-        // ZIP the directory
-        let files_to_zip =
-            collect_share_zip(&state, vec![(inode.id, Some(inode.name.clone()))], share.created_by).await?;
-
-        let filename = format!("{}.zip", inode.name);
-        build_zip_download_response(state, files_to_zip, filename).await
-    }
-}
-
-pub async fn post_public_share_download_selection(
-    State(state): State<Arc<ApiState>>,
-    Path(token): Path<String>,
-    headers: axum::http::HeaderMap,
-    Json(payload): Json<PublicDownloadSelectionRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    let PublicDownloadSelectionRequest { uuids, paths } = payload;
-    // Each is resolved with lookups of its own, for anyone with the link.
-    if uuids.len().max(paths.len()) > crate::api::files::ZIP_MAX_SELECTION {
-        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Too many items selected for one ZIP".to_string()));
-    }
-    let uuids = uuids
-        .into_iter()
-        .map(|uuid| uuid.trim().to_string())
-        .filter(|uuid| !uuid.is_empty())
-        .collect::<Vec<_>>();
-    let paths = paths
-        .into_iter()
-        .map(|path| path.trim_matches('/').to_string())
-        .filter(|path| !path.is_empty())
-        .collect::<Vec<_>>();
-    if uuids.is_empty() && paths.is_empty() {
-        return Err(AppError::bad_request("No items selected".to_string()));
-    }
-
-    let (share, root) = load_public_share(&state, &token, Some(&headers))?;
-    if !root.is_dir() {
-        return Err(AppError::bad_request("Selected downloads require a directory share".to_string()));
-    }
-
-    // Every selected item is resolved on a blocking thread (an album's in a
-    // heavy read slot), against the album's listing read once: it was one
-    // listing per selected photo, on an async worker (SD-14).
-    let gated = matches!(root, ShareNode::Album(_));
-    let resolve_state = state.clone();
-    let owner_uid = share.created_by;
-    let roots = scan_share(gated, move || {
-        let state = resolve_state;
-        let names = match &root {
-            ShareNode::Album(_) => share_children(&state, &root)?,
-            ShareNode::Inode(_) => Vec::new(),
-        };
-        let name_of: std::collections::HashMap<u64, &String> =
-            names.iter().map(|(name, ino)| (*ino, name)).collect();
-        let mut roots = Vec::new();
-        if !uuids.is_empty() {
-            for uuid in uuids {
-                let inode = resolve_shared_inode_by_uuid(&state, &root, &uuid, owner_uid)?;
-                let relative_path = match name_of.get(&inode.id) {
-                    Some(name) => (*name).clone(),
-                    None => share_relative_path(&state, &root, &inode)?,
-                };
-                roots.push((inode.id, Some(relative_path)));
-            }
-        } else {
-            for path in paths {
-                let inode = resolve_shared_inode(&state, &root, Some(&path), owner_uid)?;
-                roots.push((inode.id, Some(path)));
-            }
-        }
-        Ok(roots)
-    })
-    .await?;
-    let files_to_zip = collect_share_zip(&state, roots, share.created_by).await?;
-
-    build_zip_download_response(state, files_to_zip, "selected.zip".to_string()).await
-}
-
-/// The ZIP entries of `roots` as `uid` (the share's creator) sees them,
-/// collected on a blocking thread and bounded (PA-202).
-async fn collect_share_zip(
-    state: &Arc<ApiState>,
-    roots: Vec<(u64, Option<String>)>,
-    uid: u32,
-) -> Result<Vec<(String, String)>, AppError> {
-    let state = state.clone();
-    tokio::task::spawn_blocking(move || crate::api::files::collect_zip_entries(&state, &roots, uid))
-        .await
-        .map_err(|error| AppError::internal(error.to_string()))?
 }
 
 /// The path of `inode` inside the share, for what a visitor is shown (the AI
@@ -3875,30 +2935,6 @@ pub(crate) fn share_relative_path(
         .ok_or(AppError::not_found("File not found".to_string()))
 }
 
-async fn build_zip_download_response(
-    state: Arc<ApiState>,
-    files_to_zip: Vec<(String, String)>,
-    filename: String,
-) -> Result<axum::response::Response, AppError> {
-    if files_to_zip.is_empty() {
-        return Err(AppError::not_found("No accessible files found".to_string()));
-    }
-
-    // The ZIP is built and sent by a thread of its own for as long as the
-    // client reads it, so it takes one of a few stream slots per requester
-    // and per share (SD-3). All three public routes - the folder, the album
-    // and the selection - come through here.
-    let Some(slot) = crate::common::heavy_read::enter_stream().await else {
-        return Ok(AppError::from(crate::common::heavy_read::Busy).into_response());
-    };
-    Ok(crate::api::files::stream_zip_response(
-        state.clone(),
-        files_to_zip,
-        crate::api::util::attachment_disposition(&filename),
-        slot,
-    ))
-}
-
 /// Resolve a share token to its file. `headers` carries the browser cookies
 /// for the password check; pass `None` only after the caller has authorised
 /// the request by other means (WOPI share tokens).
@@ -3930,7 +2966,7 @@ mod public_share_access_tests {
             size: 1234,
             mtime: 1_700_000_000,
             file_uuid: Some("abc".to_string()),
-            preview_url: Some("/api/v1/public/shares/t/preview?uuid=abc".to_string()),
+            preview_url: Some("/api/v1/public/shares/t/files/abc/preview".to_string()),
             has_password: true,
             expires_at: Some(1_800_000_000),
             mime_type: Some("application/vnd.ms-excel".to_string()),
@@ -4145,7 +3181,6 @@ mod public_share_access_tests {
         // old share listing could not address it at all.
         let got = share_scope::resolve_inode(
             &state,
-            &axum::http::HeaderMap::new(),
             &root,
             1000,
             Some(&"uuid-5".to_string()),
@@ -4159,7 +3194,6 @@ mod public_share_access_tests {
         // cannot be used to bypass the path check.
         let err = share_scope::resolve_inode(
             &state,
-            &axum::http::HeaderMap::new(),
             &root,
             1000,
             Some(&"uuid-4".to_string()),
@@ -4173,7 +3207,6 @@ mod public_share_access_tests {
         // the share root by accident.
         let got = share_scope::resolve_inode(
             &state,
-            &axum::http::HeaderMap::new(),
             &root,
             1000,
             Some(&"   ".to_string()),
@@ -4186,7 +3219,6 @@ mod public_share_access_tests {
         // A uuid on its own still resolves to that file.
         let got = share_scope::resolve_inode(
             &state,
-            &axum::http::HeaderMap::new(),
             &root,
             1000,
             Some(&"uuid-3".to_string()),
@@ -4338,7 +3370,6 @@ mod public_share_access_tests {
         ] {
             let err = share_scope::resolve_inode(
                 &state,
-                &axum::http::HeaderMap::new(),
                 &root,
                 1000,
                 Some(&"uuid-5".to_string()),
@@ -4363,62 +3394,53 @@ mod public_share_access_tests {
         assert_eq!(err.status(), StatusCode::BAD_REQUEST);
     }
 
-    /// Public-share handlers run unauthenticated but call internal handlers as
-    /// the share's creator, so the whole permission boundary is "was the target
-    /// checked against the share's scope first". The owner's identity they are
-    /// called with (`AuthUid`) is made only inside `ScopedShare::owner`, whose
-    /// fields and constructor are private to `share_scope` — the compiler
-    /// refuses `ScopedShare { .. }` and `ScopedShare::mint(..)` from out here,
-    /// which is what makes holding one mean the check ran.
+    /// Public-share handlers run unauthenticated but act with the share's
+    /// creator's rights, so the whole permission boundary is "was the target
+    /// checked against the share's scope first". The creator's uid for a
+    /// change comes only from a `ScopedShare`, whose fields and constructor
+    /// are private to `share_scope` — the compiler refuses `ScopedShare { .. }`
+    /// and `ScopedShare::mint(..)` from out here, which is what makes holding
+    /// one mean the check ran. The reads are the owner's handlers, which
+    /// resolve the share themselves (`FileAccess`, `PhotoAccess`, the
+    /// downloads' `Reader`); none is called with an identity made for the
+    /// creator (architecture-review-photo-access-2026-10-17.md).
     ///
-    /// This pins the two halves that privacy cannot express: that no handler
-    /// here makes the owner's identity by hand, and that every `ScopedShare`
-    /// handed out by `share_scope` comes from a function that checks something.
+    /// This pins what privacy cannot express: that no signed-in identity
+    /// (`AuthUid`) is made for anyone on the share's paths, and that every
+    /// `ScopedShare` handed out by `share_scope` comes from a function that
+    /// checks something.
     #[test]
     fn owner_impersonation_only_comes_from_a_scope_check() {
-        let source = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api/shares.rs"),
-        )
-        .unwrap();
-        let module_start = source
-            .find("mod share_scope {")
-            .expect("the share_scope module moved");
-        let module_end = source[module_start..]
-            .find("\n}\n")
-            .map(|end| module_start + end)
-            .expect("could not find the end of share_scope");
-        let (outside, module) = (
-            format!("{}{}", &source[..module_start], &source[module_end..]),
-            &source[module_start..module_end],
-        );
-
-        // Built at runtime so this test's own source does not match.
-        let made = format!("{}::AuthUid(self.owner_uid)", "util");
-        assert!(module.contains(&made), "share_scope should be where the owner's identity is made");
-        // Outside it, `AuthUid(..)` is only ever a handler's own parameter
-        // (`AuthUid(uid): AuthUid`), never a value made for someone.
-        let identity = regex::Regex::new(r"AuthUid\(\w+\)(\s*:)?").unwrap();
-        for (n, line) in crate::common::source_scan::production_lines(&outside) {
-            for hit in identity.captures_iter(line) {
-                assert!(
-                    hit.get(1).is_some(),
-                    "line {} makes an identity outside share_scope: {}",
-                    n + 1,
-                    line.trim()
-                );
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api");
+        // `AuthUid(..)` is only ever a pattern — a handler's parameter
+        // (`AuthUid(uid): AuthUid`) or an extractor's `let` — never a value
+        // made for someone.
+        let identity = regex::Regex::new(r"AuthUid\(\w+\)(\s*[:=])?").unwrap();
+        for file in ["shares.rs", "file_access.rs", "photos/access.rs", "download.rs"] {
+            let source = std::fs::read_to_string(root.join(file)).unwrap();
+            for (n, line) in crate::common::source_scan::production_lines(&source) {
+                for hit in identity.captures_iter(line) {
+                    assert!(hit.get(1).is_some(), "{file}:{} makes an identity: {}", n + 1, line.trim());
+                }
             }
         }
 
         // Every function in share_scope that hands out a ScopedShare has to be
         // one that checks something, so list them explicitly: adding one is a
         // deliberate act that shows up here.
-        let minting: Vec<&str> = module
+        let source = std::fs::read_to_string(root.join("shares.rs")).unwrap();
+        let module_start = source.find("mod share_scope {").expect("the share_scope module moved");
+        let module_end = source[module_start..]
+            .find("\n}\n")
+            .map(|end| module_start + end)
+            .expect("could not find the end of share_scope");
+        let minting: Vec<&str> = source[module_start..module_end]
             .lines()
             .filter(|line| line.contains("ScopedShare::mint("))
             .collect();
         assert_eq!(
             minting.len(),
-            5,
+            3,
             "a new ScopedShare source appeared; confirm it performs a scope check first: {minting:?}"
         );
     }
@@ -4649,6 +3671,10 @@ mod public_disclosure_tests {
     use crate::common::inode::FileKind;
     use crate::common::metadata::{Share, ROOT_INODE};
 
+    fn gallery(token: &str, scope: SharePhotoScope) -> crate::api::photos::PhotoAccess {
+        crate::api::photos::PhotoAccess::gallery_for_test(token, scope, 1000)
+    }
+
     fn asset_at(virtual_path: &str) -> PhotoAsset {
         serde_json::from_value(serde_json::json!({
             "id": 7, "file_uuid": "u-7", "ino": 70, "virtual_path": virtual_path,
@@ -4664,9 +3690,8 @@ mod public_disclosure_tests {
         let root = SharePhotoScope::Directory {
             virtual_path: "/home/alice/trips".to_string(),
         };
-        let response = public_photo_asset_response("tok", &root, asset_at("/home/alice/trips/2026/a.jpg"));
+        let response = gallery("tok", root).asset_response(asset_at("/home/alice/trips/2026/a.jpg"));
         assert_eq!(response.asset.virtual_path, "/2026/a.jpg");
-        assert_eq!(response.share_path, "2026/a.jpg");
         let json = serde_json::to_string(&response).unwrap();
         assert!(!json.contains("/home/alice"), "{json}");
     }
@@ -4680,19 +3705,13 @@ mod public_disclosure_tests {
         };
         let mut video = asset_at("/home/alice/trips/clip.mp4");
         video.media_type = "video".to_string();
-        let hit = public_search_hit(
-            "tok",
-            &root,
-            crate::api::photos::search_unified::RankedAsset {
-                asset: video.clone(),
-                match_frame_ms: Some(261_000),
-            },
-        );
+        let mut hit = gallery("tok", root.clone()).asset_response(video.clone());
+        hit.match_frame_ms = Some(261_000);
         let json = serde_json::to_value(&hit).unwrap();
         assert_eq!(json["match_frame_ms"], 261_000);
-        assert_eq!(json["share_path"], "clip.mp4");
+        assert_eq!(json["virtual_path"], "/clip.mp4");
 
-        let listed = serde_json::to_value(public_photo_asset_response("tok", &root, video)).unwrap();
+        let listed = serde_json::to_value(gallery("tok", root).asset_response(video)).unwrap();
         assert!(listed.get("match_frame_ms").is_none());
     }
 
@@ -4705,18 +3724,22 @@ mod public_disclosure_tests {
         let root = SharePhotoScope::Directory { virtual_path: "/home/alice/trips".to_string() };
         let photo = asset_at("/home/alice/trips/a.jpg");
         let uuid = photo.file_uuid.clone();
-        let json = serde_json::to_value(public_photo_asset_response("tok", &root, photo)).unwrap();
+        let json = serde_json::to_value(gallery("tok", root).asset_response(photo)).unwrap();
         assert_eq!(json["content_url"], format!("/api/v1/public/shares/tok/files/{uuid}"));
-        assert_eq!(json["thumbnail_url"], format!("/api/v1/public/shares/tok/files/{uuid}/thumbnail"));
+        assert_eq!(json["thumbnail_url"], format!("/api/v1/public/shares/tok/files/{uuid}/thumbnail?v=0"));
+        assert_eq!(json["preview_url"], "/api/v1/public/shares/tok/photos/assets/7/preview?v=0");
         // Routes the router has: the handler answers (no such share), not
         // the fallback's bare 404.
         let state = crate::api::test_support::test_state();
-        for key in ["content_url", "thumbnail_url"] {
-            let request = axum::http::Request::get(json[key].as_str().unwrap()).body(axum::body::Body::empty()).unwrap();
+        // The folder listing's preview of a file is the file's route too.
+        let listed = public_share_preview_url("tok", &uuid);
+        assert_eq!(listed, format!("/api/v1/public/shares/tok/files/{uuid}/preview"));
+        for url in ["content_url", "thumbnail_url", "preview_url"].map(|key| json[key].as_str().unwrap()).into_iter().chain([listed.as_str()]) {
+            let request = axum::http::Request::get(url).body(axum::body::Body::empty()).unwrap();
             let response = crate::api::build_router(state.clone()).oneshot(request).await.unwrap();
             let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(error["message"], "Share not found", "{key}");
+            assert_eq!(error["message"], "Share not found", "{url}");
         }
     }
 
@@ -5323,6 +4346,10 @@ mod share_search_scope_tests {
     use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
 
+    fn visitor(state: &Arc<ApiState>, token: &str) -> crate::api::photos::PhotoAccess {
+        crate::api::photos::PhotoAccess::share_for_test(state, token, &axum::http::HeaderMap::new()).unwrap()
+    }
+
     /// security-review-fixes-2026-10-06.md SR-21: a shared folder's search is held
     /// to the folder in SQL. A filter the visitor chooses (a place, a folder
     /// above the share) neither finds nor counts the creator's photos
@@ -5352,10 +4379,10 @@ mod share_search_scope_tests {
         let search = |body: serde_json::Value| {
             let state = state.clone();
             async move {
-                let response = search_public_photo_assets(
-                    State(state),
-                    Path("tok".to_string()),
-                    axum::http::HeaderMap::new(),
+                let response = crate::api::photos::search_unified::search_photos(
+                    visitor(&state, "tok"),
+                    State(state.clone()),
+                    Query(Default::default()),
                     Json(serde_json::from_value(body).unwrap()),
                 )
                 .await
@@ -5411,10 +4438,10 @@ mod share_search_scope_tests {
             ids.sort_unstable();
             ids
         };
-        let shared = search_public_photo_assets(
+        let shared = crate::api::photos::search_unified::search_photos(
+            visitor(&state, "tok"),
             State(state.clone()),
-            Path("tok".to_string()),
-            axum::http::HeaderMap::new(),
+            Query(Default::default()),
             Json(serde_json::from_value(body.clone()).unwrap()),
         )
         .await
@@ -5423,12 +4450,13 @@ mod share_search_scope_tests {
         let shared: serde_json::Value =
             serde_json::from_slice(&axum::body::to_bytes(shared.into_body(), usize::MAX).await.unwrap()).unwrap();
         let owner = crate::api::photos::search_unified::search_photos(
-            crate::api::util::AuthUid(1000),
+            crate::api::photos::PhotoAccess::owner_for_test(1000),
             State(state.clone()),
             Query(Default::default()),
             Json(serde_json::from_value(body).unwrap()),
         )
         .await
+        .unwrap()
         .into_response();
         let owner: serde_json::Value =
             serde_json::from_slice(&axum::body::to_bytes(owner.into_body(), usize::MAX).await.unwrap()).unwrap();
@@ -5460,11 +4488,7 @@ mod share_search_scope_tests {
                 allow_photo_mode: true,
             })
             .unwrap();
-        let response = list_public_photo_places(
-            State(state.clone()),
-            Path("tok".to_string()),
-            axum::http::HeaderMap::new(),
-        )
+        let response = crate::api::photos::places::list_place_options(visitor(&state, "tok"), State(state.clone()))
         .await
         .unwrap()
         .into_response();
@@ -5503,30 +4527,21 @@ mod nameless_share_root_tests {
             .unwrap();
     }
 
+    /// What a visitor's request for `/photos/assets/{asset}<sub>` answers,
+    /// through the router (the share is resolved before the handler).
+    async fn status_of(state: &Arc<ApiState>, token: &str, asset: i64, sub: &str) -> StatusCode {
+        use tower::ServiceExt;
+        let uri = format!("/api/v1/public/shares/{token}/photos/assets/{asset}{sub}");
+        let request = axum::http::Request::get(uri).body(axum::body::Body::empty()).unwrap();
+        crate::api::build_router(state.clone()).oneshot(request).await.unwrap().status()
+    }
+
     async fn status_of_detail(state: &Arc<ApiState>, token: &str, asset: i64) -> StatusCode {
-        match get_public_photo_asset(
-            State(state.clone()),
-            Path((token.to_string(), asset)),
-            axum::http::HeaderMap::new(),
-        )
-        .await
-        {
-            Ok(response) => response.into_response().status(),
-            Err(error) => error.status(),
-        }
+        status_of(state, token, asset, "").await
     }
 
     async fn status_of_preview(state: &Arc<ApiState>, token: &str, asset: i64) -> StatusCode {
-        match preview_public_photo_asset(
-            State(state.clone()),
-            Path((token.to_string(), asset)),
-            axum::http::HeaderMap::new(),
-        )
-        .await
-        {
-            Ok(response) => response.into_response().status(),
-            Err(error) => error.status(),
-        }
+        status_of(state, token, asset, "/preview").await
     }
 
     /// security-review-2026-10-12.md SE-24: a share whose root lost its last
@@ -5627,10 +4642,11 @@ mod share_photo_path_oracle_tests {
 
     /// The ids a visitor's search with this body returns.
     async fn searched(state: &Arc<ApiState>, token: &str, body: serde_json::Value) -> Vec<i64> {
-        let response = search_public_photo_assets(
+        let visitor = crate::api::photos::PhotoAccess::share_for_test(state, token, &axum::http::HeaderMap::new()).unwrap();
+        let response = crate::api::photos::search_unified::search_photos(
+            visitor,
             State(state.clone()),
-            Path(token.to_string()),
-            axum::http::HeaderMap::new(),
+            Query(Default::default()),
             Json(serde_json::from_value(body).unwrap()),
         )
         .await
@@ -5652,10 +4668,12 @@ mod share_photo_path_oracle_tests {
     async fn a_visitors_search_refuses_a_query_past_the_limits() {
         let state = seeded();
         for query in ["a".repeat(513), "x".repeat(200_000)] {
-            let refused = search_public_photo_assets(
+            let visitor =
+                crate::api::photos::PhotoAccess::share_for_test(&state, "tok", &axum::http::HeaderMap::new()).unwrap();
+            let refused = crate::api::photos::search_unified::search_photos(
+                visitor,
                 State(state.clone()),
-                Path("tok".to_string()),
-                axum::http::HeaderMap::new(),
+                Query(Default::default()),
                 Json(serde_json::from_value(serde_json::json!({ "query": query })).unwrap()),
             )
             .await;
@@ -6434,10 +5452,11 @@ mod public_stream_tests {
         let open_from = |address: &'static str| {
             let state = state.clone();
             async move {
-                stream_public_photo_events(
-                    State(state),
-                    Path(token.to_string()),
-                    from(address),
+                let headers = from(address);
+                crate::api::photos::stream_photo_events(
+                    crate::api::photos::PhotoAccess::share_for_test(&state, token, &headers).unwrap(),
+                    State(state.clone()),
+                    headers,
                     Query(serde_json::from_value(serde_json::json!({})).unwrap()),
                 )
                 .await
@@ -6445,21 +5464,21 @@ mod public_stream_tests {
         };
         let mut open_streams = Vec::new();
         for _ in 0..PUBLIC_STREAMS_PER_SOURCE {
-            open_streams.push(open_from("198.51.100.77").await.unwrap());
+            let response = open_from("198.51.100.77").await;
+            assert_eq!(response.status(), StatusCode::OK);
+            open_streams.push(response);
         }
-        assert_eq!(open_from("198.51.100.77").await.unwrap_err().status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(open_from("198.51.100.77").await.status(), StatusCode::TOO_MANY_REQUESTS);
         // Another address is not held to this one's count.
-        assert!(open_from("198.51.100.78").await.is_ok());
+        assert_eq!(open_from("198.51.100.78").await.status(), StatusCode::OK);
         drop(open_streams.pop());
-        assert!(open_from("198.51.100.77").await.is_ok());
+        assert_eq!(open_from("198.51.100.77").await.status(), StatusCode::OK);
     }
 
     /// SE-57: a visitor's stream is counted against the share and the
     /// address only. It does not take the creator's own gallery slots
     /// (PhotoStreamSlot, 16 a user), so a crowd on one share leaves the
-    /// creator's gallery and their other shares their live updates -- and
-    /// the answer inside the `Ok` is looked at, a 429 from the stream the
-    /// handler wraps is an `Ok` too.
+    /// creator's gallery and their other shares their live updates.
     #[tokio::test]
     async fn a_visitors_stream_does_not_use_the_creators_gallery_slots() {
         let state = test_state();
@@ -6469,26 +5488,26 @@ mod public_stream_tests {
         // More than the creator's 16, from addresses that each stay under
         // the per-address limit, and under the per-share one (64).
         for i in 0..20 {
-            let response = stream_public_photo_events(
+            let headers = from(&format!("198.51.100.{}", 100 + i));
+            let response = crate::api::photos::stream_photo_events(
+                crate::api::photos::PhotoAccess::share_for_test(&state, token, &headers).unwrap(),
                 State(state.clone()),
-                Path(token.to_string()),
-                from(&format!("198.51.100.{}", 100 + i)),
+                headers,
                 Query(serde_json::from_value(serde_json::json!({})).unwrap()),
             )
-            .await
-            .unwrap();
+            .await;
             assert_eq!(response.status(), StatusCode::OK, "stream {i} was refused");
             open_streams.push(response);
         }
         // The creator's own gallery stream, and a stream of another share
         // of theirs, still open.
         let gallery = crate::api::photos::stream_photo_events(
-            crate::api::util::AuthUid(20001),
+            crate::api::photos::PhotoAccess::owner_for_test(20001),
             State(state.clone()),
+            axum::http::HeaderMap::new(),
             Query(serde_json::from_value(serde_json::json!({})).unwrap()),
         )
-        .await
-        .into_response();
+        .await;
         assert_eq!(gallery.status(), StatusCode::OK);
         let other = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab19";
         state.system.create_share(share(other, ShareTarget::Tree(2), None)).unwrap();
@@ -6663,7 +5682,6 @@ mod share_hardlink_name_tests {
         let root = ShareNode::Inode(Arc::new((*state.metadata.get_inode(CLONE).unwrap().unwrap()).clone()));
         let (entry, _scope) = share_scope::resolve_named_entry(
             &state,
-            &axum::http::HeaderMap::new(),
             &root,
             1000,
             None,
@@ -6678,7 +5696,6 @@ mod share_hardlink_name_tests {
 
         let (entry, _scope) = share_scope::resolve_named_entry(
             &state,
-            &axum::http::HeaderMap::new(),
             &root,
             1000,
             None,
@@ -7249,10 +6266,13 @@ mod share_similarity_groups_gate_tests {
     }
 
     async fn list(state: &Arc<ApiState>, token: &str) -> StatusCode {
-        match list_public_photo_similarity_groups(
+        let visitor = match crate::api::photos::PhotoAccess::share_for_test(state, token, &axum::http::HeaderMap::new()) {
+            Ok(visitor) => visitor,
+            Err(error) => return error.status(),
+        };
+        match crate::api::photos::faces::list_similarity_groups(
+            visitor,
             State(state.clone()),
-            Path(token.to_string()),
-            axum::http::HeaderMap::new(),
             Query(crate::api::photos::SimilarityQuery { status: None, limit: Some(200), offset: None }),
         )
         .await
@@ -7296,30 +6316,37 @@ mod share_similarity_groups_gate_tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
-    /// The listings of a share that page through its photos with `fill_page`
-    /// run inside `share_heavy_read` (the next one added to this file is checked too).
+    /// The photo handlers that page through the photos with `fill_page` run
+    /// it in `PhotoAccess::heavy`, which takes a share's visitor through the
+    /// gate (the next one added is checked too). The share's copies of the
+    /// handlers are gone (architecture-review-photo-access-2026-10-17.md), so
+    /// the owner's handlers are the ones a visitor reaches.
     #[test]
-    fn every_share_listing_that_pages_the_photos_runs_in_the_gate() {
-        let source = include_str!("shares.rs");
-        // Up to the first test module, not the first `#[cfg(test)]`: a
-        // `cfg(test)` item sits in the middle of the file
-        // (security-review-fixes-2026-10-12.md SE-69). Only this file is checked.
-        let source = &source[..source.find("#[cfg(test)]\nmod ").unwrap_or(source.len())];
-        let mut starts: Vec<usize> = source
-            .match_indices("\npub async fn ")
-            .chain(source.match_indices("\nasync fn "))
-            .chain(source.match_indices("\nfn "))
-            .map(|(at, _)| at)
-            .collect();
-        starts.sort_unstable();
+    fn every_photo_listing_that_pages_the_photos_runs_in_the_gate() {
         let mut checked = 0;
-        for (index, &start) in starts.iter().enumerate() {
-            let end = starts.get(index + 1).copied().unwrap_or(source.len());
-            let body = &source[start..end];
-            if body.contains("photos::fill_page(") {
-                checked += 1;
-                let name = body.trim_start().lines().next().unwrap_or_default();
-                assert!(body.contains("share_heavy_read("), "{name} pages a share's photos outside the gate");
+        for source in [
+            include_str!("photos/assets.rs"),
+            include_str!("photos/faces.rs"),
+            include_str!("photos/people.rs"),
+            include_str!("photos/places.rs"),
+            include_str!("photos/search_unified.rs"),
+        ] {
+            let source = &source[..source.find("#[cfg(test)]\nmod ").unwrap_or(source.len())];
+            let mut starts: Vec<usize> = source
+                .match_indices("\npub async fn ")
+                .chain(source.match_indices("\nasync fn "))
+                .chain(source.match_indices("\nfn "))
+                .map(|(at, _)| at)
+                .collect();
+            starts.sort_unstable();
+            for (index, &start) in starts.iter().enumerate() {
+                let end = starts.get(index + 1).copied().unwrap_or(source.len());
+                let body = &source[start..end];
+                if body.contains("fill_page(") {
+                    checked += 1;
+                    let name = body.trim_start().lines().next().unwrap_or_default();
+                    assert!(body.contains(".heavy("), "{name} pages the photos outside the gate");
+                }
             }
         }
         assert!(checked >= 2, "found only {checked} listings that call fill_page");

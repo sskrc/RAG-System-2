@@ -8,7 +8,6 @@ export interface ViewerProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     shareParentUuid?: string;
     richMetadata?: any;
     parentIno?: number;
@@ -81,7 +80,6 @@ export const midiHandoffFor = (handoff: MidiHandoff | undefined, fileUuid: strin
  */
 export const resolveViewerProps = (viewer: ViewerDefinition, common: any) => ({
     shareToken: common?.shareToken,
-    shareSubPath: common?.shareSubPath,
     shareParentUuid: common?.shareParentUuid,
     ...viewer.propsMapper(common),
 });
@@ -158,7 +156,6 @@ const netronProps: ViewerDefinition['propsMapper'] = (c) => ({
     filename: c.actualFilename,
     fileSizeBytes: c.metadata.size,
     shareToken: c.shareToken,
-    shareSubPath: c.shareSubPath
 });
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
@@ -227,7 +224,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -239,7 +235,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -251,7 +246,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -263,7 +257,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -275,7 +268,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -287,7 +279,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -299,7 +290,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -311,7 +301,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -324,7 +313,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename,
             fileSizeBytes: c.metadata?.size,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -336,7 +324,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -348,7 +335,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -360,7 +346,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -372,7 +357,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -384,7 +368,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -396,7 +379,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -408,7 +390,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -420,7 +401,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -432,7 +412,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -444,7 +423,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -456,7 +434,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -470,7 +447,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -482,7 +458,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -495,7 +470,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename,
             parentIno: c.file?.parent_id,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath,
             shareParentUuid: c.shareParentUuid
         })
     },
@@ -512,7 +486,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename,
             parentIno: c.file?.parent_id,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath,
             shareParentUuid: c.shareParentUuid
         })
     },
@@ -525,7 +498,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -537,7 +509,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -549,7 +520,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -561,7 +531,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -573,7 +542,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -585,7 +553,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -597,7 +564,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -609,7 +575,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -621,7 +586,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -633,7 +597,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -645,7 +608,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath,
             shareParentUuid: c.shareParentUuid
         })
     },
@@ -658,7 +620,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -684,7 +645,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -696,7 +656,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -708,7 +667,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -724,7 +682,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             onStateChange: (state: { tick: number; isPlaying: boolean }) =>
                 c.setMidiHandoff?.({ ...state, fileUuid: c.actualFileUuid }),
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -741,7 +698,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename, 
             initialTick: midiHandoffFor(c.midiHandoff, c.actualFileUuid)?.tick || 0,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath,
             readOnly: c.isShareMode,
             onDirtyStateChange: c.setIsDirty,
             registerSaveHandler: c.registerSaveHandler
@@ -756,7 +712,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
             shareToken: c.shareToken, 
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -768,7 +723,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath,
             onPlayStateChange: c.setSidebarMediaPlaying,
             initialVolume: c.fullscreenVolume,
             sourceUrl: c.isPreview ? c.photoPreviewUrl || undefined : undefined,
@@ -822,7 +776,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath,
             readOnly: c.isShareMode,
             onDirtyStateChange: c.setIsDirty,
             registerSaveHandler: c.registerSaveHandler
@@ -837,7 +790,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -849,7 +801,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -861,7 +812,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -873,7 +823,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid,
             filename: c.actualFilename,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -902,7 +851,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename,
             readOnly: c.isShareMode,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     },
     {
@@ -935,7 +883,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             filename: c.actualFilename,
             fileSizeBytes: c.metadata?.size,
             shareToken: c.shareToken,
-            shareSubPath: c.shareSubPath
         })
     }
 ];

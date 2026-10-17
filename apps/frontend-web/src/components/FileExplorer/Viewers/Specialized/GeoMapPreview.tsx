@@ -15,7 +15,6 @@ interface GeoMapPreviewProps {
     fileUuid?: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     compact?: boolean;
     initialData?: string | ArrayBuffer;
 }

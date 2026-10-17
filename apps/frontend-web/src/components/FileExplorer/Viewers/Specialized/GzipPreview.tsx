@@ -18,7 +18,6 @@ interface GzipPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 const MAX_DECOMPRESSED_TEXT = 32 * 1024 * 1024;

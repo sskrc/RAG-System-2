@@ -68,6 +68,15 @@ export const fileRoot = (shareToken?: string) =>
 export const photosRoot = (shareToken?: string) =>
     shareToken ? join(PUBLIC_ROOT, `shares/${encodeURIComponent(shareToken)}/photos`) : join(FS_ROOT, 'photos');
 
+/**
+ * A download, for the owner or through the share `shareToken` (api/download.rs):
+ * `GET` one item by `?uuid=` (a file as an attachment, a folder as a ZIP;
+ * through a share, the share itself without one), `POST { uuids }` a
+ * selection as one ZIP.
+ */
+export const downloadPath = (shareToken?: string, uuid?: string) =>
+    join(fileRoot(shareToken), 'download') + query({ uuid });
+
 /** A file's route: its bytes (`sub` empty) or one of its sub-routes. */
 export const filePath = (uuid: string, sub = '', shareToken?: string) =>
     join(fileRoot(shareToken), `files/${encodeURIComponent(uuid)}${sub ? `/${sub}` : ''}`);
@@ -100,6 +109,8 @@ export const api = {
         filePath(uuid, 'relative', shareToken) + query({ path: relativePath }),
     /** A file's route, for its owner or through the share `shareToken`. */
     file: filePath,
+    /** A download, for the owner or through the share `shareToken`. */
+    download: downloadPath,
     /** Where the photo routes start, for the owner or a share's gallery. */
     photosRoot,
 

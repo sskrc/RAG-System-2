@@ -128,7 +128,7 @@ pub async fn get_album(
             if !asset_visible_in_photo_index(&state, &asset, uid) {
                 continue;
             }
-            visible.push(asset_response(asset));
+            visible.push(access::owner_asset_response(asset));
             if visible.len() as i64 >= page_size {
                 let consumed = index as i64 + 1;
                 next_offset += consumed;
@@ -350,7 +350,7 @@ pub(crate) fn album_response(state: &crate::api::ApiState, album: PhotoAlbum, ui
         .cover_asset_id
         .and_then(|asset_id| state.photo_store.get_asset(asset_id).ok().flatten())
         .filter(|asset| asset_visible_in_photo_index(state, asset, uid))
-        .map(asset_response);
+        .map(access::owner_asset_response);
     PhotoAlbumResponse { album, cover_asset }
 }
 

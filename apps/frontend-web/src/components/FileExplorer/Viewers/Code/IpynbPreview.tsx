@@ -30,12 +30,11 @@ interface IpynbPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
-const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken, shareSubPath }) => {
+const IpynbPreview: React.FC<IpynbPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
-    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken, shareSubPath });
+    const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken });
     // A markdown cell writes `![](img/plot.png)` relative to the notebook.
     const resolveAssetUrl = React.useMemo(
         () => createAssetResolver({ baseFileUuid: fileUuid, shareToken: activeShareToken }),

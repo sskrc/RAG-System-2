@@ -340,7 +340,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | H4 | /share のページの index.html と CSP の正本 | 28 |✅ |
 | H5 | `serve_ranged` | 29 |✅ |
 | H6a | 1 つのファイルの道を所有者と共有で同じハンドラに (`FileAccess`・`file_routes`)。フロントのビューアの URL の根を `api.file` の 1 か所に | 24 |✅ |
-| H6b | 共有の写真の道・一覧・ダウンロードも同じハンドラで (写真の範囲を `PhotoAccess` に)。フロントの写真の apiBase と共有の判定、ビューアの `shareSubPath` の受け渡しを消す | 24 | |
+| H6b | 共有の写真の道・一覧・ダウンロードも同じハンドラで (写真の範囲を `PhotoAccess` に)。フロントの写真の apiBase と共有の判定、ビューアの `shareSubPath` の受け渡しを消す | 24 |✅ |
 | H7 | `services/` への移動と層の検査 | 5・33 | |
 | H8 | `AppContext`・`Supervisor`・起動時の掃除・`admin_uids` と `db_type` の削除 | 6 | |
 | H9 | static を AppContext へ。`AdminResolver`・認証の on/off | 7 | |
@@ -348,7 +348,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | H11 | 言語の型を common に。サーバーの HTML の文言の表、API の文言をコードに | 35 | |
 | H12 | rich metadata をパイプラインだけで作る。フロントの取得・解釈・型を 1 つに | 32 | |
 
-**H1** ✅ (2026-10-17、prs `architecture-review-identity-2026-10-17.md`)。AR-25 のうちルーターの層の分け方は H2 に残した。**H2** ✅ (2026-10-17、prs `architecture-review-routers-2026-10-17.md`)。AR-27 のうち、中継の表が Caddy と Vite の 2 つあることは残る (調査の本文に残した)。**H3** ✅ (2026-10-17、prs `architecture-review-links-2026-10-17.md`)。**H4** ✅ (2026-10-17、prs `architecture-review-share-page-2026-10-17.md`)。dev の /share が Vite に行くことは残る。**H5** ✅ (2026-10-17、prs `architecture-review-serve-2026-10-17.md`)。**H6a** ✅ (2026-10-17、prs `architecture-review-file-access-2026-10-17.md`)。
+**H1** ✅ (2026-10-17、prs `architecture-review-identity-2026-10-17.md`)。AR-25 のうちルーターの層の分け方は H2 に残した。**H2** ✅ (2026-10-17、prs `architecture-review-routers-2026-10-17.md`)。AR-27 のうち、中継の表が Caddy と Vite の 2 つあることは残る (調査の本文に残した)。**H3** ✅ (2026-10-17、prs `architecture-review-links-2026-10-17.md`)。**H4** ✅ (2026-10-17、prs `architecture-review-share-page-2026-10-17.md`)。dev の /share が Vite に行くことは残る。**H5** ✅ (2026-10-17、prs `architecture-review-serve-2026-10-17.md`)。**H6a** ✅ (2026-10-17、prs `architecture-review-file-access-2026-10-17.md`)。**H6b** ✅ (2026-10-17、prs `architecture-review-photo-access-2026-10-17.md`)。AR-24 はこれで全部済んだ。
 
 ### 段 C: 設定
 

@@ -242,29 +242,24 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
         setDownloadLoading(true);
 
         try {
-            if (items.length === 1 && items[0].kind === 'File') {
-                // Single file download - use direct link for efficiency
-                if (items[0].file_uuid) {
-                    const link = document.createElement('a');
-                    link.href = api.fs(`files/${items[0].file_uuid}`);
-                    link.download = items[0].name;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                } else {
-                    alert(t('hooks.noContent'));
-                }
+            const uuids = items.map((item) => item.file_uuid).filter((uuid): uuid is string => Boolean(uuid));
+            if (uuids.length === 0) {
+                alert(t('hooks.noContent'));
+            } else if (uuids.length === 1) {
+                // One file (as an attachment) or one folder (as a ZIP), streamed
+                // to disk by the browser rather than held in memory.
+                const link = document.createElement('a');
+                link.href = api.download(undefined, uuids[0]);
+                link.download = items[0].kind === 'File' ? items[0].name : `${items[0].name}.zip`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
             } else {
-                // Batch or Directory download (ZIP)
-                const response = await apiClient.post(api.fs('files/download_batch'), {
-                    ids: items.map(f => f.id)
-                }, { responseType: 'blob' });
-
+                const response = await apiClient.post(api.download(), { uuids }, { responseType: 'blob' });
                 const url = window.URL.createObjectURL(new Blob([response.data]));
                 const link = document.createElement('a');
                 link.href = url;
-                const filename = items.length === 1 ? `${items[0].name}.zip` : 'download.zip';
-                link.setAttribute('download', filename);
+                link.setAttribute('download', 'selected.zip');
                 document.body.appendChild(link);
                 link.click();
                 link.remove();

@@ -37,6 +37,8 @@ use tokio_stream::StreamExt;
 use tokio_util::io::ReaderStream;
 
 
+pub mod access;
+pub use access::PhotoAccess;
 pub mod assets;
 pub mod preview;
 pub mod people;
@@ -486,27 +488,7 @@ fn ensure_enabled(state: &super::ApiState) -> Result<(), axum::response::Respons
         Err(AppError::not_found("Photo Explorer is disabled").into_response())
     }
 }
-fn asset_response(asset: PhotoAsset) -> PhotoAssetResponse {
-    // Version the derivative URLs so clients holding an updated asset (SSE or
-    // refetch) get a different URL after regeneration and re-request the image
-    // instead of reusing the stale browser cache entry.
-    let version = asset.derivative_updated_at.unwrap_or(0);
-    let preview_url = format!("/api/fs/photos/assets/{}/preview?v={}", asset.id, version);
-    let high_quality_url = is_heic_asset(&asset).then(|| {
-        format!(
-            "/api/fs/photos/assets/{}/high-quality?v={}",
-            asset.id, version
-        )
-    });
-    PhotoAssetResponse {
-        thumbnail_url: format!("/api/fs/files/{}/thumbnail?v={}", asset.file_uuid, version),
-        content_url: format!("/api/fs/files/{}", asset.file_uuid),
-        preview_url,
-        high_quality_url,
-        asset,
-        match_frame_ms: None,
-    }
-}
+
 /// A similarity group's key and score as made from the photos a viewer sees
 /// (`items`, as `(asset id, score)`). The stored key names the photo the
 /// group was made from and the start of its hash, and the stored score is
@@ -538,7 +520,7 @@ pub(crate) fn similarity_key_and_score_as_seen(
     (key, score)
 }
 
-fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGroupResponse {
+fn similarity_group_response(access: &PhotoAccess, group: PhotoSimilarityGroup) -> PhotoSimilarityGroupResponse {
     let (group_key, score) = similarity_key_and_score_as_seen(
         group.id,
         &group.group_key,
@@ -549,7 +531,7 @@ fn similarity_group_response(group: PhotoSimilarityGroup) -> PhotoSimilarityGrou
         .items
         .into_iter()
         .map(|item| PhotoSimilarityItemResponse {
-            asset: asset_response(item.asset),
+            asset: access.asset_response(item.asset),
             score: item.score,
             rank: item.rank,
         })
@@ -791,7 +773,7 @@ mod tests {
             let state = state.clone();
             async move {
                 let response = axum::response::IntoResponse::into_response(
-                    super::list_people(as_uid(uid), State(state)).await,
+                    super::list_people(super::PhotoAccess::owner_for_test(uid), State(state)).await,
                 );
                 let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
                 serde_json::from_slice::<Vec<serde_json::Value>>(&body).unwrap()
@@ -1176,7 +1158,7 @@ mod tests {
             let state = state.clone();
             async move {
                 let response = axum::response::IntoResponse::into_response(
-                    super::list_people(as_uid(uid), State(state)).await,
+                    super::list_people(super::PhotoAccess::owner_for_test(uid), State(state)).await,
                 );
                 let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
                 serde_json::from_slice::<Vec<serde_json::Value>>(&body).unwrap()
@@ -1213,7 +1195,7 @@ mod tests {
         state.photo_store.seed_cluster_representative_for_tests(both, theirs_face, 11);
         let page = axum::response::IntoResponse::into_response(
             super::list_face_clusters(
-                as_uid(1000),
+                super::PhotoAccess::owner_for_test(1000),
                 State(state.clone()),
                 Query(serde_json::from_value(serde_json::json!({})).unwrap()),
             )
@@ -1281,7 +1263,7 @@ mod tests {
         let list = || async {
             read(axum::response::IntoResponse::into_response(
                 super::list_similarity_groups(
-                    as_uid(1000),
+                    super::PhotoAccess::owner_for_test(1000),
                     State(state.clone()),
                     Query(serde_json::from_value(serde_json::json!({})).unwrap()),
                 )
@@ -1291,7 +1273,7 @@ mod tests {
         };
         let summary = || async {
             read(axum::response::IntoResponse::into_response(
-                super::get_summary(as_uid(1000), State(state.clone())).await,
+                super::get_summary(super::PhotoAccess::owner_for_test(1000), State(state.clone())).await,
             ))
             .await
         };
@@ -1501,7 +1483,7 @@ mod tests {
             let query: super::PageQuery =
                 serde_json::from_value(serde_json::json!({"limit": 1, "offset": offset})).unwrap();
             let response = axum::response::IntoResponse::into_response(
-                super::list_face_clusters(as_uid(1000), State(fx.state.clone()), Query(query)).await,
+                super::list_face_clusters(super::PhotoAccess::owner_for_test(1000), State(fx.state.clone()), Query(query)).await,
             );
             let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -1535,7 +1517,7 @@ mod tests {
             async move {
                 status_of(axum::response::IntoResponse::into_response(
                     super::search_unified::search_photos(
-                        as_uid(1000),
+                        super::PhotoAccess::owner_for_test(1000),
                         State(state),
                         Query(Default::default()),
                         json_body(serde_json::json!({ "query": query })),
@@ -1581,7 +1563,7 @@ mod tests {
             let state = state.clone();
             async move {
                 axum::response::IntoResponse::into_response(
-                    super::search_unified::search_photos(as_uid(uid), State(state), Query(Default::default()), json_body(body))
+                    super::search_unified::search_photos(super::PhotoAccess::owner_for_test(uid), State(state), Query(Default::default()), json_body(body))
                         .await,
                 )
             }
@@ -1599,7 +1581,7 @@ mod tests {
 
         let unified = body_of(axum::response::IntoResponse::into_response(
             super::search_unified::search_photos(
-                as_uid(1000),
+                super::PhotoAccess::owner_for_test(1000),
                 State(state.clone()),
                 Query(Default::default()),
                 json_body(serde_json::json!({"places": ["病院"], "limit": 5})),
@@ -1618,7 +1600,7 @@ mod tests {
         state.photo_store.seed_similarity_group_for_tests("theirs", &[40, 41]);
         let clusters = body_of(axum::response::IntoResponse::into_response(
             super::list_face_clusters(
-                as_uid(1000),
+                super::PhotoAccess::owner_for_test(1000),
                 State(state.clone()),
                 Query(serde_json::from_value(serde_json::json!({"limit": 2})).unwrap()),
             )
@@ -1630,7 +1612,7 @@ mod tests {
         assert_eq!((clusters["next_offset"].as_i64(), clusters["has_more"].as_bool()), (Some(1), Some(false)), "{clusters}");
         let groups = body_of(axum::response::IntoResponse::into_response(
             super::list_similarity_groups(
-                as_uid(1000),
+                super::PhotoAccess::owner_for_test(1000),
                 State(state.clone()),
                 Query(serde_json::from_value(serde_json::json!({})).unwrap()),
             )
@@ -1816,7 +1798,7 @@ mod tests {
             })
             .unwrap();
         let response = axum::response::IntoResponse::into_response(
-            super::list_place_options(as_uid(1000), axum::extract::State(state.clone())).await,
+            super::list_place_options(super::PhotoAccess::owner_for_test(1000), axum::extract::State(state.clone())).await,
         );
         assert_eq!(response.status(), StatusCode::OK);
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();

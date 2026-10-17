@@ -39,7 +39,6 @@ export interface PhotoAsset {
   content_url?: string;
   preview_url?: string;
   high_quality_url?: string | null;
-  share_path?: string;
 }
 
 /** The photo views' name for `errorMessage` (it read an axios `response` the ApiError does not have). */

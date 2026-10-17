@@ -13,7 +13,6 @@ interface DicomPreviewProps {
     filename: string;
     compact?: boolean;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 const buildFileUrl = (fileUuid: string, shareToken?: string) => buildContentUrl(fileUuid, shareToken);
@@ -42,7 +41,7 @@ const getDwvErrorMessage = (event: unknown) => {
     return 'Failed to load DICOM';
 };
 
-const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareToken, shareSubPath }) => {
+const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const layerGroupId = useMemo(
@@ -177,7 +176,7 @@ const DicomPreview: React.FC<DicomPreviewProps> = ({ fileUuid, filename, shareTo
             appRef.current = null;
             loadedRef.current = false;
         };
-    }, [fileUuid, filename, layerGroupId, shareToken, shareSubPath]);
+    }, [fileUuid, filename, layerGroupId, shareToken]);
 
     return (
         /* The viewer is one media stage: what fills it is the study's own

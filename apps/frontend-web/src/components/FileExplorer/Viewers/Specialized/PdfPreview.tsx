@@ -18,7 +18,6 @@ interface PdfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 const canEmbedPdf = () => {

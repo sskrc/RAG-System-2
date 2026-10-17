@@ -76,14 +76,17 @@ pub(crate) struct NominatimReverseResponse {
     pub(crate) address: HashMap<String, String>,
 }
 
+/// The cameras the gallery's photos were taken with, for its owner side or
+/// a share's visitor (`PhotoAccess`).
 pub async fn list_camera_options(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<ListCameraOptionsQuery>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
+    if let Err(error) = access.require_gallery() {
+        return error.into_response();
     }
+    let uid = access.uid();
     let needle = query
         .q
         .as_deref()
@@ -97,11 +100,7 @@ pub async fn list_camera_options(
     // `asset_visible_in_photo_index`, so the SQL predicate covers both.
     let camera_counts = match state
         .photo_store
-        .group_catalog_cameras(
-            Some(uid),
-            asset_visibility_filter(&state, uid),
-            &CatalogScope::Everything,
-        )
+        .group_catalog_cameras(Some(uid), asset_visibility_filter(&state, uid), &access.catalog_scope())
     {
         Ok(grouped) => grouped,
         Err(e) => return AppError::internal(e.to_string()).into_response(),
@@ -167,35 +166,35 @@ pub async fn list_camera_options(
 
 pub(crate) const MAX_GEO_ASSETS: usize = 20_000;
 
+/// The gallery's places and map points: what the places tab and the map
+/// area picker read, for its owner side or a share's visitor. It cannot
+/// become a GROUP BY: it picks a cover asset per place, averages GPS and
+/// builds the geo-asset list, all of which need the rows. The visibility
+/// check is a SQL predicate. Through a share it reads every photo of the
+/// share, so it runs in the heavy-read gate (SD-29).
 pub async fn list_place_options(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    // Unlike the camera list this cannot become a GROUP BY: it picks a cover
-    // asset per place, averages GPS and builds the geo-asset list, all of which
-    // need the rows. What it no longer does is one `get_inode` per row — the
-    // visibility check is a SQL predicate now.
-    let assets = match state
-        .photo_store
-        .list_assets_for_index_catalog_visible(
-            Some(uid),
-            asset_visibility_filter(&state, uid),
-            &CatalogScope::Everything,
-        )
-    {
-        Ok(assets) => assets,
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    let response = place_options(
-        &state,
-        assets.into_iter(),
-        |asset| format!("/api/fs/files/{}/thumbnail", asset.file_uuid),
-        asset_response,
-    );
-    (StatusCode::OK, Json(response)).into_response()
+) -> Result<Json<PhotoPlacesResponse>, AppError> {
+    access.require_gallery()?;
+    let access = Arc::new(access);
+    let reader = access.clone();
+    let response = access
+        .heavy(move || {
+            let uid = reader.uid();
+            let assets = state
+                .photo_store
+                .list_assets_for_index_catalog_visible(Some(uid), asset_visibility_filter(&state, uid), &reader.catalog_scope())
+                .map_err(|e| AppError::internal(e.to_string()))?;
+            Ok(place_options(
+                &state,
+                assets.into_iter(),
+                |asset| reader.file_url(&asset.file_uuid, "thumbnail"),
+                |asset| reader.asset_response(asset),
+            ))
+        })
+        .await?;
+    Ok(Json(response))
 }
 
 /// The places and the map points of `assets`: what the places tab and the

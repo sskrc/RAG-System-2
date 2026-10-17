@@ -29,7 +29,6 @@ interface SequencePreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     compact?: boolean;
     /** Bytes already fetched by a dispatcher (GbDispatchPreview), so they are not fetched twice. */
     initialBytes?: Uint8Array;

@@ -5,14 +5,23 @@
 use crate::api::error::AppError;
 use super::*;
 
+/// The gallery's live updates, for its owner side or a share's visitor
+/// (`PhotoAccess`; the share's stream is `shares::shared_gallery_events`).
 pub async fn stream_photo_events(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
+    headers: axum::http::HeaderMap,
     Query(query): Query<PhotoEventsQuery>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
+) -> axum::response::Response {
+    if let Err(error) = access.require_gallery() {
+        return error.into_response();
     }
+    if let Some(gallery) = access.shared() {
+        return crate::api::shares::shared_gallery_events(state.clone(), gallery, access.uid(), headers, query)
+            .await
+            .unwrap_or_else(IntoResponse::into_response);
+    }
+    let uid = access.uid();
 
     // A stream is a subscriber to every event of the process, and the cost of
     // judging each one for it is its own: how many one user keeps open is

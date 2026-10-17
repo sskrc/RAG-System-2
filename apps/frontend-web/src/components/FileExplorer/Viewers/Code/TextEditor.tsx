@@ -103,11 +103,10 @@ interface TextEditorProps {
     fileSizeBytes?: number;
     readOnly?: boolean;
     shareToken?: string;
-    shareSubPath?: string;
     onPeerCountChange?: (count: number) => void;
 }
 
-const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, assetBaseFileUuid, fileSizeBytes, readOnly, shareToken, shareSubPath, onPeerCountChange }) => {
+const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, fileUuid, assetBaseFileUuid, fileSizeBytes, readOnly, shareToken, onPeerCountChange }) => {
     const { t } = useTranslation();
     // Monaco resolves its palette in JS and cannot see a custom property, so it
     // is told which side of the theme it is on rather than reading a token.
@@ -798,7 +797,6 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             filename={filename}
             fileSizeBytes={fileSizeBytes}
             shareToken={shareToken}
-            shareSubPath={shareSubPath}
         />
     ) : structuredData !== null && structuredData !== undefined ? (
         // A structure tree is a code listing, not app text: `.vw-code` carries

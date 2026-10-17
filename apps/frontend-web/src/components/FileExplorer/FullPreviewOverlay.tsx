@@ -75,7 +75,6 @@ interface FullPreviewOverlayProps {
     setEditContent?: (content: string) => void;
     photoDetail?: PreviewPhotoDetail | null;
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
-    photoApiBase?: string;
     onPhotoFacesChanged?: () => void | Promise<void>;
     forceEmulatorActive?: boolean;
     setForceEmulatorActive?: (active: boolean) => void;
@@ -83,7 +82,6 @@ interface FullPreviewOverlayProps {
     setMidiHandoff?: (state: MidiHandoff) => void;
     richMetadata?: PreviewRichMetadata | null;
     shareToken?: string;
-    shareSubPath?: string;
     shareParentUuid?: string;
     onNext?: () => void;
     onPrev?: () => void;
@@ -103,11 +101,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const {
         file, fileUuid, filename, onClose, onSave, saveLoading,
         editContent, setEditContent,
-        photoDetail, onPhotoFaceSelect, photoApiBase = api.fsBase('photos'), onPhotoFacesChanged,
+        photoDetail, onPhotoFaceSelect, onPhotoFacesChanged,
         forceEmulatorActive = false,
         midiHandoff, setMidiHandoff,
         richMetadata,
-        shareToken, shareSubPath, shareParentUuid,
+        shareToken, shareParentUuid,
         onNext, onPrev, hasNext, hasPrev,
         isPersistent = false,
         hideCloseButton = false,
@@ -116,7 +114,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const actualFileUuid = file?.file_uuid || fileUuid || 'root';
     const actualFilename = file?.name || filename || 'File';
-    const photoApiBasePath = photoApiBase.replace(/\/$/, '');
+    const photoApiBasePath = api.photosRoot(shareToken);
     const lookupPhotoFileUuid = file?.file_uuid || fileUuid || null;
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
@@ -140,7 +138,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     );
     // `.ts` is TypeScript and MPEG-TS at once: the first packets decide
     // (mpegTsSniff.ts). Until they are in, it is neither.
-    const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}\u0000${shareSubPath ?? ''}`;
+    const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}`;
     const sniffsVideo = isVideoFile(actualFilename) && isTextFile(actualFilename);
     const [videoSniff, setVideoSniff] = useState<{ key: string; video: boolean } | null>(null);
     const sniffedVideo = sniffsVideo ? (videoSniff?.key === contentKey ? videoSniff.video : null) : null;
@@ -403,7 +401,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     ), [videoStartMs]);
     const previewVideoProps = {
         shareToken,
-        shareSubPath,
         sourceUrl: previewSourceUrl,
         originalSourceUrl: resolveUrl('content'),
         posterUrl: photoPreviewPosterUrl || undefined,
@@ -490,7 +487,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
 
     const viewerContext: PreviewViewerContext = {
-        actualFileUuid, actualFilename, file, shareToken, shareSubPath, shareParentUuid,
+        actualFileUuid, actualFilename, file, shareToken, shareParentUuid,
         midiHandoff, setMidiHandoff, metadata, isShareMode,
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
@@ -534,7 +531,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
             <p>{t('preview.loadingPreview')}</p>
         </div>
     );
-    const binaryPreview = <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} shareSubPath={shareSubPath} />;
+    const binaryPreview = <BinaryPreview fileUuid={actualFileUuid} filename={actualFilename} shareToken={shareToken} />;
     const archiveList = (
         <React.Suspense fallback={<div className="status-pane status-pane--filled"><Clock size={28} className="animate-spin" /></div>}>
             <ArchiveViewer entries={localArchiveEntries} />
@@ -559,7 +556,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         filename={actualFilename}
                         richMetadata={finalRichMetadata}
                         shareToken={shareToken}
-                        shareSubPath={shareSubPath}
                     />
                 );
             case 'emulator':
@@ -577,7 +573,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                         editable={textEditable}
                         loaded={rawTextResult?.kind === 'text' ? rawTextResult : null}
                         shareToken={shareToken}
-                        shareSubPath={shareSubPath}
                         onPeerCountChange={text.setPeerCount}
                     />
                 );
@@ -650,7 +645,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         // Share credentials are provided once here so viewers can build URLs
         // via useFileUrls() instead of every propsMapper remembering to thread
         // the token through (13 of them did not, and 401'd on share links).
-        <ShareProvider shareToken={shareToken} shareSubPath={shareSubPath} shareParentUuid={shareParentUuid}>
+        <ShareProvider shareToken={shareToken} shareParentUuid={shareParentUuid}>
         {/* A dialog over the app, except on a shared file's page, where the
             preview is the page itself and cannot be closed. Named by the file
             directly: while one file slides out and the next slides in, two

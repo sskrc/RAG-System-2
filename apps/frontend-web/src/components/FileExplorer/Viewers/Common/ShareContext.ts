@@ -26,7 +26,6 @@ import {
  */
 export interface ShareContextValue {
     shareToken?: string;
-    shareSubPath?: string;
     shareParentUuid?: string;
 }
 
@@ -36,7 +35,6 @@ export const useShareContext = (overrides?: ShareContextValue): ShareContextValu
     const ctx = React.useContext(ShareContext);
     return {
         shareToken: overrides?.shareToken ?? ctx.shareToken,
-        shareSubPath: overrides?.shareSubPath ?? ctx.shareSubPath,
         shareParentUuid: overrides?.shareParentUuid ?? ctx.shareParentUuid,
     };
 };
@@ -46,10 +44,9 @@ export const useShareContext = (overrides?: ShareContextValue): ShareContextValu
  * raw builders so a viewer can never forget the token.
  */
 export const useFileUrls = (overrides?: ShareContextValue) => {
-    const { shareToken, shareSubPath, shareParentUuid } = useShareContext(overrides);
+    const { shareToken, shareParentUuid } = useShareContext(overrides);
     return React.useMemo(() => ({
         shareToken,
-        shareSubPath,
         shareParentUuid,
         isShareMode: Boolean(shareToken),
         contentUrl: (fileUuid?: string) => buildContentUrl(fileUuid, shareToken),
@@ -62,7 +59,7 @@ export const useFileUrls = (overrides?: ShareContextValue) => {
             buildSqliteTableContentUrl(fileUuid, table, shareToken),
         archiveExtractUrl: (fileUuid: string | undefined, entryPath: string) =>
             buildArchiveExtractUrl(fileUuid, entryPath, shareToken),
-    }), [shareToken, shareSubPath, shareParentUuid]);
+    }), [shareToken, shareParentUuid]);
 };
 
 export default ShareContext;

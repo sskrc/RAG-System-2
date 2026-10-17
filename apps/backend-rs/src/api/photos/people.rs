@@ -5,17 +5,29 @@
 use crate::api::error::AppError;
 use super::*;
 
+/// The people in the gallery, for its owner side or a share's visitor
+/// (`PhotoAccess`). Through a share they are counted over the share's
+/// photos, in the heavy-read gate (security-review-2026-10-07.md SC-10).
 pub async fn list_people(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    match state.photo_store.list_people() {
-        Ok(people) => (StatusCode::OK, Json(visible_people(&state, people, uid))).into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+) -> Result<Json<Vec<PhotoPerson>>, AppError> {
+    access.require_gallery()?;
+    let people = state.photo_store.list_people().map_err(|e| AppError::internal(e.to_string()))?;
+    let Some(gallery) = access.shared() else {
+        return Ok(Json(visible_people(&state, people, access.uid())));
+    };
+    let summaries = crate::api::shares::share_person_summaries(&state, &gallery.scope, access.uid()).await?;
+    Ok(Json(
+        people
+            .into_iter()
+            .filter_map(|person| {
+                summaries
+                    .get(&person.id)
+                    .map(|summary| crate::api::shares::person_for_share_response(person, summary))
+            })
+            .collect(),
+    ))
 }
 
 pub async fn list_person_groups(

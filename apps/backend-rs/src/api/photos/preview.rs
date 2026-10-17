@@ -65,20 +65,65 @@ pub async fn regenerate_asset_preview(
     match updated {
         Some(asset) => {
             emit_photo_asset_changed(&state, &asset, DERIVATIVE_REGENERATE_REASON);
-            (StatusCode::ACCEPTED, Json(asset_response(asset))).into_response()
+            (StatusCode::ACCEPTED, Json(access::owner_asset_response(asset))).into_response()
         }
         None => StatusCode::ACCEPTED.into_response(),
     }
 }
 
+/// A photo's preview, for its owner side or a share's visitor
+/// (`PhotoAccess`).
 pub async fn preview_asset(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
-    Path(asset_id): Path<i64>,
+    access: PhotoAccess,
+    headers: axum::http::HeaderMap,
+    Path(params): Path<HashMap<String, String>>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
+    let asset_id: i64 = match access::path_param(&params, "id") {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    let asset = match state.photo_store.get_asset(asset_id) {
+        Ok(Some(asset)) => asset,
+        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
+    };
+    if !access.sees(&state, &asset) {
+        return AppError::not_found("Photo asset not found").into_response();
     }
+    serve_asset_preview(&state, &headers, &asset).await
+}
+
+/// The photo preview of a file, for its owner or a share's visitor
+/// (`FileAccess`, a file route): the preview of the file's own photo, when
+/// the reader's index shows it. A share's folder listing and its page's
+/// image name it; 404 for a file with no photo, or none made yet.
+pub async fn file_preview(
+    access: crate::api::file_access::FileAccess,
+    headers: axum::http::HeaderMap,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> axum::response::Response {
+    let inode = access.inode();
+    let assets = match state.photo_store.list_assets_by_file_uuid(&inode.file_uuid) {
+        Ok(assets) => assets,
+        Err(e) => return AppError::internal(e.to_string()).into_response(),
+    };
+    let asset = assets.into_iter().find(|asset| {
+        asset.ino == inode.id && state.photo_store.asset_index_visible_for_user(access.uid(), asset).unwrap_or(true)
+    });
+    match asset {
+        Some(asset) => serve_asset_preview(&state, &headers, &asset).await,
+        None => AppError::not_found("Photo preview not available").into_response(),
+    }
+}
+
+/// The preview of `asset`, which the caller has decided the request may
+/// see: 404 while derivatives are off or not made yet.
+pub(crate) async fn serve_asset_preview(
+    state: &crate::api::ApiState,
+    headers: &axum::http::HeaderMap,
+    asset: &PhotoAsset,
+) -> axum::response::Response {
     let derivative_enabled = state
         .config_store
         .load()
@@ -87,29 +132,15 @@ pub async fn preview_asset(
         .and_then(|cfg| cfg.photo_derivative_generation_enabled)
         .unwrap_or(true);
     if !derivative_enabled {
-        return AppError::not_found("Photo derivative generation is disabled")
-            .into_response();
+        return AppError::not_found("Photo derivative generation is disabled").into_response();
     }
-
-    let asset = match state.photo_store.get_asset(asset_id) {
-        Ok(Some(asset)) => asset,
-        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
+    let Some(content_type) = photo_preview_content_type(&asset.media_type) else {
+        return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported media type").into_response();
     };
-    if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return AppError::not_found("Photo asset not found").into_response();
-    }
-    let content_type = match photo_preview_content_type(&asset.media_type) {
-        Some(content_type) => content_type,
-        None => {
-            return AppError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported media type").into_response()
-        }
-    };
-
-    let Some(path) = cached_photo_preview_path(&state.storage, &asset) else {
+    let Some(path) = cached_photo_preview_path(&state.storage, asset) else {
         return derivative_not_ready();
     };
-    match serve_preview_file(&headers, path.as_path(), content_type, "private, no-cache").await {
+    match serve_preview_file(headers, path.as_path(), content_type, "private, no-cache").await {
         Ok(response) => response.into_response(),
         Err(error) => error.into_response(),
     }
@@ -144,14 +175,18 @@ pub(crate) fn cached_photo_preview_path(
         })
 }
 
+/// A HEIC photo as a full-resolution PNG, for its owner side or a share's
+/// visitor.
 pub async fn high_quality_asset(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
-    Path(asset_id): Path<i64>,
+    access: PhotoAccess,
+    headers: axum::http::HeaderMap,
+    Path(params): Path<HashMap<String, String>>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
+    let asset_id: i64 = match access::path_param(&params, "id") {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
     if !photo_heic_high_quality_enabled(&state.config_store) {
         return AppError::not_found("HEIC high-quality PNG generation is disabled")
             .into_response();
@@ -164,7 +199,7 @@ pub async fn high_quality_asset(
             return AppError::internal(error.to_string()).into_response()
         }
     };
-    if !asset_visible_in_photo_index(&state, &asset, uid) {
+    if !access.sees(&state, &asset) {
         return AppError::not_found("Photo asset not found").into_response();
     }
     if !is_heic_asset(&asset) {
@@ -184,13 +219,25 @@ pub async fn high_quality_asset(
     }
 }
 
+/// The crop of a face, for its owner side or a share's visitor. Through a
+/// share, the id may name the face, a photo of the share (its first face the
+/// share shows) or a cluster (its representative within the share):
+/// `resolve_public_photo_face_thumbnail_id`.
 pub async fn get_face_thumbnail(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(face_id): Path<i64>,
+    access: PhotoAccess,
+    Path(params): Path<HashMap<String, String>>,
     State(state): State<Arc<crate::api::ApiState>>,
 ) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
+    let mut face_id: i64 = match access::path_param(&params, "id") {
+        Ok(id) => id,
+        Err(error) => return error.into_response(),
+    };
+    if let Some(gallery) = access.shared() {
+        match crate::api::shares::resolve_public_photo_face_thumbnail_id(&state, &gallery.scope, face_id, access.uid()) {
+            Ok(Some(resolved)) => face_id = resolved,
+            Ok(None) => return AppError::not_found("Face not found").into_response(),
+            Err(error) => return error.into_response(),
+        }
     }
     let face = match state.photo_store.get_face(face_id) {
         Ok(Some(face)) => face,
@@ -202,7 +249,7 @@ pub async fn get_face_thumbnail(
         Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };
-    if !asset_visible_in_photo_index(&state, &asset, uid) {
+    if !access.sees(&state, &asset) {
         return AppError::not_found("Face not found").into_response();
     }
     let is_heic = asset.media_type == "image"

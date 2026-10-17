@@ -24,7 +24,6 @@ interface AudioAnalysisPlayerProps {
     compact?: boolean;
     onClose?: () => void;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 const EQ_BANDS = [
@@ -75,7 +74,7 @@ const getFreqMagnitude = (
     return data[i0] * (1 - t) + data[i1] * t;
 };
 
-const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, compact = false, shareToken, shareSubPath }) => {
+const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
     const { t } = useTranslation();
     // --- State ---
     const [isPlaying, setIsPlaying] = useState(false);
@@ -284,16 +283,16 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
             if (ctx.state !== 'closed') ctx.close();
         };
-    }, [fileUuid, compact, shareToken, shareSubPath]); // Re-run if source changes
+    }, [fileUuid, compact, shareToken]); // Re-run if source changes
 
     // --- Artwork mode defaults ---
     // Per-source view state (artwork, visualizer choice, open panels) is reset when
     // the audio source changes. This is done during render by comparing against the
     // previously rendered source so the stale state never reaches the screen;
     // volume / EQ / playback rate intentionally survive a source change.
-    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, shareSubPath });
-    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.shareSubPath !== shareSubPath) {
-        setPrevSource({ fileUuid, shareToken, shareSubPath });
+    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken });
+    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken) {
+        setPrevSource({ fileUuid, shareToken });
         setHasArtwork(false);
         setVisChangedByUser(false);
         setVisType('spectrum');

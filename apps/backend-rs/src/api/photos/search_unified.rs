@@ -342,38 +342,32 @@ pub(crate) fn check_query(query: Option<&str>) -> Result<(), AppError> {
 }
 
 /// `POST /api/fs/photos/search`
+/// The one photo search, for the gallery's owner side or a share's visitor
+/// (`PhotoAccess`). A shared gallery searches the same three ways; its
+/// scope and its people are the share's.
 pub async fn search_photos(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(debug_query): Query<SearchDebugQuery>,
     Json(payload): Json<SearchPhotosRequest>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let scope = SearchScope::owner(&state, uid);
-    let debug = matches!(debug_query.debug.as_deref(), Some("1" | "true")) && state.is_admin_uid(uid);
-    match run(&state, &scope, payload, debug).await {
-        Ok(response) => (StatusCode::OK, Json(response)).into_response(),
-        Err(error) => error.into_response(),
-    }
-}
-
-/// The search itself, independent of how the caller authenticated.
-async fn run(
-    state: &Arc<crate::api::ApiState>,
-    scope: &SearchScope<'_>,
-    payload: SearchPhotosRequest,
-    debug: bool,
-) -> Result<UnifiedSearchResponse, AppError> {
-    let page = run_page_with_debug(state, scope, payload, debug).await?;
-    Ok(UnifiedSearchResponse {
+) -> Result<Json<UnifiedSearchResponse>, AppError> {
+    access.require_gallery()?;
+    let page = match access.shared() {
+        None => {
+            let uid = access.uid();
+            let scope = SearchScope::owner(&state, uid);
+            let debug = matches!(debug_query.debug.as_deref(), Some("1" | "true")) && state.is_admin_uid(uid);
+            run_page_with_debug(&state, &scope, payload, debug).await?
+        }
+        Some(gallery) => shared_page(&state, gallery, access.uid(), payload).await?,
+    };
+    Ok(Json(UnifiedSearchResponse {
         page: PhotoSearchResponse {
             assets: page
                 .assets
                 .into_iter()
                 .map(|row| {
-                    let mut response = asset_response(row.asset);
+                    let mut response = access.asset_response(row.asset);
                     response.match_frame_ms = row.match_frame_ms;
                     response
                 })
@@ -384,15 +378,79 @@ async fn run(
             has_more: page.has_more,
         },
         search_meta: page.search_meta,
-    })
+    }))
 }
 
-/// One page of matching assets, before they are turned into API rows.
-///
-/// Public shares need the raw rows: their asset shape carries share-relative
-/// paths and tokenised URLs that the owner's does not.
-/// One row of a result page: the asset, and — for a video matched on its
-/// picture — the moment that matched.
+/// One page of a shared gallery's search. The share's visibility rule
+/// replaces the owner's, and the vector pre-filter speaks for the creator,
+/// whose ACL the points carry. The share's root and the creator's
+/// visibility hold in SQL as well: the payload's prefixes, places and people
+/// searched the creator's whole library, and the offsets counted it
+/// (security-review-fixes-2026-10-06.md SR-21). With words, the photos it shows
+/// are named to the vector indexes, so their best 300 and the cut taken from
+/// them are the share's own (SD-76). Names typed into the box are offered as
+/// chips from the share's own people, not ANDed onto the query (AR-67).
+async fn shared_page(
+    state: &Arc<crate::api::ApiState>,
+    gallery: &access::SharedGallery,
+    creator: u32,
+    mut payload: SearchPhotosRequest,
+) -> Result<SearchPage, AppError> {
+    use crate::api::shares;
+    // Before the people and the heavy-read gate: a query too long to search
+    // is not worth a slot (SE-55).
+    check_query(payload.query.as_deref())?;
+    let root = gallery.scope.clone();
+    let summaries = shares::share_person_summaries(state, &root, creator).await?;
+    let query_text = payload.query.clone().unwrap_or_default();
+    let resolved_people = shares::resolve_people_for_share_query(state, &summaries, &query_text);
+    payload.dir_prefixes = root.dir_prefixes_for_visitor(std::mem::take(&mut payload.dir_prefixes));
+    let cluster_keys = {
+        let mut keys: Vec<String> = payload
+            .cluster_keys
+            .iter()
+            .cloned()
+            .chain(resolved_people.iter().flat_map(|person| person.cluster_keys.clone()))
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    };
+    let (visible_state, visible_root) = (state.clone(), root.clone());
+    let visible = move |asset: &PhotoAsset| shares::photo_asset_visible_for_share(&visible_state, &visible_root, asset, creator);
+    let has_words = payload.query.as_deref().is_some_and(|query| !query.trim().is_empty());
+    let (work_state, work_root) = (state.clone(), root.clone());
+    let (gate, within) = shares::share_heavy_read(move || {
+        let gate = shares::share_asset_gate(&work_state, &work_root, creator);
+        let within = if has_words {
+            work_state
+                .photo_store
+                .gated_asset_refs(&gate, SCOPE_REFS_MAX)
+                .map_err(|e| AppError::internal(e.to_string()))?
+                .map(ScopeRefs::from_pairs)
+        } else {
+            None
+        };
+        Ok((gate, within))
+    })
+    .await?;
+    let scope = SearchScope {
+        index_uid: creator,
+        prefilter_uid: Some(creator),
+        gate: Some(gate),
+        within,
+        visible: Visibility::Custom(&visible),
+        path_match: root.path_match(),
+    };
+    let mut page = run_page(state, &scope, payload).await?;
+    page.resolved_people = resolved_people;
+    page.cluster_keys = cluster_keys;
+    Ok(page)
+}
+
+/// One row of a result page, before `PhotoAccess::asset_response` names it
+/// for the reader: the asset, and — for a video matched on its picture — the
+/// moment that matched.
 pub(crate) struct RankedAsset {
     pub asset: PhotoAsset,
     pub match_frame_ms: Option<i64>,

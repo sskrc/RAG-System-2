@@ -43,7 +43,6 @@ interface GerberViewerProps {
     filename: string;
     richMetadata?: any;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 /**

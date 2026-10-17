@@ -15,7 +15,6 @@ interface V86PreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     fileSizeBytes?: number;
 }
 

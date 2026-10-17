@@ -88,7 +88,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    - ステージ主導バッチ (AR-43、RAG と写真)
    - タスクキューのクライアント (AR-45、同じプロセス内と HTTP)
    - ユーザーが待つジョブ (AR-50、変換と高解像度化。バックエンドのマネージャ・API・チャット・フロントの全層で 2 本ずつ)
-   - 未認証の共有 (AR-24、3 方式)
+   - 未認証の共有 (AR-24、3 方式。2026-10-17 に、ファイル・写真・ダウンロードとも所有者と同じハンドラにした)
    - ファイル一覧の操作 (AR-84、FileExplorer と SharedView)
 5. **拡張点が表になっていない。** 1 つ足すのに直す場所の数は次のとおり。どれも、漏れても検出されない。
 
@@ -123,8 +123,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 決定 | 所在 | 外して評価すると | AR |
 | --- | --- | --- | --- |
 | ブラウザの `/api/fs/*` を内部 API に書き換え、ワーカー専用の判定はハンドラで行う | `api/util.rs:496-499`、`api/tasks.rs:16-22`、async-setup.sh:3906 | 層 (公開・利用者・管理者・ワーカー) がルーターに現れず、ハンドラの 1 行を忘れると全利用者に開く。書き換えの知識が 5 か所に散る | AR-26・AR-27 |
-| 共有の公開 API を、所有者側と同じ形にして 1 つの PhotoExplorer で使う | `api/shares.rs:1777-1778` | クライアントは 1 つになったが、手で写すルート表と、403 を返すだけのハンドラ 11 本を抱えた。どのルートが共有で呼べるかを宣言する場所が無い | AR-24 |
-| `VisibleInode`・`AuthUid` で認可を 1 か所に (remaining.md 13) | `api/util.rs:22-31,83-90` | 使うのは media_meta と ai_chat だけで、移行が止まっている。抽出子が 4 系統に増えた | AR-25 |
 | 設定の追加は表に 1 行 | config-registry の方針 | env の名前については正しいが、UI で変えられる設定は 2 言語の 13 ファイルを通る | AR-36 |
 | 監視の追加は config.rs のレジストリだけで UI に反映 | `api/service_health.rs:1-8` | /system/services には当てはまる。/ai/status・ベンチマーク・ダッシュボードの手書きの監視は残っていて、AI サービスを足すには 6 か所以上を直す | AR-53・AR-60 |
 | ファイルの副作用は FsEvent 駆動のワーカーで | fsevent-driven の方針 | 受け手の側の方針で、送る側を 1 か所に置く決まりが無かった (2026-10-17 に送る側は FileOps の 1 つにした)。受け手の骨組みは 7 回書かれている | AR-49 |
@@ -228,20 +226,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 ---
 
 ## HTTP API と認証
-
-### AR-24 共有の写真の道・一覧・ダウンロードは、所有者のハンドラとは別に書かれ、フロントの写真は共有の判定が散らばる
-
-- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - バックエンド:
-    - 共有の写真のルート (search・summary・cameras・places・events・assets・preview・high-quality・people・face-clusters・faces の thumbnail・similarity groups) は、所有者の写真のハンドラとは別のハンドラである。共有の写真の範囲 (`SharePhotoScope`) で絞り、一部は `ScopedShare::owner` の身元で所有者のハンドラを呼ぶ。
-    - 共有のフォルダの一覧 (`children`) は、子の型に `PublicShareInfo` (共有そのものの情報の型) を流用し、has_password・expires_at・allow_write などにダミーの値を詰める。
-  - フロント:
-    - 写真は `PhotoExplorer` で apiBase を差し替える。`${apiBasePath}/…` が Photos の中に 54 か所あり、共有の判定 (`isSharedGallery`・`canEditPeople`・PeopleWorkspace の `groupsAvailable`・`canEdit`) が散らばっている。
-    - ファイル一覧は `fe/pages/SharedView.tsx` が自前で書く (AR-84)。
-    - ビューアへ `shareSubPath` を渡す道が 64 ファイルに残る。URL を作る所はもう読まず、キャッシュの鍵に混ざるだけ。
-- 影響: 写真のエンドポイントを 1 本足すと、所有者のルートと共有のルートの両方、フロントの共有の判定を直す必要がある。
-- 過去の決定: 2026-10-17 に、1 つのファイルの道 (`files/:uuid` と、その下の中身・相対参照・サムネイル・rich metadata・OCR・文字起こし・アーカイブ・ROM・SQLite) は、所有者と共有で同じハンドラになった (`file_access::FileAccess`・`file_routes`、prs `architecture-review-file-access-2026-10-17.md`)。共有でも URL は `files/:uuid/<sub>` の形で、`?uuid=` と subpath はやめた。フロントのビューアの URL は `api.file` の 1 か所で根を決める。身元をヘッダで渡す方式は H1 で無くなった。
 
 ### AR-27 中継の表が Caddy と Vite の 2 つあり、検査は経路の先頭しか比べない
 

@@ -20,7 +20,6 @@ interface XschemPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     /** Already-fetched bytes, handed over by the .sch/.sym/.lib dispatcher. */
     initialText?: string;
     compact?: boolean;

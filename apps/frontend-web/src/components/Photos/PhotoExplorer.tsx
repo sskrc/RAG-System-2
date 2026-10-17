@@ -40,26 +40,26 @@ import styles from './PhotoExplorer.module.css';
 
 interface PhotoExplorerProps {
   onMenuClick?: () => void;
-  apiBase?: string;
+  /** A share's gallery, read through its token; the owner's library without one. */
   shareToken?: string;
 }
 
-const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = api.fsBase('photos'), shareToken }) => {
+const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }) => {
   const { t } = useTranslation();
   // Gallery column counts and avatar sizes: these pick what to draw, and a
   // landscape phone (844x390) wants the compact answer even though every
   // width test calls it a desktop.
   const isMobile = useIsCompact();
   const selectionToolbarAlignRight = !useIsMobile(BREAKPOINT.WIDE);
-  const apiBasePath = apiBase.replace(/\/$/, '');
+  const apiBasePath = api.photosRoot(shareToken);
   const isSharedGallery = Boolean(shareToken);
   const canEditPeople = !isSharedGallery;
   const route = usePhotoRoute(isSharedGallery);
   const { tab, subject, navigationResetToken } = route;
   // 絞り込みの UI は <PhotoFilterBar> に出してあるが、値はここが持つ:
   // ペイロード生成 / SSE 差分の再判定 / イベント購読スコープが同じ値を読む。
-  // 検索の入口は 1 本 (`POST {apiBase}/search`) で、共有ギャラリーにも同名の
-  // public ルートがあるため、モードによる出し分けはもう無い。
+  // 検索の入口は 1 本 (`POST {apiBase}/search`)。共有ギャラリーも同じ道を
+  // 共有の根から読む (バックエンドは同じハンドラ、PhotoAccess)。
   const [filterValues, setFilterValues] = useState<PhotoFilterValues>(() => ({
     query: '',
     camera: '',
@@ -377,7 +377,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, apiBase = ap
           />
           <PhotoLightbox
             lightbox={lightbox}
-            apiBasePath={apiBasePath}
             shareToken={shareToken}
             onFaceSelect={openPhotoSubjectFromPreview}
             onFacesChanged={loadPeopleAndClusters}

@@ -15,7 +15,6 @@ interface HarPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 interface HarHeader { name: string; value: string }

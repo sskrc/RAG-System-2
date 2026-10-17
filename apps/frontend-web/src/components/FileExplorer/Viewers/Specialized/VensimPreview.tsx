@@ -21,7 +21,6 @@ interface VensimPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     compact?: boolean;
 }
 

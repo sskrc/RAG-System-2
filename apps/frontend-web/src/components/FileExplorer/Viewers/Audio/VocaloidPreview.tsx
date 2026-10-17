@@ -21,7 +21,6 @@ interface VocaloidPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 type NoteStatus = 'pending' | 'ready' | 'failed';

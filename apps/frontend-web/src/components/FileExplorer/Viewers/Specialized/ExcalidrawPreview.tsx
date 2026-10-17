@@ -25,7 +25,6 @@ interface ExcalidrawPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 const ExcalidrawPreview: React.FC<ExcalidrawPreviewProps> = ({ fileUuid, filename, shareToken }) => {

@@ -19,7 +19,6 @@ interface PreviewTextEditorProps {
   /** What the read found about the text, for the notes above a read-only one. */
   loaded: LoadedText | null;
   shareToken?: string;
-  shareSubPath?: string;
   onPeerCountChange: (peers: number) => void;
 }
 
@@ -43,7 +42,6 @@ const PreviewTextEditor: React.FC<PreviewTextEditorProps> = ({
   editable,
   loaded,
   shareToken,
-  shareSubPath,
   onPeerCountChange,
 }) => {
   const { t } = useTranslation();
@@ -58,7 +56,6 @@ const PreviewTextEditor: React.FC<PreviewTextEditorProps> = ({
       fileSizeBytes={sizeBytes}
       readOnly={!editable || Boolean(cut) || Boolean(notUtf8)}
       shareToken={shareToken}
-      shareSubPath={shareSubPath}
       onPeerCountChange={onPeerCountChange}
     />
   );

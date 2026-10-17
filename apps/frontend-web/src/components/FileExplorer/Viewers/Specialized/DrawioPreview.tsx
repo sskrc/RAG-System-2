@@ -12,7 +12,6 @@ interface DrawioPreviewProps {
     filename: string;
     readOnly?: boolean;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 /**
@@ -20,7 +19,7 @@ interface DrawioPreviewProps {
  * `autosave` (it has no "changed" event), which is written at once, so the
  * preview has no save of its own to offer.
  */
-const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readOnly, shareToken, shareSubPath }) => {
+const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readOnly, shareToken }) => {
     const { t, i18n } = useTranslation();
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -109,7 +108,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
 
         window.addEventListener('message', handleMessage);
         return () => window.removeEventListener('message', handleMessage);
-    }, [fileUuid, i18n.language, shareToken, shareSubPath, readOnly, editorOrigin, t]);
+    }, [fileUuid, i18n.language, shareToken, readOnly, editorOrigin, t]);
 
     if (service.isLoading) return null;
 

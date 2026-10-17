@@ -12,7 +12,6 @@ interface DjvuPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 interface DjvuViewerInstance {

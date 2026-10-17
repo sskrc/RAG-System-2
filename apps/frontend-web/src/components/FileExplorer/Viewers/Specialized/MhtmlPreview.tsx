@@ -15,7 +15,6 @@ interface MhtmlPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 interface MhtPart {

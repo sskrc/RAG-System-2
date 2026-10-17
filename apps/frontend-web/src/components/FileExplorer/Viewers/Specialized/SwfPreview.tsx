@@ -16,7 +16,6 @@ interface SwfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     compact?: boolean;
 }
 

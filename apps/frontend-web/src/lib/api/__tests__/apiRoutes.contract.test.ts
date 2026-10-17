@@ -24,23 +24,27 @@ const walk = (dir: string, keep: (path: string) => boolean): string[] =>
 const backendSources = walk(backendSrc, (path) => path.endsWith('.rs')).map((path) => readFileSync(path, 'utf8'));
 
 /**
- * A file's routes are written once (`file_routes` in api/mod.rs, as
- * `&path("/sub")`) and mounted under each prefix it is called with
- * (`file_routes("/api/fs", ...)`, a share's root): every prefix with every
- * sub-route.
+ * Routes written once and mounted under each prefix they are called with:
+ * a file's (`file_routes` in api/mod.rs, under `files/:uuid`), the
+ * gallery's (`photo_routes`, under `photos`) and the downloads'
+ * (`download_routes`, under `download`). Each writes its sub-routes as
+ * `&path("/sub")` and is called as `file_routes("/api/fs", ...)` and with a
+ * share's root: every prefix with every sub-route.
  */
-const fileRoutes = (): string[] => {
+const mountedRoutes = (fn: string, under: string): string[] => {
     const all = backendSources.join('\n');
-    const body = /fn file_routes\([\s\S]*?\n\}\n/.exec(all)?.[0] ?? '';
+    const body = new RegExp(`fn ${fn}\\([\\s\\S]*?\\n\\}\\n`).exec(all)?.[0] ?? '';
     const subs = [...body.matchAll(/&path\("([^"]*)"\)/g)].map((m) => m[1]);
-    const prefixes = [...all.matchAll(/file_routes\("(\/api\/[^"]+)"/g)].map((m) => m[1]);
-    return prefixes.flatMap((prefix) => subs.map((sub) => `${prefix}/files/:uuid${sub}`));
+    const prefixes = [...all.matchAll(new RegExp(`${fn}\\("(\\/api\\/[^"]+)"`, 'g'))].map((m) => m[1]);
+    return prefixes.flatMap((prefix) => subs.map((sub) => `${prefix}/${under}${sub}`));
 };
 
 /** Every `.route("/api/...")` of the backend, as its path segments. */
 const backendRoutes: string[][] = [
     ...backendSources.flatMap((text) => [...text.matchAll(/\.route\(\s*"(\/api\/[^"]+)"/g)].map((m) => m[1])),
-    ...fileRoutes(),
+    ...mountedRoutes('file_routes', 'files/:uuid'),
+    ...mountedRoutes('photo_routes', 'photos'),
+    ...mountedRoutes('download_routes', 'download'),
 ].map((route) => route.split('/').filter(Boolean));
 
 /** Where each frontend root lands on the backend: under the same path (the backend serves /api/fs itself). */
@@ -81,6 +85,11 @@ const collect = () => {
         for (const match of text.matchAll(/\bapi\.file\(\s*[^,()]+(?:\([^()]*\))?[^,()]*,\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)) {
             const sub = match[2].split('?')[0];
             calls.push({ file: relative(frontendSrc, file), path: `/api/fs/files/\${uuid}${sub ? `/${sub}` : ''}`, base: false });
+        }
+        // `api.download(token?, uuid?)`: the downloads, under the owner's root
+        // and a share's alike.
+        for (let n = text.match(/\bapi\.download\(/g)?.length ?? 0; n > 0; n -= 1) {
+            calls.push({ file: relative(frontendSrc, file), path: '/api/fs/download', base: false });
         }
         for (const match of text.matchAll(/\b(api\.fsBase|api\.publicBase|api\.fs|api\.public|api\.setup|fsPath|publicPath|setupPath)\(\s*([^)]?)/g)) {
             const root = ROOTS[match[1]];

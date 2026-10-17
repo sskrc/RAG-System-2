@@ -40,7 +40,6 @@ interface ScratchPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     readOnly?: boolean;
     onDirtyStateChange?: (dirty: boolean) => void;
     registerSaveHandler?: (handler: () => Promise<boolean>) => () => void;

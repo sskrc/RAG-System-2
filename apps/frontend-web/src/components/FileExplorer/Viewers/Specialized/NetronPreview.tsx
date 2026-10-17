@@ -7,7 +7,6 @@ interface NetronPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     fileSizeBytes?: number;
 }
 

@@ -39,7 +39,6 @@ interface SharedItemInfo {
 
 interface SharedPreviewFile {
     file: Inode;
-    subPath?: string;
     parentUuid?: string;
 }
 
@@ -48,12 +47,8 @@ interface SharedPreviewFile {
  * share's root (`api.file`); the photo preview of a file is the share's own
  * route.
  */
-const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | 'preview', fileUuid: string) => {
-    if (endpoint === 'preview') {
-        return api.public(`shares/${encodeURIComponent(token)}/preview`) + api.query({ uuid: fileUuid.trim() });
-    }
-    return api.file(fileUuid.trim(), endpoint === 'thumbnail' ? 'thumbnail' : '', token);
-};
+const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | 'preview', fileUuid: string) =>
+    api.file(fileUuid.trim(), endpoint === 'content' ? '' : endpoint, token);
 
 /** A shared file's preview has no close button (`hideCloseButton`). */
 const keepSharedFileOpen = () => {};
@@ -312,7 +307,7 @@ const SharedView: React.FC = () => {
     /** The whole shared folder as a ZIP (a single file downloads from its preview's toolbar). */
     const handleDownload = () => {
         const uuid = info?.file_uuid?.trim() || currentDirectoryUuid;
-        window.location.href = api.public(`shares/${token}/download?uuid=${encodeURIComponent(uuid)}`);
+        window.location.href = api.download(token, uuid || undefined);
     };
 
     const handleDownloadSelected = async () => {
@@ -323,13 +318,13 @@ const SharedView: React.FC = () => {
         if (uuids.length === 0) return;
 
         if (uuids.length === 1) {
-            window.location.href = api.public(`shares/${token}/download?uuid=${encodeURIComponent(uuids[0])}`);
+            window.location.href = api.download(token, uuids[0]);
             return;
         }
 
         try {
             const response = await apiClient.post(
-                api.public(`shares/${token}/download`),
+                api.download(token),
                 { uuids },
                 { responseType: 'blob' },
             );
@@ -634,7 +629,6 @@ const SharedView: React.FC = () => {
 
         setPreviewFile({
             file,
-            subPath: itemPath,
             parentUuid: currentDirectoryUuid || info?.file_uuid || undefined,
         });
     }, [currentDirectoryUuid, info?.file_uuid, setCurrentDirectory]);
@@ -658,7 +652,6 @@ const SharedView: React.FC = () => {
         if (!nextFile) return;
         setPreviewFile({
             file: nextFile,
-            subPath: String(nextFile.id),
             parentUuid: previewFile?.parentUuid || currentDirectoryUuid || info?.file_uuid || undefined,
         });
     }, [currentDirectoryUuid, info?.file_uuid, previewFile?.parentUuid, previewIndex, previewableInodes]);
@@ -1037,10 +1030,7 @@ const SharedView: React.FC = () => {
                         >
                             <div className={`vw-stage ${styles.photosStage}`}>
                                 <React.Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
-                                    <PhotoExplorer
-                                        apiBase={api.publicBase(`shares/${token}/photos`)}
-                                        shareToken={token}
-                                    />
+                                    <PhotoExplorer shareToken={token} />
                                 </React.Suspense>
                             </div>
                         </section>
@@ -1055,7 +1045,6 @@ const SharedView: React.FC = () => {
                             filename={previewFile.file.name}
                             onClose={() => setPreviewFile(null)}
                             shareToken={token}
-                            shareSubPath={previewFile.subPath}
                             shareParentUuid={previewFile.parentUuid}
                             onPrev={hasPreviewPrev ? () => moveSharedPreview(-1) : undefined}
                             onNext={hasPreviewNext ? () => moveSharedPreview(1) : undefined}

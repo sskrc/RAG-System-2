@@ -21,7 +21,6 @@ interface ThreeDPreviewProps {
     filename: string;
     compact?: boolean;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 const DEBUG_3D = false;

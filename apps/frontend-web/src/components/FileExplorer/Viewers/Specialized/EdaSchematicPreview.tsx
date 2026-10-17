@@ -22,7 +22,6 @@ interface EdaSchematicPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     shareParentUuid?: string;
     parentIno?: number;
     compact?: boolean;

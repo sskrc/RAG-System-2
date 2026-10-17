@@ -11,7 +11,6 @@ interface MpegtsPlayerProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 const MpegtsPlayer: React.FC<MpegtsPlayerProps> = ({ fileUuid, filename, shareToken }) => {

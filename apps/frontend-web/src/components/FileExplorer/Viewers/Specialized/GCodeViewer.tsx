@@ -16,10 +16,9 @@ interface GCodeViewerProps {
     filename: string;
     compact?: boolean;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
-const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact = false, shareToken, shareSubPath }) => {
+const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -236,7 +235,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
             travelLinesRef.current = null;
             layersRef.current = [];
         };
-    }, [fileUuid, filename, shareSubPath, shareToken, t]);
+    }, [fileUuid, filename, shareToken, t]);
 
     // Sync showTravel ref
     useEffect(() => {

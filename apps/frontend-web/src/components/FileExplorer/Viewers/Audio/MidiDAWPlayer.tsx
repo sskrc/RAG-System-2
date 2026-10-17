@@ -113,7 +113,6 @@ interface MidiDAWPlayerProps {
     initialPlaying?: boolean;
     onStateChange?: (state: { tick: number, isPlaying: boolean }) => void;
     shareToken?: string;
-    shareSubPath?: string;
 }
 
 
@@ -270,7 +269,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     initialPlaying = false,
     onStateChange,
     shareToken,
-    shareSubPath
 }) => {
     const { t } = useTranslation();
     const [isPlaying, setIsPlaying] = useState(false);
@@ -1240,7 +1238,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             cancelWafQueue();
             disposeLiteVoices();
         };
-    }, [fileUuid, filename, initialData, shareToken, shareSubPath]);
+    }, [fileUuid, filename, initialData, shareToken]);
 
     // Sync external play/pause and seek/position changes from props
     // The transport helpers are re-created every render; the effect reaches

@@ -16,7 +16,6 @@ interface ParquetPreviewProps {
     filename: string;
     fileSizeBytes?: number;
     shareToken?: string;
-    shareSubPath?: string;
     compact?: boolean;
 }
 

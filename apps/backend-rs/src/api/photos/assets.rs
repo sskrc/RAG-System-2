@@ -5,105 +5,76 @@
 use crate::api::error::AppError;
 use super::*;
 
+/// One photo and its faces, for its owner side or a share's visitor
+/// (`PhotoAccess`).
 pub async fn get_asset(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(asset_id): Path<i64>,
+    access: PhotoAccess,
+    Path(params): Path<HashMap<String, String>>,
     State(state): State<Arc<crate::api::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let asset = match state.photo_store.get_asset(asset_id) {
-        Ok(Some(asset)) => asset,
-        Ok(None) => return AppError::not_found("Photo asset not found").into_response(),
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    if !asset_visible_in_photo_index(&state, &asset, uid) {
-        return AppError::not_found("Photo asset not found").into_response();
-    }
-    let faces = match state.photo_store.list_asset_faces(asset.id) {
-        Ok(faces) => faces,
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    (
-        StatusCode::OK,
-        Json(PhotoAssetDetailResponse {
-            asset: asset_response(asset),
-            faces,
-        }),
-    )
-        .into_response()
-}
-
-pub async fn get_asset_by_file_uuid(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    Path(file_uuid): Path<String>,
-    State(state): State<Arc<crate::api::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    let assets = match state.photo_store.list_assets_by_file_uuid(&file_uuid) {
-        Ok(assets) => assets,
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    let Some(asset) = assets
-        .into_iter()
-        .find(|asset| asset_visible_in_photo_index(&state, asset, uid))
-    else {
-        return AppError::not_found("Photo asset not found").into_response();
-    };
-    let faces = match state.photo_store.list_asset_faces(asset.id) {
-        Ok(faces) => faces,
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    (
-        StatusCode::OK,
-        Json(PhotoAssetDetailResponse {
-            asset: asset_response(asset),
-            faces,
-        }),
-    )
-        .into_response()
-}
-
-pub async fn get_summary(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
-    State(state): State<Arc<crate::api::ApiState>>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
-    // This handler returns one integer, so it counts in SQL. Loading the whole
-    // catalog to `.filter(asset_visible).count()` it in Rust cost 36 columns
-    // per asset plus one `get_inode()` (3 queries) each, on every mount of the
-    // photo explorer.
-    let asset_count = match state
+) -> Result<Json<PhotoAssetDetailResponse>, AppError> {
+    let asset_id: i64 = access::path_param(&params, "id")?;
+    let asset = state
         .photo_store
-        .count_assets_for_index_catalog(
-            Some(uid),
-            asset_visibility_filter(&state, uid),
-            &CatalogScope::Everything,
-        )
-    {
-        Ok(counted) => counted,
-        Err(e) => return AppError::internal(e.to_string()).into_response(),
-    };
-    let clip_pending = state
-        .is_admin_uid(uid)
+        .get_asset(asset_id)
+        .map_err(|e| AppError::internal(e.to_string()))?
+        .filter(|asset| access.sees(&state, asset))
+        .ok_or(AppError::not_found("Photo asset not found"))?;
+    asset_detail(&state, &access, asset)
+}
+
+/// The photo of a file, for its owner side or a share's visitor.
+pub async fn get_asset_by_file_uuid(
+    access: PhotoAccess,
+    Path(params): Path<HashMap<String, String>>,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> Result<Json<PhotoAssetDetailResponse>, AppError> {
+    let file_uuid: String = access::path_param(&params, "uuid")?;
+    let asset = state
+        .photo_store
+        .list_assets_by_file_uuid(&file_uuid)
+        .map_err(|e| AppError::internal(e.to_string()))?
+        .into_iter()
+        .find(|asset| access.sees(&state, asset))
+        .ok_or(AppError::not_found("Photo asset not found"))?;
+    asset_detail(&state, &access, asset)
+}
+
+fn asset_detail(
+    state: &crate::api::ApiState,
+    access: &PhotoAccess,
+    asset: PhotoAsset,
+) -> Result<Json<PhotoAssetDetailResponse>, AppError> {
+    let faces = state
+        .photo_store
+        .list_asset_faces(asset.id)
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    Ok(Json(PhotoAssetDetailResponse { asset: access.asset_response(asset), faces }))
+}
+
+/// How many photos the gallery shows, and whether similar ones are grouped.
+/// It returns one integer, so it counts in SQL. Loading the whole catalog to
+/// `.filter(asset_visible).count()` it in Rust cost 36 columns per asset plus
+/// one `get_inode()` (3 queries) each, on every mount of the photo explorer.
+pub async fn get_summary(
+    access: PhotoAccess,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> Result<Json<PhotoSummaryResponse>, AppError> {
+    access.require_gallery()?;
+    let uid = access.uid();
+    let asset_count = state
+        .photo_store
+        .count_assets_for_index_catalog(Some(uid), asset_visibility_filter(&state, uid), &access.catalog_scope())
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    // Counts the whole library, so an admin of the owner side only.
+    let clip_pending = access
+        .owner_admin(&state)
         .then(|| state.photo_store.count_unpublished_clip().ok())
         .flatten();
-    (
-        StatusCode::OK,
-        Json(PhotoSummaryResponse {
-            asset_count,
-            similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(
-                &state.config_store,
-            ),
-            clip_pending,
-        }),
-    )
-        .into_response()
+    Ok(Json(PhotoSummaryResponse {
+        asset_count,
+        similarity_enabled: crate::workers::photo_similarity_worker::similarity_enabled(&state.config_store),
+        clip_pending,
+    }))
 }
 
 /// 写真インデックスの全域スキャン。photo explorer が有効なら、

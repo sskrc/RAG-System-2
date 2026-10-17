@@ -5,57 +5,57 @@
 use crate::api::error::AppError;
 use super::*;
 
+/// The gallery's face clusters, a page at a time, for its owner side or a
+/// share's visitor (`PhotoAccess`). Cut in SQL from the clusters the reader
+/// sees, so the offsets count no one else's (SR-21), and counted over what
+/// the reader sees (SR-63): through a share, over the share's photos, in the
+/// heavy-read gate (SD-29). The share's gate is its whole rule, so a cluster
+/// it returns has a photo the share shows; the owner side asks each
+/// cluster's visibility again.
 pub async fn list_face_clusters(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<PageQuery>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
+) -> Result<Json<FaceClusterPage<crate::stores::photo_store::PhotoFaceCluster>>, AppError> {
+    access.require_gallery()?;
     let page_size = query
         .limit
         .unwrap_or(200)
         .clamp(1, crate::stores::photo_store::FACE_CLUSTERS_PAGE_MAX);
-    // Cut in SQL from the clusters the caller sees, so the offsets count no
-    // one else's (SR-21).
-    let gate = owner_asset_gate(&state, uid);
-    let page = fill_page(
-        query.offset.unwrap_or(0),
-        page_size,
-        |offset, limit| state.photo_store.list_visible_face_clusters(limit, offset, &gate),
-        |clusters| {
-            let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
-            let visible = visible_cluster_ids(&state, &ids, uid);
-            let keep = clusters
-                .iter()
-                .map(|cluster| visible.contains(&cluster.id))
-                .collect::<Vec<_>>();
-            // Counted over what the caller sees (SR-63).
-            let mut shown = clusters_as_seen_by(
-                &state,
-                clusters.into_iter().filter(|cluster| visible.contains(&cluster.id)).collect(),
-                uid,
-                &CatalogScope::Everything,
+    let offset = query.offset.unwrap_or(0);
+    let access = Arc::new(access);
+    let reader = access.clone();
+    let (clusters, next_offset, has_more) = access
+        .heavy(move || {
+            let uid = reader.uid();
+            let gate = reader.gate(&state);
+            let scope = reader.catalog_scope();
+            fill_page(
+                offset,
+                page_size,
+                |offset, limit| state.photo_store.list_visible_face_clusters(limit, offset, &gate),
+                |clusters| {
+                    let visible = if reader.shared().is_some() {
+                        clusters.iter().map(|cluster| cluster.id).collect::<HashSet<_>>()
+                    } else {
+                        let ids = clusters.iter().map(|cluster| cluster.id).collect::<Vec<_>>();
+                        visible_cluster_ids(&state, &ids, uid)
+                    };
+                    let keep = clusters.iter().map(|cluster| visible.contains(&cluster.id)).collect::<Vec<_>>();
+                    let mut shown = clusters_as_seen_by(
+                        &state,
+                        clusters.into_iter().filter(|cluster| visible.contains(&cluster.id)).collect(),
+                        uid,
+                        &scope,
+                    )
+                    .into_iter();
+                    keep.into_iter().map(|kept| if kept { shown.next() } else { None }).collect()
+                },
             )
-            .into_iter();
-            keep.into_iter()
-                .map(|kept| if kept { shown.next() } else { None })
-                .collect()
-        },
-    );
-    match page {
-        Ok((clusters, next_offset, has_more)) => (
-            StatusCode::OK,
-            Json(FaceClusterPage {
-                clusters,
-                next_offset,
-                has_more,
-            }),
-        )
-            .into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+            .map_err(|e| AppError::internal(e.to_string()))
+        })
+        .await?;
+    Ok(Json(FaceClusterPage { clusters, next_offset, has_more }))
 }
 
 pub async fn assign_cluster_to_person(
@@ -153,55 +153,47 @@ pub async fn mark_not_a_face(
     }
 }
 
+/// The gallery's groups of similar photos, a page at a time, for its owner
+/// side or a share's visitor. Cut in SQL from the groups the reader sees two
+/// photos of (SR-21); the key and score are made from the photos the reader
+/// sees (SC-62). Through a share it scans the share's photos, so it runs in
+/// the heavy-read gate (SE-69, as SD-29).
 pub async fn list_similarity_groups(
-    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    access: PhotoAccess,
     State(state): State<Arc<crate::api::ApiState>>,
     Query(query): Query<SimilarityQuery>,
-) -> impl IntoResponse {
-    if let Err(response) = ensure_enabled(&state) {
-        return response;
-    }
+) -> Result<Json<SimilarityGroupPage<PhotoSimilarityGroupResponse>>, AppError> {
+    access.require_gallery()?;
     if !crate::workers::photo_similarity_worker::similarity_enabled(&state.config_store) {
-        return (StatusCode::OK, Json(SimilarityGroupPage::<PhotoSimilarityGroupResponse>::disabled()))
-            .into_response();
+        return Ok(Json(SimilarityGroupPage::disabled()));
     }
     let page_size = query
         .limit
         .unwrap_or(50)
         .clamp(1, crate::stores::photo_store::SIMILARITY_GROUPS_PAGE_MAX);
-    // Cut in SQL from the groups the caller sees two photos of (SR-21).
-    let gate = owner_asset_gate(&state, uid);
-    let page = fill_page(
-        query.offset.unwrap_or(0),
-        page_size,
-        |offset, limit| {
-            state
-                .photo_store
-                .list_visible_similarity_groups(query.status.clone(), limit, offset, &gate)
-        },
-        |groups| {
-            groups
-                .into_iter()
-                .map(|mut group| {
-                    group
-                        .items
-                        .retain(|item| asset_visible_in_photo_index(&state, &item.asset, uid));
-                    (group.items.len() >= 2).then(|| similarity_group_response(group))
-                })
-                .collect()
-        },
-    );
-    match page {
-        Ok((groups, next_offset, has_more)) => (
-            StatusCode::OK,
-            Json(SimilarityGroupPage {
-                groups,
-                next_offset,
-                has_more,
-                enabled: true,
-            }),
-        )
-            .into_response(),
-        Err(e) => AppError::internal(e.to_string()).into_response(),
-    }
+    let offset = query.offset.unwrap_or(0);
+    let status = query.status;
+    let access = Arc::new(access);
+    let reader = access.clone();
+    let (groups, next_offset, has_more) = access
+        .heavy(move || {
+            let gate = reader.gate(&state);
+            fill_page(
+                offset,
+                page_size,
+                |offset, limit| state.photo_store.list_visible_similarity_groups(status.clone(), limit, offset, &gate),
+                |groups| {
+                    groups
+                        .into_iter()
+                        .map(|mut group| {
+                            group.items.retain(|item| reader.sees(&state, &item.asset));
+                            (group.items.len() >= 2).then(|| similarity_group_response(&reader, group))
+                        })
+                        .collect()
+                },
+            )
+            .map_err(|e| AppError::internal(e.to_string()))
+        })
+        .await?;
+    Ok(Json(SimilarityGroupPage { groups, next_offset, has_more, enabled: true }))
 }

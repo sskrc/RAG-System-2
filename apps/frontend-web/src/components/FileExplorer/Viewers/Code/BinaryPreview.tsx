@@ -14,7 +14,6 @@ interface BinaryPreviewProps {
     filename: string;
     shareToken?: string;
     /** Handed to every viewer by the registry; this one builds no sub-paths. */
-    shareSubPath?: string;
 }
 
 interface WabtInstance {

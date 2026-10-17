@@ -23,7 +23,6 @@ interface VideoPlayerProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    shareSubPath?: string;
     // For sync with sidebar or other external states
     onPlayStateChange?: (playing: boolean) => void;
     onVolumeChange?: (volume: number) => void;
