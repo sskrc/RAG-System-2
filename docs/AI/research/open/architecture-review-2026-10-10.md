@@ -150,16 +150,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 ## 全体の構造
 
-### AR-7 チャットの登録簿とキャッシュが static に残っている
-
-- 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 本番のコードの、一度だけ作る値でない static は、`lib.rs` の試験 `mutable_statics` の名簿に載る (2026-10-17)。処理か機械に 1 つしかないもの (`PROCESS_WIDE`) のほかに、持ち主へまだ移していないもの (`NOT_YET`) が 18 個ある。
-    - チャット (16): 実行中のターン (`live_turns`・`persistence` の `ACTIVE` と `NEXT`)、続きの実行 (`followup`)、GPU の優先の回とタイピングの最後 (`runtime`)、読み取りの記録 (`safety`)、トレースの書き手 (`trace`)、アップロードのジョブ (`uploads`)、モデルの取り込み (`model_pull`)、MCP の主と stdio の本数 (`mcp`)、メディアの相乗りと区間のキャッシュ (`media`)、Ollama と OpenAI 互換のモデルの調べのキャッシュ (`ollama`・`openai`)。
-    - RAG のインデックスのワーカー (2): Ollama のモデルの調べと、エンドポイントの到達のキャッシュ。
-  - env をさらに OnceLock でキャッシュする所がある (`smb.rs`・`api/util.rs`・`vfs/kernel.rs`)。値は一度だけ作るもので、試験の名簿には載らない。
-- 影響: チャットの関数を試験で呼ぶと、ほかの試験と実行中のターンの表などを分け合う。誰の状態かがコードの形から読めない。
-- 過去の決定: 2026-10-17 に、管理者の判定は `AdminResolver` の 1 つになった (prs `architecture-review-admins-2026-10-17.md`)。同じ日に、API の登録簿とキャッシュ・services のロックと知らせ・ワーカーどうしの合図を `ApiState`・`AppContext`・ストア・ワーカーの実行へ移し、試験を名簿にした (prs `architecture-review-static-state-2026-10-17.md`)。残りは方針の段 H9c。
+AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主の状態へ移したのが最後 (AR-7。prs `architecture-review-chat-state-2026-10-17.md`)。
 
 ### AR-8 エラーの種類を文言で表している所が残っている
 

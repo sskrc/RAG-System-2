@@ -30,7 +30,7 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
 /// (ai-chat-write-file-args-2026-09-27.md).
 const YT_DLP_OUTPUT_PATH_DESCRIPTION: &str = "既存のフォルダの path (その中へ保存) か、ファイル名まで含めた path。省くと選択中のフォルダ。無いフォルダは先に create_directory で作る";
 
-pub(super) fn base_tool_definitions(state: &AppContext) -> Vec<ToolDef> {
+pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
     let photo_tools_enabled = photo_explorer_enabled(state);
     let media_conversion_tools_enabled = media_conversion_enabled(state);
     let image_upscale_tools_enabled = image_upscale_enabled(state);
@@ -488,7 +488,7 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
 /// `chat_model_id`: the row the conversation runs on, which decides the rows
 /// `task` may delegate to (`delegable_rows`).
 pub(super) async fn build_tool_definitions(
-    state: &AppContext,
+    state: &ChatContext,
     chat_model_id: Option<&str>,
 ) -> Vec<ToolDef> {
     let mut tools = base_tool_definitions(state);
@@ -499,7 +499,7 @@ pub(super) async fn build_tool_definitions(
         .iter()
         .map(|tool| tool.name.clone())
         .collect::<HashSet<_>>();
-    let mcp_tools = mcp_host().tool_definitions().await;
+    let mcp_tools = state.chat.mcp.tool_definitions().await;
     for tool in mcp_tools {
         let name = tool
             .get("name")
@@ -560,7 +560,7 @@ mod tests {
     /// and nothing about the labels removed on 2026-09-21.
     #[test]
     fn photo_search_offers_one_name_per_filter() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let tools = base_tool_definitions(&state);
         let photo = tools.iter().find(|tool| tool.name == "photo_search").expect("photo_search");
         let properties = photo.parameters["properties"].as_object().expect("properties");
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn write_file_offers_one_location_argument() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let tools = base_tool_definitions(&state);
         let write = tools.iter().find(|tool| tool.name == "write_file").expect("write_file");
         let properties = write.parameters["properties"].as_object().expect("properties");
@@ -603,7 +603,7 @@ mod tests {
     /// (doc-code-mismatches-2026-10-06.md).
     #[test]
     fn save_and_present_tools_offer_one_location_argument() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let tools = base_tool_definitions(&state);
         for name in ["yt_dlp_download", "yt_dlp_download_search"] {
             let properties = properties_of(&tools, name);
@@ -631,7 +631,7 @@ mod tests {
     /// about half the characters.
     #[test]
     fn edit_tool_aliases_say_what_they_alias() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let tools = base_tool_definitions(&state);
         for (tool, sentence, pairs) in [
             (

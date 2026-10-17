@@ -213,7 +213,7 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     state.passdb.forget_user(uid, state.directory.clone());
     // The chat turns that run as this user (they outlive their request, so
     // the streams above do not reach them) (SD-42).
-    let turns = crate::ai_chat::stop_turns_of(uid);
+    let turns = state.chat.stop_turns_of(uid);
     if turns > 0 {
         tracing::info!(source = "API", uid, turns, "stopped the chat turns of a user whose sessions ended");
     }

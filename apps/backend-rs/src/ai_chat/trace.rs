@@ -6,7 +6,7 @@ const TRACE_TEXT_KEYS: &[&str] = &["content", "text", "prompt", "response", "thi
 /// `fields` is a closure so the payload — which includes full message
 /// histories with base64 attachments — is only built when tracing is on
 /// (it is off by default; efficiency-fixes-2026-09-19.md 段 5).
-pub(super) async fn log_chat_trace(event: &str, fields: impl FnOnce() -> Value) {
+pub(super) async fn log_chat_trace(trace: &TraceLog, event: &str, fields: impl FnOnce() -> Value) {
     if !trace_enabled() {
         return;
     }
@@ -47,7 +47,7 @@ pub(super) async fn log_chat_trace(event: &str, fields: impl FnOnce() -> Value) 
     };
     line.push('\n');
 
-    append_trace_line(&line).await;
+    append_trace_line(trace, &line).await;
 }
 
 /// The open trace file, so a trace event costs one `write` instead of
@@ -58,7 +58,9 @@ struct TraceSink {
     written: u64,
 }
 
-static TRACE_SINK: OnceLock<tokio::sync::Mutex<Option<TraceSink>>> = OnceLock::new();
+/// The trace file the chat has open, if any. In the chat's state.
+#[derive(Default)]
+pub(super) struct TraceLog(tokio::sync::Mutex<Option<TraceSink>>);
 
 /// Appends one line, rotating at [`trace_max_bytes`].
 ///
@@ -66,13 +68,10 @@ static TRACE_SINK: OnceLock<tokio::sync::Mutex<Option<TraceSink>>> = OnceLock::n
 /// occupies at most twice the limit however long the process runs. The audit
 /// found an 870 KB `ai_chat_trace.log` left in the working tree by a default
 /// that was on, relative, and unbounded.
-async fn append_trace_line(line: &str) {
+async fn append_trace_line(trace: &TraceLog, line: &str) {
     let path = trace_log_path();
     let max_bytes = trace_max_bytes();
-    let mut guard = TRACE_SINK
-        .get_or_init(|| tokio::sync::Mutex::new(None))
-        .lock()
-        .await;
+    let mut guard = trace.0.lock().await;
 
     // Reopen when the sink is cold or the configured path changed under us.
     if guard.as_ref().is_none_or(|sink| sink.path != path) {
@@ -278,16 +277,13 @@ mod tests {
         crate::common::env::set_for_test("AI_CHAT_TRACE_LOG_PATH", path.to_str());
         crate::common::env::set_for_test("AI_CHAT_TRACE_MAX_BYTES", Some("64"));
 
+        let trace = TraceLog::default();
         let line = "x".repeat(31) + "\n"; // 32 bytes
         for _ in 0..10 {
-            append_trace_line(&line).await;
+            append_trace_line(&trace, &line).await;
         }
-        // Drop the cached handle so the assertions below see final sizes and
-        // the next test starts cold.
-        *TRACE_SINK
-            .get_or_init(|| tokio::sync::Mutex::new(None))
-            .lock()
-            .await = None;
+        // Drop the handle so the assertions below see final sizes.
+        drop(trace);
 
         let live = std::fs::metadata(&path).expect("live trace file").len();
         let kept = std::fs::metadata(&rotated).expect("rotated trace file").len();

@@ -155,7 +155,7 @@ pub(super) fn format_frame_timestamp(timestamp_seconds: f64) -> String {
 
 pub(super) async fn build_video_frame_caption_units(
     backend: &BackendClient,
-    ollama_client: &reqwest::Client,
+    ollama_client: &AiServices,
     video_path: &Path,
     file_uuid: &str,
     filename: &str,

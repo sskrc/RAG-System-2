@@ -474,7 +474,7 @@ pub async fn update_config(
     }
 
     // Re-run startup benchmarks so dashboard metrics reflect the new config.
-    crate::ai_chat::spawn_startup_benchmarks((*state.app).clone(), state.startup_benchmarks.clone());
+    crate::ai_chat::spawn_startup_benchmarks(state.chat_context());
 
     // Log Audit
     let _ = state.system.log_audit(

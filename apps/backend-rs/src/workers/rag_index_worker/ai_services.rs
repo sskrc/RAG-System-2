@@ -1,0 +1,31 @@
+//! The index worker's client of the AI services, and what it learned of them
+//! lately: the Ollama models' `/api/show` answers and which endpoints
+//! answered (architecture-review-2026-10-10.md AR-7). Made once by `run`
+//! and handed down; it derefs to the HTTP client, so a step that only asks
+//! takes it as one.
+
+use super::*;
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+pub(super) struct AiServices {
+    pub(super) http: reqwest::Client,
+    /// `ensure_ollama_model_available`'s answers, by (Ollama, model).
+    pub(super) shows: Mutex<HashMap<(String, String), (Instant, Value)>>,
+    /// The scheduler's probes, by endpoint (`scheduler::REACHABILITY_TTL`).
+    pub(super) reachability: Mutex<HashMap<String, (Instant, bool)>>,
+}
+
+impl AiServices {
+    pub(super) fn new(http: reqwest::Client) -> Self {
+        Self { http, shows: Mutex::default(), reachability: Mutex::default() }
+    }
+}
+
+impl std::ops::Deref for AiServices {
+    type Target = reqwest::Client;
+
+    fn deref(&self) -> &reqwest::Client {
+        &self.http
+    }
+}

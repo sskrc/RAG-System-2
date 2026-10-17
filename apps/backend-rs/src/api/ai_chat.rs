@@ -38,7 +38,7 @@ pub async fn chat(
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
     let binding = crate::ai_chat::TurnBinding::of(session.map(|e| e.0), no_auth.map(|e| e.0));
-    match crate::ai_chat::start_turn((*state.app).clone(), uid, request, accept_language, binding).await {
+    match crate::ai_chat::start_turn(state.chat_context(), uid, request, accept_language, binding).await {
         Ok(stream) => stream.into_response(),
         Err(crate::ai_chat::TurnRefusal::SessionNotFound) => {
             AppError::coded(StatusCode::NOT_FOUND, ErrorCode::SessionNotFound, "Chat session not found").into_response()
@@ -74,7 +74,7 @@ pub async fn chat_activity(
     body: Option<Json<ChatActivityRequest>>,
 ) -> StatusCode {
     let model_id = body.and_then(|Json(request)| request.model_id);
-    if crate::ai_chat::note_typing(&state, uid, model_id.as_deref()) {
+    if crate::ai_chat::note_typing(&state.chat_context(), uid, model_id.as_deref()) {
         StatusCode::OK
     } else {
         StatusCode::TOO_MANY_REQUESTS
@@ -90,8 +90,12 @@ pub struct StopTurnRequest {
 /// edit while answering): what was written so far is kept as the answer,
 /// marked stopped (PA-194). 204 when a turn was stopped, 404 when none of
 /// the caller's was running.
-pub async fn stop(AuthUid(uid): AuthUid, Json(request): Json<StopTurnRequest>) -> StatusCode {
-    if crate::ai_chat::stop_turn(&request.session_id, uid) {
+pub async fn stop(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<StopTurnRequest>,
+) -> StatusCode {
+    if state.chat.stop_turn(&request.session_id, uid) {
         StatusCode::NO_CONTENT
     } else {
         StatusCode::NOT_FOUND
@@ -102,7 +106,7 @@ pub async fn stop(AuthUid(uid): AuthUid, Json(request): Json<StopTurnRequest>) -
 /// measurements and the endpoint table.
 pub async fn status(AuthUid(uid): AuthUid, State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let admin = state.is_admin_uid(uid);
-    (StatusCode::OK, Json(crate::ai_chat::status_payload(&state, &state.startup_benchmarks, admin).await))
+    (StatusCode::OK, Json(crate::ai_chat::status_payload(&state.chat_context(), admin).await))
 }
 
 /// `POST /ai/operations/execute`: an operation the user approved.
@@ -114,7 +118,7 @@ pub async fn execute_operation(
     Json(payload): Json<crate::ai_chat::ExecuteOperationRequest>,
 ) -> axum::response::Response {
     let binding = crate::ai_chat::TurnBinding::of(session.map(|e| e.0), no_auth.map(|e| e.0));
-    match crate::ai_chat::run_operation((*state.app).clone(), uid, payload, binding).await {
+    match crate::ai_chat::run_operation(state.chat_context(), uid, payload, binding).await {
         Ok(value) => Json(value).into_response(),
         Err(crate::ai_chat::OperationRefusal::Unavailable) => {
             AppError::new(StatusCode::SERVICE_UNAVAILABLE, "turn registry is unavailable").into_response()
@@ -132,7 +136,7 @@ pub async fn follow_turn(
     Path(session_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> axum::response::Response {
-    match crate::ai_chat::follow_turn(&state, uid, &session_id) {
+    match crate::ai_chat::follow_turn(&state.chat_context(), uid, &session_id) {
         Ok(Some(stream)) => stream.into_response(),
         Ok(None) => StatusCode::NO_CONTENT.into_response(),
         Err(crate::ai_chat::FollowRefusal::SessionNotFound) => not_found(),
@@ -402,7 +406,7 @@ pub async fn upload_media(
     State(state): State<Arc<ApiState>>,
     multipart: axum::extract::Multipart,
 ) -> impl IntoResponse {
-    match crate::ai_chat::receive_upload((*state.app).clone(), uid, multipart).await {
+    match crate::ai_chat::receive_upload(state.chat_context(), uid, multipart).await {
         Ok(body) => (StatusCode::OK, Json(body)).into_response(),
         Err(refusal) => AppError::from(refusal).into_response(),
     }
@@ -415,7 +419,7 @@ pub async fn upload_media_status(
     Path(upload_id): Path<String>,
     State(state): State<Arc<ApiState>>,
 ) -> impl IntoResponse {
-    match crate::ai_chat::upload_status(&state, uid, &upload_id) {
+    match crate::ai_chat::upload_status(&state.chat_context(), uid, &upload_id) {
         Some(body) => (StatusCode::OK, Json(body)).into_response(),
         None => AppError::not_found("Upload not found").into_response(),
     }

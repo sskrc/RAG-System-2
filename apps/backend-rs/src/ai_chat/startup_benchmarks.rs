@@ -1,6 +1,5 @@
-use super::{ensure_ollama_model_available, ollama_url};
+use super::{ensure_ollama_model_available, ollama_url, ChatContext};
 use crate::common::backend_runtime;
-use crate::services::context::AppContext;
 use crate::common::config::Config;
 use crate::common::embedding_native;
 use crate::common::image_upscale::default_image_upscale_model_id;
@@ -10,7 +9,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::{atomic::Ordering, Arc};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use tokio::fs;
 use tokio::process::Command;
@@ -318,7 +317,7 @@ fn resolve_embedding_config(config: Option<&Config>) -> EmbeddingBenchmarkConfig
 /// it (the settings DB over the environment). OCR and face read the
 /// environment alone, so a row changed in the settings screen was not the
 /// one benchmarked (PA-135).
-fn ai_worker_url(state: &AppContext, service: &str) -> String {
+fn ai_worker_url(state: &ChatContext, service: &str) -> String {
     let app = state.config_store.app_config();
     crate::common::config::resolve_ai_endpoints(Some(&app.ai_endpoints))
         .into_iter()
@@ -328,7 +327,7 @@ fn ai_worker_url(state: &AppContext, service: &str) -> String {
         .unwrap_or_default()
 }
 
-fn resolve_ocr_config(state: &AppContext, config: Option<&Config>) -> OcrBenchmarkConfig {
+fn resolve_ocr_config(state: &ChatContext, config: Option<&Config>) -> OcrBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -356,7 +355,7 @@ fn resolve_ocr_config(state: &AppContext, config: Option<&Config>) -> OcrBenchma
     }
 }
 
-fn resolve_face_config(state: &AppContext, config: Option<&Config>) -> FaceBenchmarkConfig {
+fn resolve_face_config(state: &ChatContext, config: Option<&Config>) -> FaceBenchmarkConfig {
     // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
     // shared token only when it is unset). Sending the backend's own token
     // got a 403 on every deployment where the two differ, and the readiness
@@ -384,7 +383,7 @@ fn resolve_face_config(state: &AppContext, config: Option<&Config>) -> FaceBench
     }
 }
 
-fn resolve_photo_embedding_config(state: &AppContext) -> PhotoEmbeddingBenchmarkConfig {
+fn resolve_photo_embedding_config(state: &ChatContext) -> PhotoEmbeddingBenchmarkConfig {
     let internal_token_ok = state
         .ai_internal_token
         .as_deref()
@@ -895,11 +894,12 @@ async fn wait_for_ai_worker_ready(
 }
 
 async fn run_ollama_benchmark(
+    models: &super::OllamaModels,
     client: &reqwest::Client,
     config: &LlmBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     // Pull the model up front so the benchmark does not fail on a missing model.
-    ensure_ollama_model_available(client, &config.base_url, &config.model).await?;
+    ensure_ollama_model_available(models, client, &config.base_url, &config.model).await?;
     let payload = json!({
         "model": config.model,
         "messages": [
@@ -991,7 +991,7 @@ async fn run_embedding_benchmark(
 }
 
 async fn run_ocr_benchmark(
-    state: &AppContext,
+    state: &ChatContext,
     config: &OcrBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
@@ -1068,7 +1068,7 @@ async fn run_ocr_benchmark(
 }
 
 async fn fetch_ai_worker_face_device(
-    state: &AppContext,
+    state: &ChatContext,
     base_url: &str,
     token: &str,
 ) -> Option<String> {
@@ -1096,7 +1096,7 @@ async fn fetch_ai_worker_face_device(
 }
 
 async fn run_face_benchmark(
-    state: &AppContext,
+    state: &ChatContext,
     config: &FaceBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
@@ -1178,7 +1178,7 @@ async fn run_face_benchmark(
 /// a width that differs from the `photo_clip_v1` collection means every
 /// publish will fail, which is worth saying at start rather than per photo.
 async fn run_photo_embedding_benchmark(
-    state: &AppContext,
+    state: &ChatContext,
     config: &PhotoEmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
     let token = state
@@ -1297,7 +1297,7 @@ fn parse_worker_image_embedding(status: &Value) -> WorkerImageEmbedding {
 }
 
 async fn fetch_ai_worker_image_embedding(
-    state: &AppContext,
+    state: &ChatContext,
     base_url: &str,
     token: &str,
 ) -> WorkerImageEmbedding {
@@ -1633,7 +1633,7 @@ mod tests {
             detail: "model llama3.2:3b · prompt \"Hi\" · think=false".to_string(),
         };
 
-        let result = run_ollama_benchmark(&client, &config)
+        let result = run_ollama_benchmark(&crate::ai_chat::OllamaModels::default(), &client, &config)
             .await
             .expect("benchmark should succeed after pulling the model");
 
@@ -1784,7 +1784,7 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
     });
 }
 
-fn build_resolved_benchmarks(state: &AppContext, config: Option<&Config>) -> ResolvedBenchmarks {
+fn build_resolved_benchmarks(state: &ChatContext, config: Option<&Config>) -> ResolvedBenchmarks {
     let app = state.config_store.app_config();
     let llms = resolve_llm_configs(&app);
     let placeholder_detail = llm_placeholder_detail(&app);
@@ -1861,7 +1861,7 @@ fn unix_now() -> u64 {
 }
 
 /// The persisted result for exactly these inputs, if it is still fresh.
-fn load_persisted_benchmarks(state: &AppContext, signature: &str) -> Option<StartupBenchmarksSnapshot> {
+fn load_persisted_benchmarks(state: &ChatContext, signature: &str) -> Option<StartupBenchmarksSnapshot> {
     let raw = state.system.get_system_param(PERSISTED_SNAPSHOT_KEY)
         .ok()
         .flatten()?;
@@ -1882,7 +1882,7 @@ fn has_failed_item(snapshot: &StartupBenchmarksSnapshot) -> bool {
     snapshot.items.iter().any(|item| item.enabled && item.status == "error")
 }
 
-fn persist_benchmarks(state: &AppContext, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
+fn persist_benchmarks(state: &ChatContext, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
     let persisted = PersistedBenchmarks {
         signature: signature.to_string(),
         saved_at: unix_now(),
@@ -1905,7 +1905,8 @@ fn persist_benchmarks(state: &AppContext, signature: &str, snapshot: &StartupBen
 /// every backend start and every settings save. Now the result is persisted
 /// with a signature of its inputs and reused while they are unchanged
 /// (efficiency-fixes-2026-09-19.md 段 3).
-pub(crate) fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchmarks>) {
+pub(crate) fn spawn_startup_benchmarks(state: ChatContext) {
+    let benchmarks = state.chat.startup_benchmarks.clone();
     let config = state.config_store.load().ok().flatten();
     let resolved = build_resolved_benchmarks(&state, config.as_ref());
     let run_id = benchmarks.generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1954,7 +1955,7 @@ pub(crate) fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<Startu
             }
             set_item_running(&mut snapshot, &llm.key);
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_ollama_benchmark(&state.ai_client, llm).await {
+            match run_ollama_benchmark(&state.chat.ollama, &state.ai_client, llm).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, &llm.key, result);
                 }
@@ -2110,7 +2111,7 @@ mod readiness_tests {
     /// saved in the settings, not the environment alone.
     #[test]
     fn worker_urls_come_from_the_settings_table() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(
             json!([
@@ -2141,10 +2142,10 @@ mod se60_tests {
     use super::*;
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES};
 
-    fn state_with_token() -> AppContext {
-        let mut state = crate::api::test_support::test_state();
-        crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("token".to_string());
-        (*state.app).clone()
+    fn state_with_token() -> ChatContext {
+        let mut state = crate::api::test_support::test_chat();
+        state.app.ai_internal_token = Some("token".to_string());
+        state.clone()
     }
 
     fn sample_file(name: &str) -> PathBuf {

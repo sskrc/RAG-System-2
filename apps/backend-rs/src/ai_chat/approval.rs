@@ -22,7 +22,7 @@ pub(super) struct ApprovalPolicy {
 }
 
 impl ApprovalPolicy {
-    pub(super) fn from_request(state: &AppContext, request: &ChatRequest) -> Self {
+    pub(super) fn from_request(state: &ChatContext, request: &ChatRequest) -> Self {
         let wants_full = request
             .permission_mode
             .as_deref()
@@ -78,7 +78,7 @@ pub(super) fn approval_key(pending: &Value) -> String {
 /// executed tool result. Otherwise hands the pending operation back for the
 /// ask path (register, tell the user, end the turn).
 pub(super) async fn settle_pending_result(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     policy: &ApprovalPolicy,
     mut result: ToolResult,
@@ -176,7 +176,7 @@ pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
 /// Whether the conversation has read something: the flag the turns set
 /// (`mark_session_read`, from `finish_turn` and from a turn that brings an
 /// attachment). A store that cannot say counts as having read.
-pub(super) fn conversation_has_read(state: &AppContext, session_id: &str) -> bool {
+pub(super) fn conversation_has_read(state: &ChatContext, session_id: &str) -> bool {
     match state.ai_chat_store.session_has_read(session_id) {
         Ok(read) => read,
         Err(error) => {
@@ -232,7 +232,7 @@ pub(super) fn web_search_confirmation_card(
 
 /// Runs an approved web search card; the results reach the model as the
 /// card's follow-up, as an approved read's do.
-pub(super) async fn execute_web_search_operation(state: &AppContext, operation: &Value) -> Result<Value, String> {
+pub(super) async fn execute_web_search_operation(state: &ChatContext, operation: &Value) -> Result<Value, String> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
     let id = field_str(operation, "operation_id").unwrap_or("approved-search");
@@ -377,7 +377,7 @@ pub(super) fn read_confirmation_card_seen_by(
 /// follow-up, in `context`. Pictures do not travel that way: the model is
 /// told so.
 pub(super) async fn execute_read_tool_operation(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -579,8 +579,8 @@ mod read_confirmation_tests {
         }
     }
 
-    fn state_with_row(url: &str, confirm_reads: Option<bool>) -> AppContext {
-        let state = crate::api::test_support::test_state();
+    fn state_with_row(url: &str, confirm_reads: Option<bool>) -> ChatContext {
+        let state = crate::api::test_support::test_chat();
         let mut row = json!({"service": "ollama", "url": url, "group": "remote1", "model": "m", "id": "row", "chat_default": true});
         if let Some(confirm) = confirm_reads {
             row["confirm_reads"] = json!(confirm);
@@ -588,7 +588,7 @@ mod read_confirmation_tests {
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(json!([row]).to_string());
         state.config_store.save(&config).unwrap();
-        (*state.app).clone()
+        state.clone()
     }
 
     /// security-review-fixes-2026-10-06.md SR-25: a row on another node asks for
@@ -828,7 +828,7 @@ mod web_search_card_tests {
     /// the turn sets the flag.
     #[test]
     fn a_conversation_that_read_is_remembered_by_its_flag() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let store = &state.ai_chat_store;
         let session = store.create_session(1000, None, None).unwrap();
         assert!(!conversation_has_read(&state, &session.id), "a new conversation has read nothing");

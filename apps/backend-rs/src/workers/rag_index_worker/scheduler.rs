@@ -52,27 +52,20 @@ pub(super) fn rank_by_group_contention(
 /// — and its stage would claim a batch each time only to hand it back.
 const REACHABILITY_TTL: Duration = Duration::from_secs(30);
 
-type ReachabilityCache = std::collections::HashMap<String, (Instant, bool)>;
-
-fn reachability_cache() -> &'static std::sync::Mutex<ReachabilityCache> {
-    static CACHE: OnceLock<std::sync::Mutex<ReachabilityCache>> = OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(ReachabilityCache::new()))
-}
-
 fn cache_key(endpoint: &AiEndpoint) -> String {
     format!("{}|{}", endpoint.service, endpoint.url)
 }
 
-/// `service_reachable` with that short cache. Only the scheduler uses it:
-/// the batches keep probing fresh before each item, which is what catches
-/// a service that dies mid-batch.
+/// `service_reachable` with that short cache (`AiServices::reachability`).
+/// Only the scheduler uses it: the batches keep probing fresh before each
+/// item, which is what catches a service that dies mid-batch.
 async fn endpoint_reachable_cached(
-    http: &reqwest::Client,
+    http: &AiServices,
     token: &Option<String>,
     endpoint: &AiEndpoint,
 ) -> bool {
     let key = cache_key(endpoint);
-    if let Ok(cache) = reachability_cache().lock() {
+    if let Ok(cache) = http.reachability.lock() {
         if let Some((at, reachable)) = cache.get(&key) {
             if at.elapsed() < REACHABILITY_TTL {
                 return *reachable;
@@ -80,7 +73,7 @@ async fn endpoint_reachable_cached(
         }
     }
     let reachable = service_reachable(http, token, &endpoint.service, &endpoint.url).await;
-    if let Ok(mut cache) = reachability_cache().lock() {
+    if let Ok(mut cache) = http.reachability.lock() {
         if cache.len() > 64 {
             cache.retain(|_, (at, _)| at.elapsed() < REACHABILITY_TTL);
         }
@@ -91,8 +84,8 @@ async fn endpoint_reachable_cached(
 
 /// Whether the cache already says this endpoint is down. Unknown counts as
 /// up, so a stage is never held back by something we have not asked about.
-fn known_unreachable(endpoint: &AiEndpoint) -> bool {
-    reachability_cache()
+fn known_unreachable(ai: &AiServices, endpoint: &AiEndpoint) -> bool {
+    ai.reachability
         .lock()
         .ok()
         .and_then(|cache| {
@@ -106,8 +99,8 @@ fn known_unreachable(endpoint: &AiEndpoint) -> bool {
 
 /// Test hook: pretend a probe just came back with `reachable`.
 #[cfg(test)]
-pub(super) fn set_reachability_for_test(endpoint: &AiEndpoint, reachable: bool) {
-    if let Ok(mut cache) = reachability_cache().lock() {
+pub(super) fn set_reachability_for_test(ai: &AiServices, endpoint: &AiEndpoint, reachable: bool) {
+    if let Ok(mut cache) = ai.reachability.lock() {
         cache.insert(cache_key(endpoint), (Instant::now(), reachable));
     }
 }
@@ -116,10 +109,10 @@ pub(super) fn set_reachability_for_test(endpoint: &AiEndpoint, reachable: bool) 
 /// is not already running a batch of ours and that is not known to be
 /// down. Decided from the endpoint table and the cache alone, so a stage
 /// that cannot start costs nothing — no claim, no probe.
-pub(super) fn has_startable_endpoint(configured: &[AiEndpoint], busy: &HashSet<String>) -> bool {
+pub(super) fn has_startable_endpoint(ai: &AiServices, configured: &[AiEndpoint], busy: &HashSet<String>) -> bool {
     configured
         .iter()
-        .any(|endpoint| !busy.contains(&endpoint.group) && !known_unreachable(endpoint))
+        .any(|endpoint| !busy.contains(&endpoint.group) && !known_unreachable(ai, endpoint))
 }
 
 /// Take the slot of the first ranked candidate that is free. `busy` holds
@@ -227,7 +220,7 @@ pub(super) fn configured_endpoints_for_stage(flags: &RemoteFlags, stage: Stage) 
 /// nobody is running.
 pub(super) async fn usable_endpoints_for_stage(
     backend: &BackendClient,
-    http: &reqwest::Client,
+    http: &AiServices,
     flags: &RemoteFlags,
     stage: Stage,
     configured: Vec<AiEndpoint>,
@@ -279,10 +272,10 @@ pub(super) async fn usable_endpoints_for_stage(
 /// A group already known to be down does not count, so the one that is up
 /// is not held to half a batch. The share is not a split of what is
 /// queued, which the worker cannot see: ten captions still go to one group.
-pub(super) fn claim_share(configured: &[AiEndpoint], batch_limit: usize) -> usize {
+pub(super) fn claim_share(ai: &AiServices, configured: &[AiEndpoint], batch_limit: usize) -> usize {
     let groups: HashSet<&str> = configured
         .iter()
-        .filter(|endpoint| !known_unreachable(endpoint))
+        .filter(|endpoint| !known_unreachable(ai, endpoint))
         .map(|endpoint| endpoint.group.as_str())
         .collect();
     batch_limit.div_ceil(groups.len().max(1)).max(1)
@@ -326,7 +319,7 @@ pub(super) enum StageOutcome {
 /// Everything a stage needs to start, gathered once per pass of the loop.
 pub(super) struct StageContext<'a> {
     pub(super) backend: &'a BackendClient,
-    pub(super) embedding_client: &'a reqwest::Client,
+    pub(super) embedding_client: &'a std::sync::Arc<AiServices>,
     pub(super) ocr_client: &'a BackendClient,
     pub(super) ai_internal_api_token: &'a Option<String>,
     pub(super) flags: &'a RemoteFlags,
@@ -429,12 +422,12 @@ pub(super) async fn start_stage_batch(
     // the misconfiguration below, which still claims so the tasks fail
     // visibly instead of sitting there.
     let configured = configured_endpoints_for_stage(ctx.flags, stage);
-    if !configured.is_empty() && !has_startable_endpoint(&configured, &busy) {
+    if !configured.is_empty() && !has_startable_endpoint(ctx.embedding_client, &configured, &busy) {
         return StageOutcome::Idle;
     }
 
     let queue_name = TaskKind::Stage(stage).queue();
-    let limit = claim_share(&configured, ctx.batch_limit);
+    let limit = claim_share(ctx.embedding_client, &configured, ctx.batch_limit);
     // One task first. It says whether there is work at all, and it is all
     // there is to hand back when no group turns out to be free: the loop
     // comes round every few seconds while batches run, and claiming a whole
@@ -565,7 +558,7 @@ pub(super) struct BatchRun {
 /// marked busy and its slot held until the lease expires.
 pub(super) async fn run_model_batch(
     backend: BackendClient,
-    embedding_client: reqwest::Client,
+    embedding_client: std::sync::Arc<AiServices>,
     ocr_client: BackendClient,
     ai_internal_api_token: Option<String>,
     worker_id: String,
@@ -737,28 +730,29 @@ mod tests {
     /// back on every rescan.
     #[test]
     fn a_stage_whose_free_group_is_down_has_nowhere_to_run() {
+        let ai = AiServices::new(reqwest::Client::new());
         let local = endpoint("ollama", "http://127.0.0.1:11434", "gpu1");
         let remote = endpoint("ollama", "http://10.0.0.9:11434", "H100");
         let configured = vec![local.clone(), remote.clone()];
-        set_reachability_for_test(&local, true);
-        set_reachability_for_test(&remote, true);
+        set_reachability_for_test(&ai, &local, true);
+        set_reachability_for_test(&ai, &remote, true);
 
         let nothing_busy: HashSet<String> = HashSet::new();
-        assert!(has_startable_endpoint(&configured, &nothing_busy));
+        assert!(has_startable_endpoint(&ai, &configured, &nothing_busy));
 
         let gpu1_busy: HashSet<String> = ["gpu1".to_string()].into_iter().collect();
         assert!(
-            has_startable_endpoint(&configured, &gpu1_busy),
+            has_startable_endpoint(&ai, &configured, &gpu1_busy),
             "H100 is free and up, so the stage can still start"
         );
 
-        set_reachability_for_test(&remote, false);
+        set_reachability_for_test(&ai, &remote, false);
         assert!(
-            !has_startable_endpoint(&configured, &gpu1_busy),
+            !has_startable_endpoint(&ai, &configured, &gpu1_busy),
             "gpu1 busy and H100 down leaves nowhere to run"
         );
         assert!(
-            has_startable_endpoint(&configured, &nothing_busy),
+            has_startable_endpoint(&ai, &configured, &nothing_busy),
             "gpu1 is still up, so the stage runs there"
         );
     }
@@ -767,22 +761,23 @@ mod tests {
     /// has work of its own instead of watching the first take everything.
     #[test]
     fn each_group_that_can_serve_a_stage_gets_its_share_of_a_batch() {
+        let ai = AiServices::new(reqwest::Client::new());
         let local = endpoint("ollama", "http://share-local:11434", "share-gpu1");
         let second_row = endpoint("ollama", "http://share-local:11435", "share-gpu1");
         let remote = endpoint("ollama", "http://share-remote:11434", "share-P40");
-        assert_eq!(claim_share(std::slice::from_ref(&local), 128), 128);
+        assert_eq!(claim_share(&ai, std::slice::from_ref(&local), 128), 128);
         assert_eq!(
-            claim_share(&[local.clone(), second_row.clone()], 128),
+            claim_share(&ai, &[local.clone(), second_row.clone()], 128),
             128,
             "two rows on one box are still one group"
         );
-        assert_eq!(claim_share(&[local.clone(), second_row.clone(), remote.clone()], 128), 64);
-        assert_eq!(claim_share(&[local.clone(), remote.clone()], 5), 3);
-        assert_eq!(claim_share(&[], 128), 128);
+        assert_eq!(claim_share(&ai, &[local.clone(), second_row.clone(), remote.clone()], 128), 64);
+        assert_eq!(claim_share(&ai, &[local.clone(), remote.clone()], 5), 3);
+        assert_eq!(claim_share(&ai, &[], 128), 128);
 
-        set_reachability_for_test(&remote, false);
+        set_reachability_for_test(&ai, &remote, false);
         assert_eq!(
-            claim_share(&[local, remote], 128),
+            claim_share(&ai, &[local, remote], 128),
             128,
             "a group known to be down leaves the whole batch to the other"
         );
@@ -912,7 +907,8 @@ mod tests {
     /// never sits on its hands waiting for knowledge it does not have.
     #[test]
     fn an_unprobed_endpoint_counts_as_up() {
+        let ai = AiServices::new(reqwest::Client::new());
         let fresh = endpoint("yomitoku", "http://never-probed:8601", "gpu9");
-        assert!(has_startable_endpoint(&[fresh], &HashSet::new()));
+        assert!(has_startable_endpoint(&ai, &[fresh], &HashSet::new()));
     }
 }

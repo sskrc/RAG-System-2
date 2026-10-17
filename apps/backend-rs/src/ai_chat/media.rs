@@ -158,7 +158,7 @@ impl MediaSource {
 /// file tool; an attachment is found only among the conversations this uid
 /// owns (or, before its message exists, this uid's own uploads).
 pub(super) async fn resolve_media_source(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     target: &str,
 ) -> Result<MediaSource, String> {
@@ -191,7 +191,7 @@ pub(super) async fn resolve_media_source(
 }
 
 fn resolve_attachment_source(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     id: &str,
 ) -> Result<MediaSource, String> {
@@ -244,7 +244,7 @@ pub(super) enum Progress {
     /// bubble's status line.
     Status { tx: mpsc::Sender<Value> },
     /// The transcription an upload started: the chip in the composer polls it.
-    Upload { id: String },
+    Upload { id: String, jobs: UploadJobs },
 }
 
 impl Progress {
@@ -265,7 +265,7 @@ impl Progress {
                     "detail": message,
                 }));
             }
-            Progress::Upload { id } => note_upload_progress(id, message),
+            Progress::Upload { id, jobs } => jobs.note_progress(id, message),
         }
     }
 }
@@ -419,7 +419,7 @@ pub(super) fn transcript_sidecar(media_path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn stored_transcript(state: &AppContext, source: &MediaSource) -> Option<TranscriptionResult> {
+fn stored_transcript(state: &ChatContext, source: &MediaSource) -> Option<TranscriptionResult> {
     match &source.origin {
         MediaOrigin::Storage { inode, uuid, .. } => {
             let stored = state
@@ -446,7 +446,7 @@ fn stored_transcript(state: &AppContext, source: &MediaSource) -> Option<Transcr
 /// write access to the file: it is a derivative of content the uid can read,
 /// the same one the index would have made.
 async fn save_transcript(
-    state: &AppContext,
+    state: &ChatContext,
     source: &MediaSource,
     started_from: Option<ContentFingerprint>,
     result: &TranscriptionResult,
@@ -489,20 +489,14 @@ async fn save_transcript(
     }
 }
 
-/// One transcription per file at a time: two tool calls (or an upload and
-/// the turn that sends it) asking for the same file share one whisper run.
-fn flight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
-    static FLIGHTS: OnceLock<parking_lot::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
-        OnceLock::new();
-    let flights = FLIGHTS.get_or_init(|| parking_lot::Mutex::new(HashMap::new()));
-    let mut flights = flights.lock();
-    // Forget the locks nobody holds any more, so the map does not grow with
-    // every file ever transcribed.
-    flights.retain(|_, lock| Arc::strong_count(lock) > 1);
-    flights
-        .entry(key.to_string())
-        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-        .clone()
+/// The transcriptions the chat runs: one per file at a time (two tool calls,
+/// or an upload and the turn that sends it, asking for the same file share
+/// one whisper run), and the sections of long files kept for a while
+/// ([`SectionCache`]). In the chat's state.
+#[derive(Default)]
+pub(super) struct Transcriptions {
+    flights: crate::common::keyed_locks::KeyedLocks<String>,
+    sections: SectionCache,
 }
 
 /// The transcript of `source`, from the cheapest place that has one.
@@ -511,7 +505,7 @@ fn flight_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
 /// nothing is stored and the file is too long to transcribe whole: then just
 /// that range is transcribed, and not kept.
 pub(super) async fn obtain_transcript(
-    state: &AppContext,
+    state: &ChatContext,
     source: &MediaSource,
     probe: Option<&MediaProbe>,
     requested: Option<(f64, f64)>,
@@ -525,8 +519,7 @@ pub(super) async fn obtain_transcript(
     if let Some(result) = stored_transcript(state, source) {
         return Ok(stored(result));
     }
-    let flight = flight_lock(&source.flight_key());
-    let _guard = flight.lock().await;
+    let _guard = state.chat.transcriptions.flights.lock(source.flight_key()).await;
     // Whoever held the lock before may just have made it.
     if let Some(result) = stored_transcript(state, source) {
         return Ok(stored(result));
@@ -608,7 +601,7 @@ pub(super) async fn obtain_transcript(
         _ => source.flight_key(),
     };
     let key = (content_key, index);
-    if let Some(result) = cached_section(&key) {
+    if let Some(result) = cached_section(&state.chat.transcriptions.sections, &key) {
         return Ok(Transcript {
             result,
             origin: TranscriptOrigin::Whisper,
@@ -634,7 +627,7 @@ pub(super) async fn obtain_transcript(
             section: None,
         });
     }
-    keep_section(key, &result);
+    keep_section(&state.chat.transcriptions.sections, key, &result);
     Ok(Transcript {
         result,
         origin: TranscriptOrigin::Whisper,
@@ -660,7 +653,7 @@ enum WhisperTurn {
 
 /// A slot in a GPU group, renewed while held and given back when dropped.
 struct GroupSlot {
-    state: AppContext,
+    state: ChatContext,
     group: String,
     holder: String,
     refresher: tokio::task::JoinHandle<()>,
@@ -678,7 +671,7 @@ const WHISPER_SLOT_LEASE_SECONDS: u64 = 60;
 impl WhisperTurn {
     /// Take the turn, waiting at most `limit` for the batch work.
     async fn take(
-        state: &AppContext,
+        state: &ChatContext,
         group: &str,
         progress: &Progress,
         limit: Duration,
@@ -736,7 +729,7 @@ impl WhisperTurn {
     }
 }
 
-async fn whisper_busy(state: &AppContext, whisper: &AiEndpoint) -> bool {
+async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
     let Ok(response) = state
         .ai_client
         .get(format!("{}/api/ai/status", whisper.url.trim_end_matches('/')))
@@ -762,7 +755,7 @@ async fn whisper_busy(state: &AppContext, whisper: &AiEndpoint) -> bool {
 /// seconds of audio the extraction gave — less than asked for when the file
 /// ended sooner.
 async fn run_whisper(
-    state: &AppContext,
+    state: &ChatContext,
     endpoints_spec: &str,
     source: &MediaSource,
     section: Option<(f64, f64)>,
@@ -853,23 +846,18 @@ async fn run_whisper(
 /// cap, so every page inside it finds it. Keyed by the content, not the name.
 type SectionCache = std::sync::Mutex<HashMap<(String, u64), (Instant, TranscriptionResult)>>;
 
-fn section_cache() -> &'static SectionCache {
-    static CACHE: std::sync::OnceLock<SectionCache> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
-}
-
 /// How long a transcribed section is kept, and how many at most.
 const SECTION_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const SECTION_CACHE_ENTRIES: usize = 32;
 
-fn cached_section(key: &(String, u64)) -> Option<TranscriptionResult> {
-    let mut cache = section_cache().lock().ok()?;
+fn cached_section(cache: &SectionCache, key: &(String, u64)) -> Option<TranscriptionResult> {
+    let mut cache = cache.lock().ok()?;
     cache.retain(|_, (at, _)| at.elapsed() < SECTION_CACHE_TTL);
     cache.get(key).map(|(_, result)| result.clone())
 }
 
-fn keep_section(key: (String, u64), result: &TranscriptionResult) {
-    let Ok(mut cache) = section_cache().lock() else {
+fn keep_section(cache: &SectionCache, key: (String, u64), result: &TranscriptionResult) {
+    let Ok(mut cache) = cache.lock() else {
         return;
     };
     if cache.len() >= SECTION_CACHE_ENTRIES && !cache.contains_key(&key) {
@@ -1007,7 +995,7 @@ fn chapter_lines(probe: Option<&MediaProbe>, limit: usize) -> Vec<String> {
 }
 
 pub(super) async fn media_transcript_impl(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
@@ -1228,7 +1216,7 @@ pub(super) enum QueryMoments {
 /// vectors (video-search-2026-09-20.md). Only an indexed storage video has
 /// those; everything else is told to name the times instead.
 async fn moments_matching_query(
-    state: &AppContext,
+    state: &ChatContext,
     source: &MediaSource,
     query: &str,
     count: usize,
@@ -1288,7 +1276,7 @@ async fn moments_matching_query(
 /// File the frames on the assistant message, like `run_code`'s charts: the
 /// trace keeps ids, the bytes stay out of its JSON column.
 async fn store_frames(
-    state: &AppContext,
+    state: &ChatContext,
     turn: Option<&TurnRecord>,
     source: &MediaSource,
     frames: &[(f64, Vec<u8>)],
@@ -1337,7 +1325,7 @@ async fn store_frames(
 }
 
 pub(super) async fn video_frames_impl(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
@@ -1565,7 +1553,7 @@ pub(super) async fn video_frames_impl(
 /// What `open_original_file` (and `read_file`) say about an audio / video
 /// file instead of its bytes read as text, which is what they used to return.
 pub(super) async fn media_overview(
-    state: &AppContext,
+    state: &ChatContext,
     inode: &Inode,
     local_path: &Path,
     display_path: &str,
@@ -1778,7 +1766,7 @@ mod whisper_turn_tests {
     #[tokio::test]
     async fn with_the_priority_off_whisper_takes_a_plain_slot() {
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY", Some("off"));
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let group = "gpu-test";
         let quick = Duration::from_millis(600);
 
@@ -1861,7 +1849,7 @@ mod media_overview_tests {
         crate::common::env::set_for_test("AI_CHAT_TRANSCRIBE_MAX_SECONDS", Some("2"));
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let whisper = fake_whisper(calls.clone()).await;
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints =
             Some(json!([{"service": "whisper", "url": whisper, "group": "gpu-test"}]).to_string());
@@ -1917,7 +1905,7 @@ mod media_overview_tests {
     /// a stream in it — TypeScript in a `.ts` file is read as text.
     #[tokio::test]
     async fn only_a_file_with_a_stream_is_media() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "pa198").unwrap();
         let source = dir.path().join("app.ts");
         std::fs::write(&source, "export const answer: number = 42;\n").unwrap();
@@ -1945,7 +1933,7 @@ mod se60_tests {
     /// SE-60: whisper's `/api/ai/status` is read up to the status limit.
     #[tokio::test]
     async fn an_endless_whisper_status_is_cut_at_the_limit() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let server = endless_server::serve().await;
         let whisper: AiEndpoint = serde_json::from_value(
             json!({"service": "whisper", "url": server.url, "group": "gpu1"}),

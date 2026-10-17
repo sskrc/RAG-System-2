@@ -78,7 +78,7 @@ async fn probe_openai(cfg: &OpenAiConfig) -> Value {
     }
 }
 
-async fn probe_ollama(state: &AppContext, base_url: &str) -> Value {
+async fn probe_ollama(state: &ChatContext, base_url: &str) -> Value {
     let base_url = base_url.trim().trim_end_matches('/').to_string();
     if base_url.is_empty() {
         return json!({
@@ -143,7 +143,7 @@ async fn probe_ollama(state: &AppContext, base_url: &str) -> Value {
     }
 }
 
-async fn probe_ai_worker(state: &AppContext, base_url: &str) -> Value {
+async fn probe_ai_worker(state: &ChatContext, base_url: &str) -> Value {
     let base_url = base_url.trim().trim_end_matches('/').to_string();
     if base_url.is_empty() {
         return json!({
@@ -287,7 +287,7 @@ async fn probe_ai_worker(state: &AppContext, base_url: &str) -> Value {
     }
 }
 
-async fn probe_qdrant(state: &AppContext, base_url: &str) -> Value {
+async fn probe_qdrant(state: &ChatContext, base_url: &str) -> Value {
     let base_url = base_url.trim().trim_end_matches('/').to_string();
     if base_url.is_empty() {
         return json!({
@@ -347,7 +347,7 @@ async fn probe_qdrant(state: &AppContext, base_url: &str) -> Value {
 /// connection string with its credentials) are the dashboard's, which is
 /// admin only (security-review-2026-10-06.md SR-51). Nothing is probed for
 /// it either.
-async fn user_status_payload(state: &AppContext) -> Value {
+async fn user_status_payload(state: &ChatContext) -> Value {
     use crate::common::config::{default_chat_model, llm_models, resolve_ai_endpoints};
     let app = state.config_store.app_config();
     let models = llm_models(&resolve_ai_endpoints(Some(&app.ai_endpoints)));
@@ -376,7 +376,7 @@ async fn user_status_payload(state: &AppContext) -> Value {
     json!({
         "status": "online",
         "models": { "chat": chat },
-        "mcp": mcp_host_status(false).await,
+        "mcp": mcp_host_status(&state.chat.mcp, false).await,
         "photo": {"status": if photo_enabled { "enabled" } else { "disabled" }},
     })
 }
@@ -384,7 +384,8 @@ async fn user_status_payload(state: &AppContext) -> Value {
 /// `admin`: whether the caller may see the MCP servers' definitions
 /// (security-review-2026-10-06.md SR-24) and the services' addresses and
 /// probe results (SR-51).
-pub(crate) async fn status_payload(state: &AppContext, benchmarks: &super::StartupBenchmarks, admin: bool) -> Value {
+pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
+    let benchmarks = &state.chat.startup_benchmarks;
     use crate::common::config::{caption_models, default_chat_model, llm_models, resolve_ai_endpoints};
     if !admin {
         return user_status_payload(state).await;
@@ -601,7 +602,7 @@ pub(crate) async fn status_payload(state: &AppContext, benchmarks: &super::Start
                     .map(|selection| selection.display_label()),
             },
         },
-        "mcp": mcp_host_status(true).await,
+        "mcp": mcp_host_status(&state.chat.mcp, true).await,
         "photo": {"status": if state.config_store.load().ok().flatten().and_then(|cfg| cfg.photo_explorer_enabled).unwrap_or(true) { "enabled" } else { "disabled" }},
         "ollama": ollama,
         "openai": openai,
@@ -636,7 +637,7 @@ mod tests {
     /// where their servers are, and carries no probe results.
     #[tokio::test]
     async fn an_ordinary_user_is_not_told_the_services_addresses() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         state
             .config_store
             .save(&crate::common::config::Config {
@@ -647,7 +648,7 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let mut payload = status_payload(&state, &state.startup_benchmarks, false).await;
+        let mut payload = status_payload(&state, false).await;
         // The MCP part is shared process state, and its own rules (SR-24)
         // already take the URLs out of its errors.
         assert!(payload.as_object_mut().unwrap().remove("mcp").is_some());
@@ -675,8 +676,8 @@ mod se60_tests {
     /// limit, and say the service answered.
     #[tokio::test]
     async fn an_endless_status_reply_is_cut_at_the_limit() {
-        let mut state = crate::api::test_support::test_state();
-        crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("token".to_string());
+        let mut state = crate::api::test_support::test_chat();
+        state.app.ai_internal_token = Some("token".to_string());
 
         let server = endless_server::serve().await;
         let payload = endless_server::within(probe_ollama(&state, &server.url)).await;

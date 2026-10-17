@@ -8,8 +8,8 @@ use sha1::{Digest, Sha1};
 /// definitions (command, args, env, url, headers), where an admin may have
 /// put a connection string or a key under any name, go to an admin only:
 /// hiding values by their key's name left `args` and URLs in plain view.
-pub(super) async fn mcp_host_status(admin: bool) -> Value {
-    let mut status = mcp_host().status(admin).await;
+pub(super) async fn mcp_host_status(host: &Arc<McpHost>, admin: bool) -> Value {
+    let mut status = host.status(admin).await;
     if let Some(obj) = status.as_object_mut() {
         let mut builtin_tools = Vec::new();
         if searxng_mcp_enabled() {
@@ -1017,6 +1017,8 @@ struct McpHostState {
     last_config: HashMap<String, Value>,
 }
 
+/// The MCP servers' tools, resources and prompts as discovered, and the
+/// sweep that discovers them. In the chat's state.
 pub(super) struct McpHost {
     state: tokio::sync::Mutex<McpHostState>,
     /// Held for the duration of a discovery sweep. Discovery starts a child
@@ -1025,17 +1027,18 @@ pub(super) struct McpHost {
     refresh_lock: tokio::sync::Mutex<()>,
 }
 
+impl Default for McpHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl McpHost {
     fn new() -> Self {
         Self {
             state: tokio::sync::Mutex::new(McpHostState::default()),
             refresh_lock: tokio::sync::Mutex::new(()),
         }
-    }
-
-    fn instance() -> Arc<Self> {
-        static INSTANCE: OnceLock<Arc<McpHost>> = OnceLock::new();
-        INSTANCE.get_or_init(|| Arc::new(McpHost::new())).clone()
     }
 
     fn load_config(&self) -> HashMap<String, Value> {
@@ -1060,7 +1063,7 @@ impl McpHost {
         extract_servers(&raw)
     }
 
-    pub(super) async fn status(&self, admin: bool) -> Value {
+    pub(super) async fn status(self: &Arc<Self>, admin: bool) -> Value {
         // Never discover inline: a sweep starts every configured server and
         // lists its tools sequentially, each with a 20s timeout, so a status
         // poll would take `20s x servers` whenever one is unreachable. Report
@@ -1069,7 +1072,7 @@ impl McpHost {
         // before the first sweep lands; the counts come from the snapshot.
         let config = self.load_config();
         if !self.cache_is_fresh(&Self::config_signature(&config)).await {
-            Self::spawn_refresh();
+            self.spawn_refresh();
         }
         let guard = self.state.lock().await;
         status_value(&config, &guard, admin)
@@ -1101,8 +1104,8 @@ impl McpHost {
 
     /// Refresh off the request path, so a slow or unreachable MCP server
     /// delays only the next snapshot, never the caller.
-    fn spawn_refresh() {
-        let host = Self::instance();
+    fn spawn_refresh(self: &Arc<Self>) {
+        let host = self.clone();
         tokio::spawn(async move {
             host.refresh().await;
         });
@@ -1727,10 +1730,6 @@ pub(super) fn prompt_tools(server_name: &str, require_approval: impl Fn(&str) ->
             }
         }),
     ]
-}
-
-pub(super) fn mcp_host() -> Arc<McpHost> {
-    McpHost::instance()
 }
 
 #[cfg(test)]

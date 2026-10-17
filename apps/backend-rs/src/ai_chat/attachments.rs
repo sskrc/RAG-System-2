@@ -41,7 +41,7 @@ pub(super) fn text_from_bytes(bytes: &[u8], max_chars: usize) -> String {
 }
 
 pub(super) async fn prepare_attachment_context(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     request: &ChatRequest,
     query_text: &str,
@@ -160,7 +160,7 @@ pub(super) async fn prepare_attachment_context(
 }
 
 pub(super) async fn analyze_image_with_ollama(
-    state: &AppContext,
+    state: &ChatContext,
     base_url: &str,
     model: &str,
     bytes: &[u8],
@@ -246,7 +246,7 @@ mod tests {
     /// fill the root backend's memory.
     #[tokio::test]
     async fn an_endless_ollama_vision_reply_is_cut_at_the_limit() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let server = endless_server::serve().await;
         let result = endless_server::within(analyze_image_with_ollama(
             &state, &server.url, "m", b"x", "image/png", "q",

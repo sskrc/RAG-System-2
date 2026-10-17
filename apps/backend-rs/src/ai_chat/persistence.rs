@@ -33,14 +33,20 @@ struct ActiveTurn {
     stop: tokio_util::sync::CancellationToken,
 }
 
-fn active_turns() -> &'static std::sync::Mutex<HashMap<String, ActiveTurn>> {
-    static ACTIVE: OnceLock<std::sync::Mutex<HashMap<String, ActiveTurn>>> = OnceLock::new();
-    ACTIVE.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+type TurnTable = Arc<std::sync::Mutex<HashMap<String, ActiveTurn>>>;
+
+/// The turns running now, by conversation. In the chat's state.
+#[derive(Default)]
+pub(super) struct ActiveTurns {
+    turns: TurnTable,
+    /// Numbers the keys of the turns with no conversation.
+    next: std::sync::atomic::AtomicU64,
 }
 
 /// Held for the length of a turn. Dropping it lets the conversation take the
 /// next one, including when the task is cancelled.
 pub struct SessionTurnGuard {
+    turns: TurnTable,
     session_id: Option<String>,
     stop: tokio_util::sync::CancellationToken,
 }
@@ -49,22 +55,24 @@ impl SessionTurnGuard {
     /// `None` when another turn of the same conversation is still running.
     /// A request with no conversation takes no lock (there is nothing to
     /// scramble), but is listed under a key of its own, so that whoever the
-    /// turn runs as can still be asked about it ([`stop_turns_of`]).
-    pub(super) fn acquire(session_id: Option<&str>, owner_uid: u32) -> Option<Self> {
+    /// turn runs as can still be asked about it ([`ActiveTurns::stop_all_of`]).
+    pub(super) fn acquire(active: &ActiveTurns, session_id: Option<&str>, owner_uid: u32) -> Option<Self> {
         let stop = tokio_util::sync::CancellationToken::new();
-        let mut active = active_turns().lock().ok()?;
+        let mut turns = active.turns.lock().ok()?;
         let Some(session_id) = session_id.map(str::trim).filter(|id| !id.is_empty()) else {
             // A key no conversation id can have (ids are uuids).
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let key = format!("\0turn-without-conversation-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-            active.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone() });
-            return Some(Self { session_id: Some(key), stop });
+            let key = format!(
+                "\0turn-without-conversation-{}",
+                active.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            );
+            turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone() });
+            return Some(Self { turns: active.turns.clone(), session_id: Some(key), stop });
         };
-        if active.contains_key(session_id) {
+        if turns.contains_key(session_id) {
             return None;
         }
-        active.insert(session_id.to_string(), ActiveTurn { owner_uid, stop: stop.clone() });
-        Some(Self { session_id: Some(session_id.to_string()), stop })
+        turns.insert(session_id.to_string(), ActiveTurn { owner_uid, stop: stop.clone() });
+        Some(Self { turns: active.turns.clone(), session_id: Some(session_id.to_string()), stop })
     }
 
     /// The flag this turn stops at (see `run_turn_stoppable`).
@@ -78,44 +86,47 @@ impl Drop for SessionTurnGuard {
         let Some(session_id) = self.session_id.as_ref() else {
             return;
         };
-        if let Ok(mut active) = active_turns().lock() {
-            active.remove(session_id);
+        if let Ok(mut turns) = self.turns.lock() {
+            turns.remove(session_id);
         }
     }
 }
 
-/// Stops the running turn of `session_id` if `uid` started it. The stop
-/// button used to abort the browser's request only: the turn went on to the
-/// end, and a message sent meanwhile got a 409 (PA-194). `false` when there
-/// is no such turn (or it is someone else's: not told apart).
-pub(crate) fn stop_turn(session_id: &str, uid: u32) -> bool {
-    let Ok(active) = active_turns().lock() else {
-        return false;
-    };
-    match active.get(session_id.trim()) {
-        Some(turn) if turn.owner_uid == uid => {
+impl ActiveTurns {
+    /// Stops the running turn of `session_id` if `uid` started it. The stop
+    /// button used to abort the browser's request only: the turn went on to
+    /// the end, and a message sent meanwhile got a 409 (PA-194). `false` when
+    /// there is no such turn (or it is someone else's: not told apart).
+    pub(super) fn stop(&self, session_id: &str, uid: u32) -> bool {
+        let Ok(turns) = self.turns.lock() else {
+            return false;
+        };
+        match turns.get(session_id.trim()) {
+            Some(turn) if turn.owner_uid == uid => {
+                turn.stop.cancel();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Stops every running turn that runs as `uid`: the user was logged out
+    /// everywhere, or left the directory. A turn is detached from the request
+    /// that started it on purpose, so ending the session ended the stream and
+    /// nothing else, and the turn went on as that user for up to a full loop
+    /// of steps (security-review-2026-10-10.md SD-42). Returns how many were
+    /// stopped.
+    pub(super) fn stop_all_of(&self, uid: u32) -> usize {
+        let Ok(turns) = self.turns.lock() else {
+            return 0;
+        };
+        let mut stopped = 0;
+        for turn in turns.values().filter(|turn| turn.owner_uid == uid) {
             turn.stop.cancel();
-            true
+            stopped += 1;
         }
-        _ => false,
+        stopped
     }
-}
-
-/// Stops every running turn that runs as `uid`: the user was logged out
-/// everywhere, or left the directory. A turn is detached from the request
-/// that started it on purpose, so ending the session ended the stream and
-/// nothing else, and the turn went on as that user for up to a full loop of
-/// steps (security-review-2026-10-10.md SD-42). Returns how many were stopped.
-pub(crate) fn stop_turns_of(uid: u32) -> usize {
-    let Ok(active) = active_turns().lock() else {
-        return 0;
-    };
-    let mut stopped = 0;
-    for turn in active.values().filter(|turn| turn.owner_uid == uid) {
-        turn.stop.cancel();
-        stopped += 1;
-    }
-    stopped
 }
 
 /// Whether the session a turn was started from is still one.
@@ -244,7 +255,7 @@ fn attachment_kind(att: &ChatAttachment) -> &'static str {
 /// Write one attachment's bytes into every pool that has a directory for the
 /// session. Returns false when nothing could be written.
 pub(super) async fn write_attachment_bytes(
-    state: &AppContext,
+    state: &ChatContext,
     session_id: &str,
     attachment_id: &str,
     bytes: &[u8],
@@ -280,7 +291,7 @@ pub(super) async fn write_attachment_bytes(
 }
 
 async fn record_attachments(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     session_id: &str,
     message_id: &str,
@@ -336,7 +347,7 @@ async fn record_attachments(
 /// Returns `None` when there is no session to write to — the turn then runs
 /// exactly as before, just without a record of it.
 pub(super) async fn begin_turn(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     request: &ChatRequest,
     effective_prompt: &str,
@@ -520,7 +531,7 @@ fn clip_chars(text: &str, limit: usize) -> String {
 /// off, the model is slow, the reply is not a title, the user renamed the
 /// conversation meanwhile — leaves the automatic title as it is.
 pub(super) async fn name_first_turn(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     record: Option<&TurnRecord>,
     model_id: Option<&str>,
@@ -646,7 +657,7 @@ fn fit_history(entries: Vec<PromptEntry>, budget: Option<usize>) -> Vec<PromptEn
 /// the most it reads; of those it keeps the newest that fit what the window
 /// has left once `fixed_tokens` are in (see [`history_budget`]).
 pub(super) fn load_history(
-    state: &AppContext,
+    state: &ChatContext,
     session_id: &str,
     before_seq: i64,
     window: Option<u64>,
@@ -695,7 +706,7 @@ fn array_column(items: &[Value]) -> Option<Value> {
 /// Close the turn: the answer, everything the UI redraws with it, and the
 /// window accounting the composer's gauge restores from.
 pub(super) fn finish_turn(
-    state: &AppContext,
+    state: &ChatContext,
     record: &TurnRecord,
     ctx: &ChatSessionState,
     final_reply: &str,
@@ -735,7 +746,7 @@ pub(super) fn finish_turn(
 
 /// Record that the conversation has read something (SD-65). A failed write is
 /// logged and nothing more: the turn's own flag still holds for the turn.
-pub(super) fn mark_conversation_read(state: &AppContext, session_id: &str) {
+pub(super) fn mark_conversation_read(state: &ChatContext, session_id: &str) {
     if let Err(error) = state.ai_chat_store.mark_session_read(session_id) {
         tracing::warn!(%error, "AI chat: recording that the conversation read something failed");
     }
@@ -888,54 +899,58 @@ mod turn_guard_tests {
 
     #[test]
     fn a_conversation_answers_one_turn_at_a_time() {
-        let first = SessionTurnGuard::acquire(Some("session-a"), 1000).expect("first turn");
-        assert!(SessionTurnGuard::acquire(Some("session-a"), 1000).is_none());
+        let turns = ActiveTurns::default();
+        let first = SessionTurnGuard::acquire(&turns, Some("session-a"), 1000).expect("first turn");
+        assert!(SessionTurnGuard::acquire(&turns, Some("session-a"), 1000).is_none());
         // A different conversation is unaffected.
-        assert!(SessionTurnGuard::acquire(Some("session-b"), 1000).is_some());
+        assert!(SessionTurnGuard::acquire(&turns, Some("session-b"), 1000).is_some());
         drop(first);
-        assert!(SessionTurnGuard::acquire(Some("session-a"), 1000).is_some());
+        assert!(SessionTurnGuard::acquire(&turns, Some("session-a"), 1000).is_some());
     }
 
     #[test]
     fn a_request_without_a_conversation_takes_no_lock() {
-        assert!(SessionTurnGuard::acquire(None, 1000).is_some());
-        assert!(SessionTurnGuard::acquire(None, 1000).is_some());
-        assert!(SessionTurnGuard::acquire(Some("   "), 1000).is_some());
+        let turns = ActiveTurns::default();
+        assert!(SessionTurnGuard::acquire(&turns, None, 1000).is_some());
+        assert!(SessionTurnGuard::acquire(&turns, None, 1000).is_some());
+        assert!(SessionTurnGuard::acquire(&turns, Some("   "), 1000).is_some());
     }
 
     /// PA-194: the one who started a turn can stop it; anyone else is told
     /// there is nothing to stop, and so is a stop after the turn ended.
     #[tokio::test]
     async fn only_the_owner_stops_a_turn() {
-        let turn = SessionTurnGuard::acquire(Some("session-stop"), 1000).unwrap();
+        let turns = ActiveTurns::default();
+        let turn = SessionTurnGuard::acquire(&turns, Some("session-stop"), 1000).unwrap();
         let stop = turn.stop_token();
-        assert!(!stop_turn("session-stop", 1001));
+        assert!(!turns.stop("session-stop", 1001));
         assert!(!stop.is_cancelled());
-        assert!(stop_turn("session-stop", 1000));
+        assert!(turns.stop("session-stop", 1000));
         assert!(stop.is_cancelled());
         let seen = run_turn_stoppable(stop, async { turn_stopped() }).await;
         assert!(seen, "the turn's task sees the stop");
         assert!(!turn_stopped(), "outside a turn nothing is stopped");
         drop(turn);
-        assert!(!stop_turn("session-stop", 1000));
+        assert!(!turns.stop("session-stop", 1000));
     }
 
     /// SD-42: the turns that run as a user are found by the user, those of a
     /// request with no conversation too, and nobody else's is touched.
     #[test]
     fn the_turns_of_a_user_are_stopped_together() {
+        let turns = ActiveTurns::default();
         let uid = 987_001;
-        let in_conversation = SessionTurnGuard::acquire(Some("session-of-987001"), uid).unwrap();
-        let without = SessionTurnGuard::acquire(None, uid).unwrap();
-        let someone_else = SessionTurnGuard::acquire(Some("session-of-987002"), uid + 1).unwrap();
-        assert_eq!(stop_turns_of(uid), 2);
+        let in_conversation = SessionTurnGuard::acquire(&turns, Some("session-of-987001"), uid).unwrap();
+        let without = SessionTurnGuard::acquire(&turns, None, uid).unwrap();
+        let someone_else = SessionTurnGuard::acquire(&turns, Some("session-of-987002"), uid + 1).unwrap();
+        assert_eq!(turns.stop_all_of(uid), 2);
         assert!(in_conversation.stop_token().is_cancelled() && without.stop_token().is_cancelled());
         assert!(!someone_else.stop_token().is_cancelled());
-        assert_eq!(stop_turns_of(uid + 100), 0);
+        assert_eq!(turns.stop_all_of(uid + 100), 0);
         // The key of a turn with no conversation is not one a request can name.
-        assert!(!stop_turn("\0turn-without-conversation-0", uid) || without.stop_token().is_cancelled());
+        assert!(!turns.stop("\0turn-without-conversation-0", uid) || without.stop_token().is_cancelled());
         drop(without);
-        assert_eq!(stop_turns_of(uid), 1, "a finished turn is no longer listed");
+        assert_eq!(turns.stop_all_of(uid), 1, "a finished turn is no longer listed");
     }
 
     /// SD-42: a turn started from a session is stopped the moment the session
@@ -972,7 +987,7 @@ mod attachment_floor_tests {
     /// under the free-space floor too (SC-40), in every pool.
     #[tokio::test]
     async fn an_attachment_keeps_the_disks_floor() {
-        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let path = pool.join("ai-chat-attachments/s/a");
         {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);

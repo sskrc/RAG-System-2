@@ -613,7 +613,7 @@ pub(super) struct PrecomputedMedia {
 pub(super) async fn build_image_units(
     backend: &BackendClient,
     ocr_client: &BackendClient,
-    ollama_client: &reqwest::Client,
+    ollama_client: &AiServices,
     file_uuid: &str,
     filename: &str,
     _path: Option<&str>,

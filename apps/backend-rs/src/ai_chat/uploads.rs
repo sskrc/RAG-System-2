@@ -57,7 +57,7 @@ fn valid_upload_id(id: &str) -> bool {
 
 /// One pool (the first online one) is enough for a file that is either sent
 /// within the day or thrown away.
-fn upload_dir(state: &AppContext, uid: u32) -> Option<PathBuf> {
+fn upload_dir(state: &ChatContext, uid: u32) -> Option<PathBuf> {
     state
         .storage
         .area_dirs(crate::storage::PoolArea::ChatUploads)
@@ -70,7 +70,7 @@ fn meta_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.json"))
 }
 
-pub(super) fn staged_upload(state: &AppContext, uid: u32, id: &str) -> Option<StagedUpload> {
+pub(super) fn staged_upload(state: &ChatContext, uid: u32, id: &str) -> Option<StagedUpload> {
     if !valid_upload_id(id) {
         return None;
     }
@@ -101,19 +101,20 @@ enum UploadJob {
     Failed(String),
 }
 
-fn upload_jobs() -> &'static parking_lot::Mutex<HashMap<String, UploadJob>> {
-    static JOBS: OnceLock<parking_lot::Mutex<HashMap<String, UploadJob>>> = OnceLock::new();
-    JOBS.get_or_init(|| parking_lot::Mutex::new(HashMap::new()))
+/// The uploads' transcriptions running or failed, by upload id. In the
+/// chat's state; the transcription's progress holds a handle to it.
+#[derive(Clone, Default)]
+pub(super) struct UploadJobs(Arc<parking_lot::Mutex<HashMap<String, UploadJob>>>);
+
+impl UploadJobs {
+    pub(super) fn note_progress(&self, id: &str, message: &str) {
+        self.0.lock().insert(id.to_string(), UploadJob::Running(message.to_string()));
+    }
 }
 
-pub(super) fn note_upload_progress(id: &str, message: &str) {
-    upload_jobs()
-        .lock()
-        .insert(id.to_string(), UploadJob::Running(message.to_string()));
-}
-
-fn spawn_upload_transcription(state: AppContext, uid: u32, id: String) {
-    note_upload_progress(&id, "文字起こしを待っています");
+fn spawn_upload_transcription(state: ChatContext, uid: u32, id: String) {
+    let jobs = state.chat.uploads.clone();
+    jobs.note_progress(&id, "文字起こしを待っています");
     tokio::spawn(async move {
         let outcome = async {
             let source = resolve_media_source(&state, uid, &format!("attachment:{id}")).await?;
@@ -123,12 +124,12 @@ fn spawn_upload_transcription(state: AppContext, uid: u32, id: String) {
                 &source,
                 probe.as_ref(),
                 None,
-                &Progress::Upload { id: id.clone() },
+                &Progress::Upload { id: id.clone(), jobs: jobs.clone() },
             )
             .await
         }
         .await;
-        let mut jobs = upload_jobs().lock();
+        let mut jobs = jobs.0.lock();
         match outcome {
             Ok(_) => {
                 jobs.remove(&id);
@@ -143,7 +144,7 @@ fn spawn_upload_transcription(state: AppContext, uid: u32, id: String) {
 
 /// Where the transcript of attachment `id` stands: a sidecar next to the
 /// bytes (staged or filed) means it is done.
-pub(crate) fn upload_status(state: &AppContext, uid: u32, id: &str) -> Option<Value> {
+pub(crate) fn upload_status(state: &ChatContext, uid: u32, id: &str) -> Option<Value> {
     let media_path = match state.ai_chat_store.get_attachment(id, uid).ok().flatten() {
         Some((session_id, row)) => state
             .storage
@@ -163,7 +164,7 @@ pub(crate) fn upload_status(state: &AppContext, uid: u32, id: &str) -> Option<Va
             "chars": stored.text.chars().count(),
         }));
     }
-    Some(match upload_jobs().lock().get(id) {
+    Some(match state.chat.uploads.0.lock().get(id) {
         Some(UploadJob::Running(message)) => json!({"transcript": "running", "detail": message}),
         Some(UploadJob::Failed(error)) => json!({"transcript": "failed", "detail": error}),
         None => json!({"transcript": "none"}),
@@ -174,7 +175,7 @@ pub(crate) fn upload_status(state: &AppContext, uid: u32, id: &str) -> Option<Va
 /// only sweep used to run for a uid when that same uid uploaded again, so a
 /// 2 GiB video its owner never sent — and never followed with another —
 /// stayed forever (PA-199).
-pub(crate) async fn run_staged_upload_sweeper(state: AppContext) {
+pub(crate) async fn run_staged_upload_sweeper(state: ChatContext) {
     let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
     loop {
         every_hour.tick().await;
@@ -230,7 +231,7 @@ impl From<crate::common::disk_floor::StorageFull> for UploadRefusal {
 
 /// `POST /ai/chat/uploads`: one multipart `file`, streamed to disk.
 pub(crate) async fn receive_upload(
-    state: AppContext,
+    state: ChatContext,
     uid: u32,
     mut multipart: Multipart,
 ) -> Result<Value, UploadRefusal> {
@@ -336,7 +337,7 @@ pub(crate) async fn receive_upload(
 /// prompt -- keeps pointing at it. The transcript sidecar moves with it.
 /// Returns false when there was nothing staged under that id for this uid.
 pub(super) async fn file_staged_upload(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     session_id: &str,
     message_id: &str,
@@ -405,7 +406,7 @@ const INLINE_TRANSCRIPT_CHARS: usize = 6_000;
 /// The prompt block for one attached recording: what it is, how to refer to
 /// it, and its words -- waiting for the transcription the upload started.
 pub(super) async fn media_attachment_block(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     id: &str,
     progress: &Progress,
@@ -481,7 +482,7 @@ mod tests {
     }
 
     async fn media_upload(
-        state: &AppContext,
+        state: &ChatContext,
         uid: u32,
         size: usize,
     ) -> Result<Value, UploadRefusal> {
@@ -502,7 +503,7 @@ mod tests {
     /// nothing is left in the pool, not even the `.part`.
     #[tokio::test]
     async fn a_media_upload_keeps_the_disks_floor() {
-        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
         {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
             let refused = media_upload(&state, 1000, 1024).await.unwrap_err();
@@ -526,7 +527,7 @@ mod tests {
     /// the first look while the body is written.
     #[tokio::test]
     async fn a_media_upload_is_stopped_when_the_disk_reaches_the_floor_while_it_is_written() {
-        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
         let _floor = crate::common::disk_floor::FloorForTest::set(1);
         let _looks = crate::common::disk_floor::LooksForTest::set(1, &[1 << 40, 0]);
         let refused = media_upload(&state, 1000, 4096).await.unwrap_err();

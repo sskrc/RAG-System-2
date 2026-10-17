@@ -31,7 +31,7 @@ fn rag_queries(args: &Value) -> (Vec<String>, usize) {
 }
 
 pub(super) async fn rag_search_impl(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     args: &Value,
     call_id: &str,

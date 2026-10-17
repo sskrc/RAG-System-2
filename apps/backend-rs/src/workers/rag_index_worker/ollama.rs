@@ -142,14 +142,12 @@ pub(super) async fn ollama_pull_model(
 /// worker once per captioned image or video frame; the answer does not
 /// change within a batch (efficiency-fixes-2026-09-19.md 段 6).
 pub(super) async fn ensure_ollama_model_available(
-    client: &reqwest::Client,
+    client: &AiServices,
     base_url: &str,
     model: &str,
 ) -> Result<Value, String> {
     const TTL: std::time::Duration = std::time::Duration::from_secs(60);
-    type ShowCache = std::collections::HashMap<(String, String), (std::time::Instant, Value)>;
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<ShowCache>> = std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let cache = &client.shows;
     let key = (
         base_url.trim().trim_end_matches('/').to_string(),
         model.trim().to_string(),
@@ -236,7 +234,7 @@ pub(super) struct CaptionModelSelection {
 /// scheduled on (`active_caption`), or the first checked row when the
 /// caller is the inline path that has no batch (llm-model-rows-2026-09-20.md).
 pub(super) async fn select_caption_model(
-    client: &reqwest::Client,
+    client: &AiServices,
     flags: &RemoteFlags,
 ) -> CaptionModelSelection {
     let Some(row) = flags
@@ -278,7 +276,7 @@ pub(super) async fn select_caption_model(
 /// a hosted API has no probe, so the row is trusted and a failure surfaces
 /// as a caption warning. `Err` = the server could not be asked.
 pub(super) async fn caption_row_supports_images(
-    client: &reqwest::Client,
+    client: &AiServices,
     row: &crate::common::config::LlmModel,
 ) -> Result<bool, String> {
     match row.provider {
@@ -308,7 +306,7 @@ fn openai_endpoint_for(row: &crate::common::config::LlmModel) -> crate::common::
 /// Keep the candidates whose model takes images, in order; rows that do not
 /// are logged and skipped so the batch never runs a text-only model.
 pub(super) async fn vision_capable_caption_rows(
-    client: &reqwest::Client,
+    client: &AiServices,
     rows: &[crate::common::config::LlmModel],
 ) -> Vec<crate::common::config::LlmModel> {
     let mut out = Vec::with_capacity(rows.len());
@@ -345,7 +343,7 @@ pub(super) fn build_image_caption_prompt(language: &str, context: &str) -> Strin
 
 /// Caption one image with the row this batch runs on.
 pub(super) async fn analyze_image(
-    client: &reqwest::Client,
+    client: &AiServices,
     flags: &RemoteFlags,
     model: &str,
     bytes: &[u8],
@@ -387,7 +385,7 @@ pub(super) async fn analyze_image(
 }
 
 pub(super) async fn analyze_image_with_ollama(
-    client: &reqwest::Client,
+    client: &AiServices,
     base_url: &str,
     model: &str,
     bytes: &[u8],
@@ -456,7 +454,7 @@ pub(super) async fn analyze_image_with_ollama(
 
 pub(super) async fn caption_image_payload(
     backend: &BackendClient,
-    ollama_client: &reqwest::Client,
+    ollama_client: &AiServices,
     file_uuid: &str,
     filename: &str,
     path: Option<&str>,
@@ -656,7 +654,7 @@ async fn reused_caption_result(
 /// then unload Ollama entirely (verified).
 pub(super) async fn process_ollama_batch(
     backend: &BackendClient,
-    ollama_client: &reqwest::Client,
+    ollama_client: &AiServices,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
@@ -848,8 +846,8 @@ mod se62_tests {
     use super::*;
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES, ERROR_BODY_MAX_BYTES};
 
-    fn client() -> reqwest::Client {
-        crate::common::http::ai_client_builder(None).build().unwrap()
+    fn client() -> AiServices {
+        AiServices::new(crate::common::http::ai_client_builder(None).build().unwrap())
     }
 
     /// SE-62: `/api/show` (twenty seconds), the pull (half an hour) and the

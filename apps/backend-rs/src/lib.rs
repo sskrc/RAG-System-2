@@ -70,9 +70,9 @@ mod layering {
 /// with why it is the process's (architecture-review-2026-10-10.md AR-7).
 /// What the work keeps between calls (registries of what is running, caches
 /// of answers, the news one task gives another) belongs to its owner: the
-/// API's state (`ApiState`), the shared handles (`AppContext`), a store, or
-/// a worker's own run, where a test makes its own and a reader sees whose it
-/// is. A static is for what the process or the machine has once: the
+/// API's state (`ApiState`), the shared handles (`AppContext`), the chat's
+/// state (`ChatState`), a store, or a worker's own run, where a test makes
+/// its own and a reader sees whose it is. A static is for what the process or the machine has once: the
 /// environment, a probe of the hardware and the installed programs, a bound
 /// on the machine's resources (CPU, memory, disks, the converters' uids),
 /// the process's metrics, and values computed once (a key, a client, a
@@ -109,41 +109,19 @@ mod mutable_statics {
         ("src/common/code_sandbox.rs", "ACTIVE"),
         // The machine's own set-up: the converters' uids, what they must not
         // see, the AI units' drop-ins (rewritten one at a time), the disks'
-        // free-space meters.
+        // free-space meters, the MCP servers' one user (whose leftover
+        // processes are swept when the last of its servers is done).
         ("src/common/converter.rs", "POOL"),
         ("src/common/converter.rs", "TOLD"),
         ("src/common/converter_sandbox.rs", "HIDDEN"),
         ("src/common/ai_unit_storage.rs", "QUEUE"),
         ("src/common/disk_floor.rs", "METERS"),
+        ("src/ai_chat/mcp.rs", "STDIO_RUNS"),
         // The process's heap and its metrics.
         ("src/common/mem.rs", "LAST_TRIM_MS"),
         ("src/stores/db.rs", "WRITER_WAIT"),
         ("src/stores/db.rs", "CHECKPOINTS"),
         ("src/stores/db.rs", "WRITER_HOLD"),
-    ];
-
-    /// Not moved to their owner yet (architecture-review-2026-10-16.md 段
-    /// H9c): the chat's registries and caches, and the RAG index worker's
-    /// caches of the AI services' answers.
-    const NOT_YET: &[(&str, &str)] = &[
-        ("src/ai_chat/followup.rs", "RUNS"),
-        ("src/ai_chat/live_turns.rs", "LIVE"),
-        ("src/ai_chat/mcp.rs", "INSTANCE"),
-        ("src/ai_chat/mcp.rs", "STDIO_RUNS"),
-        ("src/ai_chat/media.rs", "FLIGHTS"),
-        ("src/ai_chat/media.rs", "CACHE"),
-        ("src/ai_chat/model_pull.rs", "ACTIVE_PULLS"),
-        ("src/ai_chat/ollama.rs", "CACHE"),
-        ("src/ai_chat/openai.rs", "CACHE"),
-        ("src/ai_chat/persistence.rs", "ACTIVE"),
-        ("src/ai_chat/persistence.rs", "NEXT"),
-        ("src/ai_chat/runtime.rs", "RUNS"),
-        ("src/ai_chat/runtime.rs", "LAST"),
-        ("src/ai_chat/safety.rs", "STORE"),
-        ("src/ai_chat/trace.rs", "TRACE_SINK"),
-        ("src/ai_chat/uploads.rs", "JOBS"),
-        ("src/workers/rag_index_worker/ollama.rs", "CACHE"),
-        ("src/workers/rag_index_worker/scheduler.rs", "CACHE"),
     ];
 
     /// A value computed once: a constant's type, or one of these behind a
@@ -198,11 +176,8 @@ mod mutable_statics {
 
     #[test]
     fn every_static_that_changes_is_the_process_s() {
-        let listed: std::collections::BTreeSet<(String, String)> = PROCESS_WIDE
-            .iter()
-            .chain(NOT_YET)
-            .map(|(file, name)| (file.to_string(), name.to_string()))
-            .collect();
+        let listed: std::collections::BTreeSet<(String, String)> =
+            PROCESS_WIDE.iter().map(|(file, name)| (file.to_string(), name.to_string())).collect();
         let mut changing = std::collections::BTreeSet::new();
         let mut unlisted = Vec::new();
         for (file, name, ty) in statics() {
@@ -216,7 +191,7 @@ mod mutable_statics {
         }
         assert!(
             unlisted.is_empty(),
-            "a static that changes; put the state in its owner (ApiState, AppContext, a store, the worker's run) instead:\n{}",
+            "a static that changes; put the state in its owner (ApiState, AppContext, ChatState, a store, the worker's run) instead:\n{}",
             unlisted.join("\n")
         );
         let stale: Vec<_> = listed.difference(&changing).collect();

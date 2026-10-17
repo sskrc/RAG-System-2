@@ -30,7 +30,7 @@ fn pending_operation_ttl_secs() -> i64 {
 /// バックエンドを再起動しても、開き直した会話のカードから実行できる
 /// (ai-chat-session-storage-remaining-2026-09-28.md)。
 pub(super) fn register_pending_operation(
-    state: &AppContext,
+    state: &ChatContext,
     pending: &Value,
     uid: u32,
     session_id: Option<&str>,
@@ -53,7 +53,7 @@ pub(super) fn register_pending_operation(
 /// 登録済みの pending operation を取り出す(取り出した時点でストアから消える)。
 /// 実行に失敗した場合は `restore_pending_operation` で戻せる。
 pub(super) fn take_pending_operation(
-    state: &AppContext,
+    state: &ChatContext,
     operation_id: &str,
     uid: u32,
 ) -> Result<Value, String> {
@@ -81,7 +81,7 @@ pub(super) fn take_pending_operation(
 
 /// 実行に失敗した操作を戻す。会話との結び付きは実行の時点では分からないので、
 /// 戻した行は会話に紐づかない (会話を消しても残り、寿命で消える)。
-pub(super) fn restore_pending_operation(state: &AppContext, operation: Value, uid: u32) {
+pub(super) fn restore_pending_operation(state: &ChatContext, operation: Value, uid: u32) {
     register_pending_operation(state, &operation, uid, None);
 }
 
@@ -100,10 +100,10 @@ struct ReadRecord {
     recorded_at: Instant,
 }
 
-fn read_store() -> &'static Mutex<HashMap<(u32, String), ReadRecord>> {
-    static STORE: OnceLock<Mutex<HashMap<(u32, String), ReadRecord>>> = OnceLock::new();
-    STORE.get_or_init(|| Mutex::new(HashMap::new()))
-}
+/// What the model read: (uid, normalized path) → the text's SHA-256 and
+/// when. In the chat's state.
+#[derive(Default)]
+pub(super) struct ReadRecords(Mutex<HashMap<(u32, String), ReadRecord>>);
 
 fn read_record_ttl() -> Duration {
     let secs = env_positive_u64("AI_EDIT_READ_RECORD_TTL_SECS", 6 * 60 * 60);
@@ -114,98 +114,89 @@ pub(super) fn edit_require_read_enabled() -> bool {
     env_opt_out("AI_EDIT_REQUIRE_READ")
 }
 
-pub(super) fn record_file_read(uid: u32, path: &str, sha256: &str) {
-    let Ok(mut store) = read_store().lock() else {
-        return;
-    };
-    let ttl = read_record_ttl();
-    store.retain(|_, record| record.recorded_at.elapsed() < ttl);
-    while store.len() >= MAX_READ_RECORDS {
-        let Some(oldest) = store
-            .iter()
-            .min_by_key(|(_, record)| record.recorded_at)
-            .map(|(key, _)| key.clone())
-        else {
-            break;
+impl ReadRecords {
+    pub(super) fn record(&self, uid: u32, path: &str, sha256: &str) {
+        let Ok(mut store) = self.0.lock() else {
+            return;
         };
-        store.remove(&oldest);
+        let ttl = read_record_ttl();
+        store.retain(|_, record| record.recorded_at.elapsed() < ttl);
+        while store.len() >= MAX_READ_RECORDS {
+            let Some(oldest) = store
+                .iter()
+                .min_by_key(|(_, record)| record.recorded_at)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            store.remove(&oldest);
+        }
+        store.insert(
+            (uid, normalize_virtual_path(path)),
+            ReadRecord {
+                sha256: sha256.to_string(),
+                recorded_at: Instant::now(),
+            },
+        );
     }
-    store.insert(
-        (uid, normalize_virtual_path(path)),
-        ReadRecord {
-            sha256: sha256.to_string(),
-            recorded_at: Instant::now(),
-        },
-    );
-}
 
-pub(super) fn forget_file_read(uid: u32, path: &str) {
-    if let Ok(mut store) = read_store().lock() {
-        store.remove(&(uid, normalize_virtual_path(path)));
+    pub(super) fn forget(&self, uid: u32, path: &str) {
+        if let Ok(mut store) = self.0.lock() {
+            store.remove(&(uid, normalize_virtual_path(path)));
+        }
     }
-}
 
-pub(super) fn verify_read_before_edit(
-    uid: u32,
-    path: &str,
-    current_sha256: &str,
-) -> Result<(), String> {
-    if !edit_require_read_enabled() {
-        return Ok(());
+    pub(super) fn verify_before_edit(&self, uid: u32, path: &str, current_sha256: &str) -> Result<(), String> {
+        if !edit_require_read_enabled() {
+            return Ok(());
+        }
+        let key = (uid, normalize_virtual_path(path));
+        let store = self.0.lock().map_err(|_| "read record store is unavailable".to_string())?;
+        let Some(record) = store
+            .get(&key)
+            .filter(|record| record.recorded_at.elapsed() < read_record_ttl())
+        else {
+            return Err(format!(
+                "編集の前に read_file で {} を読んでください。読まずに編集提案はできません。",
+                key.1
+            ));
+        };
+        if record.sha256 != current_sha256 {
+            return Err(format!(
+                "{} は最後に read_file した時点から内容が変わっています。read_file で再読込してから編集を作成し直してください。",
+                key.1
+            ));
+        }
+        Ok(())
     }
-    let key = (uid, normalize_virtual_path(path));
-    let store = read_store()
-        .lock()
-        .map_err(|_| "read record store is unavailable".to_string())?;
-    let Some(record) = store
-        .get(&key)
-        .filter(|record| record.recorded_at.elapsed() < read_record_ttl())
-    else {
-        return Err(format!(
-            "編集の前に read_file で {} を読んでください。読まずに編集提案はできません。",
-            key.1
-        ));
-    };
-    if record.sha256 != current_sha256 {
-        return Err(format!(
-            "{} は最後に read_file した時点から内容が変わっています。read_file で再読込してから編集を作成し直してください。",
-            key.1
-        ));
-    }
-    Ok(())
-}
 
-/// Require that a destructive op (delete) target a file the model has
-/// actually read this session. Unlike `verify_read_before_edit` this does not
-/// hash-compare, so it also applies to binary files; callers skip directories
-/// (which cannot be `read_file`'d). Gated by the same `AI_EDIT_REQUIRE_READ`
-/// flag so prompt-injection can't delete files the model never inspected.
-/// `move_file` deliberately does not call this: a move keeps the content and
-/// is reversible, and typical move targets (video/image) cannot be read_file'd
-/// (ai-chat-move-without-read-2026-09-20.md).
-pub(super) fn verify_read_before_destructive(
-    uid: u32,
-    path: &str,
-    action: &str,
-) -> Result<(), String> {
-    if !edit_require_read_enabled() {
-        return Ok(());
+    /// Require that a destructive op (delete) target a file the model has
+    /// actually read this session. Unlike `verify_before_edit` this does not
+    /// hash-compare, so it also applies to binary files; callers skip
+    /// directories (which cannot be `read_file`'d). Gated by the same
+    /// `AI_EDIT_REQUIRE_READ` flag so prompt-injection can't delete files the
+    /// model never inspected. `move_file` deliberately does not call this: a
+    /// move keeps the content and is reversible, and typical move targets
+    /// (video/image) cannot be read_file'd
+    /// (ai-chat-move-without-read-2026-09-20.md).
+    pub(super) fn verify_before_destructive(&self, uid: u32, path: &str, action: &str) -> Result<(), String> {
+        if !edit_require_read_enabled() {
+            return Ok(());
+        }
+        let key = (uid, normalize_virtual_path(path));
+        let store = self.0.lock().map_err(|_| "read record store is unavailable".to_string())?;
+        let seen = store
+            .get(&key)
+            .map(|record| record.recorded_at.elapsed() < read_record_ttl())
+            .unwrap_or(false);
+        if !seen {
+            return Err(format!(
+                "{action} の前に read_file で {} を読んでください。未読のまま {action} は提案できません。",
+                key.1
+            ));
+        }
+        Ok(())
     }
-    let key = (uid, normalize_virtual_path(path));
-    let store = read_store()
-        .lock()
-        .map_err(|_| "read record store is unavailable".to_string())?;
-    let seen = store
-        .get(&key)
-        .map(|record| record.recorded_at.elapsed() < read_record_ttl())
-        .unwrap_or(false);
-    if !seen {
-        return Err(format!(
-            "{action} の前に read_file で {} を読んでください。未読のまま {action} は提案できません。",
-            key.1
-        ));
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -236,7 +227,7 @@ fn edit_backup_max_total_bytes() -> u64 {
 /// The directory backups go to, and whether it is the fallback below the data
 /// directory (which the backend makes its own, [`prepare_backup_root`]). One
 /// named by the operator, or the first online pool's, is made as before.
-pub(super) fn edit_backup_root(state: &AppContext) -> (std::path::PathBuf, bool) {
+pub(super) fn edit_backup_root(state: &ChatContext) -> (std::path::PathBuf, bool) {
     backup_root_choice(
         env_optional_string("AI_EDIT_BACKUP_DIR"),
         state.storage.online_pool_paths().into_iter().next(),
@@ -401,7 +392,7 @@ fn write_backup_file(root: &FsPath, uuid: &str, source: &FsPath, keep: usize) ->
 /// サイズ上限超過は Ok(None)(バックアップなしで続行し、呼び出し側が注記する)。
 /// コピー失敗はErr(操作を中断する)。
 pub(super) fn backup_inode_file(
-    state: &AppContext,
+    state: &ChatContext,
     inode: &Inode,
     virtual_path: &str,
     action: &str,
@@ -448,7 +439,7 @@ pub(super) struct TreeBackupSummary {
 /// 削除対象ツリー内のファイルを再帰的にバックアップする。
 /// 合計サイズ上限を超えた分はスキップし、件数だけ報告する。
 pub(super) fn backup_tree_for_delete(
-    state: &AppContext,
+    state: &ChatContext,
     root_inode: &Inode,
     virtual_path: &str,
 ) -> Result<TreeBackupSummary, String> {
@@ -495,7 +486,7 @@ mod tests {
 
     #[test]
     fn pending_store_round_trip_enforces_uid_and_consumes() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let pending = json!({
             "operation_id": "test-op-safety-1",
             "kind": "delete_file",
@@ -522,7 +513,7 @@ mod tests {
 
     #[test]
     fn unknown_pending_operation_is_rejected() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let error = take_pending_operation(&state, "does-not-exist", 1).unwrap_err();
         assert!(error.contains("存在しないか期限切れ"));
         assert!(take_pending_operation(&state, "", 1).is_err());
@@ -550,33 +541,35 @@ mod tests {
 
     #[test]
     fn read_tracking_verifies_hash_and_staleness() {
+        let reads = ReadRecords::default();
         let uid = 9001;
         let path = "/docs/read-check.txt";
         let sha_before = sha256_text("before");
         let sha_after = sha256_text("after");
 
         // 未読は拒否
-        let error = verify_read_before_edit(uid, path, &sha_before).unwrap_err();
+        let error = reads.verify_before_edit(uid, path, &sha_before).unwrap_err();
         assert!(error.contains("read_file"));
 
-        record_file_read(uid, path, &sha_before);
-        assert!(verify_read_before_edit(uid, path, &sha_before).is_ok());
+        reads.record(uid, path, &sha_before);
+        assert!(reads.verify_before_edit(uid, path, &sha_before).is_ok());
 
         // 読んだ後に内容が変わったら再読込を要求
-        let error = verify_read_before_edit(uid, path, &sha_after).unwrap_err();
+        let error = reads.verify_before_edit(uid, path, &sha_after).unwrap_err();
         assert!(error.contains("再読込"));
 
-        forget_file_read(uid, path);
-        assert!(verify_read_before_edit(uid, path, &sha_before).is_err());
+        reads.forget(uid, path);
+        assert!(reads.verify_before_edit(uid, path, &sha_before).is_err());
     }
 
     #[test]
     fn read_tracking_normalizes_paths() {
+        let reads = ReadRecords::default();
         let uid = 9002;
         let sha = sha256_text("content");
-        record_file_read(uid, "/docs//note.md/", &sha);
-        assert!(verify_read_before_edit(uid, "/docs/note.md", &sha).is_ok());
-        forget_file_read(uid, "/docs/note.md");
+        reads.record(uid, "/docs//note.md/", &sha);
+        assert!(reads.verify_before_edit(uid, "/docs/note.md", &sha).is_ok());
+        reads.forget(uid, "/docs/note.md");
     }
 
     /// SE-59: a backup is a write on the data disk, so it keeps the free-space

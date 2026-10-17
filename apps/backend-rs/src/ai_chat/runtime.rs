@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) async fn run_chat_request(
-    state: AppContext,
+    state: ChatContext,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -153,6 +153,7 @@ pub(super) async fn run_chat_request(
     let mut step = 1usize;
 
     log_chat_trace(
+        &state.chat.trace,
         "chat_request",
         || json!({
             "mode": ctx.mode,
@@ -179,6 +180,7 @@ pub(super) async fn run_chat_request(
             break;
         }
         log_chat_trace(
+            &state.chat.trace,
             "llm_input",
             || json!({
                 "step": step,
@@ -250,6 +252,7 @@ pub(super) async fn run_chat_request(
         }
 
         log_chat_trace(
+            &state.chat.trace,
             "llm_output",
             || json!({
                 "step": step,
@@ -443,7 +446,7 @@ pub(super) async fn run_chat_request(
                         ctx.raw_outputs = json!({
                             "architecture": "rust_tool_loop",
                             "tool_mode": ctx.mode,
-                            "mcp": mcp_host_status(false).await,
+                            "mcp": mcp_host_status(&state.chat.mcp, false).await,
                             "transcript": ctx.transcript,
                             "final_answer": final_reply,
                             "workflow_state": {
@@ -496,6 +499,7 @@ pub(super) async fn run_chat_request(
                     let tool_message = tool_result_message(&result, &ctx);
                     last_tool_turn_had_result = true;
                     log_chat_trace(
+                        &state.chat.trace,
                         "tool_result_to_ai",
                         || json!({
                             "step": step,
@@ -524,6 +528,7 @@ pub(super) async fn run_chat_request(
                     let tool_message = tool_result_message(&result, &ctx);
                     last_tool_turn_had_result = true;
                     log_chat_trace(
+                        &state.chat.trace,
                         "tool_result_to_ai",
                         || json!({
                             "step": step,
@@ -558,7 +563,7 @@ pub(super) async fn run_chat_request(
     ctx.raw_outputs = json!({
         "architecture": "rust_tool_loop",
         "tool_mode": ctx.mode,
-        "mcp": mcp_host_status(false).await,
+        "mcp": mcp_host_status(&state.chat.mcp, false).await,
         "transcript": ctx.transcript,
         "final_answer": final_reply,
         "final_thinking": final_thinking,
@@ -584,7 +589,7 @@ pub(super) async fn run_chat_request(
         // just marked as the interrupted turn it was.
         // Nobody reading any more — neither the first reader nor anyone who
         // came back to follow the turn.
-        let reader_left = turn_has_reader(&turn.session_id)
+        let reader_left = turn_has_reader(&state.chat.live_turns, &turn.session_id)
             .map(|has_reader| !has_reader)
             .unwrap_or_else(|| tx.is_closed());
         let status = if stopped || reader_left {
@@ -1085,7 +1090,7 @@ fn chat_gpu_priority_linger_seconds() -> u64 {
 /// Resource group of the model row the chat turn runs on; batch workers on
 /// this group yield to interactive turns. A hosted API sits in its own
 /// group, so the claim pauses nothing.
-pub(super) fn chat_gpu_group(state: &AppContext, model_id: Option<&str>) -> String {
+pub(super) fn chat_gpu_group(state: &ChatContext, model_id: Option<&str>) -> String {
     chat_group(state, model_id)
 }
 
@@ -1133,19 +1138,43 @@ impl PriorityRun {
     }
 }
 
-/// Whether a chat claim on `group` may be raised or renewed now
-/// (`PriorityRun`).
-fn chat_priority_admitted(group: &str) -> bool {
-    static RUNS: OnceLock<std::sync::Mutex<HashMap<String, PriorityRun>>> = OnceLock::new();
-    let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
-    RUNS.get_or_init(Default::default)
-        .lock()
-        .map(|mut runs| runs.entry(group.to_string()).or_default().admit(Instant::now(), gap))
-        .unwrap_or(true)
+/// Each GPU group's current run of chat claims, and when each user last
+/// raised the typing standby. In the chat's state.
+#[derive(Default)]
+pub(super) struct GpuPriority {
+    runs: std::sync::Mutex<HashMap<String, PriorityRun>>,
+    typing: std::sync::Mutex<HashMap<u32, Instant>>,
+}
+
+impl GpuPriority {
+    /// Whether a chat claim on `group` may be raised or renewed now
+    /// (`PriorityRun`).
+    fn admitted(&self, group: &str) -> bool {
+        let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
+        self.runs
+            .lock()
+            .map(|mut runs| runs.entry(group.to_string()).or_default().admit(Instant::now(), gap))
+            .unwrap_or(true)
+    }
+
+    /// Whether `uid` may raise the typing standby at `now`; records it when so.
+    fn typing_allowed(&self, uid: u32, now: Instant) -> bool {
+        let Ok(mut last) = self.typing.lock() else {
+            return true;
+        };
+        if last
+            .get(&uid)
+            .is_some_and(|at| now.saturating_duration_since(*at) < CHAT_TYPING_MIN_INTERVAL)
+        {
+            return false;
+        }
+        last.insert(uid, now);
+        true
+    }
 }
 
 pub(super) struct ChatGpuPriorityGuard {
-    state: AppContext,
+    state: ChatContext,
     pub(super) group: String,
     holder: String,
     /// Whether the claim was raised at the start. Not during a group's
@@ -1156,7 +1185,7 @@ pub(super) struct ChatGpuPriorityGuard {
 }
 
 impl ChatGpuPriorityGuard {
-    pub(super) fn start(state: AppContext, model_id: Option<&str>) -> Option<Self> {
+    pub(super) fn start(state: ChatContext, model_id: Option<&str>) -> Option<Self> {
         if !chat_gpu_priority_enabled() {
             return None;
         }
@@ -1167,12 +1196,12 @@ impl ChatGpuPriorityGuard {
     /// The same claim on `group`, under the same rules: off with
     /// `AI_CHAT_GPU_PRIORITY=off`, and not raised during the group's break
     /// (SR-68). The chat's media tools raise it on the group whisper runs in.
-    pub(super) fn start_for_group(state: AppContext, group: String) -> Option<Self> {
+    pub(super) fn start_for_group(state: ChatContext, group: String) -> Option<Self> {
         if !chat_gpu_priority_enabled() {
             return None;
         }
         let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
-        let claimed = chat_priority_admitted(&group);
+        let claimed = state.chat.gpu_priority.admitted(&group);
         if claimed {
             if let Err(error) =
                 state
@@ -1191,7 +1220,7 @@ impl ChatGpuPriorityGuard {
                 loop {
                     tokio::time::sleep(Duration::from_secs(CHAT_GPU_PRIORITY_REFRESH_SECONDS))
                         .await;
-                    if chat_priority_admitted(&group) {
+                    if state.chat.gpu_priority.admitted(&group) {
                         let _ = state.task_queue.set_group_priority(
                             &group,
                             &holder,
@@ -1243,37 +1272,21 @@ fn chat_typing_standby_seconds() -> u64 {
 /// seconds while the user types.
 const CHAT_TYPING_MIN_INTERVAL: Duration = Duration::from_secs(3);
 
-/// Whether `uid` may raise the typing standby at `now`; records it when so.
-fn typing_ping_allowed(uid: u32, now: Instant) -> bool {
-    static LAST: OnceLock<std::sync::Mutex<HashMap<u32, Instant>>> = OnceLock::new();
-    let Ok(mut last) = LAST.get_or_init(Default::default).lock() else {
-        return true;
-    };
-    if last
-        .get(&uid)
-        .is_some_and(|at| now.saturating_duration_since(*at) < CHAT_TYPING_MIN_INTERVAL)
-    {
-        return false;
-    }
-    last.insert(uid, now);
-    true
-}
-
 /// A typing ping from the chat's composer: the GPU group the chat would use
 /// is held for it a while, so the batch workers yield before the turn comes.
 /// `false` when the user pings more often than the limit allows.
-pub(crate) fn note_typing(state: &AppContext, uid: u32, model_id: Option<&str>) -> bool {
+pub(crate) fn note_typing(state: &ChatContext, uid: u32, model_id: Option<&str>) -> bool {
     if !chat_gpu_priority_enabled() {
         return true;
     }
     // One user, one ping every few seconds; and the group's run of chat
     // claims has a length after which it takes a break
     // (security-review-fixes-2026-10-06.md SR-68).
-    if !typing_ping_allowed(uid, Instant::now()) {
+    if !state.chat.gpu_priority.typing_allowed(uid, Instant::now()) {
         return false;
     }
     let group = chat_gpu_group(state, model_id);
-    if !chat_priority_admitted(&group) {
+    if !state.chat.gpu_priority.admitted(&group) {
         return true;
     }
     if let Err(error) = state.task_queue.set_group_priority(
@@ -1293,7 +1306,7 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
 /// GPU slot holders that have not yet yielded to the chat turn. A batch
 /// worker keeps its slot while paused (to resume in place) but publishes a
 /// "yield" marker, so busy = held - yielded.
-fn gpu_busy_holders(state: &AppContext, group: &str) -> i64 {
+fn gpu_busy_holders(state: &ChatContext, group: &str) -> i64 {
     let held = state.task_queue.group_slot_count(group).unwrap_or(0);
     let yielded = state
         .task_queue
@@ -1306,7 +1319,7 @@ fn gpu_busy_holders(state: &AppContext, group: &str) -> i64 {
 /// item boundary and yield to a raised claim; `on_wait` is called once if
 /// there is anything to wait for.
 pub(super) async fn wait_for_batch_to_yield(
-    state: &AppContext,
+    state: &ChatContext,
     group: &str,
     limit: Duration,
     on_wait: impl FnOnce(),
@@ -1326,7 +1339,7 @@ pub(super) async fn wait_for_batch_to_yield(
 
 /// Report "queue_wait" while batch workers still hold the GPU, waiting
 /// (bounded) for them to yield.
-async fn wait_for_gpu_slots(state: &AppContext, group: &str, tx: &mpsc::Sender<Value>) {
+async fn wait_for_gpu_slots(state: &ChatContext, group: &str, tx: &mpsc::Sender<Value>) {
     wait_for_batch_to_yield(state, group, Duration::from_secs(60), || {
         send_status_stage(tx, "queue_wait")
     })
@@ -1343,7 +1356,7 @@ fn ollama_model_matches(loaded: &str, wanted: &str) -> bool {
 /// events once real tokens arrive, so this poller can run concurrently with
 /// the actual chat request.
 fn spawn_model_status_poller(
-    state: AppContext,
+    state: ChatContext,
     tx: mpsc::Sender<Value>,
     backend: ChatBackend,
 ) -> tokio::task::JoinHandle<()> {
@@ -1388,7 +1401,7 @@ async fn openai_model_status(cfg: &OpenAiConfig, tx: &mpsc::Sender<Value>) {
 /// throttle). The loop is bounded while loading, but a download keeps it
 /// alive for as long as the pull runs, since that is what the user waits on
 /// (ollama-pull-progress-in-chat-2026-09-20.md).
-async fn ollama_model_status(state: &AppContext, cfg: &OllamaConfig, tx: &mpsc::Sender<Value>) {
+async fn ollama_model_status(state: &ChatContext, cfg: &OllamaConfig, tx: &mpsc::Sender<Value>) {
     let target_model = cfg.chat_model.clone();
     // Shared client so the poll carries X-Internal-Token (needed when
     // Ollama sits behind a remote AI gateway).
@@ -1426,7 +1439,7 @@ async fn ollama_model_status(state: &AppContext, cfg: &OllamaConfig, tx: &mpsc::
             send_status_stage(tx, "inference");
             return;
         }
-        let event = match active_pull(&cfg.base_url, &target_model) {
+        let event = match active_pull(&state.chat.ollama.pulls, &cfg.base_url, &target_model) {
             Some(progress) => download_status_event(&progress),
             None => {
                 polls_without_download += 1;
@@ -1455,7 +1468,7 @@ fn download_status_event(progress: &PullProgress) -> Value {
 }
 
 pub(super) async fn chat_stream_inner(
-    state: AppContext,
+    state: ChatContext,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -1496,7 +1509,7 @@ pub(crate) enum TurnBinding {
 /// being what a request with no credentials is once authentication is on
 /// (security-review-fixes-2026-10-12.md SE-30).
 pub(super) fn bind_turn_to_session(
-    state: &AppContext,
+    state: &ChatContext,
     stop: &tokio_util::sync::CancellationToken,
     binding: Option<TurnBinding>,
 ) -> (Option<tokio::task::JoinHandle<()>>, Option<SessionAlive>) {
@@ -1504,7 +1517,7 @@ pub(super) fn bind_turn_to_session(
         None => (None, None),
         Some(TurnBinding::Session(binding)) => {
             let watcher = {
-                let (app, stop, binding) = (Arc::new(state.clone()), stop.clone(), binding.clone());
+                let (app, stop, binding) = (Arc::new(state.app.clone()), stop.clone(), binding.clone());
                 tokio::spawn(async move {
                     crate::services::sessions::session_ended(app, binding).await;
                     stop.cancel();
@@ -1530,7 +1543,7 @@ pub(super) fn bind_turn_to_session(
 }
 
 pub(super) async fn with_sse_stream(
-    state: AppContext,
+    state: ChatContext,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -1546,7 +1559,7 @@ pub(super) async fn with_sse_stream(
         .map(str::trim)
         .filter(|id| !id.is_empty())
     {
-        Some(session_id) => relay_turn(session_id, tx),
+        Some(session_id) => relay_turn(&state.chat.live_turns, session_id, tx),
         None => tx,
     };
     tokio::spawn(async move {
@@ -1599,7 +1612,7 @@ impl TurnBinding {
 
 /// Start a turn in a conversation of `uid`'s, streamed as SSE.
 pub(crate) async fn start_turn(
-    state: AppContext,
+    state: ChatContext,
     uid: u32,
     request: ChatRequest,
     accept_language: Option<String>,
@@ -1621,7 +1634,7 @@ pub(crate) async fn start_turn(
             Err(error) => return Err(TurnRefusal::Store(error.to_string())),
         }
     }
-    let Some(turn_guard) = SessionTurnGuard::acquire(request.session_id.as_deref(), uid) else {
+    let Some(turn_guard) = SessionTurnGuard::acquire(&state.chat.active_turns, request.session_id.as_deref(), uid) else {
         return Err(TurnRefusal::InProgress);
     };
     Ok(with_sse_stream(state, uid, request, accept_language, turn_guard, binding).await)
@@ -1641,7 +1654,7 @@ pub(crate) enum OperationRefusal {
 /// Run an operation `uid` approved, from its stored form (the client's copy
 /// only names it), as a chat turn held to the session.
 pub(crate) async fn run_operation(
-    state: AppContext,
+    state: ChatContext,
     uid: u32,
     payload: ExecuteOperationRequest,
     binding: Option<TurnBinding>,
@@ -1651,7 +1664,7 @@ pub(crate) async fn run_operation(
     // (a forced logout and a user who left reach it) and ended by the
     // session's end. It was a turn outside both, and went on as the user
     // after the logout (security-review-fixes-2026-10-12.md SE-31).
-    let Some(turn_guard) = SessionTurnGuard::acquire(None, uid) else {
+    let Some(turn_guard) = SessionTurnGuard::acquire(&state.chat.active_turns, None, uid) else {
         return Err(OperationRefusal::Unavailable);
     };
     // クライアントが送ってきた operation は operation_id の参照としてのみ使い、
@@ -1691,7 +1704,7 @@ pub(crate) async fn run_operation(
             },
             Err(error) => OperationRun::Failed { operation: stored.clone(), error: shown_error(error) },
         };
-        record_operation_run(uid, &operation_id, run);
+        task_state.chat.operation_runs.record(uid, &operation_id, run);
         if result.is_err() {
             // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
             restore_pending_operation(&task_state, stored, uid);
@@ -1761,8 +1774,8 @@ mod priority_guard_tests {
     #[tokio::test]
     async fn a_panicking_turn_releases_the_gpu_priority() {
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", Some("0"));
-        let state = crate::api::test_support::test_state();
-        let guard = ChatGpuPriorityGuard::start((*state.app).clone(), None).expect("priority is on by default");
+        let state = crate::api::test_support::test_chat();
+        let guard = ChatGpuPriorityGuard::start(state.clone(), None).expect("priority is on by default");
         let group = guard.group.clone();
         assert!(state.task_queue.group_priority_active(&group).unwrap());
         let turn = tokio::spawn(async move {
@@ -1784,7 +1797,7 @@ mod stop_tests {
     /// the next turn at once.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stopped_turn_keeps_what_was_shown() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let base = super::super::openai::test_server::slow_stream_server().await;
         let mut config = state.config_store.load().unwrap().unwrap_or_default();
         config.ai_endpoints = Some(
@@ -1799,12 +1812,12 @@ mod stop_tests {
             ..Default::default()
         };
 
-        let guard = SessionTurnGuard::acquire(Some(&session.id), 1000).unwrap();
+        let guard = SessionTurnGuard::acquire(&state.chat.active_turns, Some(&session.id), 1000).unwrap();
         let stop = guard.stop_token();
         let (tx, mut rx) = mpsc::channel::<Value>(256);
         let turn = tokio::spawn(run_turn_stoppable(
             stop,
-            run_chat_request((*state.app).clone(), 1000, request, None, tx),
+            run_chat_request(state.clone(), 1000, request, None, tx),
         ));
         let mut drafts = 0;
         while let Some(event) = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
@@ -1814,7 +1827,7 @@ mod stop_tests {
             if event.get("type").and_then(Value::as_str) == Some("draft_token") {
                 drafts += 1;
                 if drafts == 3 {
-                    assert!(stop_turn(&session.id, 1000));
+                    assert!(state.chat.stop_turn(&session.id, 1000));
                 }
             }
         }
@@ -1833,7 +1846,7 @@ mod stop_tests {
         assert!(answer.content.starts_with("t0t1t2"), "{:?}", answer.content);
         assert!(!answer.content.contains("t9"), "not the rest of the answer: {:?}", answer.content);
         assert_eq!(answer.status, MessageStatus::Stopped);
-        assert!(SessionTurnGuard::acquire(Some(&session.id), 1000).is_some(), "free for the next turn");
+        assert!(SessionTurnGuard::acquire(&state.chat.active_turns, Some(&session.id), 1000).is_some(), "free for the next turn");
     }
 }
 
@@ -1845,12 +1858,13 @@ mod session_end_tests {
     /// the one of a conversation and one with none.
     #[test]
     fn logging_a_user_out_everywhere_stops_their_turns() {
-        let state = crate::api::test_support::test_state();
+        let api = crate::api::test_support::test_state();
+        let state = api.chat_context();
         let uid = 987_010;
-        let in_conversation = SessionTurnGuard::acquire(Some("session-of-987010"), uid).unwrap();
-        let without = SessionTurnGuard::acquire(None, uid).unwrap();
-        let other = SessionTurnGuard::acquire(Some("session-of-987011"), uid + 1).unwrap();
-        crate::api::auth::end_sessions_of(&state, uid).unwrap();
+        let in_conversation = SessionTurnGuard::acquire(&state.chat.active_turns, Some("session-of-987010"), uid).unwrap();
+        let without = SessionTurnGuard::acquire(&state.chat.active_turns, None, uid).unwrap();
+        let other = SessionTurnGuard::acquire(&state.chat.active_turns, Some("session-of-987011"), uid + 1).unwrap();
+        crate::api::auth::end_sessions_of(&api, uid).unwrap();
         assert!(in_conversation.stop_token().is_cancelled());
         assert!(without.stop_token().is_cancelled());
         assert!(!other.stop_token().is_cancelled());
@@ -1860,7 +1874,7 @@ mod session_end_tests {
     /// three tokens have been written. Returns once the turn is over, with
     /// the answer row it left.
     async fn turn_cut_after_three_tokens(
-        state: &AppContext,
+        state: &ChatContext,
         binding: Option<TurnBinding>,
         cut: impl FnOnce(),
     ) -> crate::stores::ai_chat_store::ChatMessage {
@@ -1877,7 +1891,7 @@ mod session_end_tests {
             session_id: Some(session.id.clone()),
             ..Default::default()
         };
-        let guard = SessionTurnGuard::acquire(Some(&session.id), 1000).unwrap();
+        let guard = SessionTurnGuard::acquire(&state.chat.active_turns, Some(&session.id), 1000).unwrap();
         let (watcher, alive) = bind_turn_to_session(state, &guard.stop_token(), binding);
         let (tx, mut rx) = mpsc::channel::<Value>(256);
         let turn = tokio::spawn(run_turn_bound(
@@ -1918,7 +1932,7 @@ mod session_end_tests {
     /// written, marked stopped, and frees the conversation.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_turn_ends_with_the_session_it_was_started_from() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let cookie = crate::services::sessions::issue_session(&state, 1000, false, None).unwrap();
         let (_, binding) = crate::services::sessions::resolve_session_binding(&state, &cookie).unwrap();
         let answer = turn_cut_after_three_tokens(&state, Some(TurnBinding::Session(binding)), || {
@@ -1935,7 +1949,7 @@ mod session_end_tests {
     /// on as the operator once authentication is turned on.
     #[tokio::test]
     async fn a_turn_started_without_a_sign_in_ends_when_authentication_is_turned_on() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         state.admins.auth().set_disabled(true);
         let binding = state.admins.auth().binding();
         let (auth, news) = (state.admins.auth().clone(), state.session_news.clone());
@@ -1999,7 +2013,7 @@ mod approved_operation_session_tests {
     /// on row `a`, both served by `base`, running from a click of the
     /// session `uid` holds.
     fn start_approved_delegation(
-        state: &AppContext,
+        state: &ChatContext,
         uid: u32,
         base: &str,
     ) -> tokio::task::JoinHandle<Result<Value, OperationRefusal>> {
@@ -2051,7 +2065,8 @@ mod approved_operation_session_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn an_approved_delegation_ends_with_the_session_that_approved_it() {
         crate::common::env::set_for_test("AI_SUBAGENT_MAX_STEPS", Some("6"));
-        let state = crate::api::test_support::test_state();
+        let api = crate::api::test_support::test_state();
+        let state = api.chat_context();
         let requests = Arc::new(AtomicUsize::new(0));
         let base = tool_calling_server(requests.clone()).await;
         let call = start_approved_delegation(&state, UID, &base);
@@ -2060,7 +2075,7 @@ mod approved_operation_session_tests {
             assert!(started.elapsed() < std::time::Duration::from_secs(10), "the child ran");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        crate::api::auth::end_sessions_of(&state, UID).unwrap();
+        crate::api::auth::end_sessions_of(&api, UID).unwrap();
         let at_end = requests.load(Ordering::SeqCst);
         let response = tokio::time::timeout(std::time::Duration::from_secs(5), call)
             .await
@@ -2110,7 +2125,8 @@ mod approved_operation_session_tests {
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         crate::common::env::set_for_test("SEARXNG_URL", Some(&format!("http://{address}")));
-        let state = crate::api::test_support::test_state();
+        let api = crate::api::test_support::test_state();
+        let state = api.chat_context();
         let base = calling_server(Arc::new(AtomicUsize::new(0)), "web_search").await;
         let call = start_approved_delegation(&state, UID + 1, &base);
         let started = std::time::Instant::now();
@@ -2118,7 +2134,7 @@ mod approved_operation_session_tests {
             assert!(started.elapsed() < std::time::Duration::from_secs(10), "the child searched");
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        crate::api::auth::end_sessions_of(&state, UID + 1).unwrap();
+        crate::api::auth::end_sessions_of(&api, UID + 1).unwrap();
         let answered = tokio::time::timeout(std::time::Duration::from_secs(5), call).await;
         let dropped = {
             let until = std::time::Instant::now();
@@ -2143,18 +2159,18 @@ mod session_owner_tests {
     /// the owner's next turn and their follow are untouched.
     #[tokio::test]
     async fn a_turn_for_someone_elses_conversation_takes_nothing() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
         let request = ChatRequest {
             text: "hello".to_string(),
             session_id: Some(session.id.clone()),
             ..Default::default()
         };
-        let refused = start_turn((*state.app).clone(), 2000, request, None, None).await.err();
+        let refused = start_turn(state.clone(), 2000, request, None, None).await.err();
         assert!(matches!(refused, Some(TurnRefusal::SessionNotFound)));
-        assert_eq!(turn_has_reader(&session.id), None, "no relay was registered");
+        assert_eq!(turn_has_reader(&state.chat.live_turns, &session.id), None, "no relay was registered");
         assert!(
-            SessionTurnGuard::acquire(Some(&session.id), 1000).is_some(),
+            SessionTurnGuard::acquire(&state.chat.active_turns, Some(&session.id), 1000).is_some(),
             "the owner's conversation is not locked"
         );
         // An id that is nobody's is refused the same way.
@@ -2163,7 +2179,7 @@ mod session_owner_tests {
             session_id: Some("no-such-session".to_string()),
             ..Default::default()
         };
-        let refused = start_turn((*state.app).clone(), 1000, request, None, None).await.err();
+        let refused = start_turn(state.clone(), 1000, request, None, None).await.err();
         assert!(matches!(refused, Some(TurnRefusal::SessionNotFound)));
     }
 }
@@ -2205,16 +2221,17 @@ mod chat_priority_tests {
 
     #[test]
     fn one_user_pings_at_most_every_few_seconds() {
+        let priority = GpuPriority::default();
         let now = Instant::now();
-        assert!(typing_ping_allowed(4_242_001, now));
-        assert!(!typing_ping_allowed(4_242_001, now + Duration::from_secs(1)));
-        assert!(typing_ping_allowed(4_242_002, now + Duration::from_secs(1)), "another user");
-        assert!(typing_ping_allowed(4_242_001, now + CHAT_TYPING_MIN_INTERVAL));
+        assert!(priority.typing_allowed(4_242_001, now));
+        assert!(!priority.typing_allowed(4_242_001, now + Duration::from_secs(1)));
+        assert!(priority.typing_allowed(4_242_002, now + Duration::from_secs(1)), "another user");
+        assert!(priority.typing_allowed(4_242_001, now + CHAT_TYPING_MIN_INTERVAL));
     }
 
     #[tokio::test]
     async fn a_ping_too_soon_is_refused() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         assert!(note_typing(&state, 4242003, None));
         assert!(!note_typing(&state, 4242003, None), "a ping too soon");
     }

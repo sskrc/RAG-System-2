@@ -32,6 +32,17 @@ pub(crate) fn test_state_for_workers() -> (Arc<ApiState>, Arc<TreeStore>) {
 /// `test_state` whose native store writes blobs to a real pool in a temp
 /// directory, for tests that import or replace file contents. Returns the
 /// pool directory (a blob is `<pool>/<file_uuid>`).
+/// The chat's handles over a test state of its own.
+pub(crate) fn test_chat() -> crate::ai_chat::ChatContext {
+    test_state().chat_context()
+}
+
+/// [`test_chat`] over [`test_state_with_pool`].
+pub(crate) fn test_chat_with_pool() -> (crate::ai_chat::ChatContext, std::path::PathBuf) {
+    let (state, pool) = test_state_with_pool();
+    (state.chat_context(), pool)
+}
+
 pub(crate) fn test_state_with_pool() -> (Arc<ApiState>, std::path::PathBuf) {
     let pool = std::env::temp_dir().join(format!("rag-test-pool-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&pool).unwrap();
@@ -175,7 +186,7 @@ pub(crate) fn make_inode(
 /// Seed one photo asset the way ingest leaves it — inode under the root,
 /// media metadata, the photo row — and build its lexical document.
 pub(crate) fn seed_photo_asset(
-    state: &Arc<ApiState>,
+    state: &crate::services::context::AppContext,
     ino: u64,
     name: &str,
     media_type: &str,

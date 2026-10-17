@@ -172,6 +172,7 @@ pub(super) async fn ollama_show_model(
 }
 
 pub(super) async fn ollama_pull_model(
+    models: &OllamaModels,
     client: &reqwest::Client,
     base_url: &str,
     model: &str,
@@ -189,9 +190,18 @@ pub(super) async fn ollama_pull_model(
     // Streams progress into the registry the chat status poller reads
     // (model_pull.rs), so the user sees "downloading N%" rather than
     // "loading" for the whole pull.
-    pull_model_streaming(client, base_url, model).await?;
+    pull_model_streaming(&models.pulls, client, base_url, model).await?;
     tracing::info!(model, "Ollama model is ready");
     Ok(())
+}
+
+/// What the chat knows of the Ollama models: the answers of `/api/show` of
+/// the last minute, and the pulls running now (model_pull.rs). In the chat's
+/// state.
+#[derive(Default)]
+pub(super) struct OllamaModels {
+    shows: std::sync::Mutex<std::collections::HashMap<(String, String), (std::time::Instant, Value)>>,
+    pub(super) pulls: PullRegistry,
 }
 
 /// `ollama_show_model` with a short cache. The chat loop asked `/api/show`
@@ -199,14 +209,13 @@ pub(super) async fn ollama_pull_model(
 /// worker once per captioned image or video frame; the answer does not
 /// change within a batch (efficiency-fixes-2026-09-19.md 段 6).
 pub(super) async fn ensure_ollama_model_available(
+    models: &OllamaModels,
     client: &reqwest::Client,
     base_url: &str,
     model: &str,
 ) -> Result<Value, String> {
     const TTL: std::time::Duration = std::time::Duration::from_secs(60);
-    type ShowCache = std::collections::HashMap<(String, String), (std::time::Instant, Value)>;
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<ShowCache>> = std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let cache = &models.shows;
     let key = (
         base_url.trim().trim_end_matches('/').to_string(),
         model.trim().to_string(),
@@ -218,7 +227,7 @@ pub(super) async fn ensure_ollama_model_available(
             }
         }
     }
-    let payload = ensure_ollama_model_available_uncached(client, base_url, model).await?;
+    let payload = ensure_ollama_model_available_uncached(models, client, base_url, model).await?;
     if let Ok(mut cache) = cache.lock() {
         if cache.len() > 64 {
             cache.retain(|_, (at, _)| at.elapsed() < TTL);
@@ -229,6 +238,7 @@ pub(super) async fn ensure_ollama_model_available(
 }
 
 async fn ensure_ollama_model_available_uncached(
+    models: &OllamaModels,
     client: &reqwest::Client,
     base_url: &str,
     model: &str,
@@ -236,7 +246,7 @@ async fn ensure_ollama_model_available_uncached(
     match ollama_show_model(client, base_url, model).await? {
         Some(payload) => Ok(payload),
         None => {
-            ollama_pull_model(client, base_url, model).await?;
+            ollama_pull_model(models, client, base_url, model).await?;
             ollama_show_model(client, base_url, model)
                 .await?
                 .ok_or_else(|| {
@@ -252,6 +262,7 @@ async fn ensure_ollama_model_available_uncached(
 /// Whether `model` on this Ollama takes images (`/api/show`, cached a
 /// minute by `ensure_ollama_model_available`). Pulls the model if missing.
 pub(super) async fn ollama_model_supports_images(
+    models: &OllamaModels,
     client: &reqwest::Client,
     base_url: &str,
     model: &str,
@@ -260,7 +271,7 @@ pub(super) async fn ollama_model_supports_images(
     if model.is_empty() {
         return false;
     }
-    match ensure_ollama_model_available(client, base_url, model).await {
+    match ensure_ollama_model_available(models, client, base_url, model).await {
         Ok(show) => ollama_show_response_supports_images(&show),
         Err(error) => {
             tracing::warn!(model, %error, "Ollama vision check failed");
@@ -270,7 +281,7 @@ pub(super) async fn ollama_model_supports_images(
 }
 
 pub(super) async fn ollama_chat_once(
-    state: &AppContext,
+    state: &ChatContext,
     cfg: &OllamaConfig,
     messages: Vec<Value>,
     tools: Option<Vec<Value>>,
@@ -283,7 +294,7 @@ pub(super) async fn ollama_chat_once(
     if model.is_empty() {
         return Err("Ollama model name is empty".to_string());
     }
-    let show = ensure_ollama_model_available(&state.ai_client, &cfg.base_url, &model).await?;
+    let show = ensure_ollama_model_available(&state.chat.ollama, &state.ai_client, &cfg.base_url, &model).await?;
     let num_ctx = resolve_num_ctx(cfg, &show);
     let mut body = json!({
         "model": model.clone(),
@@ -315,7 +326,7 @@ pub(super) async fn ollama_chat_once(
             if !retried_missing_model && ollama_response_indicates_missing_model(status, &body_text)
             {
                 retried_missing_model = true;
-                ensure_ollama_model_available(&state.ai_client, &cfg.base_url, &model).await?;
+                ensure_ollama_model_available(&state.chat.ollama, &state.ai_client, &cfg.base_url, &model).await?;
                 continue;
             }
             return Err(format!("ollama chat failed: HTTP {status}: {body_text}"));
@@ -571,7 +582,7 @@ mod body_limit_tests {
     }
 
     async fn chat(base_url: String, stream: bool) -> Result<AssistantReply, String> {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let cfg = OllamaConfig {
             base_url,
             chat_model: "m".to_string(),

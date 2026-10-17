@@ -71,7 +71,7 @@ pub(super) struct ImageUpscaleOutputDestination {
 }
 
 pub(super) async fn resolve_image_upscale_output_destination(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     default_parent_path: &str,
     source_name: &str,
@@ -152,7 +152,7 @@ pub(super) async fn resolve_image_upscale_output_destination(
 /// like every other file argument (doc-code-mismatches-2026-10-06.md).
 /// Returns the inode, its blob uuid and its full path.
 pub(super) async fn resolve_image_upscale_source(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -171,7 +171,7 @@ pub(super) async fn resolve_image_upscale_source(
 /// walked again from the root, so every folder above it is checked the way
 /// a path argument is.
 pub(super) async fn resolve_pinned_image_upscale_source(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     args: &Value,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -194,7 +194,7 @@ pub(super) async fn resolve_pinned_image_upscale_source(
 }
 
 fn image_upscale_source_parts(
-    state: &AppContext,
+    state: &ChatContext,
     inode: Arc<Inode>,
     requested: &str,
 ) -> Result<(Arc<Inode>, String, String), String> {
@@ -223,7 +223,7 @@ fn edit_error_outcome(
 }
 
 pub(super) async fn dispatch_tool(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     call: &ParsedToolCall,
     step: usize,
@@ -454,7 +454,7 @@ pub(super) async fn dispatch_tool(
             let inode = resolve_inode_by_path(state, target, uid).await?;
             let current = Arc::new(read_edit_text_for_inode(state, inode.as_ref())?);
             let expected_sha256 = sha256_text(&current);
-            verify_read_before_edit(uid, target, &expected_sha256)?;
+            state.chat.reads.verify_before_edit(uid, target, &expected_sha256)?;
             let outcome = match prepare_edit_replace_text_blocking(
                 Arc::clone(&current),
                 call.arguments.clone(),
@@ -504,7 +504,7 @@ pub(super) async fn dispatch_tool(
             let inode = resolve_inode_by_path(state, target, uid).await?;
             let current = read_edit_text_for_inode(state, inode.as_ref())?;
             let expected_sha256 = sha256_text(&current);
-            verify_read_before_edit(uid, target, &expected_sha256)?;
+            state.chat.reads.verify_before_edit(uid, target, &expected_sha256)?;
             let (new_content, start_line, end_line) =
                 match prepare_edit_lines_text(&current, &call.arguments) {
                     Ok(prepared) => prepared,
@@ -548,7 +548,7 @@ pub(super) async fn dispatch_tool(
                 }
                 let current = read_edit_text_for_inode(state, inode.as_ref())?;
                 expected_sha256 = sha256_text(&current);
-                verify_read_before_edit(uid, &normalized_target, &expected_sha256).map_err(
+                state.chat.reads.verify_before_edit(uid, &normalized_target, &expected_sha256).map_err(
                     |error| {
                         format!(
                             "{normalized_target} は既にあるファイルです。{error} 新しいファイルを作るつもりなら、まだ無い path を target に指定してください。"
@@ -696,7 +696,7 @@ pub(super) async fn dispatch_tool(
             // inspected. Directories are exempt (they can't be read_file'd).
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind != FileKind::Directory {
-                verify_read_before_destructive(uid, target, "削除")?;
+                state.chat.reads.verify_before_destructive(uid, target, "削除")?;
             }
             let (_, name) = virtual_parent_and_name(target);
             let summary = format!("{target} を削除します。");
@@ -1033,7 +1033,7 @@ pub(super) async fn dispatch_tool(
             searxng_web_search(state, &call.arguments, &call.id, step).await
         }
         other if other.starts_with("mcp__") => {
-            let mut result = mcp_host().call_tool(other, call.arguments.clone()).await?;
+            let mut result = state.chat.mcp.call_tool(other, call.arguments.clone()).await?;
             result.tool = call.name.clone();
             result.call_id = call.id.clone();
             result.step = step;
@@ -1396,7 +1396,7 @@ struct ResolvedPhotoPeople {
 /// people list: other users' named people (and their faces and cluster keys)
 /// used to come back in the result and its raw meta (PA-18).
 fn resolve_photo_people(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     requested: &[String],
     match_all: bool,
@@ -1513,7 +1513,7 @@ fn empty_photo_search_result(
 /// `queries` with `any` is a union ordered by fused rank; with `all` it is an
 /// intersection. A single term — the common case — is one call.
 async fn unified_photo_records(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     filters: &PhotoMediaFilters,
     resolved: &ResolvedPhotoPeople,
@@ -1605,7 +1605,7 @@ async fn unified_photo_records(
 }
 
 pub(super) async fn photo_search_impl(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     args: &Value,
     call_id: &str,
@@ -2092,8 +2092,8 @@ mod tests {
     /// back to alice by a partial name.
     #[tokio::test]
     async fn the_chat_only_names_people_the_user_can_see() {
-        use crate::api::test_support::{seed_photo_asset, test_state};
-        let state = test_state();
+        use crate::api::test_support::{seed_photo_asset, test_chat};
+        let state = test_chat();
         seed_photo_asset(&state, 10, "mine.jpg", "image", None);
         seed_photo_asset(&state, 11, "theirs.jpg", "image", None);
         let mut theirs = (*state.metadata.get_inode(11).unwrap().unwrap()).clone();
@@ -2123,8 +2123,8 @@ mod tests {
     /// back with 0 photos and the second with no person filter at all.
     #[tokio::test]
     async fn people_without_words_are_found_and_all_means_every_one() {
-        use crate::api::test_support::{seed_photo_asset, test_state};
-        let state = test_state();
+        use crate::api::test_support::{seed_photo_asset, test_chat};
+        let state = test_chat();
         seed_photo_asset(&state, 10, "sato.jpg", "image", None);
         seed_photo_asset(&state, 11, "suzuki.jpg", "image", None);
         seed_photo_asset(&state, 12, "both.jpg", "image", None);
@@ -2295,7 +2295,7 @@ mod yt_dlp_card_tests {
     /// fetch, or the DNS check) would have failed the call instead.
     #[tokio::test]
     async fn every_ytdlp_tool_waits_for_the_click() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let ask = ApprovalPolicy::default();
         for (name, arguments) in [
             ("yt_dlp_info", json!({"url": "https://leak-secret-words.invalid/watch"})),
@@ -2328,7 +2328,7 @@ mod yt_dlp_card_tests {
     /// name before yt-dlp starts.
     #[tokio::test]
     async fn the_host_is_resolved_when_the_card_runs() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let card = call("yt_dlp_info", json!({"url": "https://leak-secret-words.invalid/watch"}));
         let pending = dispatch_tool(&state, 1000, &card, 1, "/", None, None, language::ReplyLanguage::Ja)
             .await
@@ -2343,7 +2343,7 @@ mod yt_dlp_card_tests {
     /// address, another port, an option flag.
     #[tokio::test]
     async fn a_card_is_not_made_for_a_refused_value() {
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         for url in [
             "http://127.0.0.1/x",
             "http://10.0.0.5/x",
@@ -2370,8 +2370,8 @@ mod yt_dlp_card_tests {
     /// neither a call nor a card made before the switch runs.
     #[tokio::test]
     async fn the_admin_can_take_the_tools_out() {
-        let state = crate::api::test_support::test_state();
-        let names = |state: &AppContext| {
+        let state = crate::api::test_support::test_chat();
+        let names = |state: &ChatContext| {
             base_tool_definitions(state)
                 .into_iter()
                 .map(|tool| tool.name)

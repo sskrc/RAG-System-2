@@ -62,9 +62,9 @@ pub struct ApiState {
     pub internal_token: Option<String>,
     pub wopi_token_secret: String,
     pub branding_assets: Arc<branding::BrandingAssets>,
-    /// The chat's measurements of the AI services at start and after a
-    /// settings change.
-    pub startup_benchmarks: Arc<crate::ai_chat::StartupBenchmarks>,
+    /// The chat's state: the turns running now, the uploads being staged,
+    /// the measurements of the AI services, and the rest the chat keeps.
+    pub chat: Arc<crate::ai_chat::ChatState>,
     /// The shares' public photo streams: how many are open, and the news
     /// that a share changed.
     pub share_streams: shares::ShareStreams,
@@ -209,6 +209,11 @@ pub(crate) const BODY_LIMIT_LARGE_JSON: usize = 64 * 1024 * 1024;
 pub(crate) const BODY_LIMIT_FILE: usize = 1024 * 1024 * 1024;
 
 impl ApiState {
+    /// The chat's handles: the shared ones and the chat's state.
+    pub fn chat_context(&self) -> crate::ai_chat::ChatContext {
+        crate::ai_chat::ChatContext::new((*self.app).clone(), self.chat.clone())
+    }
+
     /// The API's state over the shared handles, with the keys from the
     /// environment.
     pub fn new(app: Arc<crate::services::context::AppContext>) -> Self {
@@ -227,7 +232,7 @@ impl ApiState {
             internal_token: keys.internal_token,
             wopi_token_secret: keys.wopi_token_secret,
             branding_assets,
-            startup_benchmarks: Arc::new(crate::ai_chat::StartupBenchmarks::default()),
+            chat: Default::default(),
             share_streams: shares::ShareStreams::default(),
             photo_streams: Default::default(),
             link_passwords: Default::default(),

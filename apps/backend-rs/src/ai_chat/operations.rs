@@ -2,7 +2,7 @@ use super::*;
 use crate::common::env::env_positive_usize;
 
 pub(super) async fn apply_text_edit(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     target: &str,
     content: String,
@@ -23,7 +23,7 @@ pub(super) async fn apply_text_edit(
         .await
         .map_err(|e| e.to_string())?;
     // 直後の連続編集が read の再実行なしで通るように、新内容のハッシュを記録する
-    record_file_read(uid, &normalized_target, &hash);
+    state.chat.reads.record(uid, &normalized_target, &hash);
     Ok(json!({
         "status": "executed",
         "target": {"path": target},
@@ -52,7 +52,7 @@ pub(super) struct MoveDestination {
 /// Called when the card is prepared and again when it is approved, so the
 /// user never approves a move that fails (ai-chat-create-directory-2026-09-27.md).
 pub(super) async fn resolve_move_destination(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     inode: &Inode,
     args: &Value,
@@ -208,7 +208,7 @@ pub(super) fn write_file_directory_error(path: &str) -> String {
 }
 
 pub(super) async fn plan_create_directory(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     path: &str,
 ) -> Result<DirectoryPlan, String> {
@@ -296,7 +296,7 @@ pub(super) async fn plan_create_directory(
 /// asked again at each level, since what a new folder inherits is not always
 /// a grant to the caller.
 pub(super) async fn execute_create_directory(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     args: &Value,
 ) -> Result<Value, String> {
@@ -327,7 +327,7 @@ pub(super) async fn execute_create_directory(
 }
 
 pub(super) async fn execute_move_file(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     args: &Value,
 ) -> Result<Value, String> {
@@ -362,7 +362,7 @@ pub(super) async fn execute_move_file(
             other => other.to_string(),
         }
     })?;
-    forget_file_read(uid, &normalize_virtual_path(target));
+    state.chat.reads.forget(uid, &normalize_virtual_path(target));
     Ok(json!({
         "status": "executed",
         "action": "move_file",
@@ -372,7 +372,7 @@ pub(super) async fn execute_move_file(
 }
 
 pub(super) async fn execute_delete_file(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     args: &Value,
 ) -> Result<Value, String> {
@@ -393,7 +393,7 @@ pub(super) async fn execute_delete_file(
     authorize_unlink(state, &parent, &inode_arc, uid, true)?;
     let normalized_target = normalize_virtual_path(target);
     let backup = backup_tree_for_delete(state, inode_arc.as_ref(), &normalized_target)?;
-    forget_file_read(uid, &normalized_target);
+    state.chat.reads.forget(uid, &normalized_target);
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
     state.files.delete(&ctx, inode_arc.as_ref()).await.map_err(|e| e.to_string())?;
     Ok(json!({
@@ -412,7 +412,7 @@ pub(super) async fn execute_delete_file(
 /// (the Web `/convert` endpoint asks the same). Checked when the confirmation
 /// card is prepared and again when it is executed.
 pub(super) async fn ensure_conversion_output_writable(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     source: &str,
 ) -> Result<Arc<Inode>, String> {
@@ -456,7 +456,7 @@ pub(super) fn check_conversion_count(count: usize) -> Result<(), String> {
 pub(super) const MEDIA_CONVERSION_DISABLED: &str = "Media conversion is disabled";
 
 pub(super) async fn execute_ffmpeg_operation(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -559,7 +559,7 @@ pub(super) async fn execute_ffmpeg_operation(
 }
 
 pub(super) async fn execute_image_upscale_operation(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -674,7 +674,7 @@ pub(super) async fn execute_image_upscale_operation(
 }
 
 async fn resolve_ytdlp_destination(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     parent_path: &str,
     output_path: &str,
@@ -766,7 +766,7 @@ fn ytdlp_max_file_mb() -> usize {
 }
 
 pub(super) async fn execute_yt_dlp_operation(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -1065,12 +1065,12 @@ pub(super) async fn execute_yt_dlp_operation(
     }))
 }
 
-pub(super) async fn execute_mcp_operation(operation: &Value) -> Result<Value, String> {
-    mcp_host().execute_operation(operation.clone()).await
+pub(super) async fn execute_mcp_operation(state: &ChatContext, operation: &Value) -> Result<Value, String> {
+    state.chat.mcp.execute_operation(operation.clone()).await
 }
 
 pub(super) async fn execute_edit_operation(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -1173,7 +1173,7 @@ pub(super) async fn execute_edit_operation(
                 let path = state.metadata.full_path(inode.id)
                     .unwrap_or_else(|_| normalized.clone());
                 // 作成した内容は AI が既知なので、続けて編集できるように read 記録を残す
-                record_file_read(uid, &normalized, &sha256_text(content));
+                state.chat.reads.record(uid, &normalized, &sha256_text(content));
                 return Ok(json!({
                     "status": "executed",
                     "action": "write_file",
@@ -1196,7 +1196,7 @@ pub(super) async fn execute_edit_operation(
 }
 
 pub(super) async fn execute_pending_operation(
-    state: &AppContext,
+    state: &ChatContext,
     uid: u32,
     operation: &Value,
 ) -> Result<Value, String> {
@@ -1216,7 +1216,7 @@ pub(super) async fn execute_pending_operation(
         "yt_dlp_download" | "yt_dlp_download_search" => {
             execute_yt_dlp_operation(state, uid, operation).await
         }
-        "mcp_call" => execute_mcp_operation(operation).await,
+        "mcp_call" => execute_mcp_operation(state, operation).await,
         READ_TOOL_KIND => execute_read_tool_operation(state, uid, operation).await,
         WEB_SEARCH_KIND => execute_web_search_operation(state, operation).await,
         TASK_DELEGATE_KIND => execute_task_delegate_operation(state, uid, operation).await,
@@ -1229,7 +1229,7 @@ pub(super) async fn execute_pending_operation(
 /// `with_contents`, everything below it): the tree's policy, said as the
 /// tools' error text.
 fn authorize_unlink(
-    state: &AppContext,
+    state: &ChatContext,
     parent: &Inode,
     target: &Inode,
     uid: u32,
@@ -1244,13 +1244,13 @@ fn authorize_unlink(
 #[cfg(test)]
 mod conversion_output_tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_state};
+    use crate::api::test_support::{make_inode, test_chat};
     use crate::common::inode::Permission;
     use crate::common::metadata::ROOT_INODE;
 
     #[tokio::test]
     async fn converting_needs_write_access_to_the_folder_the_result_lands_in() {
-        let state = test_state();
+        let state = test_chat();
         // bob's folder is readable by everyone; the video in it too.
         let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 12000);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
@@ -1293,7 +1293,7 @@ mod ytdlp_format_tests {
 #[cfg(test)]
 mod hidden_name_tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_state};
+    use crate::api::test_support::{make_inode, test_chat};
     use crate::common::inode::Permission;
     use crate::common::metadata::ROOT_INODE;
 
@@ -1303,7 +1303,7 @@ mod hidden_name_tests {
     /// `/mine` (1000's) a write or a folder of the name is refused as taken.
     #[tokio::test]
     async fn a_hidden_name_answers_as_a_missing_one() {
-        let state = test_state();
+        let state = test_chat();
         let mut shared = make_inode(2, ROOT_INODE, "shared", FileKind::Directory, 2000);
         shared.acl.entries.insert("1000".into(), vec![Permission::Read, Permission::Execute]);
         let mine = make_inode(3, ROOT_INODE, "mine", FileKind::Directory, 1000);
@@ -1349,14 +1349,14 @@ mod hidden_name_tests {
 #[cfg(test)]
 mod conversion_card_tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_state};
+    use crate::api::test_support::{make_inode, test_chat};
     use crate::common::metadata::ROOT_INODE;
 
     /// SC-58: the card says how many files it converts and lists each one;
     /// more than the cap is refused, at the card and at the click.
     #[tokio::test]
     async fn a_conversion_card_shows_every_file_and_has_a_cap() {
-        let state = test_state();
+        let state = test_chat();
         let folder = make_inode(2, ROOT_INODE, "mine", FileKind::Directory, 1000);
         state.metadata.save_inode(Arc::new(folder)).unwrap();
         state.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
@@ -1397,7 +1397,7 @@ mod conversion_card_tests {
     /// before the admin stopped conversion does not start a job after.
     #[tokio::test]
     async fn a_conversion_card_made_before_the_switch_does_not_run_after() {
-        let state = test_state();
+        let state = test_chat();
         let folder = make_inode(2, ROOT_INODE, "mine", FileKind::Directory, 1000);
         state.metadata.save_inode(Arc::new(folder)).unwrap();
         state.metadata.link_child(ROOT_INODE, "mine", 2).unwrap();
@@ -1429,7 +1429,7 @@ mod conversion_card_tests {
 #[cfg(test)]
 mod image_upscale_source_tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_state};
+    use crate::api::test_support::{make_inode, test_chat};
     use crate::common::inode::Permission;
     use crate::common::metadata::ROOT_INODE;
 
@@ -1438,8 +1438,8 @@ mod image_upscale_source_tests {
     /// bob's folder and picture, open to everyone or (`bob_closed`) to bob
     /// alone. A picture everyone may read cannot sit in a folder hidden from
     /// them: the folder is seen through what is below it.
-    fn state_with_picture(bob_closed: bool) -> AppContext {
-        let state = test_state();
+    fn state_with_picture(bob_closed: bool) -> ChatContext {
+        let state = test_chat();
         let mut folder = make_inode(2, ROOT_INODE, "bob", FileKind::Directory, 12000);
         let mut picture = make_inode(3, 2, "pic.png", FileKind::File, 12000);
         if !bob_closed {
@@ -1451,7 +1451,7 @@ mod image_upscale_source_tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        (*state.app).clone()
+        state.clone()
     }
 
     /// The model names the picture by path; a uuid it sends is not a file
@@ -1498,13 +1498,13 @@ mod image_upscale_source_tests {
 #[cfg(test)]
 mod create_directory_tests {
     use super::*;
-    use crate::api::test_support::{make_inode, test_state};
+    use crate::api::test_support::{make_inode, test_chat};
     use crate::common::inode::Permission;
 
     /// `/bob` (uid 12000, others may read and enter, 13000 inherits full
     /// rights) holding `clip.mp4` and `notes.txt`.
-    fn state_with_bob() -> AppContext {
-        let state = test_state();
+    fn state_with_bob() -> ChatContext {
+        let state = test_chat();
         let mut folder = make_inode(100, ROOT_INODE, "bob", FileKind::Directory, 12000);
         folder.acl.entries.insert("*".into(), vec![Permission::Read, Permission::Execute]);
         folder.acl.entries.insert(
@@ -1519,7 +1519,7 @@ mod create_directory_tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        (*state.app).clone()
+        state.clone()
     }
 
     fn call(name: &str, arguments: Value) -> ParsedToolCall {

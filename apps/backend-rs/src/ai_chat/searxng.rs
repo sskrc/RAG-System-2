@@ -51,7 +51,7 @@ pub(super) fn searxng_tool_definition() -> ToolDef {
 }
 
 pub(super) async fn searxng_web_search(
-    state: &AppContext,
+    state: &ChatContext,
     args: &Value,
     call_id: &str,
     step: usize,
@@ -241,7 +241,7 @@ pub(super) async fn searxng_web_search(
 }
 
 async fn searxng_search_payload(
-    state: &AppContext,
+    state: &ChatContext,
     query: &str,
     categories: &str,
     language: &str,
@@ -725,7 +725,7 @@ mod tests {
             "SEARXNG_URL",
             Some(&format!("http://u:p@{address}/hidden")),
         );
-        let state = crate::api::test_support::test_state();
+        let state = crate::api::test_support::test_chat();
         let args = json!({"query": "q"});
         let result = searxng_web_search(&state, &args, "call-1", 0).await;
         let card = crate::ai_chat::approval::execute_web_search_operation(

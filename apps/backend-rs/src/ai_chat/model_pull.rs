@@ -43,12 +43,9 @@ pub(super) struct PullProgress {
     pub completed: Option<u64>,
 }
 
-type PullRegistry = HashMap<(String, String), PullProgress>;
-
-fn registry() -> &'static std::sync::Mutex<PullRegistry> {
-    static ACTIVE_PULLS: OnceLock<std::sync::Mutex<PullRegistry>> = OnceLock::new();
-    ACTIVE_PULLS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
-}
+/// The pulls running now, by (Ollama, model). In the chat's state, with the
+/// answers of `/api/show` (`OllamaModels`).
+pub(super) type PullRegistry = std::sync::Mutex<HashMap<(String, String), PullProgress>>;
 
 fn pull_key(base_url: &str, model: &str) -> (String, String) {
     (
@@ -58,8 +55,8 @@ fn pull_key(base_url: &str, model: &str) -> (String, String) {
 }
 
 /// The pull of `model` on `base_url` that is running right now, if any.
-pub(super) fn active_pull(base_url: &str, model: &str) -> Option<PullProgress> {
-    registry()
+pub(super) fn active_pull(pulls: &PullRegistry, base_url: &str, model: &str) -> Option<PullProgress> {
+    pulls
         .lock()
         .ok()
         .and_then(|pulls| pulls.get(&pull_key(base_url, model)).cloned())
@@ -67,14 +64,15 @@ pub(super) fn active_pull(base_url: &str, model: &str) -> Option<PullProgress> {
 
 /// Registry entry for one pull; removed when dropped, so a cancelled chat
 /// request (future dropped) or an error leaves nothing behind.
-struct PullRegistration {
+struct PullRegistration<'a> {
+    pulls: &'a PullRegistry,
     key: (String, String),
 }
 
-impl PullRegistration {
-    fn start(base_url: &str, model: &str) -> Self {
+impl<'a> PullRegistration<'a> {
+    fn start(registry: &'a PullRegistry, base_url: &str, model: &str) -> Self {
         let key = pull_key(base_url, model);
-        if let Ok(mut pulls) = registry().lock() {
+        if let Ok(mut pulls) = registry.lock() {
             pulls.insert(
                 key.clone(),
                 PullProgress {
@@ -85,19 +83,19 @@ impl PullRegistration {
                 },
             );
         }
-        Self { key }
+        Self { pulls: registry, key }
     }
 
     fn update(&self, progress: PullProgress) {
-        if let Ok(mut pulls) = registry().lock() {
+        if let Ok(mut pulls) = self.pulls.lock() {
             pulls.insert(self.key.clone(), progress);
         }
     }
 }
 
-impl Drop for PullRegistration {
+impl Drop for PullRegistration<'_> {
     fn drop(&mut self) {
-        if let Ok(mut pulls) = registry().lock() {
+        if let Ok(mut pulls) = self.pulls.lock() {
             pulls.remove(&self.key);
         }
     }
@@ -106,11 +104,12 @@ impl Drop for PullRegistration {
 /// `POST /api/pull` with `stream: true`, publishing each progress line to
 /// the registry. `Ok` once Ollama reports `success`.
 pub(super) async fn pull_model_streaming(
+    pulls: &PullRegistry,
     client: &reqwest::Client,
     base_url: &str,
     model: &str,
 ) -> Result<(), String> {
-    let registration = PullRegistration::start(base_url, model);
+    let registration = PullRegistration::start(pulls, base_url, model);
     let request = client
         .post(ollama_url(base_url, "/api/pull"))
         .json(&json!({"model": model, "stream": true}))
@@ -276,20 +275,21 @@ mod tests {
 
     #[test]
     fn registration_publishes_progress_and_clears_on_drop() {
+        let pulls = PullRegistry::default();
         let base_url = "http://registry-test:11434/";
         let model = "unit:test";
-        assert_eq!(active_pull(base_url, model), None);
+        assert_eq!(active_pull(&pulls, base_url, model), None);
         {
-            let registration = PullRegistration::start(base_url, model);
+            let registration = PullRegistration::start(&pulls, base_url, model);
             assert_eq!(
-                active_pull("http://registry-test:11434", " unit:test ")
+                active_pull(&pulls, "http://registry-test:11434", " unit:test ")
                     .map(|p| p.status),
                 Some("connecting".to_string())
             );
             let line = br#"{"status":"pulling abc","digest":"sha256:abc","total":10,"completed":3}"#;
             assert_eq!(apply_pull_line(line, &registration, model), Ok(false));
             assert_eq!(
-                active_pull(base_url, model),
+                active_pull(&pulls, base_url, model),
                 Some(progress("pulling abc", Some("sha256:abc"), Some(10), Some(3)))
             );
             assert_eq!(
@@ -297,12 +297,13 @@ mod tests {
                 Ok(true)
             );
         }
-        assert_eq!(active_pull(base_url, model), None, "dropped registrations vanish");
+        assert_eq!(active_pull(&pulls, base_url, model), None, "dropped registrations vanish");
     }
 
     #[test]
     fn error_lines_fail_the_pull_with_ollama_text() {
-        let registration = PullRegistration::start("http://registry-test-2:11434", "x");
+        let pulls = PullRegistry::default();
+        let registration = PullRegistration::start(&pulls, "http://registry-test-2:11434", "x");
         let result = apply_pull_line(br#"{"error":"no space left"}"#, &registration, "x");
         assert_eq!(
             result,
@@ -338,9 +339,11 @@ mod tests {
     /// connection open.
     #[tokio::test]
     async fn an_endless_progress_line_is_cut_off_with_an_error() {
+        let pulls = PullRegistry::default();
         use crate::common::http::endless_server;
         let server = endless_server::serve().await;
         let error = endless_server::within(pull_model_streaming(
+            &pulls,
             &reqwest::Client::new(),
             &server.url,
             "endless:test",
@@ -349,19 +352,20 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("longer than"), "{error}");
         server.assert_read_at_most(PULL_LINE_MAX_BYTES);
-        assert_eq!(active_pull(&server.url, "endless:test"), None);
+        assert_eq!(active_pull(&pulls, &server.url, "endless:test"), None);
     }
 
     /// A finite line past the limit is refused too, even when a `success`
     /// line follows it; the lines before it were applied.
     #[tokio::test]
     async fn a_progress_line_past_the_limit_fails_the_pull() {
+        let pulls = PullRegistry::default();
         let mut body = br#"{"status":"pulling manifest"}"#.to_vec();
         body.push(b'\n');
         body.extend(std::iter::repeat_n(b'x', PULL_LINE_MAX_BYTES + 1));
         body.extend_from_slice(b"\n{\"status\":\"success\"}\n");
         let url = pull_server(body).await;
-        let error = pull_model_streaming(&reqwest::Client::new(), &url, "long:test")
+        let error = pull_model_streaming(&pulls, &reqwest::Client::new(), &url, "long:test")
             .await
             .unwrap_err();
         assert!(error.contains("longer than"), "{error}");
@@ -371,6 +375,7 @@ mod tests {
     /// `\r\n`, an unterminated last line, and a line of exactly the limit.
     #[tokio::test]
     async fn honest_progress_lines_still_finish_the_pull() {
+        let pulls = PullRegistry::default();
         let mut body = Vec::new();
         for completed in 0..50u64 {
             body.extend_from_slice(
@@ -386,7 +391,7 @@ mod tests {
         body.extend_from_slice(br#"{"status":"success"}"#);
         let url = pull_server(body).await;
         assert_eq!(
-            pull_model_streaming(&reqwest::Client::new(), &url, "ok:test").await,
+            pull_model_streaming(&pulls, &reqwest::Client::new(), &url, "ok:test").await,
             Ok(())
         );
     }

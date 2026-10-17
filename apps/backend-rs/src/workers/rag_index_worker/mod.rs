@@ -27,6 +27,7 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 
+mod ai_services;
 mod config;
 mod child;
 mod backend;
@@ -44,6 +45,7 @@ mod scheduler;
 // `use super::*` picks these back up, so the modules call each other
 // exactly as they did when this was one file, without widening anything
 // beyond `rag_index_worker`.
+use ai_services::*;
 use config::*;
 use child::*;
 use backend::*;
@@ -231,7 +233,7 @@ async fn coordinate_or_finalize(
     backend: &BackendClient,
     ocr_client: &BackendClient,
     qdrant: &QdrantClient,
-    embedding_client: &reqwest::Client,
+    embedding_client: &AiServices,
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
@@ -430,7 +432,7 @@ async fn finalize_inline(
     backend: &BackendClient,
     ocr_client: &BackendClient,
     qdrant: &QdrantClient,
-    embedding_client: &reqwest::Client,
+    embedding_client: &AiServices,
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
@@ -813,8 +815,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Doubles as the Ollama client for caption batches; the default
     // X-Internal-Token header lets it pass a remote node's AI gateway.
-    let embedding_client =
-        crate::common::http::ai_client_builder(config.ai_internal_api_token.as_deref()).build()?;
+    // It keeps what the AI services answered lately (`AiServices`).
+    let embedding_client = std::sync::Arc::new(AiServices::new(
+        crate::common::http::ai_client_builder(config.ai_internal_api_token.as_deref()).build()?,
+    ));
     let ocr_client = BackendClient::new(
         config.ocr_api_url.clone(),
         config.ai_internal_api_token.clone(),
