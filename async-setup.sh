@@ -143,6 +143,27 @@ ai_gateway_services() {
   return 0
 }
 
+# 入れた AI サービスだけの既定のエンドポイント表 (JSON)。AI_ENDPOINTS を書かなかった
+# ときにこれを使う。入れていないサービスの行が残っていると、その仕事が存在しない
+# サービスへ向かい続けた (architecture-review-install-switches-2026-10-17.md)。行の形と既定の
+# モデルはバックエンドの default_ai_endpoints (common/config.rs) と同じで、全部を
+# 入れたときに一致することを common/setup_script.rs の試験が見る。
+installed_ai_endpoints_json() {
+  local ollama_hostport rows=()
+  ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
+  ollama_hostport="${ollama_hostport#http://}"
+  ollama_hostport="${ollama_hostport#https://}"
+  [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
+  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] &&
+    rows+=("{\"service\":\"ollama\",\"url\":\"http://${ollama_hostport}\",\"group\":\"gpu1\",\"model\":\"gemma4:e4b\",\"caption\":true,\"chat_default\":true}")
+  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && rows+=('{"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"}')
+  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && rows+=('{"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"}')
+  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && rows+=('{"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"}')
+  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && rows+=('{"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}')
+  local IFS=,
+  printf '[%s]' "${rows[*]}"
+}
+
 # =============================================================================
 # 設定レジストリ (Single Source of Truth)
 #
@@ -196,6 +217,7 @@ INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face (port 8602) 
 INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip (port 8603) を有効化
 INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
+INSTALL_CODE_SANDBOX|c|false|AI チャットの run_code が走らせるコンテナの像 (deploy/code-sandbox、600MB 級) を作るか。使うかどうかは FS_CODE_SANDBOX_ENABLED (設定画面) で、像が無ければ画面は切り替えを出さない
 AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581|Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
 AUTHENTIK_OUTPOST_IMAGE|c|ghcr.io/goauthentik/ldap:2026.5.2|Authentik LDAP outpost のイメージ (Authentik の worker が自分で pull する。ダイジェストは付けない: Authentik はこの値が動いているイメージのタグに無いとコンテナを作り直すので、ダイジェスト付きでは作り直し続けるおそれがある)
 AUTHENTIK_OUTPOST_IMAGE_DIGEST|c|sha256:854f32f92a863f8c4ed6c273c8b696579f40135690254658ede8a52b90d92683|AUTHENTIK_OUTPOST_IMAGE のダイジェスト (sha256:...。タグの指す索引のダイジェスト)。アウトポストが作られた後に、動いている像のダイジェストとこの値を照合し、違えば警告する (止めはしない)。AUTHENTIK_OUTPOST_IMAGE のタグを変えたら取り直す。空なら照合しない
@@ -233,7 +255,7 @@ FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トラン�
 FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効にするか
 FS_AI_CHAT_FULL_ACCESS_ENABLED|cb|true|AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 FS_AI_CHAT_YTDLP_ENABLED|cb|true|AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
-FS_CODE_SANDBOX_ENABLED|cb|false|AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を有効にするか。docker と CODE_SANDBOX_IMAGE の像が要る
+FS_CODE_SANDBOX_ENABLED|cb|false|AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を使うか。docker と FS_CODE_SANDBOX_IMAGE の像が要る (像は INSTALL_CODE_SANDBOX=true でセットアップが作る)
 FS_CODE_SANDBOX_IMAGE|cb|rag-code-sandbox:1|run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)
 FS_CODE_SANDBOX_TIMEOUT_SECS|cb|30|run_code 1 回の実行を打ち切るまでの秒数
 FS_CODE_SANDBOX_MEMORY_MB|cb|1024|run_code のコンテナに与えるメモリ上限 (MB)。swap も同値に固定する
@@ -336,7 +358,7 @@ AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|cba|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
-AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=全部のサービスがこのホストの既定のポートにある表)
+AI_ENDPOINTS|cb|!code|AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 AI_CHAT_TRACE_ENABLED|cb|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
@@ -897,6 +919,8 @@ source_config() {
     log "WARNING: INSTALL_AI_WHISPER=true はバックエンドのビルド成果物が必要なため無効化します (INSTALL_BACKEND=false)"
     INSTALL_AI_WHISPER=false
   fi
+  # 入れたサービスだけの表 (AR-40)。運用者が書いた表があればそちら。
+  [[ -n "${AI_ENDPOINTS:-}" ]] || AI_ENDPOINTS="$(installed_ai_endpoints_json)"
   if [[ -z "${FS_BACKENDS:-}" ]]; then
     FS_BACKENDS="[{\"name\":\"\",\"backend_type\":\"object\",\"storage_pools\":[{\"path\":\"$RAG_CONTAINER_DATA_DIR/files\",\"group\":\"default\"}]}]"
   fi
@@ -2616,9 +2640,12 @@ start_support_services() {
 
 # AI チャットの run_code が使い捨てで起動する像 (chat-code-execution-2026-09-24.md)。
 # 常駐しないので compose には載せず、ローカルに像があることだけを保証する。
-# FS_CODE_SANDBOX_ENABLED=false のときは作らない (600MB 級のダウンロードなので)。
+# INSTALL_CODE_SANDBOX=false のときは作らない (600MB 級のダウンロードなので)。使うか
+# どうか (FS_CODE_SANDBOX_ENABLED) は設定画面のスイッチで、像が無ければ画面が言う。
+# 前は FS_CODE_SANDBOX_ENABLED が true のときだけ像を作り、画面で on にしても
+# 動かなかった (architecture-review-install-switches-2026-10-17.md)。
 ensure_code_sandbox_image() {
-  [[ "${FS_CODE_SANDBOX_ENABLED:-false}" == "true" ]] || return 0
+  [[ "${INSTALL_CODE_SANDBOX:-false}" == "true" ]] || return 0
   local image="${FS_CODE_SANDBOX_IMAGE:-rag-code-sandbox:1}" source built
   # The image carries the hash of what it was built from, and is built again
   # when that changes: present under its tag, an image from an older

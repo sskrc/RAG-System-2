@@ -208,6 +208,19 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
     );
 }
 
+/// Whether the chat's `run_code` can run here (admin only): the screen
+/// offers its switch only when the setup made the image (AR-40).
+pub async fn get_code_sandbox_readiness(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    State(state): State<Arc<ApiState>>,
+) -> impl IntoResponse {
+    if !state.is_admin_uid(uid) {
+        return AppError::forbidden("Admin privileges required").into_response();
+    }
+    let limits = crate::common::code_sandbox::SandboxLimits::from_env();
+    Json(serde_json::json!({ "readiness": crate::common::code_sandbox::readiness(&limits).await })).into_response()
+}
+
 /// The external mounts, the ones the settings no longer name too (admin
 /// only, by the route's layer).
 pub async fn list_mounts(State(state): State<Arc<ApiState>>) -> Result<Json<Vec<crate::fsops::mounts::MountListing>>, AppError> {

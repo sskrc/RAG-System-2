@@ -140,7 +140,9 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
     let mut flags = current.clone();
     match backend.get_json("config").await {
         Ok(Some(value)) => match serde_json::from_value::<crate::common::settings::Settings>(value) {
-            Ok(settings) => flags.settings = settings,
+            // The switches of the services the table has no row for are off
+            // here: their work would go nowhere (AR-40).
+            Ok(settings) => flags.settings = settings.in_effect(),
             Err(error) => tracing::warn!(%error, "the backend's settings do not read; the last ones stay"),
         },
         Ok(None) => {}

@@ -2571,6 +2571,10 @@
             "chatFullAccessEnabledDesc": "オンにすると、ユーザーは入力欄をフルアクセスに切り替えられ、編集・移動・削除・取得・変換が確認のクリックなしで実行されます。フルアクセスでもバックアップは作られ、モデルは先に読み込んでいないファイルを編集・削除できません。オフにすると、全ユーザーが操作のたびに確認します。",
             "codeSandboxEnabled": "チャットにコードを実行させる",
             "codeSandboxEnabledDesc": "モデルが書いた Python を使い捨てのコンテナで実行する run_code ツールを、チャットに追加します。コンテナはネットワークなし・ルートファイルシステム読み取り専用で、CPU・メモリ・時間に上限があります。計算やグラフの作図に使えます。Docker と、セットアップがビルドするサンドボックスのイメージが必要です。結果をストレージに書き戻せるのは FS_CODE_SANDBOX_SAVE_ENABLED がオンのときだけで、その場合も書き込む前に確認します。",
+            "codeSandboxReadiness": {
+                "no_docker": "このサーバーでは Docker が使えないため、切り替えられません。",
+                "no_image": "サンドボックスのイメージが無いため、切り替えられません。INSTALL_CODE_SANDBOX=true でセットアップを流し直すと作られます。"
+            },
             "aiEndpointService": "サービス",
             "endpointServices": {
                 "ollama": {

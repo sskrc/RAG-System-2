@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 /// Where the photo places' reverse geocoding sends coordinates by default.
 /// The one entry the backend contacts rather than the browser
-/// (security-review-2026-10-06.md SR-85).
+/// (security-review-fixes-2026-10-06.md SR-85).
 pub const DEFAULT_GEOCODING_URL: &str = "https://nominatim.openstreetmap.org/reverse";
 
 /// The setting. A key that a JSON value leaves out keeps its default, so an

@@ -436,12 +436,11 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
     let qdrant_base_url = crate::common::env::env_url("QDRANT_URL", DEFAULT_QDRANT_URL);
     // Probe the OCR service (the face/clip services expose the same status
     // shape; OCR is the representative one for the status card).
-    let endpoints = app.ai_endpoints.clone();
-    let ai_worker_base_url = endpoints
+    let ai_worker_base_url = app
+        .ai_endpoints
         .iter()
         .find(|endpoint| endpoint.service == "yomitoku")
         .map(|endpoint| endpoint.url.clone())
-        .or_else(|| crate::common::config::default_service_url("yomitoku"))
         .unwrap_or_default();
     // All the probes carry their own 2s timeout; run them concurrently so
     // the endpoint's worst case stays one timeout instead of their sum. The

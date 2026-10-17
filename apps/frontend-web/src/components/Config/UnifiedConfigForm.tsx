@@ -37,6 +37,7 @@ import { randomUUID } from '../../utils/randomId';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
+import { useApiResource } from '../../hooks/useApiResource';
 import BackendAccessFields from './BackendAccessFields';
 import DetachedMounts from './DetachedMounts';
 import SelectMenu from '../common/SelectMenu';
@@ -114,6 +115,10 @@ interface UnifiedConfigFormProps {
 
 const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, error, onSubmit, submitLabel, beforeBackendsSection }) => {
   const { t, i18n } = useTranslation();
+  // Whether the chat's run_code can run here (the settings screen only).
+  const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
+    mode === 'runtime' ? api.fs('config/code-sandbox') : null,
+  ).data?.readiness;
   const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
   const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
   const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
@@ -646,7 +651,15 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   checked={config.code_sandbox_enabled}
                   onChange={handleChange}
                   label={t('settings.ai.codeSandboxEnabled')}
-                  description={t('settings.ai.codeSandboxEnabledDesc')}
+                  description={
+                    sandboxReadiness && sandboxReadiness !== 'ready'
+                      ? `${t('settings.ai.codeSandboxEnabledDesc')} ${t(`settings.ai.codeSandboxReadiness.${sandboxReadiness}`)}`
+                      : t('settings.ai.codeSandboxEnabledDesc')
+                  }
+                  // The image is the setup's (INSTALL_CODE_SANDBOX): without it the
+                  // switch would turn on a tool that always fails (AR-40). A switch
+                  // already on stays reachable, to turn it off.
+                  disabled={Boolean(sandboxReadiness && sandboxReadiness !== 'ready' && !config.code_sandbox_enabled)}
                 />
                 <ToggleRow
                   name="ai_chat_ytdlp_enabled"

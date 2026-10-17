@@ -376,11 +376,22 @@ pub fn safe_file_name(raw: &str) -> Option<String> {
     Some(name.to_string())
 }
 
-/// Is a usable docker and sandbox image actually here?
-///
-/// A missing image is reported rather than worked around: a tool that
-/// silently does nothing is worse than one that says it is not installed.
-pub async fn preflight(limits: &SandboxLimits) -> Result<(), String> {
+/// Whether `run_code` can run on this machine: the switch to use it is
+/// the settings screen's, the image is the setup's (`INSTALL_CODE_SANDBOX`),
+/// and the screen offers the switch only when the image is here
+/// (architecture-review-install-switches-2026-10-17.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxReadiness {
+    Ready,
+    /// docker does not answer.
+    NoDocker,
+    /// docker answers, and the image is not there.
+    NoImage,
+}
+
+/// docker's server, or what it said instead.
+async fn docker_answers() -> Result<(), String> {
     let docker = Command::new("docker")
         .arg("version")
         .arg("--format")
@@ -389,31 +400,49 @@ pub async fn preflight(limits: &SandboxLimits) -> Result<(), String> {
         .output()
         .await;
     match docker {
-        Ok(output) if output.status.success() => {}
-        Ok(output) => {
-            return Err(format!(
-                "docker が使えません: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        Err(error) => return Err(format!("docker を起動できません: {error}")),
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => Err(format!("docker が使えません: {}", String::from_utf8_lossy(&output.stderr).trim())),
+        Err(error) => Err(format!("docker を起動できません: {error}")),
     }
+}
 
-    let image = Command::new("docker")
+async fn image_present(image: &str) -> bool {
+    Command::new("docker")
         .arg("image")
         .arg("inspect")
-        .arg(&limits.image)
+        .arg(image)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .await;
-    match image {
-        Ok(status) if status.success() => Ok(()),
-        _ => Err(format!(
-            "サンドボックスのイメージ {} がありません。deploy/code-sandbox から docker build してください",
+        .await
+        .is_ok_and(|status| status.success())
+}
+
+/// [`SandboxReadiness`] of this machine for `limits`' image.
+pub async fn readiness(limits: &SandboxLimits) -> SandboxReadiness {
+    if docker_answers().await.is_err() {
+        SandboxReadiness::NoDocker
+    } else if !image_present(&limits.image).await {
+        SandboxReadiness::NoImage
+    } else {
+        SandboxReadiness::Ready
+    }
+}
+
+/// Is a usable docker and sandbox image actually here?
+///
+/// A missing image is reported rather than worked around: a tool that
+/// silently does nothing is worse than one that says it is not installed.
+pub async fn preflight(limits: &SandboxLimits) -> Result<(), String> {
+    docker_answers().await?;
+    if image_present(&limits.image).await {
+        Ok(())
+    } else {
+        Err(format!(
+            "サンドボックスのイメージ {} がありません。INSTALL_CODE_SANDBOX=true でセットアップを流し直してください",
             limits.image
-        )),
+        ))
     }
 }
 

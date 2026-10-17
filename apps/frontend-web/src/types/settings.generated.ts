@@ -202,6 +202,8 @@ ai_ocr_device: string, ai_index_require_idle: boolean, ai_index_idle_grace_secon
 /**
  * The AI services: where each listens and which resource (group) it
  * occupies; a model row per model of the chat and the captions.
+ * An AI service is there to take work when the table has a row for it
+ * (AR-40): an empty table is a deployment with none.
  */
 ai_endpoints: Array<AiEndpoint>, 
 /**

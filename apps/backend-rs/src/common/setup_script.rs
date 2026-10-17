@@ -744,6 +744,30 @@ mod tests {
         )
     }
 
+    /// AR-40: the endpoint table the setup writes when the operator wrote
+    /// none is the services it installed: with all of them, the backend's
+    /// default table; with one left out, no row for it.
+    #[test]
+    fn the_setup_makes_the_endpoint_table_from_what_it_installs() {
+        let all = run_setup_function("installed_ai_endpoints_json", &[]);
+        assert_eq!(crate::common::config::parse_ai_endpoints(&all), crate::common::config::default_ai_endpoints());
+        let (ok, some, error) =
+            run_setup_functions(&["installed_ai_endpoints_json"], "INSTALL_AI_FACE=false\nINSTALL_OLLAMA=false", "installed_ai_endpoints_json");
+        assert!(ok, "{error}");
+        let services: Vec<String> =
+            crate::common::config::parse_ai_endpoints(&some).into_iter().map(|row| row.service).collect();
+        assert_eq!(services, ["whisper", "yomitoku", "clip"]);
+        let (ok, none, error) = run_setup_functions(
+            &["installed_ai_endpoints_json"],
+            "INSTALL_AI_FACE=false INSTALL_OLLAMA=false INSTALL_AI_YOMITOKU=false INSTALL_AI_CLIP=false INSTALL_AI_WHISPER=false",
+            "installed_ai_endpoints_json",
+        );
+        assert!(ok, "{error}");
+        assert_eq!(none, "[]");
+        let script = repo_file("../../async-setup.sh");
+        assert!(script.contains("  [[ -n \"${AI_ENDPOINTS:-}\" ]] || AI_ENDPOINTS=\"$(installed_ai_endpoints_json)\"\n"));
+    }
+
     /// Runs one function of async-setup.sh in bash and gives its output.
     fn run_setup_function(name: &str, args: &[&str]) -> String {
         let function = setup_function_text(name);

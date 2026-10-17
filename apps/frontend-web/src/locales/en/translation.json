@@ -2571,6 +2571,10 @@
             "chatFullAccessEnabledDesc": "Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.",
             "codeSandboxEnabled": "Let the chat run code",
             "codeSandboxEnabledDesc": "Gives the chat a run_code tool that executes model-written Python in a throwaway container with no network, a read-only root filesystem and CPU, memory and time limits, so it can compute answers and draw charts. Needs Docker and the sandbox image built by setup. Writing results back into storage stays off unless FS_CODE_SANDBOX_SAVE_ENABLED is on, and always asks first.",
+            "codeSandboxReadiness": {
+                "no_docker": "Docker is not available on this server, so this cannot be turned on.",
+                "no_image": "The sandbox image is not there, so this cannot be turned on. Run the setup again with INSTALL_CODE_SANDBOX=true to build it."
+            },
             "aiEndpointService": "Service",
             "endpointServices": {
                 "ollama": {

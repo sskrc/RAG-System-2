@@ -93,6 +93,9 @@
 ## Ollama (チャット/キャプションLLM) をインストールするか
 #INSTALL_OLLAMA = "true"
 
+## AI チャットの run_code が走らせるコンテナの像 (deploy/code-sandbox、600MB 級) を作るか。使うかどうかは FS_CODE_SANDBOX_ENABLED (設定画面) で、像が無ければ画面は切り替えを出さない
+#INSTALL_CODE_SANDBOX = "false"
+
 ## Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
 #AUTHENTIK_IMAGE = "ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581"
 
@@ -204,7 +207,7 @@
 ## AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
 #FS_AI_CHAT_YTDLP_ENABLED = "true"
 
-## AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を有効にするか。docker と CODE_SANDBOX_IMAGE の像が要る
+## AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を使うか。docker と FS_CODE_SANDBOX_IMAGE の像が要る (像は INSTALL_CODE_SANDBOX=true でセットアップが作る)
 #FS_CODE_SANDBOX_ENABLED = "false"
 
 ## run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)
@@ -513,8 +516,8 @@
 ## OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 #AI_OCR_DEVICE = "auto"
 
-## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip。空=全部のサービスがこのホストの既定のポートにある表)
-#AI_ENDPOINTS = ""
+## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
+#AI_ENDPOINTS = "(自動導出)"
 
 ## 埋め込みベクトルの次元数
 #AI_VECTOR_SIZE = "1024"

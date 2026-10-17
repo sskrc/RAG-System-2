@@ -571,6 +571,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/config/favicon",
             post(branding::upload_branding_favicon),
         )
+        .route("/api/fs/config/code-sandbox", get(config::get_code_sandbox_readiness))
         .merge(crate::api::google_oauth::runtime_start_router())
         // Images and documents ride in the message as data URLs (24 MiB of
         // binaries at most, 4/3 of that once encoded).

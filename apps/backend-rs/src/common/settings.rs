@@ -546,7 +546,9 @@ settings! {
     ai_index_batch_size: u64 = 128, env("AI_INDEX_BATCH_SIZE"), [], check(|value| at_least(*value, 1));
     /// The AI services: where each listens and which resource (group) it
     /// occupies; a model row per model of the chat and the captions.
-    ai_endpoints: Vec<AiEndpoint> = crate::common::config::default_ai_endpoints(), env("AI_ENDPOINTS"), [], check(|rows| if rows.is_empty() { Err(Invalid::Required) } else { Ok(()) });
+    /// An AI service is there to take work when the table has a row for it
+    /// (AR-40): an empty table is a deployment with none.
+    ai_endpoints: Vec<AiEndpoint> = crate::common::config::default_ai_endpoints(), env("AI_ENDPOINTS"), [];
     /// The third-party hosts the web UI may contact, and the backend's
     /// reverse geocoder.
     external_services: ExternalServices = ExternalServices::default(), env("FS_EXTERNAL_SERVICES"), [Public];
@@ -593,6 +595,27 @@ impl Settings {
             }
         }
         errors
+    }
+
+    /// Whether the endpoint table has a row for `service`: whether that AI
+    /// service is there to take work at all.
+    pub fn has_service(&self, service: &str) -> bool {
+        self.ai_endpoints.iter().any(|endpoint| endpoint.service == service)
+    }
+
+    /// These, with each AI switch off where the endpoint table has no row
+    /// for its service: a service that was not installed takes no work,
+    /// whatever its switch says (architecture-review-install-switches-2026-10-17.md).
+    /// For the code that hands out work; the settings screen shows the
+    /// switches as saved.
+    pub fn in_effect(&self) -> Settings {
+        let mut effective = self.clone();
+        effective.yomitoku_ocr_enabled &= self.has_service("yomitoku");
+        effective.whisper_transcription_enabled &= self.has_service("whisper");
+        effective.photo_face_detection_enabled &= self.has_service("face");
+        effective.photo_semantic_search_enabled &= self.has_service("clip");
+        effective.photo_similarity_detection_enabled &= self.has_service("clip");
+        effective
     }
 
     /// The public shell configuration: the [`Kind::Public`] rows.
@@ -888,6 +911,28 @@ mod tests {
         assert_eq!(errors["backends.1.storage_pools.0.group"], Invalid::Required);
         let json = serde_json::to_value(SettingError::new("ai_index_batch_size", Invalid::AtLeast { min: 1 })).unwrap();
         assert_eq!(json, serde_json::json!({"field": "ai_index_batch_size", "code": "at_least", "min": 1}));
+    }
+
+    /// AR-40: a service with no row in the endpoint table takes no work,
+    /// whatever its switch says; the switches as saved are what the screen
+    /// shows.
+    #[test]
+    fn a_service_without_a_row_takes_no_work() {
+        let only_ocr = Settings {
+            ai_endpoints: crate::common::config::default_ai_endpoints()
+                .into_iter()
+                .filter(|row| row.service == "yomitoku")
+                .collect(),
+            ..Settings::default()
+        };
+        let effective = only_ocr.in_effect();
+        assert!(effective.yomitoku_ocr_enabled);
+        assert!(!effective.whisper_transcription_enabled && !effective.photo_face_detection_enabled);
+        assert!(!effective.photo_semantic_search_enabled && !effective.photo_similarity_detection_enabled);
+        assert!(only_ocr.photo_face_detection_enabled, "the saved switch is left as it is");
+        assert_eq!(Settings::default().in_effect(), Settings::default(), "the default table has every service");
+        let none = Settings { ai_endpoints: Vec::new(), ..Settings::default() };
+        assert_eq!(none.validate(), [], "a deployment without AI services is one the settings take");
     }
 
     /// The public shell configuration is the public rows, and no secret is

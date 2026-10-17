@@ -217,18 +217,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 読み方を 1 か所で直しても、ほかの読み手は古いまま残る。
 - 過去の決定: 2026-10-17 に、ほかの env は読むファイルが 1 つになった (`common::deployment` ほか。番人 `each_variable_is_read_in_one_file` の名簿で、Qdrant の 3 つだけが段 L11 を待つ。prs `architecture-review-settings-2026-10-17.md`)。
 
-### AR-40 「入れる」スイッチと「使う」スイッチが別々で、互いを導かない
-
-- 分類: 破綻 / 重さ: 中 / 確度: スイッチが独立していることは確認済み。仕事が溜まり続けるのは推測
-- 根拠:
-  - 入れる側: `INSTALL_AI_YOMITOKU`・`FACE`・`CLIP`・`WHISPER`・`INSTALL_OLLAMA` (async-setup.sh:194-198)。
-  - 使う側: `FS_YOMITOKU_OCR_ENABLED`・`FS_WHISPER_TRANSCRIPTION_ENABLED` (250-251)、`PHOTO_FACE_DETECTION_ENABLED`・`PHOTO_SIMILARITY_DETECTION_ENABLED`・`PHOTO_SEMANTIC_SEARCH_ENABLED` (263・269-270)。
-  - 結び付けているのは source_config:894-897 の whisper の 1 件だけ。
-  - 入れていないサービスも、既定のエンドポイントの表 (`common/config.rs:557-583`) は 127.0.0.1:860x を指したままで、機能のスイッチも既定で on。
-  - `FS_CODE_SANDBOX_ENABLED` は管理画面で切り替えられる (`UnifiedConfigForm.tsx:685`)。しかし像を作るのは、セットアップの時点で TOML が true のときだけ (async-setup.sh:2566-2580)。
-- 影響: `INSTALL_AI_FACE=false` の構成でも、顔検出の仕事は存在しないサービスへ向かう。画面で run_code を on にしても、セットアップを流し直すまで動かない。
-- 過去の決定: なし。
-
 ---
 
 ## ジョブ基盤とワーカー

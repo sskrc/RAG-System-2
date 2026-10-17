@@ -308,12 +308,13 @@ fn resolve_embedding_config(app: &Settings) -> EmbeddingBenchmarkConfig {
 /// environment alone, so a row changed in the settings screen was not the
 /// one benchmarked (PA-135).
 fn ai_worker_url(state: &ChatContext, service: &str) -> String {
-    let app = state.settings.current();
-    app.ai_endpoints.clone()
-        .into_iter()
+    state
+        .settings
+        .current()
+        .ai_endpoints
+        .iter()
         .find(|endpoint| endpoint.service == service)
-        .map(|endpoint| endpoint.url)
-        .or_else(|| crate::common::config::default_service_url(service))
+        .map(|endpoint| endpoint.url.clone())
         .unwrap_or_default()
 }
 
@@ -374,7 +375,7 @@ fn resolve_photo_embedding_config(state: &ChatContext) -> PhotoEmbeddingBenchmar
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some();
-    let app = state.settings.current();
+    let app = state.settings.current().in_effect();
     let wanted = app.photo_semantic_search_enabled || app.photo_similarity_detection_enabled;
     let base_url = ai_worker_url(state, "clip");
     let detail = if !internal_token_ok {
@@ -1725,7 +1726,8 @@ fn set_item_error(snapshot: &mut StartupBenchmarksSnapshot, key: &str, error: St
 }
 
 fn build_resolved_benchmarks(state: &ChatContext) -> ResolvedBenchmarks {
-    let app = state.settings.current();
+    // A service with no row in the table is not there to measure (AR-40).
+    let app = state.settings.current().in_effect();
     let llms = resolve_llm_configs(&app);
     let placeholder_detail = llm_placeholder_detail(&app);
     let embedding = resolve_embedding_config(&app);

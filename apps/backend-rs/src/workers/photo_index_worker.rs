@@ -692,7 +692,10 @@ pub(crate) struct PhotoIndexSwitches {
 }
 
 impl PhotoIndexSwitches {
+    /// The switches in effect: off where the endpoint table has no row for
+    /// the service (`Settings::in_effect`).
     pub(crate) fn from_settings(settings: &Settings) -> Self {
+        let settings = settings.in_effect();
         Self {
             face: settings.photo_face_detection_enabled,
             similarity: settings.photo_similarity_detection_enabled,
@@ -2039,12 +2042,9 @@ pub async fn start_photo_index_worker(
     let files = app.files.clone();
     let conversion_manager = app.conversion_manager.clone();
     let event_tx = app.event_tx.clone();
-    // 最後の砦のフォールバック用クライアント。実処理はタスクごとに選ばれた
-    // エンドポイント (face/clip) のクライアントを使う。
-    let ai_client = PhotoIndexAiClient::new(
-        crate::common::config::default_service_url("face").unwrap_or_default(),
-        app.clients.ai.clone(),
-    );
+    // The reachability probes' client; the analysis goes through a client of
+    // the endpoint each batch picks.
+    let ai = app.clients.ai.clone();
     let queue_name = TaskKind::PhotoIndex.queue();
     let mut last_busy_end: Option<std::time::Instant> = None;
     // Stable across restarts so a new incarnation reclaims its
@@ -2146,26 +2146,22 @@ pub async fn start_photo_index_worker(
             tracing::info!(claimed = batch.len(), queue = %stage, "photo index worker claimed tasks");
 
             // Pick an endpoint for this service whose resource group is
-            // free; a group is one physical resource (concurrency 1).
-            let service_endpoints = {
-                let list = endpoints_for_service(&all_endpoints, service);
-                if list.is_empty() {
-                    vec![AiEndpoint::new(
-                        service,
-                        &crate::common::config::default_service_url(service)
-                            .unwrap_or_default(),
-                        crate::common::config::DEFAULT_AI_ENDPOINT_GROUP,
-                    )]
-                } else {
-                    list
+            // free; a group is one physical resource (concurrency 1). A table
+            // with no row for it has no such service: the tasks end here, as
+            // no new ones are made for it (AR-40).
+            let service_endpoints = endpoints_for_service(&all_endpoints, service);
+            if service_endpoints.is_empty() {
+                for task in &batch {
+                    let _ = task_queue.fail(&task.id, &format!("the endpoint table has no {service} row"), false);
                 }
-            };
+                continue;
+            }
             // 到達可能なエンドポイントだけ残す。全滅ならタスクを消費せず
             // キューへ返してサービス復帰を待つ。
             let service_endpoints = {
                 let mut reachable = Vec::new();
                 for endpoint in &service_endpoints {
-                    if photo_service_reachable(&ai_client.client, &endpoint.url).await
+                    if photo_service_reachable(&ai, &endpoint.url).await
                     {
                         reachable.push(endpoint.clone());
                     }
