@@ -327,7 +327,7 @@ fn decode_with_imagemagick(source_path: &Path, extension: &str) -> Option<Dynami
         &["-auto-orient".to_string()],
         &crate::common::imagemagick::Sink::Stdout("png"),
         Duration::from_secs(120),
-        Some(crate::common::media_jobs::MediaJobClass::ConvertImage),
+        Some(crate::common::arbiter::media::MediaJobClass::ConvertImage),
     )
     .ok()?;
     image::load_from_memory(&output.stdout).ok()
@@ -700,6 +700,33 @@ impl ImageUpscaleManager {
         })
     }
 
+    /// The local GPU group, held for this job; waited for, with the job
+    /// saying so, while another has it. A cancelled job stops waiting with
+    /// its task.
+    async fn hold_gpu(
+        jobs: &Arc<Mutex<HashMap<String, JobEntry>>>,
+        job_id: &str,
+    ) -> crate::common::arbiter::gpu::GpuHold<'static> {
+        use crate::common::arbiter::gpu::LeaseClass;
+        let arbiter = crate::common::arbiter::arbiter();
+        let gpu = &arbiter.gpu;
+        let group = arbiter.local_group();
+        let group = group.as_str();
+        let holder = format!("upscale-{job_id}");
+        if let Some(hold) = gpu.hold(group, &holder, LeaseClass::UserJob, Duration::ZERO).await {
+            return hold;
+        }
+        let _ = update_job_snapshot(jobs, job_id, |job| {
+            job.stage = Some("waiting for the GPU".to_string());
+            job.stage_detail = Some(format!("group {group}"));
+        });
+        loop {
+            if let Some(hold) = gpu.hold(group, &holder, LeaseClass::UserJob, Duration::from_secs(3600)).await {
+                return hold;
+            }
+        }
+    }
+
     async fn run_job(
         jobs: Arc<Mutex<HashMap<String, JobEntry>>>,
         job_id: String,
@@ -834,6 +861,14 @@ impl ImageUpscaleManager {
         };
 
         for attempt_device in attempt_sequences {
+            // realesrgan loads its model onto the device: the GPU group is
+            // held for it as a stage batch holds it, and waited for when
+            // another has it. It used to run beside whatever held the group
+            // (AR-42).
+            let _gpu = match attempt_device {
+                DeviceMode::Cpu => None,
+                _ => Some(Self::hold_gpu(&jobs, &job_id).await),
+            };
             let mut device_failed = false;
             for (index, tile_size) in tile_sizes.iter().copied().enumerate() {
                 let attempt_started_at = Instant::now();

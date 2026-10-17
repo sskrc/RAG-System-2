@@ -9,7 +9,7 @@
 //! freeing the slot while the process still ran let the gate admit more work
 //! than it was sized for (PA-99).
 
-use crate::common::media_jobs::MediaJobClass;
+use crate::common::arbiter::media::MediaJobClass;
 use std::process::Output;
 use std::time::{Duration, Instant};
 
@@ -460,7 +460,7 @@ pub async fn run_media_command_capped(
     class: MediaJobClass,
     stdout_max: usize,
 ) -> Result<Output, RunError> {
-    run_holding(crate::common::media_jobs::acquire(class).await, command, limit, stdout_max).await
+    run_holding(crate::common::arbiter::media::acquire(class).await, command, limit, stdout_max).await
 }
 
 /// [`run_capped`] while `slot` is held: it is dropped only once the child is
@@ -513,7 +513,7 @@ pub fn run_media_command_blocking_capped(
 ) -> Result<Output, RunError> {
     let _slot = tokio::runtime::Handle::try_current()
         .ok()
-        .map(|runtime| runtime.block_on(crate::common::media_jobs::acquire(class)));
+        .map(|runtime| runtime.block_on(crate::common::arbiter::media::acquire(class)));
     run_blocking_capped(command, limit, stdout_max)
 }
 

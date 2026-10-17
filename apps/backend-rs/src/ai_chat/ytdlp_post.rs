@@ -19,7 +19,7 @@
 //! made here.
 
 use crate::common::converter::{Converter, Workspace};
-use crate::common::media_jobs::MediaJobClass;
+use crate::common::arbiter::media::MediaJobClass;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;

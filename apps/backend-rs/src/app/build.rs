@@ -133,6 +133,12 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     if waiting > 0 {
         tracing::info!(waiting, "entries of the mounts wait again to be found under another name");
     }
+    // The group of this machine's GPU follows the endpoint table's edits:
+    // the upscaler and the NVENC conversions borrow it.
+    crate::common::arbiter::arbiter().read_local_group_from({
+        let settings_store = settings_store.clone();
+        move || crate::common::arbiter::local_group(&settings_store.current().ai_endpoints)
+    });
     let conversion_manager =
         Arc::new(crate::services::conversion_jobs::ConversionManager::new(metadata.clone(), files.clone()));
     let image_upscale_manager =

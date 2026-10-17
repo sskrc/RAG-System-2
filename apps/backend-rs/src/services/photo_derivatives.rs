@@ -4,7 +4,7 @@
 //! photo_index_worker); the API only serves what is there
 //! (media-job-queue-2026-09-16.md).
 
-use crate::common::media_jobs::{self, MediaJobClass};
+use crate::common::arbiter::media::{self, MediaJobClass};
 use crate::stores::settings_store::SettingsStore;
 use crate::stores::photo_store::{PhotoAsset, PhotoAssetFace};
 
@@ -549,7 +549,7 @@ pub async fn ensure_cached_photo_heic_high_quality(
     {
         return Ok(Some(current.clone()));
     }
-    let _permit = media_jobs::acquire(class).await;
+    let _permit = media::acquire(class).await;
     let task_read_path = read_path;
     let task_output_path = primary.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
@@ -747,7 +747,7 @@ pub async fn generate_photo_preview_file(
     settings: PhotoPreviewSettings,
     class: MediaJobClass,
 ) -> Result<(), String> {
-    let _permit = media_jobs::acquire(class).await;
+    let _permit = media::acquire(class).await;
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let ext = source_extension
             .trim_start_matches('.')
@@ -933,7 +933,7 @@ pub async fn generate_face_thumbnail_data(
     media_type: String,
     face: PhotoAssetFace,
 ) -> Option<Vec<u8>> {
-    let _permit = media_jobs::acquire(MediaJobClass::Preview).await;
+    let _permit = media::acquire(MediaJobClass::Preview).await;
     tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
         use image::{imageops::FilterType, GenericImageView};
 

@@ -1,8 +1,12 @@
+use crate::common::arbiter::gpu::LeaseClass;
+use crate::common::arbiter::protocol::{
+    path as arbiter_path, ArbiterResult, GpuClaims, GpuClient, GpuFree, GpuFreeRequest, GpuGrant, GpuReleaseRequest,
+    GpuRenewRequest, GpuRenewed, GpuRequest, GpuYieldRequest, ReleaseHolderRequest,
+};
 use crate::services::task_queue::protocol::{
     path as task_path, Ack, AckStatus, ChildResult, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest,
-    FailRequest, GpuYieldRequest, HeartbeatRequest, PriorityAnswer, PriorityQuery, QueueClient, QueueResult,
-    ReleaseRequest, ResetWorkerRequest, SlotAnswer, SlotReleaseRequest, SlotRequest, SpawnChildrenRequest, WaitAnswer,
-    WaitRequest,
+    FailRequest, HeartbeatRequest, QueueClient, QueueResult, ReleaseRequest, ResetWorkerRequest, SpawnChildrenRequest,
+    WaitAnswer, WaitRequest,
 };
 use crate::common::embedding_native;
 use crate::common::media_types;
@@ -562,7 +566,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Both send nothing to a loopback listener that is not root's: the port
     // is free while the backend restarts, and the token is a key to every
     // user (SE-80).
-    crate::common::media_jobs::use_backend_gate(
+    crate::common::arbiter::media::use_backend_gate(
         config.internal_api_url.clone(),
         config.clients.backend.clone(),
         Some(crate::common::loopback_owner::BACKEND_UID),
@@ -594,10 +598,15 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     );
 
     let worker_id = worker_identity().to_string();
-    // Recover anything our previous incarnation left claimed or held.
+    // Recover anything our previous incarnation left claimed or held: its
+    // tasks, and its groups.
     // Retried because the backend often (re)starts at the same moment.
     for attempt in 0..30u32 {
-        match backend.reset_worker(&worker_id).await {
+        let reset = match backend.reset_worker(&worker_id).await {
+            Ok(()) => backend.release_holder(&worker_id).await,
+            Err(error) => Err(error),
+        };
+        match reset {
             Ok(()) => break,
             Err(error) => {
                 if attempt == 29 {
@@ -764,18 +773,27 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
 
         if !progressed {
-            // Idle: the server holds one request open until a queue this
-            // loop takes from has work, or a group a stage is waiting for
-            // is free (the stages' own queues are not in it: a stage whose
-            // groups are all held has work it cannot start). A stage used to
+            // Idle: the backend holds a request open until a queue this
+            // loop takes from has work, and the arbiter another until a
+            // group a stage is waiting for is free; the first answer ends
+            // the wait, and the other request is dropped (neither takes
+            // anything). The stages' own queues are not in it: a stage whose
+            // groups are all held has work it cannot start. A stage used to
             // claim a task, wait for its slot asking every 2 seconds, and the
             // idle loop to claim a task only to hand it back.
             let request = WaitRequest {
                 queues: [DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME].map(str::to_string).to_vec(),
-                free_groups: blocked,
                 wait_seconds: IDLE_WAIT_SECONDS,
             };
-            if let Err(error) = backend.wait(&request).await {
+            let waited = if blocked.is_empty() {
+                backend.wait(&request).await.map(|_| ())
+            } else {
+                tokio::select! {
+                    queued = backend.wait(&request) => queued.map(|_| ()),
+                    free = backend.wait_free(&blocked, IDLE_WAIT_SECONDS) => free.map(|_| ()),
+                }
+            };
+            if let Err(error) = waited {
                 tracing::error!(%error, "RAG index worker idle wait failed");
                 tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
             }
@@ -813,10 +831,14 @@ async fn settle(queue: &impl QueueClient, task: &Task, ack: Option<Ack>, failure
     }
 }
 
-/// How often a claimed batch's leases (and its group's slot) are renewed.
+/// How often a claimed batch's leases (and its group's hold) are renewed.
 const LEASE_RENEWAL: Duration = Duration::from_secs(120);
 
-/// Keeps a claimed batch's leases, and the slot of the group it runs on,
+/// How long a hold of a GPU group lasts without a renewal: a worker that
+/// dies gives it back within this.
+const GPU_LEASE_SECONDS: u64 = 300;
+
+/// Keeps a claimed batch's leases, and the hold of the group it runs on,
 /// alive while it is worked through; stops when dropped.
 struct LeaseKeeper(tokio::task::JoinHandle<()>);
 
@@ -831,18 +853,20 @@ impl LeaseKeeper {
         let backend = backend.clone();
         let ids: Vec<String> = tasks.iter().map(|task| task.id.clone()).collect();
         let worker_id = worker_id.to_string();
-        let slot = group.map(|group| SlotRequest {
-            groups: vec![group.to_string()],
-            holder: worker_id.clone(),
-            lease_seconds,
-            wait_seconds: 0,
-        });
+        let group = group.map(str::to_string);
         Self(tokio::spawn(async move {
             loop {
                 tokio::time::sleep(LEASE_RENEWAL).await;
                 let _ = backend.heartbeat(&ids, &worker_id, lease_seconds).await;
-                if let Some(slot) = &slot {
-                    let _ = backend.acquire_slot(slot).await;
+                if let Some(group) = &group {
+                    match backend.renew_gpu(group, &worker_id, GPU_LEASE_SECONDS).await {
+                        Ok(true) => {}
+                        // Another took it while ours had lapsed (a backend
+                        // restart): the batch cannot stop mid-model, but it
+                        // says so.
+                        Ok(false) => tracing::warn!(group, "RAG index worker lost its hold of the group"),
+                        Err(error) => tracing::warn!(group, %error, "RAG index worker could not renew its hold"),
+                    }
                 }
             }
         }))

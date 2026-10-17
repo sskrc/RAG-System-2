@@ -1,8 +1,7 @@
 use crate::api::error::AppError;
 use crate::services::task_queue::protocol::{
     ChildResultsQuery, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest, FailRequest,
-    GpuYieldRequest, HeartbeatRequest, PriorityAnswer, PriorityQuery, ReleaseRequest, ResetWorkerRequest,
-    SlotAnswer, SlotReleaseRequest, SlotRequest, SpawnChildrenRequest, WaitAnswer, WaitRequest,
+    HeartbeatRequest, ReleaseRequest, ResetWorkerRequest, SpawnChildrenRequest, WaitAnswer, WaitRequest,
 };
 use crate::services::task_queue::protocol::QueueClient;
 use crate::stores::task_kind::TaskKind;
@@ -70,14 +69,6 @@ pub async fn heartbeat_tasks(State(state): State<Arc<super::ApiState>>, Json(req
     done(QueueClient::heartbeat(state.task_queue.as_ref(), &request.ids, &request.worker_id, request.lease_seconds).await)
 }
 
-pub async fn acquire_queue_slot(State(state): State<Arc<super::ApiState>>, Json(request): Json<SlotRequest>) -> Response {
-    answer(QueueClient::acquire_slot(state.task_queue.as_ref(), &request).await.map(|granted| SlotAnswer { granted }))
-}
-
-pub async fn release_queue_slot(State(state): State<Arc<super::ApiState>>, Json(request): Json<SlotReleaseRequest>) -> Response {
-    done(QueueClient::release_slot(state.task_queue.as_ref(), &request.group, &request.holder).await)
-}
-
 /// Called by a worker on startup so tasks and slots left over from its
 /// previous incarnation are recovered at once instead of at their leases'
 /// end. The ones it kept dying on are parked by the queue, and recorded
@@ -98,20 +89,6 @@ pub async fn complete_child_task(State(state): State<Arc<super::ApiState>>, Json
 
 pub async fn get_child_results(Query(query): Query<ChildResultsQuery>, State(state): State<Arc<super::ApiState>>) -> Response {
     answer(QueueClient::child_results(state.task_queue.as_ref(), &query.id).await)
-}
-
-/// Batch workers publish a "yielded" marker while they are paused for an
-/// interactive chat turn: the group slot stays held (the batch resumes
-/// later), but the GPU itself is free. The chat UI subtracts yielded
-/// holders from the held-slot count when deciding to leave "queue_wait".
-pub async fn set_gpu_yield(State(state): State<Arc<super::ApiState>>, Json(request): Json<GpuYieldRequest>) -> Response {
-    done(QueueClient::set_gpu_yield(state.task_queue.as_ref(), &request).await)
-}
-
-/// Whether an interactive priority claim (AI chat) is live for the group.
-/// Batch workers ask at item boundaries, and wait here while it is set.
-pub async fn get_queue_priority(Query(query): Query<PriorityQuery>, State(state): State<Arc<super::ApiState>>) -> Response {
-    answer(QueueClient::gpu_priority(state.task_queue.as_ref(), &query).await.map(|active| PriorityAnswer { active }))
 }
 
 /// Ensure the dashboard always sees the full queue roster (models first),
@@ -159,6 +136,9 @@ fn enrich_queue_status(
         }
     }
     status["queues"] = serde_json::json!(ordered);
+    // Who holds the GPU groups, the chat's claims, and the media pool's
+    // load: the arbiter's (`common::arbiter`).
+    status["resources"] = serde_json::to_value(crate::common::arbiter::arbiter().snapshot()).unwrap_or_default();
     status
 }
 
@@ -186,8 +166,8 @@ async fn queue_status_snapshot(state: &Arc<super::ApiState>) -> Result<serde_jso
 /// sees a fresh snapshot.
 const QUEUE_STATUS_MAX_AGE: Duration = Duration::from_millis(1500);
 
-/// Aggregated queue snapshot (per-queue counts, running/failed tasks, GPU
-/// slots, chat priority) for the dashboard queue monitor.
+/// Aggregated queue snapshot (per-queue counts, running/failed tasks, and
+/// the arbiter's resources) for the dashboard queue monitor.
 pub async fn get_queue_status(
     super::util::AuthUid(uid): super::util::AuthUid,
     State(state): State<Arc<super::ApiState>>,
@@ -394,7 +374,7 @@ mod tests {
         let started = std::time::Instant::now();
         let empty = QueueClient::claim(state.task_queue.as_ref(), &ClaimRequest { wait_seconds: 1, ..request.clone() }).await.unwrap();
         assert!(empty.is_empty() && started.elapsed() >= Duration::from_secs(1), "it waited for work");
-        assert!(!QueueClient::wait(state.task_queue.as_ref(), &WaitRequest { queues, free_groups: Vec::new(), wait_seconds: 0 }).await.unwrap());
+        assert!(!QueueClient::wait(state.task_queue.as_ref(), &WaitRequest { queues, wait_seconds: 0 }).await.unwrap());
         // The ack of blob-a's task is recorded against its file by the queue.
         let id = TaskKind::RagIndex.file_task_id("blob-a");
         QueueClient::complete(state.task_queue.as_ref(), &id, Ack { status: AckStatus::Ok, indexed_version: Some(0) }).await.unwrap();

@@ -64,9 +64,9 @@ pub async fn on_runtime(app: &AppContext) {
     // run_code's containers and workspaces a restart left
     // (security-review-2026-10-07.md SC-49).
     crate::common::code_sandbox::sweep_containers(&std::env::temp_dir(), true).await;
-    // The media-job gate here rather than on first use, so its slot count and
-    // priority order are in the startup log.
-    let _ = crate::common::media_jobs::gate();
+    // The arbiter here rather than on first use, so its media pool's slot
+    // count and priority order are in the startup log.
+    let _ = crate::common::arbiter::arbiter();
 }
 
 /// The folders' visibility sets are kept right by each change to the tree;

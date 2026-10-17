@@ -23,10 +23,6 @@ pub mod path {
     pub const SPAWN_CHILDREN: &str = "tasks/spawn-children";
     pub const COMPLETE_CHILD: &str = "tasks/complete-child";
     pub const CHILD_RESULTS: &str = "tasks/results";
-    pub const SLOT_ACQUIRE: &str = "tasks/slots/acquire";
-    pub const SLOT_RELEASE: &str = "tasks/slots/release";
-    pub const GPU_YIELD: &str = "tasks/gpu-yield";
-    pub const PRIORITY: &str = "tasks/priority";
 }
 
 /// The longest a claim or a wait may hold the request open; below the
@@ -34,7 +30,7 @@ pub mod path {
 pub const MAX_WAIT_SECONDS: u64 = 20;
 /// The most tasks one claim hands out.
 pub const MAX_CLAIM: usize = 256;
-/// The longest lease a claim, a heartbeat or a slot may ask for.
+/// The longest lease a claim or a heartbeat may ask for.
 pub const MAX_LEASE_SECONDS: u64 = 4 * 3600;
 
 /// Claim up to `limit` tasks from `queues` (the earlier first), waiting up
@@ -54,29 +50,23 @@ pub struct ClaimAnswer {
     pub tasks: Vec<Task>,
 }
 
-/// Wait up to `wait_seconds` for work on `queues`, or for the slot of one
-/// of `free_groups` to be free, claiming nothing. A worker whose stage has
-/// work but whose groups are all held waits for a group here, rather than
-/// asking for the slot every few seconds.
+/// Wait up to `wait_seconds` for work on `queues`, claiming nothing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WaitRequest {
     pub queues: Vec<String>,
-    #[serde(default)]
-    pub free_groups: Vec<String>,
     pub wait_seconds: u64,
 }
 
 impl WaitRequest {
     /// Whether `queues` has work now, without waiting.
     pub fn has_work_now(queues: &[&str]) -> Self {
-        Self { queues: queues.iter().map(|queue| queue.to_string()).collect(), free_groups: Vec::new(), wait_seconds: 0 }
+        Self { queues: queues.iter().map(|queue| queue.to_string()).collect(), wait_seconds: 0 }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WaitAnswer {
-    /// Whether one of the queues has work, or one of the groups a free
-    /// slot, now.
+    /// Whether one of the queues has work now.
     pub ready: bool,
 }
 
@@ -166,57 +156,6 @@ pub struct ChildResultsQuery {
     pub id: String,
 }
 
-/// A resource group's slot (gpu1, remote1, ...): one physical resource, so
-/// one holder at a time. The first of `groups` that is free, or that
-/// `holder` already has (a renewal), is granted; while none is, the request
-/// waits up to `wait_seconds` for a slot to be given back. Waiting used to
-/// be the worker's: a claim every 2 seconds.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SlotRequest {
-    pub groups: Vec<String>,
-    pub holder: String,
-    pub lease_seconds: u64,
-    #[serde(default)]
-    pub wait_seconds: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SlotAnswer {
-    /// The group whose slot is now the holder's.
-    pub granted: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SlotReleaseRequest {
-    pub group: String,
-    pub holder: String,
-}
-
-/// A batch paused for an interactive chat turn: its slot stays held, the
-/// GPU is free. The chat's UI reads the mark to know the GPU is free.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GpuYieldRequest {
-    pub group: String,
-    pub holder: String,
-    pub yielded: bool,
-    #[serde(default)]
-    pub lease_seconds: u64,
-}
-
-/// Whether an interactive turn has asked for the group; while it has, wait
-/// up to `wait_seconds` for it to be done.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PriorityQuery {
-    pub group: String,
-    #[serde(default)]
-    pub wait_seconds: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PriorityAnswer {
-    pub active: bool,
-}
-
 /// A failure of the queue (its database) or of the way to it (HTTP).
 pub type QueueResult<T> = Result<T, String>;
 
@@ -235,12 +174,6 @@ pub trait QueueClient: Send + Sync {
     async fn spawn_children(&self, parent_id: &str, children: &[Task]) -> QueueResult<()>;
     async fn complete_child(&self, id: &str, result: &serde_json::Value) -> QueueResult<()>;
     async fn child_results(&self, parent_id: &str) -> QueueResult<Vec<ChildResult>>;
-    /// The group granted, if any (see [`SlotRequest`]).
-    async fn acquire_slot(&self, request: &SlotRequest) -> QueueResult<Option<String>>;
-    async fn release_slot(&self, group: &str, holder: &str) -> QueueResult<()>;
-    async fn set_gpu_yield(&self, request: &GpuYieldRequest) -> QueueResult<()>;
-    /// Whether the interactive priority is still on (see [`PriorityQuery`]).
-    async fn gpu_priority(&self, query: &PriorityQuery) -> QueueResult<bool>;
 }
 
 #[cfg(test)]
@@ -250,7 +183,7 @@ mod tests {
     #[test]
     fn the_paths_are_written_here_only() {
         use crate::common::source_scan::{production_lines, rust_sources};
-        let literal = regex::Regex::new(r#""(?:/api/v1/worker/)?tasks/(?:claim|wait|complete|fail|release|heartbeat|worker-reset|spawn-children|complete-child|results|slots|gpu-yield|priority)"#).unwrap();
+        let literal = regex::Regex::new(r#""(?:/api/v1/worker/)?tasks/(?:claim|wait|complete|fail|release|heartbeat|worker-reset|spawn-children|complete-child|results)"#).unwrap();
         let mut found = Vec::new();
         for (rel, file) in rust_sources() {
             if rel == "src/services/task_queue/protocol.rs" {

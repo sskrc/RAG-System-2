@@ -11,7 +11,7 @@ use crate::common::converter::Converter;
 use crate::common::process::{self, GroupedChild};
 use crate::common::hwaccel::FfmpegHwAccel;
 use crate::storage::tree::TreeStore;
-use crate::common::media_jobs::{self, MediaJobClass};
+use crate::common::arbiter::media::{self, MediaJobClass};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum JobStatus {
@@ -133,7 +133,7 @@ pub struct ConversionManager {
 
 /// Which slot class a conversion queues under. Image inputs finish in seconds,
 /// so they go ahead of video/audio; both go ahead of the upload pipeline and
-/// the indexers (see `common::media_jobs`).
+/// the indexers (see `common::arbiter::media`).
 fn job_class(source_media_type: &str) -> MediaJobClass {
     if source_media_type == "image" {
         MediaJobClass::ConvertImage
@@ -304,7 +304,7 @@ impl ConversionManager {
             // though they hold only part of the gate between them.
             // A job cancelled while it waits never takes a slot.
             let _permit = tokio::select! {
-                permit = media_jobs::acquire(job_class(source_media_type)) => permit,
+                permit = media::acquire(job_class(source_media_type)) => permit,
                 _ = task_cancel.cancelled() => {
                     active_tasks_clone.lock().remove(&job_id_clone);
                     return;
@@ -788,7 +788,13 @@ impl ConversionManager {
         // Made here and handed to ffmpeg open (see build_ffmpeg_command);
         // emptied before each attempt.
         let target_file = crate::common::converter::create_output(Path::new(&target));
+        let arbiter = crate::common::arbiter::arbiter();
+        let local_group = arbiter.local_group();
         loop {
+            // A hardware decode and NVENC encode use the machine's GPU beside
+            // whatever model is on it: a share of its group, counted by the
+            // arbiter (AR-42), not a hold that would wait for a batch.
+            let _gpu_share = hw.map(|_| arbiter.gpu.share(&local_group, &format!("convert-{job_id}")));
             let attempt = match &target_file {
                 Ok(file) => match crate::common::converter::rewind_output(file)
                     .map_err(|error| error.to_string())

@@ -708,14 +708,6 @@ CREATE TABLE task_queue (
 -- (efficiency-fixes-2026-09-19.md 段 4).
 CREATE INDEX idx_task_queue_claim_order ON task_queue(status, queue, created_at, id, available_at);
 
-CREATE TABLE queue_slots (
-    group_name TEXT NOT NULL,
-    holder TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    slot_index INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (group_name, holder)
-);
-
 CREATE TABLE task_results (
     parent_id TEXT NOT NULL,
     kind TEXT NOT NULL,

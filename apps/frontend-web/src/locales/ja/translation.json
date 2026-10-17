@@ -2089,6 +2089,7 @@
             "title": "処理キュー",
             "activeCount": "{{count}} 件",
             "chatPriority": "AIチャット優先中",
+            "mediaPool": "メディア処理 {{running}}/{{slots}} (待ち {{queued}})",
             "pendingShort": "待機",
             "runningShort": "実行中",
             "failedShort": "失敗",

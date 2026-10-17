@@ -10,9 +10,9 @@ use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::stores::task_kind::{PhotoIndexPayload, Stage, TaskKind};
 use crate::stores::task_kind::Task;
-use crate::services::task_queue::protocol::{
-    Ack, ChildResult, ClaimRequest, GpuYieldRequest, PriorityQuery, QueueClient, SlotRequest, WaitRequest,
-};
+use crate::common::arbiter::gpu::LeaseClass;
+use crate::common::arbiter::protocol::{GpuClient, GpuRequest};
+use crate::services::task_queue::protocol::{Ack, ChildResult, ClaimRequest, QueueClient, WaitRequest};
 use crate::stores::photo_store::FrameEmbedding;
 use crate::stores::task_kind::{FailureCause, StageFailure};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -832,8 +832,8 @@ async fn load_image_bytes_for_analysis(
     let readable = files.read_uuid(file_uuid).map_err(|_| format!("photo file not found: {}", file_uuid))?;
     let read_path = readable.path().to_path_buf();
     if thumbnail_required_extension(extension) {
-        let _permit = crate::common::media_jobs::acquire(
-            crate::common::media_jobs::MediaJobClass::Index,
+        let _permit = crate::common::arbiter::media::acquire(
+            crate::common::arbiter::media::MediaJobClass::Index,
         )
         .await;
         generate_thumbnail_data(&read_path, extension)
@@ -895,7 +895,7 @@ async fn probe(command: Converter) -> Result<std::process::Output, String> {
 /// the slot held until ffmpeg is gone (PA-254).
 async fn extract(command: Converter, limit: Duration) -> Result<std::process::Output, String> {
     command
-        .run_media(limit, crate::common::media_jobs::MediaJobClass::Index)
+        .run_media(limit, crate::common::arbiter::media::MediaJobClass::Index)
         .await
         .map_err(|error| format!("ffmpeg {error}"))
 }
@@ -1188,7 +1188,7 @@ async fn extract_evenly_spaced_frames(path: &Path) -> Result<Vec<PhotoAnalyzeInp
     let mut last_error = None;
     for frame_ms in even_interval_times_ms(duration_ms) {
         let _permit =
-            crate::common::media_jobs::acquire(crate::common::media_jobs::MediaJobClass::Index)
+            crate::common::arbiter::media::acquire(crate::common::arbiter::media::MediaJobClass::Index)
                 .await;
         match extract_scaled_frame_at(path, frame_ms).await {
             Ok(bytes) => inputs.push(PhotoAnalyzeInput {
@@ -1702,46 +1702,34 @@ async fn coordinate_photo_task(
     }
 }
 
-/// Pause between items while an interactive chat turn holds the GPU
-/// priority claim, publishing a yield marker so the chat UI knows the GPU
-/// is free even though this worker still holds its queue slot. The queue
-/// wakes the wait when the priority ends.
+/// Pause between items while a chat turn claims the group, marked as
+/// yielded so the turn knows the device is free though this worker keeps
+/// its hold. The arbiter wakes the wait when the claim ends.
 async fn pause_photo_for_chat_priority(
-    queue: &dyn QueueClient,
+    gpu: &dyn GpuClient,
     group: &str,
     worker_id: &str,
     ai_client: &PhotoIndexAiClient,
 ) {
-    let ask = |wait_seconds| PriorityQuery { group: group.to_string(), wait_seconds };
-    if !queue.gpu_priority(&ask(0)).await.unwrap_or(false) {
+    if !gpu.wait_claims_over(group, 0).await.unwrap_or(false) {
         return;
     }
     tracing::info!("photo worker pausing: AI chat holds GPU priority");
     ai_client.unload().await;
-    let yielded = |yielded| GpuYieldRequest {
-        group: group.to_string(),
-        holder: worker_id.to_string(),
-        yielded,
-        lease_seconds: YIELD_MARK_SECONDS,
-    };
+    let _ = gpu.set_yielded(group, worker_id, true).await;
     loop {
-        let _ = queue.set_gpu_yield(&yielded(true)).await;
-        match queue.gpu_priority(&ask(crate::services::task_queue::protocol::MAX_WAIT_SECONDS)).await {
-            Ok(true) => continue,
+        match gpu.wait_claims_over(group, crate::common::arbiter::protocol::MAX_WAIT_SECONDS).await {
+            Ok(true) => {}
             Ok(false) => break,
             Err(error) => {
-                tracing::warn!(%error, "photo worker could not ask about the chat's priority");
+                tracing::warn!(%error, "photo worker could not ask about the chat's claim");
                 sleep(Duration::from_secs(2)).await;
             }
         }
     }
-    let _ = queue.set_gpu_yield(&yielded(false)).await;
+    let _ = gpu.set_yielded(group, worker_id, false).await;
     tracing::info!("photo worker resuming: GPU priority released");
 }
-
-/// How long a yield mark lasts unless renewed: longer than one wait for the
-/// priority to end.
-const YIELD_MARK_SECONDS: u64 = 120;
 
 /// Evict every OTHER endpoint sharing the chosen endpoint's group before a
 /// batch starts: a group is one physical resource, so whatever another
@@ -2046,6 +2034,8 @@ pub async fn start_photo_index_worker(
     let worker_id = "photo-index-worker".to_string();
     // The queue's operations, the ones the index worker calls over HTTP.
     let queue: &dyn QueueClient = task_queue.as_ref();
+    // Who holds the GPU groups: the arbiter, the index worker's too.
+    let gpu: &dyn GpuClient = &crate::common::arbiter::arbiter().gpu;
     if let Err(error) = queue.reset_worker(&worker_id).await {
         tracing::error!(%error, "photo index worker startup reset failed");
     }
@@ -2170,20 +2160,26 @@ pub async fn start_photo_index_worker(
                     groups.push(endpoint.group.clone());
                 }
             }
-            let slot = SlotRequest { groups: groups.clone(), holder: worker_id.clone(), lease_seconds: TASK_LEASE_SECONDS, wait_seconds: 0 };
-            let chosen = match queue.acquire_slot(&slot).await {
+            let request = GpuRequest {
+                groups: groups.clone(),
+                holder: worker_id.clone(),
+                class: LeaseClass::Batch,
+                lease_seconds: TASK_LEASE_SECONDS,
+                wait_seconds: 0,
+            };
+            let chosen = match gpu.acquire_gpu(&request).await {
                 Ok(Some(granted)) => service_endpoints
                     .iter()
                     .find(|endpoint| endpoint.group == granted)
                     .cloned()
-                    .expect("the slot granted is one of the groups asked for"),
+                    .expect("the group granted is one of the groups asked for"),
                 Ok(None) => {
                     blocked_groups.extend(groups);
                     blocked_queues.push(queue_key);
                     continue;
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "photo index worker slot error");
+                    tracing::warn!(%error, "photo index worker could not ask the arbiter for a group");
                     sleep(Duration::from_secs(2)).await;
                     continue;
                 }
@@ -2196,7 +2192,7 @@ pub async fn start_photo_index_worker(
                 }
             };
             if batch.is_empty() {
-                let _ = queue.release_slot(&chosen.group, &worker_id).await;
+                let _ = gpu.release_gpu(&chosen.group, &worker_id).await;
                 continue;
             }
             progressed = true;
@@ -2216,15 +2212,9 @@ pub async fn start_photo_index_worker(
             let mut next_task = 0usize;
             'batches: while next_task < batch.len() {
                 if let Some(group) = slot_group.as_deref() {
-                    pause_photo_for_chat_priority(queue, group, &worker_id, &task_ai_client)
+                    pause_photo_for_chat_priority(gpu, group, &worker_id, &task_ai_client)
                         .await;
-                    let renewal = SlotRequest {
-                        groups: vec![group.to_string()],
-                        holder: worker_id.clone(),
-                        lease_seconds: TASK_LEASE_SECONDS,
-                        wait_seconds: 0,
-                    };
-                    let _ = queue.acquire_slot(&renewal).await;
+                    let _ = gpu.renew_gpu(group, &worker_id, TASK_LEASE_SECONDS).await;
                 }
                 // 1 リクエストが最長 PHOTO_ANALYSIS_BATCH_TIMEOUT_MAX_SECS かかる
                 // ので、リースはバッチごとに必ず延長する。
@@ -2313,7 +2303,7 @@ pub async fn start_photo_index_worker(
             task_ai_client.unload().await;
             crate::common::mem::trim_heap_throttled();
             if let Some(group) = slot_group.as_deref() {
-                let _ = queue.release_slot(group, &worker_id).await;
+                let _ = gpu.release_gpu(group, &worker_id).await;
             }
         }
 
@@ -2329,8 +2319,16 @@ pub async fn start_photo_index_worker(
                     queues.push(queue_key.to_string());
                 }
             }
-            let request = WaitRequest { queues, free_groups: blocked_groups, wait_seconds: 5 };
-            if queue.wait(&request).await.is_err() {
+            let request = WaitRequest { queues, wait_seconds: 5 };
+            let waited = if blocked_groups.is_empty() {
+                queue.wait(&request).await.map(|_| ())
+            } else {
+                tokio::select! {
+                    queued = queue.wait(&request) => queued.map(|_| ()),
+                    free = gpu.wait_free(&blocked_groups, 5) => free.map(|_| ()),
+                }
+            };
+            if waited.is_err() {
                 sleep(Duration::from_secs(2)).await;
             }
         }

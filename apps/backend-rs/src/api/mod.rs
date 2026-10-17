@@ -29,7 +29,7 @@ pub mod files;
 pub mod google_oauth;
 pub mod link_gate;
 pub mod logs;
-pub mod media_jobs;
+pub mod arbiter;
 pub mod media_meta;
 pub mod middleware;
 pub mod open_counts;
@@ -665,6 +665,7 @@ fn worker_path(path: &str) -> String {
     format!("/api/v1/worker/{path}")
 }
 
+use crate::common::arbiter::protocol::path as arbiter_path;
 use crate::services::task_queue::protocol::path as task_path;
 
 /// What the workers of this machine reach with the internal token:
@@ -713,9 +714,16 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             get(media_meta::get_media_metadata),
         )
         // The media-job gate, lent to the index worker (PA-203).
-        .route("/api/v1/worker/media-jobs/acquire", post(media_jobs::acquire))
-        .route("/api/v1/worker/media-jobs/heartbeat", post(media_jobs::heartbeat))
-        .route("/api/v1/worker/media-jobs/release", post(media_jobs::release))
+        .route(&worker_path(arbiter_path::MEDIA_ACQUIRE), post(arbiter::acquire_media))
+        .route(&worker_path(arbiter_path::MEDIA_RENEW), post(arbiter::renew_media))
+        .route(&worker_path(arbiter_path::MEDIA_RELEASE), post(arbiter::release_media))
+        .route(&worker_path(arbiter_path::GPU_ACQUIRE), post(arbiter::acquire_gpu))
+        .route(&worker_path(arbiter_path::GPU_RENEW), post(arbiter::renew_gpu))
+        .route(&worker_path(arbiter_path::GPU_RELEASE), post(arbiter::release_gpu))
+        .route(&worker_path(arbiter_path::GPU_FREE), post(arbiter::wait_gpu_free))
+        .route(&worker_path(arbiter_path::GPU_YIELDED), post(arbiter::set_gpu_yielded))
+        .route(&worker_path(arbiter_path::GPU_CLAIMS), get(arbiter::gpu_claims))
+        .route(&worker_path(arbiter_path::RELEASE_HOLDER), post(arbiter::release_holder))
         // Which moments the vision model should describe. Internal: the RAG
         // worker asks before it samples, so the expensive pass follows the
         // cheap one instead of a fixed interval.
@@ -730,10 +738,6 @@ fn worker_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(&worker_path(task_path::FAIL), post(tasks::fail_task))
         .route(&worker_path(task_path::RELEASE), post(tasks::release_task))
         .route(&worker_path(task_path::HEARTBEAT), post(tasks::heartbeat_tasks))
-        .route(&worker_path(task_path::SLOT_ACQUIRE), post(tasks::acquire_queue_slot))
-        .route(&worker_path(task_path::SLOT_RELEASE), post(tasks::release_queue_slot))
-        .route(&worker_path(task_path::PRIORITY), get(tasks::get_queue_priority))
-        .route(&worker_path(task_path::GPU_YIELD), post(tasks::set_gpu_yield))
         .route(&worker_path(task_path::SPAWN_CHILDREN), post(tasks::spawn_children))
         .route(&worker_path(task_path::RESET_WORKER), post(tasks::reset_worker))
         .route(&worker_path(task_path::COMPLETE_CHILD), post(tasks::complete_child_task))

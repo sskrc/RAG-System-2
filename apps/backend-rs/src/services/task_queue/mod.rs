@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use crate::stores::task_queue_store::{Claimed, FailedTask, FinishedTask, TaskQueueStore};
 use crate::stores::task_kind::{StageFailure, StageReport, Task};
-use protocol::{
-    Ack, ChildResult, ClaimRequest, GpuYieldRequest, PriorityQuery, QueueClient, QueueResult, SlotRequest, WaitRequest,
-};
+use protocol::{Ack, ChildResult, ClaimRequest, QueueClient, QueueResult, WaitRequest};
 
 /// What a task's end means beyond the queue, by kind. The queue is generic;
 /// what a `rag_index` task's end says about its file is not, and lives with
@@ -36,37 +34,30 @@ pub struct TaskQueue {
     /// polling `claim()` — the API long-poll used to run a writer
     /// transaction every 250 ms while idle (efficiency-fixes-2026-09-19.md 段 4).
     work_available: tokio::sync::Notify,
-    /// Woken when a slot is given back, a batch marks itself yielded or an
-    /// interactive priority ends, for the requests that wait on those (a
-    /// slot, a free group, the priority's end). A lease running out is not
-    /// signalled: they look again every [`CLAIM_RECHECK`].
-    slots_changed: tokio::sync::Notify,
 }
 
 /// Run `ready` until it answers, or until `wait_seconds` (at most
-/// [`protocol::MAX_WAIT_SECONDS`]) have passed, looking again whenever one
-/// of `signals` is woken and every [`CLAIM_RECHECK`] regardless. The
-/// waiters are registered before each look, so a signal between the two is
-/// not missed.
+/// [`protocol::MAX_WAIT_SECONDS`]) have passed, looking again whenever
+/// `signal` is woken and every [`CLAIM_RECHECK`] regardless. The waiter is
+/// registered before each look, so a signal between the two is not missed.
 async fn wait_until<T>(
-    signals: &[&tokio::sync::Notify],
+    signal: &tokio::sync::Notify,
     wait_seconds: u64,
     mut ready: impl FnMut(bool) -> Result<Option<T>, rusqlite::Error>,
 ) -> Result<T, rusqlite::Error> {
     let deadline = tokio::time::Instant::now()
         + std::time::Duration::from_secs(wait_seconds.min(protocol::MAX_WAIT_SECONDS));
     loop {
-        let mut notified: Vec<_> = signals.iter().map(|signal| Box::pin(signal.notified())).collect();
-        for waiter in &mut notified {
-            waiter.as_mut().enable();
-        }
+        let notified = signal.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
         let last = tokio::time::Instant::now() >= deadline;
         if let Some(answer) = ready(last)? {
             return Ok(answer);
         }
         let recheck = (tokio::time::Instant::now() + CLAIM_RECHECK).min(deadline);
         tokio::select! {
-            _ = futures::future::select_all(notified) => {}
+            _ = &mut notified => {}
             _ = tokio::time::sleep_until(recheck) => {}
         }
     }
@@ -78,16 +69,11 @@ impl TaskQueue {
             store,
             outcomes,
             work_available: tokio::sync::Notify::new(),
-            slots_changed: tokio::sync::Notify::new(),
         }
     }
 
     fn signal_work(&self) {
         self.work_available.notify_waiters();
-    }
-
-    fn signal_slots(&self) {
-        self.slots_changed.notify_waiters();
     }
 
     fn report_failed(&self, failed: &[FailedTask]) {
@@ -155,14 +141,6 @@ impl TaskQueue {
         self.finish(task_id, ack)
     }
 
-    /// Give `holder`'s slot of `group` back now; for a holder that cannot
-    /// wait (a drop), the same as [`QueueClient::release_slot`].
-    pub fn release_slot(&self, group: &str, holder: &str) -> Result<(), rusqlite::Error> {
-        let released = self.store.release_slot(group, holder);
-        self.signal_slots();
-        released
-    }
-
     /// The first task of `queue` for `worker`, now.
     #[cfg(test)]
     pub fn claim_one_for_tests(&self, queue: &str, worker: &str) -> Option<Task> {
@@ -170,49 +148,8 @@ impl TaskQueue {
         self.handed_out(claimed).into_iter().next()
     }
 
-    /// Number of live slot holders in `group`: the chat reports it waits
-    /// while batches hold the GPU.
-    pub fn group_slot_count(&self, group: &str) -> Result<i64, rusqlite::Error> {
-        self.store.group_slot_count(group)
-    }
-
-    /// Raise (or refresh) the chat's priority on `group`: no new slot is
-    /// handed out while it is on, and a batch pauses at its next item.
-    pub fn set_group_priority(&self, group: &str, holder: &str, lease_seconds: u64) -> Result<(), rusqlite::Error> {
-        self.store.set_group_priority(group, holder, lease_seconds)
-    }
-
-    pub fn clear_group_priority(&self, group: &str, holder: &str, linger_seconds: u64) -> Result<(), rusqlite::Error> {
-        let cleared = self.store.clear_group_priority(group, holder, linger_seconds);
-        self.signal_slots();
-        cleared
-    }
-
-    #[cfg(test)]
-    pub fn group_priority_active(&self, group: &str) -> Result<bool, rusqlite::Error> {
-        self.store.group_priority_active(group)
-    }
-
-    /// A slot of `group` for `holder`, among at most `limit` holders, now.
-    #[cfg(test)]
-    pub fn take_slot_for_tests(&self, group: &str, holder: &str, limit: u64) -> Result<bool, rusqlite::Error> {
-        Ok(self.store.acquire_slot(group, holder, limit, 60)?.is_some())
-    }
-
     pub fn queue_status(&self) -> Result<serde_json::Value, rusqlite::Error> {
         self.store.queue_status()
-    }
-
-    /// Sleep up to `timeout`, returning early when a slot is given back, a
-    /// batch marks itself yielded or an interactive priority ends.
-    pub async fn wait_for_slot_change(&self, timeout: std::time::Duration) {
-        let notified = self.slots_changed.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        tokio::select! {
-            _ = &mut notified => {}
-            _ = tokio::time::sleep(timeout) => {}
-        }
     }
 }
 
@@ -238,7 +175,7 @@ impl QueueClient for TaskQueue {
     /// try again.
     async fn claim(&self, request: &ClaimRequest) -> QueueResult<Vec<Task>> {
         let (lease, limit) = (lease(request.lease_seconds), request.limit.clamp(1, protocol::MAX_CLAIM));
-        wait_until(&[&self.work_available], request.wait_seconds, |last| {
+        wait_until(&self.work_available, request.wait_seconds, |last| {
             let claimed = self.store.claim_from(&request.queues, &request.worker_id, lease, limit)?;
             let tasks = self.handed_out(claimed);
             Ok((!tasks.is_empty() || last).then_some(tasks))
@@ -247,16 +184,13 @@ impl QueueClient for TaskQueue {
         .map_err(queue_error)
     }
 
-    /// Whether there is work on `request.queues` or a free slot in
-    /// `request.free_groups`, waiting up to `request.wait_seconds` for
-    /// either, claiming nothing. A worker that dispatches by queue waits
-    /// here instead of claiming a task only to hand it back.
+    /// Whether there is work on `request.queues`, waiting up to
+    /// `request.wait_seconds` for some, claiming nothing. A worker that
+    /// dispatches by queue waits here instead of claiming a task only to
+    /// hand it back.
     async fn wait(&self, request: &WaitRequest) -> QueueResult<bool> {
-        wait_until(&[&self.work_available, &self.slots_changed], request.wait_seconds, |last| {
-            let mut ready = self.store.has_work(&request.queues)?;
-            for group in &request.free_groups {
-                ready = ready || self.store.slot_free(group)?;
-            }
+        wait_until(&self.work_available, request.wait_seconds, |last| {
+            let ready = self.store.has_work(&request.queues)?;
             Ok((ready || last).then_some(ready))
         })
         .await
@@ -288,13 +222,12 @@ impl QueueClient for TaskQueue {
         self.store.heartbeat(ids, worker_id, lease(lease_seconds)).map_err(queue_error)
     }
 
-    /// Give a restarted worker's tasks and slots back; the ones it kept
+    /// Give a restarted worker's tasks back; the ones it kept
     /// dying on are parked and reported (see `TaskQueueStore::reset_worker`).
     async fn reset_worker(&self, worker_id: &str) -> QueueResult<()> {
         let parked = self.store.reset_worker(worker_id).map_err(queue_error)?;
         self.report_failed(&parked);
         self.signal_work();
-        self.signal_slots();
         Ok(())
     }
 
@@ -313,52 +246,6 @@ impl QueueClient for TaskQueue {
     async fn child_results(&self, parent_id: &str) -> QueueResult<Vec<ChildResult>> {
         self.store.child_results(parent_id).map_err(queue_error)
     }
-
-    /// The first of `request.groups` whose slot the holder gets (one holder
-    /// per group), waiting up to `request.wait_seconds` for one to be given
-    /// back.
-    async fn acquire_slot(&self, request: &SlotRequest) -> QueueResult<Option<String>> {
-        let lease = lease(request.lease_seconds);
-        wait_until(&[&self.slots_changed], request.wait_seconds, |last| {
-            for group in &request.groups {
-                if self.store.acquire_slot(group, &request.holder, 1, lease)?.is_some() {
-                    return Ok(Some(Some(group.clone())));
-                }
-            }
-            Ok(last.then_some(None))
-        })
-        .await
-        .map_err(queue_error)
-    }
-
-    async fn release_slot(&self, group: &str, holder: &str) -> QueueResult<()> {
-        TaskQueue::release_slot(self, group, holder).map_err(queue_error)
-    }
-
-    /// The mark is a slot of its own group, `yield:<group>`, with no limit
-    /// on its holders. A chat turn waits for the batches to stand aside, so
-    /// setting it wakes the waiters too.
-    async fn set_gpu_yield(&self, request: &GpuYieldRequest) -> QueueResult<()> {
-        let group = format!("yield:{}", request.group);
-        let marked = if request.yielded {
-            self.store.acquire_slot(&group, &request.holder, u64::MAX, lease(request.lease_seconds)).map(|_| ())
-        } else {
-            self.store.release_slot(&group, &request.holder)
-        };
-        self.signal_slots();
-        marked.map_err(queue_error)
-    }
-
-    /// Whether an interactive priority is on for the group, waiting up to
-    /// `query.wait_seconds` for it to end.
-    async fn gpu_priority(&self, query: &PriorityQuery) -> QueueResult<bool> {
-        wait_until(&[&self.slots_changed], query.wait_seconds, |last| {
-            let active = self.store.group_priority_active(&query.group)?;
-            Ok((!active || last).then_some(active))
-        })
-        .await
-        .map_err(queue_error)
-    }
 }
 
 /// Outcomes that record nothing, for tests of the queue itself.
@@ -369,102 +256,4 @@ pub struct NoOutcomes;
 impl TaskOutcomes for NoOutcomes {
     fn completed(&self, _task: &FinishedTask, _ack: Ack) {}
     fn failed(&self, _task: &FailedTask) {}
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{Duration, Instant};
-
-    fn queue() -> Arc<TaskQueue> {
-        let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
-        Arc::new(TaskQueue::new(store, Arc::new(NoOutcomes)))
-    }
-
-    fn slot(groups: &[&str], holder: &str, wait_seconds: u64) -> SlotRequest {
-        SlotRequest {
-            groups: groups.iter().map(|group| group.to_string()).collect(),
-            holder: holder.to_string(),
-            lease_seconds: 60,
-            wait_seconds,
-        }
-    }
-
-    /// AR-45: a slot is handed to a waiting request when it is given back,
-    /// not on the waiter's next poll; the first free group of the list is
-    /// the one granted.
-    #[tokio::test]
-    async fn a_waiting_slot_request_gets_the_slot_when_it_is_given_back() {
-        let queue = queue();
-        assert_eq!(queue.acquire_slot(&slot(&["gpu1"], "photo", 0)).await.unwrap().as_deref(), Some("gpu1"));
-        assert_eq!(queue.acquire_slot(&slot(&["gpu1"], "rag", 0)).await.unwrap(), None);
-        assert_eq!(
-            queue.acquire_slot(&slot(&["gpu1", "H100"], "rag", 0)).await.unwrap().as_deref(),
-            Some("H100"),
-            "the first free group of the list"
-        );
-        queue.release_slot("H100", "rag").unwrap();
-
-        let waiter = {
-            let queue = queue.clone();
-            tokio::spawn(async move {
-                let started = Instant::now();
-                let granted = queue.acquire_slot(&slot(&["gpu1"], "rag", 10)).await.unwrap();
-                (granted, started.elapsed())
-            })
-        };
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        queue.release_slot("gpu1", "photo").unwrap();
-        let (granted, waited) = waiter.await.unwrap();
-        assert_eq!(granted.as_deref(), Some("gpu1"));
-        assert!(waited < Duration::from_secs(3), "woken by the release, not a recheck: {waited:?}");
-    }
-
-    /// A worker whose stage is blocked waits for its groups and the queues
-    /// it takes from in one request: either wakes it.
-    #[tokio::test]
-    async fn a_wait_wakes_when_a_group_it_waits_for_is_free() {
-        let queue = queue();
-        queue.acquire_slot(&slot(&["gpu1"], "photo", 0)).await.unwrap();
-        let request = WaitRequest { queues: vec!["tasks:rag_delete".to_string()], free_groups: vec!["gpu1".to_string()], wait_seconds: 0 };
-        assert!(!queue.wait(&request).await.unwrap());
-        let waiter = {
-            let queue = queue.clone();
-            let request = WaitRequest { wait_seconds: 10, ..request.clone() };
-            tokio::spawn(async move {
-                let started = Instant::now();
-                (queue.wait(&request).await.unwrap(), started.elapsed())
-            })
-        };
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        queue.release_slot("gpu1", "photo").unwrap();
-        let (ready, waited) = waiter.await.unwrap();
-        assert!(ready);
-        assert!(waited < Duration::from_secs(3), "{waited:?}");
-        // An interactive priority keeps the group from being free.
-        queue.set_group_priority("gpu1", "chat", 60).unwrap();
-        assert!(!queue.wait(&request).await.unwrap());
-    }
-
-    /// A batch paused for a chat turn learns the turn ended when it ends.
-    #[tokio::test]
-    async fn a_priority_wait_ends_with_the_priority() {
-        let queue = queue();
-        let ask = |wait_seconds| PriorityQuery { group: "gpu1".to_string(), wait_seconds };
-        assert!(!queue.gpu_priority(&ask(0)).await.unwrap());
-        queue.set_group_priority("gpu1", "chat", 60).unwrap();
-        assert!(queue.gpu_priority(&ask(0)).await.unwrap());
-        let waiter = {
-            let queue = queue.clone();
-            tokio::spawn(async move {
-                let started = Instant::now();
-                (queue.gpu_priority(&ask(10)).await.unwrap(), started.elapsed())
-            })
-        };
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        queue.clear_group_priority("gpu1", "chat", 0).unwrap();
-        let (active, waited) = waiter.await.unwrap();
-        assert!(!active);
-        assert!(waited < Duration::from_secs(3), "{waited:?}");
-    }
 }

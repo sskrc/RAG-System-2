@@ -1063,30 +1063,9 @@ fn is_generic_help_reply(content: &str) -> bool {
         || text.contains("what would you like")
 }
 
-const CHAT_GPU_PRIORITY_LEASE_SECONDS: u64 = 30;
-const CHAT_GPU_PRIORITY_REFRESH_SECONDS: u64 = 10;
+/// How often a turn renews its claim (it lasts `gpu::CLAIM_TTL`).
+const CHAT_GPU_CLAIM_REFRESH: Duration = Duration::from_secs(10);
 
-fn chat_gpu_priority_enabled() -> bool {
-    crate::common::env::env_raw("AI_CHAT_GPU_PRIORITY")
-        .map(|value| {
-            !matches!(
-                value.trim().to_lowercase().as_str(),
-                "0" | "false" | "no" | "off"
-            )
-        })
-        .unwrap_or(true)
-}
-
-fn chat_gpu_priority_linger_seconds() -> u64 {
-    crate::common::env::env_u64("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", 15)
-}
-
-/// Marks the GPU group as interactively busy for the duration of a chat
-/// turn. Batch index workers refuse new slot grants and pause at their next
-/// item boundary while the claim is live, so the chat model gets the GPU as
-/// soon as the currently running item finishes. The claim leases out after
-/// 30s if this process dies, and lingers briefly after the turn so
-/// back-to-back conversation turns are not interleaved with batch work.
 /// Resource group of the model row the chat turn runs on; batch workers on
 /// this group yield to interactive turns. A hosted API sits in its own
 /// group, so the claim pauses nothing.
@@ -1094,69 +1073,13 @@ pub(super) fn chat_gpu_group(state: &ChatContext, model_id: Option<&str>) -> Str
     chat_group(state, model_id)
 }
 
-/// How long chat claims may keep a GPU group's batch work paused without a
-/// break, and how long the break is (security-review-fixes-2026-10-06.md SR-68).
-/// Chat goes first by design, but a user who kept typing (or sending) held
-/// every user's indexing, captions and transcription back for as long as
-/// they kept at it. After `CHAT_PRIORITY_MAX_RUN` of claims with no gap, no
-/// chat claim on the group is raised or renewed for `CHAT_PRIORITY_COOLDOWN`,
-/// so the batch workers get the GPU back for a while.
-const CHAT_PRIORITY_MAX_RUN: Duration = Duration::from_secs(10 * 60);
-const CHAT_PRIORITY_COOLDOWN: Duration = Duration::from_secs(60);
-
-/// A group's current run of chat claims.
-#[derive(Debug, Default)]
-struct PriorityRun {
-    started: Option<Instant>,
-    last: Option<Instant>,
-    cooldown_until: Option<Instant>,
-}
-
-impl PriorityRun {
-    /// Whether a claim may be raised or renewed at `now`. A run ends when no
-    /// claim came for longer than `gap` (every claim has leased out by then).
-    fn admit(&mut self, now: Instant, gap: Duration) -> bool {
-        if self.cooldown_until.is_some_and(|until| now < until) {
-            return false;
-        }
-        self.cooldown_until = None;
-        let lapsed = self.last.is_none_or(|last| now.saturating_duration_since(last) > gap);
-        let started = match self.started {
-            Some(started) if !lapsed => started,
-            _ => now,
-        };
-        if now.saturating_duration_since(started) >= CHAT_PRIORITY_MAX_RUN {
-            *self = Self {
-                cooldown_until: Some(now + CHAT_PRIORITY_COOLDOWN),
-                ..Self::default()
-            };
-            return false;
-        }
-        self.started = Some(started);
-        self.last = Some(now);
-        true
-    }
-}
-
-/// Each GPU group's current run of chat claims, and when each user last
-/// raised the typing standby. In the chat's state.
+/// When each user last raised the typing standby. In the chat's state.
 #[derive(Default)]
 pub(super) struct GpuPriority {
-    runs: std::sync::Mutex<HashMap<String, PriorityRun>>,
     typing: std::sync::Mutex<HashMap<u32, Instant>>,
 }
 
 impl GpuPriority {
-    /// Whether a chat claim on `group` may be raised or renewed now
-    /// (`PriorityRun`).
-    fn admitted(&self, group: &str) -> bool {
-        let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
-        self.runs
-            .lock()
-            .map(|mut runs| runs.entry(group.to_string()).or_default().admit(Instant::now(), gap))
-            .unwrap_or(true)
-    }
-
     /// Whether `uid` may raise the typing standby at `now`; records it when so.
     fn typing_allowed(&self, uid: u32, now: Instant) -> bool {
         let Ok(mut last) = self.typing.lock() else {
@@ -1173,74 +1096,51 @@ impl GpuPriority {
     }
 }
 
+/// A chat turn's claim on its GPU group (`common::arbiter::gpu`): while it
+/// is live, no batch is granted the group and the one holding it pauses at
+/// its next item, so the chat's model gets the device. The claim lapses
+/// after `CLAIM_TTL` if this process dies, and lingers briefly after the
+/// turn so back-to-back turns are not interleaved with batch work. The
+/// arbiter's policy decides whether it is admitted (`AI_CHAT_GPU_PRIORITY`,
+/// and the group's break after a long run of claims, SR-68).
 pub(super) struct ChatGpuPriorityGuard {
-    state: ChatContext,
     pub(super) group: String,
     holder: String,
-    /// Whether the claim was raised at the start. Not during a group's
-    /// cooldown (`PriorityRun`): then the turn does not wait for the batch
-    /// workers to yield, since they have not been asked to.
+    /// Whether the claim was admitted at the start. Not during a group's
+    /// break: then the turn does not wait for the batches to yield, since
+    /// they have not been asked to.
     pub(super) claimed: bool,
     refresher: tokio::task::JoinHandle<()>,
 }
 
 impl ChatGpuPriorityGuard {
     pub(super) fn start(state: ChatContext, model_id: Option<&str>) -> Option<Self> {
-        if !chat_gpu_priority_enabled() {
-            return None;
-        }
         let group = chat_gpu_group(&state, model_id);
-        Self::start_for_group(state, group)
+        Self::start_for_group(group)
     }
 
-    /// The same claim on `group`, under the same rules: off with
-    /// `AI_CHAT_GPU_PRIORITY=off`, and not raised during the group's break
-    /// (SR-68). The chat's media tools raise it on the group whisper runs in.
-    pub(super) fn start_for_group(state: ChatContext, group: String) -> Option<Self> {
-        if !chat_gpu_priority_enabled() {
+    /// The same claim on `group`. The chat's media tools raise it on the
+    /// group whisper runs in. `None` with chat priority off.
+    pub(super) fn start_for_group(group: String) -> Option<Self> {
+        let gpu = &crate::common::arbiter::arbiter().gpu;
+        if !gpu.policy().enabled() {
             return None;
         }
         let holder = format!("ai-chat-{}", uuid::Uuid::new_v4());
-        let claimed = state.chat.gpu_priority.admitted(&group);
-        if claimed {
-            if let Err(error) =
-                state
-                    .task_queue
-                    .set_group_priority(&group, &holder, CHAT_GPU_PRIORITY_LEASE_SECONDS)
-            {
-                tracing::warn!(%error, "AI chat failed to raise the GPU priority");
-                return None;
-            }
-        }
+        let claimed = gpu.claim_interactive(&group, &holder, crate::common::arbiter::gpu::CLAIM_TTL);
         let refresher = tokio::spawn({
-            let state = state.clone();
             let group = group.clone();
             let holder = holder.clone();
             async move {
                 loop {
-                    tokio::time::sleep(Duration::from_secs(CHAT_GPU_PRIORITY_REFRESH_SECONDS))
-                        .await;
-                    if state.chat.gpu_priority.admitted(&group) {
-                        let _ = state.task_queue.set_group_priority(
-                            &group,
-                            &holder,
-                            CHAT_GPU_PRIORITY_LEASE_SECONDS,
-                        );
-                    } else {
-                        // The group's break: let go now instead of when the
-                        // lease runs out.
-                        let _ = state.task_queue.clear_group_priority(&group, &holder, 0);
-                    }
+                    tokio::time::sleep(CHAT_GPU_CLAIM_REFRESH).await;
+                    // Not admitted any more (the group's break): the claim is
+                    // let go now instead of when it lapses.
+                    gpu.claim_interactive(&group, &holder, crate::common::arbiter::gpu::CLAIM_TTL);
                 }
             }
         });
-        Some(Self {
-            state,
-            group,
-            holder,
-            claimed,
-            refresher,
-        })
+        Some(Self { group, holder, claimed, refresher })
     }
 
     pub(super) fn finish(self) {
@@ -1255,11 +1155,8 @@ impl Drop for ChatGpuPriorityGuard {
     /// batch work stopped until a restart (PA-251).
     fn drop(&mut self) {
         self.refresher.abort();
-        let _ = self.state.task_queue.clear_group_priority(
-            &self.group,
-            &self.holder,
-            chat_gpu_priority_linger_seconds(),
-        );
+        let gpu = &crate::common::arbiter::arbiter().gpu;
+        gpu.end_interactive(&self.group, &self.holder, gpu.policy().linger());
     }
 }
 
@@ -1276,26 +1173,18 @@ const CHAT_TYPING_MIN_INTERVAL: Duration = Duration::from_secs(3);
 /// is held for it a while, so the batch workers yield before the turn comes.
 /// `false` when the user pings more often than the limit allows.
 pub(crate) fn note_typing(state: &ChatContext, uid: u32, model_id: Option<&str>) -> bool {
-    if !chat_gpu_priority_enabled() {
+    let gpu = &crate::common::arbiter::arbiter().gpu;
+    if !gpu.policy().enabled() {
         return true;
     }
-    // One user, one ping every few seconds; and the group's run of chat
-    // claims has a length after which it takes a break
+    // One user, one ping every few seconds; the group's run of chat claims
+    // has a length after which it takes a break, the arbiter's
     // (security-review-fixes-2026-10-06.md SR-68).
     if !state.chat.gpu_priority.typing_allowed(uid, Instant::now()) {
         return false;
     }
     let group = chat_gpu_group(state, model_id);
-    if !state.chat.gpu_priority.admitted(&group) {
-        return true;
-    }
-    if let Err(error) = state.task_queue.set_group_priority(
-        &group,
-        &format!("ai-chat-typing-{uid}"),
-        chat_typing_standby_seconds(),
-    ) {
-        tracing::warn!(%error, "AI chat typing standby failed");
-    }
+    gpu.claim_interactive(&group, &format!("ai-chat-typing-{uid}"), Duration::from_secs(chat_typing_standby_seconds()));
     true
 }
 
@@ -1303,47 +1192,26 @@ fn send_status_stage(tx: &mpsc::Sender<Value>, stage: &str) {
     let _ = tx.try_send(json!({"type": "status", "stage": stage}));
 }
 
-/// GPU slot holders that have not yet yielded to the chat turn. A batch
-/// worker keeps its slot while paused (to resume in place) but publishes a
-/// "yield" marker, so busy = held - yielded.
-fn gpu_busy_holders(state: &ChatContext, group: &str) -> i64 {
-    let held = state.task_queue.group_slot_count(group).unwrap_or(0);
-    let yielded = state
-        .task_queue
-        .group_slot_count(&format!("yield:{group}"))
-        .unwrap_or(0);
-    held - yielded
-}
-
-/// Wait (at most `limit`) for the batch workers holding `group` to reach an
-/// item boundary and yield to a raised claim; `on_wait` is called once if
+/// Wait (at most `limit`) for the batch holding `group` to reach an item
+/// boundary and yield to the turn's claim; `on_wait` is called once if
 /// there is anything to wait for.
 pub(super) async fn wait_for_batch_to_yield(
-    state: &ChatContext,
     group: &str,
     limit: Duration,
     on_wait: impl FnOnce(),
 ) {
-    if gpu_busy_holders(state, group) <= 0 {
+    let gpu = &crate::common::arbiter::arbiter().gpu;
+    if gpu.wait_yielded(group, Duration::ZERO).await {
         return;
     }
     on_wait();
-    let deadline = Instant::now() + limit;
-    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        // Woken when a batch marks itself yielded or gives its slot back;
-        // a lease that runs out is not signalled, so look again within a
-        // few seconds regardless.
-        state.task_queue.wait_for_slot_change(left.min(Duration::from_secs(5))).await;
-        if gpu_busy_holders(state, group) <= 0 {
-            return;
-        }
-    }
+    gpu.wait_yielded(group, limit).await;
 }
 
 /// Report "queue_wait" while batch workers still hold the GPU, waiting
 /// (bounded) for them to yield.
-async fn wait_for_gpu_slots(state: &ChatContext, group: &str, tx: &mpsc::Sender<Value>) {
-    wait_for_batch_to_yield(state, group, Duration::from_secs(60), || {
+async fn wait_for_gpu_slots(group: &str, tx: &mpsc::Sender<Value>) {
+    wait_for_batch_to_yield(group, Duration::from_secs(60), || {
         send_status_stage(tx, "queue_wait")
     })
     .await;
@@ -1483,7 +1351,7 @@ pub(super) async fn chat_stream_inner(
     // Batch workers pause at the next item boundary once the priority claim
     // is up; surface that as "queue_wait" until they let go of the GPU.
     if let Some(guard) = priority.as_ref().filter(|guard| guard.claimed) {
-        wait_for_gpu_slots(&state, &guard.group.clone(), &tx).await;
+        wait_for_gpu_slots(&guard.group.clone(), &tx).await;
     }
     let status_poller =
         backend.map(|backend| spawn_model_status_poller(state.clone(), tx.clone(), backend));
@@ -1780,13 +1648,14 @@ mod priority_guard_tests {
         let state = crate::api::test_support::test_chat();
         let guard = ChatGpuPriorityGuard::start(state.clone(), None).expect("priority is on by default");
         let group = guard.group.clone();
-        assert!(state.task_queue.group_priority_active(&group).unwrap());
+        let gpu = &crate::common::arbiter::arbiter().gpu;
+        assert!(gpu.wait_claims_over(&group, Duration::ZERO).await);
         let turn = tokio::spawn(async move {
             let _guard = guard;
             panic!("the turn failed");
         });
         assert!(turn.await.is_err());
-        assert!(!state.task_queue.group_priority_active(&group).unwrap());
+        assert!(!gpu.wait_claims_over(&group, Duration::ZERO).await);
         crate::common::env::set_for_test("AI_CHAT_GPU_PRIORITY_LINGER_SECONDS", None);
     }
 }
@@ -2190,37 +2059,6 @@ mod session_owner_tests {
 #[cfg(test)]
 mod chat_priority_tests {
     use super::*;
-
-    /// security-review-fixes-2026-10-06.md SR-68: claims renewed without a gap
-    /// stop being admitted after `CHAT_PRIORITY_MAX_RUN`, stay refused for
-    /// the cooldown, and are admitted again after it.
-    #[test]
-    fn a_run_of_claims_takes_a_break() {
-        let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
-        let start = Instant::now();
-        let mut run = PriorityRun::default();
-        let mut at = start;
-        while at.duration_since(start) < CHAT_PRIORITY_MAX_RUN {
-            assert!(run.admit(at, gap), "{:?}", at.duration_since(start));
-            at += Duration::from_secs(10);
-        }
-        assert!(!run.admit(at, gap), "the run is over");
-        assert!(!run.admit(at + Duration::from_secs(30), gap), "still in the break");
-        assert!(run.admit(at + CHAT_PRIORITY_COOLDOWN, gap), "a new run after the break");
-    }
-
-    #[test]
-    fn a_gap_longer_than_a_lease_starts_a_new_run() {
-        let gap = Duration::from_secs(CHAT_GPU_PRIORITY_LEASE_SECONDS);
-        let start = Instant::now();
-        let mut run = PriorityRun::default();
-        assert!(run.admit(start, gap));
-        let late = start + CHAT_PRIORITY_MAX_RUN - Duration::from_secs(5);
-        assert!(run.admit(late, gap));
-        // Quiet for longer than a lease: the claims had all run out.
-        assert!(run.admit(late + gap + Duration::from_secs(1), gap));
-        assert!(run.admit(late + gap + Duration::from_secs(60), gap), "counted from the new start");
-    }
 
     #[test]
     fn one_user_pings_at_most_every_few_seconds() {

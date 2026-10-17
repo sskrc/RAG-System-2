@@ -2089,6 +2089,7 @@
             "title": "Processing Queues",
             "activeCount": "{{count}} active",
             "chatPriority": "AI chat priority",
+            "mediaPool": "Media jobs {{running}}/{{slots}} ({{queued}} waiting)",
             "pendingShort": "Waiting",
             "runningShort": "Running",
             "failedShort": "Failed",

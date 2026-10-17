@@ -77,7 +77,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    共通部品はできたが、移行が途中で止まり、写しを見つける検査も無い。
 3. **API 層がサービス層を兼ねていた (AR-5)。** 2026-10-17 に直した。層は下から common・stores・storage・fsops・services・search・workers・ai_chat・vfs・api・bootstrap で、`lib.rs` の試験 `layering` が逆向きの参照を止める。共有の部品は `services::context::AppContext` にまとめた (prs `architecture-review-layering-2026-10-17.md` から `architecture-review-api-files-2026-10-17.md` まで)。起動の組み立ても同じ日に `app` の 1 か所にし、API と全部のワーカーを 1 つの表から監督する (AR-6、prs `architecture-review-supervisor-2026-10-17.md`)。
 4. **同じ仕組みの 2 本目が多い。** 次のものが、それぞれ別の規則で 2 本以上ある。
-   - GPU と重い処理の順番待ち (AR-42、3 系統)
+   - GPU と重い処理の順番待ち (AR-42、3 系統。2026-10-17 に調停役 `common::arbiter` の 1 つにした。prs `architecture-review-arbiter-2026-10-17.md`)
    - ステージ主導バッチ (AR-43、RAG と写真)
    - タスクキューのクライアント (AR-45、同じプロセス内と HTTP。2026-10-17 に、操作の型 1 組と `QueueClient` 1 つにし、写真のインデックスも同じものを呼ぶ。prs `architecture-review-task-protocol-2026-10-17.md`)
    - ユーザーが待つジョブ (AR-50、変換と高解像度化。バックエンドのマネージャ・API・チャット・フロントの全層で 2 本ずつ)
@@ -121,7 +121,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | OpenAI 互換のワイヤ層は `common/openai_compat.rs` の 1 か所 | `openai_compat.rs:4-6` | Ollama のネイティブ経路を残すと決めたのに、持ち主を作らなかった。そのため 7 か所に散り、挙動がずれている | AR-54 |
 | インデックスワーカーを別のプロセスに分ける (権限を分ける) | SR-38・SC-18 | 分けたこと自体は妥当。問題はプロトコルを手で写したことで、キュー側の改善 (claim_many・通知) が届かずポーリングで補っている (2026-10-17 に、プロトコルを型にし、claim はまとめて、待つのはサーバーにした。prs `architecture-review-task-protocol-2026-10-17.md`) | AR-45 |
 | 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない (2026-10-17 に、分類を `IndexPlan` の 1 つにし、仕上げの段はモデルを呼ばなくなった。prs `architecture-review-stage-results-2026-10-17.md`) | AR-44 |
-| media_jobs の門を 1 つにまとめる (PA-203) | media-job-gate-shared-2026-09-30.md | 借りに来るのはインデックスワーカーだけ。whisper サービスと高解像度化は外にある | AR-42 |
+| media_jobs の門を 1 つにまとめる (PA-203) | media-job-gate-shared-2026-09-30.md | 借りに来るのはインデックスワーカーだけ。whisper サービスと高解像度化は外にある (2026-10-17 に、門と GPU のグループを調停役の 1 つにし、高解像度化と NVENC も借り手にした。Whisper サービスは呼び手が切り出した音声を受ける。prs `architecture-review-arbiter-2026-10-17.md`) | AR-42 |
 | グループ単位のスケジューリング (RAG だけが対象) | index-group-aware-scheduling-2026-09-21.md | 同じスロット表を写真のワーカーも使うのに、共通の土台が無い | AR-43 |
 | API のパスは `paths.ts` で組み立てる (ESLint) | `fe/lib/api/paths.ts:1-12` | ESLint が禁じるのは `/api/` の接頭辞だけ。名前付きの関数を通るのは 28 件で、外に 157 件ある | AR-83 |
 | `fileExtensions.ts` が形式の唯一の出所 | `fe/utils/fileExtensions.ts:1-20` | 表の外に 8 系統の拡張子の一覧がある | AR-82 |
@@ -212,33 +212,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ---
 
 ## ジョブ基盤とワーカー
-
-### AR-42 仕事を配る仕組みが 8 種類あり、使い分けの基準が無い。GPU と重い処理の順番待ちは 3 系統に分かれ、どれにも乗らない利用者がいる
-
-- 分類: 破綻・複数経路 / 重さ: 高 / 確度: 確認済み (GPU で実際に重なるかは実機で見ていない)
-- 根拠:
-  - 仕事を配る仕組み:
-    1. SQLite の耐久キュー task_queue (claim・lease・ack)
-    2. FsEvent のブロードキャストを、受け手が自分の mpsc に中継する方式 (受け手 7 本)
-    3. API が直接積むメモリ上の mpsc (photo_similarity・photo_search_index、`api/mod.rs:265-339`)
-    4. メモリ上のジョブ表と、ジョブごとの tokio::spawn (ConversionManager・ImageUpscaleManager)
-    5. media_jobs の優先度の門 (メモリ上。別のプロセスには HTTP で貸す)
-    6. GPU のグループのスロット・チャットの優先・yield (SQLite に置き、HTTP で使う)
-    7. 定期の見回り (reconcile) と CatchUp
-    8. 起動時の走査
-  - 別のプロセスに貸す順番待ちが 2 本ある。
-    - media_jobs の lease: メモリ上、TTL 30 秒、10 秒ごとの heartbeat、優先度つき (`workers/media_jobs.rs:361-599`)
-    - task_queue のスロット: SQLite、lease 3600 秒、heartbeat 120 秒ごと、優先度は無くチャットの優先は別の表 (`stores/task_queue_store.rs:725-887`、`rag_index_worker/scheduler.rs:607-617`)
-  - どちらにも乗らないもの:
-    - realesrgan (Vulkan): 自前の Semaphore (`AI_IMAGE_UPSCALE_MAX_WORKERS`) だけで動く (`image_upscale_worker.rs:302-305,490,663`)。
-    - 変換の ffmpeg: CUDA・NVENC を使うが (`ffmpeg_worker.rs:656-700`)、GPU のスロットは取らず media_jobs の門だけを取る。
-    - whisper サービス (rag-ai) の ffmpeg: そのプロセス自身の門で数えられる (`whisper_service.rs:268-296`)。media-jobs の API は全権の内部トークンを要求し、このサービスは AI トークンしか持たないので、借りようとしても借りられない。
-  - `MediaJobGate::snapshot` (`media_jobs.rs:294-311`) に本番の呼び手は無く、門の混み具合はどこにも出ない。
-- 影響:
-  - gpu1 でキャプションの段がスロットを握っている間も、高解像度化が同じ GPU に載る。gpu_group の規則 (`common/gpu_group.rs:1-7`「同じグループの 2 つは同時に載らない」) が守られない。
-  - 変換・サムネイル・インデックスの抽出が詰まっても、管理画面から原因が見えない。
-  - GPU を使う処理を足すとき、どの仕組みに乗せるかを決める基準が無い。
-- 過去の決定: media-job-gate-shared-2026-09-30.md (PA-203) は門を 1 つにまとめる狙いだったが、借りに来るのはインデックスワーカーだけになった。PA-263 は高解像度化の ImageMagick の部分だけを門に入れた。外して評価すると、「プロセスをまたいで足りない資源を分ける」という同じ問題を、2 つの仕組みが別の規則で解いている。
 
 ### AR-43 ステージ主導のバッチが 2 回実装されている
 

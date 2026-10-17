@@ -1,3 +1,4 @@
+pub mod arbiter;
 pub mod acl;
 pub mod admin;
 pub mod admin_grants;
@@ -39,7 +40,6 @@ pub mod image_upscale;
 pub mod inode;
 pub mod logging;
 pub mod loopback_owner;
-pub mod media_jobs;
 pub mod media_probe;
 pub mod media_types;
 pub mod mem;

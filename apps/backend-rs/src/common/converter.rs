@@ -43,7 +43,7 @@
 //! back to root would undo all of this without a word.
 
 use crate::common::process::RunError;
-use crate::common::media_jobs::MediaJobClass;
+use crate::common::arbiter::media::MediaJobClass;
 use std::ffi::{CString, OsStr};
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -1305,7 +1305,7 @@ impl Converter {
     pub async fn run_media(mut self, limit: Duration, class: MediaJobClass) -> Result<Output, RunError> {
         let stdout_max = self.stdout_max;
         if let Some(Brokered { socket, job }) = self.take_brokered()? {
-            let _slot = crate::common::media_jobs::acquire(class).await;
+            let _slot = crate::common::arbiter::media::acquire(class).await;
             return job.run(socket, None, limit, stdout_max).await;
         }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;
@@ -1339,7 +1339,7 @@ impl Converter {
         if let Some(Brokered { socket, job }) = self.take_brokered()? {
             let _slot = tokio::runtime::Handle::try_current()
                 .ok()
-                .map(|runtime| runtime.block_on(crate::common::media_jobs::acquire(class)));
+                .map(|runtime| runtime.block_on(crate::common::arbiter::media::acquire(class)));
             return job.run_blocking(&socket, None, limit, stdout_max, None);
         }
         let (command, _workspace) = self.into_command().map_err(RunError::Spawn)?;

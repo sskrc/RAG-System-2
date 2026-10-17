@@ -52,14 +52,6 @@ interface QueueTaskRow {
     age_seconds?: number;
 }
 
-interface QueueSlot {
-    group: string;
-    holder: string;
-    slot: number;
-    yielded: boolean;
-    expires_in_seconds: number;
-}
-
 // Queues that belong to internal pipelines rather than model services; any
 // other queue (including one for a newly added AI service) is treated as a
 // model queue without editing this list.
@@ -70,9 +62,15 @@ interface QueueStatus {
     running: QueueTaskRow[];
     next_pending: QueueTaskRow[];
     failed: QueueTaskRow[];
-    slots: QueueSlot[];
-    chat_priority_active: boolean;
+    /** Who holds the GPU groups, the chat's claims and the media pool (the backend's arbiter). */
+    resources?: ArbiterSnapshot;
 }
+
+/** A GPU group's holder, with the group it holds. */
+type GpuHold = HolderSnapshot & { group: string };
+
+const gpuHolds = (status: QueueStatus | null | undefined): GpuHold[] =>
+    (status?.resources?.gpu || []).flatMap((group) => (group.holder ? [{ ...group.holder, group: group.group }] : []));
 
 const queueTaskTarget = (payload: any): string => {
     if (!payload || typeof payload !== 'object') return 'N/A';
@@ -177,6 +175,7 @@ import StorageTreemap from './StorageTreemap';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import DrawerMenuButton from '../common/DrawerMenuButton';
 import styles from './Dashboard.module.css';
+import type { ArbiterSnapshot, HolderSnapshot } from '../../types/arbiter.generated';
 
 interface PublishedPage {
     slug: string;
@@ -1112,10 +1111,19 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             <div className={styles.queueHeader}>
                                 <h3 className={styles.queueTitle}>{t('dashboard.queueMonitor.title')}</h3>
                                 <div className={styles.queueBadges}>
-                                    {queueStatus?.chat_priority_active && (
+                                    {queueStatus?.resources?.gpu.some((group) => group.chat_claimed) && (
                                         <span className={styles.chatPriorityBadge}>
                                             <Zap size={11} />
                                             {t('dashboard.queueMonitor.chatPriority')}
+                                        </span>
+                                    )}
+                                    {queueStatus?.resources?.media && (
+                                        <span className={styles.queueCount}>
+                                            {t('dashboard.queueMonitor.mediaPool', {
+                                                running: queueStatus.resources.media.running,
+                                                slots: queueStatus.resources.media.slots,
+                                                queued: queueStatus.resources.media.queued,
+                                            })}
                                         </span>
                                     )}
                                     <span className={styles.queueCount}>
@@ -1138,16 +1146,18 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         const pending = (queueStatus?.next_pending || []).filter((task) => task.queue === q.queue);
                                         const failed = (queueStatus?.failed || []).filter((task) => task.queue === q.queue).slice(0, 3);
                                         const workers = new Set(running.map((task) => task.claimed_by).filter(Boolean));
-                                        const mySlots = (queueStatus?.slots || []).filter((slot) => workers.has(slot.holder));
-                                        const activeSlot = mySlots.find((slot) => !slot.yielded);
-                                        const pausedSlot = mySlots.find((slot) => slot.yielded);
-                                        const otherHoldsGpu = (queueStatus?.slots || []).some((slot) => !workers.has(slot.holder));
+                                        const holds = gpuHolds(queueStatus);
+                                        const mySlots = holds.filter((hold) => workers.has(hold.holder));
+                                        const activeSlot = mySlots.find((hold) => !hold.yielded);
+                                        const pausedSlot = mySlots.find((hold) => hold.yielded);
+                                        const otherHoldsGpu = holds.some((hold) => !workers.has(hold.holder));
+                                        const chatClaimed = (queueStatus?.resources?.gpu || []).some((group) => group.chat_claimed);
                                         const isModelQueue = !INTERNAL_QUEUES.includes(key);
                                         let state: QueueRunState;
                                         if (running.length > 0) {
                                             if (activeSlot || !isModelQueue) state = 'running';
                                             else if (pausedSlot) state = 'paused';
-                                            else if (otherHoldsGpu || queueStatus?.chat_priority_active) state = 'waitingGpu';
+                                            else if (otherHoldsGpu || chatClaimed) state = 'waitingGpu';
                                             else state = 'running';
                                         } else if (q.pending + q.deferred > 0) {
                                             state = 'queued';

@@ -5,7 +5,7 @@ use crate::fsops::FileOps;
 use crate::storage::Storage;
 use crate::services::context::AppContext;
 use crate::common::catch_up::Wake;
-use crate::common::media_jobs::MediaJobClass;
+use crate::common::arbiter::media::MediaJobClass;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, Notify, Semaphore};

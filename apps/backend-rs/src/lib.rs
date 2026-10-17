@@ -94,16 +94,17 @@ mod mutable_statics {
         ("src/common/native_binaries.rs", "CACHE"),
         ("src/common/embedding_native.rs", "LAST_GOOD"),
         // Bounds on the machine's resources: CPU (Argon2, the editor's
-        // merges), memory (the JSON saves), the disks' reads, the media
-        // tools' slots and their leases, the code sandbox's containers.
+        // merges), memory (the JSON saves), the disks' reads, the arbiter
+        // (the GPU groups, the media tools' slots and their leases), the
+        // code sandbox's containers.
         ("src/common/util.rs", "SLOTS"),
         ("src/api/editor_collab.rs", "INTEGRATION_SLOTS"),
         ("src/api/files.rs", "SLOTS"),
         ("src/common/heavy_read.rs", "READ"),
         ("src/common/heavy_read.rs", "STREAM"),
-        ("src/common/media_jobs.rs", "GATE"),
-        ("src/common/media_jobs.rs", "BACKEND_GATE"),
-        ("src/common/media_jobs.rs", "TABLE"),
+        ("src/common/arbiter/mod.rs", "ARBITER"),
+        ("src/common/arbiter/media.rs", "BACKEND_GATE"),
+        ("src/common/arbiter/media.rs", "TABLE"),
         ("src/common/code_sandbox.rs", "GATE"),
         ("src/common/code_sandbox.rs", "ACTIVE"),
         // The machine's own set-up: the converters' uids, what they must not

@@ -546,40 +546,29 @@ pub(super) async fn pause_for_interactive_gpu(
         return;
     }
     let group = flags.active_group.as_str();
-    let ask = |wait_seconds| PriorityQuery { group: group.to_string(), wait_seconds };
-    if !backend.gpu_priority(&ask(0)).await.unwrap_or(false) {
+    let holder = worker_identity();
+    if !backend.wait_claims_over(group, 0).await.unwrap_or(false) {
         return;
     }
     tracing::info!(group, "index batch pausing: AI chat holds priority");
     unload_group_endpoints(http, flags, group).await;
-    // Mark this holder as yielded so the chat UI knows the resource is free
-    // even though the batch slot is still held for the resume. The mark is
-    // renewed each time the wait for the priority to end runs out.
-    let yielded = |yielded| GpuYieldRequest {
-        group: group.to_string(),
-        holder: worker_identity().to_string(),
-        yielded,
-        lease_seconds: YIELD_MARK_SECONDS,
-    };
+    // Marked as yielded so the chat's turn knows the device is free, though
+    // this batch keeps its hold for the resume.
+    let _ = backend.set_yielded(group, holder, true).await;
     loop {
-        let _ = backend.set_gpu_yield(&yielded(true)).await;
-        match backend.gpu_priority(&ask(crate::services::task_queue::protocol::MAX_WAIT_SECONDS)).await {
-            Ok(true) => continue,
+        match backend.wait_claims_over(group, crate::common::arbiter::protocol::MAX_WAIT_SECONDS).await {
+            Ok(true) => {}
             Ok(false) => break,
             Err(error) => {
-                tracing::warn!(group, %error, "index batch could not ask about the chat's priority");
+                tracing::warn!(group, %error, "index batch could not ask about the chat's claim");
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
         }
     }
-    let _ = backend.set_gpu_yield(&yielded(false)).await;
+    let _ = backend.set_yielded(group, holder, false).await;
     unload_group_endpoints(http, flags, group).await;
     tracing::info!(group, "index batch resuming: priority released");
 }
-
-/// How long a yield mark lasts unless renewed: longer than one wait for the
-/// priority to end.
-const YIELD_MARK_SECONDS: u64 = 120;
 
 pub(super) use crate::common::gpu_group::unload_all_ollama_models;
 

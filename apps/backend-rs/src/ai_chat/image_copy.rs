@@ -11,7 +11,7 @@
 //! only what our encoder wrote.
 
 use crate::common::imagemagick::{self, Sink, Source};
-use crate::common::media_jobs::MediaJobClass;
+use crate::common::arbiter::media::MediaJobClass;
 use std::path::Path;
 use std::time::Duration;
 

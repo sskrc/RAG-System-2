@@ -152,11 +152,12 @@ async fn run_whisper_cli(command: Command, limit: Duration) -> Result<std::proce
         .map_err(|error| format!("whisper.cpp {error}"))
 }
 
+/// The callers send 16 kHz mono FLAC, cut out of the media in a slot of the
+/// backend's media pool (`common::transcription::extract_audio_for_transcription`):
+/// what is left here is decoding it, which takes no slot. A media pool of
+/// this process's own counted it apart from everything else on the machine
+/// (AR-42).
 pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: &Path) -> Result<(), String> {
-    let _permit = crate::common::media_jobs::acquire(
-        crate::common::media_jobs::MediaJobClass::Index,
-    )
-    .await;
     // Through the converter launcher, which empties the environment as
     // `contained` does; the WAV is made here and handed over open
     // (security-review-2026-10-06.md SR-38, SR-44).
@@ -170,8 +171,7 @@ pub(super) async fn resample_to_transcription_wav(source_path: &Path, wav_path: 
         .arg(TRANSCRIPTION_SAMPLE_RATE.to_string())
         .args(["-ac", "1", "-c:a", "pcm_s16le"])
         .ffmpeg_output(&wav, &["-f", "wav"]);
-    // Killed at the limit (and when the caller goes away), the slot held
-    // until it is gone.
+    // Killed at the limit, and when the caller goes away.
     let ffmpeg_output = ffmpeg
         .run(Duration::from_secs(3600))
         .await

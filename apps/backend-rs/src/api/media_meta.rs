@@ -219,7 +219,7 @@ pub async fn get_subtitles(
     match crate::common::subtitles::transcription_from_subtitles(
         &local_path,
         &visible.inode().name,
-        crate::common::media_jobs::MediaJobClass::Index,
+        crate::common::arbiter::media::MediaJobClass::Index,
     )
     .await
     {

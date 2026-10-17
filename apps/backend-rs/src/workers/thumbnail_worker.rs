@@ -4,7 +4,7 @@ use crate::fsops::FileOps;
 use crate::storage::tree::TreeStore;
 use crate::storage::Storage;
 use crate::common::catch_up::Wake;
-use crate::common::media_jobs::{self, MediaJobClass};
+use crate::common::arbiter::media::{self, MediaJobClass};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{broadcast, Semaphore};
@@ -165,7 +165,7 @@ pub(crate) async fn generate_for_inode(
     // The old thumbnail stays until the new one replaces it. Removed first,
     // it was gone from every listing for as long as the generation waited
     // at the media-job gate (PA-144).
-    let _permit = media_jobs::acquire(class).await;
+    let _permit = media::acquire(class).await;
     let Some(thumb_data) = crate::common::thumbnail_maker::generate_thumbnail_data(&read_path, &ext).await
     else {
         if !crate::common::converter::can_start() {

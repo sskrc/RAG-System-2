@@ -1,5 +1,5 @@
-//! Process-wide admission control for CPU-heavy media work (everything that
-//! shells out to ffmpeg / ImageMagick).
+//! The arbiter's media pool: admission control for CPU-heavy media work
+//! (everything that shells out to ffmpeg / ImageMagick).
 //!
 //! Every such job takes a slot here first, so the number of transcodes running
 //! at once is bounded no matter how many triggers fire. When slots are scarce
@@ -15,13 +15,16 @@
 //! Waiters of the same class are served in arrival order, so a long queue of
 //! previews cannot reorder itself around a newer preview.
 //!
-//! There is one gate, the backend's. Another process (the RAG index worker)
-//! borrows its slots through the backend's internal API instead of keeping a
-//! gate of its own, which neither knew about the other's jobs nor put the
-//! index extraction behind them (PA-203): [`LeaseTable`] lends them,
+//! There is one pool, the backend's arbiter's. Another process (the RAG index
+//! worker) borrows its slots through the backend's internal API instead of
+//! keeping a pool of its own, which neither knew about the other's jobs nor
+//! put the index extraction behind them (PA-203): [`LeaseTable`] lends them,
 //! [`RemoteGate`] borrows them, and [`acquire`] picks the one this process
-//! was set up with ([`use_backend_gate`]).
+//! was set up with ([`use_backend_gate`]). The Whisper service keeps none:
+//! its callers cut the audio out in a slot of this pool and send it the
+//! small FLAC, which it only decodes.
 
+use super::protocol::{path, MediaLeaseGrant, MediaLeaseRef, MediaLeaseRequest};
 use parking_lot::Mutex;
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::OnceLock;
@@ -197,6 +200,7 @@ impl GateState {
 }
 
 pub struct MediaJobGate {
+    slots: usize,
     /// The most slots conversions may hold at once, however many are free:
     /// half the gate, one at least. They outrank the upload pipeline and the
     /// indexers for a slot, and a long video holds one for hours, so with no
@@ -207,16 +211,25 @@ pub struct MediaJobGate {
     state: Mutex<GateState>,
 }
 
-#[cfg(test)]
-/// What the gate is doing right now, for status endpoints and logs.
-#[derive(Debug, Clone, serde::Serialize)]
+/// What the pool is doing right now, for the dashboard.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MediaJobSnapshot {
+    pub slots: usize,
     pub running: usize,
     pub queued: usize,
-    pub by_class: Vec<(String, usize, usize)>,
+    pub by_class: Vec<MediaClassSnapshot>,
 }
 
-fn configured_slot_count() -> usize {
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MediaClassSnapshot {
+    pub class: String,
+    pub running: usize,
+    pub queued: usize,
+}
+
+pub(super) fn configured_slot_count() -> usize {
     if let Some(value) = crate::common::env::env_optional_usize("FS_MEDIA_JOB_SLOTS") {
         if value > 0 {
             return value.min(MAX_MEDIA_JOB_SLOTS);
@@ -231,8 +244,9 @@ fn configured_slot_count() -> usize {
 }
 
 impl MediaJobGate {
-    fn new(slots: usize) -> Self {
+    pub(super) fn new(slots: usize) -> Self {
         Self {
+            slots,
             convert_cap: (slots / 2).max(1),
             state: Mutex::new(GateState {
                 available: slots,
@@ -327,40 +341,30 @@ impl MediaJobGate {
         }
     }
 
-    #[cfg(test)]
     pub fn snapshot(&self) -> MediaJobSnapshot {
         let state = self.state.lock();
         MediaJobSnapshot {
+            slots: self.slots,
             running: state.running.iter().sum(),
             queued: state.queued.iter().sum(),
             by_class: MediaJobClass::ALL
                 .iter()
-                .map(|class| {
-                    (
-                        class.as_str().to_string(),
-                        state.running[*class as usize],
-                        state.queued[*class as usize],
-                    )
+                .map(|class| MediaClassSnapshot {
+                    class: class.as_str().to_string(),
+                    running: state.running[*class as usize],
+                    queued: state.queued[*class as usize],
                 })
                 .collect(),
         }
     }
 }
 
-static GATE: OnceLock<MediaJobGate> = OnceLock::new();
-
+/// This process's pool: the arbiter's.
 pub fn gate() -> &'static MediaJobGate {
-    GATE.get_or_init(|| {
-        let slots = configured_slot_count();
-        tracing::info!(
-            slots,
-            "media job gate: convert(image) > convert(media) > thumbnail > preview > index"
-        );
-        MediaJobGate::new(slots)
-    })
+    &super::arbiter().media
 }
 
-/// A slot for `class`: from the backend's gate when this process borrows
+/// A slot for `class`: from the backend's pool when this process borrows
 /// from it ([`use_backend_gate`]), else from this process's.
 pub async fn acquire(class: MediaJobClass) -> MediaJobPermit {
     match BACKEND_GATE.get() {
@@ -495,22 +499,6 @@ pub struct RemoteGate {
     listener_owner: Option<u32>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct LeaseRequest {
-    pub class: String,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct LeaseGrant {
-    pub lease_id: String,
-    pub ttl_seconds: u64,
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-pub struct LeaseRef {
-    pub lease_id: String,
-}
-
 enum BorrowOutcome {
     Granted(String),
     /// No slot within the wait: ask again.
@@ -538,23 +526,23 @@ impl RemoteGate {
         }
         Ok(self
             .client
-            .post(format!("{}/media-jobs/{path}", self.base))
+            .post(format!("{}/{path}", self.base))
             .timeout(LEASE_WAIT + Duration::from_secs(10)))
     }
 
     async fn borrow(&self, class: MediaJobClass) -> BorrowOutcome {
-        let request = match self.post("acquire") {
+        let request = match self.post(path::MEDIA_ACQUIRE) {
             Ok(request) => request,
             Err(error) => return BorrowOutcome::Unreachable(error),
         };
-        let response = request.json(&LeaseRequest { class: class.as_str().to_string() }).send().await;
+        let response = request.json(&MediaLeaseRequest { class: class.as_str().to_string() }).send().await;
         let response = match response {
             Ok(response) => response,
             Err(error) => return BorrowOutcome::Unreachable(error.to_string()),
         };
         match response.status() {
             status if status == reqwest::StatusCode::NO_CONTENT => BorrowOutcome::NotYet,
-            status if status.is_success() => match response.json::<LeaseGrant>().await {
+            status if status.is_success() => match response.json::<MediaLeaseGrant>().await {
                 Ok(grant) => BorrowOutcome::Granted(grant.lease_id),
                 Err(error) => BorrowOutcome::Unreachable(error.to_string()),
             },
@@ -612,8 +600,8 @@ impl BorrowedSlot {
         let heartbeat = tokio::spawn(async move {
             loop {
                 tokio::time::sleep(LEASE_TTL / 3).await;
-                let response = match gate.post("heartbeat") {
-                    Ok(request) => request.json(&LeaseRef { lease_id: renewed.clone() }).send().await.ok(),
+                let response = match gate.post(path::MEDIA_RENEW) {
+                    Ok(request) => request.json(&MediaLeaseRef { lease_id: renewed.clone() }).send().await.ok(),
                     Err(_) => None,
                 };
                 if let Some(response) = response {
@@ -636,8 +624,8 @@ impl BorrowedSlot {
             let gate = self.gate;
             let lease_id = self.lease_id;
             runtime.spawn(async move {
-                if let Ok(request) = gate.post("release") {
-                    let _ = request.json(&LeaseRef { lease_id }).send().await;
+                if let Ok(request) = gate.post(path::MEDIA_RELEASE) {
+                    let _ = request.json(&MediaLeaseRef { lease_id }).send().await;
                 }
             });
         }
@@ -723,7 +711,7 @@ mod tests {
         assert_eq!(gate.snapshot().running, 0);
     }
 
-    /// A backend lending `table`'s slots at `/media-jobs/*`, without the
+    /// A backend lending `table`'s slots at the arbiter's paths, without the
     /// internal-token check of the real routes; `wait` is how long a borrow
     /// request waits. Answers 404 to everything when `lends` is false.
     fn fake_backend(table: &'static LeaseTable, wait: Duration, lends: bool) -> String {
@@ -731,19 +719,19 @@ mod tests {
         let app = if lends {
             axum::Router::new()
                 .route(
-                    "/media-jobs/acquire",
-                    post(move |axum::Json(request): axum::Json<LeaseRequest>| async move {
+                    &format!("/{}", path::MEDIA_ACQUIRE),
+                    post(move |axum::Json(request): axum::Json<MediaLeaseRequest>| async move {
                         use axum::response::IntoResponse;
                         let class = MediaJobClass::parse(&request.class).unwrap();
                         match table.lend(class, wait).await {
-                            Some(lease_id) => axum::Json(LeaseGrant { lease_id, ttl_seconds: 30 }).into_response(),
+                            Some(lease_id) => axum::Json(MediaLeaseGrant { lease_id, ttl_seconds: 30 }).into_response(),
                             None => axum::http::StatusCode::NO_CONTENT.into_response(),
                         }
                     }),
                 )
                 .route(
-                    "/media-jobs/release",
-                    post(move |axum::Json(lease): axum::Json<LeaseRef>| async move {
+                    &format!("/{}", path::MEDIA_RELEASE),
+                    post(move |axum::Json(lease): axum::Json<MediaLeaseRef>| async move {
                         table.give_back(&lease.lease_id);
                         axum::http::StatusCode::NO_CONTENT
                     }),
@@ -821,7 +809,7 @@ mod tests {
             _ => panic!("a request went to a listener that is not the backend's"),
         }
         assert_eq!(table.lent(), 0);
-        assert!(squatted.post("release").is_err());
+        assert!(squatted.post(path::MEDIA_RELEASE).is_err());
         let backend = RemoteGate { listener_owner: Some(me), ..RemoteGate::new(base, crate::common::http::Clients::new(None, Some("full")).unwrap().backend) };
         assert!(matches!(backend.borrow(MediaJobClass::Index).await, BorrowOutcome::Granted(_)));
     }

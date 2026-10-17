@@ -123,32 +123,37 @@ fn free_candidate_groups(ranked: &[AiEndpoint], busy: &HashSet<String>) -> Vec<S
     groups
 }
 
-/// Take the slot of the first ranked candidate's group that is free, in one
-/// request; or, when none is, the groups to wait for. `busy` holds the
-/// groups this worker is already running a batch on: the slot table grants
-/// a *renewal* to a holder that already has the group, so without this
-/// check a second batch of ours would be waved onto a resource that is
-/// already busy.
-pub(super) async fn take_slot(
+/// Hold the first ranked candidate's group that is free, in one request to
+/// the arbiter; or, when none is, the groups to wait for. `busy` holds the
+/// groups this worker is already running a batch on: the arbiter grants a
+/// *renewal* to a holder that already has the group, so without this check
+/// a second batch of ours would be waved onto a resource that is already
+/// busy.
+pub(super) async fn take_group(
     backend: &BackendClient,
     ranked: &[AiEndpoint],
     busy: &HashSet<String>,
     worker_id: &str,
-    lease_seconds: u64,
 ) -> Result<AiEndpoint, Vec<String>> {
     let groups = free_candidate_groups(ranked, busy);
     if groups.is_empty() {
         return Err(groups);
     }
-    let request = SlotRequest { groups: groups.clone(), holder: worker_id.to_string(), lease_seconds, wait_seconds: 0 };
-    match backend.acquire_slot(&request).await {
+    let request = GpuRequest {
+        groups: groups.clone(),
+        holder: worker_id.to_string(),
+        class: LeaseClass::Batch,
+        lease_seconds: GPU_LEASE_SECONDS,
+        wait_seconds: 0,
+    };
+    match backend.acquire_gpu(&request).await {
         Ok(Some(granted)) => match ranked.iter().find(|endpoint| endpoint.group == granted) {
             Some(endpoint) => Ok(endpoint.clone()),
             None => Err(groups),
         },
         Ok(None) => Err(groups),
         Err(error) => {
-            tracing::warn!(%error, "RAG index worker slot error");
+            tracing::warn!(%error, "RAG index worker could not ask the arbiter for a group");
             Err(groups)
         }
     }
@@ -425,14 +430,14 @@ pub(super) async fn start_stage_batch(
     // nothing but LLM rows, so a shared GPU stays free for the stages that
     // have nowhere else to run.
     let ranked = rank_by_group_contention(usable, ctx.all_endpoints);
-    let chosen = match take_slot(ctx.backend, &ranked, &busy, ctx.worker_id, ctx.lease_seconds).await {
+    let chosen = match take_group(ctx.backend, &ranked, &busy, ctx.worker_id).await {
         Ok(endpoint) => endpoint,
         Err(groups) => return StageOutcome::Blocked(groups),
     };
     let batch = claim_batch(ctx, queue_name, limit).await;
     if batch.is_empty() {
-        if let Err(error) = ctx.backend.release_slot(&chosen.group, ctx.worker_id).await {
-            tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the slot");
+        if let Err(error) = ctx.backend.release_gpu(&chosen.group, ctx.worker_id).await {
+            tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the group");
         }
         return StageOutcome::Idle;
     }
@@ -550,8 +555,8 @@ pub(super) async fn run_model_batch(
     }
 
     drop(leases);
-    if let Err(error) = backend.release_slot(&chosen.group, &worker_id).await {
-        tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the slot");
+    if let Err(error) = backend.release_gpu(&chosen.group, &worker_id).await {
+        tracing::error!(group = chosen.group, %error, "RAG index worker failed to release the group");
     }
     (stage, chosen.group)
 }

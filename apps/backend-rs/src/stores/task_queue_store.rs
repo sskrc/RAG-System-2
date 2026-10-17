@@ -1,10 +1,8 @@
 //! Durable SQLite-backed task queue.
 //!
 //! Tasks survive process crashes and forced reboots. Consumers claim a task with a lease; if the consumer dies, the
-//! lease expires and the task becomes claimable again. The store also manages
-//! "concurrency slots" so queues assigned to the same resource group (e.g.
-//! every GPU-heavy queue) cannot run at the same time beyond the group limit,
-//! even across separate consumer processes.
+//! lease expires and the task becomes claimable again. Who may use a GPU
+//! group is not the queue's: the arbiter's (`common::arbiter`).
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::sync::Arc;
@@ -890,186 +888,6 @@ impl TaskQueueStore {
         Ok(tasks)
     }
 
-    /// Acquire (or renew) a concurrency slot in `group`. Returns the slot
-    /// ordinal (0..limit) when granted, or None when the group is full.
-    /// Consumers use the ordinal to pick an endpoint when several Ollama /
-    /// AI-worker instances are configured.
-    ///
-    /// While a priority claim (see `set_group_priority`) is live for the
-    /// group, NEW acquisitions are refused so interactive work (AI chat)
-    /// gets the resource as soon as the current holder finishes; renewals by
-    /// existing holders still succeed so in-flight work can complete.
-    pub fn acquire_slot(
-        &self,
-        group: &str,
-        holder: &str,
-        limit: u64,
-        lease_seconds: u64,
-    ) -> Result<Option<u64>, rusqlite::Error> {
-        let now = now_epoch();
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
-        tx.execute(
-            "DELETE FROM queue_slots WHERE expires_at < ?1",
-            params![now],
-        )?;
-        let existing: Option<i64> = tx
-            .query_row(
-                "SELECT slot_index FROM queue_slots WHERE group_name = ?1 AND holder = ?2",
-                params![group, holder],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let slot_index = if let Some(index) = existing {
-            index
-        } else {
-            let priority_holds: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM queue_slots WHERE group_name = ?1",
-                params![format!("priority:{group}")],
-                |row| row.get(0),
-            )?;
-            if priority_holds > 0 {
-                tx.commit()?;
-                return Ok(None);
-            }
-            let mut used_indexes: Vec<i64> = Vec::new();
-            {
-                let mut statement = tx.prepare(
-                    "SELECT slot_index FROM queue_slots WHERE group_name = ?1 ORDER BY slot_index",
-                )?;
-                let rows = statement.query_map(params![group], |row| row.get::<_, i64>(0))?;
-                for row in rows {
-                    used_indexes.push(row?);
-                }
-            }
-            if used_indexes.len() as u64 >= limit {
-                tx.commit()?;
-                return Ok(None);
-            }
-            // Smallest free ordinal below the limit.
-            let mut candidate: i64 = 0;
-            for used in &used_indexes {
-                if *used == candidate {
-                    candidate += 1;
-                }
-            }
-            candidate
-        };
-        tx.execute(
-            "INSERT INTO queue_slots (group_name, holder, expires_at, slot_index)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(group_name, holder) DO UPDATE SET expires_at = excluded.expires_at",
-            params![group, holder, now + lease_seconds as i64, slot_index],
-        )?;
-        tx.commit()?;
-        Ok(Some(slot_index.max(0) as u64))
-    }
-
-    /// Number of live slot holders in `group` (used to report queue-wait
-    /// status to the chat UI).
-    pub fn group_slot_count(&self, group: &str) -> Result<i64, rusqlite::Error> {
-        let now = now_epoch();
-        let conn = self.writer();
-        conn.execute(
-            "DELETE FROM queue_slots WHERE expires_at < ?1",
-            params![now],
-        )?;
-        conn.query_row(
-            "SELECT COUNT(*) FROM queue_slots WHERE group_name = ?1",
-            params![group],
-            |row| row.get(0),
-        )
-    }
-
-    /// Whether a new holder would get `group`'s slot now: no live holder,
-    /// and no live interactive priority on it.
-    pub fn slot_free(&self, group: &str) -> Result<bool, rusqlite::Error> {
-        self.reader().query_row(
-            "SELECT NOT EXISTS(SELECT 1 FROM queue_slots
-                                WHERE group_name IN (?1, 'priority:' || ?1) AND expires_at >= ?2)",
-            params![group, now_epoch()],
-            |row| row.get(0),
-        )
-    }
-
-    pub fn release_slot(&self, group: &str, holder: &str) -> Result<(), rusqlite::Error> {
-        let conn = self.writer();
-        conn.execute(
-            "DELETE FROM queue_slots WHERE group_name = ?1 AND holder = ?2",
-            params![group, holder],
-        )?;
-        Ok(())
-    }
-
-    /// Raise (or refresh) a priority claim on `group`: as long as any claim
-    /// is live, new slot acquisitions for the group are refused. Used by AI
-    /// chat so interactive turns preempt batch indexing at the next item
-    /// boundary.
-    pub fn set_group_priority(
-        &self,
-        group: &str,
-        holder: &str,
-        lease_seconds: u64,
-    ) -> Result<(), rusqlite::Error> {
-        let now = now_epoch();
-        let conn = self.writer();
-        conn.execute(
-            "INSERT INTO queue_slots (group_name, holder, expires_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(group_name, holder) DO UPDATE SET expires_at = excluded.expires_at",
-            params![
-                format!("priority:{group}"),
-                holder,
-                now + lease_seconds as i64
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// End a priority claim, optionally keeping it alive for `linger_seconds`
-    /// so back-to-back interactive turns are not interleaved with batch work.
-    pub fn clear_group_priority(
-        &self,
-        group: &str,
-        holder: &str,
-        linger_seconds: u64,
-    ) -> Result<(), rusqlite::Error> {
-        let now = now_epoch();
-        let conn = self.writer();
-        if linger_seconds == 0 {
-            conn.execute(
-                "DELETE FROM queue_slots WHERE group_name = ?1 AND holder = ?2",
-                params![format!("priority:{group}"), holder],
-            )?;
-        } else {
-            conn.execute(
-                "UPDATE queue_slots SET expires_at = MIN(expires_at, ?3)
-                 WHERE group_name = ?1 AND holder = ?2",
-                params![
-                    format!("priority:{group}"),
-                    holder,
-                    now + linger_seconds as i64
-                ],
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Whether any live priority claim exists for `group`.
-    pub fn group_priority_active(&self, group: &str) -> Result<bool, rusqlite::Error> {
-        let now = now_epoch();
-        let conn = self.writer();
-        conn.execute(
-            "DELETE FROM queue_slots WHERE expires_at < ?1",
-            params![now],
-        )?;
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM queue_slots WHERE group_name = ?1",
-            params![format!("priority:{group}")],
-            |row| row.get(0),
-        )?;
-        Ok(count > 0)
-    }
-
     /// Aggregated queue snapshot for the dashboard queue monitor.
     /// Read-only, on the reader pool: the dashboard asks every 2 seconds,
     /// and on the writer this full-table scan held up every other write —
@@ -1218,63 +1036,16 @@ impl TaskQueueStore {
             }
         }
 
-        // Expired slots are left for the writers that already clear them
-        // (acquire / heartbeat); here they are only skipped.
-        let mut slots = Vec::new();
-        let mut yielded_holders: Vec<String> = Vec::new();
-        let mut chat_priority_active = false;
-        {
-            let mut statement = conn.prepare(
-                "SELECT group_name, holder, slot_index, expires_at FROM queue_slots
-                 WHERE expires_at >= ?1
-                 ORDER BY group_name, slot_index",
-            )?;
-            let rows = statement.query_map(params![now], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                ))
-            })?;
-            let mut raw = Vec::new();
-            for row in rows {
-                let (group, holder, slot_index, expires_at) = row?;
-                if let Some(rest) = group.strip_prefix("priority:") {
-                    if rest == "gpu" {
-                        chat_priority_active = true;
-                    }
-                } else if group.strip_prefix("yield:").is_some() {
-                    yielded_holders.push(holder);
-                } else {
-                    raw.push((group, holder, slot_index, expires_at));
-                }
-            }
-            for (group, holder, slot_index, expires_at) in raw {
-                let yielded = yielded_holders.iter().any(|value| value == &holder);
-                slots.push(json!({
-                    "group": group,
-                    "holder": holder,
-                    "slot": slot_index,
-                    "yielded": yielded,
-                    "expires_in_seconds": expires_at - now,
-                }));
-            }
-        }
-
         Ok(json!({
             "queues": queues,
             "running": running,
             "next_pending": next_pending,
             "failed": failed,
-            "slots": slots,
-            "chat_priority_active": chat_priority_active,
         }))
     }
 
     /// Startup recovery for a restarted worker: return its still-"running"
-    /// tasks to the queue and drop any slots/markers it held, instead of
-    /// waiting for the leases to expire.
+    /// tasks to the queue instead of waiting for the leases to expire.
     ///
     /// A task that has already been claimed `DEFAULT_MAX_ATTEMPTS` times is
     /// parked instead: the worker died with it in hand that many times, and
@@ -1309,7 +1080,6 @@ impl TaskQueueStore {
              WHERE claimed_by = ?1 AND status = 'running'",
             params![worker, now],
         )?;
-        tx.execute("DELETE FROM queue_slots WHERE holder = ?1", params![worker])?;
         tx.commit()?;
         Ok(parked)
     }
@@ -1719,39 +1489,6 @@ mod tests {
     }
 
     #[test]
-    fn slots_enforce_group_limit_across_holders() {
-        let store = TaskQueueStore::new_in_memory().unwrap();
-        assert_eq!(
-            store.acquire_slot("gpu", "worker-a", 1, 60).unwrap(),
-            Some(0)
-        );
-        // Renewal by the same holder always succeeds and keeps its ordinal.
-        assert_eq!(
-            store.acquire_slot("gpu", "worker-a", 1, 60).unwrap(),
-            Some(0)
-        );
-        // A second holder is refused while the limit is 1...
-        assert_eq!(store.acquire_slot("gpu", "worker-b", 1, 60).unwrap(), None);
-        // ...but gets the next free ordinal when the limit allows it.
-        assert_eq!(
-            store.acquire_slot("gpu", "worker-b", 2, 60).unwrap(),
-            Some(1)
-        );
-        store.release_slot("gpu", "worker-a").unwrap();
-        // Freed ordinal 0 is reused by the next holder.
-        assert_eq!(
-            store.acquire_slot("gpu", "worker-c", 2, 60).unwrap(),
-            Some(0)
-        );
-        store.release_slot("gpu", "worker-b").unwrap();
-        store.release_slot("gpu", "worker-c").unwrap();
-        assert_eq!(
-            store.acquire_slot("gpu", "worker-d", 1, 60).unwrap(),
-            Some(0)
-        );
-    }
-
-    #[test]
     fn parent_waits_for_children_and_reactivates() {
         let store = TaskQueueStore::new_in_memory().unwrap();
         store
@@ -1914,67 +1651,6 @@ mod tests {
         let results = store.child_results("p2").unwrap();
         assert_eq!(results.len(), 1);
         assert_eq!((results[0].stage, failure(&results[0])), (Stage::Transcription, &StageFailure::processing("model exploded")));
-    }
-
-    #[test]
-    fn priority_claim_blocks_new_slots_but_not_renewals() {
-        let store = TaskQueueStore::new_in_memory().unwrap();
-        // Batch worker already holds the gpu slot.
-        assert!(store
-            .acquire_slot("gpu", "batch-worker", 1, 60)
-            .unwrap()
-            .is_some());
-
-        // Chat raises priority: the batch worker may renew (in-flight work
-        // finishes) but nobody new may take a slot.
-        store.set_group_priority("gpu", "chat-1", 30).unwrap();
-        assert!(store
-            .acquire_slot("gpu", "batch-worker", 1, 60)
-            .unwrap()
-            .is_some());
-        store.release_slot("gpu", "batch-worker").unwrap();
-        assert!(store
-            .acquire_slot("gpu", "batch-worker", 1, 60)
-            .unwrap()
-            .is_none());
-        assert!(store.group_priority_active("gpu").unwrap());
-
-        // Clearing with no linger frees the group immediately.
-        store.clear_group_priority("gpu", "chat-1", 0).unwrap();
-        assert!(!store.group_priority_active("gpu").unwrap());
-        assert!(store
-            .acquire_slot("gpu", "batch-worker", 1, 60)
-            .unwrap()
-            .is_some());
-    }
-
-    #[test]
-    fn priority_linger_expires() {
-        let store = TaskQueueStore::new_in_memory().unwrap();
-        store.set_group_priority("gpu", "chat-1", 60).unwrap();
-        store.clear_group_priority("gpu", "chat-1", 0).unwrap();
-        assert!(!store.group_priority_active("gpu").unwrap());
-
-        // A linger keeps the claim alive briefly for back-to-back turns.
-        store.set_group_priority("gpu", "chat-2", 60).unwrap();
-        store.clear_group_priority("gpu", "chat-2", 1).unwrap();
-        assert!(store.group_priority_active("gpu").unwrap());
-        std::thread::sleep(std::time::Duration::from_millis(2100));
-        assert!(!store.group_priority_active("gpu").unwrap());
-    }
-
-    #[test]
-    fn expired_slots_are_collected() {
-        let store = TaskQueueStore::new_in_memory().unwrap();
-        assert!(store
-            .acquire_slot("gpu", "worker-a", 1, 0)
-            .unwrap()
-            .is_some());
-        std::thread::sleep(std::time::Duration::from_millis(1100));
-        assert!(store
-            .acquire_slot("gpu", "worker-b", 1, 60)
-            .unwrap()
-            .is_some());
     }
 
     #[test]

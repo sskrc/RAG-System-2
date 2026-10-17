@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::common::media_jobs::MediaJobClass;
+use crate::common::arbiter::media::MediaJobClass;
 
 /// A probe is a header read; anything slower is a broken file.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);

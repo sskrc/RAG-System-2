@@ -107,14 +107,28 @@ pub(super) async fn process_whisper_batch(
             .await
         {
             Ok(Some(temp_path)) => {
-                let outcome = transcribe_via_whisper_service(
-                    ollama_client,
-                    service_url,
+                // The audio is cut out here, in a slot of the backend's media
+                // pool (the Index class), and the service is sent 16 kHz mono
+                // FLAC: it may sit on another machine, and a video is many
+                // times the size of its speech. The service decodes the FLAC
+                // and keeps no pool of its own (AR-42).
+                let audio = crate::common::scratch::ScratchPath::new(
+                    crate::common::scratch::work_dir(WORK_KIND).join(format!("transcribe-{}.flac", Uuid::new_v4().simple())),
+                );
+                let outcome = match crate::common::transcription::extract_audio_for_transcription(
                     temp_path.path(),
-                    &filename,
+                    audio.path(),
+                    None,
+                    crate::common::arbiter::media::MediaJobClass::Index,
                 )
-                .await;
-                drop(temp_path);
+                .await
+                {
+                    Ok(()) => {
+                        drop(temp_path);
+                        transcribe_via_whisper_service(ollama_client, service_url, audio.path(), &filename).await
+                    }
+                    Err(error) => Err(error),
+                };
                 match outcome {
                     Ok(transcription) => {
                         log_index_event(

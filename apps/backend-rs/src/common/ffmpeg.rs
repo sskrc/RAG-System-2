@@ -271,7 +271,7 @@ mod tests {
     /// names (the conversion's test is in services::conversion_jobs).
     #[tokio::test]
     async fn the_media_helpers_refuse_a_concat_list() {
-        use crate::common::media_jobs::MediaJobClass;
+        use crate::common::arbiter::media::MediaJobClass;
         let (pool, victim, list) = concat_list_beside_a_blob();
         assert!(crate::common::media_probe::probe_media(&victim).await.is_some());
         assert!(crate::common::media_probe::probe_media(&list).await.is_none());
