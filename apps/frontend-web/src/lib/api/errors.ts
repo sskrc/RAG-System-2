@@ -129,7 +129,7 @@ export const classifyStatus = (status: number | undefined): ApiFailureKind => {
  * The backend's words for a failure, or `fallback`.
  *
  * Every API error has one shape, `{ error: <code>, message }`
- * (architecture-review-2026-10-10.md AR-8): the words are `message`, empty
+ * (architecture-review-foundation-2026-10-17.md AR-8): the words are `message`, empty
  * when the status says it all. Anything else (a proxy's HTML page, an empty
  * body) has no words of the backend's.
  */

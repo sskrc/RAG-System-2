@@ -19,6 +19,7 @@ import ZoomableImage from '../common/ZoomableImage';
 import type { Message, ToolTraceItem } from './chatTypes';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
+import { CHAT_TOOLS } from '../../types/chatTools.generated';
 import styles from './ToolTraceView.module.css';
 
 /** An approval card's operation, as the server sent it. */
@@ -180,9 +181,10 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     };
 
     const renderInlineProgress = (trace: ToolTraceItem) => {
-        const imageUpscaleTool = trace.tool === 'image_upscale';
-        const mediaTool = trace.tool.startsWith('yt_dlp') || trace.tool.startsWith('ffmpeg') || imageUpscaleTool;
-        if (!mediaTool) return null;
+        // The job the tool's card starts, from the backend's table of tools.
+        const job = CHAT_TOOLS[trace.tool]?.job;
+        const imageUpscaleTool = job === 'upscale';
+        if (!job) return null;
         // 未承認の pending 操作は承認カード側で状態を表すため、進捗バーは出さない
         if (trace.pending_operation) return null;
         const trackedRow = imageUpscaleTool && trace.job_id ? jobRows.rowFor(trace.job_id) : undefined;
@@ -218,7 +220,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         ? t('chat.progress.completed')
                         : t('chat.progress.imageUpscaleRunning'))
             : (isRunning
-                ? t(trace.tool.startsWith('yt_dlp') ? 'chat.progress.ytdlpRunning' : 'chat.progress.ffmpegStarting')
+                ? t(job === 'yt_dlp' ? 'chat.progress.ytdlpRunning' : 'chat.progress.ffmpegStarting')
                 : isError
                     ? t('chat.progress.failed')
                     : t('chat.progress.completed'));
@@ -241,7 +243,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
 
     const renderFfmpegJobs = (trace: ToolTraceItem) => {
         // An upscale's one job is its inline progress.
-        if (!trace.jobs || trace.jobs.length === 0 || trace.tool === 'image_upscale') return null;
+        if (!trace.jobs || trace.jobs.length === 0 || CHAT_TOOLS[trace.tool]?.job === 'upscale') return null;
         return (
             <div className={styles.ffmpegJobList}>
                 {trace.jobs.map((job) => {
@@ -471,7 +473,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     // collapsed by default -- the answer is usually the chart, and the
     // code is there for whoever wants to check the arithmetic.
     const renderRunCode = (trace: ToolTraceItem, traceIndex: number) => {
-        if (trace.tool !== 'run_code') return null;
+        if (CHAT_TOOLS[trace.tool]?.class !== 'code') return null;
         const figures = trace.figures ?? [];
         if (!trace.code && !trace.content && figures.length === 0) return null;
         const key = `${traceIndex}:${trace.agent_id || 'main'}:code`;
@@ -523,7 +525,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     // `video_frames`: the stills the model looked at, each labelled with
     // its moment. A still from a stored video opens the video there.
     const renderVideoFrames = (trace: ToolTraceItem) => {
-        if (trace.tool !== 'video_frames' || !trace.figures || trace.figures.length === 0) return null;
+        // Frames a read tool took (a code run's pictures are in its own block).
+        if (CHAT_TOOLS[trace.tool]?.class !== 'read' || !trace.figures || trace.figures.length === 0) return null;
         return (
             <div className="chat-frame-grid">
                 {trace.figures.map((figure) => {
@@ -763,14 +766,14 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         {!nested && renderInlineProgress(trace)}
                         {renderFfmpegJobs(trace)}
                         {renderPendingOperation(trace, traceIndex, nested)}
-                        {trace.tool.startsWith('yt_dlp_download') && trace.uploaded_count !== undefined && trace.type === 'tool_result' && (
+                        {trace.uploaded_count !== undefined && trace.type === 'tool_result' && (
                             <div className={styles.savedFilesNote}>
                                 {t('chat.progress.savedFiles', { count: trace.uploaded_count })}
                             </div>
                         )}
-                        {(trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean' || (trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename))) && (
+                        {(trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean' || (CHAT_TOOLS[trace.tool]?.job === 'upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename))) && (
                             <div className={styles.jobDetails}>
-                                {trace.tool === 'image_upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename) && (
+                                {CHAT_TOOLS[trace.tool]?.job === 'upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename) && (
                                     <div className={styles.upscaleJobDetails}>
                                         <div className={styles.upscaleJobTitle}>
                                             {t('chat.progress.imageUpscaleJob')}
@@ -797,17 +800,6 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                 )}
                                 {typeof trace.save_to_storage === 'boolean' && (
                                     <div>{t('chat.toolTrace.saveTo')}: {trace.save_to_storage ? t('chat.toolTrace.storage') : t('chat.toolTrace.temporaryDownload')}</div>
-                                )}
-                                {trace.download_ready && trace.download_url && (
-                                    <a
-                                        href={trace.download_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className={styles.downloadLink}
-                                    >
-                                        <ExternalLink size={12} />
-                                        {t('chat.toolTrace.download')}
-                                    </a>
                                 )}
                             </div>
                         )}

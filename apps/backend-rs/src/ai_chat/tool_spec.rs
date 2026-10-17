@@ -1,0 +1,571 @@
+//! The chat's built-in tools, one row each
+//! (architecture-review-tool-spec-2026-10-18.md AR-56).
+//!
+//! A tool used to be a name written in some ten tables: its definition and
+//! its switch, the dispatch (which looked at the switch again), the run after
+//! the card, two lists of reads with the same twelve names, the handling of
+//! the sources, the arguments shown on the card, the tools that ask first in
+//! the prompt, the prompt's own guide, and the loop guard. A read tool missing
+//! from the read list ran without the card a row that confirms reads asks
+//! for, and nothing said so. Each tool is now a [`Tool`] and its facts one
+//! [`ToolSpec`]; the lists are read off the rows, the dispatch and the run
+//! after a card match on `Tool` (the compiler names a tool with no handler),
+//! and the tests check that what the chat offers is the table and that every
+//! argument shown is in the tool's schema.
+
+use super::*;
+use crate::common::config::LlmModel;
+use crate::common::settings::Settings;
+
+macro_rules! tools {
+    ($($tool:ident),* $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub(super) enum Tool {
+            $($tool),*
+        }
+
+        impl Tool {
+            /// Every tool, in the order the chat offers them.
+            pub(super) const ALL: &'static [Tool] = &[$(Tool::$tool),*];
+        }
+    };
+}
+
+tools! {
+    SearchRag,
+    SearchFiles,
+    ListFiles,
+    ReadFile,
+    OpenOriginalFile,
+    InspectFile,
+    GrepFiles,
+    EditFileReplace,
+    EditFileLines,
+    WriteFile,
+    MoveFile,
+    DeleteFile,
+    CreateDirectory,
+    YtDlpSearch,
+    YtDlpInfo,
+    YtDlpDownload,
+    YtDlpDownloadSearch,
+    PhotoSearch,
+    FfmpegConvert,
+    ImageUpscale,
+    RunCode,
+    MediaTranscript,
+    VideoFrames,
+    PresentFiles,
+    WebSearch,
+    TodoWrite,
+    Task,
+}
+
+/// What a call of the tool does with what the user can see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ToolClass {
+    /// Reads files, their index or their media. On a row that confirms reads
+    /// a call is a card (SR-25); after one the conversation has read, and a
+    /// web search is a card (SC-51); an `explore` sub-agent may use it.
+    Read,
+    /// Changes a file's text through a card. A miss can quote the file, so a
+    /// call counts as a read for the web search's card (SD-67).
+    EditText,
+    /// Moves, deletes or makes a file or a folder through a card.
+    ChangeFiles,
+    /// Reaches a site or starts a heavy job through a card (yt-dlp, a
+    /// conversion, a high resolution; SR-4).
+    Outbound,
+    /// Sends the model's words to the web: a card after a read (SC-51).
+    WebSearch,
+    /// Runs the model's code, which reads the files it names as inputs.
+    Code,
+    /// Hands work to sub-agents, whose tools read.
+    Delegate,
+    /// The turn's own bookkeeping: shows files, keeps the checklist.
+    Bookkeeping,
+}
+
+impl ToolClass {
+    /// Whether a call is a card the user answers, unless the policy runs it
+    /// now (full access, "always allow").
+    pub(super) fn asks_first(self) -> bool {
+        matches!(self, Self::EditText | Self::ChangeFiles | Self::Outbound)
+    }
+}
+
+/// The setting that offers a tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Switch {
+    Always,
+    PhotoExplorer,
+    MediaConversion,
+    ImageUpscale,
+    CodeSandbox,
+    /// The yt-dlp tools, which each send a request to a site the model
+    /// picked (SR-4).
+    YtDlp,
+    WebSearch,
+    /// A second row a task can go to (`delegable_rows`).
+    Delegation,
+}
+
+/// What decides whether a tool is offered and how it is described: the
+/// settings, and the rows a task may go to.
+pub(super) struct Offer<'a> {
+    pub(super) settings: &'a Settings,
+    pub(super) delegable: &'a [LlmModel],
+}
+
+impl Switch {
+    pub(super) fn on(self, offer: &Offer) -> bool {
+        match self {
+            Self::Always => true,
+            Self::PhotoExplorer => offer.settings.photo_explorer_enabled,
+            Self::MediaConversion => offer.settings.media_conversion_enabled,
+            Self::ImageUpscale => offer.settings.image_upscale_enabled,
+            Self::CodeSandbox => offer.settings.code_sandbox_enabled,
+            Self::YtDlp => offer.settings.ai_chat_ytdlp_enabled,
+            Self::WebSearch => web_search_enabled(),
+            Self::Delegation => subagents_available(offer.delegable),
+        }
+    }
+
+    /// The model's error for a call of a tool that is switched off: a
+    /// card made before the admin took the tool out does not run after.
+    pub(super) fn off_error(self, tool: &str) -> ToolError {
+        ToolError::final_error(format!("{tool} は管理者が無効にしています"))
+    }
+}
+
+/// The job an outbound tool's card starts, as the screen shows its progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ToolJob {
+    YtDlp,
+    Conversion,
+    /// One job the card follows to its end (`JobPayload::job_id`).
+    Upscale,
+}
+
+/// What becomes of the sources a result carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sources {
+    /// Kept for the answer, and shown with the tool's event.
+    Kept,
+    /// Kept for the answer only (the photo search shows its own cards).
+    AnswerOnly,
+    /// Not sources of the answer.
+    Dropped,
+}
+
+/// How a running call is told on its card.
+#[derive(Clone, Copy)]
+pub(super) enum Detail {
+    /// `key: value` for each of these arguments, all in the schema.
+    Args(&'static [&'static str]),
+    /// The tool's own line (`run_code` says what its script starts with).
+    Own(fn(&Value) -> String),
+}
+
+/// One tool's facts.
+pub(super) struct ToolSpec {
+    pub(super) name: &'static str,
+    pub(super) class: ToolClass,
+    pub(super) switch: Switch,
+    pub(super) definition: fn(&Offer) -> ToolDef,
+    pub(super) detail: Detail,
+    pub(super) sources: Sources,
+    /// Arguments that carry what a call writes rather than where: a retry
+    /// that only rewrites them fails the same way, so the loop guard's
+    /// signature leaves them out.
+    pub(super) body: &'static [&'static str],
+    /// The prompt's lines about this tool, given while it is offered.
+    /// `{image_upscale_models}` is the list of models.
+    pub(super) guide: &'static [&'static str],
+    /// The job its card starts (`ToolClass::Outbound`). The screen reads it,
+    /// through the table its test writes (`chatTools.generated.ts`).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) job: Option<ToolJob>,
+}
+
+impl Tool {
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|tool| tool.name() == name)
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        self.spec().name
+    }
+
+    pub(super) fn class(self) -> ToolClass {
+        self.spec().class
+    }
+
+    pub(super) fn spec(self) -> ToolSpec {
+        use self::Sources::{AnswerOnly, Dropped, Kept};
+        use ToolClass::*;
+        match self {
+            Tool::SearchRag => row("search_rag", Read, Switch::Always, defs::search_rag, Detail::Args(&["query", "queries", "query_match", "top_k"]), Kept),
+            Tool::SearchFiles => row("search_files", Read, Switch::Always, defs::search_files, Detail::Args(&["query", "exact_name", "include_dirs", "max_results", "max_depth"]), Dropped),
+            Tool::ListFiles => row("list_files", Read, Switch::Always, defs::list_files, Detail::Args(&["target", "max_entries"]), Dropped),
+            Tool::ReadFile => ToolSpec {
+                guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"],
+                ..row("read_file", Read, Switch::Always, defs::read_file, Detail::Args(&["target", "query", "start_line", "end_line", "limit", "max_chars"]), Dropped)
+            },
+            Tool::OpenOriginalFile => ToolSpec {
+                guide: &["検索でヒットした画像がユーザーの探しているものか確信が持てない場合は、open_original_file で画像本体を確認してから答えてください。tool 結果に images が添付されている場合はその画像を直接確認できます。"],
+                ..row("open_original_file", Read, Switch::Always, defs::open_original_file, Detail::Args(&["target", "query", "max_chars"]), Kept)
+            },
+            Tool::InspectFile => row("inspect_file", Read, Switch::Always, defs::inspect_file, Detail::Args(&["target"]), Dropped),
+            Tool::GrepFiles => ToolSpec {
+                guide: &["ファイル本文の字句 (識別子・設定キー・固有の文言) を探すときは grep_files を使ってください。結果の path:行番号 は read_file の start_line / edit_file_lines にそのまま使えます。意味で探すときは search_rag です。"],
+                ..row(GREP_TOOL_NAME, Read, Switch::Always, defs::grep_files, Detail::Args(&["pattern", "path", "glob", "max_results"]), Dropped)
+            },
+            Tool::EditFileReplace => ToolSpec {
+                body: &["replace", "newString", "new_string", "new"],
+                guide: &[
+                    "edit_file_replace / edit_file_lines / 既存ファイルへの write_file の前には、必ず read_file で対象ファイルの最新内容を読んでください。読まずに編集提案するとエラーになります。",
+                    "edit_file_replace の search はインデント・空白の違いを自動で吸収しますが、複数箇所に一致すると失敗します。前後の行を含めて一意にしてください。確認待ち操作の preview.diff に変更差分が入るので、意図と違えば作り直してください。",
+                ],
+                ..row("edit_file_replace", EditText, Switch::Always, defs::edit_file_replace, Detail::Args(&["target", "search", "old", "oldString", "replace_all"]), Dropped)
+            },
+            Tool::EditFileLines => ToolSpec {
+                body: &["replacement", "new_content"],
+                ..row("edit_file_lines", EditText, Switch::Always, defs::edit_file_lines, Detail::Args(&["target", "start_line", "start", "end_line", "end"]), Dropped)
+            },
+            Tool::WriteFile => ToolSpec {
+                body: &["content", "new_content", "text"],
+                guide: &["既存ファイル全体の上書きは write_file に overwrite=true を明示した場合だけ実行できます。部分的な変更は edit_file_replace を優先してください。"],
+                ..row("write_file", EditText, Switch::Always, defs::write_file, Detail::Args(&["target", "overwrite"]), Dropped)
+            },
+            Tool::MoveFile => row("move_file", ChangeFiles, Switch::Always, defs::move_file, Detail::Args(&["target", "destination", "new_name"]), Dropped),
+            Tool::DeleteFile => row("delete_file", ChangeFiles, Switch::Always, defs::delete_file, Detail::Args(&["target"]), Dropped),
+            Tool::CreateDirectory => ToolSpec {
+                guide: &["フォルダを作るときは create_directory を使ってください (途中のフォルダもまとめて作成されます)。まだ無いフォルダへ move_file / write_file するときは、先に create_directory で作成してください。"],
+                ..row("create_directory", ChangeFiles, Switch::Always, defs::create_directory, Detail::Args(&["target"]), Dropped)
+            },
+            Tool::YtDlpSearch => ToolSpec {
+                job: Some(ToolJob::YtDlp),
+                guide: &["yt_dlp_search は search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックスや、yt-dlp が解釈できる検索URLを指定できます。URL を既に持っている場合は yt_dlp_info / yt_dlp_download を使ってください。"],
+                ..row("yt_dlp_search", Outbound, Switch::YtDlp, defs::yt_dlp_search, Detail::Args(&["query", "search_source", "limit"]), Dropped)
+            },
+            Tool::YtDlpInfo => ToolSpec {
+                job: Some(ToolJob::YtDlp),
+                ..row("yt_dlp_info", Outbound, Switch::YtDlp, defs::yt_dlp_info, Detail::Args(&["url"]), Dropped)
+            },
+            Tool::YtDlpDownload => ToolSpec {
+                job: Some(ToolJob::YtDlp),
+                ..row(
+                    "yt_dlp_download",
+                    Outbound,
+                    Switch::YtDlp,
+                    defs::yt_dlp_download,
+                    Detail::Args(&["url", "urls", "query", "queries", "search_source", "format", "target_format", "output_path", "limit"]),
+                    Dropped,
+                )
+            },
+            Tool::YtDlpDownloadSearch => ToolSpec {
+                job: Some(ToolJob::YtDlp),
+                ..row(
+                    "yt_dlp_download_search",
+                    Outbound,
+                    Switch::YtDlp,
+                    defs::yt_dlp_download_search,
+                    Detail::Args(&["query", "queries", "search_source", "format", "target_format", "output_path", "limit"]),
+                    Dropped,
+                )
+            },
+            Tool::PhotoSearch => ToolSpec {
+                guide: &[
+                    "写真・動画を、画像内容、登録人物/顔、カメラ、場所、撮影日時のいずれか、またはそれらの組み合わせで探す場合は photo_search を使ってください。一般文書など画像以外も含む横断的な内容検索には search_rag を使ってください。",
+                    "photo_search では異なるカテゴリ（画像内容・人物・カメラ・場所・日時）をANDで組み合わせます。同じカテゴリのOR条件は配列と *_match=any、AND条件は配列と *_match=all を使ってください。",
+                    "photo_search の query/queries には「船の前」「ピースしている」など画像内容だけを入れ、人物名は people、カメラは cameras、地名・施設名は places、撮影範囲は date_from/date_to に分けてください。",
+                    "例: nubia Z80 Ultraで千葉県にて佐藤と鈴木が船の前でピースしている画像は、photo_search の people=[佐藤,鈴木], people_match=all, cameras=[nubia Z80 Ultra], places=[千葉県], queries=[船の前,ピースしている], query_match=all とします。",
+                ],
+                ..row(
+                    "photo_search",
+                    Read,
+                    Switch::PhotoExplorer,
+                    defs::photo_search,
+                    Detail::Args(&["query", "queries", "query_match", "people", "people_match", "cameras", "camera_match", "places", "place_match", "date_from", "date_to", "media_type", "limit"]),
+                    AnswerOnly,
+                )
+            },
+            Tool::FfmpegConvert => ToolSpec {
+                job: Some(ToolJob::Conversion),
+                ..row("ffmpeg_convert", Outbound, Switch::MediaConversion, defs::ffmpeg_convert, Detail::Args(&["source", "sources", "target_format", "quality"]), Dropped)
+            },
+            Tool::ImageUpscale => ToolSpec {
+                job: Some(ToolJob::Upscale),
+                guide: &[
+                    "画像を高解像度化したい場合は image_upscale を使ってください。使える model_id は次の候補だけです: {image_upscale_models}",
+                    "image_upscale の output_path は / から始まる仮想パスを指定できます。保存先を変えるときに使い、save_to_storage=true のときだけ有効です。ディレクトリを指定した場合は自動生成名で保存します。",
+                ],
+                ..row("image_upscale", Outbound, Switch::ImageUpscale, defs::image_upscale, Detail::Args(&["source", "output_path", "model_id", "save_to_storage"]), Dropped)
+            },
+            Tool::RunCode => ToolSpec {
+                guide: &["run_code は、桁数の多い計算・集計・統計・日付の計算や、数値を図にして見せたいときに使ってください。暗算で数字を出さずコードで確かめる方が確実です。図はファイル名だけで保存すると (plt.savefig(\"chart.png\")) 会話に表示されます。入力も同じディレクトリに置かれるのでファイル名だけで開けます。ネットワークは使えず、ストレージのファイルは input_files で渡したものだけが読めます。"],
+                ..row("run_code", Code, Switch::CodeSandbox, defs::run_code, Detail::Own(super::runtime::run_code_call_detail), Dropped)
+            },
+            Tool::MediaTranscript => ToolSpec {
+                guide: &["音声・動画の中身 (何を話しているか・要約・議事録・何分ごろの話か) は media_transcript で時刻付きの文字起こしを読んでください。長いものは start / end / query で必要な範囲だけ読みます。"],
+                ..row(MEDIA_TRANSCRIPT_TOOL, Read, Switch::Always, defs::media_transcript, Detail::Args(&["target", "start", "end", "query"]), Kept)
+            },
+            Tool::VideoFrames => ToolSpec {
+                guide: &["動画の画面に何が映っているか確かめたいときは video_frames を使ってください。発話の時刻が分かっていれば timestamps に、映っている内容で探すなら query に入れます。答えにフレームの時刻を添えると、ユーザーが該当場面を開けます。"],
+                ..row(VIDEO_FRAMES_TOOL, Read, Switch::Always, defs::video_frames, Detail::Args(&["target", "timestamps", "start", "end", "count", "query"]), Kept)
+            },
+            Tool::PresentFiles => ToolSpec {
+                guide: &["present_files はユーザーに見せるべきファイルだけに使ってください。"],
+                ..row("present_files", Bookkeeping, Switch::Always, defs::present_files, Detail::Args(&["paths", "note"]), Dropped)
+            },
+            Tool::WebSearch => ToolSpec {
+                guide: &["最新情報、ニュース、価格、仕様、公開ウェブ情報の確認が必要なときは web_search を使ってください。"],
+                ..row(WEB_SEARCH_TOOL, ToolClass::WebSearch, Switch::WebSearch, defs::web_search, Detail::Args(&["query", "categories"]), Dropped)
+            },
+            Tool::TodoWrite => ToolSpec {
+                guide: &["3 手順以上かかる依頼では最初に todo_write で作業リストを作り、1 手順終えるごとに状態を更新してください (毎回リスト全体を送る)。1 手順で終わる依頼には使いません。"],
+                ..row(TODO_TOOL_NAME, Bookkeeping, Switch::Always, defs::todo_write, Detail::Args(&[]), Dropped)
+            },
+            Tool::Task => ToolSpec {
+                guide: &["task では、多数のファイルを読む探索や互いに独立した調査・編集をサブエージェントに委任できます (agent=explore は読み取り専用、general は編集可)。tasks に複数入れると並列に走ります。委任した結果は報告文として返るので、必要な path や内容は報告から拾って続けてください。単発の検索や 1 ファイルの読み取りは自分で行ってください。"],
+                ..row(TASK_TOOL_NAME, Delegate, Switch::Delegation, defs::task, Detail::Args(&["description", "agent", "model_id", "tasks"]), Dropped)
+            },
+        }
+    }
+}
+
+/// A row without body arguments or guide lines.
+fn row(
+    name: &'static str,
+    class: ToolClass,
+    switch: Switch,
+    definition: fn(&Offer) -> ToolDef,
+    detail: Detail,
+    sources: Sources,
+) -> ToolSpec {
+    ToolSpec { name, class, switch, definition, detail, sources, body: &[], guide: &[], job: None }
+}
+
+/// The built-in tools `offer` offers, in table order.
+pub(super) fn offered_tools(offer: &Offer) -> Vec<Tool> {
+    Tool::ALL.iter().copied().filter(|tool| tool.spec().switch.on(offer)).collect()
+}
+
+/// The tools that ask first, for the prompt's sentence about cards.
+pub(super) fn tools_that_ask_first() -> Vec<&'static str> {
+    Tool::ALL.iter().filter(|tool| tool.class().asks_first()).map(|tool| tool.name()).collect()
+}
+
+/// Why a tool call failed, and whether the same call could succeed if tried
+/// again (AR-8). The model is told `retryable`; a call that cannot succeed
+/// as it is (no permission, a switch that is off, a file that is not text, a
+/// limit, the loop guard) says so, and the loop does not wait for a retry.
+/// It used to be decided from the wording of the message.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct ToolError {
+    pub(super) message: String,
+    pub(super) kind: Failure,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Failure {
+    /// Other arguments or another tool may do it.
+    #[default]
+    Retryable,
+    /// The same call will meet it again.
+    Final,
+    /// The loop guard's refusal of a call that keeps failing
+    /// (`RepeatGuard`): final, and not a failure of its own to remember.
+    Repeated,
+}
+
+impl ToolError {
+    /// A failure that the same call will meet again.
+    pub(super) fn final_error(message: impl Into<String>) -> Self {
+        Self { message: message.into(), kind: Failure::Final }
+    }
+
+    pub(super) fn repeated(message: String) -> Self {
+        Self { message, kind: Failure::Repeated }
+    }
+}
+
+impl From<String> for ToolError {
+    fn from(message: String) -> Self {
+        Self { message, kind: Failure::Retryable }
+    }
+}
+
+impl From<&str> for ToolError {
+    fn from(message: &str) -> Self {
+        Self::from(message.to_string())
+    }
+}
+
+/// A failure reads as its message (`error.contains(..)`).
+impl std::ops::Deref for ToolError {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.message
+    }
+}
+
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn everything_on(state: &ChatContext) -> Vec<ToolDef> {
+        let mut settings = (*state.settings.current()).clone();
+        settings.photo_explorer_enabled = true;
+        settings.media_conversion_enabled = true;
+        settings.image_upscale_enabled = true;
+        settings.code_sandbox_enabled = true;
+        settings.ai_chat_ytdlp_enabled = true;
+        let rows = TurnModels::for_test(state);
+        let mut two = rows.rows().to_vec();
+        two.push(LlmModel { id: "second".to_string(), group: "gpu2".to_string(), ..rows.row().clone() });
+        let offer = Offer { settings: &settings, delegable: &two };
+        Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect()
+    }
+
+    /// The table is what the chat offers: each row's definition has the
+    /// row's name, and no two rows share one.
+    #[test]
+    fn each_row_defines_the_tool_it_names() {
+        let state = crate::api::test_support::test_chat();
+        let defs = everything_on(&state);
+        for (tool, def) in Tool::ALL.iter().zip(&defs) {
+            assert_eq!(def.name, tool.name(), "{tool:?}");
+            assert_eq!(Tool::named(&def.name), Some(*tool));
+        }
+        let mut names = defs.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), Tool::ALL.len());
+    }
+
+    /// Every argument a card shows is one the tool offers; the body
+    /// arguments the loop guard leaves out are the edit tools' own.
+    #[test]
+    fn the_shown_arguments_are_in_the_schema() {
+        let state = crate::api::test_support::test_chat();
+        let defs = everything_on(&state);
+        for (tool, def) in Tool::ALL.iter().zip(&defs) {
+            let properties = def.parameters["properties"].as_object().unwrap_or_else(|| panic!("{tool:?} has no properties"));
+            if let Detail::Args(shown) = tool.spec().detail {
+                for arg in shown {
+                    assert!(properties.contains_key(*arg), "{}: {arg} is shown but not offered", tool.name());
+                }
+            }
+            if !tool.spec().body.is_empty() {
+                assert_eq!(tool.class(), ToolClass::EditText, "{tool:?}");
+            }
+            assert_eq!(tool.spec().job.is_some(), tool.class() == ToolClass::Outbound, "{tool:?}: a card that starts a job says which");
+        }
+    }
+
+    /// With every switch on, the chat offers the whole table, in its order.
+    #[tokio::test]
+    async fn the_chat_offers_the_table() {
+        let state = crate::api::test_support::test_chat();
+        let mut config = state.settings.stored();
+        config.photo_explorer_enabled = Some(true);
+        config.media_conversion_enabled = Some(true);
+        config.image_upscale_enabled = Some(true);
+        config.code_sandbox_enabled = Some(true);
+        config.ai_chat_ytdlp_enabled = Some(true);
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "a", "id": "a", "chat_default": true});
+        let other = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu2", "model": "b", "id": "b"});
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, other]).to_string()));
+        state.settings.save(&config).unwrap();
+        let models = TurnModels::resolve(&state, None).unwrap();
+        let offered = build_tool_definitions(&state, Some(&models)).await;
+        let names = offered.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
+        let table = Tool::ALL.iter().map(|tool| tool.name()).collect::<Vec<_>>();
+        assert_eq!(names, table);
+    }
+
+    /// The screen's table of the tools is the rows': what each does, and the
+    /// job its card starts. Made by this test.
+    #[test]
+    fn the_frontend_types_are_generated_from_the_tools() {
+        let class = |class: ToolClass| match class {
+            ToolClass::Read => "read",
+            ToolClass::EditText => "edit_text",
+            ToolClass::ChangeFiles => "change_files",
+            ToolClass::Outbound => "outbound",
+            ToolClass::WebSearch => "web_search",
+            ToolClass::Code => "code",
+            ToolClass::Delegate => "delegate",
+            ToolClass::Bookkeeping => "bookkeeping",
+        };
+        let job = |job: ToolJob| match job {
+            ToolJob::YtDlp => "yt_dlp",
+            ToolJob::Conversion => "conversion",
+            ToolJob::Upscale => "upscale",
+        };
+        let mut out = String::from(
+            "// Made from apps/backend-rs/src/ai_chat/tool_spec.rs by its test\n\
+             // `the_frontend_types_are_generated_from_the_tools`. Not to be edited:\n\
+             // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
+             export type ToolClass = 'read' | 'edit_text' | 'change_files' | 'outbound' | 'web_search' | 'code' | 'delegate' | 'bookkeeping';\n\n\
+             export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale';\n\n\
+             export interface ChatToolInfo {\n    class: ToolClass;\n    job?: ToolJob;\n}\n\n\
+             /** The chat's built-in tools: what each does, and the job its card starts. */\n\
+             export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {\n",
+        );
+        for tool in Tool::ALL {
+            let spec = tool.spec();
+            match spec.job {
+                Some(started) => out.push_str(&format!("    {}: {{ class: '{}', job: '{}' }},\n", spec.name, class(spec.class), job(started))),
+                None => out.push_str(&format!("    {}: {{ class: '{}' }},\n", spec.name, class(spec.class))),
+            }
+        }
+        out.push_str("};\n");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend-web/src/types/chatTools.generated.ts");
+        if std::env::var_os("RAG_WRITE_GENERATED").is_some() {
+            std::fs::write(&path, &out).unwrap();
+        }
+        let written = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(written == out, "chatTools.generated.ts is not what the tools make: write it again with RAG_WRITE_GENERATED=1 and commit it");
+    }
+
+    /// The prompt tells of the tools offered and of no other: the photo
+    /// search's lines come with it, and go when the switch takes it out.
+    #[test]
+    fn the_prompt_guides_the_tools_offered() {
+        let state = crate::api::test_support::test_chat();
+        let defs = everything_on(&state);
+        let approval = ApprovalPolicy { full_access: false, auto_kinds: Default::default() };
+        let with = system_prompt(&defs, language::Language::Ja, &approval);
+        assert!(with.contains("photo_search の query/queries には"), "{with}");
+        assert!(with.contains("使える model_id は次の候補だけです: ") && !with.contains("{image_upscale_models}"), "{with}");
+        let without = defs.into_iter().filter(|def| def.name != "photo_search").collect::<Vec<_>>();
+        let prompt = system_prompt(&without, language::Language::Ja, &approval);
+        assert!(!prompt.contains("photo_search の query/queries には"), "{prompt}");
+        assert!(prompt.contains("edit_file_replace, edit_file_lines, write_file"), "the tools that ask first: {prompt}");
+    }
+
+    /// The read list, the tools that ask first and the explore set are read
+    /// off the rows.
+    #[test]
+    fn the_lists_are_read_off_the_rows() {
+        let reads = Tool::ALL.iter().filter(|tool| tool.class() == ToolClass::Read).map(|tool| tool.name()).collect::<Vec<_>>();
+        assert_eq!(
+            reads,
+            ["search_rag", "search_files", "list_files", "read_file", "open_original_file", "inspect_file", GREP_TOOL_NAME, "photo_search", MEDIA_TRANSCRIPT_TOOL, VIDEO_FRAMES_TOOL]
+        );
+        assert_eq!(
+            tools_that_ask_first(),
+            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale"]
+        );
+    }
+}

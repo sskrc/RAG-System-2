@@ -3,7 +3,7 @@
 //! The FUSE layer answers it with an errno and the API with a status. Both
 //! used to read the message: FUSE took "already exists" in the text for
 //! EEXIST, so rewording a message would have turned a taken name into EIO
-//! (architecture-review-2026-10-10.md AR-8).
+//! (architecture-review-foundation-2026-10-17.md AR-8).
 
 use crate::common::names::MAX_PATH_BYTES;
 

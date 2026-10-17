@@ -387,7 +387,7 @@ pub(super) async fn run_chat_request(
                     outcome = dispatched => outcome,
                     _ = until_turn_stopped() => {
                         stopped = true;
-                        Err(STOPPED_TOOL_ERROR.to_string())
+                        Err(ToolError::final_error(STOPPED_TOOL_ERROR))
                     }
                 }
             };
@@ -400,11 +400,6 @@ pub(super) async fn run_chat_request(
                     result.duration_ms = Some(started.elapsed().as_millis());
                     result.mode = Some(ctx.mode.clone());
                     let tool_returned_error = result.error.is_some();
-                    if let Some(error) = result.error.as_deref() {
-                        if error_is_permanent(error) {
-                            result.retryable = Some(false);
-                        }
-                    }
                     if tool_returned_error {
                         ctx.note_failed_call(&call, signature.clone(), &result);
                         last_tool_turn_had_retryable_error =
@@ -478,9 +473,9 @@ pub(super) async fn run_chat_request(
                     }
                     if !tool_returned_error
                         && call.name == "present_files"
-                        && !result.presented_files.is_empty()
+                        && !result.presented_files().is_empty()
                     {
-                        merge_unique_items(&mut ctx.presented_files, &result.presented_files);
+                        merge_unique_items(&mut ctx.presented_files, result.presented_files());
                     }
                     let event = event_result_for_user(&call.name, result.clone()).into_event();
                     ctx.tool_trace.push(event.clone());
@@ -501,11 +496,7 @@ pub(super) async fn run_chat_request(
                     loop_messages.push(tool_message);
                 }
                 Err(error) => {
-                    let permanent = error_is_permanent(&error);
                     let mut result = ToolResult::err(&call.name, &call.id, step, error);
-                    if permanent {
-                        result.retryable = Some(false);
-                    }
                     result.duration_ms = Some(started.elapsed().as_millis());
                     result.mode = Some(ctx.mode.clone());
                     ctx.note_failed_call(&call, signature, &result);
@@ -640,36 +631,28 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
 /// switch turned off, an old alias): that is an error the model reads, not a
 /// call that runs. Only the subagent loop used to check, so a tool removed
 /// from the parent's schema still ran when named (AR-61).
-pub(super) fn offered_tool(tool_defs: &[ToolDef], name: &str) -> Result<(), String> {
+pub(super) fn offered_tool(tool_defs: &[ToolDef], name: &str) -> Result<(), ToolError> {
     if tool_defs.iter().any(|tool| tool.name == name) {
         return Ok(());
     }
-    Err(format!(
+    Err(ToolError::final_error(format!(
         "{name} は使えません。使える tools: {}",
         tool_defs
             .iter()
             .map(|tool| tool.name.as_str())
             .collect::<Vec<_>>()
             .join(", ")
-    ))
+    )))
 }
 
+/// Whether a result's sources are sources of the answer (`ToolSpec::sources`).
 pub(super) fn should_merge_sources(tool_name: &str) -> bool {
-    matches!(
-        tool_name,
-        "search_rag"
-            | "open_original_file"
-            | "photo_search"
-            | MEDIA_TRANSCRIPT_TOOL
-            | VIDEO_FRAMES_TOOL
-    )
+    Tool::named(tool_name).is_some_and(|tool| tool.spec().sources != Sources::Dropped)
 }
 
+/// Whether a result's sources go out with its event.
 fn should_send_sources(tool_name: &str) -> bool {
-    matches!(
-        tool_name,
-        "search_rag" | "open_original_file" | MEDIA_TRANSCRIPT_TOOL | VIDEO_FRAMES_TOOL
-    )
+    Tool::named(tool_name).is_some_and(|tool| tool.spec().sources == Sources::Kept)
 }
 
 pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> ToolResult {
@@ -725,9 +708,6 @@ pub(super) fn event_result_for_user(tool_name: &str, mut result: ToolResult) -> 
         }
         result.raw = None;
     }
-    if tool_name != "present_files" {
-        result.presented_files.clear();
-    }
     if !should_send_sources(tool_name) {
         result.sources.clear();
         result.source_count = None;
@@ -741,21 +721,17 @@ fn is_outside_tool_event(tool_name: &str) -> bool {
     is_web_search(tool_name) || tool_name.starts_with("mcp__")
 }
 
+/// The line next to a running call: the tool's own (`Detail::Own`), or the
+/// arguments its row shows; anything else as compact JSON.
 pub(super) fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
-    if is_web_search(tool_name) {
-        if let Some(query) = field_str(arguments, "query").or_else(|| field_str(arguments, "q")) {
-            let mut parts = vec![format!("query: {}", trim_text(query, 220))];
-            if let Some(categories) = field_str(arguments, "categories") {
-                parts.push(format!("categories: {}", trim_text(categories, 80)));
+    match Tool::named(tool_name).map(|tool| tool.spec().detail) {
+        Some(Detail::Own(detail)) => return detail(arguments),
+        Some(Detail::Args(keys)) => {
+            if let Some(detail) = shown_arguments(keys, arguments) {
+                return detail;
             }
-            return parts.join(" / ");
         }
-    }
-    if tool_name == "run_code" {
-        return run_code_call_detail(arguments);
-    }
-    if let Some(detail) = common_tool_call_detail(tool_name, arguments) {
-        return detail;
+        None => {}
     }
     let compact = ai_visible_arguments(arguments);
     trim_text(
@@ -770,7 +746,7 @@ pub(super) fn tool_call_detail(tool_name: &str, arguments: &Value) -> String {
 /// script into a single-line slot. The panel shows the whole source in its
 /// own block once the result lands, so all this needs to say is what the
 /// script starts with and which files went in.
-fn run_code_call_detail(arguments: &Value) -> String {
+pub(super) fn run_code_call_detail(arguments: &Value) -> String {
     let mut parts = Vec::new();
     if let Some(code) = field_str_any(arguments, &["code", "source", "script", "python"]) {
         if let Some(line) = code
@@ -791,98 +767,7 @@ fn run_code_call_detail(arguments: &Value) -> String {
     parts.join(" / ")
 }
 
-fn common_tool_call_detail(tool_name: &str, arguments: &Value) -> Option<String> {
-    let keys: &[&str] = match tool_name {
-        "search_rag" => &["query", "queries", "query_match", "top_k"],
-        "search_files" => &[
-            "query",
-            "exact_name",
-            "include_dirs",
-            "max_results",
-            "max_depth",
-        ],
-        "list_files" => &["target", "max_entries"],
-        "read_file" | "open_original_file" => &["target", "query", "start_line", "end_line", "limit", "max_chars"],
-        MEDIA_TRANSCRIPT_TOOL => &["target", "start", "end", "query"],
-        VIDEO_FRAMES_TOOL => &["target", "timestamps", "start", "end", "count", "query"],
-        "grep_files" => &["pattern", "path", "glob", "max_results"],
-        "task" => &["description", "agent", "model_id"],
-        "inspect_file" => &["target"],
-        "edit_file_replace" => &["target", "search", "old", "oldString", "replace_all"],
-        "edit_file_lines" => &["target", "start_line", "start", "end_line", "end"],
-        "write_file" => &["target", "filename", "overwrite"],
-        "move_file" => &["target", "destination", "new_name"],
-        "delete_file" => &["target"],
-        "create_directory" => &["target"],
-        "yt_dlp_search" => &["query", "search_source", "source", "limit", "max_results"],
-        "yt_dlp_info" => &["url"],
-        "yt_dlp_download" => &[
-            "url",
-            "urls",
-            "query",
-            "queries",
-            "search_source",
-            "source",
-            "format",
-            "target_format",
-            "parent_path",
-            "output_path",
-            "limit",
-        ],
-        "yt_dlp_download_search" => &[
-            "query",
-            "queries",
-            "search_source",
-            "source",
-            "format",
-            "target_format",
-            "parent_path",
-            "output_path",
-            "limit",
-        ],
-        "photo_search" => &[
-            "query",
-            "queries",
-            "query_match",
-            "person",
-            "people",
-            "person_name",
-            "person_names",
-            "people_match",
-            "person_match",
-            "camera",
-            "cameras",
-            "camera_match",
-            "place",
-            "places",
-            "place_match",
-            "date_from",
-            "date_to",
-            "limit",
-        ],
-        "ffmpeg_convert" => &["source", "sources", "target_format", "quality"],
-        "image_upscale" => &[
-            "source",
-            "path",
-            "output_path",
-            "parent_path",
-            "model_id",
-            "save_to_storage",
-        ],
-        "present_files" => &["path", "paths", "target", "targets", "note", "description"],
-        "run_code" => &[
-            "code",
-            "source",
-            "script",
-            "python",
-            "input_files",
-            "inputs",
-            "files",
-            "save_outputs",
-            "output_parent_path",
-        ],
-        _ => return None,
-    };
+fn shown_arguments(keys: &[&str], arguments: &Value) -> Option<String> {
     let parts = keys
         .iter()
         .filter_map(|key| {
@@ -1406,7 +1291,7 @@ pub(crate) async fn run_operation(
                         serde_json::to_string(&outcome_for_model(outcome)).unwrap_or_else(|_| "{}".to_string())
                     }),
             },
-            Err(error) => OperationRun::Failed { operation: stored.clone(), error: shown_error(error) },
+            Err(error) => OperationRun::Failed { operation: stored.clone(), error: shown_error(&error.message) },
         };
         task_state.chat.operation_runs.record(uid, &operation_id, run);
         if result.is_err() {
@@ -1416,8 +1301,8 @@ pub(crate) async fn run_operation(
         result
     })
     .await
-    .unwrap_or_else(|error| Err(format!("the operation stopped: {error}")));
-    outcome.map_err(|error| OperationRefusal::Failed(shown_error(&error)))
+    .unwrap_or_else(|error| Err(format!("the operation stopped: {error}").into()));
+    outcome.map_err(|error| OperationRefusal::Failed(shown_error(&error.message)))
 }
 
 #[cfg(test)]

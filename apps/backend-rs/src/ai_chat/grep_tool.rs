@@ -24,7 +24,7 @@ const DEFAULT_TIME_BUDGET_MS: u64 = 8_000;
 const LINE_PREVIEW_CHARS: usize = 200;
 
 pub(super) fn grep_tool_definition() -> ToolDef {
-    tool_def_schema(
+    tool_def(
         GREP_TOOL_NAME,
         "ファイル本文を正規表現で検索します (grep 相当)。識別子・設定キー・固定の文言など、探す字句が分かっているときは search_rag ではなくこちらを使ってください。結果は「path:行番号: 行」で返り、その行番号は read_file の start_line / edit_file_lines にそのまま使えます。path にディレクトリを指定すると配下を再帰的に走査し、glob でファイル名を絞れます (例: *.md)。",
         object_schema(
@@ -40,8 +40,6 @@ pub(super) fn grep_tool_definition() -> ToolDef {
             }),
             &["pattern"],
         ),
-        ToolKind::GrepFiles,
-        None,
     )
 }
 

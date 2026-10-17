@@ -151,7 +151,7 @@ pub(super) fn row_approval_key(kind: &str, rows: &[&str], tool: Option<&str>) ->
 }
 
 pub(super) fn is_web_search(name: &str) -> bool {
-    name == WEB_SEARCH_TOOL
+    Tool::named(name) == Some(Tool::WebSearch)
 }
 
 /// The tools that change a file. A miss of theirs can hold the file's text
@@ -159,7 +159,7 @@ pub(super) fn is_web_search(name: &str) -> bool {
 /// whole on the others), so a call of one counts as a read for the flag
 /// that makes a web search a card (security-review-2026-10-10.md SD-67).
 fn edits_storage(name: &str) -> bool {
-    matches!(name, "edit_file_lines" | "edit_file_replace" | "write_file")
+    Tool::named(name).is_some_and(|tool| tool.class() == ToolClass::EditText)
 }
 
 /// Whether a call of `name` brings what the user can see into the
@@ -168,7 +168,7 @@ fn edits_storage(name: &str) -> bool {
 pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
     reads_storage(name, arguments)
         || edits_storage(name)
-        || name == super::subagent::TASK_TOOL_NAME
+        || Tool::named(name).is_some_and(|tool| tool.class() == ToolClass::Delegate)
         || name.starts_with("mcp__")
 }
 
@@ -254,22 +254,14 @@ const READ_RESULT_CHARS: usize = DEFAULT_MAX_READ_CHARS;
 /// Tools whose result carries what is in the user's storage. `run_code` is
 /// one when it is given input files, under any of the keys the handler takes
 /// them from (`RUN_CODE_INPUT_KEYS`).
-const READ_TOOLS: &[&str] = &[
-    "search_rag",
-    "search_files",
-    "list_files",
-    "read_file",
-    "open_original_file",
-    "inspect_file",
-    GREP_TOOL_NAME,
-    "photo_search",
-    MEDIA_TRANSCRIPT_TOOL,
-    VIDEO_FRAMES_TOOL,
-];
-
-fn reads_storage(name: &str, arguments: &Value) -> bool {
-    READ_TOOLS.contains(&name)
-        || (name == "run_code" && run_code_reads_inputs(arguments))
+/// Whether a call reads what the user can see: a read tool, or `run_code`
+/// with files to read (the classes of the table, `Tool::spec`).
+pub(super) fn reads_storage(name: &str, arguments: &Value) -> bool {
+    match Tool::named(name).map(Tool::class) {
+        Some(ToolClass::Read) => true,
+        Some(ToolClass::Code) => run_code_reads_inputs(arguments),
+        _ => false,
+    }
 }
 
 /// For a row whose reads wait for a click (`LlmModel::confirm_reads`,
@@ -379,12 +371,12 @@ pub(super) async fn execute_read_tool_operation(
     state: &ChatContext,
     uid: u32,
     operation: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let tool = field_str(args, "tool").unwrap_or("").to_string();
     let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
     if !reads_storage(&tool, &arguments) {
-        return Err(format!("unsupported operation kind: {READ_TOOL_KIND} ({tool})"));
+        return Err(ToolError::final_error(format!("unsupported operation kind: {READ_TOOL_KIND} ({tool})")));
     }
     let call = ToolCall {
         id: field_str(operation, "operation_id").unwrap_or("approved-read").to_string(),
@@ -406,7 +398,7 @@ pub(super) async fn execute_read_tool_operation(
     )
     .await?;
     if let Some(error) = result.error.clone() {
-        return Err(error);
+        return Err(error.into());
     }
     let mut context = trim_text(&result.content, READ_RESULT_CHARS);
     if result.content.chars().count() > READ_RESULT_CHARS {
@@ -454,25 +446,30 @@ pub(super) fn outcome_for_model(outcome: &Value) -> Value {
 fn lift_operation_outcome(result: &mut ToolResult, outcome: &Value) {
     let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_string);
     if let Some(jobs) = outcome.get("jobs").and_then(Value::as_array) {
-        result.jobs = jobs.clone();
+        // The card's fields (the source, the model), and the jobs started.
+        let mut job = match std::mem::take(&mut result.payload) {
+            ToolPayload::Job(job) => job,
+            _ => JobPayload::default(),
+        };
+        job.jobs = jobs.clone();
+        // The first job's id, which the trace's card follows (an upscale's
+        // progress).
+        if let Some(first) = jobs.first() {
+            job.job_id = text(first.get("job_id")).or(job.job_id.take());
+            job.output_filename = text(first.get("output_name")).or(job.output_filename.take());
+            job.save_to_storage = first.get("save_to_storage").and_then(Value::as_bool).or(job.save_to_storage);
+        }
+        result.payload = ToolPayload::Job(job);
     }
-    if let Some(uploaded) = outcome.get("uploaded").and_then(Value::as_array) {
-        result.uploaded = uploaded.clone();
-        result.uploaded_count = Some(uploaded.len());
-    }
-    if let Some(count) = outcome.get("uploaded_count").and_then(Value::as_u64) {
-        result.uploaded_count = Some(count as usize);
+    let uploaded = outcome.get("uploaded").and_then(Value::as_array);
+    let count = outcome.get("uploaded_count").and_then(Value::as_u64).map(|count| count as usize);
+    if uploaded.is_some() || count.is_some() {
+        let uploaded = uploaded.cloned().unwrap_or_default();
+        result.payload = ToolPayload::Uploads(UploadsPayload { uploaded_count: count.unwrap_or(uploaded.len()), uploaded });
     }
     if let Some(sources) = outcome.get("sources").and_then(Value::as_array) {
         result.sources = sources.clone();
         result.source_count = Some(sources.len());
-    }
-    // The first job's id, which the trace's card follows (an upscale's
-    // progress).
-    if let Some(job) = result.jobs.first() {
-        result.job_id = text(job.get("job_id")).or(result.job_id.take());
-        result.output_filename = text(job.get("output_name")).or(result.output_filename.take());
-        result.save_to_storage = job.get("save_to_storage").and_then(Value::as_bool).or(result.save_to_storage);
     }
 }
 
@@ -502,23 +499,36 @@ mod tests {
         assert_eq!(policy(false, &[]).auto_reason("write_file"), None);
     }
 
+    /// A job's fields and a download's files reach the event as the click
+    /// path sends them, flat in the event as before the payload was split.
     #[test]
     fn outcome_fields_reach_the_tool_event() {
-        let mut result = ToolResult::ok("ffmpeg_convert", "c1", 1, "x".into());
+        let mut result = ToolResult::ok("image_upscale", "c1", 1, "x".into());
+        result.payload = ToolPayload::Job(JobPayload { model_id: Some("x4".into()), ..Default::default() });
         lift_operation_outcome(
             &mut result,
             &json!({
                 "jobs": [{"job_id": "u1", "kind": "upscale", "save_to_storage": false, "output_name": "a_x4.png"}],
-                "uploaded": [{"path": "/a.mp4"}],
-                "sources": [{"path": "/a.mp4"}],
+                "sources": [{"path": "/a.png"}],
             }),
         );
-        assert_eq!(result.jobs.len(), 1);
-        assert_eq!(result.uploaded_count, Some(1));
-        assert_eq!(result.source_count, Some(1));
-        assert_eq!(result.job_id.as_deref(), Some("u1"));
-        assert_eq!(result.save_to_storage, Some(false));
-        assert_eq!(result.output_filename.as_deref(), Some("a_x4.png"));
+        let event = result.into_event();
+        assert_eq!(event["jobs"].as_array().map(Vec::len), Some(1));
+        assert_eq!(event["job_id"], "u1");
+        assert_eq!(event["save_to_storage"], false);
+        assert_eq!(event["output_filename"], "a_x4.png");
+        assert_eq!(event["model_id"], "x4", "the card's fields stay");
+        assert_eq!(event["source_count"], 1);
+
+        // A result with no payload keeps its fields (the payload is flattened).
+        let plain = ToolResult::ok("search_rag", "c0", 1, "x".into()).into_event();
+        assert_eq!((plain["tool"].as_str(), plain["content"].as_str()), (Some("search_rag"), Some("x")), "{plain}");
+
+        let mut result = ToolResult::ok("yt_dlp_download", "c2", 1, "x".into());
+        lift_operation_outcome(&mut result, &json!({"uploaded": [{"path": "/a.mp4"}]}));
+        let event = result.into_event();
+        assert_eq!(event["uploaded_count"], 1);
+        assert!(event.get("jobs").is_none() && event.get("presented_files").is_none(), "{event}");
     }
 
     #[test]

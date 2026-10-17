@@ -397,7 +397,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | L4 | `image_capability()` | 59 | ✅ prs `architecture-review-image-capability-2026-10-18.md`。`LlmClient::image_capability`: サーバーの答え (`/api/show`・`/props`) → 行の `images` 欄 (足した) → `caption: true` → 受けない。チャットとワーカーが呼び、モデルの名前の一覧は消した |
 | L5 | 組み込みの web_search | 66 |✅ prs `architecture-review-web-search-2026-10-18.md`。`web_search` は組み込みのツール (`ToolKind::WebSearch`)、スイッチは `AI_WEB_SEARCH_ENABLED` (MCP と別)、別名 `mcp__searxng__web_search` と MCP の状態の `builtin_tools` を消し、管理者の `/ai/status` に `web_search` |
 | L6 | `TurnContext` | 65 |✅ prs `architecture-review-turn-context-2026-10-18.md`。`ai_chat::provider::TurnModels` (始めの表・ターンの行・クライアント) を `chat_stream_inner` で 1 回だけ解き、推論・`confirm_reads`・出すツール・カード・振り分け・画像の行・サブエージェント (`on`)・題がそれを受ける。スイッチを 1 か所で持つのは L7 |
-| L7 | `ToolSpec` の表 (と `ToolResult` の分割)。ツールの失敗の「再試行しても無駄か」を文言の印でなく型に | 56・8 | |
+| L7 | `ToolSpec` の表 (と `ToolResult` の分割)。ツールの失敗の「再試行しても無駄か」を文言の印でなく型に | 56・8 |✅ prs `architecture-review-tool-spec-2026-10-18.md`。`ai_chat::tool_spec` の `Tool` と行ごとの `ToolSpec` (分類・スイッチ・スキーマ・出す引数・根拠・案内・ジョブ)、振り分けと承認後の実行は `Tool` の match (スイッチは入口 1 か所)、画面は `chatTools.generated.ts`。`ToolResult` は共通の欄と `ToolPayload`。失敗は `ToolError` の `Failure` (Retryable・Final・Repeated) で、`error_is_permanent` は消した |
 | L8 | `run_agent_step` | 61 | |
 | L9 | `search/` | 63 | |
 | L10 | `benchmarks/` を本番の経路で | 62 | |

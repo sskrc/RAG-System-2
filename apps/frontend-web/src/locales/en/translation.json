@@ -2374,7 +2374,6 @@
             "model": "Model",
             "scale": "Scale",
             "outputFilename": "Output filename",
-            "download": "Download",
             "images": "Image results",
             "imageFallback": "Image result"
         },

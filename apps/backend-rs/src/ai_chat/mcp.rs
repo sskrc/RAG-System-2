@@ -1328,7 +1328,6 @@ impl McpHost {
                     json!({
                         "context": res.content,
                         "sources": res.sources,
-                        "presented_files": res.presented_files,
                         "meta": {
                             "operation": "mcp_call",
                             "pending_operation": null,
@@ -1529,7 +1528,6 @@ impl McpHost {
         let result = self.execute_named_tool(&mapping, arguments).await?;
         let content = result.content.clone();
         let sources = result.sources.clone();
-        let presented_files = result.presented_files.clone();
         let operation_result = result.operation_result.clone().unwrap_or_else(|| {
             json!({
                 "operation": "mcp_call",
@@ -1544,7 +1542,6 @@ impl McpHost {
         Ok(json!({
             "context": content,
             "sources": sources,
-            "presented_files": presented_files,
             "meta": {
                 "operation": "mcp_call",
                 "pending_operation": null,

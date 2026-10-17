@@ -1439,7 +1439,7 @@ pub(super) async fn video_frames_impl(
     ));
     result.file_count = Some(frames.len());
     result.llm_images = llm_images;
-    result.figures = figures;
+    result.payload = ToolPayload::Frames(FramesPayload { figures });
     if let Some(source_value) = source.file_source() {
         result.sources = vec![source_value];
         result.source_count = Some(1);

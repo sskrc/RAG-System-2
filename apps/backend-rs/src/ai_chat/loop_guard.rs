@@ -8,20 +8,16 @@
 
 use super::*;
 
-/// Marker the refusal carries; `error_is_permanent` matches it.
+/// What the refusal says it does.
 const REFUSAL_MARKER: &str = "これ以上同じ引数では実行しません";
 /// Failures of one signature before the call is refused.
 const REPEAT_LIMIT: usize = 2;
 
-/// Arguments that carry what a call writes rather than where. A retry that
-/// only rewrites the body fails the same way, so the signature leaves them out.
+/// Arguments that carry what a call writes rather than where
+/// (`ToolSpec::body`). A retry that only rewrites the body fails the same
+/// way, so the signature leaves them out.
 fn body_arguments(tool: &str) -> &'static [&'static str] {
-    match tool {
-        "write_file" => &["content", "new_content", "text"],
-        "edit_file_replace" => &["replace", "newString", "new_string", "new"],
-        "edit_file_lines" => &["replacement", "new_content"],
-        _ => &[],
-    }
+    Tool::named(tool).map_or(&[], |tool| tool.spec().body)
 }
 
 /// What counts as "the same call" for the repeat guard.
@@ -52,7 +48,7 @@ impl RepeatGuard {
     /// The error to return instead of running the call, once it has failed
     /// often enough. It repeats the last real error: "do not repeat" alone
     /// was read by the model as "the system cannot write this content twice".
-    pub(super) fn refusal(&self, tool: &str, signature: &str) -> Option<String> {
+    pub(super) fn refusal(&self, tool: &str, signature: &str) -> Option<ToolError> {
         let (count, last_error) = self.failures.get(signature)?;
         if *count < REPEAT_LIMIT {
             return None;
@@ -62,18 +58,17 @@ impl RepeatGuard {
         } else {
             " 書き込む内容だけを変えた呼び出しも同じ引数とみなします。"
         };
-        Some(format!(
+        Some(ToolError::repeated(format!(
             "同じ引数の {tool} が {count} 回失敗しているため、{REFUSAL_MARKER}。前回のエラー: {}\nエラーの内容に合わせて引数を直すか、別の Tool を使ってください。{body_note}",
             trim_text(last_error, 400)
-        ))
+        )))
     }
 
+    /// A failure of the call (a refusal is not recorded: `note_failed_call`).
     pub(super) fn record_failure(&mut self, signature: String, error: &str) {
         let entry = self.failures.entry(signature).or_insert((0, String::new()));
         entry.0 += 1;
-        if !error.contains(REFUSAL_MARKER) {
-            entry.1 = error.to_string();
-        }
+        entry.1 = error.to_string();
     }
 
     /// Something in storage changed (a folder was made, a file written), so
@@ -101,26 +96,26 @@ pub(super) struct FileOperationLedger {
 /// The path a file operation is about: `None` for any other tool,
 /// `Some(None)` when the arguments name none.
 fn operation_path(tool: &str, args: &Value) -> Option<Option<String>> {
-    let path = match tool {
-        "write_file" => write_file_destination(args).ok().or_else(|| {
+    let path = match Tool::named(tool)? {
+        Tool::WriteFile => write_file_destination(args).ok().or_else(|| {
             field_str_any(args, &["target", "path", "file", "filename", "name"])
                 .map(normalize_virtual_path)
         }),
-        "edit_file_replace" | "edit_file_lines" | "delete_file" | "move_file" => {
+        Tool::EditFileReplace | Tool::EditFileLines | Tool::DeleteFile | Tool::MoveFile => {
             field_str_any(args, &["target", "path", "file"]).map(normalize_virtual_path)
         }
-        "create_directory" => directory_target(args).ok().map(normalize_virtual_path),
+        Tool::CreateDirectory => directory_target(args).ok().map(normalize_virtual_path),
         _ => return None,
     };
     Some(path)
 }
 
 /// Operations that can stand in for each other: a failed `write_file` is
-/// done once the same file is edited instead.
+/// done once the same file is edited instead (the tools that edit text).
 fn family(tool: &str) -> &str {
-    match tool {
-        "write_file" | "edit_file_replace" | "edit_file_lines" => "content",
-        other => other,
+    match Tool::named(tool).map(Tool::class) {
+        Some(ToolClass::EditText) => "content",
+        _ => tool,
     }
 }
 
@@ -141,8 +136,6 @@ impl FileOperationLedger {
         };
         let kind = family(tool);
         match error {
-            // A refused repeat: the failure it repeats is already here.
-            Some(error) if error.contains(REFUSAL_MARKER) => {}
             Some(error) => {
                 self.failed
                     .retain(|item| family(&item.tool) != kind || item.path != path);
@@ -250,21 +243,26 @@ mod tests {
 
     #[test]
     fn the_refusal_names_the_error_it_repeats() {
-        let mut guard = RepeatGuard::default();
-        let signature = call_signature("write_file", &json!({"target": "/a"}));
-        guard.record_failure(signature.clone(), "/a はフォルダです。");
-        assert!(guard.refusal("write_file", &signature).is_none());
-        guard.record_failure(signature.clone(), "/a はフォルダです。");
-        let refusal = guard.refusal("write_file", &signature).expect("refused");
-        assert!(refusal.contains("/a はフォルダです。"), "{refusal}");
-        assert!(error_is_permanent(&refusal));
+        let mut ctx = ChatSessionState::default();
+        let call = ToolCall { id: "c".to_string(), name: "write_file".to_string(), arguments: json!({"target": "/a"}) };
+        let signature = call_signature("write_file", &call.arguments);
+        let failed = || ToolResult::err("write_file", "c", 1, "/a はフォルダです。".to_string());
+        ctx.note_failed_call(&call, signature.clone(), &failed());
+        assert!(ctx.repeat_guard.refusal("write_file", &signature).is_none());
+        ctx.note_failed_call(&call, signature.clone(), &failed());
+        let refusal = ctx.repeat_guard.refusal("write_file", &signature).expect("refused");
+        assert!(refusal.message.contains("/a はフォルダです。"), "{}", refusal.message);
 
-        // The refusal itself does not become the error it quotes.
-        guard.record_failure(signature.clone(), &refusal);
-        assert!(guard.refusal("write_file", &signature).unwrap().contains("/a はフォルダです。"));
+        // The refusal is told as final, and is not a failure of its own: it
+        // does not become the error it quotes, nor a file operation.
+        let refused = ToolResult::err("write_file", "c", 1, refusal);
+        assert_eq!(refused.retryable, Some(false));
+        ctx.note_failed_call(&call, signature.clone(), &refused);
+        assert!(ctx.repeat_guard.refusal("write_file", &signature).unwrap().message.contains("/a はフォルダです。"));
+        assert_eq!(ctx.file_operations.failed.len(), 1);
 
-        guard.forget();
-        assert!(guard.refusal("write_file", &signature).is_none());
+        ctx.repeat_guard.forget();
+        assert!(ctx.repeat_guard.refusal("write_file", &signature).is_none());
     }
 
     #[test]

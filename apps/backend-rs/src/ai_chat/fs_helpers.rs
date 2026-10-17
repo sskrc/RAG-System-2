@@ -61,19 +61,21 @@ pub(super) fn directory_read_error(path: &str) -> String {
     format!("{path} はフォルダです。中身は list_files で一覧できます。読むファイルの path を target に指定してください。")
 }
 
-pub(super) fn read_edit_text_for_inode(state: &ChatContext, inode: &Inode) -> Result<String, String> {
+/// The text of a file to edit. A folder, a file past the limit and a file
+/// that is not UTF-8 are never editable, whatever the call says
+/// (`ToolError::final_error`).
+pub(super) fn read_edit_text_for_inode(state: &ChatContext, inode: &Inode) -> Result<String, ToolError> {
     if inode.kind == FileKind::Directory {
-        return Err(
-            "フォルダはテキスト編集できません。編集するファイルの path を target に指定してください。"
-                .to_string(),
-        );
+        return Err(ToolError::final_error(
+            "フォルダはテキスト編集できません。編集するファイルの path を target に指定してください。",
+        ));
     }
     let max_bytes = edit_tool_max_file_bytes();
     if inode.size > max_bytes {
-        return Err(format!(
+        return Err(ToolError::final_error(format!(
             "対象ファイルが大きすぎます ({} bytes)。上限は {} bytes です。",
             inode.size, max_bytes
-        ));
+        )));
     }
     // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
     let readable = state.files.read(inode).ok()
@@ -81,15 +83,16 @@ pub(super) fn read_edit_text_for_inode(state: &ChatContext, inode: &Inode) -> Re
     let path = readable.path().to_path_buf();
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > max_bytes {
-        return Err(format!(
+        return Err(ToolError::final_error(format!(
             "対象ファイルが大きすぎます ({} bytes)。上限は {} bytes です。",
             bytes.len(),
             max_bytes
-        ));
+        )));
     }
     String::from_utf8(bytes).map_err(|_| {
-        "対象ファイルは UTF-8 テキストではありません(バイナリまたは別エンコーディング)。テキスト編集ツールでは編集できず、無理に編集すると内容が壊れるため中断しました。"
-            .to_string()
+        ToolError::final_error(
+            "対象ファイルは UTF-8 テキストではありません(バイナリまたは別エンコーディング)。テキスト編集ツールでは編集できず、無理に編集すると内容が壊れるため中断しました。",
+        )
     })
 }
 
@@ -1004,12 +1007,37 @@ pub(super) async fn resolve_inode_by_path(
     path: &str,
     uid: u32,
 ) -> Result<Arc<Inode>, String> {
+    lookup_path(state, path, uid).map_err(|missing| missing.to_string())
+}
+
+/// Why a path did not resolve: nothing there the caller can see, or the
+/// store failing.
+#[derive(Debug)]
+pub(super) enum PathMissing {
+    NotFound(String),
+    Failed(String),
+}
+
+impl std::fmt::Display for PathMissing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound(path) => write!(f, "path not found: {path}"),
+            Self::Failed(error) => f.write_str(error),
+        }
+    }
+}
+
+/// The inode at `path` as `uid` sees it.
+pub(super) fn lookup_path(state: &ChatContext, path: &str, uid: u32) -> Result<Arc<Inode>, PathMissing> {
     let normalized = normalize_virtual_path(path);
+    fn failed(error: impl std::fmt::Display) -> PathMissing {
+        PathMissing::Failed(error.to_string())
+    }
     let root = state
         .metadata
         .get_inode(ROOT_INODE)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "root not found".to_string())?;
+        .map_err(failed)?
+        .ok_or_else(|| PathMissing::Failed("root not found".to_string()))?;
     if normalized == "/" {
         return Ok(root);
     }
@@ -1022,18 +1050,18 @@ pub(super) async fn resolve_inode_by_path(
         let next_id = state
             .metadata
             .lookup(current.id, segment)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("path not found: {normalized}"))?;
+            .map_err(failed)?
+            .ok_or_else(|| PathMissing::NotFound(normalized.clone()))?;
         let next = state
             .metadata
             .get_inode(next_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("path not found: {normalized}"))?;
+            .map_err(failed)?
+            .ok_or_else(|| PathMissing::NotFound(normalized.clone()))?;
         // The same words for a name the caller cannot see as for one that
         // is not there: "permission denied" told which names a folder of
         // someone else's held (security-review-fixes-2026-10-07.md SC-55).
         if !check_visible(state, &next, uid) {
-            return Err(format!("path not found: {normalized}"));
+            return Err(PathMissing::NotFound(normalized));
         }
         current = next;
     }

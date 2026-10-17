@@ -256,9 +256,6 @@ export interface ToolTraceItem {
     output_filename?: string;
     target_format?: string;
     save_to_storage?: boolean;
-    status_url?: string;
-    download_url?: string;
-    download_ready?: boolean;
     jobs?: ConversionJobFields[];
     uploaded?: Array<Record<string, unknown>>;
     uploaded_count?: number;

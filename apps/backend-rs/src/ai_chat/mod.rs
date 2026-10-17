@@ -119,37 +119,6 @@ struct ToolDef {
 }
 
 #[derive(Debug, Clone)]
-enum ToolKind {
-    SearchRag,
-    SearchFiles,
-    ListFiles,
-    ReadFile,
-    OpenOriginalFile,
-    InspectFile,
-    GrepFiles,
-    EditFileReplace,
-    EditFileLines,
-    WriteFile,
-    MoveFile,
-    DeleteFile,
-    CreateDirectory,
-    YtDlpSearch,
-    YtDlpInfo,
-    YtDlpDownload,
-    YtDlpDownloadSearch,
-    PhotoSearch,
-    FfmpegConvert,
-    ImageUpscale,
-    PresentFiles,
-    RunCode,
-    MediaTranscript,
-    VideoFrames,
-    WebSearch,
-    Task,
-    TodoWrite,
-}
-
-#[derive(Debug, Clone)]
 struct McpToolMapping {
     server: String,
     tool: String,
@@ -183,50 +152,10 @@ struct ToolResult {
     unit_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     mode: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    job_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_uuid: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source_label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    model_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    scale: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    output_filename: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    target_format: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    save_to_storage: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    status_url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    download_url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    download_ready: Option<bool>,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    jobs: Vec<Value>,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    uploaded: Vec<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    uploaded_count: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     sources: Vec<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    presented_files: Vec<Value>,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
     images: Vec<Value>,
-    /// Pictures `run_code` produced, as rows pointing at the conversation's
-    /// attachment store. The bytes never ride in the trace: a JSON column
-    /// over `MAX_JSON_CHARS` is dropped whole on the way into SQLite.
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    figures: Vec<Value>,
-    /// The code `run_code` ran, so the UI can show what was executed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    code: Option<String>,
     /// LLM 入力へ直接添付する base64 画像。イベント(SSE)には含めない。
     #[serde(skip)]
     llm_images: Vec<String>,
@@ -245,6 +174,92 @@ struct ToolResult {
     /// click; the screen and the trace keep `error` whole. Not sent.
     #[serde(skip)]
     file_free_error: Option<String>,
+    /// The error is the loop guard's refusal, not a failure of the call.
+    /// Not sent.
+    #[serde(skip)]
+    repeated: bool,
+    /// What only some tools' results carry.
+    #[serde(flatten)]
+    payload: ToolPayload,
+}
+
+/// What only some tools' results carry (AR-56): the result was one struct of
+/// every tool's fields. Flattened into the event, so the screen reads the
+/// same fields.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(untagged)]
+enum ToolPayload {
+    #[default]
+    Plain,
+    /// A high resolution's or a conversion's card, and the jobs it started.
+    Job(JobPayload),
+    /// A download's files.
+    Uploads(UploadsPayload),
+    /// What `run_code` ran and drew.
+    Code(CodePayload),
+    /// The frames `video_frames` took.
+    Frames(FramesPayload),
+    /// The files `present_files` shows.
+    Presented(PresentedPayload),
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+struct JobPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_uuid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scale: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    save_to_storage: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_filename: Option<String>,
+    /// The first job's id, which the trace's card follows (an upscale's
+    /// progress).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    job_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    jobs: Vec<Value>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+struct UploadsPayload {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    uploaded: Vec<Value>,
+    uploaded_count: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+struct CodePayload {
+    /// The code `run_code` ran, so the screen can show what was executed.
+    code: String,
+    /// Pictures it drew, as rows pointing at the conversation's attachment
+    /// store. The bytes never ride in the trace: a JSON column over
+    /// `MAX_JSON_CHARS` is dropped whole on the way into SQLite.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    figures: Vec<Value>,
+    /// Whether its outputs go to storage (a card asks), when they were
+    /// asked to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    save_to_storage: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+struct FramesPayload {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    figures: Vec<Value>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+struct PresentedPayload {
+    presented_files: Vec<Value>,
 }
 
 impl ToolResult {
@@ -264,41 +279,37 @@ impl ToolResult {
             file_count: None,
             unit_count: None,
             mode: None,
-            job_id: None,
-            source_uuid: None,
-            source_path: None,
-            source_label: None,
-            model_id: None,
-            scale: None,
-            output_filename: None,
-            target_format: None,
-            save_to_storage: None,
-            status_url: None,
-            download_url: None,
-            download_ready: None,
-            jobs: Vec::new(),
-            uploaded: Vec::new(),
-            uploaded_count: None,
             sources: Vec::new(),
-            presented_files: Vec::new(),
             images: Vec::new(),
-            figures: Vec::new(),
-            code: None,
             llm_images: Vec::new(),
             pending_operation: None,
             auto_approved: None,
             operation_result: None,
             raw: None,
             file_free_error: None,
+            repeated: false,
+            payload: ToolPayload::Plain,
         }
     }
 
-    fn err(tool: &str, call_id: &str, step: usize, error: String) -> Self {
-        let error = shown_error(&error);
-        let mut out = Self::ok(tool, call_id, step, error.clone());
+    /// The files the result shows (`present_files`).
+    fn presented_files(&self) -> &[Value] {
+        match &self.payload {
+            ToolPayload::Presented(presented) => &presented.presented_files,
+            _ => &[],
+        }
+    }
+
+    /// A failed call, and whether the model may try it again
+    /// (`ToolError::kind`; AR-8).
+    fn err(tool: &str, call_id: &str, step: usize, error: impl Into<ToolError>) -> Self {
+        let error = error.into();
+        let message = shown_error(&error.message);
+        let mut out = Self::ok(tool, call_id, step, message.clone());
         out.event_type = "tool_error".to_string();
-        out.error = Some(error);
-        out.retryable = Some(true);
+        out.error = Some(message);
+        out.retryable = Some(error.kind == Failure::Retryable);
+        out.repeated = error.kind == Failure::Repeated;
         out
     }
 
@@ -387,8 +398,11 @@ impl ChatSessionState {
         let Some(error) = result.error_for_model(self.confirm_reads).map(str::to_string) else {
             return;
         };
-        self.file_operations.record(&call.name, &call.arguments, Some(&error));
-        self.repeat_guard.record_failure(signature, &error);
+        // A refused repeat: the failure it repeats is remembered already.
+        if !result.repeated {
+            self.file_operations.record(&call.name, &call.arguments, Some(&error));
+            self.repeat_guard.record_failure(signature, &error);
+        }
         self.failed_calls.push(json!({
             "tool": call.name,
             "tool_call_id": call.id,
@@ -433,6 +447,7 @@ mod status_info;
 mod subagent;
 mod text_diff;
 mod todo_tool;
+mod tool_spec;
 mod tools;
 mod trace;
 mod uploads;
@@ -472,6 +487,7 @@ pub(crate) use startup_benchmarks::{spawn_startup_benchmarks, StartupBenchmarks}
 use subagent::*;
 use text_diff::*;
 use todo_tool::*;
+use tool_spec::*;
 use tools::*;
 use trace::*;
 use uploads::*;

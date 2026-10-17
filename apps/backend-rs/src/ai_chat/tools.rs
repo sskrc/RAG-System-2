@@ -175,11 +175,11 @@ fn edit_error_outcome(
     call: &ToolCall,
     step: usize,
     error: EditError,
-) -> Result<ToolResult, String> {
+) -> Result<ToolResult, ToolError> {
     if error.file_free.is_some() {
         Ok(ToolResult::err_of_file(&call.name, &call.id, step, &error))
     } else {
-        Err(error.message)
+        Err(error.message.into())
     }
 }
 
@@ -197,31 +197,33 @@ pub(super) async fn dispatch_tool(
     turn: Option<&TurnRecord>,
     // What a vision model is asked for in a tool's image descriptions.
     language: super::language::Language,
-) -> Result<ToolResult, String> {
-    match call.name.as_str() {
-        "run_code" => {
-            run_code_impl(
-                state,
-                uid,
-                call,
-                step,
-                selected_parent_path,
-                models,
-                turn,
-            )
-            .await
+) -> Result<ToolResult, ToolError> {
+    let Some(tool) = Tool::named(&call.name) else {
+        if call.name.starts_with("mcp__") {
+            let mut result = state.chat.mcp.call_tool(&call.name, call.arguments.clone()).await?;
+            result.tool = call.name.clone();
+            result.call_id = call.id.clone();
+            result.step = step;
+            return Ok(result);
         }
+        return Err(ToolError::final_error(format!("Unknown tool: {}", call.name)));
+    };
+    // The switch of the tool's row, now: a tool the admin took out while the
+    // turn ran does not run (the dispatch used to look again in some arms).
+    let spec = tool.spec();
+    let settings = state.settings.current();
+    let delegable = delegable_rows(models.rows(), Some(models.row()));
+    if !spec.switch.on(&Offer { settings: &settings, delegable: &delegable }) {
+        return Err(spec.switch.off_error(spec.name));
+    }
+    match tool {
+        Tool::RunCode => Ok(run_code_impl(state, uid, call, step, selected_parent_path, models, turn).await?),
         // A sub-agent reaches these here, with nowhere to report progress;
         // the parent loop routes them through `dispatch_parent_tool`.
-        MEDIA_TRANSCRIPT_TOOL => {
-            media_transcript_impl(state, uid, call, step, Progress::Silent).await
-        }
-        VIDEO_FRAMES_TOOL => {
-            video_frames_impl(state, uid, call, step, models, turn, language, Progress::Silent)
-                .await
-        }
-        "search_rag" => rag_search_impl(state, uid, &call.arguments, &call.id, step).await,
-        "search_files" => {
+        Tool::MediaTranscript => Ok(media_transcript_impl(state, uid, call, step, Progress::Silent).await?),
+        Tool::VideoFrames => Ok(video_frames_impl(state, uid, call, step, models, turn, language, Progress::Silent).await?),
+        Tool::SearchRag => Ok(rag_search_impl(state, uid, &call.arguments, &call.id, step).await?),
+        Tool::SearchFiles => {
             let query = field_str_any(
                 &call.arguments,
                 &["query", "filename", "name", "target", "path", "file"],
@@ -298,12 +300,12 @@ pub(super) async fn dispatch_tool(
             }));
             Ok(result)
         }
-        "list_files" => {
+        Tool::ListFiles => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"]).unwrap_or("/");
             let max_entries = as_usize(call.arguments.get("max_entries"), 80).clamp(1, 200);
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind != FileKind::Directory {
-                return Err("target is not a directory".to_string());
+                return Err("target is not a directory".to_string().into());
             }
             let children = list_children_as_values(state, &inode, uid, max_entries).await?;
             let mut lines = vec![format!("list_files: {target}")];
@@ -318,13 +320,13 @@ pub(super) async fn dispatch_tool(
             );
             Ok(result)
         }
-        "read_file" => {
+        Tool::ReadFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind == FileKind::Directory {
-                return Err(directory_read_error(target));
+                return Err(directory_read_error(target).into());
             }
             // A line window (or an explicit ask) gets `NNN| ` numbered lines,
             // so grep_files hits and edit_file_lines agree on the numbers
@@ -352,14 +354,14 @@ pub(super) async fn dispatch_tool(
             result.source_count = Some(1);
             Ok(result)
         }
-        "open_original_file" => {
+        Tool::OpenOriginalFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let query = field_str(&call.arguments, "query").unwrap_or("");
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind == FileKind::Directory {
-                return Err(directory_read_error(target));
+                return Err(directory_read_error(target).into());
             }
             let content =
                 analyze_original_file(state, &inode, query, max_chars, models, language).await?;
@@ -388,8 +390,8 @@ pub(super) async fn dispatch_tool(
             result.source_count = Some(1);
             Ok(result)
         }
-        GREP_TOOL_NAME => grep_files_impl(state, uid, &call.arguments, &call.id, step).await,
-        "inspect_file" => {
+        Tool::GrepFiles => Ok(grep_files_impl(state, uid, &call.arguments, &call.id, step).await?),
+        Tool::InspectFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
@@ -411,7 +413,7 @@ pub(super) async fn dispatch_tool(
             result.source_count = Some(1);
             Ok(result)
         }
-        "edit_file_replace" => {
+        Tool::EditFileReplace => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
@@ -461,7 +463,7 @@ pub(super) async fn dispatch_tool(
                 &call.name, &call.id, step, summary, pending,
             ))
         }
-        "edit_file_lines" => {
+        Tool::EditFileLines => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
@@ -493,7 +495,7 @@ pub(super) async fn dispatch_tool(
                 &call.name, &call.id, step, summary, pending,
             ))
         }
-        "write_file" => {
+        Tool::WriteFile => {
             let normalized_target = write_file_destination(&call.arguments)?;
             let overwrite = as_bool(call.arguments.get("overwrite")).unwrap_or(false);
             let existing = resolve_inode_by_path(state, &normalized_target, uid).await.ok();
@@ -501,12 +503,13 @@ pub(super) async fn dispatch_tool(
             let mut existing_text = String::new();
             if let Some(inode) = existing.as_ref() {
                 if inode.kind == FileKind::Directory {
-                    return Err(write_file_directory_error(&normalized_target));
+                    return Err(write_file_directory_error(&normalized_target).into());
                 }
                 if !overwrite {
                     return Err(
                         "対象ファイルは既に存在します。全体を上書きする場合は overwrite=true を明示してください。部分的な変更なら edit_file_replace / edit_file_lines を使ってください。"
-                            .to_string(),
+                            .to_string()
+                            .into(),
                     );
                 }
                 let current = read_edit_text_for_inode(state, inode.as_ref())?;
@@ -525,23 +528,18 @@ pub(super) async fn dispatch_tool(
                 // "path not found" (ai-chat-create-directory-2026-09-27.md).
                 let (parent_path, name) = virtual_parent_and_name(&normalized_target);
                 crate::common::names::validate_component_name(&name)?;
-                let parent = resolve_inode_by_path(state, &parent_path, uid)
-                    .await
-                    .map_err(|error| {
-                        if error.starts_with("path not found") {
-                            format!("保存先フォルダ {parent_path} がありません。先に create_directory で作成してください。")
-                        } else {
-                            error
-                        }
-                    })?;
+                let parent = lookup_path(state, &parent_path, uid).map_err(|missing| match missing {
+                    PathMissing::NotFound(_) => format!("保存先フォルダ {parent_path} がありません。先に create_directory で作成してください。"),
+                    failed => failed.to_string(),
+                })?;
                 if parent.kind != FileKind::Directory {
-                    return Err(format!("{parent_path} はフォルダではありません"));
+                    return Err(format!("{parent_path} はフォルダではありません").into());
                 }
                 if !check_writable(state, &parent, uid) {
-                    return Err("write access denied".to_string());
+                    return Err(ToolError::final_error("write access denied"));
                 }
                 if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
-                    return Err(name_taken_error(&normalized_target));
+                    return Err(name_taken_error(&normalized_target).into());
                 }
             }
             let new_text = file_content_arg(&call.arguments).to_string();
@@ -581,7 +579,7 @@ pub(super) async fn dispatch_tool(
                 &call.name, &call.id, step, summary, pending,
             ))
         }
-        "move_file" => {
+        Tool::MoveFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             // Resolve so existence/permission are enforced at proposal time.
@@ -615,7 +613,7 @@ pub(super) async fn dispatch_tool(
                 &call.name, &call.id, step, summary, pending,
             ))
         }
-        "create_directory" => {
+        Tool::CreateDirectory => {
             let plan = plan_create_directory(state, uid, directory_target(&call.arguments)?).await?;
             let created = plan.created_paths();
             if created.is_empty() {
@@ -651,7 +649,7 @@ pub(super) async fn dispatch_tool(
                 &call.name, &call.id, step, summary, pending,
             ))
         }
-        "delete_file" => {
+        Tool::DeleteFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             // Resolve first (existence/permission), then require a prior read for
@@ -678,52 +676,21 @@ pub(super) async fn dispatch_tool(
         // Every yt-dlp call sends a request to a site the model picked, so
         // each one is a card, the lookups included: a URL can carry what the
         // model has read (security-review-2026-10-06.md SR-4).
-        name if name.starts_with("yt_dlp_") && !state.settings.current().ai_chat_ytdlp_enabled => {
-            Err(YTDLP_DISABLED.to_string())
-        }
-        "yt_dlp_search" => {
+        Tool::YtDlpSearch => {
             let query = query_text_from_value(&call.arguments);
             let search_source = field_str_any(&call.arguments, &["search_source", "source"]);
             let limit = as_usize(call.arguments.get("limit"), 5).clamp(1, 20);
-            yt_dlp_search_pending(&call.id, step, &query, search_source, limit)
+            Ok(yt_dlp_search_pending(&call.id, step, &query, search_source, limit)?)
         }
-        "yt_dlp_info" => {
+        Tool::YtDlpInfo => {
             let url =
                 field_str(&call.arguments, "url").ok_or_else(|| "url is required".to_string())?;
-            yt_dlp_info_pending(&call.id, step, url)
+            Ok(yt_dlp_info_pending(&call.id, step, url)?)
         }
-        "yt_dlp_download" => {
-            yt_dlp_download_pending(
-                &call.name,
-                &call.id,
-                step,
-                &call.arguments,
-                false,
-                5,
-                selected_parent_path,
-            )
-        }
-        "yt_dlp_download_search" => {
-            yt_dlp_download_pending(
-                &call.name,
-                &call.id,
-                step,
-                &call.arguments,
-                true,
-                1,
-                selected_parent_path,
-            )
-        }
-        "photo_search" => {
-            if !state.settings.current().photo_explorer_enabled {
-                return Err("Photo Explorer is disabled".to_string());
-            }
-            photo_search_impl(state, uid, &call.arguments, &call.id, step).await
-        }
-        "ffmpeg_convert" => {
-            if !state.settings.current().media_conversion_enabled {
-                return Err(MEDIA_CONVERSION_DISABLED.to_string());
-            }
+        Tool::YtDlpDownload => Ok(yt_dlp_download_pending(&call.name, &call.id, step, &call.arguments, false, 5, selected_parent_path)?),
+        Tool::YtDlpDownloadSearch => Ok(yt_dlp_download_pending(&call.name, &call.id, step, &call.arguments, true, 1, selected_parent_path)?),
+        Tool::PhotoSearch => Ok(photo_search_impl(state, uid, &call.arguments, &call.id, step).await?),
+        Tool::FfmpegConvert => {
             let sources = {
                 let mut out = parse_source_values(call.arguments.get("source"));
                 out.extend(parse_source_values(call.arguments.get("sources")));
@@ -733,14 +700,15 @@ pub(super) async fn dispatch_tool(
                 out
             };
             if sources.is_empty() {
-                return Err("ffmpeg source is required".to_string());
+                return Err("ffmpeg source is required".to_string().into());
             }
             check_conversion_count(sources.len())?;
             for source in &sources {
                 if !source.starts_with('/') {
                     return Err(
                         "ffmpeg source は / から始まるストレージ絶対 path で指定してください"
-                            .to_string(),
+                            .to_string()
+                            .into(),
                     );
                 }
                 // Refuse before a confirmation card asks the user to approve
@@ -798,11 +766,7 @@ pub(super) async fn dispatch_tool(
                 &call.name, &call.id, step, summary, pending,
             ))
         }
-        "image_upscale" => {
-            if !state.settings.current().image_upscale_enabled {
-                return Err("Image upscaling is disabled".to_string());
-            }
-
+        Tool::ImageUpscale => {
             let model_id = field_str_any(&call.arguments, &["model_id", "model"])
                 .map(str::to_string)
                 .filter(|value| !value.trim().is_empty())
@@ -810,7 +774,7 @@ pub(super) async fn dispatch_tool(
                     crate::common::image_upscale::default_image_upscale_model_id().to_string()
                 });
             if crate::common::image_upscale::image_upscale_model_spec(&model_id).is_none() {
-                return Err("Unsupported image upscale model".to_string());
+                return Err(ToolError::final_error("Unsupported image upscale model"));
             }
 
             let save_to_storage = as_bool(
@@ -822,7 +786,7 @@ pub(super) async fn dispatch_tool(
             if !save_to_storage && field_str_any(&call.arguments, &["output_path"]).is_some() {
                 return Err(
                     "output_path は save_to_storage=true のときだけ指定できます".to_string()
-                );
+                .into());
             }
             let (inode, source_uuid, source_path) =
                 resolve_image_upscale_source(state, uid, &call.arguments).await?;
@@ -833,7 +797,7 @@ pub(super) async fn dispatch_tool(
                 .map(crate::common::image_upscale::is_image_upscale_supported_extension)
                 != Some(true)
             {
-                return Err("Unsupported image file for high resolution".to_string());
+                return Err(ToolError::final_error("Unsupported image file for high resolution"));
             }
 
             let scale = crate::common::image_upscale::image_upscale_model_spec(&model_id)
@@ -882,14 +846,16 @@ pub(super) async fn dispatch_tool(
                 let mut result =
                     ToolResult::pending(&call.name, &call.id, step, summary.clone(), pending);
                 result.summary = Some(summary);
-                result.source_uuid = Some(source_uuid);
-                result.source_path = Some(source_path);
-                result.source_label = Some(source_name);
-                result.model_id = Some(model_id);
-                result.scale = scale;
-                result.save_to_storage = Some(true);
-                result.target_format =
-                    Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string());
+                result.payload = ToolPayload::Job(JobPayload {
+                    source_uuid: Some(source_uuid),
+                    source_path: Some(source_path),
+                    source_label: Some(source_name),
+                    model_id: Some(model_id),
+                    scale,
+                    save_to_storage: Some(true),
+                    target_format: Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string()),
+                    ..Default::default()
+                });
                 return Ok(result);
             }
             let output_filename = image_upscale_output_filename(&source_name, &model_id);
@@ -914,17 +880,19 @@ pub(super) async fn dispatch_tool(
             let mut result =
                 ToolResult::pending(&call.name, &call.id, step, summary.clone(), pending);
             result.summary = Some(summary);
-            result.source_uuid = Some(source_uuid);
-            result.source_path = Some(source_path);
-            result.source_label = Some(source_name);
-            result.model_id = Some(model_id);
-            result.scale = scale;
-            result.save_to_storage = Some(false);
-            result.target_format =
-                Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string());
+            result.payload = ToolPayload::Job(JobPayload {
+                source_uuid: Some(source_uuid),
+                source_path: Some(source_path),
+                source_label: Some(source_name),
+                model_id: Some(model_id),
+                scale,
+                save_to_storage: Some(false),
+                target_format: Some(crate::common::image_upscale::IMAGE_UPSCALE_OUTPUT_FORMAT.to_string()),
+                ..Default::default()
+            });
             Ok(result)
         }
-        "present_files" => {
+        Tool::PresentFiles => {
             let mut paths = Vec::new();
             for value in [
                 call.arguments.get("path"),
@@ -939,13 +907,14 @@ pub(super) async fn dispatch_tool(
                 }
             }
             if paths.is_empty() {
-                return Err("path or paths is required".to_string());
+                return Err("path or paths is required".to_string().into());
             }
             let note = field_str_any(&call.arguments, &["note", "description"])
                 .map(|value| trim_text(value, 240))
                 .unwrap_or_default();
             let mut lines = vec!["ユーザーへ提示するファイル:".to_string()];
             let mut result = ToolResult::ok(&call.name, &call.id, step, String::new());
+            let mut presented_files = Vec::new();
             let mut errors = Vec::new();
             for path in paths.into_iter().take(20) {
                 match resolve_inode_by_path(state, &path, uid).await {
@@ -956,7 +925,7 @@ pub(super) async fn dispatch_tool(
                             ""
                         };
                         lines.push(format!("- {path}{suffix}"));
-                        result.presented_files.push(build_presented_file(
+                        presented_files.push(build_presented_file(
                             &path,
                             Some(&inode),
                             &note,
@@ -966,11 +935,11 @@ pub(super) async fn dispatch_tool(
                     Err(error) => errors.push(format!("{path}: {error}")),
                 }
             }
-            if result.presented_files.is_empty() {
+            if presented_files.is_empty() {
                 return Err(errors
                     .into_iter()
                     .next()
-                    .unwrap_or_else(|| "提示できるファイルがありません".to_string()));
+                    .unwrap_or_else(|| "提示できるファイルがありません".to_string()).into());
             }
             if !note.is_empty() {
                 lines.push(format!("note: {note}"));
@@ -985,22 +954,17 @@ pub(super) async fn dispatch_tool(
                 );
             }
             result.content = lines.join("\n");
-            result.file_count = Some(result.presented_files.len());
+            result.file_count = Some(presented_files.len());
             result.raw = Some(json!({
-                "presented_files": result.presented_files.clone(),
+                "presented_files": presented_files.clone(),
                 "error_count": errors.len(),
             }));
+            result.payload = ToolPayload::Presented(PresentedPayload { presented_files });
             Ok(result)
         }
-        WEB_SEARCH_TOOL => run_web_search(state, &call.arguments, &call.id, step).await,
-        other if other.starts_with("mcp__") => {
-            let mut result = state.chat.mcp.call_tool(other, call.arguments.clone()).await?;
-            result.tool = call.name.clone();
-            result.call_id = call.id.clone();
-            result.step = step;
-            Ok(result)
-        }
-        _ => Err(format!("Unknown tool: {}", call.name)),
+        Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step).await?),
+        // The turn's own tools run in its loop (`dispatch_parent_tool`).
+        Tool::TodoWrite | Tool::Task => Err(ToolError::final_error(format!("{} is the conversation's own tool", spec.name))),
     }
 }
 
@@ -1712,10 +1676,6 @@ pub(super) async fn photo_search_impl(
 }
 
 
-/// Refused when the admin has taken the yt-dlp tools out
-/// (`ai_chat_ytdlp_enabled`, security-review-2026-10-06.md SR-4).
-pub(super) const YTDLP_DISABLED: &str = "yt-dlp tools are disabled";
-
 /// What every yt-dlp card warns: the request goes to a site the model chose,
 /// and whatever it put in the URL or the search words goes with it.
 const YTDLP_REQUEST_WARNING: &str =
@@ -2333,9 +2293,10 @@ mod yt_dlp_card_tests {
     async fn the_admin_can_take_the_tools_out() {
         let state = crate::api::test_support::test_chat();
         let names = |state: &ChatContext| {
-            base_tool_definitions(state)
+            let settings = state.settings.current();
+            offered_tools(&Offer { settings: &settings, delegable: &[] })
                 .into_iter()
-                .map(|tool| tool.name)
+                .map(Tool::name)
                 .filter(|name| name.starts_with("yt_dlp_"))
                 .collect::<Vec<_>>()
         };
@@ -2371,8 +2332,8 @@ mod yt_dlp_card_tests {
         )
         .await
         .unwrap_err();
-        assert_eq!(error, YTDLP_DISABLED);
+        assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
         let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();
-        assert_eq!(error, YTDLP_DISABLED);
+        assert_eq!(error, Switch::YtDlp.off_error("yt_dlp_info"));
     }
 }

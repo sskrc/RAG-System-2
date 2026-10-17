@@ -2374,7 +2374,6 @@
             "model": "モデル",
             "scale": "倍率",
             "outputFilename": "出力ファイル名",
-            "download": "ダウンロード",
             "images": "画像結果",
             "imageFallback": "画像結果"
         },

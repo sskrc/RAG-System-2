@@ -87,7 +87,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
    | 足すもの | 直す場所 | AR |
    | --- | --- | --- |
-   | チャットのツール | 10 か所前後 | AR-56 |
+   | チャットのツール | 1 か所 (2026-10-18 に `ai_chat::tool_spec` の表の 1 行にした。prs `architecture-review-tool-spec-2026-10-18.md`) | AR-56 |
    | AI サービス | 4 言語の 18 か所前後 | AR-53 |
    | ビューア | 10 か所 | AR-82 |
    | 写真の絞り込み | 10 か所以上 | AR-68 |
@@ -151,15 +151,12 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主の状態へ移したのが最後 (AR-7。prs `architecture-review-chat-state-2026-10-17.md`)。
 
-### AR-8 エラーの種類を文言で表している所が残っている
+### AR-8 ストアの失敗が、型の付いたものも `Box<dyn Error>` に包まれて返る
 
 - 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
-- 根拠:
-  - 型の内訳: `Box<dyn Error + Send + Sync>` 396、`Result<_, String>` 352。ストアとバックエンドは、型の付いた失敗 (`FsError` など) も `Box<dyn Error>` に包んで返し、受け手は downcast で見分ける。
-  - 文言で分岐する所が残っている。
-    - チャットのツールの失敗が「再試行しても無駄か」を、`ai_chat/util.rs` の `error_is_permanent` が文言の印 21 個で決める。`ai_chat/tools.rs` は "path not found" で始まる失敗を言い換える。
-- 影響: 文言を直したり訳したりすると、チャットの再試行の扱いが黙って変わる。
-- 過去の決定: 2026-10-17 に、FUSE の EEXIST・写真の「消えた」・7z の見出しの断り方を型で決め、HTTP の失敗の答えを `{"error": <コード>, "message"}` の 1 つ (`api::error::AppError`) にした。同じ日に、写真の子タスクの失敗の種類も、文の接頭辞でなく型 (`StageFailure` の `FailureCause`) にした (prs `architecture-review-stage-results-2026-10-17.md`)。残りは、チャットのツールの結果の型 (段 L7) で直す。`Box<dyn Error>` の型付けは、ストアを作り直す段 S で行う。
+- 根拠: `Box<dyn Error + Send + Sync>` は 275 か所 (2026-10-18)。ストアとバックエンドは、型の付いた失敗 (`FsError` など) も包んで返し、受け手は downcast で見分ける (2 か所)。
+- 影響: 受け手が型で分けられるのは、downcast を書いた所だけ。包まれた型を知らない受け手は、文言しか見られない。
+- 過去の決定: 文言で分岐していた所は全部型にした。2026-10-17 に FUSE の EEXIST・写真の「消えた」・7z の見出し・HTTP の失敗の答え (`api::error::AppError`)・写真の子タスクの失敗の種類 (prs `architecture-review-foundation-2026-10-17.md`・`architecture-review-stage-results-2026-10-17.md`)、2026-10-18 にチャットのツールの失敗の「再試行しても無駄か」と保存先フォルダの言い換え (prs `architecture-review-tool-spec-2026-10-18.md`)。残るのは包み方だけで、方針の表に段は無い。
 
 ---
 
@@ -243,28 +240,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - 「ローカルのファイルか HF の参照か」を決める判断がセットアップ (async-setup.sh) と `embedding_native.rs` (`-m` と `-hf` の選び分け) にある。
 - 影響: 状態の画面に出るモデルの名前が、実際に使うものと違いうる。モデルを替えるとき (embeddinggemma2-vs-bge-m3-2026-10-08.md) に、状態の表示とセットアップを別に直す必要がある。
 - 過去の決定: status_payload.rs は ai-liveness-polling-2026-10-16.md が作り直している最中なので、その後に `EmbeddingSettings` へ寄せ、DB の設定を消す (方針の段 Z12b)。
-
-### AR-56 チャットのツールを 1 つ足すには、文字列の名前で書いた表を 10 か所前後直す必要がある。読み取りの分類は漏れても素通りになる
-
-- 分類: 破綻・拡張性・未使用 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - 直す場所:
-    - 定義と有効のスイッチ: `ai_chat/schema.rs:33-317`
-    - 振り分け: `tools.rs:213-1030` の `dispatch_tool` (有効のスイッチをもう一度見る、例 `728-745`)
-    - 承認の後の実行: `operations.rs:1208-1236`
-    - 読み取りの一覧が 2 つ (中身は同じ 12 個): `approval.rs:235-248` の `READ_TOOLS` と `subagent.rs:33-46` の `EXPLORE_TOOLS`
-    - `runtime.rs:657-674` (`should_merge_sources`・`should_send_sources`)、`runtime.rs:800-890` の表示用の引数の表
-    - `prompt.rs:255-290` の固定の案内文、`prompt.rs:299` の `DESTRUCTIVE` 文字列
-    - `loop_guard.rs:20,105-122`
-    - フロントの `ToolTraceView.tsx:243-282,601,653,922-929` と `chatTypes.ts`
-  - `ToolResult` は 40 欄の和集合で、`ok()` で全欄を並べる (`mod.rs:178-268`)。
-  - `ToolKind` (`mod.rs:141-169`、27 個) は作られるだけで、`tool_def_schema` (`schema.rs:3-15`) が `_kind` と `_mcp` を捨てる。`_mcp` には常に None が渡される。
-  - 実例: create_directory のコミット 2f5a4339 は、mod・operations・prompt・runtime・schema・tools の 6 ファイルを触る。
-  - すでにずれている。表示の表の `yt_dlp_download` は、スキーマに無い `output_parent_path` を持ち、`output_path` を持たない。`write_file` の行には、スキーマから外した `filename` が残る。
-- 影響: 新しい読み取りのツールを `READ_TOOLS` に足し忘れると、次の 2 つが黙って効かなくなる。提供しているツールと分類の対応を全部確かめるテストは無い (`approval.rs:666-678` は決まった一覧だけを見る)。
-  - `confirm_reads` の行での読み取りのカード (SR-25)
-  - `has_read` による web 検索のカード (SC-51)
-- 過去の決定: なし (`ToolKind` は名残)。関連: SD-67。
 
 ### AR-57 Qdrant のクライアントが 2 本あり、接続先とコレクションの既定値も複数の場所にある
 

@@ -4,7 +4,7 @@
 //! server's own words for a person, empty when the status says it all. The
 //! handlers answered in three shapes (plain text, `{error}`, `{detail}`), so
 //! the web page and the mobile app each unwrapped all three and could branch
-//! only on the status (architecture-review-2026-10-10.md AR-8).
+//! only on the status (architecture-review-foundation-2026-10-17.md AR-8).
 //!
 //! WebDAV and WOPI keep their protocols' own answers and do not use this.
 

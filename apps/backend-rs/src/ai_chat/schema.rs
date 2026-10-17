@@ -1,12 +1,6 @@
 use super::*;
 
-pub(super) fn tool_def_schema(
-    name: &str,
-    description: &str,
-    parameters: Value,
-    _kind: ToolKind,
-    _mcp: Option<McpToolMapping>,
-) -> ToolDef {
+pub(super) fn tool_def(name: &str, description: &str, parameters: Value) -> ToolDef {
     ToolDef {
         name: name.to_string(),
         description: description.to_string(),
@@ -30,16 +24,12 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
 /// (ai-chat-write-file-args-2026-09-27.md).
 const YT_DLP_OUTPUT_PATH_DESCRIPTION: &str = "既存のフォルダの path (その中へ保存) か、ファイル名まで含めた path。省くと選択中のフォルダ。無いフォルダは先に create_directory で作る";
 
-pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
-    let photo_tools_enabled = state.settings.current().photo_explorer_enabled;
-    let media_conversion_tools_enabled = state.settings.current().media_conversion_enabled;
-    let image_upscale_tools_enabled = state.settings.current().image_upscale_enabled;
-    let run_code_enabled = state.settings.current().code_sandbox_enabled;
-    let ytdlp_tools_enabled = state.settings.current().ai_chat_ytdlp_enabled;
-    let image_upscale_models = crate::common::image_upscale::image_upscale_model_catalog();
+/// The built-in tools' definitions, one function a row (`Tool::spec`).
+pub(super) mod defs {
+    use super::*;
 
-    let mut tools = vec![
-        tool_def_schema(
+    pub(in crate::ai_chat) fn search_rag(_: &Offer) -> ToolDef {
+        tool_def(
             "search_rag",
             "一般ファイル向けのRAGベクトル検索です。文書本文、OCR、文字起こし、画像を含む横断検索に使います。写真・動画だけを対象に人物・カメラ・場所・撮影日時と画像内容を複合検索する場合は photo_search を使ってください。ファイル名やpathだけを探す場合は search_files を使ってください。",
             object_schema(
@@ -52,10 +42,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &[],
             ),
-            ToolKind::SearchRag,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn search_files(_: &Offer) -> ToolDef {
+        tool_def(
             "search_files",
             "ファイル名や path を検索します。",
             object_schema(
@@ -69,10 +60,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["query"],
             ),
-            ToolKind::SearchFiles,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn list_files(_: &Offer) -> ToolDef {
+        tool_def(
             "list_files",
             "ディレクトリを一覧します。",
             object_schema(
@@ -82,10 +74,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &[],
             ),
-            ToolKind::ListFiles,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn read_file(_: &Offer) -> ToolDef {
+        tool_def(
             "read_file",
             "テキストファイルを読みます。start_line / end_line (または start_line + limit) で行範囲を指定すると、その範囲を行番号付き (「番号| 内容」) で返します。大きいファイルは範囲で読み、grep_files の行番号をそのまま渡せます。行頭の番号は表示用でファイルの内容ではありません。",
             object_schema(
@@ -100,10 +93,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target"],
             ),
-            ToolKind::ReadFile,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn open_original_file(_: &Offer) -> ToolDef {
+        tool_def(
             "open_original_file",
             "元ファイルを確認します。画像ならモデル入力に画像を直接添付します(非対応モデルでは説明テキストを返します)。検索でヒットした画像が要求に合うかの確認にも使えます。",
             object_schema(
@@ -114,17 +108,19 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target"],
             ),
-            ToolKind::OpenOriginalFile,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn inspect_file(_: &Offer) -> ToolDef {
+        tool_def(
             "inspect_file",
             "ファイルやディレクトリのメタデータを返します。",
             object_schema(json!({"target": {"type": "string"}}), &["target"]),
-            ToolKind::InspectFile,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn edit_file_replace(_: &Offer) -> ToolDef {
+        tool_def(
             "edit_file_replace",
             "検索置換でファイルを編集します。事前に read_file で対象を読んでいる必要があります。search には read_file の内容にある文字列を指定してください。インデント・行頭行末の空白・空白の並びの違いは自動で吸収され、それでも見つからないときは近い箇所をヒントとして返します。複数箇所に一致すると失敗するので、前後の行を含めて一意にするか replace_all=true を指定してください。複数箇所を一度に直すときは patch (<<<<<<< SEARCH / ======= / >>>>>>> REPLACE のブロック列) を使えます。oldString と old は search、newString と new は replace、diff は patch、replaceAll は replace_all の別名です。",
             object_schema(
@@ -143,10 +139,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target"],
             ),
-            ToolKind::EditFileReplace,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn edit_file_lines(_: &Offer) -> ToolDef {
+        tool_def(
             "edit_file_lines",
             "行番号指定による編集の確認待ち操作を作成します。事前に read_file で対象を読んでいる必要があります。行番号ズレを防ぐため expected_text に置換対象範囲の現内容を渡すことを推奨します。start は start_line、end は end_line、new_content は replacement の別名です。",
             object_schema(
@@ -162,14 +159,15 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target"],
             ),
-            ToolKind::EditFileLines,
-            None,
-        ),
-        // `target` is the only location argument on purpose: `target` +
-        // `filename` side by side was read as folder + name, which the tool
-        // did not do (ai-chat-write-file-args-2026-09-27.md). The pair is
-        // still accepted, just not offered.
-        tool_def_schema(
+        )
+    }
+
+    /// `target` is the only location argument on purpose: `target` +
+    /// `filename` side by side was read as folder + name, which the tool
+    /// did not do (ai-chat-write-file-args-2026-09-27.md). The pair is
+    /// still accepted, just not offered.
+    pub(in crate::ai_chat) fn write_file(_: &Offer) -> ToolDef {
+        tool_def(
             "write_file",
             "テキストファイルを 1 つ作成する確認待ち操作を作成します。target にはファイル名まで含めた / から始まる完全な path を指定します (例: /サイト/index.html)。保存先フォルダが無ければ先に create_directory で作成してください。ファイルを複数作るときはファイルごとに呼びます。既存ファイル全体を上書きする場合は overwrite=true の明示と事前の read_file が必要です。部分的な変更には edit_file_replace を使ってください。",
             object_schema(
@@ -180,10 +178,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target", "content"],
             ),
-            ToolKind::WriteFile,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn move_file(_: &Offer) -> ToolDef {
+        tool_def(
             "move_file",
             "移動/リネームの確認待ち操作を作成します。destination に既存のフォルダを指定するとその中へ移動し、new_name で名前も変えられます。まだ無いフォルダへ移すときは先に create_directory で作成してください。",
             object_schema(
@@ -194,17 +193,19 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target"],
             ),
-            ToolKind::MoveFile,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn delete_file(_: &Offer) -> ToolDef {
+        tool_def(
             "delete_file",
             "削除の確認待ち操作を作成します。",
             object_schema(json!({"target": {"type": "string"}}), &["target"]),
-            ToolKind::DeleteFile,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn create_directory(_: &Offer) -> ToolDef {
+        tool_def(
             "create_directory",
             "フォルダ作成の確認待ち操作を作成します。target に作成するフォルダの / から始まる path を指定します。途中のフォルダが無ければまとめて作成します。既にある場合は何もしません。",
             object_schema(
@@ -213,20 +214,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target"],
             ),
-            ToolKind::CreateDirectory,
-            None,
-        ),
-    ];
-    // Each of these sends a request to a site the model picked, so each call
-    // is a card, and the admin can take them out (security-review-2026-10-06.md
-    // SR-4).
-    if ytdlp_tools_enabled {
-        tools.extend(ytdlp_tool_definitions());
+        )
     }
-    tools.push(grep_tool_definition());
 
-    if photo_tools_enabled {
-        tools.push(tool_def_schema(
+    pub(in crate::ai_chat) fn photo_search(_: &Offer) -> ToolDef {
+        tool_def(
             "photo_search",
             "写真・動画の統合検索です。query/queries は画像そのもののベクトル・キャプション・OCR・ファイル名の字句索引を同時に引いて順位を統合し、人物、カメラ、場所の部分一致、撮影日時、種類 (画像・動画) で絞り込みます。異なるカテゴリ間は常にANDです。同じカテゴリの複数値は各 *_match の any(OR)/all(AND)で指定します。人物名候補の部分一致解決もこのツール内で行います。一般文書など画像以外のRAG検索には search_rag を使ってください。",
             // One name per filter. The handler still reads the old aliases
@@ -253,13 +245,11 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &[],
             ),
-            ToolKind::PhotoSearch,
-            None,
-        ));
+        )
     }
 
-    if media_conversion_tools_enabled {
-        tools.push(tool_def_schema(
+    pub(in crate::ai_chat) fn ffmpeg_convert(_: &Offer) -> ToolDef {
+        tool_def(
             "ffmpeg_convert",
             "ffmpeg 変換の確認待ち操作を作成します。1 回に 20 件まで。",
             object_schema(
@@ -271,21 +261,18 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["target_format"],
             ),
-            ToolKind::FfmpegConvert,
-            None,
-        ));
+        )
     }
 
-    if image_upscale_tools_enabled {
-        let image_upscale_description = format!(
-            "画像高解像度化の確認待ち操作を作成します。source には / から始まるファイル path を指定してください。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
-            image_upscale_models
-        );
-        // One source and one destination on offer; the handler still reads
-        // `path` and `parent_path`.
-        tools.push(tool_def_schema(
+    /// One source and one destination on offer; the handler still reads
+    /// `path` and `parent_path`.
+    pub(in crate::ai_chat) fn image_upscale(_: &Offer) -> ToolDef {
+        tool_def(
             "image_upscale",
-            &image_upscale_description,
+            &format!(
+                "画像高解像度化の確認待ち操作を作成します。source には / から始まるファイル path を指定してください。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
+                crate::common::image_upscale::image_upscale_model_catalog()
+            ),
             object_schema(
                 json!({
                     "source": {"type": "string"},
@@ -295,21 +282,14 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
                 }),
                 &["source"],
             ),
-            ToolKind::ImageUpscale,
-            None,
-        ));
+        )
     }
 
-    if run_code_enabled {
-        tools.push(run_code_tool_definition());
-    }
-
-    tools.extend(media_tool_definitions());
-
-    // `paths` only: the handler also reads `path` / `target` / `targets` and
-    // `description` for `note`, which the schema listed side by side with
-    // nothing to say they were the same.
-    tools.push(tool_def_schema(
+    /// `paths` only: the handler also reads `path` / `target` / `targets` and
+    /// `description` for `note`, which the schema listed side by side with
+    /// nothing to say they were the same.
+    pub(in crate::ai_chat) fn present_files(_: &Offer) -> ToolDef {
+        tool_def(
         "present_files",
         "ユーザーに見せるべき成果物・候補・確認対象のファイルカードを提示します。検索結果を機械的に出すのではなく、AI が提示すべきと判断したファイルだけに使ってください。",
         object_schema(
@@ -319,18 +299,16 @@ pub(super) fn base_tool_definitions(state: &ChatContext) -> Vec<ToolDef> {
             }),
             &["paths"],
         ),
-        ToolKind::PresentFiles,
-        None,
-    ));
+    )
+    }
 
-    tools
-}
+    // Each of the yt-dlp tools sends a request to a site the model picked,
+    // so each call is a card, and the admin can take them out
+    // (security-review-2026-10-06.md SR-4): the lookups too, since they
+    // reach the outside as much as a download does.
 
-/// The yt-dlp tools (security-review-2026-10-06.md SR-4): the lookups are
-/// cards too, since they reach the outside as much as a download does.
-fn ytdlp_tool_definitions() -> Vec<ToolDef> {
-    vec![
-        tool_def_schema(
+    pub(in crate::ai_chat) fn yt_dlp_search(_: &Offer) -> ToolDef {
+        tool_def(
             "yt_dlp_search",
             "yt-dlp で動画候補を検索する確認待ち操作を作成します。ユーザーの承認後に検索し、候補が返ります。search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックス、または yt-dlp が解釈できる検索URLを指定できます。未指定なら YouTube の ytsearch を使います。",
             object_schema(
@@ -341,17 +319,19 @@ fn ytdlp_tool_definitions() -> Vec<ToolDef> {
                 }),
                 &[],
             ),
-            ToolKind::YtDlpSearch,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn yt_dlp_info(_: &Offer) -> ToolDef {
+        tool_def(
             "yt_dlp_info",
             "URL のメディア情報を取得する確認待ち操作を作成します。ユーザーの承認後に情報が返ります。",
             object_schema(json!({"url": {"type": "string"}}), &["url"]),
-            ToolKind::YtDlpInfo,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn yt_dlp_download(_: &Offer) -> ToolDef {
+        tool_def(
             "yt_dlp_download",
             "動画/音声のダウンロード確認待ち操作を作成します。URL がある場合は url/urls を使い、検索語から取得したい場合は query/queries と search_source を組み合わせます。search_source には ytsearch, nicosearch, nicosearchdate などの検索プレフィックスを指定できます。",
             object_schema(
@@ -368,10 +348,11 @@ fn ytdlp_tool_definitions() -> Vec<ToolDef> {
                 }),
                 &[],
             ),
-            ToolKind::YtDlpDownload,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn yt_dlp_download_search(_: &Offer) -> ToolDef {
+        tool_def(
             "yt_dlp_download_search",
             "検索語から直接ダウンロードする確認待ち操作を作成します。search_source に ytsearch, nicosearch, nicosearchdate などの検索プレフィックスを指定できます。",
             object_schema(
@@ -386,65 +367,58 @@ fn ytdlp_tool_definitions() -> Vec<ToolDef> {
                 }),
                 &[],
             ),
-            ToolKind::YtDlpDownloadSearch,
-            None,
-        ),
-    ]
-}
+        )
+    }
 
-/// `run_code` (chat-code-execution-2026-09-24.md).
-///
-/// The description is long on purpose: the container has no network and is
-/// thrown away after the call, and a model that does not know that writes
-/// `pip install` and `open('/data/...')` and then explains that the tool is
-/// broken. Saying where files come from and where they have to go is what
-/// makes the first attempt work.
-fn run_code_tool_definition() -> ToolDef {
-    let save_note = if crate::common::code_sandbox::save_to_storage_enabled() {
-        "成果物をユーザーのストレージに保存したいときだけ save_outputs=true と output_parent_path を指定してください (保存は確認待ちになります)。"
-    } else {
-        "このインスタンスでは成果物をストレージに保存できません。結果は会話の中にだけ残ります。"
-    };
-    tool_def_schema(
-        "run_code",
-        &format!(
-            "Python をサンドボックスで実行し、標準出力と生成した画像を返します。\
-計算・集計・統計・日付の処理・グラフの作図など、確実な答えが要るものは推測せずこれを使ってください。\
-利用できるのは numpy / pandas / matplotlib / pillow と標準ライブラリだけです。\
-ネットワークは使えません (pip install も URL の取得も失敗します)。\
-ストレージのファイルは直接開けません。読みたいファイルは input_files に / から始まる path で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
-グラフや表を見せたいときは作業ディレクトリにファイル名だけで保存してください (例: plt.savefig('chart.png'))。保存した画像はそのまま会話に表示されます。\
-入力も出力も同じディレクトリなので、絶対パスを書く必要はありません。\
-コンテナは毎回作り直されるので、前回の変数もファイルも残りません。必要な処理は 1 回のコードにまとめてください。{save_note}"
-        ),
-        object_schema(
-            json!({
-                "code": {"type": "string", "description": "実行する Python コード全文"},
-                "input_files": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "読ませたいファイルの / から始まる path。コピーが作業ディレクトリに置かれ、ファイル名だけで開ける",
-                },
-                "save_outputs": {"type": "boolean"},
-                "output_parent_path": {"type": "string", "description": "save_outputs=true のときの保存先ディレクトリ"},
-            }),
-            &["code"],
-        ),
-        ToolKind::RunCode,
-        None,
-    )
-}
+    /// `run_code` (chat-code-execution-2026-09-24.md).
+    ///
+    /// The description is long on purpose: the container has no network and is
+    /// thrown away after the call, and a model that does not know that writes
+    /// `pip install` and `open('/data/...')` and then explains that the tool is
+    /// broken. Saying where files come from and where they have to go is what
+    /// makes the first attempt work.
+    pub(in crate::ai_chat) fn run_code(_: &Offer) -> ToolDef {
+        let save_note = if crate::common::code_sandbox::save_to_storage_enabled() {
+            "成果物をユーザーのストレージに保存したいときだけ save_outputs=true と output_parent_path を指定してください (保存は確認待ちになります)。"
+        } else {
+            "このインスタンスでは成果物をストレージに保存できません。結果は会話の中にだけ残ります。"
+        };
+        tool_def(
+            "run_code",
+            &format!(
+                "Python をサンドボックスで実行し、標準出力と生成した画像を返します。\
+    計算・集計・統計・日付の処理・グラフの作図など、確実な答えが要るものは推測せずこれを使ってください。\
+    利用できるのは numpy / pandas / matplotlib / pillow と標準ライブラリだけです。\
+    ネットワークは使えません (pip install も URL の取得も失敗します)。\
+    ストレージのファイルは直接開けません。読みたいファイルは input_files に / から始まる path で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
+    グラフや表を見せたいときは作業ディレクトリにファイル名だけで保存してください (例: plt.savefig('chart.png'))。保存した画像はそのまま会話に表示されます。\
+    入力も出力も同じディレクトリなので、絶対パスを書く必要はありません。\
+    コンテナは毎回作り直されるので、前回の変数もファイルも残りません。必要な処理は 1 回のコードにまとめてください。{save_note}"
+            ),
+            object_schema(
+                json!({
+                    "code": {"type": "string", "description": "実行する Python コード全文"},
+                    "input_files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "読ませたいファイルの / から始まる path。コピーが作業ディレクトリに置かれ、ファイル名だけで開ける",
+                    },
+                    "save_outputs": {"type": "boolean"},
+                    "output_parent_path": {"type": "string", "description": "save_outputs=true のときの保存先ディレクトリ"},
+                }),
+                &["code"],
+            ),
+        )
+    }
 
-/// `media_transcript` and `video_frames` (chat-media-input-2026-09-25.md).
-///
-/// Always offered: reading a stored transcript needs nothing but the RDB,
-/// and ffmpeg is part of every install. When whisper cannot run, the tool
-/// says so for the files that have no transcript yet.
-fn media_tool_definitions() -> Vec<ToolDef> {
-    let target_description = "音声・動画ファイルの / から始まる path、またはチャットに添付された音声・動画の attachment:<id>";
-    let clock = "秒数 (83.5) か 分:秒 / 時:分:秒 の文字列 (\"1:23\", \"1:02:03\")";
-    vec![
-        tool_def_schema(
+    /// `media_transcript` and `video_frames` (chat-media-input-2026-09-25.md)
+    /// are always offered: reading a stored transcript needs nothing but the
+    /// RDB, and ffmpeg is part of every install. When whisper cannot run, the
+    /// tool says so for the files that have no transcript yet.
+    pub(in crate::ai_chat) fn media_transcript(_: &Offer) -> ToolDef {
+        let target_description = "音声・動画ファイルの / から始まる path、またはチャットに添付された音声・動画の attachment:<id>";
+        let clock = "秒数 (83.5) か 分:秒 / 時:分:秒 の文字列 (\"1:23\", \"1:02:03\")";
+        tool_def(
             MEDIA_TRANSCRIPT_TOOL,
             "音声・動画の文字起こしを時刻付き ([分:秒–分:秒] 発話) で返します。\
 保存済みの文字起こしがあればそれを読み、無ければ埋め込み字幕か Whisper でその場で作ります (長い動画は数分かかります)。\
@@ -460,10 +434,13 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
                 }),
                 &["target"],
             ),
-            ToolKind::MediaTranscript,
-            None,
-        ),
-        tool_def_schema(
+        )
+    }
+
+    pub(in crate::ai_chat) fn video_frames(_: &Offer) -> ToolDef {
+        let target_description = "音声・動画ファイルの / から始まる path、またはチャットに添付された音声・動画の attachment:<id>";
+        let clock = "秒数 (83.5) か 分:秒 / 時:分:秒 の文字列 (\"1:23\", \"1:02:03\")";
+        tool_def(
             VIDEO_FRAMES_TOOL,
             "動画から指定した時刻のフレーム (静止画) を取り出してモデル入力に添付し、ユーザーの画面にも表示します。\
 時刻の決め方は 3 通り: timestamps で直接指定 (media_transcript で見つけた発話の時刻など) / start・end・count で範囲を均等に / query で「ホワイトボード」「海」など映っている内容に近い場面を探す (索引済みのストレージの動画のみ)。\
@@ -479,12 +456,28 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
                 }),
                 &["target"],
             ),
-            ToolKind::VideoFrames,
-            None,
-        ),
-    ]
+        )
+    }
+
+    pub(in crate::ai_chat) fn grep_files(_: &Offer) -> ToolDef {
+        grep_tool_definition()
+    }
+
+    pub(in crate::ai_chat) fn web_search(_: &Offer) -> ToolDef {
+        web_search_tool_definition()
+    }
+
+    pub(in crate::ai_chat) fn todo_write(_: &Offer) -> ToolDef {
+        todo_tool_definition()
+    }
+
+    pub(in crate::ai_chat) fn task(offer: &Offer) -> ToolDef {
+        task_tool_definition(offer.delegable)
+    }
 }
 
+/// What the turn offers: the rows of the table whose switch is on, in its
+/// order, then the MCP servers' tools that are not named like one of them.
 /// `models`: the rows of the turn, whose row decides the rows `task` may
 /// delegate to (`delegable_rows`); without them (a sub-agent's tools) there
 /// is no `task`.
@@ -492,49 +485,37 @@ pub(super) async fn build_tool_definitions(
     state: &ChatContext,
     models: Option<&TurnModels>,
 ) -> Vec<ToolDef> {
-    let mut tools = base_tool_definitions(state);
-    if web_search_enabled() {
-        tools.push(web_search_tool_definition());
-    }
-    let mut seen_names = tools
-        .iter()
-        .map(|tool| tool.name.clone())
-        .collect::<HashSet<_>>();
-    let mcp_tools = state.chat.mcp.tool_definitions().await;
-    for tool in mcp_tools {
-        let name = tool
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if name.is_empty() || seen_names.contains(&name) {
+    let settings = state.settings.current();
+    let delegable = models.map(|models| delegable_rows(models.rows(), Some(models.row()))).unwrap_or_default();
+    let offer = Offer { settings: &settings, delegable: &delegable };
+    let mut tools = offered_tools(&offer)
+        .into_iter()
+        .map(|tool| (tool.spec().definition)(&offer))
+        .collect::<Vec<_>>();
+    for tool in state.chat.mcp.tool_definitions().await {
+        let name = tool.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        if name.is_empty() || Tool::named(&name).is_some() || tools.iter().any(|def| def.name == name) {
             continue;
         }
-        let description = tool
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let parameters = tool
-            .get("parameters")
-            .cloned()
-            .unwrap_or_else(|| json!({"type":"object","properties":{}}));
         tools.push(ToolDef {
-            name: name.clone(),
-            description,
-            parameters,
+            name,
+            description: tool.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
+            parameters: tool
+                .get("parameters")
+                .cloned()
+                .unwrap_or_else(|| json!({"type":"object","properties":{}})),
         });
-        seen_names.insert(name);
-    }
-    // The turn's own bookkeeping tools (chat-agent-upgrade-2026-09-20.md).
-    tools.push(todo_tool_definition());
-    if let Some(models) = models {
-        let rows = delegable_rows(models.rows(), Some(models.row()));
-        if subagents_available(&rows) {
-            tools.push(task_tool_definition(&rows));
-        }
     }
     tools
+}
+
+/// Every row's definition, whatever the switches say (the tests of the
+/// schemas).
+#[cfg(test)]
+pub(super) fn all_definitions(state: &ChatContext) -> Vec<ToolDef> {
+    let settings = state.settings.current();
+    let offer = Offer { settings: &settings, delegable: &[] };
+    Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect()
 }
 
 pub(super) fn native_tool_schema(tools: &[ToolDef]) -> Vec<Value> {
@@ -562,7 +543,7 @@ mod tests {
     #[test]
     fn photo_search_offers_one_name_per_filter() {
         let state = crate::api::test_support::test_chat();
-        let tools = base_tool_definitions(&state);
+        let tools = all_definitions(&state);
         let photo = tools.iter().find(|tool| tool.name == "photo_search").expect("photo_search");
         let properties = photo.parameters["properties"].as_object().expect("properties");
         for alias in ["person", "person_name", "person_names", "person_match", "camera", "camera_model", "place", "location", "from", "to", "dir_prefix"] {
@@ -577,7 +558,7 @@ mod tests {
     #[test]
     fn write_file_offers_one_location_argument() {
         let state = crate::api::test_support::test_chat();
-        let tools = base_tool_definitions(&state);
+        let tools = all_definitions(&state);
         let write = tools.iter().find(|tool| tool.name == "write_file").expect("write_file");
         let properties = write.parameters["properties"].as_object().expect("properties");
         assert!(properties.contains_key("target"));
@@ -605,7 +586,7 @@ mod tests {
     #[test]
     fn save_and_present_tools_offer_one_location_argument() {
         let state = crate::api::test_support::test_chat();
-        let tools = base_tool_definitions(&state);
+        let tools = all_definitions(&state);
         for name in ["yt_dlp_download", "yt_dlp_download_search"] {
             let properties = properties_of(&tools, name);
             for alias in ["path", "parent_path"] {
@@ -633,7 +614,7 @@ mod tests {
     #[test]
     fn edit_tool_aliases_say_what_they_alias() {
         let state = crate::api::test_support::test_chat();
-        let tools = base_tool_definitions(&state);
+        let tools = all_definitions(&state);
         for (tool, sentence, pairs) in [
             (
                 "edit_file_replace",

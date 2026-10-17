@@ -29,19 +29,6 @@ const MAX_PARALLEL_TASKS: usize = 4;
 const DEFAULT_SUBAGENT_MAX_STEPS: usize = 12;
 const REPORT_CHARS: usize = 6_000;
 
-const EXPLORE_TOOLS: &[&str] = &[
-    "search_rag",
-    "search_files",
-    "list_files",
-    "read_file",
-    "open_original_file",
-    "inspect_file",
-    GREP_TOOL_NAME,
-    "photo_search",
-    MEDIA_TRANSCRIPT_TOOL,
-    VIDEO_FRAMES_TOOL,
-];
-
 fn subagent_max_steps() -> usize {
     crate::common::env::env_positive_usize("AI_SUBAGENT_MAX_STEPS", DEFAULT_SUBAGENT_MAX_STEPS)
 }
@@ -88,7 +75,7 @@ pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
         },
         "required": ["prompt"],
     });
-    tool_def_schema(
+    tool_def(
         TASK_TOOL_NAME,
         &format!(
             "サブエージェントに作業を委任します。別の LLM 行 (別 GPU など) で独立した文脈のループを回し、最終報告だけが返ります。多数のファイルを読む探索、複数の検索を試す調査、互いに独立した作業の並列実行に使ってください。agent=explore は読み取り専用 (検索・一覧・読み取り・grep・web 検索)、agent=general は編集を含む全ツール (task / todo_write / present_files 以外) を使えます。単発の検索や 1 ファイルの読み取りは自分で行ってください。tasks に複数入れると最大 {MAX_PARALLEL_TASKS} 件を並列に実行します。使える model_id: {rows}"
@@ -103,8 +90,6 @@ pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
             }),
             &[],
         ),
-        ToolKind::Task,
-        None,
     )
 }
 
@@ -211,18 +196,21 @@ pub(super) fn pick_subagent_row(
 
 /// Tools the child may call for `agent`.
 pub(super) async fn subagent_tool_defs(state: &ChatContext, agent: &str) -> Vec<ToolDef> {
-    // No parent row: `task` is taken out below anyway.
+    // No rows: a child is offered no `task`.
     let all = build_tool_definitions(state, None).await;
     all.into_iter()
         .filter(|tool| {
-            let name = tool.name.as_str();
-            if matches!(name, TASK_TOOL_NAME | TODO_TOOL_NAME | "present_files") {
+            let class = Tool::named(&tool.name).map(Tool::class);
+            // The turn's own bookkeeping (the checklist, the files shown)
+            // is the parent's.
+            if matches!(class, Some(ToolClass::Delegate | ToolClass::Bookkeeping)) {
                 return false;
             }
             if agent == "general" {
                 return true;
             }
-            EXPLORE_TOOLS.contains(&name) || is_web_search(name)
+            // `explore` reads and searches, and changes nothing.
+            matches!(class, Some(ToolClass::Read | ToolClass::WebSearch))
         })
         .collect()
 }
@@ -489,12 +477,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
                     result
                 }
                 Err(error) => {
-                    let permanent = error_is_permanent(&error);
-                    let mut failed = ToolResult::err(&call.name, &call.id, step, error);
-                    if permanent {
-                        failed.retryable = Some(false);
-                    }
-                    failed
+                    ToolResult::err(&call.name, &call.id, step, error)
                 }
             };
             result.duration_ms = Some(call_started.elapsed().as_millis());
@@ -827,7 +810,7 @@ pub(super) async fn dispatch_parent_tool(
     tx: &mpsc::Sender<Value>,
     ctx: &mut ChatSessionState,
     turn: Option<&TurnRecord>,
-) -> Result<ToolResult, String> {
+) -> Result<ToolResult, ToolError> {
     // A read on a row that wants each one confirmed is a card
     // (security-review-fixes-2026-10-06.md SR-25).
     let row = models.row();
@@ -843,40 +826,27 @@ pub(super) async fn dispatch_parent_tool(
     if tool_reads(&call.name, &call.arguments) {
         ctx.has_read = true;
     }
-    match call.name.as_str() {
-        TASK_TOOL_NAME => {
-            run_task_tool(
-                state,
-                uid,
-                call,
-                step,
-                selected_parent_path,
-                models,
-                approval,
-                tx,
-                ctx.language,
-                turn,
-                had_read,
-            )
-            .await
+    match Tool::named(&call.name) {
+        Some(Tool::Task) => {
+            Ok(run_task_tool(state, uid, call, step, selected_parent_path, models, approval, tx, ctx.language, turn, had_read)
+                .await?)
         }
-        TODO_TOOL_NAME => todo_write_impl(ctx, call, step, tx).await,
+        Some(Tool::TodoWrite) => Ok(todo_write_impl(ctx, call, step, tx).await?),
         // A transcription can take minutes; the running card says what it
         // is waiting for (chat-media-input-2026-09-25.md 1-D).
-        MEDIA_TRANSCRIPT_TOOL => {
+        Some(Tool::MediaTranscript) => {
             let progress = Progress::Tool {
                 tx: tx.clone(),
                 call_id: call.id.clone(),
             };
-            media_transcript_impl(state, uid, call, step, progress).await
+            Ok(media_transcript_impl(state, uid, call, step, progress).await?)
         }
-        VIDEO_FRAMES_TOOL => {
+        Some(Tool::VideoFrames) => {
             let progress = Progress::Tool {
                 tx: tx.clone(),
                 call_id: call.id.clone(),
             };
-            video_frames_impl(state, uid, call, step, models, turn, ctx.language, progress)
-                .await
+            Ok(video_frames_impl(state, uid, call, step, models, turn, ctx.language, progress).await?)
         }
         _ => {
             dispatch_tool(

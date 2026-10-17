@@ -6,13 +6,13 @@ pub(super) async fn apply_text_edit(
     uid: u32,
     target: &str,
     content: String,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let inode = resolve_inode_by_path(state, target, uid).await?;
     if inode.kind == FileKind::Directory {
-        return Err("target is a directory".to_string());
+        return Err("target is a directory".to_string().into());
     }
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
-    state.files.plan_replace(&ctx, inode.id).map_err(|_| "write access denied".to_string())?;
+    state.files.plan_replace(&ctx, inode.id).map_err(|_| ToolError::final_error("write access denied"))?;
     let uuid = inode.file_uuid.as_str();
     let normalized_target = normalize_virtual_path(target);
     let backup_path = backup_inode_file(state, inode.as_ref(), &normalized_target, "edit")?;
@@ -56,7 +56,7 @@ pub(super) async fn resolve_move_destination(
     uid: u32,
     inode: &Inode,
     args: &Value,
-) -> Result<MoveDestination, String> {
+) -> Result<MoveDestination, ToolError> {
     let dest_text = field_str_any(args, &["destination", "destination_dir", "to"])
         .unwrap_or("")
         .trim();
@@ -83,7 +83,7 @@ pub(super) async fn resolve_move_destination(
             Ok(_) if !new_name.is_empty() => {
                 return Err(
                     "new_name を指定するときは destination に移動先のフォルダを指定してください"
-                        .to_string(),
+                        .to_string().into()
                 );
             }
             found => {
@@ -97,7 +97,7 @@ pub(super) async fn resolve_move_destination(
                     return Err(format!(
                         "移動先フォルダ {} がありません。フォルダへ移すなら先に create_directory で作成してください。名前を変えるだけなら destination に既存のフォルダ、new_name に拡張子を含む新しい名前を指定してください。",
                         normalize_virtual_path(dest_text)
-                    ));
+                    ).into());
                 }
                 (resolve_inode_by_path(state, &parent_path, uid).await?, name)
             }
@@ -105,13 +105,13 @@ pub(super) async fn resolve_move_destination(
     };
     crate::common::names::validate_component_name(&name)?;
     if parent.kind != FileKind::Directory {
-        return Err("destination is not a directory".to_string());
+        return Err("destination is not a directory".to_string().into());
     }
     if !check_writable(state, &parent, uid) {
-        return Err("destination forbidden".to_string());
+        return Err(ToolError::final_error("destination forbidden"));
     }
     if matches!(state.metadata.lookup(parent.id, &name), Ok(Some(_))) {
-        return Err("destination name already exists".to_string());
+        return Err("destination name already exists".to_string().into());
     }
     let parent_path = state.metadata.full_path(parent.id)
         .unwrap_or_else(|_| "/".to_string());
@@ -211,14 +211,14 @@ pub(super) async fn plan_create_directory(
     state: &ChatContext,
     uid: u32,
     path: &str,
-) -> Result<DirectoryPlan, String> {
+) -> Result<DirectoryPlan, ToolError> {
     let normalized = normalize_virtual_path(path);
     let names = normalized
         .split('/')
         .filter(|name| !name.is_empty())
         .collect::<Vec<_>>();
     if names.is_empty() {
-        return Err("作成するフォルダを / から始まる path で指定してください".to_string());
+        return Err("作成するフォルダを / から始まる path で指定してください".to_string().into());
     }
     for name in &names {
         crate::common::names::validate_component_name(name)?;
@@ -248,14 +248,14 @@ pub(super) async fn plan_create_directory(
         // create, else as any folder it may not create in (SC-55).
         if !check_visible(state, &child, uid) {
             if !check_writable(state, &base, uid) {
-                return Err(format!("{base_path} にフォルダを作成する書き込み権限がありません"));
+                return Err(ToolError::final_error(format!("{base_path} にフォルダを作成する書き込み権限がありません")));
             }
-            return Err(name_taken_error(&child_path));
+            return Err(name_taken_error(&child_path).into());
         }
         if child.kind != FileKind::Directory {
             return Err(format!(
                 "{child_path} はフォルダではなくファイルです。別の名前を指定してください"
-            ));
+            ).into());
         }
         base = child;
         base_path = child_path;
@@ -265,10 +265,9 @@ pub(super) async fn plan_create_directory(
         .iter()
         .map(|name| name.to_string())
         .collect::<Vec<_>>();
+    // The same answer, final too, as for a hidden name above (SC-55).
     if !missing.is_empty() && !check_writable(state, &base, uid) {
-        return Err(format!(
-            "{base_path} にフォルダを作成する書き込み権限がありません"
-        ));
+        return Err(ToolError::final_error(format!("{base_path} にフォルダを作成する書き込み権限がありません")));
     }
     // The longest path this makes is the last level's: measure each level
     // as the Web mkdir does (SD-12), from the existing parent down, so a
@@ -299,7 +298,7 @@ pub(super) async fn execute_create_directory(
     state: &ChatContext,
     uid: u32,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let plan = plan_create_directory(state, uid, directory_target(args)?).await?;
     let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
     let names: Vec<&str> = plan.missing.iter().map(String::as_str).collect();
@@ -330,12 +329,12 @@ pub(super) async fn execute_move_file(
     state: &ChatContext,
     uid: u32,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let target = field_str_any(args, &["target", "path", "file"])
         .ok_or_else(|| "target is required".to_string())?;
     let inode_arc = resolve_inode_by_path(state, target, uid).await?;
     if inode_arc.id == ROOT_INODE {
-        return Err("cannot move root".to_string());
+        return Err(ToolError::final_error("cannot move root"));
     }
     // Moving takes the name out of the old parent: its Write and sticky bit,
     // the same as the Web move (PA-307). This used to check the item's own
@@ -375,12 +374,12 @@ pub(super) async fn execute_delete_file(
     state: &ChatContext,
     uid: u32,
     args: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let target = field_str_any(args, &["target", "path", "file"])
         .ok_or_else(|| "target is required".to_string())?;
     let inode_arc = resolve_inode_by_path(state, target, uid).await?;
     if inode_arc.id == ROOT_INODE {
-        return Err("cannot delete root".to_string());
+        return Err(ToolError::final_error("cannot delete root"));
     }
     // The parent's Write and sticky bit, and everything below a folder - the
     // same as the Web delete. This used to check only the target's own Write
@@ -415,7 +414,7 @@ pub(super) async fn ensure_conversion_output_writable(
     state: &ChatContext,
     uid: u32,
     source: &str,
-) -> Result<Arc<Inode>, String> {
+) -> Result<Arc<Inode>, ToolError> {
     let inode = resolve_inode_by_path(state, source, uid).await?;
     let parent = state
         .metadata
@@ -425,7 +424,7 @@ pub(super) async fn ensure_conversion_output_writable(
     if !check_writable(state, &parent, uid) {
         return Err(format!(
             "{source} の変換結果を保存するフォルダに書き込み権限がありません"
-        ));
+        ).into());
     }
     Ok(inode)
 }
@@ -442,29 +441,21 @@ pub(super) const YTDLP_AUDIO_FORMATS: &str = "ba[protocol^=http]/b[protocol^=htt
 /// Most files one `ffmpeg_convert` card converts (SC-58).
 pub(super) const MAX_CONVERSIONS_PER_CARD: usize = 20;
 
-pub(super) fn check_conversion_count(count: usize) -> Result<(), String> {
+pub(super) fn check_conversion_count(count: usize) -> Result<(), ToolError> {
     if count > MAX_CONVERSIONS_PER_CARD {
-        return Err(format!(
+        return Err(ToolError::final_error(format!(
             "一度に変換できるのは {MAX_CONVERSIONS_PER_CARD} 件までです ({count} 件が指定されました)。分けて依頼してください。"
-        ));
+        )));
     }
     Ok(())
 }
 
-/// What the admin switch `media_conversion_enabled` answers, at the card and
-/// at the click (security-review-fixes-2026-10-12.md SE-78).
-pub(super) const MEDIA_CONVERSION_DISABLED: &str = "Media conversion is disabled";
 
 pub(super) async fn execute_ffmpeg_operation(
     state: &ChatContext,
     uid: u32,
     operation: &Value,
-) -> Result<Value, String> {
-    // A card made before the admin stopped conversion does not run after
-    // (the same rule as SR-4 for yt-dlp and image_upscale).
-    if !state.settings.current().media_conversion_enabled {
-        return Err(MEDIA_CONVERSION_DISABLED.to_string());
-    }
+) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let target_format = field_str(args, "target_format")
         .or_else(|| field_str(args, "format"))
@@ -478,13 +469,13 @@ pub(super) async fn execute_ffmpeg_operation(
         out
     };
     if sources.is_empty() {
-        return Err("source is required".to_string());
+        return Err("source is required".to_string().into());
     }
     check_conversion_count(sources.len())?;
     for source in &sources {
         if !source.starts_with('/') {
             return Err(
-                "ffmpeg source は / から始まるストレージ絶対 path で指定してください".to_string(),
+                "ffmpeg source は / から始まるストレージ絶対 path で指定してください".to_string().into()
             );
         }
     }
@@ -524,10 +515,7 @@ pub(super) async fn execute_image_upscale_operation(
     state: &ChatContext,
     uid: u32,
     operation: &Value,
-) -> Result<Value, String> {
-    if !state.settings.current().image_upscale_enabled {
-        return Err("Image upscaling is disabled".to_string());
-    }
+) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let model_id = field_str_any(args, &["model_id", "model"])
         .map(str::to_string)
@@ -536,7 +524,7 @@ pub(super) async fn execute_image_upscale_operation(
             crate::common::image_upscale::default_image_upscale_model_id().to_string()
         });
     if crate::common::image_upscale::image_upscale_model_spec(&model_id).is_none() {
-        return Err("Unsupported image upscale model".to_string());
+        return Err(ToolError::final_error("Unsupported image upscale model"));
     }
     let save_to_storage = as_bool(
         args.get("save_to_storage")
@@ -544,7 +532,7 @@ pub(super) async fn execute_image_upscale_operation(
     )
     .unwrap_or(true);
     if !save_to_storage && field_str_any(args, &["output_path"]).is_some() {
-        return Err("output_path は save_to_storage=true のときだけ指定できます".to_string());
+        return Err("output_path は save_to_storage=true のときだけ指定できます".to_string().into());
     }
 
     let (inode, _source_uuid, source_path) =
@@ -612,7 +600,7 @@ async fn resolve_ytdlp_destination(
     parent_path: &str,
     output_path: &str,
     overwrite: bool,
-) -> Result<(Arc<Inode>, Option<String>, String), String> {
+) -> Result<(Arc<Inode>, Option<String>, String), ToolError> {
     let normalized_parent = normalize_virtual_path(parent_path);
     let raw_output = normalize_whitespace(output_path).replace('\\', "/");
     let mut dest_path = if normalized_parent.is_empty() {
@@ -633,7 +621,7 @@ async fn resolve_ytdlp_destination(
                     if !overwrite {
                         return Err(
                             "出力先ファイルは既に存在します。上書きする場合は overwrite=true を指定してください。"
-                                .to_string(),
+                                .to_string().into()
                         );
                     }
                     let (parent, _name) = virtual_parent_and_name(&normalized_output);
@@ -653,10 +641,10 @@ async fn resolve_ytdlp_destination(
 
     let dest_dir = resolve_inode_by_path(state, &dest_path, uid).await?;
     if dest_dir.kind != FileKind::Directory {
-        return Err("保存先はディレクトリである必要があります".to_string());
+        return Err("保存先はディレクトリである必要があります".to_string().into());
     }
     if !check_writable(state, &dest_dir, uid) {
-        return Err("write access denied".to_string());
+        return Err(ToolError::final_error("write access denied"));
     }
     Ok((dest_dir, output_filename, dest_path))
 }
@@ -702,7 +690,7 @@ pub(super) async fn execute_yt_dlp_operation(
     state: &ChatContext,
     uid: u32,
     operation: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let target_format = field_str_any(args, &["target_format", "audio_format"]).unwrap_or("");
     let output_path = field_str_any(args, &["path", "output_path"]).unwrap_or("");
@@ -771,7 +759,7 @@ pub(super) async fn execute_yt_dlp_operation(
         }
     }
     if targets.is_empty() {
-        return Err("url or query is required".to_string());
+        return Err("url or query is required".to_string().into());
     }
     let target_label = targets.first().cloned().unwrap_or_default();
     // What is done to the download after yt-dlp, by converters of the
@@ -848,7 +836,7 @@ pub(super) async fn execute_yt_dlp_operation(
         ytdlp_args.push(target.clone());
         let output = run_ytdlp_download(&ytdlp_args, &download).await?;
         if !output.status.success() {
-            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_string().into());
         }
     }
     super::ytdlp_post::finish_download(
@@ -892,7 +880,7 @@ pub(super) async fn execute_yt_dlp_operation(
         std::cmp::Reverse(path.metadata().map(|metadata| metadata.len()).unwrap_or(0))
     });
     if downloaded_files.is_empty() {
-        return Err("ダウンロード済みファイルを見つけられませんでした".to_string());
+        return Err("ダウンロード済みファイルを見つけられませんでした".to_string().into());
     }
 
     for path in downloaded_files.iter() {
@@ -1006,7 +994,7 @@ pub(super) async fn execute_edit_operation(
     state: &ChatContext,
     uid: u32,
     operation: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let kind = field_str(operation, "kind").unwrap_or("");
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let expected_sha256 = field_str(operation, "expected_sha256").unwrap_or("");
@@ -1017,7 +1005,7 @@ pub(super) async fn execute_edit_operation(
                 .ok_or_else(|| "target is required".to_string())?;
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind == FileKind::Directory {
-                return Err("target is a directory".to_string());
+                return Err("target is a directory".to_string().into());
             }
             let content = Arc::new(read_edit_text_for_inode(state, inode.as_ref())?);
             assert_expected_hash(&content, expected_sha256)?;
@@ -1065,16 +1053,16 @@ pub(super) async fn execute_edit_operation(
                 if expected_absent {
                     return Err(
                         "確認待ちの間に作成予定パスへファイルが作成されました。上書きしてよい場合は再度 write_file を作成してください。"
-                            .to_string(),
+                            .to_string().into()
                     );
                 }
                 if existing.kind == FileKind::Directory {
-                    return Err(write_file_directory_error(&normalized));
+                    return Err(write_file_directory_error(&normalized).into());
                 }
                 if !overwrite {
                     return Err(
                         "対象ファイルは既に存在します。上書きする場合は overwrite=true を指定してください。"
-                            .to_string(),
+                            .to_string().into()
                     );
                 }
                 let old_text = read_edit_text_for_inode(state, existing.as_ref())?;
@@ -1085,15 +1073,15 @@ pub(super) async fn execute_edit_operation(
                 crate::common::names::validate_component_name(&name)?;
                 let parent = resolve_inode_by_path(state, &parent_path, uid).await?;
                 if parent.kind != FileKind::Directory {
-                    return Err("parent is not a directory".to_string());
+                    return Err("parent is not a directory".to_string().into());
                 }
                 // Made as the Web makes a file: owner, group and ACL by the
                 // folder, and the requester recorded as the writer (AR-14).
                 let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
                 let plan = state.files.plan_create(&ctx, parent.id, &name, false).map_err(|error| match error {
-                    crate::common::fs_error::FsError::AlreadyExists { .. } => name_taken_error(&normalized),
-                    crate::common::fs_error::FsError::Denied(_) => "write access denied".to_string(),
-                    other => other.to_string(),
+                    crate::common::fs_error::FsError::AlreadyExists { .. } => name_taken_error(&normalized).into(),
+                    crate::common::fs_error::FsError::Denied(_) => ToolError::final_error("write access denied"),
+                    other => ToolError::from(other.to_string()),
                 })?;
                 let tmp = crate::common::scratch::ScratchPath::new(
                     crate::common::scratch::work_dir(super::CHAT_WORK_KIND)
@@ -1124,7 +1112,7 @@ pub(super) async fn execute_edit_operation(
         "move_file" => execute_move_file(state, uid, args).await,
         "delete_file" => execute_delete_file(state, uid, args).await,
         "create_directory" => execute_create_directory(state, uid, args).await,
-        _ => Err(format!("unsupported edit operation kind: {kind}")),
+        _ => Err(ToolError::final_error(format!("unsupported edit operation kind: {kind}"))),
     }
 }
 
@@ -1132,29 +1120,53 @@ pub(super) async fn execute_pending_operation(
     state: &ChatContext,
     uid: u32,
     operation: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, ToolError> {
     let kind = field_str(operation, "kind").ok_or_else(|| "kind is required".to_string())?;
+    if let Some(tool) = Tool::named(kind) {
+        // A card made before the admin took its tool out does not run after
+        // (SR-4, SE-78): the switch of the tool's row, at the click as at the
+        // card.
+        let spec = tool.spec();
+        let settings = state.settings.current();
+        if !spec.switch.on(&Offer { settings: &settings, delegable: &[] }) {
+            return Err(spec.switch.off_error(spec.name));
+        }
+        return match tool {
+            Tool::EditFileReplace
+            | Tool::EditFileLines
+            | Tool::WriteFile
+            | Tool::MoveFile
+            | Tool::DeleteFile
+            | Tool::CreateDirectory => execute_edit_operation(state, uid, operation).await,
+            Tool::FfmpegConvert => execute_ffmpeg_operation(state, uid, operation).await,
+            Tool::ImageUpscale => execute_image_upscale_operation(state, uid, operation).await,
+            Tool::YtDlpInfo => Ok(execute_yt_dlp_info_operation(operation).await?),
+            Tool::YtDlpSearch => Ok(execute_yt_dlp_search_operation(operation).await?),
+            Tool::YtDlpDownload | Tool::YtDlpDownloadSearch => execute_yt_dlp_operation(state, uid, operation).await,
+            Tool::WebSearch => Ok(execute_web_search_operation(state, operation).await?),
+            // The tools whose calls are not cards.
+            Tool::SearchRag
+            | Tool::SearchFiles
+            | Tool::ListFiles
+            | Tool::ReadFile
+            | Tool::OpenOriginalFile
+            | Tool::InspectFile
+            | Tool::GrepFiles
+            | Tool::PhotoSearch
+            | Tool::RunCode
+            | Tool::MediaTranscript
+            | Tool::VideoFrames
+            | Tool::PresentFiles
+            | Tool::TodoWrite
+            | Tool::Task => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
+        };
+    }
     match kind {
-        "edit_file_replace" | "edit_file_lines" | "write_file" | "move_file" | "delete_file"
-        | "create_directory" => execute_edit_operation(state, uid, operation).await,
-        "ffmpeg_convert" => execute_ffmpeg_operation(state, uid, operation).await,
-        "image_upscale" => execute_image_upscale_operation(state, uid, operation).await,
-        // A card made before the admin took the tools out does not run
-        // after (security-review-2026-10-06.md SR-4).
-        kind if kind.starts_with("yt_dlp_") && !state.settings.current().ai_chat_ytdlp_enabled => {
-            Err(YTDLP_DISABLED.to_string())
-        }
-        "yt_dlp_info" => execute_yt_dlp_info_operation(operation).await,
-        "yt_dlp_search" => execute_yt_dlp_search_operation(operation).await,
-        "yt_dlp_download" | "yt_dlp_download_search" => {
-            execute_yt_dlp_operation(state, uid, operation).await
-        }
-        "mcp_call" => execute_mcp_operation(state, operation).await,
+        "mcp_call" => Ok(execute_mcp_operation(state, operation).await?),
         READ_TOOL_KIND => execute_read_tool_operation(state, uid, operation).await,
-        WEB_SEARCH_KIND => execute_web_search_operation(state, operation).await,
-        TASK_DELEGATE_KIND => execute_task_delegate_operation(state, uid, operation).await,
-        "code_sandbox_save" => execute_code_sandbox_save(state, uid, operation).await,
-        _ => Err(format!("unsupported operation kind: {kind}")),
+        TASK_DELEGATE_KIND => Ok(execute_task_delegate_operation(state, uid, operation).await?),
+        "code_sandbox_save" => Ok(execute_code_sandbox_save(state, uid, operation).await?),
+        _ => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
     }
 }
 
@@ -1256,7 +1268,7 @@ mod hidden_name_tests {
                 dispatch_tool(&state, 1000, &call, 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja).await.unwrap_err()
             }
         };
-        assert_eq!(read("/shared/secret.txt").await, read("/shared/nothing.txt").await.replace("nothing", "secret"));
+        assert_eq!(read("/shared/secret.txt").await.message, read("/shared/nothing.txt").await.replace("nothing", "secret"));
         assert!(read("/shared/secret.txt").await.starts_with("path not found"));
 
         let write = |path: &'static str| {
@@ -1350,12 +1362,13 @@ mod conversion_card_tests {
         let mut config = state.settings.stored();
         config.media_conversion_enabled = Some(false);
         state.settings.save(&config).unwrap();
+        // The switch of the tool's row, final either way.
+        let off = Switch::MediaConversion.off_error("ffmpeg_convert");
+        assert_eq!(off.kind, Failure::Final);
         let error = dispatch_tool(&state, 1000, &call, 1, "/", &TurnModels::for_test(&state), None, language::Language::Ja).await.unwrap_err();
-        assert_eq!(error, MEDIA_CONVERSION_DISABLED);
+        assert_eq!(error, off);
         let error = execute_pending_operation(&state, 1000, &card).await.unwrap_err();
-        assert_eq!(error, MEDIA_CONVERSION_DISABLED);
-        let error = execute_ffmpeg_operation(&state, 1000, &card).await.unwrap_err();
-        assert_eq!(error, MEDIA_CONVERSION_DISABLED);
+        assert_eq!(error, off);
     }
 }
 
@@ -1812,8 +1825,8 @@ mod create_directory_tests {
         .await
         .err()
         .unwrap();
-        assert!(err.contains("編集するファイルの path"), "{err}");
-        assert!(error_is_permanent(&err), "{err}");
+        assert!(err.message.contains("編集するファイルの path"), "{}", err.message);
+        assert_eq!(err.kind, Failure::Final);
     }
 }
 

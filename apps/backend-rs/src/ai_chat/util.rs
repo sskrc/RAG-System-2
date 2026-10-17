@@ -24,31 +24,6 @@ pub(super) fn shown_error(error: &str) -> String {
 
 pub(super) use crate::common::env::env_opt_out;
 
-/// 同じ引数で再試行しても成功しない(権限・仕様上の制約による)エラーかどうか。
-/// retryable=false として LLM に伝え、無駄な再試行ループを防ぐ。
-pub(super) fn error_is_permanent(error: &str) -> bool {
-    const MARKERS: &[&str] = &[
-        "write access denied",
-        "forbidden",
-        "permission denied",
-        "cannot delete root",
-        "cannot move root",
-        "Media conversion is disabled",
-        "Image upscaling is disabled",
-        "Photo Explorer is disabled",
-        "Unsupported image upscale model",
-        "Unsupported image file for high resolution",
-        "Unknown tool",
-        "unsupported operation kind",
-        "unsupported edit operation kind",
-        "上限は",
-        "テキスト編集できません",
-        "UTF-8 テキストではありません",
-        "これ以上同じ引数では実行しません",
-    ];
-    MARKERS.iter().any(|marker| error.contains(marker))
-}
-
 /// The search prefixes yt-dlp may be given (security-review-2026-10-06.md
 /// SR-23). A `search_source` with a `:` in it used to pass through as "a
 /// complete search expression", and yt-dlp read `127.0.0.1:6333/x` as a URL

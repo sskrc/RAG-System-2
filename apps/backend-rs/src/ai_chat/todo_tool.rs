@@ -14,7 +14,7 @@ const MAX_TODO_CHARS: usize = 200;
 const STATUSES: [&str; 4] = ["pending", "in_progress", "completed", "cancelled"];
 
 pub(super) fn todo_tool_definition() -> ToolDef {
-    tool_def_schema(
+    tool_def(
         TODO_TOOL_NAME,
         "複数手順の作業では、最初に作業リストを作り、1 手順進めるごとに状態を更新してください。毎回リスト全体を送ります (差分ではありません)。ユーザーの画面にチェックリストとして表示され、以後の tool 結果の workflow_state.todos にも入ります。単発の質問や 1 手順で終わる依頼には使わないでください。",
         object_schema(
@@ -36,8 +36,6 @@ pub(super) fn todo_tool_definition() -> ToolDef {
             }),
             &["todos"],
         ),
-        ToolKind::TodoWrite,
-        None,
     )
 }
 

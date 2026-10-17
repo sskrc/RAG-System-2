@@ -24,7 +24,7 @@ pub(super) fn web_search_status() -> Value {
 }
 
 pub(super) fn web_search_tool_definition() -> ToolDef {
-    tool_def_schema(
+    tool_def(
         WEB_SEARCH_TOOL,
         "Search the public web (the deployment's SearXNG).",
         object_schema(
@@ -39,8 +39,6 @@ pub(super) fn web_search_tool_definition() -> ToolDef {
             }),
             &["query"],
         ),
-        ToolKind::WebSearch,
-        None,
     )
 }
 

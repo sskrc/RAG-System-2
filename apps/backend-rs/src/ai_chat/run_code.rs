@@ -499,11 +499,10 @@ pub(super) async fn run_code_impl(
             .collect::<Vec<_>>(),
         "dropped_outputs": run.dropped_outputs,
     }));
-    result.figures = figures;
     // The trace is a JSON column with a size cap, and a column over it is
     // dropped whole. A long generated script must not be what costs the
     // turn its trace, so the panel gets a readable prefix.
-    result.code = Some(trim_text(&code, 8_000));
+    let mut ran = CodePayload { code: trim_text(&code, 8_000), figures, save_to_storage: None };
 
     // Only now, and only when asked: the run is over, the bytes are parked,
     // and writing them into the user's tree is a separate decision they
@@ -516,21 +515,22 @@ pub(super) async fn run_code_impl(
     // again. The run is the result; the save is a request about it.
     if let Some(reason) = save_blocked {
         result.content = format!("{}\n{reason}", result.content);
-        result.save_to_storage = Some(false);
+        ran.save_to_storage = Some(false);
     } else if save_requested && run.succeeded() {
         match build_save_operation(state, uid, &call.arguments, selected_parent_path, &stored).await
         {
             Ok(pending) => {
                 result.pending_operation = Some(pending);
-                result.save_to_storage = Some(true);
+                ran.save_to_storage = Some(true);
             }
             Err(error) => {
                 result.content =
                     format!("{}\nストレージへの保存はできませんでした: {error}", result.content);
-                result.save_to_storage = Some(false);
+                ran.save_to_storage = Some(false);
             }
         }
     }
+    result.payload = ToolPayload::Code(ran);
 
     Ok(result)
 }
