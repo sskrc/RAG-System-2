@@ -1016,8 +1016,8 @@ mod tests {
             out.push_str(&exported(declaration));
         }
         out.push_str(&format!(
-            "/** The services an endpoint row may name (`common::config::AI_ENDPOINT_SERVICES`). */\nexport const AI_ENDPOINT_SERVICES = [{}] as const;\n\nexport type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];\n\n",
-            crate::common::config::AI_ENDPOINT_SERVICES.iter().map(|service| format!("'{service}'")).collect::<Vec<_>>().join(", ")
+            "/** The services an endpoint row may name (`deploy/ai-services.json`). */\nexport const AI_ENDPOINT_SERVICES = [{}] as const;\n\nexport type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];\n\n",
+            crate::common::ai_services::names().iter().map(|service| format!("'{service}'")).collect::<Vec<_>>().join(", ")
         ));
         let keys = |kind: Kind| {
             SETTINGS.iter().filter(|setting| setting.is(kind)).map(|setting| format!("'{}'", setting.key)).collect::<Vec<_>>().join(" | ")

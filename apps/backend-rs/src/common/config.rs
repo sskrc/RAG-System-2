@@ -6,11 +6,6 @@ pub const DEFAULT_AI_ENDPOINT_GROUP: &str = "gpu1";
 /// Group an `openai` row gets when the operator leaves it blank
 /// (`LlmProvider::default_group`).
 pub const DEFAULT_OPENAI_ENDPOINT_GROUP: &str = "cloud";
-/// `openai` is any OpenAI-compatible `/chat/completions` server: llama-server,
-/// OpenAI itself, and the compatibility layers of Gemini and Anthropic
-/// (openai-compatible-chat-provider-2026-09-19.md).
-pub const AI_ENDPOINT_SERVICES: &[&str] =
-    &["ollama", "openai", "whisper", "yomitoku", "face", "clip"];
 /// `temperature` sent for an LLM row unless the operator blanks the setting
 /// (some reasoning models reject the field).
 pub const DEFAULT_LLM_TEMPERATURE: &str = "0.2";
@@ -143,7 +138,7 @@ impl AiEndpoint {
 
 /// Whether a row can be used: a service this build knows, and a URL.
 fn row_is_usable(endpoint: &AiEndpoint) -> bool {
-    !endpoint.url.trim().is_empty() && AI_ENDPOINT_SERVICES.contains(&endpoint.service.trim().to_lowercase().as_str())
+    !endpoint.url.trim().is_empty() && crate::common::ai_services::names().contains(&endpoint.service.trim().to_lowercase().as_str())
 }
 
 /// Each row as the rest of the backend reads it: trimmed, the group and the
@@ -237,7 +232,7 @@ pub fn parse_ai_endpoints(spec: &str) -> Vec<AiEndpoint> {
 pub fn check_ai_endpoints(rows: &[AiEndpoint], errors: &mut Vec<crate::common::settings::SettingError>) {
     use crate::common::settings::{Invalid, SettingError};
     for (index, row) in rows.iter().enumerate() {
-        if !AI_ENDPOINT_SERVICES.contains(&row.service.as_str()) {
+        if !crate::common::ai_services::names().contains(&row.service.as_str()) {
             errors.push(SettingError::new(format!("ai_endpoints.{index}.service"), Invalid::Malformed));
         }
         if row.url.trim().is_empty() {
@@ -435,29 +430,27 @@ pub fn find_llm_model<'a>(models: &'a [LlmModel], id: &str) -> Option<&'a LlmMod
 }
 
 
-/// The model of the default endpoint table's Ollama row: the chat default and
-/// the RAG index's captions. Ollama pulls it on first use.
-pub const DEFAULT_OLLAMA_MODEL: &str = "gemma4:e4b";
-
-/// Default endpoint table: every service on this host, sharing one group.
-/// The Ollama row serves [`DEFAULT_OLLAMA_MODEL`] for chat and captions.
-/// Another host or model is a row of `AI_ENDPOINTS`, the one place
-/// endpoints are configured.
+/// Default endpoint table: every service the setup can install, on this
+/// host at its port of `deploy/ai-services.json`, sharing one group. An LLM
+/// row serves the list's model for chat and captions (Ollama pulls it on
+/// first use). Another host or model is a row of `AI_ENDPOINTS`, the one
+/// place endpoints are configured.
 pub fn default_ai_endpoints() -> Vec<AiEndpoint> {
-    let entry = |service: &str, url: &str| AiEndpoint::new(service, url, DEFAULT_AI_ENDPOINT_GROUP);
-    let ollama_url = "http://127.0.0.1:11434";
-    let mut ollama = entry("ollama", ollama_url);
-    ollama.model = Some(DEFAULT_OLLAMA_MODEL.to_string());
-    ollama.id = Some(derive_llm_row_id("ollama", ollama_url, DEFAULT_OLLAMA_MODEL));
-    ollama.chat_default = true;
-    ollama.caption = true;
-    vec![
-        ollama,
-        entry("whisper", "http://127.0.0.1:8604"),
-        entry("yomitoku", "http://127.0.0.1:8601"),
-        entry("face", "http://127.0.0.1:8602"),
-        entry("clip", "http://127.0.0.1:8603"),
-    ]
+    crate::common::ai_services::services()
+        .iter()
+        .filter(|service| service.install.is_some())
+        .filter_map(|service| {
+            let url = format!("http://127.0.0.1:{}", service.port?);
+            let mut row = AiEndpoint::new(&service.name, &url, DEFAULT_AI_ENDPOINT_GROUP);
+            if let Some(model) = service.model.as_deref() {
+                row.id = Some(derive_llm_row_id(&service.name, &url, model));
+                row.model = Some(model.to_string());
+                row.chat_default = true;
+                row.caption = true;
+            }
+            Some(row)
+        })
+        .collect()
 }
 
 /// The query of a call to the OCR worker (`/api/ai/ocr`, `/api/ai/load`,
@@ -695,7 +688,8 @@ mod ai_endpoint_tests {
     fn the_default_table_serves_one_ollama_model_for_chat_and_captions() {
         let rows = default_ai_endpoints();
         let ollama = rows.iter().find(|row| row.service == "ollama").expect("an ollama row");
-        assert_eq!(ollama.model.as_deref(), Some(DEFAULT_OLLAMA_MODEL));
+        assert_eq!(ollama.model, crate::common::ai_services::get("ollama").unwrap().model);
+        assert!(ollama.model.is_some());
         assert!(ollama.chat_default && ollama.caption);
         assert!(ollama.id.is_some());
         assert_eq!(rows.iter().filter(|row| row.is_llm()).count(), 1);

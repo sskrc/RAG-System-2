@@ -63,7 +63,7 @@
 ## ノードの役割 (full=全部 / ai=選んだAIサービスとAIゲートウェイだけを置く分離ノード。バックエンド/フロント/認証基盤/Dockerは入れない)
 #RAG_NODE_ROLE = "full"
 
-## AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで /ollama /yomitoku /face /clip /whisper を X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
+## AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで、入れた AI サービスを /<service> (deploy/ai-services.json の name) として X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
 #AI_GATEWAY_ENABLED = "false"
 
 ## AIゲートウェイのホスト公開ポート (メインノードには http://<このホスト>:<port>/<service> を登録する)
@@ -78,16 +78,16 @@
 ## AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値
 #INSTALL_AI_WORKER = "true"
 
-## OCRサービス rag-yomitoku (port 8601) を有効化
+## OCRサービス rag-yomitoku を有効化 (ポートは deploy/ai-services.json)
 #INSTALL_AI_YOMITOKU = "$INSTALL_AI_WORKER"
 
-## 顔認識サービス rag-face (port 8602) を有効化
+## 顔認識サービス rag-face を有効化 (ポートは deploy/ai-services.json)
 #INSTALL_AI_FACE = "$INSTALL_AI_WORKER"
 
-## CLIP埋め込みサービス rag-clip (port 8603) を有効化
+## CLIP埋め込みサービス rag-clip を有効化 (ポートは deploy/ai-services.json)
 #INSTALL_AI_CLIP = "$INSTALL_AI_WORKER"
 
-## 文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
+## 文字起こしサービス rag-whisper (ポートは deploy/ai-services.json、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 #INSTALL_AI_WHISPER = "$INSTALL_AI_WORKER"
 
 ## Ollama (チャット/キャプションLLM) をインストールするか
@@ -375,11 +375,8 @@
 ## 写真の画像ベクトル用 Qdrant コレクション名
 #PHOTO_CLIP_COLLECTION_NAME = "photo_clip_v1"
 
-## AIサービス (yomitoku/face/clip) のバインドアドレス
+## Python の AI サービス (deploy/ai-services.json の family が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
 #AI_WORKER_HOST = "127.0.0.1"
-
-## AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
-#AI_WORKER_PORT = "8000"
 
 ## torch を取得するインデックス (auto=GPU から自動判定 / pypi / cpu / cu126)。選んだ組み合わせのハッシュ付きの一覧 (apps/ai-worker/locks) で入れる。一覧の無い組み合わせや自前の URL では止まる
 #AI_WORKER_TORCH_INDEX_URL = "auto"
@@ -510,7 +507,7 @@
 ## OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 #AI_OCR_DEVICE = "auto"
 
-## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
+## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
 #AI_ENDPOINTS = "(自動導出)"
 
 ## 埋め込みベクトルの次元数

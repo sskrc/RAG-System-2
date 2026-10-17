@@ -10,9 +10,9 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 | --- | --- | --- |
 | backend-rs | Rust ([apps/backend-rs/](../apps/backend-rs/)) | FUSE 仮想ファイルシステム + HTTP API + バックグラウンドワーカー群。システムの中核 |
 | frontend-web | React 19 + TypeScript + Vite ([apps/frontend-web/](../apps/frontend-web/)) | Web UI (ファイルエクスプローラ・プレビュー・写真・AI チャット・ダッシュボード) |
-| ai-worker | Python / FastAPI ([apps/ai-worker/](../apps/ai-worker/)) | OCR (Yomitoku)・顔検出/埋め込み (InsightFace)・画像埋め込み (既定は SigLIP 2)。`AI_WORKER_MODE` ごとに rag-yomitoku (8601) / rag-face (8602) / rag-clip (8603) の 3 つのサービスとして動く |
+| ai-worker | Python / FastAPI ([apps/ai-worker/](../apps/ai-worker/)) | OCR (Yomitoku)・顔検出/埋め込み (InsightFace)・画像埋め込み (既定は SigLIP 2)。`AI_WORKER_MODE` ごとに rag-yomitoku / rag-face / rag-clip の 3 つのサービスとして動く (一覧とポートは [deploy/ai-services.json](../deploy/ai-services.json)) |
 | rag_index_worker | Rust (backend-rs 内のバイナリ) | ファイルの内容抽出 → チャンク化 → ベクトル化 → Qdrant 登録 |
-| whisper_service | Rust (backend-rs 内のバイナリ) | 文字起こしのサービス (rag-whisper、8604)。whisper-server を子プロセスとして管理する |
+| whisper_service | Rust (backend-rs 内のバイナリ) | 文字起こしのサービス (rag-whisper)。whisper-server を子プロセスとして管理する |
 | llama-native-launcher | Rust (backend-rs 内のバイナリ) | 埋め込みサーバー (rag-llama-embedding) の起動役。GPU に合うプレビルドの `llama-server` を選んで既定ポート 6900 で動かす |
 | native-stack | llama.cpp / whisper.cpp (`native-stack/`。git の外で、[scripts/native-stack-dist.sh](../scripts/native-stack-dist.sh) が GitHub Releases と Hugging Face から取る) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
 | Ollama | ネイティブ (任意。`INSTALL_OLLAMA`、既定で入る) | チャット・ビジョンの LLM (`127.0.0.1:11434`)。OpenAI 互換 API の行に置き換えてもよい |

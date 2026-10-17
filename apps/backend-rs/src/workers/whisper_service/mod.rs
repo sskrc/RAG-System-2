@@ -287,9 +287,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .with_state(state);
 
     let host = crate::common::env::env_string("WHISPER_SERVICE_HOST", "127.0.0.1");
-    let port: u16 = crate::common::env::env_optional_string("WHISPER_SERVICE_PORT")
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(8604);
+    // Its port is the list's (`deploy/ai-services.json`), as the setup's
+    // routes and loopback guard read it: not a setting.
+    let port = crate::common::ai_services::port("whisper").expect("deploy/ai-services.json gives the whisper service a port");
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     tracing::info!(host, port, "whisper service listening");
     axum::serve(listener, app).await?;

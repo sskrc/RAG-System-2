@@ -89,8 +89,8 @@ Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/s
 | rag-llama-embedding.service | llama.cpp 埋め込みサーバー (BGE-M3、既定ポート 6900)。`llama-native-launcher` が GPU に合うプレビルドの `llama-server` を選んで起動する。`/v1/models` で readiness 判定 |
 | rag-backend.service | Rust バックエンド (`fs` バイナリ)。FUSE のマウント/アンマウントも担当 |
 | rag-index-worker.service | RAG インデックスワーカー |
-| rag-yomitoku.service / rag-face.service / rag-clip.service | Python の AI サービス (venv + FastAPI。同じ ai-worker を `AI_WORKER_MODE` で切り替え、OCR は 8601、顔認識は 8602、画像埋め込みは 8603)。`INSTALL_AI_YOMITOKU` / `INSTALL_AI_FACE` / `INSTALL_AI_CLIP` (既定は `INSTALL_AI_WORKER` の値、true) で個別に有効化 |
-| rag-whisper.service | 文字起こしのサービス (`whisper_service` バイナリ、8604。whisper-server を子プロセスとして管理)。`INSTALL_AI_WHISPER` で有効化 |
+| rag-yomitoku.service / rag-face.service / rag-clip.service | Python の AI サービス (venv + FastAPI。同じ ai-worker を `AI_WORKER_MODE` で切り替える。ポートは [deploy/ai-services.json](../deploy/ai-services.json))。`INSTALL_AI_YOMITOKU` / `INSTALL_AI_FACE` / `INSTALL_AI_CLIP` (既定は `INSTALL_AI_WORKER` の値、true) で個別に有効化 |
+| rag-whisper.service | 文字起こしのサービス (`whisper_service` バイナリ。whisper-server を子プロセスとして管理)。`INSTALL_AI_WHISPER` で有効化 |
 | rag-frontend-dev.service | Vite 開発サーバー (開発モードのみ。本番は Caddy が `dist/` を静的配信) |
 | caddy | リバースプロキシ。内部 API への外部アクセスを遮断。`AI_GATEWAY_ENABLED` 時は AI ゲートウェイ (1 ポート・トークン検証) も担当。管理 API は TCP (localhost:2019) ではなく、caddy の利用者だけが入れる `/run/caddy/admin.sock` で待ち受ける (drop-in の `RuntimeDirectory`)。`systemctl reload caddy` はこのソケットを使う。Caddyfile は root:caddy の 0640 |
 | ollama.service | (`INSTALL_OLLAMA`、既定 true) チャット・ビジョンモデル。版と sha256 を固定したリリースの tarball を `/usr/local` に展開し、ユニット (Ollama のインストーラと同じ内容) と、待ち受けアドレスなどの drop-in を書く |

@@ -7,7 +7,7 @@
 //! model row's server took the chat's model switcher away
 //! (chat-model-switcher-missing-2026-10-16.md). The three sent the same
 //! questions to the same servers, each in its own way
-//! (architecture-review-2026-10-10.md AR-60).
+//! (ai-liveness-polling-2026-10-18.md).
 //!
 //! Now one round every [`INTERVAL`] probes every target, all at once, and
 //! leaves the results here; the requests read them and never wait on a

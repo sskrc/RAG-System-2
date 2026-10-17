@@ -240,15 +240,16 @@ mod tests {
         let sandbox = script.split("\nai_unit_sandbox_lines() {").nth(1).expect("ai_unit_sandbox_lines");
         let sandbox = &sandbox[..sandbox.find("\n}\n").unwrap()];
         assert!(!sandbox.contains("InaccessiblePaths") && sandbox.contains("TemporaryFileSystem=%s:ro"), "{sandbox}");
-        // Every unit that carried the hide lines has a drop-in.
+        // Every unit that carried the hide lines has a drop-in: the AI
+        // services' units are the list's (deploy/ai-services.json), which the
+        // tool reads too.
         let units = script.split("\nai_hiding_units() {\n").nth(1).unwrap();
         let units = &units[..units.find("\n}\n").unwrap()];
-        for unit in [
-            "ollama", "rag-llama-embedding", "rag-index-worker", "rag-yomitoku", "rag-face", "rag-clip", "rag-whisper",
-            "rag-convert@",
-        ] {
+        for unit in ["ollama", "rag-llama-embedding", "rag-index-worker", "rag-convert@"] {
             assert!(units.contains(unit), "{unit} does not hide the storage");
         }
+        assert!(units.contains("\n  ai_service_units\n"), "the AI services' units do not hide the storage");
+        assert!(script.contains("ai_hiding_units ai_services ai_service_units apply_storage_hide apply_storage_hide_locked"));
     }
 
     /// The setup's own functions, run: `unit_may_hide_parent` and

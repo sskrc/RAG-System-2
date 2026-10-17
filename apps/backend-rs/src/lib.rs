@@ -129,17 +129,17 @@ mod mutable_statics {
     /// `OnceLock` (or a `Once`, which holds nothing).
     fn computed_once(ty: &str) -> bool {
         let frozen = regex::Regex::new(
-            r"^(&('static )?str|\[&('static )?str; \d+\]|bool|u8|u16|u32|u64|usize|i32|i64|f32|f64|String|PathBuf|(std::time::)?Duration|\[u8; \d+\]|Vec<u8>|\(\)|(regex::)?Regex|\[Regex; \d+\]|(reqwest::)?Client|Option<File>|Identity|Option<f32>|Option<FfmpegHwAccel>|Vec<libc::sock_filter>)$",
+            r"^(&('static )?str|\[&('static )?str; \d+\]|bool|u8|u16|u32|u64|usize|i32|i64|f32|f64|String|PathBuf|(std::time::)?Duration|\[u8; \d+\]|Vec<u8>|\(\)|(regex::)?Regex|\[Regex; \d+\]|(reqwest::)?Client|Option<File>|Identity|Option<f32>|Option<FfmpegHwAccel>|Vec<libc::sock_filter>|Vec<AiServiceSpec>|Vec<&'static str>)$",
         )
         .unwrap();
         let ty = ty.trim();
         if matches!(ty, "Once" | "std::sync::Once") {
             return true;
         }
-        let inner = ty
-            .strip_prefix("std::sync::")
-            .unwrap_or(ty)
+        let unqualified = ty.strip_prefix("std::sync::").unwrap_or(ty);
+        let inner = unqualified
             .strip_prefix("OnceLock<")
+            .or_else(|| unqualified.strip_prefix("LazyLock<"))
             .and_then(|rest| rest.strip_suffix('>'))
             .unwrap_or(ty);
         frozen.is_match(inner.trim())

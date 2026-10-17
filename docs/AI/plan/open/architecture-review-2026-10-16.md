@@ -402,7 +402,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
 | L9 | `search/` | 63 |✅ 段 H7c で済んでいた (prs `architecture-review-search-layer-2026-10-17.md`)。RAG と写真の検索の本体は `search::rag`・`search::photos` で、写真の API とチャットはどちらも `search` に依存し、互いには依存しない (ai_chat から api への参照は試験の手助けだけ)。層の検査 `layering` が向きを止める。10-18 に確かめて、調査の文書から AR-63 を消した |
 | L10 | `benchmarks/` を本番の経路で | 62 |✅ prs `architecture-review-benchmarks-2026-10-18.md`。`benchmarks` の層 (services と search の上)、文字起こしは表の whisper サービスで (音声はインデックスと同じ切り出し)。Ollama の pull の表 `common::ollama::Pulls` とキャッシュは `AppContext::llm_models` の 1 つ |
 | L11 | Qdrant のクライアントを 1 つに | 57 |✅ prs `architecture-review-qdrant-2026-10-18.md`。`common::qdrant::Qdrant` (`QdrantConfig::from_env` が 4 つの変数を読む唯一の所) を `AppContext::qdrant` とインデックスワーカーが持ち、検索・upsert・削除・payload・scroll・死活 (キー付き) を全部通す。確かめていて見つけた「消したファイルのベクトル・サムネイル・プレビューが残る」(`uuid_in_use`) も直し、RAG の見回りにファイルの無いベクトルの掃除を足した (research `deleted-file-state-kept-2026-10-18.md`) |
-| L12 | `deploy/ai-services.json` (死活の方針の後) | 53 | |
+| L12 | `deploy/ai-services.json` (死活の方針の後) | 53 |✅ prs `architecture-review-ai-services-2026-10-18.md`。一覧 (name・family・unit・install・port・model) を Rust (`common::ai_services`、画面の型もここから)・ai-worker (系統とポート)・セットアップ (`ai_services` ほかの関数、コンテナのスクリプトには `declare -f` で書き出す) が読む。`AI_ENDPOINT_SERVICES`・`DEFAULT_OLLAMA_MODEL`・`AI_WORKER_PORT`・`AI_WORKER_SERVICE_PORT`・`WHISPER_SERVICE_PORT` とコンテナの写しを消した。前提の死活の方針 (段 2〜5) も先に入れた |
 
 ### 段 P: 写真
 

@@ -105,41 +105,81 @@ shell_quote() {
   printf '%q' "$1"
 }
 
+# AI サービスの一覧は deploy/ai-services.json の 1 つ (セットアップ・バックエンド・
+# AI ワーカー・画面が読む。architecture-review-ai-services-2026-10-18.md)。コンテナ側の
+# インストールスクリプトにも、ここの関数をそのまま書き出す (write_container_install_script)。
+AI_SERVICES_MANIFEST="${AI_SERVICES_MANIFEST:-$SCRIPT_DIR/deploy/ai-services.json}"
+
+# 一覧を 1 サービス 1 行で出す: 「name family unit install port model」(無いものは -)。
+ai_services() {
+  python3 - "$AI_SERVICES_MANIFEST" <<'PY'
+import json, sys
+for s in json.load(open(sys.argv[1]))["services"]:
+    print(s["name"], s["family"], *(str(s.get(key) or "-") for key in ("unit", "install", "port", "model")))
+PY
+}
+
+# 一覧の install の設定 (INSTALL_AI_* など。引数はその名前) で入れるサービスか。
+# 無ければ入れない。
+ai_service_installed() {
+  [[ "$1" != "-" && "${!1:-true}" == "true" ]]
+}
+
+# サービス (引数は name) のポート (一覧の port)。
+ai_service_port() {
+  local name family unit install port model
+  while read -r name family unit install port model; do
+    [[ "$name" == "$1" ]] && printf '%s' "$port"
+  done < <(ai_services)
+  return 0
+}
+
+# セットアップが入れうる AI サービスのユニット (LLM のサーバーは除く)。1 行に 1 つ。
+ai_service_units() {
+  local name family unit install port model
+  while read -r name family unit install port model; do
+    if [[ "$family" != "llm" && "$unit" != "-" ]]; then
+      printf '%s\n' "$unit"
+    fi
+  done < <(ai_services)
+  return 0
+}
+
 # INSTALL_AI_* フラグから有効/無効な AI サービスユニット名を空白区切りで返す
 ai_units_enabled() {
-  local units=""
-  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && units+=" rag-yomitoku"
-  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && units+=" rag-face"
-  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && units+=" rag-clip"
-  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && units+=" rag-whisper"
+  local unit units="" install
+  while read -r unit install; do
+    if ai_service_installed "$install"; then units+=" $unit"; fi
+  done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
   printf '%s' "${units# }"
 }
 
 ai_units_disabled() {
-  local units=""
-  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] || units+=" rag-yomitoku"
-  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] || units+=" rag-face"
-  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] || units+=" rag-clip"
-  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] || units+=" rag-whisper"
+  local unit units="" install
+  while read -r unit install; do
+    if ! ai_service_installed "$install"; then units+=" $unit"; fi
+  done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
   printf '%s' "${units# }"
 }
 
 # AI ゲートウェイが公開するサービスを「service upstream(host:port)」で1行ずつ出す。
-# INSTALL_* で選ばれたものだけ。パスは /<service>/ で、そのまま ai_endpoints の
-# service 名と一致する (ollama/yomitoku/face/clip/whisper)。
-# ※ コンテナ側インストールスクリプトにも同名の複製がある (両方を更新すること)。
+# 入れたものだけ。パスは /<service>/ で、そのまま ai_endpoints の service 名と一致する。
+# Python の AI サービスは AI_WORKER_HOST、Whisper はループバックで待ち受ける。
 ai_gateway_services() {
-  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport
+  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport name family unit install port model
   [[ "$worker_host" == "0.0.0.0" || -z "$worker_host" ]] && worker_host="127.0.0.1"
   ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
   ollama_hostport="${ollama_hostport#http://}"
   ollama_hostport="${ollama_hostport#https://}"
   [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
-  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] && printf 'ollama %s\n' "$ollama_hostport"
-  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && printf 'yomitoku %s:8601\n' "$worker_host"
-  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && printf 'face %s:8602\n' "$worker_host"
-  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && printf 'clip %s:8603\n' "$worker_host"
-  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && printf 'whisper 127.0.0.1:8604\n'
+  while read -r name family unit install port model; do
+    ai_service_installed "$install" || continue
+    case "$family" in
+      llm) printf '%s %s\n' "$name" "$ollama_hostport" ;;
+      ai-worker) printf '%s %s:%s\n' "$name" "$worker_host" "$port" ;;
+      *) printf '%s 127.0.0.1:%s\n' "$name" "$port" ;;
+    esac
+  done < <(ai_services)
   return 0
 }
 
@@ -149,17 +189,19 @@ ai_gateway_services() {
 # モデルはバックエンドの default_ai_endpoints (common/config.rs) と同じで、全部を
 # 入れたときに一致することを common/setup_script.rs の試験が見る。
 installed_ai_endpoints_json() {
-  local ollama_hostport rows=()
+  local ollama_hostport rows=() name family unit install port model
   ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
   ollama_hostport="${ollama_hostport#http://}"
   ollama_hostport="${ollama_hostport#https://}"
   [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
-  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] &&
-    rows+=("{\"service\":\"ollama\",\"url\":\"http://${ollama_hostport}\",\"group\":\"gpu1\",\"model\":\"gemma4:e4b\",\"caption\":true,\"chat_default\":true}")
-  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && rows+=('{"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"}')
-  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && rows+=('{"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"}')
-  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && rows+=('{"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"}')
-  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && rows+=('{"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}')
+  while read -r name family unit install port model; do
+    ai_service_installed "$install" || continue
+    if [[ "$family" == "llm" ]]; then
+      rows+=("{\"service\":\"${name}\",\"url\":\"http://${ollama_hostport}\",\"group\":\"gpu1\",\"model\":\"${model}\",\"caption\":true,\"chat_default\":true}")
+    else
+      rows+=("{\"service\":\"${name}\",\"url\":\"http://127.0.0.1:${port}\",\"group\":\"gpu1\"}")
+    fi
+  done < <(ai_services)
   local IFS=,
   printf '[%s]' "${rows[*]}"
 }
@@ -207,15 +249,15 @@ RAG_DATA_DIR|h||ホスト側データディレクトリ (空=LXDストレージ�
 ALLOW_DATA_MOUNT_CHANGE|h|false|true のときだけ、コンテナの既存のデータのマウント (rag-data) を外す・別のディレクトリに差し替える。RAG_DATA_DIR が空になった・変わったのに false なら止まる (設定の取り違えで、空のデータディレクトリのまま全サービスが作り直されるのを防ぐ)
 RAG_CONTAINER_DATA_DIR|c|/srv/rag-data|コンテナ内のデータディレクトリ
 RAG_NODE_ROLE|c|full|ノードの役割 (full=全部 / ai=選んだAIサービスとAIゲートウェイだけを置く分離ノード。バックエンド/フロント/認証基盤/Dockerは入れない)
-AI_GATEWAY_ENABLED|c|false|AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで /ollama /yomitoku /face /clip /whisper を X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
+AI_GATEWAY_ENABLED|c|false|AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで、入れた AI サービスを /<service> (deploy/ai-services.json の name) として X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
 AI_GATEWAY_PORT|c|28090|AIゲートウェイのホスト公開ポート (メインノードには http://<このホスト>:<port>/<service> を登録する)
 INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
 INSTALL_FRONTEND|c|true|フロントエンドをビルドするか
 INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値
-INSTALL_AI_YOMITOKU|c|$INSTALL_AI_WORKER|OCRサービス rag-yomitoku (port 8601) を有効化
-INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face (port 8602) を有効化
-INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip (port 8603) を有効化
-INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (port 8604、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
+INSTALL_AI_YOMITOKU|c|$INSTALL_AI_WORKER|OCRサービス rag-yomitoku を有効化 (ポートは deploy/ai-services.json)
+INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face を有効化 (ポートは deploy/ai-services.json)
+INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip を有効化 (ポートは deploy/ai-services.json)
+INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (ポートは deploy/ai-services.json、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
 INSTALL_CODE_SANDBOX|c|false|AI チャットの run_code が走らせるコンテナの像 (deploy/code-sandbox、600MB 級) を作るか。使うかどうかは FS_CODE_SANDBOX_ENABLED (設定画面) で、像が無ければ画面は切り替えを出さない
 AUTHENTIK_IMAGE|c|ghcr.io/goauthentik/server:2026.5.2@sha256:3ddf09bbf69ded6a9634ecd753a01608d477f811e99bb5ffe9fc2ef7ad1c6581|Authentik サーバのコンテナイメージ (image:tag@sha256:ダイジェスト。ダイジェストの無い値はタグの指す中身をそのまま pull し、セットアップが警告する)
@@ -311,8 +353,7 @@ QDRANT_URL|cbi|http://127.0.0.1:6333|Qdrant の接続URL
 QDRANT_API_KEY|cbi|!secret:36|Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
 RAG_COLLECTION_NAME|cbi|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
-AI_WORKER_HOST|ca|127.0.0.1|AIサービス (yomitoku/face/clip) のバインドアドレス
-AI_WORKER_PORT|ca|8000|AIサービスの既定ポート (通常はユニットごとの 8601-8603 が優先)
+AI_WORKER_HOST|ca|127.0.0.1|Python の AI サービス (deploy/ai-services.json の family が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
 AI_WORKER_TORCH_INDEX_URL|c|auto|torch を取得するインデックス (auto=GPU から自動判定 / pypi / cpu / cu126)。選んだ組み合わせのハッシュ付きの一覧 (apps/ai-worker/locks) で入れる。一覧の無い組み合わせや自前の URL では止まる
 AI_WORKER_ONNXRUNTIME_PACKAGE|c|auto|onnxruntime の配布指定 (auto/cpu/cuda/gpu)。openvino は Python 3.14 の wheel が無く一覧が無いので止まる (auto は Intel のアクセラレータでも CPU 版)
 AI_WORKER_ONNXRUNTIME_INDEX_URL|c|auto|onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12)。cu126 の torch とだけ cuda12 を組み合わせられる
@@ -356,7 +397,7 @@ AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|cb|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
-AI_ENDPOINTS|cb|!code|AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は ollama/openai/whisper/yomitoku/face/clip)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
+AI_ENDPOINTS|cb|!code|AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 AI_CHAT_TRACE_ENABLED|cb|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
@@ -1727,9 +1768,14 @@ run_payload_parallel_phase() {
 
 write_container_install_script() {
   local out="$1"
-  cat >"$out" <<'INSTALL'
-#!/usr/bin/env bash
-set -Eeuo pipefail
+  {
+    printf '#!/usr/bin/env bash\nset -Eeuo pipefail\n\n'
+    # The AI services' list (deploy/ai-services.json) and what follows from it:
+    # the host's own functions, reading the unpacked tree's list. The container
+    # kept a copy of ai_gateway_services by hand, to be changed with the host's.
+    printf 'AI_SERVICES_MANIFEST=/opt/rag-system/deploy/ai-services.json\n'
+    declare -f ai_services ai_service_installed ai_service_port ai_service_units ai_gateway_services
+    cat <<'INSTALL'
 
 log() {
   printf '\n[container %s] %s\n' "$(date +'%H:%M:%S')" "$*"
@@ -3797,22 +3843,6 @@ run_parallel_setup_phase() {
   return "$rc"
 }
 
-# ホスト側 ai_gateway_services() の複製 (コンテナ内スクリプトは別ファイルになるため)。
-ai_gateway_services() {
-  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport
-  [[ "$worker_host" == "0.0.0.0" || -z "$worker_host" ]] && worker_host="127.0.0.1"
-  ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
-  ollama_hostport="${ollama_hostport#http://}"
-  ollama_hostport="${ollama_hostport#https://}"
-  [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
-  [[ "${INSTALL_OLLAMA:-true}" == "true" ]] && printf 'ollama %s\n' "$ollama_hostport"
-  [[ "${INSTALL_AI_YOMITOKU:-true}" == "true" ]] && printf 'yomitoku %s:8601\n' "$worker_host"
-  [[ "${INSTALL_AI_FACE:-true}" == "true" ]] && printf 'face %s:8602\n' "$worker_host"
-  [[ "${INSTALL_AI_CLIP:-true}" == "true" ]] && printf 'clip %s:8603\n' "$worker_host"
-  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && printf 'whisper 127.0.0.1:8604\n'
-  return 0
-}
-
 # AI ゲートウェイの Caddy サイトブロック。1 ポートで /<service>/* を各サービスへ
 # 振り分け、X-Internal-Token をゲートウェイで検証する (サービス側の検証は二重防御)。
 # - `route` で書いているのは評価順を固定するため: `handle` はパスの長さで並び替え
@@ -4276,8 +4306,6 @@ RAG_AI_USER=rag-ai
 RAG_AI_HOME=/var/lib/rag-ai
 RAG_INDEX_USER=rag-index
 RAG_INDEX_HOME=/var/lib/rag-index
-# The Whisper service's own port (whisper-server's is picked at random).
-WHISPER_SERVICE_PORT=8604
 
 ensure_service_user() {  # <user> <home>
   if ! id "$1" >/dev/null 2>&1; then
@@ -4645,7 +4673,9 @@ ai_unit_hide_lines() {
 # One that this host does not have (an AI node has no index worker) is left out
 # when the files are written.
 ai_hiding_units() {
-  printf '%s\n' ollama rag-llama-embedding rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper 'rag-convert@'
+  printf '%s\n' ollama rag-llama-embedding rag-index-worker
+  ai_service_units
+  printf '%s\n' 'rag-convert@'
 }
 
 # Write storage-hide.conf (a drop-in) for each of those units, or for the ones
@@ -4711,8 +4741,9 @@ install_storage_hide_tool() {
       "$RAG_CONTAINER_DATA_DIR" "$RAG_STATE_DIR" "$RAG_AI_HOME" "$RAG_INDEX_HOME"
     printf ': "${FS_MOUNT_POINT:=%s}"\n' "${FS_MOUNT_POINT:-/mnt/rag}"
     printf 'log() { printf "%%s\\n" "$*" >&2; }\n'
+    printf 'AI_SERVICES_MANIFEST=%q\n' "$AI_SERVICES_MANIFEST"
     declare -f unit_may_hide unit_may_hide_parent storage_paths_outside_data_dir ai_unit_hide_lines \
-      ai_hiding_units apply_storage_hide apply_storage_hide_locked
+      ai_hiding_units ai_services ai_service_units apply_storage_hide apply_storage_hide_locked
     printf 'apply_storage_hide "$@"\n'
   } >"$tool.new"
   chown root:root "$tool.new"
@@ -4998,8 +5029,10 @@ write_loopback_guard() {
   fi
 
   if [[ "${INSTALL_AI_WHISPER:-true}" == "true" && -n "$ai_uid" ]]; then
+    # The Whisper service's own port (the list's; whisper-server's is picked
+    # at random).
     guard_service_table rag_guard_whisper "$LOOPBACK_GUARD_MARK_WHISPER" system.slice/rag-whisper.service \
-      "$(guard_uid_list "$RAG_AI_USER")" "$WHISPER_SERVICE_PORT" >"$dir/whisper.nft"
+      "$(guard_uid_list "$RAG_AI_USER")" "$(ai_service_port whisper)" >"$dir/whisper.nft"
   else
     rm -f "$dir/whisper.nft"
   fi
@@ -5294,11 +5327,12 @@ EOF
   fi
 
   rm -f /etc/systemd/system/rag-ai-worker.service
-  local ai_service ai_port
-  for ai_service in yomitoku:8601 face:8602 clip:8603; do
-    ai_port="${ai_service#*:}"
-    ai_service="${ai_service%%:*}"
-    cat >"/etc/systemd/system/rag-${ai_service}.service" <<EOF
+  # One unit per mode of the AI worker (the list's `ai-worker` entries). The
+  # worker reads its port from the list by its mode.
+  local ai_service ai_family ai_unit ai_install ai_port ai_model
+  while read -r ai_service ai_family ai_unit ai_install ai_port ai_model; do
+    [[ "$ai_family" == "ai-worker" ]] || continue
+    cat >"/etc/systemd/system/${ai_unit}.service" <<EOF
 [Unit]
 Description=RAG System AI service (${ai_service})
 After=${rag_ai_after}
@@ -5310,7 +5344,6 @@ ${ai_user_lines}
 WorkingDirectory=${ai_workdir}
 EnvironmentFile=/etc/rag-system/ai-worker.env
 Environment=AI_WORKER_MODE=${ai_service}
-Environment=AI_WORKER_SERVICE_PORT=${ai_port}
 ExecStart=${ai_exec}
 Restart=always
 RestartSec=5
@@ -5322,7 +5355,7 @@ $(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "")
 [Install]
 WantedBy=multi-user.target
 EOF
-  done
+  done < <(ai_services)
 
   cat >/etc/systemd/system/rag-whisper.service <<EOF
 [Unit]
@@ -5336,7 +5369,6 @@ Type=simple
 ${ai_user_lines}
 WorkingDirectory=${rag_index_workdir}
 EnvironmentFile=/etc/rag-system/whisper.env
-Environment=WHISPER_SERVICE_PORT=${WHISPER_SERVICE_PORT}
 # The table that keeps whisper-server's port (SD-17) to this service's own
 # user: loaded at every start, as the cgroup it names is new each time.
 ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/whisper.nft
@@ -5515,21 +5547,15 @@ EOF
     systemctl restart rag-index-worker
   fi
   if [[ "${DEV_MODE:-false}" != "true" ]]; then
-    local ai_entry ai_unit ai_enabled
-    for ai_entry in \
-      "rag-yomitoku:$INSTALL_AI_YOMITOKU" \
-      "rag-face:$INSTALL_AI_FACE" \
-      "rag-clip:$INSTALL_AI_CLIP" \
-      "rag-whisper:$INSTALL_AI_WHISPER"; do
-      ai_unit="${ai_entry%%:*}"
-      ai_enabled="${ai_entry#*:}"
-      if [[ "$ai_enabled" == "true" ]]; then
-        systemctl enable "$ai_unit"
-        systemctl restart "$ai_unit"
+    local ai_unit ai_install
+    while read -r ai_unit ai_install; do
+      if ai_service_installed "$ai_install"; then
+        systemctl enable "$ai_unit" </dev/null
+        systemctl restart "$ai_unit" </dev/null
       else
-        systemctl disable --now "$ai_unit" >/dev/null 2>&1 || true
+        systemctl disable --now "$ai_unit" </dev/null >/dev/null 2>&1 || true
       fi
-    done
+    done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
   fi
   if [[ "$INSTALL_FRONTEND" == "true" && "${DEV_MODE:-false}" == "true" ]]; then
     systemctl enable rag-frontend-dev >/dev/null
@@ -5602,6 +5628,7 @@ main() {
 }
 main "$@"
 INSTALL
+  } >"$out"
   chmod +x "$out"
 }
 
@@ -5680,7 +5707,7 @@ run_install_workers() {
 remove_dev_source_mount_if_present() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   if lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null 2>&1 || true
+    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker $(ai_service_units) rag-frontend-dev >/dev/null 2>&1 || true
     lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   fi
 }
@@ -5692,7 +5719,7 @@ mount_dev_source() {
   [[ -d "$source_dir/apps" ]] || die "DEV_SOURCE_DIR does not look like this repo: $source_dir"
 
   log "Mounting host source into LXD: $source_dir -> /opt/rag-system"
-  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker rag-yomitoku rag-face rag-clip rag-whisper rag-frontend-dev >/dev/null 2>&1 || true
+  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker $(ai_service_units) rag-frontend-dev >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   if ! lxc config device add "$LXD_CONTAINER_NAME" dev-source disk "source=$source_dir" path=/opt/rag-system shift=true >/dev/null 2>&1; then
     log "idmapped source mount failed; retrying without shift=true"
@@ -6007,7 +6034,7 @@ Check from the main node:
   curl -fsS -H "X-Internal-Token: \$FS_AI_INTERNAL_API_TOKEN" $gateway_url/ollama/api/version
 
 Useful commands:
-  lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy ollama rag-yomitoku rag-face rag-clip rag-whisper
+  lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy ollama $(ai_service_units | tr '\n' ' ')
 
 EOF
     return

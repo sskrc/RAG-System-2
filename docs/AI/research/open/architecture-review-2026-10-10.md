@@ -220,17 +220,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## AI・LLM
 
-### AR-53 AI サービスの一覧 (yomitoku・face・clip・whisper とポート 8601〜8604) を、4 言語の 18 か所前後に手で書いている
-
-- 分類: 拡張性・複数経路 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  - async-setup.sh: 109-125 (`ai_units_enabled`・`_disabled`)、131-144 と 3790-3803 (`ai_gateway_services` の 2 部)、194-197 (`INSTALL_AI_*`)、432-435 (`*_SERVICE_URL`)、3025 (venv が要るか)、4680 (`for ai_service in yomitoku:8601 face:8602 clip:8603`)、4720 (`WHISPER_SERVICE_PORT=8604`)、4871-4875 (enable のループ)、5018・5030 (dev の stop の一覧)、5279・5297-5298 (summary)。
-  - Rust: `common/config.rs:557-583` (`default_ai_endpoints`)、`rag_index_worker/config.rs:29`、`whisper_service.rs:291`。AI サービスの名前の文字列リテラルは、本番のコードに 92 個 (19 ファイル)。サービスごとの分岐は `scheduler.rs:235-240,621-645` (知らないサービスは `_ => {}`)、`rag_index_worker/mod.rs:123-188`、`photo_index_worker.rs:1575-2221`。
-  - フロント: `fe/types/config.ts:230-233`。ai-worker: `main.py:90-98`、`ai_worker_common.py:306-310`。docs: ai-features.md:19-22、architecture.md:13-15。
-  - ポートは設定ではない。ユニットが `AI_WORKER_SERVICE_PORT` で固定し、設定の表の `AI_WORKER_PORT` (295) はユニットがいつも上書きするので効かない。
-- 影響: ai-worker にモードを 1 つ足す (例: reranker) と、上の 12 か所前後と、ディスパッチ・スケジューラの表・status_payload・ベンチマーク・フロントの表示名を直す必要がある。ゲートウェイの写し (3790) を忘れると、AI ノード経由では 404 になる。dev の stop の一覧を忘れると、古いプロセスが残る (今でも rag-llama-embedding が stop の一覧に無く、start は再起動する)。
-- 過去の決定: async-setup.sh:130・3789「複製がある (両方を更新すること)」。「監視の追加は config.rs のレジストリだけ」は /system/services についてだけ成り立つ。
-
 ### AR-55 埋め込みのモデルの状態の表示が、別の決め方と DB の設定を残している
 
 - 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み

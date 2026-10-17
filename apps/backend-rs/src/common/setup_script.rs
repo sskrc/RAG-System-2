@@ -318,10 +318,11 @@ mod tests {
         // Ollama: root, the index worker, Caddy, Ollama; every port of its cgroup.
         assert!(guard.contains("rag_guard_ollama \"$LOOPBACK_GUARD_MARK_OLLAMA\" system.slice/ollama.service \"$uids\""));
         assert!(guard.contains("ExecStartPre=+/usr/sbin/nft -f ${dir}/ollama.nft"));
-        // whisper-server: rag-ai and root, the service's own port excepted.
-        assert!(guard.contains("system.slice/rag-whisper.service \\\n      \"$(guard_uid_list \"$RAG_AI_USER\")\" \"$WHISPER_SERVICE_PORT\""));
+        // whisper-server: rag-ai and root, the service's own port (the list's,
+        // which the service reads too) excepted.
+        assert!(guard.contains("system.slice/rag-whisper.service \\\n      \"$(guard_uid_list \"$RAG_AI_USER\")\" \"$(ai_service_port whisper)\""));
         assert!(script.contains("ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/whisper.nft"));
-        assert!(script.contains("Environment=WHISPER_SERVICE_PORT=${WHISPER_SERVICE_PORT}\n"));
+        assert!(!script.contains("WHISPER_SERVICE_PORT"), "the port is the list's, not a setting");
         // The gateway's port: not from rag-ai. Authentik: root and Caddy.
         assert!(guard.contains("tcp dport ${AI_GATEWAY_PORT} fib daddr type local meta skuid ${ai_uid} reject with tcp reset"));
         assert!(guard.contains("tcp dport { 9000, 9443 } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset"));
@@ -749,23 +750,77 @@ mod tests {
     /// default table; with one left out, no row for it.
     #[test]
     fn the_setup_makes_the_endpoint_table_from_what_it_installs() {
-        let all = run_setup_function("installed_ai_endpoints_json", &[]);
+        let table = |prelude: &str| {
+            let (ok, out, error) = run_setup_functions(&LIST_FUNCTIONS, &format!("{}\n{prelude}", list_prelude()), "installed_ai_endpoints_json");
+            assert!(ok, "{error}");
+            out
+        };
+        let all = table("");
         assert_eq!(crate::common::config::parse_ai_endpoints(&all), crate::common::config::default_ai_endpoints());
-        let (ok, some, error) =
-            run_setup_functions(&["installed_ai_endpoints_json"], "INSTALL_AI_FACE=false\nINSTALL_OLLAMA=false", "installed_ai_endpoints_json");
-        assert!(ok, "{error}");
+        let some = table("INSTALL_AI_FACE=false\nINSTALL_OLLAMA=false");
         let services: Vec<String> =
             crate::common::config::parse_ai_endpoints(&some).into_iter().map(|row| row.service).collect();
         assert_eq!(services, ["whisper", "yomitoku", "clip"]);
-        let (ok, none, error) = run_setup_functions(
-            &["installed_ai_endpoints_json"],
-            "INSTALL_AI_FACE=false INSTALL_OLLAMA=false INSTALL_AI_YOMITOKU=false INSTALL_AI_CLIP=false INSTALL_AI_WHISPER=false",
-            "installed_ai_endpoints_json",
-        );
-        assert!(ok, "{error}");
+        let none = table("INSTALL_AI_FACE=false INSTALL_OLLAMA=false INSTALL_AI_YOMITOKU=false INSTALL_AI_CLIP=false INSTALL_AI_WHISPER=false");
         assert_eq!(none, "[]");
         let script = repo_file("../../async-setup.sh");
         assert!(script.contains("  [[ -n \"${AI_ENDPOINTS:-}\" ]] || AI_ENDPOINTS=\"$(installed_ai_endpoints_json)\"\n"));
+    }
+
+    /// The setup's functions that read deploy/ai-services.json, and the list
+    /// they read here.
+    const LIST_FUNCTIONS: [&str; 7] = [
+        "ai_services",
+        "ai_service_installed",
+        "ai_service_port",
+        "ai_service_units",
+        "ai_units_enabled",
+        "ai_gateway_services",
+        "installed_ai_endpoints_json",
+    ];
+
+    fn list_prelude() -> String {
+        format!("AI_SERVICES_MANIFEST={}/../../deploy/ai-services.json", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// The AI services are the list's (deploy/ai-services.json), which the
+    /// backend reads too (architecture-review-ai-services-2026-10-18.md). The
+    /// units, the AI gateway's routes and the Whisper service's port come from
+    /// it; the container's install script gets the host's functions written
+    /// into it, not a copy kept by hand.
+    #[test]
+    fn the_setup_reads_the_ai_services_from_the_list() {
+        use crate::common::ai_services::{services, Family};
+        let run = |prelude: &str, call: &str| {
+            let (ok, out, error) = run_setup_functions(&LIST_FUNCTIONS, &format!("{}\n{prelude}", list_prelude()), call);
+            assert!(ok, "{error}");
+            out
+        };
+        let units: Vec<String> = services()
+            .iter()
+            .filter(|service| service.family != Family::Llm)
+            .filter_map(|service| service.unit.clone())
+            .collect();
+        assert_eq!(run("", "ai_service_units").lines().collect::<Vec<_>>(), units);
+        assert_eq!(run("INSTALL_AI_CLIP=false", "ai_units_enabled"), units.iter().filter(|unit| *unit != "rag-clip").cloned().collect::<Vec<_>>().join(" "));
+        let routes = run("AI_WORKER_HOST=10.0.0.2", "ai_gateway_services");
+        for service in services().iter().filter(|service| service.install.is_some()) {
+            let port = service.port.unwrap();
+            let host = match service.family {
+                Family::AiWorker => format!("10.0.0.2:{port}"),
+                _ => format!("127.0.0.1:{port}"),
+            };
+            assert!(routes.lines().any(|line| line == format!("{} {host}", service.name)), "{} in {routes}", service.name);
+        }
+        assert_eq!(run("", "ai_service_port whisper"), crate::common::ai_services::port("whisper").unwrap().to_string());
+
+        let script = repo_file("../../async-setup.sh");
+        assert_eq!(script.matches("\nai_gateway_services() {\n").count(), 1, "one definition, written into the container's script");
+        assert!(script.contains("    declare -f ai_services ai_service_installed ai_service_port ai_service_units ai_gateway_services\n"));
+        assert!(script.contains("    printf 'AI_SERVICES_MANIFEST=/opt/rag-system/deploy/ai-services.json\\n'\n"));
+        for port in services().iter().filter_map(|service| service.port).filter(|port| *port != 11434) {
+            assert!(!script.contains(&port.to_string()), "port {port} written in async-setup.sh");
+        }
     }
 
     /// Runs one function of async-setup.sh in bash and gives its output.
