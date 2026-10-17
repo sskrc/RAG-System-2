@@ -197,8 +197,9 @@ mod tests {
 
     fn store_with_share(token: &str) -> ShareUploadStore {
         let db = Arc::new(Database::open_temp().unwrap());
-        let metadata = crate::storage::tree::TreeStore::new(db.clone()).unwrap();
-        metadata
+        let _tree = crate::storage::tree::TreeStore::new(db.clone()).unwrap();
+        crate::stores::system_store::SystemStore::new(db.clone())
+            .unwrap()
             .create_share(Share {
                 token: token.into(),
                 inode_id: Some(crate::common::metadata::ROOT_INODE),

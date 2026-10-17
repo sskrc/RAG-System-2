@@ -1296,7 +1296,7 @@ fn resolve_current_projection(
     // their text may be what the owner overwrote, and a user given access
     // after the overwrite was never meant to read it
     // (security-review-fixes-2026-10-06.md SR-76).
-    if !crate::common::metadata::rag_index_is_current(state.metadata.as_ref(), &inode) {
+    if !crate::common::metadata::rag_index_is_current(state.system.as_ref(), &inode) {
         return None;
     }
     let path = crate::util::get_full_path(state.metadata.as_ref(), inode.id).ok()?;
@@ -2326,9 +2326,7 @@ mod index_freshness_tests {
         };
 
         assert!(search().is_empty(), "nothing recorded");
-        state
-            .metadata
-            .record_rag_index_state("u-plan", "ok", inode.content_version)
+        state.system.record_rag_index_state("u-plan", "ok", inode.content_version)
             .unwrap();
         let found = search();
         assert_eq!(found.len(), 1);
@@ -2338,9 +2336,7 @@ mod index_freshness_tests {
         state.metadata.update_inode(10, &written).unwrap();
         let inode = state.metadata.get_inode(10).unwrap().unwrap();
         assert!(search().is_empty(), "overwritten");
-        state
-            .metadata
-            .record_rag_index_state("u-plan", "failed", inode.content_version)
+        state.system.record_rag_index_state("u-plan", "failed", inode.content_version)
             .unwrap();
         assert!(search().is_empty(), "the new bytes' run failed");
     }
@@ -2366,9 +2362,7 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        state
-            .metadata
-            .record_rag_index_state("u-target", "ok", target.content_version)
+        state.system.record_rag_index_state("u-target", "ok", target.content_version)
             .unwrap();
         let hit = |id: String| {
             json!({
@@ -2432,9 +2426,7 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        state
-            .metadata
-            .record_rag_index_state("u-plan", "ok", inode.content_version)
+        state.system.record_rag_index_state("u-plan", "ok", inode.content_version)
             .unwrap();
         let hit = json!({
             "id": crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk"),

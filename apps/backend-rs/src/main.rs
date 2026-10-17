@@ -464,11 +464,12 @@ fn main() {
     let (event_tx, _) = tokio::sync::broadcast::channel(1024);
 
     let metadata_store = Arc::new(TreeStore::new(runtime_db.clone()).unwrap());
+    let system_store = Arc::new(fs::stores::system_store::SystemStore::new(runtime_db.clone()).unwrap());
     metadata_store.announce_visibility_to(event_tx.clone());
     check_visibility_in_background(metadata_store.clone());
     // Before anything uses the pools: one whose disk is not mounted takes no
     // writes, copies or benchmark (PA-98).
-    storage.adopt_pool_identities(metadata_store.as_ref());
+    storage.adopt_pool_identities(system_store.as_ref());
     storage.start_benchmarks();
     let native = Arc::new(fs::storage::native::Native::new(metadata_store.clone(), storage.clone()));
     // Where each inode's content is: the native store, or a mount's source.
@@ -542,13 +543,19 @@ fn main() {
     let task_queue = Arc::new(fs::workers::task_queue::TaskQueue::new(
         task_queue_store,
         Arc::new(fs::workers::rag_index_state::RagIndexOutcomes::new(
-            metadata_store.clone(),
+            system_store.clone(),
         )),
     ));
 
     // The one way the tree and file contents change, for the API and the
     // jobs that write files (architecture-review-2026-10-16.md 段 S).
-    let files = Arc::new(fs::fsops::FileOps::new(sources.clone(), event_tx.clone(), admins.clone(), audit_level.clone()));
+    let files = Arc::new(fs::fsops::FileOps::new(
+        sources.clone(),
+        system_store.clone(),
+        event_tx.clone(),
+        admins.clone(),
+        audit_level.clone(),
+    ));
     files.attach_configured(&backend_configs);
     // What an external mount's source took away and was not found again
     // before the stop waits again (段 S13f).
@@ -623,6 +630,7 @@ fn main() {
     let api_rag_reconcile_task_queue = task_queue.clone();
     let api_sweep_storage = storage.clone();
     let api_mirror_metadata = metadata_store.clone();
+    let api_system = system_store.clone();
     let api_mirror_storage = storage.clone();
     let fuse_benchmark_storage = storage.clone();
     let api_mirror_rx = event_tx.subscribe();
@@ -755,6 +763,7 @@ fn main() {
                 tokio::spawn(
                     fs::workers::rag_reconcile_worker::start_rag_reconcile_worker(
                         api_rag_reconcile_metadata,
+                        api_system.clone(),
                         api_rag_reconcile_task_queue,
                         api_rag_event_config_store,
                     ),
@@ -766,6 +775,7 @@ fn main() {
                 // them to the rest.
                 fs::workers::rebuild_worker::start_rebuild_worker(
                     api_mirror_metadata,
+                    api_system.clone(),
                     api_mirror_storage,
                     api_mirror_rx,
                 );

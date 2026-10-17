@@ -253,7 +253,7 @@ pub async fn add_album_items(
     // A shared album is a public link to every photo in it: what goes in
     // must be its owner's to share, as the share itself asked (SR-57).
     let _sharing = lock_album_sharing(album_id).await;
-    let shared = match state.metadata.list_shares_for_photo_album(album_id) {
+    let shared = match state.system.list_shares_for_photo_album(album_id) {
         Ok(shares) => !shares.is_empty(),
         Err(e) => return AppError::internal(e.to_string()).into_response(),
     };

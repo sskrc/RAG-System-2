@@ -229,7 +229,7 @@ pub async fn publish_page(
     }
 
     let normalized_slug = payload.slug.trim().to_string();
-    match state.metadata.get_page(&normalized_slug) {
+    match state.system.get_page(&normalized_slug) {
         // Re-publishing replaces owner, password and expiry, so only the
         // current owner (or an admin) may do it.
         Ok(Some(existing)) if existing.owner_uid != uid && !state.is_admin_uid(uid) => {
@@ -274,7 +274,7 @@ pub async fn publish_page(
         expires_at,
     };
 
-    if let Err(e) = state.metadata.upsert_page(page) {
+    if let Err(e) = state.system.upsert_page(page) {
         return AppError::internal(format!("Failed to save publish mapping: {}", e))
             .into_response();
     }
@@ -306,7 +306,7 @@ pub async fn unpublish_page(
     let is_admin = state.is_admin_uid(uid);
 
     if !is_admin {
-        let page = match state.metadata.get_page(&slug) {
+        let page = match state.system.get_page(&slug) {
             Ok(Some(p)) => p,
             Ok(None) => return AppError::not_found("Not found").into_response(),
             Err(e) => {
@@ -320,7 +320,7 @@ pub async fn unpublish_page(
         }
     }
 
-    if let Err(e) = state.metadata.delete_page(&slug) {
+    if let Err(e) = state.system.delete_page(&slug) {
         return AppError::internal(format!("Failed to delete publish mapping: {}", e))
             .into_response();
     }
@@ -344,7 +344,7 @@ pub async fn list_pages(
     let uid = extract_uid(&headers);
     let is_admin = state.is_admin_uid(uid);
 
-    match state.metadata.list_pages() {
+    match state.system.list_pages() {
         Ok(mut list) => {
             if !is_admin {
                 list.retain(|p| p.owner_uid == uid);
@@ -391,7 +391,7 @@ pub async fn serve_page(
     };
     let remaining: Vec<String> = parts.map(|s| s.to_string()).collect();
 
-    let page = match state.metadata.get_page(slug) {
+    let page = match state.system.get_page(slug) {
         Ok(Some(p)) => p,
         _ => return AppError::from(StatusCode::NOT_FOUND).into_response(),
     };
@@ -567,7 +567,7 @@ pub async fn verify_public_page(
         return AppError::not_found("Published page not found").into_response();
     }
 
-    let page = match state.metadata.get_page(&slug) {
+    let page = match state.system.get_page(&slug) {
         Ok(Some(p)) => p,
         Ok(None) => return AppError::not_found("Published page not found").into_response(),
         Err(e) => {
@@ -884,7 +884,7 @@ mod tests {
         // alice can write /team too, but re-publishing would make her the
         // owner and drop bob's password and expiry.
         assert_eq!(publish(&state, 10000, "team", 8).await, StatusCode::CONFLICT);
-        assert_eq!(state.metadata.get_page("team").unwrap().unwrap().owner_uid, 12000);
+        assert_eq!(state.system.get_page("team").unwrap().unwrap().owner_uid, 12000);
         assert_eq!(publish(&state, 12000, "team", 8).await, StatusCode::OK);
     }
 
@@ -1106,7 +1106,7 @@ mod tests {
         publish_as("open-site", 3, None, None).await;
 
         let unlocked = |slug: &str| {
-            let hash = state.metadata.get_page(slug).unwrap().unwrap().password_hash.unwrap();
+            let hash = state.system.get_page(slug).unwrap().unwrap().password_hash.unwrap();
             format!("page_{slug}={}", crate::common::util::sign_access_token(slug, &hash))
         };
         let with = |cookie: Option<String>, range: bool| {

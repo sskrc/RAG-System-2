@@ -1,0 +1,707 @@
+//! What the server keeps beside the tree, in the same database
+//! (architecture-review-system-store-2026-10-17.md, AR-1): the audit log, the
+//! system's own settings (`system_kv`), the share links, the published
+//! pages, and how each file was indexed (`rag_index_state`). They were
+//! methods of the tree's store; the tree's writes go through FileOps, these
+//! do not, and the two are apart now so that the tree's store holds the tree
+//! alone.
+//!
+//! Every audit row (FUSE, the API, the workers' `POST /internal/logs`) is
+//! queued here and written in batches on the `audit-log` thread, so no
+//! caller commits a single row on the shared writer.
+
+use crate::stores::db::Database;
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Audit rows older than this are deleted. Override with
+/// `RAG_AUDIT_LOG_RETENTION_DAYS` (0 or negative keeps everything).
+const DEFAULT_AUDIT_LOG_RETENTION_DAYS: i64 = 365;
+/// How often the audit thread re-runs the retention sweep.
+const AUDIT_PRUNE_INTERVAL_SECS: i64 = 3600;
+/// Bounded queue in front of the audit thread. When it is full the entry is
+/// dropped (and counted) rather than stalling the caller: the audit trail is
+/// best-effort under overload.
+const AUDIT_QUEUE_CAPACITY: usize = 65_536;
+/// Rows written per transaction by the audit thread.
+const AUDIT_BATCH_MAX: usize = 512;
+/// How long the audit thread gathers after the first row of a batch. FUSE
+/// operations arrive one at a time, and draining only what was already
+/// queued wrote nearly every row in its own transaction.
+const AUDIT_LINGER: std::time::Duration = std::time::Duration::from_millis(100);
+fn audit_log_retention_days() -> i64 {
+    crate::common::env::env_optional_string("RAG_AUDIT_LOG_RETENTION_DAYS")
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(DEFAULT_AUDIT_LOG_RETENTION_DAYS)
+}
+fn prune_audit_logs(conn: &Connection) -> rusqlite::Result<usize> {
+    let days = audit_log_retention_days();
+    if days <= 0 {
+        return Ok(0);
+    }
+    let cutoff = now_secs() - days * 86_400;
+    conn.execute(
+        "DELETE FROM audit_logs WHERE timestamp < ?1",
+        params![cutoff],
+    )
+}
+enum AuditMessage {
+    Entry(crate::common::audit::AuditEntry),
+    #[cfg(test)]
+    Flush(std::sync::mpsc::SyncSender<()>),
+}
+/// Every audit row (FUSE, the API, the workers' `POST /internal/logs`) is
+/// queued here and written in batches on the `audit-log` thread, so no
+/// caller commits a single row on the shared writer. The RAG index worker's
+/// events alone were about 24,000 one-row commits in ten minutes of an
+/// ingest (sqlite-writer-hold-leftovers-2026-10-13.md).
+struct AuditWriter {
+    tx: Option<std::sync::mpsc::SyncSender<AuditMessage>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    dropped: AtomicU64,
+}
+impl AuditWriter {
+    fn spawn(db: Arc<Database>) -> Self {
+        let (tx, rx) = std::sync::mpsc::sync_channel(AUDIT_QUEUE_CAPACITY);
+        let thread = std::thread::Builder::new()
+            .name("audit-log".into())
+            .spawn(move || run_audit_writer(&db, rx))
+            .expect("failed to spawn the audit log thread");
+        Self {
+            tx: Some(tx),
+            thread: Some(thread),
+            dropped: AtomicU64::new(0),
+        }
+    }
+
+    fn push(&self, entry: crate::common::audit::AuditEntry) {
+        let Some(tx) = &self.tx else {
+            return;
+        };
+        if tx.try_send(AuditMessage::Entry(entry)).is_err() {
+            let dropped = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
+            if dropped == 1 || dropped.is_multiple_of(10_000) {
+                tracing::warn!("audit queue full; {} audit entries dropped so far", dropped);
+            }
+        }
+    }
+}
+impl Drop for AuditWriter {
+    /// Write what is queued, then let the database go.
+    fn drop(&mut self) {
+        self.tx.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+/// Block on the first message, then gather for `AUDIT_LINGER` (up to
+/// `AUDIT_BATCH_MAX` rows) so the rows of that stretch share a transaction.
+fn run_audit_writer(db: &Database, rx: std::sync::mpsc::Receiver<AuditMessage>) {
+    // `TreeStore::new` swept just before spawning this thread.
+    let mut last_prune = now_secs();
+    while let Ok(first) = rx.recv() {
+        let deadline = std::time::Instant::now() + AUDIT_LINGER;
+        let mut batch = Vec::with_capacity(64);
+        #[cfg(test)]
+        let mut flushes = Vec::new();
+        let mut next = Some(first);
+        while let Some(message) = next {
+            match message {
+                AuditMessage::Entry(entry) => batch.push(entry),
+                #[cfg(test)]
+                AuditMessage::Flush(done) => {
+                    flushes.push(done);
+                    break;
+                }
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            next = if batch.len() < AUDIT_BATCH_MAX && !left.is_zero() {
+                // A closed queue ends the gathering; the outer `recv` then
+                // ends the thread once this batch is written.
+                rx.recv_timeout(left).ok()
+            } else {
+                None
+            };
+        }
+        if !batch.is_empty() {
+            if let Err(e) = write_audit_batch(db, &mut last_prune, batch) {
+                tracing::warn!("audit log batch write failed: {}", e);
+            }
+        }
+        #[cfg(test)]
+        for done in flushes {
+            let _ = done.send(());
+        }
+    }
+}
+fn write_audit_batch(
+    db: &Database,
+    last_prune: &mut i64,
+    entries: Vec<crate::common::audit::AuditEntry>,
+) -> rusqlite::Result<()> {
+    let mut conn = db.writer();
+    let tx = crate::stores::db::begin_write(&mut conn)?;
+    {
+        let mut stmt = tx.prepare_cached(
+            "INSERT INTO audit_logs (timestamp, source, action, authority_uid, actor_uid, actor_gid, ino, full_path, status, detail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        )?;
+        for entry in entries {
+            let ts = entry
+                .timestamp
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs() as i64;
+            stmt.execute(params![
+                ts,
+                entry.source,
+                entry.action,
+                entry.authority_uid,
+                entry.actor_uid,
+                entry.actor_gid,
+                entry.ino.map(|ino| ino as i64),
+                entry.full_path,
+                entry.status,
+                entry.detail,
+            ])?;
+        }
+    }
+    // Retention sweep, at most once per interval, inside the same
+    // transaction on the writer we hold.
+    let now = now_secs();
+    if now - *last_prune >= AUDIT_PRUNE_INTERVAL_SECS {
+        *last_prune = now;
+        prune_audit_logs(&tx)?;
+    }
+    tx.commit()
+}
+
+
+/// How long a `partial` index rests before the reconcile pass runs it again.
+const PARTIAL_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
+
+
+pub struct SystemStore {
+    /// Writes go through the process-wide writer connection owned by
+    /// [`Database`] (shared with the tree's store on the same file).
+    db: Arc<Database>,
+    audit: AuditWriter,
+}
+
+impl SystemStore {
+    /// Prunes the audit log past its retention, and starts the audit thread.
+    pub fn new(db: Arc<Database>) -> Result<Self, BoxError> {
+        prune_audit_logs(&db.writer())?;
+        Ok(Self { audit: AuditWriter::spawn(db.clone()), db })
+    }
+
+    /// A read-only connection from the shared pool ([`Database::reader`]).
+    fn reader(&self) -> parking_lot::MutexGuard<'_, Connection> {
+        self.db.reader()
+    }
+
+    /// Lock the shared write connection. Never call another store while
+    /// holding it (they share the mutex).
+    #[track_caller]
+    fn writer(&self) -> crate::stores::db::WriterGuard<'_> {
+        self.db.writer()
+    }
+
+    /// Wait until every audit row queued so far is written.
+    #[cfg(test)]
+    pub(crate) fn flush_audit(&self) {
+        let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+        let tx = self.audit.tx.as_ref().expect("the audit thread runs until drop");
+        tx.send(AuditMessage::Flush(done_tx)).expect("the audit thread is alive");
+        done_rx.recv().expect("the audit thread answers a flush");
+    }
+    /// Record how the file `blob_id` was indexed. Nothing is recorded for a
+    /// file deleted while it was being indexed: the state goes with its
+    /// inode, and an ack that arrives later must not bring a row back.
+    pub fn record_rag_index_state(
+        &self,
+        blob_id: &str,
+        status: &str,
+        version: u64,
+    ) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version)
+             SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
+             ON CONFLICT(blob_id) DO UPDATE SET
+                 status = excluded.status,
+                 indexed_at = excluded.indexed_at,
+                 indexed_version = excluded.indexed_version",
+            params![blob_id, status, now_secs(), version as i64],
+        )?;
+        Ok(())
+    }
+    /// [`Self::record_rag_index_state`] against the content version the
+    /// file has now (a task that ended without saying what it read).
+    pub fn record_rag_index_state_current(&self, blob_id: &str, status: &str) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version)
+             SELECT ?1, ?2, ?3, content_version FROM inodes WHERE uuid = ?1
+             ON CONFLICT(blob_id) DO UPDATE SET
+                 status = excluded.status,
+                 indexed_at = excluded.indexed_at,
+                 indexed_version = excluded.indexed_version",
+            params![blob_id, status, now_secs()],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_rag_index_state(&self, blob_id: &str) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "DELETE FROM rag_index_state WHERE blob_id = ?1",
+            params![blob_id],
+        )?;
+        Ok(())
+    }
+    pub fn get_rag_index_state(
+        &self,
+        blob_id: &str,
+    ) -> Result<Option<crate::common::metadata::RagIndexState>, BoxError> {
+        let conn = self.reader();
+        let row = conn
+            .query_row(
+                "SELECT status, indexed_version FROM rag_index_state WHERE blob_id = ?1",
+                params![blob_id],
+                |row| {
+                    Ok(crate::common::metadata::RagIndexState {
+                        status: row.get(0)?,
+                        indexed_version: row.get::<_, i64>(1)?.max(0) as u64,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+    pub fn list_rag_stale_inos(
+        &self,
+        modified_before_ns: i64,
+        limit: usize,
+    ) -> Result<Vec<(u64, bool)>, BoxError> {
+        let conn = self.reader();
+        // kind 0 = FileKind::File (see kind_to_int). A row whose recorded
+        // content version is still the file's is current, whether it succeeded or failed for
+        // good; anything else needs the index task run again. So does a
+        // 'partial' one once it has rested `PARTIAL_RETRY_AFTER_SECS`: a stage
+        // of it failed, and the service may be back (PA-95).
+        let retry_partial_before = now_secs() - PARTIAL_RETRY_AFTER_SECS;
+        let mut stmt = conn.prepare_cached(
+            "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
+               FROM inodes i
+               LEFT JOIN rag_index_state r ON r.blob_id = i.uuid
+              WHERE i.kind = 0
+                AND i.mtime_ns < ?1
+                AND (r.blob_id IS NULL
+                     OR r.indexed_version <> i.content_version
+                     OR (r.status = 'partial' AND r.indexed_at < ?3))
+              ORDER BY i.ino
+              LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![modified_before_ns, limit as i64, retry_partial_before], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? != 0))
+        })?;
+        Ok(rows
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|(ino, had_state)| (ino as u64, had_state))
+            .collect())
+    }
+    pub fn get_system_param(&self, key: &str) -> Result<Option<String>, BoxError> {
+        let conn = self.reader();
+        Ok(conn
+            .query_row(
+                "SELECT value FROM system_kv WHERE key = ?",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+    pub fn set_system_param(&self, key: String, value: String) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT OR REPLACE INTO system_kv (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+    /// Queued for the `audit-log` thread; returns at once.
+    pub fn log_audit(&self, entry: crate::common::audit::AuditEntry) -> Result<(), BoxError> {
+        self.audit.push(entry);
+        Ok(())
+    }
+    pub fn get_audit_logs(
+        &self,
+        limit: usize,
+        since_id: Option<i64>,
+        uid: Option<u32>,
+    ) -> Result<Vec<crate::common::audit::AuditEntry>, BoxError> {
+        let conn = self.reader();
+        let mut conditions = Vec::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(sid) = since_id {
+            values.push(sid.into());
+            conditions.push(format!("id > ?{}", values.len()));
+        }
+        if let Some(uid) = uid {
+            values.push(i64::from(uid).into());
+            conditions.push(format!("authority_uid = ?{}", values.len()));
+        }
+        // A usize past i64 used to become -1, which SQLite reads as no limit.
+        values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
+        let filter = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conditions.join(" AND "))
+        };
+        let sql = format!(
+            "SELECT id, timestamp, source, action, authority_uid, actor_uid, actor_gid, ino, full_path, status, detail
+             FROM audit_logs {filter} ORDER BY id DESC LIMIT ?{}",
+            values.len()
+        );
+        let map_row = |row: &rusqlite::Row<'_>| {
+            let ts_secs: i64 = row.get(1)?;
+            Ok(crate::common::audit::AuditEntry {
+                id: Some(row.get(0)?),
+                timestamp: UNIX_EPOCH + std::time::Duration::from_secs(ts_secs.max(0) as u64),
+                source: row.get(2)?,
+                action: row.get(3)?,
+                authority_uid: row.get(4)?,
+                actor_uid: row.get(5)?,
+                actor_gid: row.get(6)?,
+                ino: row.get::<_, Option<i64>>(7)?.map(|ino| ino as u64),
+                full_path: row.get(8)?,
+                status: row.get(9)?,
+                detail: row.get(10)?,
+            })
+        };
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(values), map_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+    pub fn create_share(&self, share: crate::common::metadata::Share) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT INTO shares (token, inode_id, password_hash, expires_at, created_at, created_by,
+                                 allow_write, allow_photo_mode, photo_album_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                share.token,
+                share.inode_id.map(|v| v as i64),
+                share.password_hash,
+                share.expires_at.map(|v| v as i64),
+                share.created_at as i64,
+                share.created_by,
+                share.allow_write as i64,
+                share.allow_photo_mode as i64,
+                share.photo_album_id,
+            ],
+        )?;
+        Ok(())
+    }
+    pub fn get_share(&self, token: &str) -> Result<Option<crate::common::metadata::Share>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(&format!("{SHARE_SELECT} WHERE token = ?1"))?;
+        Ok(stmt.query_row(params![token], map_share).optional()?)
+    }
+    pub fn delete_share(&self, token: &str) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute("DELETE FROM shares WHERE token = ?1", params![token])?;
+        Ok(())
+    }
+    pub fn list_shares_for_inode(
+        &self,
+        inode_id: u64,
+    ) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(&format!(
+            "{SHARE_SELECT} WHERE inode_id = ?1 AND photo_album_id IS NULL ORDER BY created_at DESC"
+        ))?;
+        let rows = stmt.query_map(params![inode_id as i64], map_share)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+    pub fn list_shares_for_photo_album(
+        &self,
+        album_id: i64,
+    ) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(&format!(
+            "{SHARE_SELECT} WHERE photo_album_id = ?1 ORDER BY created_at DESC"
+        ))?;
+        let rows = stmt.query_map(params![album_id], map_share)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+    pub fn count_shares_created_by(&self, uid: u32) -> Result<usize, BoxError> {
+        let conn = self.reader();
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM shares WHERE created_by = ?1",
+            params![uid],
+            |row| row.get(0),
+        )?;
+        Ok(count.max(0) as usize)
+    }
+    pub fn list_all_shares(&self) -> Result<Vec<crate::common::metadata::Share>, BoxError> {
+        let conn = self.reader();
+        let mut stmt =
+            conn.prepare_cached(&format!("{SHARE_SELECT} ORDER BY created_at DESC"))?;
+        let rows = stmt.query_map([], map_share)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+    pub fn upsert_page(&self, page: crate::common::metadata::PublishedPage) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "INSERT OR REPLACE INTO published_pages
+                (slug, inode_id, is_dir, owner_uid, password_hash, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                page.slug,
+                page.inode_id as i64,
+                page.is_dir as i32,
+                page.owner_uid,
+                page.password_hash,
+                page.expires_at.map(|v| v as i64)
+            ],
+        )?;
+        Ok(())
+    }
+    pub fn get_page(
+        &self,
+        slug: &str,
+    ) -> Result<Option<crate::common::metadata::PublishedPage>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(&format!("{PAGE_SELECT} WHERE slug = ?1"))?;
+        Ok(stmt.query_row(params![slug], map_page).optional()?)
+    }
+    pub fn delete_page(&self, slug: &str) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute("DELETE FROM published_pages WHERE slug = ?1", params![slug])?;
+        Ok(())
+    }
+    pub fn list_pages(&self) -> Result<Vec<crate::common::metadata::PublishedPage>, BoxError> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(&format!("{PAGE_SELECT} ORDER BY slug"))?;
+        let rows = stmt.query_map([], map_page)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+    pub fn delete_pages_for_inode(&self, inode_id: u64) -> Result<(), BoxError> {
+        let conn = self.writer();
+        conn.execute(
+            "DELETE FROM published_pages WHERE inode_id = ?1",
+            params![inode_id as i64],
+        )?;
+        Ok(())
+    }
+
+}
+
+const SHARE_SELECT: &str = "SELECT token, inode_id, password_hash, expires_at, created_at, created_by, \
+                            allow_write, allow_photo_mode, photo_album_id FROM shares";
+fn map_share(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadata::Share> {
+    Ok(crate::common::metadata::Share {
+        token: row.get(0)?,
+        inode_id: row.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+        password_hash: row.get(2)?,
+        expires_at: row.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+        created_at: row.get::<_, i64>(4)? as u64,
+        created_by: row.get::<_, u32>(5)?,
+        allow_write: row.get::<_, i64>(6)? != 0,
+        allow_photo_mode: row.get::<_, i64>(7)? != 0,
+        photo_album_id: row.get(8)?,
+    })
+}
+const PAGE_SELECT: &str =
+    "SELECT slug, inode_id, is_dir, owner_uid, password_hash, expires_at FROM published_pages";
+fn map_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::common::metadata::PublishedPage> {
+    Ok(crate::common::metadata::PublishedPage {
+        slug: row.get(0)?,
+        inode_id: row.get::<_, i64>(1)? as u64,
+        is_dir: row.get::<_, i32>(2)? != 0,
+        owner_uid: row.get::<_, i32>(3)? as u32,
+        password_hash: row.get(4)?,
+        expires_at: row.get::<_, Option<i64>>(5)?.map(|v| v as u64),
+    })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::inode::{Acl, FileKind, Inode};
+    use crate::common::metadata::ROOT_INODE;
+    use crate::storage::tree::TreeStore;
+    use std::collections::HashMap;
+
+    /// The tree's store and this one, on one database.
+    fn stores() -> (TreeStore, SystemStore) {
+        let db = Arc::new(Database::open_temp().unwrap());
+        (TreeStore::new(db.clone()).unwrap(), SystemStore::new(db).unwrap())
+    }
+
+    fn file(id: u64, uuid: &str) -> Inode {
+        let mut inode = crate::api::test_support::make_inode(id, ROOT_INODE, "f", FileKind::File, 1000);
+        inode.file_uuid = uuid.to_string();
+        inode.acl = Acl::default();
+        inode.xattrs = HashMap::new();
+        inode
+    }
+
+    /// PA-95: a file indexed with a failed stage is recorded as `partial`;
+    /// the reconcile pass leaves it while it rests, then asks for it again.
+    #[test]
+    fn a_partial_index_is_retried_after_it_rests() {
+        let (tree, system) = stores();
+        let mut inode = file(10, "blob-10");
+        inode.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
+        let stale = |system: &SystemStore| {
+            system.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+        };
+
+        system.record_rag_index_state("blob-10", "ok", 0).unwrap();
+        assert!(stale(&system).is_empty(), "ok and current");
+        system.record_rag_index_state("blob-10", "partial", 0).unwrap();
+        assert!(stale(&system).is_empty(), "partial, but resting");
+        system
+            .writer()
+            .execute(
+                "UPDATE rag_index_state SET indexed_at = indexed_at - ?1 - 1 WHERE blob_id = 'blob-10'",
+                params![PARTIAL_RETRY_AFTER_SECS],
+            )
+            .unwrap();
+        assert_eq!(stale(&system), vec![10], "partial and rested");
+    }
+
+    /// The state of a file deleted while it was indexed is not recorded.
+    #[test]
+    fn no_index_state_is_recorded_for_a_file_that_is_gone() {
+        let (_tree, system) = stores();
+        system.record_rag_index_state("never-there", "ok", 1).unwrap();
+        assert_eq!(system.get_rag_index_state("never-there").unwrap(), None);
+    }
+
+    #[test]
+    fn photo_album_share_round_trips_without_appearing_as_an_inode_share() {
+        let (_tree, system) = stores();
+        system
+            .create_share(crate::common::metadata::Share {
+                token: "album-share".to_string(),
+                inode_id: None,
+                password_hash: Some("hashed".to_string()),
+                expires_at: Some(12345),
+                created_at: 100,
+                created_by: 1000,
+                allow_write: false,
+                allow_photo_mode: true,
+                photo_album_id: Some(42),
+            })
+            .unwrap();
+        let loaded = system.get_share("album-share").unwrap().unwrap();
+        assert_eq!(loaded.photo_album_id, Some(42));
+        assert!(loaded.allow_photo_mode);
+        assert!(system.list_shares_for_inode(ROOT_INODE).unwrap().is_empty());
+        assert_eq!(system.list_shares_for_photo_album(42).unwrap().len(), 1);
+        // Exactly one target: neither both nor none.
+        assert!(system
+            .create_share(crate::common::metadata::Share {
+                token: "bad".to_string(),
+                inode_id: Some(ROOT_INODE),
+                password_hash: None,
+                expires_at: None,
+                created_at: 1,
+                created_by: 1,
+                allow_write: false,
+                allow_photo_mode: false,
+                photo_album_id: Some(1),
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn audit_log_retention_prunes_old_rows() {
+        let (_tree, system) = stores();
+        {
+            let conn = system.writer();
+            conn.execute(
+                "INSERT INTO audit_logs (timestamp, source, action, authority_uid, full_path, status)
+                 VALUES (?1, 'web', 'old', 0, '/', 0), (?2, 'web', 'new', 0, '/', 0)",
+                params![now_secs() - (DEFAULT_AUDIT_LOG_RETENTION_DAYS + 1) * 86_400, now_secs()],
+            )
+            .unwrap();
+            prune_audit_logs(&conn).unwrap();
+        }
+        let logs = system.get_audit_logs(10, None, None).unwrap();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].action, "new");
+    }
+
+    /// Logging an audit row never waits for the writer: the row is queued
+    /// and the `audit-log` thread writes the queue once the writer is free
+    /// (sqlite-writer-hold-leftovers-2026-10-13.md).
+    #[test]
+    fn audit_rows_are_written_off_the_caller() {
+        let (_tree, system) = stores();
+        let system = Arc::new(system);
+        let entry = |i: usize| crate::common::audit::AuditEntry::by(1000, "web", "create", format!("f{i}"));
+        let held = system.writer();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let logger = {
+            let system = system.clone();
+            std::thread::spawn(move || {
+                for i in 0..1_000 {
+                    system.log_audit(entry(i)).unwrap();
+                }
+                done_tx.send(()).unwrap();
+            })
+        };
+        done_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("log_audit returned while another caller held the writer");
+        drop(held);
+        logger.join().unwrap();
+        system.flush_audit();
+        assert_eq!(system.get_audit_logs(2_000, None, None).unwrap().len(), 1_000);
+    }
+
+    /// The uid filter and the limit are the query's: a caller limited to its
+    /// own rows gets only those, newest first, and an oversized limit is not
+    /// read as "no limit" (security-review-2026-10-06.md SR-13).
+    #[test]
+    fn audit_rows_are_filtered_and_limited_by_the_query() {
+        let (_tree, system) = stores();
+        {
+            let conn = system.writer();
+            for i in 0..10 {
+                conn.execute(
+                    "INSERT INTO audit_logs (timestamp, source, action, authority_uid, full_path, status)
+                     VALUES (?1, 'mount', 'write', ?2, ?3, 0)",
+                    params![now_secs(), if i % 2 == 0 { 1000 } else { 2000 }, format!("f{i}")],
+                )
+                .unwrap();
+            }
+        }
+        let mine = system.get_audit_logs(3, None, Some(2000)).unwrap();
+        assert_eq!(mine.iter().map(|entry| entry.full_path.as_str()).collect::<Vec<_>>(), ["f9", "f7", "f5"]);
+        let after = system.get_audit_logs(100, mine[1].id, Some(2000)).unwrap();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].full_path, "f9");
+        assert_eq!(system.get_audit_logs(usize::MAX, None, None).unwrap().len(), 10);
+        assert!(system.get_audit_logs(100, None, Some(3000)).unwrap().is_empty());
+    }
+}

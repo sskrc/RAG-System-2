@@ -570,9 +570,7 @@ mod tests {
             state.metadata.link_child(parent, name, id).unwrap();
         }
         let token = "0123456789abcdef0123456789abcdef";
-        state
-            .metadata
-            .create_share(crate::common::metadata::Share {
+        state.system.create_share(crate::common::metadata::Share {
                 token: token.to_string(),
                 inode_id: Some(2),
                 password_hash: None,

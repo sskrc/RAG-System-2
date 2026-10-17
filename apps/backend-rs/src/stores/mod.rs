@@ -5,4 +5,5 @@ pub mod media_metadata;
 pub mod photo_store;
 pub mod session_store;
 pub mod share_uploads;
+pub mod system_store;
 pub mod task_queue_store;

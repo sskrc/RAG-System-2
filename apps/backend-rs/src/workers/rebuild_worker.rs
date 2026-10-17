@@ -53,6 +53,7 @@ const MIRROR_MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 /// Start both the event-driven mirror sync and the periodic sweep.
 pub fn start_rebuild_worker(
     metadata: Arc<TreeStore>,
+    system: Arc<crate::stores::system_store::SystemStore>,
     storage: Storage,
     mut event_rx: broadcast::Receiver<FsEvent>,
 ) {
@@ -125,6 +126,7 @@ pub fn start_rebuild_worker(
                 continue;
             }
             let metadata = metadata.clone();
+            let system = system.clone();
             let storage = storage.clone();
             pages_since_cursor_save += 1;
             let save_cursor = pages_since_cursor_save >= SWEEP_CURSOR_SAVE_EVERY_PAGES;
@@ -132,7 +134,7 @@ pub fn start_rebuild_worker(
                 pages_since_cursor_save = 0;
             }
             let outcome = tokio::task::spawn_blocking(move || {
-                sweep_iteration(&metadata, &storage, save_cursor)
+                sweep_iteration(&metadata, &system, &storage, save_cursor)
             })
             .await;
             match outcome {
@@ -260,6 +262,7 @@ fn sync_mirrors(
 /// One page of the background sweep. Returns whether more blobs remain.
 fn sweep_iteration(
     metadata: &Arc<TreeStore>,
+    system: &crate::stores::system_store::SystemStore,
     storage: &Storage,
     save_cursor: bool,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
@@ -270,7 +273,7 @@ fn sweep_iteration(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
-        .or(metadata
+        .or(system
             .get_system_param("rebuild_last_blob")?
             .filter(|value| !value.is_empty()));
 
@@ -280,7 +283,7 @@ fn sweep_iteration(
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         if last_blob.is_some() {
-            metadata.set_system_param("rebuild_last_blob".to_string(), String::new())?;
+            system.set_system_param("rebuild_last_blob".to_string(), String::new())?;
         }
         return Ok(false);
     }
@@ -304,7 +307,7 @@ fn sweep_iteration(
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(last.clone());
         if save_cursor {
-            metadata.set_system_param("rebuild_last_blob".to_string(), last.clone())?;
+            system.set_system_param("rebuild_last_blob".to_string(), last.clone())?;
         }
     }
     Ok(true)
@@ -420,11 +423,12 @@ mod tests {
     }
 
     /// The native store over `storage`, with its own metadata DB.
-    fn backend_over(storage: &Storage) -> (crate::storage::native::Native, Arc<crate::storage::tree::TreeStore>) {
+    fn backend_over(storage: &Storage) -> (crate::storage::native::Native, Arc<crate::stores::system_store::SystemStore>) {
         let db = Arc::new(crate::stores::db::Database::open_temp().unwrap());
-        let metadata = Arc::new(crate::storage::tree::TreeStore::new(db).unwrap());
-        let backend = crate::storage::native::Native::new(metadata.clone(), storage.clone());
-        (backend, metadata)
+        let metadata = Arc::new(crate::storage::tree::TreeStore::new(db.clone()).unwrap());
+        let system = Arc::new(crate::stores::system_store::SystemStore::new(db).unwrap());
+        let backend = crate::storage::native::Native::new(metadata, storage.clone());
+        (backend, system)
     }
 
     fn import(

@@ -652,7 +652,7 @@ impl ImageUpscaleManager {
                 job_id, params.model_id, params.save_to_storage
             ),
         );
-        let _ = self.metadata.log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "start", params.source_name.clone())
+        let _ = self.files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "start", params.source_name.clone())
             .gid(params.user_default_gid)
             .detail(format!(
                 "Job ID: {}, Model: {}, Save: {}",
@@ -880,7 +880,7 @@ impl ImageUpscaleManager {
                             Some(&params.source_name),
                             &attempt_message,
                         );
-                        let _ = metadata.log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "upscale", params.source_name.clone())
+                        let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "upscale", params.source_name.clone())
             .gid(params.user_default_gid)
             .detail(format!(
                                 "Job ID: {}; Model: {}; Tile size: {}; Device: {}; Duration ms: {}",
@@ -915,7 +915,7 @@ impl ImageUpscaleManager {
                             Some(&params.source_name),
                             &attempt_message,
                         );
-                        let _ = metadata.log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "error", params.source_name.clone())
+                        let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "error", params.source_name.clone())
             .gid(params.user_default_gid)
             .status(1)
             .detail(format!(
@@ -983,7 +983,7 @@ impl ImageUpscaleManager {
                     job_id, total_duration_ms, message
                 ),
             );
-            let _ = metadata.log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "error", params.source_name.clone())
+            let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "error", params.source_name.clone())
             .gid(params.user_default_gid)
             .status(1)
             .detail(format!(
@@ -1088,7 +1088,7 @@ impl ImageUpscaleManager {
                     elapsed_ms(&job_started_at)
                 ),
             );
-            let _ = metadata.log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "stop", params.source_name.clone())
+            let _ = files.system().log_audit(crate::common::audit::AuditEntry::by(params.uid, "upscale", "stop", params.source_name.clone())
             .gid(params.user_default_gid)
             .detail(format!(
                     "Job {}; Duration ms: {}; Download only",

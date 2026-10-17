@@ -389,12 +389,12 @@ pub async fn start_thumbnail_reconcile_worker(
     let mut wake = THUMBNAIL_CATCH_UP
         .next_pass(RECONCILE_FIRST_PASS_DELAY, CATCH_UP_SETTLE)
         .await;
-    let mut cursor = load_reconcile_cursor(metadata.as_ref());
+    let mut cursor = load_reconcile_cursor(files.system());
     loop {
         let outcome = match wake {
             Wake::Period => {
                 let outcome = reconcile_pass(&metadata, &storage, &files, &event_tx, &mut cursor).await;
-                save_reconcile_cursor(metadata.as_ref(), cursor);
+                save_reconcile_cursor(files.system(), cursor);
                 outcome
             }
             // The files the dropped events named can be anywhere in the tree
@@ -424,8 +424,8 @@ pub async fn start_thumbnail_reconcile_worker(
 /// newest files at all (PA-142).
 const RECONCILE_CURSOR_KEY: &str = "thumbnail_reconcile_cursor";
 
-fn load_reconcile_cursor(metadata: &TreeStore) -> u64 {
-    metadata
+fn load_reconcile_cursor(system: &crate::stores::system_store::SystemStore) -> u64 {
+    system
         .get_system_param(RECONCILE_CURSOR_KEY)
         .ok()
         .flatten()
@@ -433,8 +433,8 @@ fn load_reconcile_cursor(metadata: &TreeStore) -> u64 {
         .unwrap_or(0)
 }
 
-fn save_reconcile_cursor(metadata: &TreeStore, cursor: u64) {
-    if let Err(error) = metadata.set_system_param(RECONCILE_CURSOR_KEY.to_string(), cursor.to_string())
+fn save_reconcile_cursor(system: &crate::stores::system_store::SystemStore, cursor: u64) {
+    if let Err(error) = system.set_system_param(RECONCILE_CURSOR_KEY.to_string(), cursor.to_string())
     {
         tracing::warn!(%error, "thumbnail reconcile could not save its cursor");
     }
@@ -589,10 +589,10 @@ mod tests {
     /// PA-142: the periodic passes resume where they stopped.
     #[test]
     fn the_reconcile_cursor_survives_a_restart() {
-        let (_state, metadata) = crate::api::test_support::test_state_for_workers();
-        assert_eq!(load_reconcile_cursor(metadata.as_ref()), 0);
-        save_reconcile_cursor(metadata.as_ref(), 12_345);
-        assert_eq!(load_reconcile_cursor(metadata.as_ref()), 12_345);
+        let state = crate::api::test_support::test_state();
+        assert_eq!(load_reconcile_cursor(&state.system), 0);
+        save_reconcile_cursor(&state.system, 12_345);
+        assert_eq!(load_reconcile_cursor(&state.system), 12_345);
     }
 
     /// PA-144: the old thumbnail is replaced, not removed first, and the

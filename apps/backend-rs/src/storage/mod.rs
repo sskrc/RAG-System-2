@@ -143,8 +143,8 @@ impl Storage {
     /// there. The mirror sync used to fill such a directory with a copy of
     /// every blob, on the root filesystem (PA-98). A pool not seen before
     /// gets a new identity. Call before the pools are used.
-    pub fn adopt_pool_identities(&self, metadata: &crate::storage::tree::TreeStore) {
-        let mut known: HashMap<String, String> = metadata
+    pub fn adopt_pool_identities(&self, system: &crate::stores::system_store::SystemStore) {
+        let mut known: HashMap<String, String> = system
             .get_system_param(POOL_IDS_PARAM)
             .ok()
             .flatten()
@@ -185,7 +185,7 @@ impl Storage {
         }
         if known != before {
             if let Ok(json) = serde_json::to_string(&known) {
-                if let Err(error) = metadata.set_system_param(POOL_IDS_PARAM.to_string(), json) {
+                if let Err(error) = system.set_system_param(POOL_IDS_PARAM.to_string(), json) {
                     tracing::warn!(%error, "could not record the storage pool identities");
                 }
             }

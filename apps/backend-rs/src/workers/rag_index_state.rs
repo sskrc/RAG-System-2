@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use crate::storage::tree::TreeStore;
+use crate::stores::system_store::SystemStore;
 use crate::stores::task_queue_store::FailedTask;
 use crate::workers::task_queue::TaskOutcomes;
 
@@ -16,15 +16,15 @@ use crate::workers::task_queue::TaskOutcomes;
 /// (PA-36); `partial` (a stage failed) is recorded as such and retried later
 /// (PA-95); anything else is `ok`.
 pub fn record_index_ack(
-    metadata: &TreeStore,
+    system: &SystemStore,
     uuid: &str,
     status: Option<&str>,
     indexed: Option<u64>,
 ) {
     match status {
         Some("skipped") => {}
-        Some("partial") => record(metadata, uuid, "partial", indexed),
-        _ => record(metadata, uuid, "ok", indexed),
+        Some("partial") => record(system, uuid, "partial", indexed),
+        _ => record(system, uuid, "ok", indexed),
     }
 }
 
@@ -32,17 +32,12 @@ pub fn record_index_ack(
 /// worker can tell "indexed, and still current" from "indexed, then written
 /// again". `indexed` is the version the worker read; without one, the
 /// file's current one is used.
-pub fn record(metadata: &TreeStore, uuid: &str, status: &str, indexed: Option<u64>) {
-    let version = match indexed {
-        Some(version) => version,
-        None => {
-            let Ok(Some(inode)) = metadata.get_inode_by_uuid(uuid) else {
-                return;
-            };
-            inode.content_version
-        }
+pub fn record(system: &SystemStore, uuid: &str, status: &str, indexed: Option<u64>) {
+    let recorded = match indexed {
+        Some(version) => system.record_rag_index_state(uuid, status, version),
+        None => system.record_rag_index_state_current(uuid, status),
     };
-    if let Err(error) = metadata.record_rag_index_state(uuid, status, version) {
+    if let Err(error) = recorded {
         tracing::error!(uuid, %error, "failed to record the RAG index state");
     }
 }
@@ -60,12 +55,12 @@ pub fn task_file_uuid(task_json: &str) -> Option<String> {
 
 /// The queue's outcomes for the kinds that keep a per-file state.
 pub struct RagIndexOutcomes {
-    metadata: Arc<TreeStore>,
+    system: Arc<SystemStore>,
 }
 
 impl RagIndexOutcomes {
-    pub fn new(metadata: Arc<TreeStore>) -> Self {
-        Self { metadata }
+    pub fn new(system: Arc<SystemStore>) -> Self {
+        Self { system }
     }
 }
 
@@ -78,7 +73,7 @@ impl TaskOutcomes for RagIndexOutcomes {
             return;
         }
         if let Some(uuid) = task_file_uuid(&task.payload) {
-            record(self.metadata.as_ref(), &uuid, "failed", None);
+            record(self.system.as_ref(), &uuid, "failed", None);
         }
     }
 }
@@ -101,7 +96,7 @@ mod tests {
         );
         inode.file_uuid = "blob-f".to_string();
         state.metadata.save_inode(Arc::new(inode)).unwrap();
-        let outcomes = RagIndexOutcomes::new(state.metadata.clone());
+        let outcomes = RagIndexOutcomes::new(state.system.clone());
         let parked = |task_type: &str| FailedTask {
             id: format!("{task_type}:blob-f"),
             kind: crate::workers::task_kind::TaskKind::parse(task_type),
@@ -113,9 +108,9 @@ mod tests {
             .to_string(),
         };
         outcomes.failed(&parked("photo_index"));
-        assert!(state.metadata.get_rag_index_state("blob-f").unwrap().is_none());
+        assert!(state.system.get_rag_index_state("blob-f").unwrap().is_none());
         outcomes.failed(&parked("rag_index"));
-        let recorded = state.metadata.get_rag_index_state("blob-f").unwrap();
+        let recorded = state.system.get_rag_index_state("blob-f").unwrap();
         assert_eq!(recorded.map(|row| row.status).as_deref(), Some("failed"));
     }
 }

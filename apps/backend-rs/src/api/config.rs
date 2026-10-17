@@ -624,7 +624,7 @@ pub async fn update_config(
     crate::ai_chat::spawn_startup_benchmarks(state.clone());
 
     // Log Audit
-    let _ = state.metadata.log_audit(
+    let _ = state.system.log_audit(
         crate::common::audit::AuditEntry::by(uid, "web", "config", "settings")
             .gid(crate::fsops::actor::primary_gid(uid))
             .detail("Updated one or more system configuration entries"),

@@ -65,14 +65,17 @@ fn state_over_with_storage(
     )));
     let native = Arc::new(crate::storage::native::Native::new(metadata.clone(), storage.clone()));
     let sources = Arc::new(crate::storage::sources::Sources::new(native));
+    let system = Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap());
     let files = Arc::new(crate::fsops::FileOps::new(
         sources,
+        system.clone(),
         event_tx.clone(),
         admins.clone(),
         Arc::new(crate::common::audit::AuditLevelHandle::new(crate::common::audit::AuditLevel::Write)),
     ));
     Arc::new(ApiState {
         metadata: metadata.clone(),
+        system: system.clone(),
         files: files.clone(),
         config_store: Arc::new(
             crate::stores::config_store::ConfigStore::new(config_dir.join("config.db")).unwrap(),
@@ -91,7 +94,7 @@ fn state_over_with_storage(
         photo_search_index_tx,
         task_queue: Arc::new(crate::workers::task_queue::TaskQueue::new(
             Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
-            Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(metadata.clone())),
+            Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone())),
         )),
         admin_uids: std::collections::HashSet::new(),
         admins,

@@ -272,7 +272,7 @@ impl ConversionManager {
 
         // Log job start. The owner reads this row: the name of what is
         // made, not the server path it is made from (SC-37).
-        let _ = self.metadata.log_audit(
+        let _ = self.files.system().log_audit(
             crate::common::audit::AuditEntry::by(owner_uid, "conversion", "start", output_filename.clone())
                 .gid(crate::fsops::actor::primary_gid(owner_uid))
                 .detail(format!("Job ID: {job_id}, Format: {format}")),
@@ -326,6 +326,7 @@ impl ConversionManager {
                 format,
                 options,
                 metadata.clone(),
+                files.system().clone(),
                 owner_uid,
                 &task_cancel,
             )
@@ -764,6 +765,7 @@ impl ConversionManager {
         format: String,
         options: Option<HashMap<String, String>>,
         metadata: Arc<TreeStore>,
+        system: Arc<crate::stores::system_store::SystemStore>,
         owner_uid: u32,
         cancel: &CancellationToken,
     ) {
@@ -893,7 +895,7 @@ impl ConversionManager {
             // error. It was written as uid 1000 for anyone with that uid to
             // read (security-review-2026-10-06.md SR-34).
             let output = jobs.lock().get(&job_id).and_then(|job| job.output_filename.clone()).unwrap_or_default();
-            let _ = metadata.log_audit(
+            let _ = system.log_audit(
                 crate::common::audit::AuditEntry::by(owner_uid, "conversion", "error", output)
                     .gid(crate::fsops::actor::primary_gid(owner_uid))
                     .status(exit_code)
@@ -1377,9 +1379,7 @@ mod tests {
         .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         let error_rows = loop {
-            let rows: Vec<_> = state
-                .metadata
-                .get_audit_logs(50, None, None)
+            let rows: Vec<_> = state.system.get_audit_logs(50, None, None)
                 .unwrap()
                 .into_iter()
                 .filter(|row| row.action == "error")

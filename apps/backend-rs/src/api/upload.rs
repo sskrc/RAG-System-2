@@ -596,9 +596,7 @@ mod overwrite_tests {
         std::fs::write(&source, b"old contents").unwrap();
         let old = import(&state, "doc.txt", &source).unwrap();
         let blob = pool.join(&old.file_uuid);
-        state
-            .metadata
-            .create_share(crate::common::metadata::Share {
+        state.system.create_share(crate::common::metadata::Share {
                 token: "tok".to_string(),
                 inode_id: Some(old.id),
                 password_hash: None,
@@ -626,7 +624,7 @@ mod overwrite_tests {
         assert_eq!((written.inode.id, &written.inode.file_uuid), (old.id, &old.file_uuid));
         assert_eq!(state.metadata.lookup(ROOT_INODE, "doc.txt").unwrap(), Some(old.id));
         assert_eq!(std::fs::read(&blob).unwrap(), b"new");
-        assert!(state.metadata.get_share("tok").unwrap().is_some(), "the share link still works");
+        assert!(state.system.get_share("tok").unwrap().is_some(), "the share link still works");
 
         let refused = state.files.plan_create(&ctx, ROOT_INODE, "doc.txt", false).unwrap_err();
         assert_eq!(AppError::from(refused).status(), StatusCode::CONFLICT);

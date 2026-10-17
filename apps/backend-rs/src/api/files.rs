@@ -209,7 +209,7 @@ fn metadata_response(
                 format!("/{}", inode.name)
             }
         });
-    let rag_index_state = state.metadata.get_rag_index_state(&inode.file_uuid).ok().flatten();
+    let rag_index_state = state.system.get_rag_index_state(&inode.file_uuid).ok().flatten();
     InodeMetadataResponse {
         inode,
         virtual_path,
@@ -612,9 +612,7 @@ pub async fn get_link_status(
     let mut inherited_shared = false;
     if allow_sharing {
         for (ancestor, sees) in &chain {
-            let shares = state
-                .metadata
-                .list_shares_for_inode(*ancestor)
+            let shares = state.system.list_shares_for_inode(*ancestor)
                 .unwrap_or_default();
             let active = shares.iter().any(|s| {
                 s.expires_at.map(|exp| exp > now).unwrap_or(true)
@@ -633,7 +631,7 @@ pub async fn get_link_status(
     let mut direct_published = false;
     let mut inherited_published = false;
     if allow_publishing {
-        let pages = state.metadata.list_pages().unwrap_or_default();
+        let pages = state.system.list_pages().unwrap_or_default();
         for page in pages {
             let Some((_, sees)) = chain.iter().find(|(id, _)| *id == page.inode_id) else {
                 continue;
@@ -5354,11 +5352,9 @@ mod link_status_tests {
             allow_photo_mode: false,
             photo_album_id: None,
         };
-        state.metadata.create_share(share("team-link", 2, 1000)).unwrap();
-        state.metadata.create_share(share("mine-on-file", 4, 4000)).unwrap();
-        state
-            .metadata
-            .upsert_page(PublishedPage {
+        state.system.create_share(share("team-link", 2, 1000)).unwrap();
+        state.system.create_share(share("mine-on-file", 4, 4000)).unwrap();
+        state.system.upsert_page(PublishedPage {
                 slug: "team-page".into(),
                 inode_id: 2,
                 is_dir: true,

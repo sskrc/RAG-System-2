@@ -115,9 +115,7 @@ pub async fn create_share(
     // share acts with its creator's rights, and handing back another user's
     // token gave a writer the owner's reach (security-review-2026-10-07.md
     // SC-3; list_shares hides the token for the same reason).
-    let mine: Vec<Share> = state
-        .metadata
-        .list_shares_for_inode(ino)
+    let mine: Vec<Share> = state.system.list_shares_for_inode(ino)
         .unwrap_or_default()
         .into_iter()
         .filter(|share| share.created_by == uid)
@@ -152,7 +150,7 @@ pub async fn create_share(
         photo_album_id: None,
     };
 
-    state.metadata.create_share(share).map_err(|e| {
+    state.system.create_share(share).map_err(|e| {
         AppError::internal(format!("Database error: {}", e))
     })?;
 
@@ -197,7 +195,7 @@ pub async fn list_shares(
         return Err(AppError::forbidden("Permission denied".to_string()));
     }
 
-    let shares = state.metadata.list_shares_for_inode(ino).map_err(|e| {
+    let shares = state.system.list_shares_for_inode(ino).map_err(|e| {
         AppError::internal(format!("Database error: {}", e))
     })?;
 
@@ -264,9 +262,7 @@ pub async fn create_photo_album_share(
     let expires_at = payload.expires_in_seconds.map(|seconds| now + seconds);
     let requested_password = payload.password.filter(|password| !password.is_empty());
 
-    let mine: Vec<Share> = state
-        .metadata
-        .list_shares_for_photo_album(album_id)
+    let mine: Vec<Share> = state.system.list_shares_for_photo_album(album_id)
         .map_err(|e| AppError::internal(e.to_string()))?
         .into_iter()
         .filter(|share| share.created_by == uid)
@@ -297,9 +293,7 @@ pub async fn create_photo_album_share(
         Err(error) => return Err(error),
     }
     let token = Uuid::new_v4().to_string().replace('-', "");
-    state
-        .metadata
-        .create_share(Share {
+    state.system.create_share(Share {
             token: token.clone(),
             inode_id: None,
             password_hash,
@@ -373,9 +367,7 @@ pub async fn list_photo_album_shares(
         .map_err(|e| AppError::internal(e.to_string()))?
         .ok_or(AppError::not_found("Photo album not found".to_string()))?;
 
-    let shares = state
-        .metadata
-        .list_shares_for_photo_album(album_id)
+    let shares = state.system.list_shares_for_photo_album(album_id)
         .map_err(|e| AppError::internal(e.to_string()))?;
     let safe_shares = shares
         .into_iter()
@@ -397,11 +389,11 @@ pub async fn list_photo_album_shares(
 }
 
 pub(crate) fn delete_photo_album_shares(state: &ApiState, album_id: i64) {
-    let Ok(shares) = state.metadata.list_shares_for_photo_album(album_id) else {
+    let Ok(shares) = state.system.list_shares_for_photo_album(album_id) else {
         return;
     };
     for share in shares {
-        let _ = state.metadata.delete_share(&share.token);
+        let _ = state.system.delete_share(&share.token);
     }
     announce_shares_changed();
 }
@@ -418,7 +410,7 @@ pub async fn list_all_shares(
         .ok_or(AppError::new(StatusCode::UNAUTHORIZED, "Missing X-User-ID".to_string()))?;
     let is_admin = state.is_admin_uid(uid);
 
-    let shares = state.metadata.list_all_shares().map_err(|e| {
+    let shares = state.system.list_all_shares().map_err(|e| {
         AppError::internal(format!("Database error: {}", e))
     })?;
 
@@ -495,12 +487,10 @@ fn resolve_share_token_or_handle(
     let db_error = |e: Box<dyn std::error::Error + Send + Sync>| {
         AppError::internal(format!("Database error: {}", e))
     };
-    if let Some(share) = state.metadata.get_share(id).map_err(db_error)? {
+    if let Some(share) = state.system.get_share(id).map_err(db_error)? {
         return Ok(Some(share));
     }
-    Ok(state
-        .metadata
-        .list_all_shares()
+    Ok(state.system.list_all_shares()
         .map_err(db_error)?
         .into_iter()
         .find(|share| crate::common::util::share_handle(&share.token) == id))
@@ -538,7 +528,7 @@ pub async fn delete_share(
             return Err(AppError::forbidden("Permission denied".to_string()));
         }
 
-        state.metadata.delete_share(&token).map_err(|e| {
+        state.system.delete_share(&token).map_err(|e| {
             AppError::internal(format!("Database error: {}", e))
         })?;
         announce_shares_changed();
@@ -934,9 +924,7 @@ pub(crate) fn load_public_share_record(
         return Err(AppError::not_found("Share not found".to_string()));
     }
 
-    let share = state
-        .metadata
-        .get_share(token)
+    let share = state.system.get_share(token)
         .map_err(|e| AppError::internal(e.to_string()))?
         .ok_or(AppError::not_found("Share not found".to_string()))?;
     // The heavy-read gate counts the share by this token, the one it is
@@ -1964,7 +1952,7 @@ fn ensure_share_quota(
     if own_on_target >= MAX_OWN_SHARES_PER_TARGET {
         return Err(too_many("on this item"));
     }
-    match state.metadata.count_shares_created_by(uid) {
+    match state.system.count_shares_created_by(uid) {
         Ok(count) if count >= MAX_SHARES_PER_USER => Err(too_many("by this user")),
         Ok(_) => Ok(()),
         Err(error) => Err(AppError::internal(format!("Database error: {error}"))),
@@ -2178,7 +2166,7 @@ pub(crate) async fn keep_password_share_out_of_caches(
     });
     let mut response = next.run(request).await;
     let locked = token
-        .and_then(|token| state.metadata.get_share(&token).ok().flatten())
+        .and_then(|token| state.system.get_share(&token).ok().flatten())
         .is_some_and(|share| share.password_hash.is_some());
     if locked {
         let headers = response.headers_mut();
@@ -3677,9 +3665,7 @@ pub async fn verify_public_share(
         return Err(AppError::not_found("Share not found".to_string()));
     }
 
-    let share = state
-        .metadata
-        .get_share(&token)
+    let share = state.system.get_share(&token)
         .map_err(|e| AppError::internal(e.to_string()))?;
 
     let share = share.ok_or(AppError::not_found("Share not found".to_string()))?;
@@ -4842,9 +4828,7 @@ mod share_token_disclosure_tests {
             .insert("3000".into(), vec![Permission::Read, Permission::Write]);
         state.metadata.save_inode(Arc::new(team)).unwrap();
         state.metadata.link_child(ROOT_INODE, "team", 2).unwrap();
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: "alice-secret-token".into(),
                 inode_id: Some(2),
                 password_hash: None,
@@ -4916,7 +4900,7 @@ mod share_token_disclosure_tests {
         };
         let carols = made(3000).await;
         assert_ne!(carols, "alice-secret-token");
-        assert_eq!(state.metadata.get_share(&carols).unwrap().unwrap().created_by, 3000);
+        assert_eq!(state.system.get_share(&carols).unwrap().unwrap().created_by, 3000);
         // Her own share with the same settings is still reused.
         assert_eq!(made(3000).await, carols);
         assert_eq!(made(1000).await, "alice-secret-token");
@@ -4934,12 +4918,12 @@ mod share_token_disclosure_tests {
 
         let denied = delete_share(State(state.clone()), Path(handle.clone()), as_user(2000)).await;
         assert_eq!(denied.err().unwrap().status(), StatusCode::FORBIDDEN);
-        assert!(state.metadata.get_share("alice-secret-token").unwrap().is_some());
+        assert!(state.system.get_share("alice-secret-token").unwrap().is_some());
 
         delete_share(State(state.clone()), Path(handle), as_user(3000))
             .await
             .unwrap();
-        assert!(state.metadata.get_share("alice-secret-token").unwrap().is_none());
+        assert!(state.system.get_share("alice-secret-token").unwrap().is_none());
     }
 
     /// SD-43: a link made by an account the directory no longer has serves
@@ -5024,7 +5008,7 @@ mod share_token_disclosure_tests {
         assert_eq!(created(5, 2000).await, Some(StatusCode::NOT_FOUND));
         assert_eq!(created(99, 2000).await, Some(StatusCode::NOT_FOUND));
         // No share was made by the refused asks.
-        assert!(state.metadata.list_shares_for_inode(5).unwrap().is_empty());
+        assert!(state.system.list_shares_for_inode(5).unwrap().is_empty());
 
         // What bob can see but not write is still a 403 to make, a list to read.
         assert_eq!(created(6, 2000).await, Some(StatusCode::FORBIDDEN));
@@ -5105,9 +5089,7 @@ mod public_disclosure_tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, name, id).unwrap();
         }
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: "tok".into(),
                 inode_id: Some(4),
                 password_hash: None,
@@ -5163,9 +5145,7 @@ mod public_disclosure_tests {
                 crate::stores::media_metadata::ContentFingerprint { version: 0 },
             )
             .unwrap();
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: "tok".into(),
                 inode_id: Some(3),
                 password_hash: None,
@@ -5261,7 +5241,7 @@ mod album_share_write_tests {
         let (status, body) = share(&state, album.id, 20_001).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["error"], "album_photo_not_writable");
-        assert!(state.metadata.list_shares_for_photo_album(album.id).unwrap().is_empty());
+        assert!(state.system.list_shares_for_photo_album(album.id).unwrap().is_empty());
 
         state.photo_store.remove_album_items(album.id, 20_001, &[11]).unwrap();
         let (status, body) = share(&state, album.id, 20_001).await;
@@ -5300,9 +5280,7 @@ mod album_share_write_tests {
         });
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         assert!(!adding.is_finished());
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: "album-tok".into(),
                 inode_id: None,
                 password_hash: None,
@@ -5332,7 +5310,7 @@ mod album_share_write_tests {
         drop(held);
         let (status, body) = sharing.await.unwrap();
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        assert!(state.metadata.list_shares_for_photo_album(album.id).unwrap().is_empty());
+        assert!(state.system.list_shares_for_photo_album(album.id).unwrap().is_empty());
     }
 
     /// SR-58: an album share still resolves a uuid by its listing (the only
@@ -5685,7 +5663,7 @@ mod share_reuse_tests {
         // Another password is another share.
         let other = create(&state, Some("other"), None).await.unwrap();
         assert_ne!(other, locked);
-        assert_eq!(state.metadata.list_shares_for_inode(40).unwrap().len(), 3);
+        assert_eq!(state.system.list_shares_for_inode(40).unwrap().len(), 3);
     }
 
     /// SD-30: shares that differ in the cheap settings never reach Argon2.
@@ -5729,14 +5707,14 @@ mod share_reuse_tests {
         seed(&state);
         for i in 0..MAX_OWN_SHARES_PER_TARGET {
             let expires = (i > 0).then_some(10_000 + i as u64);
-            state.metadata.create_share(share_row(&format!("t{i}"), None, expires)).unwrap();
+            state.system.create_share(share_row(&format!("t{i}"), None, expires)).unwrap();
         }
         // A request for settings that already exist is answered; one that
         // would be the 101st is not.
         assert_eq!(create(&state, None, None).await.unwrap(), "t0");
         let refused = create(&state, None, Some(7)).await.unwrap_err();
         assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(state.metadata.list_shares_for_inode(40).unwrap().len(), MAX_OWN_SHARES_PER_TARGET);
+        assert_eq!(state.system.list_shares_for_inode(40).unwrap().len(), MAX_OWN_SHARES_PER_TARGET);
     }
 
     #[tokio::test]
@@ -5744,10 +5722,10 @@ mod share_reuse_tests {
         let state = test_state();
         seed(&state);
         for i in 0..MAX_SHARES_PER_USER {
-            state.metadata.create_share(share_row(&format!("u{i}"), None, Some(10_000 + i as u64))).unwrap();
+            state.system.create_share(share_row(&format!("u{i}"), None, Some(10_000 + i as u64))).unwrap();
         }
-        assert_eq!(state.metadata.count_shares_created_by(1000).unwrap(), MAX_SHARES_PER_USER);
-        assert_eq!(state.metadata.count_shares_created_by(2000).unwrap(), 0);
+        assert_eq!(state.system.count_shares_created_by(1000).unwrap(), MAX_SHARES_PER_USER);
+        assert_eq!(state.system.count_shares_created_by(2000).unwrap(), 0);
         assert_eq!(ensure_share_quota(&state, 1000, 0).unwrap_err().status(), StatusCode::TOO_MANY_REQUESTS);
         assert!(ensure_share_quota(&state, 2000, 0).is_ok());
     }
@@ -5775,9 +5753,7 @@ mod share_search_scope_tests {
         for ino in 40..60u64 {
             seed_photo_asset(&state, ino, &format!("private-{ino}.jpg"), "image", Some("病院"));
         }
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: "tok".into(),
                 inode_id: Some(30),
                 password_hash: None,
@@ -5829,9 +5805,7 @@ mod share_search_scope_tests {
             .photo_store
             .create_person("佐藤".to_string(), Vec::new(), vec![face])
             .unwrap();
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: "tok".into(),
                 inode_id: Some(ROOT_INODE),
                 password_hash: None,
@@ -5894,9 +5868,7 @@ mod share_search_scope_tests {
         state.metadata.unlink_child(ROOT_INODE, "beach.jpg").unwrap();
         state.metadata.link_child(30, "beach.jpg", 31).unwrap();
         seed_photo_asset(&state, 41, "private.jpg", "image", Some("山"));
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: "tok".into(),
                 inode_id: Some(30),
                 password_hash: None,
@@ -5938,9 +5910,7 @@ mod nameless_share_root_tests {
     use crate::common::metadata::ROOT_INODE;
 
     fn share_of(state: &Arc<ApiState>, token: &str, inode_id: u64) {
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: token.into(),
                 inode_id: Some(inode_id),
                 password_hash: None,
@@ -6056,9 +6026,7 @@ mod share_photo_path_oracle_tests {
         let album = state.photo_store.create_album(1000, "mine".into(), None).unwrap();
         state.photo_store.add_album_items(album.id, 1000, &[21, 22]).unwrap();
         for (token, inode_id, photo_album_id) in [("tok", Some(12), None), ("album", None, Some(album.id))] {
-            state
-                .metadata
-                .create_share(Share {
+            state.system.create_share(Share {
                     token: token.into(),
                     inode_id,
                     password_hash: None,
@@ -6321,7 +6289,7 @@ mod empty_password_tests {
             .await
             .map_err(|error| error.to_string())
             .unwrap();
-        let shares = state.metadata.list_shares_for_inode(40).unwrap();
+        let shares = state.system.list_shares_for_inode(40).unwrap();
         assert_eq!(shares.len(), 1);
         assert!(shares[0].password_hash.is_none());
     }
@@ -6439,7 +6407,7 @@ mod share_upload_body_tests {
             ("0123456789abcdef0123456789abcd02", true, Some(hash.clone())),
             ("0123456789abcdef0123456789abcd03", true, None),
         ] {
-            state.metadata.create_share(share(token, allow_write, password)).unwrap();
+            state.system.create_share(share(token, allow_write, password)).unwrap();
         }
 
         let missing = "0123456789abcdef0123456789abcdff";
@@ -6474,7 +6442,7 @@ mod share_upload_body_tests {
         state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
         let hash = crate::common::util::hash_password("pw");
         let locked = "0123456789abcdef0123456789abcd05";
-        state.metadata.create_share(share(locked, true, Some(hash.clone()))).unwrap();
+        state.system.create_share(share(locked, true, Some(hash.clone()))).unwrap();
         let cookie = format!("share_{locked}={}", crate::common::util::sign_access_token(locked, &hash));
 
         let send = |site: Option<&'static str>, cookie: Option<String>| {
@@ -6533,7 +6501,7 @@ mod share_upload_body_tests {
         state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
         let hash = crate::common::util::hash_password("pw");
         let locked = "0123456789abcdef0123456789abcd0a";
-        state.metadata.create_share(share(locked, true, Some(hash.clone()))).unwrap();
+        state.system.create_share(share(locked, true, Some(hash.clone()))).unwrap();
         let cookie = format!("share_{locked}={}", crate::common::util::sign_access_token(locked, &hash));
         // "...0a" written "...%30a": the same token once decoded.
         let escaped = format!("{}%30a", &locked[..31]);
@@ -6576,7 +6544,7 @@ mod share_upload_body_tests {
             .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
             .unwrap();
         state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
-        state.metadata.create_share(share(token, true, None)).unwrap();
+        state.system.create_share(share(token, true, None)).unwrap();
         assert_eq!(upload_named(&state, token, "a.txt").await, StatusCode::CREATED);
         assert_eq!(state.share_uploads.usage(token).unwrap(), (5, 1));
         // Fill the share's allowance to the last 4 bytes: "hello" is 5.
@@ -6592,7 +6560,7 @@ mod share_upload_body_tests {
             .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
             .unwrap();
         state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
-        state.metadata.create_share(share(token, true, None)).unwrap();
+        state.system.create_share(share(token, true, None)).unwrap();
         assert_eq!(upload_named(&state, token, "a.txt").await, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 0));
     }
@@ -6620,7 +6588,7 @@ mod share_upload_body_tests {
             .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
             .unwrap();
         state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
-        state.metadata.create_share(share(token, true, None)).unwrap();
+        state.system.create_share(share(token, true, None)).unwrap();
 
         assert!(make_folder(&state, token, "", "one").await.is_success());
         assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 1));
@@ -6649,7 +6617,7 @@ mod share_upload_body_tests {
             .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
             .unwrap();
         state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
-        state.metadata.create_share(share(token, true, None)).unwrap();
+        state.system.create_share(share(token, true, None)).unwrap();
         let name = "n".repeat(crate::common::names::MAX_COMPONENT_BYTES);
         let mut path = String::new();
         let mut made = 0;
@@ -6728,7 +6696,7 @@ mod public_stream_tests {
         inode.mode = 0o755;
         state.metadata.save_inode(Arc::new(inode)).unwrap();
         state.metadata.link_child(ROOT_INODE, "pics", 2).unwrap();
-        state.metadata.create_share(share(token, Some(2), None, password_hash)).unwrap();
+        state.system.create_share(share(token, Some(2), None, password_hash)).unwrap();
     }
 
     /// SD-74: a stream that was open on a share ends when the share is
@@ -6740,7 +6708,7 @@ mod public_stream_tests {
         seed_folder_share(&state, token, None);
         let response = open(&state, token, None).await;
         assert_eq!(response.status(), StatusCode::OK);
-        state.metadata.delete_share(token).unwrap();
+        state.system.delete_share(token).unwrap();
         announce_shares_changed();
         assert!(ends_within(response, 5).await, "the stream stayed open after its share was deleted");
     }
@@ -6755,8 +6723,8 @@ mod public_stream_tests {
         assert_eq!(response.status(), StatusCode::OK);
         let mut expired = share(token, Some(2), None, None);
         expired.expires_at = Some(1);
-        state.metadata.delete_share(token).unwrap();
-        state.metadata.create_share(expired).unwrap();
+        state.system.delete_share(token).unwrap();
+        state.system.create_share(expired).unwrap();
         assert!(ends_within(response, 5).await);
     }
 
@@ -6791,8 +6759,8 @@ mod public_stream_tests {
                 "password" => changed.password_hash = Some(crate::common::util::hash_password("other")),
                 _ => changed.allow_photo_mode = false,
             }
-            state.metadata.delete_share(token).unwrap();
-            state.metadata.create_share(changed).unwrap();
+            state.system.delete_share(token).unwrap();
+            state.system.create_share(changed).unwrap();
             assert!(ends_within(response, 5).await, "{change}");
         }
     }
@@ -6802,7 +6770,7 @@ mod public_stream_tests {
         let state = test_state();
         let token = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab14";
         let album = state.photo_store.create_album(20_001, "trip".into(), None).unwrap();
-        state.metadata.create_share(share(token, None, Some(album.id), None)).unwrap();
+        state.system.create_share(share(token, None, Some(album.id), None)).unwrap();
         let response = open(&state, token, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         state.photo_store.delete_album(album.id, 20_001).unwrap();
@@ -6956,7 +6924,7 @@ mod public_stream_tests {
         .into_response();
         assert_eq!(gallery.status(), StatusCode::OK);
         let other = "5ca1ab1e5ca1ab1e5ca1ab1e5ca1ab19";
-        state.metadata.create_share(share(other, Some(2), None, None)).unwrap();
+        state.system.create_share(share(other, Some(2), None, None)).unwrap();
         assert_eq!(open(&state, other, None).await.status(), StatusCode::OK);
     }
 }
@@ -7011,9 +6979,7 @@ mod share_hardlink_name_tests {
         }
         state.metadata.link_child(outside, "b.txt", A).unwrap();
         state.metadata.link_child(outside, "d.txt", C).unwrap();
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: TOKEN.to_string(),
                 inode_id: Some(CLONE),
                 password_hash: None,
@@ -7203,9 +7169,7 @@ mod share_shown_path_tests {
         }
         state.metadata.link_child(OUTSIDE, "report.pdf", LINKED).unwrap();
         state.metadata.link_child(OUTSIDE, "deep-copy.txt", DEEP).unwrap();
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: TOKEN.to_string(),
                 inode_id: Some(share_root),
                 password_hash: None,
@@ -7354,9 +7318,7 @@ mod share_visitor_audit_tests {
             .create_directory(ROOT_INODE, "shared", 1000, 1000, 0o755, Acl::default())
             .unwrap()
             .id;
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: TOKEN.to_string(),
                 inode_id: Some(shared),
                 password_hash: None,
@@ -7413,9 +7375,7 @@ mod share_visitor_audit_tests {
         // creator's, through the share, by nobody with an account.
         let mut rows = Vec::new();
         for _ in 0..100 {
-            rows = state
-                .metadata
-                .get_audit_logs(50, None, Some(1000))
+            rows = state.system.get_audit_logs(50, None, Some(1000))
                 .unwrap()
                 .into_iter()
                 .filter(|row| row.detail.as_deref().is_some_and(|detail| detail.contains(TOKEN)))
@@ -7461,9 +7421,7 @@ mod public_upload_revalidation_tests {
         };
         let shared = make_dir(ROOT_INODE, "shared");
         let sub = make_dir(shared, "sub");
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: TOKEN.to_string(),
                 inode_id: Some(shared),
                 password_hash: None,
@@ -7539,7 +7497,7 @@ mod public_upload_revalidation_tests {
     async fn a_share_deleted_during_the_body_takes_nothing() {
         let (state, pool, _shared, sub) = seed();
         let status = upload_with(&state, "sub", false, |state| {
-            state.metadata.delete_share(TOKEN).unwrap();
+            state.system.delete_share(TOKEN).unwrap();
         })
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
@@ -7558,7 +7516,7 @@ mod public_upload_revalidation_tests {
             .import_file(sub, "doc.txt", &source, OWNER, OWNER, 0o644, Acl::default(), None)
             .unwrap();
         let status = upload_with(&state, "sub", true, |state| {
-            state.metadata.delete_share(TOKEN).unwrap();
+            state.system.delete_share(TOKEN).unwrap();
         })
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
@@ -7572,10 +7530,8 @@ mod public_upload_revalidation_tests {
     async fn a_share_that_expired_during_the_body_takes_nothing() {
         let (state, pool, shared, sub) = seed();
         let status = upload_with(&state, "sub", false, |state| {
-            state.metadata.delete_share(TOKEN).unwrap();
-            state
-                .metadata
-                .create_share(Share {
+            state.system.delete_share(TOKEN).unwrap();
+            state.system.create_share(Share {
                     token: TOKEN.to_string(),
                     inode_id: Some(shared),
                     password_hash: None,
@@ -7642,9 +7598,7 @@ mod share_gate_key_tests {
 
     fn seed() -> Arc<ApiState> {
         let state = test_state();
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: TOKEN.to_string(),
                 inode_id: Some(crate::common::metadata::ROOT_INODE),
                 password_hash: None,
@@ -7709,9 +7663,7 @@ mod share_similarity_groups_gate_tests {
 
     fn seed(token: &str) -> Arc<ApiState> {
         let state = test_state();
-        state
-            .metadata
-            .create_share(Share {
+        state.system.create_share(Share {
                 token: token.to_string(),
                 inode_id: Some(crate::common::metadata::ROOT_INODE),
                 password_hash: None,
@@ -7865,8 +7817,8 @@ mod password_share_cache_tests {
         let hash = crate::common::util::hash_password("pw");
         let locked = "0123456789abcdef0123456789abcd10";
         let open = "0123456789abcdef0123456789abcd11";
-        state.metadata.create_share(share(locked, Some(hash.clone()))).unwrap();
-        state.metadata.create_share(share(open, None)).unwrap();
+        state.system.create_share(share(locked, Some(hash.clone()))).unwrap();
+        state.system.create_share(share(open, None)).unwrap();
         let cookie = format!("share_{locked}={}", crate::common::util::sign_access_token(locked, &hash));
 
         let cache = axum::http::header::CACHE_CONTROL;

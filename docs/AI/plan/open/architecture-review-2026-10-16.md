@@ -295,7 +295,7 @@ lib.rs が外に出すのは、バイナリの入口の関数だけにする。�
 | S7a | スキーマ: inodes に `uuid` (NOT NULL UNIQUE) を持たせ、`blobs` 表と inline の列を消す。メディアの派生物は `inodes(uuid)` への外部キー。FUSE の作成でも uuid と空の blob を作る。フロントの `storage_mode` の分岐を消す | 21・22・23 |✅ |
 | S7b | 全体のデータから inodes への外部キー (写真の資産・RAG の状態・写真の索引の規則)。写真の foreign 系と `photo_assets.owner_uid`・`photo_assets.blob_id` を消す。消えた写真の通知は墓標 (`photo_assets_removed`) から。DB をデータディレクトリに固定 | 1・2 |✅ |
 | S7c | `Inode.file_uuid` を `String` に (列の NOT NULL と型を揃える。API の `file_uuid` も null にならない) | 21 |✅ |
-| S8 | TreeStore・SystemStore・Mounts・ContentSource (Native)。Routing・トレイト・StorageBackend を消し、具体型にする | 1・2・3・4 | |
+| S8 | TreeStore・SystemStore・Mounts・ContentSource (Native)。Routing・トレイト・StorageBackend を消し、具体型にする | 1・2・3・4 |✅ |
 | S9a | `inodes.content_version` (中身を書くたびに +1)。メディアの派生物・RAG の状態・写真の現在の判定の指紋を `(size, mtime)` から版に。FUSE の書き込みも、大きさを書き戻すときに上げる | 17 |✅ |
 | S9b | 読み出しを `FileOps::read` の 1 本に (`get_read_path`・`local_read` を呼ぶ約 40 か所)。番人のテストで、storage・fsops の外からプールのパスを引くことを断る | 3 |✅ |
 | S9c | EXIF の回転を「写しに exiftool → `replace_contents` (版を確かめて置き換え、mtime は保つ)」に。独自のロック・mtime の付け直し・キャプションと RAG の状態を手で捨てる処理を消す。番人の NOT_YET から回転を外す | 17・10 |✅ |
@@ -326,7 +326,7 @@ S7〜S9 は、次の順に進める (2026-10-17)。外部マウントを新し�
    **S7c** ✅ (2026-10-17): `Inode.file_uuid` の型を列に揃える。
 3. **S9** ✅ (2026-10-17): 読み出しを `FileOps::read` に。EXIF の回転を `rewrite` (置き換え) にし、指紋を `content_version` にする。`open_write` (FUSE のハンドル) は S12 で。
 4. **S13・S14** を S10〜S12 より先に行い、外部マウントを戻す間を短くする。S13a〜S13e ✅ (2026-10-17、prs `architecture-review-mounts-2026-10-17.md`)。S14a〜S14d ✅ (2026-10-17、prs `architecture-review-drive-2026-10-17.md`)。S13f ✅ (2026-10-17、prs `architecture-review-mount-removal-2026-10-17.md`)。
-5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。
+5. **S10** ✅ (2026-10-17、prs `architecture-review-lifecycle-2026-10-17.md`)。**S11** ✅ (2026-10-17、prs `architecture-review-acl-2026-10-17.md`)。**S12a** ✅ (2026-10-17、prs `architecture-review-fuse-names-2026-10-17.md`)。**S12b・S12c** ✅ (2026-10-17、prs `architecture-review-fuse-writes-2026-10-17.md`)。**S8 の後半** ✅ (2026-10-17、prs `architecture-review-system-store-2026-10-17.md`)。
 
 ### 段 H: HTTP API と認証
 

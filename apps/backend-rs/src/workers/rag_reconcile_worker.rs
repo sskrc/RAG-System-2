@@ -13,6 +13,7 @@
 //! a bounded number at a time.
 
 use crate::storage::tree::TreeStore;
+use crate::stores::system_store::SystemStore;
 use crate::workers::rag_event_worker::RAG_CATCH_UP;
 use crate::workers::task_queue::TaskQueue;
 use std::sync::Arc;
@@ -32,6 +33,7 @@ const SETTLE_PERIOD: Duration = Duration::from_secs(10 * 60);
 
 pub async fn start_rag_reconcile_worker(
     metadata: Arc<TreeStore>,
+    system: Arc<SystemStore>,
     task_queue: Arc<TaskQueue>,
     config_store: Arc<crate::stores::config_store::ConfigStore>,
 ) {
@@ -56,7 +58,7 @@ pub async fn start_rag_reconcile_worker(
             wait().await;
             continue;
         }
-        let outcome = reconcile_pass(metadata.as_ref(), &task_queue, &http).await;
+        let outcome = reconcile_pass(metadata.as_ref(), system.as_ref(), &task_queue, &http).await;
         if outcome.queued > 0 || outcome.adopted > 0 || outcome.in_flight > 0 {
             tracing::info!(
                 queued = outcome.queued,
@@ -86,6 +88,7 @@ struct PassOutcome {
 /// One pass.
 async fn reconcile_pass(
     metadata: &TreeStore,
+    system: &SystemStore,
     task_queue: &TaskQueue,
     http: &reqwest::Client,
 ) -> PassOutcome {
@@ -96,7 +99,7 @@ async fn reconcile_pass(
         Some(duration) => duration.as_nanos() as i64,
         None => return PassOutcome::default(),
     };
-    let stale = match metadata.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS) {
+    let stale = match system.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS) {
         Ok(stale) => stale,
         Err(error) => {
             tracing::error!(%error, "RAG reconcile could not list stale files");
@@ -113,7 +116,7 @@ async fn reconcile_pass(
         // corpus, so ask the vector store first and adopt what is already
         // there. A row that exists but disagrees with the file is a genuine
         // re-index: the content changed after we indexed it.
-        if !had_state && adopt_if_already_indexed(metadata, http, ino).await {
+        if !had_state && adopt_if_already_indexed(metadata, system, http, ino).await {
             outcome.adopted += 1;
             continue;
         }
@@ -140,6 +143,7 @@ enum EnqueueResult {
 /// down, and the task itself will retry.
 async fn adopt_if_already_indexed(
     metadata: &TreeStore,
+    system: &SystemStore,
     http: &reqwest::Client,
     ino: u64,
 ) -> bool {
@@ -149,7 +153,7 @@ async fn adopt_if_already_indexed(
     let file_uuid = &inode.file_uuid;
     match crate::common::qdrant::has_vectors_for(http, file_uuid).await {
         Ok(true) => {
-            if let Err(error) = metadata.record_rag_index_state(file_uuid, "ok", inode.content_version) {
+            if let Err(error) = system.record_rag_index_state(file_uuid, "ok", inode.content_version) {
                 tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not record adopted index state");
                 return false;
             }
@@ -219,7 +223,13 @@ mod tests {
     }
 
     fn store() -> TreeStore {
-        TreeStore::new(Arc::new(Database::open_temp().unwrap())).unwrap()
+        stores().0
+    }
+
+    /// The tree's store and the system's, on one database.
+    fn stores() -> (TreeStore, crate::stores::system_store::SystemStore) {
+        let db = Arc::new(Database::open_temp().unwrap());
+        (TreeStore::new(db.clone()).unwrap(), crate::stores::system_store::SystemStore::new(db).unwrap())
     }
 
     fn add_file(store: &TreeStore, ino: u64, name: &str, size: u64, mtime: SystemTime) {
@@ -287,24 +297,24 @@ mod tests {
 
     #[test]
     fn stale_query_finds_unindexed_and_rewritten_files_only() {
-        let store = store();
+        let (store, system) = stores();
         let long_ago = SystemTime::now() - Duration::from_secs(3600);
         add_file(&store, 10, "never-indexed.txt", 5, long_ago);
         add_file(&store, 11, "current.txt", 5, long_ago);
         add_file(&store, 12, "rewritten.txt", 5, long_ago);
         add_file(&store, 13, "permanently-broken.txt", 5, long_ago);
 
-        store.record_rag_index_state("blob-11", "ok", 0).unwrap();
+        system.record_rag_index_state("blob-11", "ok", 0).unwrap();
         // Indexed, then written again.
-        store.record_rag_index_state("blob-12", "ok", 0).unwrap();
+        system.record_rag_index_state("blob-12", "ok", 0).unwrap();
         store
             .update_inode(12, &crate::common::metadata::InodeUpdate::content_written(Some(5), long_ago))
             .unwrap();
         // Failed for good against exactly this content.
-        store.record_rag_index_state("blob-13", "failed", 0).unwrap();
+        system.record_rag_index_state("blob-13", "failed", 0).unwrap();
 
         let cutoff = ns(SystemTime::now());
-        let stale = store.list_rag_stale_inos(cutoff, 100).unwrap();
+        let stale = system.list_rag_stale_inos(cutoff, 100).unwrap();
         assert_eq!(
             stale,
             vec![(10, false), (12, true)],
@@ -312,30 +322,30 @@ mod tests {
         );
 
         // Once it is recorded as current, the rewritten file drops out.
-        store.record_rag_index_state("blob-12", "ok", 1).unwrap();
-        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(10, false)]);
+        system.record_rag_index_state("blob-12", "ok", 1).unwrap();
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(10, false)]);
 
         // Deleting the state makes it eligible again (what rag_delete does).
-        store.clear_rag_index_state("blob-11").unwrap();
+        system.clear_rag_index_state("blob-11").unwrap();
         assert_eq!(
-            store.list_rag_stale_inos(cutoff, 100).unwrap(),
+            system.list_rag_stale_inos(cutoff, 100).unwrap(),
             vec![(10, false), (11, false)]
         );
     }
 
     #[test]
     fn files_written_moments_ago_are_left_to_the_event_path() {
-        let store = store();
+        let (store, system) = stores();
         let now = SystemTime::now();
         add_file(&store, 20, "just-written.txt", 3, now);
         add_file(&store, 21, "settled.txt", 3, now - Duration::from_secs(3600));
         let cutoff = ns(now - Duration::from_secs(600));
-        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(21, false)]);
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(21, false)]);
     }
 
     #[test]
     fn directories_are_never_queued() {
-        let store = store();
+        let (store, system) = stores();
         let long_ago = SystemTime::now() - Duration::from_secs(3600);
         add_file(&store, 30, "a-file.txt", 1, long_ago);
         let dir = Inode {
@@ -362,6 +372,6 @@ mod tests {
         store.save_inode(Arc::new(dir)).unwrap();
         store.link_child(ROOT_INODE, "a-dir", 31).unwrap();
         let cutoff = ns(SystemTime::now());
-        assert_eq!(store.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(30, false)]);
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(30, false)]);
     }
 }

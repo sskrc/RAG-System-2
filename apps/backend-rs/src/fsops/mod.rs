@@ -51,6 +51,8 @@ pub(crate) type AuthorizedHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct FileOps {
     metadata: Arc<TreeStore>,
+    /// The audit log and the published pages (what is not the tree's).
+    system: Arc<crate::stores::system_store::SystemStore>,
     /// Where the content of each inode is: the native store, or a mount's
     /// source.
     sources: Arc<Sources>,
@@ -79,6 +81,7 @@ pub struct FileOps {
 impl FileOps {
     pub fn new(
         sources: Arc<Sources>,
+        system: Arc<crate::stores::system_store::SystemStore>,
         events: broadcast::Sender<FsEvent>,
         admins: Arc<AdminResolver>,
         mount_audit: Arc<crate::common::audit::AuditLevelHandle>,
@@ -88,6 +91,7 @@ impl FileOps {
         Self {
             policy: Policy::new(admins, metadata.clone()),
             metadata,
+            system,
             sources,
             events,
             turns: Default::default(),
@@ -106,6 +110,10 @@ impl FileOps {
 
     pub fn lifecycle(&self) -> &lifecycle::InodeLifecycle {
         &self.lifecycle
+    }
+
+    pub fn system(&self) -> &Arc<crate::stores::system_store::SystemStore> {
+        &self.system
     }
 
     pub fn mount_audit(&self) -> &Arc<crate::common::audit::AuditLevelHandle> {

@@ -131,6 +131,6 @@ impl FileOps {
             detail,
             ..AuditEntry::by(ctx.actor.authority(), ctx.source.as_str(), op.as_str(), path)
         };
-        let _ = self.metadata().log_audit(entry);
+        let _ = self.system().log_audit(entry);
     }
 }

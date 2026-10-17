@@ -44,6 +44,9 @@ pub mod wopi;
 
 pub struct ApiState {
     pub metadata: Arc<TreeStore>,
+    /// What the server keeps beside the tree: the audit log, `system_kv`,
+    /// the share links, the published pages, the files' index state.
+    pub system: Arc<crate::stores::system_store::SystemStore>,
     /// The one way the tree and file contents change, and who may see or
     /// change what (`fsops`).
     pub files: Arc<crate::fsops::FileOps>,
@@ -274,6 +277,7 @@ pub async fn start_api_server(
     let editor_collab = Arc::new(editor_collab::CollabManager::new());
     let state = Arc::new(ApiState {
         metadata,
+        system: files.system().clone(),
         files,
         config_store,
         storage,

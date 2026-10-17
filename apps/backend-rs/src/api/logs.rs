@@ -62,9 +62,7 @@ async fn load_audit_logs(
 ) -> Result<Vec<crate::common::audit::AuditEntry>, String> {
     let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
-        state
-            .metadata
-            .get_audit_logs(clamp_limit(limit), since_id, uid_filter)
+        state.system.get_audit_logs(clamp_limit(limit), since_id, uid_filter)
             .map_err(|e| e.to_string())
     })
     .await
@@ -178,7 +176,7 @@ pub async fn post_log(
         ..crate::common::audit::AuditEntry::on_behalf_of(owner, &req.source, &req.action, req.path).status(req.status)
     };
 
-    let _ = state.metadata.log_audit(entry);
+    let _ = state.system.log_audit(entry);
     axum::http::StatusCode::OK.into_response()
 }
 
@@ -212,7 +210,7 @@ mod tests {
             String::from_utf8_lossy(&step.unwrap().unwrap().unwrap()).to_string()
         }
 
-        state.metadata.log_audit(entry(20_102, "before-the-change")).unwrap();
+        state.system.log_audit(entry(20_102, "before-the-change")).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let mut seen = String::new();
         while !seen.contains("before-the-change") {
@@ -223,9 +221,9 @@ mod tests {
         state.admins.grants().revoke(admin);
         // A frame in flight may still carry the row written before; the one
         // after the change must not carry this one.
-        state.metadata.log_audit(entry(20_102, "after-the-change")).unwrap();
+        state.system.log_audit(entry(20_102, "after-the-change")).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while state.metadata.get_audit_logs(10, None, None).unwrap().len() < 2 {
+        while state.system.get_audit_logs(10, None, None).unwrap().len() < 2 {
             assert!(std::time::Instant::now() < deadline, "audit rows were not written");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -246,11 +244,11 @@ mod tests {
         let state = test_state();
         for i in 0..6 {
             let uid = if i % 3 == 0 { 2000 } else { 3000 };
-            state.metadata.log_audit(entry(uid, &format!("f{i}"))).unwrap();
+            state.system.log_audit(entry(uid, &format!("f{i}"))).unwrap();
         }
         // The rows are written by the store's audit thread.
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while state.metadata.get_audit_logs(10, None, None).unwrap().len() < 6 {
+        while state.system.get_audit_logs(10, None, None).unwrap().len() < 6 {
             assert!(std::time::Instant::now() < deadline, "audit rows were not written");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -307,10 +305,10 @@ mod tests {
         for file_uuid in [Some("blob-10"), Some("blob-11"), Some("deleted"), None] {
             let req = request(file_uuid);
             let (owner, _) = audit_row_owner(&state, &req);
-            state.metadata.log_audit(entry(owner, &req.path)).unwrap();
+            state.system.log_audit(entry(owner, &req.path)).unwrap();
         }
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while state.metadata.get_audit_logs(10, None, None).unwrap().len() < 4 {
+        while state.system.get_audit_logs(10, None, None).unwrap().len() < 4 {
             assert!(std::time::Instant::now() < deadline, "audit rows were not written");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

@@ -175,7 +175,7 @@ impl FileOps {
             }
         };
         if last_name {
-            let _ = store.delete_pages_for_inode(inode.id);
+            let _ = self.system().delete_pages_for_inode(inode.id);
             // Now, or at the last close of a handle the mount has on it.
             self.lifecycle().last_name_gone(inode.id);
         }

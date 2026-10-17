@@ -132,8 +132,8 @@ pub fn strip_dir_prefix(path: &str, dir_path: &str) -> Option<String> {
 /// The old points stay until a new run succeeds, which with AI processing off
 /// or a run that keeps failing is never, so search and the summary leave them
 /// out (security-review-fixes-2026-10-06.md SR-76).
-pub fn rag_index_is_current(metadata: &crate::storage::tree::TreeStore, inode: &Inode) -> bool {
-    let Ok(Some(state)) = metadata.get_rag_index_state(&inode.file_uuid) else {
+pub fn rag_index_is_current(system: &crate::stores::system_store::SystemStore, inode: &Inode) -> bool {
+    let Ok(Some(state)) = system.get_rag_index_state(&inode.file_uuid) else {
         return false;
     };
     matches!(state.status.as_str(), "ok" | "partial") && state.indexed_version == inode.content_version

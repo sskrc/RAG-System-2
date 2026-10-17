@@ -192,7 +192,7 @@ impl VirtualFS {
         let entry = AuditEntry::by(uid, "mount", action, path).gid(gid).status(status);
         // Queued for the store's audit thread: a FUSE callback never
         // performs a synchronous `INSERT`.
-        let _ = self.metadata.log_audit(entry);
+        let _ = self.files.system().log_audit(entry);
     }
 
     pub fn send_event(&self, event: FsEvent) {
@@ -601,12 +601,8 @@ mod tests {
         // Ensure the storage directory exists
         fs::create_dir_all(&storage_path).expect("Failed to create storage_data dir");
 
-        let metadata = Arc::new(
-            crate::storage::tree::TreeStore::new(Arc::new(
-                crate::stores::db::Database::open(&db_path, &crate::stores::db::METADATA).expect("Failed to open database"),
-            ))
-            .expect("Failed to create sqlite store"),
-        );
+        let db = Arc::new(crate::stores::db::Database::open(&db_path, &crate::stores::db::METADATA).expect("Failed to open database"));
+        let metadata = Arc::new(crate::storage::tree::TreeStore::new(db.clone()).expect("Failed to create sqlite store"));
         let storage = Storage::new_with_pools(vec![crate::common::config::StoragePool {
             path: storage_path.to_string_lossy().to_string(),
             group: "default".to_string(),
@@ -618,6 +614,7 @@ mod tests {
         let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default())));
         let files = Arc::new(crate::fsops::FileOps::new(
             Arc::new(crate::storage::sources::Sources::new(native)),
+            Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap()),
             event_tx.clone(),
             admins.clone(),
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),
@@ -1124,12 +1121,8 @@ mod tests {
         let storage_path = temp_root.path().join("storage");
         fs::create_dir_all(&storage_path).unwrap();
 
-        let store = Arc::new(
-            crate::storage::tree::TreeStore::new(Arc::new(
-                crate::stores::db::Database::open(&metadata_path, &crate::stores::db::METADATA).expect("Failed to open database"),
-            ))
-            .expect("Failed to create sqlite store"),
-        );
+        let db = Arc::new(crate::stores::db::Database::open(&metadata_path, &crate::stores::db::METADATA).expect("Failed to open database"));
+        let store = Arc::new(crate::storage::tree::TreeStore::new(db.clone()).expect("Failed to create sqlite store"));
 
         // Root (1) -> A (2) -> B (3) -> C (4); user 1001 only has read access to C.
         let mut acl_c = Acl::default();
@@ -1232,6 +1225,7 @@ mod tests {
         let admins = Arc::new(crate::common::admin::AdminResolver::new(Arc::new(crate::common::admin_grants::OidcAdminGrants::default())));
         let files = Arc::new(crate::fsops::FileOps::new(
             Arc::new(crate::storage::sources::Sources::new(native)),
+            Arc::new(crate::stores::system_store::SystemStore::new(db.clone()).unwrap()),
             event_tx.clone(),
             admins.clone(),
             Arc::new(AuditLevelHandle::new(AuditLevel::Off)),

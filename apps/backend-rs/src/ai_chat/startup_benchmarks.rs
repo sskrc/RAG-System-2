@@ -1846,9 +1846,7 @@ fn unix_now() -> u64 {
 
 /// The persisted result for exactly these inputs, if it is still fresh.
 fn load_persisted_benchmarks(state: &ApiState, signature: &str) -> Option<StartupBenchmarksSnapshot> {
-    let raw = state
-        .metadata
-        .get_system_param(PERSISTED_SNAPSHOT_KEY)
+    let raw = state.system.get_system_param(PERSISTED_SNAPSHOT_KEY)
         .ok()
         .flatten()?;
     let persisted: PersistedBenchmarks = serde_json::from_str(&raw).ok()?;
@@ -1877,9 +1875,7 @@ fn persist_benchmarks(state: &ApiState, signature: &str, snapshot: &StartupBench
     let Ok(raw) = serde_json::to_string(&persisted) else {
         return;
     };
-    if let Err(error) = state
-        .metadata
-        .set_system_param(PERSISTED_SNAPSHOT_KEY.to_string(), raw)
+    if let Err(error) = state.system.set_system_param(PERSISTED_SNAPSHOT_KEY.to_string(), raw)
     {
         tracing::warn!(%error, "could not persist the startup benchmark results");
     }

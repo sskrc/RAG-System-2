@@ -340,8 +340,8 @@ mod tests {
             })
             .collect();
         assert!(updated.contains(&2) && updated.contains(&3) && !updated.contains(&4), "{updated:?}");
-        state.metadata.flush_audit();
-        let rows = state.metadata.get_audit_logs(10, None, Some(OWNER)).unwrap();
+        state.system.flush_audit();
+        let rows = state.system.get_audit_logs(10, None, Some(OWNER)).unwrap();
         assert!(rows.iter().any(|row| row.action == "acl" && row.full_path == "/child" && row.ino == Some(2)));
 
         // Someone else may neither change the ACL nor give the folder away.

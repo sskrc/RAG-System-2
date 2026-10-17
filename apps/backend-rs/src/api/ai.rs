@@ -1018,7 +1018,7 @@ fn index_report_from_points(
         .ok()
         .flatten()
         .is_some_and(|inode| {
-            crate::common::metadata::rag_index_is_current(state.metadata.as_ref(), &inode)
+            crate::common::metadata::rag_index_is_current(state.system.as_ref(), &inode)
         });
     if !current {
         let mut report = build_empty_summary_report(file_uuid, filename, path);
@@ -1434,9 +1434,7 @@ mod report_audience_tests {
         };
 
         assert!(hides(report()), "nothing recorded");
-        state
-            .metadata
-            .record_rag_index_state("u-76", "ok", inode.content_version)
+        state.system.record_rag_index_state("u-76", "ok", inode.content_version)
             .unwrap();
         let shown = report();
         assert!(shown.to_string().contains("the old secret"), "{shown}");
@@ -1447,14 +1445,10 @@ mod report_audience_tests {
         let inode = state.metadata.get_inode(10).unwrap().unwrap();
         assert!(hides(report()), "overwritten");
 
-        state
-            .metadata
-            .record_rag_index_state("u-76", "failed", inode.content_version)
+        state.system.record_rag_index_state("u-76", "failed", inode.content_version)
             .unwrap();
         assert!(hides(report()), "the new bytes' run failed");
-        state
-            .metadata
-            .record_rag_index_state("u-76", "partial", inode.content_version)
+        state.system.record_rag_index_state("u-76", "partial", inode.content_version)
             .unwrap();
         assert!(!hides(report()), "the new bytes' run wrote its points");
     }

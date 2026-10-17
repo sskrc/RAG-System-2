@@ -426,8 +426,8 @@ mod tests {
         state.files.mount_audit().set(AuditLevel::Off);
         state.files.make_node(&local(ALICE), dir, "unseen.txt", Node::File, None).unwrap();
         state.files.make_node(&OpCtx::user(ALICE, Source::Web), dir, "web.txt", Node::File, None).unwrap();
-        state.metadata.flush_audit();
-        let rows = state.metadata.get_audit_logs(100, None, Some(ALICE)).unwrap();
+        state.system.flush_audit();
+        let rows = state.system.get_audit_logs(100, None, Some(ALICE)).unwrap();
         let paths: Vec<(&str, &str)> = rows.iter().map(|row| (row.source.as_str(), row.full_path.as_str())).collect();
         assert!(paths.contains(&("mount", "/shared/seen.txt")), "{paths:?}");
         assert!(!paths.iter().any(|(_, path)| path.ends_with("unseen.txt")), "{paths:?}");

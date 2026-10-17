@@ -123,13 +123,13 @@ pub async fn complete_task(
         Ok(_requeued) => {
             match rag_task {
                 Some((RagTaskKind::Index, uuid)) => rag_index_state::record_index_ack(
-                    state.metadata.as_ref(),
+                    state.system.as_ref(),
                     &uuid,
                     request.status.as_deref(),
                     request.indexed_version,
                 ),
                 Some((RagTaskKind::Delete, uuid)) => {
-                    let _ = state.metadata.clear_rag_index_state(&uuid);
+                    let _ = state.system.clear_rag_index_state(&uuid);
                 }
                 None => {}
             }
@@ -647,15 +647,15 @@ mod tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
         }
         let recorded = |uuid: &str| {
-            state.metadata.get_rag_index_state(uuid).unwrap().map(|row| row.status)
+            state.system.get_rag_index_state(uuid).unwrap().map(|row| row.status)
         };
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-gone", None, Some(0));
+        rag_index_state::record_index_ack(state.system.as_ref(), "blob-gone", None, Some(0));
         assert_eq!(recorded("blob-gone"), None);
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-a", Some("skipped"), Some(0));
+        rag_index_state::record_index_ack(state.system.as_ref(), "blob-a", Some("skipped"), Some(0));
         assert_eq!(recorded("blob-a"), None);
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-b", Some("partial"), Some(0));
+        rag_index_state::record_index_ack(state.system.as_ref(), "blob-b", Some("partial"), Some(0));
         assert_eq!(recorded("blob-b").as_deref(), Some("partial"));
-        rag_index_state::record_index_ack(state.metadata.as_ref(), "blob-c", None, Some(0));
+        rag_index_state::record_index_ack(state.system.as_ref(), "blob-c", None, Some(0));
         assert_eq!(recorded("blob-c").as_deref(), Some("ok"));
         state.metadata.remove_inode(12).unwrap();
         assert_eq!(recorded("blob-c"), None, "the state goes with the file");
@@ -700,7 +700,7 @@ mod tests {
         }
         let (_, _, status) = state.task_queue.peek("rag_index:bomb").unwrap().unwrap();
         assert_eq!(status, "failed");
-        let recorded = state.metadata.get_rag_index_state("bomb").unwrap();
+        let recorded = state.system.get_rag_index_state("bomb").unwrap();
         assert_eq!(recorded.map(|row| row.status).as_deref(), Some("failed"));
         let claimed = state.task_queue.claim(&queues, "rag-index-worker", 3600).unwrap();
         assert_eq!(claimed.unwrap().id, "rag_index:next");
@@ -708,7 +708,7 @@ mod tests {
         recover_worker(&state, "rag-index-worker").unwrap();
         let (_, _, status) = state.task_queue.peek("rag_index:next").unwrap().unwrap();
         assert_eq!(status, "pending");
-        assert!(state.metadata.get_rag_index_state("next").unwrap().is_none());
+        assert!(state.system.get_rag_index_state("next").unwrap().is_none());
     }
 
     /// The wait is what turns 2 s polling into one held request,
