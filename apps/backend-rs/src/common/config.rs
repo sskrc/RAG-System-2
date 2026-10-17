@@ -70,6 +70,12 @@ pub struct AiEndpoint {
     /// rather than guess a share of an unknown window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_length: Option<u64>,
+    /// LLM rows: whether the model takes images, for a server that cannot be
+    /// asked (a hosted API). Absent = what the server says; a server that
+    /// says nothing takes images on a row checked for captions only
+    /// (`LlmClient::image_capability`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<bool>,
     /// LLM rows: whether what the chat's read tools return waits for the
     /// user's click before it goes to this row's model
     /// (security-review-fixes-2026-10-06.md SR-25). Absent = on for a row on
@@ -113,6 +119,7 @@ impl AiEndpoint {
             chat_default: false,
             temperature: None,
             context_length: None,
+            images: None,
             confirm_reads: None,
         }
     }
@@ -177,6 +184,7 @@ pub fn normalize_ai_endpoints(rows: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
                 endpoint.chat_default = false;
                 endpoint.temperature = None;
                 endpoint.context_length = None;
+                endpoint.images = None;
                 endpoint.confirm_reads = None;
             }
             if endpoint.chat_default {
@@ -256,6 +264,8 @@ pub struct LlmModel {
     pub temperature: Option<f64>,
     /// See [`AiEndpoint::context_length`].
     pub context_length: Option<u64>,
+    /// See [`AiEndpoint::images`].
+    pub images: Option<bool>,
     /// See [`AiEndpoint::confirm_reads`], with the default applied.
     pub confirm_reads: bool,
 }
@@ -293,6 +303,7 @@ impl LlmModel {
             chat_default: endpoint.chat_default,
             temperature,
             context_length: endpoint.context_length.filter(|tokens| *tokens > 0),
+            images: endpoint.images,
             confirm_reads: endpoint
                 .confirm_reads
                 .unwrap_or_else(|| row_reach(&endpoint.url) == RowReach::OtherNode),
@@ -310,6 +321,7 @@ impl LlmModel {
         endpoint.chat_default = self.chat_default;
         endpoint.temperature = Some(self.temperature.map(|value| value.to_string()).unwrap_or_default());
         endpoint.context_length = self.context_length;
+        endpoint.images = self.images;
         endpoint.confirm_reads = Some(self.confirm_reads);
         endpoint
     }
@@ -714,15 +726,16 @@ mod ai_endpoint_tests {
     #[test]
     fn every_llm_row_keeps_its_temperature_and_window() {
         let rows = parse_ai_endpoints(
-            r#"[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"m","temperature":"0.6","context_length":16384},
-                {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1","temperature":"0.6","context_length":16384}]"#,
+            r#"[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"m","temperature":"0.6","context_length":16384,"images":false},
+                {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1","temperature":"0.6","context_length":16384,"images":true}]"#,
         );
         assert_eq!(rows[0].temperature.as_deref(), Some("0.6"));
         assert_eq!(rows[0].context_length, Some(16384));
-        assert_eq!((rows[1].temperature.as_deref(), rows[1].context_length), (None, None));
+        assert_eq!((rows[1].temperature.as_deref(), rows[1].context_length, rows[1].images), (None, None, None));
         let models = llm_models(&rows);
         assert_eq!(models[0].temperature, Some(0.6));
         assert_eq!(models[0].context_length, Some(16384));
+        assert_eq!(models[0].images, Some(false));
     }
 
     #[test]

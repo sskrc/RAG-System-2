@@ -97,31 +97,11 @@ pub(crate) async fn make_ready(state: &ChatContext, row: &LlmModel) -> Result<()
     client_for(state, row).facts(&state.chat.models).await.map(|_| ())
 }
 
-/// Hosted models that take images. Cloud APIs expose no capability probe,
-/// so the name decides; anything not listed is treated as text-only, which
-/// makes the caller caption via the vision model instead of failing a turn
-/// with a 400.
-fn model_name_suggests_vision(model: &str) -> bool {
-    let lowered = model.trim().to_ascii_lowercase();
-    if lowered.is_empty() {
-        return false;
-    }
-    [
-        "gpt-4o", "gpt-4.1", "gpt-5", "o3", "o4", "gemini", "claude", "pixtral", "llava",
-        "-vl", "vl-", "vision", "gemma-3", "gemma3", "mistral-small", "minicpm-v", "moondream",
-        "internvl", "idefics", "smolvlm", "qwen3-vl", "qwen2.5-vl", "llama-4", "llama4",
-        "gemma-4", "gemma4",
-        "bonsai",
-    ]
-    .iter()
-    .any(|hint| lowered.contains(hint))
-}
-
-/// Whether `row`'s model takes images: what its server says (Ollama's
-/// `/api/show`, llama-server's `/props`, kept a minute), else its name.
+/// Whether `row`'s model takes images (`LlmClient::image_capability`: its
+/// server, else the row).
 pub(super) async fn model_supports_images(state: &ChatContext, row: &LlmModel) -> bool {
-    match client_for(state, row).facts(&state.chat.models).await {
-        Ok(facts) => facts.images.unwrap_or_else(|| model_name_suggests_vision(&row.model)),
+    match client_for(state, row).image_capability(&state.chat.models).await {
+        Ok(images) => images,
         Err(error) => {
             tracing::warn!(model = row.model, %error, "the vision check failed");
             false
@@ -364,24 +344,6 @@ mod chat_once_tests {
         assert!(error.len() < 2_000, "{}", error.len());
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
     }
-
-    #[test]
-    fn hosted_vision_models_are_recognised_by_name() {
-        for name in [
-            "gpt-4o-mini",
-            "gpt-5-mini",
-            "gemini-2.5-flash",
-            "claude-sonnet-4-6",
-            "Qwen2.5-VL-7B-Instruct",
-            "gemma-3-4b-it",
-            "ggml-org/Ternary-Bonsai-8B",
-        ] {
-            assert!(model_name_suggests_vision(name), "{name}");
-        }
-        for name in ["gpt-3.5-turbo", "deepseek-r1", "llama3.2:3b", ""] {
-            assert!(!model_name_suggests_vision(name), "{name}");
-        }
-    }
 }
 
 #[cfg(test)]
@@ -402,10 +364,10 @@ mod image_row_tests {
     /// going there. A hosted chat row's own API may describe it.
     #[tokio::test]
     async fn an_image_goes_only_where_a_task_could() {
-        // The local row answers nothing (no images); the hosted one is a
-        // vision model by its name and is never reached (.invalid).
+        // The local row answers nothing (no images); the hosted one takes
+        // images by its row and is never reached (.invalid).
         let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
-        let hosted = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-4o", "id": "hosted"});
+        let hosted = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-4o", "id": "hosted", "images": true});
         let hosted_text = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-text", "id": "hosted-text"});
         let state = state_with_rows(json!([local, hosted, hosted_text]));
         let refused = resolve_image_model(&state, Some("local")).await.unwrap_err();
@@ -421,7 +383,7 @@ mod image_row_tests {
     #[tokio::test]
     async fn an_image_does_not_go_to_a_row_that_confirms_reads() {
         let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
-        let vision = |confirm: bool| json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "confirm_reads": confirm});
+        let vision = |confirm: bool| json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "confirm_reads": confirm});
         let state = state_with_rows(json!([local.clone(), vision(true)]));
         let refused = resolve_image_model(&state, Some("local")).await.unwrap_err();
         assert!(refused.contains("no configured model accepts image input"), "{refused}");
@@ -430,7 +392,7 @@ mod image_row_tests {
         assert_eq!(resolve_image_model(&state, Some("local")).await.unwrap().id, "vision");
         // The selected row is the user's own pick, whatever it asks.
         let state = state_with_rows(json!([
-            {"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "chat_default": true, "confirm_reads": true}
+            {"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "chat_default": true, "confirm_reads": true}
         ]));
         assert_eq!(resolve_image_model(&state, Some("vision")).await.unwrap().id, "vision");
     }

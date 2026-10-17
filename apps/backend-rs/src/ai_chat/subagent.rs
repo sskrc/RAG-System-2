@@ -915,6 +915,7 @@ mod tests {
             chat_default: id == "a",
             temperature: None,
             context_length: None,
+            images: None,
             confirm_reads: false,
         }
     }

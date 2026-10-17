@@ -2555,6 +2555,13 @@
                 "on": "Confirm",
                 "off": "Do not confirm"
             },
+            "endpointImages": "Image input",
+            "endpointImagesHint": "Whether this model takes images. Ollama and llama-server say so themselves and their answer is used. For a server that does not (a hosted API), decide here; left on auto, only a row used for RAG index captions takes images.",
+            "endpointImagesOptions": {
+                "auto": "Auto (ask the server)",
+                "on": "Takes images",
+                "off": "Text only"
+            },
             "endpointTemperature": "Temperature",
             "endpointContextLength": "Context length",
             "endpointContextLengthHint": "Context window in tokens. Ollama loads the model with it (blank: the model's own, within AI_OLLAMA_NUM_CTX_MIN/MAX). Needed for the chat ring on hosted APIs; llama-server reports its own.",

@@ -403,6 +403,18 @@ impl LlmClient {
         }
     }
 
+    /// Whether the model takes images: what its server says (Ollama's
+    /// `/api/show`, llama-server's `/props`); for a server that says nothing
+    /// (a hosted API), what the row says (`images`); and without that, yes
+    /// for a row the admin checked for captions and no otherwise. A model
+    /// that turns out to refuse images fails its call, which says so. `Err`:
+    /// the server could not be asked (an Ollama that is down, or a pull that
+    /// failed).
+    pub async fn image_capability<P: PullModel>(&self, catalog: &ModelCatalog<P>) -> Result<bool, String> {
+        let facts = self.facts(catalog).await?;
+        Ok(facts.images.or(self.row.images).unwrap_or(self.row.caption))
+    }
+
     /// The window an Ollama is asked for (`num_ctx`): the row's
     /// `context_length` when it states one; else the model's own length
     /// inside `AI_OLLAMA_NUM_CTX_MIN`..`AI_OLLAMA_NUM_CTX_MAX`, and the
@@ -896,6 +908,28 @@ mod tests {
         assert_eq!(reply.content, "ok");
         assert_eq!(reply.usage, Some(ContextUsage { prompt_tokens: 7, completion_tokens: 1, context_length: Some(128000) }));
         assert_eq!(bodies.lock().unwrap()[0]["temperature"], json!(0.5));
+    }
+
+    /// What the server says wins; a server that says nothing leaves it to the
+    /// row: its `images`, else whether it is checked for captions.
+    #[tokio::test]
+    async fn whether_a_model_takes_images_is_the_server_then_the_row() {
+        let (url, _) = ollama_keeping_bodies(json!({"capabilities": ["completion"]}), json!({})).await;
+        let catalog = ModelCatalog::new(NoPull);
+        let told = |spec: Value| LlmClient::new(&row(spec), &http());
+        // Ollama says text only, whatever the row claims.
+        let ollama = told(json!({"service": "ollama", "url": url, "model": "m", "images": true, "caption": true}));
+        assert_eq!(ollama.image_capability(&catalog).await, Ok(false));
+        // A server with no `/props` (nothing listens there): the row decides.
+        let hosted = |extra: Value| {
+            let mut spec = json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "model": "gpt-x"});
+            spec.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            told(spec)
+        };
+        assert_eq!(hosted(json!({"images": true})).image_capability(&catalog).await, Ok(true));
+        assert_eq!(hosted(json!({"images": false, "caption": true})).image_capability(&catalog).await, Ok(false));
+        assert_eq!(hosted(json!({"caption": true})).image_capability(&catalog).await, Ok(true));
+        assert_eq!(hosted(json!({})).image_capability(&catalog).await, Ok(false));
     }
 
     /// The pieces of a streamed Ollama reply reach the sink as they come.

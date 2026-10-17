@@ -114,6 +114,13 @@ temperature?: string,
  */
 context_length?: number, 
 /**
+ * LLM rows: whether the model takes images, for a server that cannot be
+ * asked (a hosted API). Absent = what the server says; a server that
+ * says nothing takes images on a row checked for captions only
+ * (`LlmClient::image_capability`).
+ */
+images?: boolean, 
+/**
  * LLM rows: whether what the chat's read tools return waits for the
  * user's click before it goes to this row's model
  * (security-review-fixes-2026-10-06.md SR-25). Absent = on for a row on

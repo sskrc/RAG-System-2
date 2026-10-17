@@ -87,15 +87,16 @@ pub(super) async fn select_caption_model(
     }
 }
 
-/// Whether a caption row's model takes images: what its server says
-/// (Ollama's `/api/show`, pulling the model if missing; llama-server's
-/// `/props`). A hosted API says nothing, so the row is trusted and a failure
-/// surfaces as a caption warning. `Err` = the server could not be asked.
+/// Whether a caption row's model takes images
+/// (`LlmClient::image_capability`: its server, pulling a missing Ollama model
+/// first; a server that says nothing leaves it to the row, and a row checked
+/// for captions takes them unless it says not). `Err` = the server could not
+/// be asked.
 pub(super) async fn caption_row_supports_images(
     client: &AiServices,
     row: &crate::common::config::LlmModel,
 ) -> Result<bool, String> {
-    Ok(client.llm(row).facts(&client.models).await?.images.unwrap_or(true))
+    client.llm(row).image_capability(&client.models).await
 }
 
 /// Keep the candidates whose model takes images, in order; rows that do not

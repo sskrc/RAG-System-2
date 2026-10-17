@@ -45,7 +45,7 @@ import type { SelectMenuOption } from '../common/SelectMenu';
 import styles from './UnifiedConfigForm.module.css';
 
 /** The fields of an endpoint row that may be absent. */
-type OptionalEndpointField = 'api_key' | 'model' | 'id' | 'label' | 'temperature' | 'context_length' | 'confirm_reads';
+type OptionalEndpointField = 'api_key' | 'model' | 'id' | 'label' | 'temperature' | 'context_length' | 'images' | 'confirm_reads';
 
 const backendTypeTint: Record<BackendType, string> = {
   fs: styles.backendTypeFs,
@@ -141,6 +141,11 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     { value: 'auto', label: t('settings.ai.endpointConfirmReadsOptions.auto') },
     { value: 'on', label: t('settings.ai.endpointConfirmReadsOptions.on') },
     { value: 'off', label: t('settings.ai.endpointConfirmReadsOptions.off') },
+  ];
+  const imagesOptions: SelectMenuOption[] = [
+    { value: 'auto', label: t('settings.ai.endpointImagesOptions.auto') },
+    { value: 'on', label: t('settings.ai.endpointImagesOptions.on') },
+    { value: 'off', label: t('settings.ai.endpointImagesOptions.off') },
   ];
   const endpointServiceOptions: SelectMenuOption[] = AI_ENDPOINT_SERVICES.map((service) => {
     const info = ENDPOINT_SERVICE_INFO[service];
@@ -786,7 +791,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   if (service === 'openai' && entry.group === 'gpu1') patch.group = 'cloud';
                                   if (service !== 'openai') drop.push('api_key');
                                   if (!nowLlm) {
-                                    drop.push('model', 'id', 'label', 'confirm_reads', 'temperature', 'context_length');
+                                    drop.push('model', 'id', 'label', 'confirm_reads', 'temperature', 'context_length', 'images');
                                     patch.caption = false;
                                     patch.chat_default = false;
                                   }
@@ -889,6 +894,23 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                     onChange={(value) => updateRow(
                                       value === 'auto' ? {} : { confirm_reads: value === 'on' },
                                       value === 'auto' ? ['confirm_reads'] : [],
+                                    )}
+                                  />
+                                </label>
+                                <label
+                                  className={styles.endpointInlineField}
+                                  title={t('settings.ai.endpointImagesHint')}
+                                >
+                                  {t('settings.ai.endpointImages')}
+                                  <SelectMenu
+                                    compact
+                                    value={entry.images === undefined ? 'auto' : entry.images ? 'on' : 'off'}
+                                    options={imagesOptions}
+                                    ariaLabel={t('settings.ai.endpointImages')}
+                                    disabled={disableAiChildren}
+                                    onChange={(value) => updateRow(
+                                      value === 'auto' ? {} : { images: value === 'on' },
+                                      value === 'auto' ? ['images'] : [],
                                     )}
                                   />
                                 </label>
