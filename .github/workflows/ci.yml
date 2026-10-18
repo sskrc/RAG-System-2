@@ -1,5 +1,7 @@
 # 最小の CI。
-# - backend : cargo test --lib / cargo check --bins / cargo clippy --all-targets -D warnings (W-21 で 0 件にした)
+# - backend : cargo test --workspace --lib / cargo check --workspace --bins / cargo clippy --workspace --all-targets -D warnings (W-21 で 0 件にした)。
+#             ワークスペースはバックエンド (fs) と rag-core (core/)。--bins は rag-core を試験の feature 無しで組むので、
+#             AI ノードが rag-core だけで組めることも見る
 # - frontend: pnpm lint / pnpm test / tsc -b
 #             (vite build は gitignore 済みのベンダリング資産 scripts/assets-dist.py ensure web-assets.manifest.json
 #              に依存するため CI では型検査のみ)
@@ -53,17 +55,18 @@ jobs:
         # (チャットのメディア・写真の回転・字幕・変換の取り消し) が NotFound で落ちていた。
         # 写真の回転は EXIF の向きを exiftool で書くので、そちらも要る (無いと 500)。
         # ImageMagick は、変換器に記述子で渡したファイルを読み書きできることのテスト
-        # (common/imagemagick.rs・common/converter.rs) が使う。
+        # (common/imagemagick.rs・common/converter_media_tests.rs) が使う。
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg libimage-exiftool-perl imagemagick
-      - name: cargo test --lib
-        run: cargo test --lib --locked
-      - name: cargo check --bins
-        # テストが lib をコンパイルするので、bin 4 本のラッパだけ型検査する
-        # (以前は cargo build で lib をもう一度コンパイルしていた)。
-        run: cargo check --bins --locked
+      - name: cargo test --workspace --lib
+        run: cargo test --workspace --lib --locked
+      - name: cargo check --workspace --bins
+        # テストが lib をコンパイルするので、bin のラッパだけ型検査する
+        # (以前は cargo build で lib をもう一度コンパイルしていた)。rag-core はここで
+        # 試験の feature (test-support) 無しで組まれる。
+        run: cargo check --workspace --bins --locked
       - name: cargo clippy
-        # 警告は 0 件。わざと切っている lint は Cargo.toml の [lints.clippy] に理由付きで書く。
-        run: cargo clippy --all-targets --no-deps --locked -- -D warnings
+        # 警告は 0 件。わざと切っている lint は Cargo.toml の [workspace.lints.clippy] に理由付きで書く。
+        run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
 
   frontend:
     name: frontend (pnpm)

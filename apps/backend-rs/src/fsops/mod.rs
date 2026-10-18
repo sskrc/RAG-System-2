@@ -166,7 +166,7 @@ mod tests {
 
     /// Where the tree's writes and the file events belong: here, and in the
     /// stores under it.
-    const HOME: &[&str] = &["src/fsops/", "src/storage/", "src/stores/", "src/common/metadata.rs", "src/api/test_support.rs"];
+    const HOME: &[&str] = &["src/fsops/", "src/storage/", "src/stores/", "core/src/metadata.rs", "src/api/test_support.rs"];
 
     /// Files that build a file event for something other than the bus.
     const REBUILDS_EVENTS: &[(&str, &str)] =

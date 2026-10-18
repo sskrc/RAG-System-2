@@ -25,7 +25,7 @@ ensure_service_user() {  # <user> <home>
 
 # The user the backend runs its converters as: ffmpeg, ffprobe, ImageMagick,
 # exiftool, heif-thumbnailer, JxrDecApp, rsvg-convert, realesrgan-ncnn-vulkan
-# and yt-dlp (apps/backend-rs/src/common/converter.rs,
+# and yt-dlp (apps/backend-rs/core/src/converter.rs,
 # security-review-2026-10-06.md SR-44). The backend is root and starts them on
 # whatever was uploaded. As this user they cannot open the data directory
 # (root's, 0700) and are handed the files as descriptors. No login and no

@@ -452,6 +452,6 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | O7 | dev をプロファイルに | 98 | ✅ prs `architecture-review-dev-profile-2026-10-19.md`。違いは木の出どころとビルドする利用者 (`BUILD_USER`・`BUILD_STATE_DIR`) だけにし、venv・pnpm・cargo は本番と同じ関数を `as_build_user` で通す。dev のビルドはインストーラの `dev` の段 (`BUILD_JOBS`)、ユニットの一覧は `app_units` の 1 つ。`setup/dev/` の写しと、もう要らない処理を消した |
 | O8 | uv のロック 1 つ | 102 | ✅ prs `architecture-review-uv-lock-2026-10-19.md`。uv のプロジェクト 3 つ (`apps/ai-worker`・`deploy/code-sandbox`・`deploy/yt-dlp`) の `pyproject.toml` と `uv.lock` から、`scripts/hashed-locks.py` が一覧を書き出す (インデックスと sdist も一覧に)。AI ワーカーは extra の `cuda`・`cu126`・`cpu` の 3 つ、上書きは `AI_WORKER_LOCK`。`requirements.lock`・pip-compile・`hashed-locks.sh` は消し、CI が `check` を流す |
 | O9a | 対応の表と venv の Python | 101 | ✅ prs `architecture-review-support-table-2026-10-19.md`。venv の Python はプロジェクトの requires-python を版を固定した uv が入れる (`managed_python`)。高解像度化は版のある x86_64 だけで、バックエンドは入っているときだけ出す (`Settings::image_upscale_offered`)。対応の表は docs/setup.md の「対応する環境」 |
-| O9b | Cargo の workspace と whisper サービス | 105 | |
+| O9b | Cargo の workspace と whisper サービス | 105 | ✅ prs `architecture-review-workspace-2026-10-19.md`。rag-core (`core/`、whisper サービスが使う common の 38 モジュールと whisper サービス・変換の仲介のバイナリ) と fs の 2 クレートにし、AI ノードは rag-core だけを組む (空の target から 47 秒)。試験の補助は feature `test-support`、番人は両方のクレートを走査する。バイナリの配布は行わない (約束事の版のずれと、rag-core を変えるたびのリリースの手間。toolchain だけが残る) |
 | O10 | モバイルの android と ios を追跡し、設定のキーを 1 か所に | 111 | |
 | O11 | lib.rs の公開を入口の関数だけにし、関数の写しを見つける番人を入れる | 117・119 | |

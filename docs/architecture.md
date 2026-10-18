@@ -12,7 +12,7 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 | frontend-web | React 19 + TypeScript + Vite ([apps/frontend-web/](../apps/frontend-web/)) | Web UI (ファイルエクスプローラ・プレビュー・写真・AI チャット・ダッシュボード) |
 | ai-worker | Python / FastAPI ([apps/ai-worker/](../apps/ai-worker/)) | OCR (Yomitoku)・顔検出/埋め込み (InsightFace)・画像埋め込み (既定は SigLIP 2)。`AI_WORKER_MODE` ごとに rag-yomitoku / rag-face / rag-clip の 3 つのサービスとして動く (一覧とポートは [deploy/ai-services.json](../deploy/ai-services.json)) |
 | rag_index_worker | Rust (backend-rs 内のバイナリ) | ファイルの内容抽出 → チャンク化 → ベクトル化 → Qdrant 登録 |
-| whisper_service | Rust (backend-rs 内のバイナリ) | 文字起こしのサービス (rag-whisper)。whisper-server を子プロセスとして管理する |
+| whisper_service | Rust (rag-core のバイナリ) | 文字起こしのサービス (rag-whisper)。whisper-server を子プロセスとして管理する |
 | llama-native-launcher | Rust (backend-rs 内のバイナリ) | 埋め込みサーバー (rag-llama-embedding) の起動役。GPU に合うプレビルドの `llama-server` を選んで既定ポート 6900 で動かす |
 | native-stack | llama.cpp / whisper.cpp (git の外。[scripts/assets-dist.py](../scripts/assets-dist.py) がノードに要る束だけを GitHub Releases と Hugging Face から取り、コンテナの `/var/lib/rag-system/native-stack` に置く) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
 | Ollama | ネイティブ (任意。`INSTALL_OLLAMA`、既定で入る) | チャット・ビジョンの LLM (`127.0.0.1:11434`)。OpenAI 互換 API の行に置き換えてもよい |
@@ -22,7 +22,12 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 
 ## backend-rs の内部構成
 
-backend-rs は 1 プロセスで次の役割を兼ねる Rust モノリスです。
+backend-rs は 2 つのクレートの Cargo の workspace です。
+
+- rag-core ([apps/backend-rs/core/](../apps/backend-rs/core/)): バックエンドが無くても動くものと、バックエンドが土台にするもの。設定と環境・HTTP のクライアント・GPU の調停とインベントリ・変換器とその仲介・ネイティブのバイナリの選び方・文字起こし・Whisper サービス。バイナリは `whisper_service` と `rag_convert_run` で、AI ノードはこのクレートだけを組みます (バックエンドのクレートは組まない)。
+- fs ([apps/backend-rs/src/](../apps/backend-rs/src/)): バックエンド。rag-core のモジュールを `common::*` として再エクスポートし、その上に下の役割を持ちます。
+
+バックエンドは 1 プロセスで次の役割を兼ねる Rust モノリスです。
 
 ### 1. FUSE 仮想ファイルシステム
 
@@ -90,7 +95,7 @@ GPU の取り合いと重いメディア処理の数は、バックエンドの�
 
 ### 4. ネイティブバイナリ管理
 
-[apps/backend-rs/src/common/native_binaries.rs](../apps/backend-rs/src/common/native_binaries.rs) が native-stack (`RAG_NATIVE_STACK_ROOT`) のプレビルドバイナリを GPU に合わせて選択します。
+[apps/backend-rs/core/src/native_binaries.rs](../apps/backend-rs/core/src/native_binaries.rs) が native-stack (`RAG_NATIVE_STACK_ROOT`) のプレビルドバイナリを GPU に合わせて選択します。
 native-stack は git 管理外で、ノードに要る束 (部品・機械・バックエンドごと) だけを GitHub Releases + Hugging Face から取得します ([native-stack-distribution.md](native-stack-distribution.md) 参照)。
 
 - whisper.cpp (`whisper-server`、予備の `whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`

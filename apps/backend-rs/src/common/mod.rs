@@ -1,83 +1,86 @@
-pub mod arbiter;
 pub mod acl;
 pub mod admin;
 pub mod admin_grants;
 pub mod admin_groups;
-pub mod ai_services;
-pub mod ai_service_client;
 pub mod ai_unit_storage;
-pub mod settings;
 pub mod archive;
-pub mod audit;
-pub mod backend_runtime;
-pub mod byte_lines;
 pub mod catch_up;
 pub mod code_sandbox;
-pub mod config;
-pub mod convert_broker;
-pub mod converter;
-pub mod converter_sandbox;
-pub mod data_dir;
 pub mod dead_props;
 pub mod deployment;
 pub mod directory_accounts;
 pub mod disk_floor;
-pub mod egress_proxy;
 pub mod embedding_native;
 pub mod embedding_profile;
 pub mod encoding;
-pub mod env;
 pub mod gpu_group;
-pub mod gpu_inventory;
 pub mod heavy_read;
 pub mod event;
-pub mod external_services;
 pub mod exif_orientation;
 pub mod fs_error;
-pub mod ffmpeg;
-pub mod http;
 pub mod hwaccel;
 pub mod imagemagick;
-pub mod keyed_locks;
-pub mod language;
-pub mod llm;
-pub mod image_upscale;
-pub mod inode;
-pub mod logging;
-pub mod loopback_owner;
 pub mod media_probe;
-pub mod media_types;
 pub mod mem;
 pub mod media_values;
-pub mod metadata;
 pub mod photo_embedding;
 pub mod qdrant;
 pub mod rank_fusion;
 pub mod rom;
-pub mod scratch;
 pub mod sevenz_open;
-#[cfg(test)]
-pub mod source_scan;
 pub mod subtitles;
-pub mod text_tokens;
 pub mod metadata_extractor;
-pub mod names;
 pub mod no_auth;
 pub mod pe_icon;
-pub mod process;
-pub mod native_binaries;
-pub mod ollama;
-pub mod openai_compat;
 pub mod text;
 pub mod thumbnail;
 pub mod thumbnail_maker;
-pub mod whisper_cpp;
-pub mod transcription;
-pub mod util;
 pub mod video_extract;
 pub mod video_frames;
-#[cfg(test)]
-pub(crate) mod setup_script;
-pub mod setup_constants;
 pub mod xml_depth;
 pub mod zip_open;
+mod converter_media_tests;
+
+// From rag-core (architecture-review-workspace-2026-10-19.md).
+pub use rag_core::{
+    ai_service_client,
+    ai_services,
+    arbiter,
+    audit,
+    backend_runtime,
+    byte_lines,
+    config,
+    convert_broker,
+    converter,
+    converter_sandbox,
+    data_dir,
+    egress_proxy,
+    env,
+    external_services,
+    ffmpeg,
+    gpu_inventory,
+    http,
+    image_upscale,
+    inode,
+    keyed_locks,
+    language,
+    llm,
+    logging,
+    loopback_owner,
+    media_types,
+    metadata,
+    names,
+    native_binaries,
+    ollama,
+    openai_compat,
+    process,
+    scratch,
+    settings,
+    setup_constants,
+    text_tokens,
+    transcription,
+    util,
+    whisper_cpp,
+};
+#[cfg(test)]
+pub use rag_core::{setup_script, source_scan};

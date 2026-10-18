@@ -85,36 +85,36 @@ mod mutable_statics {
     /// The process's or the machine's, by design: (file, name).
     const PROCESS_WIDE: &[(&str, &str)] = &[
         // The environment, read once; a warning said once per name.
-        ("src/common/env.rs", "CACHE"),
-        ("src/common/env.rs", "WARNED"),
+        ("core/src/env.rs", "CACHE"),
+        ("core/src/env.rs", "WARNED"),
         // Per thread or per task, never shared: who a read is for, the stop
         // of the turn being run.
         ("src/common/heavy_read.rs", "REQUESTER"),
         ("src/ai_chat/persistence.rs", "TURN_STOP"),
         // The hardware and the installed programs, probed once.
-        ("src/common/native_binaries.rs", "CACHE"),
+        ("core/src/native_binaries.rs", "CACHE"),
         ("src/common/embedding_native.rs", "LAST_GOOD"),
         // Bounds on the machine's resources: CPU (Argon2, the editor's
         // merges), memory (the JSON saves), the disks' reads, the arbiter
         // (the GPU groups, the media tools' slots and their leases), the
         // code sandbox's containers.
-        ("src/common/util.rs", "SLOTS"),
+        ("core/src/util.rs", "SLOTS"),
         ("src/api/editor_collab.rs", "INTEGRATION_SLOTS"),
         ("src/api/files.rs", "SLOTS"),
         ("src/common/heavy_read.rs", "READ"),
         ("src/common/heavy_read.rs", "STREAM"),
-        ("src/common/arbiter/mod.rs", "ARBITER"),
-        ("src/common/arbiter/media.rs", "BACKEND_GATE"),
-        ("src/common/arbiter/media.rs", "TABLE"),
+        ("core/src/arbiter/mod.rs", "ARBITER"),
+        ("core/src/arbiter/media.rs", "BACKEND_GATE"),
+        ("core/src/arbiter/media.rs", "TABLE"),
         ("src/common/code_sandbox.rs", "GATE"),
         ("src/common/code_sandbox.rs", "ACTIVE"),
         // The machine's own set-up: the converters' uids, what they must not
         // see, the AI units' drop-ins (rewritten one at a time), the disks'
         // free-space meters, the MCP servers' one user (whose leftover
         // processes are swept when the last of its servers is done).
-        ("src/common/converter.rs", "POOL"),
-        ("src/common/converter.rs", "TOLD"),
-        ("src/common/converter_sandbox.rs", "HIDDEN"),
+        ("core/src/converter.rs", "POOL"),
+        ("core/src/converter.rs", "TOLD"),
+        ("core/src/converter_sandbox.rs", "HIDDEN"),
         ("src/common/ai_unit_storage.rs", "QUEUE"),
         ("src/common/disk_floor.rs", "METERS"),
         ("src/ai_chat/mcp.rs", "STDIO_RUNS"),

@@ -37,18 +37,18 @@ cargo_build() {
 
 build_backend() {
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    # AI ノードにバックエンドは無いが、whisper サービスは同じ cargo
-    # ワークスペースの whisper_service バイナリなので、それと変換の仲介だけを単体ビルドする。
+    # An AI node has no backend: the Whisper service and the converter
+    # broker's run are rag-core's (core/), built without the backend's crate
+    # (architecture-review-workspace-2026-10-19.md). rag_convert_run: the
+    # Whisper service's ffmpeg runs through the converter broker (SC-18).
     [[ "$INSTALL_AI_WHISPER" == "true" ]] || return 0
-    log "Building whisper_service only (AI node)"
-    # rag_convert_run too: the Whisper service's ffmpeg runs through the
-    # converter broker (SC-18).
-    cargo_build --bin whisper_service --bin rag_convert_run
+    log "Building the Whisper service (rag-core only, AI node)"
+    cargo_build -p rag-core --bin whisper_service --bin rag_convert_run
     return
   fi
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
   log "Building native Rust Backend"
-  cargo_build --bins
+  cargo_build --workspace --bins
 }
 
 build_frontend() {

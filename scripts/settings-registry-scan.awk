@@ -141,10 +141,11 @@ function scanline(i, re, isVar,   s, pos, rest, argpos, ctx, loc, j, args, found
   }
 }
 
-# common/settings.rs の settings! の行 (`key: 型 = 既定, env("NAME"), ...`) は、
-# マクロが env を読む。呼び出しの形をしていないので、行の形で拾う。
+# rag-core の settings.rs (core/src/settings.rs) の settings! の行
+# (`key: 型 = 既定, env("NAME"), ...`) は、マクロが env を読む。呼び出しの形を
+# していないので、行の形で拾う。
 function settings_rows(   i, s, name) {
-  if (SRCLANG != "rs" || MODE != "extract" || file !~ /common\/settings\.rs$/) return
+  if (SRCLANG != "rs" || MODE != "extract" || file !~ /core\/src\/settings\.rs$/) return
   for (i = 1; i <= n; i++) {
     s = lines[i]
     if (s !~ /^[ \t]*[a-z_][a-z0-9_]*:[ \t]/ || !match(s, /env\("[A-Z][A-Z0-9_]*"\)/)) continue

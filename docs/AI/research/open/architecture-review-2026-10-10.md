@@ -305,13 +305,12 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## セットアップ・運用・他のアプリ
 
-### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る
+### AR-105 AI サービスの約束事を、Python と Rust の 2 か所で実装している
 
-- 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠: async-setup.sh (AI ノードでも install_rust と `cargo build --bin whisper_service --bin rag_convert_run`)。Cargo.toml は 1 パッケージ `fs` で、`src/bin/whisper_service.rs` は `fs::*` の薄い包み。設定の表の検査の許可の一覧は、バイナリが読む名前を人手で決めている (`scripts/settings-registry-allow.txt` の `@reads-file`)。
-- 何が起きているか: AI サービスは 3 つの技術で書かれている (Python の 3 サービス、バックエンドのクレートの中の whisper、llama-native-launcher)。`/api/ai/status`・load・unload の約束事は、`main.py` と `whisper_service.rs` で別々に実装している。
-- 影響: 軽い推論のノードに、rustup と 8 万行のクレートのビルドが要る。
-- 過去の決定: 設定の表の INSTALL_AI_WHISPER の説明。2026-10-17 に、管理画面の AI の設定がリモートのノードに効かなかった件は直った。機能のスイッチはバックエンドだけが持ち、OCR のデバイスは要求ごとに送る (prs `architecture-review-ai-node-settings-2026-10-17.md`)。
+- 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
+- 根拠: `/api/ai/status`・load・unload の約束事は、`apps/ai-worker/main.py` と rag-core の `whisper_service` で別々に実装している。
+- 影響: 約束事を変えると、2 つの言語を直す必要がある。
+- 過去の決定: 2026-10-17 に、管理画面の AI の設定がリモートのノードに効かなかった件は直った。機能のスイッチはバックエンドだけが持ち、OCR のデバイスは要求ごとに送る (prs `architecture-review-ai-node-settings-2026-10-17.md`)。2026-10-19 に、AI ノードはバックエンドのクレート全体ではなく rag-core だけを組むようになった (空の target から 47 秒)。whisper サービスのバイナリを配ることは行わないと決めた (Rust の toolchain は要る。prs `architecture-review-workspace-2026-10-19.md`)。
 
 ### AR-107 CI が見ていないものがある
 

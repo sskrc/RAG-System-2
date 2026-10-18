@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn pdftotext_and_soffice_give_the_text_through_the_broker() {
         use crate::common::converter::Converter;
-        let (socket, dir) = crate::common::convert_broker::tests::broker();
+        let (socket, dir) = crate::common::convert_broker::test_broker::broker();
         if crate::common::converter::installed("pdftotext") {
             let pdf = dir.path().join("input.pdf");
             std::fs::write(&pdf, pdf_saying("Hello SC18 broker")).unwrap();

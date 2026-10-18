@@ -70,7 +70,7 @@ mod tests {
         let (mut contained_seen, mut converters_seen) = (0, 0);
         // This worker's files, and the Whisper service's, which runs the
         // whisper.cpp binaries.
-        let entries = ["src/workers/rag_index_worker", "src/workers/whisper_service"]
+        let entries = ["src/workers/rag_index_worker", "core/src/whisper_service"]
             .into_iter()
             .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap());
         for entry in entries {

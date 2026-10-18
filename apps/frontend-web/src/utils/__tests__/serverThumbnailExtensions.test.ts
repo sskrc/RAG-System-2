@@ -8,7 +8,7 @@ import { hasServerThumbnail } from '../fileUtils';
 // source it copies (fileExtensions.ts says why it is a copy). The thumbnail
 // API answers 415 for anything outside it, and Thumbnail.tsx does not ask.
 
-const rust = readFileSync(fileURLToPath(new URL('../../../../backend-rs/src/common/media_types.rs', import.meta.url)), 'utf8');
+const rust = readFileSync(fileURLToPath(new URL('../../../../backend-rs/core/src/media_types.rs', import.meta.url)), 'utf8');
 
 /** The kinds whose rows get a thumbnail (`ExtInfo::thumb`): not text, not documents. */
 const DRAWN = new Set(['image', 'video', 'audio', 'model', 'executable']);

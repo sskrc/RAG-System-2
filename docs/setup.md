@@ -225,7 +225,7 @@ INSTALL_OLLAMA = true                    # 置きたいものだけ true
 INSTALL_AI_YOMITOKU = true
 INSTALL_AI_FACE = false
 INSTALL_AI_CLIP = false
-INSTALL_AI_WHISPER = true                # whisper_service だけ単体で cargo ビルドされる
+INSTALL_AI_WHISPER = true                # whisper_service は rag-core (apps/backend-rs/core) だけで組む (バックエンドのクレートは組まない)
 FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値>"
 ```
 

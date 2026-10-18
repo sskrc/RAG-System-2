@@ -27,7 +27,9 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 setup_sh="$root/async-setup.sh"
 scan_awk="$root/scripts/settings-registry-scan.awk"
 allow_file="$root/scripts/settings-registry-allow.txt"
-rust_src="$root/apps/backend-rs/src"
+# The backend's two crates: the backend (src) and rag-core (core/src).
+rust_srcs=("$root/apps/backend-rs/src" "$root/apps/backend-rs/core/src")
+settings_rs="$root/apps/backend-rs/core/src/settings.rs"
 py_src="$root/apps/ai-worker"
 
 verbose=false
@@ -50,7 +52,7 @@ setup_sh="$tmp/setup-all.sh"
 trap 'rm -rf "$tmp"' EXIT
 
 # ---------------------------------------------------------------- 対象ファイル
-find "$rust_src" -type f -name '*.rs' | sort >"$tmp/rust-files"
+find "${rust_srcs[@]}" -type f -name '*.rs' | sort >"$tmp/rust-files"
 find "$py_src" -type f -name '*.py' -not -path '*/__pycache__/*' | sort >"$tmp/py-files"
 mapfile -t rust_files <"$tmp/rust-files"
 mapfile -t py_files <"$tmp/py-files"
@@ -152,7 +154,7 @@ comm -23 "$tmp/unregistered-all" "$tmp/allow-names" >"$tmp/unregistered"
 {
   find "$root/scripts" -type f \( -name '*.sh' -o -name '*.py' -o -name '*.toml' -o -name '*.yml' \) \
     -not -path '*/__pycache__/*'
-  find "$rust_src" "$py_src" "$root/apps/frontend-web/src" -type f \
+  find "${rust_srcs[@]}" "$py_src" "$root/apps/frontend-web/src" -type f \
     \( -name '*.sh' -o -name '*.toml' -o -name '*.service' -o -name '*.json' -o -name '*.yml' \) \
     -not -path '*/__pycache__/*'
 } >"$tmp/consumer-files"
@@ -166,16 +168,16 @@ awk '/^[A-Z][A-Z0-9_]*\|/ { sub(/^[A-Z][A-Z0-9_]*\|/, "|"); } { print }' \
 comm -23 "$tmp/table-names-live" "$tmp/read-names" >"$tmp/unread-candidates"
 comm -23 "$tmp/unread-candidates" "$tmp/consumer-tokens" >"$tmp/unread"
 
-# (b2) 設定の表 (common/settings.rs の settings!) の行のうち、値を誰も使わないもの。
+# (b2) 設定の表 (core/src/settings.rs の settings!) の行のうち、値を誰も使わないもの。
 # 表が欄を作るので、行があるだけで設定は読まれ、保存され、画面にも出る。値を使うとは、
 # 表の外の Rust が欄を読むこと (`.<欄>`)、またはフロントが欄の名前を書くこと
 # (公開の行・設定の画面)。AI_EMBEDDING_PROVIDER・AI_EMBEDDING_DEVICE・AI_EMBEDDING_MODEL
 # は、使われずに設定の連鎖を通るだけで残っていた。
 : >"$tmp/config-only"
-grep -oE '^[[:space:]]*[a-z_][a-z0-9_]*: .*env\("[A-Z][A-Z0-9_]*"\)' "$rust_src/common/settings.rs" |
+grep -oE '^[[:space:]]*[a-z_][a-z0-9_]*: .*env\("[A-Z][A-Z0-9_]*"\)' "$settings_rs" |
   sed -E 's/^[[:space:]]*([a-z0-9_]+): .*env\("([A-Z0-9_]+)"\).*/\2 \1/' | sort -u |
   while read -r name field; do
-    users="$(grep -rlw --include='*.rs' -- "$field" "$rust_src" | grep -v '/common/settings.rs$' |
+    users="$(grep -rlw --include='*.rs' -- "$field" "${rust_srcs[@]}" | grep -v '/core/src/settings.rs$' |
       xargs -r grep -lE "\.$field\b" | head -1)"
     [[ -n "$users" ]] && continue
     grep -rqw --include='*.ts' --include='*.tsx' -- "$field" "$root/apps/frontend-web/src" && continue

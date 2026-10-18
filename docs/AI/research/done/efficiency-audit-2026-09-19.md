@@ -169,7 +169,7 @@ thumbnail / preview / rebuild の 3 本は recv ループ内でブロッキン�
 ### B-4. FUSE の全操作が INFO の span-close 行を 1 行ずつ stderr に書く
 
 [`fuse.rs:9-`](../../../../apps/backend-rs/src/vfs/fuse.rs#L9) の全メソッドが `#[instrument]` (既定 INFO)、
-[`logging.rs:64-69`](../../../../apps/backend-rs/src/common/logging.rs#L64-L69) が `FmtSpan::CLOSE` + 既定 INFO。`RUST_LOG` はどこにも設定されていない。
+[`logging.rs:64-69`](../../../../apps/backend-rs/core/src/logging.rs#L64-L69) が `FmtSpan::CLOSE` + 既定 INFO。`RUST_LOG` はどこにも設定されていない。
 実測: journal に `getattr{ino=1}: fs::vfs::fuse: close time.busy=73.4µs time.idle=3.37µs` の形式で 1 操作 1 行
 (dev はマウントをほぼ使っていないので 19 行のみ)。1 GB のコピーで `read` + `write` 約 16,000 行、`find` 10 万ファイルで 20 万行以上が、
 fuser の単一ディスパッチスレッド上で整形 + `write(2)` される。

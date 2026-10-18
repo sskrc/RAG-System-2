@@ -82,7 +82,7 @@ export const FILE_KIND_EXTENSIONS = {
         'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'webp', 'xbm', 'xcf', 'xpm',
     ],
     // Formats whose EXIF Orientation tag can be rewritten via exiftool — keep in sync
-    // with the rows marked `rotate()` in apps/backend-rs/src/common/media_types.rs.
+    // with the rows marked `rotate()` in apps/backend-rs/core/src/media_types.rs.
     exifRotatableImage: ['jpg', 'jpeg', 'tif', 'tiff', 'webp', 'png', 'heic', 'heif'],
     xbm: ['xbm'],
     xpm: ['xpm'],

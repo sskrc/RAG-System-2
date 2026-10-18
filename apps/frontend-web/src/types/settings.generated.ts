@@ -1,4 +1,4 @@
-// Made from apps/backend-rs/src/common/settings.rs by its test
+// Made from apps/backend-rs/core/src/settings.rs by its test
 // `the_frontend_types_are_generated_from_the_settings`. Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
