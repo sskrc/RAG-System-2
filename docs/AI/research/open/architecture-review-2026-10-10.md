@@ -283,7 +283,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
 - 根拠:
   - `fe/pages/SharedView.tsx` (1,293 行) が自前で持つ: ソートと絞り込み (`:586-611`)、アップロード (352)、ドラッグ&ドロップ、新規フォルダ (383)、名前の変更 (415)、削除 (446)、選択分の ZIP のダウンロード (`:315-345`)。
-  - ソートは、FileExplorer が W-21 で 1 回のソートに直した (`FileExplorer.tsx:1803-1838`) 前の版のまま。隠しファイルの絞り込み、タッチの複数選択とスワイプ (`useTouchMultiSelect`・`useRowSwipeActions`) が無い。共有のアップロードは 1 回の multipart の送信で、FileUploadProvider の分割・進捗・取り消しを使わない。新規フォルダの入力欄は `setTimeout(..., 50)` で選択する (`:223`)。
+  - ソートは、FileExplorer が W-21 で 1 回のソートに直した (`FileExplorer.tsx:1803-1838`) 前の版のままだった (2026-10-18 に、検索・並べ替え・隠しファイルはエクスプローラの `useExplorerView` を使うようにし、行の id はパスの文字列をやめて番号にした。prs `shared-view-explorer-rules-2026-10-18.md`)。タッチの複数選択とスワイプ (`useTouchMultiSelect`・`useRowSwipeActions`) が無い。共有のアップロードは 1 回の multipart の送信で、FileUploadProvider の分割・進捗・取り消しを使わない。新規フォルダの入力欄は `setTimeout(..., 50)` で選択する (`:223`)。
   - キーボードと選択の状態機械は 2026-10-15 に `useFileNavigatorSelection` の 1 つにした (両方が使う)。残るのは上の一覧の操作である。
 - 影響: 一覧の挙動の修正が、片方にしか入らない。認証した側と共有の側で、並び順・表示の対象・アップロードの扱いが違う。
 - 過去の決定: W-21 の修正は FileExplorer だけを対象にした。remaining.md 28 は FileExplorer.tsx の分割の候補に選択を挙げていない。

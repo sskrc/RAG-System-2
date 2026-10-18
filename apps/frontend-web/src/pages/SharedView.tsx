@@ -11,6 +11,8 @@ import ExplorerToolbar from '../components/FileExplorer/Components/ExplorerToolb
 import DeleteConfirmModal from '../components/FileExplorer/Modals/DeleteConfirmModal';
 import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
+import { useExplorerView } from '../components/FileExplorer/utils/useExplorerView';
+import { useShowHidden } from '../hooks/useShowHidden';
 import type { Inode } from '../types';
 import { BREAKPOINT } from '../theme/breakpoints';
 import { useOptionalConfig } from '../contexts/ConfigContext';
@@ -54,12 +56,17 @@ const publicShareFileUrl = (token: string, endpoint: keyof typeof SHARED_FILE_RO
 /** A shared file's preview has no close button (`hideCloseButton`). */
 const keepSharedFileOpen = () => {};
 
-const toSharedInode = (item: SharedItemInfo, path: string, token: string): Inode => {
+/**
+ * A share's entry as the explorer's lists show it. A share's entries have no
+ * inode numbers for the visitor, so each path gets a number of its own
+ * (`id`), kept for the page's life: the lists and the selection compare ids,
+ * and a path read back from the number used to stand in for one.
+ */
+const toSharedInode = (item: SharedItemInfo, id: number, token: string): Inode => {
     const isDir = Boolean(item.is_dir);
     const fileUuid = item.file_uuid?.trim() || '';
-    const inodeId = path || item.name || 'root';
     return {
-        id: inodeId as any,
+        id,
         parent_id: 0,
         name: item.name,
         kind: isDir ? 'Directory' : 'File',
@@ -138,13 +145,10 @@ const SharedView: React.FC = () => {
     // The instance's name and language come with the shell settings, which
     // the app reads once for every page (ConfigProvider).
     const instanceName = useOptionalConfig()?.config?.instance_name?.trim() || 'RAG-System';
-    const [contents, setContents] = useState<any[]>([]);
+    const [contents, setContents] = useState<SharedItemInfo[]>([]);
     const [currentPath, setCurrentPath] = useState<string>('');
     const [currentDirectoryUuid, setCurrentDirectoryUuid] = useState<string>('');
     const [previewFile, setPreviewFile] = useState<SharedPreviewFile | null>(null);
-    const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
-    const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
-    const [search, setSearch] = useState('');
     const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
     const [writeBusy, setWriteBusy] = useState(false);
     const [renameModalOpen, setRenameModalOpen] = useState(false);
@@ -159,13 +163,24 @@ const SharedView: React.FC = () => {
     const fileNavigatorRef = useRef<HTMLDivElement | null>(null);
     const pageStripRef = useRef<HTMLDivElement | null>(null);
     const directoryUuidByPathRef = useRef<Map<string, string>>(new Map());
+    // A number per entry path (`toSharedInode`); 0 is the share itself.
+    const rowIdByPathRef = useRef<Map<string, number>>(new Map([['', 0]]));
+    const rowIdOf = useCallback((path: string) => {
+        const ids = rowIdByPathRef.current;
+        let id = ids.get(path);
+        if (id === undefined) {
+            id = ids.size;
+            ids.set(path, id);
+        }
+        return id;
+    }, []);
     const [activePage, setActivePage] = useState(0);
     const dragUploadDepthRef = useRef(0);
     const isMobile = useIsMobile(BREAKPOINT.COMPACT);
     // Built from the share's info, not kept in state: there is nothing that
     // closes it, so it is shown for as long as the share is a file.
     const sharedFile = useMemo(
-        () => (info && !info.is_dir && !needsPassword ? toSharedInode(info, '', token) : null),
+        () => (info && !info.is_dir && !needsPassword ? toSharedInode(info, 0, token) : null),
         [info, needsPassword, token],
     );
 
@@ -559,50 +574,17 @@ const SharedView: React.FC = () => {
         void handleUploadFiles(event.dataTransfer.files);
     };
 
-    const mapToInode = useCallback((item: any): Inode => {
-        const itemPath = currentPath ? `${currentPath}/${item.name}` : item.name;
-        return toSharedInode(item as SharedItemInfo, itemPath, token);
-    }, [currentPath, token]);
+    /** Where an entry of the open folder is in the share. */
+    const pathOf = useCallback((name: string) => (currentPath ? `${currentPath}/${name}` : name), [currentPath]);
+    const mapToInode = useCallback((item: SharedItemInfo): Inode => toSharedInode(item, rowIdOf(pathOf(item.name)), token), [pathOf, rowIdOf, token]);
 
     const inodes = useMemo(() => contents.map(mapToInode), [contents, mapToInode]);
-
-    const filteredInodes = useMemo(() => {
-        const needle = search.toLowerCase();
-        const filtered = inodes.filter(f => f.name.toLowerCase().includes(needle));
-        const items = [...filtered].sort((a, b) => {
-            let aVal: any = a[sortConfig.key as keyof Inode];
-            let bVal: any = b[sortConfig.key as keyof Inode];
-
-            if (sortConfig.key === 'name') {
-                aVal = (aVal || '').toLowerCase();
-                bVal = (bVal || '').toLowerCase();
-            } else if (sortConfig.key === 'mtime') {
-                aVal = new Date(aVal).getTime();
-                bVal = new Date(bVal).getTime();
-            }
-
-            if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
-            if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
-            return 0;
-        });
-
-        return items.sort((a, b) => {
-            if (a.kind === 'Directory' && b.kind !== 'Directory') return -1;
-            if (a.kind !== 'Directory' && b.kind === 'Directory') return 1;
-            return 0;
-        });
-    }, [inodes, search, sortConfig]);
-
-    const handleSort = useCallback((key: string) => {
-        let direction: 'asc' | 'desc' = 'asc';
-        if (sortConfig.key === key && sortConfig.direction === 'asc') {
-            direction = 'desc';
-        }
-        setSortConfig({ key, direction });
-    }, [sortConfig]);
+    // The explorer's search, sort and dot-file rule (the per-browser preference).
+    const [showHidden] = useShowHidden();
+    const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles: filteredInodes } = useExplorerView(inodes, showHidden);
 
     const openSharedFile = useCallback((file: Inode) => {
-        const itemPath = String(file.id);
+        const itemPath = pathOf(file.name);
         if (file.kind === 'Directory') {
             setCurrentDirectory(itemPath, file.file_uuid || '');
             setSelectedFiles([]);
@@ -613,7 +595,7 @@ const SharedView: React.FC = () => {
             file,
             parentUuid: currentDirectoryUuid || info?.file_uuid || undefined,
         });
-    }, [currentDirectoryUuid, info?.file_uuid, setCurrentDirectory]);
+    }, [currentDirectoryUuid, info?.file_uuid, pathOf, setCurrentDirectory]);
 
     const previewableInodes = useMemo(
         () => filteredInodes.filter(file => file.kind !== 'Directory'),
@@ -622,7 +604,7 @@ const SharedView: React.FC = () => {
 
     const previewIndex = useMemo(() => {
         if (!previewFile) return -1;
-        return previewableInodes.findIndex(file => String(file.id) === String(previewFile.file.id));
+        return previewableInodes.findIndex(file => file.id === previewFile.file.id);
     }, [previewFile, previewableInodes]);
 
     const hasPreviewPrev = previewIndex > 0;
@@ -968,8 +950,8 @@ const SharedView: React.FC = () => {
                                                 files={filteredInodes}
                                                 selectedFiles={selectedFiles}
                                                 focusedFileId={focusedFileId}
-                                                sortConfig={sortConfig}
-                                                onSort={handleSort}
+                                                sortConfig={sort}
+                                                onSort={sortBy}
                                                 onFileClick={handleFileClick}
                                                 onFileDoubleClick={openSharedFile}
                                                 onFileFocus={focusFileWithoutSelection}

@@ -482,6 +482,52 @@ const TESTS = {
     } catch (e) { cdp.close(); throw e; }
   },
 
+  // A shared folder lists like the explorer (sortExplorerFiles): folders
+  // first, a header click flips the order, and dot files only with the
+  // per-browser "show hidden" preference. Its rows used to carry their path
+  // in the numeric id; they get numbers of their own now.
+  'shared-view-rules': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const withDotFile = async (url, request) => {
+      const answer = await sc.routes(url, request);
+      if (answer && url.pathname.endsWith('/children') && answer.status === 200) {
+        const items = JSON.parse(answer.body);
+        items.push({ name: '.env', is_dir: false, size: 12, mtime: items[1].mtime, file_uuid: '00000000-0000-4000-8000-000000000990', mime_type: 'text/plain' });
+        return { ...answer, body: JSON.stringify(items) };
+      }
+      return answer;
+    };
+    const names = `[...document.querySelectorAll('[role=listbox] [data-file-id]')].map((e) => (e.querySelector('.file-name, [class*=name]')?.textContent || e.textContent).trim())`;
+    const ids = `[...document.querySelectorAll('[role=listbox] [data-file-id]')].map((e) => e.dataset.fileId)`;
+    const open = async (showHidden) => {
+      const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); localStorage.setItem('rag_system_show_hidden', '${showHidden}'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: {}, routes: withDotFile });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      return cdp;
+    };
+    let cdp = await open(false);
+    try {
+      const first = await evaluate(cdp, names);
+      const rowIds = await evaluate(cdp, ids);
+      await click(cdp, `document.querySelector('.file-list-header-column-name')`);
+      await sleep(600);
+      const flipped = await evaluate(cdp, names);
+      cdp.close();
+      cdp = await open(true);
+      const withHidden = await evaluate(cdp, names);
+      const hiddenOff = !first.some((name) => name.includes('.env'));
+      const foldersFirst = first[0]?.includes('デザイン案') && flipped[0]?.includes('デザイン案');
+      const reversed = first.length > 2 && flipped.slice(1).join('|') === first.slice(1).reverse().join('|');
+      const numericIds = rowIds.length > 0 && rowIds.every((id) => /^\d+$/.test(id));
+      const hiddenOn = withHidden.some((name) => name.includes('.env'));
+      return { ok: hiddenOff && foldersFirst && reversed && numericIds && hiddenOn, detail: { first, flipped, rowIds, withHidden } };
+    } finally { cdp.close(); }
+  },
+
   // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
   'touch-select': async () => {
     const cdp = await open(harness(), { mobile: true }); try {
