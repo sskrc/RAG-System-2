@@ -49,7 +49,7 @@
 2. LXD コンテナの起動または再利用 (`RECREATE_CONTAINER` で再作成)
 3. GPU パススルー — `lxc query /1.0/resources` で GPU を検出し、NVIDIA / AMD / Intel の CDI デバイスを自動設定 (`ENABLE_GPU=auto`)
 4. データディレクトリのマウントと、アプリ・Authentik ポートの LXD proxy デバイス設定
-5. コンテナへのペイロード転送とコンテナ内セットアップの実行
+5. コンテナへの転送とコンテナ内セットアップの実行。木 (ソース) は git が追跡するファイルだけを送り、native-stack (ノードに要る束だけ) と web-assets の束は、コンテナのキャッシュに無いものだけを送ります ([native-stack-distribution.md](native-stack-distribution.md))
 6. (開発モード) ホストのソースをマウントし、ビルドして開発サービスを起動
 
 ### コンテナ内

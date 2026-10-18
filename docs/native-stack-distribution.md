@@ -1,76 +1,54 @@
-# native-stack の配布
+# git に載せない資産の配布 (native-stack と web-assets)
 
-`native-stack/` (llama.cpp / whisper.cpp のプレビルドバイナリとモデル、約 9.6GB) は git 管理外です。数百 MB を超えるファイルが多く、GitHub のリポジトリには置けないためです。
-配布は GitHub Releases + Hugging Face で行い、リポジトリには [native-stack.manifest.json](../native-stack.manifest.json) (リリースタグと sha256) だけをコミットします。
+数百 MB を超えるファイルは git のリポジトリに置けないので、GitHub Releases (と、モデルは Hugging Face) から配ります。リポジトリにコミットするのは manifest (リリースのタグ・束ごとの sha256) だけです。道具は [scripts/assets-dist.py](../scripts/assets-dist.py) の 1 つで、2 つの manifest を同じ形で扱います。
 
-## 構成
+| manifest | 中身 | 置き場所 |
+| --- | --- | --- |
+| [native-stack.manifest.json](../native-stack.manifest.json) | llama.cpp / whisper.cpp のプレビルドのバイナリ、ソース、モデル | コンテナの `/var/lib/rag-system/native-stack` (`RAG_NATIVE_STACK_ROOT`)。手元で使うときは `native-stack/` |
+| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター) | `apps/frontend-web/public/` の下 |
 
-| 配布物 | 供給元 | サイズ | 内容 |
-| --- | --- | --- | --- |
-| `native-src.tar.gz` | GitHub Releases | 約 19MB | `native/` のソースツリー (build 成果物・モデル実体を除く) |
-| `prebuilt-binaries.tar.gz` | GitHub Releases | 約 1.9GB | `prebuilt-binaries/` 全体 (同一 .so はハードリンク化済み) |
-| `ggml-large-v3-turbo.bin` | Hugging Face | 約 1.6GB | whisper.cpp 用モデル → `native/whisper.cpp/models/` |
-| `bge-m3-q8_0.gguf` | Hugging Face | 約 634MB | BGE-M3 埋め込みモデル → `native/llama.cpp/models/` |
+## 束と選び方
 
-`native-stack/work` と `native-stack/build` はビルド作業領域で、本番では使わないため配布しません
-(ソースからの再ビルド時に自動生成されます)。
+manifest の `bundles` は、ディレクトリ 1 つを固めた束です。native の束には、部品 (`component`)・機械 (`machine`)・計算のバックエンド (`backend`) の印が付きます。`files` は URL から取るモデルです。
 
-## セットアップでの利用
+| 部品 | 束 |
+| --- | --- |
+| `llama` (埋め込みサーバー、メインのノード) | `llama.cpp-b10087-{cpu,cpu-arm64,cuda13.2,openvino,vulkan,vulkan-arm64}`、モデル `bge-m3-q8_0.gguf` |
+| `whisper` (文字起こし、`INSTALL_AI_WHISPER`) | `whisper.cpp-v1.9.1-{cpu,cpu-arm64}`・`whisper.cpp-cuda13.2`・`whisper.cpp-rocm-v1.8.4-{rocm-gfx110X,rocm-gfx1150,rocm-gfx1151,rocm-gfx120X,vulkan}`、モデル `ggml-large-v3-turbo.bin` |
+| `source` | `native-src` (ソースのツリー。モデルは除く) |
 
-[async-setup.sh](../async-setup.sh) が `Ensuring native-stack assets` ステップで
-`scripts/native-stack-dist.sh ensure` を呼び、無いものだけをダウンロード・sha256 検証・展開します。
-既に `native-stack/` が揃っているマシンでは何もしません。
+セットアップは、ノードに要る束だけを取ります (`native_selection`): 機械はホストの `uname -m`、バックエンドは CPU に加えて、渡す GPU が NVIDIA なら CUDA、AMD なら ROCm、Intel なら OpenVINO、GPU があれば Vulkan (自分の版が動かない GPU のため。Pascal の NVIDIA など)。x86_64 で GPU の無い機械は、CPU の束とソースとモデルだけを取ります。
 
-手動で取得する場合:
+## セットアップでの流れ
 
-```bash
-scripts/native-stack-dist.sh ensure    # アーカイブ + モデルをまとめて取得
-scripts/native-stack-dist.sh models    # モデルだけ取得
-scripts/native-stack-dist.sh verify    # ローカルを manifest と照合
-```
+1. ホスト: `Ensuring native-stack assets`・`Ensuring web assets` の段が、要る束を `.assets-cache/` (sha256 の名前) に取ります。取ってあれば何もしません。dev では web-assets をホストの木にも展開します (Vite がホストの木を配るため)。
+2. ホスト: 送る段の `assets` のジョブが、コンテナの `/var/lib/rag-system/assets-cache/` に無い束だけを送ります。2 回目からは、変わった束だけが動きます。
+3. コンテナ: workers の段の最初 (`unpack_assets`) が、native の束を `RAG_NATIVE_STACK_ROOT` に、web-assets の束を木に展開します。束のディレクトリの `.bundle-sha256` が同じなら、展開し直しません。モデルはキャッシュからのハードリンクで置きます。
 
-private リポジトリのため、Releases からの取得には認証が必要です。
-`gh auth login` 済みならそのまま動きます。gh が無い環境では
-`GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると curl + API で取得します。
-Hugging Face のモデルは public なので認証不要です。
+木 (ソース) は、git が追跡するファイルだけを送ります (`build_and_push_payload_archive`)。native-stack と web-assets は束で別に送るので、木には入りません。
 
-## バイナリを更新して再配布する手順 (メンテナ向け)
+## 手で取る
 
 ```bash
-# 1. native-stack/ を更新した後、パックする (dedupe も自動実行)
-scripts/native-stack-dist.sh pack native-stack-YYYYMMDD
-
-# 2. GitHub Releases にアップロード
-scripts/native-stack-dist.sh upload
-
-# 3. 更新された native-stack.manifest.json をコミット・プッシュ
+# 手元の native-stack/ に、この機械の CPU の束を
+scripts/assets-dist.py ensure native-stack.manifest.json --select machine=x86_64 --select backend=cpu,cuda,vulkan
+# 全部 (選ばないと全部)
+scripts/assets-dist.py ensure native-stack.manifest.json
+scripts/assets-dist.py ensure web-assets.manifest.json
+# 手元を manifest と照らす
+scripts/assets-dist.py verify native-stack.manifest.json
 ```
 
-タグが変わると、各マシンは次回セットアップ時に `.dist-release` マーカーとの差分を検出して
-自動で再取得します。
+private のリポジトリなので、Releases から取るには認証が要ります。`gh auth login` してあればそのまま動きます。gh が無ければ `GITHUB_TOKEN` (Fine-grained PAT / Contents: read-only) を設定すると、curl と API で取ります (トークンは 0600 の一時ファイルのヘッダとして渡し、コマンドラインには載せない)。Hugging Face のモデルは public なので認証は要りません。
 
-## アーカイブの分割・重複の除去・モデルの検証
-
-- アーカイブが 2GiB (GitHub Release のアセット上限) を超えた場合、pack が自動で
-  `*.tar.gz.partNN` に分割し、fetch が結合します。現在の `prebuilt-binaries.tar.gz` は
-  1.98GB で上限ぎりぎりのため、バイナリを追加すると分割配布に切り替わります。
-- `dedupe` は `prebuilt-binaries/` 内の同一内容ファイル (1MiB 以上) をハードリンク化します。
-  CUDA ランタイム (`libcublasLt.so.13` 485MB×2) や ROCm の `librocroller.so.1` (160MB×8) が
-  対象で、約 2.4GB 削減されます。tar はハードリンクを 1 回だけ格納するため、
-  アーカイブもその分だけ小さくなります。
-- モデルの sha256 は Hugging Face 上流の LFS oid と一致することを確認済みです。
-
-## フロントエンドの大きなランタイム (web-assets)
-
-Scratch エディター (`apps/frontend-web/public/libs/scratch/gui/`, 約 55MB) のように git に載せたくない
-静的アセットは、同じ仕組みの [scripts/web-assets-dist.sh](../scripts/web-assets-dist.sh) で配布します。
-リポジトリには [web-assets.manifest.json](../web-assets.manifest.json) だけをコミットし、
-`async-setup.sh` の「Ensuring web assets」ステップが `ensure` を呼びます (展開済みで同タグならスキップ)。
+## 束を作り直して配る (メンテナ向け)
 
 ```bash
-scripts/web-assets-dist.sh ensure                 # 無ければ取得・sha256 検証・展開
-scripts/web-assets-dist.sh pack web-assets-YYYYMMDD   # 更新時: アーカイブ作成 + manifest 更新
-scripts/web-assets-dist.sh upload                 # GitHub Releases へアップロード
+# 1. ディレクトリを入れ替えたあと、固める (.assets-dist/<manifest>/ に書き、manifest の sha256 と tag を書き換える)
+scripts/assets-dist.py pack native-stack.manifest.json --tag native-stack-YYYYMMDD
+# 2. GitHub Releases に上げる
+scripts/assets-dist.py upload native-stack.manifest.json
+# 3. manifest をコミットする
 ```
 
-配布対象を増やすときはスクリプト先頭の `TARGETS` に「アーカイブ名 → 展開先」を 1 行足します。
+束を足すときは、manifest の `bundles` に 1 行 (`name`・`dir`・印) を足して pack します。2GiB (Release のアセットの上限) を超える束は、pack が `*.partNN` に分け、取るときに繋ぎます。モデルの sha256 は Hugging Face の上流の LFS oid と同じことを確かめてあります。

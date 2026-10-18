@@ -24,6 +24,7 @@ bootstrap_container() {
 }
 
 workers_container() {
+  run_timed_step "Unpacking the native stack and the web assets" unpack_assets
   run_timed_step "Running parallel setup phase" run_parallel_setup_phase
   run_timed_step "Writing backend environment" write_backend_env
   run_timed_step "Writing AI worker environment" write_ai_env

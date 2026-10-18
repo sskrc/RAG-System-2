@@ -405,8 +405,8 @@
 ## モデルキャッシュのディレクトリ (os.pathsep 区切り。空=~/.cache 配下の既定)
 #AI_WORKER_MODEL_CACHE_DIRS = ""
 
-## native-stack (プレビルドバイナリ+モデル) のルート
-#RAG_NATIVE_STACK_ROOT = "/opt/rag-system/native-stack"
+## native-stack (プレビルドバイナリ+モデル) のルート。コンテナの木の外で、セットアップは要る束だけを置く (木は毎回入れ替わる)
+#RAG_NATIVE_STACK_ROOT = "/var/lib/rag-system/native-stack"
 
 ## native ソースツリーの場所
 #RAG_NATIVE_SOURCE_ROOT = "$RAG_NATIVE_STACK_ROOT/native"
@@ -486,8 +486,8 @@
 ## 埋め込みサーバ (llama-server) の APIキー (自動生成。埋め込みサーバには embedding.env の LLAMA_API_KEY で渡し、バックエンドと索引ワーカーが Bearer で付ける。/health と /v1/models だけはキー無しで通る)
 #LLAMA_CPP_EMBEDDING_SERVER_API_KEY = "(自動生成)"
 
-## 埋め込みモデル (ローカル bge-m3 があればそれ、無ければ HF 参照)
-#AI_EMBEDDING_NATIVE_MODEL = "(自動導出)"
+## 埋め込みモデル (native-stack の llama の束と一緒に置く bge-m3)
+#AI_EMBEDDING_NATIVE_MODEL = "$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf"
 
 ## 埋め込みサーバのスレッド数
 #AI_EMBEDDING_NATIVE_THREADS = "4"

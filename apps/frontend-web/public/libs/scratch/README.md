@@ -7,12 +7,12 @@
 saving, switch editor/player mode).
 
 `gui/` is **not tracked in git** (about 55MB). It is distributed through
-GitHub Releases and fetched by `scripts/web-assets-dist.sh ensure`, which
-`async-setup.sh` runs before the source tree is copied into the container
-(step "Ensuring web assets"). The release tag and sha256 live in
-`web-assets.manifest.json` at the repository root; `gui/.dist-release`
-records which tag is currently extracted. To refresh the bundle, replace the
-files under `gui/`, then run `pack <tag>`, `upload`, and commit the manifest.
+GitHub Releases as a bundle of `web-assets.manifest.json` (repository root)
+and fetched by `scripts/assets-dist.py ensure web-assets.manifest.json`; the
+setup unpacks it into the container's tree (dev: into the host's). `gui/.bundle-sha256`
+records which bundle is extracted. To refresh it, replace the files under
+`gui/`, then run `scripts/assets-dist.py pack web-assets.manifest.json --tag <tag>`,
+`upload`, and commit the manifest.
 
 Origin: copied from the reference viewer in `viewer/scratch/gui/` (not tracked).
 

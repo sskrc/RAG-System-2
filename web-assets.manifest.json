@@ -1,25 +1,30 @@
 {
-  "version": 1,
+  "version": 2,
   "repo": "sskrc/RAG-System-2",
-  "release_tag": "web-assets-20260912",
-  "archives": [
+  "release_tag": "web-assets-20261018",
+  "root": ".",
+  "bundles": [
     {
       "name": "emulatorjs.tar.gz",
-      "size": 307838305,
-      "sha256": "5ad5e2dfe66feb7404676e21ea8313239e8cc15d599dcc6ac7283032e4b5bce1",
-      "target": "apps/frontend-web/public/emulatorjs"
+      "dir": "apps/frontend-web/public/emulatorjs",
+      "size": 307858425,
+      "sha256": "551c14a4f9e53b1e001b2f975fb3708cb1c5a56e7e910114eb326262c8568309",
+      "parts": []
     },
     {
       "name": "ruffle.tar.gz",
-      "size": 9870348,
-      "sha256": "40f8e9efd1a2d3456df90e1c5784cc34a78e5d40c3a0a82f74c4d16b6b550437",
-      "target": "apps/frontend-web/public/libs/ruffle"
+      "dir": "apps/frontend-web/public/libs/ruffle",
+      "size": 9908439,
+      "sha256": "963ee278206284439a1e3eb90a98f5ef47dc5a78748db538909d59704c844277",
+      "parts": []
     },
     {
       "name": "scratch-gui-standalone.tar.gz",
-      "size": 30409148,
-      "sha256": "281a3d4484dd04d946a55353703826e21f668a0f6773cbae3cda0c41f0ad7a7c",
-      "target": "apps/frontend-web/public/libs/scratch/gui"
+      "dir": "apps/frontend-web/public/libs/scratch/gui",
+      "size": 30460445,
+      "sha256": "a236365b533bf8feb43c51ccf9c7611e5a02dc7bcc6bc6d5ad059e60e9e1d87e",
+      "parts": []
     }
-  ]
+  ],
+  "files": []
 }

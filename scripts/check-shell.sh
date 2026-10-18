@@ -13,7 +13,9 @@ shellcheck="${SHELLCHECK:-shellcheck}"
 cd "$root"
 
 # What is sourced or bundled is checked where it is used.
-mapfile -t scripts < <(git ls-files --cached --others --exclude-standard '*.sh' | grep -Ev '^setup/(lib|host|container)/')
+# (A file deleted in the working tree and not yet committed is left out.)
+mapfile -t scripts < <(git ls-files --cached --others --exclude-standard '*.sh' | grep -Ev '^setup/(lib|host|container)/' |
+  while IFS= read -r file; do [[ -f "$file" ]] && printf '%s\n' "$file"; done)
 status=0
 "$shellcheck" -x "${scripts[@]}" || status=1
 

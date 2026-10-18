@@ -307,14 +307,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## セットアップ・運用・他のアプリ
 
-### AR-97 設定を 1 つ変えるにも全工程をやり直し、毎回 9 GB 級の native-stack を詰めて送る
-
-- 分類: 破綻・一時しのぎ / 重さ: 中 / 確度: 確認済み (時間は測っていない)
-- 根拠: async-setup.sh:1364-1395 (tar が除くのは native-stack/{work,build,dist} だけ)、2241-2255 (展開を省くのは、送った後に manifest が同じだったときだけ)、1-12 (サブコマンドは settings しか無い)、5365-5394 (main)、2209-2213 (`wait_for_repo_archive` が `sleep 1` でファイルを待つ)。
-- 何が起きているか: ホストからは常に全工程が走る (コンテナ・プロキシ・tar と push・bootstrap・workers の 9 ジョブ・dev の工程)。ペイロードは作業ツリー全体の tar.gz で、gitignore の native-stack (コメントでも「about 9 GB」) を含む。Caddyfile・env・ユニットだけを作り直す入口は無い。
-- 影響: TOML の値を 1 つ変えても、9 GB の gzip と push、Authentik の再設定、cargo と pnpm の差分の判定を全部くぐる (2026-10-18 に、設定だけを当て直す `apply-config` と書き出す `render` を作った。prs `architecture-review-setup-render-2026-10-18.md`。毎回 native-stack を詰めて送ることは残る)。
-- 過去の決定: PA-168 (2215-2262) は「展開し直さない」最適化で、送ることは対象にしていない。
-
 ### AR-98 dev モードは本番の手順と並ぶ第 2 の系統で、一覧がすでに食い違っている
 
 - 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
@@ -348,13 +340,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 何が起きているか: freeze に使う venv は locks から作られ、locks は requirements.lock を制約にして作られる。そのため freeze では版が上がらない。版を上げるには手で書くしかなく、それは「手編集禁止」と矛盾する。CI は、一覧と入力が合っているかを見ていない。
 - 影響: 組み合わせを 1 つ足すには、シェルと Python の両方の表を直す必要がある。入力を変えて一覧を作り直し忘れても、気付く仕組みが無い。
 - 過去の決定: hashed-installs-2026-10-10.md、SC-72。
-
-### AR-103 native-stack-dist.sh と web-assets-dist.sh が同じ配布の仕組みを写しで持ち、すでに分岐している。native-stack は機械を問わず全部入りの 1 束
-
-- 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠: `scripts/native-stack-dist.sh:38-79,254-291` と `scripts/web-assets-dist.sh:39-90,158-196` の関数 (repo_slug・manifest_get・verify_sha256・curl_fetch・gz・ensure_auth_header_file・download_asset) が同じで、cmd_upload もほぼ同じ (約 130 行)。分割 (parts) と完了の印 (PA-180) は native の側だけ。モデルの URL はシェルの中の Python の dict (218-221)。native-stack.manifest.json は機械の区別を持たない。配布物の扱いは 2 通りで、public/ には約 75 MB が git で追跡され (voice 36 MB・netron 15 MB・excalidraw 13 MB)、Releases の側には約 350 MB ある。
-- 影響: x86 の CPU だけの機械も、arm64・CUDA・ROCm のバンドルを含む 2 GB 超の束を取る。配布の不具合を直すときに 2 か所を直す必要がある。バックエンドや機械を 1 つ足すと、すべてのノードの取得が大きくなる。
-- 過去の決定: `web-assets-dist.sh:7`「仕組みは native-stack-dist.sh と同じ」。
 
 ### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る
 
@@ -473,4 +458,4 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - dev やブラウザでは何も動かしていない。「実害として出ているもの」の多くは、実機で確かめる必要がある。
 - 別のエージェントによる検証の段を設けていない。手でも確かめたのは「調べ方」に挙げた 8 件だけ。
 - ベンダリング物 (utaformatix-core・netron・mmd など) と生成コードは、設計の評価の対象外にした。
-- 性能は測っていない。AR-49・AR-72・AR-97 などの「回数」「量」はコードから数えた値。
+- 性能は測っていない。AR-49・AR-72・AR-97 (2026-10-18 に直した) などの「回数」「量」はコードから数えた値。

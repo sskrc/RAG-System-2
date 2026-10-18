@@ -160,7 +160,7 @@ AI_WORKER_MODEL_IDLE_TIMEOUT|ca|120|読み込んだモデルをこの秒数使�
 AI_WORKER_MAX_IDLE_RSS_MB|ca|2048|アンロード後の RSS がこの MB を超えていたら自己再起動 (0=無効)
 AI_WORKER_DROP_FILE_CACHE|ca|true|アンロード後にモデルファイルのページキャッシュを落とす
 AI_WORKER_MODEL_CACHE_DIRS|ca||モデルキャッシュのディレクトリ (os.pathsep 区切り。空=~/.cache 配下の既定)
-RAG_NATIVE_STACK_ROOT|cbiwl|/opt/rag-system/native-stack|native-stack (プレビルドバイナリ+モデル) のルート
+RAG_NATIVE_STACK_ROOT|cbiwl|/var/lib/rag-system/native-stack|native-stack (プレビルドバイナリ+モデル) のルート。コンテナの木の外で、セットアップは要る束だけを置く (木は毎回入れ替わる)
 RAG_NATIVE_SOURCE_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/native|native ソースツリーの場所
 RAG_NATIVE_BINARY_ROOT|cbiwl|$RAG_NATIVE_STACK_ROOT/prebuilt-binaries|プレビルドバイナリのルート
 RAG_NATIVE_BACKEND|cbiwl|auto|native バイナリ (whisper.cpp / llama.cpp) の計算バックエンド既定 (auto/cuda/hip/vulkan/openvino/cpu。WHISPER_CPP_BACKEND / LLAMA_CPP_BACKEND が優先)
@@ -187,7 +187,7 @@ LLAMA_CPP_EMBEDDING_SERVER_HOST|cb|127.0.0.1|埋め込みサーバのバイン�
 LLAMA_CPP_EMBEDDING_SERVER_PORT|cb|6900|埋め込みサーバのポート
 LLAMA_CPP_EMBEDDING_SERVER_URL|cbiwl|http://${LLAMA_CPP_EMBEDDING_SERVER_HOST}:${LLAMA_CPP_EMBEDDING_SERVER_PORT}|バックエンドから見た埋め込みサーバURL
 LLAMA_CPP_EMBEDDING_SERVER_API_KEY|cbi|!secret:36|埋め込みサーバ (llama-server) の APIキー (自動生成。埋め込みサーバには embedding.env の LLAMA_API_KEY で渡し、バックエンドと索引ワーカーが Bearer で付ける。/health と /v1/models だけはキー無しで通る)
-AI_EMBEDDING_NATIVE_MODEL|cbi|!code|埋め込みモデル (ローカル bge-m3 があればそれ、無ければ HF 参照)
+AI_EMBEDDING_NATIVE_MODEL|cbi|$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf|埋め込みモデル (native-stack の llama の束と一緒に置く bge-m3)
 AI_EMBEDDING_NATIVE_THREADS|cbi|4|埋め込みサーバのスレッド数
 AI_EMBEDDING_NATIVE_CONTEXT|cbi|8192|埋め込みのコンテキスト長
 AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ

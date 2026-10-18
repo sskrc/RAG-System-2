@@ -281,11 +281,6 @@ source_config() {
     )" || die "FS_BACKENDS must be valid JSON"
     FS_BACKENDS="$normalized_backends"
   fi
-  if [[ -f "$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf" ]]; then
-    : "${AI_EMBEDDING_NATIVE_MODEL:=$RAG_NATIVE_SOURCE_ROOT/llama.cpp/models/bge-m3-q8_0.gguf}"
-  else
-    : "${AI_EMBEDDING_NATIVE_MODEL:=ggml-org/bge-m3-Q8_0-GGUF:Q8_0}"
-  fi
   # 未設定なら空で伝搬し、コンテナ側で APP_PUBLIC_URL から導出される
   : "${FS_COOKIE_SECURE:=}"
 

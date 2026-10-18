@@ -2,23 +2,95 @@
 # What goes to the container: the vendored assets, the settings, the installer
 # (setup/bundle-container.sh) and the tree, and the two phases of the install.
 
-ensure_native_stack_assets() {
-  # native-stack (プレビルドバイナリ + モデル) は git 管理外。無ければ
-  # GitHub Releases / Hugging Face から取得する。存在すれば何もしない。
-  # AI ノードで whisper を置かないなら native-stack (llama.cpp/whisper.cpp) は不要。
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" && "$INSTALL_AI_WHISPER" != "true" ]]; then
-    log "Skipping native-stack assets (AI node without whisper)"
-    return 0
-  fi
-  "$SCRIPT_DIR/scripts/native-stack-dist.sh" ensure
+# The assets git does not hold come as bundles (scripts/assets-dist.py): the
+# native stack's (llama.cpp / whisper.cpp builds, their sources, the models)
+# and the frontend's vendored runtimes. The host downloads the ones this node
+# takes into its cache, push_assets puts in the container's cache the ones it
+# does not have, and the container unpacks them (unpack_assets)
+# (architecture-review-assets-dist-2026-10-18.md).
+ASSETS_HOST_CACHE="${RAG_ASSETS_CACHE:-$SCRIPT_DIR/.assets-cache}"
+ASSETS_CONTAINER_CACHE=/var/lib/rag-system/assets-cache
+
+# The native bundles this node takes, as assets-dist.py selectors: its machine,
+# the backends of the GPUs it is given (CPU always; Vulkan beside a GPU's own,
+# for the GPUs its own build does not run on), and the components it runs (the
+# embedding server on a main node, whisper where it is installed).
+native_selection() {
+  local -a components=() backends=(cpu)
+  local device
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || components+=(llama)
+  [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && components+=(whisper)
+  (( ${#components[@]} > 0 )) || return 0
+  components+=(source)
+  while read -r device; do
+    case "$device" in
+      nvidia.com/*) backends+=(cuda vulkan) ;;
+      amd.com/*) backends+=(rocm vulkan) ;;
+      intel.com/*) backends+=(openvino vulkan) ;;
+    esac
+  done < <(gpu_attach_plan_from_setting 2>/dev/null || true)
+  local IFS=,
+  printf 'machine=%s backend=%s component=%s\n' "$(uname -m)" \
+    "$(printf '%s\n' "${backends[@]}" | awk '!seen[$0]++' | paste -sd,)" "${components[*]}"
 }
 
+# assets-dist.py's --select arguments for RAG_NATIVE_SELECT.
+native_select_args() {
+  local selector
+  for selector in ${RAG_NATIVE_SELECT:-}; do
+    printf '%s\n' --select "$selector"
+  done
+}
+
+ensure_native_stack_assets() {
+  RAG_NATIVE_SELECT="$(native_selection)"
+  if [[ -z "$RAG_NATIVE_SELECT" ]]; then
+    log "No native-stack bundles for this node"
+    return 0
+  fi
+  log "Native-stack bundles for this node: $RAG_NATIVE_SELECT"
+  local -a select
+  mapfile -t select < <(native_select_args)
+  python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch "$SCRIPT_DIR/native-stack.manifest.json" \
+    "${select[@]}" --cache "$ASSETS_HOST_CACHE" >/dev/null
+}
+
+# The frontend's vendored runtimes. A dev container runs Vite on the host's
+# tree, so there they are unpacked into it too.
 ensure_web_assets() {
-  # フロントエンドの大きなベンダリング済みランタイム (Scratch エディターなど) は
-  # git 管理外。GitHub Releases から public/libs/ 配下へ展開する (冪等)。
-  # ソースはコンテナへコピー/バインドされる前にここで揃えておく。
   [[ "${INSTALL_FRONTEND:-true}" == "true" ]] || return 0
-  "$SCRIPT_DIR/scripts/web-assets-dist.sh" ensure
+  python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch "$SCRIPT_DIR/web-assets.manifest.json" \
+    --cache "$ASSETS_HOST_CACHE" >/dev/null || return 1
+  if [[ "$DEV_MODE" == "true" ]]; then
+    python3 "$SCRIPT_DIR/scripts/assets-dist.py" unpack "$SCRIPT_DIR/web-assets.manifest.json" \
+      --cache "$ASSETS_HOST_CACHE" --into "$SCRIPT_DIR"
+  fi
+}
+
+# The cached bundles this node takes, into the container's cache: only the
+# ones it does not have (a file there is named by its sha256), so a setup
+# after the first moves only what changed.
+push_assets() {
+  local -a select archives=()
+  local archive have name
+  mapfile -t select < <(native_select_args)
+  if (( ${#select[@]} > 0 )); then
+    mapfile -t -O "${#archives[@]}" archives < <(python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch \
+      "$SCRIPT_DIR/native-stack.manifest.json" "${select[@]}" --cache "$ASSETS_HOST_CACHE")
+  fi
+  if [[ "${INSTALL_FRONTEND:-true}" == "true" && "$DEV_MODE" != "true" ]]; then
+    mapfile -t -O "${#archives[@]}" archives < <(python3 "$SCRIPT_DIR/scripts/assets-dist.py" fetch \
+      "$SCRIPT_DIR/web-assets.manifest.json" --cache "$ASSETS_HOST_CACHE")
+  fi
+  lxc exec "$LXD_CONTAINER_NAME" -- install -d -m 0700 "$ASSETS_CONTAINER_CACHE"
+  have="$(lxc exec "$LXD_CONTAINER_NAME" -- ls -1 "$ASSETS_CONTAINER_CACHE")"
+  for archive in "${archives[@]}"; do
+    name="${archive##*/}"
+    grep -qxF -- "$name" <<<"$have" && continue
+    log "Pushing $name ($(du -h "$archive" | cut -f1))"
+    lxc file push "$archive" "$LXD_CONTAINER_NAME$ASSETS_CONTAINER_CACHE/$name.uploading"
+    lxc exec "$LXD_CONTAINER_NAME" -- mv "$ASSETS_CONTAINER_CACHE/$name.uploading" "$ASSETS_CONTAINER_CACHE/$name"
+  done
 }
 
 # The settings the container's installer reads (/root/rag-dev.env): every
@@ -46,6 +118,8 @@ write_settings_env() {  # <file>
     printf 'RAG_EMBEDDING_ENV_VARS=%q\n' "$(settings_for_dest l | tr '\n' ' ')${RAG_EXTRA_ENV_VARS:+ $RAG_EXTRA_ENV_VARS}"
     # コンテナ側に秘密の写しを残す名前 (write_setup_secrets_copy。PA-166)
     printf 'RAG_SECRET_NAMES=%q\n' "${RAG_SECRET_NAMES:-}"
+    # The native bundles the host pushed for this node (unpack_assets).
+    printf 'RAG_NATIVE_SELECT=%q\n' "${RAG_NATIVE_SELECT:-}"
   } >"$1"
 }
 
@@ -63,89 +137,25 @@ push_payload_support_files() {
   rm -rf "$tmpdir"
 }
 
-# The directories at the top of the repository that start with a dot and that
-# git does not track (.claude/ with its worktrees, .pytest_cache, an editor's
-# directory, ...): what a person or a tool left in the working tree, which the
-# name table of the archive cannot list. .claude/worktrees/ (an older copy of
-# the tree, 100 MB) and .claude/settings.local.json reached the container's
-# /opt/rag-system 0644 that way (security-review-2026-10-10.md SD-95). The ones
-# git tracks (.github) stay. Without git (a copy of the tree with no .git),
-# .github is the one that stays. One name a line.
-payload_untracked_hidden_dirs() {
-  local root="$1" entry name tracked
-  tracked="$(git -C "$root" ls-files 2>/dev/null | sed -n 's|^\(\.[^/]*\)/.*|\1|p' | sort -u)" || tracked=""
-  if ! git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
-    tracked=".github"
-  fi
-  for entry in "$root"/.[!.]* "$root"/..?*; do
-    [[ -d "$entry" || -L "$entry" ]] || continue
-    name="${entry##*/}"
-    if grep -qxF -- "$name" <<<"$tracked"; then
-      continue
-    fi
-    printf '%s\n' "$name"
-  done
-}
-
+# The tree the container builds and runs from: the files git tracks, as they
+# are in the working tree, and nothing else. What a person or a tool left in
+# the tree (.claude/ with its worktrees, SD-95), the settings and their secrets
+# (the container gets the values through /root/rag-dev.env; SC-78, PA-179),
+# native-stack and the vendored runtimes (bundles of their own, push_assets),
+# node_modules and the build outputs are not tracked. The mobile client is
+# built on dev machines, never in LXD. The entries are root's; unpack_repo
+# refuses the owners too (SR-82).
 build_and_push_payload_archive() {
   local tmpdir archive
+  git -C "$SCRIPT_DIR" rev-parse --git-dir >/dev/null 2>&1 ||
+    die "セットアップは git の作業ツリーから流します (追跡されたファイルを送るため): $SCRIPT_DIR"
   tmpdir="$(mktemp -d)"
   archive="$tmpdir/rag-system.tar.gz"
-
-  log "Packing repository without host directory mounts"
-  # Skip local scratch, test, and build artifacts that are not needed inside LXD.
-  # apps/mobile-app is the Flutter client; it is built on dev machines, never
-  # inside LXD, so it never needs to reach the container.
-  # The config files and their generated secrets stay on the host too: the
-  # container gets the values through /root/rag-dev.env, and an unpacked copy
-  # kept the host user's uid, i.e. a user inside the container (PA-179).
-  # The entries are recorded as root's; unpack_repo also refuses the owners
-  # (--no-same-owner), so an older archive cannot bring them back (SR-82).
-  # Every settings file at the top goes too, whatever its name: another one
-  # beside the one in use (one for production, one for dev) reached
-  # /opt/rag-system 0644 with its keys (security-review-fixes-2026-10-07.md SC-78).
-  # Anchored and not across '/', so a Cargo.toml below stays.
-  local config_name="${CONFIG_FILE##*/}"
-  # The hidden directories git does not track, at the top only, go after
-  # --anchored.
-  local -a hidden_excludes=()
-  local hidden_name
-  while IFS= read -r hidden_name; do
-    [[ -n "$hidden_name" ]] && hidden_excludes+=("--exclude=./$hidden_name")
-  done < <(payload_untracked_hidden_dirs "$SCRIPT_DIR")
-  tar -C "$SCRIPT_DIR" \
-    --exclude='rag-*.toml' \
-    --exclude='rag-*.env*' \
-    --exclude='*.secrets.env' \
-    --exclude="$config_name" \
-    --exclude="${config_name%.toml}.secrets.env" \
-    --exclude='apps/mobile-app' \
-    --exclude='*/.git' \
-    --exclude='*/.code' \
-    --exclude='*/.agent' \
-    --exclude='*/.claude' \
-    --exclude='*/test' \
-    --exclude='native-stack/work' \
-    --exclude='*/native-stack/work' \
-    --exclude='native-stack/build' \
-    --exclude='*/native-stack/build' \
-    --exclude='native-stack/dist' \
-    --exclude='*/native-stack/dist' \
-    --exclude='.pnpm-store' \
-    --exclude='node_modules' \
-    --exclude='target' \
-    --exclude='dist' \
-    --exclude='setup-run*.log' \
-    --exclude='setup-*.log' \
-    --exclude='参考資料' \
-    --anchored --no-wildcards-match-slash \
-    --exclude='./*.toml' \
-    --exclude='./*.toml.*' \
-    --exclude='./*.env' \
-    --exclude='./*.env.*' \
-    "${hidden_excludes[@]}" \
-    --owner=0 --group=0 --numeric-owner \
-    -czf "$archive" .
+  log "Packing the tracked files"
+  # A file deleted in the working tree and not yet committed is left out.
+  git -C "$SCRIPT_DIR" ls-files -z -- ':(exclude)apps/mobile-app' |
+    tar -C "$SCRIPT_DIR" --null --verbatim-files-from -T - --ignore-failed-read \
+      --owner=0 --group=0 --numeric-owner -czf "$archive"
 
   log "Pushing repository archive to LXD"
   lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading
@@ -161,6 +171,7 @@ run_payload_parallel_phase() {
   job_names=(
     container-bootstrap
     payload-archive
+    assets
   )
 
   log "Launching ${#job_names[@]} parallel bootstrap jobs: ${job_names[*]}"
@@ -168,6 +179,7 @@ run_payload_parallel_phase() {
   async_prepare_logs
   run_async_job container-bootstrap run_install_bootstrap
   run_async_job payload-archive build_and_push_payload_archive
+  run_async_job assets push_assets
 
   trap cleanup_async_view EXIT
   trap 'abort_async_jobs; exit 130' INT

@@ -44,27 +44,38 @@ unpack_repo() {
   umask 022
   rm -rf "$staging" "$previous"
   mkdir -p "$staging"
-  # native-stack (about 9 GB) is unpacked again only when its manifest
-  # changed; otherwise the current copy moves into the new tree, so the swap
-  # does not need the disk twice.
-  if [[ -d /opt/rag-system/native-stack ]] &&
-    "${untar[@]}" ./native-stack.manifest.json 2>/dev/null &&
-    cmp -s "$staging/native-stack.manifest.json" /opt/rag-system/native-stack.manifest.json; then
-    log "Unpacking application into $staging (native-stack unchanged, kept)"
-    "${untar[@]}" --exclude=./native-stack
-    mv /opt/rag-system/native-stack "$staging/native-stack"
-    # A copy unpacked before SR-82 still has the host user's uid.
-    find "$staging/native-stack" \( ! -uid 0 -o ! -gid 0 \) -exec chown -h 0:0 {} +
-  else
-    log "Unpacking application into $staging"
-    "${untar[@]}"
-  fi
+  log "Unpacking application into $staging"
+  "${untar[@]}"
   umask "$saved_umask"
   if [[ -e /opt/rag-system ]]; then
     mv /opt/rag-system "$previous"
   fi
   mv "$staging" /opt/rag-system
   rm -rf "$previous"
+}
+
+# The bundles the host pushed (by sha256, only the ones the container did not
+# have), unpacked where they are used: the native stack outside the tree
+# (RAG_NATIVE_STACK_ROOT), where it stays from one setup to the next, and the
+# frontend's vendored runtimes into the tree, for the build. A bundle whose
+# marker has its sha256 is left as it is (scripts/assets-dist.py;
+# architecture-review-assets-dist-2026-10-18.md). The dev tree is the host's,
+# which has the frontend's own.
+ASSETS_CACHE=$RAG_STATE_DIR/assets-cache
+
+unpack_assets() {
+  local -a native=() selector
+  for selector in ${RAG_NATIVE_SELECT:-}; do
+    native+=(--select "$selector")
+  done
+  if (( ${#native[@]} > 0 )); then
+    python3 /opt/rag-system/scripts/assets-dist.py unpack /opt/rag-system/native-stack.manifest.json \
+      "${native[@]}" --cache "$ASSETS_CACHE" --into "$RAG_NATIVE_STACK_ROOT" || return 1
+  fi
+  if [[ "${INSTALL_FRONTEND:-true}" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
+    python3 /opt/rag-system/scripts/assets-dist.py unpack /opt/rag-system/web-assets.manifest.json \
+      --cache "$ASSETS_CACHE" --into /opt/rag-system || return 1
+  fi
 }
 
 # The data directory holds every user's files, metadata.db (names, owners,

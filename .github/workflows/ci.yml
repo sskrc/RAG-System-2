@@ -1,7 +1,7 @@
 # 最小の CI。
 # - backend : cargo test --lib / cargo check --bins / cargo clippy --all-targets -D warnings (W-21 で 0 件にした)
 # - frontend: pnpm lint / pnpm test / tsc -b
-#             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
+#             (vite build は gitignore 済みのベンダリング資産 scripts/assets-dist.py ensure web-assets.manifest.json
 #              に依存するため CI では型検査のみ)
 # - ai-worker: apps/ai-worker/tests (モデル無しで動く。torch・yomitoku が要る試験は飛ぶ)
 # - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
@@ -116,6 +116,8 @@ jobs:
           bash -n async-setup.sh
           for f in setup/lib/*.sh setup/host/*.sh setup/container/*.sh setup/dev/*.sh setup/bundle-container.sh; do bash -n "$f"; done
           setup/bundle-container.sh | bash -n
+      - name: 資産の配布の道具 (scripts/assets-dist.py。どの束を取るか・展開)
+        run: python3 -m unittest discover -s scripts/tests
       - name: shellcheck (追跡しているスクリプトと、束ねたコンテナのインストーラ)
         # 指摘は 2026-10-18 に 0 件にした。わざと残すものは、その行に理由付きの disable を書く。
         run: |

@@ -14,7 +14,7 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 | rag_index_worker | Rust (backend-rs 内のバイナリ) | ファイルの内容抽出 → チャンク化 → ベクトル化 → Qdrant 登録 |
 | whisper_service | Rust (backend-rs 内のバイナリ) | 文字起こしのサービス (rag-whisper)。whisper-server を子プロセスとして管理する |
 | llama-native-launcher | Rust (backend-rs 内のバイナリ) | 埋め込みサーバー (rag-llama-embedding) の起動役。GPU に合うプレビルドの `llama-server` を選んで既定ポート 6900 で動かす |
-| native-stack | llama.cpp / whisper.cpp (`native-stack/`。git の外で、[scripts/native-stack-dist.sh](../scripts/native-stack-dist.sh) が GitHub Releases と Hugging Face から取る) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
+| native-stack | llama.cpp / whisper.cpp (git の外。[scripts/assets-dist.py](../scripts/assets-dist.py) がノードに要る束だけを GitHub Releases と Hugging Face から取り、コンテナの `/var/lib/rag-system/native-stack` に置く) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
 | Ollama | ネイティブ (任意。`INSTALL_OLLAMA`、既定で入る) | チャット・ビジョンの LLM (`127.0.0.1:11434`)。OpenAI 互換 API の行に置き換えてもよい |
 | mobile-app | Flutter ([apps/mobile-app/](../apps/mobile-app/)) | 写真同期アプリ (Android / iOS) |
 | サポートサービス | Docker Compose | Qdrant (ベクトル DB)、Collabora (Office 編集)、Authentik (認証)、SearXNG (Web 検索) |
@@ -90,8 +90,8 @@ GPU の取り合いと重いメディア処理の数は、バックエンドの�
 
 ### 4. ネイティブバイナリ管理
 
-[apps/backend-rs/src/common/native_binaries.rs](../apps/backend-rs/src/common/native_binaries.rs) が `native-stack/` 配下のプレビルドバイナリを GPU に合わせて選択します。
-`native-stack/` 自体は git 管理外で、GitHub Releases + Hugging Face から取得します ([native-stack-distribution.md](native-stack-distribution.md) 参照)。
+[apps/backend-rs/src/common/native_binaries.rs](../apps/backend-rs/src/common/native_binaries.rs) が native-stack (`RAG_NATIVE_STACK_ROOT`) のプレビルドバイナリを GPU に合わせて選択します。
+native-stack は git 管理外で、ノードに要る束 (部品・機械・バックエンドごと) だけを GitHub Releases + Hugging Face から取得します ([native-stack-distribution.md](native-stack-distribution.md) 参照)。
 
 - whisper.cpp (`whisper-server`、予備の `whisper-cli`) — CUDA / ROCm / Vulkan / CPU 版。モデルは `ggml-large-v3-turbo`
 - llama.cpp (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)

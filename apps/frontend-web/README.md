@@ -27,7 +27,7 @@ lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnp
 ## `public/` のランタイム
 
 - v86・netron・chiptune3・ammo.js などのランタイムは `public/` の下 (`public/lib/v86/`・`public/netron/`・`public/libs/` など) に置き、git で管理する
-- 大きい 3 つ (`public/emulatorjs/`・`public/libs/ruffle/`・`public/libs/scratch/gui/`) は git に入れない。リポジトリ直下の `web-assets.manifest.json` に版と sha256 があり、`scripts/web-assets-dist.sh ensure` が GitHub Releases から取得して展開する。`async-setup.sh` はセットアップのたびにこれを呼ぶ。手順は [docs/native-stack-distribution.md](../../docs/native-stack-distribution.md)
+- 大きい 3 つ (`public/emulatorjs/`・`public/libs/ruffle/`・`public/libs/scratch/gui/`) は git に入れない。リポジトリ直下の `web-assets.manifest.json` に版と sha256 があり、`scripts/assets-dist.py ensure web-assets.manifest.json` が GitHub Releases から取得して展開する。セットアップは本番ではコンテナの木に、dev ではホストの木に展開する。手順は [docs/native-stack-distribution.md](../../docs/native-stack-distribution.md)
 - `/libs/tsx-preview/` は `public/` には無く、`vite.config.ts` が `node_modules` から作る ([preview-runtime/README.md](preview-runtime/README.md))
 
 ## `src/` の中身
