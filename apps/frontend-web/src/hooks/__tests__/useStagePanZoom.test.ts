@@ -13,6 +13,16 @@ const unproject = (view: StageView, screen: { x: number; y: number }) => ({
 });
 
 describe('fitZoomFor', () => {
+    // architecture-review-stage-hooks-2026-10-18.md: pixel art is enlarged by
+    // whole steps, so every source pixel is the same number of screen pixels.
+    it('enlarges pixel art by whole steps only, and shrinks it freely', () => {
+        expect(fitZoomFor({ width: 1000, height: 800 }, { width: 32, height: 32 }, 12, true)).toBe(12);
+        expect(fitZoomFor({ width: 300, height: 300 }, { width: 64, height: 64 }, 12, true)).toBe(4);
+        const shrunk = fitZoomFor({ width: 300, height: 300 }, { width: 2000, height: 2000 }, 12, true);
+        expect(shrunk).toBeLessThan(1);
+        expect(Number.isInteger(shrunk)).toBe(false);
+    });
+
     it('fits the limiting side inside the margin', () => {
         // 390x700 stage: margin is min(48, 6% of 390 = 23) = 23 on each side.
         expect(fitZoomFor({ width: 390, height: 700 }, { width: 1200, height: 800 }, 1)).toBeCloseTo((390 - 46) / 1200);

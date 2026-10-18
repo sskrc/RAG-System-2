@@ -90,8 +90,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // Deliberate judging surfaces: a white light table for artwork with an
     // alpha channel, switched on by a button whose label says "white
     // background". It stays white in every theme because that is the point.
-    [VIEWERS + 'Image/XpmPreview.tsx']: 'the optional white judging surface behind the artwork',
-    [VIEWERS + 'Image/XbmPreview.tsx']: 'the optional white judging surface behind the artwork',
+    [VIEWERS + 'Image/ImageStage.tsx']: 'the optional white judging surface behind the artwork',
 
     // A collaborator's colour is a hash of their id: the hue IS the identity,
     // so it must be the same for the same person in every theme.

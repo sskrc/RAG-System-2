@@ -476,6 +476,7 @@
             "encrypted": "Encrypted with a password (cannot be opened)"
         },
         "image": {
+            "whiteBackdrop": "White background",
             "tgaLoading": "Loading TGA...",
             "tgaAlt": "TGA preview",
             "ddsUnavailable": "DDS preview is unavailable.",

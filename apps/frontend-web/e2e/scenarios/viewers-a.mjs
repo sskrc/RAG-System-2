@@ -419,7 +419,9 @@ export const viewerScenariosA = {
 
   // TgaPreview (decoded in the page).
   'vwa-tga': single({ name: 'texture.tga', path: V('tex.tga'), mime: 'image/x-tga' }, {
-    act: (cdp) => openPreview(cdp, 'texture.tga', `[...document.querySelectorAll('${CARD} img')].some((i) => i.src.startsWith('data:image/png') && i.complete && i.naturalWidth > 0)`) }),
+    // Decoded in the page onto the shared image stage (a canvas); the server's
+    // thumbnail is only the fallback.
+    act: (cdp) => openPreview(cdp, 'texture.tga', `(() => { const c = ${inCard('canvas')}; return !!c && c.width > 0 && !${inCard('.status-pane')}; })()`) }),
   // DdsPreview (Object storage: the server's PNG rendering).
   'vwa-dds': single({ name: 'texture.dds', path: V('tex.dds'), mime: 'image/vnd-ms.dds', extra: OBJ }, {
     routeOpts: { thumbs: { 100: S('art.png') } },

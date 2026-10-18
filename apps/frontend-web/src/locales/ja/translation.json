@@ -476,6 +476,7 @@
             "encrypted": "パスワードで暗号化されています (開けません)"
         },
         "image": {
+            "whiteBackdrop": "白い背景",
             "tgaLoading": "TGAを読み込み中...",
             "tgaAlt": "TGA プレビュー",
             "ddsUnavailable": "DDS プレビューを利用できません。",

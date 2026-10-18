@@ -1,215 +1,80 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { apiClient } from '../../../../lib/api';
-import { ZoomIn, ZoomOut, Maximize, RotateCcw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { apiClient, errorMessage } from '../../../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
 import { parseXpm } from './xpmParse';
-import styles from './XpmPreview.module.css';
+import ImageStage from './ImageStage';
 
 interface XpmPreviewProps {
     fileUuid: string;
+    filename?: string;
     shareToken?: string;
 }
 
-export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, shareToken }) => {
+/** The pixmap at its pixel size: hex colours through ImageData, named ones by the canvas. */
+const paintXpm = ({ width, height, pixels }: { width: number; height: number; pixels: string[][] }): HTMLCanvasElement => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+    const imageData = ctx.createImageData(width, height);
+    const data = imageData.data;
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const color = pixels[y][x];
+            if (!color.startsWith('#')) continue;
+            const idx = (y * width + x) * 4;
+            data[idx] = parseInt(color.slice(1, 3), 16);
+            data[idx + 1] = parseInt(color.slice(3, 5), 16);
+            data[idx + 2] = parseInt(color.slice(5, 7), 16);
+            data[idx + 3] = 255;
+        }
+    }
+    ctx.putImageData(imageData, 0, 0);
+    // Named colours ('red', 'None' is transparent): the canvas knows the names.
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const color = pixels[y][x];
+            if (color === 'transparent' || color.startsWith('#')) continue;
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, 1, 1);
+        }
+    }
+    return canvas;
+};
+
+export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
-    const containerRef = useRef<HTMLDivElement>(null);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const [zoom, setZoom] = useState(1);
-    const [offset, setOffset] = useState({ x: 0, y: 0 });
-    const [isDragging, setIsDragging] = useState(false);
-    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-    const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
-    const [whiteBg, setWhiteBg] = useState(false);
-    const [xpmData, setXpmData] = useState<{ width: number, height: number, pixels: string[][] } | null>(null);
-
-    // Reset the loading flag during render when the requested URL changes, so
-    // the placeholder shows before the effect below starts fetching it
-    // (render-time reset, no extra effect commit).
     const url = contentUrl(fileUuid);
-    const [prevUrl, setPrevUrl] = useState(url);
-    if (prevUrl !== url) {
-        setPrevUrl(url);
-        setLoading(true);
-    }
-
-    const computeAutoZoom = (cw: number, ch: number, iw: number, ih: number) => {
-        if (!iw || !ih) return 1;
-        const padding = 48;
-        const fit = Math.min((cw - padding) / iw, (ch - padding) / ih);
-        if (fit <= 1) return Math.max(0.1, fit);
-        // Pixel art friendly: upscale by integer steps, but avoid extreme giant zoom.
-        return Math.min(12, Math.max(1, Math.floor(fit)));
-    };
-
-    const renderXpm = useCallback(() => {
-        if (!canvasRef.current || !xpmData) return;
-        const canvas = canvasRef.current;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        canvas.width = xpmData.width;
-        canvas.height = xpmData.height;
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        const imageData = ctx.createImageData(xpmData.width, xpmData.height);
-        const data = imageData.data;
-
-        for (let y = 0; y < xpmData.height; y++) {
-            for (let x = 0; x < xpmData.width; x++) {
-                const color = xpmData.pixels[y][x];
-                const idx = (y * xpmData.width + x) * 4;
-
-                if (color === 'transparent') {
-                    data[idx] = 0;
-                    data[idx + 1] = 0;
-                    data[idx + 2] = 0;
-                    data[idx + 3] = 0;
-                } else {
-                    // Simple color parser for hex
-                    if (color.startsWith('#')) {
-                        const r = parseInt(color.slice(1, 3), 16);
-                        const g = parseInt(color.slice(3, 5), 16);
-                        const b = parseInt(color.slice(5, 7), 16);
-                        data[idx] = r;
-                        data[idx + 1] = g;
-                        data[idx + 2] = b;
-                        data[idx + 3] = 255;
-                    } else {
-                        // For named colors, we could use a giant map, but let's try setting it directly via ctx
-                        // Actually, for simplicity in ImageData, let's just support hex for now or use ctx.fillRect
-                        // Let's use fillRect for named colors to be safe
-                    }
-                }
-            }
-        }
-
-        ctx.putImageData(imageData, 0, 0);
-
-        // Fill named colors that might have been skipped (not starting with #)
-        for (let y = 0; y < xpmData.height; y++) {
-            for (let x = 0; x < xpmData.width; x++) {
-                const color = xpmData.pixels[y][x];
-                if (color !== 'transparent' && !color.startsWith('#')) {
-                    ctx.fillStyle = color;
-                    ctx.fillRect(x, y, 1, 1);
-                }
-            }
-        }
-    }, [xpmData]);
+    const [result, setResult] = useState<{ url: string; canvas?: HTMLCanvasElement; error?: string } | null>(null);
 
     useEffect(() => {
+        let cancelled = false;
         apiClient.get(url, { responseType: 'text' })
-            .then(res => {
-                try {
-                    const parsed = parseXpm(res.data);
-                    setXpmData(parsed);
-                    setDimensions({ width: parsed.width, height: parsed.height });
-                    setLoading(false);
-                } catch (err: any) {
-                    setError(err.message);
-                    setLoading(false);
-                }
+            .then((res) => {
+                if (!cancelled) setResult({ url, canvas: paintXpm(parseXpm(res.data)) });
             })
-            .catch(() => {
-                setError(t('common.errorLoadingFile'));
-                setLoading(false);
+            .catch((err: unknown) => {
+                if (!cancelled) setResult({ url, error: errorMessage(err, t('common.errorLoadingFile')) });
             });
+        return () => { cancelled = true; };
     }, [url, t]);
 
-    useEffect(() => {
-        if (xpmData) {
-            renderXpm();
-            if (containerRef.current) {
-                const cw = containerRef.current.clientWidth;
-                const ch = containerRef.current.clientHeight;
-                const scale = computeAutoZoom(cw, ch, xpmData.width, xpmData.height);
-                // eslint-disable-next-line react-hooks/set-state-in-effect -- auto-fit needs the container's committed clientWidth/clientHeight; the container is unmounted while loading, so the size cannot be read or derived during render
-                setZoom(scale > 0 ? scale : 1);
-            }
-        }
-    }, [xpmData, renderXpm]);
-
-    const handleMouseDown = (e: React.MouseEvent) => {
-        setIsDragging(true);
-        setDragStart({ x: e.clientX - offset.x, y: e.clientY - offset.y });
-    };
-
-    const handleMouseMove = (e: React.MouseEvent) => {
-        if (!isDragging) return;
-        setOffset({
-            x: e.clientX - dragStart.x,
-            y: e.clientY - dragStart.y
-        });
-    };
-
-    const handleMouseUp = () => setIsDragging(false);
-
-    const handleWheel = (e: React.WheelEvent) => {
-        const delta = e.deltaY > 0 ? 0.9 : 1.1;
-        setZoom(prev => Math.min(Math.max(prev * delta, 0.1), 50));
-    };
-
-    const handleZoomAction = (factor: number) => {
-        setZoom(prev => Math.min(Math.max(prev * factor, 0.1), 50));
-    };
-
-    if (loading) return <StatusPane tone="loading">{t('common.loading')}</StatusPane>;
-    if (error) return <StatusPane tone="error">{error}</StatusPane>;
-
+    // Another file reads as "loading" until its own result is in.
+    const current = result?.url === url ? result : null;
+    if (!current) return <StatusPane tone="loading">{t('common.loading')}</StatusPane>;
+    if (!current.canvas) return <StatusPane tone="error">{current.error}</StatusPane>;
     return (
-        // The pixmap is judged against a constant ground, so the stage and the
-        // plates floating on it come from the `--on-media-*` family and do not
-        // move with the theme. `.vw-stage--grab` owns the grab/grabbing cursor,
-        // which is why no `cursor` is passed in - an inline one would beat the
-        // class's own `:active` rule.
-        <div className="vw-shell">
-            <div
-                ref={containerRef}
-                className={`vw-stage vw-stage--grab${whiteBg ? '' : ' vw-stage--checker'} ${whiteBg ? styles.stageWhiteBackdrop : ''}`}
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseUp}
-                onWheel={handleWheel}
-            >
-                <div className={styles.imageLayer} style={{
-                    transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${zoom})`
-                }}>
-                    <canvas ref={canvasRef} className={styles.canvas} />
-                </div>
-            </div>
-
-            <div className={`vw-plate vw-plate--bottom ${styles.zoomControls}`}>
-                <button onClick={() => handleZoomAction(1.2)} className="vw-media-btn" title={t('preview.zoomIn')}><ZoomIn size={18} /></button>
-                <button onClick={() => handleZoomAction(1 / 1.2)} className="vw-media-btn" title={t('preview.zoomOut')}><ZoomOut size={18} /></button>
-                <button
-                    onClick={() => setWhiteBg(v => !v)}
-                    className={`vw-media-btn${whiteBg ? ' is-active' : ''} ${styles.backgroundToggle}`}
-                    title={whiteBg ? 'Use checker background' : 'Use white background'}
-                >
-                    BG
-                </button>
-                <button onClick={() => {
-                    if (containerRef.current && xpmData) {
-                        const cw = containerRef.current.clientWidth;
-                        const ch = containerRef.current.clientHeight;
-                        const scale = computeAutoZoom(cw, ch, xpmData.width, xpmData.height);
-                        setZoom(scale > 0 ? scale : 1);
-                        setOffset({ x: 0, y: 0 });
-                    }
-                }} className="vw-media-btn" title={t('preview.fitToScreen')}><Maximize size={18} /></button>
-                <button onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }); }} className="vw-media-btn" title={t('preview.reset')}><RotateCcw size={18} /></button>
-            </div>
-
-            <div className={`vw-plate vw-plate--top-right ${styles.dimensionsBadge}`}>
-                {dimensions.width} × {dimensions.height} ({Math.round(zoom * 100)}%)
-            </div>
-        </div>
+        <ImageStage
+            source={{ canvas: current.canvas }}
+            width={current.canvas.width}
+            height={current.canvas.height}
+            alt={filename ?? 'XPM'}
+            pixelArt
+        />
     );
 };
 

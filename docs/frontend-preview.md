@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | Photoshop | `psd` `psb` | ブラウザでレイヤーを合成。レイヤーツリーで表示/非表示を切り替え (クリッピングレイヤー対応)、PNG としてダウンロード。ブラウザで読めないもの (16 ビットの RLE など) は、サーバーの ImageMagick が 1 枚に合成した画像を出す (レイヤーは出ない) |
 | GIMP | `xcf` | レイヤーツリー付きの合成表示、PNG としてダウンロード |
-| ゲームテクスチャ | `dds` `tga` | ブラウザでデコードして表示 |
+| ゲームテクスチャ | `dds` `tga` | TGA はブラウザでデコード、DDS はサーバーが描いた画像で表示。どちらもパンとズーム |
 | Netpbm / X11 | `pbm` `pgm` `ppm` `pnm` `xbm` `xpm` | ブラウザでデコードして表示 |
 | ペイント / デザイン | `kra` (Krita) `ora` (OpenRaster) `clip` (Clip Studio) `sketch` `xd` `procreate` | ファイルに埋め込まれた統合プレビュー画像を取り出して表示、PNG としてダウンロード |
 | iWork | `pages` `numbers` `key` | 埋め込みプレビュー (画像 / QuickLook PDF) を取り出して表示 |

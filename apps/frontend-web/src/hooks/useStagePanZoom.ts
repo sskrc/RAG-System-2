@@ -41,9 +41,11 @@ const ANIMATED_TRANSITION = 'transform 0.12s ease-out';
 
 /**
  * The zoom that shows all of `content` inside `stage` with a margin, never
- * enlarging past `maxFitZoom`.
+ * enlarging past `maxFitZoom`. `wholeSteps`: pixel art is enlarged by whole
+ * steps only (2×, 3×), so every source pixel is the same number of screen
+ * pixels.
  */
-export function fitZoomFor(stage: StageSize, content: StageSize, maxFitZoom: number): number {
+export function fitZoomFor(stage: StageSize, content: StageSize, maxFitZoom: number, wholeSteps = false): number {
     if (stage.width <= 0 || stage.height <= 0 || content.width <= 0 || content.height <= 0) return 1;
     const margin = Math.min(FIT_MARGIN_MAX, Math.round(Math.min(stage.width, stage.height) * FIT_MARGIN_RATIO));
     const zoom = Math.min(
@@ -51,7 +53,8 @@ export function fitZoomFor(stage: StageSize, content: StageSize, maxFitZoom: num
         (stage.height - margin * 2) / content.height,
         maxFitZoom,
     );
-    return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+    if (!Number.isFinite(zoom) || zoom <= 0) return 1;
+    return wholeSteps && zoom > 1 ? Math.floor(zoom) : zoom;
 }
 
 /**
@@ -99,9 +102,13 @@ interface StagePanZoomOptions {
     maxZoom?: number;
     /** Fitting never enlarges past this; 1 keeps small images at their pixel size. */
     maxFitZoom?: number;
+    /** Fitting enlarges by whole steps only (pixel art, `fitZoomFor`). */
+    wholeSteps?: boolean;
+    /** Told the zoom whenever it changes, for a readout. */
+    onZoom?: (zoom: number) => void;
 }
 
-export function useStagePanZoom({ contentSize, minZoom = 0.05, maxZoom = 16, maxFitZoom = 1 }: StagePanZoomOptions) {
+export function useStagePanZoom({ contentSize, minZoom = 0.05, maxZoom = 16, maxFitZoom = 1, wholeSteps = false, onZoom }: StagePanZoomOptions) {
     // The stage is state, so the listeners attach whenever it appears - the
     // viewers mount it only once the file has loaded. The moved element is a
     // ref: it is written to, never rendered from.
@@ -112,10 +119,12 @@ export function useStagePanZoom({ contentSize, minZoom = 0.05, maxZoom = 16, max
     // stage changes size (a panel opening, the phone turning).
     const touchedRef = useRef(false);
     const sizeRef = useRef(contentSize);
-    const limitsRef = useRef({ minZoom, maxZoom, maxFitZoom });
+    const limitsRef = useRef({ minZoom, maxZoom, maxFitZoom, wholeSteps });
+    const onZoomRef = useRef(onZoom);
     useEffect(() => {
         sizeRef.current = contentSize;
-        limitsRef.current = { minZoom, maxZoom, maxFitZoom };
+        limitsRef.current = { minZoom, maxZoom, maxFitZoom, wholeSteps };
+        onZoomRef.current = onZoom;
     });
 
     const apply = useCallback((animated: boolean) => {
@@ -124,6 +133,7 @@ export function useStagePanZoom({ contentSize, minZoom = 0.05, maxZoom = 16, max
         const v = viewRef.current;
         content.style.transition = animated ? ANIMATED_TRANSITION : 'none';
         content.style.transform = `translate(-50%, -50%) translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
+        onZoomRef.current?.(v.zoom);
     }, []);
 
     // An element mounting late (an <img> swapped in) picks up the view as it stands.
@@ -138,7 +148,7 @@ export function useStagePanZoom({ contentSize, minZoom = 0.05, maxZoom = 16, max
 
     const currentFit = useCallback(() => {
         const size = sizeRef.current;
-        return size ? fitZoomFor(stageSize(), size, limitsRef.current.maxFitZoom) : 1;
+        return size ? fitZoomFor(stageSize(), size, limitsRef.current.maxFitZoom, limitsRef.current.wholeSteps) : 1;
     }, [stageSize]);
 
     // The fitted zoom is always reachable, however small the minimum.
