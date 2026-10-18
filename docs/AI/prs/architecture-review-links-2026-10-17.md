@@ -1,6 +1,6 @@
 # 公開のリンクの錠前を LinkGate 1 つにし、HTML のエスケープとパーセントエンコードを 1 つずつにした (段 H3、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H3 (AR-30)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H3 (AR-30)。
 
 共有と公開ページは、合言葉の錠前を別々に持っていた:
 

@@ -1,7 +1,7 @@
 # 設計の監査の実害を止めた (段 Z、2026-10-16)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 Z。
-調査: [architecture-review-2026-10-10.md](../research/open/architecture-review-2026-10-10.md)。直した項目は調査の本文から消すか、残りだけに書き換えた。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 Z。
+調査: [architecture-review-2026-10-10.md](../research/done/architecture-review-2026-10-10.md)。直した項目は調査の本文から消すか、残りだけに書き換えた。
 
 設計の監査で「実害として出ているもの」に挙げた筋を、構造の作り直し (段 S・H・C・J・L・P・W・O) より先に止めた。
 1 段 1 コミットで、どれも試験を足してある。Z12b だけは ai-liveness-polling が終わるのを待つ。

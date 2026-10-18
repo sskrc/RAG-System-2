@@ -1,6 +1,6 @@
 # FUSE の書き込み・属性・拡張属性と、ACL の変更・PROPPATCH を FileOps に通した (段 S12b・S12c、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S12b・S12c (AR-10)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S12b・S12c (AR-10)。
 前の段: `architecture-review-fuse-names-2026-10-17.md` (FUSE の名前の操作)。
 
 段 S12a の後も、マウントの書き込みと属性の変更は VFS が自分でストアを書き、イベントと監査を揃えていた。

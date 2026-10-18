@@ -1,6 +1,6 @@
 # 権限と可視性の評価を 1 つにした (段 S11、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S11 (AR-15)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S11 (AR-15)。
 
 ACL の意味が 5 か所に書かれていた。`Inode::check_acl_as` (マウント)、API の Policy、写真のストアの SQL (読みと書き)、木のストアの SQL (フォルダの大きさ・可視性の索引)、検索の索引の payload と絞り込み (写真と RAG)。しかも食い違っていた。
 

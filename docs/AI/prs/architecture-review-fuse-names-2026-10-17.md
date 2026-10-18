@@ -1,6 +1,6 @@
 # FUSE の名前の操作を FileOps に通した (段 S12a、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S12a (AR-10・AR-14)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S12a (AR-10・AR-14)。
 
 マウント (FUSE と、その上の SMB) の名前の操作は、VFS が自分で木を書いていた。権限の確かめ方、新しい子の持ち主と ACL、イベント、監査の行を、ほかの入口と別に揃えていた。
 

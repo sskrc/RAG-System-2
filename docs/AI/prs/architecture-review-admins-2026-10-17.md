@@ -1,6 +1,6 @@
 # 管理者の判定を AdminResolver の 1 つにし、書き換わる static の数を基準線にした (段 H9、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H9 (AR-7)。前の段: `architecture-review-supervisor-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H9 (AR-7)。前の段: `architecture-review-supervisor-2026-10-17.md`。
 
 管理者の判定は 3 系統だった。OIDC の付与 (`OidcAdminGrants`) は `Arc`、NSS のグループの判定 (`admin_groups::RESOLVER`) と認証の切り替え (`no_auth::AUTH_DISABLED`) は static だった。認証の切り替えは、API の認証のミドルウェアが要求のたびに設定の表から static へ書き戻していた。そのため、設定で認証を変えても、次の HTTP の要求が来るまでマウント (FUSE・SMB) には届かなかった (設定の保存も書いていたが、ミドルウェアと二重だった)。試験では、要求ごとの書き戻しが並ぶ試験の切り替えを壊すので、切り替えをスレッドごとに持つ `cfg(test)` の差し替えが本番のコードに埋まっていた。
 

@@ -1,7 +1,7 @@
 # 設計の監査の土台を入れた (段 F、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 F。
-調査: [architecture-review-2026-10-10.md](../research/open/architecture-review-2026-10-10.md)。AR-9・AR-20 は本文から消し、AR-8・AR-38・AR-39・AR-48 は残りだけに書き換えた。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 F。
+調査: [architecture-review-2026-10-10.md](../research/done/architecture-review-2026-10-10.md)。AR-9・AR-20 は本文から消し、AR-8・AR-38・AR-39・AR-48 は残りだけに書き換えた。
 
 領域ごとの作り直し (段 S 以降) が乗る土台として、エラーの型・スキーマ・タスクの種類・env の読み方を 1 つずつにした。
 

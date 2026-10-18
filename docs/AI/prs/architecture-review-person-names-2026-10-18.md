@@ -1,6 +1,6 @@
 # 文字から人物を引く処理を 1 つにした (段 P8、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P8 (AR-78)。前の段: `architecture-review-face-clusters-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P8 (AR-78)。前の段: `architecture-review-face-clusters-2026-10-18.md`。
 
 打ち込んだ文字から人物を引く処理が 4 つあった。
 

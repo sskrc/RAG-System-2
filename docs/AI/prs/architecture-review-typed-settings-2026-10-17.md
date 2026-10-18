@@ -1,6 +1,6 @@
 # エンドポイントの表と外部のサービスの設定を、JSON の文字列から型にした (段 C5、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 C5 (AR-36)。前の段: `architecture-review-settings-types-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 C5 (AR-36)。前の段: `architecture-review-settings-types-2026-10-17.md`。
 
 `ai_endpoints` と `external_services` は、設定の表の上でも JSON の文字列だった。設定の連鎖を何度も通さないために JSON 1 本にした、という理由は、段 C1 で連鎖が無くなって消えていた。塊の中身は型で検査されず、サーバーは `parse_ai_endpoints`・`reverse_geocoding_endpoint` で、フロントは `parseAiEndpoints`・`normalizeExternalServices` で、それぞれ読み直していた。フロントの型 (`AiEndpointEntry`・`ExternalServicesConfig`) と既定値 (`DEFAULT_EXTERNAL_SERVICES`) も手書きだった。
 

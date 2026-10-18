@@ -1,7 +1,7 @@
 # 中身の版を持たせ、読み出しと書き直しを FileOps に寄せた (段 S9、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S9a〜S9d。
-調査: [architecture-review-2026-10-10.md](../research/open/architecture-review-2026-10-10.md)。AR-3・AR-17 は本文から消し、AR-10 は FUSE の残りだけに書き換えた。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S9a〜S9d。
+調査: [architecture-review-2026-10-10.md](../research/done/architecture-review-2026-10-10.md)。AR-3・AR-17 は本文から消し、AR-10 は FUSE の残りだけに書き換えた。
 
 派生物 (メディアの情報・文字起こし・キャプション・索引) は、ファイルの `(size, mtime)` で「まだ今の中身か」を見ていた。同じ秒に同じ大きさで書き直すと古いままに見え、touch では新しくなったように見える。そこで EXIF の回転は mtime を手で付け直し、キャプションと RAG の状態を手で捨てていた。読み手は API・AI チャット・ワーカーの約 45 か所でプールのパスを直接引いていて、外部マウントを戻す (段 S13・S14) ときに全部がプールを前提にしていた。
 

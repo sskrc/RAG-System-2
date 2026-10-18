@@ -1,6 +1,6 @@
 # 中身を見て決める仕組みを、登録表の sniff と先頭の 1 回の読み取りにした (段 W4、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W4 (AR-80・AR-86・AR-87 の残り)。前の段: `architecture-review-viewer-extensions-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W4 (AR-80・AR-86・AR-87 の残り)。前の段: `architecture-review-viewer-extensions-2026-10-18.md`。
 
 ビューアの選び方は、互いを知らない判定の合成で決まっていた。
 

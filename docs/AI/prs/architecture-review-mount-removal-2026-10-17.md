@@ -1,6 +1,6 @@
 # 外したマウントを消せるようにし、設定の保存でマウントをつなぎ直すようにした (段 S13f、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S13f。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S13f。
 前の段: `architecture-review-mounts-2026-10-17.md` (ホストのフォルダ)・`architecture-review-drive-2026-10-17.md` (Google Drive)。
 
 段 S13・S14 で、設定から外したマウントは inode を残し、設定に戻せば同じ inode でつながる形にした。残したものを消す手段と、設定の変更をその場で効かせる手段が無かった。確かめる途中で、外したマウントの根が再起動で消える穴が見つかったので、一緒に塞いだ。

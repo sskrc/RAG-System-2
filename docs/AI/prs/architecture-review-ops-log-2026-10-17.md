@@ -1,6 +1,6 @@
 # ジョブの失敗の記録先を ops_log 1 つにした (段 J6、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 J6 (AR-52)。前の段: `architecture-review-fs-subscriber-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 J6 (AR-52)。前の段: `architecture-review-fs-subscriber-2026-10-17.md`。
 
 ジョブの記録には 4 つの手段があり、ワーカーごとに選び方が違った。
 

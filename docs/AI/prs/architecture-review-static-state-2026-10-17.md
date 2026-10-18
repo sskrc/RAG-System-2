@@ -1,6 +1,6 @@
 # API・services・ワーカーの書き換わる static を持ち主の状態へ移し、試験を名簿にした (段 H9b、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H9b (AR-7)。前の段: `architecture-review-admins-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H9b (AR-7)。前の段: `architecture-review-admins-2026-10-17.md`。
 
 段 H9 の時点で、本番のコードの書き換わる static は 48 個あった (試験が数えたもの。型が次の行に続く宣言や、中にロックを持つ構造体の static は数えていなかった)。登録簿・キャッシュ・ワーカーどうしの合図が、`ApiState`・`AppContext` と並ぶもう 1 つの置き場になっていた。試験でそのモジュールを呼ぶと、ほかの試験と同じ表を分け合った。
 

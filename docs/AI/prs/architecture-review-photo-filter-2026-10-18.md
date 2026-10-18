@@ -1,6 +1,6 @@
 # 写真の絞り込みを MediaFilter の 1 つにした (段 P3、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P3 (AR-68)。前の段: `architecture-review-photo-ids-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P3 (AR-68)。前の段: `architecture-review-photo-ids-2026-10-18.md`。
 
 写真の絞り込みを 1 つ足すには、10 か所以上を直す必要があった。
 

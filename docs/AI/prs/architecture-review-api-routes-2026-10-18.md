@@ -1,6 +1,6 @@
 # API の経路を型付きの表 1 つにし、応答の型をバックエンドから作るようにした (段 W12、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W12 (AR-83)。前の段: `architecture-review-video-source-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W12 (AR-83)。前の段: `architecture-review-video-source-2026-10-18.md`。
 
 「API のパスは `paths.ts` の 1 か所」は成り立っていなかった。
 

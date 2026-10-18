@@ -1,6 +1,6 @@
 # 呼び手の身元をヘッダでなく Principal で渡すようにした (段 H1、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H1 (AR-25)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H1 (AR-25)。
 
 これまで、認証のミドルウェアは呼び手の uid を、要求のヘッダ `X-User-ID` に書き込んでいた。ハンドラはそれを 4 通りの読み方で読み戻した:
 

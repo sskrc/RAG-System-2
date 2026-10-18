@@ -1,6 +1,6 @@
 # 写真とファイルの 1:1 を API に合わせ、クラスタの文字列の鍵を識別子から外した (段 P2、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P2 (AR-79)。前の段: `architecture-review-photo-faces-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P2 (AR-79)。前の段: `architecture-review-photo-faces-2026-10-18.md`。
 
 写真の行 (`photo_assets`) はファイルの ino を主キーにしていて、写真とファイルは 1:1 である。それでも API には「1 つのファイルに写真が複数ある」形が残っていた。
 

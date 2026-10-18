@@ -1,6 +1,6 @@
 # アルバムの共有を偽の inode でなく ShareNode で表した (段 S16a、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S16 (AR-31)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S16 (AR-31)。
 
 アルバムの共有は、開くと偽の inode を作っていた。番号は `1 << 62` にアルバムの id を足したもので、属性は根 `/` の inode から借りていた。共有の処理は、相手の inode がこの番号の範囲にあるかどうか (`album_share_id`) で 24 か所に分かれていた。偽の inode はファイルを名指さない。そこで、ファイルを要る所は uuid が空かどうかを確かめて断っていた。開くたびに、アルバムの写真の大きさの合計も数えていた。
 

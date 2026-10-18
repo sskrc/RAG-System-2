@@ -1,6 +1,6 @@
 # rich metadata はパイプラインだけが作り、GET は読むだけにした。フロントの取得・解釈・型を 1 つにした (段 H12、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H12 (AR-32)。前の段: `architecture-review-language-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H12 (AR-32)。前の段: `architecture-review-language-2026-10-17.md`。
 
 rich metadata (exiftool・ffprobe の生の出力、ZIP の中身の一覧) を作るきっかけが 4 種類あった。アップロードの経路は保存の前に同期で抽出し、上書きの経路は古い値を消すだけ、AI の取り込みは何もしなかった。GET `/metadata/rich` は、保存値が無いか Gerber の情報が欠けていれば抽出して DB に書いた。写真と動画では GET の中で `ensure_media_metadata` を呼んだ。ワーカーも 2 つ (メタデータのワーカーと、サムネイルのワーカーの ZIP) が抽出した。値がいつ新しくなるかは、書き込んだ経路で決まっていた。
 

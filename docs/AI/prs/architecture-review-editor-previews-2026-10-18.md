@@ -1,6 +1,6 @@
 # テキストエディタの横のプレビューを表の行にし、開いたときに読み込むようにした (段 W5、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W5 (AR-85)。前の段: `architecture-review-viewer-sniff-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W5 (AR-85)。前の段: `architecture-review-viewer-sniff-2026-10-18.md`。
 
 `TextEditor` は、2 つ目の登録表になっていた。
 

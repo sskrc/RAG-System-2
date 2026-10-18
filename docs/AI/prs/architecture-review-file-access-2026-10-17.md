@@ -1,6 +1,6 @@
 # 1 つのファイルの道を、所有者と共有の訪問者で同じハンドラにした (段 H6a、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H6 (AR-24 の一部)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H6 (AR-24 の一部)。
 
 共有の訪問者がファイルを読む道は、所有者の道とは別に、共有の公開ルーターに 11 本あった。中身・サムネイル・rich metadata・OCR・文字起こし・アーカイブの一覧と取り出し・SQLite の表と中身・ROM の判定・基本のメタデータである。どれも次の形だった:
 

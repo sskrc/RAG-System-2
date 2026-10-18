@@ -1,6 +1,6 @@
 # ビューアの登録表を defineViewer で型付きにした (段 W2、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W2 (AR-87)。前提の段 E1 (`frontend-dead-wiring-2026-10-18.md`) で、描かれない `'video-native'` の行は消えていた。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W2 (AR-87)。前提の段 E1 (`frontend-dead-wiring-2026-10-18.md`) で、描かれない `'video-native'` の行は消えていた。
 
 ビューアの登録表 (`Viewers/Registry.tsx`) の契約は `any` だった。
 

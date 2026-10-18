@@ -1,6 +1,6 @@
 # FsEvent の受け手の骨組みを 1 つにし、取りこぼしの回収を木の走査 1 回にした (段 J5、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 J5 (AR-49)。前の段: `architecture-review-stage-batch-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 J5 (AR-49)。前の段: `architecture-review-stage-batch-2026-10-17.md`。
 
 FsEvent のバスは broadcast で、受け手が深さ (1,024) より遅れると古いイベントが落ちる (`Lagged`)。受け手は 8 つあり、バスから自分のキューへの中継をそれぞれ手で書いていた。溢れたときの扱いもばらばらだった。
 

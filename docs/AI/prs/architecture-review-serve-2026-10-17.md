@@ -1,6 +1,6 @@
 # ファイルの中身の応答を serve_ranged 1 つにした (段 H5、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H5 (AR-29)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H5 (AR-29)。
 
 ファイルの中身を返す経路が 5 つあり、それぞれが 200・206・416 を組み立てていた: ダウンロード・WebDAV の GET・公開ページ・写真のプレビュー・チャットの添付。Range の解釈 (`common::http::parse_byte_range`) は共通だった。HEAD を扱うのは WebDAV だけ、ETag と 304 は写真のプレビューと WebDAV だけだった。ダウンロードのコメントは「same ETag」と書いていたが、ETag を付けていなかった。
 

@@ -1,6 +1,6 @@
 # チャットが api を参照しないようにした (段 H7d、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H7 (AR-5)。前の段: `architecture-review-search-layer-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H7 (AR-5)。前の段: `architecture-review-search-layer-2026-10-17.md`。
 
 `ai_chat` は HTTP のハンドラ (ターン・タイピング・停止・状態・承認した操作の実行・ターンへの追従) を持ち、`AuthUid` と `AppError` を使い、`ApiState` を丸ごと受け取っていた。セッションの束縛 (ターンをセッションの終わりで止める) は `api::auth` から借りていた。
 

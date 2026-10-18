@@ -1,6 +1,6 @@
 # プールを PoolSet・PoolArea・Benchmarks に分けた (段 S15、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S15 (AR-18)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S15 (AR-18)。
 
 `Storage` は 1 つの構造体に、次のものを全部持っていた。
 

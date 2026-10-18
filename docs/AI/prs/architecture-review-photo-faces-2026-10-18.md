@@ -1,6 +1,6 @@
 # 「有効な顔」を表の生成列 1 つにした (段 P1、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P1 (AR-70)。前の段: `architecture-review-ai-services-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P1 (AR-70)。前の段: `architecture-review-ai-services-2026-10-18.md`。
 
 顔がどのクラスタに属するか、数に入れるかには、1 か所の定義が無かった。
 

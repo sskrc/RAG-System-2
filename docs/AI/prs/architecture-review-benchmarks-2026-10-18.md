@@ -1,6 +1,6 @@
 # 起動時の計測を benchmarks の層に移し、本番と同じ経路で測るようにした (段 L10、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 L10 (AR-62)。前の段: `architecture-review-agent-step-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 L10 (AR-62)。前の段: `architecture-review-agent-step-2026-10-18.md`。
 
 起動時の計測 (`ai_chat/startup_benchmarks.rs`、約 2,300 行) は、チャットと関係が無いのにチャットのモジュールにあり、本番と違う経路を測っていた。
 

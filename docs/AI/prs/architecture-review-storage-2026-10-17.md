@@ -1,7 +1,7 @@
 # 木を 1 つのストアに、全体のデータを inodes につないだ (段 S8 の前半・S7、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S8 の前半・S7a・S7b・S7c。
-調査: [architecture-review-2026-10-10.md](../research/open/architecture-review-2026-10-10.md)。AR-2・AR-4・AR-21・AR-22 は本文から消し、AR-1・AR-3・AR-23 は残りだけに書き換えた。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S8 の前半・S7a・S7b・S7c。
+調査: [architecture-review-2026-10-10.md](../research/done/architecture-review-2026-10-10.md)。AR-2・AR-4・AR-21・AR-22 は本文から消し、AR-1・AR-3・AR-23 は残りだけに書き換えた。
 
 木は、バックエンドごとのストアと、それを ino の区画で振り分ける Routing の 2 段に載っていた。写真・メディア・RAG の状態は「inode が別の DB にあるかもしれない」前提で、inodes を外部キーで指さず、合わない行を Rust で救っていた。木は 1 つの `TreeStore` になり、全体のデータは同じ DB の `inodes` を外部キーで指す。ファイルを消すと、関係する行が同じトランザクションで消える。
 

@@ -1,6 +1,6 @@
 # 開いているハンドルの下では消さない、をすべての入口に (段 S10、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S10 (AR-12)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S10 (AR-12)。
 
 POSIX では、名前を消したファイルも、開いている記述子からは読み書きできる。マウント (FUSE と、その上の SMB) はこの規則を持っていた (PA-69)。最後の名前が消えても、ハンドルが開いていれば inode を孤児として残し、最後の `release` で消す。ところが規則と仕組みは VFS の中にしかなかった。Web・WebDAV・AI チャットの削除と上書きは FileOps を通り、要求の中で blob と行を消していた。SMB のクライアントが開いているファイルを Web から消すと、ハンドルの下で blob が消えた (AR-12)。
 

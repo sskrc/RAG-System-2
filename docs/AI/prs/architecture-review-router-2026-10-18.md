@@ -1,6 +1,6 @@
 # URL と履歴の持ち主を自前の小さなルーターにした (段 W9、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W9 (AR-93)。前の段: `architecture-review-shortcuts-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W9 (AR-93)。前の段: `architecture-review-shortcuts-2026-10-18.md`。
 
 URL と履歴には、持ち主がいなかった。
 

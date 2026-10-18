@@ -1,6 +1,6 @@
 # タスクキューのプロトコルを型 1 組にし、claim はまとめて、待つのはサーバーで、ack の記録はキューで (段 J1、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 J1 (AR-45・AR-47)。前の段: `architecture-review-ai-node-settings-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 J1 (AR-45・AR-47)。前の段: `architecture-review-ai-node-settings-2026-10-17.md`。
 
 RAG のインデックスのワーカーは別のプロセスで、キューを HTTP で呼ぶ。写真のインデックスはバックエンドの中で、同じキューを直接呼ぶ。2 つの呼び方は、同じ操作を型の無い JSON で手書きしていた。キューに操作を 1 つ足すと、ストア・`TaskQueue`・HTTP のハンドラ・ルート・HTTP のクライアントの 5 か所を直す必要があった。
 

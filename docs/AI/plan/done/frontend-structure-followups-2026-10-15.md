@@ -1,6 +1,6 @@
 # フロントエンドの構造: 分割のあとの改善 (2026-10-15)
 
-調査: [frontend-structure-followups-2026-10-15.md](../../research/done/frontend-structure-followups-2026-10-15.md)。設計の監査の残り ([architecture-review-2026-10-10.md](../../research/open/architecture-review-2026-10-10.md) の AR-81・84・90・91・115) も含める。
+調査: [frontend-structure-followups-2026-10-15.md](../../research/done/frontend-structure-followups-2026-10-15.md)。設計の監査の残り ([architecture-review-2026-10-10.md](../../research/done/architecture-review-2026-10-10.md) の AR-81・84・90・91・115) も含める。
 
 ## 何をするか
 

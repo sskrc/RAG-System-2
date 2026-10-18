@@ -1,6 +1,6 @@
 # モバイルアプリの android と ios を丸ごと追跡し、設定のキーを 1 か所にした (段 O10、2026-10-19)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 O10 (AR-111)。前の段: `architecture-review-workspace-2026-10-19.md` (O9b)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 O10 (AR-111)。前の段: `architecture-review-workspace-2026-10-19.md` (O9b)。
 
 モバイルアプリの android/ios と設定は、2 つの仕組みに分かれていた (AR-111)。
 

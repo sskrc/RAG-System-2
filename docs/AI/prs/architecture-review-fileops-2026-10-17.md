@@ -1,7 +1,7 @@
 # ファイルを変える入口を FileOps の 1 つにした (段 S1〜S6、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S1〜S6。
-調査: [architecture-review-2026-10-10.md](../research/open/architecture-review-2026-10-10.md)。AR-13・AR-16・AR-19 は本文から消し、AR-10・AR-14 は残りだけに書き換えた。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S1〜S6。
+調査: [architecture-review-2026-10-10.md](../research/done/architecture-review-2026-10-10.md)。AR-13・AR-16・AR-19 は本文から消し、AR-10・AR-14 は残りだけに書き換えた。
 
 木とファイルの中身を変える入口は、Web・共有の訪問者・WebDAV・WOPI・共同編集・AI チャット・run_code・変換・高解像度化・FUSE の 10 系統あった。それぞれが認可・ストアの書き込み・イベント・書いた人の記録・監査・可視性の直しを自分で並べ、入口を足すたびに何かが欠けていた。FUSE と画像の回転を除く全部が `fsops::FileOps` を通るようになった。
 

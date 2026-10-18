@@ -1,6 +1,6 @@
 # 場所の名前の優先を 1 つのビューにし、/places を SQL で集めるようにした (段 P4、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P4 (AR-69)。前の段: `architecture-review-photo-filter-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P4 (AR-69)。前の段: `architecture-review-photo-filter-2026-10-18.md`。
 
 場所の名前 (place_label・full_address・postal_code) の置き場は 3 か所あり、どちらを優先するかの規則が 4 通りあった。
 

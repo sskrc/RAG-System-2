@@ -1,6 +1,6 @@
 # ルーターを呼び手の種類で分け、バックエンドが /api/fs をそのまま受けるようにした (段 H2、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H2 (AR-25 の残り・AR-26・AR-27)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H2 (AR-25 の残り・AR-26・AR-27)。
 
 これまで、全部の認証の要るルートが `/api/v1/internal` に並び、1 つの `auth_middleware` の後ろにあった。
 

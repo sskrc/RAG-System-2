@@ -1,6 +1,6 @@
 # 共有の写真の道・一覧・ダウンロードも、所有者と同じハンドラにした (段 H6b、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H6 (AR-24 の残り)。前の段: `architecture-review-file-access-2026-10-17.md` (1 つのファイルの道)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H6 (AR-24 の残り)。前の段: `architecture-review-file-access-2026-10-17.md` (1 つのファイルの道)。
 
 段 H6a のあとも、共有の訪問者の道には所有者と別のハンドラが残っていた。
 

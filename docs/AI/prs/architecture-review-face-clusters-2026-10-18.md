@@ -1,6 +1,6 @@
 # 顔のクラスタの数を導出にし、主クラスタを 1 表現に、照合を代表の顔にした (段 P7、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P7 (AR-77)。前の段: `architecture-review-photo-reconcile-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P7 (AR-77)。前の段: `architecture-review-photo-reconcile-2026-10-18.md`。
 
 顔のクラスタには、保存した値が 3 つあった。どれも、書く側が揃え続けないとずれる。
 

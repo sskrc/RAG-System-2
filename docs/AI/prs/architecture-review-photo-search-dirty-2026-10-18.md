@@ -1,6 +1,6 @@
 # 写真の字句の文書の作り直しを印の表 1 つにし、AssetChanged の理由を列挙型にした (段 P5、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P5 (AR-74・AR-72)。前の段: `architecture-review-photo-places-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P5 (AR-74・AR-72)。前の段: `architecture-review-photo-places-2026-10-18.md`。
 
 写真の字句の検索 (FTS、`photo_search_fts`) の文書の材料は、6 つの表にまたがる。
 

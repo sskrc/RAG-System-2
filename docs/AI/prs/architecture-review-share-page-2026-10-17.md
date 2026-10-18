@@ -1,6 +1,6 @@
 # /share のページの index.html をセットアップが渡し、CSP の正本を 1 つのファイルにした (段 H4、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H4 (AR-28)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H4 (AR-28)。
 
 バックエンドは `/share` のページを、ビルドしたフロントの index.html に OGP の meta を差し込んで作る。index.html の場所は、カレントディレクトリからの相対パスを含む 5 つの候補を順に試していた。セットアップは、そのためにフロントのディレクトリに `dist` のシンボリックリンクを張っていた。
 

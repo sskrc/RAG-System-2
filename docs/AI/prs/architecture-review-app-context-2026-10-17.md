@@ -1,6 +1,6 @@
 # AppContext を作り、ワーカーが api を参照しないようにした (段 H7b、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H7 (AR-5、AR-6 の一部)。前の段: `architecture-review-layering-2026-10-17.md` (層の検査)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H7 (AR-5、AR-6 の一部)。前の段: `architecture-review-layering-2026-10-17.md` (層の検査)。
 
 `ApiState` (25 の欄) が実質のサービスコンテナで、ワーカー・チャット・サービスの部品がこれを丸ごと受け取っていた。サムネイルの生成と写真の派生物はハンドラのモジュール (`api/files.rs`・`api/photos/preview.rs`) にあり、呼ぶのはワーカーだけだった。
 

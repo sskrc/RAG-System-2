@@ -1,6 +1,6 @@
 # 動画のプレイヤーに取り付けの口を作り、MPEG-TS・HLS・プレイリストの音声を自前の操作にした (段 W11、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W11 (AR-95)。前の段: `architecture-review-router-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W11 (AR-95)。前の段: `architecture-review-router-2026-10-18.md`。
 
 `VideoPlayer` が受け取るのは URL の文字列だけだった。Media Source Extensions で流す形式は、ブラウザの標準の操作で出ていた。
 

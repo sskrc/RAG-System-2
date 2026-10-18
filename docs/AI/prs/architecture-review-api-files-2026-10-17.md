@@ -1,6 +1,6 @@
 # api のファイルの責務を分け、層の逆向きを無くした (段 H7e、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H7 (AR-5・AR-33)。前の段: `architecture-review-chat-layer-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H7 (AR-5・AR-33)。前の段: `architecture-review-chat-layer-2026-10-17.md`。
 
 `api/mod.rs` (本体約 3,600 行) には、ルーター・認証のミドルウェア・WebDAV の LDAP ログイン (キャッシュ・試行の制限)・ブランディングが同居していた。`api/files.rs` には、ハンドラの間にアーカイブの形式の解析・ROM の判定・ZIP の集め方と書き方があった。Collabora の `cool.html` の中継は `api/system.rs` にあり、`wopi.rs` と離れていた。api は bootstrap の Google の OAuth のルーターを載せていた (逆向きの参照の最後の 1 つ)。
 

@@ -1,6 +1,8 @@
 # 設計の監査の修正方針 (2026-10-16)
 
-調査: [architecture-review-2026-10-10.md](../../research/open/architecture-review-2026-10-10.md) (AR-1〜119)。
+> **2026-10-19: 進捗の表の全段が ✅ になったので done に移した。** 監査の残りの項目は [architecture-review-remaining-2026-10-19.md](../../research/open/architecture-review-remaining-2026-10-19.md)。
+
+調査: [architecture-review-2026-10-10.md](../../research/done/architecture-review-2026-10-10.md) (AR-1〜119)。
 
 ## 何をするか
 

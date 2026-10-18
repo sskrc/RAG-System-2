@@ -1,6 +1,6 @@
 # マウントのベンチマークを予約フォルダと管理者の操作にした (段 S16b、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S16 (AR-23)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S16 (AR-23)。
 
 マウント (FUSE) のベンチマークは、起動するたびに走っていた。128 MB のファイルを、利用者に見えるマウントの直下に `.noscan_benchmark_<uuid>` の名で書いていた。裏の処理からは、この名前の接頭辞で外していた。接頭辞を見る所は FUSE の書き込みの後始末と RAG の 3 か所で、サムネイル・写真・メディアのワーカーは見ていなかった。
 

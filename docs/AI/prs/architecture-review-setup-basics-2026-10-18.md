@@ -1,6 +1,6 @@
 # セットアップの小さな直し: 設定は TOML だけ、待ち受けのアドレスは必須、dev のユニットの一覧は 1 つ (段 O1、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 O1 (AR-113・AR-98・AR-112・AR-99)。前の段: `architecture-review-api-routes-2026-10-18.md` (W12)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 O1 (AR-113・AR-98・AR-112・AR-99)。前の段: `architecture-review-api-routes-2026-10-18.md` (W12)。
 
 `async-setup.sh` には、確かめられないまま残る経路と、特定のホストの値が残っていた。
 

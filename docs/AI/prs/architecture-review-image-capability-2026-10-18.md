@@ -1,6 +1,6 @@
 # 「画像を受けるモデルか」を LlmClient::image_capability の 1 つにした (段 L4、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 L4 (AR-59)。前の段: `architecture-review-llm-client-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 L4 (AR-59)。前の段: `architecture-review-llm-client-2026-10-18.md`。
 
 サーバーが答えないとき (ホスト型 API には `/props` が無い) の決め方が、チャットとインデックスで逆を向いていた。
 

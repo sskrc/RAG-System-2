@@ -1,6 +1,6 @@
 # 利用者が待つジョブを枠組み 1 つにした (段 J8、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 J8 (AR-50・AR-51)。前の段: `architecture-review-ext-info-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 J8 (AR-50・AR-51)。前の段: `architecture-review-ext-info-2026-10-18.md`。
 
 変換と高解像度化は、利用者が始めて待つジョブだ。どちらも、バックエンドのマネージャ・API の 6 つのルート・チャットからの開始・フロントの service と provider を、別々に 2 本ずつ持っていた。片方に入れた修正は、もう片方に入っていなかった。
 

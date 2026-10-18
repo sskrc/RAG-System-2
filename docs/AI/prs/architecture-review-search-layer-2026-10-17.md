@@ -1,6 +1,6 @@
 # 写真の検索と RAG の検索を search/ の層にした (段 H7c、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H7 (AR-5)。前の段: `architecture-review-app-context-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H7 (AR-5)。前の段: `architecture-review-app-context-2026-10-17.md`。
 
 写真の検索の本体 (3 つの検索器と順位の融合、絞り込みの SQL、可視性) は `api/photos/search_unified.rs` にハンドラと一緒にあり、チャットのツールもそこを呼んでいた。写真の検索のテキストの検索器は、チャットの `ai_chat::rag_search` の RAG 検索を呼んでいた。チャットは写真の検索を使うので、api → ai_chat → api の写真、という輪になっていた。
 

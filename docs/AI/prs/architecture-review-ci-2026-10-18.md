@@ -1,6 +1,6 @@
 # CI に ai-worker の試験・shellcheck・Python の依存の監査を足した (段 O2、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 O2 (AR-107)。前の段: `architecture-review-setup-basics-2026-10-18.md` (O1)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 O2 (AR-107)。前の段: `architecture-review-setup-basics-2026-10-18.md` (O1)。
 
 CI のジョブは backend・frontend・registry・audit の 4 つで、次を見ていなかった。
 

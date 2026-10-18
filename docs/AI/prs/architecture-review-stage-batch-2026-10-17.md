@@ -1,6 +1,6 @@
 # ステージ主導のバッチを runner 1 つにし、チャットの側は InteractiveLease 1 つにした (段 J4、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 J4 (AR-43)。前の段: `architecture-review-arbiter-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 J4 (AR-43)。前の段: `architecture-review-arbiter-2026-10-17.md`。
 
 ステージ主導のバッチは、RAG のインデックスのワーカーと写真のインデックスのワーカーが別々に書いていた。手順は同じで、次のとおり。
 

@@ -1,6 +1,6 @@
 # 子タスクの結果を型にし、分類を IndexPlan 1 つにし、仕上げの段からモデルの呼び出しを消した (段 J2、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 J2 (AR-44・AR-48・AR-8 のうち写真の子タスクの結果)。前の段: `architecture-review-task-protocol-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 J2 (AR-44・AR-48・AR-8 のうち写真の子タスクの結果)。前の段: `architecture-review-task-protocol-2026-10-17.md`。
 
 RAG のインデックスは 2 段で動く。段 1 (調整) がファイルを分類してモデルの子タスク (キャプション・OCR・文字起こし) を作り、子が全部報告すると段 2 (仕上げ) がチャンクにして埋め込む。この 2 つの段は、それぞれ自分でファイルを分類していた (「Classification must mirror process_ingestion」)。
 

@@ -1,6 +1,6 @@
 # 起動の組み立てを app の 1 か所にし、API と全部のワーカーを監督する (段 H8、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H8 (AR-6)。前の段: `architecture-review-api-files-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H8 (AR-6)。前の段: `architecture-review-api-files-2026-10-17.md`。
 
 起動の組み立てが `main.rs` と `api::start_api_server` の 2 か所に分かれていた。
 

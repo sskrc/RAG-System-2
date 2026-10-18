@@ -1,6 +1,6 @@
 # 起動時の写真の走査を取りこぼしの回収の 1 つにした (段 P6、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P6 (AR-71)。前の段: `architecture-review-photo-search-dirty-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P6 (AR-71)。前の段: `architecture-review-photo-search-dirty-2026-10-18.md`。
 
 写真の起動時の走査と、取りこぼしの回収が、別の実装だった。
 

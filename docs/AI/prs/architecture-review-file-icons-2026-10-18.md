@@ -1,6 +1,6 @@
 # アイコンを規則の表にし、変換と高解像度化の可否をサーバーの答え 1 つで決めるようにした (段 W6、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W6 (AR-82)。前の段: `architecture-review-viewer-extensions-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W6 (AR-82)。前の段: `architecture-review-viewer-extensions-2026-10-18.md`。
 
 ファイルの形式の知識が、種別の表 (`FILE_KIND_EXTENSIONS`) の外にもあった。この段では、次の 3 つを表とサーバーに寄せた。
 

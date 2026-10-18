@@ -1,6 +1,6 @@
 # チャットの登録簿とキャッシュを ChatState に、RAG のインデックスのワーカーのキャッシュを AiServices に移した (段 H9c、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H9c (AR-7)。前の段: `architecture-review-static-state-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H9c (AR-7)。前の段: `architecture-review-static-state-2026-10-17.md`。
 
 段 H9b で、API・services・ワーカーの書き換わる static を持ち主へ移し、試験 `mutable_statics` を名簿にした。名簿の `NOT_YET` に残っていたのは、チャットの 16 個と RAG のインデックスのワーカーの 2 個だった。チャットは services より上の層なので、その状態を `AppContext` に入れられず、static に置かれていた。
 

@@ -1,6 +1,6 @@
 # 木と関係の無い全体のデータを SystemStore に分けた (段 S8 の後半、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S8 (AR-1)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S8 (AR-1)。
 前半: `architecture-review-storage-2026-10-17.md` (木を 1 つの `TreeStore` にし、バックエンドとトレイトを消した)。
 
 `TreeStore` は木 (inode・名前・パス・ACL・可視性・マウント) を持つ型である。ところが、木と関係の無いものも持っていた。

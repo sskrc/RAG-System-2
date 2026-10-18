@@ -1,6 +1,6 @@
 # git に載せない資産の配布を 1 本にし、ノードに要る束だけを送るようにした (段 O5、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 O5 (AR-103・AR-97 の後半)。前の段: `architecture-review-setup-render-2026-10-18.md` (O4)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 O5 (AR-103・AR-97 の後半)。前の段: `architecture-review-setup-render-2026-10-18.md` (O4)。
 
 - **配布の仕組みが 2 つあった** (AR-103)。`scripts/native-stack-dist.sh` と `scripts/web-assets-dist.sh` が、取得・検証・展開・アップロードの関数 (約 130 行) を写しで持ち、分割と完了の印は native の側だけにあった。モデルの URL はシェルの中の Python の dict にあった。
 - **native-stack は機械を問わず全部入りの 1 束だった**。x86_64 で CPU だけの機械も、arm64・CUDA・ROCm・OpenVINO の版を含む 2 GB の束を取った。

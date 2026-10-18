@@ -1,6 +1,6 @@
 # 言語・シェルの設定・表示領域を 1 つずつにした (段 W10、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W10 (AR-94)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W10 (AR-94)。
 
 画面の全体にかかわる 4 つのものが、経路ごとに違う扱いだった。
 

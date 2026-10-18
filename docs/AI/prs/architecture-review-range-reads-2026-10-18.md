@@ -1,6 +1,6 @@
 # ファイルの先頭を Range で読む処理を rangeBuffer の 1 つにした (段 W1、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 W1 (AR-88)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 W1 (AR-88)。
 
 Range でファイルの一部を読む処理が 4 つあった。
 

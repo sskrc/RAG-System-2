@@ -1,6 +1,6 @@
 # しきい値をモデルごとの表 embedding_profile にし、cosine を 1 つにした (段 P9、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P9 (AR-76)。前の段: `architecture-review-person-names-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P9 (AR-76)。前の段: `architecture-review-person-names-2026-10-18.md`。
 
 cosine で切る値は、どれもモデルの尺度の上の数である。SigLIP 2 では、文字のクエリと写真が 0.1 で当たる。bge-m3 では、文と言い換えが 0.6 で当たる。2026-09-21 には「しきい値はモデルの持ち物なので設定にする」と決めていた。ところが、設定で変えられたのは写真の検索の 3 つと RAG の床だけで、残りは定数のままだった。
 

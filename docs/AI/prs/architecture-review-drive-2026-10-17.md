@@ -1,6 +1,6 @@
 # Google Drive のフォルダを、同じ木の中身の出どころとして戻した (段 S14、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S14a〜S14d。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S14a〜S14d。
 材料: [external-mounts-old-backends-2026-10-17.md](../research/done/external-mounts-old-backends-2026-10-17.md) (消す前の gdrive の挙動)。
 前の段: `architecture-review-mounts-2026-10-17.md` (ホストのフォルダ、段 S13)。
 

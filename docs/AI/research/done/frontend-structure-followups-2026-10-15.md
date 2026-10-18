@@ -2,7 +2,7 @@
 
 巨大コンポーネントの分割 ([prs/giant-components-split-2026-10-15.md](../../prs/giant-components-split-2026-10-15.md)) を終えたあとに残った事実をまとめる。分ける途中で読んで気づいたものと、28 の対象の外のものである。直し方は [frontend-structure-followups-2026-10-15.md](../../plan/done/frontend-structure-followups-2026-10-15.md) に書いた。
 
-設計の監査 ([architecture-review-2026-10-10.md](../open/architecture-review-2026-10-10.md)) に載っている話は、ここでは ID で指すだけにして、本文はそちらに置く。行の番号は 2026-10-15 の 59c15040 のものである。
+設計の監査 ([architecture-review-2026-10-10.md](architecture-review-2026-10-10.md)) に載っている話は、ここでは ID で指すだけにして、本文はそちらに置く。行の番号は 2026-10-15 の 59c15040 のものである。
 
 ---
 
@@ -68,7 +68,7 @@
 
 ## 7. 設計の監査に残っているもの
 
-本文は [architecture-review-2026-10-10.md](../open/architecture-review-2026-10-10.md) にある。
+本文は [architecture-review-2026-10-10.md](architecture-review-2026-10-10.md) にある。
 
 - AR-81: プレビューでできること (テキストの保存など) が、開いた呼び手の渡す props で決まる。
 - AR-84: 共有フォルダの一覧の操作 (並べ替え・アップロード・新規フォルダ・名前の変更・削除) が別の実装。

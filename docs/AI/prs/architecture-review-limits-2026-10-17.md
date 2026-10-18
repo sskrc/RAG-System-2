@@ -1,6 +1,6 @@
 # docs/backends.md の制限の表を今の形に合わせた (段 S16c、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 S16 (方針の「複数バックエンド」の 5)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 S16 (方針の「複数バックエンド」の 5)。
 
 ホストのフォルダと Google Drive のマウントの制限の表には、段 S12 より前の制限が残っていた。「FUSE からの名前の操作は EROFS」である。今の制限を、コードと試験で確かめ直して書いた。
 

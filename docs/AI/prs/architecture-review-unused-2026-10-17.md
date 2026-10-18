@@ -1,7 +1,7 @@
 # 設計の監査の「使われないもの」を消した (段 U、2026-10-16〜17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 U。
-調査: [architecture-review-2026-10-10.md](../research/open/architecture-review-2026-10-10.md)。直した項目は調査の本文から消すか、残りだけに書き換えた (AR-41・AR-114・AR-117・AR-118 は消え、AR-116・AR-119 は残りだけ)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 U。
+調査: [architecture-review-2026-10-10.md](../research/done/architecture-review-2026-10-10.md)。直した項目は調査の本文から消すか、残りだけに書き換えた (AR-41・AR-114・AR-117・AR-118 は消え、AR-116・AR-119 は残りだけ)。
 
 構造の作り直し (段 F 以降) の前に、呼び手の無いルート・関数・欄・設定を消した。消すと、読む量と、作り直しで合わせる相手が減る。
 

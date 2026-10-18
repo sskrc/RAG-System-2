@@ -1,6 +1,6 @@
 # 写真の検索の入口を 1 本にした (段 P11、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P11 (AR-67)。前の段: `architecture-review-video-frames-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P11 (AR-67)。前の段: `architecture-review-video-frames-2026-10-18.md`。
 
 監査のときは、本人の `POST /photos/search` と、公開の共有の `POST /shares/:token/photos/search` が別のハンドラだった。段 F で写真の入口を `PhotoAccess` の 1 つにしたので (`architecture-review-photo-access-2026-10-17.md`)、ハンドラは 1 つになっていた。共有の写しのハンドラも消えていた。ただし、共有の道にはまだ二重の処理が残っていた。
 

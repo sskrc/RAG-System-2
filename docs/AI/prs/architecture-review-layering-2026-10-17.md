@@ -1,6 +1,6 @@
 # 層の検査を置き、下の層 (common・stores・vfs) が上を参照しないようにした (段 H7a、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 H7 (AR-5)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 H7 (AR-5)。
 
 API 層がサービス層を兼ねていて、下の層からも上の層が呼ばれていた (AR-5)。この段では、まず依存の向きを試験で見張れるようにし、下の層の逆向きを無くした。
 

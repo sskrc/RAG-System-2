@@ -1,6 +1,6 @@
 # 動画のフレームの切り出しを 1 つにし、キャプションの場面の出所を記録するようにした (段 P10、2026-10-18)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 P10 (AR-75)。前の段: `architecture-review-embedding-profile-2026-10-18.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 P10 (AR-75)。前の段: `architecture-review-embedding-profile-2026-10-18.md`。
 
 動画からフレームを切り出す処理が 3 か所にあった。
 

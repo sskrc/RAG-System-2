@@ -1,6 +1,6 @@
 # venv の Python をディストリビューションから切り離し、対応の表を 1 か所にした (段 O9a、2026-10-19)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 O9 の前半 (AR-101)。前の段: `architecture-review-uv-lock-2026-10-19.md` (O8)。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 O9 の前半 (AR-101)。前の段: `architecture-review-uv-lock-2026-10-19.md` (O8)。
 
 どの環境で動くかを部品ごとに決めていて、全体の表が無かった (AR-101)。
 

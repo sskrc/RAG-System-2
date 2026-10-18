@@ -1,6 +1,6 @@
 # フロントの設定の型を Rust の表から作り、フロントの検査をやめた (段 C4、2026-10-17)
 
-方針: [architecture-review-2026-10-16.md](../plan/open/architecture-review-2026-10-16.md) の段 C4 (AR-36)。前の段: `architecture-review-settings-2026-10-17.md`。
+方針: [architecture-review-2026-10-16.md](../plan/done/architecture-review-2026-10-16.md) の段 C4 (AR-36)。前の段: `architecture-review-settings-2026-10-17.md`。
 
 段 C1〜C3 で、バックエンドの設定は宣言の表 1 つになった。フロントには、型 (`UnifiedConfig`・`BackendConfig`・`ShellConfig`)、既定値 (`defaultUnifiedConfig`・`defaultShellConfig`)、検査 (`validateUnifiedConfig`・`validateBackendAccess`) の手書きの写しが残っていた。検査の文言は英語の固定で、i18n を通らなかった。
 
