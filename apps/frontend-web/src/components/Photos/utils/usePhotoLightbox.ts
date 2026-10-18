@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiClient } from '../../../lib/api';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { currentUrl, goBack, onHistoryPop } from '../../../router';
 import { readError, type PhotoAsset } from '../photoShared';
 import type { PhotoAssetDetail } from '../photoTypes';
 import { matchFrameMs } from '../photoGallery';
@@ -77,9 +78,9 @@ export const usePhotoLightbox = ({ apiBasePath, isShared, subject, hub, onError 
       && currentEntry.pathname === window.location.pathname
       && currentEntry.id === historyEntryRef.current?.id;
     if (!alreadyHasPreviewHistory) {
-      const previewUrl = new URL(window.location.href);
+      const previewUrl = currentUrl();
       if (!isShared) previewUrl.searchParams.set(PHOTO_QUERY_PARAM, String(target.id));
-      historyEntryRef.current = writePhotoUiHistoryEntry('pushState', 'preview', String(target.id), previewUrl, {
+      historyEntryRef.current = writePhotoUiHistoryEntry('push', 'preview', String(target.id), previewUrl, {
         subject: subject ? subjectTarget(subject) : undefined,
       });
     }
@@ -101,7 +102,7 @@ export const usePhotoLightbox = ({ apiBasePath, isShared, subject, hub, onError 
   const requestClose = useCallback(() => {
     const historyEntry = historyEntryRef.current;
     if (historyEntry && getPhotoUiHistoryEntry()?.id === historyEntry.id) {
-      window.history.back();
+      goBack();
       return;
     }
     historyEntryRef.current = null;
@@ -180,8 +181,7 @@ export const usePhotoLightbox = ({ apiBasePath, isShared, subject, hub, onError 
         void openById(assetId);
       }
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return onHistoryPop(onPopState);
   }, [close, isShared, openById]);
 
   // Closed when its photo goes; brought up to date when it changes.

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { api, apiClient } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { currentUrl, goBack, replaceEntry } from '../../../router';
 // Type only: the registry itself loads with the lazy preview overlay.
 import { saveCollabDocument } from '../Viewers/Code/collabSession';
 import {
@@ -54,10 +55,10 @@ export const useFullPreview = (files: Inode[]) => {
         if (current?.kind === 'preview' && getPreviewOpenFromUrl()) historyEntryRef.current = current;
         const alreadyOpen = historyEntryRef.current && current?.id === historyEntryRef.current.id;
         if (!alreadyOpen) {
-            const baseUrl = new URL(window.location.href);
+            const baseUrl = currentUrl();
             if (next.file_uuid) baseUrl.searchParams.set(FILE_QUERY_PARAM, next.file_uuid);
             baseUrl.searchParams.delete(PREVIEW_QUERY_PARAM);
-            window.history.replaceState(window.history.state, '', `${baseUrl.pathname}${baseUrl.search}${baseUrl.hash}`);
+            replaceEntry(baseUrl);
             const previewUrl = new URL(baseUrl);
             if (next.file_uuid) previewUrl.searchParams.set(PREVIEW_QUERY_PARAM, '1');
             historyEntryRef.current = pushExplorerUiHistoryEntry('preview', previewUrl);
@@ -71,7 +72,7 @@ export const useFullPreview = (files: Inode[]) => {
     const requestClose = useEventCallback(() => {
         const entry = historyEntryRef.current;
         if (entry && getExplorerUiHistoryEntry()?.id === entry.id) {
-            window.history.back();
+            goBack();
             return;
         }
         historyEntryRef.current = null;

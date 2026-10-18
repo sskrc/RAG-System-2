@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { api, apiClient } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { currentUrl, onHistoryPop } from '../../../router';
 import {
     DIR_QUERY_PARAM,
     FILE_QUERY_PARAM,
@@ -82,7 +83,7 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
         };
     }, [currentIno]);
 
-    const restore = useEventCallback(async (source: 'initial' | 'popstate') => {
+    const restore = useEventCallback(async (source: 'initial' | 'pop') => {
         // Even the synchronous "back to the root" below must stop an older
         // restore that is still awaiting.
         const generation = navigation.nextGeneration();
@@ -117,7 +118,7 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
             try {
                 crumbs = await navigation.crumbsTo(parentIno);
                 if (seedHistory) {
-                    const fileUrl = new URL(window.location.href);
+                    const fileUrl = currentUrl();
                     fileUrl.searchParams.delete(PREVIEW_QUERY_PARAM);
                     if (file.file_uuid) fileUrl.searchParams.set(FILE_QUERY_PARAM, file.file_uuid);
                     if (parentIno > 1) fileUrl.searchParams.set(DIR_QUERY_PARAM, String(parentIno));
@@ -145,7 +146,7 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
         const previewRequested = getPreviewOpenFromUrl();
         if (!fileToken && !dirToken) {
             if (previewRequested) setPreviewOpenInUrl(false);
-            if (source === 'popstate') {
+            if (source === 'pop') {
                 navigation.show(1, [{ id: 1, name: rootName }]);
                 options.clearView();
             }
@@ -195,14 +196,13 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
         } else if (options.popSelection()?.sameFolder) {
             return;
         }
-        void restore('popstate');
+        void restore('pop');
     });
 
     useEffect(() => {
         hydratedRef.current = true;
         void restore('initial');
-        window.addEventListener('popstate', onPopState);
-        return () => window.removeEventListener('popstate', onPopState);
+        return onHistoryPop(onPopState);
     }, [onPopState, restore]);
 
     // The URL names the open preview, or else the one file selected.

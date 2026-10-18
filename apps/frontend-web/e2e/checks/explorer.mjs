@@ -457,6 +457,31 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // The page is the URL's (the router): a sidebar click pushes /settings and
+  // Back returns to the explorer; a page someone cannot open (the dashboard
+  // for a non-admin, photos turned off) shows the explorer at /explorer.
+  'tabs-and-back': async () => {
+    const h = harness();
+    const cdp = await open(h);
+    try {
+      await ready(cdp);
+      const nav = (label) => `[...document.querySelectorAll('.ui-nav-item')].find((b) => b.textContent.includes('${label}'))`;
+      await click(cdp, nav('設定'));
+      const settings = await waitFor(cdp, `location.pathname === '/settings' && !!(${nav('設定')})?.classList.contains('is-active')`, 10000);
+      await evaluate(cdp, '(history.back(), true)');
+      const back = await waitFor(cdp, `location.pathname === '/' && !!(${nav('エクスプローラー')})?.classList.contains('is-active') && !!(${byText('alpha.txt')})`, 10000);
+      cdp.close();
+      const results = { settings, back };
+      for (const path of ['/dashboard', '/photos?person=5']) {
+        const page = await open(h, { path });
+        try {
+          results[path] = await waitFor(page, `location.pathname === '/explorer' && location.search === '' && !!(${byText('alpha.txt')})`, 20000);
+        } finally { page.close(); }
+      }
+      return { ok: Object.values(results).every(Boolean), detail: results };
+    } catch (e) { cdp.close(); throw e; }
+  },
+
   // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
   'touch-select': async () => {
     const cdp = await open(harness(), { mobile: true }); try {

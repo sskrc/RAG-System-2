@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import Sidebar from './components/Sidebar';
 import { UserProvider } from './components/UserProvider';
@@ -10,6 +10,7 @@ import { FileUploadProvider } from './contexts/FileUploadProvider';
 import { useFileUploadGlobal } from './contexts/FileUploadContext';
 import { useConfig, type ConfigLoadError } from './contexts/ConfigContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import { isTabAvailable, navigate, tabPath, useActiveTab, type TabAccess, type TabId } from './router';
 import styles from './PrivateAppShell.module.css';
 
 const Dashboard = lazy(() => import('./components/Dashboard/Dashboard'));
@@ -21,15 +22,6 @@ const Settings = lazy(() => import('./components/Settings/Settings'));
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
 const BackendOffline = lazy(() => import('./components/BackendOffline'));
 const JobMonitoringWidget = lazy(() => import('./components/JobMonitoringWidget'));
-
-// URL パスの先頭セグメントとタブを対応させる (例: /photos -> photos タブ)。
-// 一致しないパス ('/' を含む) はエクスプローラーにフォールバックする。
-const TAB_KEYS = ['dashboard', 'explorer', 'photos', 'logs', 'chat', 'settings'];
-
-const tabFromLocation = () => {
-  const segment = window.location.pathname.split('/')[1]?.toLowerCase() ?? '';
-  return TAB_KEYS.includes(segment) ? segment : 'explorer';
-};
 
 const isSetupRequiredError = (error: ConfigLoadError | null) => {
   if (!error?.status) return false;
@@ -62,31 +54,10 @@ const JobMonitoringHost = () => {
 
 const AppContent = () => {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState(tabFromLocation);
+  // The page is the URL's: a sidebar click, Back and a link from another page
+  // all move the URL, and the tab follows it (architecture-review-router-2026-10-18.md).
+  const urlTab = useActiveTab();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-
-  // タブ切り替えを URL パスに反映する。タブ固有のクエリ (?file=, ?photo= など) は
-  // 切り替え時に持ち越さない。
-  const navigateToTab = useCallback((tab: string, options?: { replace?: boolean }) => {
-    setActiveTab(tab);
-    // 既に同じタブの URL にいる場合はクエリ (?photo= など) を消さないよう触らない
-    if (tabFromLocation() === tab && !options?.replace) return;
-    const path = `/${tab}`;
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (current === path) return;
-    if (options?.replace) {
-      window.history.replaceState(null, '', path);
-    } else {
-      window.history.pushState(null, '', path);
-    }
-  }, []);
-
-  // ブラウザの戻る/進むでタブを追従させる
-  useEffect(() => {
-    const onPopState = () => setActiveTab(tabFromLocation());
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
   const { user, isLoading: isUserLoading, isAuthenticated, isOffline, refreshUser } = useUser();
   const { config, isLoading: isConfigLoading, error: configError, refreshConfig } = useConfig();
 
@@ -113,25 +84,21 @@ const AppContent = () => {
     }
   }, [apiDown, setupRequired, config]);
 
-  // 写真エクスプローラーが無効なら photos タブからエクスプローラーへ退避する。
-  // タブ状態はレンダー中に補正し (React の「props 変化時の state 調整」パターン)、
-  // URL の書き換えだけを下の effect に残す。条件は補正後に成立しなくなるのでループしない。
-  const photosDisabled = config?.photo_explorer_enabled === false;
-  if (activeTab === 'photos' && photosDisabled) {
-    setActiveTab('explorer');
-  }
-
-  // 上の補正でタブが explorer に確定した後、URL がまだ /photos を指していれば
-  // 履歴を積まずに置き換える (navigateToTab('explorer', { replace: true }) と同じ結果)。
-  // 依存配列は持たせない: 補正前の 'photos' は commit されないので、直前の commit も
-  // explorer だった場合 (戻るボタンで /photos に来た等) は [activeTab, photosDisabled] の
-  // 比較では変化として見えず、URL だけが /photos のまま残る。毎 commit で確かめる方が
-  // 安全で、コストは比較 3 回と pathname の読み取りだけ。
+  // A page someone cannot open (photos or the chat turned off, the admin
+  // pages for anyone else) shows the explorer, and its URL is put back to
+  // the explorer's without a new entry. Only once the session and the
+  // settings are in: before, nobody looks like an admin.
+  const ready = !isLoading && isAuthenticated && Boolean(config);
+  const access: TabAccess = {
+    isAdmin: Boolean(user?.is_admin),
+    photosEnabled: config?.photo_explorer_enabled === true,
+    aiEnabled: config?.ai_processing_enabled === true,
+  };
+  const activeTab: TabId = !ready || isTabAvailable(urlTab, access) ? urlTab : 'explorer';
+  const redirected = ready && activeTab !== urlTab;
   useEffect(() => {
-    if (photosDisabled && activeTab === 'explorer' && tabFromLocation() === 'photos') {
-      window.history.replaceState(null, '', '/explorer');
-    }
-  });
+    if (redirected) navigate(tabPath('explorer'), { replace: true });
+  }, [redirected]);
 
   if (apiDown) {
     return (
@@ -168,37 +135,27 @@ const AppContent = () => {
     onMenuClick: () => setIsSidebarOpen(true)
   };
 
-  const renderContent = () => {
-    switch (activeTab) {
-      case 'dashboard':
-        return user?.is_admin ? <Dashboard {...commonProps} /> : <FileExplorer {...commonProps} />;
-      case 'explorer':
-        return <FileExplorer {...commonProps} />;
-      case 'photos':
-        return config?.photo_explorer_enabled ? <PhotoExplorer {...commonProps} /> : <FileExplorer {...commonProps} />;
-      case 'logs':
-        return user?.is_admin ? <LogViewer {...commonProps} /> : <FileExplorer {...commonProps} />;
-      case 'chat':
-        return config?.ai_processing_enabled ? <ChatInterface onNavigate={navigateToTab} {...commonProps} /> : <FileExplorer {...commonProps} />;
-      case 'settings':
-        return <Settings onConfigChange={refreshConfig} onNavigate={navigateToTab} {...commonProps} />;
-      default:
-        return <FileExplorer {...commonProps} />;
-    }
+  const pages: Record<TabId, () => ReactNode> = {
+    explorer: () => <FileExplorer {...commonProps} />,
+    photos: () => <PhotoExplorer {...commonProps} />,
+    chat: () => <ChatInterface {...commonProps} />,
+    dashboard: () => <Dashboard {...commonProps} />,
+    logs: () => <LogViewer {...commonProps} />,
+    settings: () => <Settings onConfigChange={refreshConfig} {...commonProps} />,
   };
 
   return (
     <div className="flex w-full h-full overflow-hidden app-shell">
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={navigateToTab}
+        access={access}
         isOpen={isSidebarOpen}
         setIsOpen={setIsSidebarOpen}
       />
       <main className={`flex-1 flex flex-col overflow-hidden app-main ${styles.tabContent}`}>
         <ErrorBoundary label={`tab:${activeTab}`} resetKey={activeTab}>
           <Suspense fallback={<div className="ui-loading-note">{t('common.loading')}</div>}>
-            {renderContent()}
+            {pages[activeTab]()}
           </Suspense>
         </ErrorBoundary>
       </main>

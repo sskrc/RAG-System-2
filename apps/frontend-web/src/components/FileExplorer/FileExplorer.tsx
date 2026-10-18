@@ -9,6 +9,7 @@ import { useShowHidden } from '../../hooks/useShowHidden';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useEventCallback } from '../../hooks/useEventCallback';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
+import { goBack as historyBack, goForward as historyForward } from '../../router';
 import { BREAKPOINT } from '../../theme/breakpoints';
 import type { Inode } from '../../types';
 
@@ -414,8 +415,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         'explorer.viewGrid': () => setViewMode('grid'),
         'explorer.viewList': () => setViewMode('list'),
         'explorer.goUp': () => goUp(),
-        'explorer.historyBack': () => window.history.back(),
-        'explorer.historyForward': () => window.history.forward(),
+        'explorer.historyBack': () => historyBack(),
+        'explorer.historyForward': () => historyForward(),
         'explorer.details': () => openDetailsFromKeyboard(),
         'explorer.rename': () => {
             const target = selection.cursorFile();

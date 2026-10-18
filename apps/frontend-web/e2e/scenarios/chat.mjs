@@ -651,4 +651,4 @@ export const chatScenarios = {
   },
 };
 
-export { opsConversation, chatRoutes, conversation, traceConversation, threadConversation, basicConversation, U, A, AI_STATUS, OTHER_SESSIONS, holdStreamWith, MARKDOWN_ANSWER };
+export { filesConversation, opsConversation, chatRoutes, conversation, traceConversation, threadConversation, basicConversation, U, A, AI_STATUS, OTHER_SESSIONS, holdStreamWith, MARKDOWN_ANSWER };

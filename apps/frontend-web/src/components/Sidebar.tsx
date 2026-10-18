@@ -1,36 +1,25 @@
 import React, { useEffect } from 'react';
-import {
-    LayoutDashboard, FolderTree, ScrollText, MessageSquare,
-    Terminal, Settings, User as UserIcon, Crown, ChevronDown, LogOut, Images
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { Terminal, User as UserIcon, Crown, ChevronDown, LogOut } from 'lucide-react';
 import { useUser } from './UserContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useConfig } from '../contexts/ConfigContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useModalLayer } from '../hooks/useModalLayer';
-import { BREAKPOINT } from '../theme/breakpoints';
 import { ShortcutModalScope } from '../shortcuts';
+import { TABS, openTab, type TabAccess, type TabId, type TabRoute } from '../router';
+import { BREAKPOINT } from '../theme/breakpoints';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
-    activeTab: string;
-    setActiveTab: (tab: string) => void;
+    activeTab: TabId;
+    /** Who is signed in and what is on: the pages listed are the ones they can open (the router's table). */
+    access: TabAccess;
     isOpen: boolean;
     setIsOpen: (open: boolean) => void;
 }
 
-interface MenuItem {
-    id: string;
-    icon: LucideIcon;
-    label: string;
-    adminOnly: boolean;
-    aiOnly?: boolean;
-    photosOnly?: boolean;
-}
-
-const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setIsOpen }) => {
+const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen }) => {
     const { t } = useTranslation();
     // Below WIDE the sidebar is a drawer (index.css, `.sidebar-drawer`): off
     // the screen until the menu button opens it, then over everything behind
@@ -45,18 +34,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
     }, [isDrawerWidth, isOpen, setIsOpen]);
     const { user, logout } = useUser();
     const { config } = useConfig();
-    const aiEnabled = config?.ai_processing_enabled !== false;
-    const photosEnabled = config?.photo_explorer_enabled === true;
     const instanceName = config?.instance_name?.trim() || 'RAG-System';
     const [userMenuOpen, setUserMenuOpen] = React.useState(false);
     const userMenuRef = React.useRef<HTMLDivElement>(null);
-    const isMenuItemVisible = (item: MenuItem) => {
-        if (item.adminOnly && !user?.is_admin) return false;
-        if (item.aiOnly && !aiEnabled) return false;
-        if (item.photosOnly && !photosEnabled) return false;
-        return true;
-    };
-
     React.useEffect(() => {
         if (!userMenuOpen) return;
 
@@ -70,17 +50,27 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
         return () => window.removeEventListener('pointerdown', handlePointerDown);
     }, [userMenuOpen]);
 
-    const topMenuItems: MenuItem[] = [
-        { id: 'explorer', icon: FolderTree, label: t('sidebar.menu.explorer'), adminOnly: false },
-        { id: 'photos', icon: Images, label: t('sidebar.menu.photos'), adminOnly: false, photosOnly: true },
-        { id: 'chat', icon: MessageSquare, label: t('sidebar.menu.chat'), adminOnly: false, aiOnly: true },
-    ].filter(isMenuItemVisible);
-
-    const bottomMenuItems: MenuItem[] = [
-        { id: 'dashboard', icon: LayoutDashboard, label: t('sidebar.menu.dashboard'), adminOnly: true },
-        { id: 'logs', icon: ScrollText, label: t('sidebar.menu.logs'), adminOnly: true },
-        { id: 'settings', icon: Settings, label: t('sidebar.menu.settings'), adminOnly: false },
-    ].filter(isMenuItemVisible);
+    const visibleTabs = TABS.filter((tab) => tab.available(access));
+    const tabButton = (tab: TabRoute) => {
+        const Icon = tab.icon;
+        const isActive = activeTab === tab.id;
+        return (
+            <button
+                key={tab.id}
+                onClick={() => {
+                    openTab(tab.id);
+                    setIsOpen(false); // Auto-close on mobile
+                }}
+                className={`ui-nav-item${isActive ? ' is-active' : ''}`}
+            >
+                <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
+                <span>{t(tab.labelKey)}</span>
+                {isActive && (
+                    <div className={styles.activeDot} />
+                )}
+            </button>
+        );
+    };
 
     return (
         <>
@@ -171,49 +161,11 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
 
                 <nav className={styles.nav}>
                     <div>
-                        {topMenuItems.map((item) => {
-                            const Icon = item.icon;
-                            const isActive = activeTab === item.id;
-                            return (
-                                <button
-                                    key={item.id}
-                                    onClick={() => {
-                                        setActiveTab(item.id);
-                                        setIsOpen(false); // Auto-close on mobile
-                                    }}
-                                    className={`ui-nav-item${isActive ? ' is-active' : ''}`}
-                                >
-                                    <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
-                                    <span>{item.label}</span>
-                                    {isActive && (
-                                        <div className={styles.activeDot} />
-                                    )}
-                                </button>
-                            );
-                        })}
+                        {visibleTabs.filter((tab) => tab.group === 'top').map(tabButton)}
                     </div>
 
                     <div className={styles.bottomMenu}>
-                        {bottomMenuItems.map((item) => {
-                            const Icon = item.icon;
-                            const isActive = activeTab === item.id;
-                            return (
-                                <button
-                                    key={item.id}
-                                    onClick={() => {
-                                        setActiveTab(item.id);
-                                        setIsOpen(false); // Auto-close on mobile
-                                    }}
-                                    className={`ui-nav-item${isActive ? ' is-active' : ''}`}
-                                >
-                                    <Icon size={18} color={isActive ? 'var(--accent-primary)' : 'currentColor'} />
-                                    <span>{item.label}</span>
-                                    {isActive && (
-                                        <div className={styles.activeDot} />
-                                    )}
-                                </button>
-                            );
-                        })}
+                        {visibleTabs.filter((tab) => tab.group === 'bottom').map(tabButton)}
                     </div>
                 </nav>
 

@@ -8,7 +8,8 @@ import { galleryThumbnailUrl, readError } from './photoShared';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import type { PhotoAsset } from './photoShared';
 import type { PhotoSelectionActivationEvent } from './usePhotoMultiSelect';
-import { PLACES_UI_HISTORY_KEY } from './placesShared';
+import { placesUiMark, type PlacesUiHistoryEntry as PlacesEntry } from './placesShared';
+import { markId, pushEntry, replaceEntry, useHistoryPop } from '../../router';
 import styles from './PlacesView.module.css';
 
 interface PhotoPlaceOption {
@@ -54,46 +55,18 @@ type PlaceSelection =
 
 const PLACE_PAGE_SIZE = 200;
 
-interface PlacesUiHistoryEntry {
-  id: string;
-  pathname: string;
-  selection: PlaceSelection;
-}
+type PlacesUiHistoryEntry = PlacesEntry<PlaceSelection>;
 
-let placesUiHistorySequence = 0;
-
-const getPlacesUiHistoryEntry = (): PlacesUiHistoryEntry | null => {
-  const state = window.history.state;
-  if (!state || typeof state !== 'object') return null;
-  const candidate = (state as Record<string, unknown>)[PLACES_UI_HISTORY_KEY];
-  if (!candidate || typeof candidate !== 'object') return null;
-  const entry = candidate as Partial<PlacesUiHistoryEntry>;
-  if (
-    typeof entry.id !== 'string'
-    || typeof entry.pathname !== 'string'
-    || !entry.selection
-    || (entry.selection.type !== 'place' && entry.selection.type !== 'cluster')
-  ) {
-    return null;
-  }
-  return entry as PlacesUiHistoryEntry;
-};
+const placesMark = placesUiMark<PlaceSelection>();
+const getPlacesUiHistoryEntry = (): PlacesUiHistoryEntry | null => placesMark.read();
 
 const pushPlacesUiHistoryEntry = (selection: PlaceSelection) => {
   const entry: PlacesUiHistoryEntry = {
-    id: `place-${Date.now()}-${++placesUiHistorySequence}`,
+    id: markId('place'),
     pathname: window.location.pathname,
     selection,
   };
-  const currentState = window.history.state;
-  const nextState = currentState && typeof currentState === 'object'
-    ? { ...currentState, [PLACES_UI_HISTORY_KEY]: entry }
-    : { [PLACES_UI_HISTORY_KEY]: entry };
-  window.history.pushState(
-    nextState,
-    '',
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
-  );
+  pushEntry(null, placesMark.set(entry));
   return entry;
 };
 
@@ -234,14 +207,7 @@ const PlacesView: React.FC<{
       && currentEntry.id === selectionHistoryEntryRef.current?.id
     ) {
       const updatedEntry = { ...currentEntry, selection: nextSelection };
-      window.history.replaceState(
-        {
-          ...(window.history.state as Record<string, unknown>),
-          [PLACES_UI_HISTORY_KEY]: updatedEntry,
-        },
-        '',
-        `${window.location.pathname}${window.location.search}${window.location.hash}`,
-      );
+      replaceEntry(null, placesMark.set(updatedEntry));
       selectionHistoryEntryRef.current = updatedEntry;
       setSelection(nextSelection);
       return;
@@ -250,20 +216,16 @@ const PlacesView: React.FC<{
     setSelection(nextSelection);
   }, []);
 
-  useEffect(() => {
-    const onPopState = () => {
-      const currentEntry = getPlacesUiHistoryEntry();
-      if (currentEntry?.pathname === window.location.pathname) {
-        selectionHistoryEntryRef.current = currentEntry;
-        setSelection(currentEntry.selection);
-      } else {
-        selectionHistoryEntryRef.current = null;
-        setSelection(null);
-      }
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  useHistoryPop(() => {
+    const currentEntry = getPlacesUiHistoryEntry();
+    if (currentEntry?.pathname === window.location.pathname) {
+      selectionHistoryEntryRef.current = currentEntry;
+      setSelection(currentEntry.selection);
+    } else {
+      selectionHistoryEntryRef.current = null;
+      setSelection(null);
+    }
+  });
 
   // 粒度に応じて近接する場所カードを1枚に統合する。写真枚数の多い場所を
   // 核にして半径内の場所を吸収する貪欲法。座標のない場所は統合しない。

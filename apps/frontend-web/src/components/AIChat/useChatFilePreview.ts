@@ -2,7 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import useEventCallback from '../../hooks/useEventCallback';
 import type { Inode } from '../../types';
 import type { PresentedFileItem } from './chatTypes';
+import { goBack, historyMark, markId, navigate, onHistoryPop, pushEntry } from '../../router';
+import { explorerLink } from '../FileExplorer/utils/explorerUrl';
 import { previewablePresentedFiles, resolvePresentedFileInode } from './chatMessages';
+
+/** The preview's entry: Back from it closes the preview. */
+const previewMark = historyMark<string>('__ragChatPreview', (raw) => (typeof raw === 'string' ? raw : null));
+/** Whether the entry the preview pushed (`id`) is still the one on top. */
+const isOnEntry = (id: string | null) => id !== null && previewMark.read() === id;
 
 interface ChatPreviewTarget {
     uuid: string;
@@ -24,10 +31,10 @@ interface ChatPreviewTarget {
  * explorer's preview (storage mode, size, MIME, preview URLs); a slower
  * answer for an earlier click is dropped.
  */
-export const useChatFilePreview = (onNavigate?: (tab: string) => void) => {
+export const useChatFilePreview = () => {
     const [target, setTarget] = useState<ChatPreviewTarget | null>(null);
     const requestSeqRef = useRef(0);
-    const historyActiveRef = useRef(false);
+    const entryIdRef = useRef<string | null>(null);
 
     const openResolved = (uuid: string, build: (inode: Inode | undefined) => ChatPreviewTarget) => {
         const requestSeq = ++requestSeqRef.current;
@@ -64,40 +71,35 @@ export const useChatFilePreview = (onNavigate?: (tab: string) => void) => {
     });
 
     const close = useCallback(() => {
-        // The entry pushed on open is consumed; its popstate closes the preview.
-        if (historyActiveRef.current) window.history.back();
+        // The entry pushed on open is consumed; its Back closes the preview.
+        if (isOnEntry(entryIdRef.current)) goBack();
         else setTarget(null);
     }, []);
 
     const isOpen = target !== null;
     useEffect(() => {
         if (!isOpen) return undefined;
-        window.history.pushState({ ...(window.history.state ?? {}), aiChatPreview: true }, '', window.location.href);
-        historyActiveRef.current = true;
-        const handlePopState = () => {
-            historyActiveRef.current = false;
-            setTarget(null);
-        };
-        window.addEventListener('popstate', handlePopState);
+        const id = markId('chat-preview');
+        pushEntry(null, previewMark.set(id));
+        entryIdRef.current = id;
+        const stop = onHistoryPop(() => {
+            if (!isOnEntry(id)) setTarget(null);
+        });
         return () => {
-            window.removeEventListener('popstate', handlePopState);
-            if (historyActiveRef.current) {
-                // Closed without a popstate (cleared, or the chat unmounted):
-                // the entry would be a dead Back.
-                historyActiveRef.current = false;
-                window.history.back();
-            }
+            stop();
+            // Closed without a Back (cleared, or the chat unmounted) while the
+            // entry is still on top: it would be a dead Back. Gone to another
+            // page, the entry is under it and stays.
+            if (isOnEntry(id)) goBack();
+            entryIdRef.current = null;
         };
     }, [isOpen]);
 
-    /** A folder or a file in the explorer: the explorer reads `?dir=` / `?file=` when its tab opens. */
+    /** A folder or a file in the explorer, from the explorer's own link. */
     const openInExplorer = useEventCallback((file: PresentedFileItem) => {
-        if (!file.uuid?.trim()) return;
-        const url = new URL(window.location.href);
-        url.searchParams.set(file.is_dir ? 'dir' : 'file', file.uuid);
-        url.searchParams.delete(file.is_dir ? 'file' : 'dir');
-        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-        onNavigate?.('explorer');
+        const uuid = file.uuid?.trim();
+        if (!uuid) return;
+        navigate(explorerLink(file.is_dir ? { dir: uuid } : { file: uuid }));
     });
 
     const reset = useEventCallback(() => setTarget(null));

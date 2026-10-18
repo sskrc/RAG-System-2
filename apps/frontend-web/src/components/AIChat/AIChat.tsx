@@ -26,7 +26,6 @@ import styles from './AIChat.module.css';
 
 interface ChatInterfaceProps {
     onMenuClick?: () => void;
-    onNavigate?: (tab: string) => void;
     selectedFileUuid?: string;
     autoFocus?: boolean;
 }
@@ -36,7 +35,7 @@ interface ChatInterfaceProps {
  * twice — as its tab, and as the file preview's Ctrl+L panel — and each
  * mount reads its own turns.
  */
-const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, selectedFileUuid, autoFocus }) => {
+const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFileUuid, autoFocus }) => {
     const { t } = useTranslation();
     const { config: shellConfig } = useConfig();
     // Icon sizes and the labels that drop off the session buttons. Same
@@ -52,7 +51,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, onNavigate, 
     // Job rows keep their last state after the transfer widget lets a job
     // go (PA-287).
     const jobRows = useJobRows();
-    const filePreview = useChatFilePreview(onNavigate);
+    const filePreview = useChatFilePreview();
     const composerNotice = useTimedNotice(7000);
     const agent = useChatAgentSettings(sessions.activeId, sessions.setModel);
     const composer = useChatComposer(() => agent.current().modelId);

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../../../lib/api';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { navigate } from '../../../router';
 import { toFiniteNumber } from '../utils/ocrRegions';
 import { photoSubjectPath } from '../../Photos/photoRoute';
 import type { PreviewPhotoDetail, PreviewPhotoFace, PreviewPhotoPerson } from '../MediaInfoSheet';
@@ -105,13 +106,9 @@ export const usePreviewFaceActions = ({
       onSelectSubject(personId, personId == null ? clusterId : null);
       return;
     }
-    // Outside the photos tab: go there. The photos view reads the subject
-    // from the URL when the shell's popstate switches the tab.
-    const next = photoSubjectPath(personId != null ? { kind: 'person', id: personId } : { kind: 'cluster', id: clusterId as number });
-    if (next !== `${window.location.pathname}${window.location.search}`) {
-      window.history.pushState(window.history.state, '', next);
-    }
-    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+    // Outside the photos tab: go there. The shell follows the URL to the
+    // photos page, which reads the subject from it.
+    navigate(photoSubjectPath(personId != null ? { kind: 'person', id: personId } : { kind: 'cluster', id: clusterId as number }));
   });
 
   const loadFacePeople = useEventCallback(async (): Promise<PreviewPhotoPerson[]> => {

@@ -41,10 +41,10 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import styles from './Settings.module.css';
 import DrawerMenuButton from '../common/DrawerMenuButton';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { openTab } from '../../router';
 
 interface SettingsProps {
   onConfigChange?: () => void | Promise<void>;
-  onNavigate?: (tab: string) => void;
   onMenuClick?: () => void;
 }
 
@@ -110,7 +110,7 @@ const PhotoRuleCheckbox: React.FC<{
   );
 };
 
-const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuClick }) => {
+const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   const { t } = useTranslation();
   const { preference, theme, setPreference } = useTheme();
   const { user } = useUser();
@@ -386,10 +386,10 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
           {onMenuClick && (
             <DrawerMenuButton onClick={onMenuClick} />
           )}
-          {onNavigate && !isMobile && (
+          {!isMobile && (
             <button
               type="button"
-              onClick={() => onNavigate('explorer')}
+              onClick={() => openTab('explorer')}
               aria-label={t('settings.backToExplorer')}
               title={t('settings.backToExplorer')}
               className={`glass ${styles.backButton}`}

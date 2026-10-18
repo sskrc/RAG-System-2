@@ -5,13 +5,14 @@ import {
     getExplorerFolderHistoryEntry,
     getExplorerRouteKey,
     getExplorerUiHistoryEntry,
-    getFolderHistoryState,
+    folderEntryPatch,
     getPreviewOpenFromUrl,
     pushExplorerUiHistoryEntry,
     removeExplorerUiHistoryMarker,
     seedInitialFolderHistory,
     setFileUuidInUrl,
 } from '../explorerUrl';
+import { pushEntry } from '../../../../router';
 
 const go = (path: string, state: unknown = null) => window.history.replaceState(state, '', path);
 
@@ -66,7 +67,8 @@ describe('explorer history entries', () => {
 
     it('stamps a folder entry and drops a preview mark from it', () => {
         go('/', { __ragExplorerUi: { kind: 'preview', id: 'p', routeKey: '/|' }, keep: 1 });
-        const state = getFolderHistoryState(7) as Record<string, unknown>;
+        pushEntry('/?dir=7', folderEntryPatch(7));
+        const state = window.history.state as Record<string, unknown>;
         expect(state.__ragExplorerFolder).toEqual({ ino: 7 });
         expect(state.__ragExplorerUi).toBeUndefined();
         expect(state.keep).toBe(1);

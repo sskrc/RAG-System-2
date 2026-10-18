@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { currentUrl, useHistoryPop } from '../../../router';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from '../albumShared';
 import { clearPlacesDetailHistory } from '../placesShared';
 import {
@@ -59,24 +60,20 @@ export const usePhotoRoute = (isShared: boolean) => {
     if (!isShared) replaceUrlSearch(searchWithSubject(window.location.search, subject));
   }, [subject, isShared]);
 
-  useEffect(() => {
-    const onPopState = () => {
-      const currentEntry = getPhotoUiHistoryEntry();
-      const current = currentEntry?.pathname === window.location.pathname ? currentEntry : null;
-      // Leaving a person for an entry that is not one: go back to the tab
-      // the person was opened from.
-      const returnTab = personEntryRef.current?.returnTab;
-      const next = subjectFromLocation(current, window.location.search, isShared);
-      setSubject(next);
-      if (next) setTab('people');
-      else if (isPhotoTab(returnTab)) setTab(returnTab);
+  useHistoryPop(() => {
+    const currentEntry = getPhotoUiHistoryEntry();
+    const current = currentEntry?.pathname === window.location.pathname ? currentEntry : null;
+    // Leaving a person for an entry that is not one: go back to the tab
+    // the person was opened from.
+    const returnTab = personEntryRef.current?.returnTab;
+    const next = subjectFromLocation(current, window.location.search, isShared);
+    setSubject(next);
+    if (next) setTab('people');
+    else if (isPhotoTab(returnTab)) setTab(returnTab);
 
-      if (current?.kind === 'person') personEntryRef.current = current;
-      else if (current?.kind !== 'preview') personEntryRef.current = null;
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [isShared]);
+    if (current?.kind === 'person') personEntryRef.current = current;
+    else if (current?.kind !== 'preview') personEntryRef.current = null;
+  });
 
   /**
    * Opens a person or face cluster: a new entry (Back returns to where it was
@@ -91,10 +88,10 @@ export const usePhotoRoute = (isShared: boolean) => {
       personEntryRef.current = onIt;
     } else {
       personEntryRef.current = writePhotoUiHistoryEntry(
-        replace ? 'replaceState' : 'pushState',
+        replace ? 'replace' : 'push',
         'person',
         target,
-        subjectUrl(window.location.href, next, isShared),
+        subjectUrl(currentUrl().href, next, isShared),
         { returnTab: tab },
       );
     }

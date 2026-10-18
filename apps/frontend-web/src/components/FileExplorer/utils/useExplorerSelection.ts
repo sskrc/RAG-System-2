@@ -2,6 +2,7 @@ import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { goBack } from '../../../router';
 import { findFileElement, useFileNavigatorSelection, type FileNavigatorViewMode, type SelectionReason } from './fileNavigator';
 import type { TouchSweepAction } from './useTouchMultiSelect';
 import {
@@ -181,7 +182,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
         const current = getExplorerUiHistoryEntry();
         if (wasInTouchMode && entry && current?.id === entry.id) {
             if (getExplorerRouteKey() === entry.routeKey) {
-                window.history.back();
+                goBack();
             } else {
                 historyEntryRef.current = null;
                 removeExplorerUiHistoryMarker();
@@ -199,7 +200,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
     const requestExitTouchMode = useEventCallback(() => {
         const entry = historyEntryRef.current;
         if (entry && getExplorerUiHistoryEntry()?.id === entry.id) {
-            window.history.back();
+            goBack();
             return;
         }
         historyEntryRef.current = null;

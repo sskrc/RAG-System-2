@@ -339,18 +339,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: バックエンドの再起動などで HTTP エラーとして切れると、要約の進みの表示が止まりうる。購読を 1 つ足すとき、どの実装をまねるかが決まっていない。
 - 過去の決定: 「Both use this now」は 2 画面に限った話で、直しの範囲が直接報告された 2 画面で止まっている。
 
-### AR-93 URL と履歴の持ち主が決まっていない (ルーターが無く、10 ファイルが history を直接書く)
-
-- 分類: 破綻・拡張性・複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - `history.pushState`・`replaceState`・`back` を書く所が 31 か所・10 ファイル。popstate の listener は 8 個 (`PrivateAppShell.tsx:91`、`AIChat.tsx:2023`、`FileExplorer.tsx:575,1636`、`AlbumsView.tsx:365`、`PeopleWorkspace.tsx:337`、`PhotoExplorer.tsx:644`、`PlacesView.tsx:259`)。
-  - history.state のキーは 5 種類と `aiChatPreview`。履歴の補助の関数 `photoUiHistory.ts` は 3 か所で迂回されている。
-  - タブの定義は 3 か所にある (`PrivateAppShell.tsx:30` の TAB_KEYS、`:230-246` の renderContent と表示の条件、`Sidebar.tsx:67-77` のメニューと表示の条件)。
-  - タブをまたぐ移動は、偽の PopStateEvent で行う (`FullPreviewOverlay.tsx:1194-1210` は `/photos?person=` を pushState した後に `dispatchEvent(new PopStateEvent(...))`)。移動する側が、写真の画面のクエリの名前を知っている。
-  - 無効なタブの扱いも揃っていない。写真が無効なら tab と URL を explorer に直す (`PrivateAppShell.tsx:178-192`)。チャットが無効なときや、管理者でない人の dashboard・logs では、URL をそのままにして FileExplorer を描く (231-241)。
-- 影響: タブを 1 つ足すと、TAB_KEYS・renderContent・Sidebar・翻訳の 4 か所を直す必要がある。URL で開く画面を 1 つ足すと、listener と state のキーが 1 つずつ増える。他の画面への深いリンクは、その画面のクエリの名前を知らないと書けない。
-- 過去の決定: なし。
-
 ### AR-95 動画のプレイヤーに取得の仕組みを差し込む口が無く、MSE・HLS が要る動画とプレイリストの音声はブラウザの標準の controls で出る
 
 - 分類: 拡張性 / 重さ: 低 / 確度: 確認済み

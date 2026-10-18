@@ -1,7 +1,7 @@
 // node e2e/checks/chat.mjs <label> [test ...]
 // Behaviour checks for the AI chat on the mocked API (APP serves a build).
 import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, dblclick, byText, join, writeFileSync, mkdirSync } from '../lib.mjs';
-import { chatRoutes, conversation, traceConversation, opsConversation, U, A, MARKDOWN_ANSWER, AI_STATUS } from '../scenarios/chat.mjs';
+import { chatRoutes, conversation, filesConversation, traceConversation, opsConversation, U, A, MARKDOWN_ANSWER, AI_STATUS } from '../scenarios/chat.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
 const S = (f) => join(HERE, 'samples', f);
@@ -63,10 +63,10 @@ const CONTROLLED_STREAM = `(() => {
   return true;
 })()`;
 
-const openChat = async (routes, { height = 1000 } = {}) => {
+const openChat = async (routes, { height = 1000, inodes = [] } = {}) => {
   const cdp = await launch({ dir: OUT, width: 1440, height });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
-  await mockApi(cdp, { inodesByParent: { 1: [] }, shell: SHELL, routes });
+  await mockApi(cdp, { inodesByParent: { 1: inodes }, shell: SHELL, routes });
   await cdp.send('Page.navigate', { url: APP + '/chat' });
   if (!(await waitFor(cdp, `document.querySelectorAll('.chat-message').length >= 2 && !!document.querySelector('.chat-session-row.is-active')`, 40000))) throw new Error('chat not ready');
   await sleep(800);
@@ -91,6 +91,25 @@ const runCodeConv = conversation('c-code', '計算', [
 ]);
 
 const TESTS = {
+  // "Open in the explorer" on a file the chat presented goes to the explorer's
+  // own link (/explorer?file=), and the explorer selects the file; Back
+  // returns to the chat. The query used to be dropped on the way.
+  'open-in-explorer': async () => {
+    const budget = makeInodes([{ name: '2026-予算案.pdf', body: '%PDF-1.4\n', id: 711, mime: 'application/pdf' }]);
+    const cdp = await openChat(routesFor([filesConversation]), { inodes: budget });
+    try {
+      const row = `[...document.querySelectorAll('button[aria-label="エクスプローラーで開く"]')].find((b) => b.closest('li, div')?.textContent.includes('2026-予算案.pdf'))`;
+      if (!(await waitFor(cdp, `!!(${row})`, 10000))) return { ok: false, detail: 'button' };
+      await jsClick(cdp, row);
+      const at = await waitFor(cdp, `location.pathname === '/explorer' && new URLSearchParams(location.search).get('file') === '00000000-0000-4000-8000-000000000711'`, 10000);
+      const selected = await waitFor(cdp, `[...document.querySelectorAll('[role=listbox] [data-file-id][aria-selected=true]')].map((e) => e.dataset.fileId).join() === '711'`, 15000);
+      const explorerTab = await evaluate(cdp, `!!document.querySelector('.ui-nav-item.is-active')?.textContent.includes('エクスプローラー')`);
+      await evaluate(cdp, '(history.back(), true)');
+      const backInChat = await waitFor(cdp, `location.pathname === '/chat' && !!document.querySelector('.chat-thread')`, 10000);
+      return { ok: at && selected && explorerTab && backInChat, detail: { at, selected, explorerTab, backInChat } };
+    } finally { cdp.close(); }
+  },
+
   // A panel opened in one conversation does not open the message at the same place in the next.
   'panels-per-conversation': async () => {
     const b = renamed(traceConversation, 'c-trace-b', '議事録の集計とグラフ (写し)');

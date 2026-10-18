@@ -17,6 +17,7 @@ import { galleryThumbnailUrl, isAlbumPhotoNotWritable, readError } from './photo
 import type { PhotoAsset } from './photoShared';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
 import { getAlbumIdFromUrl, setAlbumIdInUrl } from './albumShared';
+import { useHistoryPop } from '../../router';
 import { usePhotoMultiSelect } from './usePhotoMultiSelect';
 import PhotoSelectionToolbar from './PhotoSelectionToolbar';
 import AlbumShareModal from './AlbumShareModal';
@@ -342,11 +343,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     void loadAlbums();
   }, [loadAlbums]);
 
-  useEffect(() => {
-    const onPopState = () => setActiveAlbumId(getAlbumIdFromUrl());
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  useHistoryPop(() => setActiveAlbumId(getAlbumIdFromUrl()));
 
   const openAlbum = (albumId: number) => {
     albumSelection.clearSelection();

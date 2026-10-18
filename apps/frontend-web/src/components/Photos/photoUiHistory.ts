@@ -9,6 +9,8 @@
  * Not used by the shared-link gallery, which has no history of its own.
  */
 
+import { currentUrl, historyMark, markId, markRecord, pushEntry, replaceEntry, setQuery } from '../../router';
+
 // 開いている写真と人物詳細を URL に反映する (共有ギャラリーでは使わない)。
 export const PHOTO_QUERY_PARAM = 'photo';
 export const PERSON_QUERY_PARAM = 'person';
@@ -36,27 +38,23 @@ export interface PhotoUiHistoryEntry {
   subject?: string;
 }
 
-let photoUiHistorySequence = 0;
-
-export const getPhotoUiHistoryEntry = (): PhotoUiHistoryEntry | null => {
-  const state = window.history.state;
-  if (!state || typeof state !== 'object') return null;
-  const candidate = (state as Record<string, unknown>)[PHOTO_UI_HISTORY_KEY];
-  if (!candidate || typeof candidate !== 'object') return null;
-  const entry = candidate as Partial<PhotoUiHistoryEntry>;
+const photoUiMark = historyMark<PhotoUiHistoryEntry>(PHOTO_UI_HISTORY_KEY, (raw) => {
+  const entry = markRecord(raw);
   if (
-    (entry.kind !== 'preview' && entry.kind !== 'person')
+    (entry?.kind !== 'preview' && entry?.kind !== 'person')
     || typeof entry.id !== 'string'
     || typeof entry.target !== 'string'
     || typeof entry.pathname !== 'string'
   ) {
     return null;
   }
-  return entry as PhotoUiHistoryEntry;
-};
+  return entry as unknown as PhotoUiHistoryEntry;
+});
+
+export const getPhotoUiHistoryEntry = (): PhotoUiHistoryEntry | null => photoUiMark.read();
 
 export const writePhotoUiHistoryEntry = (
-  method: 'pushState' | 'replaceState',
+  method: 'push' | 'replace',
   kind: PhotoUiHistoryKind,
   target: string,
   url: URL,
@@ -64,59 +62,34 @@ export const writePhotoUiHistoryEntry = (
 ) => {
   const entry: PhotoUiHistoryEntry = {
     kind,
-    id: `${kind}-${Date.now()}-${++photoUiHistorySequence}`,
+    id: markId(kind),
     target,
     pathname: url.pathname,
     ...(extra.returnTab ? { returnTab: extra.returnTab } : {}),
     ...(extra.subject ? { subject: extra.subject } : {}),
   };
-  const currentState = window.history.state;
-  const nextState = currentState && typeof currentState === 'object'
-    ? { ...currentState, [PHOTO_UI_HISTORY_KEY]: entry }
-    : { [PHOTO_UI_HISTORY_KEY]: entry };
-  window.history[method](nextState, '', `${url.pathname}${url.search}${url.hash}`);
+  if (method === 'push') pushEntry(url, photoUiMark.set(entry));
+  else replaceEntry(url, photoUiMark.set(entry));
   return entry;
 };
 
 export const updatePhotoUiHistoryTarget = (kind: PhotoUiHistoryKind, target: string) => {
   const entry = getPhotoUiHistoryEntry();
   if (!entry || entry.kind !== kind || entry.target === target) return;
-  const currentState = window.history.state as Record<string, unknown>;
-  window.history.replaceState(
-    {
-      ...currentState,
-      [PHOTO_UI_HISTORY_KEY]: { ...entry, target },
-    },
-    '',
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
-  );
+  replaceEntry(null, photoUiMark.set({ ...entry, target }));
 };
 
 // 人物グループのフォルダを開いている間の目印 (PeopleWorkspace)。
-const PERSON_GROUP_HISTORY_KEY = '__ragPersonGroup';
+const personGroupMark = historyMark<number>('__ragPersonGroup', (raw) => (
+  typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : null
+));
 
 /** The person group whose folder the history entry has open, if any. */
-export const getPersonGroupHistoryId = (state: unknown = window.history.state) => {
-  if (!state || typeof state !== 'object') return null;
-  const groupId = (state as Record<string, unknown>)[PERSON_GROUP_HISTORY_KEY];
-  return typeof groupId === 'number' && Number.isSafeInteger(groupId) && groupId > 0
-    ? groupId
-    : null;
-};
+export const getPersonGroupHistoryId = (state?: unknown) => personGroupMark.read(state);
 
-export const writePersonGroupHistoryId = (
-  method: 'pushState' | 'replaceState',
-  groupId: number,
-) => {
-  const currentState = window.history.state;
-  const nextState = currentState && typeof currentState === 'object'
-    ? { ...currentState, [PERSON_GROUP_HISTORY_KEY]: groupId }
-    : { [PERSON_GROUP_HISTORY_KEY]: groupId };
-  window.history[method](
-    nextState,
-    '',
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
-  );
+export const writePersonGroupHistoryId = (method: 'push' | 'replace', groupId: number) => {
+  if (method === 'push') pushEntry(null, personGroupMark.set(groupId));
+  else replaceEntry(null, personGroupMark.set(groupId));
 };
 
 /**
@@ -124,54 +97,20 @@ export const writePersonGroupHistoryId = (
  * an entry that copies the marker, so a tab click from there would otherwise
  * open the people tab on that folder.
  */
-export const clearPersonGroupHistory = () => {
-  const currentState = window.history.state;
-  if (!currentState || typeof currentState !== 'object') return;
-  if (!(PERSON_GROUP_HISTORY_KEY in currentState)) return;
-  const nextState = { ...(currentState as Record<string, unknown>) };
-  delete nextState[PERSON_GROUP_HISTORY_KEY];
-  window.history.replaceState(
-    nextState,
-    '',
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
-  );
-};
+export const clearPersonGroupHistory = () => personGroupMark.clear();
 
 export const setPhotoIdInUrl = (assetId: number | null) => {
-  const url = new URL(window.location.href);
-  if (assetId != null) {
-    url.searchParams.set(PHOTO_QUERY_PARAM, String(assetId));
-  } else {
-    url.searchParams.delete(PHOTO_QUERY_PARAM);
-  }
-  const next = `${url.pathname}${url.search}${url.hash}`;
-  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  if (next !== current) {
-    window.history.replaceState(window.history.state, '', next);
-  }
+  setQuery({ [PHOTO_QUERY_PARAM]: assetId != null ? String(assetId) : null });
 };
 
 /** Puts `search` in the URL in place of the current query, keeping the history entry. */
 export const replaceUrlSearch = (search: string) => {
-  const next = `${window.location.pathname}${search}${window.location.hash}`;
-  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  if (next !== current) {
-    window.history.replaceState(window.history.state, '', next);
-  }
+  const url = currentUrl();
+  url.search = search;
+  replaceEntry(url);
 };
 
-export const clearPhotoUiHistoryEntry = () => {
-  const currentState = window.history.state;
-  if (!currentState || typeof currentState !== 'object') return;
-  if (!(PHOTO_UI_HISTORY_KEY in currentState)) return;
-  const nextState = { ...(currentState as Record<string, unknown>) };
-  delete nextState[PHOTO_UI_HISTORY_KEY];
-  window.history.replaceState(
-    nextState,
-    '',
-    `${window.location.pathname}${window.location.search}${window.location.hash}`,
-  );
-};
+export const clearPhotoUiHistoryEntry = () => photoUiMark.clear();
 
 export const normalizeWheelDelta = (event: WheelEvent) => {
   if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 24;

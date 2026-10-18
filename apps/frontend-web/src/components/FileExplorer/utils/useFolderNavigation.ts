@@ -2,12 +2,12 @@ import { useRef, useState } from 'react';
 import { api, apiClient } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { goBack, pushEntry, replaceEntry } from '../../../router';
 import {
+    folderEntryPatch,
     getDirTokenFromUrl,
     getDirectoryUrl,
     getExplorerFolderHistoryEntry,
-    getFolderHistoryState,
-    setHistoryUrl,
 } from './explorerUrl';
 
 export interface Crumb {
@@ -51,10 +51,10 @@ export const useFolderNavigation = (rootName: string) => {
             // Keep the entry we are leaving as the plain current directory,
             // then add the destination as a new browser-history entry.
             const currentDirToken = getDirTokenFromUrl() ?? (currentInoRef.current > 1 ? String(currentInoRef.current) : null);
-            const currentUrl = getDirectoryUrl(currentDirToken);
-            setHistoryUrl('replaceState', window.history.state, currentUrl);
+            const leaving = getDirectoryUrl(currentDirToken);
+            replaceEntry(leaving);
             const dirToken = options.dirToken !== undefined ? options.dirToken : ino <= 1 ? null : String(ino);
-            setHistoryUrl('pushState', getFolderHistoryState(ino), getDirectoryUrl(dirToken, currentUrl));
+            pushEntry(getDirectoryUrl(dirToken, leaving), folderEntryPatch(ino));
         }
         currentInoRef.current = ino;
         setCurrentIno(ino);
@@ -76,7 +76,7 @@ export const useFolderNavigation = (rootName: string) => {
     const back = useEventCallback((): boolean => {
         if (pathStack.length <= 1) return false;
         if (getExplorerFolderHistoryEntry()?.ino === currentInoRef.current) {
-            window.history.back();
+            goBack();
             return false;
         }
         return up();

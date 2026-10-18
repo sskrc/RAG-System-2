@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import useEventCallback from '../../../hooks/useEventCallback';
+import { goBack, useHistoryPop } from '../../../router';
 import { getPersonGroupHistoryId, writePersonGroupHistoryId } from '../photoUiHistory';
 
 /**
@@ -13,23 +14,17 @@ import { getPersonGroupHistoryId, writePersonGroupHistoryId } from '../photoUiHi
 export const usePersonGroupHistory = () => {
   const [openGroupId, setOpenGroupId] = useState<number | null>(() => getPersonGroupHistoryId());
 
-  useEffect(() => {
-    const handlePopState = (event: PopStateEvent) => {
-      setOpenGroupId(getPersonGroupHistoryId(event.state));
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  useHistoryPop((event) => setOpenGroupId(getPersonGroupHistoryId(event.state)));
 
   /** Opens a folder: a new entry from the people list, the same entry from another folder. */
   const show = useEventCallback((groupId: number) => {
-    writePersonGroupHistoryId(getPersonGroupHistoryId() == null ? 'pushState' : 'replaceState', groupId);
+    writePersonGroupHistoryId(getPersonGroupHistoryId() == null ? 'push' : 'replace', groupId);
     setOpenGroupId(groupId);
   });
 
   const close = useEventCallback(() => {
     setOpenGroupId(null);
-    if (getPersonGroupHistoryId() != null) window.history.back();
+    if (getPersonGroupHistoryId() != null) goBack();
   });
 
   return { openGroupId, show, close };

@@ -69,6 +69,18 @@ const keyboardListenerRule = {
     'Do not listen for keys on the window or the document. Add a row to src/shortcuts/registry.ts and handle it with useShortcutScope + useShortcuts (a dialog: useModalLayer({ onEscape }); a menu: <ShortcutModalScope onClose>).',
 }
 
+// The browser's history has one owner, src/router/: a page's place is its
+// URL, a link to it comes from the page that owns it, and what an entry has
+// open is a mark in history.state. Ten files wrote history themselves, eight
+// listened for popstate, and the photos page was reached from the preview
+// with a fake PopStateEvent (architecture-review-router-2026-10-18.md).
+const historyRule = {
+  selector:
+    "MemberExpression[object.name='window'][property.name='history'], MemberExpression[object.name='history'][property.name=/^(pushState|replaceState|back|forward|go|state)$/], CallExpression[callee.property.name='addEventListener'] > Literal.arguments:first-child[value='popstate'], NewExpression[callee.name='PopStateEvent']",
+  message:
+    'Do not touch window.history or popstate. Use src/router: navigate / pushEntry / replaceEntry / setQuery / goBack, a historyMark for what an entry has open, and useHistoryPop for Back and Forward.',
+}
+
 export default defineConfig([
   globalIgnores([
     'dist',
@@ -144,14 +156,14 @@ export default defineConfig([
       'src/**/__tests__/**',
     ],
     rules: {
-      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, keyboardListenerRule],
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, keyboardListenerRule, historyRule],
     },
   },
   {
     // The one module that writes a Range header.
     files: ['src/lib/rangeBuffer.ts'],
     rules: {
-      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, keyboardListenerRule],
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, keyboardListenerRule, historyRule],
     },
   },
   {
@@ -159,7 +171,15 @@ export default defineConfig([
     files: ['src/shortcuts/**/*.{ts,tsx}'],
     ignores: ['src/**/__tests__/**'],
     rules: {
-      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule],
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, historyRule],
+    },
+  },
+  {
+    // The router itself: the one owner of the history.
+    files: ['src/router/**/*.{ts,tsx}'],
+    ignores: ['src/**/__tests__/**'],
+    rules: {
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, keyboardListenerRule],
     },
   },
   {
