@@ -1,4 +1,5 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useShortcutScope, useShortcuts } from '../shortcuts';
 
 /**
  * A modal dialog keeps the rest of the app out of reach while it is open.
@@ -142,21 +143,42 @@ export const openModalLayer = (dialog: HTMLElement, covers: LayerCoverage = 'all
  * mounted, so it follows the dialog through conditional rendering and exit
  * animations without an `open` flag of its own.
  *
+ * While it is open the dialog also owns the keyboard: an exclusive `modal`
+ * shortcut scope, so nothing underneath (the preview, the explorer, the app)
+ * sees a key, and Escape runs `onEscape` when given
+ * (architecture-review-shortcuts-2026-10-18.md). The pages used to list their
+ * open dialogs to raise that scope themselves, and a dialog built on another
+ * shell took no keyboard at all. A layer that answers keys of its own holds
+ * the keyboard in its own exclusive scope instead (`keyboard: false`): the
+ * preview overlay, whose `preview` scope and the `player` scopes inside it sit
+ * below `modal`.
+ *
  * It handles both ways a callback ref is let go: React 19 calls the returned
  * cleanup, and framer-motion's `motion.*` components call the ref with `null`.
  */
-export const useModalLayer = <T extends HTMLElement = HTMLElement>(covers: LayerCoverage = 'all') => {
+export const useModalLayer = <T extends HTMLElement = HTMLElement>(
+    covers: LayerCoverage = 'all',
+    { onEscape, keyboard = true }: { onEscape?: () => void; keyboard?: boolean } = {},
+) => {
     const close = useRef<(() => void) | null>(null);
+    const [open, setOpen] = useState(false);
+    const scope = useShortcutScope('modal', { enabled: open && keyboard, exclusive: true });
+    useShortcuts(scope, { 'modal.close': onEscape ? () => { onEscape(); } : undefined });
     return useCallback((element: T | null) => {
         close.current?.();
         close.current = null;
-        if (!element) return undefined;
+        if (!element) {
+            setOpen(false);
+            return undefined;
+        }
         const closeThis = openModalLayer(element, covers);
         close.current = closeThis;
+        setOpen(true);
         return () => {
             if (close.current !== closeThis) return;
             close.current = null;
             closeThis();
+            setOpen(false);
         };
     }, [covers]);
 };

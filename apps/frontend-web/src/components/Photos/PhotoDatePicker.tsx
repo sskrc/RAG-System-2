@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { addCalendarMonths, calendarDaysForMonth, dateToInputValue, formatLocalizedDate, parseDateInputValue } from './photoGallery';
 import { useTranslation } from 'react-i18next';
 import styles from './PhotoDatePicker.module.css';
+import { ShortcutModalScope } from '../../shortcuts';
 
 /**
  * Two-month range picker for the gallery's date filter.
@@ -59,15 +60,8 @@ const PhotoDatePicker: React.FC<{
         setOpen(false);
       }
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
     window.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => window.removeEventListener('pointerdown', handlePointerDown);
   }, [open]);
 
   const monthLabel = formatLocalizedDate(viewDate, locale, { year: 'numeric', month: 'long' });
@@ -123,6 +117,7 @@ const PhotoDatePicker: React.FC<{
         <div
           className={`glass ${styles.calendarPopover}`}
         >
+          <ShortcutModalScope onClose={() => setOpen(false)} />
           <div className={styles.calendarHeader}>
             <button
               type="button"

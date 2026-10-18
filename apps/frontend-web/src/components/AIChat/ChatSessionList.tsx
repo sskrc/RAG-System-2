@@ -13,7 +13,6 @@ import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Trash2, X } fr
 import ConfirmDialog from '../common/ConfirmDialog';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useModalLayer } from '../../hooks/useModalLayer';
-import { ShortcutModalScope } from '../../shortcuts';
 import { searchChatSessions } from './chatSessionsApi';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
 
@@ -52,7 +51,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     // closed it is only moved off the screen. Above it, a column of the page.
     const isDrawerWidth = useIsMobile();
     const drawerOpen = isDrawerWidth && open;
-    const drawerLayerRef = useModalLayer();
+    const drawerLayerRef = useModalLayer('all', { onEscape: onClose });
     useEffect(() => {
         if (open && !isDrawerWidth) onClose();
     }, [isDrawerWidth, open, onClose]);
@@ -115,7 +114,6 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 aria-hidden="true"
                 data-modal-backdrop
             />
-            {drawerOpen && <ShortcutModalScope onClose={onClose} />}
             <aside
                 ref={drawerOpen ? drawerLayerRef : undefined}
                 role={drawerOpen ? 'dialog' : undefined}

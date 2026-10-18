@@ -20,7 +20,8 @@ interface CloseConfirmModalProps {
 
 const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({ isOpen, onClose, onDiscard, onSaveAndClose, saving = false, saveFailed = false }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    // Escape stays while a save decides whether the preview closes (PA-40).
+    const modalLayerRef = useModalLayer('all', { onEscape: () => { if (!saving) onClose(); } });
     const titleId = useId();
     if (!isOpen) return null;
 

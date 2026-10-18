@@ -64,10 +64,10 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     width = '400px',
 }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer<HTMLDivElement>();
     const titleId = useId();
     const messageId = useId();
     const [busy, setBusy] = useState(false);
+    const modalLayerRef = useModalLayer<HTMLDivElement>('all', { onEscape: () => { if (!busy) onClose(); } });
     // Each opening starts idle, even if the previous confirm is still settling.
     const [wasOpen, setWasOpen] = useState(isOpen);
     if (wasOpen !== isOpen) {

@@ -146,8 +146,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     });
 
     // Explorer-wide keys. The dispatcher skips this scope whenever something
-    // above it -- an open preview, one of the modals below -- claims the
-    // keyboard.
+    // above it claims the keyboard: an open preview, or a dialog (each holds
+    // the `modal` scope through useModalLayer while it is open).
     const explorerScope = useShortcutScope('explorer');
     const preview = useFullPreview(sortedFiles);
 
@@ -172,12 +172,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         currentIno: () => navigation.currentInoRef.current,
         putUploaded,
         reveal: selection.revealUploaded,
-    });
-    // An open dialog owns the keyboard. It handles Escape itself, so this
-    // scope registers no bindings -- being exclusive is the whole point.
-    useShortcutScope('modal', {
-        enabled: dialogs.dialog !== null || Boolean(uploads.conflict),
-        exclusive: true,
     });
 
     const clipboard = useExplorerClipboard({

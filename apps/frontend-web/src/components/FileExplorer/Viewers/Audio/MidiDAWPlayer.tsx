@@ -9,6 +9,7 @@ import { UtaformatixService } from '../../../../services/UtaformatixService';
 import { MusicXmlPlaybackService } from '../../../../services/MusicXmlPlaybackService';
 import { isMusicXmlFile } from '../../../../utils/fileUtils';
 import { buildContentUrl } from '../Common/fileUrls';
+import { usePlayerShortcuts } from '../Common/mediaShortcuts';
 import { useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
@@ -1273,28 +1274,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         else startPlayback();
     };
 
-    // The Space handler below is bound once per `compact`; it calls the latest
-    // `togglePlay` (re-created every render) through this event rather
-    // than re-binding the window listener every render.
-    const togglePlayEvent = useEffectEvent(togglePlay);
-
-    /* ── Space Play/Pause (full mode only) ── */
-    useEffect(() => {
-        if (compact) return; // No space key control for compact/preview mode
-
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === ' ' && !e.repeat) {
-                // Ignore if typing in input/textarea
-                const target = e.target as HTMLElement;
-                if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
-
-                e.preventDefault();
-                togglePlayEvent();
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [compact]);
+    // Space plays and pauses while the player is shown (not in the compact
+    // view): the `player` scope, without a root, so focus need not be inside.
+    usePlayerShortcuts({ togglePlay: () => void togglePlay() }, { enabled: !compact });
 
     const toggleTrack = (trackId: string, e: React.MouseEvent) => {
         e.stopPropagation();

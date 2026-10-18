@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, X } from 'lucide-react';
-import { KeyChip, ShortcutModalScope } from '../../../../shortcuts';
+import { KeyChip } from '../../../../shortcuts';
 import { EDITOR_SHORTCUT_GROUPS, formatShortcutKeys } from './editorShortcuts';
 import styles from './EditorShortcutHelp.module.css';
 import { useModalLayer } from '../../../../hooks/useModalLayer';
@@ -14,7 +14,7 @@ interface EditorShortcutHelpProps {
 
 const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
 
     if (!isOpen) return null;
 
@@ -22,7 +22,6 @@ const EditorShortcutHelp: React.FC<EditorShortcutHelpProps> = ({ isOpen, onClose
         <>
             {/* Takes the keyboard from everything underneath -- the preview
                 overlay included -- and wires Escape to close. */}
-            <ShortcutModalScope onClose={onClose} />
             <div className="modal-backdrop" onClick={onClose} />
             <div
                 ref={modalLayerRef}

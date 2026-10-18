@@ -88,7 +88,8 @@ interface FullPreviewOverlayProps {
 
 const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer<HTMLDivElement>();
+    // The keyboard is the exclusive `preview` scope's below, not the layer's.
+    const modalLayerRef = useModalLayer<HTMLDivElement>('all', { keyboard: false });
     const configContext = useOptionalConfig();
     const {
         file, fileUuid, filename, onClose, onSave, saveLoading,
@@ -279,11 +280,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     };
 
     useShortcuts(previewScope, {
+        // The unsaved-changes question is a layer of its own and takes its
+        // Escape before this scope sees it.
         'preview.close': () => {
-            if (guard.modalOpen) {
-                guard.escapeModal();
-                return;
-            }
             // Leaving a fullscreen player shouldn't also close the preview.
             if (document.fullscreenElement) {
                 void document.exitFullscreen?.();
@@ -306,11 +305,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         'preview.toggleInfo': () => mediaPage.toggle(),
         'preview.download': () => triggerDownload(),
         'preview.togglePlay': () => {
-            if (actualFilename.toLowerCase().endsWith('.mid')) return false;
             if (isTextFile(actualFilename)) return false;
 
-            // The players answer the key in their own scopes; here it is only
-            // swallowed, so the page behind the preview does not scroll.
+            // The players (video, audio, MIDI) answer the key in their own
+            // `player` scope, above this one; here it is only swallowed, so the
+            // page behind the preview does not scroll.
         },
         'preview.save': () => {
             if (!text.canSave) return false;

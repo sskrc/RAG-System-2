@@ -32,7 +32,7 @@ const getMetadataMediaType = (metadata?: RichMetadata | null): string | null => 
 
 const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, files, richMetadata }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
     const { start } = useUserJobs();
     const [targetFormat, setTargetFormat] = useState('mp4');

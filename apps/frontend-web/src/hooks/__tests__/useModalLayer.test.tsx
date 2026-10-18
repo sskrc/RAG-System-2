@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { motion } from 'framer-motion';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ShortcutProvider, useShortcutScope, useShortcuts } from '../../shortcuts';
 import { openModalLayer, useModalLayer } from '../useModalLayer';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -245,4 +246,85 @@ describe('useModalLayer', () => {
             expect(inert(app)).toBe(false);
         });
     }
+});
+
+describe('useModalLayer and the keyboard', () => {
+    let host: HTMLElement;
+    let root: Root;
+
+    beforeEach(() => {
+        host = el('div', document.body);
+        root = createRoot(host);
+    });
+
+    afterEach(() => {
+        act(() => root.unmount());
+    });
+
+    const Explorer = ({ onGoUp }: { onGoUp: () => void }) => {
+        const scope = useShortcutScope('explorer');
+        useShortcuts(scope, { 'explorer.goUp': () => { onGoUp(); } });
+        return null;
+    };
+
+    const Dialog = ({ open, onEscape, keyboard }: { open: boolean; onEscape?: () => void; keyboard?: boolean }) => {
+        const ref = useModalLayer<HTMLDivElement>('all', { onEscape, keyboard });
+        return open ? <div ref={ref} role="dialog" aria-modal="true" /> : null;
+    };
+
+    const press = (init: KeyboardEventInit) => {
+        act(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+        });
+    };
+    const goUp = { key: 'ArrowUp', code: 'ArrowUp', altKey: true };
+
+    it('takes the keyboard while open and gives it Escape', () => {
+        const onGoUp = vi.fn();
+        const onEscape = vi.fn();
+        const page = (open: boolean) => (
+            <ShortcutProvider>
+                <Explorer onGoUp={onGoUp} />
+                <Dialog open={open} onEscape={onEscape} />
+            </ShortcutProvider>
+        );
+        act(() => root.render(page(true)));
+        press(goUp);
+        press({ key: 'Escape', code: 'Escape' });
+        expect(onGoUp).not.toHaveBeenCalled();
+        expect(onEscape).toHaveBeenCalledTimes(1);
+
+        act(() => root.render(page(false)));
+        appButton.blur();
+        press(goUp);
+        expect(onGoUp).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives Escape to the layer opened last, even one that stayed mounted', () => {
+        const first = vi.fn();
+        const later = vi.fn();
+        const page = (laterOpen: boolean) => (
+            <ShortcutProvider>
+                <Dialog open={laterOpen} onEscape={later} />
+                <Dialog open onEscape={first} />
+            </ShortcutProvider>
+        );
+        act(() => root.render(page(false)));
+        act(() => root.render(page(true)));
+        press({ key: 'Escape', code: 'Escape' });
+        expect(later).toHaveBeenCalledTimes(1);
+        expect(first).not.toHaveBeenCalled();
+    });
+
+    it('leaves the keyboard alone for a layer that holds it in a scope of its own', () => {
+        const onGoUp = vi.fn();
+        act(() => root.render(
+            <ShortcutProvider>
+                <Explorer onGoUp={onGoUp} />
+                <Dialog open keyboard={false} />
+            </ShortcutProvider>,
+        ));
+        press(goUp);
+        expect(onGoUp).toHaveBeenCalledTimes(1);
+    });
 });

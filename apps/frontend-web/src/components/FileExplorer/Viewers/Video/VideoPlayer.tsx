@@ -11,7 +11,7 @@ import {
     PLAYBACK_RATE_OPTIONS,
     focusMediaPlayerRoot,
     formatPlaybackRate,
-    handleMediaShortcutKey,
+    usePlayerShortcuts,
     nextPlaybackRate,
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
@@ -812,7 +812,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // YouTube-compatible keys, live only while the player root holds focus.
     // ArrowLeft / ArrowRight are deliberately not among them -- see
     // mediaShortcuts.ts -- so the preview keeps them for file navigation.
-    const handleShortcutKey = (event: React.KeyboardEvent<HTMLDivElement>) => handleMediaShortcutKey(event, {
+    usePlayerShortcuts({
         togglePlay,
         seekBy: skipBy,
         seekToFraction,
@@ -824,7 +824,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         toggleSubtitles: () => setShowSubtitles((visible) => !visible),
         stepPlaybackRate,
         onHandled: showControls,
-    });
+    }, { root: wrapperRef });
 
     return (
         <div
@@ -832,11 +832,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             {...MEDIA_SHORTCUT_ROOT_PROPS}
             // `.vw-stage` owns the ground, the clipping and the positioning
             // context every overlay below is anchored to. The spread already
-            // carries a className (`no-preview-key-nav`, which is what tells the
-            // shortcut dispatcher to leave Space and the volume keys to us), so
-            // the stage is joined onto it rather than replacing it.
+            // carries a className (`no-preview-key-nav`, see mediaShortcuts.ts),
+            // so the stage is joined onto it rather than replacing it.
             className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-stage ${styles.stage}`}
-            onKeyDown={handleShortcutKey}
             onMouseMove={showControls}
             onTouchStart={showControls}
         >

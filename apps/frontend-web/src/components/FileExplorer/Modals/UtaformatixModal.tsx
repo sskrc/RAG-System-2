@@ -77,7 +77,7 @@ const SectionToggle = React.memo(({ title, checked, onChange, children, warning 
 
 const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fileUuid, filename }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
     const formatLabelId = useId();
     const [targetFormat, setTargetFormat] = useState('vsqx');

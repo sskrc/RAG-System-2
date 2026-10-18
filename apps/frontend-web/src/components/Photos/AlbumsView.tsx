@@ -110,7 +110,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
   onAdded,
 }) => {
   const { t } = useTranslation();
-  const modalLayerRef = useModalLayer();
+  const modalLayerRef = useModalLayer('all', { onEscape: onClose });
   const [albums, setAlbums] = useState<PhotoAlbum[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<number | 'new' | null>(null);

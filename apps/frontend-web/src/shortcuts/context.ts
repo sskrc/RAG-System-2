@@ -71,7 +71,12 @@ export const useShortcutScope = (
     // Read at event time rather than at render time, so the dispatcher sees a
     // scope open or close without anything having to re-render.
     useLayoutEffect(() => {
-        record.enabled = options?.enabled ?? true;
+        const enabled = options?.enabled ?? true;
+        // A scope that comes on again is the newest of its priority, as if it
+        // had just mounted: a dialog that stays mounted and opens over another
+        // takes the keyboard from it.
+        if (enabled && !record.enabled) record.sequence = ++scopeSequence;
+        record.enabled = enabled;
         record.exclusive = options?.exclusive ?? false;
     });
 

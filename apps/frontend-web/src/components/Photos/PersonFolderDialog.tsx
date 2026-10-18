@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Check, Folder, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { useModalLayer } from '../../hooks/useModalLayer';
-import useEventCallback from '../../hooks/useEventCallback';
 import { isImeComposing } from '../../utils/ime';
 import type { PersonGroup } from './peopleTypes';
 import styles from './PersonFolderDialog.module.css';
@@ -53,8 +52,6 @@ const PersonFolderDialog: React.FC<PersonFolderDialogProps> = ({
   children,
 }) => {
   const { t } = useTranslation();
-  const folderLayerRef = useModalLayer();
-  const deleteConfirmLayerRef = useModalLayer();
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -85,28 +82,29 @@ const PersonFolderDialog: React.FC<PersonFolderDialogProps> = ({
     }
   };
 
-  const handleEscape = useEventCallback((event: KeyboardEvent) => {
-    // Escape that cancels a conversion in the name field is not "close".
-    if (event.key !== 'Escape' || busy || isImeComposing(event)) return;
-    if (deleteConfirmOpen) {
-      setDeleteConfirmOpen(false);
-    } else if (renaming) {
-      setRenaming(false);
-      setNameDraft('');
-    } else {
-      onClose();
-    }
+  // Each layer answers its own Escape, and the newest open layer gets it: the
+  // confirmation's closes the confirmation, the folder's the rename and then
+  // the folder. The dispatcher leaves the Escape that cancels an IME
+  // conversion to the field.
+  const folderLayerRef = useModalLayer('all', {
+    onEscape: () => {
+      if (renaming) cancelRename();
+      else if (!busy) onClose();
+    },
+  });
+  const deleteConfirmLayerRef = useModalLayer('all', {
+    onEscape: () => {
+      if (!busy) setDeleteConfirmOpen(false);
+    },
   });
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', handleEscape);
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleEscape);
     };
-  }, [handleEscape]);
+  }, []);
 
   return (
     <>
@@ -151,16 +149,12 @@ const PersonFolderDialog: React.FC<PersonFolderDialogProps> = ({
                       onFocus={(event) => event.currentTarget.select()}
                       onChange={(event) => setNameDraft(event.target.value)}
                       onKeyDown={(event) => {
-                        // Enter / Escape that confirm or cancel a
-                        // conversion are the IME's, not "save" / "cancel" (PA-282).
+                        // The Enter that confirms a conversion is the IME's,
+                        // not "save" (PA-282). Escape is the folder layer's.
                         if (isImeComposing(event)) return;
                         if (event.key === 'Enter') {
                           event.preventDefault();
                           void saveName();
-                        } else if (event.key === 'Escape') {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          cancelRename();
                         }
                       }}
                       disabled={busy}

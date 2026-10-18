@@ -21,10 +21,10 @@ const NAMED_KEYS = new Set([
 /**
  * Keys matched against `event.code`, so they survive keyboard layouts that
  * move the character around. Only used where the physical position is what the
- * user is reaching for (the digit row), never for letters -- a Dvorak typist
- * pressing `f` means `f`.
+ * user is reaching for (the digit row, the comma and period keys with Shift),
+ * never for letters -- a Dvorak typist pressing `f` means `f`.
  */
-const CODE_KEY_PATTERN = /^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9])$/;
+const CODE_KEY_PATTERN = /^(?:Key[A-Z]|Digit[0-9]|Numpad[0-9]|Comma|Period)$/;
 
 const FUNCTION_KEY_PATTERN = /^F(?:[1-9]|1[0-9]|2[0-4])$/;
 
@@ -113,6 +113,8 @@ const DISPLAY_NAMES: Record<string, string> = {
     Delete: 'Del',
     PageUp: 'PgUp',
     PageDown: 'PgDn',
+    Comma: ',',
+    Period: '.',
 };
 
 const displayKey = (key: string) => {
@@ -165,4 +167,11 @@ export const formatStrokes = (strokes: readonly string[]) => {
     }
 
     return groups.map((group) => group.prefix + group.keys.join('/')).join(' / ');
+};
+
+/** Ctrl/Cmd with + - = 0: the browser's page zoom, which the app never lets through (it has its own zoom). */
+export const isBrowserZoomShortcut = (event: KeyboardEvent): boolean => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+    return ['+', '-', '=', '0'].includes(event.key)
+        || ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract'].includes(event.code);
 };

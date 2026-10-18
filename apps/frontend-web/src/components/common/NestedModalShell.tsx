@@ -67,7 +67,10 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
 }) => {
     const { t } = useTranslation();
     const viewport = useViewportMetrics();
-    const modalLayerRef = useModalLayer<HTMLDivElement>();
+    const requestClose = () => {
+        if (!busy) onClose();
+    };
+    const modalLayerRef = useModalLayer<HTMLDivElement>('all', { onEscape: requestClose });
     const titleId = useId();
 
     if (!isOpen) return null;
@@ -76,10 +79,6 @@ const NestedModalShell: React.FC<NestedModalShellProps> = ({
     const resolvedMaxHeight = maxHeight ?? (viewport.height > 0
         ? `${Math.max(0, viewport.height - (overlayPadding * 2))}px`
         : 'calc(var(--app-viewport-height) - 32px)');
-
-    const requestClose = () => {
-        if (!busy) onClose();
-    };
 
     const badgeSize = emphasis === 'large' ? 44 : 40;
 

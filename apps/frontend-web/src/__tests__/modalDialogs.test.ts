@@ -135,4 +135,18 @@ describe('modal dialogs', () => {
         const found = walk(srcDir).flatMap((path) => problems(readFileSync(path, 'utf8'), path.slice(srcDir.length)));
         expect(found).toEqual([]);
     });
+
+    // A layer holds the keyboard while it is open, so nothing under it hears
+    // Escape: the layer has to answer it itself, or hold the keys in a scope
+    // of its own (the preview overlay). A dialog that said nothing used to
+    // pass Escape to the preview under it, which closed (architecture-review-shortcuts-2026-10-18.md).
+    it('gives every layer its Escape', () => {
+        const silent = walk(srcDir).flatMap((path) => {
+            const text = readFileSync(path, 'utf8');
+            return [...text.matchAll(/useModalLayer(?:<[^>]*>)?\(([^;]*)\);/g)]
+                .filter((call) => !/onEscape|keyboard: false/.test(call[1]))
+                .map((call) => `${path.slice(srcDir.length)}:${text.slice(0, call.index).split('\n').length}`);
+        });
+        expect(silent).toEqual([]);
+    });
 });

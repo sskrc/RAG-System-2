@@ -212,11 +212,28 @@ const TESTS = {
       const folder = await waitFor(cdp, `document.querySelector('[role=dialog][aria-modal=true]')?.getAttribute('aria-label') === '新しいグループ'`, 15000);
       const created = h.state.counts['POST /api/fs/photos/person-groups'] || 0;
       const materialized = h.state.counts['POST /api/fs/photos/people'] || 0;
-      // Escape closes the folder (and takes its history entry back).
+      // Escape closes the innermost thing open: the delete question, then the
+      // rename, then the folder (and takes its history entry back).
       await sleep(500);
+      const inFolder = (label) => `document.querySelector('[role=dialog][aria-label="新しいグループ"] button[aria-label="${label}"]')`;
+      await click(cdp, inFolder('削除'));
+      const asked = await waitFor(cdp, `!!document.querySelector('[role=alertdialog]')`, 5000);
+      await sleep(300);
+      await ESC(cdp);
+      const askGone = await waitFor(cdp, `!document.querySelector('[role=alertdialog]')`, 5000);
+      await click(cdp, inFolder('名前変更'));
+      const renaming = await waitFor(cdp, `!!document.querySelector('[role=dialog][aria-label="新しいグループ"] input')`, 5000);
+      await sleep(300);
+      await ESC(cdp);
+      const renameGone = await waitFor(cdp, `!document.querySelector('[role=dialog][aria-label="新しいグループ"] input')`, 5000);
+      const folderStays = await evaluate(cdp, `!!document.querySelector('[role=dialog][aria-label="新しいグループ"]')`);
+      await sleep(300);
       await ESC(cdp);
       const closed = await waitFor(cdp, `!document.querySelector('[role=dialog][aria-modal=true]')`, 10000);
-      return { ok: ghost && folder && created === 1 && materialized === 1 && closed, detail: { ghost, folder, created, materialized, closed } };
+      return {
+        ok: ghost && folder && created === 1 && materialized === 1 && asked && askGone && renaming && renameGone && folderStays && closed,
+        detail: { ghost, folder, created, materialized, asked, askGone, renaming, renameGone, folderStays, closed },
+      };
     } finally { cdp.close(); }
   },
 

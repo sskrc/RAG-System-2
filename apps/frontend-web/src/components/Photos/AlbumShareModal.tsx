@@ -47,7 +47,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
-  const modalLayerRef = useModalLayer();
+  const modalLayerRef = useModalLayer('all', { onEscape: onClose });
   const [shares, setShares] = useState<AlbumShare[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);

@@ -1,24 +1,23 @@
 import type React from 'react';
+import { useShortcutScope, useShortcuts, type ShortcutHandlerMap } from '../../../../shortcuts';
 import { isTextEntryTarget } from '../../../../shortcuts/editableTarget';
 
 // YouTube-compatible player shortcuts, modelled on
 // https://support.google.com/youtube/answer/7631406.
 //
-// This is the `player` scope of the shortcut registry, implemented on the
-// player root rather than through the dispatcher: the keys only make sense
-// while focus is inside the player, and the handler needs the media element.
+// These are the `player` scope of the shortcut registry (`usePlayerShortcuts`
+// below), dispatched like every other key (architecture-review-shortcuts-2026-10-18.md).
+// They used to be matched by hand in the player root's `onKeyDown`, with the
+// registry rows kept only for the help sheet.
 //
 // One deliberate departure from YouTube: ArrowLeft / ArrowRight do NOT seek.
 // A preview is a folder of files, not a playlist page, so the arrows are
 // reserved for stepping to the previous / next file even while the player has
 // focus. Seeking lives on `j` / `l` (10s), the digits, and Home / End.
 //
-// The dispatcher's own listener runs in the bubble phase, after this one, so
-// calling `preventDefault` here is all it takes to keep a key to ourselves.
 // Player roots also carry `.no-preview-key-nav`, which makes
-// `isKeyboardEditableTarget` treat a focused player as an editing target --
-// that is what stops app-level shortcuts from firing over a key this file
-// chose not to consume.
+// `isKeyboardEditableTarget` treat a focused player as an editing target, so
+// app-level shortcuts that stand aside for focused widgets do so for it.
 
 /** j / l -- the only relative seek, now that the arrows step between files. */
 export const JUMP_SEEK_SECONDS = 10;
@@ -70,134 +69,75 @@ const isRangeInput = (element: Element | null) =>
 const isActivatableControl = (element: Element | null) =>
     Boolean(element?.closest('button, a[href], summary, [role="button"], [role="menuitem"], [role="menuitemradio"]'));
 
+const isRangeTarget = (event: KeyboardEvent) => isRangeInput(event.target instanceof Element ? event.target : null);
+
 /**
- * Applies the YouTube-style key map to `commands`. Attach as the player root's
- * `onKeyDown`: `event.currentTarget` is used to tell "focus is on the player
- * itself" from "focus is on one of the player's own controls", so a focused
- * button keeps Space/Enter and a focused slider keeps the arrow keys.
+ * Registers the `player` scope with the YouTube-style key map applied to
+ * `commands`. With `root`, the keys are the player's only while focus is
+ * inside it (the video and audio players focus their root when they open);
+ * without, while the player is shown (`enabled`). Commands left undefined are
+ * not handled, so the key falls through to the preview.
  *
- * Commands left undefined are not handled at all, so the key keeps bubbling.
+ * A focused button of the player keeps Space (it activates the button) and a
+ * focused slider keeps the arrows and Home / End: the handlers decline.
  */
-export const handleMediaShortcutKey = (
-    event: React.KeyboardEvent<HTMLElement>,
+export const usePlayerShortcuts = (
     commands: MediaShortcutCommands,
+    { root, enabled = true }: { root?: React.RefObject<HTMLElement | null>; enabled?: boolean } = {},
 ) => {
-    if (event.defaultPrevented) return;
-    // Leave browser/app chords (Ctrl+S, Cmd+L, ...) alone.
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-
-    const target = event.target as Element | null;
-    const onOwnControl = target !== event.currentTarget;
-    if (onOwnControl && isTextEntryTarget(target)) return;
-
-    // Holding a seek / volume / step key repeats; toggles fire once per press.
-    const run = (
-        command: ((...args: never[]) => void) | undefined,
-        apply: () => void,
-        repeatable = true,
-    ) => {
-        if (!command) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.repeat && !repeatable) return;
-        apply();
+    const scope = useShortcutScope('player', { enabled });
+    const owns = () => !root || Boolean(root.current?.contains(document.activeElement));
+    // Runs `run` while focus is the player's; `false` from it declines the key.
+    const owned = (run: (event: KeyboardEvent) => boolean | void) => ({ event }: { event: KeyboardEvent }) => {
+        if (!owns() || run(event) === false) return false;
         commands.onHandled?.();
     };
-    const runOnce = (command: ((...args: never[]) => void) | undefined, apply: () => void) =>
-        run(command, apply, false);
-
-    const key = event.key;
-    const lower = key.length === 1 ? key.toLowerCase() : key;
-
-    // `,` / `.` and their shifted forms (`<` / `>`) share these physical keys.
-    // Layouts where Shift+comma yields something else (German `;`, for one) fall
-    // back to the physical key, but never at the cost of hijacking a letter.
-    const commaPeriodKey = key === ',' || key === '.' || key === '<' || key === '>';
-    const commaPeriodCode = (event.code === 'Comma' || event.code === 'Period') && !/^[a-z0-9]$/i.test(key);
-    if (commaPeriodKey || commaPeriodCode) {
-        const forward = key === '.' || key === '>' || (!commaPeriodKey && event.code === 'Period');
-        const direction = forward ? 1 : -1;
-        if (event.shiftKey) {
-            run(commands.stepPlaybackRate, () => commands.stepPlaybackRate?.(direction));
-        } else {
-            run(commands.stepFrame, () => commands.stepFrame?.(direction));
-        }
-        return;
-    }
-
-    // Everything below is an unmodified key.
-    if (event.shiftKey) return;
-
-    if (key === ' ' || event.code === 'Space') {
-        // A focused button treats Space as "activate"; don't steal it.
-        if (onOwnControl && isActivatableControl(target)) return;
-        runOnce(commands.togglePlay, () => commands.togglePlay?.());
-        return;
-    }
-
-    switch (lower) {
-        case 'k':
-            runOnce(commands.togglePlay, () => commands.togglePlay?.());
-            return;
-        case 'j':
-            run(commands.seekBy, () => commands.seekBy?.(-JUMP_SEEK_SECONDS));
-            return;
-        case 'l':
-            run(commands.seekBy, () => commands.seekBy?.(JUMP_SEEK_SECONDS));
-            return;
-        case 'm':
-            runOnce(commands.toggleMute, () => commands.toggleMute?.());
-            return;
-        case 'f':
-            runOnce(commands.toggleFullscreen, () => commands.toggleFullscreen?.());
-            return;
-        case 'c':
-            runOnce(commands.toggleSubtitles, () => commands.toggleSubtitles?.());
-            return;
-        case 't':
-            runOnce(commands.toggleTranscript, () => commands.toggleTranscript?.());
-            return;
-        default:
-            break;
-    }
-
-    // A focused slider owns the arrow / Home / End keys. FullPreviewOverlay
-    // makes the same exception for the left / right arrows it took over.
-    if (onOwnControl && isRangeInput(target)) return;
-
-    // ArrowLeft / ArrowRight are intentionally absent: they belong to the
-    // preview's prev/next file navigation.
-    switch (key) {
-        case 'ArrowUp':
-            run(commands.adjustVolume, () => commands.adjustVolume?.(VOLUME_STEP));
-            return;
-        case 'ArrowDown':
-            run(commands.adjustVolume, () => commands.adjustVolume?.(-VOLUME_STEP));
-            return;
-        case 'Home':
-            run(commands.seekToFraction, () => commands.seekToFraction?.(0));
-            return;
-        case 'End':
-            run(commands.seekToFraction, () => commands.seekToFraction?.(1));
-            return;
-        default:
-            break;
-    }
-
-    // 1..9 jump to 10%..90%, 0 jumps to the start.
-    if (key.length === 1 && key >= '0' && key <= '9') {
-        const fraction = Number(key) / 10;
-        run(commands.seekToFraction, () => commands.seekToFraction?.(fraction));
-    }
+    const {
+        togglePlay, seekBy, seekToFraction, stepFrame, adjustVolume, toggleMute,
+        toggleFullscreen, toggleSubtitles, toggleTranscript, stepPlaybackRate,
+    } = commands;
+    const handlers: ShortcutHandlerMap = {
+        'player.togglePlay': togglePlay && owned((event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            const onOwnControl = Boolean(target && target !== root?.current && isActivatableControl(target));
+            if ((event.code === 'Space' || event.key === ' ') && onOwnControl) return false;
+            togglePlay();
+        }),
+        'player.jump': seekBy && owned((event) => seekBy(event.key.toLowerCase() === 'l' ? JUMP_SEEK_SECONDS : -JUMP_SEEK_SECONDS)),
+        'player.volume': adjustVolume && owned((event) => {
+            if (isRangeTarget(event)) return false;
+            adjustVolume(event.key === 'ArrowUp' ? VOLUME_STEP : -VOLUME_STEP);
+        }),
+        'player.mute': toggleMute && owned(() => toggleMute()),
+        'player.fullscreen': toggleFullscreen && owned(() => toggleFullscreen()),
+        'player.subtitles': toggleSubtitles && owned(() => toggleSubtitles()),
+        'player.transcript': toggleTranscript && owned(() => toggleTranscript()),
+        'player.frameStep': stepFrame && owned((event) => stepFrame(event.key === '.' ? 1 : -1)),
+        // By the physical key; never at the cost of a letter some layout puts there.
+        'player.playbackRate': stepPlaybackRate && owned((event) => {
+            if (/^[a-z0-9]$/i.test(event.key)) return false;
+            stepPlaybackRate(event.code === 'Period' ? 1 : -1);
+        }),
+        'player.seekFraction': seekToFraction && owned((event) => {
+            const digit = /^Digit([0-9])$/.exec(event.code);
+            if (!digit) return false;
+            seekToFraction(Number(digit[1]) / 10);
+        }),
+        'player.edges': seekToFraction && owned((event) => {
+            if (isRangeTarget(event)) return false;
+            seekToFraction(event.key === 'Home' ? 0 : 1);
+        }),
+    };
+    useShortcuts(scope, handlers);
 };
 
 /** Marks a player root as the owner of the media shortcut keys. */
 export const MEDIA_SHORTCUT_ROOT_PROPS = {
     tabIndex: 0,
     // `.no-preview-key-nav` makes `isKeyboardEditableTarget` treat a focused
-    // player as an editing target, so the shortcut dispatcher leaves Space and
-    // the volume keys to us. File navigation (`preview.prev` / `preview.next`,
-    // `preview.nextFile`) opts back in with `allowInEditable`.
+    // player as an editing target, so the bindings that stand aside for
+    // focused widgets (`whenFocused: 'idle'`) leave it alone. File navigation
+    // and the player's own keys tolerate it (`controls`).
     className: 'no-preview-key-nav',
     'data-media-player': 'true',
 } as const;

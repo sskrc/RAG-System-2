@@ -50,7 +50,7 @@ const MapAreaPicker: React.FC<{
   onClose: () => void;
 }> = ({ isOpen, bounds, apiBasePath, onApply, onClear, onClose }) => {
   const { t } = useTranslation();
-  const modalLayerRef = useModalLayer();
+  const modalLayerRef = useModalLayer('all', { onEscape: onClose });
   const titleId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -61,15 +61,6 @@ const MapAreaPicker: React.FC<{
   const { config: externalServices } = useExternalServices();
   const tileUrl = tileService.available ? tileService.url : null;
   const tileAttribution = externalServices.mapTileAttribution;
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen) {

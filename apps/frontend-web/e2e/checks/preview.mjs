@@ -16,6 +16,11 @@ const files = makeInodes([
   { name: 'notes.md', body: '# Title\n\nbody\n', mime: 'text/markdown' },
 ]);
 
+const mediaFiles = makeInodes([
+  { name: 'clip.mp4', path: S('video-a.mp4'), mime: 'video/mp4' },
+  { name: 'song.mid', path: join(HERE, 'samples', 'vwa', 'song.mid'), mime: 'audio/midi' },
+]);
+
 const key = async (cdp, k, code, vk, text) => {
   await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk });
   if (text) await cdp.send('Input.dispatchKeyEvent', { type: 'char', text, key: k, code });
@@ -25,6 +30,8 @@ const ESC = (cdp) => key(cdp, 'Escape', 'Escape', 27);
 const RIGHT = (cdp) => key(cdp, 'ArrowRight', 'ArrowRight', 39);
 const I = (cdp) => key(cdp, 'i', 'KeyI', 73, 'i');
 const R = (cdp) => key(cdp, 'r', 'KeyR', 82, 'r');
+const K = (cdp) => key(cdp, 'k', 'KeyK', 75, 'k');
+const SPACE = (cdp) => key(cdp, ' ', 'Space', 32, ' ');
 /** Smooth scrolling advances with frames; headless Chrome makes them when asked. */
 const settleFrames = async (cdp, ms = 1500) => { const end = Date.now() + ms; while (Date.now() < end) { await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 10 }); await sleep(100); } };
 const cardTitle = `[...document.querySelectorAll('.full-preview-card .full-preview-title')].map((e) => e.textContent).pop()`;
@@ -43,13 +50,13 @@ const harness = () => {
   return { routes, counts };
 };
 
-const open = async (h, { mobile = false } = {}) => {
+const open = async (h, { mobile = false, list = files } = {}) => {
   const cdp = await launch({ dir: OUT, mobile, width: 1440, height: 1000 });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
-  await mockApi(cdp, { inodesByParent: { 1: files }, routes: h.routes });
+  await mockApi(cdp, { inodesByParent: { 1: list }, routes: h.routes });
   await cdp.send('Page.navigate', { url: APP + '/' });
   await sleep(2000);
-  if (!(await waitFor(cdp, `!!(${byText('a-first.jpg')})`, 30000))) throw new Error('list not ready');
+  if (!(await waitFor(cdp, `!!(${byText(list[0].name)})`, 30000))) throw new Error('list not ready');
   return cdp;
 };
 const openFile = async (cdp, name) => {
@@ -132,6 +139,43 @@ const TESTS = {
       await click(cdp, byText('変更を破棄', 'button'));
       const closed = await waitFor(cdp, `!document.querySelector('.full-preview-card')`, 8000);
       return { ok: dirty && asked && dismissed && stillOpen && closed, detail: { dirty, asked, dismissed, stillOpen, closed } };
+    } finally { cdp.close(); }
+  },
+
+  // The player's keys are the player's (its own registry scope): k plays and
+  // pauses the video the preview opened with focus in it, and Escape still
+  // closes the preview. The MIDI player plays on Space.
+  'player-keys': async () => {
+    const h = harness();
+    const cdp = await open(h, { list: mediaFiles });
+    try {
+      await openFile(cdp, 'clip.mp4');
+      const video = `(${topCard})?.querySelector('video')`;
+      if (!(await waitFor(cdp, `!!${video} && ${video}.readyState >= 1`, 20000))) return { ok: false, detail: 'video' };
+      await sleep(800);
+      const focused = await evaluate(cdp, `!!(${topCard})?.querySelector('[data-media-player]')?.contains(document.activeElement)`);
+      const before = await evaluate(cdp, `${video}.paused`);
+      await K(cdp);
+      await sleep(700);
+      const toggled = await evaluate(cdp, `${video}.paused`);
+      await K(cdp);
+      await sleep(700);
+      const back = await evaluate(cdp, `${video}.paused`);
+      await ESC(cdp);
+      const closed = await waitFor(cdp, `!document.querySelector('.full-preview-card')`, 8000);
+      await sleep(800);
+      await openFile(cdp, 'song.mid');
+      const playButton = (label) => `(${topCard})?.querySelector('button[aria-label="${label}"]')`;
+      const midiReady = await waitFor(cdp, `!!${playButton('再生')}`, 30000);
+      await sleep(800);
+      await SPACE(cdp);
+      const midiPlaying = await waitFor(cdp, `!!${playButton('一時停止')}`, 15000);
+      await SPACE(cdp);
+      const midiStopped = await waitFor(cdp, `!!${playButton('再生')}`, 10000);
+      return {
+        ok: focused && toggled !== before && back === before && closed && midiReady && midiPlaying && midiStopped,
+        detail: { focused, before, toggled, back, closed, midiReady, midiPlaying, midiStopped },
+      };
     } finally { cdp.close(); }
   },
 

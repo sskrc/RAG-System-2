@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import { Check, ImageIcon, Loader2, Trash2, X } from 'lucide-react';
 import { galleryThumbnailUrl } from './photoShared';
 import { SmartThumbnailImage, VideoDurationBadge } from './PhotoThumbnails';
@@ -20,17 +20,8 @@ const DuplicateDeleteModal: React.FC<{
   onConfirm: () => void;
 }> = ({ isOpen, group, keepIds, deleting, onToggleKeep, onClose, onConfirm }) => {
   const { t } = useTranslation();
-  const modalLayerRef = useModalLayer();
+  const modalLayerRef = useModalLayer('all', { onEscape: onClose });
   const titleId = useId();
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const keepSet = useMemo(() => new Set(keepIds), [keepIds]);
   const items = group?.items ?? [];

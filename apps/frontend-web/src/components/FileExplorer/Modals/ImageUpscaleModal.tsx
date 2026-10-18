@@ -21,7 +21,7 @@ interface ImageUpscaleModalProps {
 
 const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, file }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
     const { start } = useUserJobs();
     const isCompact = useIsMobile();

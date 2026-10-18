@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react';
-import { ShortcutModalScope } from '../../../../shortcuts';
 import type { MonacoApi } from './editorShortcuts';
 import styles from './EditorLanguagePicker.module.css';
 import { useModalLayer } from '../../../../hooks/useModalLayer';
@@ -39,7 +38,7 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
     onClose,
 }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const [query, setQuery] = useState('');
     const [activeIndex, setActiveIndex] = useState(0);
     const listRef = useRef<HTMLUListElement | null>(null);
@@ -90,7 +89,6 @@ const EditorLanguagePicker: React.FC<EditorLanguagePickerProps> = ({
 
     return createPortal(
         <>
-            <ShortcutModalScope onClose={onClose} />
             <div className="modal-backdrop" onClick={onClose} />
             <div
                 ref={modalLayerRef}

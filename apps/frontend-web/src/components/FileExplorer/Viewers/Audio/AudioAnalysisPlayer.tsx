@@ -10,7 +10,7 @@ import {
     focusMediaPlayerRoot,
     focusMediaPlayerRootOnPress,
     formatPlaybackRate,
-    handleMediaShortcutKey,
+    usePlayerShortcuts,
     nextPlaybackRate,
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor } from '../Common/fullscreen';
@@ -672,7 +672,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
     };
 
     // YouTube-compatible keys, live only while the player root holds focus.
-    const handleShortcutKey = (event: React.KeyboardEvent<HTMLDivElement>) => handleMediaShortcutKey(event, {
+    usePlayerShortcuts({
         togglePlay,
         seekBy,
         seekToFraction,
@@ -684,7 +684,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         toggleTranscript,
         toggleSubtitles: toggleSubtitleOverlay,
         stepPlaybackRate,
-    });
+    }, { root: rootRef });
 
     // Arm the shortcut keys as soon as a full-size audio preview opens.
     useEffect(() => {
@@ -711,11 +711,10 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             {...MEDIA_SHORTCUT_ROOT_PROPS}
             // `.vw-shell` owns the ground, the column layout and the positioning
             // context the transcript panel and the hint badge are anchored to. The
-            // spread already carries a className (`no-preview-key-nav`, which tells
-            // the shortcut dispatcher to leave Space and the volume keys to us), so
-            // the shell is joined onto it rather than replacing it.
+            // spread already carries a className (`no-preview-key-nav`, see
+            // mediaShortcuts.ts), so the shell is joined onto it rather than
+            // replacing it.
             className={`${MEDIA_SHORTCUT_ROOT_PROPS.className} vw-shell ${styles.shell}`}
-            onKeyDown={handleShortcutKey}
             onPointerDown={(event) => focusMediaPlayerRootOnPress(rootRef.current, event.target)}
         >
             {/* Shortcut feedback */}

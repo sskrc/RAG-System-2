@@ -126,7 +126,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | API のパスは `paths.ts` で組み立てる (ESLint) | `fe/lib/api/paths.ts:1-12` | ESLint が禁じるのは `/api/` の接頭辞だけ。名前付きの関数を通るのは 28 件で、外に 157 件ある | AR-83 |
 | `fileExtensions.ts` が形式の唯一の出所 | `fe/utils/fileExtensions.ts:1-20` | 表の外に 8 系統の拡張子の一覧がある | AR-82 |
 | 新しい形式を足す手順は 3 段 | preview-extension-conflicts の手順 | 実際の配線は 10 か所。手順が要ること自体が、表になっていないことの表れ | AR-82 |
-| キーボードは単一のディスパッチャで | `fe/shortcuts/registry.ts:1-6` | エクスプローラ系にしか適用されていない。'photos'・'chat' のスコープは宣言だけで、定義は 0 行 | AR-92 |
+| キーボードは単一のディスパッチャで | `fe/shortcuts/registry.ts:1-6` | エクスプローラ系にしか適用されていない。'photos'・'chat' のスコープは宣言だけで、定義は 0 行 (2026-10-18 に、ダイアログ・メニュー・プレイヤー・写真の受け手もスコープに載せ、外の keydown を ESLint で禁じた。prs `architecture-review-shortcuts-2026-10-18.md`) | AR-92 |
 | SidebarPreview が渡す `compact` は配置の variant | style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」 | SidebarPreview は一度も描かれていないので、前提が誤り | AR-115 |
 | 静的な管理者の指定は無効にする | `main.rs:649-650` | 無効にした後も、常に空の `admin_uids` が型と引数として全層に残る | AR-6 |
 | 旧い JSON の画像の受け渡しを受け続ける | `apps/ai-worker/main.py:162-166` | 「いつまで」の基準が無い。415 からの戻り方を、クライアントごとに別に持っている (2026-10-18 に multipart だけにし、クライアントを 1 つにした。prs `architecture-review-ai-worker-2026-10-18.md`) | AR-108 |
@@ -338,18 +338,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 何が起きているか: フック自身の説明が「ブラウザ自身の再接続は HTTP エラーで永久に止まる」(PA-290) と書いているのに、要約の進みはこのフックを使わず、`onerror` も持たない。高解像度化は、SSE が切れても 1 秒ごとのポーリング (`ImageUpscaleProvider.tsx:121-129`) が進みを拾うが、同じ状態を 2 つの経路で読んでいる。一覧の読み込みは、切れたら JSON に切り替える。
 - 影響: バックエンドの再起動などで HTTP エラーとして切れると、要約の進みの表示が止まりうる。購読を 1 つ足すとき、どの実装をまねるかが決まっていない。
 - 過去の決定: 「Both use this now」は 2 画面に限った話で、直しの範囲が直接報告された 2 画面で止まっている。
-
-### AR-92 キーボードの単一のディスパッチャは、エクスプローラの系統しか覆っていない
-
-- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 定義の数と listener は確認済み。Escape の二重の処理は推測
-- 根拠:
-  - `fe/shortcuts/registry.ts:8-31` は 'photos' と 'chat' のスコープを宣言するが、定義の行は 0 で、`useShortcutScope('photos'|'chat')` の呼び出しも 0。行の数は explorer 20、preview 15、player 11、app 1、modal 1。
-  - window に keydown を直接付ける所: 写真の 6 か所 (`DuplicateDeleteModal.tsx:27`、`MapAreaPicker.tsx:81`、`PeopleWorkspace.tsx:357`、`PersonMergeModal.tsx:44`、`PhotoDatePicker.tsx:65`、`PhotoFilterBar.tsx:103`)、`Sidebar.tsx:60`、`MidiDAWPlayer.tsx:1326-1341`、`MediaInfoSheet.tsx:647`、`FileContextMenu.tsx:66`。
-  - 共有のモーダルの枠 `fe/components/common/NestedModalShell.tsx` (使い手 6) は ShortcutModalScope を置かない。
-  - モーダルがキーボードを持つ仕組みは 4 通り: モーダルの中に ShortcutModalScope (11 ファイル)、親が開いているモーダルを列挙 (`FileExplorer.tsx:761-764` の 3 つだけ)、window の keydown、要素の onKeyDown。モーダル自体の作りも 3 系統: NestedModalShell、ConfirmDialog、手書きの portal と backdrop。
-  - 全画面の Space は持ち主が 3 つある。`preview.togglePlay` (`FullPreviewOverlay.tsx:679-695`) は付かない参照の要素を操作しようとし、要素が無くてもキーを握りつぶす。MidiDAW の分は `.mid` の名指し (`:680`) で譲るが、`.midi` と MusicXML の DAW のタブは名指しの外。
-- 影響: 写真やチャットにショートカットを足すとき、registry に行を足すのか window の listener を足すのかを毎回選ぶ。NestedModalShell で新しいモーダルを作っても、下の画面のショートカットは止まらない。プレイヤーにフォーカスが無いと、全画面の Space は何もせずに消費される (ヘルプには「再生 / 一時停止」と出る)。
-- 過去の決定: `registry.ts:1-6`「Adding a binding means adding one row」、`ShortcutModalScope.tsx:12-18`。仕組みは良いが、適用されないまま宣言だけが残ったスコープが、全体を覆っているように見せている。
 
 ### AR-93 URL と履歴の持ち主が決まっていない (ルーターが無く、10 ファイルが history を直接書く)
 

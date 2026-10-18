@@ -112,7 +112,6 @@ const PhotoRuleCheckbox: React.FC<{
 
 const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuClick }) => {
   const { t } = useTranslation();
-  const modalLayerRef = useModalLayer();
   const { preference, theme, setPreference } = useTheme();
   const { user } = useUser();
   const [showHidden, setShowHidden] = useShowHidden();
@@ -135,6 +134,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const [testingSpeed, setTestingSpeed] = useState(false);
   const [personalLang, setPersonalLang] = useState(i18n.language);
   const [photoSettingsOpen, setPhotoSettingsOpen] = useState(false);
+  const modalLayerRef = useModalLayer('all', { onEscape: () => setPhotoSettingsOpen(false) });
   const [photoSettings, setPhotoSettings] = useState<PhotoIndexSettings | null>(null);
   const [photoSettingsLoading, setPhotoSettingsLoading] = useState(false);
   const [photoSettingsSaving, setPhotoSettingsSaving] = useState(false);

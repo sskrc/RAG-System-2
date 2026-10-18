@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, Maximize2, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { ShortcutModalScope } from '../../shortcuts';
 import { useStagePanZoom } from '../../hooks/useStagePanZoom';
 import { useModalLayer } from '../../hooks/useModalLayer';
 
@@ -39,7 +38,7 @@ interface MediaLightboxProps {
 
 const MediaLightbox: React.FC<MediaLightboxProps> = ({ media, onClose }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const closeRef = useRef<HTMLButtonElement>(null);
     const vectorSize = useMemo(() => (media.kind === 'svg' ? svgSize(media.markup) : null), [media]);
     const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
@@ -58,7 +57,6 @@ const MediaLightbox: React.FC<MediaLightboxProps> = ({ media, onClose }) => {
 
     return createPortal(
         <div className="media-lightbox" ref={modalLayerRef} role="dialog" aria-modal="true" aria-label={media.label}>
-            <ShortcutModalScope onClose={onClose} />
             <div ref={stageRef} className="media-lightbox-stage vw-stage--gesture">
                 <div ref={contentRef} className="vw-stage-content">
                     {media.kind === 'svg' ? (

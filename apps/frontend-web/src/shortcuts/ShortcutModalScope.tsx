@@ -9,12 +9,11 @@ interface ShortcutModalScopeProps {
 }
 
 /**
- * Drop this inside a modal's portal to hand it the keyboard: while it is
- * mounted, nothing beneath it -- preview overlay, file explorer, app scope --
- * sees a keystroke.
- *
- * It replaces the `data-editor-modal` / `data-photo-face-action-overlay`
- * markers that other listeners used to look for by hand.
+ * Drop this inside an open menu or popover to hand it the keyboard: while it
+ * is mounted, nothing beneath it -- preview overlay, file explorer, app scope
+ * -- sees a keystroke, and Escape runs `onClose`. A modal dialog does not need
+ * it: `useModalLayer` holds the same scope while the dialog is open
+ * (architecture-review-shortcuts-2026-10-18.md).
  */
 const ShortcutModalScope: React.FC<ShortcutModalScopeProps> = ({ onClose, enabled = true }) => {
     const scope = useShortcutScope('modal', { enabled, exclusive: true });

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import { GitMerge, Loader2, Search, Users, X } from 'lucide-react';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
 import type { PhotoPerson } from './photoTypes';
@@ -34,20 +34,9 @@ const PersonMergeModal: React.FC<{
   apiBasePath,
 }) => {
   const { t } = useTranslation();
-  const modalLayerRef = useModalLayer();
+  const modalLayerRef = useModalLayer('all', { onEscape: onClose });
   const titleId = useId();
   const currentPersonName = currentPerson ? visiblePhotoPersonName(currentPerson) : '';
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const candidates = useMemo(() => {
     if (!currentPerson) return [];

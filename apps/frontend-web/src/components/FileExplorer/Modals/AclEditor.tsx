@@ -28,7 +28,7 @@ interface AclEditorProps {
 
 const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, ownerGid, isDir, isAdmin, onClose, onSave }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const titleId = useId();
     const [entries, setEntries] = useState<AclEntry[]>(
         Object.entries(initialAcl.entries).map(([uid, perms]) => ({ uid, permissions: perms }))

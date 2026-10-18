@@ -58,11 +58,6 @@ export const useUnsavedCloseGuard = ({ shouldWarn, save, canSave, discard, onClo
     setModalOpen(false);
   });
 
-  /** Escape with the dialog open: closes the dialog, but not while a save decides whether to close. */
-  const escapeModal = useEventCallback(() => {
-    if (closeSave !== 'saving') setModalOpen(false);
-  });
-
   const discardAndClose = useEventCallback(() => {
     discard();
     setModalOpen(false);
@@ -83,10 +78,8 @@ export const useUnsavedCloseGuard = ({ shouldWarn, save, canSave, discard, onClo
   });
 
   return {
-    modalOpen,
     requestClose,
     confirmLeave,
-    escapeModal,
     modalProps: {
       isOpen: modalOpen,
       onClose: dismissModal,

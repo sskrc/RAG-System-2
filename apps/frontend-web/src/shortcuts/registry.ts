@@ -8,8 +8,6 @@
 export type ShortcutScopeName =
     | 'app'
     | 'explorer'
-    | 'photos'
-    | 'chat'
     | 'preview'
     | 'player'
     | 'modal';
@@ -23,8 +21,6 @@ export type ShortcutScopeName =
 export const SCOPE_PRIORITY: Record<ShortcutScopeName, number> = {
     app: 0,
     explorer: 10,
-    photos: 10,
-    chat: 10,
     preview: 20,
     player: 30,
     modal: 40,
@@ -473,8 +469,11 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
     },
 
     // ---- player ----------------------------------------------------------
-    // Implemented by `mediaShortcuts.ts` on the player root, where focus makes
-    // the ownership obvious and the handler can see the media element.
+    // The players register this scope (`usePlayerShortcuts` in
+    // mediaShortcuts.ts): the video and audio players while focus is inside
+    // them, the MIDI player while it is shown. They fire over the player's own
+    // buttons and sliders, never while text is typed; a focused button keeps
+    // Space and a focused slider keeps the arrows (the handlers decline).
     {
         id: 'player.togglePlay',
         scope: 'player',
@@ -482,7 +481,7 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['Space', 'k'],
         labelKey: 'shortcuts.keys.playerTogglePlay',
         fallback: '再生 / 一時停止',
-        reference: true,
+        whenFocused: 'controls',
     },
     {
         id: 'player.jump',
@@ -491,7 +490,8 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['j', 'l'],
         labelKey: 'shortcuts.keys.playerJump',
         fallback: '10秒 戻る / 進む（←/→ はファイル送りなのでシークはこちら）',
-        reference: true,
+        whenFocused: 'controls',
+        repeatable: true,
     },
     {
         id: 'player.volume',
@@ -500,7 +500,8 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['ArrowUp', 'ArrowDown'],
         labelKey: 'shortcuts.keys.playerVolume',
         fallback: '音量を上げる / 下げる',
-        reference: true,
+        whenFocused: 'controls',
+        repeatable: true,
     },
     {
         id: 'player.mute',
@@ -509,7 +510,7 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['m'],
         labelKey: 'shortcuts.keys.playerMute',
         fallback: 'ミュート',
-        reference: true,
+        whenFocused: 'controls',
     },
     {
         id: 'player.fullscreen',
@@ -518,7 +519,7 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['f'],
         labelKey: 'shortcuts.keys.playerFullscreen',
         fallback: '全画面',
-        reference: true,
+        whenFocused: 'controls',
     },
     {
         id: 'player.subtitles',
@@ -527,7 +528,7 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['c'],
         labelKey: 'shortcuts.keys.playerSubtitles',
         fallback: '字幕の表示切り替え',
-        reference: true,
+        whenFocused: 'controls',
     },
     {
         id: 'player.transcript',
@@ -536,7 +537,7 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['t'],
         labelKey: 'shortcuts.keys.playerTranscript',
         fallback: '文字起こしパネルの開閉',
-        reference: true,
+        whenFocused: 'controls',
     },
     {
         id: 'player.frameStep',
@@ -545,16 +546,20 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: [',', '.'],
         labelKey: 'shortcuts.keys.playerFrameStep',
         fallback: '1コマ戻る / 進む',
-        reference: true,
+        whenFocused: 'controls',
+        repeatable: true,
     },
     {
         id: 'player.playbackRate',
         scope: 'player',
         group: 'player',
-        keys: ['Shift+,', 'Shift+.'],
+        // By position, so a layout where Shift+comma is not `<` still steps.
+        keys: ['Shift+Comma', 'Shift+Period'],
+        helpKeys: ['Shift+,', 'Shift+.'],
         labelKey: 'shortcuts.keys.playerPlaybackRate',
         fallback: '再生速度を下げる / 上げる',
-        reference: true,
+        whenFocused: 'controls',
+        repeatable: true,
     },
     {
         id: 'player.seekFraction',
@@ -563,7 +568,8 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['Digit0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'],
         labelKey: 'shortcuts.keys.playerSeekFraction',
         fallback: '再生位置を 0〜90% へジャンプ',
-        reference: true,
+        whenFocused: 'controls',
+        repeatable: true,
     },
     {
         id: 'player.edges',
@@ -572,7 +578,8 @@ export const SHORTCUT_DEFINITIONS: ShortcutDefinition[] = [
         keys: ['Home', 'End'],
         labelKey: 'shortcuts.keys.playerEdges',
         fallback: '先頭 / 末尾へ',
-        reference: true,
+        whenFocused: 'controls',
+        repeatable: true,
     },
 ];
 

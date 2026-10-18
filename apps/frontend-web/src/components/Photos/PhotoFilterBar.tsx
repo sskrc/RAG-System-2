@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown, Film, Image as ImageIcon, Images, MapPin, Search, Users, X } from 'lucide-react';
 
 import SelectMenu from '../common/SelectMenu';
+import { ShortcutModalScope } from '../../shortcuts';
 import { useImeAwareDebouncedInput } from '../../hooks/useImeAwareDebouncedInput';
 import { isImeComposing } from '../../utils/ime';
 import FaceThumbnailAvatar from './FaceThumbnailAvatar';
@@ -90,15 +91,8 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
         setPersonPickerOpen(false);
       }
     };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPersonPickerOpen(false);
-    };
     document.addEventListener('pointerdown', closeOnPointerDown);
-    window.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnPointerDown);
-      window.removeEventListener('keydown', closeOnEscape);
-    };
+    return () => document.removeEventListener('pointerdown', closeOnPointerDown);
   }, [personPickerOpen]);
 
   const personFilterOptions: SearchPersonFilterOption[] = [
@@ -192,6 +186,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
               className={`glass ${styles.personMenu}`}
               role="listbox"
             >
+              <ShortcutModalScope onClose={() => setPersonPickerOpen(false)} />
               {selectedPersonIds.length > 1 && (
                 <div className={styles.matchModeToggle}>
                   {(['any', 'all'] as const).map((mode) => (

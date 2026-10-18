@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isKeyboardEditableTarget, isTypingTarget } from './editableTarget';
 import { isImeComposing } from '../utils/ime';
 import { findShortcutConflicts } from './registry';
+import { isBrowserZoomShortcut } from './keys';
 import { dispatchShortcut, isScopeReachable, orderScopes, type ScopeRecord } from './dispatch';
 import {
     ShortcutHelpContext,
@@ -81,7 +82,14 @@ export const ShortcutProvider: React.FC<ShortcutProviderProps> = ({ children }) 
 
         // Capture runs ahead of every focused widget; bubble runs after them, so
         // a player or an editor that calls `preventDefault` simply wins.
-        const onCapture = (event: KeyboardEvent) => dispatch(event, 'capture');
+        // The browser's page zoom keys are dropped before anything sees them.
+        const onCapture = (event: KeyboardEvent) => {
+            if (isBrowserZoomShortcut(event)) {
+                event.preventDefault();
+                return;
+            }
+            dispatch(event, 'capture');
+        };
         const onBubble = (event: KeyboardEvent) => dispatch(event, 'bubble');
 
         window.addEventListener('keydown', onCapture, true);

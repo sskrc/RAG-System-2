@@ -5,6 +5,7 @@ import { Edit2, Info, Share2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../../../types';
 import styles from './FileContextMenu.module.css';
+import { ShortcutModalScope } from '../../../shortcuts';
 
 interface FileContextMenuProps {
     file: Inode;
@@ -55,23 +56,15 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
                 onClose();
             }
         };
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                onClose();
-            }
-        };
         const handleViewportChange = () => onClose();
 
         document.addEventListener('pointerdown', handlePointerDown, true);
-        document.addEventListener('keydown', handleKeyDown);
         window.addEventListener('resize', handleViewportChange);
         window.addEventListener('scroll', handleViewportChange, true);
         window.addEventListener('blur', handleViewportChange);
 
         return () => {
             document.removeEventListener('pointerdown', handlePointerDown, true);
-            document.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('resize', handleViewportChange);
             window.removeEventListener('scroll', handleViewportChange, true);
             window.removeEventListener('blur', handleViewportChange);
@@ -123,6 +116,7 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
                 top: position.top,
             }}
         >
+            <ShortcutModalScope onClose={onClose} />
             <button
                 type="button"
                 role="menuitem"

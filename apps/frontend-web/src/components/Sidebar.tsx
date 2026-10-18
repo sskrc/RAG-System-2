@@ -37,7 +37,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
     // a scrim - a modal dialog. Above it, a column of the page.
     const isDrawerWidth = useIsMobile(BREAKPOINT.WIDE);
     const drawerOpen = isDrawerWidth && isOpen;
-    const drawerLayerRef = useModalLayer();
+    const drawerLayerRef = useModalLayer('all', { onEscape: () => setIsOpen(false) });
     // Widened with the drawer open: there is no drawer to be open any more,
     // and the scrim would otherwise stay over the desktop layout.
     useEffect(() => {
@@ -66,18 +66,8 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
             }
         };
 
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                setUserMenuOpen(false);
-            }
-        };
-
         window.addEventListener('pointerdown', handlePointerDown);
-        window.addEventListener('keydown', handleKeyDown);
-        return () => {
-            window.removeEventListener('pointerdown', handlePointerDown);
-            window.removeEventListener('keydown', handleKeyDown);
-        };
+        return () => window.removeEventListener('pointerdown', handlePointerDown);
     }, [userMenuOpen]);
 
     const topMenuItems: MenuItem[] = [
@@ -107,7 +97,6 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                     />
                 )}
             </AnimatePresence>
-            {drawerOpen && <ShortcutModalScope onClose={() => setIsOpen(false)} />}
 
             {/* A closed drawer is only moved off the screen, so it is inert:
                 Tab used to walk through every button in it. */}
@@ -152,6 +141,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, isOpen, setI
                             className={`${styles.userMenuChevron} ${userMenuOpen ? styles.userMenuChevronOpen : styles.userMenuChevronClosed}`}
                         />
                     </button>
+                    {userMenuOpen && <ShortcutModalScope onClose={() => setUserMenuOpen(false)} />}
                     <AnimatePresence>
                         {userMenuOpen && (
                             <motion.div

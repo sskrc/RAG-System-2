@@ -13,7 +13,11 @@ interface ConflictModalProps {
 
 const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolve, itemName }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    const cancel = () => {
+        onResolve('cancel');
+        onClose();
+    };
+    const modalLayerRef = useModalLayer('all', { onEscape: cancel });
     const titleId = useId();
 
     return (
@@ -25,10 +29,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         className="modal-backdrop modal-backdrop--nested"
-                        onClick={() => {
-                            onResolve('cancel');
-                            onClose();
-                        }}
+                        onClick={cancel}
                     />
                     <motion.div
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -69,10 +70,7 @@ const ConflictModal: React.FC<ConflictModalProps> = ({ isOpen, onClose, onResolv
                             </button>
                             <button
                                 className={`ui-quiet-action ${styles.cancelButton}`}
-                                onClick={() => {
-                                    onResolve('cancel');
-                                    onClose();
-                                }}
+                                onClick={cancel}
                             >
                                 {t('common.conflict.cancel')}
                             </button>

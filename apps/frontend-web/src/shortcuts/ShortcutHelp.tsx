@@ -5,7 +5,6 @@ import { Keyboard, X } from 'lucide-react';
 import { SHORTCUT_DEFINITIONS, SHORTCUT_GROUPS } from './registry';
 import { formatStrokes } from './keys';
 import { useShortcutHelp } from './context';
-import ShortcutModalScope from './ShortcutModalScope';
 import KeyChip from './KeyChip';
 import styles from './ShortcutHelp.module.css';
 import { useModalLayer } from '../hooks/useModalLayer';
@@ -15,8 +14,8 @@ import { useModalLayer } from '../hooks/useModalLayer';
 
 const ShortcutHelp: React.FC = () => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
     const { isOpen, close } = useShortcutHelp();
+    const modalLayerRef = useModalLayer('all', { onEscape: close });
 
     if (!isOpen) return null;
 
@@ -29,7 +28,6 @@ const ShortcutHelp: React.FC = () => {
 
     return createPortal(
         <>
-            <ShortcutModalScope onClose={close} />
             <div
                 onClick={close}
                 data-modal-backdrop

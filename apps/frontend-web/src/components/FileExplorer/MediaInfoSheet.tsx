@@ -455,7 +455,6 @@ const FaceActionOverlay: React.FC<{
     personThumbnailUrl,
 }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
     const viewport = useViewportMetrics();
     const fallbackViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
     const fallbackViewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
@@ -496,13 +495,11 @@ const FaceActionOverlay: React.FC<{
         };
     }, [loadPeople, mode, t]);
 
-    useEffect(() => {
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && !busy) onClose();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [busy, onClose]);
+    // Escape closes the menu or the dialog, unless an action is running.
+    const closeUnlessBusy = () => {
+        if (!busy) onClose();
+    };
+    const modalLayerRef = useModalLayer('all', { onEscape: closeUnlessBusy });
 
     const runAction = async (action: () => Promise<void>) => {
         setBusy(true);
@@ -554,7 +551,7 @@ const FaceActionOverlay: React.FC<{
             <>
                 {/* Holds the keyboard while the menu is up, so the preview
                     overlay below does not act on Escape or the arrow keys. */}
-                <ShortcutModalScope />
+                <ShortcutModalScope onClose={closeUnlessBusy} />
                 <div
                     role="presentation"
                     onPointerDown={onClose}
@@ -683,7 +680,6 @@ const FaceActionOverlay: React.FC<{
             height: viewport.height || fallbackViewportHeight,
             padding: `${viewport.width < BREAKPOINT.COMPACT ? 12 : 18}px`,
         }}>
-            <ShortcutModalScope />
             <motion.div
                 className={`modal-backdrop modal-backdrop--nested ${styles.faceDialogBackdrop}`}
                 initial={{ opacity: 0 }}
@@ -868,7 +864,8 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     sessionRotationBaseOrientation = null,
 }) => {
     const { t } = useTranslation();
-    const modalLayerRef = useModalLayer();
+    // The phone's sheet; Escape closes it, not the preview under it.
+    const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const [faceAction, setFaceAction] = useState<{
         face: PreviewPhotoFace;
         anchor: FaceMenuAnchor;

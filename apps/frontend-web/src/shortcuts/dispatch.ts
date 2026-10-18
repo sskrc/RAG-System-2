@@ -32,7 +32,7 @@ export type ShortcutHandler = (info: ShortcutEventInfo) => void | boolean;
 export type ShortcutHandlerMap = Record<string, ShortcutHandler | undefined>;
 
 export interface ScopeRecord {
-    /** Mount order, so the newest of two equal-priority scopes wins. */
+    /** Mount order, or when it was last enabled, so the newest of two equal-priority scopes wins. */
     sequence: number;
     name: ShortcutScopeName;
     enabled: boolean;

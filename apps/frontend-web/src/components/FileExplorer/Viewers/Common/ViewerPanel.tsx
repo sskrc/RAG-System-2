@@ -1,6 +1,5 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShortcutModalScope } from '../../../../shortcuts';
 import { useModalLayer } from '../../../../hooks/useModalLayer';
 
 interface ViewerPanelProps {
@@ -26,7 +25,7 @@ interface ViewerPanelProps {
  */
 const ViewerPanel: React.FC<ViewerPanelProps> = ({ drawer, onClose, wide = false, className, children }) => {
     const { t } = useTranslation();
-    const layerRef = useModalLayer('parent');
+    const layerRef = useModalLayer('parent', { onEscape: onClose });
     const extra = className ? ` ${className}` : '';
 
     if (!drawer) {
@@ -39,7 +38,6 @@ const ViewerPanel: React.FC<ViewerPanelProps> = ({ drawer, onClose, wide = false
 
     return (
         <>
-            <ShortcutModalScope onClose={onClose} />
             <div className="vw-scrim" data-modal-backdrop onClick={onClose} />
             <aside
                 ref={layerRef}

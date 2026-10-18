@@ -56,6 +56,19 @@ const rangeHeaderRule = {
   message: 'Read part of a file with fetchHead / readRange / openRangeBuffer from lib/rangeBuffer.ts.',
 }
 
+// The keyboard has one listener, the shortcut dispatcher's: a component
+// declares a scope and registers handlers in the registry. Window and
+// document listeners each decided for themselves whether a dialog was open,
+// and an Escape closed the dialog and the preview under it
+// (architecture-review-shortcuts-2026-10-18.md). A focused widget's own
+// React onKeyDown is fine.
+const keyboardListenerRule = {
+  selector:
+    "CallExpression[callee.property.name='addEventListener'] > Literal.arguments:first-child[value=/^key(down|up|press)$/], AssignmentExpression > MemberExpression.left[property.name=/^onkey(down|up|press)$/]",
+  message:
+    'Do not listen for keys on the window or the document. Add a row to src/shortcuts/registry.ts and handle it with useShortcutScope + useShortcuts (a dialog: useModalLayer({ onEscape }); a menu: <ShortcutModalScope onClose>).',
+}
+
 export default defineConfig([
   globalIgnores([
     'dist',
@@ -131,14 +144,22 @@ export default defineConfig([
       'src/**/__tests__/**',
     ],
     rules: {
-      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule],
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule, keyboardListenerRule],
     },
   },
   {
     // The one module that writes a Range header.
     files: ['src/lib/rangeBuffer.ts'],
     rules: {
-      'no-restricted-syntax': ['error', ...apiPathAndErrorRules],
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, keyboardListenerRule],
+    },
+  },
+  {
+    // The dispatcher itself: the one keydown listener.
+    files: ['src/shortcuts/**/*.{ts,tsx}'],
+    ignores: ['src/**/__tests__/**'],
+    rules: {
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule],
     },
   },
   {
