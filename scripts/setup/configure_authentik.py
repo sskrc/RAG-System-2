@@ -9,11 +9,16 @@ import atexit
 import json
 import os
 import time
+from pathlib import Path
 from urllib.parse import urljoin
 
 import requests
 
-base = "http://127.0.0.1:9000/api/v3/"
+# The port and the application's slug the setup and the backend share
+# (setup/constants.json).
+CONSTANTS = json.loads((Path(__file__).resolve().parents[2] / "setup" / "constants.json").read_text())
+SLUG = CONSTANTS["AUTHENTIK_APP_SLUG"]
+base = f"http://127.0.0.1:{CONSTANTS['AUTHENTIK_HTTP_PORT']}/api/v3/"
 # A token for this run only, made by async-setup.sh (authentik_setup_token):
 # 30 minutes, and deleted when the script ends, whichever way it ends
 # (security-review-2026-10-07.md SC-76).
@@ -22,10 +27,8 @@ headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json
 
 
 def revoke_tokens():
-    # The bootstrap token earlier setups had Authentik make from
-    # AUTHENTIK_BOOTSTRAP_TOKEN (akadmin's, with no expiry) first, then this
-    # run's own, which the requests are made with.
-    for identifier in ("authentik-bootstrap-token", os.environ["AUTHENTIK_SETUP_TOKEN_IDENTIFIER"]):
+    # This run's own, which the requests are made with.
+    for identifier in (os.environ["AUTHENTIK_SETUP_TOKEN_IDENTIFIER"],):
         try:
             response = requests.delete(urljoin(base, f"core/tokens/{identifier}/"), headers=headers, timeout=30)
         except requests.RequestException as error:
@@ -226,10 +229,10 @@ ensure_obj(
     "core/applications/",
     "core/applications/",
     "slug",
-    "rag-system",
+    SLUG,
     {
         "name": os.environ["OIDC_APP_NAME"],
-        "slug": "rag-system",
+        "slug": SLUG,
         "provider": oauth_provider["pk"],
         "meta_launch_url": os.environ["APP_PUBLIC_URL"],
         "open_in_new_tab": False,
@@ -360,7 +363,7 @@ else:
     api("POST", "outposts/instances/", json=outpost_payload)
 
 print(json.dumps({
-    "issuer": os.environ["AUTHENTIK_PUBLIC_URL"].rstrip("/") + "/application/o/rag-system/",
+    "issuer": os.environ["AUTHENTIK_PUBLIC_URL"].rstrip("/") + f"/application/o/{SLUG}/",
     "client_id": os.environ["OIDC_CLIENT_ID"],
     "client_secret": "<redacted>",
     "redirect_url": redirect_url,

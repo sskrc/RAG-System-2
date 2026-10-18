@@ -63,7 +63,9 @@ impl QdrantConfig {
     /// The one reading of the four variables.
     pub fn from_env() -> Self {
         Self {
-            url: env_url("QDRANT_URL", "http://127.0.0.1:6333").trim_end_matches('/').to_string(),
+            url: env_url("QDRANT_URL", &format!("http://127.0.0.1:{}", crate::common::setup_constants::get().qdrant_port))
+                .trim_end_matches('/')
+                .to_string(),
             api_key: env_optional_string("QDRANT_API_KEY"),
             rag_collection: env_optional_string("RAG_COLLECTION_NAME").unwrap_or_else(|| "rag_units_v3".to_string()),
             photo_collection: env_optional_string("PHOTO_CLIP_COLLECTION_NAME").unwrap_or_else(|| "photo_clip_v1".to_string()),

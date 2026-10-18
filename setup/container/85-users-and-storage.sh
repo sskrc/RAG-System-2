@@ -32,17 +32,14 @@ ensure_service_user() {  # <user> <home>
 # home: a converter's HOME is its workspace, a directory the backend makes
 # under RAG_CONVERT_WORKSPACES (root's 0711) and gives this user (0700).
 # video / render for a GPU whose device nodes are not 0666 (the LXD ones are,
-# ensure_lxd_gpu_device). The names are fixed in the backend too (a test
-# compares them).
-RAG_CONVERT_USER=rag-convert
-RAG_CONVERT_WORKSPACES=/var/lib/rag-convert
+# ensure_lxd_gpu_device). The name and the place (RAG_CONVERT_USER,
+# RAG_CONVERT_WORKSPACES) are setup/constants.json's, which the backend reads too.
 
 # The group that may connect to the converter broker's socket (rag-convert.socket,
 # mode 0660): rag-index and rag-ai, the two that call it. Open to every local
 # user, the socket let any of them hold its 32 connections and stop the
 # conversions of every document (security-review-2026-10-10.md SD-16). The name
-# is fixed in the backend too (common/convert_broker.rs; a test compares it).
-RAG_CONVERT_CLIENTS_GROUP=rag-convert-clients
+# (RAG_CONVERT_CLIENTS_GROUP) is setup/constants.json's.
 
 ensure_convert_clients_group() {
   getent group "$RAG_CONVERT_CLIENTS_GROUP" >/dev/null 2>&1 || groupadd --system "$RAG_CONVERT_CLIENTS_GROUP"
@@ -54,10 +51,8 @@ ensure_convert_clients_group() {
 
 # The user stdio MCP servers run as (security-review-2026-10-07.md SC-60): the
 # backend is root, and starts them through setpriv as this user, with its own
-# home for what npx and the servers keep. The name and the home are fixed in
-# the backend too (ai_chat/mcp.rs; a test compares them).
-RAG_MCP_USER=rag-mcp
-RAG_MCP_HOME=/var/lib/rag-mcp
+# home for what npx and the servers keep. The name and the home (RAG_MCP_USER,
+# RAG_MCP_HOME) are setup/constants.json's, which the backend reads too.
 
 ensure_mcp_user() {
   if ! id "$RAG_MCP_USER" >/dev/null 2>&1; then
@@ -124,23 +119,12 @@ service_work_dir() {  # <user> <path under the data directory>
 ensure_ai_service_user() {
   ensure_service_user "$RAG_AI_USER" "$RAG_AI_HOME"
   install -d -m 0750 -o "$RAG_AI_USER" -g "$RAG_AI_USER" "$RAG_AI_HOME"
-  # Model caches downloaded while the services ran as root move over once,
-  # so the switch does not download them again (several GB).
-  local cache
-  for cache in .cache/huggingface .insightface; do
-    if [[ -d "/root/$cache" && ! -e "$RAG_AI_HOME/$cache" ]]; then
-      log "Moving /root/$cache to $RAG_AI_HOME/$cache"
-      mkdir -p "$(dirname "$RAG_AI_HOME/$cache")"
-      mv "/root/$cache" "$RAG_AI_HOME/$cache"
-    fi
-  done
   chown -R "$RAG_AI_USER:$RAG_AI_USER" "$RAG_AI_HOME"
   service_work_dir "$RAG_AI_USER" tmp/whisper
   service_work_dir "$RAG_AI_USER" logs/native
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
     ensure_service_user "$RAG_INDEX_USER" "$RAG_INDEX_HOME"
     install -d -m 0700 -o "$RAG_INDEX_USER" -g "$RAG_INDEX_USER" "$RAG_INDEX_HOME"
-    # The worker ran as rag-ai before, so its scratch directory changes hands.
     # Its whisper.cpp log (the rare run of whisper-cli in the worker itself)
     # gets a directory of its own, bound over logs/native in its unit: in a
     # directory rag-ai can write, rag-ai could plant a symlink for the worker
@@ -148,18 +132,22 @@ ensure_ai_service_user() {
     service_work_dir "$RAG_INDEX_USER" tmp/index
     service_work_dir "$RAG_INDEX_USER" logs/native-index
   fi
-  # Backend-selection state the backend (root) shares with these processes.
-  # The index worker only reads it (o+rx).
-  cat >/etc/tmpfiles.d/rag-system.conf <<EOF
+  write_tmpfiles_conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf
+  # The two users above, in the group of the converter broker's socket. A
+  # service picks the group up when it starts (the restarts below).
+  ensure_convert_clients_group
+}
+
+# Backend-selection state the backend (root) shares with the AI services. The
+# index worker only reads it (o+rx).
+write_tmpfiles_conf() {
+  emit_file /etc/tmpfiles.d/rag-system.conf 0644 <<EOF
 d /run/rag-system 0755 root root -
 d /run/rag-system/native-backends 0775 root ${RAG_AI_USER} -
 d /run/rag-system/native-backends/llama 0775 ${RAG_AI_USER} ${RAG_AI_USER} -
 d /run/rag-system/native-backends/whisper 0775 ${RAG_AI_USER} ${RAG_AI_USER} -
 EOF
-  systemd-tmpfiles --create /etc/tmpfiles.d/rag-system.conf
-  # The two users above, in the group of the converter broker's socket. A
-  # service picks the group up when it starts (the restarts below).
-  ensure_convert_clients_group
 }
 
 # tmp/ and logs/ hold the rag-ai / rag-index units' directories, which systemd
@@ -210,7 +198,9 @@ secure_data_mount_top() {
 ai_service_user_lines() {  # <user>
   local groups="" group
   for group in video render; do
-    getent group "$group" >/dev/null 2>&1 && groups+="${groups:+ }$group"
+    if rendering || getent group "$group" >/dev/null 2>&1; then
+      groups+="${groups:+ }$group"
+    fi
   done
   printf 'User=%s\nGroup=%s\n' "$1" "$1"
   [[ -n "$groups" ]] && printf 'SupplementaryGroups=%s\n' "$groups"
@@ -443,7 +433,8 @@ apply_storage_hide_locked() {  # <restart: true|false> [unit...]
 # it FS_BACKENDS (the directories and databases of the storage), FS_MOUNT_POINT
 # and FS_SYSTEM_CONFIG_DB in its environment.
 install_storage_hide_tool() {
-  local dir=/usr/local/lib/rag-system tool=/usr/local/lib/rag-system/apply-storage-hide
+  local dir tool="$RAG_STORAGE_HIDE_TOOL"
+  dir="$(dirname "$tool")"
   install -d -o root -g root -m 0755 "$dir"
   {
     printf '#!/usr/bin/env bash\n# Written by async-setup.sh (install_storage_hide_tool); the next setup writes it again.\nset -euo pipefail\n'

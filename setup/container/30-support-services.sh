@@ -40,9 +40,14 @@ collabora_extra_params() {
   printf '%s\n' "$params"
 }
 
+# The compose file holds secrets (the Authentik and PostgreSQL passwords), so
+# it is root's alone and outside the tree: a dev setup mounts the host's
+# repository over /opt/rag-system, which hid it, and the copy in the tree went
+# with every unpacking (architecture-review-setup-render-2026-10-18.md).
+SUPPORT_COMPOSE=/etc/rag-system/support-services/docker-compose.yml
+
 write_support_compose() {
   log "Writing support-services Docker Compose"
-  mkdir -p /opt/rag-system/deploy/support-services
   local qdrant_volume searxng_core_volume searxng_valkey_volume
   local authentik_db_volume authentik_data_volume authentik_certs_volume authentik_templates_volume
   local searxng_config_dir searxng_settings_path
@@ -71,11 +76,9 @@ write_support_compose() {
     wopi_extra_host="      - \"${wopi_host}:${wopi_address}\""$'\n'
   fi
   searxng_settings_path="$searxng_config_dir/settings.yml"
-  mkdir -p "$searxng_config_dir"
   # Both files hold secrets (secret_key; the Authentik and PostgreSQL passwords),
   # so each is created 0600 before it is written.
-  install -m 0600 /dev/null "$searxng_settings_path"
-  cat >"$searxng_settings_path" <<EOF
+  emit_file "$searxng_settings_path" 0600 <<EOF
 use_default_settings: true
 
 search:
@@ -109,18 +112,21 @@ EOF
   # takes X-Forwarded-For from. Its default trusted every private range, the
   # compose networks among them (security-review-2026-10-07.md SC-80).
   local identity_gateway
-  docker network inspect ragstack_identity >/dev/null 2>&1 \
-    || docker network create --label rag-system.network=identity ragstack_identity >/dev/null
-  identity_gateway="$(docker network inspect ragstack_identity --format '{{(index .IPAM.Config 0).Gateway}}')"
+  if rendering; then
+    identity_gateway="$RENDERED_IDENTITY_GATEWAY"
+  else
+    docker network inspect ragstack_identity >/dev/null 2>&1 \
+      || docker network create --label rag-system.network=identity ragstack_identity >/dev/null
+    identity_gateway="$(docker network inspect ragstack_identity --format '{{(index .IPAM.Config 0).Gateway}}')"
+    # Collabora's network is made here too, for its bridge: the rules that let
+    # it out to the app's port only (guard_office_table, SE-53) name it. A
+    # network that compose made before keeps the bridge it has (office_network_bridge).
+    docker network inspect ragstack_office >/dev/null 2>&1 \
+      || docker network create --label rag-system.network=office -o com.docker.network.bridge.name=rag-office ragstack_office >/dev/null
+  fi
   [[ "$identity_gateway" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || die "ragstack_identity のゲートウェイが分かりません: ${identity_gateway:-なし}"
-  # Collabora's network is made here too, for its bridge: the rules that let
-  # it out to the app's port only (guard_office_table, SE-53) name it. A
-  # network that compose made before keeps the bridge it has (office_network_bridge).
-  docker network inspect ragstack_office >/dev/null 2>&1 \
-    || docker network create --label rag-system.network=office -o com.docker.network.bridge.name=rag-office ragstack_office >/dev/null
-  install -m 0600 /dev/null /opt/rag-system/deploy/support-services/docker-compose.yml
-  cat >/opt/rag-system/deploy/support-services/docker-compose.yml <<EOF
+  emit_file "$SUPPORT_COMPOSE" 0600 <<EOF
 # Each service is on the networks of what it talks to and no others: one that
 # a crafted file took over (Collabora parses documents) reached Valkey and
 # SearXNG, which ask for no key, and Authentik's own port, which trusted
@@ -132,7 +138,7 @@ services:
     networks:
       - qdrant
     ports:
-      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:${QDRANT_PORT}:6333"
     environment:
       # Every client (backend, index worker) sends it; without it anything on
       # the compose network (e.g. Collabora fetching a WOPISrc) could read and
@@ -171,7 +177,7 @@ services:
     networks:
       - office
     ports:
-      - "127.0.0.1:9980:9980"
+      - "127.0.0.1:${COLLABORA_PORT}:9980"
     extra_hosts:
       # Lets Collabora reach the app entry point (Caddy) for WOPI callbacks.
       - "host.docker.internal:host-gateway"
@@ -213,8 +219,8 @@ ${wopi_extra_host}    environment:
       authentik-postgresql:
         condition: service_healthy
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9443:9443"
+      - "127.0.0.1:${AUTHENTIK_HTTP_PORT}:9000"
+      - "127.0.0.1:${AUTHENTIK_HTTPS_PORT}:9443"
     environment:
       AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: "${identity_gateway}/32"
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgresql
@@ -301,8 +307,8 @@ warn_unpinned_images() {
 start_support_services() {
   log "Starting Qdrant, SearXNG, Collabora, and Authentik"
   warn_unpinned_images
-  docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml pull
-  docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml up -d
+  docker compose -p ragstack -f "$SUPPORT_COMPOSE" pull
+  docker compose -p ragstack -f "$SUPPORT_COMPOSE" up -d
 }
 
 # AI チャットの run_code が使い捨てで起動する像 (chat-code-execution-2026-09-24.md)。
@@ -329,7 +335,6 @@ ensure_code_sandbox_image() {
 
 configure_authentik() {
   log "Configuring Authentik OIDC, LDAP provider, groups, role, and outpost"
-  remove_outpost_off_its_network
   local token_lines token_key token_identifier
   token_lines="$(authentik_setup_token)" || die "Authentik に、このセットアップの API トークンを作れませんでした (AUTHENTIK_WAIT_TIMEOUT_SECONDS=${AUTHENTIK_WAIT_TIMEOUT_SECONDS})"
   token_key="$(sed -n 's/^RAG_SETUP_TOKEN_KEY=//p' <<<"$token_lines")"
@@ -382,25 +387,6 @@ print("RAG_SETUP_TOKEN_KEY=" + token.key)
     (( attempt < attempts )) && sleep 5
   done
   return 1
-}
-
-# An LDAP outpost made before it had a network of its own (ragstack_ldap)
-# publishes 389 / 636 on every address, and Authentik does not move it when
-# its docker_network changes. It goes here; the outpost update in
-# configure_authentik.py has Authentik make it anew on ragstack_ldap
-# (security-review-2026-10-07.md SC-73).
-remove_outpost_off_its_network() {
-  local container networks
-  for container in $(docker ps -aq --filter label=io.goauthentik.outpost-uuid); do
-    networks="$(docker inspect "$container" --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}')"
-    if [[ " $networks" != *" ragstack_ldap "* ]]; then
-      log "Removing the LDAP outpost on ${networks% } (Authentik makes it again on ragstack_ldap)"
-      docker rm -f "$container" >/dev/null
-    fi
-  done
-  # The one network every service shared before they had their own (SC-80);
-  # it goes once nothing is on it.
-  docker network rm ragstack_default >/dev/null 2>&1 || true
 }
 
 # The LDAP outpost's image is the one the compose file cannot pin: Authentik's

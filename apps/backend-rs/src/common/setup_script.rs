@@ -28,44 +28,107 @@ pub(crate) fn setup_sources() -> String {
     text
 }
 
+/// What `./async-setup.sh render` writes for a main node that listens on
+/// the loopback (so no authentication can be, and its guards are in), with
+/// the TOML lines of `extra` on top (a line `--dev` renders the dev mode):
+/// the directory the files are under. Each set of settings is rendered
+/// once in a test run. The tests read what the setup writes, rather than
+/// the shell that writes it (architecture-review-setup-render-2026-10-18.md).
+#[cfg(test)]
+pub(crate) fn rendered(extra: &str) -> std::path::PathBuf {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static RENDERS: OnceLock<Mutex<HashMap<String, std::path::PathBuf>>> = OnceLock::new();
+    let mut renders = RENDERS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(root) = renders.get(extra) {
+        return root.clone();
+    }
+    let dir = std::env::temp_dir().join(format!("rag-setup-render-{}-{}", std::process::id(), renders.len()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dev = extra.lines().any(|line| line.trim() == "--dev");
+    let settings: Vec<&str> = extra.lines().filter(|line| line.trim() != "--dev").collect();
+    std::fs::write(
+        dir.join("render-test.toml"),
+        format!("[deploy]\nPUBLIC_BIND_ADDRESS = \"127.0.0.1\"\n{}\n", settings.join("\n")),
+    )
+    .unwrap();
+    let mut command = std::process::Command::new("bash");
+    command.arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).arg("render").arg(dir.join("out"));
+    if dev {
+        command.arg("--dev");
+    }
+    let output = command
+        .arg("render-test.toml")
+        .current_dir(&dir)
+        .env_clear()
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .env("HOME", &dir)
+        .env("LANG", "C.UTF-8")
+        .output()
+        .expect("bash");
+    assert!(
+        output.status.success(),
+        "render failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let root = dir.join("out");
+    renders.insert(extra.to_string(), root.clone());
+    root
+}
+
+/// One file of a render (see `rendered`), by its path in the container.
+#[cfg(test)]
+pub(crate) fn rendered_file(extra: &str, path: &str) -> String {
+    let file = rendered(extra).join(path.trim_start_matches('/'));
+    std::fs::read_to_string(&file).unwrap_or_else(|error| panic!("{path} was not rendered: {error}"))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{rendered, rendered_file};
 
     fn repo_file(relative: &str) -> String {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(relative);
         std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
     }
 
+    const COMPOSE: &str = "/etc/rag-system/support-services/docker-compose.yml";
+
     /// A file the setup writes a secret into (a password, a key, a token) is
-    /// made 0600 before the secret goes in: `cat >file <<EOF` under root's
+    /// made private before the secret goes in: `cat >file <<EOF` under root's
     /// umask makes a new file 0644, readable until a chmod after it
     /// (security-review-2026-10-07.md SC-74; SR-37 and PA-179 for the
-    /// others). A quoted heredoc (`<<'EOF'`) expands nothing and is left out.
+    /// others). Every file goes through emit_file, which sets the mode before
+    /// anything is in it; the render holds the stand-in secrets
+    /// ("rendered-<name>"), so the files that carry one are known.
     #[test]
     fn a_setup_file_holding_a_secret_is_made_private_before_it_is_written() {
-        let script = super::setup_sources();
-        let lines: Vec<&str> = script.lines().collect();
-        let start = regex::Regex::new(r#"cat >\s*"?([^"<\s]+)"?\s*<<-?\s*(\w+)\s*$"#).unwrap();
-        let secret = regex::Regex::new(r"\$\{?[A-Z_]*(PASSWORD|SECRET|TOKEN|_KEY|AUTHTOK)").unwrap();
-        let mut checked = 0;
-        let mut open = Vec::new();
-        for (index, line) in lines.iter().enumerate() {
-            let Some(found) = start.captures(line) else { continue };
-            let (path, tag) = (&found[1], &found[2]);
-            let body = lines[index + 1..].iter().take_while(|body| body.trim() != tag);
-            if !body.clone().any(|body| secret.is_match(body)) {
-                continue;
-            }
-            checked += 1;
-            let made = lines[index.saturating_sub(8)..index]
-                .iter()
-                .any(|before| before.contains("install -m 0600") && before.contains(path));
-            if !made {
-                open.push(format!("async-setup.sh:{}: {}", index + 1, line.trim()));
+        use std::os::unix::fs::PermissionsExt;
+        let root = rendered("");
+        let mut files = vec![root.clone()];
+        let mut secret_files = Vec::new();
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().path()));
+            } else if std::fs::read_to_string(&path).unwrap_or_default().contains("rendered-") {
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode & 0o007, 0, "{} holds a secret and is {mode:o}", path.display());
+                secret_files.push(path.strip_prefix(&root).unwrap().to_string_lossy().into_owned());
             }
         }
-        assert!(checked >= 3, "found only {checked} files with a secret; did the heredocs change?");
-        assert!(open.is_empty(), "made with the umask, then written with a secret:\n{}", open.join("\n"));
+        secret_files.sort();
+        for file in ["etc/caddy/Caddyfile", "etc/rag-system/backend.env", "etc/rag-system/searxng/settings.yml", "etc/sssd/sssd.conf"] {
+            assert!(secret_files.iter().any(|found| found == file), "{file} not among {secret_files:?}");
+        }
+        assert!(secret_files.iter().any(|found| found.ends_with("docker-compose.yml")), "{secret_files:?}");
+        // The configuration (what render_config writes) goes through emit_file,
+        // not a redirection to its path.
+        let script = super::setup_sources();
+        let redirect = regex::Regex::new(r#"(cat|printf|echo)[^\n|]*>\s*"?/etc/(rag-system|systemd|caddy|sssd|samba|tmpfiles\.d|ImageMagick)"#).unwrap();
+        let found: Vec<&str> = script.lines().filter(|line| redirect.is_match(line)).collect();
+        assert!(found.is_empty(), "{found:#?}");
     }
 
     /// The LDAP outpost is made on a network of its own, which publishes on
@@ -74,9 +137,7 @@ mod tests {
     /// every address of the container (security-review-2026-10-07.md SC-73).
     #[test]
     fn the_ldap_outpost_publishes_on_the_loopback_only() {
-        let script = super::setup_sources();
-        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
-        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        let compose = rendered_file("", COMPOSE);
         let networks = compose.split("\nnetworks:\n").nth(1).expect("the networks");
         assert!(
             networks.contains("  ldap:\n    driver_opts:\n      com.docker.network.bridge.host_binding_ipv4: \"127.0.0.1\""),
@@ -87,10 +148,6 @@ mod tests {
         assert!(server.contains("    networks:\n      - identity\n") && server.contains("      - ldap\n"), "{server}");
         let authentik = repo_file("../../scripts/setup/configure_authentik.py");
         assert!(authentik.contains("\"docker_network\": \"ragstack_ldap\","), "the outpost's network");
-        // Before configure_authentik.py, whose outpost update has Authentik make it anew.
-        let removed = script.find("\n  remove_outpost_off_its_network\n").expect("the stale outpost is removed");
-        let configured = script.find("python3 /opt/rag-system/scripts/setup/configure_authentik.py\n").unwrap();
-        assert!(removed < configured);
     }
 
     /// Authentik is not given a bootstrap token (it made akadmin's API token
@@ -100,15 +157,14 @@ mod tests {
     #[test]
     fn authentik_keeps_no_api_token_of_the_setup() {
         let script = super::setup_sources();
-        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
-        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        let compose = rendered_file("", COMPOSE);
         assert!(!compose.contains("AUTHENTIK_BOOTSTRAP_TOKEN"), "the setup still hands Authentik a bootstrap token");
         assert!(!script.contains("\nAUTHENTIK_BOOTSTRAP_TOKEN|"), "the setting is gone");
         assert!(script.contains("expires=now() + timedelta(minutes=30)"), "the run's token expires");
         let authentik = repo_file("../../scripts/setup/configure_authentik.py");
         assert!(authentik.contains("token = os.environ[\"AUTHENTIK_SETUP_TOKEN\"]"));
         assert!(authentik.contains("atexit.register(revoke_tokens)"));
-        assert!(authentik.contains("(\"authentik-bootstrap-token\", os.environ[\"AUTHENTIK_SETUP_TOKEN_IDENTIFIER\"])"));
+        assert!(authentik.contains("for identifier in (os.environ[\"AUTHENTIK_SETUP_TOKEN_IDENTIFIER\"],):"));
     }
 
     /// Each compose service is on the networks of what it talks to only, so
@@ -118,8 +174,7 @@ mod tests {
     #[test]
     fn the_support_services_are_kept_apart() {
         let script = super::setup_sources();
-        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
-        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        let compose = rendered_file("", COMPOSE);
         let services = compose.split("\nnetworks:\n").next().unwrap();
         let expected: &[(&str, &[&str])] = &[
             ("qdrant", &["qdrant"]),
@@ -154,7 +209,8 @@ mod tests {
                 .collect();
             assert_eq!(&listed, networks, "{name}");
         }
-        assert!(compose.contains("      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: \"${identity_gateway}/32\"\n"));
+        // The gateway the render stands in for (RENDERED_IDENTITY_GATEWAY).
+        assert!(compose.contains("      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: \"172.30.0.1/32\"\n"));
         assert!(compose.contains("  identity:\n    external: true\n    name: ragstack_identity\n"));
         assert!(script.contains("docker network create --label rag-system.network=identity ragstack_identity"));
     }
@@ -168,9 +224,8 @@ mod tests {
     #[test]
     fn the_dev_frontend_does_not_run_the_tree_as_root() {
         let script = super::setup_sources();
-        let unit = script.split("cat >/etc/systemd/system/rag-frontend-dev.service <<EOF\n").nth(1).expect("the unit");
-        let unit = &unit[..unit.find("\nEOF\n").unwrap()];
-        assert!(unit.contains("\nUser=${RAG_FRONTEND_DEV_USER}\nGroup=${RAG_FRONTEND_DEV_USER}\n"), "{unit}");
+        let unit = rendered_file("--dev", "/etc/systemd/system/rag-frontend-dev.service");
+        assert!(unit.contains("\nUser=rag-frontend-dev\nGroup=rag-frontend-dev\n"), "{unit}");
         assert!(unit.contains("pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile"));
         let pre: Vec<&str> = unit.lines().filter(|line| line.starts_with("ExecStartPre")).collect();
         let (root, user): (Vec<&str>, Vec<&str>) = pre.iter().partition(|line| line.starts_with("ExecStartPre=+"));
@@ -184,7 +239,7 @@ mod tests {
         // for root to prepare a directory for, and the preview runtime's cache
         // is in the cache directory the unit already has.
         assert!(unit.contains("pnpm dev --configLoader runner "));
-        assert!(!unit.contains("install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} node_modules"));
+        assert!(!unit.contains("install -d -o rag-frontend-dev -g rag-frontend-dev node_modules"));
         assert!(!unit.contains(".vite-temp") && !unit.contains(".cache/tsx-preview-runtime"));
         // A missing path in ReadWritePaths= would stop the unit at NAMESPACE
         // before the root step that makes it has run.
@@ -245,12 +300,15 @@ mod tests {
     #[test]
     fn ollama_runs_in_the_ai_units_sandbox() {
         let script = super::setup_sources();
-        assert!(script.contains(
-            "cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF\n[Service]\n$(ai_unit_sandbox_lines /usr/share/ollama \"$OLLAMA_MODELS\" \"\" keep-pids)\nEOF\n"
-        ));
+        let sandbox = rendered_file("", "/etc/systemd/system/ollama.service.d/sandbox.conf");
+        assert!(sandbox.starts_with("[Service]\n"), "{sandbox}");
+        // Its home and the models are what it writes; the data directory is hidden.
+        for line in ["\nProtectSystem=strict\n", "\nNoNewPrivileges=yes\n", "\nReadWritePaths=/usr/share/ollama\n", "\nTemporaryFileSystem=/srv/rag-data:ro\n", "\nBindPaths=/srv/rag-data/cache/ollama/models\n"] {
+            assert!(sandbox.contains(line), "{line} in\n{sandbox}");
+        }
         let install = script.split("\ninstall_ollama() {\n").nth(1).expect("install_ollama");
         let install = &install[..install.find("\n}\n").unwrap()];
-        assert!(install.find("sandbox.conf").unwrap() < install.find("systemctl restart ollama").unwrap());
+        assert!(install.find("  write_ollama_units\n").unwrap() < install.find("systemctl restart ollama").unwrap());
         // What lies outside the data directory is its drop-in too (SD-54).
         assert!(install.find("  apply_storage_hide ollama\n").unwrap() < install.find("systemctl restart ollama").unwrap());
     }
@@ -350,7 +408,7 @@ mod tests {
         assert!(!script.contains("WHISPER_SERVICE_PORT"), "the port is the list's, not a setting");
         // The gateway's port: not from rag-ai. Authentik: root and Caddy.
         assert!(guard.contains("tcp dport ${AI_GATEWAY_PORT} fib daddr type local meta skuid ${ai_uid} reject with tcp reset"));
-        assert!(guard.contains("tcp dport { 9000, 9443 } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset"));
+        assert!(guard.contains("tcp dport { ${AUTHENTIK_HTTP_PORT}, ${AUTHENTIK_HTTPS_PORT} } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset"));
         assert!(guard.contains("ip daddr { 127.0.0.0/8${subnet:+, $subnet} }"));
         // Caddy's ports for the proxy devices: root only.
         assert!(guard.contains("tcp dport { $(guard_caddy_proxy_ports) } meta skuid != 0 reject with tcp reset"));
@@ -407,7 +465,11 @@ mod tests {
         let guard = script.split("\nwrite_loopback_guard() {\n").nth(1).unwrap();
         let guard = &guard[..guard.find("\nstart_loopback_guard() {\n").unwrap()];
         assert!(guard.contains("app_rules=\"$(guard_app_output_rules)\""));
-        assert!(guard.find("app_rules=\"$(guard_app_output_rules)\"").unwrap() < guard.find("cat >\"$dir/static.nft\"").unwrap());
+        assert!(guard.find("app_rules=\"$(guard_app_output_rules)\"").unwrap() < guard.find("emit_file \"$dir/static.nft\"").unwrap());
+        // And in the rendered table, for the backend's port and the app's.
+        let table = rendered_file("", "/etc/rag-system/loopback-guard/static.nft");
+        assert!(table.contains("tcp dport 3000 fib daddr type local meta skuid != { 0, "), "{table}");
+        assert!(table.contains("tcp dport 28080 fib daddr type local meta skuid != 0 reject with tcp reset"), "{table}");
     }
 
     /// The setup's authentication switch is the operator's even when they wrote
@@ -428,21 +490,18 @@ mod tests {
 
     /// An LXD proxy device sends its PROXY header to a port of Caddy's own that
     /// only root reaches, not to the public one, where 127.0.0.1 is any local
-    /// user (security-review-2026-10-10.md SD-89). The numbers are in the
-    /// script twice (host and container) and must agree.
+    /// user (security-review-2026-10-10.md SD-89). The numbers are
+    /// setup/constants.json's, for the host's devices and the container's Caddy.
     #[test]
     fn the_proxy_devices_connect_to_caddy_ports_that_only_root_reaches() {
         let script = super::setup_sources();
-        let numbers: Vec<(String, String)> = script
-            .lines()
-            .filter_map(|line| line.strip_prefix("CADDY_PROXY_PORT_"))
-            .filter_map(|rest| rest.split_once('='))
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect();
-        assert_eq!(numbers.len(), 6, "three in the host part and three in the container's: {numbers:?}");
-        for (name, value) in &numbers {
-            assert_eq!(numbers.iter().filter(|(other, _)| other == name).map(|(_, v)| v.as_str()).collect::<Vec<_>>(), vec![value; 2], "{name}");
-        }
+        let constants = crate::common::setup_constants::get();
+        let ports = [constants.caddy_proxy_port_app, constants.caddy_proxy_port_auth, constants.caddy_proxy_port_ai];
+        assert!(ports.iter().all(|port| ![28080, 29000].contains(port)) && ports[0] != ports[1] && ports[1] != ports[2], "{ports:?}");
+        // The rendered Caddyfile reads the header on those ports only, from 127.0.0.1.
+        let caddyfile = rendered_file("", "/etc/caddy/Caddyfile");
+        assert!(caddyfile.contains(&format!("    servers :{} {{\n        listener_wrappers {{\n            proxy_protocol {{\n                allow 127.0.0.1/32\n", ports[0])), "{caddyfile}");
+        assert!(caddyfile.contains(&format!("http://:28080, http://:{} {{", ports[0])), "{caddyfile}");
         let options = script.split("\ncaddy_global_options() {\n").nth(1).expect("the global options");
         let options = &options[..options.find("\n}\n").unwrap()];
         assert!(options.contains("servers :%s {"), "the wrapper is per port, not global");
@@ -481,7 +540,7 @@ mod tests {
             script[from..to].to_string()
         };
         let program = format!(
-            "set -u\n{}\n{}\n{}\n{function}\nFS_API_PORT=1; app_scheme=http; app_hostport=app.test\nstrip_client_auth_headers='            header_up -X-Internal-Token'\n\
+            "set -u\n{}\n{}\n{}\n{function}\nFS_API_PORT=1; app_scheme=http; app_hostport=app.test; collabora_upstream=http://127.0.0.1:9980\nstrip_client_auth_headers='            header_up -X-Internal-Token'\n\
              for route in \"${{CADDY_PROXY_ROUTES[@]}}\"; do\n  case \"$route\" in /browser*|/hosting*|/cool*) caddy_proxy_handle $route; echo ;; esac\ndone\n",
             block("\nCADDY_PROXY_ROUTES=(\n"),
             block("\nCADDY_COLLABORA_ALLOWED=(\n"),
@@ -770,6 +829,44 @@ mod tests {
         )
     }
 
+    /// `apply-config` restarts what reads a file that changed and leaves the
+    /// rest running (architecture-review-setup-render-2026-10-18.md): every
+    /// file the configuration has is read by something it names (ImageMagick's
+    /// policy is read at each run), and an env file is read by its own units.
+    #[test]
+    fn apply_config_knows_what_reads_each_file() {
+        let prelude = format!("AI_SERVICES_MANIFEST={}/../../deploy/ai-services.json", env!("CARGO_MANIFEST_DIR"));
+        let reader = |file: &str| -> String {
+            let (ok, out, err) = run_setup_functions(&["ai_services", "config_reader"], &prelude, &format!("config_reader '{file}'"));
+            assert!(ok, "{err}");
+            out
+        };
+        assert_eq!(reader("/etc/rag-system/backend.env"), "unit rag-backend\n");
+        assert_eq!(reader("/etc/rag-system/whisper.env"), "unit rag-whisper\n");
+        let ai = reader("/etc/rag-system/ai-worker.env");
+        for unit in ["rag-yomitoku", "rag-face", "rag-clip"] {
+            assert!(ai.contains(&format!("unit {unit}\n")), "{ai}");
+        }
+        assert!(!ai.contains("rag-whisper"), "{ai}");
+        assert_eq!(reader("/etc/caddy/Caddyfile"), "caddy\n");
+        assert_eq!(reader("/etc/systemd/system/rag-convert@.service"), "unit rag-convert.socket\n");
+        assert_eq!(reader("/etc/systemd/system/rag-backend.service"), "unit rag-backend\n");
+        assert_eq!(reader("/etc/rag-system/loopback-guard/static.nft"), "unit rag-loopback-guard\n");
+        assert_eq!(reader("/etc/rag-system/support-services/docker-compose.yml"), "compose\n");
+        let root = rendered("");
+        let mut files = vec![root.clone()];
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().path()));
+                continue;
+            }
+            let file = format!("/{}", path.strip_prefix(&root).unwrap().display());
+            if !file.ends_with("/policy.xml") {
+                assert!(!reader(&file).is_empty(), "nothing reads {file} again");
+            }
+        }
+    }
+
     /// AR-40: the endpoint table the setup writes when the operator wrote
     /// none is the services it installed: with all of them, the backend's
     /// default table; with one left out, no row for it.
@@ -845,7 +942,7 @@ mod tests {
         // reading the list from the unpacked tree.
         let bundle = repo_file("../../setup/bundle-container.sh");
         assert!(bundle.contains(r#"for part in "$here"/lib/common.sh "$here"/lib/ai-services.sh"#), "{bundle}");
-        assert!(bundle.contains("printf 'AI_SERVICES_MANIFEST=/opt/rag-system/deploy/ai-services.json\\n'\n"), "{bundle}");
+        assert!(bundle.contains("printf 'AI_SERVICES_MANIFEST=\"${RAG_TREE:-/opt/rag-system}/deploy/ai-services.json\"\\n'\n"), "{bundle}");
         for port in services().iter().filter_map(|service| service.port).filter(|port| *port != 11434) {
             assert!(!script.contains(&port.to_string()), "port {port} written in the setup");
         }
@@ -914,8 +1011,7 @@ mod tests {
     #[test]
     fn the_office_network_only_reaches_the_app_port() {
         let script = super::setup_sources();
-        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
-        let compose = &compose[..compose.find("\nEOF\n").unwrap()];
+        let compose = rendered_file("", COMPOSE);
         assert!(compose.contains("  office:\n    external: true\n    name: ragstack_office\n"), "{compose}");
         assert!(script.contains("docker network create --label rag-system.network=office"));
         // The table: what comes in from the bridge, and what is forwarded.
@@ -999,8 +1095,10 @@ mod tests {
         // install_ollama runs beside the job that makes the network.
         let ollama = setup_function_text("install_ollama");
         assert!(ollama.contains("  write_loopback_guard\n"), "{ollama}");
-        let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
-        assert!(compose.contains("      - \"host.docker.internal:host-gateway\"\n${wopi_extra_host}    environment:"), "{compose}");
+        let compose = rendered_file("", COMPOSE);
+        // The default WOPI URL is host.docker.internal: no other host to name.
+        assert!(compose.contains("      - \"host.docker.internal:host-gateway\"\n    environment:"), "{compose}");
+        assert!(script.contains("      - \"host.docker.internal:host-gateway\"\n${wopi_extra_host}    environment:"));
         let setup = setup_function_text("write_support_compose");
         assert!(setup.contains("wopi_address=\"$(wopi_host_address \"$wopi_host\")\""), "{setup}");
     }
@@ -1010,9 +1108,7 @@ mod tests {
     /// limit there is (security-review-fixes-2026-10-07.md SC-75).
     #[test]
     fn samba_locks_an_account_after_wrong_passwords() {
-        let script = super::setup_sources();
-        let samba = script.split("cat >/etc/samba/smb.conf <<EOF\n").nth(1).expect("the Samba setup");
-        let samba = &samba[..samba.find("\n}\n").unwrap()];
+        let samba = setup_function_text("restart_samba");
         for policy in ["\"bad lockout attempt\" -C 10", "\"lockout duration\" -C 30", "\"reset count minutes\" -C 30"] {
             assert!(samba.contains(&format!("pdbedit -P {policy} >/dev/null\n")), "{policy}");
         }

@@ -129,7 +129,7 @@ mod mutable_statics {
     /// `OnceLock` (or a `Once`, which holds nothing).
     fn computed_once(ty: &str) -> bool {
         let frozen = regex::Regex::new(
-            r"^(&('static )?str|\[&('static )?str; \d+\]|bool|u8|u16|u32|u64|usize|i32|i64|f32|f64|String|PathBuf|(std::time::)?Duration|\[u8; \d+\]|Vec<u8>|\(\)|(regex::)?Regex|\[Regex; \d+\]|(reqwest::)?Client|Option<File>|Identity|Option<f32>|Option<FfmpegHwAccel>|Vec<libc::sock_filter>|Vec<AiServiceSpec>|Vec<&'static str>)$",
+            r"^(&('static )?str|\[&('static )?str; \d+\]|bool|u8|u16|u32|u64|usize|i32|i64|f32|f64|String|PathBuf|(std::time::)?Duration|\[u8; \d+\]|Vec<u8>|\(\)|(regex::)?Regex|\[Regex; \d+\]|(reqwest::)?Client|Option<File>|Identity|Option<f32>|Option<FfmpegHwAccel>|SetupConstants|Vec<libc::sock_filter>|Vec<AiServiceSpec>|Vec<&'static str>)$",
         )
         .unwrap();
         let ty = ty.trim();

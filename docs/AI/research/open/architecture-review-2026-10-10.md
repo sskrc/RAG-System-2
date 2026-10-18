@@ -312,7 +312,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 分類: 破綻・一時しのぎ / 重さ: 中 / 確度: 確認済み (時間は測っていない)
 - 根拠: async-setup.sh:1364-1395 (tar が除くのは native-stack/{work,build,dist} だけ)、2241-2255 (展開を省くのは、送った後に manifest が同じだったときだけ)、1-12 (サブコマンドは settings しか無い)、5365-5394 (main)、2209-2213 (`wait_for_repo_archive` が `sleep 1` でファイルを待つ)。
 - 何が起きているか: ホストからは常に全工程が走る (コンテナ・プロキシ・tar と push・bootstrap・workers の 9 ジョブ・dev の工程)。ペイロードは作業ツリー全体の tar.gz で、gitignore の native-stack (コメントでも「about 9 GB」) を含む。Caddyfile・env・ユニットだけを作り直す入口は無い。
-- 影響: TOML の値を 1 つ変えても、9 GB の gzip と push、Authentik の再設定、cargo と pnpm の差分の判定を全部くぐる。
+- 影響: TOML の値を 1 つ変えても、9 GB の gzip と push、Authentik の再設定、cargo と pnpm の差分の判定を全部くぐる (2026-10-18 に、設定だけを当て直す `apply-config` と書き出す `render` を作った。prs `architecture-review-setup-render-2026-10-18.md`。毎回 native-stack を詰めて送ることは残る)。
 - 過去の決定: PA-168 (2215-2262) は「展開し直さない」最適化で、送ることは対象にしていない。
 
 ### AR-98 dev モードは本番の手順と並ぶ第 2 の系統で、一覧がすでに食い違っている
@@ -364,14 +364,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 軽い推論のノードに、rustup と 8 万行のクレートのビルドが要る。
 - 過去の決定: 設定の表の INSTALL_AI_WHISPER の説明。2026-10-17 に、管理画面の AI の設定がリモートのノードに効かなかった件は直った。機能のスイッチはバックエンドだけが持ち、OCR のデバイスは要求ごとに送る (prs `architecture-review-ai-node-settings-2026-10-17.md`)。
 
-### AR-106 Rust と TS のテストが async-setup.sh を文字列として読んで、セットアップの不変条件を検査している。シェル自身の検査は bash -n だけ
-
-- 分類: 破綻・複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: Rust は 7 ファイル 8 か所 (`convert_broker.rs:879`、`converter.rs:1810`、`image_upscale_worker.rs:1564`、`ai_chat/mcp.rs:1723`、`common/app_config.rs:184,215`、`imagemagick.rs:237`、`api/shares.rs:5141`)。`app_config.rs` のテストのモジュールには async-setup.sh の不変条件の検査が 8 本ある (183-371)。TS は `fe/__tests__/caddyFrontendPolicy.test.ts:14`、`swfFrame.test.ts:11`、`stepImportWorker.test.ts:11`。CI は `bash -n` だけ (ci.yml:94-95)。
-- 何が起きているか: 2 か所に書いた値 (rag-convert や rag-mcp の名前、CSP の文字列、ImageMagick の許可するコーダ、compose のネットワーク、ユニットの Wants) を、正規表現や部分一致で突き合わせている。
-- 影響: シェルの書き方を変える (ヒアドキュメントの名前、改行、関数の分割) と、関係の無い cargo test が落ちる。逆に、テストが見る形から外れて書かれた値は検査されない。AR-96 (ファイルを分ける。2026-10-18 に分けた) を妨げる要因でもあった。
-- 過去の決定: 各テストのコメント (例: `converter.rs:1806-1808`)。
-
 ### AR-107 CI が見ていないものがある
 
 - 分類: 破綻 / 重さ: 中 / 確度: 確認済み
@@ -402,13 +394,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 根拠: `apps/mobile-app/.gitignore:16-36` の追跡の対象は Groovy の build.gradle のままで、生成されるのは .kts。`setup.sh:26-41` はテンプレートの版を前提にした sed で AGP 9 を 8.11.1 に下げ、57-110 で manifest と data_extraction_rules を書き、139-160 で Info.plist と AppDelegate に手を入れる。追跡されているのは手を入れた後の出力 (AndroidManifest.xml:1-12、data_extraction_rules.xml:2「setup.sh が書く」、Info.plist:5-7)。タスクの識別子 rag-photo-auto-sync は 4 か所にある。設定のキーと既定値は `app_state.dart:79-97` (13 キー) と `sync_engine.dart:46-68` (8 キー) に 2 重にある。`api_client.dart:166-171` は Map{"children"} も受けるが、バックエンドは配列しか返さない。
 - 影響: Flutter のテンプレートが変わると、sed が黙って空振りする。前面の同期と裏の同期で既定値がずれうる。権限を足す場所が 2 つある。
 - 過去の決定: 「android と ios は setup.sh が作る」。
-
-### AR-112 補助のサービスのポートや名前を、compose・Caddy・設定・コードに直書きしている
-
-- 分類: 一時しのぎ・拡張性 / 重さ: 低 / 確度: 確認済み
-- 根拠: Qdrant は compose の 6333 (async-setup.sh:2393) と設定 QDRANT_URL (290)。Collabora は 9980 が compose (2432) と Caddy (3933) にあり、設定 FS_COLLABORA_UPSTREAM_URL (286) とは別。Authentik は 9000 が compose (2473) と Caddy (4196)。LDAP は configure_sssd が 127.0.0.1:389 を固定で待ち (2810)、設定 SSSD_LDAP_URI は 437。Authentik のアプリの slug "rag-system" が `scripts/setup/configure_authentik.py:228-232` と issuer の URL (2711) にある。完了の表示 (5323) は AUTHENTIK_BOOTSTRAP_USERNAME を見ずに akadmin と出していた (2026-10-18 に直した。prs `architecture-review-setup-basics-2026-10-18.md`)。
-- 影響: 設定できるように見える URL を変えても、待ち受けの側は動かない。設定とサービスがずれても、起動するまで分からない。
-- 過去の決定: なし。
 
 ---
 

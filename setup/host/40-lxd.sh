@@ -327,12 +327,9 @@ claim_data_mount_root() {
 # request named the client address (security-review-2026-10-10.md SD-89).
 # Caddy reads the header there from 127.0.0.1, which the devices connect from
 # (as root: the guard in the container lets no one else connect to them). The
-# numbers are the container script's CADDY_PROXY_PORT_*, and a test keeps the
-# two together. An LXD proxy device cannot send the header to a UNIX socket
+# numbers are CADDY_PROXY_PORT_* of setup/constants.json, as the container's
+# Caddy has them. An LXD proxy device cannot send the header to a UNIX socket
 # (the device is refused), so these are TCP ports.
-CADDY_PROXY_PORT_APP=18401
-CADDY_PROXY_PORT_AUTH=18402
-CADDY_PROXY_PORT_AI=18403
 
 caddy_proxy_protocol_ready() {
   lxc exec "$LXD_CONTAINER_NAME" -- grep -Eqs '^    servers :[0-9]+ \{' /etc/caddy/Caddyfile

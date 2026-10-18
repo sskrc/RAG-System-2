@@ -10,7 +10,6 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::{extract::State, response::IntoResponse};
 use std::sync::Arc;
 
-const DEFAULT_COLLABORA_UPSTREAM_BASE_URL: &str = "http://127.0.0.1:9980";
 
 pub async fn proxy_collabora_cool_html(
     State(state): State<Arc<ApiState>>,
@@ -192,9 +191,10 @@ fn cool_html_csp(upstream: &[&str]) -> Vec<String> {
 }
 
 fn collabora_upstream_candidates() -> Vec<String> {
+    // The setup's default: Collabora's port on the loopback (setup/constants.json).
     let configured = crate::common::env::env_url(
         "FS_COLLABORA_UPSTREAM_URL",
-        DEFAULT_COLLABORA_UPSTREAM_BASE_URL,
+        &format!("http://127.0.0.1:{}", crate::common::setup_constants::get().collabora_port),
     );
     upstream_candidates_from(&configured)
 }

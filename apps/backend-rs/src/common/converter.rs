@@ -55,17 +55,13 @@ use std::process::{Output, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-/// The user converters run as when this process is root. A system user
-/// without a login or a home; the setup puts it in video / render where
-/// those groups exist.
-pub const CONVERTER_USER: &str = "rag-convert";
-
-/// Where the converters' workspaces go when this process is root: root's
-/// and 0711, so a converter can reach its own directory by name but cannot
-/// list the others, nor rename or replace its own. Outside the data
-/// directory, and on disk rather than the RAM-backed /tmp: an upscale's
-/// output or a keyframe pass can be large.
-const WORKSPACE_BASE: &str = "/var/lib/rag-convert";
+// The user converters run as when this process is root (a system user
+// without a login or a home; the setup puts it in video / render where those
+// groups exist), and where their workspaces go: root's and 0711, so a
+// converter can reach its own directory by name but cannot list the others,
+// nor rename or replace its own. Outside the data directory, and on disk
+// rather than the RAM-backed /tmp: an upscale's output or a keyframe pass can
+// be large. Both are setup/constants.json's (common::setup_constants).
 
 /// The user the tests become when they run as root (in rag-system-dev): the
 /// converter user does not exist there before the setup makes it.
@@ -262,7 +258,7 @@ pub(crate) fn identity() -> io::Result<Identity> {
     #[cfg(test)]
     let user = TEST_USER;
     #[cfg(not(test))]
-    let user = CONVERTER_USER;
+    let user = crate::common::setup_constants::get().converter_user.as_str();
     // SAFETY: no arguments.
     let euid = unsafe { libc::geteuid() };
     match resolve(euid, user) {
@@ -619,7 +615,7 @@ fn workspace_base(identity: &Identity) -> io::Result<PathBuf> {
         Identity::Keep => return Ok(std::env::temp_dir()),
         // The tests (as root in rag-system-dev) leave the host's own alone.
         Identity::Become { .. } if cfg!(test) => std::env::temp_dir().join("rag-convert-tests"),
-        Identity::Become { .. } => PathBuf::from(WORKSPACE_BASE),
+        Identity::Become { .. } => PathBuf::from(&crate::common::setup_constants::get().converter_workspaces),
     };
     match std::fs::DirBuilder::new().mode(0o711).create(&base) {
         Ok(()) => {}
@@ -903,7 +899,7 @@ static BROKER: OnceLock<PathBuf> = OnceLock::new();
 /// (SC-18). As root it changes nothing; the converters become a uid of the
 /// pool here.
 pub fn use_broker() {
-    let _ = BROKER.set(PathBuf::from(crate::common::convert_broker::SOCKET));
+    let _ = BROKER.set(PathBuf::from(&crate::common::setup_constants::get().converter_socket));
 }
 
 fn broker() -> Option<&'static Path> {
@@ -1878,8 +1874,6 @@ mod tests {
     #[test]
     fn the_setup_makes_the_user_named_here() {
         let setup = crate::common::setup_script::setup_sources();
-        assert!(setup.contains(&format!("\nRAG_CONVERT_USER={CONVERTER_USER}\n")), "the user's name");
-        assert!(setup.contains(&format!("\nRAG_CONVERT_WORKSPACES={WORKSPACE_BASE}\n")), "the workspaces' place");
         let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
         let services = &services[..services.find("\n}\n").unwrap()];
         assert!(services.contains("ensure_converter_user"), "the services are written without the user");

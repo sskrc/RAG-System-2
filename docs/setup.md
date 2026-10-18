@@ -8,6 +8,7 @@
 | `setup/host/` | ホストの手順 (設定の表・設定の読み込み・秘密・LXD・送るもの・dev・完了の表示) |
 | `setup/container/` | コンテナのインストーラ。`setup/bundle-container.sh` が `setup/lib/` と合わせて 1 つのファイルにし、ホストが木より先に送る |
 | `setup/dev/` | dev のときにコンテナで動かす手順。ホストが自分の写しを流し込む (コンテナに付けた木からは動かさない) |
+| `setup/constants.json` | セットアップとバックエンドが両方持つ値 (変換器の利用者とソケット、MCP の利用者、補助のサービスのポート、Caddy の口)。シェルはここから変数を作り、コンテナのインストーラには値を書き込む。バックエンドは `common::setup_constants` で読む |
 2 回目以降の実行では、既存のコンテナと、初回に生成した秘密をそのまま使います (コンテナを作り直すのは `RECREATE_CONTAINER` を付けたときだけ)。
 多くのフェーズは並列の非同期ジョブとして実行され、進捗は tmux のログダッシュボードで見られます。
 
@@ -26,9 +27,17 @@
 # 全設定の一覧と説明を表示
 ./async-setup.sh settings
 
+# 設定を書き換えたあと、設定だけを当て直す (入れ直さない。変わったファイルを読むものだけ再起動)
+./async-setup.sh apply-config            # dev は ./async-setup.sh apply-config --dev
+
+# コンテナに書く設定ファイルを、LXD を使わずにディレクトリへ書き出す (中身の確認に)
+./async-setup.sh render /tmp/rag-render  # dev は ./async-setup.sh render /tmp/rag-render --dev
+
 # コメント付き TOML リファレンスを出力 (docs/settings-reference.toml と同内容)
 ./async-setup.sh settings --toml
 ```
+
+`apply-config` は、入れたコンテナに設定だけを当て直します。コンテナのインストーラを `--phase config` で動かし、設定から作るファイル (各サービスの env ファイル・Caddyfile・systemd のユニット・compose・SSSD と Samba の設定・ループバックの守りの表など) を書き直して、中身が変わったファイルを読むものだけを再起動 (Caddy は再読み込み、compose は `up -d`) します。木 (ソース) も native-stack も送りません。何を入れるか (`INSTALL_*`・`RAG_NODE_ROLE`・dev かどうか・AI ゲートウェイ) が前の設定と違うときは、入れ直しが要るので止まります。`render` は同じファイルを、LXD を使わずにホストのディレクトリへ書き出します。利用者の uid・Docker のネットワーク・まだ無い秘密は仮の値になります (試験も、この出力を読んで生成物の性質を確かめます)。
 
 リポジトリ直下の設定ファイル (`*.toml`・`*.env` と、その `.bak` などの写し) は、名前を問わず鍵やトークンを持つものとして扱います。`.gitignore` で無視し、`git-update.sh` は追加を断り、コンテナへ送るペイロードにも入れません。追跡するのは `*.example` だけです (security-review-2026-10-07.md SC-78)。
 
@@ -80,7 +89,7 @@
 
 ## Docker サポートサービス
 
-Compose プロジェクト `ragstack` (コンテナ内 `/opt/rag-system/deploy/support-services/docker-compose.yml`、セットアップ時に生成) として起動します。すべてループバックにのみバインドされます。
+Compose プロジェクト `ragstack` (コンテナ内 `/etc/rag-system/support-services/docker-compose.yml`、セットアップ時に生成。秘密を持つので root だけが読める) として起動します。すべてループバックにのみバインドされます。ポート (ホストの側) と Authentik のアプリケーションの slug は [setup/constants.json](../setup/constants.json) の 1 か所にあり、compose・Caddy・ループバックの守り・設定の既定値 (`QDRANT_URL`・`FS_COLLABORA_UPSTREAM_URL`)・Authentik の設定・バックエンドがそこから読みます。
 
 | サービス | ポート | 役割 |
 | --- | --- | --- |

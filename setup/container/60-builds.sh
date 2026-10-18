@@ -332,44 +332,8 @@ install_ollama() {
   for group in render video; do
     getent group "$group" >/dev/null 2>&1 && usermod -a -G "$group" ollama
   done
-  # The unit install.sh wrote; the setup's settings go in the drop-in below.
-  cat >/etc/systemd/system/ollama.service <<'EOF'
-[Unit]
-Description=Ollama Service
-After=network-online.target
-
-[Service]
-ExecStart=/usr/local/bin/ollama serve
-User=ollama
-Group=ollama
-Restart=always
-RestartSec=3
-Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-
-[Install]
-WantedBy=default.target
-EOF
-
   install -d -o ollama -g ollama -m 0755 "$OLLAMA_MODELS"
-
-  mkdir -p /etc/systemd/system/ollama.service.d
-  local ollama_service_host
-  ollama_service_host="${OLLAMA_HOST#http://}"
-  ollama_service_host="${ollama_service_host#https://}"
-  cat >/etc/systemd/system/ollama.service.d/override.conf <<EOF
-[Service]
-Environment="OLLAMA_HOST=${ollama_service_host}"
-Environment="OLLAMA_MODELS=${OLLAMA_MODELS}"
-Environment="OLLAMA_NO_CLOUD=${OLLAMA_NO_CLOUD}"
-EOF
-  # The rag-ai units' sandbox (SR-16): Ollama decodes what the chat sends
-  # it, images included, and sees every user's conversation. Writable: its
-  # home (~/.ollama) and the models, bound back over the hidden data
-  # directory (security-review-2026-10-07.md SC-25).
-  cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF
-[Service]
-$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "" keep-pids)
-EOF
+  write_ollama_units
   # What lies outside the data directory, hidden the same way (a drop-in the
   # backend writes again when storage is added).
   apply_storage_hide ollama
@@ -393,6 +357,43 @@ EOF
     sleep 2
   done
   curl -fsS "$ollama_url/api/tags" >/dev/null 2>&1 || die "Ollama API did not become ready"
-
   log "Ollama is ready; models will be downloaded lazily by the AI worker"
+}
+
+# Ollama's unit (the one its install.sh writes) and the setup's drop-ins: its
+# settings, and the rag-ai units' sandbox (SR-16). Ollama decodes what the
+# chat sends it, images included, and sees every user's conversation.
+# Writable: its home (~/.ollama) and the models, bound back over the hidden
+# data directory (security-review-2026-10-07.md SC-25).
+write_ollama_units() {
+  [[ "$INSTALL_OLLAMA" == "true" ]] || return 0
+  emit_file /etc/systemd/system/ollama.service 0644 <<'EOF'
+[Unit]
+Description=Ollama Service
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/ollama serve
+User=ollama
+Group=ollama
+Restart=always
+RestartSec=3
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+[Install]
+WantedBy=default.target
+EOF
+  local ollama_service_host
+  ollama_service_host="${OLLAMA_HOST#http://}"
+  ollama_service_host="${ollama_service_host#https://}"
+  emit_file /etc/systemd/system/ollama.service.d/override.conf 0644 <<EOF
+[Service]
+Environment="OLLAMA_HOST=${ollama_service_host}"
+Environment="OLLAMA_MODELS=${OLLAMA_MODELS}"
+Environment="OLLAMA_NO_CLOUD=${OLLAMA_NO_CLOUD}"
+EOF
+  emit_file /etc/systemd/system/ollama.service.d/sandbox.conf 0644 <<EOF
+[Service]
+$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "" keep-pids)
+EOF
 }

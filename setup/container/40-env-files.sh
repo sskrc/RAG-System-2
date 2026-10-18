@@ -19,14 +19,10 @@ env_line() {
   printf '%s=%s\n' "$1" "$(env_quote "$2")"
 }
 
-# Writes stdin to an env file, 0600. mktemp makes the file 0600 from the start
-# (a new file written with `>` was 0644 until the chmod after it), and the
-# rename swaps it in whole.
+# Writes stdin to an env file, 0600 from the start (a new file written with
+# `>` was 0644 until a chmod after it) and swapped in whole (emit_file).
 write_env_file() {
-  local path="$1" tmp
-  tmp="$(mktemp "$path.XXXXXX")"
-  cat >"$tmp"
-  mv -f "$tmp" "$path"
+  emit_file "$1" 0600
 }
 
 # One env line for each setting in a write list (RAG_*_ENV_VARS).
@@ -56,7 +52,7 @@ write_backend_env() {
     env_line AI_EMBEDDING_NATIVE_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
     env_line GGML_BACKEND_STATE_DIR /run/rag-system/native-backends/llama
     env_line WHISPER_CPP_BACKEND_STATE_DIR /run/rag-system/native-backends/whisper
-    env_line FS_OIDC_ISSUER_URL "${AUTHENTIK_PUBLIC_URL%/}/application/o/rag-system/"
+    env_line FS_OIDC_ISSUER_URL "${AUTHENTIK_PUBLIC_URL%/}/application/o/${AUTHENTIK_APP_SLUG}/"
     env_line FS_OIDC_CLIENT_ID "$OIDC_CLIENT_ID"
     env_line FS_OIDC_CLIENT_SECRET "$OIDC_CLIENT_SECRET"
     env_line FS_OIDC_REDIRECT_URL "${APP_PUBLIC_URL%/}/api/auth/callback"
@@ -140,7 +136,7 @@ write_embedding_env() {
 write_service_envs() {
   write_whisper_env
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    rm -f /etc/rag-system/index-worker.env /etc/rag-system/embedding.env
+    drop_file /etc/rag-system/index-worker.env /etc/rag-system/embedding.env
   else
     write_index_worker_env
     write_embedding_env

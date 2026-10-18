@@ -1,14 +1,25 @@
 # shellcheck shell=bash
-# The installer's start: the settings the host wrote (/root/rag-dev.env) and
-# the phase to run.
+# The installer's start: the settings the host wrote (/root/rag-dev.env), the
+# phase to run, and how the configuration files are written.
+#
+# Phases:
+#   bootstrap / workers / all  install (the host runs bootstrap, then workers)
+#   config                     write the configuration again from the settings
+#                              and restart what reads a file that changed
+#                              (./async-setup.sh apply-config)
+#   render --root DIR          write the configuration under DIR and nothing
+#                              else: no container, no service touched
+#                              (./async-setup.sh render, and the tests)
+# (architecture-review-setup-render-2026-10-18.md)
 
   export DEBIAN_FRONTEND=noninteractive
   set -a
   # shellcheck source=/dev/null # written by the host's setup
-  source /root/rag-dev.env
+  source "${RAG_SETTINGS_ENV:-/root/rag-dev.env}"
   set +a
 
 INSTALL_PHASE="all"
+RENDER_ROOT=""
 if [[ $# -gt 0 ]]; then
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -21,9 +32,15 @@ if [[ $# -gt 0 ]]; then
         INSTALL_PHASE="${1#*=}"
         shift
         ;;
+      --root)
+        [[ $# -ge 2 ]] || die "--root requires a directory"
+        RENDER_ROOT="$2"
+        shift 2
+        ;;
       -h|--help)
         cat <<'EOF'
-Usage: rag-container-install.sh [--phase bootstrap|workers|all]
+Usage: rag-container-install.sh [--phase bootstrap|workers|all|config]
+       rag-container-install.sh --phase render --root DIR
 EOF
         exit 0
         ;;
@@ -35,10 +52,55 @@ EOF
 fi
 
 case "$INSTALL_PHASE" in
-  bootstrap|workers|all) ;;
+  bootstrap|workers|all|config) [[ -z "$RENDER_ROOT" ]] || die "--root is for --phase render" ;;
+  render) [[ "$RENDER_ROOT" == /* ]] || die "--phase render needs --root <absolute directory>" ;;
   *) die "Unsupported install phase: $INSTALL_PHASE" ;;
 esac
 
   : "${SSSD_WAIT_TIMEOUT_SECONDS:=900}"
   : "${CONTAINER_TIMEZONE:=UTC}"
   [[ "$SSSD_WAIT_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || die "SSSD_WAIT_TIMEOUT_SECONDS must be numeric seconds: $SSSD_WAIT_TIMEOUT_SECONDS"
+
+# Rendering: the files go under RENDER_ROOT, and what the container would
+# answer (a user's uid, a Docker network, Caddy's modules) comes from
+# rendered_* below, since there is no container.
+rendering() {
+  [[ "$INSTALL_PHASE" == render ]]
+}
+
+# Writes stdin to <path> (under RENDER_ROOT when rendering), whole: a temporary
+# file beside it, then a rename. Its mode is set before anything is in it, and
+# its owner when there is a container to own it.
+emit_file() {  # <path> <mode> [owner] [group]
+  local path="$1" mode="$2" owner="${3:-root}" group="${4:-root}" dest tmp
+  dest="${RENDER_ROOT}${path}"
+  mkdir -p "$(dirname "$dest")"
+  tmp="$(mktemp "$dest.XXXXXX")"
+  chmod "$mode" "$tmp"
+  rendering || chown "$owner:$group" "$tmp"
+  cat >"$tmp"
+  mv -f "$tmp" "$dest"
+}
+
+# Removes a file the configuration no longer has (under RENDER_ROOT when
+# rendering, where it was never written).
+drop_file() {  # <path>...
+  local path
+  for path in "$@"; do
+    rm -f "${RENDER_ROOT}${path}"
+  done
+}
+
+# What a rendered configuration says where the container would answer. The
+# uids are stand-ins: the rendered files are read for their shape (the tests,
+# a look before applying), never loaded.
+rendered_uid() {  # <user>
+  case "$1" in
+    caddy) printf '9001' ;;
+    ollama) printf '9002' ;;
+    *) printf '%s' "$(( 9100 + $(printf '%s' "$1" | cksum | cut -d' ' -f1) % 800 ))" ;;
+  esac
+}
+RENDERED_IDENTITY_SUBNET=172.30.0.0/16
+RENDERED_IDENTITY_GATEWAY=172.30.0.1
+RENDERED_OFFICE_BRIDGE=rag-office

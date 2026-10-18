@@ -3,27 +3,41 @@
 
 configure_sssd() {
   log "Configuring SSSD NSS-only LDAP lookup"
-  local bind_dn wait_attempts
-  log "Waiting for Authentik LDAP outpost on 127.0.0.1:389"
+  local wait_attempts ldap_host ldap_port
+  # The LDAP SSSD is given (the outpost on the loopback by default): waiting
+  # for 127.0.0.1:389 whatever SSSD_LDAP_URI said waited for nothing it uses.
+  read -r ldap_host ldap_port < <(python3 - "$SSSD_LDAP_URI" <<'PY'
+from urllib.parse import urlparse
+import sys
+uri = urlparse(sys.argv[1])
+print(uri.hostname or "127.0.0.1", uri.port or (636 if uri.scheme == "ldaps" else 389))
+PY
+)
+  log "Waiting for the LDAP on ${ldap_host}:${ldap_port}"
   # This job now overlaps Authentik provisioning, so keep enough slack for the outpost to appear.
   wait_attempts=$(( (SSSD_WAIT_TIMEOUT_SECONDS + 1) / 2 ))
   (( wait_attempts >= 1 )) || wait_attempts=1
   for _ in $(seq 1 "$wait_attempts"); do
-    if timeout 2 bash -c '</dev/tcp/127.0.0.1/389' >/dev/null 2>&1; then
+    if timeout 2 bash -c "</dev/tcp/${ldap_host}/${ldap_port}" >/dev/null 2>&1; then
       break
     fi
     sleep 2
   done
-  timeout 2 bash -c '</dev/tcp/127.0.0.1/389' >/dev/null 2>&1 || {
+  timeout 2 bash -c "</dev/tcp/${ldap_host}/${ldap_port}" >/dev/null 2>&1 || {
     docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' || true
     return 1
   }
+  write_sssd_conf
+  restart_sssd
+}
+
+# 0600 before the bind password goes in: written under root's umask 022, the
+# first one was 0644 until the chmod after it (security-review-2026-10-07.md
+# SC-74).
+write_sssd_conf() {
+  local bind_dn
   bind_dn="cn=${AUTHENTIK_LDAP_BIND_USERNAME},ou=users,${AUTHENTIK_LDAP_BASE_DN}"
-  # Made 0600 before the bind password goes in: written under root's umask
-  # 022, the first one was 0644 until the chmod after it
-  # (security-review-2026-10-07.md SC-74).
-  install -m 0600 -o root -g root /dev/null /etc/sssd/sssd.conf
-  cat >/etc/sssd/sssd.conf <<EOF
+  emit_file /etc/sssd/sssd.conf 0600 <<EOF
 [sssd]
 domains = ${SSSD_DOMAIN}
 config_file_version = 2
@@ -74,6 +88,9 @@ filter_users = root
 memcache_timeout = 0
 reconnection_retries = 3
 EOF
+}
+
+restart_sssd() {
   systemctl disable --now sssd-nss.socket >/dev/null 2>&1 || true
   systemctl enable --now sssd
   sss_cache -E >/dev/null 2>&1 || true
@@ -89,12 +106,19 @@ configure_samba() {
   fi
   log "Configuring Samba share [${FS_SMB_SHARE_NAME}] on ${FS_MOUNT_POINT}"
   mkdir -p "$FS_MOUNT_POINT"
+  write_samba_conf
+  restart_samba
+}
+
+# smb.conf, when the share is on (FS_SMB_ENABLED).
+write_samba_conf() {
+  [[ "${FS_SMB_ENABLED:-false}" == "true" ]] || return 0
   # SMB auth is NTLMv2 challenge-response, so smbd needs its own copy of each
   # password (tdbsam). The backend keeps that copy in sync with Authentik:
   # it runs smbpasswd whenever a user's plaintext password passes WebDAV
   # Basic auth or the settings-page "enable SMB" dialog. Unix identity
   # (uid/gid) resolves through SSSD, same as the rest of the system.
-  cat >/etc/samba/smb.conf <<EOF
+  emit_file /etc/samba/smb.conf 0644 <<EOF
 [global]
     server role = standalone server
     server string = ${FS_INSTANCE_NAME}
@@ -137,6 +161,9 @@ configure_samba() {
     browseable = yes
     read only = no
 EOF
+}
+
+restart_samba() {
   # An account is locked for 30 minutes after 10 wrong passwords (the count
   # forgets after 30 minutes without one). Without it, anyone who reached 445
   # could try a user's password, which is their Authentik password (api/smb.rs

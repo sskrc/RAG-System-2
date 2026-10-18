@@ -15,6 +15,8 @@ require_private_pids() {
   fi
 }
 
+# The install step: the users the units name, the units, what they may see of
+# the storage, the guard, then each unit enabled and started.
 write_systemd_services() {
   log "Writing systemd services"
   require_private_pids
@@ -22,7 +24,35 @@ write_systemd_services() {
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
     ensure_converter_user
     ensure_mcp_user
+  else
+    # An AI node has no backend: the units of one that was here stop.
+    systemctl disable --now rag-llama-embedding rag-backend rag-index-worker >/dev/null 2>&1 || true
   fi
+  if [[ "${DEV_MODE:-false}" == "true" ]]; then
+    ensure_frontend_dev_user
+    ensure_dev_build_user
+  else
+    mkdir -p "$AI_WORKER_RUNTIME_DIR"
+    systemctl disable --now rag-frontend-dev >/dev/null 2>&1 || true
+  fi
+  write_app_units
+
+  # What lies outside the data directory, hidden from these units by a drop-in
+  # of each (SD-54). The backend runs the same code again, through the tool,
+  # when storage is added in the settings; the units are started below.
+  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || install_storage_hide_tool
+  apply_storage_hide
+
+  write_loopback_guard require
+  start_loopback_guard
+  start_app_units
+}
+
+# The units of the app (backend, index worker, embedding server, AI services,
+# whisper, the converter broker, the dev frontend), written and nothing else:
+# write_systemd_services starts them, apply_config restarts the ones whose
+# file changed.
+write_app_units() {
   local ai_user_lines index_user_lines
   ai_user_lines="$(ai_service_user_lines "$RAG_AI_USER")"
   index_user_lines="$(ai_service_user_lines "$RAG_INDEX_USER")"
@@ -59,7 +89,6 @@ write_systemd_services() {
     rag_index_exec="$BACKEND_TARGET_DIR/release/rag_index_worker"
     whisper_service_exec="$BACKEND_TARGET_DIR/release/whisper_service"
     convert_run_exec="$BACKEND_TARGET_DIR/release/rag_convert_run"
-    mkdir -p "$AI_WORKER_RUNTIME_DIR"
   fi
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     llama_embedding_exec="/var/lib/rag-system/dev/backend-target/release/llama-native-launcher"
@@ -67,13 +96,12 @@ write_systemd_services() {
     llama_embedding_exec="$BACKEND_TARGET_DIR/release/llama-native-launcher"
   fi
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    # AI ノード: バックエンド系ユニットは書かない (残骸があれば止める)
-    systemctl disable --now rag-llama-embedding rag-backend rag-index-worker >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/rag-llama-embedding.service \
+    # AI ノード: バックエンド系ユニットは書かない
+    drop_file /etc/systemd/system/rag-llama-embedding.service \
       /etc/systemd/system/rag-backend.service \
       /etc/systemd/system/rag-index-worker.service
   else
-  cat >/etc/systemd/system/rag-llama-embedding.service <<EOF
+  emit_file /etc/systemd/system/rag-llama-embedding.service 0644 <<EOF
 [Unit]
 Description=RAG System llama.cpp Embedding Server
 After=network-online.target
@@ -119,7 +147,7 @@ EOF
   # container's /dev, where the GPU's nodes are open to every uid; the others
   # have a /dev of their own and no group but their own
   # (security-review-2026-10-12.md SE-40).
-  cat >/etc/systemd/system/rag-backend.service <<EOF
+  emit_file /etc/systemd/system/rag-backend.service 0644 <<EOF
 [Unit]
 Description=RAG System Backend
 After=rag-llama-embedding.service docker.service network-online.target sssd.service
@@ -144,7 +172,7 @@ Delegate=yes
 WantedBy=multi-user.target
 EOF
 
-  cat >/etc/systemd/system/rag-index-worker.service <<EOF
+  emit_file /etc/systemd/system/rag-index-worker.service 0644 <<EOF
 [Unit]
 Description=RAG System Index Worker
 After=${rag_index_after}
@@ -171,13 +199,12 @@ WantedBy=multi-user.target
 EOF
   fi
 
-  rm -f /etc/systemd/system/rag-ai-worker.service
   # One unit per mode of the AI worker (the list's `ai-worker` entries). The
   # worker reads its port from the list by its mode.
   local ai_service ai_family ai_unit ai_install
   while read -r ai_service ai_family ai_unit ai_install _; do
     [[ "$ai_family" == "ai-worker" ]] || continue
-    cat >"/etc/systemd/system/${ai_unit}.service" <<EOF
+    emit_file "/etc/systemd/system/${ai_unit}.service" 0644 <<EOF
 [Unit]
 Description=RAG System AI service (${ai_service})
 After=${rag_ai_after}
@@ -202,7 +229,7 @@ WantedBy=multi-user.target
 EOF
   done < <(ai_services)
 
-  cat >/etc/systemd/system/rag-whisper.service <<EOF
+  emit_file /etc/systemd/system/rag-whisper.service 0644 <<EOF
 [Unit]
 Description=RAG System AI service (whisper)
 After=rag-backend.service rag-convert.socket network-online.target rag-loopback-guard.service
@@ -248,12 +275,12 @@ EOF
   # the other's.
   convert_clients="$RAG_AI_USER"
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || convert_clients="$RAG_INDEX_USER,$RAG_AI_USER"
-  cat >/etc/systemd/system/rag-convert.socket <<EOF
+  emit_file /etc/systemd/system/rag-convert.socket 0644 <<EOF
 [Unit]
 Description=RAG System converter broker (index worker, whisper)
 
 [Socket]
-ListenStream=/run/rag-convert.sock
+ListenStream=${RAG_CONVERT_SOCKET}
 Accept=yes
 SocketUser=root
 SocketGroup=${RAG_CONVERT_CLIENTS_GROUP}
@@ -265,7 +292,7 @@ MaxConnectionsPerSource=24
 WantedBy=sockets.target
 EOF
 
-  cat >/etc/systemd/system/rag-convert@.service <<EOF
+  emit_file /etc/systemd/system/rag-convert@.service 0644 <<EOF
 [Unit]
 Description=RAG System converter run
 CollectMode=inactive-or-failed
@@ -313,8 +340,6 @@ TemporaryFileSystem=${data}:ro
 EOF
 
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
-    ensure_frontend_dev_user
-    ensure_dev_build_user
     # Nothing in the tree is written by root here. The tree is the host's
     # repository, which the container's uid 1000 can write: a root that wrote
     # in it (install -d on node_modules/.vite-temp, which follows a symlink
@@ -338,7 +363,7 @@ EOF
     # itself stays, as the unit binds it). The marker of the installed lock
     # files sits in that cache: a `%s` in a unit is the user's shell, so the
     # marker used to hold "/bin/bash" and the install ran at every start.
-    cat >/etc/systemd/system/rag-frontend-dev.service <<EOF
+    emit_file /etc/systemd/system/rag-frontend-dev.service 0644 <<EOF
 [Unit]
 Description=RAG System Frontend Vite Dev Server
 After=network-online.target
@@ -368,17 +393,14 @@ ReadWritePaths=-/var/lib/rag-system/dev/frontend-cache -/var/lib/rag-system/dev/
 WantedBy=multi-user.target
 EOF
   else
-    systemctl disable --now rag-frontend-dev >/dev/null 2>&1 || true
+    drop_file /etc/systemd/system/rag-frontend-dev.service
   fi
+}
 
-  # What lies outside the data directory, hidden from these units by a drop-in
-  # of each (SD-54). The backend runs the same code again, through the tool,
-  # when storage is added in the settings; the units are started below.
-  [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || install_storage_hide_tool
-  apply_storage_hide
-
-  write_loopback_guard require
-  start_loopback_guard
+# Each unit of this node enabled and started again; the AI services the
+# settings leave out are stopped.
+start_app_units() {
+  systemctl daemon-reload
   if [[ "${DEV_MODE:-false}" != "true" ]]; then
     systemctl enable rag-convert.socket
     systemctl restart rag-convert.socket

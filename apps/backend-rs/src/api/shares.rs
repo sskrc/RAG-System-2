@@ -5022,7 +5022,7 @@ mod content_security_policy_tests {
     #[test]
     fn the_share_page_and_caddy_send_the_same_policy() {
         let script = crate::common::setup_script::setup_sources();
-        assert!(script.contains("\nCONTENT_SECURITY_POLICIES=/opt/rag-system/deploy/content-security-policies.env\n"));
+        assert!(script.contains("\nCONTENT_SECURITY_POLICIES=\"${RAG_TREE:-/opt/rag-system}/deploy/content-security-policies.env\"\n"));
         assert!(script.contains("\n  source \"$CONTENT_SECURITY_POLICIES\" || return 1\n"));
         assert!(script.contains(r#"Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}""#));
         assert!(spa_content_security_policy().starts_with("script-src "));

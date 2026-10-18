@@ -1,8 +1,12 @@
 # shellcheck shell=bash
 # The loopback guard: which uids may reach which local ports (nftables).
 
-# A uid, or nothing when there is no such user (yet).
+# A uid, or nothing when there is no such user (yet). Rendering, a stand-in.
 guard_uid() {  # <user>
+  if rendering; then
+    rendered_uid "$1"
+    return 0
+  fi
   id -u "$1" 2>/dev/null || true
 }
 
@@ -49,6 +53,10 @@ EOF
 # The Docker network of Authentik's subnet, or nothing.
 identity_network_subnet() {
   local subnet
+  if rendering; then
+    printf '%s' "$RENDERED_IDENTITY_SUBNET"
+    return 0
+  fi
   command -v docker >/dev/null 2>&1 || return 0
   subnet="$(docker network inspect ragstack_identity --format '{{(index .IPAM.Config 0).Subnet}}' 2>/dev/null || true)"
   [[ "$subnet" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]] && printf '%s' "$subnet"
@@ -59,6 +67,10 @@ identity_network_subnet() {
 # setup made the network, else the br-<id> Docker gave one that compose made.
 office_network_bridge() {
   local name id
+  if rendering; then
+    printf '%s' "$RENDERED_OFFICE_BRIDGE"
+    return 0
+  fi
   command -v docker >/dev/null 2>&1 || return 0
   name="$(docker network inspect ragstack_office --format '{{index .Options "com.docker.network.bridge.name"}}' 2>/dev/null || true)"
   if [[ -z "$name" ]]; then
@@ -210,15 +222,6 @@ guard_app_output_rules() {
 # With "require", Collabora's network has to be there (guard_office_table_for_setup).
 write_loopback_guard() {
   local dir="$LOOPBACK_GUARD_DIR" rules="" uids port subnet ai_uid office_table
-  # What this was before it covered more than Ollama. Ollama's drop-in went
-  # first: it required that unit, and stopping the unit stopped Ollama.
-  if [[ -f /etc/systemd/system/rag-ollama-guard.service ]]; then
-    rm -f /etc/systemd/system/ollama.service.d/guard.conf
-    systemctl daemon-reload
-    systemctl disable --now rag-ollama-guard >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/rag-ollama-guard.service /etc/rag-system/ollama-guard.nft
-  fi
-  install -d -m 0755 /etc/rag-system "$dir"
   ai_uid="$(guard_uid "$RAG_AI_USER")"
 
   if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
@@ -227,18 +230,19 @@ write_loopback_guard() {
     uids="$(guard_uid_list "$RAG_INDEX_USER" caddy ollama)"
     rules+="    tcp dport ${port} fib daddr type local meta skuid != { ${uids} } reject with tcp reset
 "
-    guard_service_table rag_guard_ollama "$LOOPBACK_GUARD_MARK_OLLAMA" system.slice/ollama.service "$uids" >"$dir/ollama.nft"
+    guard_service_table rag_guard_ollama "$LOOPBACK_GUARD_MARK_OLLAMA" system.slice/ollama.service "$uids" |
+      emit_file "$dir/ollama.nft" 0644
   else
-    rm -f "$dir/ollama.nft"
+    drop_file "$dir/ollama.nft"
   fi
 
   if [[ "${INSTALL_AI_WHISPER:-true}" == "true" && -n "$ai_uid" ]]; then
     # The Whisper service's own port (the list's; whisper-server's is picked
     # at random).
     guard_service_table rag_guard_whisper "$LOOPBACK_GUARD_MARK_WHISPER" system.slice/rag-whisper.service \
-      "$(guard_uid_list "$RAG_AI_USER")" "$(ai_service_port whisper)" >"$dir/whisper.nft"
+      "$(guard_uid_list "$RAG_AI_USER")" "$(ai_service_port whisper)" | emit_file "$dir/whisper.nft" 0644
   else
-    rm -f "$dir/whisper.nft"
+    drop_file "$dir/whisper.nft"
   fi
 
   if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" && -n "$ai_uid" ]]; then
@@ -248,7 +252,7 @@ write_loopback_guard() {
 
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
     subnet="$(identity_network_subnet)"
-    rules+="    ip daddr { 127.0.0.0/8${subnet:+, $subnet} } tcp dport { 9000, 9443 } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset
+    rules+="    ip daddr { 127.0.0.0/8${subnet:+, $subnet} } tcp dport { ${AUTHENTIK_HTTP_PORT}, ${AUTHENTIK_HTTPS_PORT} } meta skuid != { $(guard_uid_list caddy) } reject with tcp reset
 "
   fi
 
@@ -259,7 +263,7 @@ write_loopback_guard() {
   [[ -z "$app_rules" ]] || rules+="${app_rules}"$'\n'
   # In a variable, not in the file's heredoc: a failure in it stops the setup.
   office_table="$(guard_office_table_for_setup "${1:-}")" || die "Collabora のネットワークの規則を作れません"
-  cat >"$dir/static.nft" <<EOF
+  emit_file "$dir/static.nft" 0644 <<EOF
 add table inet rag_loopback_guard
 delete table inet rag_loopback_guard
 table inet rag_loopback_guard {
@@ -270,7 +274,7 @@ $(guard_app_input_chain)
 }
 ${office_table}
 EOF
-  cat >/etc/systemd/system/rag-loopback-guard.service <<EOF
+  emit_file /etc/systemd/system/rag-loopback-guard.service 0644 <<EOF
 [Unit]
 Description=RAG System: who may connect to the services on the loopback
 Before=ollama.service rag-whisper.service rag-backend.service rag-index-worker.service caddy.service
@@ -289,14 +293,13 @@ EOF
   # Caddy does not start without the guard (its ports for the proxy devices
   # take a PROXY header from 127.0.0.1), nor does Ollama; both load
   # their cgroup rules again at every start.
-  mkdir -p /etc/systemd/system/caddy.service.d /etc/systemd/system/ollama.service.d
-  cat >/etc/systemd/system/caddy.service.d/loopback-guard.conf <<EOF
+  emit_file /etc/systemd/system/caddy.service.d/loopback-guard.conf 0644 <<EOF
 [Unit]
 Requires=rag-loopback-guard.service
 After=rag-loopback-guard.service
 EOF
   if [[ "${INSTALL_OLLAMA:-true}" == "true" ]]; then
-    cat >/etc/systemd/system/ollama.service.d/guard.conf <<EOF
+    emit_file /etc/systemd/system/ollama.service.d/guard.conf 0644 <<EOF
 [Unit]
 Requires=rag-loopback-guard.service
 After=rag-loopback-guard.service
@@ -305,7 +308,7 @@ After=rag-loopback-guard.service
 ExecStartPre=+/usr/sbin/nft -f ${dir}/ollama.nft
 EOF
   else
-    rm -f /etc/systemd/system/ollama.service.d/guard.conf
+    drop_file /etc/systemd/system/ollama.service.d/guard.conf
   fi
 }
 

@@ -41,8 +41,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
-/// Where rag-convert.socket listens (the setup writes it).
-pub const SOCKET: &str = "/run/rag-convert.sock";
+// Where rag-convert.socket listens, and the group that may connect to it
+// (SocketGroup=, mode 0660: open to every local user, it let any of them hold
+// the broker's 32 connections and stop every other user's conversions,
+// security-review-2026-10-10.md SD-16): setup/constants.json's.
 
 /// The programs a run may start, by name, on the converters' `PATH`: what
 /// the index worker and the Whisper service run on a file.
@@ -57,15 +59,6 @@ const MAX_COPIES: usize = 4;
 const MAX_FRAME: usize = 1 << 20;
 const MAX_ARGS: usize = 4096;
 const MAX_ENV: usize = 128;
-
-#[cfg(test)]
-/// The group that may connect to the socket (the setup makes it: rag-index
-/// and rag-ai are its members), and so the group the socket belongs to
-/// (`SocketGroup=`, mode 0660). It was open to every local user, who could
-/// hold the connections (the broker takes 32 at a time) and stop the
-/// conversions of every other user's documents
-/// (security-review-2026-10-10.md SD-16). A test compares the name.
-pub const CLIENTS_GROUP: &str = "rag-convert-clients";
 
 /// How long, in all, the broker waits for the whole request once connected.
 /// A client that is ours sends it in one go; one that sends a byte now and
@@ -1033,18 +1026,16 @@ pub(crate) mod tests {
     #[test]
     fn the_setup_makes_the_broker_named_here() {
         let setup = crate::common::setup_script::setup_sources();
-        let socket = setup.split("rag-convert.socket <<EOF").nth(1).expect("the socket unit");
-        let socket = &socket[..socket.find("\nEOF\n").unwrap()];
-        assert!(socket.contains(&format!("\nListenStream={SOCKET}\n")), "{socket}");
+        let constants = crate::common::setup_constants::get();
+        let socket = crate::common::setup_script::rendered_file("", "/etc/systemd/system/rag-convert.socket");
+        assert!(socket.contains(&format!("\nListenStream={}\n", constants.converter_socket)), "{socket}");
         assert!(socket.contains("\nAccept=yes\n"), "{socket}");
         // Not open to every local user: the clients' group, 0660 (SD-16).
-        assert!(socket.contains("\nSocketGroup=${RAG_CONVERT_CLIENTS_GROUP}\n"), "{socket}");
+        assert!(socket.contains(&format!("\nSocketGroup={}\n", constants.converter_clients_group)), "{socket}");
         assert!(socket.contains("\nSocketMode=0660\n") && !socket.contains("0666"), "{socket}");
-        assert!(setup.contains(&format!("\nRAG_CONVERT_CLIENTS_GROUP={CLIENTS_GROUP}\n")), "the group's name");
-        let run = setup.split("rag-convert@.service <<EOF").nth(1).expect("the run unit");
-        let run = &run[..run.find("\nEOF\n").unwrap()];
+        let run = crate::common::setup_script::rendered_file("", "/etc/systemd/system/rag-convert@.service");
         for line in [
-            "\nExecStart=${convert_run_exec} --clients ",
+            "\nExecStart=/var/lib/rag-system/backend-target/release/rag_convert_run --clients rag-index,rag-ai\n",
             "\nStandardInput=socket\n",
             "\nStandardOutput=journal\n",
             "\nDynamicUser=yes\n",
@@ -1052,7 +1043,7 @@ pub(crate) mod tests {
             "\nPrivatePIDs=yes\n",
             "\nPrivateNetwork=yes\n",
             "\nProtectSystem=strict\n",
-            "\nTemporaryFileSystem=${data}:ro\n",
+            "\nTemporaryFileSystem=/srv/rag-data:ro\n",
             // SD-61: the system calls of a service, and no new namespace.
             "\nSystemCallFilter=@system-service\n",
             "\nSystemCallErrorNumber=EPERM\n",
@@ -1099,7 +1090,7 @@ pub(crate) mod tests {
         let kept = render("/usr/share/ollama /models '' keep-pids");
         assert!(!kept.contains("PrivatePIDs"), "{kept}");
         // Each unit written with ${ai_user_lines} (User=rag-ai) calls it so.
-        let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
+        let services = setup.split("\nwrite_app_units() {").nth(1).expect("write_app_units");
         let services = &services[..services.find("\n}\n").unwrap()];
         let units: Vec<&str> = services.split("<<EOF\n").skip(1).map(|unit| &unit[..unit.find("\nEOF\n").unwrap()]).collect();
         let of_rag_ai: Vec<&&str> = units.iter().filter(|unit| unit.contains("\n${ai_user_lines}\n")).collect();
@@ -1113,10 +1104,11 @@ pub(crate) mod tests {
         // Nothing else keeps the host's, but Ollama's drop-in.
         let keepers: Vec<&str> = setup.lines().filter(|line| line.starts_with("$(ai_unit_sandbox_lines") && line.contains("keep-pids")).collect();
         assert_eq!(keepers.len(), 1, "who passes keep-pids: {keepers:?}");
-        let ollama = setup.split("sandbox.conf <<EOF").nth(1).expect("Ollama's drop-in");
+        let ollama = setup.split("sandbox.conf 0644 <<EOF").nth(1).expect("Ollama's drop-in");
         assert!(ollama[..ollama.find("\nEOF\n").unwrap()].contains("keep-pids"), "Ollama");
         // The setup stops on a systemd without the setting.
-        assert!(services.contains("require_private_pids"));
+        let install = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
+        assert!(install[..install.find("\n}\n").unwrap()].contains("require_private_pids"));
     }
 
     /// SD-62: a run that is not the first process of its own PID namespace

@@ -24,8 +24,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-/// Where the setup installs the tool (`install_storage_hide_tool`).
-const TOOL: &str = "/usr/local/lib/rag-system/apply-storage-hide";
+/// Where the setup installs the tool (`install_storage_hide_tool`;
+/// setup/constants.json's RAG_STORAGE_HIDE_TOOL).
+fn tool() -> &'static str {
+    crate::common::setup_constants::get().storage_hide_tool.as_str()
+}
 
 /// Restarting a GPU service takes a while; the tool waits for each.
 const TOOL_LIMIT: Duration = Duration::from_secs(600);
@@ -104,9 +107,9 @@ pub fn hide_storage_from_ai_units(mount_point: &str, backends: &[BackendConfig])
                 }
             }
         };
-        match apply(Path::new(TOOL), &request) {
+        match apply(Path::new(tool()), &request) {
             Ok(true) => {}
-            Ok(false) => tracing::debug!("{TOOL} is not there; the AI units' view of the storage is the setup's"),
+            Ok(false) => tracing::debug!("{} is not there; the AI units' view of the storage is the setup's", tool()),
             Err(error) => tracing::warn!(%error, "the AI units' view of the storage could not be brought up to date; storage added from the settings screen shows in them until the setup is run again"),
         }
     });
@@ -132,12 +135,12 @@ fn apply(tool: &Path, request: &Request) -> Result<bool, String> {
     let output = crate::common::process::run_blocking(command, TOOL_LIMIT).map_err(|error| error.to_string())?;
     let said = String::from_utf8_lossy(&output.stderr);
     for line in said.lines().filter(|line| !line.trim().is_empty()) {
-        tracing::warn!("{TOOL}: {line}");
+        tracing::warn!("{}: {line}", tool.display());
     }
     if output.status.success() {
         Ok(true)
     } else {
-        Err(format!("{TOOL} {}", output.status))
+        Err(format!("{} {}", tool.display(), output.status))
     }
 }
 
@@ -216,7 +219,7 @@ mod tests {
     #[test]
     fn the_setup_installs_the_tool_the_backend_runs() {
         let script = crate::common::setup_script::setup_sources();
-        assert!(script.contains(&format!("tool={TOOL}")), "the setup's path is not {TOOL}");
+        assert!(script.contains("  local dir tool=\"$RAG_STORAGE_HIDE_TOOL\"\n"), "the setup's path is not the constant");
         let install = script.split("\ninstall_storage_hide_tool() {\n").nth(1).expect("install_storage_hide_tool");
         let install = &install[..install.find("\n}\n").unwrap()];
         for function in [
@@ -234,7 +237,7 @@ mod tests {
         let write = script.split("\nwrite_systemd_services() {\n").nth(1).expect("write_systemd_services");
         let write = &write[..write.find("\n}\n").unwrap()];
         assert!(write.contains("install_storage_hide_tool\n  apply_storage_hide\n"), "{write}");
-        assert!(write.find("apply_storage_hide\n").unwrap() < write.find("systemctl restart rag-convert.socket").unwrap());
+        assert!(write.find("apply_storage_hide\n").unwrap() < write.find("start_app_units").unwrap());
         assert!(!write.contains("$hide") && !write.contains("${hide}") && !write.contains("ai_unit_hide_lines"));
         assert!(script.contains("  apply_storage_hide ollama\n"));
         let sandbox = script.split("\nai_unit_sandbox_lines() {").nth(1).expect("ai_unit_sandbox_lines");

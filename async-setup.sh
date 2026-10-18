@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# サブコマンド: `settings` は設定リファレンスの表示 (セットアップは実行しない)
-SETTINGS_MODE=false
+# サブコマンド (無ければセットアップ):
+#   settings [--toml]                       設定リファレンスの表示 (セットアップは実行しない)
+#   render <dir> [--dev] [設定ファイル]      コンテナに書く設定を <dir> に書き出す (LXD を使わない)
+#   apply-config [--dev] [設定ファイル]      設定だけを当て直す (変わったファイルを読むものだけ再起動)
+COMMAND=setup
 SETTINGS_ARGS=()
-if [[ "${1:-}" == "settings" ]]; then
-  SETTINGS_MODE=true
-  shift
-  SETTINGS_ARGS=("$@")
-  set --
-fi
+RENDER_DIR=""
+case "${1:-}" in
+  settings)
+    COMMAND=settings
+    shift
+    SETTINGS_ARGS=("$@")
+    set --
+    ;;
+  render)
+    COMMAND=render
+    shift
+    RENDER_DIR="${1:-}"
+    [[ $# -gt 0 ]] && shift
+    ;;
+  apply-config)
+    COMMAND=apply-config
+    shift
+    ;;
+esac
 
 DEV_MODE=false
 if [[ "${1:-}" == "--dev" ]]; then
@@ -29,7 +45,7 @@ elif [[ "$DEV_MODE" == "true" ]]; then
 else
   CONFIG_FILE="rag-deploy.toml"
 fi
-if [[ "$SETTINGS_MODE" != "true" && "$CONFIG_FILE" != *.toml ]]; then
+if [[ "$COMMAND" != settings && "$CONFIG_FILE" != *.toml ]]; then
   printf 'ERROR: 設定ファイルは TOML です (%s)。rag-deploy.toml.example を写して書いてください\n' "$CONFIG_FILE" >&2
   exit 1
 fi
@@ -45,6 +61,9 @@ fi
 #               and never from the mounted tree (SD-93)
 # shellcheck source=setup/lib/common.sh
 source "$SCRIPT_DIR/setup/lib/common.sh"
+# shellcheck source=setup/lib/constants.sh
+source "$SCRIPT_DIR/setup/lib/constants.sh"
+eval "$(setup_constant_lines "$SCRIPT_DIR/setup/constants.json")"
 # shellcheck source=setup/lib/ai-services.sh
 source "$SCRIPT_DIR/setup/lib/ai-services.sh"
 # shellcheck source=setup/lib/async-jobs.sh
@@ -63,6 +82,8 @@ source "$SCRIPT_DIR/setup/host/50-payload.sh"
 source "$SCRIPT_DIR/setup/host/60-dev.sh"
 # shellcheck source=setup/host/70-summary.sh
 source "$SCRIPT_DIR/setup/host/70-summary.sh"
+# shellcheck source=setup/host/80-commands.sh
+source "$SCRIPT_DIR/setup/host/80-commands.sh"
 
 main() {
   local setup_started_ns
@@ -96,9 +117,10 @@ main() {
 
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  if [[ "$SETTINGS_MODE" == "true" ]]; then
-    cmd_settings "${SETTINGS_ARGS[@]:-}"
-    exit 0
-  fi
-  main "$@"
+  case "$COMMAND" in
+    settings) cmd_settings "${SETTINGS_ARGS[@]:-}" ;;
+    render) cmd_render "$RENDER_DIR" ;;
+    apply-config) cmd_apply_config ;;
+    setup) main "$@" ;;
+  esac
 fi

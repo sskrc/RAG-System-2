@@ -142,11 +142,11 @@ FS_CORS_ALLOWED_ORIGINS|cb||CORS で許可するオリジン (カンマ区切り
 FS_WEBDAV_AUTH_CACHE_SECONDS|cb|60|WebDAV の認証結果をキャッシュする秒数
 FS_UPLOAD_TEMP_DIR|cb|$RAG_CONTAINER_DATA_DIR/tmp/uploads|チャンクアップロードの一時ディレクトリ (プールと同じディスクに置くと取り込みが rename で済む。/tmp は tmpfs = メモリ)
 FS_COLLABORA_INTERNAL_URL|cb|http://127.0.0.1:${APP_SERVICE_PORT}|バックエンドから見た Collabora の入口URL
-FS_COLLABORA_UPSTREAM_URL|cb|http://127.0.0.1:9980|cool.html 取得に使う Collabora 直結URL
+FS_COLLABORA_UPSTREAM_URL|cb|http://127.0.0.1:$COLLABORA_PORT|Collabora の直結URL (バックエンドが cool.html を取り、Caddy が許した要求を中継する先)
 FS_COLLABORA_ACCEPT_INVALID_CERTS|cb|false|Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)
 FS_EDITOR_COLLAB_MAX_BYTES|cb|8388608|テキストの共同編集で開けるファイルの上限バイト数 (超えるファイルには共同編集のセッションを作らない。プレビューで編集できるのも 8 MiB まで)
 FS_WOPI_CALLBACK_URL|cb|http://host.docker.internal:${APP_SERVICE_PORT}|Collabora からの WOPI コールバックURL
-QDRANT_URL|cbi|http://127.0.0.1:6333|Qdrant の接続URL
+QDRANT_URL|cbi|http://127.0.0.1:$QDRANT_PORT|Qdrant の接続URL
 QDRANT_API_KEY|cbi|!secret:36|Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
 RAG_COLLECTION_NAME|cbi|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
@@ -343,6 +343,7 @@ settings_for_dest() {
     [[ -z "$name" || "$name" == '#'* || "$dests" == *x* ]] && continue
     [[ "$dests" == *"$key"* ]] && printf '%s\n' "$name"
   done < <(settings_table)
+  return 0
 }
 
 # 自動生成される秘密 (!secret) の設定名一覧
@@ -351,6 +352,7 @@ settings_secret_names() {
   while IFS='|' read -r name dests default rest; do
     [[ "$default" == '!secret:'* ]] && printf '%s\n' "$name"
   done < <(settings_table)
+  return 0
 }
 
 # 秘密のうち、このノードの役割で持つもの (PA-162)。AI ノードが使うのは

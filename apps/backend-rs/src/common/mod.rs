@@ -77,5 +77,6 @@ pub mod video_extract;
 pub mod video_frames;
 #[cfg(test)]
 pub(crate) mod setup_script;
+pub mod setup_constants;
 pub mod xml_depth;
 pub mod zip_open;

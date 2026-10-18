@@ -233,8 +233,9 @@ if ! { grep -Eq '^guard_office_table[(][)] [{]' "$setup_sh" &&
 fi
 grep -Eq 'office_table="[$][(]guard_office_table_for_setup "[$][{]1:-[}]"[)]"' "$setup_sh" ||
   { external_ok=0; printf 'NG write_loopback_guard が Collabora のネットワークの表を入れていない\n'; }
-# ネットワークが引けないとき表を黙って空にしない: compose のあとの 2 か所 (early と systemd) は require で呼ぶ。
-if ! { [[ "$(grep -Ec '^  write_loopback_guard require$' "$setup_sh")" == 2 ]] &&
+# ネットワークが引けないとき表を黙って空にしない: compose のあとの 3 か所 (early・systemd・
+# 設定の書き出しの render_config) は require で呼ぶ。
+if ! { [[ "$(grep -Ec '^  write_loopback_guard require$' "$setup_sh")" == 3 ]] &&
   grep -Eq 'die "Collabora の docker ネットワーク ragstack_office のブリッジが分かりません' "$setup_sh"; }; then
   external_ok=0; printf 'NG compose のあとの write_loopback_guard が require で呼ばれていないか、ブリッジが引けなくても止まらない\n'
 fi

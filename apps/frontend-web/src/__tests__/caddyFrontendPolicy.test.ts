@@ -101,7 +101,7 @@ describe('the frontend handles in the Caddyfile', () => {
         // Vite reads the app's policy from the same file.
         expect(viteConfig).toContain("deploy/content-security-policies.env");
         expect(viteConfig).toContain('^SPA_CONTENT_SECURITY_POLICY="([^"]*)"$');
-        expect(setup).toContain('CONTENT_SECURITY_POLICIES=/opt/rag-system/deploy/content-security-policies.env');
+        expect(setup).toContain('CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-policies.env"');
         expect(setup).toContain('  source "$CONTENT_SECURITY_POLICIES" || return 1');
         expect(viteConfig).toContain("apply: 'build'");
         expect(viteConfig).toMatch(/plugins: \[[^\]]*spaPolicyMetaPlugin\(\)/);

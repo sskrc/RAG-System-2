@@ -83,7 +83,7 @@ Initial Authentik admin:
 Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-backend
   lxc exec $LXD_CONTAINER_NAME -- systemctl status rag-yomitoku
-  lxc exec $LXD_CONTAINER_NAME -- docker compose -p ragstack -f /opt/rag-system/deploy/support-services/docker-compose.yml ps
+  lxc exec $LXD_CONTAINER_NAME -- docker compose -p ragstack -f /etc/rag-system/support-services/docker-compose.yml ps
 
 EOF
   print_plain_http_warning

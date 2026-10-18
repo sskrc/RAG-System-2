@@ -171,11 +171,13 @@ install_base_packages() {
 # (SVG は rsvg-convert が標準入力から描く)。呼び手は入力に形式を明示する
 # (common/imagemagick.rs。その表がここで読める形式に入っていることをテストが見る)。
 write_imagemagick_policy() {
-  local dir
-  for dir in /etc/ImageMagick-7 /etc/ImageMagick-6; do
-    [[ -d "$dir" ]] || continue
+  local dir dirs=(/etc/ImageMagick-7 /etc/ImageMagick-6)
+  # Rendered, for the version the container's image has.
+  rendering && dirs=(/etc/ImageMagick-7)
+  for dir in "${dirs[@]}"; do
+    rendering || [[ -d "$dir" ]] || continue
     log "Writing the ImageMagick security policy ($dir/policy.xml)"
-    cat >"$dir/policy.xml" <<'POLICY'
+    emit_file "$dir/policy.xml" 0644 <<'POLICY'
 <policymap>
   <policy domain="Undefined" rights="none"/>
   <!-- Resource limits (the packaged values, plus a time limit). -->

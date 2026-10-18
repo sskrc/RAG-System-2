@@ -446,7 +446,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | O1 | 小さな直し: .env の経路を消して TOML だけに、dev のユニットの一覧を 1 つに、完了の表示の管理者名、PUBLIC_BIND_ADDRESS を必須に | 113・98・112・99 | ✅ prs `architecture-review-setup-basics-2026-10-18.md`。`.env` の読み込みと移し替えを消し、`PUBLIC_BIND_ADDRESS` は表の `!required` (公開の URL の既定はそこから作る)、dev のユニットは `dev_app_units`。設定の表の検査の許可リストも今のファイルに合わせた |
 | O2 | CI: ai-worker のテスト・shellcheck・Python の依存の監査 | 107 | ✅ prs `architecture-review-ci-2026-10-18.md`。ai-worker はモデル無しのハッシュ付きの `requirements-test.txt` で 105 件、shellcheck は `scripts/check-shell.sh` (ヒアドキュメントの中も、指摘 0 件。実行されていたバッククォートを 1 つ直した)、pip-audit は `scripts/audit-deps.sh python` (urllib3・pillow を上げて 0 件)。一覧を作り直してもほかの版が動かないようにした |
 | O3 | async-setup.sh を `setup/` のファイルに分ける | 96 | ✅ prs `architecture-review-setup-split-2026-10-18.md`。`setup/lib` (ホストとコンテナが共有)・`setup/host`・`setup/container` (`bundle-container.sh` が 1 つにして送る)・`setup/dev` (ホストの写しを流し込む)。ジョブの基盤とログの写しを消した。コンテナが無い `SCRIPT_DIR` で CSP を読み込んで止まる不具合 (段 H4 から) も直した |
-| O4 | `render` と `apply-config`。テストを出力に向ける。補助のサービスの表 | 97・106・112 | |
+| O4 | `render` と `apply-config`。テストを出力に向ける。補助のサービスの表 | 97・106・112 | ✅ prs `architecture-review-setup-render-2026-10-18.md`。設定を書く関数を書くだけにし (`emit_file`・`render_config`)、`apply-config` は変わったファイルを読むものだけを動かし、`render` は LXD 無しで書き出す。試験は書き出しを読む。共有の値と補助のサービスのポートは `setup/constants.json` (バックエンドは `common::setup_constants`)。compose はツリーの外へ。apply-config と入れる手順はコンテナで流していない |
 | O5 | 配布を 1 本に、ペイロードから native-stack を外す | 103・97 | |
 | O6 | `gpu_probe`、入れない provider を消す | 100 | |
 | O7 | dev をプロファイルに | 98 | |

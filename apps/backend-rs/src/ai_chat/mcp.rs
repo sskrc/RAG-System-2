@@ -412,19 +412,30 @@ const STDIO_KEPT_ENV: &[&str] = &["PATH", "HOME", "LANG"];
 /// backend.env and /proc, the data directory and the whole host; emptying
 /// its environment (SR-69) did not stop that (security-review-2026-10-07.md
 /// SC-60).
-pub const MCP_USER: &str = "rag-mcp";
-pub const MCP_HOME: &str = "/var/lib/rag-mcp";
+/// (The user and its home are setup/constants.json's, common::setup_constants.)
+#[cfg(not(test))]
+fn mcp_user() -> &'static str {
+    crate::common::setup_constants::get().mcp_user.as_str()
+}
+
+fn mcp_home() -> &'static str {
+    crate::common::setup_constants::get().mcp_home.as_str()
+}
 
 /// The user the tests become when they run as root, and where they start:
 /// rag-mcp and its home are not there before the setup makes them.
 #[cfg(test)]
 const MCP_TEST_USER: &str = "nobody";
 #[cfg(test)]
-const MCP_WORKDIR: &str = "/";
+fn mcp_workdir() -> &'static str {
+    "/"
+}
 /// Where a server starts: its home, not the backend's working directory, so
 /// that what it writes beside itself stays in a place of its own.
 #[cfg(not(test))]
-const MCP_WORKDIR: &str = MCP_HOME;
+fn mcp_workdir() -> &'static str {
+    mcp_home()
+}
 
 /// The uid and gid a stdio MCP server runs as: `None` when this process is
 /// not root (nobody to become). Root without the user starts nothing,
@@ -437,7 +448,7 @@ fn mcp_identity() -> Result<Option<(u32, u32)>, String> {
     #[cfg(test)]
     let name = MCP_TEST_USER;
     #[cfg(not(test))]
-    let name = MCP_USER;
+    let name = mcp_user();
     let user = users::get_user_by_name(name).ok_or_else(|| {
         format!("the MCP user {name} does not exist (the setup makes it); stdio MCP servers are not run as root")
     })?;
@@ -517,9 +528,9 @@ fn stdio_launch_taking_out(spec: &McpServerSpec, mut names: Vec<String>) -> Resu
         args.push(name);
     }
     if let Some((uid, gid)) = identity {
-        args.push(format!("--chdir={MCP_WORKDIR}"));
+        args.push(format!("--chdir={}", mcp_workdir()));
         args.push("--".to_string());
-        args.push(format!("HOME={MCP_HOME}"));
+        args.push(format!("HOME={}", mcp_home()));
         args.extend([
             found("/usr/bin/unshare", "unshare").to_string(),
             "--mount".to_string(),
@@ -1999,8 +2010,6 @@ mod stdio_env_tests {
     #[test]
     fn the_setup_makes_the_mcp_user_named_here() {
         let setup = crate::common::setup_script::setup_sources();
-        assert!(setup.contains(&format!("\nRAG_MCP_USER={MCP_USER}\n")), "the user's name");
-        assert!(setup.contains(&format!("\nRAG_MCP_HOME={MCP_HOME}\n")), "the user's home");
         let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
         let services = &services[..services.find("\n}\n").unwrap()];
         assert!(services.contains("ensure_mcp_user"), "the services are written without the user");
@@ -2034,9 +2043,9 @@ mod stdio_env_tests {
         let nobody = users::get_user_by_name(MCP_TEST_USER).unwrap();
         assert_eq!(lines[0], nobody.uid().to_string(), "{printed}");
         assert_eq!(lines[1], nobody.primary_group_id().to_string(), "no other group: {printed}");
-        assert_eq!(lines[2], MCP_HOME);
+        assert_eq!(lines[2], mcp_home());
         assert!(lines[3].ends_with("\t1"), "no new privileges: {printed}");
-        assert_eq!(lines[4], MCP_WORKDIR, "not the backend's directory: {printed}");
+        assert_eq!(lines[4], mcp_workdir(), "not the backend's directory: {printed}");
         // Nothing of the backend's but the three it is given: everything
         // the backend opens is close-on-exec (Rust's default), and the
         // transport has no way to close the rest.
@@ -2152,7 +2161,7 @@ mod stdio_env_tests {
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let seen = String::from_utf8_lossy(&output.stdout);
         assert!(!seen.contains("sd64-key-value") && !seen.contains("RAG_TEST_SD64"), "the process that changes the user held the key: {seen}");
-        assert!(seen.contains("MCP_SERVER_KEY=its-own-key") && seen.contains(&format!("HOME={MCP_HOME}")), "{seen}");
+        assert!(seen.contains("MCP_SERVER_KEY=its-own-key") && seen.contains(&format!("HOME={}", mcp_home())), "{seen}");
     }
 
     /// SD-64: what a stdio server leaves running as the MCP user is killed

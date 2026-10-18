@@ -351,8 +351,8 @@
 ## バックエンドから見た Collabora の入口URL
 #FS_COLLABORA_INTERNAL_URL = "http://127.0.0.1:${APP_SERVICE_PORT}"
 
-## cool.html 取得に使う Collabora 直結URL
-#FS_COLLABORA_UPSTREAM_URL = "http://127.0.0.1:9980"
+## Collabora の直結URL (バックエンドが cool.html を取り、Caddy が許した要求を中継する先)
+#FS_COLLABORA_UPSTREAM_URL = "http://127.0.0.1:$COLLABORA_PORT"
 
 ## Collabora へ接続するときサーバ証明書の検証を無効にする (自己署名証明書を張った構成用)
 #FS_COLLABORA_ACCEPT_INVALID_CERTS = "false"
@@ -364,7 +364,7 @@
 #FS_WOPI_CALLBACK_URL = "http://host.docker.internal:${APP_SERVICE_PORT}"
 
 ## Qdrant の接続URL
-#QDRANT_URL = "http://127.0.0.1:6333"
+#QDRANT_URL = "http://127.0.0.1:$QDRANT_PORT"
 
 ## Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
 #QDRANT_API_KEY = "(自動生成)"
