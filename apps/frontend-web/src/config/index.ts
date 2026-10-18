@@ -1,4 +1,3 @@
-export { ExternalServicesProvider } from './ExternalServicesProvider';
 export {
     ExternalServicesContext,
     useExternalService,

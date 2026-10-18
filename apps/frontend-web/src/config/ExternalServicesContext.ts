@@ -15,23 +15,19 @@ export type ExternalServicesContextValue = {
      * disabling something.
      */
     isLoading: boolean;
-    /**
-     * Lets a later shell-config load (the admin settings screen saving, say)
-     * update the whole app without a reload.
-     */
-    applyShellValue: (value: ExternalServicesConfig | undefined) => void;
 };
 
 const FALLBACK: ExternalServicesContextValue = {
     config: DEFAULT_EXTERNAL_SERVICES,
     isLoading: false,
-    applyShellValue: () => {},
 };
 
 export const ExternalServicesContext = createContext<ExternalServicesContextValue | null>(null);
 
 /**
- * Falls back to the defaults instead of throwing. Viewers are mounted from the
+ * The administrator's settings for calling out, from the shell settings
+ * (`ConfigProvider` provides them, above both routes). Falls back to the
+ * defaults instead of throwing. Viewers are mounted from the
  * private shell, the shared-link view and the preview overlay, and a missing
  * provider must not blank a page — the defaults are exactly the behaviour the
  * app had before this setting existed.

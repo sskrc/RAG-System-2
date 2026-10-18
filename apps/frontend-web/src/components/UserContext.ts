@@ -8,19 +8,12 @@ export interface User {
 
 export interface UserContextType {
     user: User | null;
-    showHidden: boolean;
-    setShowHidden: (show: boolean) => void;
     isLoading: boolean;
     isAuthenticated: boolean;
     isOffline: boolean;
     login: () => void;
     logout: () => void;
     refreshUser: () => Promise<void>;
-    networkSpeed: number | null; // in Mbps
-    runSpeedTest: () => Promise<void>;
-    saveData: boolean | null;
-    effectiveType: string | null;
-    connectionType: string | null;
 }
 
 export const UserContext = createContext<UserContextType | undefined>(undefined);

@@ -395,17 +395,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: タブを 1 つ足すと、TAB_KEYS・renderContent・Sidebar・翻訳の 4 か所を直す必要がある。URL で開く画面を 1 つ足すと、listener と state のキーが 1 つずつ増える。他の画面への深いリンクは、その画面のクエリの名前を知らないと書けない。
 - 過去の決定: なし。
 
-### AR-94 言語・シェルの設定・利用者の情報・表示領域の寸法の扱いが、経路ごとに違う
-
-- 分類: 複数経路・破綻 / 重さ: 低 / 確度: 確認済み (表示領域の見た目への影響は推測)
-- 根拠:
-  - 言語を決める場所が 4 つあり、方針が 3 通り: `fe/i18n.ts` の言語の検出、`PrivateAppShell.tsx:151` (保存済みの選択が無いときだけ管理者の既定)、`pages/SharedView.tsx:233` (常に管理者の既定で上書き)、`Config/UnifiedConfigForm.tsx:403` (インスタンスの既定を変えると、管理者自身の UI の言語も変わって保存される)。
-  - `config/shell` は ExternalServicesProvider と ConfigProvider で 2 回取る。SharedView は `config/language` (その部分集合) を別に取る。`configService.getShellConfig` は使われない。
-  - `fe/components/UserProvider.tsx:22-237` は、認証・`showHidden` (localStorage)・回線の速度の測定を兼ねる。公開のルートの判定が `App.tsx:61-64` と `UserProvider.tsx:32` の 2 か所にあり、後者は通らない。
-  - 表示領域の寸法は、`PrivateAppShell.tsx:97-133` が CSS 変数 `--app-viewport-*` を書き、`fe/hooks/useViewportMetrics.ts` が同じ listener を state として持つ。SharedView は `var(--app-viewport-height)` を使うが、書き手が PrivateAppShell にしかないので初期値のまま。
-- 影響: 共有のリンクの訪問者は、自分の言語の選択が効かない。インスタンスの既定を変えた管理者は、自分の個人の設定まで暗に書き換える。エクスプローラの表示の設定を変えると、利用者の情報を使う全画面が再描画される。スマホのキーボードや visualViewport のずれを、共有のページだけが追わない。
-- 過去の決定: `ExternalServicesProvider.tsx:12-19` は 2 回の取得を意図的としている。
-
 ### AR-95 動画のプレイヤーに取得の仕組みを差し込む口が無く、MSE・HLS が要る動画とプレイリストの音声はブラウザの標準の controls で出る
 
 - 分類: 拡張性 / 重さ: 低 / 確度: 確認済み

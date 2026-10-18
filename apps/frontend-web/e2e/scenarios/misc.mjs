@@ -11,7 +11,6 @@
 // text, never inline styles (the refactor moves those into CSS modules).
 //
 // Endpoints answered here (shapes from the frontend readers):
-//   GET  /api/v1/public/config/language              SharedView fetchSystemLanguage
 //   GET  /api/v1/public/shares/<t>/info              SharedView fetchInfo (SharedItemInfo; held → loading screen)
 //   POST /api/v1/public/shares/<t>/verify            SharedView handleVerify (401 → "パスワードが正しくありません")
 //   GET  /api/v1/public/shares/<t>/children?uuid=    a folder's listing (array)
@@ -111,12 +110,12 @@ const lockedInfo = { name: '', is_dir: false, size: 0, mtime: 0, file_uuid: null
 /** `info`: the share's info, or 'hold' / { status, error }. */
 const shareRoutes = ({ info }) => async (url, request) => {
   const p = url.pathname; const uuid = url.searchParams.get('uuid') || '';
-  if (p === '/api/v1/public/config/language') return json({ default_language: 'ja', instance_name: 'RAG-System' });
   if (!p.startsWith(SHARE)) return undefined;
   const sub = p.slice(SHARE.length);
   if (sub === '/info') {
     if (info === 'hold') return 'hold';
-    if (info.status) return json({ error: info.error }, info.status);
+    // The backend's error body: a code, and the sentence the page shows.
+    if (info.status) return json({ error: 'share_unavailable', message: info.error }, info.status);
     return json(info);
   }
   if (sub === '/verify' && request.method === 'POST') return json({ error: 'invalid_password' }, 401);

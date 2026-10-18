@@ -2,7 +2,6 @@ use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::common::settings::{Invalid, Kind, SettingError, Settings, SettingsLayer, SETTINGS};
 use axum::{extract::State, response::IntoResponse, routing::get, Json, Router};
-use serde::Serialize;
 use std::sync::Arc;
 
 /// Every setting, secrets included (the OIDC client secret, a Google Drive
@@ -20,30 +19,16 @@ pub async fn get_config(
     Json(state.settings.current().as_ref().clone()).into_response()
 }
 
-#[derive(Serialize)]
-pub struct PublicLanguageResponse {
-    pub default_language: crate::common::language::Language,
-    pub instance_name: String,
-}
-
-pub async fn get_public_language(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let settings = state.settings.current();
-    Json(PublicLanguageResponse {
-        default_language: settings.default_language,
-        instance_name: settings.instance_name.clone(),
-    })
-}
-
 /// The public rows of the settings (`Kind::Public`): the page needs them
 /// before it renders anything, and a share's visitor, who has not signed in,
-/// too. Host names and switches, nothing secret.
+/// too (the instance's name and language among them). Host names and
+/// switches, nothing secret.
 pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     Json(state.settings.current().public())
 }
 
 pub fn public_router() -> Router<Arc<ApiState>> {
     Router::new()
-        .route("/api/v1/public/config/language", get(get_public_language))
         .route("/api/v1/public/config/shell", get(get_public_shell_config))
 }
 

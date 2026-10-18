@@ -35,7 +35,6 @@
   "src/components/JobMonitoringWidget.tsx",
   "src/components/LogViewer/LogViewer.tsx",
   "src/components/Photos/PhotoExplorer.tsx",
-  "src/components/UserProvider.tsx",
   "src/contexts/FileUploadContext.ts",
   "src/contexts/FileUploadProvider.tsx",
   "src/contexts/ImageUpscaleProvider.tsx",

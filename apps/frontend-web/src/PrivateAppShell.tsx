@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
-import i18n from './i18n';
 import { useTranslation } from 'react-i18next';
 import Sidebar from './components/Sidebar';
 import { UserProvider } from './components/UserProvider';
@@ -9,7 +8,6 @@ import { UserJobsProvider } from './contexts/UserJobsProvider';
 import { useUserJobs } from './contexts/UserJobsContext';
 import { FileUploadProvider } from './contexts/FileUploadProvider';
 import { useFileUploadGlobal } from './contexts/FileUploadContext';
-import { ConfigProvider } from './contexts/ConfigProvider';
 import { useConfig, type ConfigLoadError } from './contexts/ConfigContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import styles from './PrivateAppShell.module.css';
@@ -92,44 +90,6 @@ const AppContent = () => {
   const { user, isLoading: isUserLoading, isAuthenticated, isOffline, refreshUser } = useUser();
   const { config, isLoading: isConfigLoading, error: configError, refreshConfig } = useConfig();
 
-  useEffect(() => {
-    let frame = 0;
-
-    const updateViewportMetrics = () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(() => {
-        const viewport = window.visualViewport;
-        const height = viewport?.height || window.innerHeight;
-        const width = viewport?.width || window.innerWidth;
-        const top = viewport?.offsetTop || 0;
-        const left = viewport?.offsetLeft || 0;
-        document.documentElement.style.setProperty('--app-viewport-height', `${height}px`);
-        document.documentElement.style.setProperty('--app-viewport-width', `${width}px`);
-        document.documentElement.style.setProperty('--app-viewport-top', `${top}px`);
-        document.documentElement.style.setProperty('--app-viewport-left', `${left}px`);
-        frame = 0;
-      });
-    };
-
-    updateViewportMetrics();
-    window.addEventListener('resize', updateViewportMetrics);
-    window.addEventListener('orientationchange', updateViewportMetrics);
-    window.visualViewport?.addEventListener('resize', updateViewportMetrics);
-    window.visualViewport?.addEventListener('scroll', updateViewportMetrics);
-
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener('resize', updateViewportMetrics);
-      window.removeEventListener('orientationchange', updateViewportMetrics);
-      window.visualViewport?.removeEventListener('resize', updateViewportMetrics);
-      window.visualViewport?.removeEventListener('scroll', updateViewportMetrics);
-      document.documentElement.style.removeProperty('--app-viewport-height');
-      document.documentElement.style.removeProperty('--app-viewport-width');
-      document.documentElement.style.removeProperty('--app-viewport-top');
-      document.documentElement.style.removeProperty('--app-viewport-left');
-    };
-  }, []);
-
   const setupRequired = isSetupRequiredError(configError);
   const apiDown = isApiDownError(configError) || isOffline;
   const isLoading = isUserLoading || isConfigLoading;
@@ -137,23 +97,6 @@ const AppContent = () => {
   const retryConnection = useCallback(async () => {
     await Promise.all([refreshUser(), refreshConfig()]);
   }, [refreshUser, refreshConfig]);
-
-  useEffect(() => {
-    const handleLangChange = (lng: string) => {
-      document.documentElement.lang = lng;
-    };
-
-    i18n.on('languageChanged', handleLangChange);
-    document.documentElement.lang = i18n.language;
-
-    if (config?.default_language && !localStorage.getItem('i18nextLng')) {
-      i18n.changeLanguage(config.default_language);
-    }
-
-    return () => {
-      i18n.off('languageChanged', handleLangChange);
-    };
-  }, [config?.default_language]);
 
   useEffect(() => {
     document.title = config?.instance_name?.trim() || 'RAG-System';
@@ -265,16 +208,14 @@ const AppContent = () => {
 
 const PrivateAppShell = () => {
   return (
-    <ConfigProvider>
-      <UserProvider>
-        <UserJobsProvider>
-          <FileUploadProvider>
-            <AppContent />
-            <JobMonitoringHost />
-          </FileUploadProvider>
-        </UserJobsProvider>
-      </UserProvider>
-    </ConfigProvider>
+    <UserProvider>
+      <UserJobsProvider>
+        <FileUploadProvider>
+          <AppContent />
+          <JobMonitoringHost />
+        </FileUploadProvider>
+      </UserJobsProvider>
+    </UserProvider>
   );
 };
 

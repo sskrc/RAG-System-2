@@ -27,7 +27,7 @@
 //   GET /browser/dist/cool.html (appRoutes)                Collabora's page, a blank stand-in
 
 import { appendFileSync } from 'node:fs';
-import { click, dblclick, waitFor, evaluate, key, byText, sleep, makeInodes, readFileSync, join } from '../lib.mjs';
+import { click, dblclick, waitFor, evaluate, key, byText, sleep, makeInodes, readFileSync, join, defaultExternalServices } from '../lib.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
 const S = (f) => join(HERE, 'samples', f);
@@ -525,7 +525,7 @@ export const viewerScenariosB = {
   // TorrentPreview: trackers listed (service on, the default); the "service off" notice.
   'vwb-torrent': view({ name: 'dataset.torrent', path: V('dataset.torrent'), mime: 'application/x-bittorrent' }, cardText('README.txt')),
   'vwb-torrent-off': view({ name: 'dataset.torrent', path: V('dataset.torrent'), mime: 'application/x-bittorrent' }, cardText('README.txt'),
-    { shell: { external_services: JSON.stringify({ enabled: true, services: { torrent: false } }) } }),
+    { shell: { external_services: { ...defaultExternalServices, services: { ...defaultExternalServices.services, torrent: false } } } }),
   // GzipPreview: an image inside, an opaque binary inside, CSV text (read-only plain Monaco).
   'vwb-gzip-image': view({ name: 'photo.png.gz', path: V('photo.png.gz'), mime: 'application/gzip' }, `${has('.vw-stage img')} && ${imagesLoaded}`),
   // (the header's own download link is an a[download] too, so the check is on the pane's text)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 export interface ViewportMetrics {
     width: number;
@@ -8,17 +8,8 @@ export interface ViewportMetrics {
 }
 
 const readViewportMetrics = (): ViewportMetrics => {
-    if (typeof window === 'undefined') {
-        return {
-            width: 0,
-            height: 0,
-            offsetTop: 0,
-            offsetLeft: 0,
-        };
-    }
-
+    if (typeof window === 'undefined') return { width: 0, height: 0, offsetTop: 0, offsetLeft: 0 };
     const viewport = window.visualViewport;
-
     return {
         width: viewport?.width ?? window.innerWidth,
         height: viewport?.height ?? window.innerHeight,
@@ -27,37 +18,60 @@ const readViewportMetrics = (): ViewportMetrics => {
     };
 };
 
-export const useViewportMetrics = (): ViewportMetrics => {
-    const [metrics, setMetrics] = useState<ViewportMetrics>(readViewportMetrics);
+let current = readViewportMetrics();
+const subscribers = new Set<() => void>();
 
-    useEffect(() => {
-        if (typeof window === 'undefined') return undefined;
-
-        let frame = 0;
-
-        const updateMetrics = () => {
-            if (frame) window.cancelAnimationFrame(frame);
-            frame = window.requestAnimationFrame(() => {
-                setMetrics(readViewportMetrics());
-                frame = 0;
-            });
-        };
-
-        updateMetrics();
-
-        window.addEventListener('resize', updateMetrics);
-        window.addEventListener('orientationchange', updateMetrics);
-        window.visualViewport?.addEventListener('resize', updateMetrics);
-        window.visualViewport?.addEventListener('scroll', updateMetrics);
-
-        return () => {
-            if (frame) window.cancelAnimationFrame(frame);
-            window.removeEventListener('resize', updateMetrics);
-            window.removeEventListener('orientationchange', updateMetrics);
-            window.visualViewport?.removeEventListener('resize', updateMetrics);
-            window.visualViewport?.removeEventListener('scroll', updateMetrics);
-        };
-    }, []);
-
-    return metrics;
+const writeCssVariables = (metrics: ViewportMetrics) => {
+    const style = document.documentElement.style;
+    style.setProperty('--app-viewport-height', `${metrics.height}px`);
+    style.setProperty('--app-viewport-width', `${metrics.width}px`);
+    style.setProperty('--app-viewport-top', `${metrics.offsetTop}px`);
+    style.setProperty('--app-viewport-left', `${metrics.offsetLeft}px`);
 };
+
+/**
+ * Follow the visible viewport (the on-screen keyboard, pinch zoom) for the
+ * whole app: one set of listeners writes the `--app-viewport-*` variables and
+ * the store `useViewportMetrics` reads (architecture-review-ui-shell-2026-10-18.md).
+ * The signed-in shell wrote the variables and the hook kept its own
+ * listeners, and a share link, which has no signed-in shell, sized itself
+ * from the variables' initial values. The app mounts this once; it returns
+ * the undo.
+ */
+export const followViewport = (): (() => void) => {
+    let frame = 0;
+    const update = () => {
+        if (frame) window.cancelAnimationFrame(frame);
+        frame = window.requestAnimationFrame(() => {
+            frame = 0;
+            current = readViewportMetrics();
+            writeCssVariables(current);
+            subscribers.forEach((notify) => notify());
+        });
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
+    return () => {
+        if (frame) window.cancelAnimationFrame(frame);
+        window.removeEventListener('resize', update);
+        window.removeEventListener('orientationchange', update);
+        window.visualViewport?.removeEventListener('resize', update);
+        window.visualViewport?.removeEventListener('scroll', update);
+        for (const name of ['height', 'width', 'top', 'left']) {
+            document.documentElement.style.removeProperty(`--app-viewport-${name}`);
+        }
+    };
+};
+
+const subscribe = (notify: () => void) => {
+    subscribers.add(notify);
+    return () => {
+        subscribers.delete(notify);
+    };
+};
+
+/** The visible viewport's size and offset, as `followViewport` last read it. */
+export const useViewportMetrics = (): ViewportMetrics => useSyncExternalStore(subscribe, () => current);

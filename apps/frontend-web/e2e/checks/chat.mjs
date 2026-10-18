@@ -65,7 +65,7 @@ const CONTROLLED_STREAM = `(() => {
 
 const openChat = async (routes, { height = 1000 } = {}) => {
   const cdp = await launch({ dir: OUT, width: 1440, height });
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
   await mockApi(cdp, { inodesByParent: { 1: [] }, shell: SHELL, routes });
   await cdp.send('Page.navigate', { url: APP + '/chat' });
   if (!(await waitFor(cdp, `document.querySelectorAll('.chat-message').length >= 2 && !!document.querySelector('.chat-session-row.is-active')`, 40000))) throw new Error('chat not ready');
@@ -264,7 +264,7 @@ const TESTS = {
     const files = makeInodes([{ name: 'photo.png', path: S('photo.png') }]);
     const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
     try {
-      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
       await mockApi(cdp, { inodesByParent: { 1: files }, shell: SHELL, routes: async (url, request) => {
         const p = url.pathname;
         if (p === '/api/fs/ai/status') return json(AI_STATUS);

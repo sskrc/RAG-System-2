@@ -10,8 +10,8 @@
 //   GET /api/fs/ai/status                 AIChat fetchAiStatus (models.chat.available = endpoint rows)
 //   GET /api/fs/ai/chat/attachments/:id   attachment / figure bytes (served from samples/)
 //   GET /api/fs/files/:uuid/thumbnail     Thumbnail of a presented file
-//   GET /api/fs/convert/jobs/:id          useConversionJobRows lookUp (finished jobs only, so nothing polls)
-//   GET /api/fs/ai/image-upscale/jobs/:id registerImageUpscaleJobs (404: shown as completed, not tracked)
+//   GET /api/fs/jobs/:id                  useJobRows getJob (UserJob; finished jobs only, so nothing polls;
+//                                         404: the server has no record of it)
 //   GET /api/fs/ai/chat/search?q=         ChatSessionList search ({ hits })
 //   POST /api/fs/ai/chat/uploads          uploadChatMedia (the dropped .mp3 is accepted, the .mp4 is held open)
 //   GET /api/fs/ai/chat/uploads/:id       fetchChatUploadStatus
@@ -58,9 +58,11 @@ const THUMBS = {
   [UUID(705)]: 'face1.png',
   [UUID(721)]: 'face2.png',
 };
-const CONVERT_JOBS = {
-  'job-ok': { id: 'job-ok', source: '/videos/会議-1013.mov', target: 'mp4', status: 'Completed', progress: 100, output_uuid: UUID(801), output_filename: '会議-1013.mp4', parent_ino: null, save_to_storage: true },
-  'job-fail': { id: 'job-fail', source: '/videos/broken.avi', target: 'mp4', status: { Failed: 'codec not supported' }, progress: 40, output_uuid: null, output_filename: null, parent_ino: null, save_to_storage: true },
+const USER_JOBS = {
+  'job-ok': { id: 'job-ok', kind: 'conversion', state: 'completed', error: null, progress: 100, stage: null, created_at: 1791900000,
+    source_name: '会議-1013.mov', output_name: '会議-1013.mp4', output_uuid: UUID(801), save_to_storage: true },
+  'job-fail': { id: 'job-fail', kind: 'conversion', state: 'failed', error: 'codec not supported', progress: 40, stage: null, created_at: 1791900000,
+    source_name: 'broken.avi', output_name: 'broken.mp4', output_uuid: null, save_to_storage: true },
 };
 const AI_STATUS = {
   models: {
@@ -368,11 +370,10 @@ const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
     const f = THUMBS[m[1]];
     return f ? { body: sample(f), contentType: f.endsWith('.jpg') ? 'image/jpeg' : 'image/png' } : json({ error: 'not_found' }, 404);
   }
-  if ((m = p.match(/^\/api\/fs\/convert\/jobs\/([^/]+)$/))) {
-    const job = CONVERT_JOBS[m[1]];
+  if ((m = p.match(/^\/api\/fs\/jobs\/([^/]+)$/))) {
+    const job = USER_JOBS[decodeURIComponent(m[1])];
     return job ? json(job) : json({ error: 'not_found' }, 404);
   }
-  if (/^\/api\/fs\/ai\/image-upscale\/jobs\/[^/]+$/.test(p)) return json({ error: 'not_found' }, 404);
   if (p === '/api/fs/ai/chat/uploads' && request.method === 'POST') {
     // The video is left uploading (its chip shows the bar); the audio is accepted.
     if (/filename="[^"]*\.mp4"/.test(request.postData || '')) return 'hold';
@@ -551,7 +552,7 @@ export const chatScenarios = {
   'ch-media': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: threadReady(2),
     act: async (cdp) => {
-      await must(cdp, `document.body.innerText.includes('Completed · 100%') && document.body.innerText.includes('サーバーに記録がありません')`, 'job rows');
+      await must(cdp, `document.body.innerText.includes('completed · 100%') && document.body.innerText.includes('サーバーに記録がありません')`, 'job rows');
       await imagesSettled(cdp);
     },
   },
@@ -642,7 +643,7 @@ export const chatScenarios = {
   'ch-mobile': {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: `document.querySelectorAll('.chat-message').length >= 2`,
     act: async (cdp) => {
-      await must(cdp, `document.body.innerText.includes('Completed · 100%')`, 'job rows');
+      await must(cdp, `document.body.innerText.includes('completed · 100%')`, 'job rows');
       await jsClick(cdp, `document.querySelector('.chat-header-session')`);
       await must(cdp, `!!document.querySelector('.chat-sessions.is-open')`, 'drawer open');
       await imagesSettled(cdp);

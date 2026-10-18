@@ -57,7 +57,7 @@ const harness = ({ events = [], override = () => undefined, routeOpts = {} } = {
 
 const open = async (h, { path = '/photos', mobile = false } = {}) => {
   const cdp = await launch({ dir: OUT, mobile, width: 1440, height: 1000 });
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
   await mockApi(cdp, { shell: SHELL, routes: h.routes });
   await cdp.send('Page.navigate', { url: APP + path });
   await sleep(2000);

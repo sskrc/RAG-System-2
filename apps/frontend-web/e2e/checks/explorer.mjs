@@ -84,7 +84,7 @@ const harness = (extra = () => undefined) => {
 
 const open = async (h, { path = '/', mobile = false, inodes = { 1: root, 100: docs } } = {}) => {
   const cdp = await launch({ dir: OUT, mobile, width: mobile ? 390 : 1440, height: mobile ? 844 : 1000 });
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}\n${FAKE_FS_EVENTS}` });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}\n${FAKE_FS_EVENTS}` });
   await mockApi(cdp, { inodesByParent: inodes, routes: h.routes });
   await cdp.send('Page.navigate', { url: APP + path });
   await sleep(1500);
@@ -372,7 +372,7 @@ const TESTS = {
   'shared-keyboard': async () => {
     const sc = miscScenarios['misc-share-files'];
     const cdp = await launch({ dir: OUT, width: 1440, height: 1000 }); try {
-      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
       await mockApi(cdp, { inodesByParent: {}, routes: sc.routes });
       await cdp.send('Page.navigate', { url: APP + sc.path });
       if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');

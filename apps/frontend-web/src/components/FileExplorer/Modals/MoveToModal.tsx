@@ -3,7 +3,7 @@ import { Folder, ChevronRight, ChevronDown, Move, Loader2 } from 'lucide-react';
 import { api, apiClient, errorMessage, isAbortLike } from '../../../lib/api';
 import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../../common/NestedModalShell';
-import { useUser } from '../../UserContext';
+import { useShowHidden } from '../../../hooks/useShowHidden';
 import type { Inode } from '../../../types';
 import styles from './MoveToModal.module.css';
 
@@ -45,7 +45,7 @@ const fetchChildDirectories = async (ino: number, signal: AbortSignal): Promise<
 
 export const MoveToModal: React.FC<MoveToModalProps> = ({ isOpen, onClose, onMove }) => {
     const { t } = useTranslation();
-    const { showHidden } = useUser();
+    const [showHidden] = useShowHidden();
     // Loaded levels only: a folder missing from the map has not been opened yet.
     const [childrenByParent, setChildrenByParent] = useState<Map<number, Inode[]>>(() => new Map());
     const [loadingParents, setLoadingParents] = useState<Set<number>>(() => new Set());

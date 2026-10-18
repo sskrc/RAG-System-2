@@ -3,8 +3,10 @@ import { api, apiClient, isApiError } from '../../lib/api';
 import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
+import { useShowHidden } from '../../hooks/useShowHidden';
+import { useNetworkSpeed } from './useNetworkSpeed';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import i18n from '../../i18n';
+import i18n, { setOwnUiLanguage, type UiLanguage } from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
@@ -112,7 +114,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   const { t } = useTranslation();
   const modalLayerRef = useModalLayer();
   const { preference, theme, setPreference } = useTheme();
-  const { user, showHidden, setShowHidden, networkSpeed, runSpeedTest, saveData, effectiveType, connectionType } = useUser();
+  const { user } = useUser();
+  const [showHidden, setShowHidden] = useShowHidden();
+  const { speedMbps: networkSpeed, measure: runSpeedTest, saveData, effectiveType, connectionType } = useNetworkSpeed();
   // GET /config carries secrets and is admin-only. Everyone else gets the
   // personal sections, which never needed it (PA-197).
   const isAdmin = Boolean(user?.is_admin);
@@ -178,10 +182,6 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
   }, [isAdmin]);
 
   useEffect(() => {
-    void runSpeedTest();
-  }, [runSpeedTest]);
-
-  useEffect(() => {
     if (!davCopiedAt) return;
     const timer = window.setTimeout(() => setDavCopiedAt(0), 1800);
     return () => window.clearTimeout(timer);
@@ -206,9 +206,9 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onNavigate, onMenuC
     void refreshSmbStatus();
   }, [refreshSmbStatus]);
 
-  const handleLanguageChange = (lng: string) => {
+  const handleLanguageChange = (lng: UiLanguage) => {
     setPersonalLang(lng);
-    i18n.changeLanguage(lng);
+    setOwnUiLanguage(lng);
   };
 
   const handleCopyDavUrl = async () => {

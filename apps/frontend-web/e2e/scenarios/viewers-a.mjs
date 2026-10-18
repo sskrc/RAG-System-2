@@ -26,7 +26,7 @@
 // viewer (.avi, .wmv, ...) takes the inline media page (VideoPlayer) first, so
 // the "cannot play" card with MediaInfoPanel is reached for audio only (.aiff).
 
-import { click, waitFor, evaluate, byText, boxOf, sleep, openTouch, tap, tapAt, makeInodes, readFileSync, join } from '../lib.mjs';
+import { click, waitFor, evaluate, byText, boxOf, sleep, openTouch, tap, tapAt, makeInodes, readFileSync, join, defaultExternalServices } from '../lib.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
 const S = (f) => join(HERE, 'samples', f);
@@ -245,7 +245,7 @@ export const viewerScenariosA = {
     act: (cdp) => openPreview(cdp, 'song.mid', midiReady) }),
   // ... external services switched off: the "soundfont unavailable" notice.
   'vwa-midi-offline': single({ name: 'song.mid', path: V('song.mid'), mime: 'audio/midi' }, {
-    shell: { external_services: JSON.stringify({ enabled: false }) },
+    shell: { external_services: { ...defaultExternalServices, enabled: false } },
     act: async (cdp) => {
       await openPreview(cdp, 'song.mid', midiReady);
       await must(cdp, `!!${inCard('.midi-daw-soundfont-missing')}`, 'soundfont notice');

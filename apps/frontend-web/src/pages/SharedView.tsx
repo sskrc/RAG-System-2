@@ -13,6 +13,7 @@ import RenameModal from '../components/FileExplorer/Modals/RenameModal';
 import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
 import type { Inode } from '../types';
 import { BREAKPOINT } from '../theme/breakpoints';
+import { useOptionalConfig } from '../contexts/ConfigContext';
 import styles from './SharedView.module.css';
 
 const FullPreviewOverlay = React.lazy(() => import('../components/FileExplorer/FullPreviewOverlay'));
@@ -124,7 +125,7 @@ const getUiText = (t: (key: string) => string) => ({
     }
 });
 const SharedView: React.FC = () => {
-    const { t, i18n } = useTranslation();
+    const { t } = useTranslation();
     const [token, setToken] = useState<string>('');
     const [info, setInfo] = useState<SharedItemInfo | null>(null);
     const [loading, setLoading] = useState(true);
@@ -134,7 +135,9 @@ const SharedView: React.FC = () => {
     const [verifying, setVerifying] = useState(false);
     const [contentsLoading, setContentsLoading] = useState(false);
     const [verifyError, setVerifyError] = useState<string>('');
-    const [instanceName, setInstanceName] = useState<string>('RAG-System');
+    // The instance's name and language come with the shell settings, which
+    // the app reads once for every page (ConfigProvider).
+    const instanceName = useOptionalConfig()?.config?.instance_name?.trim() || 'RAG-System';
     const [contents, setContents] = useState<any[]>([]);
     const [currentPath, setCurrentPath] = useState<string>('');
     const [currentDirectoryUuid, setCurrentDirectoryUuid] = useState<string>('');
@@ -167,10 +170,6 @@ const SharedView: React.FC = () => {
     );
 
     useEffect(() => {
-        document.documentElement.lang = i18n.language || 'en';
-    }, [i18n.language]);
-
-    useEffect(() => {
         const baseTitle = instanceName.trim() || 'RAG-System';
         const shareName = info?.name?.trim() || '';
         document.title = shareName ? `${shareName} | ${baseTitle}` : baseTitle;
@@ -188,7 +187,6 @@ const SharedView: React.FC = () => {
         const tokenFromUrl = pathParts[pathParts.length - 1];
         setToken(tokenFromUrl);
         fetchInfo(tokenFromUrl);
-        fetchSystemLanguage();
     });
 
     useEffect(() => {
@@ -222,22 +220,6 @@ const SharedView: React.FC = () => {
         const timer = window.setTimeout(() => newFolderInputRef.current?.select(), 50);
         return () => window.clearTimeout(timer);
     }, [isCreatingFolder]);
-
-    const fetchSystemLanguage = async () => {
-        try {
-            const res = await apiClient.get(api.public('config/language'));
-            const lang = (res.data?.default_language || '').toString().trim();
-            const name = (res.data?.instance_name || '').toString().trim();
-            if (lang) {
-                i18n.changeLanguage(lang);
-            }
-            if (name) {
-                setInstanceName(name);
-            }
-        } catch {
-            // Keep default ('ja') when endpoint is unavailable.
-        }
-    };
 
     const fetchInfo = async (shareTokenValue: string) => {
         setLoading(true);

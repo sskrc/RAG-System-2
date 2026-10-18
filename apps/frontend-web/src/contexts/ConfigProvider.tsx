@@ -1,19 +1,24 @@
-import React, { useState, useEffect, type ReactNode, useCallback, useRef } from 'react';
+import React, { useState, useEffect, type ReactNode, useCallback, useMemo, useRef } from 'react';
 import { api, apiClient, isApiError } from '../lib/api';
 import type { ShellConfig } from '../types/config';
 import { defaultShellConfig, normalizeShellConfig } from '../types/config';
-import { useExternalServices } from '../config';
+import { DEFAULT_EXTERNAL_SERVICES, ExternalServicesContext } from '../config';
 import { ConfigContext, type ConfigLoadError } from './ConfigContext';
 
+/**
+ * The shell settings (`config/shell`), read once for the whole app and read
+ * again when an administrator saves (`refreshConfig`). Mounted above both
+ * routes: a share link's page needs the instance's name, language and
+ * external services as much as the signed-in pages do. It used to be read
+ * twice (here, inside the signed-in shell, and by the external services'
+ * own provider), and a third time in part by the shared page
+ * (architecture-review-ui-shell-2026-10-18.md).
+ */
 export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [config, setConfig] = useState<ShellConfig | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<ConfigLoadError | null>(null);
     const hasLoadedConfigRef = useRef(false);
-    // This provider re-reads the shell config on every refresh (an admin
-    // saving settings, for one), so hand the newer copy to the external
-    // services provider above rather than making it poll.
-    const { applyShellValue } = useExternalServices();
 
     const fetchConfig = useCallback(async () => {
         const shouldShowLoading = !hasLoadedConfigRef.current;
@@ -24,7 +29,6 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         try {
             const response = await apiClient.get(api.public('config/shell'));
             setConfig(normalizeShellConfig(response.data));
-            applyShellValue(response.data?.external_services);
             hasLoadedConfigRef.current = true;
         } catch (error) {
             console.error('Failed to fetch app config:', error);
@@ -44,11 +48,19 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
                 setIsLoading(false);
             }
         }
-    }, [applyShellValue]);
+    }, []);
 
     useEffect(() => {
         void fetchConfig();
     }, [fetchConfig]);
+
+    // Draw.io and the maps keep their defaults until the settings are in,
+    // and when they cannot be read: failing closed would black them out for
+    // everyone whenever the endpoint blips.
+    const externalServices = useMemo(
+        () => ({ config: config?.external_services ?? DEFAULT_EXTERNAL_SERVICES, isLoading }),
+        [config, isLoading],
+    );
 
     return (
         <ConfigContext.Provider value={{
@@ -57,7 +69,9 @@ export const ConfigProvider: React.FC<{ children: ReactNode }> = ({ children }) 
             error,
             refreshConfig: fetchConfig
         }}>
-            {children}
+            <ExternalServicesContext.Provider value={externalServices}>
+                {children}
+            </ExternalServicesContext.Provider>
         </ConfigContext.Provider>
     );
 };

@@ -5,6 +5,7 @@ import { useFileOperations } from '../../hooks/useFileOperations';
 import { useUserJobs } from '../../contexts/UserJobsContext';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
+import { useShowHidden } from '../../hooks/useShowHidden';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useEventCallback } from '../../hooks/useEventCallback';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
@@ -67,7 +68,8 @@ interface FileExplorerProps {
 const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const { t } = useTranslation();
     const isMobile = useIsMobile(BREAKPOINT.WIDE);
-    const { user, showHidden } = useUser();
+    const { user } = useUser();
+    const [showHidden] = useShowHidden();
     const { config } = useConfig();
     const allowSharing = config?.allow_sharing !== false;
     const mediaConversionEnabled = config?.media_conversion_enabled !== false;

@@ -127,7 +127,22 @@ export function makeInodes(entries, { startId = 100, parent = 1 } = {}) {
 }
 const strip = (n) => { const { __bytes, __rich, ...rest } = n; return rest; };
 
-export const defaultShell = { external_services: '', default_language: 'ja', instance_name: 'RAG-System', allow_sharing: true, allow_publishing: false,
+/**
+ * The external services setting as the backend sends it (an object, the
+ * defaults of src/types/settings.generated.ts DEFAULT_EXTERNAL_SERVICES).
+ */
+export const defaultExternalServices = {
+  enabled: true,
+  services: { drawio: true, plantuml: true, mapTiles: true, soundfont: true, geocoding: true, torrent: true },
+  drawioUrl: 'https://embed.diagrams.net',
+  plantumlUrl: 'https://www.plantuml.com/plantuml/svg/',
+  mapTileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  mapTileAttribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+  soundfontUrl: 'https://surikov.github.io/webaudiofontdata/sound/',
+  geocodingUrl: '',
+};
+
+export const defaultShell = { external_services: defaultExternalServices, default_language: 'ja', instance_name: 'RAG-System', allow_sharing: true, allow_publishing: false,
   photo_explorer_enabled: false, ai_processing_enabled: false, media_conversion_enabled: false, image_upscale_enabled: false, ai_chat_full_access_enabled: false };
 
 /**

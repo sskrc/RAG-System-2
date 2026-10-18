@@ -114,7 +114,7 @@ interface UnifiedConfigFormProps {
 }
 
 const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, error, onSubmit, submitLabel, beforeBackendsSection }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   // Whether the chat's run_code can run here (the settings screen only).
   const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
     mode === 'runtime' ? api.fs('config/code-sandbox') : null,
@@ -404,10 +404,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             <SelectMenu
               icon={Globe}
               value={config.default_language}
-              onChange={(val) => {
-                i18n.changeLanguage(val);
-                setConfig((prev) => ({ ...prev, default_language: val }));
-              }}
+              // The instance's default, for whoever has not chosen: the
+              // administrator's own language stays theirs.
+              onChange={(val) => setConfig((prev) => ({ ...prev, default_language: val }))}
               options={[
                 { value: 'ja', label: t('setup.languageOptions.ja') },
                 { value: 'en', label: t('setup.languageOptions.en') },

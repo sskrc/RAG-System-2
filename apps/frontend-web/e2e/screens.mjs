@@ -179,7 +179,7 @@ for (const name of names) {
   for (const theme of themes) for (let attempt = 1; attempt <= 2; attempt++) {
     const cdp = await launch({ dir: OUT, mobile: !!sc.mobile, width: 1440, height: 1000 });
     try {
-      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `${FREEZE}\ntry { localStorage.setItem('rag-theme', ${JSON.stringify(theme)}); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `${FREEZE}\ntry { localStorage.setItem('rag-theme', ${JSON.stringify(theme)}); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
       if (sc.init) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: sc.init });
       await mockApi(cdp, { inodesByParent: sc.inodesByParent || { 1: rootFiles }, archives: sc.archives || {}, appRoutes: sc.appRoutes || (() => undefined), shell: sc.shell || {}, user: sc.user || {}, routes: sc.routes || (() => undefined) });
       await cdp.send('Page.navigate', { url: APP + sc.path });

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, type ReactNode } from 'react';
 
-import { api, apiClient, apiFetch, isApiError, onAuthFailure } from '../lib/api';
+import { api, apiClient, isApiError, onAuthFailure } from '../lib/api';
 import { UserContext, type User } from './UserContext';
 
 const getCurrentReturnTo = () => {
@@ -20,22 +20,11 @@ const buildLogoutUrl = () => {
 };
 
 export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-    const [showHidden, setShowHiddenState] = useState<boolean>(localStorage.getItem('rag_system_show_hidden') === 'true');
     const [user, setUser] = useState<User | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isAuthenticated, setIsAuthenticated] = useState(true);
     const [isOffline, setIsOffline] = useState(false);
-    const [networkSpeed, setNetworkSpeed] = useState<number | null>(null);
-    const [saveData, setSaveData] = useState<boolean | null>(null);
-    const [effectiveType, setEffectiveType] = useState<string | null>(null);
-    const [connectionType, setConnectionType] = useState<string | null>(null);
-    const isPublicRoute = window.location.pathname.startsWith('/share/') || window.location.pathname.startsWith('/pages/');
     const redirectingToLoginRef = React.useRef(false);
-
-    const setShowHidden = (show: boolean) => {
-        setShowHiddenState(show);
-        localStorage.setItem('rag_system_show_hidden', String(show));
-    };
 
     const login = () => {
         window.location.href = buildLoginUrl();
@@ -52,28 +41,20 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         form.submit();
     };
 
+    // Only the signed-in pages mount this (App picks the shared page for a
+    // share link), so a 401 here always means "sign in again".
     useEffect(() => {
         // Registered on the app's own client rather than as a global axios
         // interceptor: a share-link visitor is *expected* to be
         // unauthenticated, and the client already skips /api/auth/ itself.
-        if (isPublicRoute) return undefined;
-
         return onAuthFailure((error) => {
             if (error.status !== 401 || redirectingToLoginRef.current) return;
             redirectingToLoginRef.current = true;
             window.location.href = buildLoginUrl();
         });
-    }, [isPublicRoute]);
+    }, []);
 
     const fetchUserInfo = React.useCallback(async () => {
-        if (isPublicRoute) {
-            setIsLoading(false);
-            setIsAuthenticated(true);
-            setIsOffline(false);
-            setUser(null);
-            return;
-        }
-
         setIsLoading(true);
         try {
             const response = await apiClient.get(api.fs('user/info'));
@@ -103,10 +84,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 setIsAuthenticated(false);
                 setUser(null);
                 setIsOffline(false);
-                // Automatic redirect to login (except public share/page routes)
-                if (!isPublicRoute) {
-                    window.location.href = buildLoginUrl();
-                }
+                window.location.href = buildLoginUrl();
             } else if (status === undefined || status >= 500) {
                 // Network error or server-side crash/proxy error
                 setIsOffline(true);
@@ -121,114 +99,24 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         } finally {
             setIsLoading(false);
         }
-    }, [isPublicRoute]);
-
-    const runSpeedTest = React.useCallback(async () => {
-        try {
-            // 1) Use Network Information API if available (no traffic)
-            const conn: any = (navigator as any).connection || (navigator as any).mozConnection || (navigator as any).webkitConnection;
-            if (conn && typeof conn.saveData === 'boolean') {
-                setSaveData(conn.saveData);
-            }
-            if (conn && typeof conn.effectiveType === 'string') {
-                setEffectiveType(conn.effectiveType);
-            }
-            if (conn && typeof conn.type === 'string') {
-                setConnectionType(conn.type);
-            }
-            const downlinkHint = (conn?.downlink && typeof conn.downlink === 'number') ? Number(conn.downlink.toFixed(2)) : null;
-            // If Save-Data or very slow network, avoid active download
-            if (conn?.saveData || ['slow-2g', '2g', '3g'].includes(conn?.effectiveType)) {
-                setNetworkSpeed(downlinkHint);
-                return;
-            }
-
-            // 2) A small download: the endpoint sends 100 KB of random bytes.
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 5000);
-            const startTime = performance.now();
-            const res = await apiFetch(api.fs('system/speed-test'), {
-                method: 'GET',
-                headers: {
-                    'Cache-Control': 'no-cache',
-                    'Accept-Encoding': 'identity',
-                },
-                cache: 'no-store',
-                signal: controller.signal
-            });
-            clearTimeout(timeout);
-
-            if (!res.ok) {
-                throw new Error(`Speed test failed: status ${res.status}`);
-            }
-
-            const buffer = await res.arrayBuffer();
-            const endTime = performance.now();
-
-            const durationMs = endTime - startTime;
-
-            // Prefer transferSize from PerformanceEntry (actual on-wire size, compressed)
-            let sizeBytes = buffer.byteLength;
-            const entries = performance.getEntriesByName(api.fs('system/speed-test'));
-            if (entries && entries.length > 0) {
-                const last = entries[entries.length - 1] as PerformanceResourceTiming;
-                if (last.transferSize && last.transferSize > 0) {
-                    sizeBytes = last.transferSize;
-                }
-            }
-
-            if (sizeBytes === 0 || durationMs === 0) throw new Error('Empty speed-test response');
-
-            const speedBps = (sizeBytes * 8) / (durationMs / 1000);
-            const speedMbps = speedBps / 1_000_000;
-
-            setNetworkSpeed(Number(speedMbps.toFixed(2)));
-        } catch (error) {
-            console.error('Speed test failed:', error);
-            const conn: any = (navigator as any).connection || (navigator as any).mozConnection || (navigator as any).webkitConnection;
-            const fallback = (conn?.downlink && typeof conn.downlink === 'number') ? Number(conn.downlink.toFixed(2)) : null;
-            setNetworkSpeed(fallback);
-        }
     }, []);
 
     useEffect(() => {
-        if (isPublicRoute) {
-            setIsLoading(false);
-            setIsAuthenticated(true);
-            setIsOffline(false);
-            setUser(null);
-            return;
-        }
+        void fetchUserInfo();
+    }, [fetchUserInfo]);
 
-        fetchUserInfo();
-        const conn: any = (navigator as any).connection || (navigator as any).mozConnection || (navigator as any).webkitConnection;
-        const handler = () => runSpeedTest();
-        if (conn && typeof conn.addEventListener === 'function') {
-            conn.addEventListener('change', handler);
-        }
-        return () => {
-            if (conn && typeof conn.removeEventListener === 'function') {
-                conn.removeEventListener('change', handler);
-            }
-        };
-    }, [fetchUserInfo, runSpeedTest, isPublicRoute]);
-
+    // Who is signed in, and nothing else: the hidden-files preference is
+    // useShowHidden's and the speed test the settings page's
+    // (architecture-review-ui-shell-2026-10-18.md).
     return (
         <UserContext.Provider value={{
             user,
-            showHidden,
-            setShowHidden,
             isLoading,
             isAuthenticated,
             isOffline,
             login,
             logout,
             refreshUser: fetchUserInfo,
-            networkSpeed,
-            runSpeedTest,
-            saveData,
-            effectiveType,
-            connectionType
         }}>
             {children}
         </UserContext.Provider>

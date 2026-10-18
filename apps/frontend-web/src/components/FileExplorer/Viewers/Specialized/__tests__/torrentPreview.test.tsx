@@ -65,7 +65,7 @@ describe('TorrentPreview', () => {
     const render = async (services = DEFAULT_EXTERNAL_SERVICES) => {
         await act(async () => {
             root.render(
-                <ExternalServicesContext.Provider value={{ config: services, isLoading: false, applyShellValue: () => {} }}>
+                <ExternalServicesContext.Provider value={{ config: services, isLoading: false }}>
                     <TorrentPreview fileUuid="00000000-0000-4000-8000-000000000001" />
                 </ExternalServicesContext.Provider>,
             );

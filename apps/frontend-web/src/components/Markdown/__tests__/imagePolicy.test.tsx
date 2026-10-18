@@ -86,7 +86,6 @@ describe('GrowiMarkdownPreview with allowImageSrc', () => {
                 value={{
                     config: { ...DEFAULT_EXTERNAL_SERVICES, plantumlUrl: `${ORIGIN}/plantuml/svg/` },
                     isLoading: false,
-                    applyShellValue: () => {},
                 }}
             >
                 <GrowiMarkdownPreview content={'```plantuml\nA -> B\n```'} variant="dark" allowImageSrc={allowLocal} />

@@ -435,7 +435,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | W7 | `useStagePanZoom`・`useThreeHost`・`useCanvasViewport` | 89 | |
 | W8 | ショートカット (modal スコープ・player スコープ・listener の禁止。B2 と合わせる) | 92 | |
 | W9 | 自前のルーター (B1・B2 の後) | 93 | |
-| W10 | 言語・シェルの設定・利用者・表示領域 | 94 | |
+| W10 | 言語・シェルの設定・利用者・表示領域 | 94 |✅ prs `architecture-review-ui-shell-2026-10-18.md`。言語は `pickUiLanguage` (自分の選択 > インスタンス > ブラウザ、共有のページも同じ、設定のフォームは自分の言語を変えない、検出の部品は外した)。シェルの設定は App の ConfigProvider が 1 回読む (`config/language` のルートは消した)。表示領域は `followViewport` の 1 つ。利用者の情報は認証だけ (`useShowHidden`・`useNetworkSpeed` に分けた) |
 | W11 | 動画のプレイヤーの `source` | 95 | |
 | W12 | 型付きのルートの表、ESLint、ts-rs | 83 | |
 
