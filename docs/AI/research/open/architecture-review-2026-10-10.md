@@ -92,9 +92,9 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
    | ビューア | 10 か所 | AR-82 |
    | 写真の絞り込み | 10 か所以上 | AR-68 |
 6. **使われていないコードが大きい (AR-115・AR-116)。**
-   - SidebarPreview (282 行): 最初のコミットから一度も描かれていない。38 ビューアの `compact` 分岐 184 か所もその前提で書かれている
+   - SidebarPreview (282 行): 最初のコミットから一度も描かれていない。38 ビューアの `compact` 分岐 184 か所もその前提で書かれている (SidebarPreview は 2026-10-14 に、`compact` の分岐は 2026-10-18 に消した。prs `viewer-compact-removal-2026-10-18.md`)
    - PeopleWorkspace.tsx の 867 行 (34%)
-   - Dashboard の約 250 行
+   - Dashboard の約 250 行 (2026-10-18 に消した。prs `frontend-dead-wiring-2026-10-18.md`)
 
    過去のスタイルの監査は、SidebarPreview が生きている前提で判断している。
 
@@ -125,7 +125,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | `fileExtensions.ts` が形式の唯一の出所 | `fe/utils/fileExtensions.ts:1-20` | 表の外に 8 系統の拡張子の一覧がある | AR-82 |
 | 新しい形式を足す手順は 3 段 | preview-extension-conflicts の手順 | 実際の配線は 10 か所。手順が要ること自体が、表になっていないことの表れ | AR-82 |
 | キーボードは単一のディスパッチャで | `fe/shortcuts/registry.ts:1-6` | エクスプローラ系にしか適用されていない。'photos'・'chat' のスコープは宣言だけで、定義は 0 行 (2026-10-18 に、ダイアログ・メニュー・プレイヤー・写真の受け手もスコープに載せ、外の keydown を ESLint で禁じた。prs `architecture-review-shortcuts-2026-10-18.md`) | AR-92 |
-| SidebarPreview が渡す `compact` は配置の variant | style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」 | SidebarPreview は一度も描かれていないので、前提が誤り | AR-115 |
+| SidebarPreview が渡す `compact` は配置の variant | style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」 | SidebarPreview は一度も描かれていないので、前提が誤り (2026-10-18 にビューアの `compact` の分岐を消した。prs `viewer-compact-removal-2026-10-18.md`) | AR-115 |
 | 静的な管理者の指定は無効にする | `main.rs:649-650` | 無効にした後も、常に空の `admin_uids` が型と引数として全層に残る | AR-6 |
 | 旧い JSON の画像の受け渡しを受け続ける | `apps/ai-worker/main.py:162-166` | 「いつまで」の基準が無い。415 からの戻り方を、クライアントごとに別に持っている (2026-10-18 に multipart だけにし、クライアントを 1 つにした。prs `architecture-review-ai-worker-2026-10-18.md`) | AR-108 |
 
@@ -135,9 +135,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 | 記述 | 実際 | AR |
 | --- | --- | --- |
-| docs/frontend-preview.md:32「サイドバーにも縮小版のプレビューが出る」 | SidebarPreview は一度も描かれない | AR-115 |
 | docs/frontend-preview.md:56「dds tga はブラウザでデコード」 | DDS はサーバーのサムネイルを `<img>` で出すだけ | AR-89 |
-| `fe/components/FileExplorer/Viewers/Registry.tsx:59`「サイドバーから全画面へ運ぶ」 | 運ぶ元のサイドバーが無い | AR-115 |
 | `api/files.rs:1489`「same ETag」 | ETag を付けるのは WebDAV だけ | AR-29 |
 | docs/setup.md:272「onnxruntime-openvino を選べる」 | インストーラは CUDA 版か CPU 版しか入れない | AR-100 |
 | `apps/ai-worker/requirements-torch-pypi.txt:2-4` | 使われ方の説明が古い | AR-102 |
@@ -415,22 +413,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ---
 
 ## 使われていないコード
-
-### AR-115 フロントに、描かれないコンポーネントと相手のいない配線が大きく残っている
-
-- 分類: 未使用 / 重さ: 中 / 確度: 確認済み (SidebarPreview は手でも確認)
-- 根拠:
-  - `fe/components/FileExplorer/Sidebar/SidebarPreview.tsx` (282 行) の import の元は 0 件で、`git log -S "<SidebarPreview"` で探しても、2026-07-23 の最初のコミットの定義しか当たらない。それ以後も 5 コミットがこのファイルを保守している。唯一の利用者のための `isSidebarPreviewSupported` (`fileUtils.ts:268-274`) も死んでいる。
-  - `compact?: boolean` を持つビューアは 39 ファイル。生きているのは TranscriptPanel だけで、残る 38 ファイルの `compact` の参照 184 か所は、true で渡す呼び出しが本番に 0 件。2026-09-25 に足した科学系のビューアにも `compact` の分岐が書かれている。詳細のサイドバーが描くのは `<Thumbnail>` だけ。
-  - サイドバーから全画面への受け渡しの配線が、相手のいないまま残っている。
-    - `sidebarAudioRef`・`sidebarVideoRef` (`FileExplorer.tsx:367-368`) は、どの要素にも付かない。
-    - オーバーレイの受け口も残る: 50 ms の setTimeout で要素を移し替える effect (`FullPreviewOverlay.tsx:505-560`)、`sidebarVideoRef?.current ? null : <VideoPlayer>` (`:1651`)。
-    - MIDI の再生の位置が FileExplorer の state を往復し (`FileExplorer.tsx:410`、`MidiDAWPlayer.tsx:1246-1262`)、閉じるときに捨てられる。
-    - `setForceEmulatorActive` はオーバーレイが読まない (`:134`)。
-  - `fe/components/Dashboard/Dashboard.tsx`: `const showLegacyBenchmarks = false` (888) が 1572-1769 の約 198 行を 2026-07-26 から隠している。手書きの監視の代わり (802-886) と、その分だけのために読む `system/office-status` も含めて約 250 行。
-  - `Registry.tsx:765-786` の 'video-native' の行 (propsMapper は 15 キー) は描かれない。(オーバーレイの届かない画像と動画の分岐は 2026-10-15 に消した。)
-- 影響: ビューアを足すたびに、使われない縮小表示の分岐を書いて保守し続けている。スタイルの機械検査 (styleConventions・dimensionScale) が、死んだコードを含めて回っている。「再生できない動画に MediaInfo を出す」挙動は、意図されていたが一度も出ていない。
-- 過去の決定: style-responsive-single-mechanism-2026-09-19.md:256、style-system-audit-2026-09-18.md:201、remaining.md の「固定色のまま残すもの」(:299) は、SidebarPreview が生きている前提で判断した。style-responsive-single-mechanism-2026-09-19.md:157 は「FaceOrganizer の isMobile は呼び出し元の無い export で、削除」とだけ書き、本体は残した (本体は 2026-10-15 に消した)。どれも再評価が要る。
 
 ### AR-116 フロントの、ファイルの中でしか使われない export
 

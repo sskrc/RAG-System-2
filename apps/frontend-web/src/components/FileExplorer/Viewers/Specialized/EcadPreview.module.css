@@ -105,11 +105,7 @@
   max-width: 760px;
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellRegular {
+.shell {
   min-height: 400px;
 }
 

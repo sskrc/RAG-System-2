@@ -108,7 +108,6 @@ The customization panel for Lite mode has been significantly enhanced:
 interface MidiDAWPlayerProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     /** The file's bytes in hand (MusicXmlViewer's score, the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
     shareToken?: string;
@@ -262,7 +261,6 @@ function channelColor(ch: number): string {
 const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     fileUuid,
     filename,
-    compact = false,
     bytes,
     shareToken,
 }) => {
@@ -754,7 +752,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             if (tempoRef.current.innerText !== bpm) tempoRef.current.innerText = bpm;
         }
 
-        /* ── Full Mode: Canvas Drawing ── */
+        /* ── Canvas Drawing ── */
         const canvas = canvasRef.current;
         const scroll = scrollRef.current;
 
@@ -1274,9 +1272,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         else startPlayback();
     };
 
-    // Space plays and pauses while the player is shown (not in the compact
-    // view): the `player` scope, without a root, so focus need not be inside.
-    usePlayerShortcuts({ togglePlay: () => void togglePlay() }, { enabled: !compact });
+    // Space plays and pauses while the player is shown: the `player` scope,
+    // without a root, so focus need not be inside.
+    usePlayerShortcuts({ togglePlay: () => void togglePlay() });
 
     const toggleTrack = (trackId: string, e: React.MouseEvent) => {
         e.stopPropagation();
@@ -1327,111 +1325,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     }, []);
 
     /* ═══════════════════════════════════════════════════════
-       COMPACT RENDER (sidebar preview – no piano roll)
-       ═══════════════════════════════════════════════════════ */
-    if (compact) {
-        return (
-            <div className={`vw-card ${styles.compactCard}`}>
-                {/* Icon + Filename */}
-                <div className={styles.compactTitle}>
-                    <Music size={20} color="var(--accent-primary)" />
-                    <span className={`ui-text-ellipsis ${styles.compactFilename}`}>{filename}</span>
-                </div>
-
-                {loadError ? (
-                    <div className={styles.compactError}>
-                        {t('preview.audio.scorePlaybackFailed')}: {loadError}
-                    </div>
-                ) : loading ? (
-                    <div className={styles.compactLoading}>
-                        <div className={`animate-spin ${styles.compactSpinner}`} />
-                        <div className={styles.compactLoadingLabel}>{t('preview.audio.bootingSynth')}</div>
-                    </div>
-                ) : (
-                    <>
-                        {/* Controls row */}
-                        <div className={styles.compactControls}>
-                            <PlaybackToggleButton
-                                isPlaying={isPlaying}
-                                onClick={togglePlay}
-                                size={40}
-                                iconSize={16}
-                                className={styles.compactPlayToggle}
-                            />
-                            <button type="button" onClick={stopPlay} aria-label={t('preview.stop')} title={t('preview.stop')} className={`ui-icon-button ui-icon-button--round ${styles.compactStopButton}`}>
-                                <Square size={12} fill="currentColor" />
-                            </button>
-                        </div>
-
-                        {/* Timer */}
-                        <div ref={timerRef} className={styles.compactTimer}>0:00 / 0:00</div>
-
-                        {/* BPM + Volume */}
-                        <div className={styles.compactTempoVolume}>
-                            <div className={styles.tempoAnchor}>
-                                <button type="button" aria-expanded={isEditingBpm}
-                                    onClick={handleBpmClick}
-                                    className={`ui-plain-button ${styles.compactTempo}`}
-                                >
-                                    <span className={styles.tempoLabel}>BPM</span>
-                                    <span ref={tempoRef}>---</span>
-                                </button>
-                                {isEditingBpm && (
-                                    <>
-                                        <div
-                                            onClick={() => setIsEditingBpm(false)}
-                                            className={styles.tempoBackdrop}
-                                        />
-                                        {/* `.glass` dropped rather than overridden: the
-                                            three declarations below were already
-                                            replacing its fill, border and radius, which
-                                            left the class contributing only its blur
-                                            (index.css says as much next to
-                                            `.ui-outline-action`). A tempo field over the
-                                            piano roll has to be opaque, so it takes
-                                            `--panel-strong` outright. */}
-                                        <div className={styles.tempoPopover}>
-                                            <span className={styles.tempoPopoverTitle}>{t('preview.audio.setTempo')}</span>
-                                            <input
-                                                type="text"
-                                                value={bpmInput}
-                                                onChange={(e) => setBpmInput(e.target.value)}
-                                                onBlur={applyBpm}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') {
-                                                        applyBpm();
-                                                        setIsEditingBpm(false);
-                                                    }
-                                                }}
-                                                autoFocus
-                                                className={styles.tempoInput}
-                                            />
-                                        </div>
-                                    </>
-                                )}
-                            </div>
-                            <div className={styles.compactVolume}>
-                                <Volume2 size={13} color="var(--text-secondary)" />
-                                <input type="range" min="0" max="1" step="0.01" value={volume}
-                                    onChange={e => setVolume(parseFloat(e.target.value))}
-                                    onDoubleClick={() => setVolume(0.6)}
-                                    className={styles.compactVolumeSlider}
-                                />
-                            </div>
-                        </div>
-
-                        {/* Progress bar */}
-                        <div className={styles.compactProgress}>
-                            <div ref={progressRef} className={styles.compactProgressFill} />
-                        </div>
-                    </>
-                )}
-            </div>
-        );
-    }
-
-    /* ═══════════════════════════════════════════════════════
-       FULL RENDER
+       RENDER
        ═══════════════════════════════════════════════════════ */
     return (
         <div className={`vw-shell ${styles.player}`}>
@@ -1451,7 +1345,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
             {/* ── TRANSPORT BAR ──
                 `.vw-bar--wrap` because this bar carries eight controls and the
-                player is often 300px wide in a sidebar: it wraps rather than
+                player can be as narrow as a phone: it wraps rather than
                 squeezing them to nothing. */}
             <div className={`vw-bar vw-bar--wrap ${styles.transportBar}`}>
                 {/* Title */}
@@ -1490,6 +1384,14 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                                     onClick={() => setIsEditingBpm(false)}
                                     className={styles.tempoBackdrop}
                                 />
+                                {/* `.glass` dropped rather than overridden: the
+                                    three declarations below were already
+                                    replacing its fill, border and radius, which
+                                    left the class contributing only its blur
+                                    (index.css says as much next to
+                                    `.ui-outline-action`). A tempo field over the
+                                    piano roll has to be opaque, so it takes
+                                    `--panel-strong` outright. */}
                                 <div className={styles.tempoPopover}>
                                     <span className={styles.tempoPopoverTitle}>{t('preview.audio.setTempo')}</span>
                                     <input

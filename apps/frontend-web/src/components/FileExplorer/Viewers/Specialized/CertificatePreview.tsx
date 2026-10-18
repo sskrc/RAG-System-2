@@ -13,7 +13,6 @@ interface CertificatePreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface CertificateInfo {
@@ -82,7 +81,7 @@ const looksLikePem = (bytes: Uint8Array): boolean => {
     return head.includes('-----BEGIN ');
 };
 
-const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -250,7 +249,7 @@ const CertificatePreview: React.FC<CertificatePreviewProps> = ({ fileUuid, filen
            ink that were inline here, and `.vw-scroll` skins the scrollbar of
            what is also the viewer's own scroll container. */
         <div className={`vw-ground vw-scroll ${styles.scrollArea}`}>
-            <div className={`${styles.certificateStack} ${compact ? styles.certificateStackCompact : styles.certificateStackFull}`}>
+            <div className={styles.certificateStack}>
                 {items.map((item, index) => {
                     const expired = item.notAfter ? item.notAfter < now : false;
                     const notYetValid = item.notBefore ? item.notBefore > now : false;

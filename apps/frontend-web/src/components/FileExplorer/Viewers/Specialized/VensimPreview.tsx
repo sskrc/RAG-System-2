@@ -21,7 +21,6 @@ interface VensimPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 type Tab = 'diagram' | 'graph' | 'table' | 'eq' | 'src';
@@ -170,7 +169,7 @@ const ChartCard: React.FC<ChartCardProps> = ({ title, subtitle, legend, children
 };
 
 /* ───────────────────────── main component ───────────────────────── */
-const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -199,7 +198,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
     const [flash, setFlash] = useState<string | null>(null);
     const [status, setStatus] = useState<{ x: number; y: number; k: number; w: number; h: number } | null>(null);
 
@@ -489,7 +488,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     </div>
                 );
             })()}
-            {sc && !compact && (
+            {sc && (
                 <div className={`vw-plate vw-plate--bottom ${styles.playbackBar}`}>
                     <button onClick={togglePlay} title={t(playing ? 'preview.vensim.pause' : 'preview.vensim.play')} className={`vw-media-btn ${styles.playButton}`}>
                         {playing ? <Pause size={13} /> : <Play size={13} />}
@@ -502,7 +501,7 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     </div>
                 </div>
             )}
-            {!compact && !narrow && model && (
+            {!narrow && model && (
                 <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.modelStats} ${sc ? styles.modelStatsWithPlayback : styles.modelStatsNoPlayback}`}>
                     <span>{t('preview.vensim.stocks')} {stockCount}</span>
                     <span>{t('preview.vensim.flows')} {flowCount}</span>
@@ -511,13 +510,11 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
                     {status && <span>X {status.x.toFixed(0)} Y {status.y.toFixed(0)}</span>}
                 </div>
             )}
-            {!narrow && <div className={`vw-plate vw-plate--bottom-right vw-hint ${(sc && !compact) ? styles.panZoomHintWithPlayback : styles.panZoomHintNoPlayback}`}>{t('preview.vensim.panZoomHint')}</div>}
-            {!compact && (
-                <div className={`vw-plate ${styles.zoomControls} ${(model && model.views.length > 1) ? styles.zoomControlsMultiView : styles.zoomControlsSingleView}`}>
-                    <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
-                    <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
-                </div>
-            )}
+            {!narrow && <div className={`vw-plate vw-plate--bottom-right vw-hint ${sc ? styles.panZoomHintWithPlayback : styles.panZoomHintNoPlayback}`}>{t('preview.vensim.panZoomHint')}</div>}
+            <div className={`vw-plate ${styles.zoomControls} ${(model && model.views.length > 1) ? styles.zoomControlsMultiView : styles.zoomControlsSingleView}`}>
+                <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
+                <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
+            </div>
         </div>
     );
 
@@ -824,29 +821,27 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({ fileUuid, filename, share
     };
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellFull}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <Activity size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {currentView && model && model.views.length > 1 && !narrow && <span className="vw-bar-note">{currentView.name}</span>}
-                    <div className="vw-bar-tabs">
-                        <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
-                    </div>
-                    <div className="vw-bar-actions">
-                    {/* Always rendered so the tab group keeps its position when switching modes. */}
-                    <button onClick={fitDiagram} disabled={tab !== 'diagram'} title={t('preview.fitToScreen')} className={`ui-tab-btn ${(tab === 'diagram') ? styles.fitButtonAvailable : styles.fitButtonUnavailable}`}>
-                        <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
-                    </button>
-                    <button
-                        onClick={() => { if (!sim || sim.errors.length) { setFlash(t('preview.vensim.cannotRun')); return; } setCursorAuto(true); setOverrides(prev => new Map(prev)); setFlash(t('preview.vensim.simDone')); }}
-                        className={`ui-tab-btn ${styles.runButton}`}>
-                        <Play size={12} />{!narrow && <> {t('preview.vensim.run')}</>}
-                    </button>
-                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}><PanelRight size={13} /></button>
-                    </div>
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <Activity size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {currentView && model && model.views.length > 1 && !narrow && <span className="vw-bar-note">{currentView.name}</span>}
+                <div className="vw-bar-tabs">
+                    <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
                 </div>
-            )}
+                <div className="vw-bar-actions">
+                {/* Always rendered so the tab group keeps its position when switching modes. */}
+                <button onClick={fitDiagram} disabled={tab !== 'diagram'} title={t('preview.fitToScreen')} className={`ui-tab-btn ${(tab === 'diagram') ? styles.fitButtonAvailable : styles.fitButtonUnavailable}`}>
+                    <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
+                </button>
+                <button
+                    onClick={() => { if (!sim || sim.errors.length) { setFlash(t('preview.vensim.cannotRun')); return; } setCursorAuto(true); setOverrides(prev => new Map(prev)); setFlash(t('preview.vensim.simDone')); }}
+                    className={`ui-tab-btn ${styles.runButton}`}>
+                    <Play size={12} />{!narrow && <> {t('preview.vensim.run')}</>}
+                </button>
+                <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}><PanelRight size={13} /></button>
+                </div>
+            </div>
             <div className={styles.viewerBody}>
                 <div className={styles.contentPane}>
                     {/* The diagram canvas stays mounted so its viewport survives tab switches. */}

@@ -84,6 +84,8 @@
   width: 100%;
   height: 100%;
   touch-action: none;
+  min-height: 320px;
+  border-radius: 0 0 var(--radius-4) var(--radius-4);
 }
 
 .tile {
@@ -162,11 +164,15 @@
 
 .controlButton {
   padding: 0;
+  width: 38px;
+  height: 38px;
 }
 
 .openMapLink {
   padding: 0;
   text-decoration: none;
+  width: 38px;
+  height: 38px;
 }
 
 .attribution {
@@ -179,18 +185,13 @@
   gap: var(--space-3);
 }
 
-.segmentCount {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  pointer-events: none;
-}
-
 .rawPane {
   width: 100%;
   height: 100%;
   overflow: auto;
   border: 1px solid var(--border-color);
+  min-height: 320px;
+  border-radius: 0 0 var(--radius-4) var(--radius-4);
 }
 
 .rawListing {
@@ -198,12 +199,14 @@
   line-height: var(--leading-normal);
   white-space: pre-wrap;
   word-break: break-word;
+  padding: var(--space-6) var(--space-6) calc(16px + env(safe-area-inset-bottom));
 }
 
 .header {
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-4);
+  padding: var(--space-5) var(--space-6) var(--space-5);
 }
 
 .headerRow {
@@ -219,84 +222,15 @@
   min-height: 0;
 }
 
-.statusPaneCompact {
-  min-height: 220px;
-}
-
-.statusPaneRegular {
+.statusPane {
   min-height: 320px;
 }
 
-.statusTitleCompact {
-  font-size: var(--text-3);
-}
-
-.statusTitleRegular {
+.statusTitle {
   font-size: var(--text-4);
 }
 
-.mapViewportCompact {
-  min-height: 240px;
-  border-radius: var(--radius-4);
-}
-
-.mapViewportRegular {
+.shell {
   min-height: 320px;
   border-radius: 0 0 var(--radius-4) var(--radius-4);
-}
-
-.controlButtonCompact {
-  width: 34px;
-  height: 34px;
-}
-
-.controlButtonRegular {
-  width: 38px;
-  height: 38px;
-}
-
-.openMapLinkCompact {
-  width: 34px;
-  height: 34px;
-}
-
-.openMapLinkRegular {
-  width: 38px;
-  height: 38px;
-}
-
-.rawPaneCompact {
-  min-height: 240px;
-  border-radius: var(--radius-4);
-}
-
-.rawPaneRegular {
-  min-height: 320px;
-  border-radius: 0 0 var(--radius-4) var(--radius-4);
-}
-
-.rawListingCompact {
-  padding: var(--space-5) var(--space-5) calc(12px + env(safe-area-inset-bottom));
-}
-
-.rawListingRegular {
-  padding: var(--space-6) var(--space-6) calc(16px + env(safe-area-inset-bottom));
-}
-
-.shellCompact {
-  min-height: 240px;
-  border-radius: var(--radius-4);
-}
-
-.shellRegular {
-  min-height: 320px;
-  border-radius: 0 0 var(--radius-4) var(--radius-4);
-}
-
-.headerCompact {
-  padding: var(--space-5) var(--space-5) var(--space-4);
-}
-
-.headerRegular {
-  padding: var(--space-5) var(--space-6) var(--space-5);
 }

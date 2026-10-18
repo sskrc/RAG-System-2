@@ -16,7 +16,6 @@ interface EmailPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface MailboxItem {
@@ -56,7 +55,7 @@ const addressToString = (value: Email['from'] | undefined): string => {
 const addressListToString = (value: Email['to']): string =>
     (value || []).map(v => addressToString(v as Email['from'])).filter(Boolean).join(', ');
 
-const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -234,7 +233,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                 stacked block (back link, subject, four header fields, the
                 attachment row). It borrows the bar's own ground token so it
                 still reads as lifted off the canvas in either theme. */}
-            <div className={`${styles.messageHeader} ${compact ? styles.messageHeaderCompact : styles.messageHeaderRegular}`}>
+            <div className={styles.messageHeader}>
                 {isMbox && (
                     <button
                         onClick={() => { setSelectedIndex(null); setEmail(null); }}
@@ -244,7 +243,7 @@ const EmailPreview: React.FC<EmailPreviewProps> = ({ fileUuid, filename, shareTo
                         {t('preview.email.backToList')}
                     </button>
                 )}
-                <h2 className={`${styles.subject} ${compact ? styles.subjectCompact : styles.subjectRegular}`}>
+                <h2 className={styles.subject}>
                     {email.subject || t('preview.email.noSubject')}
                 </h2>
                 {/* `--kv-key` pins the label column to the 64px this viewer has

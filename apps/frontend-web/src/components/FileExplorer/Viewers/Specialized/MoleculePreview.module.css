@@ -26,10 +26,6 @@
   pointer-events: none;
 }
 
-.fitPlate {
-  padding: var(--space-2);
-}
-
 .sectionSpacer {
   flex: 1;
 }
@@ -132,10 +128,6 @@
   overflow-y: auto;
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellRegular {
+.shell {
   min-height: 400px;
 }

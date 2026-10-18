@@ -15,10 +15,9 @@ interface VoxPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
-const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const mountRef = useRef<HTMLDivElement>(null);
     const [loading, setLoading] = useState(true);
@@ -148,7 +147,7 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
         <div className="vw-shell vw-stage">
             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
             {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
-            {!compact && stats && (
+            {stats && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.vox.stats', { voxels: stats.voxels.toLocaleString(), models: stats.models })}
                     {stats.truncated && <span className="vw-plate-warning"> · {t('preview.vox.clipped')}</span>}

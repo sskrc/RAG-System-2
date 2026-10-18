@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Atom as AtomIcon, Box, ChevronLeft, ChevronRight, Maximize2, PanelRight, RotateCcw, X } from 'lucide-react';
+import { Atom as AtomIcon, Box, ChevronLeft, ChevronRight, Maximize2, PanelRight, X } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
@@ -33,7 +33,6 @@ interface MoleculePreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 const FORMAT_LABEL: Record<MoleculeFormat, string> = {
@@ -74,7 +73,7 @@ const toError = (e: unknown): LoadError =>
 
 const fmt = (v: number, d = 3) => (Number.isInteger(v) ? String(v) : v.toFixed(d));
 
-const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [file, setFile] = useState<MoleculeFile | null>(null);
     const [loading, setLoading] = useState(true);
@@ -96,7 +95,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
     const pickRef = useRef<{ mol: Molecule; built: BuiltMolecule } | null>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     // A new file on the same instance goes back to the loading pane rather
     // than showing the previous structure until the fetch lands.
@@ -390,33 +389,31 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
     };
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <AtomIcon size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {file && mol && !narrow && (
-                        <span className="vw-bar-note ui-text-ellipsis">
-                            {FORMAT_LABEL[file.format]} · {formulaNode}
-                        </span>
-                    )}
-                    {mol && (
-                        <div className="vw-bar-tabs">
-                            <ViewModeTabs active={effStyle} items={styleItems} onChange={setStyle} stretch={narrow} />
-                        </div>
-                    )}
-                    {file && (
-                    <div className="vw-bar-actions">
-                        <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="ui-tab-btn">
-                            <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
-                        </button>
-                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.molecule.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                            <PanelRight size={13} />
-                        </button>
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <AtomIcon size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {file && mol && !narrow && (
+                    <span className="vw-bar-note ui-text-ellipsis">
+                        {FORMAT_LABEL[file.format]} · {formulaNode}
+                    </span>
+                )}
+                {mol && (
+                    <div className="vw-bar-tabs">
+                        <ViewModeTabs active={effStyle} items={styleItems} onChange={setStyle} stretch={narrow} />
                     </div>
-                    )}
+                )}
+                {file && (
+                <div className="vw-bar-actions">
+                    <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="ui-tab-btn">
+                        <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
+                    </button>
+                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.molecule.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                        <PanelRight size={13} />
+                    </button>
                 </div>
-            )}
+                )}
+            </div>
 
             <div className={styles.mainArea}>
                 {/* Atoms are painted in their element colours on a fixed ground,
@@ -461,22 +458,15 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                         </div>
                     )}
 
-                    {mol && !compact && !narrow && (
+                    {mol && !narrow && (
                         <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statsPlate}`}>
                             <span>{t('preview.molecule.atomsCount', { count: mol.atoms.length })}</span>
                             <span>{t('preview.molecule.bondsCount', { count: current?.bonds.length ?? 0 })}</span>
                             {file?.truncated && <span className="vw-plate-warning">{t('preview.molecule.truncated')}</span>}
                         </div>
                     )}
-                    {mol && !narrow && !compact && (
+                    {mol && !narrow && (
                         <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.molecule.orbitHint')}</div>
-                    )}
-                    {compact && mol && (
-                        <div className={`vw-plate vw-plate--top-right ${styles.fitPlate}`}>
-                            <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="vw-media-btn">
-                                <RotateCcw size={13} />
-                            </button>
-                        </div>
                     )}
                 </div>
 

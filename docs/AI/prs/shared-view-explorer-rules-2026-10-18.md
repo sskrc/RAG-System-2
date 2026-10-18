@@ -1,6 +1,6 @@
 # 共有フォルダの一覧を、エクスプローラと同じ並べ替えと隠しファイルの扱いにした (段 C1、2026-10-18)
 
-方針: [frontend-structure-followups-2026-10-15.md](../plan/open/frontend-structure-followups-2026-10-15.md) の段 C1 (AR-84 の一部)。
+方針: [frontend-structure-followups-2026-10-15.md](../plan/done/frontend-structure-followups-2026-10-15.md) の段 C1 (AR-84 の一部)。
 
 共有フォルダの訪問者の一覧 (`pages/SharedView.tsx`) は、一覧の部品 (`FileList`・`FileGrid`・選択の状態機械) をエクスプローラと共有しながら、並べ替えと絞り込みを自分で書いていた。
 

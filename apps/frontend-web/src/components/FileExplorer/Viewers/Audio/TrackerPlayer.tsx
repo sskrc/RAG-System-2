@@ -15,7 +15,6 @@ interface TrackerPlayerProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface TrackerMeta {
@@ -46,7 +45,7 @@ interface ChiptunePlayer {
     duration?: number;
 }
 
-const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const playerRef = useRef<ChiptunePlayer | null>(null);
     const seekingRef = useRef(false);
@@ -186,7 +185,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
 
     return (
         <div className={styles.playerStage}>
-            <div className={`${styles.playerColumn} ${compact ? styles.playerColumnCompact : styles.playerColumnRegular}`}>
+            <div className={styles.playerColumn}>
                 <div className={styles.trackHeader}>
                     {/* A stand-in cover: the module carries no artwork, so this is
                         decoration rather than anything the file said. The gradient
@@ -276,7 +275,7 @@ const TrackerPlayer: React.FC<TrackerPlayerProps> = ({ fileUuid, filename, share
                             </div>
                         </div>
 
-                        {!compact && meta?.message?.trim() && (
+                        {meta?.message?.trim() && (
                             <div className={`vw-card vw-scroll ${styles.songMessage}`}>
                                 <div className="vw-card-label">
                                     {t('preview.tracker.songMessage')}

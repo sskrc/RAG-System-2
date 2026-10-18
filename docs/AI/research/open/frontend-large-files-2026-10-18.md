@@ -1,6 +1,6 @@
 # フロントエンドの大きいファイル 7 つ: 状態の持ち主 (2026-10-18)
 
-[frontend-structure-followups-2026-10-15.md](../../plan/open/frontend-structure-followups-2026-10-15.md) の段 F1 の調査である。28 の対象の外にあった大きいファイル 7 つを読んだ。行数は見ていない。見たのは次の 4 つである。
+[frontend-structure-followups-2026-10-15.md](../../plan/done/frontend-structure-followups-2026-10-15.md) の段 F1 の調査である。28 の対象の外にあった大きいファイル 7 つを読んだ。行数は見ていない。見たのは次の 4 つである。
 
 - 状態の持ち主: 書く所が複数ある state、親と子の両方にある state、古い閉包を避けるために ref に写した state
 - 戻す effect: props から state を書く effect、state を別の state に写すだけの effect、互いに打ち消す effect
@@ -331,7 +331,7 @@ OCR の選択とジェスチャは、持ち主が決まっている。
 - **C1 で済むもの。**
   - 行の id は、パスの文字列をやめた。パスごとに番号を振り、ページの間持つ (`rowIdByPathRef` `:166-176`、`toSharedInode` `:59-85`)。
   - 並べ替え・検索・表示の切り替え・隠しファイルは、`useExplorerView` と `useShowHidden` に載った (`:582-584`)。
-  - 前の調査 ([frontend-structure-followups-2026-10-15.md](frontend-structure-followups-2026-10-15.md) の 4) の、id と並べ替えと隠しファイルの話は、この書き換えで済む。
+  - 前の調査 ([frontend-structure-followups-2026-10-15.md](../done/frontend-structure-followups-2026-10-15.md) の 4) の、id と並べ替えと隠しファイルの話は、この書き換えで済む。
 - アップロードは前と同じ、1 ファイルずつの multipart である (`:348-371`、段 C2)。
 
 ### 持ち主

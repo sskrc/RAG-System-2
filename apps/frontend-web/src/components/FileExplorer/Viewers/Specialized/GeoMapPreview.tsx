@@ -16,7 +16,6 @@ interface GeoMapPreviewProps {
     fileUuid?: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
     /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
 }
@@ -731,7 +730,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     fileUuid,
     filename,
     shareToken,
-    compact = false,
     bytes,
 }) => {
     const { t } = useTranslation();
@@ -881,16 +879,16 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         const width = containerSize.width || viewportNode?.clientWidth || 0;
         const height = containerSize.height || viewportNode?.clientHeight || 0;
         if (documentData?.bounds && width > 0 && height > 0) {
-            return getFitView(documentData.bounds, width, height, compact ? 24 : 40);
+            return getFitView(documentData.bounds, width, height, 40);
         }
         return { centerLat: 0, centerLon: 0, zoom: 2 };
-    }, [compact, containerSize.height, containerSize.width, documentData?.bounds, view, viewportNode]);
+    }, [containerSize.height, containerSize.width, documentData?.bounds, view, viewportNode]);
 
     useEffect(() => {
         if (!documentData?.bounds || containerSize.width <= 0 || containerSize.height <= 0) return;
         if (manualViewRef.current && view) return;
 
-        const padding = compact ? 24 : 40;
+        const padding = 40;
         const fitKey = [
             documentData.bounds.minLat,
             documentData.bounds.maxLat,
@@ -904,7 +902,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         if (autoFitKeyRef.current === fitKey) return;
         autoFitKeyRef.current = fitKey;
         setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, padding));
-    }, [compact, containerSize.height, containerSize.width, documentData?.bounds, view]);
+    }, [containerSize.height, containerSize.width, documentData?.bounds, view]);
 
     const pathFeatures = useMemo(() => documentData?.features.filter(feature => feature.points.length > 1) ?? [], [documentData?.features]);
     const primaryPath = pathFeatures[0] || null;
@@ -994,7 +992,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     const fitToData = () => {
         if (!documentData?.bounds || containerSize.width <= 0 || containerSize.height <= 0) return;
         manualViewRef.current = false;
-        setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, compact ? 24 : 40));
+        setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, 40));
     };
 
     // The chips stay inline styles: the shared vocabulary has classes for a bar,
@@ -1026,9 +1024,9 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderLoading = () => (
-        <div className={`status-pane status-pane--filled ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
+        <div className={`status-pane status-pane--filled ${styles.statusPane}`}>
             <div className={styles.loadingRow}>
-                <Loader2 size={compact ? 20 : 28} className="animate-spin" />
+                <Loader2 size={28} className="animate-spin" />
                 <span className={styles.loadingLabel}>
                     {t('preview.geoMap.loading')}
                 </span>
@@ -1037,10 +1035,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderError = (title: string, details?: string | null) => (
-        <div className={`status-pane status-pane--filled status-pane--padded status-pane--error ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
+        <div className={`status-pane status-pane--filled status-pane--padded status-pane--error ${styles.statusPane}`}>
             <div className={styles.errorBody}>
-                <AlertCircle size={compact ? 26 : 36} />
-                <strong className={`${compact ? styles.statusTitleCompact : styles.statusTitleRegular}`}>{title}</strong>
+                <AlertCircle size={36} />
+                <strong className={styles.statusTitle}>{title}</strong>
                 {details && (
                     /* The pane carries `.status-pane--error`, so the title above
                        inherits `--danger`; the detail steps DOWN to secondary text
@@ -1056,13 +1054,13 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     );
 
     const renderNoData = () => (
-        <div className={`status-pane status-pane--filled status-pane--padded ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
+        <div className={`status-pane status-pane--filled status-pane--padded ${styles.statusPane}`}>
             <div className={styles.noDataBody}>
-                <Route size={compact ? 24 : 34} />
-                <strong className={`${compact ? styles.statusTitleCompact : styles.statusTitleRegular}`}>
+                <Route size={34} />
+                <strong className={styles.statusTitle}>
                     {t('preview.geoMap.noCoordinates')}
                 </strong>
-                {rawText && !compact && (
+                {rawText && (
                     <span className={styles.noDataHint}>
                         {t('preview.geoMap.noDataHint')}
                     </span>
@@ -1139,7 +1137,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                    `dragRef.current` read it replaces: writing to a ref does not
                    re-render, so that expression was evaluated against whatever the
                    previous paint happened to leave behind. */
-                className={`vw-stage vw-stage--grab ${styles.mapViewport} ${compact ? styles.mapViewportCompact : styles.mapViewportRegular}`}
+                className={`vw-stage vw-stage--grab ${styles.mapViewport}`}
             >
                 {tiles.map((tile) => (
                     <img
@@ -1287,7 +1285,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                     >
                         <button
                             type="button"
-                            className={`vw-media-btn ${styles.controlButton} ${compact ? styles.controlButtonCompact : styles.controlButtonRegular}`}
+                            className={`vw-media-btn ${styles.controlButton}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={fitToData}
                             disabled={!documentData?.bounds}
@@ -1297,7 +1295,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         </button>
                         <button
                             type="button"
-                            className={`vw-media-btn ${styles.controlButton} ${compact ? styles.controlButtonCompact : styles.controlButtonRegular}`}
+                            className={`vw-media-btn ${styles.controlButton}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(-1)}
                             disabled={!documentData?.bounds}
@@ -1307,7 +1305,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         </button>
                         <button
                             type="button"
-                            className={`vw-media-btn ${styles.controlButton} ${compact ? styles.controlButtonCompact : styles.controlButtonRegular}`}
+                            className={`vw-media-btn ${styles.controlButton}`}
                             onPointerDown={stopMapControlPointer}
                             onClick={() => zoomBy(1)}
                             disabled={!documentData?.bounds}
@@ -1320,7 +1318,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                                 href={mapLink}
                                 target="_blank"
                                 rel="noreferrer"
-                                className={`vw-media-btn ${styles.openMapLink} ${compact ? styles.openMapLinkCompact : styles.openMapLinkRegular}`}
+                                className={`vw-media-btn ${styles.openMapLink}`}
                                 onPointerDown={stopMapControlPointer}
                                 title={t('preview.geoMap.openMap')}
                                 /* `.vw-media-btn` already centres its glyph, so
@@ -1353,14 +1351,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         <ExternalServiceUnavailable service="mapTiles" state={tileService} compact />
                     </div>
                 )}
-
-                {compact && documentData.features.length > 1 && (
-                    <div className={styles.segmentCount}>
-                        <div className="vw-plate">
-                            {formatCount(documentData.features.length, t('preview.geoMap.segment'), t('preview.geoMap.segments'))}
-                        </div>
-                    </div>
-                )}
             </div>
         );
     };
@@ -1380,10 +1370,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                `pre` directly and a rule that matches the element beats an
                inherited value. */
             <div
-                className={`vw-code--pane scrollbar-hidden ${styles.rawPane} ${compact ? styles.rawPaneCompact : styles.rawPaneRegular}`}
+                className={`vw-code--pane scrollbar-hidden ${styles.rawPane}`}
             >
                 <pre
-                    className={`vw-code ${styles.rawListing} ${compact ? styles.rawListingCompact : styles.rawListingRegular}`}
+                    className={`vw-code ${styles.rawListing}`}
                 >
                     {rawText}
                 </pre>
@@ -1402,11 +1392,11 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         );
     }
 
-    const body = compact || viewMode === 'map' ? renderMap() : renderRaw();
+    const body = viewMode === 'map' ? renderMap() : renderRaw();
 
     return (
         <div
-            className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}
+            className={`vw-shell ${styles.shell}`}
         >
             {/* The strip of format chips and the Map / Raw tabs is the viewer's own
                 header, which is what `--viewer-bar` - and so `.vw-bar` - exists
@@ -1419,11 +1409,11 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                 inside it distributes the chips against the tabs itself and would
                 otherwise shrink to its own content. */}
             <div
-                className={`vw-bar ${styles.header} ${compact ? styles.headerCompact : styles.headerRegular}`}
+                className={`vw-bar ${styles.header}`}
             >
                 <div className={styles.headerRow}>
                     {headerChips}
-                    {!compact && documentData && (
+                    {documentData && (
                         <ViewModeTabs
                             active={viewMode}
                             onChange={setViewMode}

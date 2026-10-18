@@ -1,6 +1,6 @@
 # 要約の進みの購読を切れても戻るようにし、イベントのまとめを 1 つにした (段 D2、2026-10-18)
 
-方針: [frontend-structure-followups-2026-10-15.md](../plan/open/frontend-structure-followups-2026-10-15.md) の段 D2 (AR-91)。
+方針: [frontend-structure-followups-2026-10-15.md](../plan/done/frontend-structure-followups-2026-10-15.md) の段 D2 (AR-91)。
 
 - **要約の進み** (`useSidebarFileDetails`) は、自前の `EventSource` を `onerror` 無しで開いていた。ブラウザ自身の再接続は HTTP エラーで止まるので、バックエンドの再起動などで切れると、要約ができても表示が「作成中」のまま止まりえた。
 - **300 ms のまとめ** (流れてきたイベントを静かになるまで集めて 1 回で渡す) を、エクスプローラの `useFsWatcher` と写真の `usePhotoEventStream` がそれぞれ書いていた。

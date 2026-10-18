@@ -3,6 +3,7 @@
   align-items: stretch;
   padding: var(--space-5);
   white-space: normal;
+  min-width: 180px;
 }
 
 .layerLabel {
@@ -28,26 +29,10 @@
   accent-color: var(--on-media-accent);
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellRegular {
+.shell {
   min-height: 400px;
 }
 
-.stageCompact {
-  border-radius: var(--radius-2);
-}
-
-.stageRegular {
+.stage {
   border-radius: var(--radius-3);
-}
-
-.layerControlsCompact {
-  min-width: 140px;
-}
-
-.layerControlsRegular {
-  min-width: 180px;
 }

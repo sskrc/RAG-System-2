@@ -18,7 +18,6 @@ interface DxfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface DxfPoint { x: number; y: number }
@@ -56,7 +55,7 @@ interface DxfDocument {
     tables?: { layer?: { layers?: Record<string, { color?: number; visible?: boolean }> } };
 }
 
-const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const dxfRef = useRef<DxfDocument | null>(null);
     const [loading, setLoading] = useState(true);
@@ -323,34 +322,32 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
         // an inline one would beat the class's `:active` rule.
         <div className="vw-shell vw-stage vw-stage--grab">
             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
-            {!compact && !loading && (
+            {!loading && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
                     {filename} · {t('preview.dxf.entityCount', { value: entityCount.toLocaleString() })}
                     {truncated && <span className="vw-plate-warning"> · {t('preview.dxf.blocksLimited')}</span>}
                 </div>
             )}
-            {!compact && (
-                <div className={`vw-plate vw-plate--bottom-right ${styles.zoomControls}`}>
-                    <button
-                        type="button"
-                        onClick={() => zoomCenter(1.3)}
-                        aria-label={t('preview.zoomIn')}
-                        title={t('preview.zoomIn')}
-                        className={`vw-media-btn ${styles.zoomButton}`}
-                    >
-                        <Plus size={16} />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => zoomCenter(1 / 1.3)}
-                        aria-label={t('preview.zoomOut')}
-                        title={t('preview.zoomOut')}
-                        className={`vw-media-btn ${styles.zoomButton}`}
-                    >
-                        <Minus size={16} />
-                    </button>
-                </div>
-            )}
+            <div className={`vw-plate vw-plate--bottom-right ${styles.zoomControls}`}>
+                <button
+                    type="button"
+                    onClick={() => zoomCenter(1.3)}
+                    aria-label={t('preview.zoomIn')}
+                    title={t('preview.zoomIn')}
+                    className={`vw-media-btn ${styles.zoomButton}`}
+                >
+                    <Plus size={16} />
+                </button>
+                <button
+                    type="button"
+                    onClick={() => zoomCenter(1 / 1.3)}
+                    aria-label={t('preview.zoomOut')}
+                    title={t('preview.zoomOut')}
+                    className={`vw-media-btn ${styles.zoomButton}`}
+                >
+                    <Minus size={16} />
+                </button>
+            </div>
             <canvas ref={canvasRef} className={styles.drawingCanvas} />
         </div>
     );

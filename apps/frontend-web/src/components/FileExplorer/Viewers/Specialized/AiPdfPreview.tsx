@@ -14,7 +14,6 @@ interface AiPdfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 const AiPdfPreview: React.FC<AiPdfPreviewProps> = ({ fileUuid, filename, shareToken }) => {

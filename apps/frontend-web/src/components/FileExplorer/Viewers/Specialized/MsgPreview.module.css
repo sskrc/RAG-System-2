@@ -2,6 +2,7 @@
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-color);
   background: var(--viewer-bar);
+  padding: var(--space-6) var(--space-8);
 }
 
 .subject {
@@ -9,6 +10,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  font-size: var(--text-5);
 }
 
 .subjectIcon {
@@ -53,22 +55,6 @@
   line-height: var(--leading-normal);
   font-family: inherit;
   box-sizing: border-box;
-}
-
-.messageHeaderCompact {
-  padding: var(--space-5);
-}
-
-.messageHeaderRegular {
-  padding: var(--space-6) var(--space-8);
-}
-
-.subjectCompact {
-  font-size: var(--text-4);
-}
-
-.subjectRegular {
-  font-size: var(--text-5);
 }
 
 .attachmentChipAvailable {

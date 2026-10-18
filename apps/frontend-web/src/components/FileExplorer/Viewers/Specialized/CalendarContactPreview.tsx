@@ -12,7 +12,6 @@ interface CalendarContactPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface CalendarEvent {
@@ -118,7 +117,7 @@ const parseVcf = (text: string): ContactCard[] => {
     return cards;
 };
 
-const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -190,7 +189,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
                inline, and `.vw-scroll` the scrollbar skin - it cannot be
                `.vw-shell`, which hides the overflow this element scrolls on. */
             <div className={`vw-ground vw-scroll ${styles.scrollRoot}`}>
-                <div className={`${styles.calendarBody} ${compact ? styles.calendarBodyCompact : styles.calendarBodyRegular}`}>
+                <div className={styles.calendarBody}>
                     {/* No colour of its own any more: the #fff here only read as
                         emphasis against the #ddd the root used to set, and
                         --text-primary is already the brightest ink either theme
@@ -257,7 +256,7 @@ const CalendarContactPreview: React.FC<CalendarContactPreviewProps> = ({ fileUui
         /* Same reading as the calendar branch above - chrome throughout, and the
            root is its own scroll container - so the same two classes. */
         <div className={`vw-ground vw-scroll ${styles.scrollRoot}`}>
-            <div className={`${styles.contactGrid} ${compact ? styles.contactGridCompact : styles.contactGridRegular}`}>
+            <div className={styles.contactGrid}>
                 {(contacts || []).map((contact, index) => (
                     <div key={index} className="vw-card">
                         <div className={styles.contactHeader}>

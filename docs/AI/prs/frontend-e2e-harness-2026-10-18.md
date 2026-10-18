@@ -1,6 +1,6 @@
 # 画面の台本と比較をリポジトリに入れた (段 A1、2026-10-18)
 
-方針: [frontend-structure-followups-2026-10-15.md](../plan/open/frontend-structure-followups-2026-10-15.md) の段 A1。
+方針: [frontend-structure-followups-2026-10-15.md](../plan/done/frontend-structure-followups-2026-10-15.md) の段 A1。
 
 10-15 の巨大コンポーネントの分割は、操作の台本 (4 組) と画面の比較で確かめた。その道具はセッションの一時ディレクトリにあり、リポジトリに入っていなかった。次に誰かが同じ所に触れても、同じ確認ができない。設計の監査のフロントエンドの段 (W) は、この比較を前提にしている。
 

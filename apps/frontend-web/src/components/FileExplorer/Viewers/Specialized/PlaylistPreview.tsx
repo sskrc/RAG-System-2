@@ -21,7 +21,6 @@ interface PlaylistPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface PlaylistEntry {
@@ -187,7 +186,7 @@ const parseCue = (text: string): ParsedPlaylist => {
 };
 
 const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
-    fileUuid, filename, shareToken, compact = false,
+    fileUuid, filename, shareToken,
 }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
@@ -341,7 +340,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         seekBy: (delta) => seekTo((audioRef.current?.currentTime ?? 0) + delta),
         seekToFraction: (fraction) => seekTo(fraction * (audioRef.current?.duration ?? 0)),
         toggleMute,
-    }, { enabled: !compact && !loading && !isHls });
+    }, { enabled: !loading && !isHls });
 
     if (loading) {
         return (
@@ -366,7 +365,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
             // `--text-primary` on the ground and `--text-muted` on the caption
             // is the same split in tokens.
             <div className={`vw-ground vw-scroll ${styles.hlsPane}`}>
-                <div className={`${styles.content} ${compact ? styles.contentCompact : styles.contentRegular}`}>
+                <div className={styles.content}>
                     <div className={styles.header}>
                         <ListMusic size={18} />
                         <span className={`ui-text-ellipsis ${styles.title}`}>{filename}</span>
@@ -393,7 +392,7 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     return (
         <div className="vw-shell">
             <div className={`vw-scroll ${styles.trackScroll}`}>
-                <div className={`${styles.content} ${compact ? styles.contentCompact : styles.contentRegular}`}>
+                <div className={styles.content}>
                     <div className={styles.header}>
                         <ListMusic size={18} />
                         <span className={`ui-text-ellipsis ${styles.title}`}>

@@ -44,9 +44,9 @@ export function useElementSize<T extends HTMLElement>(ref: RefObject<T | null>):
  * containers, open on wide ones, and a manual toggle sticks until the layout
  * class (narrow / wide) changes again.
  */
-export function usePanelOpen(narrow: boolean, compact: boolean) {
+export function usePanelOpen(narrow: boolean) {
     const [pref, setPref] = useState<{ narrow: boolean; open: boolean } | null>(null);
-    const open = compact ? false : (pref && pref.narrow === narrow ? pref.open : !narrow);
+    const open = pref && pref.narrow === narrow ? pref.open : !narrow;
     const toggle = () => setPref({ narrow, open: !open });
     const close = () => setPref({ narrow, open: false });
     return { open, toggle, close };

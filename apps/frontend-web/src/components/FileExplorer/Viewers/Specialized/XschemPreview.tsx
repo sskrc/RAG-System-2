@@ -23,7 +23,6 @@ interface XschemPreviewProps {
     shareToken?: string;
     /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
-    compact?: boolean;
 }
 
 interface Loaded {
@@ -32,7 +31,7 @@ interface Loaded {
     raw: string;
 }
 
-const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, bytes, compact = false }) => {
+const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, bytes }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -42,7 +41,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
     const [missing, setMissing] = useState<string[]>([]);
     const [status, setStatus] = useState<{ x: number; y: number; k: number } | null>(null);
 
@@ -165,22 +164,20 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     }
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellFull}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <CircuitBoard size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {loaded && !narrow && <span className="vw-bar-note">xschem {loaded.doc.version}</span>}
-                    <div className="vw-bar-actions">
-                    <button onClick={fitNow} title={t('preview.fitToScreen')} className="ui-tab-btn">
-                        <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
-                    </button>
-                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                        <PanelRight size={13} />
-                    </button>
-                    </div>
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <CircuitBoard size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {loaded && !narrow && <span className="vw-bar-note">xschem {loaded.doc.version}</span>}
+                <div className="vw-bar-actions">
+                <button onClick={fitNow} title={t('preview.fitToScreen')} className="ui-tab-btn">
+                    <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
+                </button>
+                <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                    <PanelRight size={13} />
+                </button>
                 </div>
-            )}
+            </div>
             <div className={styles.mainArea}>
                 {/* The schematic is drawn in xschem's own colours, so the
                     rectangle it occupies is a media stage: its ground and
@@ -189,7 +186,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                     <canvas ref={canvasRef} className={styles.schematicCanvas} />
                     {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
                     {error && <StatusPane tone="error" overlay onMedia>{error}</StatusPane>}
-                    {!loading && !error && loaded && !compact && !narrow && (
+                    {!loading && !error && loaded && !narrow && (
                         <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statsPlate}`}>
                             <span>{t('preview.ic.wires', { count: loaded.doc.wires.length })}</span>
                             <span>{t('preview.ic.components', { count: loaded.doc.comps.length })}</span>
@@ -198,7 +195,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                         </div>
                     )}
                     {!loading && !error && !narrow && <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.ic.panZoomHint')}</div>}
-                    {!compact && !loading && !error && (
+                    {!loading && !error && (
                         <div className={`vw-plate ${styles.zoomPlate}`}>
                             <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
                             <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>

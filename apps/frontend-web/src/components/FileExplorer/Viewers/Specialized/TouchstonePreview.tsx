@@ -28,7 +28,6 @@ interface TouchstonePreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 type Tab = 'mag' | 'phase' | 'smith' | 'delay' | 'stability' | 'table';
@@ -71,7 +70,7 @@ function formatPair(re: number, im: number, fmt: DataFormat): [string, string] {
     return fmt === 'DB' ? [clean(20 * Math.log10(m)), clean(ang)] : [clean(m), clean(ang)];
 }
 
-const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [loaded, setLoaded] = useState<Loaded | null>(null);
     const [tab, setTab] = useState<Tab>('mag');
@@ -91,7 +90,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
     const smithGeomRef = useRef<SmithGeometry | null>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     // ── load ──
     useEffect(() => {
@@ -258,9 +257,8 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
             pointer: liveHover?.kind === 'xy' ? liveHover.pointer : null,
             yRange: activeTab === 'phase' && !unwrapPhase ? [-180, 180] : undefined,
             refLines: activeTab === 'stability' ? [{ y: 1, color: STABILITY.unity }] : undefined,
-            compact,
         });
-    }, [ts, activeTab, size, xy, smithTraces, liveHover, logX, unwrapPhase, compact, t]);
+    }, [ts, activeTab, size, xy, smithTraces, liveHover, logX, unwrapPhase, t]);
 
     const onPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
         if (!ts) return;
@@ -377,40 +375,38 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
     };
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <Activity size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {ts && !narrow && (
-                        <span className="vw-bar-note">
-                            {t('preview.touchstone.summary', { ports: ts.nPorts, param: ts.param, count: nf })}
-                        </span>
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <Activity size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {ts && !narrow && (
+                    <span className="vw-bar-note">
+                        {t('preview.touchstone.summary', { ports: ts.nPorts, param: ts.param, count: nf })}
+                    </span>
+                )}
+                {ts && (
+                    <div className="vw-bar-tabs">
+                        <ViewModeTabs active={activeTab} items={tabItems} onChange={setTab} stretch={narrow} />
+                    </div>
+                )}
+                <div className="vw-bar-actions">
+                    {ts && isXY && (
+                        <button onClick={() => setLogPref(!logX)} className={`ui-tab-btn${logX ? ' is-active' : ''}`} title={t('preview.touchstone.logFreqTitle')}>
+                            {t('preview.touchstone.logFreq')}
+                        </button>
+                    )}
+                    {ts && activeTab === 'phase' && (
+                        <button onClick={() => setUnwrapPhase(u => !u)} className={`ui-tab-btn${unwrapPhase ? ' is-active' : ''}`} title={t('preview.touchstone.unwrapTitle')}>
+                            {t('preview.touchstone.unwrap')}
+                        </button>
                     )}
                     {ts && (
-                        <div className="vw-bar-tabs">
-                            <ViewModeTabs active={activeTab} items={tabItems} onChange={setTab} stretch={narrow} />
-                        </div>
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.touchstone.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <PanelRight size={13} />
+                        </button>
                     )}
-                    <div className="vw-bar-actions">
-                        {ts && isXY && (
-                            <button onClick={() => setLogPref(!logX)} className={`ui-tab-btn${logX ? ' is-active' : ''}`} title={t('preview.touchstone.logFreqTitle')}>
-                                {t('preview.touchstone.logFreq')}
-                            </button>
-                        )}
-                        {ts && activeTab === 'phase' && (
-                            <button onClick={() => setUnwrapPhase(u => !u)} className={`ui-tab-btn${unwrapPhase ? ' is-active' : ''}`} title={t('preview.touchstone.unwrapTitle')}>
-                                {t('preview.touchstone.unwrap')}
-                            </button>
-                        )}
-                        {ts && (
-                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.touchstone.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                                <PanelRight size={13} />
-                            </button>
-                        )}
-                    </div>
                 </div>
-            )}
+            </div>
             {ts && (ts.truncated || current?.bytesTruncated) && (
                 <div className="vw-note vw-note--ruled">{t('preview.touchstone.truncated', { count: nf })}</div>
             )}
@@ -439,7 +435,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                             {readout}
                         </div>
                     )}
-                    {ts && !compact && !narrow && !noTraces && isXY && activeTab !== 'stability' && selPairs.length > 0 && selPairs.length <= 16 && (
+                    {ts && !narrow && !noTraces && isXY && activeTab !== 'stability' && selPairs.length > 0 && selPairs.length <= 16 && (
                         <div className={`vw-plate vw-plate--top-right ${styles.traceLegend}`}>
                             {selPairs.map(([i, j]) => (
                                 <span key={pairKey(i, j)} className={styles.legendItem}>
@@ -450,7 +446,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                             ))}
                         </div>
                     )}
-                    {ts && !compact && !narrow && activeTab === 'stability' && (
+                    {ts && !narrow && activeTab === 'stability' && (
                         <div className={`vw-plate vw-plate--top-right ${styles.stabilityLegend}`}>
                             {(['k', 'delta', 'mu'] as const).map(k => (
                                 <span key={k} className={styles.legendItem}>
@@ -461,7 +457,7 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
                             ))}
                         </div>
                     )}
-                    {ts && !compact && !narrow && !liveHover && (
+                    {ts && !narrow && !liveHover && (
                         <div className="vw-plate vw-plate--bottom-right vw-hint">
                             {activeTab === 'smith' ? t('preview.touchstone.smithHint') : activeTab === 'stability' ? t('preview.touchstone.stabilityHint') : t('preview.touchstone.hoverHint')}
                         </div>

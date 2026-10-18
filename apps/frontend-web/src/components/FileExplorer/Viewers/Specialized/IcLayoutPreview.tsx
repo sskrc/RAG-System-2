@@ -28,7 +28,6 @@ interface IcLayoutPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 type Tab = 'layout' | '3d';
@@ -50,7 +49,7 @@ const VIEWS: Record<ViewPreset, [number, number]> = {
     front: [-Math.PI / 2, 0.001], back: [Math.PI / 2, 0.001], left: [Math.PI, 0.001], right: [0, 0.001],
 };
 
-const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [tab, setTab] = useState<Tab>('layout');
     const [loading, setLoading] = useState(true);
@@ -60,7 +59,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
     const [status, setStatus] = useState<{ x: number; y: number; k: number } | null>(null);
 
     // 3D state
@@ -430,29 +429,27 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     ];
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <CircuitBoard size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {gds && !narrow && (
-                        <span className="vw-bar-note ui-text-ellipsis">
-                            {gds.lib.name} · {t('preview.ic.cellLabel')} {gds.top}
-                        </span>
-                    )}
-                    <div className="vw-bar-tabs">
-                        <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
-                    </div>
-                    <div className="vw-bar-actions">
-                    <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="ui-tab-btn">
-                        <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
-                    </button>
-                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                        <PanelRight size={13} />
-                    </button>
-                    </div>
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <CircuitBoard size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {gds && !narrow && (
+                    <span className="vw-bar-note ui-text-ellipsis">
+                        {gds.lib.name} · {t('preview.ic.cellLabel')} {gds.top}
+                    </span>
+                )}
+                <div className="vw-bar-tabs">
+                    <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
                 </div>
-            )}
+                <div className="vw-bar-actions">
+                <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="ui-tab-btn">
+                    <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
+                </button>
+                <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.ic.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                    <PanelRight size={13} />
+                </button>
+                </div>
+            </div>
 
             <div className={styles.workspace}>
                 {/* Both tabs paint the layout in the GDS layers' own colours, so
@@ -474,7 +471,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                         <StatusPane overlay filled={false} stacked padded icon={<Box size={28} />}>{glError}</StatusPane>
                     )}
 
-                    {!loading && !error && gds && !compact && !narrow && (
+                    {!loading && !error && gds && !narrow && (
                         <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statusPlate}`}>
                             {tab === 'layout' ? (
                                 <>
@@ -502,17 +499,10 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
                             {tab === 'layout' ? t('preview.ic.panZoomHint') : t('preview.ic.orbitHint')}
                         </div>
                     )}
-                    {!compact && tab === 'layout' && !loading && !error && (
+                    {tab === 'layout' && !loading && !error && (
                         <div className={`vw-plate ${styles.zoomControls}`}>
                             <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
                             <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
-                        </div>
-                    )}
-                    {compact && !loading && !error && (
-                        <div className={`vw-plate ${styles.fitPlate}`}>
-                            <button onClick={fitCurrent} title={t('preview.fitToScreen')} className="vw-media-btn">
-                                <RotateCcw size={13} />
-                            </button>
                         </div>
                     )}
                 </div>

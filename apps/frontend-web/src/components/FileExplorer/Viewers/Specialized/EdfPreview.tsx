@@ -32,7 +32,6 @@ interface EdfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 type Tab = 'traces' | 'info';
@@ -77,7 +76,7 @@ function computeScales(file: EdfFile, sigs: EdfSignal[], t0: number, span: numbe
     return out;
 }
 
-const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     // One result per file; anything keyed to another file means "still loading".
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
@@ -102,7 +101,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     // ───────────────────────── load ─────────────────────────
     useEffect(() => {
@@ -296,57 +295,55 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
     const noData = !!file && (file.dataSignals.length === 0 || file.header.numRecords === 0 || file.header.recordDuration <= 0);
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <Activity size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {h && !narrow && (
-                        <span className="vw-bar-note ui-text-ellipsis">
-                            {kindLabel} · {t('preview.edf.channelCount', { count: file!.dataSignals.length })} · {formatClock(duration, 0, false)}
-                            {file!.annotations.length > 0 && <> · {t('preview.edf.annotations')} {file!.annotations.length}</>}
-                        </span>
-                    )}
-                    {/* Nothing to switch between when the file did not open. */}
-                    {!error && (
-                        <div className="vw-bar-tabs">
-                            <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
-                        </div>
-                    )}
-                    {tab === 'traces' && file && noData && file.annotations.length > 0 && (
-                        <div className="vw-bar-actions">
-                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                                <PanelRight size={13} />
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <Activity size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {h && !narrow && (
+                    <span className="vw-bar-note ui-text-ellipsis">
+                        {kindLabel} · {t('preview.edf.channelCount', { count: file!.dataSignals.length })} · {formatClock(duration, 0, false)}
+                        {file!.annotations.length > 0 && <> · {t('preview.edf.annotations')} {file!.annotations.length}</>}
+                    </span>
+                )}
+                {/* Nothing to switch between when the file did not open. */}
+                {!error && (
+                    <div className="vw-bar-tabs">
+                        <ViewModeTabs active={tab} items={tabItems} onChange={setTab} stretch={narrow} />
+                    </div>
+                )}
+                {tab === 'traces' && file && noData && file.annotations.length > 0 && (
+                    <div className="vw-bar-actions">
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <PanelRight size={13} />
+                        </button>
+                    </div>
+                )}
+                {tab === 'traces' && file && !noData && (
+                    <div className="vw-bar-actions">
+                        <button className="ui-tab-btn" onClick={() => setGainExp(g => g - 1)} title={t('preview.edf.gainDown')}>
+                            <Minus size={13} />
+                        </button>
+                        <button className="ui-tab-btn" onClick={autoNow} title={t('preview.edf.autoScaleHint')}>
+                            <ScanLine size={13} />{!narrow && <> {t('preview.edf.autoScale')}</>}
+                        </button>
+                        <button className="ui-tab-btn" onClick={() => setGainExp(g => g + 1)} title={t('preview.edf.gainUp')}>
+                            <Plus size={13} />
+                        </button>
+                        {startClock !== null && (
+                            <button
+                                className={`ui-tab-btn${axis === 'clock' ? ' is-active' : ''}`}
+                                onClick={() => setAxis(a => (a === 'clock' ? 'relative' : 'clock'))}
+                                title={t('preview.edf.axisToggle')}
+                            >
+                                <Clock size={13} />{!narrow && <> {axis === 'clock' ? t('preview.edf.axisClock') : t('preview.edf.axisRelative')}</>}
                             </button>
-                        </div>
-                    )}
-                    {tab === 'traces' && file && !noData && (
-                        <div className="vw-bar-actions">
-                            <button className="ui-tab-btn" onClick={() => setGainExp(g => g - 1)} title={t('preview.edf.gainDown')}>
-                                <Minus size={13} />
-                            </button>
-                            <button className="ui-tab-btn" onClick={autoNow} title={t('preview.edf.autoScaleHint')}>
-                                <ScanLine size={13} />{!narrow && <> {t('preview.edf.autoScale')}</>}
-                            </button>
-                            <button className="ui-tab-btn" onClick={() => setGainExp(g => g + 1)} title={t('preview.edf.gainUp')}>
-                                <Plus size={13} />
-                            </button>
-                            {startClock !== null && (
-                                <button
-                                    className={`ui-tab-btn${axis === 'clock' ? ' is-active' : ''}`}
-                                    onClick={() => setAxis(a => (a === 'clock' ? 'relative' : 'clock'))}
-                                    title={t('preview.edf.axisToggle')}
-                                >
-                                    <Clock size={13} />{!narrow && <> {axis === 'clock' ? t('preview.edf.axisClock') : t('preview.edf.axisRelative')}</>}
-                                </button>
-                            )}
-                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                                <PanelRight size={13} />
-                            </button>
-                        </div>
-                    )}
-                </div>
-            )}
+                        )}
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.edf.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <PanelRight size={13} />
+                        </button>
+                    </div>
+                )}
+            </div>
 
             {tab === 'traces' && (
                 <>
@@ -387,7 +384,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                                     )}
                                 </div>
                             )}
-                            {file && !noData && !narrow && !compact && hover === null && (
+                            {file && !noData && !narrow && hover === null && (
                                 <div className={`vw-plate vw-plate--bottom-right vw-hint ${styles.panHint}`}>
                                     {t('preview.edf.panHint')}
                                 </div>
@@ -500,7 +497,7 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                             <ViewModeTabs active={String(span)} items={spanItems} onChange={k => setSpan(Number(k))} />
                         </div>
                     )}
-                    {file && !noData && (file.header.truncated || file.header.plus === 'D') && !compact && (
+                    {file && !noData && (file.header.truncated || file.header.plus === 'D') && (
                         <div className="vw-note vw-note--ruled-top">
                             {/* Cut by us when only the head was read, not by the file. */}
                             {file.header.truncated && <span>{loaded?.headOnly ? t('preview.edf.headOnly', { mb: MAX_EDF_BYTES / 1048576 }) : t('preview.edf.truncated')} </span>}

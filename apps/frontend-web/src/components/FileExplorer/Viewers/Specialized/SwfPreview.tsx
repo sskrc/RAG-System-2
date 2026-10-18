@@ -16,7 +16,6 @@ interface SwfPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 type FrameMessage = { type?: unknown; message?: unknown } | null;

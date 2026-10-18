@@ -16,7 +16,6 @@ interface ParquetPreviewProps {
     filename: string;
     fileSizeBytes?: number;
     shareToken?: string;
-    compact?: boolean;
 }
 
 const PAGE_SIZE = 100;
@@ -32,7 +31,7 @@ const formatCell = (value: unknown): string => {
     return String(value);
 };
 
-const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fileSizeBytes, shareToken, compact = false }) => {
+const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fileSizeBytes, shareToken }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -108,38 +107,36 @@ const ParquetPreview: React.FC<ParquetPreviewProps> = ({ fileUuid, filename, fil
 
     return (
         <div className="vw-shell">
-            {!compact && (
-                <div className="vw-bar">
-                    <Table2 size={16} />
-                    <span className="vw-bar-title">{filename}</span>
-                    <span className="vw-bar-note">
-                        {t('preview.parquet.stats', { rows: totalRows.toLocaleString(), cols: columns.length })}
-                        {fileSizeBytes ? ` · ${formatSize(fileSizeBytes)}` : ''}
-                    </span>
-                    {totalPages > 1 && (
-                        /* `.vw-bar-actions` carries the `margin-left: auto` that the
-                           spacer <div> used to provide, so the group is the last
-                           child rather than a flex filler plus a group. */
-                        <div className="vw-bar-actions">
-                            <button
-                                className={`ui-icon-button ${(page === 0) ? styles.pageButtonDisabled : styles.pageButtonEnabled}`}
-                                onClick={() => setPage(p => Math.max(0, p - 1))}
-                                disabled={page === 0}
-                            >
-                                ←
-                            </button>
-                            <span className="vw-bar-note">{page + 1} / {totalPages}</span>
-                            <button
-                                className={`ui-icon-button ${(page >= totalPages - 1) ? styles.pageButtonDisabled : styles.pageButtonEnabled}`}
-                                onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
-                                disabled={page >= totalPages - 1}
-                            >
-                                →
-                            </button>
-                        </div>
-                    )}
-                </div>
-            )}
+            <div className="vw-bar">
+                <Table2 size={16} />
+                <span className="vw-bar-title">{filename}</span>
+                <span className="vw-bar-note">
+                    {t('preview.parquet.stats', { rows: totalRows.toLocaleString(), cols: columns.length })}
+                    {fileSizeBytes ? ` · ${formatSize(fileSizeBytes)}` : ''}
+                </span>
+                {totalPages > 1 && (
+                    /* `.vw-bar-actions` carries the `margin-left: auto` that the
+                       spacer <div> used to provide, so the group is the last
+                       child rather than a flex filler plus a group. */
+                    <div className="vw-bar-actions">
+                        <button
+                            className={`ui-icon-button ${(page === 0) ? styles.pageButtonDisabled : styles.pageButtonEnabled}`}
+                            onClick={() => setPage(p => Math.max(0, p - 1))}
+                            disabled={page === 0}
+                        >
+                            ←
+                        </button>
+                        <span className="vw-bar-note">{page + 1} / {totalPages}</span>
+                        <button
+                            className={`ui-icon-button ${(page >= totalPages - 1) ? styles.pageButtonDisabled : styles.pageButtonEnabled}`}
+                            onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
+                            disabled={page >= totalPages - 1}
+                        >
+                            →
+                        </button>
+                    </div>
+                )}
+            </div>
             <div className={`vw-scroll ${styles.tableScroll}`}>
                 {loading && <StatusPane tone="loading" overlay />}
                 {/* `.vw-table` brings the sticky head, the zebra and the cell

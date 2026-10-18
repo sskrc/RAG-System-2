@@ -15,7 +15,6 @@ interface EbookPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface FoliateBook {
@@ -42,7 +41,7 @@ const bookTitleOf = (view: FoliateView): string | null => {
     return null;
 };
 
-const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<FoliateView | null>(null);
@@ -113,9 +112,8 @@ const EbookPreview: React.FC<EbookPreviewProps> = ({ fileUuid, filename, shareTo
     return (
         <div className="vw-shell">
             {/* The strip over the reader is ordinary viewer chrome, so it follows
-                the theme; only the padding stays here, because a compact slot
-                needs the tighter gutter the bar was already written with. */}
-            <div className={`vw-bar ${compact ? styles.barCompact : styles.barFull}`}>
+                the theme; only the padding stays here. */}
+            <div className={`vw-bar ${styles.bar}`}>
                 <BookOpen size={16} className={styles.barIcon} />
                 <span className="vw-bar-title">
                     {title || filename}

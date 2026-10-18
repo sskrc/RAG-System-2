@@ -1,6 +1,6 @@
 # エクスプローラの一覧の持ち主を useDirectoryListing の 1 つにした (段 B1、2026-10-18)
 
-方針: [frontend-structure-followups-2026-10-15.md](../plan/open/frontend-structure-followups-2026-10-15.md) の段 B1。調査: [frontend-structure-followups-2026-10-15.md](../research/open/frontend-structure-followups-2026-10-15.md) の 2。
+方針: [frontend-structure-followups-2026-10-15.md](../plan/done/frontend-structure-followups-2026-10-15.md) の段 B1。調査: [frontend-structure-followups-2026-10-15.md](../research/done/frontend-structure-followups-2026-10-15.md) の 2。
 
 エクスプローラの一覧の状態 (`files`・`loading`) は `FileExplorer.tsx` にあり、書く所が 3 つあった。
 

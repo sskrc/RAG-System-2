@@ -8,11 +8,10 @@ import styles from './UrlPreview.module.css';
 interface UrlPreviewProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     shareToken?: string;
 }
 
-const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
+const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
     const [url, setUrl] = useState<string | null>(null);
@@ -63,52 +62,49 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
 
     if (loading) {
         return (
-            <div className={`status-pane status-pane--filled ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
-                <Loader2 className="animate-spin" size={compact ? 20 : 32} />
-                {!compact && <span>{t('common.loading')}</span>}
+            <div className={`status-pane status-pane--filled ${styles.statusPane}`}>
+                <Loader2 className="animate-spin" size={32} />
+                <span>{t('common.loading')}</span>
             </div>
         );
     }
 
     if (error) {
         return (
-            <div className={`status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error ${compact ? styles.statusPaneCompact : styles.statusPaneRegular}`}>
-                <AlertCircle size={compact ? 24 : 48} />
-                {!compact && <p>{error}</p>}
+            <div className={`status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error ${styles.statusPane}`}>
+                <AlertCircle size={48} />
+                <p>{error}</p>
             </div>
         );
     }
 
     return (
-        // No ground of its own, deliberately: `compact` renders this pane inside
-        // the sidebar, where whatever surface it was dropped onto has to show
-        // through. `.vw-ground` / `.vw-shell` would paint `--viewer-canvas` over
-        // it in both modes.
-        <div className={`${styles.urlPane} ${compact ? styles.urlPaneCompact : styles.urlPaneRegular}`}>
+        // No ground of its own, deliberately: whatever surface the preview
+        // puts under this pane shows through, where `.vw-ground` / `.vw-shell`
+        // would paint `--viewer-canvas` over it.
+        <div className={styles.urlPane}>
             {/* `.glass` already declares this card's surface, border and
                 radius; all three were written out inline on top of it. */}
-            <div className={`glass ${styles.linkCard} ${compact ? styles.linkCardCompact : styles.linkCardRegular}`}>
-                <div className={`${styles.iconArea} ${compact ? styles.iconAreaCompact : styles.iconAreaRegular}`}>
-                    <ExternalLink size={compact ? 32 : 64} className={styles.linkIcon} />
+            <div className={`glass ${styles.linkCard}`}>
+                <div className={styles.iconArea}>
+                    <ExternalLink size={64} className={styles.linkIcon} />
                 </div>
 
-                <h3 className={`${styles.fileTitle} ${compact ? styles.fileTitleCompact : styles.fileTitleRegular}`}>
+                <h3 className={styles.fileTitle}>
                     {filename}
                 </h3>
 
                 {url ? (
                     <>
-                        {!compact && (
-                            <p className={styles.urlText}>
-                                {url}
-                            </p>
-                        )}
+                        <p className={styles.urlText}>
+                            {url}
+                        </p>
                         {/* The app's primary action: `.ui-primary-action` owns
                             the accent fill, the label color, the accent-tinted
                             shadow and the brightness hover that the hand-written
                             block wrote out (down to `color: 'white'`, which is
-                            `--text-on-accent`). Only the two sizes that differ
-                            by `compact`, and the `<a>`'s underline, stay inline;
+                            `--text-on-accent`). Only its padding and font size,
+                            and the `<a>`'s underline, stay in the module;
                             neither is a property the class touches on :hover.
                             The lift handlers set `transform`, which the class
                             has no rule for, so they keep their own affordance. */}
@@ -116,11 +112,11 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                             href={url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={`ui-primary-action ${styles.openLink} ${compact ? styles.openLinkCompact : styles.openLinkRegular}`}
+                            className={`ui-primary-action ${styles.openLink}`}
                             onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
                             onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
                         >
-                            <ExternalLink size={compact ? 14 : 18} />
+                            <ExternalLink size={18} />
                             {t('common.open') || '開く'}
                         </a>
                     </>
@@ -133,7 +129,7 @@ const UrlPreview: React.FC<UrlPreviewProps> = ({ fileUuid, filename, compact = f
                 )}
             </div>
 
-            {!compact && rawContent && (
+            {rawContent && (
                 <div className={styles.rawSection}>
                     <div className={styles.rawHeader}>
                         <FileText size={14} />

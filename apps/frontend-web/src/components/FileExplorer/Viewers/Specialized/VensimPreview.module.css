@@ -572,11 +572,7 @@
   background: var(--warning-soft);
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellFull {
+.shell {
   min-height: 400px;
 }
 

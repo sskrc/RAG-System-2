@@ -28,7 +28,6 @@ interface PcapPreviewProps {
     shareToken?: string;
     /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
-    compact?: boolean;
 }
 
 type Loaded = { key: string; session: CaptureSession; headOnly: boolean } | { key: string; error: string };
@@ -36,7 +35,7 @@ type Loaded = { key: string; session: CaptureSession; headOnly: boolean } | { ke
 /** Bytes of a capture read at most; the packets after that are not listed. */
 const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
 
-const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToken, bytes, compact = false }) => {
+const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToken, bytes }) => {
     const { t } = useTranslation();
     const key = `${fileUuid}|${shareToken ?? ''}`;
     const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -75,7 +74,7 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
                     : current.error;
         return <StatusPane tone="error">{msg}</StatusPane>;
     }
-    return <PcapView key={key} session={current.session} headOnly={current.headOnly} filename={filename} compact={compact} />;
+    return <PcapView key={key} session={current.session} headOnly={current.headOnly} filename={filename} />;
 };
 
 // ───────────────────────── helpers ─────────────────────────
@@ -114,9 +113,9 @@ interface FilterRun { node: FilterNode; visible: Int32Array | null; progress: nu
 
 // ───────────────────────── main view ─────────────────────────
 
-interface ViewProps { session: CaptureSession; headOnly: boolean; filename: string; compact: boolean }
+interface ViewProps { session: CaptureSession; headOnly: boolean; filename: string }
 
-const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact }) => {
+const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename }) => {
     const { t } = useTranslation();
     const cap = session.cap;
     const rootRef = useRef<HTMLDivElement>(null);
@@ -513,14 +512,6 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename, compact })
         { key: 'packets' as Tab, label: t('preview.pcap.tabPackets') },
         { key: 'stats' as Tab, label: t('preview.pcap.tabStats') },
     ];
-
-    if (compact) {
-        return (
-            <div ref={rootRef} className={`vw-shell ${styles.compactRoot}`}>
-                {list}
-            </div>
-        );
-    }
 
     const showDetailOnly = narrow && detailOpen && detail !== null;
 

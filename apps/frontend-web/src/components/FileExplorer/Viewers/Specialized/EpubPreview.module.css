@@ -70,6 +70,7 @@
 
 .chapterTitle {
   font-weight: var(--weight-semibold);
+  font-size: var(--text-3);
 }
 
 .readingArea {
@@ -82,20 +83,8 @@
   z-index: 1;
 }
 
-.barCompact {
-  padding: 0 var(--space-4);
-}
-
-.barFull {
+.bar {
   padding: 0 var(--space-6);
-}
-
-.chapterTitleCompact {
-  font-size: var(--text-2);
-}
-
-.chapterTitleFull {
-  font-size: var(--text-3);
 }
 
 .chapterNavButtonEnabled {

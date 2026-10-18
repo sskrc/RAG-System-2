@@ -124,10 +124,6 @@
   color: var(--text-muted);
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellFull {
+.shell {
   min-height: 400px;
 }

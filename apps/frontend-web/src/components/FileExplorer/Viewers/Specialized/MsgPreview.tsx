@@ -16,7 +16,6 @@ interface MsgPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface MsgAttachmentView {
@@ -36,7 +35,7 @@ interface MsgView {
     attachments: MsgAttachmentView[];
 }
 
-const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact = false }) => {
+const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -144,9 +143,9 @@ const MsgPreview: React.FC<MsgPreviewProps> = ({ fileUuid, shareToken, compact =
                 stacked block (subject, four header fields, the attachment row).
                 It borrows the bar's own ground token so it still reads as lifted
                 off the canvas in either theme. */}
-            <div className={`${styles.messageHeader} ${compact ? styles.messageHeaderCompact : styles.messageHeaderRegular}`}>
-                <h2 className={`${styles.subject} ${compact ? styles.subjectCompact : styles.subjectRegular}`}>
-                    <Mail size={compact ? 15 : 18} className={styles.subjectIcon} />
+            <div className={styles.messageHeader}>
+                <h2 className={styles.subject}>
+                    <Mail size={18} className={styles.subjectIcon} />
                     {msg.subject || t('preview.email.noSubject')}
                 </h2>
                 {/* `--kv-key` pins the label column to the 64px this viewer has

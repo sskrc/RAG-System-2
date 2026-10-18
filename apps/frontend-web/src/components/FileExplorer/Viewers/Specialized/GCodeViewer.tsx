@@ -14,11 +14,10 @@ import styles from './GCodeViewer.module.css';
 interface GCodeViewerProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     shareToken?: string;
 }
 
-const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
+const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -224,10 +223,10 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
     };
 
     return (
-        <div className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
+        <div className={`vw-shell ${styles.shell}`}>
             <div
                 ref={containerRef}
-                className={`vw-stage vw-stage--grab ${compact ? styles.stageCompact : styles.stageRegular}`}
+                className={`vw-stage vw-stage--grab ${styles.stage}`}
             />
 
             {/* Loading */}
@@ -251,7 +250,7 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                         layout and the roomier padding are the only things the
                         base pill cannot give a three-row control stack. */}
                     <div
-                        className={`vw-plate vw-plate--top-right ${styles.layerControls} ${compact ? styles.layerControlsCompact : styles.layerControlsRegular}`}
+                        className={`vw-plate vw-plate--top-right ${styles.layerControls}`}
                     >
                         <div className={styles.layerLabel}>
                             <Layers size={14} />
@@ -282,11 +281,9 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                     </div>
 
                     {/* Info badge */}
-                    {!compact && (
-                        <div className="vw-plate vw-plate--bottom-left vw-plate-dim">
-                            <span>🖨️ {t('preview.specialized.layerCount', { count: totalLayers })}</span>
-                        </div>
-                    )}
+                    <div className="vw-plate vw-plate--bottom-left vw-plate-dim">
+                        <span>🖨️ {t('preview.specialized.layerCount', { count: totalLayers })}</span>
+                    </div>
 
                     {/* Hint */}
                     <div className="vw-plate vw-plate--bottom-right vw-hint">

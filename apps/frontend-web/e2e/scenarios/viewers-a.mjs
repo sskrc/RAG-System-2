@@ -20,9 +20,7 @@
 //   GET /api/fs/photos/assets/<id>/preview|thumbnail   the ready preview derivative / poster (Range-aware)
 // Rich metadata (/files/<uuid>/metadata/rich) comes from each inode's `rich`.
 //
-// Not reachable: MidiDAWPlayer's compact render (only Sidebar/SidebarPreview.tsx
-// passes `compact`, and that file is imported nowhere). MediaInfoPanel's video
-// fallback in FullPreviewOverlay: every video extension without a registry
+// Not reachable: MediaInfoPanel's video fallback in FullPreviewOverlay: every video extension without a registry
 // viewer (.avi, .wmv, ...) takes the inline media page (VideoPlayer) first, so
 // the "cannot play" card with MediaInfoPanel is reached for audio only (.aiff).
 

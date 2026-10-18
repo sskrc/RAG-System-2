@@ -26,7 +26,6 @@ interface VcdPreviewProps {
     shareToken?: string;
     /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
-    compact?: boolean;
 }
 
 /** Bytes of text decoded at most; the rest of a bigger dump is dropped with a note. */
@@ -56,7 +55,7 @@ function defaultExpanded(root: VcdScope): Set<string> {
     return out;
 }
 
-const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes, compact = false }) => {
+const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [progress, setProgress] = useState(0);
@@ -73,7 +72,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const namesRef = useRef<HTMLDivElement>(null);
@@ -381,7 +380,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                     : t('preview.vcd.parseError', { message: error.detail ?? '' })
         : '';
 
-    const namesWidth = compact || narrow ? 132 : 240;
+    const namesWidth = narrow ? 132 : 240;
 
     const panelBody = file && (
         <>
@@ -427,33 +426,31 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
     );
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <Activity size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {file && (
-                        <span className="vw-bar-note ui-text-ellipsis">
-                            {formatTimescale(ts) || t('preview.vcd.noTimescale')}
-                            {' · '}{t('preview.vcd.endTime', { time: formatTime(file.endTime, ts) })}
-                            {' · '}{t('preview.vcd.signalCount', { count: file.vars.length })}
-                        </span>
-                    )}
-                    <div className="vw-bar-tabs">
-                        <ViewModeTabs active={radix} items={radixItems} onChange={setRadix} stretch={narrow} />
-                    </div>
-                    <div className="vw-bar-actions">
-                        <button onClick={() => zoomCenter(1.5)} title={t('preview.zoomIn')} className="ui-tab-btn"><ZoomIn size={13} /></button>
-                        <button onClick={() => zoomCenter(1 / 1.5)} title={t('preview.zoomOut')} className="ui-tab-btn"><ZoomOut size={13} /></button>
-                        <button onClick={fitView} title={t('preview.fitToScreen')} className="ui-tab-btn">
-                            <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
-                        </button>
-                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.vcd.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                            <PanelLeft size={13} />
-                        </button>
-                    </div>
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <Activity size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {file && (
+                    <span className="vw-bar-note ui-text-ellipsis">
+                        {formatTimescale(ts) || t('preview.vcd.noTimescale')}
+                        {' · '}{t('preview.vcd.endTime', { time: formatTime(file.endTime, ts) })}
+                        {' · '}{t('preview.vcd.signalCount', { count: file.vars.length })}
+                    </span>
+                )}
+                <div className="vw-bar-tabs">
+                    <ViewModeTabs active={radix} items={radixItems} onChange={setRadix} stretch={narrow} />
                 </div>
-            )}
+                <div className="vw-bar-actions">
+                    <button onClick={() => zoomCenter(1.5)} title={t('preview.zoomIn')} className="ui-tab-btn"><ZoomIn size={13} /></button>
+                    <button onClick={() => zoomCenter(1 / 1.5)} title={t('preview.zoomOut')} className="ui-tab-btn"><ZoomOut size={13} /></button>
+                    <button onClick={fitView} title={t('preview.fitToScreen')} className="ui-tab-btn">
+                        <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
+                    </button>
+                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.vcd.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                        <PanelLeft size={13} />
+                    </button>
+                </div>
+            </div>
             {file && (file.truncated || bytesCut) && (
                 <div className="vw-note vw-note--ruled">
                     {bytesCut
@@ -515,13 +512,8 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                             {t('preview.vcd.noneShown')}
                         </div>
                     )}
-                    {file && !loading && !narrow && !compact && (
+                    {file && !loading && !narrow && (
                         <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.vcd.hint')}</div>
-                    )}
-                    {compact && file && (
-                        <div className="vw-plate vw-plate--bottom-right">
-                            <button onClick={fitView} title={t('preview.fitToScreen')} className="vw-media-btn"><Maximize2 size={13} /></button>
-                        </div>
                     )}
                 </div>
 

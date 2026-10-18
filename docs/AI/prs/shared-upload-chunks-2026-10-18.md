@@ -1,6 +1,6 @@
 # 共有フォルダのアップロードを、利用者と同じジョブと分割の送信にした (段 C2、2026-10-18)
 
-方針: [frontend-structure-followups-2026-10-15.md](../plan/open/frontend-structure-followups-2026-10-15.md) の段 C2 (AR-84 の一部)。前の段: `shared-view-explorer-rules-2026-10-18.md` (C1)。
+方針: [frontend-structure-followups-2026-10-15.md](../plan/done/frontend-structure-followups-2026-10-15.md) の段 C2 (AR-84 の一部)。前の段: `shared-view-explorer-rules-2026-10-18.md` (C1)。
 
 共有フォルダの訪問者のアップロード (`pages/SharedView.tsx`) は、ファイルごとに 1 回の multipart の送信だった。
 

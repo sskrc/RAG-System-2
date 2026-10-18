@@ -21,7 +21,6 @@ import styles from './AudioAnalysisPlayer.module.css';
 interface AudioAnalysisPlayerProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     onClose?: () => void;
     shareToken?: string;
 }
@@ -47,14 +46,14 @@ const EQ_BANDS = [
 ];
 
 /**
- * The trace colour of the oscilloscope and of the compact line spectrum.
+ * The trace colour of the oscilloscope.
  *
  * A canvas context takes a parsed colour, so `ctx.strokeStyle =
- * 'var(--accent-primary)'` is silently ignored - which is why the compact
- * spectrum was being drawn in the default black. Written out once here
- * instead, and deliberately fixed across themes: the trace sits on
- * `--media-ground`, which does not move with the theme either. This is
- * indigo-500, between the two themes' accents.
+ * 'var(--accent-primary)'` is silently ignored and the trace comes out in
+ * the default black. Written out once here instead, and deliberately fixed
+ * across themes: the trace sits on `--media-ground`, which does not move
+ * with the theme either. This is indigo-500, between the two themes'
+ * accents.
  */
 const TRACE_COLOR = '#6366f1';
 /** The bottom of the level meter's scale; at or below it nothing is lit. */
@@ -74,7 +73,7 @@ const getFreqMagnitude = (
     return data[i0] * (1 - t) + data[i1] * t;
 };
 
-const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
+const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     // --- State ---
     const [isPlaying, setIsPlaying] = useState(false);
@@ -123,7 +122,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
     // Peak levels for meter (dB)
     const peaksRef = useRef({ L: -100, R: -100, LTime: 0, RTime: 0 });
-    const isSlimTransport = compact || isNarrowLayout;
+    const isSlimTransport = isNarrowLayout;
     const controlsBarHeight = isSlimTransport ? 56 : 80;
 
     // --- Helpers ---
@@ -264,12 +263,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         audio.addEventListener('pause', onPause);
         audio.addEventListener('error', onError);
 
-        /*
-        // Auto play only if NOT compact (Respect autoplay policy: wait for gesture)
-        if (!compact) {
-            audio.play().catch(e => console.warn("Auto-play blocked", e));
-        }
-        */
+        // No auto play: the autoplay policy waits for a gesture.
 
         return () => {
             audio.pause();
@@ -283,7 +277,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
             if (ctx.state !== 'closed') ctx.close();
         };
-    }, [fileUuid, compact, shareToken]); // Re-run if source changes
+    }, [fileUuid, shareToken]); // Re-run if source changes
 
     // --- Artwork mode defaults ---
     // Per-source view state (artwork, visualizer choice, open panels) is reset when
@@ -346,102 +340,64 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             }
 
             // 1. Draw Main Viz (Spectrum / Scope)
-            if (!compact) {
-                const canvas = canvasRef.current;
-                const ctx = canvas.getContext('2d')!;
-                const w = canvas.width;
-                const h = canvas.height;
-                const analyser = analyserRef.current;
+            const canvas = canvasRef.current;
+            const ctx = canvas.getContext('2d')!;
+            const w = canvas.width;
+            const h = canvas.height;
+            const analyser = analyserRef.current;
 
-                ctx.clearRect(0, 0, w, h);
+            ctx.clearRect(0, 0, w, h);
 
-                if (visType === 'artwork') {
-                    // Artwork mode uses image rendering; no canvas drawing needed here.
-                } else if (visType === 'spectrum') {
-                    const bufferLength = analyser.frequencyBinCount;
-                    const dataArray = new Uint8Array(bufferLength);
-                    analyser.getByteFrequencyData(dataArray);
-
-                    const minFreq = 20;
-                    const maxFreq = Math.max(minFreq + 1, Math.min(24000, (analyser.context.sampleRate / 2) * 0.98));
-                    const barCount = Math.max(48, Math.floor(w / 3));
-                    const barWidth = w / barCount;
-                    const logBase = maxFreq / minFreq;
-
-                    for (let i = 0; i < barCount; i++) {
-                        const t = i / Math.max(1, barCount - 1);
-                        const freq = minFreq * Math.pow(logBase, t);
-                        const mag = getFreqMagnitude(dataArray, freq, analyser.context.sampleRate, analyser.fftSize);
-                        const barHeight = (mag / 255) * h;
-                        const x = i * barWidth;
-
-                        // Drawing data: the ramp maps a bar's position in the
-                        // spectrum to a hue, so it describes the audio and is not
-                        // re-tinted with the chrome.
-                        const hue = (i / barCount) * 300 + 200; // Blue-ish to Purple
-                        ctx.fillStyle = `hsla(${hue}, 80%, 60%, 0.8)`;
-                        ctx.fillRect(x, h - barHeight, Math.max(1, barWidth - 1), barHeight);
-                    }
-                } else {
-                    // Oscilloscope
-                    const bufferLength = analyser.fftSize;
-                    const dataArray = new Uint8Array(bufferLength);
-                    analyser.getByteTimeDomainData(dataArray);
-
-                    ctx.lineWidth = 2;
-                    ctx.strokeStyle = TRACE_COLOR;
-                    ctx.beginPath();
-
-                    const sliceWidth = w * 1.0 / bufferLength;
-                    let x = 0;
-
-                    for (let i = 0; i < bufferLength; i++) {
-                        const v = dataArray[i] / 128.0;
-                        const y = v * h / 2;
-
-                        if (i === 0) ctx.moveTo(x, y);
-                        else ctx.lineTo(x, y);
-
-                        x += sliceWidth;
-                    }
-                    ctx.lineTo(w, h / 2);
-                    ctx.stroke();
-                }
-            } else {
-                // Compact mode: simplified visualizer (just oscilloscope-like wave or simple spectrum)
-                // Let's use simple spectrum
-                const canvas = canvasRef.current;
-                const ctx = canvas.getContext('2d')!;
-                const w = canvas.width;
-                const h = canvas.height;
-                const analyser = analyserRef.current;
-
-                ctx.clearRect(0, 0, w, h);
-
+            if (visType === 'artwork') {
+                // Artwork mode uses image rendering; no canvas drawing needed here.
+            } else if (visType === 'spectrum') {
                 const bufferLength = analyser.frequencyBinCount;
                 const dataArray = new Uint8Array(bufferLength);
                 analyser.getByteFrequencyData(dataArray);
 
-                // Draw line spectrum
-                ctx.beginPath();
-                ctx.strokeStyle = TRACE_COLOR;
-                ctx.lineWidth = 1;
-
                 const minFreq = 20;
                 const maxFreq = Math.max(minFreq + 1, Math.min(24000, (analyser.context.sampleRate / 2) * 0.98));
-                const pointCount = Math.max(64, Math.floor(w / 2));
+                const barCount = Math.max(48, Math.floor(w / 3));
+                const barWidth = w / barCount;
                 const logBase = maxFreq / minFreq;
 
-                for (let i = 0; i < pointCount; i++) {
-                    const x = (i / Math.max(1, pointCount - 1)) * w;
-                    const t = i / Math.max(1, pointCount - 1);
+                for (let i = 0; i < barCount; i++) {
+                    const t = i / Math.max(1, barCount - 1);
                     const freq = minFreq * Math.pow(logBase, t);
                     const mag = getFreqMagnitude(dataArray, freq, analyser.context.sampleRate, analyser.fftSize);
-                    const v = mag / 255.0;
-                    const y = h - (v * h);
+                    const barHeight = (mag / 255) * h;
+                    const x = i * barWidth;
+
+                    // Drawing data: the ramp maps a bar's position in the
+                    // spectrum to a hue, so it describes the audio and is not
+                    // re-tinted with the chrome.
+                    const hue = (i / barCount) * 300 + 200; // Blue-ish to Purple
+                    ctx.fillStyle = `hsla(${hue}, 80%, 60%, 0.8)`;
+                    ctx.fillRect(x, h - barHeight, Math.max(1, barWidth - 1), barHeight);
+                }
+            } else {
+                // Oscilloscope
+                const bufferLength = analyser.fftSize;
+                const dataArray = new Uint8Array(bufferLength);
+                analyser.getByteTimeDomainData(dataArray);
+
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = TRACE_COLOR;
+                ctx.beginPath();
+
+                const sliceWidth = w * 1.0 / bufferLength;
+                let x = 0;
+
+                for (let i = 0; i < bufferLength; i++) {
+                    const v = dataArray[i] / 128.0;
+                    const y = v * h / 2;
+
                     if (i === 0) ctx.moveTo(x, y);
                     else ctx.lineTo(x, y);
+
+                    x += sliceWidth;
                 }
+                ctx.lineTo(w, h / 2);
                 ctx.stroke();
             }
 
@@ -552,7 +508,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
 
         draw();
         return () => cancelAnimationFrame(animationFrameRef.current);
-    }, [visType, compact, isPlaying, isSlimTransport]);
+    }, [visType, isPlaying, isSlimTransport]);
 
 
     // --- Handlers ---
@@ -679,18 +635,16 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
         stepFrame,
         adjustVolume,
         toggleMute,
-        // The sidebar's mini player has no room to go fullscreen.
-        toggleFullscreen: compact ? undefined : () => toggleFullscreenFor(rootRef.current),
+        toggleFullscreen: () => toggleFullscreenFor(rootRef.current),
         toggleTranscript,
         toggleSubtitles: toggleSubtitleOverlay,
         stepPlaybackRate,
     }, { root: rootRef });
 
-    // Arm the shortcut keys as soon as a full-size audio preview opens.
+    // Arm the shortcut keys as soon as the audio preview opens.
     useEffect(() => {
-        if (compact) return;
         focusMediaPlayerRoot(rootRef.current);
-    }, [compact, fileUuid]);
+    }, [fileUuid]);
 
     const seekSlider = (
         <input
@@ -718,7 +672,7 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             onPointerDown={(event) => focusMediaPlayerRootOnPress(rootRef.current, event.target)}
         >
             {/* Shortcut feedback */}
-            {!compact && shortcutHint && (
+            {shortcutHint && (
                 <div
                     key={shortcutHint.id}
                     aria-live="polite"
@@ -731,145 +685,143 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
             )}
             {/* Audio Element (programmatically created) */}
 
-            {/* VISUALIZER AREA - Only in full mode */}
-            {!compact && (
-                // `.vw-stage`: the visualiser and the embedded artwork are the
-                // file's own pixels, so the ground under them stays fixed in
-                // every theme rather than lightening with the chrome.
-                <div className="vw-stage">
-                    {/* Main Canvas (Spectrum/Scope) */}
-                    <canvas
-                        ref={canvasRef}
-                        width={800} height={300}
-                        className={`${styles.visualizerCanvas} ${(visType === 'artwork') ? styles.visualizerCanvasArtwork : styles.visualizerCanvasGraph}`}
-                    />
+            {/* VISUALIZER AREA */}
+            {/* `.vw-stage`: the visualiser and the embedded artwork are the
+                file's own pixels, so the ground under them stays fixed in
+                every theme rather than lightening with the chrome. */}
+            <div className="vw-stage">
+                {/* Main Canvas (Spectrum/Scope) */}
+                <canvas
+                    ref={canvasRef}
+                    width={800} height={300}
+                    className={`${styles.visualizerCanvas} ${(visType === 'artwork') ? styles.visualizerCanvasArtwork : styles.visualizerCanvasGraph}`}
+                />
 
-                    {visType === 'artwork' && hasArtwork && (
-                        <img
-                            src={resolveThumbnailUrl()}
-                            alt={`${filename} artwork`}
-                            className={styles.artworkImage}
-                        />
-                    )}
-
+                {visType === 'artwork' && hasArtwork && (
                     <img
                         src={resolveThumbnailUrl()}
-                        alt=""
-                        className={styles.artworkProbe}
-                        onLoad={() => {
-                            setHasArtwork(true);
-                            // Show the artwork as soon as it is available unless the
-                            // user already picked a visualizer for this source.
-                            if (!visChangedByUser) setVisType('artwork');
-                        }}
-                        onError={() => {
-                            setHasArtwork(false);
-                            if (visType === 'artwork') setVisType('spectrum');
-                        }}
+                        alt={`${filename} artwork`}
+                        className={styles.artworkImage}
                     />
+                )}
 
-                    {/* VIS SWITCHER */}
-                    {/* The switcher floats on the stage, so it is a plate of
-                        `.vw-media-btn`s rather than app chrome: `.glass` and a
-                        grey `#aaa` here both invert to dark-on-dark the moment
-                        the app is in the light theme. */}
-                    <div
-                        className={`vw-plate ${styles.visSwitcher}`}
+                <img
+                    src={resolveThumbnailUrl()}
+                    alt=""
+                    className={styles.artworkProbe}
+                    onLoad={() => {
+                        setHasArtwork(true);
+                        // Show the artwork as soon as it is available unless the
+                        // user already picked a visualizer for this source.
+                        if (!visChangedByUser) setVisType('artwork');
+                    }}
+                    onError={() => {
+                        setHasArtwork(false);
+                        if (visType === 'artwork') setVisType('spectrum');
+                    }}
+                />
+
+                {/* VIS SWITCHER */}
+                {/* The switcher floats on the stage, so it is a plate of
+                    `.vw-media-btn`s rather than app chrome: `.glass` and a
+                    grey `#aaa` here both invert to dark-on-dark the moment
+                    the app is in the light theme. */}
+                <div
+                    className={`vw-plate ${styles.visSwitcher}`}
+                >
+                    <button
+                        onClick={() => {
+                            setVisChangedByUser(true);
+                            setVisType('spectrum');
+                        }}
+                        className={`vw-media-btn${visType === 'spectrum' ? ' is-active' : ''} ${styles.visButton}`}
+                        title={t('preview.audio.spectrumAnalyzer')}
                     >
+                        <Activity size={16} />
+                    </button>
+                    <button
+                        onClick={() => {
+                            setVisChangedByUser(true);
+                            setVisType('scope');
+                        }}
+                        className={`vw-media-btn${visType === 'scope' ? ' is-active' : ''} ${styles.visButton}`}
+                        title={t('preview.audio.oscilloscope')}
+                    >
+                        <Waves size={16} />
+                    </button>
+                    {hasArtwork && (
                         <button
                             onClick={() => {
                                 setVisChangedByUser(true);
-                                setVisType('spectrum');
+                                setVisType('artwork');
                             }}
-                            className={`vw-media-btn${visType === 'spectrum' ? ' is-active' : ''} ${styles.visButton}`}
-                            title={t('preview.audio.spectrumAnalyzer')}
+                            className={`vw-media-btn${visType === 'artwork' ? ' is-active' : ''} ${styles.visButton}`}
+                            title={t('preview.audio.artwork')}
                         >
-                            <Activity size={16} />
+                            <ImageIcon size={16} />
                         </button>
-                        <button
-                            onClick={() => {
-                                setVisChangedByUser(true);
-                                setVisType('scope');
-                            }}
-                            className={`vw-media-btn${visType === 'scope' ? ' is-active' : ''} ${styles.visButton}`}
-                            title={t('preview.audio.oscilloscope')}
-                        >
-                            <Waves size={16} />
-                        </button>
-                        {hasArtwork && (
-                            <button
-                                onClick={() => {
-                                    setVisChangedByUser(true);
-                                    setVisType('artwork');
-                                }}
-                                className={`vw-media-btn${visType === 'artwork' ? ' is-active' : ''} ${styles.visButton}`}
-                                title={t('preview.audio.artwork')}
-                            >
-                                <ImageIcon size={16} />
-                            </button>
-                        )}
-                    </div>
-
-                    {/* EQ Overlay Panel */}
-                    {showEq && !isSlimTransport && (
-                        // The equaliser covers the stage, artwork included, so it
-                        // is an on-media plate: `--on-media-*` holds the same
-                        // values in every theme, which is what keeps the labels
-                        // legible over whatever is behind them.
-                        <div className={styles.eqPanel}>
-                            {/* EQ Controls (Existing code) ... */}
-                            <div className={styles.eqHeader}>
-                                <div className={styles.eqHeading}>
-                                    <span className={styles.eqTitle}>{t('preview.audio.bandEq', { count: EQ_BANDS.length })}</span>
-                                    <label className={styles.eqEnableLabel}>
-                                        <div className="switch">
-                                            <input
-                                                type="checkbox"
-                                                checked={eqEnabled}
-                                                onChange={e => setEqEnabled(e.target.checked)}
-                                            />
-                                            <span className="slider round"></span>
-                                        </div>
-                                        {t('preview.audio.enable')}
-                                    </label>
-                                </div>
-                                <button onClick={resetEQ} className={`vw-media-btn ${styles.eqResetButton}`}>{t('preview.reset')}</button>
-                            </div>
-                            <div className={styles.eqBands}>
-                                {EQ_BANDS.map((band, i) => (
-                                    <div key={i} className={styles.eqBand}>
-
-                                        <div className={styles.eqSliderSlot}>
-                                            <VerticalResetSlider
-                                                min={-12}
-                                                max={12}
-                                                step={0.1}
-                                                value={eqGains[i]}
-                                                defaultValue={0}
-                                                onChange={(next) => {
-                                                    const newGains = [...eqGains];
-                                                    newGains[i] = next;
-                                                    setEqGains(newGains);
-                                                }}
-                                                disabled={!eqEnabled}
-                                                width={8}
-                                            />
-                                        </div>
-                                        <div className={styles.eqBandReadout}>
-                                            <div className={styles.eqGainValue}>
-                                                {eqGains[i] > 0 ? '+' : ''}{eqGains[i].toFixed(0)}
-                                            </div>
-                                            <div className={styles.eqBandLabel}>
-                                                {band.label}
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
                     )}
                 </div>
-            )}
+
+                {/* EQ Overlay Panel */}
+                {showEq && !isSlimTransport && (
+                    // The equaliser covers the stage, artwork included, so it
+                    // is an on-media plate: `--on-media-*` holds the same
+                    // values in every theme, which is what keeps the labels
+                    // legible over whatever is behind them.
+                    <div className={styles.eqPanel}>
+                        {/* EQ Controls (Existing code) ... */}
+                        <div className={styles.eqHeader}>
+                            <div className={styles.eqHeading}>
+                                <span className={styles.eqTitle}>{t('preview.audio.bandEq', { count: EQ_BANDS.length })}</span>
+                                <label className={styles.eqEnableLabel}>
+                                    <div className="switch">
+                                        <input
+                                            type="checkbox"
+                                            checked={eqEnabled}
+                                            onChange={e => setEqEnabled(e.target.checked)}
+                                        />
+                                        <span className="slider round"></span>
+                                    </div>
+                                    {t('preview.audio.enable')}
+                                </label>
+                            </div>
+                            <button onClick={resetEQ} className={`vw-media-btn ${styles.eqResetButton}`}>{t('preview.reset')}</button>
+                        </div>
+                        <div className={styles.eqBands}>
+                            {EQ_BANDS.map((band, i) => (
+                                <div key={i} className={styles.eqBand}>
+
+                                    <div className={styles.eqSliderSlot}>
+                                        <VerticalResetSlider
+                                            min={-12}
+                                            max={12}
+                                            step={0.1}
+                                            value={eqGains[i]}
+                                            defaultValue={0}
+                                            onChange={(next) => {
+                                                const newGains = [...eqGains];
+                                                newGains[i] = next;
+                                                setEqGains(newGains);
+                                            }}
+                                            disabled={!eqEnabled}
+                                            width={8}
+                                        />
+                                    </div>
+                                    <div className={styles.eqBandReadout}>
+                                        <div className={styles.eqGainValue}>
+                                            {eqGains[i] > 0 ? '+' : ''}{eqGains[i].toFixed(0)}
+                                        </div>
+                                        <div className={styles.eqBandLabel}>
+                                            {band.label}
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </div>
 
             {/* CONTROLS BAR */}
             <div className={`vw-bar vw-bar--bottom ${isSlimTransport ? styles.transportBarSlim : styles.transportBarRegular}`} style={{
@@ -986,7 +938,6 @@ const AudioAnalysisPlayer: React.FC<AudioAnalysisPlayerProps> = ({ fileUuid, fil
                 onSeek={handleTranscriptSeek}
                 onClose={toggleTranscript}
                 shareToken={shareToken}
-                compact={compact}
                 variant="audio"
                 placement="right"
                 subtitleClassName={styles.subtitles}

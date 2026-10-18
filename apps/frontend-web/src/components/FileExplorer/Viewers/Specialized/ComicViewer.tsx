@@ -11,7 +11,6 @@ interface ComicViewerProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface ArchiveEntryDto {
@@ -28,7 +27,7 @@ const naturalCompare = (a: string, b: string) =>
 
 type ViewLayout = 'single' | 'spread';
 
-const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [pages, setPages] = useState<string[]>([]);
     const [pageIndex, setPageIndex] = useState(0);
@@ -102,7 +101,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
         return promise;
     }, [fileUuid, shareToken]);
 
-    const pagesPerView = layout === 'spread' && !compact ? 2 : 1;
+    const pagesPerView = layout === 'spread' ? 2 : 1;
 
     // Fetch current view + prefetch neighbours
     useEffect(() => {
@@ -138,9 +137,8 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
     // (mounted later, so asked first), the way the image zoom does. This was
     // a window capture listener that stopped every arrow, so the pages turned
     // while the user typed in the preview's AI chat (PA-261); the registry's
-    // focus rules now keep a text field's arrows in the field. Not in the
-    // sidebar (compact): there the arrows belong to the file list.
-    const pageScope = useShortcutScope('preview', { enabled: !compact });
+    // focus rules now keep a text field's arrows in the field.
+    const pageScope = useShortcutScope('preview');
     useShortcuts(pageScope, {
         'preview.prev': () => { if (rightToLeft) goForward(); else goBack(); },
         'preview.next': () => { if (rightToLeft) goBack(); else goForward(); },
@@ -168,45 +166,43 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
 
     return (
         <div className="vw-shell">
-            {!compact && (
-                <div className="vw-bar">
-                    <BookOpen size={16} />
-                    <span className="vw-bar-title">{filename}</span>
-                    <span className="vw-bar-note">
-                        {pageIndex + 1}{pagesPerView > 1 && pageIndex + 1 < pages.length ? `-${pageIndex + 2}` : ''} / {pages.length}
-                    </span>
-                    {/* The bar is chrome, so these are the app's own icon buttons and
-                        `.is-active` is what holds a toggle lit. The "on" state was an
-                        inline `color`, which is the thing that leaves a class's hover
-                        unreachable - none of the three had any colour feedback. */}
-                    <div className="vw-bar-actions">
-                        <button
-                            onClick={() => setLayout(l => (l === 'single' ? 'spread' : 'single'))}
-                            title={t('preview.comic.toggleSpread')}
-                            className={`ui-icon-button${layout === 'spread' ? ' is-active' : ''}`}
-                        >
-                            {layout === 'spread' ? <Columns2 size={16} /> : <Square size={16} />}
-                        </button>
-                        <button
-                            onClick={() => setRightToLeft(v => !v)}
-                            title={t('preview.comic.readingDirection')}
-                            className={`ui-icon-button ${styles.directionToggle}`}
-                        >
-                            {rightToLeft ? '←' : '→'}
-                        </button>
-                        <button
-                            onClick={() => setShowThumbnails(v => !v)}
-                            title={t('preview.comic.thumbnails')}
-                            className={`ui-icon-button${showThumbnails ? ' is-active' : ''}`}
-                        >
-                            <Grid3x3 size={16} />
-                        </button>
-                    </div>
+            <div className="vw-bar">
+                <BookOpen size={16} />
+                <span className="vw-bar-title">{filename}</span>
+                <span className="vw-bar-note">
+                    {pageIndex + 1}{pagesPerView > 1 && pageIndex + 1 < pages.length ? `-${pageIndex + 2}` : ''} / {pages.length}
+                </span>
+                {/* The bar is chrome, so these are the app's own icon buttons and
+                    `.is-active` is what holds a toggle lit. The "on" state was an
+                    inline `color`, which is the thing that leaves a class's hover
+                    unreachable - none of the three had any colour feedback. */}
+                <div className="vw-bar-actions">
+                    <button
+                        onClick={() => setLayout(l => (l === 'single' ? 'spread' : 'single'))}
+                        title={t('preview.comic.toggleSpread')}
+                        className={`ui-icon-button${layout === 'spread' ? ' is-active' : ''}`}
+                    >
+                        {layout === 'spread' ? <Columns2 size={16} /> : <Square size={16} />}
+                    </button>
+                    <button
+                        onClick={() => setRightToLeft(v => !v)}
+                        title={t('preview.comic.readingDirection')}
+                        className={`ui-icon-button ${styles.directionToggle}`}
+                    >
+                        {rightToLeft ? '←' : '→'}
+                    </button>
+                    <button
+                        onClick={() => setShowThumbnails(v => !v)}
+                        title={t('preview.comic.thumbnails')}
+                        className={`ui-icon-button${showThumbnails ? ' is-active' : ''}`}
+                    >
+                        <Grid3x3 size={16} />
+                    </button>
                 </div>
-            )}
+            </div>
 
             <div className={styles.readingArea}>
-                {showThumbnails && !compact ? (
+                {showThumbnails ? (
                     // The strip is chrome - a list the application draws about the
                     // file - so it takes the viewer ground and follows the theme,
                     // unlike the reading stage below it.
@@ -265,7 +261,7 @@ const ComicViewer: React.FC<ComicViewerProps> = ({ fileUuid, filename, shareToke
                                 )
                             ))}
                         </div>
-                        {!compact && pages.length > 1 && (
+                        {pages.length > 1 && (
                             <div className={`vw-plate vw-plate--bottom ${styles.pageControls}`}>
                                 <button
                                     type="button"

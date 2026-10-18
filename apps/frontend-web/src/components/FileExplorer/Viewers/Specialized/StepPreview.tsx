@@ -14,7 +14,6 @@ import styles from './StepPreview.module.css';
 interface StepPreviewProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     shareToken?: string;
 }
 
@@ -134,7 +133,7 @@ const disposeObject = (object: THREE.Object3D) => {
     });
 };
 
-const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
+const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -311,11 +310,11 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
            render, so the ground stays fixed across themes and every control
            floating on it is on-media rather than chrome. */
         <div
-            className={`vw-stage vw-stage--grab ${styles.viewerStage} ${compact ? styles.viewerStageCompact : styles.viewerStageRegular}`}
+            className={`vw-stage vw-stage--grab ${styles.viewerStage}`}
         >
             <div
                 ref={containerRef}
-                className={`${styles.sceneMount} ${compact ? styles.sceneMountCompact : styles.sceneMountRegular}`}
+                className={styles.sceneMount}
             />
 
             {loading && <StatusPane tone="loading" overlay onMedia>{status}</StatusPane>}
@@ -340,7 +339,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
                         </button>
                     </div>
 
-                    {stats && !compact && (
+                    {stats && (
                         <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statsPlate}`}>
                             <span>{stats.meshes.toLocaleString()} meshes</span>
                             <span>{stats.vertices.toLocaleString()} vertices</span>

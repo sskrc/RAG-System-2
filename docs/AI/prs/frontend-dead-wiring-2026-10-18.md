@@ -1,6 +1,6 @@
 # 描かれない行と相手のいない配線を消した (段 E1、2026-10-18)
 
-方針: [frontend-structure-followups-2026-10-15.md](../plan/open/frontend-structure-followups-2026-10-15.md) の段 E1 (AR-115 の一部)。
+方針: [frontend-structure-followups-2026-10-15.md](../plan/done/frontend-structure-followups-2026-10-15.md) の段 E1 (AR-115 の一部)。
 
 設計の監査の AR-115 のうち、`compact` の分岐 (段 E2) を除く 4 つを消した。
 

@@ -69,7 +69,6 @@ export interface XYPlotOptions {
     yRange?: [number, number];
     /** Dashed horizontal reference lines, each in its own colour. */
     refLines?: { y: number; color: string }[];
-    compact?: boolean;
 }
 
 export interface XYGeometry {
@@ -85,7 +84,7 @@ export function drawXYPlot(ctx: CanvasRenderingContext2D, w: number, h: number, 
     ctx.fillRect(0, 0, w, h);
     const nf = o.freqs.length;
     if (!nf) return null;
-    const small = !!o.compact || w < 480;
+    const small = w < 480;
     const padL = small ? 46 : 60, padR = small ? 10 : 18, padT = small ? 10 : 16, padB = small ? 34 : 40;
     const x0 = padL, x1 = w - padR, y0 = padT, y1 = h - padB;
     if (x1 - x0 < 40 || y1 - y0 < 40) return null;

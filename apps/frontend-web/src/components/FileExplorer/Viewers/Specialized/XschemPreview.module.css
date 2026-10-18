@@ -68,10 +68,6 @@
   margin-top: var(--space-2);
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellFull {
+.shell {
   min-height: 400px;
 }

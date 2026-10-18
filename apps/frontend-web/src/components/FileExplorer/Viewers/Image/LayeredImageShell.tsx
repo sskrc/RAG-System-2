@@ -36,7 +36,7 @@ const LayeredImageShell: React.FC<LayeredImageShellProps> = ({ filename, canvasR
     const narrow = size.width > 0 && size.width < NARROW_BREAKPOINT;
     // A phone held upright: the panel goes under the picture rather than beside it.
     const stacked = narrow && size.height > size.width;
-    const panel = usePanelOpen(narrow, false);
+    const panel = usePanelOpen(narrow);
     const { stageRef, contentRef, fit, zoomBy, actualSize } = useStagePanZoom({ contentSize: imageSize });
 
     const panelClass = stacked

@@ -11,7 +11,6 @@ import styles from './DicomPreview.module.css';
 interface DicomPreviewProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     shareToken?: string;
 }
 

@@ -25,7 +25,6 @@
 // Rich metadata (/files/<uuid>/metadata/rich) comes from each inode's `rich`.
 //
 // Not reached:
-//   - Sidebar/SidebarPreview.tsx is imported nowhere.
 //   - ShareSection's create form / success card in the sidebar: only ShareModal passes
 //     initialShowCreateForm, and nothing in the sidebar sets it (the modal variant is covered).
 //   - PublishSection outside PublishModal (nothing renders it elsewhere).

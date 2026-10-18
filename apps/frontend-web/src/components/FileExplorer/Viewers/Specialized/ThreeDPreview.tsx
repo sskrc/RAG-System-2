@@ -20,7 +20,6 @@ import styles from './ThreeDPreview.module.css';
 interface ThreeDPreviewProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     shareToken?: string;
 }
 
@@ -53,7 +52,7 @@ interface Obj3MF {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
-const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compact = false, shareToken }) => {
+const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -917,11 +916,11 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
            cursor is inherited by the canvas from `.vw-stage--grab`, which also
            carries the `grabbing` it never had while dragging. */
         <div
-            className={`vw-stage vw-stage--grab ${styles.viewerStage} ${compact ? styles.viewerStageCompact : styles.viewerStageFull}`}
+            className={`vw-stage vw-stage--grab ${styles.viewerStage}`}
         >
             <div
                 ref={containerRef}
-                className={`${styles.sceneMount} ${compact ? styles.sceneMountCompact : styles.sceneMountFull}`}
+                className={styles.sceneMount}
             />
 
             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.specialized.loadingModel')}</StatusPane>}
@@ -972,7 +971,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
                         </button>
                     </div>
 
-                    {info && !compact && (
+                    {info && (
                         <div className="vw-plate vw-plate--bottom-left vw-plate-dim">
                             <span>▲ {info.vertices.toLocaleString()} vertices</span>
                             {info.faces > 0 && <span>◆ {info.faces.toLocaleString()} faces</span>}

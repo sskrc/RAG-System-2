@@ -29,7 +29,6 @@ interface NiftiPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface Loaded {
@@ -255,12 +254,12 @@ const SlicePane: React.FC<PaneProps> = ({
 
 // ─────────────────────────── the viewer ───────────────────────────
 
-const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     const [phase, setPhase] = useState<Phase | null>({ kind: 'fetch' });
     const [error, setError] = useState<LoadError | null>(null);
@@ -345,7 +344,7 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
         return ok.length ? ok : VIEWS;
     }, [geoms]);
     const onlyOne = usable.length === 1;
-    const layout: Layout = compact || onlyOne ? 'single' : (layoutPref && layoutPref.narrow === narrow ? layoutPref.layout : (narrow ? 'single' : 'grid'));
+    const layout: Layout = onlyOne ? 'single' : (layoutPref && layoutPref.narrow === narrow ? layoutPref.layout : (narrow ? 'single' : 'grid'));
     const activeView: ViewName = usable.includes(singleView) ? singleView : usable[0];
 
     const onPick = (g: SliceGeometry, hv: number, vv: number) => {
@@ -466,27 +465,25 @@ const NiftiPreview: React.FC<NiftiPreviewProps> = ({ fileUuid, filename, shareTo
     const viewItems = usable.map(v => ({ key: v, label: viewTitle(v) }));
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellFull}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <Brain size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {vol && !narrow && <span className="vw-bar-note">{dimText} · {h!.datatypeName} · {loaded!.orient.code}</span>}
-                    {loaded && layout === 'single' && !onlyOne && (
-                        <div className="vw-bar-tabs">
-                            <ViewModeTabs active={activeView} items={viewItems} onChange={setSingleView} stretch={narrow} />
-                        </div>
-                    )}
-                    <div className="vw-bar-actions">
-                        {loaded && !onlyOne && (
-                            <ViewModeTabs active={layout} items={layoutItems} onChange={l => setLayoutPref({ narrow, layout: l })} />
-                        )}
-                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.nifti.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                            <PanelRight size={13} />
-                        </button>
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <Brain size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {vol && !narrow && <span className="vw-bar-note">{dimText} · {h!.datatypeName} · {loaded!.orient.code}</span>}
+                {loaded && layout === 'single' && !onlyOne && (
+                    <div className="vw-bar-tabs">
+                        <ViewModeTabs active={activeView} items={viewItems} onChange={setSingleView} stretch={narrow} />
                     </div>
+                )}
+                <div className="vw-bar-actions">
+                    {loaded && !onlyOne && (
+                        <ViewModeTabs active={layout} items={layoutItems} onChange={l => setLayoutPref({ narrow, layout: l })} />
+                    )}
+                    <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.nifti.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                        <PanelRight size={13} />
+                    </button>
                 </div>
-            )}
+            </div>
 
             <div className={styles.body}>
                 <div className={styles.mainColumn}>

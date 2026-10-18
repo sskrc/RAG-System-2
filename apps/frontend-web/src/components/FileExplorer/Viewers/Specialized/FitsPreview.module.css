@@ -33,13 +33,6 @@
   height: 30px;
 }
 
-.compactFitControl {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  padding: var(--space-2);
-}
-
 .headerPane {
   flex: 1;
   min-width: 0;
@@ -172,11 +165,7 @@
   stroke-width: 1.5;
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellRegular {
+.shell {
   min-height: 400px;
 }
 

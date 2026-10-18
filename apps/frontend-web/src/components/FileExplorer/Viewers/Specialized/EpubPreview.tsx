@@ -13,7 +13,6 @@ interface EpubPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface ManifestItem {
@@ -492,7 +491,7 @@ const renderChapterHtml = async (
     return withOfflinePolicy(`<!doctype html>\n${doc.documentElement.outerHTML}`, bridge.src);
 };
 
-const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const zipRef = useRef<JSZip | null>(null);
@@ -503,7 +502,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     const [loading, setLoading] = useState(true);
     const [chapterLoading, setChapterLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [tocOpen, setTocOpen] = useState(!compact);
+    const [tocOpen, setTocOpen] = useState(true);
     const [pendingHash, setPendingHash] = useState<string | null>(null);
 
     const contentUrl = useMemo(
@@ -614,8 +613,8 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     if (loading) {
         return (
             <div className="status-pane status-pane--filled">
-                <Loader2 className="animate-spin" size={compact ? 20 : 32} />
-                {!compact && <span>{t('preview.epub.loading')}</span>}
+                <Loader2 className="animate-spin" size={32} />
+                <span>{t('preview.epub.loading')}</span>
             </div>
         );
     }
@@ -623,9 +622,9 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
     if (error || !book) {
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
-                <AlertCircle size={compact ? 28 : 48} />
+                <AlertCircle size={48} />
                 <strong>{t('preview.epub.errorTitle')}</strong>
-                {!compact && <p className={styles.errorDetail}>{error || t('preview.epub.invalid')}</p>}
+                <p className={styles.errorDetail}>{error || t('preview.epub.invalid')}</p>
             </div>
         );
     }
@@ -636,7 +635,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
         // everything around it (the toc panel, the pager bar, the progress
         // readout) is application chrome and follows the user's theme.
         <div className="vw-shell vw-shell--row">
-            {!compact && tocOpen && (
+            {tocOpen && (
                 <aside className={`vw-panel vw-panel--left vw-panel--wide vw-panel--stack ${styles.tocPanel}`}>
                     <div className={styles.bookHeader}>
                         <div className={styles.bookEyebrow}>
@@ -686,26 +685,22 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
             )}
 
             <div className={styles.readerColumn}>
-                <div className={`vw-bar ${compact ? styles.barCompact : styles.barFull}`}>
+                <div className={`vw-bar ${styles.bar}`}>
                     <div className={styles.chapterHeader}>
-                        {!compact && (
-                            <button
-                                onClick={() => setTocOpen((open) => !open)}
-                                title={t('preview.epub.toggleToc')}
-                                className="ui-icon-button ui-icon-button--framed"
-                            >
-                                <List size={16} />
-                            </button>
-                        )}
+                        <button
+                            onClick={() => setTocOpen((open) => !open)}
+                            title={t('preview.epub.toggleToc')}
+                            className="ui-icon-button ui-icon-button--framed"
+                        >
+                            <List size={16} />
+                        </button>
                         <div className={styles.chapterHeading}>
-                            <div className={`ui-text-ellipsis ${styles.chapterTitle} ${compact ? styles.chapterTitleCompact : styles.chapterTitleFull}`}>
+                            <div className={`ui-text-ellipsis ${styles.chapterTitle}`}>
                                 {activeChapter?.label || book.title || filename}
                             </div>
-                            {!compact && (
-                                <div className="vw-bar-note">
-                                    {t('preview.epub.chapterPosition', { current: chapterIndex + 1, total: book.chapters.length })}
-                                </div>
-                            )}
+                            <div className="vw-bar-note">
+                                {t('preview.epub.chapterPosition', { current: chapterIndex + 1, total: book.chapters.length })}
+                            </div>
                         </div>
                     </div>
                     {/* `.vw-bar-actions` carries the `margin-left: auto` the bar's
@@ -747,7 +742,7 @@ const EpubPreview: React.FC<EpubPreviewProps> = ({ fileUuid, filename, shareToke
                         // else, so it stays inline.
                         <div className={`status-pane status-pane--overlay vw-paper-dim ${styles.chapterLoading}`}>
                             <Loader2 className="animate-spin" size={22} />
-                            {!compact && <span>{t('preview.loadingPreview')}</span>}
+                            <span>{t('preview.loadingPreview')}</span>
                         </div>
                     )}
                     <iframe

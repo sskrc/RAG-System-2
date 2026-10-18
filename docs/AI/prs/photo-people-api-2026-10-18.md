@@ -1,6 +1,6 @@
 # 写真の人物と顔の API を 1 つのモジュールにした (段 D1、2026-10-18)
 
-方針: [frontend-structure-followups-2026-10-15.md](../plan/open/frontend-structure-followups-2026-10-15.md) の段 D1 (AR-90)。
+方針: [frontend-structure-followups-2026-10-15.md](../plan/done/frontend-structure-followups-2026-10-15.md) の段 D1 (AR-90)。
 
 プレビューの顔の操作 (`usePreviewFaceActions`) は、人物と顔の API を `apiFetch` と自前のエラーの文で呼んでいた。同じ API を写真の画面 (`PersonDetailView`・`PeopleWorkspace`・`usePhotoPeople`・`usePersonGroups`) が `apiClient` で別に呼び、送る中身も呼び手ごとに書いていた (プレビューは、バックエンドが読まない `relation: 'confirmed'` を送っていた)。
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, Maximize2, PanelRight, RotateCcw, Telescope } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2, PanelRight, Telescope } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { toScreen, useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
@@ -34,7 +34,6 @@ interface FitsPreviewProps {
     shareToken?: string;
     /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
-    compact?: boolean;
 }
 
 type Tab = 'image' | 'header' | 'table';
@@ -72,7 +71,7 @@ interface Readout {
     world: [number, number] | null;
 }
 
-const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToken, bytes, compact = false }) => {
+const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToken, bytes }) => {
     const { t } = useTranslation();
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -95,7 +94,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     useEffect(() => {
         let cancelled = false;
@@ -272,47 +271,45 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
     const imageError = decoded?.error ? t('preview.fits.unsupportedBitpix', { bitpix: hdu?.bitpix }) : null;
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
-            {!compact && (
-                <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
-                    <Telescope size={15} />
-                    <span className="vw-bar-title">{filename}</span>
-                    {hdu && !narrow && (
-                        <span className="vw-bar-note ui-text-ellipsis">
-                            HDU {hdu.index}{hdu.name ? ` ${hdu.name}` : ''} · {hduLabel(hdu)}
-                            {hdu.kind === 'image' ? ` · BITPIX ${hdu.bitpix}` : ''}
-                        </span>
-                    )}
-                    {fits && tabs.length > 1 && (
-                        <div className="vw-bar-tabs">
-                            <ViewModeTabs active={activeTab} items={tabItems} onChange={setTab} stretch={narrow} />
-                        </div>
-                    )}
-                    <div className="vw-bar-actions">
-                        {activeTab === 'table' && tableInfo && totalPages > 1 && (
-                            <>
-                                <button className="ui-icon-button" onClick={() => setPage(pageIndex - 1)} disabled={pageIndex === 0} title={t('preview.fits.prevPage')}>
-                                    <ChevronLeft size={14} />
-                                </button>
-                                <span className="vw-bar-note">{pageIndex + 1} / {totalPages}</span>
-                                <button className="ui-icon-button" onClick={() => setPage(pageIndex + 1)} disabled={pageIndex >= totalPages - 1} title={t('preview.fits.nextPage')}>
-                                    <ChevronRight size={14} />
-                                </button>
-                            </>
-                        )}
-                        {activeTab === 'image' && shape && (
-                            <button onClick={fitImage} title={t('preview.fitToScreen')} className="ui-tab-btn">
-                                <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
-                            </button>
-                        )}
-                        {fits && (
-                            <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.fits.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
-                                <PanelRight size={13} />
-                            </button>
-                        )}
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            <div className={narrow ? 'vw-bar vw-bar--wrap' : 'vw-bar'}>
+                <Telescope size={15} />
+                <span className="vw-bar-title">{filename}</span>
+                {hdu && !narrow && (
+                    <span className="vw-bar-note ui-text-ellipsis">
+                        HDU {hdu.index}{hdu.name ? ` ${hdu.name}` : ''} · {hduLabel(hdu)}
+                        {hdu.kind === 'image' ? ` · BITPIX ${hdu.bitpix}` : ''}
+                    </span>
+                )}
+                {fits && tabs.length > 1 && (
+                    <div className="vw-bar-tabs">
+                        <ViewModeTabs active={activeTab} items={tabItems} onChange={setTab} stretch={narrow} />
                     </div>
+                )}
+                <div className="vw-bar-actions">
+                    {activeTab === 'table' && tableInfo && totalPages > 1 && (
+                        <>
+                            <button className="ui-icon-button" onClick={() => setPage(pageIndex - 1)} disabled={pageIndex === 0} title={t('preview.fits.prevPage')}>
+                                <ChevronLeft size={14} />
+                            </button>
+                            <span className="vw-bar-note">{pageIndex + 1} / {totalPages}</span>
+                            <button className="ui-icon-button" onClick={() => setPage(pageIndex + 1)} disabled={pageIndex >= totalPages - 1} title={t('preview.fits.nextPage')}>
+                                <ChevronRight size={14} />
+                            </button>
+                        </>
+                    )}
+                    {activeTab === 'image' && shape && (
+                        <button onClick={fitImage} title={t('preview.fitToScreen')} className="ui-tab-btn">
+                            <Maximize2 size={13} />{!narrow && <> {t('preview.fitToScreen')}</>}
+                        </button>
+                    )}
+                    {fits && (
+                        <button type="button" onClick={panel.toggle} aria-expanded={panel.open} title={t('preview.fits.togglePanel')} className={`ui-tab-btn${panel.open ? ' is-active' : ''}`}>
+                            <PanelRight size={13} />
+                        </button>
+                    )}
                 </div>
-            )}
+            </div>
 
             <div className={styles.body}>
                 {/* The image tab is a media stage (fixed ground, on-media plates);
@@ -326,7 +323,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                     {errorMsg && <StatusPane tone="error" overlay onMedia>{errorMsg}</StatusPane>}
                     {imageError && <StatusPane tone="error" overlay onMedia>{imageError}</StatusPane>}
 
-                    {readout && !compact && (
+                    {readout && (
                         <div className={`vw-plate vw-plate--top-left vw-plate--block ${styles.pixelReadout}`}>
                             <div>
                                 <span className="vw-plate-dim">{t('preview.fits.pixel')} </span>
@@ -340,12 +337,12 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                             )}
                         </div>
                     )}
-                    {hdu?.truncated && activeTab === 'image' && !compact && (
+                    {hdu?.truncated && activeTab === 'image' && (
                         <div className="vw-plate vw-plate--top-right">
                             <span className="vw-plate-warning">{t('preview.fits.truncated')}</span>
                         </div>
                     )}
-                    {shape && shape.planes > 1 && !compact && (
+                    {shape && shape.planes > 1 && (
                         <div className="vw-plate vw-plate--bottom">
                             <span className="vw-plate-dim">{t('preview.fits.plane')}</span>
                             <input
@@ -357,20 +354,13 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
                             <span>{planeIndex + 1} / {shape.planes}</span>
                         </div>
                     )}
-                    {bitmap && !narrow && !compact && !(shape && shape.planes > 1) && (
+                    {bitmap && !narrow && !(shape && shape.planes > 1) && (
                         <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.fits.panZoomHint')}</div>
                     )}
-                    {bitmap && !compact && (
+                    {bitmap && (
                         <div className={`vw-plate ${styles.zoomControls} ${(shape && shape.planes > 1) ? styles.zoomControlsMultiPlane : styles.zoomControlsSinglePlane}`}>
                             <button onClick={() => zoomCenter(1.3)} title={t('preview.zoomIn')} className={`vw-media-btn ${styles.zoomButton}`}>+</button>
                             <button onClick={() => zoomCenter(1 / 1.3)} title={t('preview.zoomOut')} className={`vw-media-btn ${styles.zoomButton}`}>−</button>
-                        </div>
-                    )}
-                    {bitmap && compact && (
-                        <div className={`vw-plate ${styles.compactFitControl}`}>
-                            <button onClick={fitImage} title={t('preview.fitToScreen')} className="vw-media-btn">
-                                <RotateCcw size={13} />
-                            </button>
                         </div>
                     )}
                 </div>

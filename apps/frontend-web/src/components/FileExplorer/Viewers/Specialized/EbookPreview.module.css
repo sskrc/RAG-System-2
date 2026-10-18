@@ -13,10 +13,6 @@
   inset: 0;
 }
 
-.barCompact {
-  padding: var(--space-4) var(--space-5);
-}
-
-.barFull {
+.bar {
   padding: var(--space-4) var(--space-6);
 }

@@ -83,11 +83,7 @@
   pointer-events: none;
 }
 
-.shellCompact {
-  min-height: 250px;
-}
-
-.shellRegular {
+.shell {
   min-height: 400px;
 }
 

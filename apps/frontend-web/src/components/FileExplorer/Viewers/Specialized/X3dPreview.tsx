@@ -11,12 +11,11 @@ import styles from './X3dPreview.module.css';
 interface X3dPreviewProps {
     fileUuid: string;
     filename: string;
-    compact?: boolean;
     shareToken?: string;
 }
 
 
-const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, shareToken }) => {
+const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl, shareToken: activeShareToken } = useFileUrls({ shareToken });
     const hostRef = useRef<HTMLDivElement>(null);
@@ -149,11 +148,9 @@ const X3dPreview: React.FC<X3dPreviewProps> = ({ fileUuid, compact = false, shar
         <div className="vw-shell vw-stage">
             <div ref={hostRef} className={styles.sceneHost} />
             {renderError && <StatusPane tone="error" overlay onMedia>{renderError}</StatusPane>}
-            {!compact && (
-                <div className="vw-plate vw-plate--bottom-left vw-hint">
-                    {t('preview.x3domHint') || 'Use mouse to rotate/zoom/pan'}
-                </div>
-            )}
+            <div className="vw-plate vw-plate--bottom-left vw-hint">
+                {t('preview.x3domHint') || 'Use mouse to rotate/zoom/pan'}
+            </div>
         </div>
     );
 };

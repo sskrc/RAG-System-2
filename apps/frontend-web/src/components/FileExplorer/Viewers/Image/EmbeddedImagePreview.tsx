@@ -15,7 +15,6 @@ interface EmbeddedImagePreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
 }
 
 interface ArchiveEntryDto {
@@ -63,7 +62,7 @@ const extractLargestPng = (buffer: ArrayBuffer): Blob | null => {
     return new Blob([bytes.slice(best.start, best.end)], { type: 'image/png' });
 };
 
-const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [isPdf, setIsPdf] = useState(false);
@@ -166,19 +165,17 @@ const EmbeddedImagePreview: React.FC<EmbeddedImagePreviewProps> = ({ fileUuid, f
         // painting usually still carries. `.vw-bar-title` grows, which is what
         // the spacer div next to the download link used to do.
         <div className="vw-shell">
-            {!compact && (
-                <div className="vw-bar">
-                    <span className="vw-bar-title">{t('preview.embedded.flattenedPreview')}: {entryName}</span>
-                    <a
-                        href={previewUrl}
-                        download={`${filename}.png`}
-                        className={styles.downloadLink}
-                    >
-                        <Download size={14} />
-                        PNG
-                    </a>
-                </div>
-            )}
+            <div className="vw-bar">
+                <span className="vw-bar-title">{t('preview.embedded.flattenedPreview')}: {entryName}</span>
+                <a
+                    href={previewUrl}
+                    download={`${filename}.png`}
+                    className={styles.downloadLink}
+                >
+                    <Download size={14} />
+                    PNG
+                </a>
+            </div>
             <div className={`vw-stage vw-stage--checker ${styles.imageStage}`}>
                 <img src={previewUrl} alt={filename} className={styles.previewImage} />
             </div>

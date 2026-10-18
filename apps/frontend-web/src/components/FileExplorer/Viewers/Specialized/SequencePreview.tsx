@@ -29,7 +29,6 @@ interface SequencePreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    compact?: boolean;
     /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
 }
@@ -359,12 +358,11 @@ interface GridProps {
     jumpFocus: { pos: number; key: string } | null;
     /** GenBank map above the grid. */
     map?: { features: Feature[]; selected: number; onSelect: (i: number) => void; toForward: (a: number, b: number) => [number, number] };
-    compact: boolean;
     /** Phone-width container: one map track, fewer lanes. */
     narrow: boolean;
 }
 
-const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour, track, frameLabel, featureSpans, matches, currentMatch, matchFocus, jumpFocus, map, compact, narrow }) => {
+const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour, track, frameLabel, featureSpans, matches, currentMatch, matchFocus, jumpFocus, map, narrow }) => {
     const { t } = useTranslation();
     const scrollRef = useRef<HTMLDivElement>(null);
     const measureRef = useRef<HTMLSpanElement>(null);
@@ -485,7 +483,7 @@ const SequenceGrid: React.FC<GridProps> = ({ record, seq, qual, alphabet, colour
 
     return (
         <div className={styles.sequencePane}>
-            {map && !compact && (() => {
+            {map && (() => {
                 const [fa, fb] = map.toForward(winFrom, winTo);
                 const total = record.seq.length;
                 // A long record gets a second, local track: at whole-genome scale
@@ -869,14 +867,14 @@ const FeaturePanel: React.FC<{
 const FRAMES: (Frame | 0)[] = [0, 1, 2, 3, -1, -2, -3];
 const frameText = (f: Frame | 0) => (f > 0 ? `+${f}` : f < 0 ? `−${-f}` : '');
 
-const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, shareToken, compact = false, bytes: givenBytes }) => {
+const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes }) => {
     const { t } = useTranslation();
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const [load, setLoad] = useState<LoadState | null>(null);
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     useEffect(() => {
         let cancelled = false;
@@ -1038,14 +1036,9 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
             matchFocus={matchFocus}
             jumpFocus={jump}
             map={record.features?.length ? { features: record.features, selected: selectedFeature, onSelect: selectFeature, toForward: flip } : undefined}
-            compact={compact}
             narrow={narrow}
         />
     );
-
-    if (compact) {
-        return <div ref={rootRef} className={`vw-shell ${styles.compactViewer}`}>{grid}</div>;
-    }
 
     const multi = file.records.length > 1;
     const panelOpen = panel.open && multi;

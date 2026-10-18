@@ -49,7 +49,6 @@ interface EcadPreviewProps {
     parentIno?: number;
     /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
-    compact?: boolean;
 }
 
 type DrawPayload =
@@ -66,13 +65,12 @@ const MAX_SIDE_LIST = 400;
 
 const EcadPreview: React.FC<EcadPreviewProps> = ({
     fileUuid, filename, shareToken, shareParentUuid, parentIno, bytes: givenBytes,
-    compact = false,
 }) => {
     const { t } = useTranslation();
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
-    const panel = usePanelOpen(narrow, compact);
+    const panel = usePanelOpen(narrow);
 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -606,8 +604,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     );
 
     return (
-        <div ref={rootRef} className={`vw-shell ${compact ? styles.shellCompact : styles.shellRegular}`}>
-            {!compact && header}
+        <div ref={rootRef} className={`vw-shell ${styles.shell}`}>
+            {header}
             <div className={styles.workspace}>
                 <div className={`${styles.viewport} ${isCanvasKind ? styles.viewportCanvas : styles.viewportTables}`}>
                     {/* The canvas stays mounted whatever the file turns out to be: the
@@ -626,7 +624,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                     {loading && <StatusPane tone="loading" overlay>{t('preview.loadingPreview')}</StatusPane>}
                     {error && !loading && <StatusPane tone="error" overlay>{error}</StatusPane>}
 
-                    {isCanvasKind && !loading && !error && !compact && !narrow && (badges.length > 0 || clipped || !!pcb?.clipped) && (
+                    {isCanvasKind && !loading && !error && !narrow && (badges.length > 0 || clipped || !!pcb?.clipped) && (
                         <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statusBadges}`}>
                             {badges.map((b, i) => <span key={i}>{b}</span>)}
                             {(clipped || !!pcb?.clipped) && <span className="vw-plate-warning">{t('preview.kicad.clipped')}</span>}

@@ -259,10 +259,6 @@
   padding: var(--space-4) var(--space-6);
 }
 
-.compactViewer {
-  min-height: 250px;
-}
-
 .viewer {
   min-height: 400px;
 }
