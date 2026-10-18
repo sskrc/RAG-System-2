@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/server_identity.dart';
 import '../services/api_client.dart';
+import '../services/app_settings.dart';
 import '../services/background_sync.dart';
 import '../services/cleanup_service.dart';
 import '../services/session_store.dart';
@@ -78,20 +79,20 @@ class AppState extends ChangeNotifier {
   /// 保存済みの設定を読む (サーバーには問い合わせない)。
   Future<void> loadSettings() async {
     _prefs = await SharedPreferences.getInstance();
-    serverUrl = _prefs.getString('serverUrl');
+    serverUrl = AppSettings.serverUrl.read(_prefs);
     _sessionCookie = await SessionStore.read();
-    destinationIno = _prefs.getInt('destinationIno');
-    destinationPath = _prefs.getString('destinationPath') ?? '';
-    wifiOnly = _prefs.getBool('wifiOnly') ?? true;
-    includeVideos = _prefs.getBool('includeVideos') ?? false;
-    deviceAlbumIds = _prefs.getStringList('deviceAlbumIds') ?? [];
-    deviceAlbumsLabel = _prefs.getString('deviceAlbumsLabel') ?? '';
-    allowedSsids = _prefs.getStringList('allowedSsids') ?? [];
-    autoSync = _prefs.getBool('autoSync') ?? false;
-    autoSyncIntervalSeconds = _prefs.getInt('autoSyncIntervalSeconds') ?? 300;
-    cleanupMode = cleanupModeFromName(_prefs.getString('cleanupMode'));
-    cleanupKeepDays = _prefs.getInt('cleanupKeepDays') ?? 90;
-    cleanupMinFreeGb = _prefs.getInt('cleanupMinFreeGb') ?? 5;
+    destinationIno = AppSettings.destinationIno.read(_prefs);
+    destinationPath = AppSettings.destinationPath.read(_prefs);
+    wifiOnly = AppSettings.wifiOnly.read(_prefs);
+    includeVideos = AppSettings.includeVideos.read(_prefs);
+    deviceAlbumIds = List.of(AppSettings.deviceAlbumIds.read(_prefs));
+    deviceAlbumsLabel = AppSettings.deviceAlbumsLabel.read(_prefs);
+    allowedSsids = List.of(AppSettings.allowedSsids.read(_prefs));
+    autoSync = AppSettings.autoSync.read(_prefs);
+    autoSyncIntervalSeconds = AppSettings.autoSyncIntervalSeconds.read(_prefs);
+    cleanupMode = cleanupModeFromName(AppSettings.cleanupMode.read(_prefs));
+    cleanupKeepDays = AppSettings.cleanupKeepDays.read(_prefs);
+    cleanupMinFreeGb = AppSettings.cleanupMinFreeGb.read(_prefs);
   }
 
   /// 接続したサーバーを覚え、同期先が別のサーバー (または作り直す前のこのサーバー) で
@@ -99,8 +100,8 @@ class AppState extends ChangeNotifier {
   /// どのサーバーで選んだか記録の無い同期先 (PA-173 より前の設定) も戻す。
   Future<void> adoptServer(ServerIdentity identity) async {
     serverIdentity = identity;
-    if (_prefs.getString('destinationServer') != identity.key &&
-        (destinationIno != null || _prefs.containsKey('destinationServer'))) {
+    if (AppSettings.destinationServer.read(_prefs) != identity.key &&
+        (destinationIno != null || AppSettings.destinationServer.isSet(_prefs))) {
       await clearDestination();
     }
   }
@@ -170,7 +171,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _persistServer() async {
-    await _prefs.setString('serverUrl', serverUrl!);
+    await AppSettings.serverUrl.write(_prefs, serverUrl!);
     await SessionStore.write(_sessionCookie);
   }
 
@@ -224,30 +225,30 @@ class AppState extends ChangeNotifier {
     }
     destinationIno = ino;
     destinationPath = path;
-    await _prefs.setInt('destinationIno', ino);
-    await _prefs.setString('destinationPath', path);
-    await _prefs.setString('destinationServer', identity.key);
+    await AppSettings.destinationIno.write(_prefs, ino);
+    await AppSettings.destinationPath.write(_prefs, path);
+    await AppSettings.destinationServer.write(_prefs, identity.key);
     notifyListeners();
   }
 
   Future<void> clearDestination() async {
     destinationIno = null;
     destinationPath = '';
-    await _prefs.remove('destinationIno');
-    await _prefs.remove('destinationPath');
-    await _prefs.remove('destinationServer');
+    await AppSettings.destinationIno.clear(_prefs);
+    await AppSettings.destinationPath.clear(_prefs);
+    await AppSettings.destinationServer.clear(_prefs);
     notifyListeners();
   }
 
   Future<void> setWifiOnly(bool value) async {
     wifiOnly = value;
-    await _prefs.setBool('wifiOnly', value);
+    await AppSettings.wifiOnly.write(_prefs, value);
     notifyListeners();
   }
 
   Future<void> setIncludeVideos(bool value) async {
     includeVideos = value;
-    await _prefs.setBool('includeVideos', value);
+    await AppSettings.includeVideos.write(_prefs, value);
     notifyListeners();
   }
 
@@ -255,14 +256,14 @@ class AppState extends ChangeNotifier {
   Future<void> setDeviceAlbums(Map<String, String> idToName) async {
     deviceAlbumIds = idToName.keys.toList();
     deviceAlbumsLabel = idToName.values.join(', ');
-    await _prefs.setStringList('deviceAlbumIds', deviceAlbumIds);
-    await _prefs.setString('deviceAlbumsLabel', deviceAlbumsLabel);
+    await AppSettings.deviceAlbumIds.write(_prefs, deviceAlbumIds);
+    await AppSettings.deviceAlbumsLabel.write(_prefs, deviceAlbumsLabel);
     notifyListeners();
   }
 
   Future<void> setAutoSync(bool value) async {
     autoSync = value;
-    await _prefs.setBool('autoSync', value);
+    await AppSettings.autoSync.write(_prefs, value);
     if (value) {
       await BackgroundSync.enable(intervalSeconds: autoSyncIntervalSeconds);
     } else {
@@ -273,7 +274,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> setAutoSyncIntervalSeconds(int seconds) async {
     autoSyncIntervalSeconds = seconds < 10 ? 10 : seconds;
-    await _prefs.setInt('autoSyncIntervalSeconds', autoSyncIntervalSeconds);
+    await AppSettings.autoSyncIntervalSeconds.write(_prefs, autoSyncIntervalSeconds);
     if (autoSync) {
       await BackgroundSync.enable(intervalSeconds: autoSyncIntervalSeconds);
     }
@@ -282,26 +283,26 @@ class AppState extends ChangeNotifier {
 
   Future<void> setCleanupMode(CleanupMode mode) async {
     cleanupMode = mode;
-    await _prefs.setString('cleanupMode', mode.name);
+    await AppSettings.cleanupMode.write(_prefs, mode.name);
     notifyListeners();
   }
 
   Future<void> setCleanupKeepDays(int days) async {
     cleanupKeepDays = days < 1 ? 1 : days;
-    await _prefs.setInt('cleanupKeepDays', cleanupKeepDays);
+    await AppSettings.cleanupKeepDays.write(_prefs, cleanupKeepDays);
     notifyListeners();
   }
 
   Future<void> setCleanupMinFreeGb(int gb) async {
     cleanupMinFreeGb = gb < 1 ? 1 : gb;
-    await _prefs.setInt('cleanupMinFreeGb', cleanupMinFreeGb);
+    await AppSettings.cleanupMinFreeGb.write(_prefs, cleanupMinFreeGb);
     notifyListeners();
   }
 
   Future<void> setAllowedSsids(List<String> ssids) async {
     allowedSsids =
         ssids.map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-    await _prefs.setStringList('allowedSsids', allowedSsids);
+    await AppSettings.allowedSsids.write(_prefs, allowedSsids);
     notifyListeners();
   }
 

@@ -6,7 +6,11 @@ import 'package:workmanager/workmanager.dart';
 import 'sync_engine.dart';
 import 'sync_notification_service.dart';
 
-const _taskUniqueName = 'rag-photo-auto-sync';
+/// The background task's identifier. iOS has it twice more, where the
+/// platform asks for it: Info.plist (`BGTaskSchedulerPermittedIdentifiers`)
+/// and AppDelegate.swift (the periodic task's registration); a test holds
+/// the three to one name (test/platform_test.dart).
+const backgroundSyncTaskId = 'rag-photo-auto-sync';
 const _taskName = 'photoAutoSync';
 
 /// WorkManager の周期タスクの最短間隔 (Android の OS 制約)。
@@ -51,7 +55,7 @@ void backgroundSyncDispatcher() {
 /// - Android: WorkManager の周期タスク (OS 制約で最短 15 分間隔)
 /// - iOS: BGAppRefreshTask。実行タイミングは OS が決める (充電中・Wi-Fi 接続時
 ///   など端末の状況を OS が学習して判断する) ため、間隔の指定はできない。
-///   タスク識別子の登録は setup.sh が Info.plist と AppDelegate.swift に書き込む。
+///   タスク識別子 ([backgroundSyncTaskId]) は Info.plist と AppDelegate.swift にも書いてある。
 class BackgroundSync {
   static bool get isSupported =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -87,9 +91,9 @@ class BackgroundSync {
         ? minBackgroundIntervalSeconds
         : intervalSeconds;
     // 制約を変えても確実に反映されるよう、登録し直す
-    await Workmanager().cancelByUniqueName(_taskUniqueName);
+    await Workmanager().cancelByUniqueName(backgroundSyncTaskId);
     await Workmanager().registerPeriodicTask(
-      _taskUniqueName,
+      backgroundSyncTaskId,
       _taskName,
       frequency: Duration(seconds: seconds),
       constraints: Constraints(
@@ -101,6 +105,6 @@ class BackgroundSync {
 
   static Future<void> disable() async {
     if (!isSupported) return;
-    await Workmanager().cancelByUniqueName(_taskUniqueName);
+    await Workmanager().cancelByUniqueName(backgroundSyncTaskId);
   }
 }

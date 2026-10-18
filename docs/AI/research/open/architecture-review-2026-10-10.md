@@ -315,7 +315,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ### AR-107 CI が見ていないものがある
 
 - 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠: ci.yml:29-130 のジョブは backend・frontend・registry・audit の 4 つ。見ていないもの (2026-10-18 に、ai-worker の試験・Python の依存の監査・shellcheck を足し、経路の対応は段 W12 の契約の試験が見るようになった。prs `architecture-review-ci-2026-10-18.md`。2026-10-19 にロックの整合も足した。prs `architecture-review-uv-lock-2026-10-19.md`。残りはモバイルの試験・vite build・pub の死蔵):
+- 根拠: ci.yml:29-130 のジョブは backend・frontend・registry・audit の 4 つ。見ていないもの (2026-10-18 に、ai-worker の試験・Python の依存の監査・shellcheck を足し、経路の対応は段 W12 の契約の試験が見るようになった。prs `architecture-review-ci-2026-10-18.md`。2026-10-19 にロックの整合 (prs `architecture-review-uv-lock-2026-10-19.md`) とモバイルの試験 (prs `architecture-review-mobile-2026-10-19.md`) も足した。残りは vite build・pub の死蔵):
   - `apps/ai-worker/tests` の 9 ファイル (1,777 行)
   - `apps/mobile-app/test` の 10 ファイル (844 行)
   - ロックの一覧と入力の整合
@@ -335,13 +335,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 何が起きているか: 私的な属性に依存するが、実測と、出力が 1 ビットも変わらないことを確かめるテストが付いている。属性が無くなれば元の処理に戻る。
 - 影響: yomitoku の版を上げるときは、差し替えを確かめ直す必要がある (Python 3.14 による上限 (AR-101) は、2026-10-19 に venv の Python をプロジェクトが決めるようにして無くなった。prs `architecture-review-support-table-2026-10-19.md`)。
 - 過去の決定: yomitoku-ocr-speedup-remaining-2026-09-28.md、yomitoku-ocr-slow-2026-09-21.md。判断は妥当で、記録としての指摘。
-
-### AR-111 モバイルアプリ: android と ios が「setup.sh が作る」と「git で追跡する」の両方で、設定のキーも 2 重にある
-
-- 分類: 複数経路・一時しのぎ・未使用 / 重さ: 低 / 確度: 確認済み
-- 根拠: `apps/mobile-app/.gitignore:16-36` の追跡の対象は Groovy の build.gradle のままで、生成されるのは .kts。`setup.sh:26-41` はテンプレートの版を前提にした sed で AGP 9 を 8.11.1 に下げ、57-110 で manifest と data_extraction_rules を書き、139-160 で Info.plist と AppDelegate に手を入れる。追跡されているのは手を入れた後の出力 (AndroidManifest.xml:1-12、data_extraction_rules.xml:2「setup.sh が書く」、Info.plist:5-7)。タスクの識別子 rag-photo-auto-sync は 4 か所にある。設定のキーと既定値は `app_state.dart:79-97` (13 キー) と `sync_engine.dart:46-68` (8 キー) に 2 重にある。`api_client.dart:166-171` は Map{"children"} も受けるが、バックエンドは配列しか返さない。
-- 影響: Flutter のテンプレートが変わると、sed が黙って空振りする。前面の同期と裏の同期で既定値がずれうる。権限を足す場所が 2 つある。
-- 過去の決定: 「android と ios は setup.sh が作る」。
 
 ---
 

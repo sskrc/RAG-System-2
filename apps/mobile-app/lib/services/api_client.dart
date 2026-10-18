@@ -165,12 +165,8 @@ class ApiClient {
           '/api/fs/metadata/$ino/children',
           queryParameters: {'offset': offset, 'limit': pageSize},
         );
-        final data = res.data;
-        final list = data is List
-            ? data
-            : (data is Map
-                ? (data['children'] as List? ?? const [])
-                : const []);
+        // The server answers with an array (its children, one page).
+        final list = res.data as List;
         children.addAll([
           for (final e in list)
             Inode.fromJson(Map<String, dynamic>.from(e as Map))

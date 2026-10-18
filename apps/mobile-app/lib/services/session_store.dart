@@ -22,7 +22,8 @@ const sessionCookieNames = ['__Host-rag_session', 'rag_session'];
 /// The Keychain item is readable after the first unlock (the background sync
 /// runs while the phone is locked) and never leaves this device. The app's
 /// data is kept out of Android's backup and device transfer altogether
-/// (setup.sh), which this storage needs anyway: its key stays in the
+/// (AndroidManifest.xml, data_extraction_rules.xml), which this storage
+/// needs anyway: its key stays in the
 /// Keystore, so a restored copy could not be read.
 class SessionStore {
   static const _key = 'sessionCookie';

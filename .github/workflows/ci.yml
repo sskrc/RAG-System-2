@@ -6,6 +6,7 @@
 #             (vite build は gitignore 済みのベンダリング資産 scripts/assets-dist.py ensure web-assets.manifest.json
 #              に依存するため CI では型検査のみ)
 # - ai-worker: apps/ai-worker/tests (モデル無しで動く。torch・yomitoku が要る試験は飛ぶ)
+# - mobile  : apps/mobile-app の flutter analyze / flutter test
 # - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
 #             一覧すべて)。どれも失敗扱い。修正版の無いものだけ理由付きで除外
 # - registry: セットアップ (async-setup.sh と setup/) の構文と shellcheck、
@@ -109,6 +110,27 @@ jobs:
           /tmp/ai-worker-test/bin/pip install --require-hashes --no-deps -r requirements-test.txt
       - name: python -m unittest
         run: /tmp/ai-worker-test/bin/python -m unittest discover -s tests -p "test_*.py"
+
+  mobile:
+    name: mobile-app (flutter analyze / test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          # android/ と ios/ を作ったテンプレートの版 (apps/mobile-app/README.md の「セットアップ」)
+          flutter-version: 3.44.8
+          channel: stable
+      - name: flutter pub get (pubspec.lock のまま)
+        run: flutter pub get --enforce-lockfile
+      - name: flutter analyze
+        run: flutter analyze
+      - name: flutter test
+        # android/・ios/ の権限・バックアップの除外・タスク識別子も見る (test/platform_test.dart)
+        run: flutter test
 
   registry:
     name: settings registry (drift)

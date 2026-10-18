@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/inode.dart';
 import '../models/server_identity.dart';
 import 'api_client.dart';
+import 'app_settings.dart';
 import 'remote_folder.dart';
 import 'session_store.dart';
 import 'sync_store.dart';
@@ -45,9 +46,9 @@ class SyncConfig {
   /// どのサーバーで選んだか分からない同期先 (PA-173 より前の設定) も未設定と同じ。
   static Future<SyncConfig?> fromPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    final serverUrl = prefs.getString('serverUrl');
-    final destinationIno = prefs.getInt('destinationIno');
-    final destinationServer = prefs.getString('destinationServer');
+    final serverUrl = AppSettings.serverUrl.read(prefs);
+    final destinationIno = AppSettings.destinationIno.read(prefs);
+    final destinationServer = AppSettings.destinationServer.read(prefs);
     if (serverUrl == null ||
         serverUrl.isEmpty ||
         destinationIno == null ||
@@ -59,11 +60,11 @@ class SyncConfig {
       sessionCookie: await SessionStore.read(),
       destinationIno: destinationIno,
       destinationServer: destinationServer,
-      includeVideos: prefs.getBool('includeVideos') ?? false,
-      deviceAlbumIds: prefs.getStringList('deviceAlbumIds') ?? const [],
-      wifiOnly: prefs.getBool('wifiOnly') ?? true,
-      allowedSsids: prefs.getStringList('allowedSsids') ?? const [],
-      autoSync: prefs.getBool('autoSync') ?? false,
+      includeVideos: AppSettings.includeVideos.read(prefs),
+      deviceAlbumIds: AppSettings.deviceAlbumIds.read(prefs),
+      wifiOnly: AppSettings.wifiOnly.read(prefs),
+      allowedSsids: AppSettings.allowedSsids.read(prefs),
+      autoSync: AppSettings.autoSync.read(prefs),
     );
   }
 }

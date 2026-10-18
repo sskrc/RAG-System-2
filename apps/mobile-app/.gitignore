@@ -12,29 +12,12 @@
 coverage/
 *.log
 
-# Flutter生成物（setup.shで再生成+パッチされるため管理しない）
-/android/*
-!/android/app/
-/android/app/*
-!/android/app/src/
-!/android/app/build.gradle
-!/android/app/google-services.json
-!/android/build.gradle
-!/android/settings.gradle
-!/android/gradle.properties
-
-/ios/*
-!/ios/Runner/
-/ios/Runner/*
-!/ios/Runner/Info.plist
-!/ios/Runner/Runner.entitlements
-!/ios/Runner/*.xcconfig
-!/ios/Runner/Assets.xcassets/
-!/ios/Runner/Base.lproj/
-!/ios/Runner/GoogleService-Info.plist
-!/ios/Podfile
-!/ios/ExportOptions.plist
-!/ios/fastlane/
+# android/ と ios/ は手を入れたプラットフォームのプロジェクトとして全部を追跡する
+# (権限・平文 HTTP・バックグラウンドの同期・AGP と Gradle の版)。生成物と各自の
+# 環境のファイルは、それぞれの .gitignore (flutter create のもの) が外す
+# (architecture-review-mobile-2026-10-19.md)。
+/android/build/
+/android/.kotlin/
 
 /linux/
 /macos/

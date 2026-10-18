@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- setup.sh が書く。アプリのデータはクラウドのバックアップにも、
-     新しい端末への移行にも載せない (Android 12 以降)。 -->
+<!-- アプリのデータはクラウドのバックアップにも、新しい端末への移行にも
+     載せない (Android 12 以降)。sync_state.json の asset id は端末の
+     MediaStore の連番で (PA-174)、セッションの Cookie の鍵は Keystore に
+     残る (PA-183)。test/platform_test.dart が見る。 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />

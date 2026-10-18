@@ -29,7 +29,7 @@
 - 設定の「Wi-Fi 接続時に自動同期」で有効にする。間隔は秒で指定し、既定は 300 秒 (10 秒未満は 10 秒にする)
 - アプリを開いている間は、その間隔で同期する (Timer.periodic)。アプリがバックグラウンドに回ると止まる
 - Android では、アプリを閉じている間も workmanager の周期タスクが、非従量のネットワーク (Wi-Fi) につながっていて電池残量が少なくないときに同期する。周期タスクは OS の制約で 15 分より短くできないので、15 分未満の間隔を設定しても、バックグラウンドでは 15 分ごとになる
-- iOS では、アプリを閉じている間の同期を BGTaskScheduler (BGAppRefreshTask) が走らせる。走らせる時刻は OS が端末の使われ方 (充電中か、Wi-Fi につながっているか) から決めるので、間隔は指定できず、指定した間隔で走る保証も無い。タスク識別子 `rag-photo-auto-sync` の Info.plist と AppDelegate への登録は setup.sh が行う
+- iOS では、アプリを閉じている間の同期を BGTaskScheduler (BGAppRefreshTask) が走らせる。走らせる時刻は OS が端末の使われ方 (充電中か、Wi-Fi につながっているか) から決めるので、間隔は指定できず、指定した間隔で走る保証も無い。タスク識別子 `rag-photo-auto-sync` は Info.plist と AppDelegate にも登録してある (下の「セットアップ」)
 - SSID 許可リストを使っていると、バックグラウンドでは SSID が読めずに同期が失敗することがある (位置情報を「常に許可」にしないと読めない場合がある)
 
 ### 同期中の通知
@@ -63,26 +63,24 @@
 
 ## セットアップ
 
-Flutter SDK と python3 が要る。プラットフォームディレクトリ (`android/`, `ios/`) はスクリプトで生成する:
+Flutter SDK が要る。プラットフォームのプロジェクト (`android/`, `ios/`) は、手を入れたものをリポジトリが持つ:
 
 ```bash
 cd apps/mobile-app
-./setup.sh    # flutter create + 権限/ネットワーク設定のパッチ + pub get
+flutter pub get
 flutter run   # 実機またはエミュレータで起動
 ```
 
-`setup.sh` が行うこと:
+`android/`・`ios/` が `flutter create` のテンプレートから変えてあるところ:
 
-1. `flutter create --project-name rag_photo_sync --org jp.ac.chibatech --platforms=android,ios .` で `android/` `ios/` を生成する。上書きされうる `pubspec.yaml`・`README.md`・`.gitignore`・`analysis_options.yaml` は退避して戻す
-2. AGP を 8.11.1、Gradle を 8.14.3、Kotlin を 2.1.20 に下げる。Flutter 3.44 のテンプレートが生成する AGP 9 / Gradle 9 では、`flutter_inappwebview` (proguard-android.txt) と `jni` (kotlin{} ブロック) がビルドできないため
-3. flutter_local_notifications が要求する core library desugaring を有効にする
-4. Gradle 8.14 は Java 25 で動かないので、flutter に JDK が設定されていなければ、JDK 21 を探して `flutter config --jdk-dir` に設定する (見つからなければ警告を出す)
-5. AndroidManifest.xml に権限を足す: `INTERNET`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `ACCESS_MEDIA_LOCATION`, `ACCESS_FINE_LOCATION` (SSID 判定用), `POST_NOTIFICATIONS` (同期中の通知), `READ_EXTERNAL_STORAGE (maxSdk 32)`。あわせて `android:usesCleartextTraffic="true"` を付ける
-6. アプリのデータを Android のバックアップと端末間の移行から外す (`android:allowBackup="false"` と `data_extraction_rules.xml`)。同期履歴の asset id は端末ごとの MediaStore の連番で、別の端末では別の写真を指す。セッション Cookie を置く flutter_secure_storage は鍵が Keystore に残るので、バックアップから戻したデータは読めない
-7. ios/Runner/Info.plist に `NSPhotoLibraryUsageDescription`, `NSLocationWhenInUseUsageDescription`, ATS の平文許可 (`NSAllowsArbitraryLoads`)、バックグラウンド同期用の `UIBackgroundModes: [fetch]` と `BGTaskSchedulerPermittedIdentifiers: [rag-photo-auto-sync]` を足す。SSID 許可リストを iOS で使うには、Xcode で「Access WiFi Information」capability も足す必要がある
-8. ios/Runner/AppDelegate.swift に workmanager の BGTaskScheduler タスク登録 (`WorkmanagerPlugin.registerPeriodicTask`) を足す。BGTaskScheduler への登録は didFinishLaunching の中で行う必要があり、Dart 側からはできないため
-9. `flutter pub get`
-10. `dart run flutter_launcher_icons` — `assets/icon/` の画像から Android / iOS の各解像度のアプリアイコンを作る
+1. AGP は 8.11.1、Gradle は 8.14.3、Kotlin は 2.1.20 (`android/settings.gradle.kts`・`android/gradle/wrapper/gradle-wrapper.properties`)。Flutter 3.44 のテンプレートが作る AGP 9 / Gradle 9 では、`flutter_inappwebview` (proguard-android.txt) と `jni` (kotlin{} ブロック) がビルドできないため。Gradle 8.14 は Java 25 で動かないので、flutter に JDK 17〜21 を渡す (`flutter config --jdk-dir <JDK のパス>`)
+2. flutter_local_notifications が要求する core library desugaring (`android/app/build.gradle.kts`)
+3. AndroidManifest.xml の権限: `INTERNET`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `ACCESS_MEDIA_LOCATION`, `ACCESS_FINE_LOCATION` (SSID 判定用), `POST_NOTIFICATIONS` (同期中の通知), `READ_EXTERNAL_STORAGE (maxSdk 32)`。あわせて `android:usesCleartextTraffic="true"`
+4. アプリのデータを Android のバックアップと端末間の移行から外す (`android:allowBackup="false"` と `data_extraction_rules.xml`)。同期履歴の asset id は端末ごとの MediaStore の連番で、別の端末では別の写真を指す。セッション Cookie を置く flutter_secure_storage は鍵が Keystore に残るので、バックアップから戻したデータは読めない
+5. ios/Runner/Info.plist の `NSPhotoLibraryUsageDescription`, `NSLocationWhenInUseUsageDescription`, ATS の平文許可 (`NSAllowsArbitraryLoads`)、バックグラウンド同期用の `UIBackgroundModes: [fetch]` と `BGTaskSchedulerPermittedIdentifiers: [rag-photo-auto-sync]`。SSID 許可リストを iOS で使うには、Xcode で「Access WiFi Information」capability も足す必要がある
+6. ios/Runner/AppDelegate.swift の workmanager の BGTaskScheduler タスク登録 (`WorkmanagerPlugin.registerPeriodicTask`)。BGTaskScheduler への登録は didFinishLaunching の中で行う必要があり、Dart 側からはできないため
+
+タスク識別子 (`backgroundSyncTaskId`)・権限・バックアップの除外が Info.plist・AppDelegate・AndroidManifest にあることは、`test/platform_test.dart` が見る。
 
 > 平文 HTTP を許可しているのは、`APP_PUBLIC_URL` が `http://` (Tailscale 内のアドレス) だから。HTTPS にしたら外してよい。
 
@@ -131,10 +129,10 @@ Platform 35 や CMake など残りのコンポーネントは、初回ビルド�
 
 - 元の画像は `assets/icon/icon.png` (マスター。角丸なしの正方形) と `assets/icon/icon_foreground.png` (Android のアダプティブアイコンの前景。背景は透過) の 2 枚で、生成の設定は `pubspec.yaml` の `flutter_launcher_icons:` セクションにある
 - 2 枚の絵は紺の背景にティール色のリングと紫のドットで、いまの Web の favicon (`apps/frontend-web/public/default-favicon.svg`。虹色のフォルダに「RAG System」の文字) とは違う。favicon に合わせるなら、SVG から 2 枚の PNG を書き出し直してから `dart run flutter_launcher_icons` を再実行する
-- `dart run flutter_launcher_icons` は `setup.sh` にも入っていて、`android/`・`ios/` を生成し直すたびに動く
+- 絵を変えたら `dart run flutter_launcher_icons` を流し、`android/`・`ios/` の各解像度のアイコンをコミットする
 
 ## リポジトリ運用
 
-- `android/` と `ios/` は setup.sh が生成してパッチを当てるので、大半を `.gitignore` で外している。追跡しているのは `.gitignore` が戻したものだけ (`android/app/src/` の下の AndroidManifest.xml・`data_extraction_rules.xml`・アイコン、`ios/Runner/Info.plist`・`ios/Runner/Assets.xcassets/`・`ios/Podfile` など)。`build/` と `.dart_tool/` は追跡しない
+- `android/` と `ios/` は、手を入れたプラットフォームのプロジェクトとして全部を追跡する。生成物と各自の環境のファイル (`local.properties`・`Generated.xcconfig`・`Pods/`・Gradle の wrapper の jar など) は、それぞれの `.gitignore` (flutter create のもの) が外す。`build/` と `.dart_tool/` は追跡しない
 - 単体テストは `test/` にあり、`flutter test` で動く
 - このディレクトリは、`async-setup.sh` が LXD に送るアーカイブ (`rag-system.tar.gz`) に入れない。アプリは開発機でビルドし、コンテナの中ではビルドしないため
