@@ -21,6 +21,8 @@ export default defineConfig([
     'dist',
     '.dist-root-owned',
     'public/**',
+    // MPEG-TS segments named .ts, and the other files the e2e mocks serve.
+    'e2e/samples/**',
     'src/lib/utaformatix-core/**',
     'src/libs/mmd/**',
   ]),

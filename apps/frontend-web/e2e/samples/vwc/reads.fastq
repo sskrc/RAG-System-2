@@ -1,0 +1,18 @@
+@read1 sample=1
+ACGTACGTAC
++
+IIIIIIIIII
+@read2
+GGGGCCCC
++read2
+!!!!++++
+@read3 wrapped
+ACGTA
+CGTAC
++
+@@@@@
+IIIII
+@read4
+NNNNACGT
++
+55555555

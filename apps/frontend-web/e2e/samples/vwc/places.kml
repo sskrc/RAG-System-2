@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>場所</name>
+<Placemark><name>大阪城</name><Point><coordinates>135.5259,34.6873,0</coordinates></Point></Placemark>
+<Placemark><name>道</name><LineString><coordinates>135.4959,34.7025,0 135.5023,34.6937,0 135.5259,34.6873,0</coordinates></LineString></Placemark>
+</Document></kml>

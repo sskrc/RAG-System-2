@@ -39,7 +39,7 @@
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| **A1** | 操作の台本・模擬の API・画面の比較を `apps/frontend-web/e2e/` に入れ、流し方を README に書く | |
+| **A1** | 操作の台本・模擬の API・画面の比較を `apps/frontend-web/e2e/` に入れ、流し方を README に書く | ✅ prs `frontend-e2e-harness-2026-10-18.md`。台本 37 件・場面 255、`build.sh` でコミットをビルドし `compare.mjs` で比べる |
 | **B1** | エクスプローラの一覧を `useDirectoryListing` に。`sortInodes` を消し、途中で切れた読み込みは全件を取り直す | |
 | **B2** | 削除の確認・移動・名前の衝突を `useExplorerDialog` に。`modal` スコープをダイアログから決める | |
 | **C1** | 共有フォルダの並べ替えと隠しファイルを `sortExplorerFiles` に。行の id の型を実際の値に合わせる | |

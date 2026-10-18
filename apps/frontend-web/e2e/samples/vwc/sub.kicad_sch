@@ -1,0 +1,8 @@
+(kicad_sch (version 20230121) (generator eeschema)
+  (paper "A4")
+  (title_block (title "Sub Sheet") (rev "1"))
+  (lib_symbols)
+  (wire (pts (xy 50 50) (xy 90 50)) (stroke (width 0) (type default)))
+  (label "SUBNET" (at 50 49 0) (effects (font (size 1.27 1.27)) (justify left bottom)))
+  (hierarchical_label "IN" (shape input) (at 40 50 180) (effects (font (size 1.27 1.27)) (justify right)))
+)

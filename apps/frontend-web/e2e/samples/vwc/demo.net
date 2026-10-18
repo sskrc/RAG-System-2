@@ -1,0 +1,25 @@
+(export (version "E")
+  (design
+    (source "/home/u/demo/demo.kicad_sch")
+    (date "2026-09-10")
+    (tool "Eeschema 7.0.0")
+    (sheet (number "1") (name "/") (tstamps "/")
+      (title_block (title "Demo Sheet") (company "RAG") (rev "1") (source "demo.kicad_sch"))))
+  (components
+    (comp (ref "R1") (value "10k") (footprint "Resistor_SMD:R_0805")
+      (libsource (lib "Device") (part "R") (description "Resistor"))
+      (sheetpath (names "/") (tstamps "/")) (tstamp "aaaa"))
+    (comp (ref "C1") (value "100n") (footprint "Capacitor_THT:C_Disc_D5.0mm")
+      (libsource (lib "Device") (part "C") (description "Capacitor"))
+      (sheetpath (names "/") (tstamps "/")) (tstamp "bbbb")))
+  (libparts
+    (libpart (lib "Device") (part "R"))
+    (libpart (lib "Device") (part "C")))
+  (nets
+    (net (code "1") (name "GND")
+      (node (ref "C1") (pin "2") (pintype "passive")))
+    (net (code "2") (name "VCC")
+      (node (ref "R1") (pin "1") (pintype "passive")))
+    (net (code "3") (name "SIG")
+      (node (ref "R1") (pin "2") (pintype "passive"))
+      (node (ref "C1") (pin "1") (pintype "passive")))))

@@ -1,0 +1,653 @@
+// API mocks and scenarios for the AI chat screen (/chat): the session list
+// and header, the capabilities guide, stored conversations whose messages
+// exercise ToolTraceView / PresentedFiles / MessageAttachments, the composer
+// tray (ComposerAttachments), the drop overlay, and two turns left streaming.
+// Fixed data only: the page's Date and Math.random are frozen by screens.mjs.
+//
+// Shapes follow the frontend readers:
+//   GET /api/fs/ai/chat/sessions          chatSessionsApi listChatSessions ({ sessions }); the first row opens
+//   GET /api/fs/ai/chat/sessions/:id      fetchChatSession (StoredMessage rows, hydrated by hydrateStoredMessage)
+//   GET /api/fs/ai/status                 AIChat fetchAiStatus (models.chat.available = endpoint rows)
+//   GET /api/fs/ai/chat/attachments/:id   attachment / figure bytes (served from samples/)
+//   GET /api/fs/files/:uuid/thumbnail     Thumbnail of a presented file
+//   GET /api/fs/convert/jobs/:id          useConversionJobRows lookUp (finished jobs only, so nothing polls)
+//   GET /api/fs/ai/image-upscale/jobs/:id registerImageUpscaleJobs (404: shown as completed, not tracked)
+//   GET /api/fs/ai/chat/search?q=         ChatSessionList search ({ hits })
+//   POST /api/fs/ai/chat/uploads          uploadChatMedia (the dropped .mp3 is accepted, the .mp4 is held open)
+//   GET /api/fs/ai/chat/uploads/:id       fetchChatUploadStatus
+//   POST /api/fs/ai/chat                  answered in the page (window.fetch) with a stream that never ends,
+//                                         because a CDP-fulfilled body always ends (the turn would finish).
+//
+// Page patches made by `act` (after load): the window.fetch above, and the
+// 4.2 s / 7 s setTimeouts that hide the attachment and composer notices.
+// Pictures are settled by walking the thread top to bottom (imagesSettled),
+// so which lazy images and thumbnails loaded does not depend on timing.
+//
+// Legacy `msg.image` is not reachable: hydrateStoredMessage never sets it and
+// a message sent from the composer always carries an `attachments` array.
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { evaluate, waitFor, sleep } from '../lib.mjs';
+
+const SNAP = new URL('..', import.meta.url).pathname;
+const sample = (f) => readFileSync(join(SNAP, 'samples', f));
+const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
+const T = 1760320000;
+
+// --- fixtures served by the routes ----------------------------------------
+
+const ATTACHMENTS = {
+  'att-photo': ['photo-c.jpg', 'image/jpeg'],
+  'att-chart': ['art.png', 'image/png'],
+  'att-frame-1': ['face1.png', 'image/png'],
+  'att-frame-2': ['face2.png', 'image/png'],
+  'att-frame-3': ['face3.png', 'image/png'],
+  'att-img-1': ['photo-a.png', 'image/png'],
+  'att-img-2': ['photo-b.png', 'image/png'],
+  'att-audio': ['tone-a.mp3', 'audio/mpeg'],
+  'att-video': ['video-b.mp4', 'video/mp4'],
+};
+const UUID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+// Thumbnails of presented files that are pictures or videos; every other uuid 404s (icon fallback).
+const THUMBS = {
+  [UUID(701)]: 'photo-a.png',
+  [UUID(702)]: 'photo-b.png',
+  [UUID(703)]: 'photo-c.jpg',
+  [UUID(704)]: 'art.png',
+  [UUID(705)]: 'face1.png',
+  [UUID(721)]: 'face2.png',
+};
+const CONVERT_JOBS = {
+  'job-ok': { id: 'job-ok', source: '/videos/会議-1013.mov', target: 'mp4', status: 'Completed', progress: 100, output_uuid: UUID(801), output_filename: '会議-1013.mp4', parent_ino: null, save_to_storage: true },
+  'job-fail': { id: 'job-fail', source: '/videos/broken.avi', target: 'mp4', status: { Failed: 'codec not supported' }, progress: 40, output_uuid: null, output_filename: null, parent_ino: null, save_to_storage: true },
+};
+const AI_STATUS = {
+  models: {
+    chat: {
+      provider: 'ollama', model: 'qwen3:14b',
+      available: [
+        { id: 'row-qwen14', label: 'Qwen3 14B', service: 'ollama', provider: 'ollama', model: 'qwen3:14b', group: 'ローカル', caption: false, chat_default: true },
+        { id: 'row-qwen8', label: 'Qwen3 8B', service: 'ollama', provider: 'ollama', model: 'qwen3:8b', group: 'ローカル', caption: true, chat_default: false },
+        { id: 'row-api', label: 'GPT-4.1 mini', service: 'openai', provider: 'openai', model: 'gpt-4.1-mini', group: 'API', caption: false, chat_default: false },
+      ],
+    },
+  },
+};
+
+const serveBytes = (buf, type, request) => {
+  const range = request.headers.Range || request.headers.range;
+  if (range) {
+    const [, s, e] = /bytes=(\d+)-(\d*)/.exec(range) || [];
+    const start = Number(s || 0);
+    const end = e ? Math.min(Number(e), buf.length - 1) : buf.length - 1;
+    return { status: 206, body: buf.subarray(start, end + 1), contentType: type,
+      headers: [{ name: 'Content-Range', value: `bytes ${start}-${end}/${buf.length}` }, { name: 'Accept-Ranges', value: 'bytes' }] };
+  }
+  return { body: buf, contentType: type, headers: [{ name: 'Accept-Ranges', value: 'bytes' }] };
+};
+
+// --- conversations --------------------------------------------------------
+
+const summaryOf = (id, title, extra = {}) => ({
+  id, title, title_overridden: false, model_id: null, pinned: false,
+  last_prompt_tokens: null, last_context_length: null,
+  created_at: T, updated_at: T + 600, message_count: 2, preview: null, ...extra,
+});
+
+/** A stored conversation: `msgs` are { role, content, ...StoredMessage fields }. */
+const conversation = (id, title, msgs, extra = {}) => {
+  const summary = summaryOf(id, title, { message_count: msgs.length, preview: (msgs[msgs.length - 1]?.content || '').replace(/[#*`>|$\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || null, ...extra });
+  const messages = msgs.map((m, i) => ({
+    id: `${id}-m${i + 1}`, seq: i + 1, role: m.role, content: m.content ?? '',
+    thinking: m.thinking ?? null, tool_trace: m.tool_trace ?? null, sources: m.sources ?? null,
+    presented_files: m.presented_files ?? null, todos: m.todos ?? null, hidden: false,
+    status: m.status ?? 'complete', created_at: T + i * 10, updated_at: T + i * 10,
+    attachments: (m.attachments ?? []).map((a, j) => ({ position: j, truncated: false, preview: null, ...a })),
+  }));
+  return { summary, detail: { ...summary, messages } };
+};
+const U = (content, extra = {}) => ({ role: 'user', content, ...extra });
+const A = (content, extra = {}) => ({ role: 'assistant', content, ...extra });
+
+// Rows below the open conversation in every list.
+const OTHER_SESSIONS = [
+  summaryOf('s-pinned', '週次レポートの下書き', { pinned: true, preview: '先週の議事録から要点を 5 つにまとめました。' }),
+  summaryOf('s-untitled', '', { preview: null, message_count: 0 }),
+  summaryOf('s-long', 'とても長いタイトルの会話: 2026 年度の予算申請書類をまとめて比較し、差分を表にしてもらう', { preview: '予算申請書類の差分は次のとおりです。人件費が 12% 増えています。' }),
+];
+
+const MARKDOWN_ANSWER = `## 議事録の要約
+
+10 月の定例は **3 件** の決定がありました。
+
+1. 予算は 10 月 20 日に確定する
+2. 次回は \`10/27\` に開く
+3. 資料は [共有フォルダ](/docs) に置く
+
+| 項目 | 担当 | 期限 |
+| --- | --- | --- |
+| 予算案 | 田中 | 10/20 |
+| 議事録 | 佐藤 | 10/14 |
+
+\`\`\`python
+total = sum(item.cost for item in items)
+print(f"合計: {total:,} 円")
+\`\`\`
+
+> 予算の数字は暫定です。
+`;
+
+const MATH_ANSWER = `面積は $\\int_0^1 x^2 \\, dx = \\frac{1}{3}$ です。一般には
+
+$$
+\\int_0^a x^n \\, dx = \\frac{a^{n+1}}{n+1}
+$$
+
+となります。`;
+
+const THINKING = `質問は議事録の要約。\nまずフォルダを検索して、10 月分の議事録を探す。\n見つかったら決定事項だけを抜き出して、表にまとめる。`;
+
+const basicConversation = (id, title, extra) => conversation(id, title, [
+  U('docs フォルダの 10 月の議事録を要約して、決まったことを表にして'),
+  A(MARKDOWN_ANSWER),
+], extra);
+
+const threadConversation = conversation('c-thread', '積分の計算と議事録', [
+  U('x^2 を 0 から 1 まで積分すると？'),
+  A(MATH_ANSWER, { thinking: `x^2 の原始関数は x^3/3。\n0 から 1 までなので 1/3。\n一般形も添える。` }),
+  U('では 10 月の議事録をまとめて'),
+  A(MARKDOWN_ANSWER, { thinking: THINKING }),
+  U('もう少し詳しく'),
+  A('', { status: 'stopped' }),
+], { last_prompt_tokens: 7900, last_context_length: 8192 });
+
+const DIFF_LONG = [
+  '@@ -1,6 +1,7 @@',
+  ' # 週次ミーティング',
+  '-## 参加者',
+  '+## 出席者',
+  ' - 田中',
+  ' - 佐藤',
+  '+- 鈴木',
+  '@@ -10,4 +11,4 @@',
+  ' ## 決定事項',
+  '-- 予算は来週決める',
+  '+- 予算は 10 月 20 日に決める',
+  ' - 次回は 10 月 27 日',
+].join('\n');
+const DIFF_SHORT = ['@@ -3,2 +3,2 @@', '-status: draft', '+status: final', ' owner: 田中'].join('\n');
+const MCP_ARGUMENTS = JSON.stringify({
+  owner: 'example', repo: 'rag-system', title: 'チャットの添付が消える',
+  body: '再現手順:\n1. 画像を添付\n2. 送信\n3. 再読み込み', labels: ['bug', 'chat'], assignees: ['tester'], milestone: 3,
+}, null, 2);
+
+const traceConversation = conversation('c-trace', '議事録の集計とグラフ', [
+  U('10 月の議事録から出席者数を数えてグラフにして。会議の録画からも様子を見て'),
+  A('出席者数のグラフを作りました。平均は **4.2 人** です。録画の 0:12 と 0:45 の場面では 5 人が映っています。', {
+    todos: [
+      { id: 't1', content: '議事録を探す', status: 'completed', priority: 'high' },
+      { id: 't2', content: '出席者数を数える', status: 'completed' },
+      { id: 't3', content: 'グラフを作る', status: 'in_progress' },
+      { id: 't4', content: '古い議事録も読む', status: 'cancelled' },
+      { id: 't5', content: '録画の場面を確かめる', status: 'pending', priority: 'low' },
+    ],
+    tool_trace: [
+      { type: 'thinking', tool: 'thinking', label: '思考中...', step: 1, content: THINKING },
+      { type: 'tool_start', tool: 'search_files', call_id: 'c1', step: 1, label: 'ファイル検索', detail: 'query="議事録 10月"' },
+      { type: 'tool_result', tool: 'search_files', call_id: 'c1', step: 1, label: 'ファイル検索', detail: 'query="議事録 10月"', summary: '4 件見つかりました', duration_ms: 412, source_count: 4 },
+      { type: 'thinking', tool: 'thinking', label: '思考中...', step: 2, content: `4 件のうち 1 件は古い。\n残りの 3 件を読む。\n出席者の行を数える。` },
+      { type: 'assistant_text', tool: 'assistant', label: 'アシスタント', step: 2, content: 'まず 3 件の議事録を読みます。' },
+      { type: 'tool_start', tool: 'read_file', call_id: 'c2', step: 2, label: 'read_file', detail: '/docs/old/2025-10.md' },
+      { type: 'tool_error', tool: 'read_file', call_id: 'c2', step: 2, label: 'read_file', detail: '/docs/old/2025-10.md', error: 'ファイルが見つかりません: /docs/old/2025-10.md', duration_ms: 35 },
+      { type: 'assistant_text', tool: 'assistant', label: 'アシスタント', step: 3, content: '出席者は平均 4 人ほどでした。', discarded: 'unfinished_work' },
+      { type: 'tool_start', tool: 'run_code', call_id: 'c3', step: 4, label: 'run_code', code: 'import matplotlib.pyplot as plt\nplt.bar(["10/6", "10/13", "10/20"], [4, 5, 4])\nplt.savefig("/workspace/out/chart.png")' },
+      { type: 'tool_result', tool: 'run_code', call_id: 'c3', step: 4, label: 'run_code', duration_ms: 1830,
+        code: 'import matplotlib.pyplot as plt\nplt.bar(["10/6", "10/13", "10/20"], [4, 5, 4])\nplt.savefig("/workspace/out/chart.png")',
+        content: 'mean = 4.33\nmax = 5\nsaved chart.png',
+        figures: [{ id: 'att-chart', name: 'chart.png', mime: 'image/png', size: 1555 }] },
+      { type: 'tool_start', tool: 'video_frames', call_id: 'c4', step: 5, label: 'video_frames', detail: '/videos/定例-1013.mp4' },
+      { type: 'tool_result', tool: 'video_frames', call_id: 'c4', step: 5, label: 'video_frames', detail: '/videos/定例-1013.mp4', summary: '3 枚の場面を取り出しました', duration_ms: 2210,
+        figures: [
+          { id: 'att-frame-1', name: 'frame_0012.png', mime: 'image/png', size: 506, seconds: 12, label: '0:12', source_uuid: UUID(901) },
+          { id: 'att-frame-2', name: 'frame_0045.png', mime: 'image/png', size: 506, seconds: 45, label: '0:45', source_uuid: UUID(901) },
+          { id: 'att-frame-3', name: 'frame_0120.png', mime: 'image/png', size: 506, seconds: 120, label: '2:00', source_uuid: null },
+        ] },
+    ],
+  }),
+]);
+
+const op = (id, kind, path, preview, extra = {}) => ({ operation_id: id, kind, target: { path }, preview, ...extra });
+const opsConversation = conversation('c-ops', 'ファイル操作の確認', [
+  U('議事録を直して、古いフォルダを消して、GitHub に issue も立てて'),
+  A('3 つの操作の確認をお願いします。ほかの操作は済ませました。', {
+    tool_trace: [
+      { type: 'tool_result', tool: 'edit_file', call_id: 'o1', step: 1, label: 'edit_file', detail: '/docs/notes.md',
+        pending_operation: op('op-1', 'edit_file', '/docs/notes.md', { summary: 'notes.md の見出しと決定事項を直します', diff: DIFF_LONG, added_lines: 3, removed_lines: 2 }),
+        operation_status: 'pending' },
+      { type: 'tool_result', tool: 'mcp_call', call_id: 'o2', step: 1, label: 'github.create_issue',
+        pending_operation: op('op-2', 'mcp_call', 'github.create_issue', { summary: 'GitHub に issue を 1 件作ります', arguments: MCP_ARGUMENTS }, { approval_key: 'mcp:github:create_issue' }),
+        operation_status: 'pending' },
+      { type: 'tool_result', tool: 'delete_file', call_id: 'o3', step: 1, label: 'delete_file', detail: '/docs/old',
+        pending_operation: op('op-3', 'delete_file', '/docs/old', { summary: 'old フォルダ (12 件) を削除します' }),
+        operation_status: 'pending' },
+      { type: 'tool_result', tool: 'move_file', call_id: 'o4', step: 1, label: 'move_file', auto_approved: 'full_access',
+        operation_result: { target: { path: '/docs/archive/2026-09.md' }, preview: { summary: '2026-09.md を archive へ移動しました' } },
+        operation_status: 'executed' },
+      { type: 'tool_result', tool: 'write_file', call_id: 'o5', step: 2, label: 'write_file', auto_approved: 'always',
+        operation_result: { target: { path: '/docs/status.yaml' }, preview: { summary: 'status を final にしました', diff: DIFF_SHORT, added_lines: 1, removed_lines: 1 } },
+        operation_status: 'executed' },
+      { type: 'tool_result', tool: 'write_file', call_id: 'o6', step: 2, label: 'write_file',
+        pending_operation: op('op-6', 'write_file', '/docs/draft.md', { summary: 'draft.md を新しく作ります' }),
+        operation_status: 'rejected' },
+      { type: 'tool_result', tool: 'copy_file', call_id: 'o7', step: 2, label: 'copy_file',
+        pending_operation: op('op-7', 'copy_file', '/shared/minutes.md', { summary: 'minutes.md を shared にコピーします' }),
+        operation_status: 'error', operation_error: '書き込み権限がありません (403)' },
+      { type: 'tool_result', tool: 'create_directory', call_id: 'o8', step: 2, label: 'create_directory',
+        pending_operation: op('op-8', 'create_directory', '/docs/2026-11', { summary: '2026-11 フォルダを作ります' }),
+        operation_status: 'executing' },
+      { type: 'subagent', tool: 'task', agent_id: 'a1', label: '議事録を読んで要点を返す', step: 3, call_id: 'o9', duration_ms: 5120,
+        subagent: { description: '議事録を読んで要点を返す', agent: 'explore', model_id: 'row-qwen8', model_label: 'Qwen3 8B', status: 'done', steps: 3, tool_calls: 2,
+          report: '要点は **3 つ** です。\n\n- 予算は 10/20 に確定\n- 次回は 10/27\n- 資料は共有フォルダ' },
+        children: [
+          { type: 'tool_start', tool: 'read_file', call_id: 'a1-1', agent_id: 'a1', label: 'read_file', detail: '/docs/2026-10-13.md' },
+          { type: 'tool_result', tool: 'read_file', call_id: 'a1-1', agent_id: 'a1', label: 'read_file', detail: '/docs/2026-10-13.md', summary: '42 行', duration_ms: 18 },
+          { type: 'tool_result', tool: 'edit_file', call_id: 'a1-2', agent_id: 'a1', label: 'edit_file', detail: '/docs/2026-10-13.md',
+            pending_operation: op('op-a1', 'edit_file', '/docs/2026-10-13.md', { summary: '誤字を 1 か所直します', diff: DIFF_SHORT, added_lines: 1, removed_lines: 1 }),
+            operation_status: 'pending' },
+        ] },
+      { type: 'subagent', tool: 'task', agent_id: 'a2', label: '録画を調べる', step: 3, call_id: 'o10',
+        subagent: { description: '録画を調べる', agent: 'explore', model_id: 'row-qwen8', model_label: 'Qwen3 8B', status: 'running' },
+        children: [{ type: 'tool_start', tool: 'video_frames', call_id: 'a2-1', agent_id: 'a2', label: 'video_frames', detail: '/videos/定例-1013.mp4' }] },
+      { type: 'subagent', tool: 'task', agent_id: 'a3', label: 'Web で調べる', step: 3, call_id: 'o11', duration_ms: 940,
+        subagent: { description: 'Web で調べる', agent: 'general', model_id: 'row-api', model_label: 'GPT-4.1 mini', status: 'error', steps: 1, tool_calls: 0,
+          error: 'モデルの応答がタイムアウトしました' },
+        children: [] },
+    ],
+  }),
+]);
+
+const mediaConversation = conversation('c-media', '動画の変換と画像検索', [
+  U('会議の録画を mp4 にして、YouTube の解説動画も保存して。写真は高解像度化、会議室の画像も探して'),
+  A('変換と保存を始めました。画像の候補は下のとおりです。', {
+    tool_trace: [
+      { type: 'tool_start', tool: 'ffmpeg_convert', call_id: 'm1', step: 1, label: 'ffmpeg_convert', detail: '/videos/定例-1020.mov → mp4' },
+      { type: 'tool_result', tool: 'ffmpeg_convert', call_id: 'm2', step: 1, label: 'ffmpeg_convert', summary: '3 件の変換ジョブを登録しました', duration_ms: 96,
+        jobs: [
+          { job_id: 'job-ok', source_path: '/videos/会議-1013.mov', target_format: 'mp4', save_to_storage: true },
+          { job_id: 'job-fail', source_path: '/videos/broken.avi', target_format: 'mp4', save_to_storage: true },
+          { job_id: 'job-gone', source_path: '/videos/とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mkv', target_format: 'mp4', save_to_storage: true },
+        ],
+        source_path: '/videos', target_format: 'mp4', save_to_storage: true },
+      { type: 'tool_result', tool: 'yt_dlp_download', call_id: 'm3', step: 2, label: 'yt_dlp_download', detail: 'https://www.youtube.com/watch?v=example', summary: '2 件を一時ダウンロードにしました', duration_ms: 15400,
+        uploaded_count: 2, save_to_storage: false, download_ready: true, download_url: '/api/fs/ai/downloads/dl-1' },
+      { type: 'tool_error', tool: 'yt_dlp_download', call_id: 'm4', step: 2, label: 'yt_dlp_download', detail: 'https://example.com/private', error: 'HTTP Error 403: Forbidden', duration_ms: 820 },
+      { type: 'tool_result', tool: 'image_upscale', call_id: 'm5', step: 3, label: 'image_upscale', summary: '高解像度化ジョブを登録しました', duration_ms: 64,
+        job_id: 'up-job-1', model_id: 'realesrgan-x4plus', scale: 4, output_filename: 'whiteboard_x4.png', source_label: 'whiteboard.png', source_uuid: UUID(703), save_to_storage: true },
+      { type: 'tool_start', tool: 'transcribe_media', call_id: 'm6', step: 4, label: 'transcribe_media', detail: '/audio/定例-1013.m4a', progress: '文字起こし中 (経過 30 秒)' },
+      { type: 'tool_start', tool: 'web_image_search', call_id: 'm7', step: 5, label: 'web_image_search', detail: '"会議室 レイアウト"' },
+      { type: 'tool_result', tool: 'web_image_search', call_id: 'm7', step: 5, label: 'web_image_search', detail: '"会議室 レイアウト"', summary: '4 件', duration_ms: 1210,
+        images: [
+          { title: '会議室のレイアウト図', image_url: '/api/fs/ai/chat/attachments/att-img-1', thumbnail_url: '/api/fs/ai/chat/attachments/att-img-1', page_url: 'https://example.com/layout', engine: 'bing', category: 'images' },
+          { title: 'ホワイトボードの写真', image_url: '/api/fs/ai/chat/attachments/att-img-2', thumbnail_url: '/api/fs/ai/chat/attachments/att-img-2', engine: 'google' },
+          { title: '外部の画像 (チャットからは読み込まない)', image_url: 'https://example.com/photo.jpg', thumbnail_url: 'https://example.com/thumb.jpg', page_url: 'https://example.com/photo', engine: 'duckduckgo', category: 'images' },
+          { image_url: 'https://example.org/b.png', thumbnail_url: 'https://example.org/b.png', page_url: 'https://example.org/b' },
+        ] },
+    ],
+  }),
+]);
+
+const pf = (path, uuid, extra = {}) => ({ path, filename: path.split('/').pop(), ...(uuid ? { uuid } : {}), ...extra });
+const filesConversation = conversation('c-files', '写真と資料を探す', [
+  U('2026 年の写真を見せて'),
+  A('2026 フォルダの写真と動画です。', {
+    presented_files: [
+      pf('/photos/2026/海.png', UUID(701), { size: 9313 }),
+      pf('/photos/2026/山.png', UUID(702), { size: 9867 }),
+      pf('/photos/2026/街.jpg', UUID(703), { size: 40525 }),
+      pf('/photos/2026/イラスト.png', UUID(704), { size: 1555 }),
+      pf('/photos/2026/花火.mp4', UUID(705), { size: 59128 }),
+      pf('/photos/2026/撮影メモ.pdf', UUID(706), { size: 20480 }),
+    ],
+  }),
+  U('予算の資料と、関係する画像も'),
+  A('資料は次のとおりです。', {
+    presented_files: [
+      pf('/docs/予算/2026-予算案.pdf', UUID(711), { note: '見つかった資料', size: 120000 }),
+      pf('/docs/予算/説明メモ.md', UUID(712), { note: '見つかった資料', size: 2048 }),
+      pf('/docs/予算/archive', UUID(713), { note: '見つかった資料', is_dir: true }),
+      pf('/shared/とても長い名前の共有フォルダ/さらに深いフォルダ/2025-予算の比較表-最終版-修正済み.xlsx', UUID(714), { note: '見つかった資料', size: 64000 }),
+      pf('/photos/2026/会議室.png', UUID(721), { note: '関係する画像', size: 506 }),
+      pf('/missing/まだ見つからないファイル.txt', null, { note: '関係する画像' }),
+    ],
+  }),
+]);
+
+const attachmentsConversation = conversation('c-attach', '添付ファイルの比較', [
+  U('この 3 つを比べて', { attachments: [
+    { id: 'att-photo', kind: 'image', name: '街.jpg', mime: 'image/jpeg', size: 40525 },
+    { id: 'att-notes', kind: 'text', name: '議事録.md', mime: 'text/markdown', size: 4096, truncated: true,
+      preview: '# 定例 10/13\n\n- 予算は 10/20 に確定\n- 次回は 10/27\n- 資料は共有フォルダに置く。出席者は田中、佐藤、鈴木、高橋の 4 人。欠席は 1 人。議題は予算、日程、資料の置き場所の 3 つ。' },
+    { id: 'att-pdf', kind: 'document', name: '2026-予算案.pdf', mime: 'application/pdf', size: 120000 },
+  ] }),
+  A('写真は街の様子、議事録は 10/13 の定例、PDF は予算案です。予算案の数字は議事録の決定事項と合っています。'),
+  U('この録音と動画を文字起こしして', { attachments: [
+    { id: 'att-audio', kind: 'document', name: '定例-1013.mp3', mime: 'audio/mpeg', size: 96801 },
+    { id: 'att-video', kind: 'document', name: '花火.mp4', mime: 'video/mp4', size: 5133 },
+  ] }),
+  A('録音は 2 分 3 秒、動画は音声がありませんでした。録音の文字起こしは次のとおりです。\n\n> 田中: では予算の件から始めます。'),
+]);
+
+const SEARCH_HITS = [
+  { session_id: 's-long', title: OTHER_SESSIONS[2].title, updated_at: T + 600, message_id: 's-long-m2', seq: 2, role: 'assistant', snippet: '…予算申請書類の差分は次のとおりです。人件費が 12% 増えています…' },
+  { session_id: 's-untitled', title: '', updated_at: T + 500, message_id: 's-untitled-m1', seq: 1, role: 'user', snippet: '来年度の予算の見積もりを作って' },
+  { session_id: 'c-attach', title: '添付ファイルの比較', updated_at: T + 400, message_id: 'c-attach-m2', seq: 2, role: 'assistant', snippet: 'PDF は予算案です。予算案の数字は議事録の決定事項と合っています。' },
+];
+
+// --- routes ---------------------------------------------------------------
+
+/**
+ * `active` is the conversation that opens (first in the list). `hits` answers
+ * the session search. Upload POSTs answer by file name (multipart body).
+ */
+const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
+  const p = url.pathname; let m;
+  if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') return json({ sessions: [active.summary, ...OTHER_SESSIONS] });
+  if ((m = p.match(/^\/api\/fs\/ai\/chat\/sessions\/([^/]+)$/)) && request.method === 'GET') {
+    return decodeURIComponent(m[1]) === active.summary.id ? json(active.detail) : json({ error: 'not_found' }, 404);
+  }
+  if (/^\/api\/fs\/ai\/chat\/sessions\/[^/]+\/stream$/.test(p)) return { status: 204, body: '' };
+  if (p === '/api/fs/ai/status') return json(AI_STATUS);
+  if (p === '/api/fs/ai/chat/activity') return json({ ok: true });
+  if (p === '/api/fs/ai/chat/search') return json({ hits: (url.searchParams.get('q') || '').trim() ? hits : [] });
+  if ((m = p.match(/^\/api\/fs\/ai\/chat\/attachments\/([^/]+)$/))) {
+    const hit = ATTACHMENTS[decodeURIComponent(m[1])];
+    return hit ? serveBytes(sample(hit[0]), hit[1], request) : json({ error: 'not_found' }, 404);
+  }
+  if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/thumbnail$/))) {
+    const f = THUMBS[m[1]];
+    return f ? { body: sample(f), contentType: f.endsWith('.jpg') ? 'image/jpeg' : 'image/png' } : json({ error: 'not_found' }, 404);
+  }
+  if ((m = p.match(/^\/api\/fs\/convert\/jobs\/([^/]+)$/))) {
+    const job = CONVERT_JOBS[m[1]];
+    return job ? json(job) : json({ error: 'not_found' }, 404);
+  }
+  if (/^\/api\/fs\/ai\/image-upscale\/jobs\/[^/]+$/.test(p)) return json({ error: 'not_found' }, 404);
+  if (p === '/api/fs/ai/chat/uploads' && request.method === 'POST') {
+    // The video is left uploading (its chip shows the bar); the audio is accepted.
+    if (/filename="[^"]*\.mp4"/.test(request.postData || '')) return 'hold';
+    return json({ upload_id: 'up-audio', name: '定例-1020.mp3', mime: 'audio/mpeg', size: 4096, kind: 'audio', duration: 83, has_video: false });
+  }
+  if ((m = p.match(/^\/api\/fs\/ai\/chat\/uploads\/([^/]+)$/))) return json({ transcript: 'ready', chunks: 3, chars: 812 });
+  return undefined;
+};
+
+// --- page actions ---------------------------------------------------------
+
+/** Click through the DOM (no pointer left hovering anything). */
+const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
+const byButtonText = (text, scope = 'document') => `[...${scope}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+const must = async (cdp, expr, what, timeout = 15000, detail) => {
+  if (await waitFor(cdp, expr, timeout)) return;
+  const state = detail ? await evaluate(cdp, detail).catch((e) => String(e)) : '';
+  throw new Error(`not reached: ${what}${state ? ` (${JSON.stringify(state).slice(0, 600)})` : ''}`);
+};
+/**
+ * Walk the thread from the top to the bottom so every lazy picture and
+ * thumbnail has been near the viewport (which ones loaded would otherwise
+ * depend on how early the first scroll-to-bottom ran), wait for them, and
+ * leave the thread at the bottom, where it opens.
+ */
+const imagesSettled = async (cdp) => {
+  const [height, view] = await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); return t ? [t.scrollHeight, t.clientHeight] : [0, 0]; })()`);
+  for (let y = 0; y < height; y += Math.max(150, Math.floor(view / 2))) {
+    await evaluate(cdp, `document.querySelector('.chat-thread').scrollTop = ${y}`);
+    await sleep(200);
+  }
+  // A thumbnail whose observer missed the walk (seen in about one run in four)
+  // is brought into view on its own until it has asked for its picture.
+  for (let round = 0; round < 5; round++) {
+    const left = await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); const miss = t ? [...t.querySelectorAll('img.thumbnail-image:not([src])')] : []; if (miss[0]) miss[0].scrollIntoView({ block: 'nearest' }); for (let e = t && t.parentElement; e; e = e.parentElement) { e.scrollTop = 0; e.scrollLeft = 0; } return miss.length; })()`);
+    if (!left) break;
+    await sleep(400);
+  }
+  await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
+  await waitFor(cdp, `[...document.images].filter((i) => i.getAttribute('src')).every((i) => i.complete)`, 15000);
+  await sleep(400);
+  await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); if (t) t.scrollTop = t.scrollHeight; return true; })()`);
+};
+const typeInto = async (cdp, selector, text) => {
+  await evaluate(cdp, `document.querySelector(${JSON.stringify(selector)}).focus()`);
+  await cdp.send('Input.insertText', { text });
+};
+const threadReady = (n) => `document.querySelectorAll('.chat-message').length >= ${n} && !!document.querySelector('.chat-session-row.is-active')`;
+
+/**
+ * Answer `POST /api/fs/ai/chat` in the page with `events` and keep the
+ * stream open, so the turn stays "streaming" when the capture runs.
+ */
+const holdStreamWith = (events) => `(() => {
+  const real = window.fetch.bind(window);
+  const body = ${JSON.stringify(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''))};
+  window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (method === 'POST' && /\\/api\\/fs\\/ai\\/chat$/.test(url.split('?')[0])) {
+      const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(body)); } });
+      return Promise.resolve(new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+    }
+    return real(input, init);
+  };
+  return true;
+})()`;
+const sendWithStream = (text, events) => async (cdp) => {
+  await evaluate(cdp, holdStreamWith(events));
+  await typeInto(cdp, '.chat-composer-input', text);
+  await must(cdp, `!document.querySelector('.chat-send-button').disabled`, 'send enabled');
+  await jsClick(cdp, `document.querySelector('.chat-send-button')`);
+  await must(cdp, `!!document.querySelector('.chat-send-button.is-stop')`, 'turn streaming');
+};
+
+// Dropped on the chat (handleDrop): an image, a text file, a PDF, a
+// recording that uploads, a video left uploading, and a binary it turns away.
+const PHOTO_B64 = sample('photo.png').toString('base64');
+const DROP_FILES = `(() => {
+  const root = document.querySelector('.chat-header').parentElement;
+  const dt = new DataTransfer();
+  const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const at = 1760000000000;
+  dt.items.add(new File([bytes('${PHOTO_B64}')], 'スクリーンショット.png', { type: 'image/png', lastModified: at }));
+  dt.items.add(new File(['# 議事録\\n\\n- 予算は 10/20 に確定\\n- 次回は 10/27\\n'], '議事録-1020.md', { type: 'text/markdown', lastModified: at }));
+  dt.items.add(new File([new Uint8Array(20480)], '2026-予算案.pdf', { type: 'application/pdf', lastModified: at }));
+  dt.items.add(new File([new Uint8Array(4096)], '定例-1020.mp3', { type: 'audio/mpeg', lastModified: at }));
+  dt.items.add(new File([new Uint8Array(8192)], '会議の録画.mp4', { type: 'video/mp4', lastModified: at }));
+  dt.items.add(new File([new Uint8Array([0, 1, 2, 3, 0, 0, 255, 254, 0, 7])], 'firmware.bin', { type: 'application/octet-stream', lastModified: at }));
+  root.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  return true;
+})()`;
+// The attachment notice hides itself after 4.2 s and the composer notice after
+// 7 s, which would race the capture: those two timers are dropped.
+const KEEP_NOTICES = `(() => {
+  const st = window.setTimeout;
+  window.setTimeout = function (fn, ms, ...rest) { return ms === 4200 || ms === 7000 ? 0 : st.call(window, fn, ms, ...rest); };
+  return true;
+})()`;
+const DRAG_OVER = `(() => {
+  const root = document.querySelector('.chat-header').parentElement;
+  const dt = new DataTransfer();
+  dt.items.add(new File(['x'], 'メモ.txt', { type: 'text/plain', lastModified: 1760000000000 }));
+  root.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  return true;
+})()`;
+
+// --- scenarios ------------------------------------------------------------
+
+const SHELL = { ai_processing_enabled: true };
+const guideConversation = basicConversation('c-guide', '議事録の要約', { last_prompt_tokens: 6300, last_context_length: 8192 });
+
+const STREAM_BASE = basicConversation('c-stream', '議事録の要約 (続き)', { last_prompt_tokens: 2100, last_context_length: 8192 });
+
+export const chatScenarios = {
+  // Session column (active, pinned, untitled, long title; one row being renamed),
+  // the capabilities guide with all eight sections, a markdown answer, gauge at 76%.
+  'ch-guide': {
+    path: '/chat', shell: { ...SHELL, media_conversion_enabled: true, image_upscale_enabled: true },
+    routes: chatRoutes({ active: guideConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await jsClick(cdp, byButtonText('できること'));
+      await must(cdp, `!!document.querySelector('.chat-result-grid')`, 'guide open');
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')][1].querySelector('button[aria-label="名前を変える"]')`);
+      await must(cdp, `!!document.querySelector('.chat-session-rename input')`, 'rename form');
+      await imagesSettled(cdp);
+    },
+  },
+  // Thinking on the message (one collapsed, one opened), KaTeX, the raw-details
+  // JSON opened, a stopped turn with nothing streamed, gauge at 96%, and the
+  // file drop overlay over the thread.
+  'ch-thread': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: threadConversation }), ready: threadReady(6),
+    act: async (cdp) => {
+      await must(cdp, `!!document.querySelector('.katex')`, 'katex');
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-panel[role=button]')][1]`);
+      await must(cdp, `document.querySelectorAll('.chat-panel[aria-expanded=true]').length === 1`, 'thinking opened');
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-message')][3].querySelector('button[aria-expanded]')`);
+      await must(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`, 'details opened');
+      await evaluate(cdp, DRAG_OVER);
+      await must(cdp, `document.body.innerText.includes('ドロップ')`, 'drop overlay');
+      await imagesSettled(cdp);
+    },
+  },
+  // Trace thinking (collapsed + opened), assistant text (plain + sent back),
+  // tool start/result/error cards, run_code with source opened, output and a
+  // figure, video_frames stills (buttons and a zoomable one), the todo list.
+  'ch-trace': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: traceConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await must(cdp, `!!document.querySelector('.chat-todo')`, 'todo list');
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-panel[role=button]')][1]`);
+      await jsClick(cdp, byButtonText('コードを見る'));
+      await must(cdp, `!!document.querySelector('.chat-code-source')`, 'code source');
+      await imagesSettled(cdp);
+    },
+  },
+  // Approval cards: pending edit (diff opened), pending MCP call (arguments
+  // collapsed, always-allow), pending delete (warning), executed by full
+  // access / always, rejected, failed, executing; sub-agents done (opened,
+  // with a nested pending card and a report), running, failed (opened).
+  'ch-ops': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: opsConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await jsClick(cdp, byButtonText('全 12 行を表示'));
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][0]`);
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][2]`);
+      await must(cdp, `document.querySelectorAll('.chat-subagent-body').length === 2`, 'sub-agents opened');
+      await imagesSettled(cdp);
+    },
+  },
+  // ffmpeg start (indeterminate bar) and result with three job rows
+  // (completed, failed, gone), yt-dlp saved files + download link and a
+  // failed one, image upscale job, a running call with its progress line,
+  // image search results (loaded thumbnails, placeholders, link badges).
+  'ch-media': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await must(cdp, `document.body.innerText.includes('Completed · 100%') && document.body.innerText.includes('サーバーに記録がありません')`, 'job rows');
+      await imagesSettled(cdp);
+    },
+  },
+  // Presented files: a shared folder with picture/video tiles and a row, then
+  // groups by note with rows in different folders (a folder, a file with no uuid).
+  'ch-files': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: filesConversation }), ready: threadReady(4),
+    act: async (cdp) => {
+      await imagesSettled(cdp);
+      await must(cdp, `document.querySelectorAll('.thumbnail-image.is-loaded').length === 6`, 'tile thumbnails', 15000, `[...document.querySelectorAll('.thumbnail-image')].map((i) => [i.className, i.getAttribute('src'), i.complete, i.naturalWidth, i.getBoundingClientRect().top|0])`);
+    },
+  },
+  // Message attachments (image, truncated text, PDF, audio, video), the
+  // session column searching ("予算": three hits with snippets), and the
+  // composer notice for full access switched off by the admin (the default shell).
+  'ch-attachments': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: attachmentsConversation, hits: SEARCH_HITS }), ready: threadReady(4),
+    act: async (cdp) => {
+      await evaluate(cdp, KEEP_NOTICES);
+      await jsClick(cdp, `document.querySelector('.chat-mode-chip')`);
+      await must(cdp, `!!document.querySelector('.chat-composer-notice')`, 'composer notice');
+      await typeInto(cdp, '.chat-sessions-search input', '予算');
+      await must(cdp, `document.querySelectorAll('.chat-session-snippet').length === 3`, 'search hits');
+      await must(cdp, `[...document.querySelectorAll('audio, video')].every((m) => m.readyState >= 1)`, 'media metadata');
+      await evaluate(cdp, `document.activeElement && document.activeElement.blur()`);
+      await imagesSettled(cdp);
+    },
+  },
+  // Composer tray: image, text, document, an uploaded + transcribed recording,
+  // a video still uploading, the notice for a refused binary; full-access mode
+  // and the model menu open.
+  'ch-composer': {
+    path: '/chat', shell: { ...SHELL, ai_chat_full_access_enabled: true }, routes: chatRoutes({ active: guideConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await evaluate(cdp, KEEP_NOTICES);
+      await evaluate(cdp, DROP_FILES);
+      await must(cdp, `document.body.innerText.includes('文字起こし済み') && document.body.innerText.includes('firmware.bin')`, 'chips + notice', 20000);
+      await jsClick(cdp, `document.querySelector('.chat-mode-chip')`);
+      await must(cdp, `!!document.querySelector('.chat-composer-shell.is-full')`, 'full access');
+      await jsClick(cdp, `document.querySelector('.chat-model-chip')`);
+      await must(cdp, `!!document.querySelector('.chat-model-menu')`, 'model menu');
+      await imagesSettled(cdp);
+    },
+  },
+  // A turn waiting on the model download: italic stage line with percent,
+  // spinner avatar, stop button, model chip disabled.
+  'ch-stream-status': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: STREAM_BASE }), ready: threadReady(2),
+    act: async (cdp) => {
+      await sendWithStream('続きを表にして', [
+        { type: 'status', stage: 'model_downloading', completed: 1181116006, total: 2791728742 },
+      ])(cdp);
+      await must(cdp, `document.body.innerText.includes('モデルをダウンロード中... 42%')`, 'download stage');
+      await imagesSettled(cdp);
+    },
+  },
+  // A turn mid-way: todo with a spinning item, trace thinking, a finished call,
+  // a running sub-agent with a child call, a call still running with its
+  // progress line, and the answer's first tokens.
+  'ch-stream-running': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: STREAM_BASE }), ready: threadReady(2),
+    act: async (cdp) => {
+      await sendWithStream('録音も文字起こしして、まとめ直して', [
+        { type: 'session', session_id: 'c-stream', title: '議事録の要約 (続き)', user_seq: 3, assistant_seq: 4 },
+        { type: 'context', prompt_tokens: 3400, context_length: 8192 },
+        { type: 'todo', items: [
+          { id: 't1', content: '議事録を探す', status: 'completed' },
+          { id: 't2', content: '録音を文字起こしする', status: 'in_progress' },
+          { id: 't3', content: '表にまとめ直す', status: 'pending' },
+        ] },
+        { type: 'thinking', step: 1, content: '録音を文字起こししてから、' },
+        { type: 'thinking', step: 1, content: '議事録と突き合わせる。' },
+        { type: 'tool_start', tool: 'search_files', call_id: 's1', step: 1, label: 'ファイル検索', detail: 'query="定例 録音"' },
+        { type: 'tool_result', tool: 'search_files', call_id: 's1', step: 1, label: 'ファイル検索', detail: 'query="定例 録音"', summary: '1 件見つかりました', duration_ms: 230 },
+        { type: 'subagent_start', agent_id: 'a1', description: '議事録を読む', agent: 'explore', model_id: 'row-qwen8', model_label: 'Qwen3 8B', step: 2 },
+        { type: 'tool_start', tool: 'read_file', call_id: 'a1-1', agent_id: 'a1', agent_label: '議事録を読む', label: 'read_file', detail: '/docs/2026-10-20.md' },
+        { type: 'tool_start', tool: 'transcribe_media', call_id: 't1', step: 2, label: 'transcribe_media', detail: '/audio/定例-1020.mp3' },
+        { type: 'tool_progress', call_id: 't1', message: '文字起こし中 (経過 30 秒)' },
+        { type: 'draft_token', step: 3, content: 'ここまでの' },
+        { type: 'draft_token', step: 3, content: '結果をまとめます…' },
+      ])(cdp);
+      await must(cdp, `!!document.querySelector('.chat-tool-progress-line') && !!document.querySelector('.chat-subagent.is-running')`, 'running cards');
+      await imagesSettled(cdp);
+    },
+  },
+  // Phone width: the media trace (image results without titles, small badges)
+  // with the session drawer open over it.
+  'ch-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: `document.querySelectorAll('.chat-message').length >= 2`,
+    act: async (cdp) => {
+      await must(cdp, `document.body.innerText.includes('Completed · 100%')`, 'job rows');
+      await jsClick(cdp, `document.querySelector('.chat-header-session')`);
+      await must(cdp, `!!document.querySelector('.chat-sessions.is-open')`, 'drawer open');
+      await imagesSettled(cdp);
+    },
+  },
+};
+
+export { opsConversation, chatRoutes, conversation, traceConversation, threadConversation, basicConversation, U, A, AI_STATUS, OTHER_SESSIONS, holdStreamWith, MARKDOWN_ANSWER };

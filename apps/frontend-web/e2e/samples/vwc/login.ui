@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>LoginDialog</class>
+ <widget class="QDialog" name="LoginDialog">
+  <property name="windowTitle"><string>Login</string></property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QLabel" name="label"><property name="text"><string>User name</string></property></widget>
+   </item>
+   <item>
+    <widget class="QLineEdit" name="userEdit"/>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttons">
+     <item><widget class="QPushButton" name="okButton"><property name="text"><string>OK</string></property></widget></item>
+     <item><widget class="QPushButton" name="cancelButton"><property name="text"><string>Cancel</string></property></widget></item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+</ui>

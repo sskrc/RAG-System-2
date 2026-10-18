@@ -1,0 +1,69 @@
+{
+ "traceEvents": [
+  {
+   "name": "main",
+   "ph": "X",
+   "ts": 0,
+   "dur": 900,
+   "pid": 1,
+   "tid": 1,
+   "args": {
+    "frame": 1
+   }
+  },
+  {
+   "name": "parseHTML",
+   "ph": "X",
+   "ts": 20,
+   "dur": 180,
+   "pid": 1,
+   "tid": 1,
+   "args": {
+    "url": "/index.html"
+   }
+  },
+  {
+   "name": "layout",
+   "ph": "X",
+   "ts": 250,
+   "dur": 120,
+   "pid": 1,
+   "tid": 1,
+   "args": {}
+  },
+  {
+   "name": "paint",
+   "ph": "X",
+   "ts": 400,
+   "dur": 60,
+   "pid": 1,
+   "tid": 2,
+   "args": {
+    "layers": 3
+   }
+  },
+  {
+   "name": "gc",
+   "ph": "i",
+   "ts": 470,
+   "pid": 1,
+   "tid": 1,
+   "s": "t"
+  },
+  {
+   "name": "fetch",
+   "ph": "B",
+   "ts": 500,
+   "pid": 1,
+   "tid": 3
+  },
+  {
+   "name": "fetch",
+   "ph": "E",
+   "ts": 780,
+   "pid": 1,
+   "tid": 3
+  }
+ ],
+ "displayTimeUnit": "ms"
+}

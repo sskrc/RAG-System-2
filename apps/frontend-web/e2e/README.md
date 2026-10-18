@@ -1,0 +1,58 @@
+# 画面の台本と比較 (e2e)
+
+本物のブラウザで、ビルドしたアプリを動かして確かめる道具。API はすべて模擬で答えるので、
+バックエンドも dev も要らない。要るのは Node 22 と `google-chrome` だけで、npm の依存は無い
+(Chrome とは DevTools のプロトコルで、Node の組み込みの WebSocket で話す)。
+
+`vitest` には混ぜていない。ブラウザを起こすので遅く、揺れのある比較を含むからである。
+
+## 中身
+
+| ファイル | 役目 |
+| --- | --- |
+| `lib.mjs` | Chrome の起動と操作、模擬の API (`mockApi`)、ファイルの行の組み立て (`makeInodes`) |
+| `checks/*.mjs` | 振る舞いの台本。エクスプローラ・チャット・写真・プレビューの操作をして、結果を確かめる |
+| `checks.mjs` | 台本を全部 (か名指しのものを) 順に流し、落ちたものを言う |
+| `scenarios/*.mjs` | 画面ごとの模擬の API と、そこまでの操作 (台本と画面の比較が共有する) |
+| `screens.mjs` | 画面を開き、全要素の計算されたスタイルと PNG を書き出す |
+| `compare.mjs` | 2 回の `screens.mjs` の結果を、要素ごとに比べる |
+| `serve.mjs` | ビルドしたアプリを静的に配る |
+| `build.sh` | コミット (か作業ツリー) をビルドする。作業ツリーと index には触らない |
+| `samples/` | 模擬の API が返すファイル (合成したもの) |
+
+出力はどれも `e2e/out/<名前>/` に書く (git の外)。
+
+## 流し方
+
+アプリのディレクトリ (`apps/frontend-web`) で行う。
+
+```sh
+# 1. ビルドして配る (作業ツリーなら WORKTREE、コミットならその名前)
+e2e/build.sh WORKTREE /tmp/dist-after
+node e2e/serve.mjs /tmp/dist-after 28899 &
+
+# 2. 振る舞いの台本 (全部で 4 組、落ちたら終了コード 1)
+node e2e/checks.mjs after              # 全部
+node e2e/checks.mjs after explorer     # 1 組だけ
+node e2e/checks/photos.mjs after search-back   # 1 つだけ
+
+# 3. 画面の比較: 前後の版を別のポートで配り、同じ場面を撮って比べる
+e2e/build.sh HEAD /tmp/dist-before
+node e2e/serve.mjs /tmp/dist-before 28898 &
+APP=http://127.0.0.1:28898 THEMES=dark node e2e/screens.mjs before explorer photos dashboard
+APP=http://127.0.0.1:28899 THEMES=dark node e2e/screens.mjs after explorer photos dashboard
+node e2e/compare.mjs before after      # 差が無ければ TOTAL 0
+```
+
+- `APP` は配っているアプリの URL (既定は `http://127.0.0.1:28899`)。
+- `THEMES` は撮るテーマ (既定は `dark,light`)。
+- `node e2e/screens.mjs --list` で場面の名前 (255) が出る。全部を両方のテーマで撮ると数 GB になるので、比べ終えたら `out/` の PNG を消す。
+- 比べるのは計算されたスタイルで、要素は木の中の位置で対応させる。PNG は人が見るためのもの。
+- 同じビルドを 2 回撮ると差は 0 になる (日時と乱数はページの中で止めている)。
+
+## 使い方の約束
+
+- 分けるだけの変更は、前後の比較で差が 0 であること。不具合を直す変更は、差がその不具合の分だけであること。
+- API の形を変えたら、`scenarios/` と `checks/` の模擬も合わせる。台本が落ちたら、まずアプリと模擬のどちらが変わったかを見る。
+- dev の実物を相手にしない。書き込みの操作 (アップロード・移動・削除・承認) はここで模擬の API に対して確かめる。
+- Chrome の拡張は無効で起動する (Fetch で止めた移動を拡張が取り消すことがある)。WebGL はソフトウェアで描く。GPU で見たいときは `GPU_ARGS` に Chrome の引数を渡す。

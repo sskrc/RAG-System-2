@@ -1,0 +1,305 @@
+// node e2e/checks/chat.mjs <label> [test ...]
+// Behaviour checks for the AI chat on the mocked API (APP serves a build).
+import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, dblclick, byText, join, writeFileSync, mkdirSync } from '../lib.mjs';
+import { chatRoutes, conversation, traceConversation, opsConversation, U, A, MARKDOWN_ANSWER, AI_STATUS } from '../scenarios/chat.mjs';
+
+const HERE = new URL('..', import.meta.url).pathname;
+const S = (f) => join(HERE, 'samples', f);
+const [, , label = 'chat', ...only] = process.argv;
+const OUT = join(HERE, 'out', label);
+mkdirSync(OUT, { recursive: true });
+const APP = process.env.APP || 'http://127.0.0.1:28899';
+const SHELL = { ai_processing_enabled: true };
+
+const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
+const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
+const byButtonText = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+const key = async (cdp, k, code, vk, modifiers = 0) => {
+  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers });
+};
+
+/** Several conversations: the first opens; the rest answer when picked. */
+const routesFor = (convs, extra = () => undefined) => {
+  const base = chatRoutes({ active: convs[0] });
+  return async (url, request) => {
+    const p = url.pathname; let m;
+    const r = await extra(url, request);
+    if (r !== undefined) return r;
+    if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') return json({ sessions: convs.map((c) => c.summary) });
+    if ((m = p.match(/^\/api\/fs\/ai\/chat\/sessions\/([^/]+)$/)) && request.method === 'GET') {
+      const hit = convs.find((c) => c.summary.id === decodeURIComponent(m[1]));
+      return hit ? json(hit.detail) : json({ error: 'not_found' }, 404);
+    }
+    if (/\/truncate$/.test(p)) return json({ ok: true });
+    if (p === '/api/fs/ai/chat/stop') return json({ ok: true });
+    return base(url, request);
+  };
+};
+
+/**
+ * POST /api/fs/ai/chat answered in the page with a stream left open;
+ * window.__chatPush(events) adds to the newest one.
+ */
+const CONTROLLED_STREAM = `(() => {
+  const real = window.fetch.bind(window);
+  window.__chatPush = () => {};
+  window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (method === 'POST' && /\\/api\\/fs\\/ai\\/chat$/.test(url.split('?')[0])) {
+      try { (window.__chatBodies = window.__chatBodies || []).push(JSON.parse(init.body)); } catch (e) {}
+      const signal = init && init.signal;
+      const stream = new ReadableStream({ start(c) {
+        const enc = new TextEncoder();
+        window.__chatPush = (events) => { for (const e of events) c.enqueue(enc.encode('data: ' + JSON.stringify(e) + '\\n\\n')); };
+        window.__chatClose = () => { try { c.close(); } catch (e) {} };
+        if (signal) signal.addEventListener('abort', () => { try { c.error(new DOMException('aborted', 'AbortError')); } catch (e) {} });
+      } });
+      return Promise.resolve(new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+    }
+    return real(input, init);
+  };
+  return true;
+})()`;
+
+const openChat = async (routes, { height = 1000 } = {}) => {
+  const cdp = await launch({ dir: OUT, width: 1440, height });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+  await mockApi(cdp, { inodesByParent: { 1: [] }, shell: SHELL, routes });
+  await cdp.send('Page.navigate', { url: APP + '/chat' });
+  if (!(await waitFor(cdp, `document.querySelectorAll('.chat-message').length >= 2 && !!document.querySelector('.chat-session-row.is-active')`, 40000))) throw new Error('chat not ready');
+  await sleep(800);
+  return cdp;
+};
+const send = async (cdp, text) => {
+  await evaluate(cdp, `(() => { const t = document.querySelector('.chat-composer-input'); t.focus(); return true; })()`);
+  if (text) await cdp.send('Input.insertText', { text });
+  if (!(await waitFor(cdp, `!document.querySelector('.chat-send-button').disabled`, 5000))) throw new Error('send disabled');
+  await jsClick(cdp, `document.querySelector('.chat-send-button')`);
+  if (!(await waitFor(cdp, `!!document.querySelector('.chat-send-button.is-stop')`, 8000))) throw new Error('not streaming');
+};
+const atBottom = `(() => { const t = document.querySelector('.chat-thread'); return t.scrollHeight - t.scrollTop - t.clientHeight < 4; })()`;
+const scrollTop = `document.querySelector('.chat-thread').scrollTop`;
+
+/** A copy of a conversation under another id (its messages get their own ids). */
+const renamed = (conv, id, title) => conversation(id, title, conv.detail.messages.map((m) => ({ ...m, attachments: m.attachments })));
+
+const runCodeConv = conversation('c-code', '計算', [
+  U('1 + 1 を計算して'),
+  A('結果は 2 です。', { tool_trace: [{ type: 'tool_result', tool: 'run_code', call_id: 'r1', step: 1, label: 'run_code', code: 'print(1 + 1)', content: '2' }] }),
+]);
+
+const TESTS = {
+  // A panel opened in one conversation does not open the message at the same place in the next.
+  'panels-per-conversation': async () => {
+    const b = renamed(traceConversation, 'c-trace-b', '議事録の集計とグラフ (写し)');
+    const cdp = await openChat(routesFor([traceConversation, b]));
+    try {
+      await jsClick(cdp, byButtonText('コードを見る'));
+      const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-message')][1].querySelector(':scope .chat-bubble-wrap > div:last-child button[aria-expanded]')`);
+      const details = await waitFor(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`, 5000);
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('(写し)')).querySelector('button')`);
+      const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('.chat-message').length >= 2 && !!${byButtonText('コードを見る')}`, 10000);
+      await sleep(600);
+      const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
+      const detailsAfter = await evaluate(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`);
+      return { ok: opened && details && switched && !codeAfter && !detailsAfter, detail: { opened, details, switched, codeAfter, detailsAfter } };
+    } finally { cdp.close(); }
+  },
+
+  // Editing a message: the answer that replaces the old one starts with its panels closed.
+  'panels-after-edit': async () => {
+    const cdp = await openChat(routesFor([runCodeConv]));
+    try {
+      await evaluate(cdp, CONTROLLED_STREAM);
+      await jsClick(cdp, byButtonText('コードを見る'));
+      const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
+      await jsClick(cdp, `document.querySelector('.chat-message button[aria-label="編集"]')`);
+      const inComposer = await waitFor(cdp, `document.querySelector('.chat-composer-input').value.includes('1 + 1')`, 5000);
+      const cut = await waitFor(cdp, `document.querySelectorAll('.chat-message').length === 0`, 5000);
+      await send(cdp, '');
+      await evaluate(cdp, `window.__chatPush([
+        { type: 'session', session_id: 'c-code', title: '計算', user_seq: 1, assistant_seq: 2 },
+        { type: 'tool_result', tool: 'run_code', call_id: 'r2', step: 1, label: 'run_code', code: 'print(2 + 2)', content: '4' },
+      ])`);
+      const redrawn = await waitFor(cdp, `!!${byButtonText('コードを見る')}`, 8000);
+      const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
+      return { ok: opened && inComposer && cut && redrawn && !codeAfter, detail: { opened, inComposer, cut, redrawn, codeAfter } };
+    } finally { cdp.close(); }
+  },
+
+  // The thread follows a streaming answer, stays where the reader scrolled to, and follows again on the next message.
+  'stick-to-bottom': async () => {
+    const long = conversation('c-long', '長い会話', [U('まとめて'), A(MARKDOWN_ANSWER), U('もう一度'), A(MARKDOWN_ANSWER)]);
+    const cdp = await openChat(routesFor([long]), { height: 700 });
+    try {
+      const openedAtBottom = await waitFor(cdp, atBottom, 5000);
+      await evaluate(cdp, CONTROLLED_STREAM);
+      await send(cdp, '続けて');
+      await evaluate(cdp, `window.__chatPush([{ type: 'token', content: ${JSON.stringify(MARKDOWN_ANSWER)} }])`);
+      await sleep(600);
+      const followed = await evaluate(cdp, atBottom);
+      await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); return true; })()`);
+      await sleep(300);
+      await evaluate(cdp, `window.__chatPush([{ type: 'token', content: ${JSON.stringify('\n\n' + MARKDOWN_ANSWER)} }])`);
+      await sleep(800);
+      const stayed = await evaluate(cdp, scrollTop);
+      await jsClick(cdp, `document.querySelector('.chat-send-button.is-stop')`);
+      const stopped = await waitFor(cdp, `!document.querySelector('.chat-send-button.is-stop')`, 20000);
+      await sleep(500);
+      await send(cdp, '次');
+      await evaluate(cdp, `window.__chatPush([{ type: 'token', content: 'はい。' }])`);
+      await sleep(600);
+      const followedAgain = await evaluate(cdp, atBottom);
+      return { ok: openedAtBottom && followed && stayed < 5 && stopped && followedAgain, detail: { openedAtBottom, followed, stayed, stopped, followedAgain } };
+    } finally { cdp.close(); }
+  },
+
+  // A message the conversation refuses (a turn still running there) comes back into the box with the reason.
+  'give-back': async () => {
+    const refuse = async (url, request) => (url.pathname === '/api/fs/ai/chat' && request.method === 'POST'
+      ? { status: 409, body: JSON.stringify({ error: 'turn_in_progress', message: 'busy' }) } : undefined);
+    const cdp = await openChat(routesFor([runCodeConv], refuse));
+    try {
+      await evaluate(cdp, `(() => { const st = window.setTimeout; window.setTimeout = function (fn, ms, ...rest) { return ms === 7000 ? 0 : st.call(window, fn, ms, ...rest); }; return true; })()`);
+      await send(cdp, '次の質問').catch(() => {});
+      const back = await waitFor(cdp, `document.querySelector('.chat-composer-input').value === '次の質問'`, 15000);
+      const notice = await evaluate(cdp, `document.querySelector('.chat-composer-notice')?.textContent || ''`);
+      const rows = await evaluate(cdp, `document.querySelectorAll('.chat-message').length`);
+      const idle = await evaluate(cdp, `!document.querySelector('.chat-send-button.is-stop')`);
+      return { ok: back && notice.length > 0 && rows === 2 && idle, detail: { back, notice, rows, idle } };
+    } finally { cdp.close(); }
+  },
+
+  // The attach button's picker and a paste into the box both add chips; removing one takes it off.
+  'picker-and-paste': async () => {
+    const cdp = await openChat(routesFor([runCodeConv]));
+    try {
+      const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.chat-composer input[type=file]' });
+      await cdp.send('DOM.setFileInputFiles', { nodeId, files: [S('photo.png')] });
+      const picked = await waitFor(cdp, `document.querySelector('.chat-composer').textContent.includes('photo.png')`, 8000);
+      await evaluate(cdp, `(() => { const dt = new DataTransfer(); dt.items.add(new File(['# メモ\\n'], 'メモ.md', { type: 'text/markdown' })); const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); document.querySelector('.chat-composer-input').dispatchEvent(e); return true; })()`);
+      const pasted = await waitFor(cdp, `document.querySelector('.chat-composer').textContent.includes('メモ.md')`, 8000);
+      const placeholder = await evaluate(cdp, `document.querySelector('.chat-composer-input').placeholder`);
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-composer img[alt="photo.png"]')][0].parentElement.querySelector('button')`);
+      const removed = await waitFor(cdp, `!document.querySelector('.chat-composer').textContent.includes('photo.png')`, 5000);
+      const sendEnabled = await evaluate(cdp, `!document.querySelector('.chat-send-button').disabled`);
+      return { ok: picked && pasted && removed && sendEnabled, detail: { picked, pasted, placeholder, removed, sendEnabled } };
+    } finally { cdp.close(); }
+  },
+
+  // Execute settles the card and tells the model in a hidden turn; reject waits for that turn, then does the same.
+  'approvals': async () => {
+    const execute = async (url, request) => (url.pathname === '/api/fs/ai/operations/execute' && request.method === 'POST'
+      ? json({ operation_result: { target: { path: '/docs/notes.md' } }, context: 'notes.md を直しました' }) : undefined);
+    const cdp = await openChat(routesFor([opsConversation], execute));
+    try {
+      await evaluate(cdp, CONTROLLED_STREAM);
+      const count = (label) => `[...document.querySelectorAll('.chat-message span')].filter((e) => e.textContent.trim() === ${JSON.stringify(label)}).length`;
+      const executedBefore = await evaluate(cdp, count('実行しました'));
+      const rejectedBefore = await evaluate(cdp, count('却下しました'));
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.trim() === '実行')`);
+      const executed = await waitFor(cdp, `${count('実行しました')} === ${executedBefore + 1}`, 8000);
+      const followUp = await waitFor(cdp, `(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.operation_id === 'op-1' && b.operation_followup.outcome === 'approved' && b.hidden_user_message === true)`, 8000);
+      const rowsWhileFollowing = await evaluate(cdp, `document.querySelectorAll('.chat-message').length`);
+      await jsClick(cdp, `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.trim() === '却下')`);
+      const rejected = await waitFor(cdp, `${count('却下しました')} === ${rejectedBefore + 1}`, 5000);
+      const waited = await evaluate(cdp, `!(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.outcome === 'rejected')`);
+      await evaluate(cdp, `(window.__chatPush([{ type: 'token', content: '直しました。' }]), window.__chatClose(), true)`);
+      const rejectFollowUp = await waitFor(cdp, `(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.operation_id === 'op-2' && b.operation_followup.outcome === 'rejected')`, 8000);
+      return { ok: executed && followUp && rowsWhileFollowing === 2 && rejected && waited && rejectFollowUp, detail: { executedBefore, executed, followUp, rowsWhileFollowing, rejected, waited, rejectFollowUp } };
+    } finally { cdp.close(); }
+  },
+
+  // Opening a conversation whose turn is still running joins it: the server replays the events and the bubble fills.
+  'join-running': async () => {
+    const running = conversation('c-run', '途中の会話', [U('要約して'), A('', { status: 'streaming' })]);
+    const events = [
+      { type: 'thinking', step: 1, content: '議事録を読む。' },
+      { type: 'tool_start', tool: 'search_files', call_id: 's1', step: 1, label: 'ファイル検索', detail: 'query="議事録"' },
+      { type: 'tool_result', tool: 'search_files', call_id: 's1', step: 1, label: 'ファイル検索', detail: 'query="議事録"', summary: '1 件見つかりました', duration_ms: 120 },
+      { type: 'token', content: '再生された答えです。' },
+      { type: 'done' },
+    ];
+    let streams = 0;
+    const replay = async (url) => {
+      if (/\/api\/fs\/ai\/chat\/sessions\/c-run\/stream$/.test(url.pathname)) {
+        streams += 1;
+        return { status: 200, body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), contentType: 'text/event-stream' };
+      }
+      return undefined;
+    };
+    const cdp = await openChat(routesFor([running], replay));
+    try {
+      const filled = await waitFor(cdp, `[...document.querySelectorAll('.chat-message')].pop().textContent.includes('再生された答えです。')`, 10000);
+      const card = await evaluate(cdp, `[...document.querySelectorAll('.chat-message')].pop().textContent.includes('1 件見つかりました')`);
+      const settled = await waitFor(cdp, `!document.querySelector('.chat-send-button.is-stop') && !document.querySelector('.chat-message .animate-spin')`, 8000);
+      return { ok: filled && card && settled && streams === 1, detail: { filled, card, settled, streams } };
+    } finally { cdp.close(); }
+  },
+
+  // The copy button firms up under the pointer.
+  'hover-copy': async () => {
+    const cdp = await openChat(routesFor([runCodeConv]));
+    try {
+      const btn = `document.querySelector('.chat-message button[aria-label="コピー"]')`;
+      const rest = await evaluate(cdp, `(() => { const s = getComputedStyle(${btn}); return [s.backgroundColor, s.color, s.borderRadius]; })()`);
+      const box = await evaluate(cdp, `(() => { const r = ${btn}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+      await sleep(400);
+      const hover = await evaluate(cdp, `(() => { const s = getComputedStyle(${btn}); return [s.backgroundColor, s.color, s.borderRadius]; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+      await sleep(400);
+      const back = await evaluate(cdp, `(() => { const s = getComputedStyle(${btn}); return [s.backgroundColor, s.color, s.borderRadius]; })()`);
+      const ok = hover[0] !== rest[0] && hover[1] !== rest[1] && back[0] === rest[0] && back[1] === rest[1];
+      return { ok, detail: { rest, hover, back } };
+    } finally { cdp.close(); }
+  },
+
+  // In the file preview's chat (Ctrl+L), Escape closes the open model menu only.
+  'model-menu-escape-in-preview': async () => {
+    const files = makeInodes([{ name: 'photo.png', path: S('photo.png') }]);
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
+    try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: { 1: files }, shell: SHELL, routes: async (url, request) => {
+        const p = url.pathname;
+        if (p === '/api/fs/ai/status') return json(AI_STATUS);
+        if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') return json({ sessions: [] });
+        if (p === '/api/fs/ai/chat/sessions' && request.method === 'POST') return json(conversation('c-new', '', []).summary);
+        if (/\/photos\/assets\/by-file\//.test(p)) return json({ error: 'not_found' }, 404);
+        return undefined;
+      } });
+      await cdp.send('Page.navigate', { url: APP + '/' });
+      if (!(await waitFor(cdp, `!!(${byText('photo.png')})`, 30000))) throw new Error('list not ready');
+      await dblclick(cdp, byText('photo.png'));
+      if (!(await waitFor(cdp, `!!document.querySelector('.full-preview-card')`, 15000))) throw new Error('preview did not open');
+      await sleep(1000);
+      await key(cdp, 'l', 'KeyL', 76, 2);
+      const panel = await waitFor(cdp, `!!document.querySelector('.chat-model-chip')`, 15000);
+      if (!panel) { const { shot } = await import('./lib.mjs'); await shot(cdp, 'menu-debug'); return { ok: false, detail: { panel, text: (await evaluate(cdp, 'document.body.innerText')).slice(0, 400), errors: cdp.errors().slice(0, 3) } }; }
+      await sleep(600);
+      await click(cdp, `document.querySelector('.chat-model-chip')`);
+      const menu = await waitFor(cdp, `!!document.querySelector('.chat-model-menu')`, 5000);
+      await key(cdp, 'Escape', 'Escape', 27);
+      await sleep(600);
+      const menuGone = await evaluate(cdp, `!document.querySelector('.chat-model-menu')`);
+      const previewOpen = await evaluate(cdp, `!!document.querySelector('.full-preview-card')`);
+      const panelOpen = await evaluate(cdp, `!!document.querySelector('.chat-model-chip')`);
+      return { ok: panel && menu && menuGone && previewOpen && panelOpen, detail: { panel, menu, menuGone, previewOpen, panelOpen } };
+    } finally { cdp.close(); }
+  },
+};
+
+const results = {};
+for (const name of only.length ? only : Object.keys(TESTS)) {
+  let r;
+  try { r = await TESTS[name](); } catch (e) { r = { ok: false, detail: String(e).slice(0, 300) }; }
+  results[name] = r;
+  console.log(`${r.ok ? 'PASS' : 'FAIL'} ${name} ${JSON.stringify(r.detail)}`);
+}
+writeFileSync(join(OUT, 'chat.json'), JSON.stringify(results, null, 1));
+process.exit(Object.values(results).every((r) => r.ok) ? 0 : 1);

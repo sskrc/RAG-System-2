@@ -1,0 +1,460 @@
+// node e2e/checks/explorer.mjs <label> [test ...]
+// Behaviour checks for the file explorer on the mocked API (APP serves a build).
+import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, dblclick, byText, join, writeFileSync, mkdirSync } from '../lib.mjs';
+import { miscScenarios } from '../scenarios/misc.mjs';
+
+const HERE = new URL('..', import.meta.url).pathname;
+const S = (f) => join(HERE, 'samples', f);
+const [, , label = 'explorer', ...only] = process.argv;
+const OUT = join(HERE, 'out', label);
+mkdirSync(OUT, { recursive: true });
+const APP = process.env.APP || 'http://127.0.0.1:28899';
+
+const root = makeInodes([
+  { id: 100, name: 'Documents', kind: 'Directory', mime: 'inode/directory' },
+  { id: 101, name: 'alpha.txt', body: 'alpha\n', mime: 'text/plain' },
+  { id: 102, name: 'beta.txt', body: 'beta beta\n', mime: 'text/plain' },
+  { id: 103, name: 'gamma.png', path: S('photo-a.png'), mime: 'image/png' },
+  { id: 104, name: 'delta.md', body: '# delta\n', mime: 'text/markdown' },
+]);
+const docs = makeInodes([
+  { id: 200, name: 'inner.txt', body: 'inner\n', mime: 'text/plain' },
+  { id: 201, name: 'sub', kind: 'Directory', mime: 'inode/directory' },
+], { parent: 100 });
+const UUID = (id) => `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`;
+
+const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
+const key = async (cdp, k, code, vk, modifiers = 0, text) => {
+  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers });
+  if (text) await cdp.send('Input.dispatchKeyEvent', { type: 'char', text, key: k, code, modifiers });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers });
+};
+const K = {
+  down: (cdp, m = 0) => key(cdp, 'ArrowDown', 'ArrowDown', 40, m),
+  up: (cdp, m = 0) => key(cdp, 'ArrowUp', 'ArrowUp', 38, m),
+  right: (cdp, m = 0) => key(cdp, 'ArrowRight', 'ArrowRight', 39, m),
+  home: (cdp, m = 0) => key(cdp, 'Home', 'Home', 36, m),
+  end: (cdp, m = 0) => key(cdp, 'End', 'End', 35, m),
+  enter: (cdp, m = 0) => key(cdp, 'Enter', 'Enter', 13, m),
+  esc: (cdp) => key(cdp, 'Escape', 'Escape', 27),
+  del: (cdp, m = 0) => key(cdp, 'Delete', 'Delete', 46, m),
+  ctrl: (cdp, letter) => key(cdp, letter, `Key${letter.toUpperCase()}`, letter.toUpperCase().charCodeAt(0), 2),
+};
+const SHIFT = 8; const CTRL = 2;
+
+/** Names of the rows in screen order, and which are selected. */
+const rows = `[...document.querySelectorAll('[role=listbox] [data-file-id]')].map((e) => e.querySelector('.file-name, [class*=name]')?.textContent?.trim() || e.textContent.trim())`;
+const selectedIds = `[...document.querySelectorAll('[role=listbox] [data-file-id][aria-selected=true]')].map((e) => Number(e.dataset.fileId)).sort((a, b) => a - b)`;
+const rowOf = (id) => `document.querySelector('[role=listbox] [data-file-id="${id}"]')`;
+const query = `Object.fromEntries(new URL(location.href).searchParams)`;
+const previewOpen = `!!document.querySelector('.full-preview-card')`;
+const previewTitle = `[...document.querySelectorAll('.full-preview-card .full-preview-title')].map((e) => e.textContent).pop() || null`;
+const sidebarOpen = `!!document.querySelector('.sidebar-info')`;
+
+/** Fake the fs-events EventSource: window.__fsEmit(event) delivers to the explorer. */
+const FAKE_FS_EVENTS = `(() => {
+  const Real = window.EventSource;
+  window.__fsSources = [];
+  window.__fsEmit = (event) => { for (const s of window.__fsSources) if (!s.closed && s.onmessage) s.onmessage({ data: JSON.stringify(event) }); };
+  window.EventSource = function (url, init) {
+    if (String(url).includes('/fs/events')) {
+      const s = { url: String(url), closed: false, onmessage: null, onerror: null, close() { this.closed = true; }, addEventListener() {}, removeEventListener() {} };
+      window.__fsSources.push(s);
+      return s;
+    }
+    return new Real(url, init);
+  };
+  window.EventSource.CONNECTING = 0; window.EventSource.OPEN = 1; window.EventSource.CLOSED = 2;
+})();`;
+
+const harness = (extra = () => undefined) => {
+  const calls = [];
+  const routes = async (url, request) => {
+    const k = `${request.method} ${url.pathname}`;
+    if (request.method !== 'GET') calls.push({ k, body: request.postData || '' });
+    const r = await extra(url, request);
+    if (r !== undefined) return r;
+    if (/\/photos\/assets\/by-file\//.test(url.pathname)) return json({ error: 'not_found' }, 404);
+    if (/\/metadata\/ocr$/.test(url.pathname)) return { status: 204, body: '' };
+    if (url.pathname === '/api/fs/files/batch-move' || url.pathname === '/api/fs/files/batch-copy') return json({ ok: true, results: [] });
+    return undefined;
+  };
+  return { routes, calls };
+};
+
+const open = async (h, { path = '/', mobile = false, inodes = { 1: root, 100: docs } } = {}) => {
+  const cdp = await launch({ dir: OUT, mobile, width: mobile ? 390 : 1440, height: mobile ? 844 : 1000 });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}\n${FAKE_FS_EVENTS}` });
+  await mockApi(cdp, { inodesByParent: inodes, routes: h.routes });
+  await cdp.send('Page.navigate', { url: APP + path });
+  await sleep(1500);
+  return cdp;
+};
+const ready = async (cdp, name = 'alpha.txt') => {
+  if (!(await waitFor(cdp, `!!(${byText(name)})`, 30000))) throw new Error(`list not ready (${name})`);
+  await sleep(500);
+};
+const focusList = (cdp) => evaluate(cdp, `(document.querySelector('[role=group][tabindex="0"]')?.focus(), true)`);
+
+const TESTS = {
+  // Click selects at once; the details open after the double-click window; double-click opens the preview and the URL says so; Escape closes it and the URL goes back.
+  'click-and-preview': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await click(cdp, rowOf(101));
+      const selected = await evaluate(cdp, selectedIds);
+      const sidebarEarly = await evaluate(cdp, sidebarOpen);
+      await sleep(700);
+      const sidebarLater = await evaluate(cdp, sidebarOpen);
+      const urlAfterClick = await evaluate(cdp, query);
+      await dblclick(cdp, rowOf(102));
+      const opened = await waitFor(cdp, previewOpen, 10000);
+      await sleep(800);
+      const urlOpen = await evaluate(cdp, query);
+      await K.esc(cdp);
+      const closed = await waitFor(cdp, `!${previewOpen}`, 8000);
+      await sleep(500);
+      const urlClosed = await evaluate(cdp, query);
+      const ok = selected.join() === '101' && !sidebarEarly && sidebarLater && urlAfterClick.file === UUID(101)
+        && opened && urlOpen.file === UUID(102) && urlOpen.preview === '1' && closed && !urlClosed.preview && urlClosed.file === UUID(102);
+      return { ok, detail: { selected, sidebarEarly, sidebarLater, urlAfterClick, opened, urlOpen, closed, urlClosed } };
+    } finally { cdp.close(); }
+  },
+
+  // Ctrl-click adds and removes, Shift-click takes the range, the sidebar summarises several.
+  'multi-select': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await click(cdp, rowOf(101));
+      await click(cdp, rowOf(103), { modifiers: CTRL });
+      const two = await evaluate(cdp, selectedIds);
+      await click(cdp, rowOf(101), { modifiers: CTRL });
+      const one = await evaluate(cdp, selectedIds);
+      await click(cdp, rowOf(101));
+      await click(cdp, rowOf(104), { modifiers: SHIFT });
+      const range = await evaluate(cdp, selectedIds);
+      const order = await evaluate(cdp, rows);
+      const sidebar = await waitFor(cdp, sidebarOpen, 3000);
+      const ok = two.join() === '101,103' && one.join() === '103' && range.length >= 3 && sidebar;
+      return { ok, detail: { two, one, range, order, sidebar } };
+    } finally { cdp.close(); }
+  },
+
+  // Arrow keys move the selection, Shift extends, Home/End jump, Ctrl+A takes all, Delete asks.
+  'keyboard': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await click(cdp, rowOf(101));
+      await focusList(cdp);
+      await K.down(cdp);
+      const afterDown = await evaluate(cdp, selectedIds);
+      await K.down(cdp, SHIFT);
+      const extended = await evaluate(cdp, selectedIds);
+      await K.end(cdp);
+      const end = await evaluate(cdp, selectedIds);
+      await K.home(cdp);
+      const home = await evaluate(cdp, selectedIds);
+      await K.ctrl(cdp, 'a');
+      const all = await evaluate(cdp, selectedIds);
+      await K.del(cdp);
+      const asked = await waitFor(cdp, `!!document.querySelector('[role=dialog], [role=alertdialog]')`, 5000);
+      await K.esc(cdp);
+      await sleep(400);
+      const order = await evaluate(cdp, rows);
+      const ok = afterDown.length === 1 && afterDown[0] !== 101 && extended.length === 2 && end.length === 1 && home.join() === '100' && all.length === 5 && asked;
+      return { ok, detail: { order, afterDown, extended, end, home, all, asked } };
+    } finally { cdp.close(); }
+  },
+
+  // A folder opens on double-click (URL ?dir=), Back returns to the parent, Forward goes in again; Enter opens a folder from the keyboard.
+  'folders-and-history': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await dblclick(cdp, rowOf(100));
+      const inside = await waitFor(cdp, `!!(${byText('inner.txt')})`, 8000);
+      const urlInside = await evaluate(cdp, query);
+      await evaluate(cdp, '(history.back(), true)');
+      const back = await waitFor(cdp, `!!(${byText('alpha.txt')}) && !(${byText('inner.txt')})`, 8000);
+      const urlBack = await evaluate(cdp, query);
+      await evaluate(cdp, '(history.forward(), true)');
+      const forward = await waitFor(cdp, `!!(${byText('inner.txt')})`, 8000);
+      await evaluate(cdp, '(history.back(), true)');
+      await waitFor(cdp, `!!(${byText('alpha.txt')})`, 8000);
+      await sleep(400);
+      await click(cdp, rowOf(100));
+      await focusList(cdp);
+      await K.enter(cdp);
+      const enter = await waitFor(cdp, `!!(${byText('inner.txt')})`, 8000);
+      const ok = inside && urlInside.dir === UUID(100) && back && !urlBack.dir && forward && enter;
+      return { ok, detail: { inside, urlInside, back, urlBack, forward, enter } };
+    } finally { cdp.close(); }
+  },
+
+  // Links: ?file= selects the file in its folder; &preview=1 opens it; ?dir= opens the folder; Back from a deep link goes to the parent folder.
+  'deep-links': async () => {
+    const results = {};
+    let cdp = await open(harness(), { path: `/?file=${UUID(200)}` }); try {
+      await ready(cdp, 'inner.txt');
+      await sleep(800);
+      results.fileSelected = (await evaluate(cdp, selectedIds)).join() === '200';
+      results.fileSidebar = await waitFor(cdp, sidebarOpen, 3000);
+      results.crumb = await evaluate(cdp, `document.body.innerText.includes('Documents')`);
+      await evaluate(cdp, '(history.back(), true)');
+      results.backToRoot = await waitFor(cdp, `!!(${byText('alpha.txt')})`, 8000);
+    } finally { cdp.close(); }
+    cdp = await open(harness(), { path: `/?file=${UUID(102)}&preview=1` }); try {
+      results.previewOpen = await waitFor(cdp, previewOpen, 15000);
+      await sleep(800);
+      results.previewTitle = await evaluate(cdp, previewTitle);
+      await evaluate(cdp, '(history.back(), true)');
+      results.previewClosedByBack = await waitFor(cdp, `!${previewOpen}`, 8000);
+      results.listAfterBack = await waitFor(cdp, `!!(${byText('alpha.txt')})`, 5000);
+    } finally { cdp.close(); }
+    cdp = await open(harness(), { path: `/?dir=${UUID(100)}` }); try {
+      results.dir = await waitFor(cdp, `!!(${byText('inner.txt')})`, 15000);
+      results.dirNothingSelected = (await evaluate(cdp, selectedIds)).length === 0;
+    } finally { cdp.close(); }
+    const ok = results.fileSelected && results.fileSidebar && results.crumb && results.backToRoot && results.previewOpen
+      && results.previewTitle === 'beta.txt' && results.previewClosedByBack && results.listAfterBack && results.dir && results.dirNothingSelected;
+    return { ok, detail: results };
+  },
+
+  // In the preview, → and ← page through the files (folders skipped), and the URL follows.
+  'preview-paging': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await dblclick(cdp, rowOf(101));
+      await waitFor(cdp, previewOpen, 10000);
+      await sleep(1000);
+      const first = await evaluate(cdp, previewTitle);
+      await K.right(cdp);
+      await sleep(1500);
+      const second = await evaluate(cdp, previewTitle);
+      const url = await evaluate(cdp, query);
+      await key(cdp, 'ArrowLeft', 'ArrowLeft', 37);
+      await sleep(1500);
+      const back = await evaluate(cdp, previewTitle);
+      const ok = first === 'alpha.txt' && second === 'beta.txt' && url.file === UUID(102) && back === 'alpha.txt';
+      return { ok, detail: { first, second, url, back } };
+    } finally { cdp.close(); }
+  },
+
+  // An fs event removes a row (and its selection); a rename event refreshes the row from the server.
+  'live-events': async () => {
+    let renamed = false;
+    const h = harness(async (url) => {
+      if (renamed && url.pathname === '/api/fs/metadata/102') return json({ ...root.find((n) => n.id === 102), __bytes: undefined, __rich: undefined, name: 'beta-renamed.txt' });
+      return undefined;
+    });
+    const cdp = await open(h); try {
+      await ready(cdp);
+      await click(cdp, rowOf(101));
+      await evaluate(cdp, `(window.__fsEmit({ type: 'file_deleted', ino: 101, parent_ino: 1 }), true)`);
+      const removed = await waitFor(cdp, `!${rowOf(101)}`, 5000);
+      const selectionCleared = (await evaluate(cdp, selectedIds)).length === 0;
+      renamed = true;
+      await evaluate(cdp, `(window.__fsEmit({ type: 'renamed', ino: 102, parent_ino: 1, old_parent_ino: 1, new_parent_ino: 1 }), true)`);
+      const refreshed = await waitFor(cdp, `!!(${byText('beta-renamed.txt')})`, 5000);
+      return { ok: removed && selectionCleared && refreshed, detail: { removed, selectionCleared, refreshed } };
+    } finally { cdp.close(); }
+  },
+
+  // The event stream drops (an HTTP error) and comes back by itself; the folder is read again, since events in between are lost.
+  'live-reconnect': async () => {
+    let listings = 0;
+    const h = harness(async (url) => {
+      if (url.pathname === '/api/fs/metadata/1/children/events' || url.pathname === '/api/fs/metadata/1/children') listings += 1;
+      return undefined;
+    });
+    const cdp = await open(h); try {
+      await ready(cdp);
+      await sleep(500);
+      const before = listings;
+      const sources = await evaluate(cdp, `window.__fsSources.length`);
+      await evaluate(cdp, `(() => { const s = window.__fsSources[window.__fsSources.length - 1]; s.onopen && s.onopen(); s.onerror && s.onerror(new Event('error')); return true; })()`);
+      const reconnected = await waitFor(cdp, `window.__fsSources.length > ${sources}`, 8000);
+      await evaluate(cdp, `(() => { const s = window.__fsSources[window.__fsSources.length - 1]; s.onopen && s.onopen(); return true; })()`);
+      await sleep(1200);
+      const reread = listings > before;
+      await evaluate(cdp, `(window.__fsEmit({ type: 'file_deleted', ino: 104, parent_ino: 1 }), true)`);
+      const stillLive = await waitFor(cdp, `!${rowOf(104)}`, 5000);
+      return { ok: reconnected && reread && stillLive, detail: { sources, reconnected, before, after: listings, reread, stillLive } };
+    } finally { cdp.close(); }
+  },
+
+  // Files dropped from the OS show the overlay, upload into the open folder, and the new file is selected.
+  'upload-drop': async () => {
+    const h = harness(async (url, request) => {
+      if (url.pathname === '/api/fs/fs/upload' && request.method === 'POST') {
+        return json({ id: 900, parent_id: 1, name: 'dropped.txt', kind: 'File', size: 5, mtime: '2026-10-01T00:00:00Z', file_uuid: UUID(900), acl: { entries: {}, inherit: true, inherit_owner: true }, owner_uid: 1000, owner_gid: 1000, mode: 0o100644, storage_mode: 'FileSystem', mime: 'text/plain' });
+      }
+      return undefined;
+    });
+    const cdp = await open(h); try {
+      await ready(cdp);
+      const at = await evaluate(cdp, `(() => { const r = document.querySelector('.main-content-area').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height - 40 }; })()`);
+      const data = { items: [], files: [join(HERE, 'samples', 'drop', 'dropped.txt')], dragOperationsMask: 1 };
+      await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', x: at.x, y: at.y, data });
+      await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: at.x, y: at.y, data });
+      const overlay = await waitFor(cdp, `document.body.innerText.includes('ドロップ') || document.body.innerText.includes('アップロード')`, 3000);
+      await cdp.send('Input.dispatchDragEvent', { type: 'drop', x: at.x, y: at.y, data });
+      const uploaded = await waitFor(cdp, `!!${rowOf(900)}`, 10000);
+      await sleep(800);
+      const selected = await evaluate(cdp, selectedIds);
+      const posts = h.calls.filter((c) => c.k === 'POST /api/fs/fs/upload').length;
+      return { ok: overlay && uploaded && selected.join() === '900' && posts === 1, detail: { overlay, uploaded, selected, posts } };
+    } finally { cdp.close(); }
+  },
+
+  // Ctrl+C on a file, open a folder, Ctrl+V copies it there (batch-copy into the folder).
+  'copy-paste': async () => {
+    const h = harness();
+    const cdp = await open(h); try {
+      await ready(cdp);
+      await click(cdp, rowOf(101));
+      await focusList(cdp);
+      await K.ctrl(cdp, 'c');
+      await sleep(300);
+      await dblclick(cdp, rowOf(100));
+      await waitFor(cdp, `!!(${byText('inner.txt')})`, 8000);
+      await sleep(400);
+      await focusList(cdp);
+      await evaluate(cdp, `(() => { const e = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }); document.querySelector('[role=group][tabindex="0"]').dispatchEvent(e); return true; })()`);
+      const copied = await (async () => { for (let i = 0; i < 30; i++) { if (h.calls.some((c) => c.k === 'POST /api/fs/files/batch-copy')) return true; await sleep(200); } return false; })();
+      const body = h.calls.find((c) => c.k === 'POST /api/fs/files/batch-copy')?.body || '';
+      return { ok: copied && body.includes('101') && body.includes('100'), detail: { copied, body } };
+    } finally { cdp.close(); }
+  },
+
+  // Right-click opens the menu on the file; Rename opens the rename dialog with the name.
+  'context-menu': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      const box = await evaluate(cdp, `(() => { const r = ${rowOf(102)}.getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'right', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'right', clickCount: 1 });
+      const menu = await waitFor(cdp, `!!document.querySelector('.file-context-menu-item')`, 3000);
+      const selected = await evaluate(cdp, selectedIds);
+      await click(cdp, `[...document.querySelectorAll('.file-context-menu-item')].find((b) => b.textContent.includes('名前'))`);
+      const dialog = await waitFor(cdp, `[...document.querySelectorAll('input')].some((i) => i.value === 'beta.txt')`, 5000);
+      return { ok: menu && selected.join() === '102' && dialog, detail: { menu, selected, dialog } };
+    } finally { cdp.close(); }
+  },
+
+  // Explorer-wide shortcuts: F2 renames the file under the cursor, Alt+Enter shows its details, Ctrl+F goes to the search, Alt+↑ goes to the parent folder.
+  'shortcuts': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await click(cdp, rowOf(102));
+      await focusList(cdp);
+      await key(cdp, 'F2', 'F2', 113);
+      const rename = await waitFor(cdp, `[...document.querySelectorAll('input')].some((i) => i.value === 'beta.txt')`, 5000);
+      await K.esc(cdp);
+      await sleep(500);
+      await focusList(cdp);
+      await K.down(cdp);
+      await key(cdp, 'Enter', 'Enter', 13, 1);
+      const details = await waitFor(cdp, `${sidebarOpen} && document.querySelector('.sidebar-info').textContent.includes('delta.md')`, 5000);
+      await K.ctrl(cdp, 'f');
+      const search = await evaluate(cdp, `document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'text'`);
+      await evaluate(cdp, `(document.activeElement?.blur(), true)`);
+      await dblclick(cdp, rowOf(100));
+      await waitFor(cdp, `!!(${byText('inner.txt')})`, 8000);
+      await sleep(400);
+      await focusList(cdp);
+      await key(cdp, 'ArrowUp', 'ArrowUp', 38, 1);
+      const up = await waitFor(cdp, `!!(${byText('alpha.txt')}) && !(${byText('inner.txt')})`, 8000);
+      return { ok: rename && details && search && up, detail: { rename, details, search, up } };
+    } finally { cdp.close(); }
+  },
+
+  // A shared folder: the arrow keys move the keyboard cursor with the selection, and End jumps to the last row.
+  'shared-keyboard': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 }); try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: {}, routes: sc.routes });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      const firstRow = `document.querySelector('[role=listbox] [data-file-id]')`;
+      await click(cdp, firstRow);
+      await sleep(300);
+      await K.down(cdp);
+      await sleep(300);
+      const focusedRows = await evaluate(cdp, `[...document.querySelectorAll('[role=listbox] [data-file-id]')].filter((e) => e.classList.contains('focused')).map((e) => e.dataset.fileId)`);
+      const selected = await evaluate(cdp, `[...document.querySelectorAll('[role=listbox] [data-file-id][aria-selected=true]')].map((e) => e.dataset.fileId)`);
+      await K.end(cdp);
+      await sleep(300);
+      const end = await evaluate(cdp, `(() => { const rows = [...document.querySelectorAll('[role=listbox] [data-file-id]')]; return rows[rows.length - 1]?.getAttribute('aria-selected') === 'true'; })()`);
+      return { ok: focusedRows.length === 1 && selected.length === 1 && selected[0] === focusedRows[0] && end, detail: { focusedRows, selected, end } };
+    } finally { cdp.close(); }
+  },
+
+  // Phone: in selection mode, a held tile drags; over a folder it lights the folder, and letting go there moves the file into it.
+  'touch-drag': async () => {
+    const h = harness();
+    const cdp = await open(h, { mobile: true }); try {
+      await ready(cdp);
+      const at = (id) => evaluate(cdp, `(() => { const r = ${rowOf(id)}.getBoundingClientRect(); return { x: r.x + r.width * 0.55, y: r.y + r.height / 2 }; })()`);
+      const a = await at(102);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+      await sleep(800);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(600);
+      const selecting = await evaluate(cdp, `!!document.querySelector('[data-file-check]')`);
+      const folder = await at(100);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+      await sleep(900);
+      const steps = 8;
+      for (let i = 1; i <= steps; i++) {
+        await sleep(30);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((folder.x - a.x) * i) / steps, y: a.y + ((folder.y - a.y) * i) / steps, id: 1 }] });
+      }
+      await sleep(200);
+      const ghost = await evaluate(cdp, `!![...document.querySelectorAll('div')].find((d) => getComputedStyle(d).position === 'fixed' && d.querySelector('svg.lucide-move'))`);
+      const lit = await evaluate(cdp, `${rowOf(100)}.outerHTML.length > 0 && ${rowOf(100)}.className.length > 0 ? ${rowOf(100)}.className : ''`);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(800);
+      const body = h.calls.find((c) => c.k === 'POST /api/fs/files/batch-move')?.body || '';
+      const ghostGone = await evaluate(cdp, `![...document.querySelectorAll('div')].find((d) => getComputedStyle(d).position === 'fixed' && d.querySelector('svg.lucide-move'))`);
+      return { ok: selecting && ghost && body.includes('102') && body.includes('"destination_parent_ino":100') && ghostGone, detail: { selecting, ghost, lit, body, ghostGone } };
+    } finally { cdp.close(); }
+  },
+
+  // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
+  'touch-select': async () => {
+    const cdp = await open(harness(), { mobile: true }); try {
+      await ready(cdp);
+      const at = (id) => evaluate(cdp, `(() => { const r = ${rowOf(id)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      const a = await at(101);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+      await sleep(900);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(500);
+      const first = await evaluate(cdp, selectedIds);
+      const b = await at(103);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y }] });
+      await sleep(60);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(600);
+      const second = await evaluate(cdp, selectedIds);
+      await evaluate(cdp, '(history.back(), true)');
+      await sleep(1000);
+      const afterBack = await evaluate(cdp, selectedIds);
+      const listStill = await evaluate(cdp, `!!(${byText('alpha.txt')})`);
+      return { ok: first.join() === '101' && second.join() === '101,103' && afterBack.length === 0 && listStill, detail: { first, second, afterBack, listStill } };
+    } finally { cdp.close(); }
+  },
+};
+
+const results = {};
+for (const name of only.length ? only : Object.keys(TESTS)) {
+  let r;
+  try { r = await TESTS[name](); } catch (e) { r = { ok: false, detail: String(e).slice(0, 300) }; }
+  results[name] = r;
+  console.log(`${r.ok ? 'PASS' : 'FAIL'} ${name} ${JSON.stringify(r.detail)}`);
+}
+writeFileSync(join(OUT, 'explorer.json'), JSON.stringify(results, null, 1));
+process.exit(Object.values(results).every((r) => r.ok) ? 0 : 1);

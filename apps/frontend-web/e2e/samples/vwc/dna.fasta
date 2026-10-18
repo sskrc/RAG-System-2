@@ -1,0 +1,10 @@
+;Pearson-style comment line
+>seq1 first test record
+ACGTACGTAC
+GTACGTACGT
+>seq2 all GC
+GGGGCCCCGG
+CC
+>seq3  lowercase with N
+acgtnnnnac
+gt
