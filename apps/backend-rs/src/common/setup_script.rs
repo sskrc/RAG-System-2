@@ -1,7 +1,32 @@
-//! Guards of the setup script: tests that read async-setup.sh (and the
-//! scripts it runs) and hold it to what the security reviews decided.
+//! Guards of the setup script: tests that read async-setup.sh and the files
+//! it runs (setup/), and hold them to what the security reviews decided.
 //! The defaults it writes for the settings are held to theirs in
 //! `common::settings`.
+
+/// The setup's shell, as one text: async-setup.sh and every file of setup/
+/// (the libraries, the host's steps, the container's installer, the dev
+/// steps), each directory in the order of its names. Tests read a function or
+/// a line wherever the split put it (architecture-review-setup-split-2026-10-18.md).
+#[cfg(test)]
+pub(crate) fn setup_sources() -> String {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut text = std::fs::read_to_string(root.join("async-setup.sh")).expect("async-setup.sh");
+    for dir in ["setup/lib", "setup/host", "setup/container", "setup/dev"] {
+        let mut files: Vec<_> = std::fs::read_dir(root.join(dir))
+            .unwrap_or_else(|error| panic!("{dir}: {error}"))
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "sh"))
+            .collect();
+        files.sort();
+        for file in files {
+            text.push('\n');
+            text.push_str(&std::fs::read_to_string(&file).unwrap());
+        }
+    }
+    text.push('\n');
+    text.push_str(&std::fs::read_to_string(root.join("setup/bundle-container.sh")).unwrap());
+    text
+}
 
 #[cfg(test)]
 mod tests {
@@ -18,7 +43,7 @@ mod tests {
     /// others). A quoted heredoc (`<<'EOF'`) expands nothing and is left out.
     #[test]
     fn a_setup_file_holding_a_secret_is_made_private_before_it_is_written() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let lines: Vec<&str> = script.lines().collect();
         let start = regex::Regex::new(r#"cat >\s*"?([^"<\s]+)"?\s*<<-?\s*(\w+)\s*$"#).unwrap();
         let secret = regex::Regex::new(r"\$\{?[A-Z_]*(PASSWORD|SECRET|TOKEN|_KEY|AUTHTOK)").unwrap();
@@ -49,7 +74,7 @@ mod tests {
     /// every address of the container (security-review-2026-10-07.md SC-73).
     #[test]
     fn the_ldap_outpost_publishes_on_the_loopback_only() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
         let compose = &compose[..compose.find("\nEOF\n").unwrap()];
         let networks = compose.split("\nnetworks:\n").nth(1).expect("the networks");
@@ -74,7 +99,7 @@ mod tests {
     /// ends (security-review-2026-10-07.md SC-76).
     #[test]
     fn authentik_keeps_no_api_token_of_the_setup() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
         let compose = &compose[..compose.find("\nEOF\n").unwrap()];
         assert!(!compose.contains("AUTHENTIK_BOOTSTRAP_TOKEN"), "the setup still hands Authentik a bootstrap token");
@@ -92,7 +117,7 @@ mod tests {
     /// Caddy's requests come from (security-review-2026-10-07.md SC-80).
     #[test]
     fn the_support_services_are_kept_apart() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
         let compose = &compose[..compose.find("\nEOF\n").unwrap()];
         let services = compose.split("\nnetworks:\n").next().unwrap();
@@ -142,7 +167,7 @@ mod tests {
     /// SD-93).
     #[test]
     fn the_dev_frontend_does_not_run_the_tree_as_root() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let unit = script.split("cat >/etc/systemd/system/rag-frontend-dev.service <<EOF\n").nth(1).expect("the unit");
         let unit = &unit[..unit.find("\nEOF\n").unwrap()];
         assert!(unit.contains("\nUser=${RAG_FRONTEND_DEV_USER}\nGroup=${RAG_FRONTEND_DEV_USER}\n"), "{unit}");
@@ -183,7 +208,7 @@ mod tests {
     /// SD-93).
     #[test]
     fn the_dev_setup_builds_the_tree_as_a_user_of_its_own() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let user = script.split("\nensure_dev_build_user() {\n").nth(1).expect("the user");
         let user = &user[..user.find("\n}\n").unwrap()];
         assert!(user.contains("useradd --system --user-group --no-create-home --home-dir \"$RAG_DEV_BUILD_HOME\" --shell /usr/sbin/nologin"));
@@ -195,8 +220,8 @@ mod tests {
         // The user exists before configure_dev_runtime and build_dev_backend
         // run: the unit-writing step of the worker phase makes it.
         assert!(script.contains("    ensure_frontend_dev_user\n    ensure_dev_build_user\n"));
-        let runtime = script.split("\nconfigure_dev_runtime() {\n").nth(1).expect("configure_dev_runtime");
-        let runtime = &runtime[..runtime.find("\nCONTAINER\n").unwrap()];
+        assert!(script.contains("\n    -- bash -s <\"$SCRIPT_DIR/setup/dev/runtime.sh\"\n"), "the host pipes its own copy");
+        let runtime = repo_file("../../setup/dev/runtime.sh");
         let switch = "setpriv --reuid=\"$build_user\" --regid=\"$build_user\" --init-groups --no-new-privs --";
         assert!(runtime.contains(switch), "{runtime}");
         // Every command that reads the tree's Python is the build user's.
@@ -207,8 +232,8 @@ mod tests {
         assert!(!logical.lines().any(|line| line.trim_start().starts_with("python3 ")), "root runs no script of the tree");
         // node_modules is the Vite user's, handed over without following links.
         assert!(runtime.contains("rm -f \"$node_modules\"") && runtime.contains("chown -R -h \"$frontend_user:$frontend_user\" \"$node_modules\""));
-        let build = script.split("\nbuild_dev_backend() {\n").nth(1).expect("build_dev_backend");
-        let build = &build[..build.find("\nCONTAINER\n").unwrap()];
+        assert!(script.contains("-- bash -s <\"$SCRIPT_DIR/setup/dev/build-backend.sh\"\n"), "the host pipes its own copy");
+        let build = repo_file("../../setup/dev/build-backend.sh");
         assert!(build.contains(switch), "{build}");
         assert!(build.contains("cargo build --release --bins --locked"));
         assert!(build.contains("CARGO_HOME=\"$build_home/cargo\" CARGO_TARGET_DIR=\"$target\""));
@@ -219,7 +244,7 @@ mod tests {
     /// over the hidden data directory (security-review-2026-10-07.md SC-25).
     #[test]
     fn ollama_runs_in_the_ai_units_sandbox() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         assert!(script.contains(
             "cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF\n[Service]\n$(ai_unit_sandbox_lines /usr/share/ollama \"$OLLAMA_MODELS\" \"\" keep-pids)\nEOF\n"
         ));
@@ -235,7 +260,7 @@ mod tests {
     /// (security-review-2026-10-07.md SC-24).
     #[test]
     fn ollama_is_reached_for_inference_by_its_own_clients_only() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let gateway = script.split("\nai_gateway_caddy_block() {\n").nth(1).expect("the gateway");
         let gateway = &gateway[..gateway.find("\n# --- AI gateway").unwrap()];
         let allowed = gateway.split("@not_served not path ").nth(1).expect("the allowed paths");
@@ -262,7 +287,7 @@ mod tests {
     /// SD-92).
     #[test]
     fn the_loopback_guard_loads_on_old_kernels_and_is_checked_after() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         assert!(
             script.lines().all(|line| !line.trim_start().starts_with("destroy ")),
             "an nft statement that an older kernel refuses"
@@ -307,7 +332,7 @@ mod tests {
     /// loaded.
     #[test]
     fn the_loopback_guard_covers_every_port_of_the_services_it_guards() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let rules = script.split("\nguard_cgroup_rules() {").nth(1).expect("the cgroup rules");
         let rules = &rules[..rules.find("\n}\n").unwrap()];
         assert!(rules.contains("socket cgroupv2 level %s \"%s\" reject with tcp reset"));
@@ -339,7 +364,7 @@ mod tests {
     /// bridges out too.
     #[test]
     fn the_apps_ports_do_not_take_connections_from_the_lxd_bridge_where_no_auth_can_be() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let chain = script.split("\nguard_app_input_chain() {\n").nth(1).expect("the input chain");
         let chain = &chain[..chain.find("\n}\n").unwrap()];
         assert!(chain.contains("[[ \"${RAG_NO_AUTH_ALLOWED:-false}\" == \"true\" && \"${RAG_NODE_ROLE:-full}\" != \"ai\" ]] || return 0"));
@@ -367,7 +392,7 @@ mod tests {
     /// Only where no-auth can be, and not on an AI node (no app, no backend).
     #[test]
     fn the_backends_and_the_apps_ports_turn_away_other_uids_where_no_auth_can_be() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let rules = script.split("\nguard_app_output_rules() {\n").nth(1).expect("the output rules");
         let rules = &rules[..rules.find("\n}\n").unwrap()];
         assert!(rules.contains("[[ \"${RAG_NO_AUTH_ALLOWED:-false}\" == \"true\" && \"${RAG_NODE_ROLE:-full}\" != \"ai\" ]] || return 0"));
@@ -392,7 +417,7 @@ mod tests {
     /// (security-review-fixes-2026-10-10.md SD-49).
     #[test]
     fn the_settings_screen_cannot_turn_authentication_off_past_the_setups_checks() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         assert!(script.contains("[[ \"$defaulted_name\" == FS_AUTH_ENABLED ]] && continue\n"));
         assert!(script.contains("env_line FS_NO_AUTH_ALLOWED \"${RAG_NO_AUTH_ALLOWED:-false}\"\n"));
         assert!(script.contains("\nFS_NO_AUTH_ALLOWED|x|!code|"));
@@ -407,7 +432,7 @@ mod tests {
     /// script twice (host and container) and must agree.
     #[test]
     fn the_proxy_devices_connect_to_caddy_ports_that_only_root_reaches() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let numbers: Vec<(String, String)> = script
             .lines()
             .filter_map(|line| line.strip_prefix("CADDY_PROXY_PORT_"))
@@ -444,7 +469,7 @@ mod tests {
     /// (`/browser`, `/hosting`, `/cool`), made by the script's own function from
     /// its own tables.
     fn collabora_handles() -> String {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let block = |start: &str| -> String {
             let from = script.find(start).unwrap_or_else(|| panic!("{start}"));
             let to = from + script[from..].find("\n)\n").expect("the end of the table") + 3;
@@ -477,7 +502,7 @@ mod tests {
     /// cleans it, and coolwsd gets the raw one.
     #[test]
     fn collabora_is_proxied_to_the_allow_list_only() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         assert!(!script.contains("CADDY_BLOCKED_PATHS"), "the deny list is gone");
         let handles = collabora_handles();
         for family in ["browser", "hosting", "cool"] {
@@ -679,7 +704,7 @@ mod tests {
     /// gateway are untouched (checked against the dev coolwsd).
     #[test]
     fn collabora_post_allow_is_loopback_only() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let function = {
             let from = script.find("\ncollabora_extra_params() {\n").expect("collabora_extra_params");
             let to = from + script[from + 1..].find("\n}\n").expect("its end") + 4;
@@ -715,8 +740,8 @@ mod tests {
 
     /// The text of one function of async-setup.sh.
     fn setup_function_text(name: &str) -> String {
-        let script = repo_file("../../async-setup.sh");
-        let from = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("{name} is not in async-setup.sh"));
+        let script = super::setup_sources();
+        let from = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("{name} is not in the setup"));
         // The first `}` in column 0 that is not the end of a heredoc's text
         // (`}` and then `EOF`, as in an nft table).
         let mut at = from + 1;
@@ -763,7 +788,7 @@ mod tests {
         assert_eq!(services, ["whisper", "yomitoku", "clip"]);
         let none = table("INSTALL_AI_FACE=false INSTALL_OLLAMA=false INSTALL_AI_YOMITOKU=false INSTALL_AI_CLIP=false INSTALL_AI_WHISPER=false");
         assert_eq!(none, "[]");
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         assert!(script.contains("  [[ -n \"${AI_ENDPOINTS:-}\" ]] || AI_ENDPOINTS=\"$(installed_ai_endpoints_json)\"\n"));
     }
 
@@ -814,12 +839,15 @@ mod tests {
         }
         assert_eq!(run("", "ai_service_port whisper"), crate::common::ai_services::port("whisper").unwrap().to_string());
 
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         assert_eq!(script.matches("\nai_gateway_services() {\n").count(), 1, "one definition, written into the container's script");
-        assert!(script.contains("    declare -f ai_services ai_service_installed ai_service_port ai_service_units ai_gateway_services\n"));
-        assert!(script.contains("    printf 'AI_SERVICES_MANIFEST=/opt/rag-system/deploy/ai-services.json\\n'\n"));
+        // The container's installer takes the same file (setup/bundle-container.sh),
+        // reading the list from the unpacked tree.
+        let bundle = repo_file("../../setup/bundle-container.sh");
+        assert!(bundle.contains(r#"for part in "$here"/lib/common.sh "$here"/lib/ai-services.sh"#), "{bundle}");
+        assert!(bundle.contains("printf 'AI_SERVICES_MANIFEST=/opt/rag-system/deploy/ai-services.json\\n'\n"), "{bundle}");
         for port in services().iter().filter_map(|service| service.port).filter(|port| *port != 11434) {
-            assert!(!script.contains(&port.to_string()), "port {port} written in async-setup.sh");
+            assert!(!script.contains(&port.to_string()), "port {port} written in the setup");
         }
     }
 
@@ -885,7 +913,7 @@ mod tests {
     /// is known; the rules are in the loopback guard's file, for the bridge.
     #[test]
     fn the_office_network_only_reaches_the_app_port() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let compose = script.split("docker-compose.yml <<EOF\n").nth(1).expect("the compose file");
         let compose = &compose[..compose.find("\nEOF\n").unwrap()];
         assert!(compose.contains("  office:\n    external: true\n    name: ragstack_office\n"), "{compose}");
@@ -963,7 +991,7 @@ mod tests {
     /// Docker's resolver, which the guard's forward rules would stop.
     #[test]
     fn the_office_network_is_required_where_it_has_been_made() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let early = setup_function_text("write_loopback_guard_early");
         assert!(early.contains("write_loopback_guard require\n"), "{early}");
         let services = setup_function_text("write_systemd_services");
@@ -982,7 +1010,7 @@ mod tests {
     /// limit there is (security-review-fixes-2026-10-07.md SC-75).
     #[test]
     fn samba_locks_an_account_after_wrong_passwords() {
-        let script = repo_file("../../async-setup.sh");
+        let script = super::setup_sources();
         let samba = script.split("cat >/etc/samba/smb.conf <<EOF\n").nth(1).expect("the Samba setup");
         let samba = &samba[..samba.find("\n}\n").unwrap()];
         for policy in ["\"bad lockout attempt\" -C 10", "\"lockout duration\" -C 30", "\"reset count minutes\" -C 30"] {

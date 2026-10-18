@@ -876,7 +876,7 @@ mod passdb_tests {
     #[test]
     fn the_smb_conf_does_not_let_smbd_retry_as_root() {
         use std::process::Command;
-        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../async-setup.sh")).unwrap();
+        let script = crate::common::setup_script::setup_sources();
         let from = script.find("\nconfigure_samba() {").expect("configure_samba") + 1;
         let rest = &script[from..];
         let function = rest[..rest.find("\n}\n").unwrap() + 3].replace("/etc/samba/smb.conf", "\"$SMB_CONF_FOR_TEST\"");

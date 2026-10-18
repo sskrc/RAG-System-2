@@ -215,7 +215,7 @@ mod tests {
     /// carry what lies outside the data directory in their own text.
     #[test]
     fn the_setup_installs_the_tool_the_backend_runs() {
-        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../async-setup.sh")).unwrap();
+        let script = crate::common::setup_script::setup_sources();
         assert!(script.contains(&format!("tool={TOOL}")), "the setup's path is not {TOOL}");
         let install = script.split("\ninstall_storage_hide_tool() {\n").nth(1).expect("install_storage_hide_tool");
         let install = &install[..install.find("\n}\n").unwrap()];
@@ -270,7 +270,7 @@ mod tests {
         if Command::new("python3").arg("-c").arg("pass").status().map(|s| !s.success()).unwrap_or(true) {
             return;
         }
-        let script = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../async-setup.sh")).unwrap();
+        let script = crate::common::setup_script::setup_sources();
         let function = |name: &str| -> String {
             let from = script.find(&format!("\n{name}() {{")).unwrap_or_else(|| panic!("{name}")) + 1;
             let rest = &script[from..];

@@ -126,7 +126,7 @@ rag-ai と rag-index のユニットには、データディレクトリが空�
 ユニットと env ファイルの対応は [setup.md](setup.md#サービスの利用者と-env-ファイル)。
 
 このシステムは、利用者が置いたファイルをそのままブラウザで開きます。ファイルの中身にスクリプトが仕込まれていても (XSS) アプリのページでは動かないように、本番の構成ではアプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。
-値は async-setup.sh の `SPA_CONTENT_SECURITY_POLICY` (Caddy) と、バックエンドの同じ名前の定数の 2 か所にあり、テストで一致を確かめています。開発モード (Vite) では付けません。
+値は `deploy/content-security-policies.env` の `SPA_CONTENT_SECURITY_POLICY` の 1 か所で、Caddy (セットアップが Caddyfile を書くときに読む)・バックエンド・Vite のビルドがそこから読みます。開発モード (Vite の開発サーバー) では付けません。
 
 この CSP と違う扱いをするページが 4 種類あります。
 

@@ -232,11 +232,8 @@ mod tests {
 
     /// The coders the setup's policy gives `rights`.
     fn policy_coders(rights: &str) -> Vec<String> {
-        let setup = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh"),
-        )
-        .unwrap();
-        let start = setup.find("<policymap>").expect("the policy in async-setup.sh");
+        let setup = crate::common::setup_script::setup_sources();
+        let start = setup.find("<policymap>").expect("the policy in the setup");
         let policy = &setup[start..start + setup[start..].find("</policymap>").unwrap()];
         policy
             .lines()

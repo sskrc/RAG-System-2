@@ -1032,7 +1032,7 @@ pub(crate) mod tests {
     /// network; the index worker and the Whisper service wait for it.
     #[test]
     fn the_setup_makes_the_broker_named_here() {
-        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         let socket = setup.split("rag-convert.socket <<EOF").nth(1).expect("the socket unit");
         let socket = &socket[..socket.find("\nEOF\n").unwrap()];
         assert!(socket.contains(&format!("\nListenStream={SOCKET}\n")), "{socket}");
@@ -1083,7 +1083,7 @@ pub(crate) mod tests {
     /// systemd version) is the one that keeps the host's.
     #[test]
     fn the_units_of_rag_ai_do_not_see_each_other_in_proc() {
-        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         let sandbox = setup.split("\nai_unit_sandbox_lines() {").nth(1).expect("ai_unit_sandbox_lines");
         let sandbox = &sandbox[..sandbox.find("\n}\n").unwrap()];
         let function = format!("ai_unit_sandbox_lines() {{{sandbox}\n}}\n");
@@ -1140,7 +1140,7 @@ pub(crate) mod tests {
         // The binary asks before it serves, and the setup checks the version.
         let main = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin/rag_convert_run.rs")).unwrap();
         assert!(main.contains("isolation_problem(") && main.find("isolation_problem(") < main.find("serve("), "the run checks before it serves");
-        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");
         let services = &services[..services.find("\n}\n").unwrap()];
         assert!(services.contains("require_private_pids"), "the setup does not check systemd's version");

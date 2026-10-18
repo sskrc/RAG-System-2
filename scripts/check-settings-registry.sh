@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 設定レジストリ (async-setup.sh の settings_table) と実装のずれを検査する。
+# 設定レジストリ (setup/host/10-settings.sh の settings_table) と実装のずれを検査する。
 #
 #   scripts/check-settings-registry.sh [-v]
 #
@@ -43,6 +43,10 @@ for f in "$setup_sh" "$scan_awk"; do
 done
 
 tmp="$(mktemp -d)"
+# The setup is async-setup.sh and the files of setup/: read as one text.
+cat "$setup_sh" "$root"/setup/lib/*.sh "$root"/setup/host/*.sh "$root"/setup/container/*.sh \
+  "$root"/setup/dev/*.sh "$root"/setup/bundle-container.sh >"$tmp/setup-all.sh"
+setup_sh="$tmp/setup-all.sh"
 trap 'rm -rf "$tmp"' EXIT
 
 # ---------------------------------------------------------------- 対象ファイル
@@ -119,7 +123,7 @@ awk -F'|' 'NF >= 4 && $1 ~ /^[A-Z][A-Z0-9_]*$/ { print $1 "\t" $2 }' "$tmp/table
 cut -f1 "$tmp/table-rows" | sort -u >"$tmp/table-names"
 awk -F'\t' '$2 !~ /x/ { print $1 }' "$tmp/table-rows" | sort -u >"$tmp/table-names-live"
 if [[ ! -s "$tmp/table-names" ]]; then
-  printf 'settings_table を async-setup.sh から読めませんでした\n' >&2
+  printf 'settings_table を setup/host/10-settings.sh から読めませんでした\n' >&2
   exit 2
 fi
 # ------------------------------------------------------------ 5. 許可リスト
@@ -287,7 +291,7 @@ comm -12 "$tmp/doc-unknown-all" "$tmp/allow-doc-stale" >"$tmp/doc-stale-known"
 
 # ---------------------------------------------------------------------- 出力
 rc=0
-printf '== 設定レジストリ検査 (async-setup.sh settings_table <-> 実装)\n'
+printf '== 設定レジストリ検査 (settings_table <-> 実装)\n'
 printf '   env ヘルパ     : %s 個 (%s)\n' "$(wc -l <"$tmp/helpers")" \
   "$(tr '\n' ' ' <"$tmp/helpers" | sed 's/ $//')"
 printf '   コードが読む名 : %s (Rust %s / Python %s)\n' \
@@ -404,7 +408,7 @@ if [[ -s "$tmp/allow-unused" ]]; then
 fi
 
 if (( rc != 0 )); then
-  printf '\n直し方: 運用者が触る設定なら async-setup.sh の settings_table に 1 行足す\n'
+  printf '\n直し方: 運用者が触る設定なら setup/host/10-settings.sh の settings_table に 1 行足す\n'
   printf '        (NAME|書き込み先|デフォルト|説明)。そうでなければ理由を添えて\n'
   printf '        scripts/settings-registry-allow.txt に書く。\n'
 fi

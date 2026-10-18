@@ -30,6 +30,12 @@ only_vite=()
 for f in "$setup_sh" "$vite_config"; do
   [[ -f "$f" ]] || { printf 'not found: %s\n' "$f" >&2; exit 2; }
 done
+# The setup is async-setup.sh and the files of setup/: read as one text.
+setup_all="$(mktemp)"
+trap 'rm -f "$setup_all"' EXIT
+cat "$setup_sh" "$root"/setup/lib/*.sh "$root"/setup/host/*.sh "$root"/setup/container/*.sh \
+  "$root"/setup/dev/*.sh "$root"/setup/bundle-container.sh >"$setup_all"
+setup_sh="$setup_all"
 
 caddy_routes="$(sed -n '/^CADDY_PROXY_ROUTES=(/,/^)/p' "$setup_sh" |
   sed -n 's/^[[:space:]]*"\(\/[^ "]*\) .*/\1/p' | sort -u)"

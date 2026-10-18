@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 // opaque origin of that page, not Ruffle's settings.
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
-const setup = read('../../../../../../../../async-setup.sh');
+const setup = read('../../../../../../../../setup/container/80-caddy.sh');
 const policies = read('../../../../../../../../deploy/content-security-policies.env');
 const page = read('../../../../../../public/swf-frame.html');
 const frameScript = read('../../../../../../public/swf-frame.js');

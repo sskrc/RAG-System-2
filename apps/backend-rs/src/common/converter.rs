@@ -1877,7 +1877,7 @@ mod tests {
     /// names this module uses, on every full node.
     #[test]
     fn the_setup_makes_the_user_named_here() {
-        let setup = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         assert!(setup.contains(&format!("\nRAG_CONVERT_USER={CONVERTER_USER}\n")), "the user's name");
         assert!(setup.contains(&format!("\nRAG_CONVERT_WORKSPACES={WORKSPACE_BASE}\n")), "the workspaces' place");
         let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");

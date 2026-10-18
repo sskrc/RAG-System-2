@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 // source's name: renaming the worker without the rule would put it back under
 // the page's policy, and every STEP file would fail to open.
 
-const setup = readFileSync(fileURLToPath(new URL('../../../../../../../../async-setup.sh', import.meta.url)), 'utf8');
+const setup = readFileSync(fileURLToPath(new URL('../../../../../../../../setup/container/80-caddy.sh', import.meta.url)), 'utf8');
 const policies = readFileSync(fileURLToPath(new URL('../../../../../../../../deploy/content-security-policies.env', import.meta.url)), 'utf8');
 const policyOf = (name: string) => {
     const line = policies.split('\n').find((l) => l.startsWith(`${name}=`));

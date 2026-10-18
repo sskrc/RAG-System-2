@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// How Caddy serves the frontend (async-setup.sh write_caddyfile), SC-23. The
+// How Caddy serves the frontend (write_caddyfile in setup/container/80-caddy.sh), SC-23. The
 // app's handle rewrites a missing path to /index.html, and a header with a
 // path matcher there was judged by the path before the rewrite: a missing file
 // under a directory that is out of the app's policy came back as the whole app
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 // with no fallback, and the app's handle puts the policy on everything.
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
-const setup = read('../../../../async-setup.sh');
+const setup = read('../../../../setup/container/80-caddy.sh');
 // The one copy of the policies, which the setup sources (AR-28).
 const policies = read('../../../../deploy/content-security-policies.env');
 const viteConfig = read('../../vite.config.ts');
@@ -33,7 +33,7 @@ const policyLine = (name: string) => {
 const policyOf = (name: string) => policyLine(name).slice(name.length + 1).replace(/^"|"$/g, '');
 const block = (start: string, end: string) => {
     const from = lines.findIndex((l) => l.startsWith(start));
-    if (from < 0) throw new Error(`async-setup.sh has no ${start}`);
+    if (from < 0) throw new Error(`setup/container/80-caddy.sh has no ${start}`);
     const to = lines.findIndex((l, i) => i > from && l === end);
     return lines.slice(from, to + 1).join('\n');
 };
@@ -101,7 +101,8 @@ describe('the frontend handles in the Caddyfile', () => {
         // Vite reads the app's policy from the same file.
         expect(viteConfig).toContain("deploy/content-security-policies.env");
         expect(viteConfig).toContain('^SPA_CONTENT_SECURITY_POLICY="([^"]*)"$');
-        expect(setup).toContain('source "$SCRIPT_DIR/deploy/content-security-policies.env"');
+        expect(setup).toContain('CONTENT_SECURITY_POLICIES=/opt/rag-system/deploy/content-security-policies.env');
+        expect(setup).toContain('  source "$CONTENT_SECURITY_POLICIES" || return 1');
         expect(viteConfig).toContain("apply: 'build'");
         expect(viteConfig).toMatch(/plugins: \[[^\]]*spaPolicyMetaPlugin\(\)/);
     });

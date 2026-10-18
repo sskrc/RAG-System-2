@@ -6,7 +6,7 @@
 # - ai-worker: apps/ai-worker/tests (モデル無しで動く。torch・yomitoku が要る試験は飛ぶ)
 # - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
 #             一覧すべて)。どれも失敗扱い。修正版の無いものだけ理由付きで除外
-# - registry: async-setup.sh の構文と shellcheck (ヒアドキュメントの中のスクリプトも)、
+# - registry: セットアップ (async-setup.sh と setup/) の構文と shellcheck、
 #             settings_table と実装のずれ検査 (bash/awk/grep だけ。
 #             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)。
 #             本番の Caddy と dev の Vite の中継の経路の突き合わせも
@@ -111,11 +111,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: async-setup.sh 構文検査 (ホスト側 + コンテナ側ヒアドキュメント)
+      - name: セットアップの構文検査 (async-setup.sh と setup/、コンテナのインストーラ)
         run: |
           bash -n async-setup.sh
-          awk '/<<'"'"'INSTALL'"'"'$/{f=1;next} /^INSTALL$/{f=0} f' async-setup.sh | bash -n
-      - name: shellcheck (追跡しているスクリプトと、async-setup.sh のヒアドキュメントの中のスクリプト)
+          for f in setup/lib/*.sh setup/host/*.sh setup/container/*.sh setup/dev/*.sh setup/bundle-container.sh; do bash -n "$f"; done
+          setup/bundle-container.sh | bash -n
+      - name: shellcheck (追跡しているスクリプトと、束ねたコンテナのインストーラ)
         # 指摘は 2026-10-18 に 0 件にした。わざと残すものは、その行に理由付きの disable を書く。
         run: |
           python3 -m venv /tmp/shellcheck

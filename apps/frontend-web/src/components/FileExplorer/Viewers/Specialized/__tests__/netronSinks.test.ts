@@ -183,7 +183,7 @@ describe('the documentation sidebar', () => {
 });
 
 describe('the page Netron is served as', () => {
-    const setup = read('../../async-setup.sh');
+    const setup = read('../../setup/container/80-caddy.sh');
     const policies = read('../../deploy/content-security-policies.env');
     const page = read(`${NETRON}index.html`);
     const directives = (policy: string) => policy.split(';').map((d) => d.trim()).filter(Boolean).sort();

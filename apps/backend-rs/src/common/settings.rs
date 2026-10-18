@@ -1062,7 +1062,7 @@ mod tests {
     /// the environment; it must be the default here (rag-score-threshold-2026-10-13.md).
     #[test]
     fn the_setup_table_writes_the_defaults_of_the_settings() {
-        let script = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let script = crate::common::setup_script::setup_sources();
         let table: BTreeMap<&str, &str> = script
             .lines()
             .filter_map(|line| {

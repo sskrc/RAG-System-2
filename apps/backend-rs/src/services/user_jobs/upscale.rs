@@ -546,7 +546,7 @@ mod tests {
     /// (security-review-fixes-2026-10-06.md SR-43).
     #[test]
     fn the_binary_is_outside_the_data_directory() {
-        let setup = std::fs::read_to_string(workspace_root().join("async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         let default = |name: &str| -> String {
             setup
                 .lines()

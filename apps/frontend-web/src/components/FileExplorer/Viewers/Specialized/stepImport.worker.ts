@@ -4,7 +4,7 @@
  * occt's embind glue builds its functions with `new Function`, which the app's
  * CSP does not allow (spa-csp-2026-10-05.md). A worker runs under the CSP its
  * own script is served with, not the page's: Caddy serves this one
- * (`/assets/stepImport.worker-*`, async-setup.sh) with `'unsafe-eval'` added,
+ * (`/assets/stepImport.worker-*`, setup/container/80-caddy.sh) with `'unsafe-eval'` added,
  * so the eval stays in a context with no DOM and no cookies. Meshing a large
  * part no longer holds the page's thread either.
  *

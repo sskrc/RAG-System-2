@@ -1,0 +1,398 @@
+# shellcheck shell=bash
+# The builds and installs: backend, frontend, AI worker, Real-ESRGAN, Ollama.
+
+build_backend() {
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    # AI ノードにバックエンドは無いが、whisper サービスは同じ cargo
+    # ワークスペースの whisper_service バイナリなので、それと変換の仲介だけを単体ビルドする。
+    [[ "$INSTALL_AI_WHISPER" == "true" ]] || return 0
+    log "Building whisper_service only (AI node)"
+    install_rust
+    # shellcheck disable=SC1091
+    source "$HOME/.cargo/env"
+    cd /opt/rag-system/apps/backend-rs
+    # rag_convert_run too: the Whisper service's ffmpeg runs through the
+    # converter broker (SC-18).
+    CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bin whisper_service --bin rag_convert_run
+    return 0
+  fi
+  [[ "$INSTALL_BACKEND" == "true" ]] || return 0
+  log "Building native Rust Backend"
+  install_rust
+  if [[ "${DEV_MODE:-false}" == "true" ]]; then
+    log "Skipping production backend build in dev mode"
+    return
+  fi
+  # shellcheck disable=SC1091
+  source "$HOME/.cargo/env"
+  cd /opt/rag-system/apps/backend-rs
+  CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bins
+}
+
+build_frontend() {
+  [[ "$INSTALL_FRONTEND" == "true" ]] || return 0
+  if [[ "${DEV_MODE:-false}" == "true" ]]; then
+    log "Skipping production frontend build in dev mode"
+    return
+  fi
+  log "Building Frontend with native pnpm"
+  install_frontend_toolchain
+  mkdir -p /var/lib/rag-system/pnpm-store
+  cd /opt/rag-system/apps/frontend-web
+  pnpm config set store-dir /var/lib/rag-system/pnpm-store
+  # Skip the whole build when nothing that feeds it changed (same idea as the
+  # venv marker below). Before this every setup run paid tsc + Rollup and
+  # copied the 450 MB public/ tree into dist/ (efficiency-fixes-2026-09-19.md 段 7).
+  local build_hash build_marker
+  # Content hash of everything the bundle depends on (git is not available in
+  # the container, so hash the files themselves).
+  build_hash="$(find src preview-runtime index.html vite.config.ts package.json pnpm-lock.yaml tsconfig*.json \
+      -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')"
+  build_marker=/var/lib/rag-system/frontend-build.sha256
+  # The bundle is kept outside the source tree (PA-168), so an unchanged
+  # frontend is not rebuilt after the tree is replaced.
+  local bundle="$FRONTEND_STATE_DIR/bundle"
+  mkdir -p "$FRONTEND_STATE_DIR"
+  if [[ -f "$bundle/index.html" && -n "$build_hash" && "$build_hash" == "$(cat "$build_marker" 2>/dev/null || true)" ]]; then
+    log "Frontend build is up to date; skipping pnpm install/build"
+  else
+    # dist may be the link to the published site left by an earlier run on
+    # this tree; vite must not empty that.
+    [[ -L dist ]] && rm -f dist
+    pnpm install --frozen-lockfile
+    pnpm build
+    rm -rf "$bundle.new" "$bundle.old"
+    cp -a dist "$bundle.new"
+    [[ -e "$bundle" ]] && mv "$bundle" "$bundle.old"
+    mv "$bundle.new" "$bundle"
+    rm -rf "$bundle.old"
+    printf '%s\n' "$build_hash" >"$build_marker"
+  fi
+  # Publish the bundle plus public/ (vite.config.ts sets copyPublicDir=false)
+  # as a new site directory, then point "current" (Caddy's root) at it in one
+  # rename, so the site never disappears while it is replaced. public/ is
+  # hard-linked from the tree (instant, no second copy on disk); a copy when
+  # the two live on different filesystems.
+  local site
+  site="$(mktemp -d "$FRONTEND_STATE_DIR/site.XXXXXX")"
+  chmod 0755 "$site"
+  cp -al "$bundle/." "$site/" 2>/dev/null || cp -a "$bundle/." "$site/"
+  if [[ -d public ]]; then
+    cp -al public/. "$site/" 2>/dev/null || cp -a public/. "$site/"
+  fi
+  ln -sfn "$site" "$FRONTEND_STATE_DIR/current.new"
+  mv -T "$FRONTEND_STATE_DIR/current.new" "$FRONTEND_STATE_DIR/current"
+  find "$FRONTEND_STATE_DIR" -mindepth 1 -maxdepth 1 -name 'site.*' ! -path "$site" -exec rm -rf {} +
+}
+
+install_ai_worker() {
+  # venv が必要なのは Python 系サービスのみ (whisper は Rust バイナリ)
+  if [[ "$INSTALL_AI_YOMITOKU" != "true" && "$INSTALL_AI_FACE" != "true" && "$INSTALL_AI_CLIP" != "true" ]]; then
+    log "Skipping AI Worker venv (no Python AI service enabled)"
+    return 0
+  fi
+  if [[ "${DEV_MODE:-false}" == "true" ]]; then
+    log "Skipping production AI Worker venv in dev mode"
+    return
+  fi
+  log "Installing native AI Worker Python environment"
+  cd /opt/rag-system/apps/ai-worker
+  local venv="$AI_WORKER_VENV"
+  # Rebuild the venv from scratch when the requirements change: pip treats an
+  # already-installed PyPI wheel (e.g. torchvision 0.28.0) as satisfying an
+  # unpinned requirement, so an in-place install would keep a stale build
+  # instead of pulling the +cu126 variant from the selected index.
+  local req_hash marker
+  req_hash="$(sha256sum \
+    /opt/rag-system/apps/ai-worker/requirements.txt \
+    /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
+    /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+    /opt/rag-system/apps/ai-worker/locks/*.txt \
+    | sha256sum | awk '{print $1}')"
+  # The venv and its marker are outside the source tree (PA-168), so a new
+  # tree with the same requirements keeps the venv.
+  marker=$RAG_STATE_DIR/ai-worker-requirements.sha256
+  if [[ -x "$venv/bin/python" && "$req_hash" == "$(cat "$marker" 2>/dev/null || true)" ]]; then
+    log "AI Worker venv is up to date; skipping reinstall"
+    return
+  fi
+  rm -rf "$venv"
+  python3 -m venv "$venv"
+  # The venv's own tools from a hashed list, wheels only (SC-72).
+  "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
+    -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
+  "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+    --python "$venv/bin/python" \
+    --requirements /opt/rag-system/apps/ai-worker/requirements.txt
+  printf '%s\n' "$req_hash" >"$marker"
+}
+
+# realesrgan-ncnn-vulkan, which the backend starts for the upscale (as the
+# converter user, SR-44). It lives outside the data directory, where only root
+# may write: in the data directory (tools/, before), anyone who could write to
+# RAG_DATA_DIR's parent on the host could swap it and have it run in the
+# container (security-review-fixes-2026-10-06.md SR-43). What is in place is checked
+# against the release's hashes on every run, and fetched again on any
+# difference, not taken as installed for being there.
+REALESRGAN_ZIP_SHA256=e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96
+REALESRGAN_BINARY_SHA256=22c2296a39b40cc43ac92615c827ab6d4b60b7142e8cee59f718e3f8e2cdbda9
+REALESRGAN_MODELS_SHA256='548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d  realesr-animevideov3-x2.bin
+b88ff4f00ebf019a7fdac17fdd45a7fd3665d37509efc5baf2e4da2e24420a04  realesr-animevideov3-x2.param
+548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d  realesr-animevideov3-x3.bin
+d1a5755008791d09b57e3425fc9dd0bd26b00fdf79c606210bc0e693f8230881  realesr-animevideov3-x3.param
+548a36f9c3f4ab8da56cd3b13badf23968bee207b396dad14d04b830e5f2ab2d  realesr-animevideov3-x4.bin
+850a248e7c14c27e5bd8cf7265113a9441036a7db63963bb8aa5169d788a435e  realesr-animevideov3-x4.param
+fe01c269cfd10cdef8e018ab66ebe750cf79c7af4d1f9c16c737e1295229bacc  realesrgan-x4plus-anime.bin
+2b8fb6e0ae4d2d85704ca08c119a2f5ea40add4f2ecd512eb7f4cd44b6127ed4  realesrgan-x4plus-anime.param
+713ee713b0353afaa27976f0563a64a5043bd70b9bd8936c2e26e25ebcdbcddf  realesrgan-x4plus.bin
+35330ececcea33b6c397a72548e788d5d53becee4734c50b7fada36e89f10a86  realesrgan-x4plus.param'
+
+# True when the binary and every model are regular files (not symlinks) with
+# the release's bytes.
+realesrgan_installed_matches() {  # <binary> <model dir>
+  local binary="$1" model_dir="$2" sum name
+  [[ -f "$binary" && ! -L "$binary" && -x "$binary" ]] || return 1
+  printf '%s  %s\n' "$REALESRGAN_BINARY_SHA256" "$binary" | sha256sum --check --quiet --status - || return 1
+  while read -r sum name; do
+    [[ -f "$model_dir/$name" && ! -L "$model_dir/$name" ]] || return 1
+    printf '%s  %s\n' "$sum" "$model_dir/$name" | sha256sum --check --quiet --status - || return 1
+  done <<<"$REALESRGAN_MODELS_SHA256"
+}
+
+# True when <path> (resolved) and every directory above it belong to root and
+# only root may write them: neither the group nor others, sticky or not.
+path_is_root_only() {  # <path>
+  local path
+  path="$(realpath -m -- "$1")"
+  while :; do
+    if [[ -e "$path" ]]; then
+      [[ "$(stat -c '%u' -- "$path")" == 0 ]] || return 1
+      (( (8#$(stat -c '%a' -- "$path") & 8#022) == 0 )) || return 1
+    fi
+    [[ "$path" == / ]] && return 0
+    path="$(dirname -- "$path")"
+  done
+}
+
+install_realesrgan_native() {
+  [[ "$INSTALL_BACKEND" == "true" ]] || return 0
+
+  local binary="$AI_IMAGE_UPSCALE_BINARY" model_dir="$AI_IMAGE_UPSCALE_MODEL_DIR"
+  local data path tmpdir archive staged sum name
+  data="$(realpath -m -- "$RAG_CONTAINER_DATA_DIR")"
+  for path in "$binary" "$model_dir"; do
+    [[ "$path" == /* ]] || die "AI_IMAGE_UPSCALE_BINARY / AI_IMAGE_UPSCALE_MODEL_DIR は絶対パスで書く ($path)"
+    case "$(realpath -m -- "$path")/" in
+      "$data"/*) die "$path はデータディレクトリの中にある。realesrgan-ncnn-vulkan は root だけが書ける場所に置く (既定は /usr/local/lib/realesrgan-ncnn-vulkan。security-review-fixes-2026-10-06.md SR-43)" ;;
+    esac
+  done
+
+  # The directories first, so that nobody but root can change what is
+  # checked below once it has been checked.
+  install -d -m 0755 -o root -g root "$(dirname "$binary")" "$model_dir"
+  for path in "$(dirname "$binary")" "$model_dir"; do
+    path_is_root_only "$path" || die "$path かその上のディレクトリに、root 以外も書ける (realesrgan-ncnn-vulkan は root だけが書ける場所に置く。security-review-fixes-2026-10-06.md SR-43)"
+  done
+  while read -r path; do
+    if [[ -f "$path" && ! -L "$path" ]]; then
+      chown root:root "$path"
+      chmod go-w "$path"
+    fi
+  done < <(printf '%s\n' "$binary"; while read -r sum name; do printf '%s\n' "$model_dir/$name"; done <<<"$REALESRGAN_MODELS_SHA256")
+
+  if realesrgan_installed_matches "$binary" "$model_dir"; then
+    log "realesrgan-ncnn-vulkan already installed (sha256 checked)"
+  else
+    log "Installing realesrgan-ncnn-vulkan into $(dirname "$binary")"
+    tmpdir="$(mktemp -d)"
+    archive="$tmpdir/realesrgan-ncnn-vulkan.zip"
+    staged="$tmpdir/staged"
+    curl -fsSL \
+      "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip" \
+      -o "$archive"
+    # Pinned to the release asset's hash (PA-181), and what comes out of it to
+    # the hashes above.
+    if ! printf '%s  %s\n' "$REALESRGAN_ZIP_SHA256" "$archive" | sha256sum --check --quiet --status -; then
+      rm -rf "$tmpdir"
+      die "realesrgan-ncnn-vulkan のアーカイブの sha256 が固定値と一致しません (取得先が変わったか、途中で書き換えられた)"
+    fi
+    python3 /opt/rag-system/scripts/setup/extract_realesrgan.py "$archive" "$staged/realesrgan-ncnn-vulkan" "$staged/models"
+    chmod 0755 "$staged/realesrgan-ncnn-vulkan"
+    if ! realesrgan_installed_matches "$staged/realesrgan-ncnn-vulkan" "$staged/models"; then
+      rm -rf "$tmpdir"
+      die "realesrgan-ncnn-vulkan のアーカイブの中身が固定の sha256 と一致しません"
+    fi
+    install -m 0755 -o root -g root "$staged/realesrgan-ncnn-vulkan" "$binary"
+    while read -r sum name; do
+      install -m 0644 -o root -g root "$staged/models/$name" "$model_dir/$name"
+    done <<<"$REALESRGAN_MODELS_SHA256"
+    rm -rf "$tmpdir"
+    realesrgan_installed_matches "$binary" "$model_dir" || die "realesrgan-ncnn-vulkan was not installed at $binary"
+  fi
+
+  # An earlier setup's copy in the data directory: nothing runs it any more,
+  # and a binary left where others may write invites pointing the setting
+  # back at it.
+  rm -rf "$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan"
+  rmdir "$RAG_CONTAINER_DATA_DIR/tools" 2>/dev/null || true
+}
+
+# Ollama comes from the release tarball of a fixed version, checked against
+# its sha256 (security-review-fixes-2026-10-06.md SR-80), instead of piping
+# ollama.com/install.sh into sh as root with whatever version was newest.
+# What install.sh did besides unpacking is done here: the ollama user and its
+# groups, the unit, and the ROCm runners on a machine with an AMD GPU. Its
+# NVIDIA driver install is left out: in the container the driver comes from
+# the host. To move to another version: docs/setup.md (固定した版とハッシュの更新).
+PINNED_OLLAMA_VERSION=0.34.2
+declare -A PINNED_OLLAMA_SHA256=(
+  [amd64]=e155b83589986d2c581fdbf1381ea3ebdb16549883679cd5a0627f7cdc05b12b
+  [arm64]=8edcfe99eb7546d9422cfa8297d341dcd50e090e192ce1a8092a6ab6d182867b
+  [amd64-rocm]=0bcad4a1908e4beba8de87bdc7af6476ea3ff8f57d10d218dadaf2b5ab0ebde9
+)
+
+# install.sh's test for an AMD GPU (vendor 1002), plus the ROCm device node.
+ollama_has_amd_gpu() {
+  [[ -e /dev/kfd ]] && return 0
+  command -v lspci >/dev/null 2>&1 && lspci -d '1002:' 2>/dev/null | grep -q 'AMD'
+}
+
+# Download, check and unpack the tarballs ($2...) of version $1 into
+# /usr/local, in place of what is there (as install.sh did: the old runners go).
+install_ollama_tarballs() {
+  local version="$1" flavor tmp archive
+  shift
+  # Not /tmp: that is a RAM-backed tmpfs here, and a tarball is 1-1.5 GB.
+  tmp="$(mktemp -d /var/tmp/ollama-install.XXXXXX)"
+  archive="$tmp/ollama.tar.zst"
+  mkdir -p "$tmp/root"
+  for flavor in "$@"; do
+    log "Downloading Ollama $version (ollama-linux-${flavor}.tar.zst)"
+    if ! curl -fL --retry 3 --no-progress-meter -o "$archive" \
+      "https://github.com/ollama/ollama/releases/download/v${version}/ollama-linux-${flavor}.tar.zst"; then
+      rm -rf "$tmp"
+      die "Ollama のアーカイブ (ollama-linux-${flavor}.tar.zst) を取得できません"
+    fi
+    if ! printf '%s  %s\n' "${PINNED_OLLAMA_SHA256[$flavor]}" "$archive" | sha256sum --check --quiet --status -; then
+      rm -rf "$tmp"
+      die "Ollama のアーカイブ (ollama-linux-${flavor}.tar.zst) の sha256 が固定値と一致しません (取得先が変わったか、途中で書き換えられた)"
+    fi
+    if ! tar --zstd --no-same-owner -xf "$archive" -C "$tmp/root"; then
+      rm -rf "$tmp"
+      die "Ollama のアーカイブ (ollama-linux-${flavor}.tar.zst) を展開できません"
+    fi
+    rm -f "$archive"
+  done
+  if [[ ! -x "$tmp/root/bin/ollama" || ! -d "$tmp/root/lib/ollama" ]]; then
+    rm -rf "$tmp"
+    die "Ollama のアーカイブに bin/ollama と lib/ollama がありません"
+  fi
+  install -d -m 0755 /usr/local/bin /usr/local/lib
+  rm -rf /usr/local/lib/ollama
+  mv "$tmp/root/lib/ollama" /usr/local/lib/ollama
+  mv -f "$tmp/root/bin/ollama" /usr/local/bin/ollama
+  rm -rf "$tmp"
+}
+
+install_ollama() {
+  [[ "$INSTALL_OLLAMA" == "true" ]] || return 0
+  local version="${OLLAMA_VERSION:-$PINNED_OLLAMA_VERSION}" arch
+  [[ "$version" == "$PINNED_OLLAMA_VERSION" ]] ||
+    die "OLLAMA_VERSION=$version は sha256 を固定していない版です (固定してあるのは $PINNED_OLLAMA_VERSION)。版を変えるときは async-setup.sh の PINNED_OLLAMA_VERSION と PINNED_OLLAMA_SHA256 を更新します (docs/setup.md「固定した版とハッシュの更新」)"
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) die "Ollama の対応していないアーキテクチャです: $(uname -m)" ;;
+  esac
+  local -a flavors=("$arch")
+  if [[ "$arch" == amd64 ]] && ollama_has_amd_gpu; then
+    flavors+=("amd64-rocm")
+  fi
+  [[ -f /etc/nv_tegra_release ]] &&
+    log "WARNING: JetPack の追加の runner (install.sh が入れていたもの) は sha256 を固定していないので入れない"
+
+  # The tarballs installed last time, by their hashes: an unchanged pin does
+  # not download 1.5 GB again.
+  local stamp=/usr/local/lib/ollama/.rag-system-tarballs want="$version" flavor
+  for flavor in "${flavors[@]}"; do
+    want+=" ${PINNED_OLLAMA_SHA256[$flavor]}"
+  done
+  if [[ -x /usr/local/bin/ollama && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
+    log "Ollama $version already installed"
+  else
+    log "Installing native Ollama $version (${flavors[*]})"
+    install_ollama_tarballs "$version" "${flavors[@]}"
+    printf '%s\n' "$want" >"$stamp"
+  fi
+
+  if ! id ollama >/dev/null 2>&1; then
+    useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama
+  fi
+  local group
+  for group in render video; do
+    getent group "$group" >/dev/null 2>&1 && usermod -a -G "$group" ollama
+  done
+  # The unit install.sh wrote; the setup's settings go in the drop-in below.
+  cat >/etc/systemd/system/ollama.service <<'EOF'
+[Unit]
+Description=Ollama Service
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/ollama serve
+User=ollama
+Group=ollama
+Restart=always
+RestartSec=3
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+[Install]
+WantedBy=default.target
+EOF
+
+  install -d -o ollama -g ollama -m 0755 "$OLLAMA_MODELS"
+
+  mkdir -p /etc/systemd/system/ollama.service.d
+  local ollama_service_host
+  ollama_service_host="${OLLAMA_HOST#http://}"
+  ollama_service_host="${ollama_service_host#https://}"
+  cat >/etc/systemd/system/ollama.service.d/override.conf <<EOF
+[Service]
+Environment="OLLAMA_HOST=${ollama_service_host}"
+Environment="OLLAMA_MODELS=${OLLAMA_MODELS}"
+Environment="OLLAMA_NO_CLOUD=${OLLAMA_NO_CLOUD}"
+EOF
+  # The rag-ai units' sandbox (SR-16): Ollama decodes what the chat sends
+  # it, images included, and sees every user's conversation. Writable: its
+  # home (~/.ollama) and the models, bound back over the hidden data
+  # directory (security-review-2026-10-07.md SC-25).
+  cat >/etc/systemd/system/ollama.service.d/sandbox.conf <<EOF
+[Service]
+$(ai_unit_sandbox_lines /usr/share/ollama "$OLLAMA_MODELS" "" keep-pids)
+EOF
+  # What lies outside the data directory, hidden the same way (a drop-in the
+  # backend writes again when storage is added).
+  apply_storage_hide ollama
+
+  # The guard goes in before Ollama starts (and Ollama will not start without
+  # it): on a first setup the later write_systemd_services comes after this.
+  write_loopback_guard
+  start_loopback_guard
+  systemctl daemon-reload
+  systemctl enable ollama >/dev/null 2>&1 || true
+  systemctl restart ollama
+
+  log "Waiting for Ollama API"
+  local ollama_port ollama_url
+  ollama_port="${OLLAMA_HOST##*:}"
+  ollama_url="http://127.0.0.1:${ollama_port}"
+  for _ in $(seq 1 60); do
+    if curl -fsS "$ollama_url/api/tags" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 2
+  done
+  curl -fsS "$ollama_url/api/tags" >/dev/null 2>&1 || die "Ollama API did not become ready"
+
+  log "Ollama is ready; models will be downloaded lazily by the AI worker"
+}

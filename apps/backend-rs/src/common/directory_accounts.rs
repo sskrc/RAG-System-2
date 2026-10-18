@@ -421,7 +421,7 @@ mod tests {
     /// sssd domain, the layer under the name check of the code.
     #[test]
     fn the_setup_keeps_sssd_from_splitting_names() {
-        let setup = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         assert!(
             setup.contains("\nre_expression = ^(?P<name>.+)$\n"),
             "the sssd domain section of async-setup.sh does not set re_expression"
@@ -432,7 +432,7 @@ mod tests {
     /// converters, with the same limit as the code.
     #[test]
     fn the_setup_holds_the_start_to_the_limit_here() {
-        let setup = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         assert!(
             setup.contains(&format!("AUTHENTIK_LDAP_UID_START > {MAX_DIRECTORY_UID_START}")),
             "async-setup.sh does not refuse a start above {MAX_DIRECTORY_UID_START}"

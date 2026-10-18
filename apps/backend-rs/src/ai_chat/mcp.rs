@@ -1998,7 +1998,7 @@ mod stdio_env_tests {
     /// The user and home the setup makes are the ones named here (SC-60).
     #[test]
     fn the_setup_makes_the_mcp_user_named_here() {
-        let setup = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh")).unwrap();
+        let setup = crate::common::setup_script::setup_sources();
         assert!(setup.contains(&format!("\nRAG_MCP_USER={MCP_USER}\n")), "the user's name");
         assert!(setup.contains(&format!("\nRAG_MCP_HOME={MCP_HOME}\n")), "the user's home");
         let services = setup.split("\nwrite_systemd_services() {").nth(1).expect("write_systemd_services");

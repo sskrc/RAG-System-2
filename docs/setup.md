@@ -1,6 +1,13 @@
 # セットアップ
 
-[async-setup.sh](../async-setup.sh) は、Ubuntu ホスト上の LXD コンテナにスタック全体を組み立てるセットアップスクリプトです。
+[async-setup.sh](../async-setup.sh) は、Ubuntu ホスト上の LXD コンテナにスタック全体を組み立てるセットアップスクリプトです。中身は `setup/` のファイルに分けてあります。
+
+| 置き場所 | 中身 |
+| --- | --- |
+| `setup/lib/` | ホストとコンテナの両方が使う部品 (ログと計時・AI サービスの一覧・並列のジョブ) |
+| `setup/host/` | ホストの手順 (設定の表・設定の読み込み・秘密・LXD・送るもの・dev・完了の表示) |
+| `setup/container/` | コンテナのインストーラ。`setup/bundle-container.sh` が `setup/lib/` と合わせて 1 つのファイルにし、ホストが木より先に送る |
+| `setup/dev/` | dev のときにコンテナで動かす手順。ホストが自分の写しを流し込む (コンテナに付けた木からは動かさない) |
 2 回目以降の実行では、既存のコンテナと、初回に生成した秘密をそのまま使います (コンテナを作り直すのは `RECREATE_CONTAINER` を付けたときだけ)。
 多くのフェーズは並列の非同期ジョブとして実行され、進捗は tmux のログダッシュボードで見られます。
 
@@ -124,8 +131,8 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 
 ## 認証の自動設定
 
-- Authentik — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します (async-setup.sh の `configure_authentik`)
-- SSSD — Authentik の LDAP アウトポストを参照する NSS 専用ドメインを設定し、Authentik ユーザーを POSIX ユーザー (uid/gid 10000〜) にマッピングします。アプリの利用者の範囲は、uid の開始値 (`AUTHENTIK_LDAP_UID_START`) から 100 万までです。その中でも、systemd の動的な利用者の範囲 (61184〜65519) の uid は、利用者として扱いません。Authentik の uid は開始値に利用者の番号を足すので、利用者の番号が 5 万 1184〜5 万 5519 の人 (既定の開始値のとき) は、ログインできません。5 万人を超えるまでは当たりません。変換器の uid (3000000〜) は範囲の上にあり、ACL の `*` の対象になりません (security-review-2026-10-10.md SD-15)。`/etc/sssd/sssd.conf` はセットアップのたびに async-setup.sh の `configure_sssd` が書き直します
+- Authentik — API 経由で OIDC アプリケーション、LDAP プロバイダ/アウトポスト、管理者・ユーザーグループを自動作成します (`setup/container/30-support-services.sh` の `configure_authentik`)
+- SSSD — Authentik の LDAP アウトポストを参照する NSS 専用ドメインを設定し、Authentik ユーザーを POSIX ユーザー (uid/gid 10000〜) にマッピングします。アプリの利用者の範囲は、uid の開始値 (`AUTHENTIK_LDAP_UID_START`) から 100 万までです。その中でも、systemd の動的な利用者の範囲 (61184〜65519) の uid は、利用者として扱いません。Authentik の uid は開始値に利用者の番号を足すので、利用者の番号が 5 万 1184〜5 万 5519 の人 (既定の開始値のとき) は、ログインできません。5 万人を超えるまでは当たりません。変換器の uid (3000000〜) は範囲の上にあり、ACL の `*` の対象になりません (security-review-2026-10-10.md SD-15)。`/etc/sssd/sssd.conf` はセットアップのたびに `setup/container/50-identity.sh` の `configure_sssd` が書き直します
 - LDAP への接続 — SSSD と、WebDAV の Basic 認証を検証する backend は、どちらも `SSSD_LDAP_URI` (既定 `ldap://127.0.0.1:389`、同じコンテナのアウトポスト) へ接続します。ループバックの外を指すときは `ldaps://` にします。平文の `ldap://` ではパスワードが平文で流れるので、セットアップが止めます。`ldaps://` の証明書はどちらも検証します (SSSD は `ldap_tls_reqcert = demand`、backend は OS の信頼ストア)。自己署名の証明書なら、その CA をコンテナの信頼ストア (`update-ca-certificates`) に入れます
 
 ## 設定ファイル (rag-dev.toml / rag-deploy.toml)
@@ -138,7 +145,7 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 - 秘密 (パスワード・トークン・鍵) は初回の実行で自動生成し、`<設定ファイル名>.secrets.env` に分けて保存します
 - 秘密の写しはコンテナのデータディレクトリ (`system/setup-secrets.env`、0600) にも置き、ホストのファイルが無くなったときは次のセットアップがそこから読み戻します。ただし Authentik のデータベースはこの値で作られているので、**ホストの `.secrets.env` も保管してください**
 
-全設定の定義は [async-setup.sh](../async-setup.sh) の `settings_table` に一元化されており (名前・書き込み先・デフォルト・説明)、`./async-setup.sh settings` で一覧できます。コミット済みのリファレンスは [docs/settings-reference.toml](settings-reference.toml)。
+全設定の定義は [setup/host/10-settings.sh](../setup/host/10-settings.sh) の `settings_table` に一元化されており (名前・書き込み先・デフォルト・説明)、`./async-setup.sh settings` で一覧できます。コミット済みのリファレンスは [docs/settings-reference.toml](settings-reference.toml)。
 
 約 290 のキーがあり、大きく次のカテゴリに分かれます。
 
@@ -302,13 +309,13 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 
 | 対象 | 固定している場所 | 値の取り方 |
 | --- | --- | --- |
-| Ollama | async-setup.sh の `PINNED_OLLAMA_VERSION` と `PINNED_OLLAMA_SHA256` (amd64・arm64・amd64-rocm の 3 つ) | リリースの `sha256sum.txt` (`https://github.com/ollama/ollama/releases/download/v<版>/sha256sum.txt`) の `ollama-linux-<名前>.tar.zst` の行 |
+| Ollama | `setup/container/60-builds.sh` の `PINNED_OLLAMA_VERSION` と `PINNED_OLLAMA_SHA256` (amd64・arm64・amd64-rocm の 3 つ) | リリースの `sha256sum.txt` (`https://github.com/ollama/ollama/releases/download/v<版>/sha256sum.txt`) の `ollama-linux-<名前>.tar.zst` の行 |
 | yt-dlp と依存 | `scripts/setup/yt-dlp-requirements.in` (版) と、そこから作る `yt-dlp-requirements.txt` (ハッシュ) | 下の手順 |
-| Docker のイメージ | settings_table の `QDRANT_IMAGE` `COLLABORA_IMAGE` `AUTHENTIK_IMAGE` `AUTHENTIK_POSTGRES_IMAGE` `SEARXNG_VERSION` の既定値、async-setup.sh の `VALKEY_IMAGE`、`deploy/code-sandbox/Dockerfile` の `FROM` | `docker buildx imagetools inspect <イメージ>:<タグ>` の `Digest:` (アーキテクチャごとの像を束ねた索引のダイジェスト)。`<イメージ>:<タグ>@sha256:<ダイジェスト>` の形で書く |
+| Docker のイメージ | settings_table の `QDRANT_IMAGE` `COLLABORA_IMAGE` `AUTHENTIK_IMAGE` `AUTHENTIK_POSTGRES_IMAGE` `SEARXNG_VERSION` の既定値、`setup/container/30-support-services.sh` の `VALKEY_IMAGE`、`deploy/code-sandbox/Dockerfile` の `FROM` | `docker buildx imagetools inspect <イメージ>:<タグ>` の `Digest:` (アーキテクチャごとの像を束ねた索引のダイジェスト)。`<イメージ>:<タグ>@sha256:<ダイジェスト>` の形で書く |
 | LDAP のアウトポストの像 | settings_table の `AUTHENTIK_OUTPOST_IMAGE` (タグ) と `AUTHENTIK_OUTPOST_IMAGE_DIGEST` (ダイジェスト) の既定値 | 下の手順 |
-| rustup | async-setup.sh の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
-| apt のリポジトリの鍵 | async-setup.sh の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
-| Real-ESRGAN | async-setup.sh の `REALESRGAN_ZIP_SHA256` | リリースの zip の sha256 |
+| rustup | `setup/container/10-packages.sh` の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
+| apt のリポジトリの鍵 | `setup/container/10-packages.sh` の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
+| Real-ESRGAN | `setup/container/60-builds.sh` の `REALESRGAN_ZIP_SHA256` | リリースの zip の sha256 |
 | AI ワーカーの venv (torch・onnxruntime と全部の依存) | `apps/ai-worker/locks/<選び方>-<機械>.txt` (ハッシュ)。入力は `requirements.txt` と `requirements.lock` (版) と `requirements-torch-<インデックス>.txt` | 下の手順 (`scripts/hashed-locks.sh`) |
 | venv の pip・setuptools・wheel | `apps/ai-worker/requirements-bootstrap.in` (版) と、そこから作る `requirements-bootstrap.txt` (ハッシュ) | 下の手順 |
 | run_code の像の pip | `deploy/code-sandbox/requirements.in` (版) と、そこから作る `requirements.txt` (ハッシュ) | 下の手順 |

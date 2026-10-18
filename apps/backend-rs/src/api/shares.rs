@@ -4873,9 +4873,9 @@ mod content_security_policy_tests {
     /// Caddyfile uses the value.
     #[test]
     fn the_share_page_and_caddy_send_the_same_policy() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../async-setup.sh");
-        let script = std::fs::read_to_string(&path).unwrap();
-        assert!(script.contains(r#"source "$SCRIPT_DIR/deploy/content-security-policies.env""#));
+        let script = crate::common::setup_script::setup_sources();
+        assert!(script.contains("\nCONTENT_SECURITY_POLICIES=/opt/rag-system/deploy/content-security-policies.env\n"));
+        assert!(script.contains("\n  source \"$CONTENT_SECURITY_POLICIES\" || return 1\n"));
         assert!(script.contains(r#"Content-Security-Policy "${SPA_CONTENT_SECURITY_POLICY}""#));
         assert!(spa_content_security_policy().starts_with("script-src "));
     }
