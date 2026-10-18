@@ -450,7 +450,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | O5 | 配布を 1 本に、ペイロードから native-stack を外す | 103・97 | ✅ prs `architecture-review-assets-dist-2026-10-18.md`。道具は `scripts/assets-dist.py` の 1 つ、native は 15 の束 (部品・機械・バックエンド) にして新しいリリースに上げ、ノードに要る束だけをコンテナのキャッシュに無いときだけ送る。native-stack は木の外 (`/var/lib/rag-system/native-stack`)、ペイロードは追跡されたファイルだけ |
 | O6 | `gpu_probe`、入れない provider を消す | 100 | ✅ prs `architecture-review-gpu-probe-2026-10-19.md`。コンテナが起動した直後にホストが `scripts/setup/gpu_probe.py` をコンテナで 1 回流し、`/etc/rag-system/gpu.json` (`RAG_GPU_FILE`) に書く。送る束・AI ワーカーのインストーラ・Ollama の ROCm・native の候補 (`common::gpu_inventory`)・ffmpeg の VAAPI の描画ノードはそれを読む。顔の ONNX は CUDA と CPU だけにし、fp16 の規則は `ai_worker_common` の 1 つ |
 | O7 | dev をプロファイルに | 98 | ✅ prs `architecture-review-dev-profile-2026-10-19.md`。違いは木の出どころとビルドする利用者 (`BUILD_USER`・`BUILD_STATE_DIR`) だけにし、venv・pnpm・cargo は本番と同じ関数を `as_build_user` で通す。dev のビルドはインストーラの `dev` の段 (`BUILD_JOBS`)、ユニットの一覧は `app_units` の 1 つ。`setup/dev/` の写しと、もう要らない処理を消した |
-| O8 | uv のロック 1 つ | 102 | |
+| O8 | uv のロック 1 つ | 102 | ✅ prs `architecture-review-uv-lock-2026-10-19.md`。uv のプロジェクト 3 つ (`apps/ai-worker`・`deploy/code-sandbox`・`deploy/yt-dlp`) の `pyproject.toml` と `uv.lock` から、`scripts/hashed-locks.py` が一覧を書き出す (インデックスと sdist も一覧に)。AI ワーカーは extra の `cuda`・`cu126`・`cpu` の 3 つ、上書きは `AI_WORKER_LOCK`。`requirements.lock`・pip-compile・`hashed-locks.sh` は消し、CI が `check` を流す |
 | O9 | Cargo の workspace と whisper サービスの配布、対応の表 | 105・101 | |
 | O10 | モバイルの android と ios を追跡し、設定のキーを 1 か所に | 111 | |
 | O11 | lib.rs の公開を入口の関数だけにし、関数の写しを見つける番人を入れる | 117・119 | |

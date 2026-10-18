@@ -137,7 +137,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | docs/frontend-preview.md:56「dds tga はブラウザでデコード」 | DDS はサーバーのサムネイルを `<img>` で出すだけ | AR-89 |
 | `api/files.rs:1489`「same ETag」 | ETag を付けるのは WebDAV だけ | AR-29 |
-| `apps/ai-worker/requirements-torch-pypi.txt:2-4` | 使われ方の説明が古い | AR-102 |
 
 ---
 
@@ -314,14 +313,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: LXD_IMAGE を変えると AI ワーカーを入れられない。aarch64 の機械では、ほかの部品は入るが、高解像度化だけが x86 のバイナリになる見込み。
 - 過去の決定: hashed-installs-2026-10-10.md。
 
-### AR-102 ハッシュ付きの一覧を作る道具が 2 種類 (uv と pip-compile) あり、requirements.lock の作り方も 2 通りで、片方は循環している
-
-- 分類: 複数経路・一時しのぎ / 重さ: 中 / 確度: 確認済み
-- 根拠: `scripts/hashed-locks.sh` (uv) が ai-worker・bootstrap・code-sandbox を、yt-dlp だけは pip-compile で作る (docs/setup.md:307-313。`yt-dlp-requirements.txt:2` の見出しは「Python 3.12」)。`apps/ai-worker/requirements.lock` の 1-3 行は「GENERATED -- 手編集禁止」で ai-worker-freeze-lock.sh で作るとし、docs/setup.md:304 は「requirements.lock を書き換えてから」と案内する。取得先のインデックスの URL・組み合わせの表・sdist の一覧が、`hashed-locks.sh:54-58,100-106` と `install_worker_requirements.py:33-56,276-296` に重複している。`requirements-torch-pypi.txt:2-4` のコメントは古い。
-- 何が起きているか: freeze に使う venv は locks から作られ、locks は requirements.lock を制約にして作られる。そのため freeze では版が上がらない。版を上げるには手で書くしかなく、それは「手編集禁止」と矛盾する。CI は、一覧と入力が合っているかを見ていない。
-- 影響: 組み合わせを 1 つ足すには、シェルと Python の両方の表を直す必要がある。入力を変えて一覧を作り直し忘れても、気付く仕組みが無い。
-- 過去の決定: hashed-installs-2026-10-10.md、SC-72。
-
 ### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る
 
 - 分類: 破綻 / 重さ: 中 / 確度: 確認済み
@@ -333,7 +324,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ### AR-107 CI が見ていないものがある
 
 - 分類: 破綻 / 重さ: 中 / 確度: 確認済み
-- 根拠: ci.yml:29-130 のジョブは backend・frontend・registry・audit の 4 つ。見ていないもの (2026-10-18 に、ai-worker の試験・Python の依存の監査・shellcheck を足し、経路の対応は段 W12 の契約の試験が見るようになった。prs `architecture-review-ci-2026-10-18.md`。残りはモバイルの試験・ロックの整合・vite build・pub の死蔵):
+- 根拠: ci.yml:29-130 のジョブは backend・frontend・registry・audit の 4 つ。見ていないもの (2026-10-18 に、ai-worker の試験・Python の依存の監査・shellcheck を足し、経路の対応は段 W12 の契約の試験が見るようになった。prs `architecture-review-ci-2026-10-18.md`。2026-10-19 にロックの整合も足した。prs `architecture-review-uv-lock-2026-10-19.md`。残りはモバイルの試験・vite build・pub の死蔵):
   - `apps/ai-worker/tests` の 9 ファイル (1,777 行)
   - `apps/mobile-app/test` の 10 ファイル (844 行)
   - ロックの一覧と入力の整合

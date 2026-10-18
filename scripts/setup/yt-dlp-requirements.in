@@ -1,4 +1,0 @@
-# yt-dlp の版 (security-review-2026-10-06.md SR-80)。セットアップは、ここから
-# pip-compile で作った yt-dlp-requirements.txt を --require-hashes で入れる。
-# 版を上げる手順は docs/setup.md の「固定した版とハッシュの更新」。
-yt-dlp[default]==2026.8.19

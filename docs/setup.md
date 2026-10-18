@@ -321,15 +321,14 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 | 対象 | 固定している場所 | 値の取り方 |
 | --- | --- | --- |
 | Ollama | `setup/container/60-builds.sh` の `PINNED_OLLAMA_VERSION` と `PINNED_OLLAMA_SHA256` (amd64・arm64・amd64-rocm の 3 つ) | リリースの `sha256sum.txt` (`https://github.com/ollama/ollama/releases/download/v<版>/sha256sum.txt`) の `ollama-linux-<名前>.tar.zst` の行 |
-| yt-dlp と依存 | `scripts/setup/yt-dlp-requirements.in` (版) と、そこから作る `yt-dlp-requirements.txt` (ハッシュ) | 下の手順 |
+| yt-dlp と依存 | `deploy/yt-dlp/pyproject.toml` (版) と `uv.lock`、そこから書き出す `requirements.txt` (ハッシュ) | 下の手順 |
 | Docker のイメージ | settings_table の `QDRANT_IMAGE` `COLLABORA_IMAGE` `AUTHENTIK_IMAGE` `AUTHENTIK_POSTGRES_IMAGE` `SEARXNG_VERSION` の既定値、`setup/container/30-support-services.sh` の `VALKEY_IMAGE`、`deploy/code-sandbox/Dockerfile` の `FROM` | `docker buildx imagetools inspect <イメージ>:<タグ>` の `Digest:` (アーキテクチャごとの像を束ねた索引のダイジェスト)。`<イメージ>:<タグ>@sha256:<ダイジェスト>` の形で書く |
 | LDAP のアウトポストの像 | settings_table の `AUTHENTIK_OUTPOST_IMAGE` (タグ) と `AUTHENTIK_OUTPOST_IMAGE_DIGEST` (ダイジェスト) の既定値 | 下の手順 |
 | rustup | `setup/container/10-packages.sh` の `RUSTUP_INIT_VERSION` と `RUSTUP_INIT_SHA256` (x86_64・aarch64) | `https://static.rust-lang.org/rustup/archive/<版>/<target>/rustup-init.sha256` |
 | apt のリポジトリの鍵 | `setup/container/10-packages.sh` の `CADDY_REPO_KEY_FINGERPRINT` `DOCKER_REPO_KEY_FINGERPRINT` `APT_FAST_REPO_KEY_FINGERPRINT` | 配布元の文書に載る指紋と、取った鍵の `gpg --show-keys <鍵のファイル>` の指紋が同じこと。鍵のファイルには、その鍵 1 つだけが入っていなければならない |
 | Real-ESRGAN | `setup/container/60-builds.sh` の `REALESRGAN_ZIP_SHA256` | リリースの zip の sha256 |
-| AI ワーカーの venv (torch・onnxruntime と全部の依存) | `apps/ai-worker/locks/<選び方>-<機械>.txt` (ハッシュ)。入力は `requirements.txt` と `requirements.lock` (版) と `requirements-torch-<インデックス>.txt` | 下の手順 (`scripts/hashed-locks.sh`) |
-| venv の pip・setuptools・wheel | `apps/ai-worker/requirements-bootstrap.in` (版) と、そこから作る `requirements-bootstrap.txt` (ハッシュ) | 下の手順 |
-| run_code の像の pip | `deploy/code-sandbox/requirements.in` (版) と、そこから作る `requirements.txt` (ハッシュ) | 下の手順 |
+| AI ワーカーの venv (torch・onnxruntime と全部の依存)、venv の pip・setuptools・wheel、CI の試験の分 | `apps/ai-worker/pyproject.toml` (版) と `uv.lock`、そこから書き出す `locks/<選び方>.txt`・`requirements-bootstrap.txt`・`requirements-test.txt` (ハッシュ) | 下の手順 |
+| run_code の像の pip | `deploy/code-sandbox/pyproject.toml` (版) と `uv.lock`、そこから書き出す `requirements.txt` (ハッシュ) | 下の手順 |
 | pnpm | `apps/frontend-web/package.json` の `packageManager` (`pnpm@<版>+sha512.<16 進>`) | `npm pack pnpm@<版>` で取った tarball の `sha512sum`。`npm view pnpm@<版> dist.integrity` (base64) と同じ値であることを確かめる |
 
 - Ollama の版は `OLLAMA_VERSION` でも選べますが、`PINNED_OLLAMA_VERSION` と違う版を書くとセットアップが止まります (ハッシュを固定していない版は入れない)
@@ -353,28 +352,20 @@ curl -fsSI -H "Authorization: Bearer $token" \
 - `AUTHENTIK_OUTPOST_IMAGE` を `ghcr.io/goauthentik/ldap:<タグ>` に、`AUTHENTIK_OUTPOST_IMAGE_DIGEST` を取った `sha256:...` にします。Authentik のサーバの像 (`AUTHENTIK_IMAGE`) の版と同じにそろえます
 - タグだけ上げてダイジェストを残すと、セットアップの警告 (固定したダイジェストと違う) が出ます。警告が出たら、像を調べてから、ダイジェストを書き換えます
 
-Python の一覧 (AI ワーカーの venv、pip・setuptools・wheel、run_code の像) は、セットアップが `pip install --require-hashes --only-binary :all:` で入れます。どれも `scripts/hashed-locks.sh` が uv で作ります。版は `.in`・`requirements.lock`・`requirements-torch-*.txt` に書き、一覧 (`.txt`) は手で書きません。AI ワーカーは、インストーラが GPU に合わせて選ぶ組み合わせ (`pypi-cuda`・`cu126`・`pypi-cpu`・`cpu`) と機械 (x86_64・aarch64) ごとに一覧が 1 つあり、一覧の無い組み合わせ (自分で指定したインデックスなど) は入れずに止まります (security-review-2026-10-07.md SC-72)。
+Python の一覧 (AI ワーカーの venv、pip・setuptools・wheel、run_code の像、yt-dlp) は、uv のプロジェクト 3 つ (`apps/ai-worker`・`deploy/code-sandbox`・`deploy/yt-dlp`) の `uv.lock` から、[scripts/hashed-locks.py](../scripts/hashed-locks.py) が書き出します。人が書くのは `pyproject.toml` だけで、`uv.lock` と一覧 (`.txt`) は手で書きません。一覧には、版とハッシュに加えて、取得先のインデックスと「wheel だけ (`--only-binary :all:`。プロジェクトが許す sdist だけ除く)」が書いてあり、セットアップは一覧 1 つを `pip install --require-hashes --no-deps` で入れます (security-review-2026-10-07.md SC-72)。
+
+AI ワーカーの一覧は、インストーラが GPU に合わせて選ぶ 3 つです: `cuda` (NVIDIA の compute capability 7.5 以上。PyPI の torch)・`cu126` (7.5 未満。x86_64 だけ)・`cpu` (NVIDIA が無い。CPU 版の torch)。`pyproject.toml` の extra が 1 つの選び方で、どの一覧も同じ `uv.lock` から出るので、共通の依存の版は揃います。`AI_WORKER_LOCK` で選び方を固定できます。
 
 ```bash
 python3 -m venv /tmp/uv && /tmp/uv/bin/pip install uv
-# .in や requirements.lock を書き換えてから
-scripts/hashed-locks.sh /tmp/uv/bin/uv
+# pyproject.toml を書き換えてから (版を上げる、依存を足す)
+scripts/hashed-locks.py --uv /tmp/uv/bin/uv lock
+# 1 つだけ最新に: lock --upgrade-package yt-dlp、全部を最新に: lock --upgrade
 ```
 
-- 一覧がすでにあれば、uv はその版を保ちます。`.in` や `requirements.lock` で動かした版 (とその依存) だけが動きます。全部をその時点の最新にするときは、一覧を消してから作ります
-- CI (`ai-worker` のジョブ) が入れる `apps/ai-worker/requirements-test.txt` も、ここで `requirements-test.in` から作ります (モデル無しで試験を回す分だけ)
-- 既知の脆弱性は `scripts/audit-deps.sh python` (pip-audit) で調べます。CI の `audit` のジョブも同じものを流し、見つかれば落ちます。上げるときは、その版を `.in` か `requirements.lock` に書いて作り直します
-
-yt-dlp は、サイトの仕様が変わると古い版では動かなくなります。そのときは、版を上げて一覧を作り直します。
-
-```bash
-python3 -m venv /tmp/pip-tools && /tmp/pip-tools/bin/pip install pip-tools
-cd scripts/setup
-# yt-dlp-requirements.in の版を書き換えてから
-/tmp/pip-tools/bin/pip-compile --upgrade --generate-hashes --strip-extras \
-  --output-file yt-dlp-requirements.txt yt-dlp-requirements.in
-```
-
-- 依存も、その時点の最新に上がります (`--upgrade`)。ハッシュは、各版の全部の配布物 (どのアーキテクチャの wheel も) の分が入ります
-- セットアップは wheel だけを入れます (`--only-binary :all:`。sdist のビルドに要るものはハッシュで固定できない)。コンテナの Python の版の wheel が無い依存があると止まるので、コンテナの中で確かめます: `python3 -m venv /tmp/v && /tmp/v/bin/pip install --require-hashes --only-binary :all: -r yt-dlp-requirements.txt`
+- `uv lock` は、すでにある版を保ちます。`pyproject.toml` で動かした版 (とその依存) だけが動きます
+- CI の `registry` のジョブが `scripts/hashed-locks.py check` を流し、`uv.lock` が `pyproject.toml` に合わないか、一覧が `uv.lock` の書き出しと違えば落ちます
+- wheel の無いパッケージが一覧に入ると、書き出しが止まります。インストールのときにビルドしてよい (純粋な Python で、ハッシュ付きの sdist から venv の setuptools で組める) と決めたものだけを、`pyproject.toml` の `[tool.hashed-locks] sdists` に足します
+- 既知の脆弱性は `scripts/audit-deps.sh python` (pip-audit) で調べます。CI の `audit` のジョブも同じものを流し、見つかれば落ちます。上げるときは `lock --upgrade-package <名前>` で作り直します
+- yt-dlp は、サイトの仕様が変わると古い版では動かなくなります。そのときは `deploy/yt-dlp/pyproject.toml` の版を上げて、`lock` を流します
 - 一覧が変わると、次のセットアップが venv を作り直します

@@ -211,32 +211,17 @@ POLICY
 # yt-dlp は apt ではなく pip で専用 venv に入れる (apt 版はディストリのリリースに
 # 追従するだけで、YouTube 側の仕様変更に間に合わない)。backend (root) は PATH 上の
 # `yt-dlp` を起動するので、venv の実体を /usr/local/bin にシンボリックリンクする。
-# 版は scripts/setup/yt-dlp-requirements.txt (pip-compile で作る) に依存まで固定し、
-# --require-hashes で入れる (security-review-fixes-2026-10-06.md SR-80)。前は毎日 04:00 の
-# タイマーが版もハッシュも固定せずに PyPI から上げ、それを root のバックエンドが
-# 実行した。版を上げるのは docs/setup.md の「固定した版とハッシュの更新」の手順で、
-# 次のセットアップが venv を作り直す。sdist は入れない (ビルドに要るものは
-# ハッシュで固定できない)。
+# 版は deploy/yt-dlp (uv のプロジェクト) で依存まで固定し、そこから
+# scripts/hashed-locks.py が書き出したハッシュ付きの一覧で入れる
+# (security-review-fixes-2026-10-06.md SR-80、architecture-review-uv-lock-2026-10-19.md)。
+# root のバックエンドが実行するものを、確かめずに PyPI から上げない。版を上げるのは
+# docs/setup.md の「固定した版とハッシュの更新」の手順で、次のセットアップが venv を
+# 作り直す。一覧は wheel だけを入れる (--only-binary :all:)。
 YTDLP_VENV_DIR=/var/lib/rag-system/yt-dlp-venv
-YTDLP_UPDATE_UNIT=rag-ytdlp-update
-YTDLP_REQUIREMENTS=/opt/rag-system/scripts/setup/yt-dlp-requirements.txt
+YTDLP_REQUIREMENTS=/opt/rag-system/deploy/yt-dlp/requirements.txt
 
 install_yt_dlp() {
   log "Installing yt-dlp into dedicated venv via pip ($YTDLP_VENV_DIR)"
-
-  # 旧手順で入った apt 版が残っていると /usr/bin/yt-dlp が混乱の元になるので外す。
-  if dpkg -s yt-dlp >/dev/null 2>&1; then
-    log "Removing apt-installed yt-dlp (replaced by pip venv)"
-    DEBIAN_FRONTEND=noninteractive apt-get remove -y yt-dlp >/dev/null 2>&1 || true
-  fi
-  # 版を固定しない毎日の更新 (SR-80 より前のセットアップが置いたもの) は外す。
-  if [[ -e "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.timer" || -e "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.service" ]]; then
-    log "Removing the unpinned daily yt-dlp update (${YTDLP_UPDATE_UNIT}.timer)"
-    systemctl disable --now "${YTDLP_UPDATE_UNIT}.timer" >/dev/null 2>&1 || true
-    rm -f "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.timer" "/etc/systemd/system/${YTDLP_UPDATE_UNIT}.service"
-    systemctl daemon-reload
-  fi
-
   [[ -f "$YTDLP_REQUIREMENTS" ]] || die "$YTDLP_REQUIREMENTS がありません (リポジトリの展開の後に呼ぶ)"
   # 固定した一覧か Python が変わったときだけ venv を作り直す。古い venv に残った
   # 固定の外のもの (前の手順の pip install -U pip wheel setuptools など) も消える。
@@ -248,7 +233,7 @@ install_yt_dlp() {
     rm -rf "$YTDLP_VENV_DIR"
     python3 -m venv "$YTDLP_VENV_DIR"
     "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --no-cache-dir \
-      --require-hashes --only-binary :all: -r "$YTDLP_REQUIREMENTS" ||
+      --require-hashes --no-deps -r "$YTDLP_REQUIREMENTS" ||
       die "yt-dlp を固定したハッシュで入れられません ($YTDLP_REQUIREMENTS)"
     printf '%s\n' "$want" >"$stamp"
   fi

@@ -139,13 +139,11 @@ install_ai_worker() {
   # instead of pulling the +cu126 variant from the selected index. The GPUs
   # are in the hash too: another GPU can take another list.
   local req_hash marker
-  req_hash="$(sha256sum \
-    /opt/rag-system/apps/ai-worker/requirements.txt \
+  req_hash="$( { sha256sum \
     /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
     /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     /opt/rag-system/apps/ai-worker/locks/*.txt \
-    "$RAG_GPU_FILE" \
-    | sha256sum | awk '{print $1}')"
+    "$RAG_GPU_FILE"; printf '%s\n' "${AI_WORKER_LOCK:-auto}"; } | sha256sum | awk '{print $1}')"
   # The venv and its marker are outside the source tree (PA-168), so a new
   # tree with the same requirements keeps the venv.
   marker=$BUILD_STATE_DIR/ai-worker-requirements.sha256
@@ -157,12 +155,13 @@ install_ai_worker() {
   install -d -o "$BUILD_USER" -g "$BUILD_USER" -m 0755 "$venv"
   as_build_user python3 -m venv "$venv"
   # The venv's own tools from a hashed list, wheels only (SC-72).
-  as_build_user "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
+  as_build_user "$venv/bin/python" -m pip install --require-hashes --no-deps \
     -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
   as_build_user "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python "$venv/bin/python" \
     --gpu-file "$RAG_GPU_FILE" \
-    --requirements /opt/rag-system/apps/ai-worker/requirements.txt
+    --locks /opt/rag-system/apps/ai-worker/locks \
+    --lock "${AI_WORKER_LOCK:-auto}"
   printf '%s\n' "$req_hash" >"$marker"
 }
 

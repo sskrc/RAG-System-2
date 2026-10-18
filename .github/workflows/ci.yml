@@ -7,6 +7,7 @@
 # - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
 #             一覧すべて)。どれも失敗扱い。修正版の無いものだけ理由付きで除外
 # - registry: セットアップ (async-setup.sh と setup/) の構文と shellcheck、
+#             Python のロック (uv.lock) とハッシュ付きの一覧の突き合わせ、
 #             settings_table と実装のずれ検査 (bash/awk/grep だけ。
 #             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)。
 #             本番の Caddy と dev の Vite の中継の経路の突き合わせも
@@ -97,12 +98,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          # ai-worker の venv と同じ版 (scripts/hashed-locks.sh の一覧は 3.14 向け)
+          # ai-worker の venv と同じ版 (apps/ai-worker/pyproject.toml の requires-python)
           python-version: "3.14"
       - name: 試験の依存 (ハッシュ付きの一覧、wheel だけ)
         run: |
           python -m venv /tmp/ai-worker-test
-          /tmp/ai-worker-test/bin/pip install --require-hashes --only-binary :all: -r requirements-test.txt
+          /tmp/ai-worker-test/bin/pip install --require-hashes --no-deps -r requirements-test.txt
       - name: python -m unittest
         run: /tmp/ai-worker-test/bin/python -m unittest discover -s tests -p "test_*.py"
 
@@ -116,8 +117,13 @@ jobs:
           bash -n async-setup.sh
           for f in setup/lib/*.sh setup/host/*.sh setup/container/*.sh setup/bundle-container.sh; do bash -n "$f"; done
           setup/bundle-container.sh | bash -n
-      - name: 資産の配布の道具 (scripts/assets-dist.py。どの束を取るか・展開)
+      - name: scripts/ の道具の試験 (assets-dist.py の束の選び方と展開、gpu_probe.py)
         run: python3 -m unittest discover -s scripts/tests
+      - name: Python のロックとハッシュ付きの一覧 (uv.lock が pyproject.toml に合い、一覧が uv.lock の書き出しと同じ)
+        run: |
+          python3 -m venv /tmp/uv
+          /tmp/uv/bin/pip install uv==0.13.1
+          scripts/hashed-locks.py --uv /tmp/uv/bin/uv check
       - name: shellcheck (追跡しているスクリプトと、束ねたコンテナのインストーラ)
         # 指摘は 2026-10-18 に 0 件にした。わざと残すものは、その行に理由付きの disable を書く。
         run: |

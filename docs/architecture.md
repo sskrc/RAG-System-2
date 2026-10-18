@@ -97,7 +97,7 @@ native-stack は git 管理外で、ノードに要る束 (部品・機械・バ
 - llama.cpp (`llama-server`, `llama-embedding`) — CUDA / Vulkan / OpenVINO / CPU 版。埋め込みモデルは BGE-M3 (Q8_0 GGUF)
 
 ffmpeg / ffprobe / exiftool / ImageMagick / rsvg-convert / JxrDecApp / heif-thumbnailer / 7z / pdftotext / soffice / yt-dlp / smbpasswd はシステムコマンドとして呼び出します。Real-ESRGAN (`realesrgan-ncnn-vulkan`) はセットアップが `/usr/local/lib/realesrgan-ncnn-vulkan` (root だけが書ける場所) に取得し、毎回 sha256 で照合します。
-yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れます。版は依存まで `scripts/setup/yt-dlp-requirements.txt` にハッシュ付きで固定し、上げるときはその一覧を作り直してセットアップを流します ([setup.md](setup.md#固定した版とハッシュの更新))。
+yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dlp-venv`) に入れます。版は依存まで `deploy/yt-dlp/requirements.txt` (`deploy/yt-dlp/uv.lock` から書き出す) にハッシュ付きで固定し、上げるときはその一覧を作り直してセットアップを流します ([setup.md](setup.md#固定した版とハッシュの更新))。
 
 ## リクエストの流れ
 
