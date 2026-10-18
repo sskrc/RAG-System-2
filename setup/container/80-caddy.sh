@@ -269,7 +269,9 @@ caddy_proxy_ports() {
 # so started every per-client limit over (SD-89). There the header is not read
 # (the request is refused as malformed).
 caddy_global_options() {
-  rendering || caddy list-modules 2>/dev/null | grep -qx 'caddy.listeners.proxy_protocol' ||
+  # grep reads the whole list: `grep -q` stops at the match, caddy then dies
+  # of SIGPIPE, and under pipefail the module counted as missing.
+  rendering || caddy list-modules 2>/dev/null | grep -x 'caddy.listeners.proxy_protocol' >/dev/null ||
     die "この Caddy ($(caddy version 2>/dev/null | awk '{print $1}')) には proxy_protocol の listener wrapper がありません (2.7 以降が要る。Caddy の apt リポジトリから入れる: ensure_caddy_repo)"
   local port
   printf '{\n    admin unix/%s\n' "${CADDY_ADMIN_SOCKET}"

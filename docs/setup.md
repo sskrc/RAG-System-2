@@ -36,7 +36,7 @@
 ./async-setup.sh settings --toml
 ```
 
-`apply-config` は、入れたコンテナに設定だけを当て直します。コンテナのインストーラを `--phase config` で動かし、設定から作るファイル (各サービスの env ファイル・Caddyfile・systemd のユニット・compose・SSSD と Samba の設定・ループバックの守りの表など) を書き直して、中身が変わったファイルを読むものだけを再起動 (Caddy は再読み込み、compose は `up -d`) します。木 (ソース) も native-stack も送りません。何を入れるか (`INSTALL_*`・`RAG_NODE_ROLE`・dev かどうか・AI ゲートウェイ) が前の設定と違うときは、入れ直しが要るので止まります。`render` は同じファイルを、LXD を使わずにホストのディレクトリへ書き出します。利用者の uid・Docker のネットワーク・まだ無い秘密は仮の値になります (試験も、この出力を読んで生成物の性質を確かめます)。
+`apply-config` は、入れたコンテナに設定だけを当て直します。コンテナのインストーラを `--phase config` で動かし、設定から作るファイル (各サービスの env ファイル・Caddyfile・systemd のユニット・compose・SSSD と Samba の設定・ループバックの守りの表など) を書き直して、中身が変わったファイルを読むものだけを再起動 (Caddy は再読み込み、compose は `up -d`) します。中身が同じファイルは置き換えません。途中で止まった回 (書き出しや再起動の失敗) が書いたファイルは「処理中」として残り (`/var/lib/rag-system/apply-config.pending`)、次の `apply-config` がその読み手も再起動します。木 (ソース) も native-stack も送りません。何を入れるか (`INSTALL_*`・`RAG_NODE_ROLE`・dev かどうか・AI ゲートウェイ) が前の設定と違うときは、入れ直しが要るので止まります。`render` は同じファイルを、LXD を使わずにホストのディレクトリへ書き出します。利用者の uid・Docker のネットワーク・まだ無い秘密は仮の値になります (試験も、この出力を読んで生成物の性質を確かめます)。
 
 リポジトリ直下の設定ファイル (`*.toml`・`*.env` と、その `.bak` などの写し) は、名前を問わず鍵やトークンを持つものとして扱います。`.gitignore` で無視し、`git-update.sh` は追加を断り、コンテナへ送るペイロードにも入れません。追跡するのは `*.example` だけです (security-review-2026-10-07.md SC-78)。
 

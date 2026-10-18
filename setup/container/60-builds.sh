@@ -297,7 +297,8 @@ declare -A PINNED_OLLAMA_SHA256=(
 # Whether the container has a GPU of <kind> (nvidia, amd, intel), from the
 # GPU inventory the setup wrote (probe_container_gpus).
 gpu_kind_present() {
-  python3 /opt/rag-system/scripts/setup/gpu_probe.py kinds "$RAG_GPU_FILE" | grep -qxF -- "$1"
+  # grep reads to the end (not -q): under pipefail an early exit fails the writer.
+  python3 /opt/rag-system/scripts/setup/gpu_probe.py kinds "$RAG_GPU_FILE" | grep -xF -- "$1" >/dev/null
 }
 
 # Download, check and unpack the tarballs ($2...) of version $1 into

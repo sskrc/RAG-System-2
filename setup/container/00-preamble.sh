@@ -73,7 +73,9 @@ rendering() {
 
 # Writes stdin to <path> (under RENDER_ROOT when rendering), whole: a temporary
 # file beside it, then a rename. Its mode is set before anything is in it, and
-# its owner when there is a container to own it.
+# its owner when there is a container to own it. A file that is already so
+# (the same bytes, mode and owner) is left as it is: a unit or a drop-in
+# replaced by an equal one still has systemd ask for a daemon-reload.
 emit_file() {  # <path> <mode> [owner] [group]
   local path="$1" mode="$2" owner="${3:-root}" group="${4:-root}" dest tmp
   dest="${RENDER_ROOT}${path}"
@@ -82,6 +84,11 @@ emit_file() {  # <path> <mode> [owner] [group]
   chmod "$mode" "$tmp"
   rendering || chown "$owner:$group" "$tmp"
   cat >"$tmp"
+  if [[ -f "$dest" && ! -L "$dest" ]] && cmp -s "$tmp" "$dest" &&
+    [[ "$(stat -c '%a %u %g' "$tmp")" == "$(stat -c '%a %u %g' "$dest")" ]]; then
+    rm -f "$tmp"
+    return 0
+  fi
   mv -f "$tmp" "$dest"
 }
 

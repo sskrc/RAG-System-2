@@ -269,6 +269,27 @@ mod tests {
         }
     }
 
+    /// Every format the code has ImageMagick write is one the setup's policy
+    /// lets it write: the chat's JPEG copies were refused once the policy
+    /// was applied, as only PNG and WebP were (2026-10-19).
+    #[test]
+    fn every_output_is_one_the_setup_policy_lets_write() {
+        let writable = policy_coders("read|write");
+        let sink = regex::Regex::new(r#"Sink::(?:Stdout\(|File\([^,]+,\s*)"([a-z0-9]+)""#).unwrap();
+        let mut seen = 0;
+        for (rel, path) in crate::common::source_scan::rust_sources() {
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (_, line) in crate::common::source_scan::production_lines(&text) {
+                for found in sink.captures_iter(line) {
+                    seen += 1;
+                    let coder = found[1].to_ascii_uppercase();
+                    assert!(writable.contains(&coder), "{rel} writes {coder}, which the policy does not let ImageMagick write");
+                }
+            }
+        }
+        assert!(seen >= 5, "the scan finds the writers ({seen})");
+    }
+
     /// The setup's policy.xml allows every coder named here, and none of the
     /// ones it shuts off for good; and every extension the thumbnails send to
     /// ImageMagick has a coder, but SVG and the KTX textures (which no coder

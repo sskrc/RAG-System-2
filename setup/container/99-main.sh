@@ -116,18 +116,43 @@ config_reader() {
   esac
 }
 
+# The files apply_config wrote and not every reader has read again: kept
+# until it has restarted them all, so a run that stops half way (a writer that
+# dies, a restart that fails) leaves them to the next run, which would
+# otherwise find the files as it writes them and restart nothing
+# (architecture-review-setup-verify-2026-10-19.md).
+APPLY_BEFORE=$RAG_STATE_DIR/apply-config.before
+APPLY_PENDING=$RAG_STATE_DIR/apply-config.pending
+
+# The files that differ from the checksums in APPLY_BEFORE, and the pending
+# ones, one per line. diff answers 1 when the lists differ, which is the case
+# to act on.
+config_changes() {
+  { { diff "$APPLY_BEFORE" <(config_checksums) || true; } | sed -n 's/^[<>] [0-9a-f]\{64\}  //p'
+    cat "$APPLY_PENDING" 2>/dev/null || true; } | sort -u
+}
+
+# The changes into APPLY_PENDING (also when the phase is ending: the EXIT trap).
+keep_pending() {
+  local changed
+  changed="$(config_changes)"
+  [[ -z "$changed" ]] || printf '%s\n' "$changed" >"$APPLY_PENDING"
+}
+
 # The settings again, onto a container that has everything installed: the
 # configuration is written again, and what reads a file that changed is
 # restarted (or reloaded), the rest left running. What to install is not a
 # setting this changes (the host stops before it comes here when an INSTALL_*
 # changed). (architecture-review-setup-render-2026-10-18.md)
 apply_config() {
-  local before after changed file action unit units_changed=false
+  local changed file action unit units_changed=false
   local -a actions=() units=()
-  before="$(config_checksums)"
-  render_config || return 1
-  after="$(config_checksums)"
-  changed="$(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed -n 's/^[<>] [0-9a-f]\{64\}  //p' | sort -u)"
+  config_checksums >"$APPLY_BEFORE"
+  trap keep_pending EXIT
+  render_config
+  trap - EXIT
+  keep_pending
+  changed="$(cat "$APPLY_PENDING" 2>/dev/null || true)"
   if [[ -z "$changed" ]]; then
     log "The configuration is as it was; nothing to restart"
     return 0
@@ -165,6 +190,7 @@ apply_config() {
     log "Restarting: ${units[*]}"
     systemctl restart "${units[@]}"
   fi
+  rm -f "$APPLY_PENDING" "$APPLY_BEFORE"
 }
 
 main() {
