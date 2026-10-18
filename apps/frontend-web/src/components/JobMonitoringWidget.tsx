@@ -1,48 +1,28 @@
 import React, { useState, useEffect, useEffectEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Check, ChevronDown, ChevronUp, FileCode, FileVideo, AlertCircle, AlertTriangle, X, Trash2, Sparkles } from 'lucide-react';
-import { useFileUploadGlobal } from '../contexts/FileUploadContext';
-import { useUserJobs } from '../contexts/UserJobsContext';
-import { uploadJobOutcome, userJobOutcome } from '../contexts/jobOutcome';
-import { isActiveState } from '../services/UserJobService';
+import type { JobRow } from './jobRows';
 import { useTranslation } from 'react-i18next';
 import styles from './JobMonitoringWidget.module.css';
 
-const JobMonitoringWidget: React.FC = () => {
+interface JobMonitoringWidgetProps {
+    rows: JobRow[];
+    /** Drop the finished rows: all of them, or only the successes (`keepFailures`). */
+    clearFinished: (keepFailures: boolean) => void;
+    cancelAll: () => void;
+}
+
+/**
+ * The transfers and jobs of the page, in the corner. The rows come from
+ * whoever owns them: the signed-in app's uploads and jobs (`AppJobMonitor`),
+ * a share's uploads (`UploadJobMonitor`).
+ */
+const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs, clearFinished: clearRows, cancelAll }) => {
     const { t } = useTranslation();
-    const { jobs: fsJobs, clearCompleted: clearFsJobs, clearSucceeded: clearFsSucceeded, cancelJob: cancelFsJob, cancelAllJobs: cancelAllFsJobs } = useFileUploadGlobal();
-    const { jobs: userJobs, clearCompleted: clearUserJobs, clearSucceeded: clearUserJobsSucceeded, cancel: cancelUserJob, cancelAll: cancelAllUserJobs } = useUserJobs();
     const [expanded, setExpanded] = useState(false);
 
-    const activeFsJobs = fsJobs.filter(j => j.status === 'uploading' || j.status === 'pending' || j.status === 'deleting');
-    const activeUserJobs = userJobs.filter(j => isActiveState(j.state));
-
-    // One row shape for both lists: the uploads' and deletes' own states,
-    // and the jobs' server state.
-    const allJobs = [
-        ...fsJobs.map(j => ({
-            id: j.id,
-            type: j.type || 'upload',
-            name: j.name,
-            progress: j.progress,
-            outcome: uploadJobOutcome(j.status),
-            detail: undefined as string | undefined,
-            error: j.error,
-            cancel: () => cancelFsJob(j.id),
-        })),
-        ...userJobs.map(j => ({
-            id: j.id,
-            type: j.kind,
-            name: j.output_name || j.source_name,
-            progress: j.progress,
-            outcome: userJobOutcome(j.state),
-            detail: j.stage ?? undefined,
-            error: j.error ?? undefined,
-            cancel: () => { void cancelUserJob(j.id); },
-        })),
-    ];
-
-    const activeCount = activeFsJobs.length + activeUserJobs.length;
+    const activeJobs = allJobs.filter(j => j.outcome === 'active');
+    const activeCount = activeJobs.length;
     const totalCount = allJobs.length;
     // A failed upload is the one thing here the user must not miss: the list
     // still shows the old file, so "all complete" read as "it worked" (PA-196).
@@ -51,15 +31,7 @@ const JobMonitoringWidget: React.FC = () => {
     // Once nothing is running, tidy up after 3 s: everything when all went
     // well, only the successes when something failed — the failures stay
     // until the user clears them.
-    const clearFinished = useEffectEvent((keepFailures: boolean) => {
-        if (keepFailures) {
-            clearFsSucceeded();
-            clearUserJobsSucceeded();
-        } else {
-            clearFsJobs();
-            clearUserJobs();
-        }
-    });
+    const clearFinished = useEffectEvent((keepFailures: boolean) => clearRows(keepFailures));
 
     useEffect(() => {
         if (totalCount > 0 && activeCount === 0) {
@@ -71,14 +43,12 @@ const JobMonitoringWidget: React.FC = () => {
     if (totalCount === 0) return null;
 
     // Average progress
-    const activeJobs = [...activeFsJobs, ...activeUserJobs];
     const totalProgress = activeJobs.reduce((acc, j) => acc + j.progress, 0);
     const avgProgress = activeCount > 0 ? totalProgress / activeCount : (totalCount > 0 ? 100 : 0);
 
     const handleClearAll = (e: React.MouseEvent) => {
         e.stopPropagation();
-        clearFsJobs();
-        clearUserJobs();
+        clearRows(false);
     };
 
     return (
@@ -197,7 +167,7 @@ const JobMonitoringWidget: React.FC = () => {
                         <div className="job-monitor-footer">
                             <div className={styles.footerActions}>
                                 {activeCount > 0 && (
-                                    <button className={`job-monitor-btn-clear job-monitor-btn-clear--danger ${styles.footerAction}`} onClick={(e) => { e.stopPropagation(); cancelAllFsJobs(); void cancelAllUserJobs(); }}>
+                                    <button className={`job-monitor-btn-clear job-monitor-btn-clear--danger ${styles.footerAction}`} onClick={(e) => { e.stopPropagation(); cancelAll(); }}>
                                         {t('jobs.cancelAll')}
                                     </button>
                                 )}

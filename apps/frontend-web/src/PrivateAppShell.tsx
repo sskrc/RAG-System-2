@@ -21,7 +21,7 @@ const ChatInterface = lazy(() => import('./components/AIChat/AIChat'));
 const Settings = lazy(() => import('./components/Settings/Settings'));
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
 const BackendOffline = lazy(() => import('./components/BackendOffline'));
-const JobMonitoringWidget = lazy(() => import('./components/JobMonitoringWidget'));
+const AppJobMonitor = lazy(() => import('./components/AppJobMonitor'));
 
 const isSetupRequiredError = (error: ConfigLoadError | null) => {
   if (!error?.status) return false;
@@ -47,7 +47,7 @@ const JobMonitoringHost = () => {
 
   return (
     <Suspense fallback={null}>
-      <JobMonitoringWidget />
+      <AppJobMonitor />
     </Suspense>
   );
 };

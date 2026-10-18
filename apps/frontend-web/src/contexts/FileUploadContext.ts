@@ -16,6 +16,17 @@ export interface ConflictInfo {
     onResolve: (action: 'overwrite' | 'skip' | 'cancel') => void;
 }
 
+/** Where an upload goes. */
+export type UploadDestination =
+    /** A folder of the user's own tree. */
+    | { kind: 'folder'; ino: number }
+    /**
+     * A folder of a share the visitor may write to: the share's token and the
+     * folder's uuid. A share takes files only, so a file's relative `path`
+     * (a folder upload) is not sent.
+     */
+    | { kind: 'share'; token: string; folderUuid: string };
+
 export interface FileWithOrWithoutPath {
     file: File;
     path?: string;
@@ -23,7 +34,7 @@ export interface FileWithOrWithoutPath {
 
 export interface FileUploadContextType {
     jobs: UploadJob[];
-    handleUpload: (files: FileList | File[] | FileWithOrWithoutPath[], targetIno: number, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => Promise<void>;
+    handleUpload: (files: FileList | File[] | FileWithOrWithoutPath[], destination: UploadDestination, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => Promise<void>;
     /**
      * Creates directory paths (`mkdir -p`) under `targetIno`.
      *

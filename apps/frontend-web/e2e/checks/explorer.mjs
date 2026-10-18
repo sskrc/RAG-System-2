@@ -528,6 +528,49 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // A share's upload is a job of the corner's widget: a taken name asks,
+  // "置換する" sends it again with overwrite, and the folder is read again
+  // (shared-upload-chunks-2026-10-18.md). It was one request per file and an
+  // alert listing the refused ones.
+  'shared-upload': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const uploads = [];
+    let childReads = 0;
+    const routes = async (url, request, body) => {
+      if (url.pathname.endsWith('/upload') && request.method === 'POST') {
+        uploads.push(String(body || ''));
+        return uploads.length === 1
+          ? json({ error: 'conflict', message: 'exists' }, 409)
+          : json({ id: 990, name: 'face1.png', parent_id: 2, size: 10 }, 201);
+      }
+      if (url.pathname.endsWith('/children')) childReads += 1;
+      return sc.routes(url, request, body);
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
+    try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {} window.alert = (m) => { window.__alerts = (window.__alerts || []).concat(String(m)); };` });
+      await mockApi(cdp, { inodesByParent: {}, routes });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      const readsBefore = childReads;
+      const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file][multiple]' });
+      if (!nodeId) throw new Error('no upload input');
+      await cdp.send('DOM.setFileInputFiles', { nodeId, files: [S('face1.png')] });
+      const asked = await waitFor(cdp, `[...document.querySelectorAll('[role=dialog] button')].some((b) => b.textContent.trim() === '置換する')`, 8000);
+      if (asked) await click(cdp, `[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === '置換する')`);
+      const widget = await waitFor(cdp, `!!document.querySelector('.job-monitor-widget')`, 8000);
+      for (let i = 0; i < 40 && childReads <= readsBefore; i++) await sleep(150);
+      const refreshed = childReads > readsBefore;
+      const alerts = await evaluate(cdp, 'window.__alerts || []');
+      // The second request says overwrite (when Chrome hands the body over).
+      const overwrite = uploads.length === 2 && (uploads[1] === '' || /name="overwrite"\r\n\r\ntrue/.test(uploads[1]));
+      return { ok: asked && widget && refreshed && overwrite && alerts.length === 0, detail: { asked, widget, refreshed, uploads: uploads.length, overwrite, alerts } };
+    } finally { cdp.close(); }
+  },
+
   // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
   'touch-select': async () => {
     const cdp = await open(harness(), { mobile: true }); try {

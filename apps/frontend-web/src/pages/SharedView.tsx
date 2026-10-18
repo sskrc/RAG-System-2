@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, buildUploadForm, errorMessage, errorStatus, apiUrl, routes } from '../lib/api';
+import { apiClient, errorMessage, errorStatus, apiUrl, routes } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
@@ -10,6 +10,11 @@ import { FileGrid } from '../components/FileExplorer/Components/FileGrid';
 import ExplorerToolbar from '../components/FileExplorer/Components/ExplorerToolbar';
 import DeleteConfirmModal from '../components/FileExplorer/Modals/DeleteConfirmModal';
 import RenameModal from '../components/FileExplorer/Modals/RenameModal';
+import ConflictModal from '../components/FileExplorer/Modals/ConflictModal';
+import UploadJobMonitor from '../components/UploadJobMonitor';
+import { FileUploadProvider } from '../contexts/FileUploadProvider';
+import { useFileUploadGlobal } from '../contexts/FileUploadContext';
+import useEventCallback from '../hooks/useEventCallback';
 import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
 import { useExplorerView } from '../components/FileExplorer/utils/useExplorerView';
 import { useShowHidden } from '../hooks/useShowHidden';
@@ -118,7 +123,6 @@ const getUiText = (t: (key: string) => string) => ({
         emptyDir: t('shared.actions.emptyDir'),
         dropToUpload: t('shared.actions.dropToUpload'),
         downloadSelectedFailed: t('shared.actions.downloadSelectedFailed'),
-        uploadFailedItem: t('shared.actions.uploadFailedItem'),
     },
     table: {
         name: t('shared.table.name'),
@@ -133,6 +137,7 @@ const getUiText = (t: (key: string) => string) => ({
 });
 const SharedView: React.FC = () => {
     const { t } = useTranslation();
+    const { handleUpload } = useFileUploadGlobal();
     const [token, setToken] = useState<string>('');
     const [info, setInfo] = useState<SharedItemInfo | null>(null);
     const [loading, setLoading] = useState(true);
@@ -345,29 +350,17 @@ const SharedView: React.FC = () => {
         }
     };
 
-    const handleUploadFiles = async (files: FileList | null) => {
-        if (!files || files.length === 0 || !info?.allow_write) return;
-        setWriteBusy(true);
-        // Each file on its own: one refused file (a name that exists, a
-        // folder the share cannot write) must not silently stop the rest, and
-        // the visitor hears about all of them once at the end (PA-258).
-        const failures: string[] = [];
-        try {
-            for (const file of Array.from(files)) {
-                try {
-                    const formData = buildUploadForm({ parentUuid: currentDirectoryUuid, overwrite: false, file });
-                    await apiClient.post(apiUrl(routes.shareUpload, { token }), formData);
-                } catch (e) {
-                    failures.push(`${file.name}: ${errorMessage(e, getUiText(t).actions.uploadFailedItem)}`);
-                }
-            }
-            refreshCurrentDirectory();
-        } finally {
-            setWriteBusy(false);
-        }
-        if (failures.length > 0) {
-            alert(`${t('shared.actions.uploadFailed', { count: failures.length })}\n${failures.join('\n')}`);
-        }
+    // Each file is a job of the corner's widget: its progress, a cancel, the
+    // name that is taken asked about, a large file in chunks. The folder is
+    // read again once they are all done, if it is still the one shown
+    // (shared-upload-chunks-2026-10-18.md).
+    const refreshIfShown = useEventCallback((folderUuid: string) => {
+        if (folderUuid === currentDirectoryUuid) refreshCurrentDirectory();
+    });
+    const handleUploadFiles = (files: FileList | null) => {
+        if (!files || files.length === 0 || !info?.allow_write || !token || !currentDirectoryUuid) return;
+        const folderUuid = currentDirectoryUuid;
+        void handleUpload(Array.from(files), { kind: 'share', token, folderUuid }, () => refreshIfShown(folderUuid));
     };
 
     const handleStartCreateDirectory = () => {
@@ -571,7 +564,7 @@ const SharedView: React.FC = () => {
         dragUploadDepthRef.current = 0;
         setDragUploadActive(false);
         if (!canDropUpload) return;
-        void handleUploadFiles(event.dataTransfer.files);
+        handleUploadFiles(event.dataTransfer.files);
     };
 
     /** Where an entry of the open folder is in the share. */
@@ -920,7 +913,7 @@ const SharedView: React.FC = () => {
                                 onCreateFolder={canWriteShare ? handleStartCreateDirectory : undefined}
                                 fileInputRef={toolbarFileInputRef}
                                 onUpload={canWriteShare ? (event) => {
-                                    void handleUploadFiles(event.target.files);
+                                    handleUploadFiles(event.target.files);
                                     event.target.value = '';
                                 } : undefined}
                                 isMobile={isMobile}
@@ -1046,4 +1039,29 @@ const SharedView: React.FC = () => {
     return null;
 };
 
-export default SharedView;
+/** A share's uploads: the corner's widget and the question about a taken name. */
+const SharedUploads: React.FC = () => {
+    const { conflictInfo, setConflictInfo } = useFileUploadGlobal();
+    return (
+        <>
+            <UploadJobMonitor />
+            {conflictInfo && (
+                <ConflictModal
+                    isOpen
+                    onClose={() => setConflictInfo(null)}
+                    onResolve={(action) => conflictInfo.onResolve(action)}
+                    itemName={conflictInfo.name}
+                />
+            )}
+        </>
+    );
+};
+
+const SharedPage: React.FC = () => (
+    <FileUploadProvider>
+        <SharedView />
+        <SharedUploads />
+    </FileUploadProvider>
+);
+
+export default SharedPage;

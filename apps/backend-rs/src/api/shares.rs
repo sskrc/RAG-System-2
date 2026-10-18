@@ -1884,6 +1884,17 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             post(upload_public_share_file)
                 .layer(axum::extract::DefaultBodyLimit::max(super::BODY_LIMIT_FILE)),
         )
+        .route("/api/v1/public/shares/:token/upload/init", post(upload_public_share_init))
+        .route(
+            "/api/v1/public/shares/:token/upload/chunk/:upload_id",
+            // As the owner's chunk route: the handler streams the body after
+            // the share and the session are known and holds it to the chunk
+            // limit itself; the layer is the ceiling.
+            post(upload_public_share_chunk)
+                .layer(axum::extract::DefaultBodyLimit::max(super::BODY_LIMIT_LARGE_JSON)),
+        )
+        .route("/api/v1/public/shares/:token/upload/finish/:upload_id", post(upload_public_share_finish))
+        .route("/api/v1/public/shares/:token/upload/abort/:upload_id", post(upload_public_share_abort))
         .route(
             "/api/v1/public/shares/:token/directories",
             post(create_public_share_directory),
@@ -2239,6 +2250,143 @@ pub async fn upload_public_share_file(
     }
 
     Err(AppError::bad_request("No file field found".to_string()))
+}
+
+// A share's chunked upload: the owner's sessions (`api::upload`), opened by
+// the share's visitor. A file past what one request carries (the single
+// upload takes up to BODY_LIMIT_FILE), sent in parts the visitor can follow
+// and stop (shared-upload-chunks-2026-10-18.md). Each request asks the share
+// again (there, not expired, its password cookie, allow_write) before it
+// reads a body; the session holds one file of the share's allowance from its
+// opening and each chunk's bytes as they come (SC-40, SD-50).
+
+#[derive(Deserialize)]
+pub struct PublicUploadInitRequest {
+    pub parent_uuid: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PublicUploadFinishRequest {
+    pub filename: String,
+    pub parent_uuid: Option<String>,
+    pub total_chunks: u32,
+    pub overwrite: Option<bool>,
+}
+
+/// The share of `token` as it takes an upload, and its session's owner.
+fn share_upload_owner(
+    state: &Arc<ApiState>,
+    token: &str,
+    headers: &axum::http::HeaderMap,
+) -> Result<(Share, crate::api::upload::SessionOwner), AppError> {
+    let share = load_public_share_record(state, token, Some(headers))?;
+    if !share.allow_write {
+        return Err(AppError::forbidden("Share is read-only".to_string()));
+    }
+    let owner = crate::api::upload::SessionOwner::Share { token: share.token.clone() };
+    Ok((share, owner))
+}
+
+pub async fn upload_public_share_init(
+    State(state): State<Arc<ApiState>>,
+    Path(token): Path<String>,
+    headers: axum::http::HeaderMap,
+    Json(payload): Json<PublicUploadInitRequest>,
+) -> Result<Json<crate::api::upload::UploadInitResponse>, AppError> {
+    // The folder is looked at now so a refused one fails before any chunk;
+    // the finish resolves it again.
+    let (share, _, _) = ensure_share_writable_dir(&state, &token, &headers, payload.parent_uuid.as_ref(), None)?;
+    let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+    if !state.share_uploads.reserve(&share.token, 0, limits).map_err(|e| AppError::internal(e.to_string()))? {
+        return Err(share_upload_quota_spent());
+    }
+    match crate::api::upload::open_session(crate::api::upload::SessionOwner::Share { token: share.token.clone() }).await {
+        Ok(upload_id) => Ok(Json(crate::api::upload::UploadInitResponse { upload_id })),
+        Err(error) => {
+            let _ = state.share_uploads.release(&share.token, 0);
+            Err(error)
+        }
+    }
+}
+
+pub async fn upload_public_share_chunk(
+    State(state): State<Arc<ApiState>>,
+    Path((token, upload_id)): Path<(String, String)>,
+    Query(query): Query<crate::api::upload::ChunkQuery>,
+    headers: axum::http::HeaderMap,
+    request: axum::extract::Request,
+) -> Result<StatusCode, AppError> {
+    let (share, owner) = share_upload_owner(&state, &token, &headers)?;
+    let temp_dir = crate::api::upload::session_of(&upload_id, &owner, &state.share_uploads).await?;
+    let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+    let mut hold = crate::stores::share_uploads::ShareReservation::bytes_only(&state.share_uploads, &share.token, limits);
+    let replaced = crate::api::upload::receive_chunk(&temp_dir, query.index, &headers, request, Some(&mut hold)).await?;
+    // The chunk is in and the session holds its bytes; a chunk sent again
+    // gives back the one it replaced.
+    hold.keep();
+    if replaced > 0 {
+        state.share_uploads.release_bytes(&share.token, replaced).map_err(|e| AppError::internal(e.to_string()))?;
+    }
+    Ok(StatusCode::OK)
+}
+
+pub async fn upload_public_share_finish(
+    State(state): State<Arc<ApiState>>,
+    Path((token, upload_id)): Path<(String, String)>,
+    headers: axum::http::HeaderMap,
+    Json(payload): Json<PublicUploadFinishRequest>,
+) -> Result<axum::response::Response, AppError> {
+    let (share, owner) = share_upload_owner(&state, &token, &headers)?;
+    let temp_dir = crate::api::upload::session_of(&upload_id, &owner, &state.share_uploads).await?;
+    // Read before the chunks are joined: the directory goes with the body.
+    let held = crate::api::upload::session_bytes(&temp_dir).await;
+    let written = async {
+        if payload.total_chunks > crate::api::upload::MAX_UPLOAD_CHUNKS {
+            return Err(AppError::bad_request(format!(
+                "total_chunks exceeds the limit of {}",
+                crate::api::upload::MAX_UPLOAD_CHUNKS
+            )));
+        }
+        ensure_safe_child_name(&payload.filename)?;
+        // The share and the folder as they are now: the chunks took as long
+        // as the visitor liked (SD-10, SE-35). The commit asks the folder's
+        // Write again.
+        let (_, parent, scope) = ensure_share_writable_dir(&state, &token, &headers, payload.parent_uuid.as_ref(), None)?;
+        let visitor = crate::fsops::OpCtx::new(
+            crate::fsops::Actor::ShareVisitor { creator: scope.owner_uid(), token: share.token.clone() },
+            crate::fsops::Source::Share,
+        );
+        let plan = state.files.plan_create(&visitor, parent.id, &payload.filename, payload.overwrite.unwrap_or(false))?;
+        let staged = crate::fsops::staging::Staged::join_chunks(temp_dir.clone(), payload.total_chunks).await?;
+        let joined = staged.size();
+        let written = state.files.commit_create(&visitor, &plan, crate::fsops::Origin::Spent(staged.path())).await?;
+        staged.discard().await;
+        Ok((written, joined))
+    }
+    .await;
+    match written {
+        Ok((written, joined)) => {
+            crate::api::upload::keep_share_session(&state.share_uploads, &share.token, held, joined);
+            Ok(crate::api::upload::written_response(Ok(written)))
+        }
+        Err(error) => {
+            crate::api::upload::fail_share_session(&temp_dir, &state.share_uploads, &share.token, held).await;
+            Err(error)
+        }
+    }
+}
+
+/// The visitor gave the upload up: the session and what it held of the
+/// share go now, not when it would expire.
+pub async fn upload_public_share_abort(
+    State(state): State<Arc<ApiState>>,
+    Path((token, upload_id)): Path<(String, String)>,
+    headers: axum::http::HeaderMap,
+) -> Result<StatusCode, AppError> {
+    let (_, owner) = share_upload_owner(&state, &token, &headers)?;
+    let temp_dir = crate::api::upload::session_of(&upload_id, &owner, &state.share_uploads).await?;
+    crate::api::upload::discard_session(&temp_dir, &owner, &state.share_uploads).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn ensure_photo_feature_enabled(state: &ApiState) -> Result<(), AppError> {
@@ -5128,6 +5276,100 @@ mod share_upload_body_tests {
         state.system.create_share(share(token, true, None)).unwrap();
         assert_eq!(upload_named(&state, token, "a.txt").await, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 0));
+    }
+
+    /// POST `body` (JSON, or a chunk's bytes) to a share's route: the status
+    /// and the answer.
+    async fn post_share(state: &Arc<ApiState>, token: &str, route: &str, body: Body, json: bool) -> (StatusCode, serde_json::Value) {
+        let mut request = axum::http::Request::post(format!("/api/v1/public/shares/{token}/{route}"));
+        if json {
+            request = request.header(axum::http::header::CONTENT_TYPE, "application/json");
+        }
+        let response = crate::api::build_router(state.clone()).oneshot(request.body(body).unwrap()).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    async fn open_session(state: &Arc<ApiState>, token: &str) -> (StatusCode, String) {
+        let (status, answer) = post_share(state, token, "upload/init", Body::from("{}"), true).await;
+        (status, answer["upload_id"].as_str().unwrap_or_default().to_string())
+    }
+
+    async fn send_chunk(state: &Arc<ApiState>, token: &str, id: &str, index: u32, bytes: &'static [u8]) -> StatusCode {
+        post_share(state, token, &format!("upload/chunk/{id}?index={index}"), Body::from(bytes), false).await.0
+    }
+
+    async fn finish(state: &Arc<ApiState>, token: &str, id: &str, name: &str, total_chunks: u32) -> StatusCode {
+        let body = serde_json::json!({ "filename": name, "total_chunks": total_chunks }).to_string();
+        post_share(state, token, &format!("upload/finish/{id}"), Body::from(body), true).await.0
+    }
+
+    /// shared-upload-chunks-2026-10-18.md: a share takes a file in chunks.
+    /// The session holds one file of the share's allowance from its opening
+    /// and each chunk's bytes (a chunk sent again counts once); a finished
+    /// session keeps what its file used, a given-up or failed one gives it
+    /// all back. Another share, or a user's session, cannot reach it.
+    #[tokio::test]
+    async fn a_share_takes_a_file_in_chunks_and_counts_it_once() {
+        let token = "0123456789abcdef0123456789abcd0b";
+        let other = "0123456789abcdef0123456789abcd0c";
+        let read_only = "0123456789abcdef0123456789abcd0d";
+        let (state, pool) = crate::api::test_support::test_state_with_pool();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(2, ROOT_INODE, "drop", FileKind::Directory, 1000)))
+            .unwrap();
+        state.metadata.link_child(ROOT_INODE, "drop", 2).unwrap();
+        state.system.create_share(share(token, true, None)).unwrap();
+        state.system.create_share(share(other, true, None)).unwrap();
+        state.system.create_share(share(read_only, false, None)).unwrap();
+
+        assert_eq!(open_session(&state, read_only).await.0, StatusCode::FORBIDDEN);
+
+        let (status, id) = open_session(&state, token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 1));
+        assert_eq!(send_chunk(&state, token, &id, 0, b"hel").await, StatusCode::OK);
+        assert_eq!(send_chunk(&state, token, &id, 1, b"lo").await, StatusCode::OK);
+        assert_eq!(send_chunk(&state, token, &id, 1, b"lo").await, StatusCode::OK);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (5, 1));
+        // Not this share's session, nor a user's.
+        assert_eq!(send_chunk(&state, other, &id, 2, b"x").await, StatusCode::NOT_FOUND);
+        let user_session = crate::api::upload::open_session(crate::api::upload::SessionOwner::User { uid: 1000 })
+            .await
+            .unwrap();
+        assert_eq!(send_chunk(&state, token, &user_session, 0, b"x").await, StatusCode::NOT_FOUND);
+        crate::api::upload::cleanup_temp_dir(&crate::api::upload::upload_temp_dir(&user_session)).await;
+
+        assert_eq!(finish(&state, token, &id, "big.txt", 2).await, StatusCode::CREATED);
+        let file = state.metadata.lookup(2, "big.txt").unwrap().expect("the file is in");
+        assert_eq!(state.metadata.get_inode(file).unwrap().unwrap().size, 5);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (5, 1));
+        assert!(!crate::api::upload::upload_temp_dir(&id).exists());
+
+        // Given up: the file and the bytes go back.
+        let (_, id) = open_session(&state, token).await;
+        assert_eq!(send_chunk(&state, token, &id, 0, b"more").await, StatusCode::OK);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (9, 2));
+        assert_eq!(post_share(&state, token, &format!("upload/abort/{id}"), Body::empty(), false).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (5, 1));
+        assert!(!crate::api::upload::upload_temp_dir(&id).exists());
+
+        // A finish that fails (the name is taken) gives it back as well.
+        let (_, id) = open_session(&state, token).await;
+        assert_eq!(send_chunk(&state, token, &id, 0, b"again").await, StatusCode::OK);
+        assert_eq!(finish(&state, token, &id, "big.txt", 1).await, StatusCode::CONFLICT);
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (5, 1));
+        assert!(!crate::api::upload::upload_temp_dir(&id).exists());
+
+        // A share with no file left opens no session.
+        let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+        for _ in 1..limits.max_files {
+            assert!(state.share_uploads.reserve(token, 0, limits).unwrap());
+        }
+        assert_eq!(open_session(&state, token).await.0, StatusCode::INSUFFICIENT_STORAGE);
+        let _ = std::fs::remove_dir_all(pool);
     }
 
     /// POST /directories to a share: the status.

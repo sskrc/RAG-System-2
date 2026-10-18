@@ -9,6 +9,7 @@ use axum::{
 use crate::common::disk_floor::{upload_temp_root, DiskFloor};
 use crate::fsops::staging::{Cap, Staged};
 use crate::fsops::{OpCtx, Origin, Source, Written};
+use crate::stores::share_uploads::{ShareReservation, ShareUploadStore};
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -160,33 +161,22 @@ pub async fn upload_init(
         return AppError::bad_request("Parent is not a directory").into_response();
     }
 
-    let upload_id = uuid::Uuid::new_v4().to_string();
-    let temp_dir = upload_temp_dir(&upload_id);
-    if let Err(e) = tokio::fs::create_dir_all(&temp_dir).await {
-        return AppError::internal(format!("Failed to create temp dir: {}", e))
-            .into_response();
+    match open_session(SessionOwner::User { uid }).await {
+        Ok(upload_id) => (StatusCode::OK, Json(UploadInitResponse { upload_id })).into_response(),
+        Err(error) => error.into_response(),
     }
-    let manifest = UploadSessionManifest {
-        uid,
-        parent_id: payload.parent_id,
-        created_at_secs: unix_now_secs(),
-    };
-    if let Err(e) = write_upload_manifest(&temp_dir, &manifest).await {
-        cleanup_temp_dir(&temp_dir).await;
-        return AppError::internal(format!("Failed to record upload session: {}", e))
-            .into_response();
-    }
-
-    (StatusCode::OK, Json(UploadInitResponse { upload_id })).into_response()
 }
 
 // ---------------------------------------------------------------------------
 // Chunked upload sessions
 //
-// `upload_init` records who opened the session and when in a manifest inside
-// the temp dir. `upload_chunk` / `upload_finish` only accept requests from
-// that uid, and a background task removes sessions that were never finished
-// so an abandoned or malicious client cannot fill the disk indefinitely.
+// Opening a session records who opened it and when in a manifest inside the
+// temp dir. A chunk and the finish are only taken from the same owner, and a
+// background task removes sessions that were never finished so an abandoned
+// or malicious client cannot fill the disk indefinitely. A share's visitor
+// opens one through the share's own routes (`shares.rs`), and the session
+// holds what it took of the share's allowance until it is finished or
+// discarded (shared-upload-chunks-2026-10-18.md).
 // ---------------------------------------------------------------------------
 
 const UPLOAD_MANIFEST_FILE: &str = "session.json";
@@ -194,10 +184,22 @@ const UPLOAD_MANIFEST_FILE: &str = "session.json";
 /// limit this is far beyond any realistic single file).
 pub(crate) const MAX_UPLOAD_CHUNKS: u32 = 100_000;
 
+/// Who opened a chunked upload. Only the same one adds to it, finishes it or
+/// gives it up.
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "by", rename_all = "snake_case")]
+pub(crate) enum SessionOwner {
+    User { uid: u32 },
+    /// Anyone holding the share's link. The session holds one file of the
+    /// share's allowance from its opening, and each chunk's bytes once the
+    /// chunk is in (SC-40): a discarded session gives them back, a finished
+    /// one keeps what its file used.
+    Share { token: String },
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct UploadSessionManifest {
-    uid: u32,
-    parent_id: u64,
+    owner: SessionOwner,
     created_at_secs: u64,
 }
 
@@ -237,34 +239,84 @@ async fn read_upload_manifest(temp_dir: &FsPath) -> Option<UploadSessionManifest
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Verify that the session exists, belongs to `uid` and has not expired.
-/// Sessions of other users are reported as 404 so their ids cannot be probed.
-async fn ensure_upload_session_owner(
-    temp_dir: &FsPath,
-    uid: u32,
-) -> Result<UploadSessionManifest, axum::response::Response> {
-    let not_found = || AppError::not_found("Upload session not found").into_response();
+/// A new session for `owner`; its id.
+pub(crate) async fn open_session(owner: SessionOwner) -> Result<String, AppError> {
+    let upload_id = uuid::Uuid::new_v4().to_string();
+    let temp_dir = upload_temp_dir(&upload_id);
+    tokio::fs::create_dir_all(&temp_dir)
+        .await
+        .map_err(|e| AppError::internal(format!("Failed to create temp dir: {e}")))?;
+    let manifest = UploadSessionManifest { owner, created_at_secs: unix_now_secs() };
+    if let Err(e) = write_upload_manifest(&temp_dir, &manifest).await {
+        cleanup_temp_dir(&temp_dir).await;
+        return Err(AppError::internal(format!("Failed to record upload session: {e}")));
+    }
+    Ok(upload_id)
+}
+
+/// The directory of `owner`'s session `upload_id`, if it has not expired.
+/// Someone else's session is reported as 404, so its id cannot be probed; an
+/// expired one is discarded.
+pub(crate) async fn session_of(
+    upload_id: &str,
+    owner: &SessionOwner,
+    shares: &ShareUploadStore,
+) -> Result<PathBuf, AppError> {
+    let temp_dir = upload_temp_dir(upload_id);
+    let not_found = || AppError::not_found("Upload session not found");
     if !temp_dir.is_dir() {
         return Err(not_found());
     }
-    let Some(manifest) = read_upload_manifest(temp_dir).await else {
+    let Some(manifest) = read_upload_manifest(&temp_dir).await else {
         return Err(not_found());
     };
-    if manifest.uid != uid {
+    if &manifest.owner != owner {
         return Err(not_found());
     }
     let age = unix_now_secs().saturating_sub(manifest.created_at_secs);
     if age > upload_session_ttl().as_secs() {
-        cleanup_temp_dir(temp_dir).await;
-        return Err(AppError::new(StatusCode::GONE, "Upload session expired").into_response());
+        discard_session(&temp_dir, owner, shares).await;
+        return Err(AppError::new(StatusCode::GONE, "Upload session expired"));
     }
-    Ok(manifest)
+    Ok(temp_dir)
+}
+
+/// The bytes of the chunks in a session's directory (the files named by
+/// their index; a chunk being written is a `.part`): what a share's session
+/// holds of its allowance.
+pub(crate) async fn session_bytes(temp_dir: &FsPath) -> u64 {
+    let Ok(mut entries) = tokio::fs::read_dir(temp_dir).await else {
+        return 0;
+    };
+    let mut total = 0;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let is_chunk = entry.file_name().to_str().is_some_and(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()));
+        if is_chunk {
+            total += entry.metadata().await.map(|m| m.len()).unwrap_or(0);
+        }
+    }
+    total
+}
+
+/// A session given up: abandoned, expired, or one whose finish failed. A
+/// share's gets back its file and the chunks' bytes.
+pub(crate) async fn discard_session(temp_dir: &FsPath, owner: &SessionOwner, shares: &ShareUploadStore) {
+    if let SessionOwner::Share { token } = owner {
+        give_back_share_session(shares, token, session_bytes(temp_dir).await);
+    }
+    cleanup_temp_dir(temp_dir).await;
+}
+
+fn give_back_share_session(shares: &ShareUploadStore, token: &str, held: u64) {
+    if let Err(error) = shares.release(token, held) {
+        tracing::warn!(source = "UPLOAD", %error, "could not give back a share's upload allowance");
+    }
 }
 
 /// Remove upload temp dirs older than the session TTL. Sessions carry their
-/// creation time in the manifest; anything else (legacy dirs, single-shot
-/// upload leftovers after a crash) falls back to the directory mtime.
-pub(crate) async fn cleanup_expired_upload_sessions() -> usize {
+/// creation time in the manifest; anything else (single-shot upload
+/// leftovers after a crash) falls back to the directory mtime.
+pub(crate) async fn cleanup_expired_upload_sessions(shares: &ShareUploadStore) -> usize {
     let root = upload_temp_root();
     let ttl = upload_session_ttl();
     let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
@@ -277,7 +329,8 @@ pub(crate) async fn cleanup_expired_upload_sessions() -> usize {
         if !path.is_dir() {
             continue;
         }
-        let created_secs = match read_upload_manifest(&path).await {
+        let manifest = read_upload_manifest(&path).await;
+        let created_secs = match &manifest {
             Some(manifest) => Some(manifest.created_at_secs),
             None => tokio::fs::metadata(&path)
                 .await
@@ -290,7 +343,10 @@ pub(crate) async fn cleanup_expired_upload_sessions() -> usize {
             continue;
         };
         if now_secs.saturating_sub(created_secs) > ttl.as_secs() {
-            cleanup_temp_dir(&path).await;
+            match manifest {
+                Some(manifest) => discard_session(&path, &manifest.owner, shares).await,
+                None => cleanup_temp_dir(&path).await,
+            }
             removed += 1;
         }
     }
@@ -298,9 +354,9 @@ pub(crate) async fn cleanup_expired_upload_sessions() -> usize {
 }
 
 /// Background loop: sweep expired upload sessions at startup and then hourly.
-pub async fn run_upload_temp_cleanup() {
+pub async fn run_upload_temp_cleanup(shares: Arc<ShareUploadStore>) {
     loop {
-        let removed = cleanup_expired_upload_sessions().await;
+        let removed = cleanup_expired_upload_sessions(&shares).await;
         if removed > 0 {
             tracing::info!(
                 source = "UPLOAD",
@@ -330,18 +386,31 @@ fn chunk_body_limit() -> u64 {
 /// (security-review-2026-10-10.md SD-9).
 pub async fn upload_chunk(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid, headers: axum::http::HeaderMap,
-    State(_state): State<Arc<super::ApiState>>,
+    State(state): State<Arc<super::ApiState>>,
     AxumPath(upload_id): AxumPath<String>,
     Query(query): Query<ChunkQuery>,
     request: axum::extract::Request,
-) -> impl IntoResponse {
-    let temp_dir = upload_temp_dir(&upload_id);
-    if let Err(response) = ensure_upload_session_owner(&temp_dir, uid).await {
-        return response;
-    }
-    if query.index >= MAX_UPLOAD_CHUNKS {
-        return AppError::bad_request(format!("Chunk index must be below {MAX_UPLOAD_CHUNKS}"))
-            .into_response();
+) -> Result<StatusCode, AppError> {
+    let temp_dir = session_of(&upload_id, &SessionOwner::User { uid }, &state.share_uploads).await?;
+    receive_chunk(&temp_dir, query.index, &headers, request, None).await?;
+    Ok(StatusCode::OK)
+}
+
+/// Chunk `index` of the session in `temp_dir`, from the request's body.
+/// Written beside the chunk under another name and renamed when whole, so a
+/// body that stops half way never leaves a short chunk to be joined. A
+/// share's `allowance` grows as the bytes arrive and holds what the chunk
+/// took once it is in. The answer is the size of the chunk it replaced (a
+/// chunk sent again), 0 when there was none.
+pub(crate) async fn receive_chunk(
+    temp_dir: &FsPath,
+    index: u32,
+    headers: &axum::http::HeaderMap,
+    request: axum::extract::Request,
+    allowance: Option<&mut ShareReservation>,
+) -> Result<u64, AppError> {
+    if index >= MAX_UPLOAD_CHUNKS {
+        return Err(AppError::bad_request(format!("Chunk index must be below {MAX_UPLOAD_CHUNKS}")));
     }
     let limit = chunk_body_limit();
     let declared = headers
@@ -349,38 +418,33 @@ pub async fn upload_chunk(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
     if declared.is_some_and(|length| length > limit) {
-        return AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large").into_response();
+        return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "Chunk too large"));
     }
-    let mut floor = match DiskFloor::enter(declared.unwrap_or(0)) {
-        Ok(floor) => floor,
-        Err(full) => return AppError::from(full).into_response(),
-    };
+    let mut floor = DiskFloor::enter(declared.unwrap_or(0)).map_err(AppError::from)?;
 
-    // Written beside the chunk under another name and renamed when whole, so
-    // a body that stops half way never leaves a short chunk to be joined.
-    let chunk_path = temp_dir.join(query.index.to_string());
-    let partial = temp_dir.join(format!("{}.part", query.index));
-    let written = crate::fsops::staging::write_stream(
-        request.into_body().into_data_stream(),
-        &partial,
-        Cap::at_most(limit),
-        &mut floor,
-    )
-    .await
-    .map_err(AppError::from);
+    let chunk_path = temp_dir.join(index.to_string());
+    let partial = temp_dir.join(format!("{index}.part"));
+    let mut allowance = allowance;
+    let cap = Cap { max_bytes: Some(limit), allowance: allowance.as_deref_mut() };
+    let written = crate::fsops::staging::write_stream(request.into_body().into_data_stream(), &partial, cap, &mut floor)
+        .await
+        .map_err(AppError::from);
+    let replaced = tokio::fs::metadata(&chunk_path).await.map(|m| m.len()).unwrap_or(0);
     let refusal = match written {
-        Ok(_) => tokio::fs::rename(&partial, &chunk_path)
-            .await
-            .err()
-            .map(|e| AppError::internal(format!("Failed to write chunk: {e}"))),
+        Ok(size) => match allowance.map(|allowance| allowance.settle(size)) {
+            Some(Err(e)) => Some(AppError::internal(e.to_string())),
+            _ => tokio::fs::rename(&partial, &chunk_path)
+                .await
+                .err()
+                .map(|e| AppError::internal(format!("Failed to write chunk: {e}"))),
+        },
         Err(error) => Some(error),
     };
     if let Some(error) = refusal {
         let _ = tokio::fs::remove_file(&partial).await;
-        return error.into_response();
+        return Err(error);
     }
-
-    StatusCode::OK.into_response()
+    Ok(replaced)
 }
 
 #[derive(serde::Deserialize)]
@@ -399,10 +463,11 @@ pub async fn upload_finish(
     Json(payload): Json<UploadFinishRequest>,
 ) -> impl IntoResponse {
     let ctx = OpCtx::user(uid, Source::Web);
-    let temp_dir = upload_temp_dir(&upload_id);
-    if let Err(response) = ensure_upload_session_owner(&temp_dir, uid).await {
-        return response;
-    }
+    let owner = SessionOwner::User { uid };
+    let temp_dir = match session_of(&upload_id, &owner, &state.share_uploads).await {
+        Ok(temp_dir) => temp_dir,
+        Err(error) => return error.into_response(),
+    };
     let written = async {
         if payload.total_chunks > MAX_UPLOAD_CHUNKS {
             return Err(AppError::bad_request(format!("total_chunks exceeds the limit of {MAX_UPLOAD_CHUNKS}")));
@@ -417,9 +482,41 @@ pub async fn upload_finish(
     }
     .await;
     if written.is_err() {
-        cleanup_temp_dir(&temp_dir).await;
+        discard_session(&temp_dir, &owner, &state.share_uploads).await;
     }
     written_response(written)
+}
+
+/// The client gave the session up (the upload was cancelled, or failed on
+/// its side): its chunks go now instead of when it would expire.
+pub async fn upload_abort(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    State(state): State<Arc<super::ApiState>>,
+    AxumPath(upload_id): AxumPath<String>,
+) -> Result<StatusCode, AppError> {
+    let owner = SessionOwner::User { uid };
+    let temp_dir = session_of(&upload_id, &owner, &state.share_uploads).await?;
+    discard_session(&temp_dir, &owner, &state.share_uploads).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A share's session finished: its file is in, `joined` bytes long, and the
+/// share keeps that much of what the session held. `held` is what its chunks
+/// took, read before they were joined; chunks the file did not use (an index
+/// past the count) go back.
+pub(crate) fn keep_share_session(shares: &ShareUploadStore, token: &str, held: u64, joined: u64) {
+    if held > joined {
+        if let Err(error) = shares.release_bytes(token, held - joined) {
+            tracing::warn!(source = "UPLOAD", %error, "could not give back a share's upload allowance");
+        }
+    }
+}
+
+/// A share's session whose finish failed after its chunks were joined (the
+/// directory may be gone with them): gives back the file and `held`.
+pub(crate) async fn fail_share_session(temp_dir: &FsPath, shares: &ShareUploadStore, token: &str, held: u64) {
+    give_back_share_session(shares, token, held);
+    cleanup_temp_dir(temp_dir).await;
 }
 
 /// The directory an upload lands in: `relative_path` minus the file name,
@@ -832,5 +929,45 @@ mod chunk_upload_tests {
 
         cleanup_temp_dir(&dir).await;
         let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// shared-upload-chunks-2026-10-18.md: a share's session that expires
+    /// gives the share back its file and its chunks' bytes.
+    #[tokio::test]
+    async fn an_expired_share_session_gives_back_what_it_held() {
+        let state = crate::api::test_support::test_state();
+        let token = "0123456789abcdef0123456789abcd0e";
+        state
+            .system
+            .create_share(crate::common::metadata::Share {
+                token: token.to_string(),
+                target: crate::common::metadata::ShareTarget::Tree(crate::common::metadata::ROOT_INODE),
+                password_hash: None,
+                expires_at: None,
+                created_at: 0,
+                created_by: 0,
+                allow_write: true,
+                allow_photo_mode: false,
+            })
+            .unwrap();
+        let limits = crate::stores::share_uploads::ShareUploadLimits::from_env();
+        let owner = SessionOwner::Share { token: token.to_string() };
+        assert!(state.share_uploads.reserve(token, 0, limits).unwrap());
+        let id = open_session(owner.clone()).await.unwrap();
+        let dir = upload_temp_dir(&id);
+        let mut hold = ShareReservation::bytes_only(&state.share_uploads, token, limits);
+        assert!(hold.grow_to(4).unwrap());
+        hold.settle(4).unwrap();
+        hold.keep();
+        std::fs::write(dir.join("0"), b"four").unwrap();
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (4, 1));
+
+        // Not yet expired: kept.
+        cleanup_expired_upload_sessions(&state.share_uploads).await;
+        assert!(dir.exists());
+        write_upload_manifest(&dir, &UploadSessionManifest { owner, created_at_secs: 0 }).await.unwrap();
+        cleanup_expired_upload_sessions(&state.share_uploads).await;
+        assert!(!dir.exists());
+        assert_eq!(state.share_uploads.usage(token).unwrap(), (0, 0));
     }
 }

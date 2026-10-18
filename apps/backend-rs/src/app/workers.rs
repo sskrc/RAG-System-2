@@ -109,7 +109,9 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
             }
         }),
         // Abandoned chunked-upload sessions would otherwise accumulate forever.
-        WorkerSpec::new("upload-cleanup", Kind::Restartable, crate::api::upload::run_upload_temp_cleanup),
+        WorkerSpec::new("upload-cleanup", Kind::Restartable, with!(app, |app| {
+            crate::api::upload::run_upload_temp_cleanup(app.share_uploads.clone())
+        })),
         WorkerSpec::new("chat-upload-sweep", Kind::Restartable, with!(api, |api| {
             crate::ai_chat::run_staged_upload_sweeper(api.chat_context())
         })),

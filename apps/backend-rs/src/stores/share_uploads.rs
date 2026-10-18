@@ -97,7 +97,7 @@ impl ShareUploadStore {
     }
 
     /// Give back bytes only, the file stays taken.
-    fn release_bytes(&self, token: &str, bytes: u64) -> StoreResult<()> {
+    pub fn release_bytes(&self, token: &str, bytes: u64) -> StoreResult<()> {
         self.db.writer().execute(
             "UPDATE share_upload_usage SET bytes = MAX(bytes - ?2, 0) WHERE token = ?1",
             params![token, i64::try_from(bytes).unwrap_or(i64::MAX)],
@@ -130,6 +130,9 @@ pub struct ShareReservation {
     token: String,
     limits: ShareUploadLimits,
     held: u64,
+    /// Whether it took a file, to give back with the bytes. A chunk of a
+    /// chunked upload takes bytes only: its session holds the file.
+    holds_file: bool,
     kept: bool,
 }
 
@@ -142,7 +145,13 @@ impl ShareReservation {
         if !store.reserve(token, 0, limits)? {
             return Ok(None);
         }
-        Ok(Some(Self { store: store.clone(), token: token.to_string(), limits, held: 0, kept: false }))
+        Ok(Some(Self { store: store.clone(), token: token.to_string(), limits, held: 0, holds_file: true, kept: false }))
+    }
+
+    /// Bytes only, for a chunk of a session that already holds its file
+    /// (`api::upload::SessionOwner::Share`).
+    pub fn bytes_only(store: &Arc<ShareUploadStore>, token: &str, limits: ShareUploadLimits) -> Self {
+        Self { store: store.clone(), token: token.to_string(), limits, held: 0, holds_file: false, kept: false }
     }
 
     /// Holds at least `total` bytes, asking for the next block when it is
@@ -183,7 +192,12 @@ impl ShareReservation {
 impl Drop for ShareReservation {
     fn drop(&mut self) {
         if !self.kept {
-            if let Err(error) = self.store.release(&self.token, self.held) {
+            let given_back = if self.holds_file {
+                self.store.release(&self.token, self.held)
+            } else {
+                self.store.release_bytes(&self.token, self.held)
+            };
+            if let Err(error) = given_back {
                 tracing::warn!(source = "API", %error, "could not give back a share's upload allowance");
             }
         }

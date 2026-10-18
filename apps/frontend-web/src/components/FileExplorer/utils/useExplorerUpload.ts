@@ -43,7 +43,7 @@ export const useExplorerUpload = ({ currentIno, putUploaded, reveal }: ExplorerU
             });
         }
         if (files.length > 0) {
-            await handleUpload(files, targetIno, undefined, (_jobId, file) => {
+            await handleUpload(files, { kind: 'folder', ino: targetIno }, undefined, (_jobId, file) => {
                 if (!file) return;
                 uploaded.push(file);
                 putUploaded(file);

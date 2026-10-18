@@ -43,7 +43,7 @@
 | **B1** | エクスプローラの一覧を `useDirectoryListing` に。`sortInodes` を消し、途中で切れた読み込みは全件を取り直す | ✅ prs `explorer-directory-listing-2026-10-18.md`。行を書くのは `useDirectoryListing` だけ (`reload`・`upsert`・`remove`)、台本 `partial-stream` を足した |
 | **B2** | 削除の確認・移動・名前の衝突を `useExplorerDialog` に。`modal` スコープをダイアログから決める | ✅ prs `explorer-dialogs-2026-10-18.md`。共用体に `delete`・`move`・`nameConflict`、`useFileOperations` は `deleteItems` と `onNameConflict`、`modal` はダイアログが開いているか |
 | **C1** | 共有フォルダの並べ替えと隠しファイルを `sortExplorerFiles` に。行の id の型を実際の値に合わせる | ✅ prs `shared-view-explorer-rules-2026-10-18.md`。`useExplorerView` と `useShowHidden`、行の id はパスごとの番号、台本 `shared-view-rules` |
-| **C2** | 共有のアップロード: 公開の経路の分割の送信を調べ、あれば `FileUploadProvider` に載せる | |
+| **C2** | 共有のアップロード: 公開の経路の分割の送信を調べ、あれば `FileUploadProvider` に載せる | ✅ prs `shared-upload-chunks-2026-10-18.md`。公開の経路に分割の送信は無かったので作った (セッションの持ち主・共有の枠をセッションが持つ・取り消し)。`FileUploadProvider` は行き先 (利用者のフォルダか共有のフォルダ) を受け、共有のページはジョブの右下の部品と衝突の確認を出す |
 | **D1** | 顔と人物の API を 1 つのモジュールに (AR-90) | ✅ prs `photo-people-api-2026-10-18.md`。`Photos/photoPeopleApi.ts`、本文と答えはバックエンドの型 (`api.generated.ts`) |
 | **D2** | 要約の進みを `useReconnectingEventSource` に。高解像度化は SSE かポーリングの片方に。300 ms のまとめを共有の関数に (AR-91) | ✅ prs `event-stream-followups-2026-10-18.md`。高解像度化は利用者のジョブの SSE だけになっていた。まとめは `utils/eventBatch.ts` |
 | **E1** | `'video-native'` の行・`setForceEmulatorActive`・`Dashboard.tsx` の約 250 行を消す。MIDI の位置の往復を確かめて決める (AR-115) | ✅ prs `frontend-dead-wiring-2026-10-18.md`。4 つとも消した。MIDI の往復は同じファイルでは使われず (中身はファイルごとの key)、進んで戻ると勝手に再生が始まっただけだった |

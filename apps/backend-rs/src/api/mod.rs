@@ -469,6 +469,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/fs/upload/finish/:upload_id",
             post(upload::upload_finish),
         )
+        .route("/api/fs/fs/upload/abort/:upload_id", post(upload::upload_abort))
         .route("/api/fs/fs/files/:ino", delete(files::delete_file))
         .route(
             "/api/fs/files/batch-move",

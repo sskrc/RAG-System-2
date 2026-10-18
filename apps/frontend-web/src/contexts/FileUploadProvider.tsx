@@ -6,9 +6,54 @@ import {
     FileUploadContext,
     type ConflictInfo,
     type FileWithOrWithoutPath,
+    type UploadDestination,
     type UploadJob,
 } from './FileUploadContext';
 import { uploadJobOutcome, withoutSucceeded } from './jobOutcome';
+
+/** A file past this goes in chunks: its progress is the chunks', and it may pass what one request takes. */
+const CHUNKED_ABOVE = 100 * 1024 * 1024;
+const CHUNK_SIZE = 10 * 1024 * 1024;
+
+/**
+ * The requests of one destination: a small file in one request, a large one
+ * as a session of chunks. A user's folder and a share's folder take the same
+ * session (init, chunks, finish, abort) under their own roots.
+ */
+interface UploadTransport {
+    single: (file: File, overwrite: boolean, path?: string) => { url: string; form: FormData };
+    init: () => { url: string; body: object };
+    chunk: (uploadId: string, index: number) => string;
+    finish: (uploadId: string, file: File, totalChunks: number, overwrite: boolean, path?: string) => { url: string; body: object };
+    abort: (uploadId: string) => string;
+}
+
+const transportFor = (destination: UploadDestination): UploadTransport => {
+    if (destination.kind === 'folder') {
+        const parentId = destination.ino;
+        return {
+            single: (file, overwrite, path) => ({ url: apiUrl(routes.upload), form: buildUploadForm({ parentId, path, overwrite, file }) }),
+            init: () => ({ url: apiUrl(routes.uploadInit), body: { parent_id: parentId } }),
+            chunk: (uploadId, index) => apiUrl(routes.uploadChunk, { upload_id: uploadId }, { query: { index } }),
+            finish: (uploadId, file, totalChunks, overwrite, path) => ({
+                url: apiUrl(routes.uploadFinish, { upload_id: uploadId }),
+                body: { filename: file.name, parent_id: parentId, total_chunks: totalChunks, overwrite, path },
+            }),
+            abort: (uploadId) => apiUrl(routes.uploadAbort, { upload_id: uploadId }),
+        };
+    }
+    const { token, folderUuid } = destination;
+    return {
+        single: (file, overwrite) => ({ url: apiUrl(routes.shareUpload, { token }), form: buildUploadForm({ parentUuid: folderUuid, overwrite, file }) }),
+        init: () => ({ url: apiUrl(routes.shareUploadInit, { token }), body: { parent_uuid: folderUuid } }),
+        chunk: (uploadId, index) => apiUrl(routes.shareUploadChunk, { token, upload_id: uploadId }, { query: { index } }),
+        finish: (uploadId, file, totalChunks, overwrite) => ({
+            url: apiUrl(routes.shareUploadFinish, { token, upload_id: uploadId }),
+            body: { filename: file.name, parent_uuid: folderUuid, total_chunks: totalChunks, overwrite },
+        }),
+        abort: (uploadId) => apiUrl(routes.shareUploadAbort, { token, upload_id: uploadId }),
+    };
+};
 
 export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
     const [jobs, setJobs] = useState<UploadJob[]>([]);
@@ -54,10 +99,9 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         });
     }, []);
 
-    const uploadNormal = useCallback(async (file: File, parentIno: number, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
-        const formData = buildUploadForm({ parentId: parentIno, path, overwrite, file });
-
-        const response = await apiClient.post<Inode>(apiUrl(routes.upload), formData, {
+    const uploadNormal = useCallback(async (file: File, transport: UploadTransport, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
+        const { url, form } = transport.single(file, overwrite, path);
+        const response = await apiClient.post<Inode>(url, form, {
             headers: { 'Content-Type': 'multipart/form-data' },
             signal,
             onUploadProgress: (progressEvent) => {
@@ -71,41 +115,42 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         return response.data;
     }, [updateJob]);
 
-    const uploadChunked = useCallback(async (file: File, parentIno: number, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
-        const CHUNK_SIZE = 10 * 1024 * 1024; // 10MB
+    const uploadChunked = useCallback(async (file: File, transport: UploadTransport, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
         const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
-        const initRes = await apiClient.post<{ upload_id: string }>(apiUrl(routes.uploadInit), {
-            parent_id: parentIno,
-        }, { signal });
+        const init = transport.init();
+        const initRes = await apiClient.post<{ upload_id: string }>(init.url, init.body, { signal });
         const uploadId = initRes.data.upload_id;
 
-        for (let i = 0; i < totalChunks; i++) {
-            const start = i * CHUNK_SIZE;
-            const end = Math.min(start + CHUNK_SIZE, file.size);
-            const chunk = file.slice(start, end);
+        try {
+            for (let i = 0; i < totalChunks; i++) {
+                const start = i * CHUNK_SIZE;
+                const end = Math.min(start + CHUNK_SIZE, file.size);
+                const chunk = file.slice(start, end);
 
-            await apiClient.post(apiUrl(routes.uploadChunk, { upload_id: uploadId }, { query: { index: i } }), chunk, {
-                headers: { 'Content-Type': 'application/octet-stream' },
-                signal,
-                onUploadProgress: (progressEvent) => {
-                    if (progressEvent.total) {
-                        const chunkPercent = (progressEvent.loaded / progressEvent.total);
-                        const totalPercent = Math.round(((i + chunkPercent) / totalChunks) * 100);
-                        updateJob(jobId, { progress: totalPercent, status: 'uploading' });
+                await apiClient.post(transport.chunk(uploadId, i), chunk, {
+                    headers: { 'Content-Type': 'application/octet-stream' },
+                    signal,
+                    onUploadProgress: (progressEvent) => {
+                        if (progressEvent.total) {
+                            const chunkPercent = (progressEvent.loaded / progressEvent.total);
+                            const totalPercent = Math.round(((i + chunkPercent) / totalChunks) * 100);
+                            updateJob(jobId, { progress: totalPercent, status: 'uploading' });
+                        }
                     }
-                }
-            });
+                });
+            }
+        } catch (err) {
+            // Cancelled or failed: the session goes now rather than when it
+            // expires, and a share's gives back what it held of the share
+            // (shared-upload-chunks-2026-10-18.md). A failed finish has
+            // already removed it.
+            apiClient.post(transport.abort(uploadId)).catch(() => undefined);
+            throw err;
         }
 
-        const finishRes = await apiClient.post<Inode>(apiUrl(routes.uploadFinish, { upload_id: uploadId }), {
-            filename: file.name,
-            parent_id: parentIno,
-            total_chunks: totalChunks,
-            overwrite,
-            path: path
-        }, { signal });
-
+        const finish = transport.finish(uploadId, file, totalChunks, overwrite, path);
+        const finishRes = await apiClient.post<Inode>(finish.url, finish.body, { signal });
         return finishRes.data;
     }, [updateJob]);
 
@@ -139,7 +184,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         }
     }, [updateJob]);
 
-    const handleUpload = useCallback(async (files: FileList | File[] | FileWithOrWithoutPath[], targetIno: number, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => {
+    const handleUpload = useCallback(async (files: FileList | File[] | FileWithOrWithoutPath[], destination: UploadDestination, onComplete?: () => void, onFileComplete?: (jobId: string, uploadedFile?: Inode) => void) => {
         const fileArray: { file: File, path?: string }[] = Array.from(files as any).map((f: any) => {
             if (f instanceof File) return { file: f };
             if (f.file) return f;
@@ -147,6 +192,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         });
 
         if (fileArray.length === 0) return;
+        const transport = transportFor(destination);
 
         const preparedJobs = fileArray.map(f => {
             const abortController = new AbortController();
@@ -169,10 +215,10 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
 
             const attemptUpload = async (overwriteAttr = false): Promise<Inode> => {
                 updateJob(id, { status: 'uploading' });
-                if (file.size > 100 * 1024 * 1024) {
-                    return await uploadChunked(file, targetIno, id, abortController.signal, overwriteAttr, path);
+                if (file.size > CHUNKED_ABOVE) {
+                    return await uploadChunked(file, transport, id, abortController.signal, overwriteAttr, path);
                 }
-                return await uploadNormal(file, targetIno, id, abortController.signal, overwriteAttr, path);
+                return await uploadNormal(file, transport, id, abortController.signal, overwriteAttr, path);
             };
 
             try {

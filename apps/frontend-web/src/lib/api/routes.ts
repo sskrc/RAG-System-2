@@ -54,6 +54,7 @@ export const routes = {
     uploadInit: fs('fs/upload/init', 'POST'),
     uploadChunk: fs('fs/upload/chunk/:upload_id', 'POST'),
     uploadFinish: fs('fs/upload/finish/:upload_id', 'POST'),
+    uploadAbort: fs('fs/upload/abort/:upload_id', 'POST'),
     uploadDirs: fs('fs/upload/dirs', 'POST'),
     batchMove: fs('files/batch-move', 'POST'),
     batchCopy: fs('files/batch-copy', 'POST'),
@@ -134,6 +135,10 @@ export const routes = {
     /** `?uuid=` the folder; the share's root without. */
     shareChildren: pub('shares/:token/children', 'GET'),
     shareUpload: pub('shares/:token/upload', 'POST'),
+    shareUploadInit: pub('shares/:token/upload/init', 'POST'),
+    shareUploadChunk: pub('shares/:token/upload/chunk/:upload_id', 'POST'),
+    shareUploadFinish: pub('shares/:token/upload/finish/:upload_id', 'POST'),
+    shareUploadAbort: pub('shares/:token/upload/abort/:upload_id', 'POST'),
     shareDirectories: pub('shares/:token/directories', 'POST'),
     shareFiles: pub('shares/:token/files', 'DELETE'),
     shareFilesRename: pub('shares/:token/files/rename', 'POST'),
