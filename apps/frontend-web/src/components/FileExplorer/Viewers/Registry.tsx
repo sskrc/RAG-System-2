@@ -1,7 +1,6 @@
 import React from 'react';
 import * as utils from '../../../utils/fileUtils';
 import { FILE_KIND_EXTENSIONS, extensionOf, type FileKind } from '../../../utils/fileExtensions';
-import { buildContentUrl } from './Common/fileUrls';
 import type { RichMetadata } from '../richMetadata';
 
 export interface ViewerProps {
@@ -18,8 +17,6 @@ export interface ViewerProps {
     readOnly?: boolean;
     fileSizeBytes?: number;
     initialData?: string | ArrayBuffer;
-    // For MIDI handoff
-    initialTick?: number;
 }
 
 export interface ViewerDefinition {
@@ -56,21 +53,6 @@ const fromKinds = (...kinds: FileKind[]): readonly string[] => [
     ...new Set(kinds.flatMap((kind) => FILE_KIND_EXTENSIONS[kind] as readonly string[])),
 ];
 
-/** Where a MIDI / MusicXML player was, carried from the sidebar into the full view. */
-export interface MidiHandoff {
-    tick: number;
-    isPlaying: boolean;
-    /** The file it belongs to; handed to no other (PA-212). */
-    fileUuid?: string | null;
-}
-
-/**
- * The handoff for the file on screen, if it is that file's. Stepping to the
- * next MIDI used to start it from the previous one's position, playing (PA-212).
- */
-export const midiHandoffFor = (handoff: MidiHandoff | undefined, fileUuid: string | undefined): MidiHandoff | undefined =>
-    handoff && fileUuid && handoff.fileUuid === fileUuid ? handoff : undefined;
-
 /**
  * Share props every viewer receives, whatever its propsMapper returns.
  *
@@ -92,7 +74,6 @@ const GCodeViewer = React.lazy(() => import('./Specialized/GCodeViewer'));
 const PsdPreview = React.lazy(() => import('./Image/PsdPreview'));
 const MidiDAWPlayer = React.lazy(() => import('./Audio/MidiDAWPlayer'));
 const AudioAnalysisPlayer = React.lazy(() => import('./Audio/AudioAnalysisPlayer'));
-const VideoPlayer = React.lazy(() => import('./Video/VideoPlayer'));
 const DicomPreview = React.lazy(() => import('./Specialized/DicomPreview'));
 const DocumentPreview = React.lazy(() => import('./Specialized/DocumentPreview'));
 const PdfPreview = React.lazy(() => import('./Specialized/PdfPreview'));
@@ -678,10 +659,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         propsMapper: (c) => ({ 
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
-            initialTick: midiHandoffFor(c.midiHandoff, c.actualFileUuid)?.tick || 0,
-            initialPlaying: midiHandoffFor(c.midiHandoff, c.actualFileUuid)?.isPlaying || false,
-            onStateChange: (state: { tick: number; isPlaying: boolean }) =>
-                c.setMidiHandoff?.({ ...state, fileUuid: c.actualFileUuid }),
             shareToken: c.shareToken,
         })
     },
@@ -697,7 +674,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         propsMapper: (c) => ({ 
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
-            initialTick: midiHandoffFor(c.midiHandoff, c.actualFileUuid)?.tick || 0,
             shareToken: c.shareToken,
             readOnly: c.isShareMode,
             onDirtyStateChange: c.setIsDirty,
@@ -713,27 +689,6 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
             fileUuid: c.actualFileUuid, 
             filename: c.actualFilename, 
             shareToken: c.shareToken, 
-        })
-    },
-    {
-        id: 'video-native',
-        extensions: ['mp4', 'webm', 'ogg', 'mov', 'mkv', 'm4v', 'ogv'],
-        test: (name, meta) => utils.isBrowserPlayableVideo(name) && !utils.isWebmAudioOnly(name, meta),
-        component: VideoPlayer,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-            onPlayStateChange: c.setSidebarMediaPlaying,
-            initialVolume: c.fullscreenVolume,
-            sourceUrl: c.isPreview ? c.photoPreviewUrl || undefined : undefined,
-            originalSourceUrl: buildContentUrl(c.actualFileUuid, c.shareToken),
-            posterUrl: c.photoPreviewPosterUrl || undefined,
-            isPreview: c.isPreview,
-            onLoadOriginal: c.onLoadOriginalPreview,
-            onOriginalLoadError: c.onOriginalLoadError,
-            loadOriginalRequested: c.loadOriginalRequested,
-            deferOriginalLoad: c.deferOriginalLoad,
         })
     },
     {

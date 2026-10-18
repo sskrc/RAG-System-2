@@ -4,7 +4,6 @@ import { api, apiClient } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 // Type only: the registry itself loads with the lazy preview overlay.
-import type { MidiHandoff } from '../Viewers/Registry';
 import { saveCollabDocument } from '../Viewers/Code/collabSession';
 import {
     FILE_QUERY_PARAM,
@@ -16,11 +15,8 @@ import {
     type ExplorerUiHistoryEntry,
 } from './explorerUrl';
 
-const MIDI_START: MidiHandoff = { tick: 0, isPlaying: false };
-
 /** What Back or Forward did to the preview: left its entry (`sameFolder` when the folder in the URL did not change), entered one, or nothing. */
 export type PreviewPop = { left: true; sameFolder: boolean } | { left: false } | null;
-
 
 /**
  * The explorer's full-screen preview: the file, the text being edited and
@@ -34,12 +30,10 @@ export const useFullPreview = (files: Inode[]) => {
     const [editContent, setEditContent] = useState('');
     const [saveLoading, setSaveLoading] = useState(false);
     const [forceEmulatorActive, setForceEmulatorActive] = useState(false);
-    const [midiHandoff, setMidiHandoff] = useState<MidiHandoff>(MIDI_START);
     const historyEntryRef = useRef<ExplorerUiHistoryEntry | null>(null);
 
     /** Closed without touching the history (a URL restore, a file gone). */
     const reset = useEventCallback(() => {
-        setMidiHandoff(MIDI_START);
         setFile(null);
         setForceEmulatorActive(false);
         setEditContent('');
@@ -149,9 +143,6 @@ export const useFullPreview = (files: Inode[]) => {
         save,
         saveLoading,
         forceEmulatorActive,
-        setForceEmulatorActive,
-        midiHandoff,
-        setMidiHandoff,
         forget,
         follow,
         neighbour,

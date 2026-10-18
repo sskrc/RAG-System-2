@@ -26,7 +26,6 @@ import ShareDeleteConfirmModal from '../FileExplorer/Modals/ShareDeleteConfirmMo
 import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfirmModal';
 import BenchmarkCard from './BenchmarkCard';
 import FusePerformancePanel, { type FuseMeasure } from './FusePerformancePanel';
-import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 
 interface QueueSummary {
     queue: string;
@@ -525,68 +524,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         return [runtime, executionProvider, device, status].filter(Boolean).join(' · ');
     };
 
-    const getBenchmarkState = (entry?: StartupBenchmarkItem): ServiceState => {
-        if (!entry) return 'not_monitored';
-        const status = (entry.status || '').trim().toLowerCase();
-        if (status === 'disabled') return 'not_configured';
-        if (status === 'running' || status === 'pending') return 'warning';
-        if (status === 'operational' || status === 'complete') return 'operational';
-        if (status === 'error' || status === 'failed') return 'down';
-        return entry.enabled === false ? 'not_configured' : 'warning';
-    };
-
-    const describeBenchmarkStatus = (entry?: StartupBenchmarkItem) => {
-        if (!entry) return '...';
-        const status = (entry.status || '').trim().toLowerCase();
-        switch (status) {
-            case 'operational':
-                return t('dashboard.benchmarks.completed');
-            case 'running':
-                return t('dashboard.benchmarks.running');
-            case 'pending':
-                return t('dashboard.benchmarks.pending');
-            case 'disabled':
-                return t('dashboard.benchmarks.disabled');
-            case 'error':
-            case 'failed':
-                return t('dashboard.benchmarks.error');
-            case 'complete':
-                return t('dashboard.benchmarks.complete');
-            default:
-                return status || t('dashboard.benchmarks.pending');
-        }
-    };
-
-    const describeBenchmarkLabel = (item: StartupBenchmarkItem) => {
-        const label = (item.label || '').trim();
-        if (label) return label;
-        switch (item.key) {
-            case 'ollama':
-                return t('dashboard.benchmarks.items.ollama');
-            case 'openai':
-                return t('dashboard.benchmarks.items.openai');
-            case 'rag_embedding':
-                return t('dashboard.benchmarks.items.ragAiEmbedding');
-            case 'yomitoku':
-                return t('dashboard.benchmarks.items.yomitoku');
-            case 'face_detection':
-                return t('dashboard.benchmarks.items.faceDetection');
-            case 'photo_embedding':
-                return t('dashboard.benchmarks.items.photoEmbedding');
-            case 'image_upscale':
-                return t('dashboard.benchmarks.items.imageUpscale');
-            case 'whisper':
-                return t('dashboard.benchmarks.items.whisper');
-            default:
-                return item.key;
-        }
-    };
-
-    const formatBenchmarkDuration = (durationMs?: number) => {
-        if (typeof durationMs !== 'number') return '...';
-        return `${Math.round(durationMs).toLocaleString()} ms`;
-    };
-
     const describeServiceState = (state: ServiceState) => {
         switch (state) {
             case 'operational':
@@ -713,7 +650,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         })),
     };
     const checkedAt = typeof monitored?.checked_at === 'number' ? new Date(monitored.checked_at).toLocaleTimeString() : null;
-    const showLegacyBenchmarks = false;
 
     const renderTopologyNode = (node: ServiceTopologyNode, depth = 0): React.ReactNode => {
         const palette = getServicePalette(node.state);
@@ -1188,113 +1124,6 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                         </div>
                     </div>
 
-                    {showLegacyBenchmarks && (
-                    <div className={`glass ${styles.benchmarkPanel}`}>
-                        <div className={styles.benchmarkHeader}>
-                            <h3 className={styles.benchmarkTitle}>
-                                <Activity size={16} />
-                                {t('dashboard.benchmarks.title')}
-                            </h3>
-                            <div className={styles.benchmarkBadges}>
-                                <span className={styles.benchmarkOverallBadge}>
-                                    {startupBenchmarkOverallLabel}
-                                </span>
-                                <span className={styles.benchmarkCount}>
-                                    {startupBenchmarkCompleted}/{startupBenchmarkItems.length || 0}
-                                </span>
-                            </div>
-                        </div>
-                        <p className={styles.benchmarkSubtitle}>
-                            {t('dashboard.benchmarks.subtitle')}
-                        </p>
-                        <div className={styles.benchmarkList}>
-                            {startupBenchmarkItems.length > 0 ? startupBenchmarkItems.map((item, idx) => {
-                                const palette = getServicePalette(getBenchmarkState(item));
-                                const benchmarkPerformance = describeBenchmarkPerformance(item);
-                                return (
-                                    <motion.div
-                                        key={item.key}
-                                        initial={{ opacity: 0, y: 8 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        transition={{ duration: 0.22, delay: idx * 0.03 }}
-                                        className={styles.benchmarkItem}
-                                        style={{
-                                            border: `1px solid ${palette.border}`,
-                                        }}
-                                    >
-                                        <div className={styles.benchmarkItemRow}>
-                                            <div className={styles.benchmarkItemText}>
-                                                <div className={styles.benchmarkItemTitle}>
-                                                    <span className={styles.benchmarkItemName}>
-                                                        {describeBenchmarkLabel(item)}
-                                                    </span>
-                                                    {!item.enabled && (
-                                                        <span className={styles.disabledBadge}>
-                                                            {t('dashboard.benchmarks.disabled')}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                {item.detail && (
-                                                    <div className={styles.benchmarkItemDetail}>
-                                                        {item.detail}
-                                                    </div>
-                                                )}
-                                                {item.error && (
-                                                    <div className={styles.benchmarkItemError}>
-                                                        {item.error}
-                                                    </div>
-                                                )}
-                                            </div>
-                                            <div className={styles.benchmarkItemStatus}>
-                                                <span className={styles.benchmarkStatusChip} style={{
-                                                    background: palette.background,
-                                                    border: `1px solid ${palette.border}`,
-                                                    color: palette.accent,
-                                                }}>
-                                                    <span className={styles.benchmarkStatusDot} style={{
-                                                        background: palette.accent,
-                                                    }} />
-                                                    {describeBenchmarkStatus(item)}
-                                                </span>
-                                                <div className={styles.benchmarkChips}>
-                                                    {typeof item.duration_ms === 'number' && (
-                                                        <span className={styles.benchmarkChip}>
-                                                            {formatBenchmarkDuration(item.duration_ms)}
-                                                        </span>
-                                                    )}
-                                                    {typeof item.metric_value === 'number' && item.metric_label && (
-                                                        <span className={styles.benchmarkChip}>
-                                                            {item.metric_value.toFixed(1)} {item.metric_label}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                {benchmarkPerformance && (
-                                                    <div className={styles.performanceRow}>
-                                                        <div className={styles.performanceTiers}>
-                                                            {BENCHMARK_PERFORMANCE_COLORS.map((color, tierIdx) => {
-                                                                const active = benchmarkPerformance.score === tierIdx;
-                                                                return (
-                                                                    <span
-                                                                        key={tierIdx}
-                                                                        aria-hidden="true"
-                                                                        className={`${styles.performanceTier} ${tierIdx === 0 ? styles.performanceTierFirst : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1 ? styles.performanceTierLast : styles.performanceTierMiddle} ${active ? styles.performanceTierActive : styles.performanceTierIdle}`}
-                                                                        style={{ '--tier-color': color } as React.CSSProperties}
-                                                                    />
-                                                                );
-                                                            })}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </motion.div>
-                                );
-                            }) : (
-                                <p className={styles.benchmarkEmpty}>{t('dashboard.benchmarks.empty')}</p>
-                            )}
-                        </div>
-                    </div>
-                    )}
 
                     <div className={`glass ${styles.publishedPanel}`}>
                         <div className={styles.publishedHeader}>

@@ -1,5 +1,4 @@
 import type { Inode } from '../../../types';
-import type { MidiHandoff } from '../Viewers/Registry';
 import type { RichMetadata } from '../richMetadata';
 
 /**
@@ -24,8 +23,6 @@ export interface PreviewViewerContext {
   file?: Inode;
   shareToken?: string;
   shareParentUuid?: string;
-  midiHandoff?: MidiHandoff;
-  setMidiHandoff?: (state: MidiHandoff) => void;
   metadata: {
     name: string;
     size: number;

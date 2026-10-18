@@ -109,9 +109,6 @@ interface MidiDAWPlayerProps {
     filename: string;
     compact?: boolean;
     initialData?: string | ArrayBuffer;
-    initialTick?: number;
-    initialPlaying?: boolean;
-    onStateChange?: (state: { tick: number, isPlaying: boolean }) => void;
     shareToken?: string;
 }
 
@@ -265,9 +262,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     filename,
     compact = false,
     initialData,
-    initialTick = 0,
-    initialPlaying = false,
-    onStateChange,
     shareToken,
 }) => {
     const { t } = useTranslation();
@@ -745,7 +739,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 resetSchedulerIndices(totalSec);
                 isPlayingRef.current = false;
                 setIsPlaying(false);
-                onStateChange?.({ tick: maxTickRef.current, isPlaying: false });
                 return;
             }
 
@@ -881,7 +874,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         }
     };
 
-    // `draw` is re-created every render because it closes over onStateChange,
+    // `draw` is re-created every render (it closes over the latest state),
     // but the effects that trigger a repaint must not re-run for that (they
     // bind listeners once or start the rAF loop when playback starts). They
     // paint through this event, which always calls the latest `draw`.
@@ -1240,25 +1233,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         };
     }, [fileUuid, filename, initialData, shareToken]);
 
-    // Sync external play/pause and seek/position changes from props
-    // The transport helpers are re-created every render; the effect reaches
-    // the current ones through this event and re-runs only when a prop moves.
-    const syncFromProps = useEffectEvent(() => {
-        // Sync playback state (play / pause)
-        if (initialPlaying !== isPlayingRef.current) {
-            if (initialPlaying) startPlayback();
-            else pausePlayback();
-        }
-
-        // Sync playback position (tick)
-        if (Math.abs(tickRef.current - initialTick) > 1) {
-            seekToTick(initialTick);
-        }
-    });
-    useEffect(() => {
-        if (loading || loadError) return;
-        syncFromProps();
-    }, [initialTick, initialPlaying, loading, loadError]);
 
     /* ── Scheduler loop ──
        `pumpScheduler` is re-created every render (it closes over the latest
@@ -1307,17 +1281,12 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const togglePlay = async () => {
         if (Tone.context.state !== 'running') await Tone.start();
 
-        if (isPlayingRef.current) {
-            const currentTick = pausePlayback();
-            if (onStateChange) onStateChange({ tick: currentTick, isPlaying: false });
-        } else {
-            const startTick = startPlayback();
-            if (onStateChange) onStateChange({ tick: startTick, isPlaying: true });
-        }
+        if (isPlayingRef.current) pausePlayback();
+        else startPlayback();
     };
 
     // The Space handler below is bound once per `compact`; it calls the latest
-    // `togglePlay` (which closes over onStateChange) through this event rather
+    // `togglePlay` (re-created every render) through this event rather
     // than re-binding the window listener every render.
     const togglePlayEvent = useEffectEvent(togglePlay);
 
@@ -1372,7 +1341,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         setIsPlaying(false);
         seekToTick(0); // paused now, so this also repaints
         if (scrollRef.current) scrollRef.current.scrollLeft = 0;
-        if (onStateChange) onStateChange({ tick: 0, isPlaying: false });
     };
 
     /* ── Piano keys (memoised) ── */
@@ -1646,7 +1614,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             const targetTick = Math.max(0, Math.floor(x / tickWidthRef.current));
 
                             seekToTick(targetTick);
-                            if (onStateChange) onStateChange({ tick: targetTick, isPlaying: isPlayingRef.current });
                         }}
                         onMouseUp={() => { setTimeout(() => { autoScrollRef.current = true; }, 500); }}
                     >

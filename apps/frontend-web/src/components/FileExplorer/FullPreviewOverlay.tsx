@@ -10,7 +10,7 @@ import MediaInfoSheet, {
 } from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
-import { findViewer, type MidiHandoff } from './Viewers/Registry';
+import { findViewer } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
@@ -74,9 +74,6 @@ interface FullPreviewOverlayProps {
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
     onPhotoFacesChanged?: () => void | Promise<void>;
     forceEmulatorActive?: boolean;
-    setForceEmulatorActive?: (active: boolean) => void;
-    midiHandoff?: MidiHandoff;
-    setMidiHandoff?: (state: MidiHandoff) => void;
     shareToken?: string;
     shareParentUuid?: string;
     onNext?: () => void;
@@ -99,7 +96,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         editContent, setEditContent,
         photoDetail, onPhotoFaceSelect, onPhotoFacesChanged,
         forceEmulatorActive = false,
-        midiHandoff, setMidiHandoff,
         shareToken, shareParentUuid,
         onNext, onPrev, hasNext, hasPrev,
         isPersistent = false,
@@ -141,7 +137,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // that has a viewer of its own (swf, .dv, flv / m2ts / mts, an audio-only
     // webm) goes to that viewer: the page used to take every video extension
     // before the registry was asked (PA-319).
-    const hasDedicatedViewer = Boolean(matchedViewer && matchedViewer.id !== 'video-native');
+    const hasDedicatedViewer = Boolean(matchedViewer);
     const hasInlineMediaPage = (isImageFile(actualFilename) && !isSpecializedImageFile(actualFilename))
         || (showsAsVideo && !hasDedicatedViewer);
     const [actionPhotoDetail, setActionPhotoDetail] = useState<{
@@ -481,7 +477,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const viewerContext: PreviewViewerContext = {
         actualFileUuid, actualFilename, file, shareToken, shareParentUuid,
-        midiHandoff, setMidiHandoff, metadata, isShareMode,
+        metadata, isShareMode,
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
         richMetadata: richMetadata,

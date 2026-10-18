@@ -83,7 +83,6 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     fileUuid,
     filename,
     shareToken,
-    initialTick = 0,
     initialData,
     readOnly = false,
     onDirtyStateChange,
@@ -229,7 +228,6 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
                             fileUuid={fileUuid}
                             filename={playbackFilename}
                             initialData={xmlData || undefined}
-                            initialTick={initialTick}
                             shareToken={shareToken}
                         />
                     </React.Suspense>
