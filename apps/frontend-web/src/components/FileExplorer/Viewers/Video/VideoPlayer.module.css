@@ -309,3 +309,9 @@
   position: absolute;
   z-index: 20;
 }
+
+/* The download offered when an attached source (MPEG-TS, HLS) cannot play. */
+.downloadLink {
+  color: var(--accent-primary);
+  font-size: var(--text-3);
+}

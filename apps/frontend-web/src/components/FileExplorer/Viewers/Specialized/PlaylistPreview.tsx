@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, ExternalLink, ListMusic, Music, Pause, Play } from 'lucide-react';
+import { ExternalLink, ListMusic, Music, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { createAssetResolver } from '../Common/siblings';
 import { formatMediaTime, isBrowserPlayableAudio } from '../../../../utils/fileUtils';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
-import { isExternalUrl, rewriteManifest, withLocalOnlyLoader } from './hlsManifest';
+import { isExternalUrl } from './hlsManifest';
+import VideoPlayer from '../Video/VideoPlayer';
+import PlaybackToggleButton from '../Audio/PlaybackToggleButton';
+import { usePlayerShortcuts } from '../Common/mediaShortcuts';
+import { attachHls, type HlsManifest } from '../Video/mediaSources';
 import styles from './PlaylistPreview.module.css';
 
 // Playlist viewer for M3U / M3U8 / PLS / CUE. Entries pointing at files in
@@ -42,88 +46,26 @@ const isHlsManifest = (text: string) =>
 
 // ── HLS playback ─────────────────────────────────────────────────────────────
 
-interface HlsPlayerProps {
+interface HlsPlayerProps extends Omit<HlsManifest, 'text'> {
     manifestText: string;
-    resolveLocation: (location: string) => string | null;
-    fetchLocationText: (location: string) => Promise<string | null>;
+    fileUuid: string;
+    filename: string;
+    shareToken?: string;
 }
 
-const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fetchLocationText }) => {
+/** The stream in the app's video player, hls.js feeding it (mediaSources.ts). */
+const HlsPlayer: React.FC<HlsPlayerProps> = ({ manifestText, resolveLocation, fetchLocationText, fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
-    const videoRef = useRef<HTMLVideoElement>(null);
-    const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        const video = videoRef.current;
-        if (!video) return;
-
-        let cancelled = false;
-        let hls: { destroy: () => void } | null = null;
-        const objectUrls: string[] = [];
-
-        (async () => {
-            try {
-                const rewritten = await rewriteManifest(manifestText, resolveLocation, fetchLocationText, objectUrls, 0);
-                if (cancelled) return;
-                const manifestUrl = URL.createObjectURL(new Blob([rewritten], { type: 'application/vnd.apple.mpegurl' }));
-                objectUrls.push(manifestUrl);
-
-                const { default: Hls } = await import('hls.js');
-                if (cancelled) return;
-                if (Hls.isSupported()) {
-                    // Nothing outside this origin is loaded, whatever the manifest
-                    // says (SD-79); interstitials are the part of hls.js that loads
-                    // a second list and a second player from the manifest's tags.
-                    const instance = new Hls({
-                        enableWorker: true,
-                        enableInterstitialPlayback: false,
-                        loader: withLocalOnlyLoader(Hls.DefaultConfig.loader, window.location.origin),
-                    });
-                    hls = instance;
-                    instance.on(Hls.Events.ERROR, (_event, data) => {
-                        if (data.fatal) setError(`${data.type}: ${data.details}`);
-                    });
-                    instance.loadSource(manifestUrl);
-                    instance.attachMedia(video);
-                } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-                    video.src = manifestUrl;
-                } else {
-                    setError(t('preview.playlist.hlsUnsupported'));
-                }
-            } catch (e) {
-                if (!cancelled) setError(e instanceof Error ? e.message : String(e));
-            }
-        })();
-
-        return () => {
-            cancelled = true;
-            try { hls?.destroy(); } catch { /* already destroyed */ }
-            objectUrls.forEach(url => URL.revokeObjectURL(url));
-        };
-    }, [manifestText, resolveLocation, fetchLocationText, t]);
-
-    if (error) {
-        // Not a `.status-pane`: this sits in the flow of the HLS layout in
-        // place of the player, rather than covering a pane, so it takes the
-        // bordered block `.vw-card` already is.
-        return (
-            <div className={`vw-card ${styles.hlsError}`}>
-                <AlertCircle size={16} className={styles.hlsErrorIcon} />
-                <span>{error}</span>
-            </div>
-        );
-    }
-
+    const unsupported = t('preview.playlist.hlsUnsupported');
+    const attach = useMemo(
+        () => attachHls({ text: manifestText, resolveLocation, fetchLocationText }, unsupported),
+        [manifestText, resolveLocation, fetchLocationText, unsupported],
+    );
     return (
-        // The letterbox around the frame is the ground the file's own pixels
-        // sit on, so it stays fixed across themes - `--media-ground` is what
-        // the `#000` here meant.
-        <video
-            ref={videoRef}
-            controls
-            playsInline
-            className={styles.hlsVideo}
-        />
+        // The frame's box in the flow of the HLS layout; the player fills it.
+        <div className={styles.hlsVideo}>
+            <VideoPlayer fileUuid={fileUuid} filename={filename} shareToken={shareToken} posterUrl={null} attach={attach} />
+        </div>
     );
 };
 
@@ -259,6 +201,9 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     const [unplayable, setUnplayable] = useState<Set<number>>(new Set());
     const [activeIndex, setActiveIndex] = useState<number | null>(null);
     const [playing, setPlaying] = useState(false);
+    const [currentTime, setCurrentTime] = useState(0);
+    const [duration, setDuration] = useState(0);
+    const [muted, setMuted] = useState(false);
     const audioRef = useRef<HTMLAudioElement>(null);
 
     useEffect(() => {
@@ -374,6 +319,30 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
         playEntry(index);
     }, [activeIndex, playEntry]);
 
+    // The transport bar and the keys: the track playing, or else the first one that can play.
+    const firstPlayable = resolvedUrls.findIndex((_, index) => isPlayable(index));
+    const toggleCurrent = () => {
+        const index = activeIndex ?? firstPlayable;
+        if (index >= 0) togglePlayback(index);
+    };
+    const seekTo = (seconds: number) => {
+        const audio = audioRef.current;
+        if (!audio || !Number.isFinite(audio.duration)) return;
+        audio.currentTime = Math.min(audio.duration, Math.max(0, seconds));
+    };
+    const toggleMute = () => {
+        const audio = audioRef.current;
+        if (audio) audio.muted = !audio.muted;
+    };
+    // The HLS stream is the video player's, which has its own keys.
+    const isHls = isHlsManifest(rawText);
+    usePlayerShortcuts({
+        togglePlay: toggleCurrent,
+        seekBy: (delta) => seekTo((audioRef.current?.currentTime ?? 0) + delta),
+        seekToFraction: (fraction) => seekTo(fraction * (audioRef.current?.duration ?? 0)),
+        toggleMute,
+    }, { enabled: !compact && !loading && !isHls });
+
     if (loading) {
         return (
             <StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>
@@ -387,7 +356,6 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
     }
 
     const playableCount = resolvedUrls.filter((_, index) => isPlayable(index)).length;
-    const isHls = isHlsManifest(rawText);
 
     if (isHls) {
         return (
@@ -410,6 +378,9 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                         manifestText={rawText}
                         resolveLocation={resolveLocation}
                         fetchLocationText={fetchLocationText}
+                        fileUuid={fileUuid}
+                        filename={filename}
+                        shareToken={shareToken}
                     />
                     <div className={styles.segmentCount}>
                         {t('preview.playlist.hlsSegments', { count: playlist.entries.length })}
@@ -513,17 +484,18 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                     </div>
                 </div>
             </div>
-            {/* `#252533` was `--viewer-bar` written out, and a strip pinned
-                under the content is exactly `.vw-bar--bottom`. The padding
-                stays inline: the class's `0 var(--space-5)` would leave the
-                36px audio element in a 40px bar with 2px of air. */}
+            {/* The app's own transport: the element plays, the bar is ours
+                (the browser's bare `<audio controls>` was the last of those,
+                architecture-review-video-source-2026-10-18.md). */}
             <div className={`vw-bar vw-bar--bottom ${styles.playerBar}`}>
                 <audio
                     ref={audioRef}
-                    controls
-                    className={styles.audioPlayer}
+                    className={styles.audioElement}
                     onPlay={() => setPlaying(true)}
                     onPause={() => setPlaying(false)}
+                    onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+                    onDurationChange={(event) => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}
+                    onVolumeChange={(event) => setMuted(event.currentTarget.muted)}
                     onError={() => {
                         // The track the playlist named is not there (or will
                         // not decode), so the row stops claiming it is.
@@ -544,6 +516,30 @@ const PlaylistPreview: React.FC<PlaylistPreviewProps> = ({
                         setPlaying(false);
                     }}
                 />
+                <PlaybackToggleButton isPlaying={playing} onClick={toggleCurrent} disabled={firstPlayable < 0} size={32} iconSize={13} />
+                <span className={styles.transportTime}>{formatMediaTime(currentTime)}</span>
+                <input
+                    type="range"
+                    min={0}
+                    max={duration || 0}
+                    step="any"
+                    value={Math.min(currentTime, duration || 0)}
+                    disabled={!duration}
+                    onChange={(event) => seekTo(Number(event.target.value))}
+                    aria-label={t('preview.playbackPosition')}
+                    className={styles.transportSeek}
+                />
+                <span className={styles.transportTime}>{formatMediaTime(duration)}</span>
+                <button
+                    type="button"
+                    onClick={toggleMute}
+                    aria-label={muted ? t('preview.unmute') : t('preview.mute')}
+                    title={muted ? t('preview.unmute') : t('preview.mute')}
+                    aria-pressed={muted}
+                    className="ui-icon-button"
+                >
+                    {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                </button>
             </div>
         </div>
     );

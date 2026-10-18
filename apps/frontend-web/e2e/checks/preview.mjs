@@ -21,6 +21,18 @@ const mediaFiles = makeInodes([
   { name: 'song.mid', path: join(HERE, 'samples', 'vwa', 'song.mid'), mime: 'audio/midi' },
 ]);
 
+const m3u = '#EXTM3U\n#EXTINF:3,Tone A\ntone-a.mp3\n#EXTINF:3,Tone B\ntone-b.mp3\n';
+const m3u8 = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:1.0,\nseg0.ts\n#EXTINF:1.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
+const attachedFiles = makeInodes([
+  { name: 'clip.flv', path: join(HERE, 'samples', 'vwa', 'clip.flv'), mime: 'video/x-flv' },
+  { name: 'mix.m3u', body: m3u, mime: 'audio/x-mpegurl' },
+  { name: 'seg0.ts', path: join(HERE, 'samples', 'vwb', 'seg0.ts'), mime: 'video/mp2t' },
+  { name: 'seg1.ts', path: join(HERE, 'samples', 'vwb', 'seg1.ts'), mime: 'video/mp2t' },
+  { name: 'stream.m3u8', body: m3u8, mime: 'application/vnd.apple.mpegurl' },
+  { name: 'tone-a.mp3', path: S('tone-a.mp3') },
+  { name: 'tone-b.mp3', path: S('tone-b.mp3') },
+]);
+
 const key = async (cdp, k, code, vk, text) => {
   await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk });
   if (text) await cdp.send('Input.dispatchKeyEvent', { type: 'char', text, key: k, code });
@@ -175,6 +187,51 @@ const TESTS = {
       return {
         ok: focused && toggled !== before && back === before && closed && midiReady && midiPlaying && midiStopped,
         detail: { focused, before, toggled, back, closed, midiReady, midiPlaying, midiStopped },
+      };
+    } finally { cdp.close(); }
+  },
+
+  // A stream a library feeds (FLV through mpegts.js, HLS through hls.js)
+  // plays in the app's player with its keys; a playlist's tracks play from
+  // the app's transport bar and Space. None of them is the browser's
+  // <video controls> / <audio controls> any more.
+  'attached-sources': async () => {
+    const h = harness();
+    const cdp = await open(h, { list: attachedFiles });
+    try {
+      const video = `(${topCard})?.querySelector('video')`;
+      const bare = `!!(${topCard})?.querySelector('video[controls], audio[controls]')`;
+      await openFile(cdp, 'clip.flv');
+      const flvReady = await waitFor(cdp, `!!${video} && ${video}.readyState >= 1`, 20000);
+      const flvBare = await evaluate(cdp, bare);
+      const before = await evaluate(cdp, `${video}.paused`);
+      await K(cdp);
+      const flvToggled = await waitFor(cdp, `${video}.paused !== ${before}`, 5000);
+      await ESC(cdp);
+      await waitFor(cdp, `!document.querySelector('.full-preview-card')`, 8000);
+      await sleep(800);
+
+      await openFile(cdp, 'stream.m3u8');
+      const hlsReady = await waitFor(cdp, `!!${video} && ${video}.readyState >= 1`, 20000);
+      const hlsBare = await evaluate(cdp, bare);
+      const hlsTransport = await evaluate(cdp, `!!(${topCard})?.querySelector('[data-media-player] button[aria-label="再生"], [data-media-player] button[aria-label="一時停止"]')`);
+      await ESC(cdp);
+      await waitFor(cdp, `!document.querySelector('.full-preview-card')`, 8000);
+      await sleep(800);
+
+      await openFile(cdp, 'mix.m3u');
+      const audio = `(${topCard})?.querySelector('audio')`;
+      const bar = `(${topCard})?.querySelector('.vw-bar--bottom button[aria-label="再生"], .vw-bar--bottom button[aria-label="一時停止"]')`;
+      const listReady = await waitFor(cdp, `!!${bar} && !${bar}.disabled`, 20000);
+      const m3uBare = await evaluate(cdp, bare);
+      await click(cdp, bar);
+      const playing = await waitFor(cdp, `!!${audio} && !${audio}.paused`, 10000);
+      await evaluate(cdp, `(document.activeElement?.blur?.(), true)`);
+      await SPACE(cdp);
+      const pausedBySpace = await waitFor(cdp, `${audio}.paused`, 5000);
+      return {
+        ok: flvReady && !flvBare && flvToggled && hlsReady && !hlsBare && hlsTransport && listReady && !m3uBare && playing && pausedBySpace,
+        detail: { flvReady, flvBare, flvToggled, hlsReady, hlsBare, hlsTransport, listReady, m3uBare, playing, pausedBySpace },
       };
     } finally { cdp.close(); }
   },

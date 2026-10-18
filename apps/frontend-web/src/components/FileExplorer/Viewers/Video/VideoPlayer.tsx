@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileText, Loader2, FastForward, RotateCcw, RotateCw, Gauge, Check } from 'lucide-react';
+import { AlertCircle, Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileText, Loader2, FastForward, RotateCcw, RotateCw, Gauge, Check } from 'lucide-react';
 import PreviewSourceMenu from '../Common/PreviewSourceMenu';
 import { ShortcutModalScope } from '../../../../shortcuts';
 import TranscriptPanel from '../Common/TranscriptPanel';
@@ -17,6 +17,7 @@ import {
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
+import type { AttachMedia } from './mediaSources';
 import styles from './VideoPlayer.module.css';
 
 interface VideoPlayerProps {
@@ -29,7 +30,13 @@ interface VideoPlayerProps {
     initialVolume?: number;
     sourceUrl?: string;
     originalSourceUrl?: string;
-    posterUrl?: string;
+    /** The poster; the file's thumbnail when not given, none when null. */
+    posterUrl?: string | null;
+    /**
+     * Frames fed by a player library (MPEG-TS, HLS) instead of a URL
+     * (mediaSources.ts). Keep it stable: a new function attaches again.
+     */
+    attach?: AttachMedia;
     isPreview?: boolean;
     onLoadOriginal?: () => void;
     onOriginalLoadError?: () => void;
@@ -106,6 +113,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     loadOriginalRequested = false,
     deferOriginalLoad = false,
     seekRequest,
+    attach,
 }) => {
     const { t } = useTranslation();
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -162,14 +170,24 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             if (sourceUrl) return sourceUrl;
             if (deferOriginalLoad) return '';
         }
-        if (type === 'thumbnail' && posterUrl) return posterUrl;
+        if (type === 'thumbnail' && posterUrl !== undefined) return posterUrl ?? '';
         return type === 'thumbnail'
             ? buildThumbnailUrl(fileUuid, shareToken)
             : buildContentUrl(fileUuid, shareToken);
     };
 
-    const previewContentUrl = sourceUrl?.trim() || '';
-    const resolvedOriginalContentUrl = originalSourceUrl?.trim() || (!sourceUrl ? resolveUrl('content') : '');
+    // An attached source has no URL: the library feeds the element.
+    const previewContentUrl = attach ? '' : sourceUrl?.trim() || '';
+    const resolvedOriginalContentUrl = attach ? '' : originalSourceUrl?.trim() || (!sourceUrl ? resolveUrl('content') : '');
+
+    // The failure an attached source reported, for the source it came from.
+    const [attachFailure, setAttachFailure] = useState<{ attach: AttachMedia; message: string } | null>(null);
+    const attachError = attach && attachFailure?.attach === attach ? attachFailure.message : null;
+    useEffect(() => {
+        const video = originalVideoRef.current;
+        if (!attach || !video) return undefined;
+        return attach(video, (message) => setAttachFailure({ attach, message }));
+    }, [attach]);
 
     useEffect(() => {
         const nextSource: 'preview' | 'original' = previewContentUrl ? 'preview' : 'original';
@@ -826,6 +844,18 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         onHandled: showControls,
     }, { root: wrapperRef });
 
+    if (attachError) {
+        return (
+            <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded">
+                <AlertCircle size={32} />
+                <span>{attachError}</span>
+                <a href={buildContentUrl(fileUuid, shareToken)} download={filename} className={styles.downloadLink}>
+                    {t('preview.downloadFile')}
+                </a>
+            </div>
+        );
+    }
+
     return (
         <div
             ref={wrapperRef}
@@ -853,7 +883,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     <video
                         ref={previewVideoRef}
                         src={previewContentUrl || undefined}
-                        poster={resolveUrl('thumbnail')}
+                        poster={resolveUrl('thumbnail') || undefined}
                         playsInline
                         preload="metadata"
                         muted={volume === 0}
@@ -867,7 +897,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     <video
                         ref={originalVideoRef}
                         src={resolvedOriginalContentUrl || undefined}
-                        poster={resolveUrl('thumbnail')}
+                        poster={resolveUrl('thumbnail') || undefined}
                         playsInline
                         preload={isOriginalSourceRequested || !previewContentUrl ? 'auto' : 'metadata'}
                         muted={volume === 0 || activeSource !== 'original'}

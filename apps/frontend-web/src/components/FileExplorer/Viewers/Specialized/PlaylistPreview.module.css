@@ -1,18 +1,8 @@
-.hlsError {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  color: var(--text-muted);
-  font-size: var(--text-3);
-}
-
-.hlsErrorIcon {
-  flex-shrink: 0;
-}
-
 .hlsVideo {
+  display: flex;
   width: 100%;
   aspect-ratio: 16/9;
+  overflow: hidden;
   background: var(--media-ground);
   border-radius: var(--radius-3);
 }
@@ -115,12 +105,28 @@
 }
 
 .playerBar {
+  gap: var(--space-4);
   padding: var(--space-4) var(--space-6);
 }
 
-.audioPlayer {
-  width: 100%;
-  height: 36px;
+/* The element plays; the bar beside it is the transport. */
+.audioElement {
+  display: none;
+}
+
+.transportTime {
+  flex-shrink: 0;
+  min-width: 3.5em;
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.transportSeek {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent-solid);
 }
 
 .contentCompact {
