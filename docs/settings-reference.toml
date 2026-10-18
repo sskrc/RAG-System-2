@@ -18,12 +18,6 @@
 ## LXDコンテナ名 (既定: prod=rag-system / dev=rag-system-dev)
 #LXD_CONTAINER_NAME = "(自動導出)"
 
-## アプリの公開URL (ブラウザがアクセスするURL。バックエンドはログアウト後の戻り先にも使う)
-#APP_PUBLIC_URL = "http://100.89.33.65:28080"
-
-## Authentik (認証基盤) の公開URL
-#AUTHENTIK_PUBLIC_URL = "http://100.89.33.65:29000"
-
 ## UIに表示するインスタンス名 (既定: prod=RAG System / dev=RAG System Dev)
 #FS_INSTANCE_NAME = "(自動導出)"
 
@@ -33,14 +27,20 @@
 ## true で既存コンテナを破棄して再作成
 #RECREATE_CONTAINER = "false"
 
-## LXD proxy がホスト側で LISTEN するアドレス
-#PUBLIC_BIND_ADDRESS = "100.89.33.65"
+## LXD proxy がホスト側で LISTEN するアドレス (既定値は無い)
+#PUBLIC_BIND_ADDRESS = "(必須)"
 
 ## アプリのホスト公開ポート (Caddy への proxy)
 #APP_SERVICE_PORT = "28080"
 
 ## Authentik のホスト公開ポート
 #AUTHENTIK_SERVICE_PORT = "29000"
+
+## アプリの公開URL (ブラウザがアクセスするURL。バックエンドはログアウト後の戻り先にも使う。既定は待ち受けのアドレスとポート)
+#APP_PUBLIC_URL = "http://$PUBLIC_BIND_ADDRESS:$APP_SERVICE_PORT"
+
+## Authentik (認証基盤) の公開URL (既定は待ち受けのアドレスとポート)
+#AUTHENTIK_PUBLIC_URL = "http://$PUBLIC_BIND_ADDRESS:$AUTHENTIK_SERVICE_PORT"
 
 ## GPUパススルー (auto/none/1/GPU UUID/JSON指定)
 #ENABLE_GPU = "auto"

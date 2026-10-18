@@ -443,7 +443,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
-| O1 | 小さな直し: .env の経路を消して TOML だけに、dev のユニットの一覧を 1 つに、完了の表示の管理者名、PUBLIC_BIND_ADDRESS を必須に | 113・98・112・99 | |
+| O1 | 小さな直し: .env の経路を消して TOML だけに、dev のユニットの一覧を 1 つに、完了の表示の管理者名、PUBLIC_BIND_ADDRESS を必須に | 113・98・112・99 | ✅ prs `architecture-review-setup-basics-2026-10-18.md`。`.env` の読み込みと移し替えを消し、`PUBLIC_BIND_ADDRESS` は表の `!required` (公開の URL の既定はそこから作る)、dev のユニットは `dev_app_units`。設定の表の検査の許可リストも今のファイルに合わせた |
 | O2 | CI: ai-worker のテスト・shellcheck・Python の依存の監査 | 107 | |
 | O3 | async-setup.sh を `setup/` のファイルに分ける | 96 | |
 | O4 | `render` と `apply-config`。テストを出力に向ける。補助のサービスの表 | 97・106・112 | |

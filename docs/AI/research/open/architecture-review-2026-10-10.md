@@ -107,7 +107,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 何が起きるか | AR | 確度 |
 | --- | --- | --- |
 | AI ノードの Python のサービスには、管理画面の OCR のデバイスや顔検出の on/off が届かない | AR-105 | 静的 |
-| 設定を `.env` 形式で書く経路は、存在しない雛形 `rag-deploy.env.example` を参照して止まる | AR-113 | 静的 |
 
 ## 過去の決定を外して見たもの
 
@@ -329,17 +328,9 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ### AR-98 dev モードは本番の手順と並ぶ第 2 の系統で、一覧がすでに食い違っている
 
 - 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: `DEV_MODE` の分岐は 29 か所 (コンテナの側に 12 か所)。configure_dev_runtime の venv の作り方 (async-setup.sh:5048-5068) は install_ai_worker (3041-3062) の写しで、pnpm の検証 (5070-5082) は install_pinned_pnpm (2170-2183) の写し。enable と restart の一覧が 5091・5238・5243 に、stop の一覧が 5018・5030 にある。stop の一覧には rag-llama-embedding が無いが、start (5243) は再起動する。dev でもペイロードを送って展開し、秘密の入った compose (2380) をソースの木に書き、そのあと dev のマウント (5023-5036) で木ごと隠す。
+- 根拠: `DEV_MODE` の分岐は 29 か所 (コンテナの側に 12 か所)。configure_dev_runtime の venv の作り方 (async-setup.sh:5048-5068) は install_ai_worker (3041-3062) の写しで、pnpm の検証 (5070-5082) は install_pinned_pnpm (2170-2183) の写し。enable と restart の一覧が 5091・5238・5243 に、stop の一覧が 5018・5030 にあった。stop の一覧には rag-llama-embedding が無いが、start (5243) は再起動した (2026-10-18 に `dev_app_units` の 1 つにした。prs `architecture-review-setup-basics-2026-10-18.md`)。dev でもペイロードを送って展開し、秘密の入った compose (2380) をソースの木に書き、そのあと dev のマウント (5023-5036) で木ごと隠す。
 - 影響: venv の作り方を変える (例: SC-72 のハッシュ化) と、2 か所を直す必要がある (2169 のコメント「The configure_dev_runtime heredoc does the same」が、それを人に頼んでいる)。本番で確かめていない経路が dev だけで動くことも、その逆も起きる。
 - 過去の決定: 2166-2169 のコメント。セキュリティの面は SD-93。
-
-### AR-99 既定値が開発者の環境 (Tailscale の 100.89.33.65) に固定されている
-
-- 分類: 一時しのぎ / 重さ: 中 / 確度: 確認済み (lxc の proxy が失敗するところは推測)
-- 根拠: async-setup.sh:174-175,179 (APP_PUBLIC_URL・AUTHENTIK_PUBLIC_URL・PUBLIC_BIND_ADDRESS の既定値)、660・698 (dev の既定)、rag-deploy.toml.example:17,27-28、docs/setup.md:67-68、scripts/mobile-density-measure.mjs:27、`apps/mobile-app/lib/screens/login_screen.dart:101`。
-- 何が起きているか: 公開の URL と LXD の proxy の待ち受けのアドレスの既定値が、特定のホストの Tailscale のアドレス。書かなければその値が使われ、FS_ENV_DEFAULTED にも「既定値」として載る。
-- 影響: 別のホストで設定を書かずに流すと、存在しないアドレスで proxy を立てようとする。URL と Cookie の判断も、その架空の URL を基準にする。
-- 過去の決定: なし。
 
 ### AR-100 GPU の判定を 3 言語の 6 か所で別々に行い、ONNX の CUDA 以外の経路は届かない
 
@@ -425,16 +416,9 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ### AR-112 補助のサービスのポートや名前を、compose・Caddy・設定・コードに直書きしている
 
 - 分類: 一時しのぎ・拡張性 / 重さ: 低 / 確度: 確認済み
-- 根拠: Qdrant は compose の 6333 (async-setup.sh:2393) と設定 QDRANT_URL (290)。Collabora は 9980 が compose (2432) と Caddy (3933) にあり、設定 FS_COLLABORA_UPSTREAM_URL (286) とは別。Authentik は 9000 が compose (2473) と Caddy (4196)。LDAP は configure_sssd が 127.0.0.1:389 を固定で待ち (2810)、設定 SSSD_LDAP_URI は 437。Authentik のアプリの slug "rag-system" が `scripts/setup/configure_authentik.py:228-232` と issuer の URL (2711) にある。完了の表示 (5323) は AUTHENTIK_BOOTSTRAP_USERNAME を見ずに akadmin と出す。
+- 根拠: Qdrant は compose の 6333 (async-setup.sh:2393) と設定 QDRANT_URL (290)。Collabora は 9980 が compose (2432) と Caddy (3933) にあり、設定 FS_COLLABORA_UPSTREAM_URL (286) とは別。Authentik は 9000 が compose (2473) と Caddy (4196)。LDAP は configure_sssd が 127.0.0.1:389 を固定で待ち (2810)、設定 SSSD_LDAP_URI は 437。Authentik のアプリの slug "rag-system" が `scripts/setup/configure_authentik.py:228-232` と issuer の URL (2711) にある。完了の表示 (5323) は AUTHENTIK_BOOTSTRAP_USERNAME を見ずに akadmin と出していた (2026-10-18 に直した。prs `architecture-review-setup-basics-2026-10-18.md`)。
 - 影響: 設定できるように見える URL を変えても、待ち受けの側は動かない。設定とサービスがずれても、起動するまで分からない。
 - 過去の決定: なし。
-
-### AR-113 設定のファイルの形式が TOML と .env の 2 系統で、.env の側は存在しない雛形を参照する
-
-- 分類: 複数経路・未使用 / 重さ: 低 / 確度: 確認済み
-- 根拠: async-setup.sh:26-40 (形式の選び方)、682-734 (.env の分岐が rag-deploy.env.example を参照するが、追跡されておらず履歴にも無い)、645-680 (TOML 版の dev の設定。.env 版 686-716 と同じ 9 キーを写している)、937-943,986-1001 (形式ごとの秘密の置き場と移行)。rag-deploy.toml.example:12「従来の .env 形式も引き続き使える」。
-- 影響: 新しくクローンした環境で .env の経路に入ると、雛形が無いので止まる。dev の既定を変えるときに 2 か所を直す必要がある。.env の経路は確かめられないまま残る。
-- 過去の決定: 23-25 行の「従来互換」(PA-296)、PA-167。
 
 ---
 

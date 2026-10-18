@@ -20,23 +20,18 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 補助 Python は scripts/setup/*.py に分離してある (ホスト側は $SCRIPT_DIR、
 # コンテナ側インストールスクリプトは展開済みの /opt/rag-system 経由で呼ぶ)。
-# 設定ファイルは TOML。.env は、それしか無いときだけ使う (従来互換)。どちらも
-# 無い新しいクローンでは TOML をテンプレートから作る (PA-296。以前は .env を
-# 探して「Config file not found」で止まり、テンプレートのコピーに届かなかった)。
+# 設定ファイルは TOML だけ。無ければテンプレートから作る (PA-296)。.env の形式は
+# 2026-10-18 に消した (雛形が無く、確かめられないまま残っていた。architecture-review-setup-basics-2026-10-18.md)。
 if [[ $# -gt 0 ]]; then
   CONFIG_FILE="$1"
 elif [[ "$DEV_MODE" == "true" ]]; then
-  if [[ ! -f "rag-dev.toml" && ( -f "rag-dev.env" || ( -f "rag-deploy.env" && ! -f "rag-deploy.toml" ) ) ]]; then
-    CONFIG_FILE="rag-dev.env"
-  else
-    CONFIG_FILE="rag-dev.toml"
-  fi
+  CONFIG_FILE="rag-dev.toml"
 else
-  if [[ ! -f "rag-deploy.toml" && -f "rag-deploy.env" ]]; then
-    CONFIG_FILE="rag-deploy.env"
-  else
-    CONFIG_FILE="rag-deploy.toml"
-  fi
+  CONFIG_FILE="rag-deploy.toml"
+fi
+if [[ "$SETTINGS_MODE" != "true" && "$CONFIG_FILE" != *.toml ]]; then
+  printf 'ERROR: 設定ファイルは TOML です (%s)。rag-deploy.toml.example を写して書いてください\n' "$CONFIG_FILE" >&2
+  exit 1
 fi
 
 log() {
@@ -145,6 +140,13 @@ ai_service_units() {
   return 0
 }
 
+# dev の木から動くユニット。止めるとき (木を付け替える前) も、有効にして起動し
+# 直すときもこの一覧を使う (architecture-review-setup-basics-2026-10-18.md。止める一覧に埋め込みのサーバーが無く、
+# 起動し直す一覧にはあった)。AI サービスのユニットは ai_service_units の側。
+dev_app_units() {
+  printf '%s\n' rag-convert.socket rag-llama-embedding rag-backend rag-index-worker rag-frontend-dev
+}
+
 # INSTALL_AI_* フラグから有効/無効な AI サービスユニット名を空白区切りで返す
 ai_units_enabled() {
   local unit units="" install
@@ -225,6 +227,7 @@ installed_ai_endpoints_json() {
 #     !secret:N = 未設定なら rand_b64 N で自動生成し設定ファイル側へ永続化
 #                 (resolve_setup_secrets。コンテナにも写しを置き、ホストに無ければ読み戻す)
 #     !code     = source_config 内の専用ロジックで導出 (行は文書化と伝搬用)
+#     !required = 既定値が無く、運用者が書く。無ければ source_config が止める
 #
 # 設定一覧を見るには: ./async-setup.sh settings
 # TOML リファレンスを出すには: ./async-setup.sh settings --toml
@@ -234,14 +237,14 @@ settings_table() {
 DEV_MODE|c|!code|--dev フラグで設定される (直接編集しない)
 CONTAINER_TIMEZONE|c||コンテナのタイムゾーン (未設定=UTC、devブートストラップはAsia/Tokyo)
 LXD_CONTAINER_NAME|h|!code|LXDコンテナ名 (既定: prod=rag-system / dev=rag-system-dev)
-APP_PUBLIC_URL|cb|http://100.89.33.65:28080|アプリの公開URL (ブラウザがアクセスするURL。バックエンドはログアウト後の戻り先にも使う)
-AUTHENTIK_PUBLIC_URL|c|http://100.89.33.65:29000|Authentik (認証基盤) の公開URL
 FS_INSTANCE_NAME|cb|!code|UIに表示するインスタンス名 (既定: prod=RAG System / dev=RAG System Dev)
 LXD_IMAGE|h|ubuntu:26.04|LXDコンテナのベースイメージ
 RECREATE_CONTAINER|h|false|true で既存コンテナを破棄して再作成
-PUBLIC_BIND_ADDRESS|h|100.89.33.65|LXD proxy がホスト側で LISTEN するアドレス
+PUBLIC_BIND_ADDRESS|h|!required|LXD proxy がホスト側で LISTEN するアドレス (既定値は無い)
 APP_SERVICE_PORT|c|28080|アプリのホスト公開ポート (Caddy への proxy)
 AUTHENTIK_SERVICE_PORT|c|29000|Authentik のホスト公開ポート
+APP_PUBLIC_URL|cb|http://$PUBLIC_BIND_ADDRESS:$APP_SERVICE_PORT|アプリの公開URL (ブラウザがアクセスするURL。バックエンドはログアウト後の戻り先にも使う。既定は待ち受けのアドレスとポート)
+AUTHENTIK_PUBLIC_URL|c|http://$PUBLIC_BIND_ADDRESS:$AUTHENTIK_SERVICE_PORT|Authentik (認証基盤) の公開URL (既定は待ち受けのアドレスとポート)
 ENABLE_GPU|h|auto|GPUパススルー (auto/none/1/GPU UUID/JSON指定)
 DEV_SOURCE_DIR|h|$SCRIPT_DIR|devモードでコンテナにマウントするリポジトリのパス
 DEV_FRONTEND_PORT|c|5173|devモードの Vite dev サーバポート
@@ -529,7 +532,7 @@ apply_setting_defaults() {
   while IFS='|' read -r name dests default desc; do
     [[ -z "$name" || "$name" == '#'* || "$dests" == *x* ]] && continue
     case "$default" in
-      '!code'|'!secret:'*) continue ;;
+      '!code'|'!required'|'!secret:'*) continue ;;
       *)
         if [[ -z "${!name:-}" ]]; then
           eval "printf -v $name '%s' \"$default\""
@@ -641,28 +644,6 @@ sync_lxd_gpu_devices() {
   cleanup_lxd_gpu_devices_from "${#device_ids[@]}"
 }
 
-read_env_value() {
-  local file="$1" key="$2"
-  bash -c 'set -Eeuo pipefail; source "$1"; key="$2"; printf "%s" "${!key-}"' bash "$file" "$key"
-}
-
-upsert_env() {
-  local file="$1" key="$2" value="$3" quoted awk_value tmp
-  quoted="$(shell_quote "$value")"
-  awk_value="${quoted//\\/\\\\}"
-  tmp="$(mktemp)"
-  if grep -Eq "^${key}=" "$file"; then
-    awk -v key="$key" -v value="$awk_value" '
-      $0 ~ "^" key "=" && !done { print key "=" value; done=1; next }
-      { print }
-    ' "$file" >"$tmp"
-  else
-    cat "$file" >"$tmp"
-    printf '\n%s=%s\n' "$key" "$quoted" >>"$tmp"
-  fi
-  mv "$tmp" "$file"
-}
-
 validate_port() {
   local name="$1" value="$2"
   [[ "$value" =~ ^[0-9]+$ ]] || die "$name must be a numeric TCP port: $value"
@@ -684,7 +665,8 @@ upsert_proxy() {
 }
 
 # dev の TOML 設定を作る: 本番の rag-deploy.toml (無ければテンプレート) を写し、
-# dev 用の値を set_toml_keys.py で書く (ensure_config の .env 版と同じ値)。
+# dev 用の値を set_toml_keys.py で書く。待ち受けのアドレスは本番の設定か
+# DEV_PUBLIC_BIND_ADDRESS から取り、どちらにも無ければ止める (既定のアドレスは無い。architecture-review-setup-basics-2026-10-18.md)。
 create_dev_toml_config() {
   local base_config base_bind dev_container dev_bind dev_app_port dev_auth_port
   local -a keys=()
@@ -700,9 +682,12 @@ def flat(m):
         yield from (flat(v) if isinstance(v, dict) else [(k, v)])
 print(dict(flat(tomllib.load(open(sys.argv[1], "rb")))).get("PUBLIC_BIND_ADDRESS", ""))' "$CONFIG_FILE")" ||
     die "$base_config を TOML として読めません"
-  base_bind="${base_bind:-100.89.33.65}"
   dev_container="${DEV_LXD_CONTAINER_NAME:-rag-system-dev}"
   dev_bind="${DEV_PUBLIC_BIND_ADDRESS:-$base_bind}"
+  if [[ -z "$dev_bind" ]]; then
+    rm -f "$CONFIG_FILE"
+    die "dev の待ち受けのアドレスがありません。rag-deploy.toml に PUBLIC_BIND_ADDRESS を書くか、DEV_PUBLIC_BIND_ADDRESS を渡してください"
+  fi
   dev_app_port="${DEV_APP_SERVICE_PORT:-28080}"
   dev_auth_port="${DEV_AUTHENTIK_SERVICE_PORT:-29000}"
   keys=(
@@ -723,57 +708,17 @@ print(dict(flat(tomllib.load(open(sys.argv[1], "rb")))).get("PUBLIC_BIND_ADDRESS
 }
 
 ensure_config() {
-  if [[ ! -f "$CONFIG_FILE" ]]; then
-    if [[ "$DEV_MODE" == "true" && "$CONFIG_FILE" == *.toml ]]; then
-      create_dev_toml_config
-    elif [[ "$DEV_MODE" == "true" ]]; then
-      local base_config base_bind dev_container dev_bind dev_app_port dev_auth_port dev_app dev_auth
-      base_config="${BASE_CONFIG_FILE:-rag-deploy.env}"
-      if [[ -f "$base_config" ]]; then
-        cp "$base_config" "$CONFIG_FILE"
-      elif [[ -f "$SCRIPT_DIR/rag-deploy.env.example" ]]; then
-        cp "$SCRIPT_DIR/rag-deploy.env.example" "$CONFIG_FILE"
-      else
-        die "Config file not found: $CONFIG_FILE"
-      fi
-      chmod 600 "$CONFIG_FILE" 2>/dev/null || true
-      base_bind="$(read_env_value "$CONFIG_FILE" PUBLIC_BIND_ADDRESS || true)"
-      base_bind="${base_bind:-100.89.33.65}"
-      dev_container="${DEV_LXD_CONTAINER_NAME:-rag-system-dev}"
-      dev_bind="${DEV_PUBLIC_BIND_ADDRESS:-$base_bind}"
-      dev_app_port="${DEV_APP_SERVICE_PORT:-28080}"
-      dev_auth_port="${DEV_AUTHENTIK_SERVICE_PORT:-29000}"
-      dev_app="${DEV_APP_PUBLIC_URL:-http://${dev_bind}:${dev_app_port}}"
-      dev_auth="${DEV_AUTHENTIK_PUBLIC_URL:-http://${dev_bind}:${dev_auth_port}}"
-      upsert_env "$CONFIG_FILE" LXD_CONTAINER_NAME "$dev_container"
-      upsert_env "$CONFIG_FILE" PUBLIC_BIND_ADDRESS "$dev_bind"
-      upsert_env "$CONFIG_FILE" CONTAINER_TIMEZONE "Asia/Tokyo"
-      upsert_env "$CONFIG_FILE" APP_SERVICE_PORT "$dev_app_port"
-      upsert_env "$CONFIG_FILE" AUTHENTIK_SERVICE_PORT "$dev_auth_port"
-      upsert_env "$CONFIG_FILE" APP_PUBLIC_URL "$dev_app"
-      upsert_env "$CONFIG_FILE" AUTHENTIK_PUBLIC_URL "$dev_auth"
-      upsert_env "$CONFIG_FILE" RECREATE_CONTAINER "${DEV_RECREATE_CONTAINER:-false}"
-      upsert_env "$CONFIG_FILE" FS_INSTANCE_NAME "${DEV_FS_INSTANCE_NAME:-RAG System Dev}"
-      if [[ -n "${DEV_RAG_DATA_DIR:-}" ]]; then
-        upsert_env "$CONFIG_FILE" RAG_DATA_DIR "$DEV_RAG_DATA_DIR"
-      fi
-      log "Created dev config $CONFIG_FILE"
-    elif [[ "$CONFIG_FILE" == *.toml && -f "$SCRIPT_DIR/rag-deploy.toml.example" ]]; then
-      cp "$SCRIPT_DIR/rag-deploy.toml.example" "$CONFIG_FILE"
-      chmod 600 "$CONFIG_FILE" 2>/dev/null || true
-      log "Created $CONFIG_FILE from rag-deploy.toml.example"
-      log "Edit $CONFIG_FILE if needed, then re-run ./async-setup.sh"
-      exit 0
-    elif [[ -f "$SCRIPT_DIR/rag-deploy.env.example" ]]; then
-      cp "$SCRIPT_DIR/rag-deploy.env.example" "$CONFIG_FILE"
-      chmod 600 "$CONFIG_FILE" 2>/dev/null || true
-      log "Created $CONFIG_FILE from rag-deploy.env.example"
-      log "Edit $CONFIG_FILE if needed, then re-run ./async-setup.sh"
-      exit 0
-    else
-      die "Config file not found: $CONFIG_FILE"
-    fi
+  [[ -f "$CONFIG_FILE" ]] && return 0
+  if [[ "$DEV_MODE" == "true" ]]; then
+    create_dev_toml_config
+    return 0
   fi
+  [[ -f "$SCRIPT_DIR/rag-deploy.toml.example" ]] || die "Config file not found: $CONFIG_FILE"
+  cp "$SCRIPT_DIR/rag-deploy.toml.example" "$CONFIG_FILE"
+  chmod 600 "$CONFIG_FILE" 2>/dev/null || true
+  log "Created $CONFIG_FILE from rag-deploy.toml.example"
+  log "Edit $CONFIG_FILE (PUBLIC_BIND_ADDRESS は必須), then re-run ./async-setup.sh"
+  exit 0
 }
 
 require_tools() {
@@ -801,28 +746,23 @@ ensure_web_assets() {
   "$SCRIPT_DIR/scripts/web-assets-dist.sh" ensure
 }
 
-# CONFIG_FILE を読み込む。.env は source、.toml は tomllib で解釈する。
-# TOML のセクションは整理用で、キー名がそのまま設定名 (settings_table 参照)。
-# [env] セクションだけは特別で、表に無い環境変数を自由に伝搬させる逃げ道。
+# CONFIG_FILE (TOML) を tomllib で読む。TOML のセクションは整理用で、キー名が
+# そのまま設定名 (settings_table 参照)。[env] セクションだけは特別で、表に無い
+# 環境変数を自由に伝搬させる逃げ道。
 load_config_file() {
-  if [[ "$CONFIG_FILE" == *.toml ]]; then
-    command -v python3 >/dev/null 2>&1 || die "TOML 設定には python3 が必要です"
-    local parsed table_file
-    table_file="$(mktemp)"
-    settings_table >"$table_file"
-    parsed="$(python3 "$SCRIPT_DIR/scripts/setup/load_toml_config.py" "$CONFIG_FILE" "$table_file")" \
-      || { rm -f "$table_file"; die "TOML 設定の読み込みに失敗しました: $CONFIG_FILE"; }
-    rm -f "$table_file"
-    eval "$parsed"
-    # 自動生成された秘密は TOML 本体ではなくサイドカー (.secrets.env) に永続化される
-    local sidecar="${CONFIG_FILE%.toml}.secrets.env"
-    if [[ -f "$sidecar" ]]; then
-      # shellcheck disable=SC1090
-      source "$sidecar"
-    fi
-  else
+  command -v python3 >/dev/null 2>&1 || die "TOML 設定には python3 が必要です"
+  local parsed table_file sidecar
+  table_file="$(mktemp)"
+  settings_table >"$table_file"
+  parsed="$(python3 "$SCRIPT_DIR/scripts/setup/load_toml_config.py" "$CONFIG_FILE" "$table_file")" \
+    || { rm -f "$table_file"; die "TOML 設定の読み込みに失敗しました: $CONFIG_FILE"; }
+  rm -f "$table_file"
+  eval "$parsed"
+  # 自動生成された秘密は TOML 本体ではなくサイドカー (.secrets.env) に永続化される
+  sidecar="$(host_secrets_file)"
+  if [[ -f "$sidecar" ]]; then
     # shellcheck disable=SC1090
-    source "$CONFIG_FILE"
+    source "$sidecar"
   fi
   : "${RAG_EXTRA_ENV_VARS:=}"
 }
@@ -864,6 +804,12 @@ source_config() {
     ! lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
     die "RAG_NODE_ROLE=ai では FS_AI_INTERNAL_API_TOKEN が必須です。メインノードの <設定名>.secrets.env の値をこのノードの設定へコピーしてください"
   fi
+
+  # 待ち受けのアドレスに既定値は無い。特定のホストのアドレスを既定にしていたので、
+  # 書かずに流すと存在しないアドレスで proxy を立てようとし、公開の URL もそれを
+  # 基にした (architecture-review-setup-basics-2026-10-18.md)。公開の URL の既定はこのアドレスから作る。
+  [[ -n "${PUBLIC_BIND_ADDRESS:-}" ]] ||
+    die "PUBLIC_BIND_ADDRESS がありません。$CONFIG_FILE の [deploy] に、LXD の proxy がホストで待ち受けるアドレス (例: 127.0.0.1、LAN や Tailscale のアドレス) を書いてください"
 
   # 表のデフォルトを一括適用 (デフォルト値の定義は settings_table に一元化)
   apply_setting_defaults
@@ -997,14 +943,10 @@ source_config() {
   (( AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS >= 1 )) || die "AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS must be at least 1 second"
 }
 
-# 秘密のホスト側の保存先: .env はファイル本体、.toml はサイドカー
+# 秘密のホスト側の保存先: 設定の隣のサイドカー
 # (TOML へ追記すると最後のセクションに紛れ込むため本体には書かない)
 host_secrets_file() {
-  if [[ "$CONFIG_FILE" == *.toml ]]; then
-    printf '%s\n' "${CONFIG_FILE%.toml}.secrets.env"
-  else
-    printf '%s\n' "$CONFIG_FILE"
-  fi
+  printf '%s\n' "${CONFIG_FILE%.toml}.secrets.env"
 }
 
 # 秘密のコンテナ側の写し (0600)。データと同じディスクに置くので、Authentik の
@@ -1019,7 +961,7 @@ set_host_secret() {
   tmp="$(mktemp)"
   if [[ -f "$target" ]]; then
     awk -v key="$key" 'index($0, key "=") != 1 { print }' "$target" >"$tmp"
-  elif [[ "$target" != "$CONFIG_FILE" ]]; then
+  else
     printf '# GENERATED by async-setup.sh -- %s 用の自動生成シークレット\n' "$CONFIG_FILE" >"$tmp"
   fi
   if [[ -n "$value" ]]; then
@@ -1044,34 +986,12 @@ read_container_secret_copy() {
   done < <(lxc exec -T "$LXD_CONTAINER_NAME" -- cat "$(container_secrets_file)" 2>/dev/null || true)
 }
 
-# rag-deploy.toml と rag-deploy.env が両方あるなら止める (PA-167)。TOML があれば .env は
-# 読まれないので、.env で運用していたところに .toml を置くと、.env の RAG_DATA_DIR が
-# 黙って消え、データのマウントが外れた。止める前に、.env にある自動生成の秘密を
-# TOML のサイドカーへ移す (PA-166: .env を別名にした後も、同じ秘密で続けられる)。
-check_single_config_format() {
-  [[ "$CONFIG_FILE" == *.toml ]] || return 0
-  local legacy="${CONFIG_FILE%.toml}.env" target name value moved=""
-  [[ -f "$legacy" ]] || return 0
-  target="$(host_secrets_file)"
-  while read -r name; do
-    if [[ -f "$target" ]] && grep -q "^${name}=." "$target"; then
-      continue
-    fi
-    value="$(read_env_value "$legacy" "$name" 2>/dev/null || true)"
-    [[ -n "$value" ]] || continue
-    set_host_secret "$target" "$name" "$value"
-    moved+="${moved:+ }$name"
-  done < <(settings_secret_names)
-  die "$CONFIG_FILE と $legacy が両方あります。$CONFIG_FILE が使われ、$legacy の設定 (RAG_DATA_DIR など) は読まれません。必要な設定を $CONFIG_FILE に移し、$legacy を別名 (例: $legacy.bak) にしてから再実行してください。${moved:+$legacy の自動生成の秘密 ($moved) は $target に移しました。}"
-}
-
 # 秘密をそろえる (PA-162・PA-166)。コンテナとデータのマウントの後に呼ぶ。
 #  1. このノードの役割で持たない秘密は、書いてあっても使わない (空にする)。
 #     ホストの秘密ファイルにあれば消し、設定ファイル本体にあれば警告する
 #  2. 値が無いものは、コンテナの写し (前回のセットアップが残したもの) から読み戻す
 #  3. それでも無いものだけを作る (AI ノードでは作らない: メインノードから写す)
 #  4. 2〜3 で埋めたものをホストの秘密ファイルに書く (運用者が書いた値は触らない)
-# .env から .toml に切り替えたときの秘密は check_single_config_format が移す。
 # コンテナの写しは、コンテナ側のインストールスクリプトが毎回書き直す。
 resolve_setup_secrets() {
   local target name value copy b64 length
@@ -1272,8 +1192,8 @@ wait_for_lxd_container_ready() {
 
 configure_lxd_data_mount() {
   # 既存のデータのマウントを外す・差し替えるのは、明示したときだけ (PA-167)。
-  # 設定から RAG_DATA_DIR が消えた (rag-deploy.env で運用中に rag-deploy.toml を
-  # 置いた、など) だけで外すと、空のデータディレクトリで全サービスが作り直された。
+  # 設定から RAG_DATA_DIR が消えた (別の設定ファイルを読んだ、など) だけで外すと、
+  # 空のデータディレクトリで全サービスが作り直された。
   local existing_source existing_path
   existing_source="$(lxc config device get "$LXD_CONTAINER_NAME" rag-data source 2>/dev/null || true)"
   existing_path="$(lxc config device get "$LXD_CONTAINER_NAME" rag-data path 2>/dev/null || true)"
@@ -5707,7 +5627,7 @@ run_install_workers() {
 remove_dev_source_mount_if_present() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   if lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker $(ai_service_units) rag-frontend-dev >/dev/null 2>&1 || true
+    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop $(dev_app_units) $(ai_service_units) >/dev/null 2>&1 || true
     lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   fi
 }
@@ -5719,7 +5639,7 @@ mount_dev_source() {
   [[ -d "$source_dir/apps" ]] || die "DEV_SOURCE_DIR does not look like this repo: $source_dir"
 
   log "Mounting host source into LXD: $source_dir -> /opt/rag-system"
-  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop rag-backend rag-index-worker $(ai_service_units) rag-frontend-dev >/dev/null 2>&1 || true
+  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop $(dev_app_units) $(ai_service_units) >/dev/null 2>&1 || true
   lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   if ! lxc config device add "$LXD_CONTAINER_NAME" dev-source disk "source=$source_dir" path=/opt/rag-system shift=true >/dev/null 2>&1; then
     log "idmapped source mount failed; retrying without shift=true"
@@ -5731,6 +5651,7 @@ configure_dev_runtime() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Configuring dev runtime from mounted source"
   lxc exec "$LXD_CONTAINER_NAME" \
+    --env RAG_DEV_UNITS="$(dev_app_units | tr '\n' ' ')" \
     --env RAG_AI_UNITS_ENABLED="$(ai_units_enabled)" \
     --env RAG_AI_UNITS_DISABLED="$(ai_units_disabled)" \
     -- bash -s <<'CONTAINER'
@@ -5813,7 +5734,7 @@ rm -f /var/lib/rag-system/dev/frontend-pnpm-lock.sha256
   docker rm -f rag-frontend-dev >/dev/null 2>&1 || true
   systemctl daemon-reload
   # shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
-  systemctl enable rag-convert.socket rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null
+  systemctl enable ${RAG_DEV_UNITS} ${RAG_AI_UNITS_ENABLED:-} >/dev/null
   systemctl restart rag-convert.socket
   if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
     systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
@@ -5984,6 +5905,7 @@ start_dev_services() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Starting dev services"
   lxc exec "$LXD_CONTAINER_NAME" \
+    --env RAG_DEV_UNITS="$(dev_app_units | tr '\n' ' ')" \
     --env RAG_AI_UNITS_ENABLED="$(ai_units_enabled)" \
     --env RAG_AI_UNITS_DISABLED="$(ai_units_disabled)" \
     -- bash -s <<'CONTAINER'
@@ -5991,14 +5913,13 @@ set -Eeuo pipefail
 
 systemctl unmask rag-llama-embedding.service >/dev/null 2>&1 || true
 systemctl daemon-reload
-systemctl enable rag-llama-embedding.service >/dev/null 2>&1 || true
 # shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
-systemctl enable rag-convert.socket rag-backend rag-index-worker rag-frontend-dev ${RAG_AI_UNITS_ENABLED:-} >/dev/null 2>&1 || true
+systemctl enable ${RAG_DEV_UNITS} ${RAG_AI_UNITS_ENABLED:-} >/dev/null 2>&1 || true
 if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
   systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
 fi
-systemctl restart rag-convert.socket
-systemctl restart rag-llama-embedding.service rag-backend.service rag-index-worker.service rag-frontend-dev.service ${RAG_AI_UNITS_ENABLED:-}
+# shellcheck disable=SC2086
+systemctl restart ${RAG_DEV_UNITS} ${RAG_AI_UNITS_ENABLED:-}
 CONTAINER
 }
 
@@ -6078,7 +5999,7 @@ Auth upstream: $PUBLIC_BIND_ADDRESS:$AUTHENTIK_SERVICE_PORT
 $data_summary
 
 Initial Authentik admin:
-  username: akadmin
+  username: $AUTHENTIK_BOOTSTRAP_USERNAME
   password: see AUTHENTIK_BOOTSTRAP_PASSWORD in $(host_secrets_file)
 
 Useful commands:
@@ -6125,7 +6046,6 @@ main() {
   setup_started_ns="$(now_ns)"
 
   run_timed_step "Validating setup inputs" ensure_config
-  run_timed_step "Checking for a second config file" check_single_config_format
   run_timed_step "Checking required tools" require_tools
   run_timed_step "Loading configuration" source_config
   run_timed_step "Ensuring native-stack assets" ensure_native_stack_assets
@@ -6181,6 +6101,7 @@ HEADER
         case "$default" in
           '!secret:'*) default='(自動生成)' ;;
           '!code')     default='(自動導出)' ;;
+          '!required') default='(必須)' ;;
         esac
         if [[ "$dests" == *x* ]]; then
           printf '## %s (生成ファイル内の導出値 -- 設定不可)\n#%s = "%s"\n\n' "$desc" "$name" "$default"
@@ -6197,6 +6118,7 @@ HEADER
         case "$default" in
           '!secret:'*) default='(自動生成)' ;;
           '!code')     default='(自動導出)' ;;
+          '!required') default='(必須)' ;;
           '')          default='(空)' ;;
         esac
         printf '%s [%s] 既定: %s\n    %s\n' "$name" "$dests" "$default" "$desc"

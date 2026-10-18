@@ -7,13 +7,13 @@
 ## 使い方
 
 ```bash
-# 開発モード — 設定ファイルは rag-dev.toml (無ければ rag-dev.env)
+# 開発モード — 設定ファイルは rag-dev.toml
 ./async-setup.sh --dev
 
-# 本番モード — 設定ファイルは rag-deploy.toml (無ければ rag-deploy.env)
+# 本番モード — 設定ファイルは rag-deploy.toml
 ./async-setup.sh
 
-# 設定ファイルを明示指定 (.toml / .env どちらでも可)
+# 設定ファイルを明示指定 (TOML)
 ./async-setup.sh --dev my-config.toml
 
 # 全設定の一覧と説明を表示
@@ -64,8 +64,8 @@
 1. TLS を終端するプロキシをホストの前に置きます。中継先は、アプリが `PUBLIC_BIND_ADDRESS:APP_SERVICE_PORT`、Authentik が `PUBLIC_BIND_ADDRESS:AUTHENTIK_SERVICE_PORT` です。Tailscale なら、たとえば次のようにします
 
    ```bash
-   tailscale serve --bg --https=443 http://100.89.33.65:28080
-   tailscale serve --bg --https=8443 http://100.89.33.65:29000
+   tailscale serve --bg --https=443 http://<PUBLIC_BIND_ADDRESS>:28080
+   tailscale serve --bg --https=8443 http://<PUBLIC_BIND_ADDRESS>:29000
    ```
 
 2. `APP_PUBLIC_URL` と `AUTHENTIK_PUBLIC_URL` を、そのプロキシの `https://` の URL にします
@@ -130,12 +130,12 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 
 ## 設定ファイル (rag-dev.toml / rag-deploy.toml)
 
-設定は TOML で書きます (.env 形式も読めます)。書くのは変えたい値だけで、書かなかった項目は既定値で動きます。テンプレートは [rag-deploy.toml.example](../rag-deploy.toml.example)。
+設定は TOML で書きます。書くのは変えたい値だけで、書かなかった項目は既定値で動きます。ただし `PUBLIC_BIND_ADDRESS` (LXD の proxy がホストで待ち受けるアドレス) には既定値が無く、書かないとセットアップが止まります。公開の URL (`APP_PUBLIC_URL`・`AUTHENTIK_PUBLIC_URL`) の既定は、このアドレスとポートから作ります。テンプレートは [rag-deploy.toml.example](../rag-deploy.toml.example)。dev の設定 (`rag-dev.toml`) が無ければ、`rag-deploy.toml` を写して作ります。待ち受けのアドレスも `rag-deploy.toml` のものを使い、そこにも無ければ止まります。
 
 - キー名がそのまま設定名です。セクション (`[deploy]` 等) は整理用で、どのセクションに書いても同じです
 - 知らないキーはエラーになり、近い名前を候補として出します (打ち間違いの検出)
 - `[env]` セクションだけは特別で、設定表に無い環境変数を自由に伝搬できます (例: `RAG_NATIVE_BACKEND = "vulkan"`)。どのサービスの env ファイルにも書くので、鍵は入れないでください
-- 秘密 (パスワード・トークン・鍵) は初回の実行で自動生成し、`<設定ファイル名>.secrets.env` に分けて保存します (.env 形式の設定なら同じファイルに追記します)
+- 秘密 (パスワード・トークン・鍵) は初回の実行で自動生成し、`<設定ファイル名>.secrets.env` に分けて保存します
 - 秘密の写しはコンテナのデータディレクトリ (`system/setup-secrets.env`、0600) にも置き、ホストのファイルが無くなったときは次のセットアップがそこから読み戻します。ただし Authentik のデータベースはこの値で作られているので、**ホストの `.secrets.env` も保管してください**
 
 全設定の定義は [async-setup.sh](../async-setup.sh) の `settings_table` に一元化されており (名前・書き込み先・デフォルト・説明)、`./async-setup.sh settings` で一覧できます。コミット済みのリファレンスは [docs/settings-reference.toml](settings-reference.toml)。

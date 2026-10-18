@@ -6,8 +6,8 @@
  * 親の高さが再現できない) ので、これは vitest ではなく手で走らせる計測。
  * 基準の数字は mobile-density-2026-09-23.md (調査) にある。
  *
- *   node scripts/mobile-density-measure.mjs --tag=before
- *   node scripts/mobile-density-measure.mjs --tag=after --shots
+ *   node scripts/mobile-density-measure.mjs --base=http://127.0.0.1:28080 --tag=before
+ *   node scripts/mobile-density-measure.mjs --base=http://127.0.0.1:28080 --tag=after --shots
  *   node scripts/mobile-density-measure.mjs --diff=before,after
  *
  * デスクトップ幅の退行を見るときは --computed を付ける。全要素の
@@ -24,7 +24,11 @@ const arg = (name, fallback) => {
 };
 const flag = (name) => process.argv.includes(`--${name}`);
 
-const BASE = arg('base', 'http://100.89.33.65:28080');
+const BASE = arg('base', '');
+if (!BASE && !arg('diff', '')) {
+    console.error('--base=<アプリの URL> を渡してください (例: --base=http://127.0.0.1:28080)');
+    process.exit(2);
+}
 const TAG = arg('tag', 'run');
 const OUT = arg('out', '/tmp/mobile-density');
 const TABS = arg('tabs', 'explorer,photos,chat').split(',');

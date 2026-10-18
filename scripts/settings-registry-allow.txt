@@ -37,8 +37,6 @@ RAG_WRITE_GENERATED         # common/settings.rs のテストが、フロント�
 
 # --- systemd ユニットがサービスごとに値を変えて渡す (1 設定 = 1 値にならず表に書けない)
 AI_WORKER_MODE              # async-setup.sh: rag-yomitoku / rag-face / rag-clip の各ユニットが Environment= で渡す
-AI_WORKER_SERVICE_PORT      # 同上 (8601 / 8602 / 8603)
-WHISPER_SERVICE_PORT        # async-setup.sh: rag-whisper.service が Environment=WHISPER_SERVICE_PORT=8604 で渡す (EnvironmentFile より後勝ち)
 
 # --- 表にある設定の後方互換エイリアス (表側が常に非空で書かれるため実際には読まれない)
 AI_MCP_SERVERS_JSON         # ai_chat/mcp.rs: AI_MCP_CONFIG_JSON の別名。表が {} を必ず書くのでこちらまで来ない
@@ -61,12 +59,12 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 # 読み手が新しいモジュールの読み口を通るようになったら、ここに足す。
 @reads-file i apps/backend-rs/src/workers/rag_index_worker/
 @reads-file w apps/backend-rs/src/workers/rag_index_worker/whisper.rs   # WhisperRuntime は whisper_service も使う
-@reads-file w apps/backend-rs/src/workers/whisper_service.rs
+@reads-file w apps/backend-rs/src/workers/whisper_service/
 @reads-file l apps/backend-rs/src/bin/llama-native-launcher.rs
 @reads-file iwl apps/backend-rs/src/common/native_binaries.rs   # ネイティブのバイナリの選び方 (3 つとも通る)
 @reads-file iwl apps/backend-rs/src/common/logging.rs
 @reads-file iw apps/backend-rs/src/common/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)
-@reads-file iw apps/backend-rs/src/common/media_jobs.rs   # ffmpeg の実行枠 (whisper は自分の枠。索引ワーカーはバックエンドから借りられないときの予備)
+@reads-file iw apps/backend-rs/src/common/arbiter/media.rs   # ffmpeg の実行枠 (common::arbiter::media。同じプロセスの中で枠を取る読み手)
 @reads-file i apps/backend-rs/src/common/embedding_native.rs   # 埋め込みの CLI の予備経路
 @reads-name iw FS_AI_INTERNAL_API_TOKEN   # common/http.rs の ai_internal_api_token_from_env (AI サービスとの間の鍵)
 @reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。インデックスワーカーがバックエンドを呼ぶ)

@@ -9,12 +9,11 @@
 # - パスワード等の秘密は自動生成され <このファイル名>.secrets.env に保存される
 #   (コンテナのデータディレクトリにも写しを置き、ホストの側が無くなったら読み戻す)。
 #   手で決めたい場合だけここに書く。
-# - 従来の .env 形式 (rag-deploy.env) も引き続き使える。
 # =============================================================================
 
 [deploy]
-## LXD proxy がホスト側で LISTEN するアドレス
-#PUBLIC_BIND_ADDRESS = "100.89.33.65"
+## LXD proxy がホスト側で LISTEN するアドレス (必須。例: "127.0.0.1"、LAN や Tailscale のアドレス)
+PUBLIC_BIND_ADDRESS = ""
 ## コンテナのタイムゾーン
 #CONTAINER_TIMEZONE = "Asia/Tokyo"
 ## ホスト側データディレクトリ (空 = LXD ストレージに保存)
@@ -23,9 +22,10 @@
 #ENABLE_GPU = "auto"
 
 [urls]
-## ブラウザからアクセスする URL (必ず環境に合わせて変更する)
-#APP_PUBLIC_URL = "http://100.89.33.65:28080"
-#AUTHENTIK_PUBLIC_URL = "http://100.89.33.65:29000"
+## ブラウザからアクセスする URL (既定は http://<PUBLIC_BIND_ADDRESS>:<ポート>。
+## 前に TLS を終端するプロキシを置くなら、その https:// の URL にする)
+#APP_PUBLIC_URL = "https://rag.example.com"
+#AUTHENTIK_PUBLIC_URL = "https://auth.example.com"
 #APP_SERVICE_PORT = "28080"
 #AUTHENTIK_SERVICE_PORT = "29000"
 
