@@ -48,5 +48,5 @@
 | **D2** | 要約の進みを `useReconnectingEventSource` に。高解像度化は SSE かポーリングの片方に。300 ms のまとめを共有の関数に (AR-91) | ✅ prs `event-stream-followups-2026-10-18.md`。高解像度化は利用者のジョブの SSE だけになっていた。まとめは `utils/eventBatch.ts` |
 | **E1** | `'video-native'` の行・`setForceEmulatorActive`・`Dashboard.tsx` の約 250 行を消す。MIDI の位置の往復を確かめて決める (AR-115) | ✅ prs `frontend-dead-wiring-2026-10-18.md`。4 つとも消した。MIDI の往復は同じファイルでは使われず (中身はファイルごとの key)、進んで戻ると勝手に再生が始まっただけだった |
 | **E2** | 使われない `compact` の分岐 (38 ファイル) を消す (AR-115) | |
-| **F1** | 28 の外の大きいファイルを調査し、`research/open/` に書く | |
+| **F1** | 28 の外の大きいファイルを調査し、`research/open/` に書く | ✅ research `frontend-large-files-2026-10-18.md`。7 つ (MidiDAWPlayer・ZoomablePreviewImage・VideoPlayer・Dashboard・GeoMapPreview・EcadPreview・SharedView) とも状態の持ち主の問題があった (Dashboard は 1 か所)。直し方は別の方針の文書にする |
 | **G1** | AR-81 を dev で再現し、直すなら保存の宣言の形にする | ✅ |
