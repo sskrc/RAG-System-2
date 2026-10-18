@@ -36,8 +36,10 @@ export const reconnectDelayMs = (failures: number, retryMs: number, maxRetryMs: 
  * schedule the retry itself. The audit log viewer did; the dashboard's task
  * stream closed on its first error and never reopened, so the queue view went
  * stale until a reload (PA-290). The photos view's stream and the
- * explorer's file-system events did the same until 2026-10-15. All four use
- * this now.
+ * explorer's file-system events did the same until 2026-10-15, and the
+ * details panel's summary progress had no `onerror` at all until 2026-10-18
+ * (event-stream-followups-2026-10-18.md). Every subscription uses this now; a
+ * directory listing's stream is read once and falls back to JSON instead.
  */
 export function useReconnectingEventSource(options: ReconnectingEventSourceOptions) {
     const { enabled = true, connectionKey, retryMs = 1500, maxRetryMs = 30_000 } = options;

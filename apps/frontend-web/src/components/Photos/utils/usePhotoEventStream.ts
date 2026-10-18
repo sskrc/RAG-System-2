@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { EventBatch } from '../../../utils/eventBatch';
 import { apiClient, isApiError, apiUrl, routes } from '../../../lib/api';
 import { useReconnectingEventSource } from '../../../hooks/useReconnectingEventSource';
 import { createPhotoEventBatch, PhotoEventHub, type ChangedAssetDetail, type PhotoEvent } from '../photoEvents';
@@ -16,8 +17,7 @@ import type { PhotoAssetDetail } from '../photoTypes';
  */
 export const usePhotoEventStream = (shareToken: string | undefined, scopeQuery: string): PhotoEventHub => {
   const [hub] = useState(() => new PhotoEventHub());
-  const pendingRef = useRef<PhotoEvent[]>([]);
-  const timerRef = useRef<number | null>(null);
+  const [batch] = useState(() => new EventBatch<PhotoEvent>());
 
   const fetchDetail = async (assetId: number): Promise<ChangedAssetDetail | null> => {
     try {
@@ -34,25 +34,18 @@ export const usePhotoEventStream = (shareToken: string | undefined, scopeQuery: 
     url: () => apiUrl(routes.photoEvents, { share: shareToken, query: Object.fromEntries(new URLSearchParams(scopeQuery)) }),
     connectionKey: `${shareToken}?${scopeQuery}`,
     onMessage: (message) => {
+      let event: PhotoEvent;
       try {
-        pendingRef.current.push(JSON.parse(message.data) as PhotoEvent);
+        event = JSON.parse(message.data) as PhotoEvent;
       } catch (err) {
         console.error('Failed to parse photo event:', err);
         return;
       }
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        const events = pendingRef.current;
-        pendingRef.current = [];
-        if (events.length > 0) hub.publish(createPhotoEventBatch(events, fetchDetail));
-      }, 300);
+      batch.add(event, (events) => hub.publish(createPhotoEventBatch(events, fetchDetail)));
     },
   });
 
-  useEffect(() => () => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-  }, []);
+  useEffect(() => () => batch.cancel(), [batch]);
 
   return hub;
 };

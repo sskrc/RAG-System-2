@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiUrl, routes } from '../lib/api';
 import { useReconnectingEventSource } from './useReconnectingEventSource';
+import { EventBatch } from '../utils/eventBatch';
 
 export interface FsEvent {
     type: 'file_created' | 'file_deleted' | 'file_modified' | 'directory_created' | 'directory_deleted' | 'renamed' | 'acl_updated' | 'attributes_changed';
@@ -37,17 +38,10 @@ export const useFsWatcher = (
     enabled = true,
     onResync?: () => void,
 ) => {
-    const timerRef = useRef<number | null>(null);
-    const pendingRef = useRef<FsEvent[]>([]);
+    const [batch] = useState(() => new EventBatch<FsEvent>());
     const droppedRef = useRef(false);
 
-    const cancelBatch = () => {
-        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-        pendingRef.current = [];
-    };
-
-    useEffect(() => cancelBatch, [currentIno, enabled]);
+    useEffect(() => () => batch.cancel(), [batch, currentIno, enabled]);
 
     useReconnectingEventSource({
         url: () => apiUrl(routes.fsEvents),
@@ -61,14 +55,7 @@ export const useFsWatcher = (
                 return;
             }
             if (!affectsFolder(event, currentIno)) return;
-            pendingRef.current.push(event);
-            if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-            timerRef.current = window.setTimeout(() => {
-                timerRef.current = null;
-                const events = pendingRef.current;
-                pendingRef.current = [];
-                if (events.length > 0) onEvent(events);
-            }, 300);
+            batch.add(event, onEvent);
         },
         onOpen: () => {
             if (!droppedRef.current) return;

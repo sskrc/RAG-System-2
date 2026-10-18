@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { apiClient, errorStatus, apiUrl, routes } from '../../../lib/api';
+import { useReconnectingEventSource } from '../../../hooks/useReconnectingEventSource';
 import type { AiIndexReport } from '../Sidebar/aiIndexTypes';
 import type { Inode } from '../../../types';
 import { useRichMetadata, type RichMetadata } from '../richMetadata';
@@ -336,13 +337,15 @@ export function useSidebarFileDetails(
     const primaryFileUuid = selectedFiles.length === 1 ? selectedFiles[0].file_uuid : null;
     const isAiIndexingSession = summaryStatus === 'queued' || summaryStatus === 'indexing';
 
-    useEffect(() => {
-        if (!primaryFileUuid || !isAiIndexingSession || !aiSummaryEnabled || !pageVisible) return;
-
-        console.log(`Subscribing to summary events for ${primaryFileUuid}...`);
-        const eventSource = new EventSource(apiUrl(routes.fileSummaryEvents, { uuid: primaryFileUuid }), { withCredentials: true });
-
-        eventSource.onmessage = (e) => {
+    // The summary's progress while it is being made. A dropped stream comes
+    // back (it stayed down after an HTTP error, AR-91); what it said while it
+    // was down is read again from the summary itself.
+    const summaryStreamDroppedRef = useRef(false);
+    useReconnectingEventSource({
+        enabled: Boolean(primaryFileUuid) && isAiIndexingSession && aiSummaryEnabled && pageVisible,
+        connectionKey: primaryFileUuid ?? '',
+        url: () => (primaryFileUuid ? apiUrl(routes.fileSummaryEvents, { uuid: primaryFileUuid }) : null),
+        onMessage: (e) => {
             try {
                 const data = JSON.parse(e.data);
                 if (data.status === 'generating') {
@@ -362,13 +365,16 @@ export function useSidebarFileDetails(
             } catch (err) {
                 console.error('Failed to parse summary SSE:', err);
             }
-        };
-
-        return () => {
-            console.log(`Unsubscribing from summary events for ${primaryFileUuid}`);
-            eventSource.close();
-        };
-    }, [primaryFileUuid, isAiIndexingSession, aiSummaryEnabled, fetchAiSummary, pageVisible]); // Only reconnect if file changes or we enter/exit indexing mode
+        },
+        onOpen: () => {
+            if (!summaryStreamDroppedRef.current) return;
+            summaryStreamDroppedRef.current = false;
+            if (primaryFileUuid) void fetchAiSummary(primaryFileUuid, true, true);
+        },
+        onDisconnect: () => {
+            summaryStreamDroppedRef.current = true;
+        },
+    });
 
     return {
         aiSummaryEnabled,

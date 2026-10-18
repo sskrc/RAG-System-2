@@ -106,7 +106,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 
 | 何が起きるか | AR | 確度 |
 | --- | --- | --- |
-| 要約の進みは、HTTP エラーで切れると再読込まで止まる (PA-290 と同じ型。一覧の更新と写真の更新は 2026-10-15 につなぎ直すようにした。高解像度化はポーリングが拾う) | AR-91 | 推測 |
 | AI ノードの Python のサービスには、管理画面の OCR のデバイスや顔検出の on/off が届かない | AR-105 | 静的 |
 | 設定を `.env` 形式で書く経路は、存在しない雛形 `rag-deploy.env.example` を参照して止まる | AR-113 | 静的 |
 
@@ -139,7 +138,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | docs/frontend-preview.md:32「サイドバーにも縮小版のプレビューが出る」 | SidebarPreview は一度も描かれない | AR-115 |
 | docs/frontend-preview.md:56「dds tga はブラウザでデコード」 | DDS はサーバーのサムネイルを `<img>` で出すだけ | AR-89 |
-| `fe/hooks/useReconnectingEventSource.ts:24-33`「Both use this now」 | 2026-10-15 に「All four use this now」と直した。残りの 3 つの購読は使わない | AR-91 |
 | `fe/components/FileExplorer/Viewers/Registry.tsx:59`「サイドバーから全画面へ運ぶ」 | 運ぶ元のサイドバーが無い | AR-115 |
 | `api/files.rs:1489`「same ETag」 | ETag を付けるのは WebDAV だけ | AR-29 |
 | docs/setup.md:272「onnxruntime-openvino を選べる」 | インストーラは CUDA 版か CPU 版しか入れない | AR-100 |
@@ -307,14 +305,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - 2D: (2026-10-18 に直した: 入力は `canvasGestures` の 1 つ、世界の座標の表示は `useCanvasViewport`。NIfTI は選ぶ・濃淡の窓・断面の送りで、パンとズームでないので自前のまま) 自前で ResizeObserver を作るファイルが 23、`useElementSize` を使うのが 16 なのは残り。
 - 影響: ピクセルの画像の形式を足すと、どの部品に載せるかで、ズーム・情報のシート・回転・OCR の有無が変わる。「全部の 3D のビューアにコンテキストロスの対策を入れる」には 9 ファイルを直す必要がある。
 - 過去の決定: `useStagePanZoom.ts:13-16` は 2 系統を認めている。ic-vensim の「3D は OrbitControls に統一」は操作系の統一にとどまり、土台は対象外だった。
-
-### AR-91 SSE の購読のうち 3 つが、切れたらつなぎ直すフックを使わない
-
-- 分類: 複数経路 / 重さ: 中 / 確度: 実装の重複は確認済み。止まるかどうかは推測
-- 根拠: `fe/hooks/useReconnectingEventSource.ts` を使うのは `Dashboard.tsx`・`LogViewer.tsx`・写真の `usePhotoEventStream.ts`・エクスプローラの `useFsWatcher.ts` (後の 2 つは 2026-10-15 から)。自前の EventSource は `ImageUpscaleProvider.tsx:147`、`useFileOperations.ts:80` (一覧の読み込み)、`useSidebarFileDetails.ts:436` (要約の進み)。チャットは fetch で受けて `chatStream.ts` で読む。300 ms でまとめて流す処理が `useFsWatcher.ts` と `usePhotoEventStream.ts` に別々にある。
-- 何が起きているか: フック自身の説明が「ブラウザ自身の再接続は HTTP エラーで永久に止まる」(PA-290) と書いているのに、要約の進みはこのフックを使わず、`onerror` も持たない。高解像度化は、SSE が切れても 1 秒ごとのポーリング (`ImageUpscaleProvider.tsx:121-129`) が進みを拾うが、同じ状態を 2 つの経路で読んでいる。一覧の読み込みは、切れたら JSON に切り替える。
-- 影響: バックエンドの再起動などで HTTP エラーとして切れると、要約の進みの表示が止まりうる。購読を 1 つ足すとき、どの実装をまねるかが決まっていない。
-- 過去の決定: 「Both use this now」は 2 画面に限った話で、直しの範囲が直接報告された 2 画面で止まっている。
 
 ---
 
