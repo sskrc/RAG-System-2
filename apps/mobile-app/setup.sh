@@ -43,7 +43,7 @@ rm -f android/app/build.gradle.kts.bak
 
 # Gradle 8.14 は Java 25 で動かないため、JDK 21 があれば flutter に使わせる
 if ! flutter config --list 2>/dev/null | grep -q 'jdk-dir:.*/' ; then
-  jdk21="$(ls -d /usr/lib/jvm/java-21-openjdk-* 2>/dev/null | head -1 || true)"
+  jdk21="$(find /usr/lib/jvm -maxdepth 1 -name 'java-21-openjdk-*' 2>/dev/null | sort | head -1 || true)"
   if [ -n "$jdk21" ]; then
     flutter config --jdk-dir "$jdk21"
   else

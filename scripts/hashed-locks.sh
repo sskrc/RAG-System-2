@@ -8,6 +8,11 @@
 #
 #   scripts/hashed-locks.sh [path to uv]
 #
+# A list that is already there seeds its own compile: uv keeps its versions
+# unless an input or a constraint moves them, so raising one pin (say urllib3
+# in requirements.lock) moves that package only. To move everything, remove
+# the lists first.
+#
 # uv itself can come from a throwaway venv: python3 -m venv /tmp/uv && /tmp/uv/bin/pip install uv
 set -euo pipefail
 uv="${1:-uv}"
@@ -17,6 +22,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 compile() {
   local input="$1" output="$2" python="$3"
   shift 3
+  if [[ -f "$output" ]]; then
+    cp "$output" "$output.new"
+  fi
   "$uv" pip compile "$input" --generate-hashes --universal --python-version "$python" \
     --only-binary :all: --no-header --quiet "$@" -o "$output.new"
   {
@@ -28,6 +36,9 @@ compile() {
 }
 
 compile "$root/apps/ai-worker/requirements-bootstrap.in" "$root/apps/ai-worker/requirements-bootstrap.txt" 3.14
+# The ai-worker's tests in CI, without the models (.github/workflows/ci.yml).
+compile "$root/apps/ai-worker/requirements-test.in" "$root/apps/ai-worker/requirements-test.txt" 3.14 \
+  -c "$root/apps/ai-worker/requirements.lock"
 # run_code's image: python:3.13-slim (deploy/code-sandbox/Dockerfile).
 compile "$root/deploy/code-sandbox/requirements.in" "$root/deploy/code-sandbox/requirements.txt" 3.13
 
@@ -86,6 +97,10 @@ ai_lock() {
   for sdist in "${ai_sdists[@]}"; do
     sdists+=(--no-binary "$sdist")
   done
+  rm -f "$work/out.txt"
+  if [[ -f "$ai/locks/$choice-$machine.txt" ]]; then
+    cp "$ai/locks/$choice-$machine.txt" "$work/out.txt"
+  fi
   "$uv" pip compile "$input" --generate-hashes --python-version 3.14 \
     --python-platform "$machine-manylinux_2_40" --only-binary :all: "${sdists[@]}" --no-header --quiet \
     -c "$ai/requirements.lock" --override "$overrides" \

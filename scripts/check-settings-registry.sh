@@ -48,12 +48,14 @@ trap 'rm -rf "$tmp"' EXIT
 # ---------------------------------------------------------------- 対象ファイル
 find "$rust_src" -type f -name '*.rs' | sort >"$tmp/rust-files"
 find "$py_src" -type f -name '*.py' -not -path '*/__pycache__/*' | sort >"$tmp/py-files"
+mapfile -t rust_files <"$tmp/rust-files"
+mapfile -t py_files <"$tmp/py-files"
 
 # ------------------------------------------ 1. `const X: &str = "ENV_NAME"` を集める
 # env 名を定数で持つ流儀 (ENV_OIDC_ISSUER_URL / WHISPER_BIN_ENV) があるので、
 # 呼び出し側で定数名を値に解決できるようにしておく。
 grep -hoE '(const|static)[[:space:]]+[A-Z][A-Z0-9_]*[[:space:]]*:[^=]*=[[:space:]]*"[^"]*"' \
-  $(cat "$tmp/rust-files") 2>/dev/null |
+  "${rust_files[@]}" 2>/dev/null |
   sed -E 's/^(const|static)[[:space:]]+([A-Z][A-Z0-9_]*).*"([^"]*)"$/\2\t\3/' |
   awk -F'\t' '$2 ~ /^[A-Z][A-Z0-9_]+$/ && $2 ~ /_/ { print }' | sort -u >"$tmp/consts-raw"
 # 同名で値が食い違う定数 (cfg 切り替え) は解決しない
@@ -65,14 +67,15 @@ grep -vwFf "$tmp/consts-ambiguous" "$tmp/consts-raw" 2>/dev/null >"$tmp/consts" 
 : >"$tmp/helpers"
 for _ in 1 2 3 4 5 6; do
   awk -v MODE=helpers -v SRCLANG=rs -v KNOWN="$tmp/helpers" -v CONSTS="$tmp/consts" -f "$scan_awk" \
-    $(cat "$tmp/rust-files") >"$tmp/helpers-raw"
+    "${rust_files[@]}" >"$tmp/helpers-raw"
   grep '^H	' "$tmp/helpers-raw" | cut -f2 | sort -u >"$tmp/helpers-next"
   # `use crate::common::env::env_opt_out as env_flag_enabled;` の別名も同じヘルパ
   # (見落とすと AI_YTDLP_ALLOW_PRIVATE_URLS のように読み手が見えなくなる)。
   grep -hoE '\b[a-z_][a-z0-9_]*[[:space:]]+as[[:space:]]+[a-z_][a-z0-9_]*' \
-    $(cat "$tmp/rust-files") 2>/dev/null |
+    "${rust_files[@]}" 2>/dev/null |
     awk 'NR == FNR { known[$1] = 1; next } ($1 in known) { print $3 }' \
-      "$tmp/helpers-next" - >>"$tmp/helpers-next"
+      "$tmp/helpers-next" - >"$tmp/helpers-aliases"
+  cat "$tmp/helpers-aliases" >>"$tmp/helpers-next"
   sort -u -o "$tmp/helpers-next" "$tmp/helpers-next"
   cmp -s "$tmp/helpers" "$tmp/helpers-next" && break
   mv "$tmp/helpers-next" "$tmp/helpers"
@@ -80,8 +83,8 @@ done
 
 # ------------------------------------------------- 3. コードが読む env 名を集める
 awk -v MODE=extract -v SRCLANG=rs -v KNOWN="$tmp/helpers" -v CONSTS="$tmp/consts" -f "$scan_awk" \
-  $(cat "$tmp/rust-files") >"$tmp/rust-scan"
-awk -v MODE=extract -v SRCLANG=py -f "$scan_awk" $(cat "$tmp/py-files") >"$tmp/py-scan"
+  "${rust_files[@]}" >"$tmp/rust-scan"
+awk -v MODE=extract -v SRCLANG=py -f "$scan_awk" "${py_files[@]}" >"$tmp/py-scan"
 
 grep '^N	' "$tmp/rust-scan" | cut -f2,3 | sed "s#	$root/#	#" | sort -u >"$tmp/read-rust"
 grep '^N	' "$tmp/py-scan" | cut -f2,3 | sed "s#	$root/#	#" | sort -u >"$tmp/read-py"
@@ -99,7 +102,7 @@ while IFS="$(printf '\t')" read -r cname cvalue; do
   esac
   uses="$(cat "$tmp/rust-files" | xargs grep -ow -- "$cname" 2>/dev/null | wc -l)"
   (( uses > 1 )) || continue
-  loc="$(grep -nE "(const|static)[[:space:]]+${cname}[[:space:]]*:" $(cat "$tmp/rust-files") |
+  loc="$(grep -nE "(const|static)[[:space:]]+${cname}[[:space:]]*:" "${rust_files[@]}" |
     head -1 | sed "s#^$root/##" | cut -d: -f1,2)"
   printf '%s\t%s\n' "$cvalue" "${loc:-const $cname}" >>"$tmp/read-rust"
 done <"$tmp/consts"

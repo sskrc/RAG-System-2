@@ -3,8 +3,11 @@
 # - frontend: pnpm lint / pnpm test / tsc -b
 #             (vite build は gitignore 済みのベンダリング資産 scripts/web-assets-dist.sh ensure
 #              に依存するため CI では型検査のみ)
-# - audit   : cargo audit / pnpm audit --prod (どちらも失敗扱い。修正版の無いものだけ理由付きで除外)
-# - registry: async-setup.sh の settings_table と実装のずれ検査 (bash/awk/grep だけ。
+# - ai-worker: apps/ai-worker/tests (モデル無しで動く。torch・yomitoku が要る試験は飛ぶ)
+# - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
+#             一覧すべて)。どれも失敗扱い。修正版の無いものだけ理由付きで除外
+# - registry: async-setup.sh の構文と shellcheck (ヒアドキュメントの中のスクリプトも)、
+#             settings_table と実装のずれ検査 (bash/awk/grep だけ。
 #             書き込み先の env ファイルと、利用者向けの文書が案内する設定名も見る)。
 #             本番の Caddy と dev の Vite の中継の経路の突き合わせも
 #             README と docs/ の相対リンク (ファイルと見出し) が切れていないかも
@@ -84,6 +87,25 @@ jobs:
       - name: tsc -b (type check; pnpm build の前半と同じ)
         run: pnpm exec tsc -b
 
+  ai-worker:
+    name: ai-worker (unittest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/ai-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # ai-worker の venv と同じ版 (scripts/hashed-locks.sh の一覧は 3.14 向け)
+          python-version: "3.14"
+      - name: 試験の依存 (ハッシュ付きの一覧、wheel だけ)
+        run: |
+          python -m venv /tmp/ai-worker-test
+          /tmp/ai-worker-test/bin/pip install --require-hashes --only-binary :all: -r requirements-test.txt
+      - name: python -m unittest
+        run: /tmp/ai-worker-test/bin/python -m unittest discover -s tests -p "test_*.py"
+
   registry:
     name: settings registry (drift)
     runs-on: ubuntu-latest
@@ -93,6 +115,12 @@ jobs:
         run: |
           bash -n async-setup.sh
           awk '/<<'"'"'INSTALL'"'"'$/{f=1;next} /^INSTALL$/{f=0} f' async-setup.sh | bash -n
+      - name: shellcheck (追跡しているスクリプトと、async-setup.sh のヒアドキュメントの中のスクリプト)
+        # 指摘は 2026-10-18 に 0 件にした。わざと残すものは、その行に理由付きの disable を書く。
+        run: |
+          python3 -m venv /tmp/shellcheck
+          /tmp/shellcheck/bin/pip install shellcheck-py==0.11.0.1
+          SHELLCHECK=/tmp/shellcheck/bin/shellcheck scripts/check-shell.sh
       - name: settings_table と実装のずれ検査
         # ずれは 2026-09-13 に 0 件にしたので、これは失敗させる
         # (未掲載の設定は settings_table に、表に載せない名前は
@@ -138,3 +166,10 @@ jobs:
         # で、browser フィールドも load-ip-set: false。ip-set は isPublic を使わない。
         working-directory: apps/frontend-web
         run: pnpm audit --prod --audit-level high
+      - name: pip-audit (セットアップが入れる Python のハッシュ付きの一覧)
+        # 既知の脆弱性は 2026-10-18 に 0 件にした (urllib3 2.8.0・pillow 12.3.0)。
+        # PyPI に無い torch の CUDA 版などは、監査できないと表示して飛ばす。
+        run: |
+          python3 -m venv /tmp/pip-audit
+          /tmp/pip-audit/bin/pip install pip-audit==2.10.1
+          PIP_AUDIT=/tmp/pip-audit/bin/pip-audit scripts/audit-deps.sh python

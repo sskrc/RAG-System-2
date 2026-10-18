@@ -1176,9 +1176,9 @@ launch_container() {
 }
 
 wait_for_lxd_container_ready() {
-  local attempt max_attempts
+  local _ max_attempts
   max_attempts=180
-  for attempt in $(seq 1 "$max_attempts"); do
+  for _ in $(seq 1 "$max_attempts"); do
     if lxc exec "$LXD_CONTAINER_NAME" -- true >/dev/null 2>&1; then
       return 0
     fi
@@ -1448,6 +1448,7 @@ run_async_job() {
     ASYNC_LOG_FILE="$logfile"
     ASYNC_STATUS_FILE="$statusfile"
 
+    # shellcheck disable=SC2329 # run by the EXIT trap below
     async_job_exit() {
       local rc="$?"
       local ended_ns elapsed_ns ended state
@@ -1752,6 +1753,7 @@ run_timed_step() {
 
   export DEBIAN_FRONTEND=noninteractive
   set -a
+  # shellcheck source=/dev/null # written by the host's setup
   source /root/rag-dev.env
   set +a
 
@@ -1873,6 +1875,7 @@ ensure_apt_fast() {
 
   install_apt_key "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x${APT_FAST_REPO_KEY_FINGERPRINT}" \
     "$APT_FAST_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/apt-fast.gpg apt-fast
+  # shellcheck source=/dev/null
   . /etc/os-release
   cat >/etc/apt/sources.list.d/apt-fast.sources <<EOF
 Types: deb
@@ -2067,6 +2070,7 @@ install_docker() {
   fi
   log "Installing Docker Engine from official apt repository with apt-fast"
   install_apt_key https://download.docker.com/linux/ubuntu/gpg "$DOCKER_REPO_KEY_FINGERPRINT" /etc/apt/keyrings/docker.asc Docker
+  # shellcheck source=/dev/null
   . /etc/os-release
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
     >/etc/apt/sources.list.d/docker.list
@@ -2961,7 +2965,7 @@ ldap_group_gid_number = gidNumber
 ldap_id_mapping = False
 use_fully_qualified_names = False
 # 名前を丸ごと名前として読む。既定の式 (名前@ドメイン を分ける) のままだと、
-# `victim@authentik` を引いた getpwnam が victim の項目を返し、IdP 上の別の
+# "victim@authentik" を引いた getpwnam が victim の項目を返し、IdP 上の別の
 # 利用者が victim として入れる (security-review-2026-10-12.md SE-12)。
 re_expression = ^(?P<name>.+)$
 enumerate = False
@@ -3514,6 +3518,7 @@ run_async_job() {
     ASYNC_LOG_FILE="$logfile"
     ASYNC_STATUS_FILE="$statusfile"
 
+    # shellcheck disable=SC2329 # run by the EXIT trap below
     async_job_exit() {
       local rc="$?"
       local ended_ns elapsed_ns ended state
@@ -4049,6 +4054,7 @@ caddy_global_options() {
 
 # The policies (deploy/content-security-policies.env, the copy the backend and
 # Vite read too).
+# shellcheck source=deploy/content-security-policies.env
 # shellcheck source=deploy/content-security-policies.env
 source "$SCRIPT_DIR/deploy/content-security-policies.env"
 
@@ -4659,6 +4665,7 @@ install_storage_hide_tool() {
     printf '#!/usr/bin/env bash\n# Written by async-setup.sh (install_storage_hide_tool); the next setup writes it again.\nset -euo pipefail\n'
     printf 'RAG_CONTAINER_DATA_DIR=%q\nRAG_STATE_DIR=%q\nRAG_AI_HOME=%q\nRAG_INDEX_HOME=%q\n' \
       "$RAG_CONTAINER_DATA_DIR" "$RAG_STATE_DIR" "$RAG_AI_HOME" "$RAG_INDEX_HOME"
+    # shellcheck disable=SC2016 # the line is written into the tool as it is
     printf ': "${FS_MOUNT_POINT:=%s}"\n' "${FS_MOUNT_POINT:-/mnt/rag}"
     printf 'log() { printf "%%s\\n" "$*" >&2; }\n'
     printf 'AI_SERVICES_MANIFEST=%q\n' "$AI_SERVICES_MANIFEST"
@@ -4925,7 +4932,7 @@ guard_app_output_rules() {
 
 # With "require", Collabora's network has to be there (guard_office_table_for_setup).
 write_loopback_guard() {
-  local dir="$LOOPBACK_GUARD_DIR" static rules="" uids port subnet ai_uid office_table
+  local dir="$LOOPBACK_GUARD_DIR" rules="" uids port subnet ai_uid office_table
   # What this was before it covered more than Ollama. Ollama's drop-in went
   # first: it required that unit, and stopping the unit stopped Ollama.
   if [[ -f /etc/systemd/system/rag-ollama-guard.service ]]; then
@@ -5048,7 +5055,7 @@ guard_table_has() {  # <table> <needle>
 # there afterwards: a oneshot unit that failed, or one that succeeded on a
 # kernel that took the file without the rule, both leave the services open.
 start_loopback_guard() {
-  local dir="$LOOPBACK_GUARD_DIR" entry unit file table needle
+  local dir="$LOOPBACK_GUARD_DIR" entry unit file table
   systemctl daemon-reload
   systemctl enable rag-loopback-guard >/dev/null 2>&1 || true
   systemctl reload-or-restart rag-loopback-guard ||
@@ -5249,8 +5256,8 @@ EOF
   rm -f /etc/systemd/system/rag-ai-worker.service
   # One unit per mode of the AI worker (the list's `ai-worker` entries). The
   # worker reads its port from the list by its mode.
-  local ai_service ai_family ai_unit ai_install ai_port ai_model
-  while read -r ai_service ai_family ai_unit ai_install ai_port ai_model; do
+  local ai_service ai_family ai_unit ai_install
+  while read -r ai_service ai_family ai_unit ai_install _; do
     [[ "$ai_family" == "ai-worker" ]] || continue
     cat >"/etc/systemd/system/${ai_unit}.service" <<EOF
 [Unit]
@@ -5624,10 +5631,18 @@ run_install_workers() {
   lxc exec -t "$LXD_CONTAINER_NAME" -- env -u TMUX ASYNC_SETUP_TMUX=auto bash /root/rag-container-install.sh --phase workers
 }
 
+# The dev units and the AI services' units stop before the tree is mounted
+# again: they run from it.
+stop_dev_units() {
+  local -a units
+  mapfile -t units < <(dev_app_units; ai_service_units)
+  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop "${units[@]}" >/dev/null 2>&1 || true
+}
+
 remove_dev_source_mount_if_present() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   if lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop $(dev_app_units) $(ai_service_units) >/dev/null 2>&1 || true
+    stop_dev_units
     lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   fi
 }
@@ -5639,7 +5654,7 @@ mount_dev_source() {
   [[ -d "$source_dir/apps" ]] || die "DEV_SOURCE_DIR does not look like this repo: $source_dir"
 
   log "Mounting host source into LXD: $source_dir -> /opt/rag-system"
-  lxc exec "$LXD_CONTAINER_NAME" -- systemctl stop $(dev_app_units) $(ai_service_units) >/dev/null 2>&1 || true
+  stop_dev_units
   lxc config device remove "$LXD_CONTAINER_NAME" dev-source >/dev/null 2>&1 || true
   if ! lxc config device add "$LXD_CONTAINER_NAME" dev-source disk "source=$source_dir" path=/opt/rag-system shift=true >/dev/null 2>&1; then
     log "idmapped source mount failed; retrying without shift=true"
@@ -5737,6 +5752,7 @@ rm -f /var/lib/rag-system/dev/frontend-pnpm-lock.sha256
   systemctl enable ${RAG_DEV_UNITS} ${RAG_AI_UNITS_ENABLED:-} >/dev/null
   systemctl restart rag-convert.socket
   if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
+    # shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
     systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
   fi
   caddy validate --config /etc/caddy/Caddyfile
@@ -5817,6 +5833,7 @@ run_dev_async_job() {
     set -Eeuo pipefail
     DEV_JOB_STARTED_NS="$(now_ns)"
 
+    # shellcheck disable=SC2329 # run by the EXIT trap below
     dev_async_job_exit() {
       local rc="$?"
       local ended_ns elapsed_ns ended state
@@ -5916,6 +5933,7 @@ systemctl daemon-reload
 # shellcheck disable=SC2086 # ユニット名リストは意図的に単語分割する
 systemctl enable ${RAG_DEV_UNITS} ${RAG_AI_UNITS_ENABLED:-} >/dev/null 2>&1 || true
 if [[ -n "${RAG_AI_UNITS_DISABLED:-}" ]]; then
+  # shellcheck disable=SC2086
   systemctl disable --now ${RAG_AI_UNITS_DISABLED} >/dev/null 2>&1 || true
 fi
 # shellcheck disable=SC2086
@@ -5932,7 +5950,7 @@ print_summary() {
   fi
 
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    local gateway_url service upstream
+    local gateway_url service
     gateway_url="http://$PUBLIC_BIND_ADDRESS:$AI_GATEWAY_PORT"
     cat <<EOF
 
@@ -5944,7 +5962,7 @@ $data_summary
 Register these on the MAIN node (管理画面 → AI設定 → AIサービス エンドポイント),
 one row per service, with a group name that is NOT used by the main node's GPU (e.g. remote1):
 EOF
-    while read -r service upstream; do
+    while read -r service _; do
       [[ -n "$service" ]] || continue
       printf '  %-9s %s/%s\n' "$service" "$gateway_url" "$service"
     done < <(ai_gateway_services)
@@ -6079,7 +6097,7 @@ main() {
 #   ./async-setup.sh settings --toml   コメント付き TOML リファレンスを出力
 cmd_settings() {
   local mode="${1:-list}"
-  local name dests default desc dest_label
+  local name dests default desc
 
   case "$mode" in
     --toml)

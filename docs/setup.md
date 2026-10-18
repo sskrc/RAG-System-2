@@ -343,6 +343,10 @@ python3 -m venv /tmp/uv && /tmp/uv/bin/pip install uv
 scripts/hashed-locks.sh /tmp/uv/bin/uv
 ```
 
+- 一覧がすでにあれば、uv はその版を保ちます。`.in` や `requirements.lock` で動かした版 (とその依存) だけが動きます。全部をその時点の最新にするときは、一覧を消してから作ります
+- CI (`ai-worker` のジョブ) が入れる `apps/ai-worker/requirements-test.txt` も、ここで `requirements-test.in` から作ります (モデル無しで試験を回す分だけ)
+- 既知の脆弱性は `scripts/audit-deps.sh python` (pip-audit) で調べます。CI の `audit` のジョブも同じものを流し、見つかれば落ちます。上げるときは、その版を `.in` か `requirements.lock` に書いて作り直します
+
 yt-dlp は、サイトの仕様が変わると古い版では動かなくなります。そのときは、版を上げて一覧を作り直します。
 
 ```bash

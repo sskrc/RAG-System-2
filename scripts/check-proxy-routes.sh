@@ -191,8 +191,9 @@ else
     post_allow_ok=0
     printf 'NG net.post_allow にループバック以外の値がある\n'
   fi
-  grep -Eq 'ssl[.]enable=false' <<<"$params" && grep -Eq 'ssl[.]termination=true' <<<"$params" ||
-    { post_allow_ok=0; printf 'NG extra_params の ssl の 2 項目が無い\n'; }
+  if ! { grep -Eq 'ssl[.]enable=false' <<<"$params" && grep -Eq 'ssl[.]termination=true' <<<"$params"; }; then
+    post_allow_ok=0; printf 'NG extra_params の ssl の 2 項目が無い\n'
+  fi
 fi
 grep -Eq 'extra_params: "\$\(collabora_extra_params\)"' "$setup_sh" ||
   { post_allow_ok=0; printf 'NG collabora の extra_params が collabora_extra_params を通っていない\n'; }
@@ -219,18 +220,21 @@ else
 fi
 # Collabora のネットワークの出口 (SE-53): 新しい接続はアプリのポートだけを通す表を、ガードの
 # ファイルに入れる。compose はセットアップが作る ragstack_office を使う。
-grep -Eq '^guard_office_table[(][)] [{]' "$setup_sh" &&
+if ! { grep -Eq '^guard_office_table[(][)] [{]' "$setup_sh" &&
   grep -Eq 'iifname "[$][{]bridge[}]" ct state new tcp dport [$][{]port[}] fib daddr type local accept' "$setup_sh" &&
-  grep -Eq 'iifname "[$][{]bridge[}]" ct state new reject' "$setup_sh" ||
-  { external_ok=0; printf 'NG guard_office_table が無いか、アプリのポートだけを通す規則でない\n'; }
+  grep -Eq 'iifname "[$][{]bridge[}]" ct state new reject' "$setup_sh"; }; then
+  external_ok=0; printf 'NG guard_office_table が無いか、アプリのポートだけを通す規則でない\n'
+fi
 grep -Eq 'office_table="[$][(]guard_office_table_for_setup "[$][{]1:-[}]"[)]"' "$setup_sh" ||
   { external_ok=0; printf 'NG write_loopback_guard が Collabora のネットワークの表を入れていない\n'; }
 # ネットワークが引けないとき表を黙って空にしない: compose のあとの 2 か所 (early と systemd) は require で呼ぶ。
-[[ "$(grep -Ec '^  write_loopback_guard require$' "$setup_sh")" == 2 ]] &&
-  grep -Eq 'die "Collabora の docker ネットワーク ragstack_office のブリッジが分かりません' "$setup_sh" ||
-  { external_ok=0; printf 'NG compose のあとの write_loopback_guard が require で呼ばれていないか、ブリッジが引けなくても止まらない\n'; }
-grep -Eq '^  office:$' "$setup_sh" && grep -Eq '^    name: ragstack_office$' "$setup_sh" ||
-  { external_ok=0; printf 'NG compose の office が、セットアップの作る ragstack_office でない\n'; }
+if ! { [[ "$(grep -Ec '^  write_loopback_guard require$' "$setup_sh")" == 2 ]] &&
+  grep -Eq 'die "Collabora の docker ネットワーク ragstack_office のブリッジが分かりません' "$setup_sh"; }; then
+  external_ok=0; printf 'NG compose のあとの write_loopback_guard が require で呼ばれていないか、ブリッジが引けなくても止まらない\n'
+fi
+if ! { grep -Eq '^  office:$' "$setup_sh" && grep -Eq '^    name: ragstack_office$' "$setup_sh"; }; then
+  external_ok=0; printf 'NG compose の office が、セットアップの作る ragstack_office でない\n'
+fi
 if ((external_ok == 1)); then
   printf 'OK coolwsd の net.lok_allow は何にも一致せず、Collabora のネットワークの出口はアプリのポートだけ\n'
 else
