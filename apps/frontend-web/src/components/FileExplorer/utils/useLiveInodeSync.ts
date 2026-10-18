@@ -48,7 +48,11 @@ interface LiveInodeSyncOptions {
     currentIno: number;
     /** False while the page is hidden: the event stream closes. */
     enabled: boolean;
-    setFiles: React.Dispatch<React.SetStateAction<Inode[]>>;
+    /** The open folder's rows (`useDirectoryListing`): a row read again, a row gone. */
+    rows: {
+        upsert: (inode: Inode) => boolean;
+        remove: (ino: number) => void;
+    };
     /** A file left the folder or was deleted: whoever holds it (selection, preview) lets go. */
     onGone: (ino: number) => void;
     /** A file was read again; `here` says whether it is still in the open folder. */
@@ -61,22 +65,17 @@ interface LiveInodeSyncOptions {
  * The open folder kept in step with the server: file-system events remove
  * rows and read rows again, and uploads put their rows in as they finish.
  */
-export const useLiveInodeSync = ({ currentIno, enabled, setFiles, onGone, onChanged, reload }: LiveInodeSyncOptions) => {
+export const useLiveInodeSync = ({ currentIno, enabled, rows, onGone, onChanged, reload }: LiveInodeSyncOptions) => {
     const recentlyUploadedRef = useRef<Set<number>>(new Set());
 
     const remove = useEventCallback((ino: number) => {
-        setFiles((prev) => prev.filter((file) => file.id !== ino));
+        rows.remove(ino);
         onGone(ino);
     });
 
     /** A row as the server now has it: replaced (or added) in the open folder, dropped if it moved out. */
     const upsert = useEventCallback((inode: Inode) => {
-        const here = inode.parent_id === currentIno;
-        setFiles((prev) => {
-            const others = prev.filter((file) => file.id !== inode.id && (!here || file.name !== inode.name));
-            return here ? [...others, inode] : others;
-        });
-        onChanged(inode, here);
+        onChanged(inode, rows.upsert(inode));
     });
 
     const refresh = useEventCallback(async (ino: number) => {

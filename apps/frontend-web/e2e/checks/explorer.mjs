@@ -423,6 +423,21 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // A folder's stream that breaks before its end: the rows that arrived are not the folder, so it is read whole as JSON.
+  'partial-stream': async () => {
+    const strip = ({ __bytes, __rich, ...rest }) => rest;
+    const h = harness((url) => {
+      if (url.pathname !== '/api/fs/metadata/1/children/events') return undefined;
+      const firstTwo = root.slice(0, 2).map(strip).map((n) => `data: ${JSON.stringify(n)}\n\n`).join('');
+      return { status: 200, body: firstTwo, contentType: 'text/event-stream' };
+    });
+    const cdp = await open(h); try {
+      await ready(cdp, 'gamma.png');
+      const names = await evaluate(cdp, rows);
+      return { ok: names.length === root.length, detail: { names } };
+    } finally { cdp.close(); }
+  },
+
   // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
   'touch-select': async () => {
     const cdp = await open(harness(), { mobile: true }); try {

@@ -12,7 +12,7 @@ interface ExplorerClipboardOptions {
     move: (inos: number[], destination: number) => Promise<unknown>;
     copy: (inos: number[], destination: number) => Promise<unknown>;
     /** The open folder read again after a paste. */
-    reload: () => Promise<unknown>;
+    reload: () => void;
     /** Files pasted from the OS. */
     upload: (files: { file: File; path?: string }[], emptyDirs: string[]) => Promise<unknown>;
     /** The explorer's keyboard scope: a paste is the explorer's only when nothing above it owns the keyboard. */
@@ -50,7 +50,7 @@ export const useExplorerClipboard = (options: ExplorerClipboardOptions) => {
         } else {
             await options.copy(inos, destination);
         }
-        await options.reload();
+        options.reload();
     };
 
     /** A paste: OS files are uploaded, else the app's clipboard goes here. False when there was nothing to paste. */

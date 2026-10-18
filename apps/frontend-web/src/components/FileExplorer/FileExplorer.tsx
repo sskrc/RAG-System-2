@@ -29,6 +29,7 @@ import { useExplorerSelection } from './utils/useExplorerSelection';
 import { useSidebarFileDetails } from './utils/useSidebarFileDetails';
 import { useFullPreview } from './utils/useFullPreview';
 import { useLiveInodeSync } from './utils/useLiveInodeSync';
+import { useDirectoryListing } from './utils/useDirectoryListing';
 import { useExplorerUpload } from './utils/useExplorerUpload';
 import { useExplorerClipboard } from './utils/useExplorerClipboard';
 import { useExplorerUrlSync } from './utils/useExplorerUrlSync';
@@ -74,8 +75,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const navigation = useFolderNavigation(t('explorer.root'));
     const { currentIno, pathStack } = navigation;
-    const [files, setFiles] = useState<Inode[]>([]);
-    const [loading, setLoading] = useState(true);
+    const listing = useDirectoryListing(currentIno);
+    const { files, loading } = listing;
     const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles } = useExplorerView(files, showHidden);
     const scrollContainerRef = React.useRef<HTMLDivElement>(null);
     const fileNavigatorRef = React.useRef<HTMLDivElement>(null);
@@ -120,7 +121,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     });
 
     const {
-        fetchFiles,
         handleCreateFile,
         handleCreateFolder,
         confirmCreateItem,
@@ -149,8 +149,6 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         handleRename,
     } = useFileOperations({
         currentIno,
-        setFiles,
-        setLoading,
         setSelectedFiles,
         onCreateSuccess: selection.revealCreated,
     });
@@ -173,7 +171,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     const { putUploaded, refresh: refreshInode } = useLiveInodeSync({
         currentIno,
         enabled: page.visible,
-        setFiles,
+        rows: listing,
         onGone: (ino) => {
             selection.forget(ino);
             preview.forget(ino);
@@ -182,7 +180,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             selection.follow(inode, here);
             preview.follow(inode, here);
         },
-        reload: () => { void fetchFiles(currentIno, true); },
+        reload: () => listing.reload({ silent: true }),
     });
 
     const uploads = useExplorerUpload({
@@ -196,7 +194,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         currentIno: () => currentIno,
         move: handleBatchMove,
         copy: handleBatchCopy,
-        reload: () => fetchFiles(currentIno, true),
+        reload: () => listing.reload({ silent: true }),
         upload: uploads.upload,
         scope: explorerScope,
         refocus: () => fileNavigatorRef.current?.focus({ preventScroll: true }),
@@ -215,7 +213,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     });
 
     // Coming back to the page reads the folder again.
-    const reloadOnResume = useEventCallback(() => { void fetchFiles(currentIno, true); });
+    const reloadOnResume = useEventCallback(() => listing.reload({ silent: true }));
     useEffect(() => {
         if (page.resumes > 0) reloadOnResume();
     }, [page.resumes, reloadOnResume]);
@@ -310,13 +308,11 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     }, [closeRowSwipe, files, swipedFileId]);
     useFileDragAutoScroll(fileNavigatorRef, scrollContainerRef);
 
-    // The folder shown is read when it changes, and again when a conversion
-    // or an upscale saves into storage.
-    useEffect(() => {
-        void fetchFiles(currentIno);
-    }, [currentIno, fetchFiles]);
+    // The folder shown is read again when a conversion or an upscale saves
+    // into storage (`useDirectoryListing` reads it when it changes).
     const { onJobSaved } = useUserJobs();
-    useEffect(() => onJobSaved(() => fetchFiles(currentIno)), [currentIno, fetchFiles, onJobSaved]);
+    const reloadListing = listing.reload;
+    useEffect(() => onJobSaved(() => reloadListing()), [onJobSaved, reloadListing]);
 
     // On a phone the listing opens scrolled past the search row (about 54px).
     useEffect(() => {

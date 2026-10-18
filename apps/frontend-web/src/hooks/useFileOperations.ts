@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { api, apiClient, buildUploadForm, isApiError } from '../lib/api';
 import { chunkInos, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';
@@ -6,12 +6,6 @@ import type { Inode } from '../types';
 import { useFileUploadGlobal } from '../contexts/FileUploadContext';
 
 type CreateItemKind = 'folder' | 'file';
-
-/** Directories first, then case-insensitive name order. */
-const sortInodes = (items: Inode[]): Inode[] => [...items].sort((a, b) => {
-    if (a.kind === b.kind) return a.name.localeCompare(b.name);
-    return a.kind === 'Directory' ? -1 : 1;
-});
 
 const createRenameConflictError = (message: string) => {
     const error = new Error(message) as Error & { code?: string };
@@ -21,13 +15,16 @@ const createRenameConflictError = (message: string) => {
 
 interface UseFileOperationsProps {
     currentIno: number;
-    setFiles: (files: Inode[]) => void;
-    setLoading: (loading: boolean) => void;
     setSelectedFiles: (files: Inode[]) => void;
     onCreateSuccess?: (file: Inode) => void;
 }
 
-export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelectedFiles, onCreateSuccess }: UseFileOperationsProps) => {
+/**
+ * What the explorer does to files: create, delete, download, rename, move,
+ * copy. The folder's rows are `useDirectoryListing`'s; the live events bring
+ * what these change back into them.
+ */
+export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSuccess }: UseFileOperationsProps) => {
     const { t } = useTranslation();
     const [isCreatingFolder, setIsCreatingFolder] = useState(false);
     const [createItemKind, setCreateItemKind] = useState<CreateItemKind>('folder');
@@ -38,18 +35,6 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
     const [itemsToDelete, setItemsToDelete] = useState<Inode[]>([]);
 
     const [downloadLoading, setDownloadLoading] = useState(false);
-    const activeEventSourceRef = useRef<EventSource | null>(null);
-    const flushHandleRef = useRef<number | null>(null);
-
-    const cancelPendingFlush = useCallback(() => {
-        if (flushHandleRef.current !== null) {
-            cancelAnimationFrame(flushHandleRef.current);
-            flushHandleRef.current = null;
-        }
-    }, []);
-
-    // Stop a frame callback from firing into an unmounted component.
-    useEffect(() => cancelPendingFlush, [cancelPendingFlush]);
 
     const [conflictInfo, setConflictInfo] = useState<{
         name: string;
@@ -59,89 +44,6 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
     const [moveToModalOpen, setMoveToModalOpen] = useState(false);
     const [itemsToMove, setItemsToMove] = useState<Inode[]>([]);
-
-    const fetchFiles = useCallback(async (ino: number, silent = false) => {
-        if (activeEventSourceRef.current) {
-            activeEventSourceRef.current.close();
-        }
-        cancelPendingFlush();
-
-        if (!silent) {
-            setLoading(true);
-            setFiles([]);
-        }
-
-        // A silent reload (tab regained focus, after a paste) keeps the list on
-        // screen and swaps it once, when the stream ends. It used to render
-        // every frame's partial list like a first load does, so a large folder
-        // shrank to its first few entries, refilled, and lost its scroll
-        // position (PA-243).
-        const receivedItems: Inode[] = [];
-        const eventSource = new EventSource(api.fs(`metadata/${ino}/children/events`), { withCredentials: true });
-        activeEventSourceRef.current = eventSource;
-
-        // The stream delivers one entry per message. Sorting and re-rendering
-        // per entry is O(N^2 log N) — a 5,000-file folder froze the tab. Batch
-        // instead: coalesce arrivals into a single flush per animation frame.
-        const flush = () => {
-            flushHandleRef.current = null;
-            setFiles(sortInodes(receivedItems));
-        };
-
-        const scheduleFlush = () => {
-            if (flushHandleRef.current !== null) return;
-            flushHandleRef.current = requestAnimationFrame(flush);
-        };
-
-        eventSource.onmessage = (e) => {
-            try {
-                const data = JSON.parse(e.data);
-                receivedItems.push(data);
-                if (!silent) scheduleFlush();
-            } catch (err) {
-                console.error('Failed to parse SSE item:', err);
-            }
-        };
-
-        eventSource.addEventListener('end', () => {
-            eventSource.close();
-            if (activeEventSourceRef.current === eventSource) {
-                activeEventSourceRef.current = null;
-            }
-            // Render whatever the last frame did not pick up.
-            cancelPendingFlush();
-            setFiles(sortInodes(receivedItems));
-            if (!silent) setLoading(false);
-        });
-
-        eventSource.onerror = async (err) => {
-            console.warn('SSE failed or closed, falling back to JSON check:', err);
-            eventSource.close();
-            if (activeEventSourceRef.current === eventSource) {
-                activeEventSourceRef.current = null;
-            }
-            cancelPendingFlush();
-
-            // If we already have items, maybe it just finished without 'end' or
-            // failed halfway. A silent reload does not trade the whole list on
-            // screen for a part of it: it asks for the full list below.
-            if (receivedItems.length > 0 && !silent) {
-                setFiles(sortInodes(receivedItems));
-                if (!silent) setLoading(false);
-                return;
-            }
-
-            // Fallback to JSON
-            try {
-                const resp = await apiClient.get(api.fs(`metadata/${ino}/children`));
-                setFiles(sortInodes(resp.data));
-            } catch (jsonErr) {
-                // A silent reload keeps what is on screen.
-                console.error('Failed to fetch files (JSON fallback):', jsonErr);
-            }
-            if (!silent) setLoading(false);
-        };
-    }, [cancelPendingFlush, setLoading, setFiles]);
 
     const getDefaultCreateName = useCallback((kind: CreateItemKind) => (
         kind === 'file' ? t('hooks.newFileDefault') : t('hooks.newFolderDefault')
@@ -358,7 +260,5 @@ export const useFileOperations = ({ currentIno, setFiles, setLoading, setSelecte
 
         conflictInfo,
         setConflictInfo,
-
-        fetchFiles,
     };
 };
