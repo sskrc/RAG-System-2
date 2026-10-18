@@ -4,10 +4,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import PreviewSourceMenu from './Viewers/Common/PreviewSourceMenu';
-import MediaInfoSheet, {
-    type PreviewPhotoDetail,
-    type PreviewPhotoFace,
-} from './MediaInfoSheet';
+import MediaInfoSheet from './MediaInfoSheet';
+import type { PhotoAssetDetail, PhotoFace } from '../Photos/photoTypes';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
 import { chooseViewer } from './Viewers/Registry';
@@ -58,7 +56,7 @@ const ArchiveViewer = React.lazy(() => import('./Viewers/ArchiveViewer').then((m
 const BinaryPreview = React.lazy(() => import('./Viewers/Code/BinaryPreview'));
 
 const EMPTY_ARCHIVE_ENTRIES: ArchiveEntry[] = [];
-const EMPTY_FACES: PreviewPhotoFace[] = [];
+const EMPTY_FACES: PhotoFace[] = [];
 
 interface FullPreviewOverlayProps {
     file?: Inode;
@@ -69,7 +67,7 @@ interface FullPreviewOverlayProps {
     saveLoading?: boolean;
     editContent?: string;
     setEditContent?: (content: string) => void;
-    photoDetail?: PreviewPhotoDetail | null;
+    photoDetail?: PhotoAssetDetail | null;
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
     onPhotoFacesChanged?: () => void | Promise<void>;
     forceEmulatorActive?: boolean;
@@ -171,13 +169,13 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const showsAsVideo = hasInlineMediaPage && isVideoFile(actualFilename);
     const [actionPhotoDetail, setActionPhotoDetail] = useState<{
         fileUuid: string;
-        detail: PreviewPhotoDetail;
+        detail: PhotoAssetDetail;
     } | null>(null);
     // The photo library's record of an image or video opened from the file
     // list (the photos view passes its own). Optional: a file outside the
     // library has none.
     const fetchesPhotoDetail = photoDetail === undefined && Boolean(lookupPhotoFileUuid && hasInlineMediaPage);
-    const photoDetailResource = useApiResource<PreviewPhotoDetail>(fetchesPhotoDetail && lookupPhotoFileUuid
+    const photoDetailResource = useApiResource<PhotoAssetDetail>(fetchesPhotoDetail && lookupPhotoFileUuid
         ? apiUrl(routes.photoAssetByFile, { uuid: lookupPhotoFileUuid }, { share: shareToken })
         : null);
     const localPhotoDetail = photoDetailResource.data ?? null;

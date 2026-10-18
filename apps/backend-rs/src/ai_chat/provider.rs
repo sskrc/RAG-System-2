@@ -225,39 +225,52 @@ pub(super) async fn analyze_image(
         .await
 }
 
-/// The chat switcher's view of the table, for `/ai/status`. `with_urls`:
-/// only an admin is told where each row's server is (SR-51).
-pub(super) fn chat_models_json(
+/// One LLM row as the chat's model menu (and the dashboard) reads it from
+/// `/ai/status`.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChatModelRow {
+    pub id: String,
+    pub label: String,
+    pub provider: &'static str,
+    pub model: String,
+    pub group: String,
+    /// Checked for the RAG index's captions.
+    pub caption: bool,
+    pub chat_default: bool,
+    /// Whether the row's server answered the last round: false is marked in
+    /// the menu, still selectable (the state is up to a round old); null is
+    /// not asked yet.
+    pub reachable: Option<bool>,
+    /// Where the row's server is: an admin's only (SR-51).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub url: Option<String>,
+}
+
+pub(super) fn chat_model_rows(
     models: &[LlmModel],
     with_urls: bool,
     liveness: &crate::services::liveness::Liveness,
-) -> Vec<Value> {
+) -> Vec<ChatModelRow> {
     use crate::services::liveness::Reach;
     let default_id = default_chat_model(models).map(|row| row.id.clone());
     models
         .iter()
-        .map(|row| {
-            let mut entry = json!({
-                "id": row.id,
-                "label": row.label,
-                "provider": row.provider.as_str(),
-                "model": row.model,
-                "group": row.group,
-                "caption": row.caption,
-                "chat_default": default_id.as_deref() == Some(row.id.as_str()),
-                // Whether the row's server answered the last round: false is
-                // marked in the menu, still selectable (the state is up to a
-                // round old); null is not asked yet.
-                "reachable": match liveness.reach_of(row.provider.as_str(), &row.url) {
-                    Reach::Up => Some(true),
-                    Reach::Down | Reach::Disabled => Some(false),
-                    Reach::Unknown => None,
-                },
-            });
-            if with_urls {
-                entry["url"] = Value::String(row.url.clone());
-            }
-            entry
+        .map(|row| ChatModelRow {
+            id: row.id.clone(),
+            label: row.label.clone(),
+            provider: row.provider.as_str(),
+            model: row.model.clone(),
+            group: row.group.clone(),
+            caption: row.caption,
+            chat_default: default_id.as_deref() == Some(row.id.as_str()),
+            reachable: match liveness.reach_of(row.provider.as_str(), &row.url) {
+                Reach::Up => Some(true),
+                Reach::Down | Reach::Disabled => Some(false),
+                Reach::Unknown => None,
+            },
+            url: with_urls.then(|| row.url.clone()),
         })
         .collect()
 }

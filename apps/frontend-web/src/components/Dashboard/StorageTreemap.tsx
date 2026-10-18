@@ -4,14 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { Folder, File, AlertCircle } from 'lucide-react';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import styles from './StorageTreemap.module.css';
+import type { UsageNode } from '../../types/api.generated';
 
-interface DiskUsageNode {
-    name: string;
-    size: number;
-    kind: 'directory' | 'file' | 'denied' | 'error' | 'others';
+/**
+ * A node of `/system/disk-usage` (api.generated.ts), or the "others" tile
+ * the map makes of the small ones (`actualSize`: their total).
+ */
+type DiskUsageNode = Omit<UsageNode, 'children'> & {
     children?: DiskUsageNode[];
-    actualSize?: number; // Store actual total size for grouped nodes
-}
+    actualSize?: number;
+};
 
 interface Rect {
     x: number;

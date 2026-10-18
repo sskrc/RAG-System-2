@@ -5,13 +5,13 @@ import useEventCallback from '../../../hooks/useEventCallback';
 import { navigate } from '../../../router';
 import { toFiniteNumber } from '../utils/ocrRegions';
 import { photoSubjectPath } from '../../Photos/photoRoute';
-import type { PreviewPhotoDetail, PreviewPhotoFace, PreviewPhotoPerson } from '../MediaInfoSheet';
+import type { PhotoAssetDetail, PhotoFace, PhotoPerson } from '../../Photos/photoTypes';
 
 interface UsePreviewFaceActionsOptions {
   /** The photo API (`/api/fs/photos`, or the share's): where people and faces are changed. */
   /** The file whose faces are shown: its detail is read again after a change. */
   fileUuid: string | null;
-  faces: readonly PreviewPhotoFace[];
+  faces: readonly PhotoFace[];
   /** A shared file is read-only: no face actions at all. */
   enabled: boolean;
   /** Opens a person or face cluster; without it the faces link to the photos tab. */
@@ -19,13 +19,13 @@ interface UsePreviewFaceActionsOptions {
   /** The people changed: whatever lists them reads them again. */
   onFacesChanged?: () => void | Promise<void>;
   /** The file's detail as read after a change, for the preview to show at once. */
-  onDetailRefreshed: (fileUuid: string, detail: PreviewPhotoDetail) => void;
+  onDetailRefreshed: (fileUuid: string, detail: PhotoAssetDetail) => void;
 }
 
 // Same grouping as the People chips in MediaInfoSheet: videos carry one face
 // record per sampled frame, so face actions must target every record that
 // resolves to the same person/cluster, not just the representative one.
-const faceIdentityKey = (face: PreviewPhotoFace): string => (
+const faceIdentityKey = (face: PhotoFace): string => (
   face.person_id != null
     ? `person:${face.person_id}`
     : face.effective_cluster_id != null
@@ -70,7 +70,7 @@ export const usePreviewFaceActions = ({
 
   const refreshAfterChange = useEventCallback(async () => {
     if (fileUuid) {
-      const detail = await requestPhotoApi(apiUrl(routes.photoAssetByFile, { uuid: fileUuid })) as PreviewPhotoDetail;
+      const detail = await requestPhotoApi(apiUrl(routes.photoAssetByFile, { uuid: fileUuid })) as PhotoAssetDetail;
       onDetailRefreshed(fileUuid, detail);
     }
     if (onFacesChanged) {
@@ -83,7 +83,7 @@ export const usePreviewFaceActions = ({
   });
 
   /** Every live face record of the same person or cluster as `face`, `face` first if it is not among them. */
-  const identitySiblings = useEventCallback((face: PreviewPhotoFace): PreviewPhotoFace[] => {
+  const identitySiblings = useEventCallback((face: PhotoFace): PhotoFace[] => {
     const targetKey = faceIdentityKey(face);
     const siblings = faces.filter((candidate) => candidate.counted && faceIdentityKey(candidate) === targetKey);
     return siblings.some((candidate) => candidate.id === face.id) ? siblings : [face, ...siblings];
@@ -93,10 +93,10 @@ export const usePreviewFaceActions = ({
     requestPhotoApi(apiUrl(routes.photoFaceMove, { id: faceId }), {
       method: 'POST',
       body: JSON.stringify({ target_cluster_id: targetClusterId }),
-    }) as Promise<PreviewPhotoFace>
+    }) as Promise<PhotoFace>
   );
 
-  const onFaceSelect = useEventCallback((face: PreviewPhotoFace) => {
+  const onFaceSelect = useEventCallback((face: PhotoFace) => {
     const personId = positiveId(face.person_id);
     const clusterId = positiveId(face.effective_cluster_id);
     if (personId == null && clusterId == null) return;
@@ -109,12 +109,12 @@ export const usePreviewFaceActions = ({
     navigate(photoSubjectPath(personId != null ? { kind: 'person', id: personId } : { kind: 'cluster', id: clusterId as number }));
   });
 
-  const loadFacePeople = useEventCallback(async (): Promise<PreviewPhotoPerson[]> => {
+  const loadFacePeople = useEventCallback(async (): Promise<PhotoPerson[]> => {
     const data = await requestPhotoApi(apiUrl(routes.photoPeople));
-    return Array.isArray(data) ? data as PreviewPhotoPerson[] : [];
+    return Array.isArray(data) ? data as PhotoPerson[] : [];
   });
 
-  const onFaceSetName = useEventCallback(async (face: PreviewPhotoFace, name: string) => {
+  const onFaceSetName = useEventCallback(async (face: PhotoFace, name: string) => {
     if (face.person_id != null) {
       await requestPhotoApi(apiUrl(routes.photoPerson, { id: face.person_id }), {
         method: 'PATCH',
@@ -130,14 +130,14 @@ export const usePreviewFaceActions = ({
     await refreshAfterChange();
   });
 
-  const onFaceMarkNotFace = useEventCallback(async (face: PreviewPhotoFace) => {
+  const onFaceMarkNotFace = useEventCallback(async (face: PhotoFace) => {
     for (const target of identitySiblings(face)) {
       await requestPhotoApi(apiUrl(routes.photoFaceNotAFace, { id: target.id }), { method: 'POST' });
     }
     await refreshAfterChange();
   });
 
-  const onFaceMoveToPerson = useEventCallback(async (face: PreviewPhotoFace, person: PreviewPhotoPerson) => {
+  const onFaceMoveToPerson = useEventCallback(async (face: PhotoFace, person: PhotoPerson) => {
     const [firstFace, ...restFaces] = identitySiblings(face);
     let targetClusterId: number | null = person.primary_cluster_id ?? person.cluster_ids[0] ?? null;
     if (targetClusterId == null) {
@@ -156,7 +156,7 @@ export const usePreviewFaceActions = ({
     await refreshAfterChange();
   });
 
-  const onFaceUnassign = useEventCallback(async (face: PreviewPhotoFace) => {
+  const onFaceUnassign = useEventCallback(async (face: PhotoFace) => {
     const [firstFace, ...restFaces] = identitySiblings(face);
     const moved = await moveFace(firstFace.id, null);
     // Keep the sibling frame records together in the newly created cluster

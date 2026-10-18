@@ -471,6 +471,14 @@ use media::*;
 use operations::*;
 use persistence::*;
 pub(crate) use status_info::status_payload;
+/// The answer's types, for the web app's generated types (api/response_types.rs).
+#[cfg(test)]
+pub(crate) use provider::ChatModelRow;
+#[cfg(test)]
+pub(crate) use status_info::{
+    AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelState, FeatureState, NativeModelState, ResourcePolicy,
+    WebSearchState,
+};
 use prompt::*;
 use run_code::*;
 use provider::*;

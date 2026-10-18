@@ -20,13 +20,8 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import type { PhotoAlbum } from './AlbumsView';
 import styles from './AlbumShareModal.module.css';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { ownShareListings, type OwnShareListing } from '../../utils/shareLinks';
 
-interface AlbumShare {
-  token: string;
-  has_password: boolean;
-  expires_at: number | null;
-  created_at: number;
-}
 
 interface AlbumShareModalProps {
   open: boolean;
@@ -46,7 +41,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
 }) => {
   const { t } = useTranslation();
   const modalLayerRef = useModalLayer('all', { onEscape: onClose });
-  const [shares, setShares] = useState<AlbumShare[]>([]);
+  const [shares, setShares] = useState<OwnShareListing[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -63,8 +58,8 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const { data } = await apiClient.get<AlbumShare[]>(endpoint);
-      setShares(Array.isArray(data) ? data : []);
+      const { data } = await apiClient.get(endpoint);
+      setShares(ownShareListings(data));
     } catch (requestError: unknown) {
       setError(readError(
         requestError,
@@ -93,7 +88,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
     setCreating(true);
     setError(null);
     try {
-      const { data } = await apiClient.post<AlbumShare>(endpoint, {
+      const { data } = await apiClient.post<{ token?: string }>(endpoint, {
         password: usePassword ? password : null,
         expires_in_seconds: expiryDays == null ? null : expiryDays * 24 * 60 * 60,
       });
@@ -268,7 +263,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
 
           {shares.map((share) => (
             <div
-              key={share.token}
+              key={share.handle}
               className={styles.shareRow}
             >
               <div className={styles.shareInfo}>

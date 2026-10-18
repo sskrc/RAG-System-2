@@ -1,0 +1,232 @@
+// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)
+// by its test `the_frontend_types_are_generated_from_the_answers`. Not to be
+// edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
+
+import type { ArbiterSnapshot } from './arbiter.generated';
+
+export type PhotoAsset = { id: number, file_uuid: string, ino: number, virtual_path: string, filename: string, media_type: string, mime: string | null, extension: string, size: number, width: number | null, height: number | null, duration_ms: number | null, captured_at: string | null, modified_at: number | null, gps_lat: number | null, gps_lon: number | null, gps_alt: number | null, place_label: string | null, full_address: string | null, postal_code: string | null, camera_make: string | null, camera_model: string | null, lens_model: string | null, iso: string | null, f_number: string | null, exposure_time: string | null, focal_length: string | null, orientation: string | null, face_count: number, photo_index_status: string, last_indexed_at: number | null, last_error: string | null, derivative_status: string, derivative_error: string | null, derivative_updated_at: number | null, };
+
+export type PhotoAssetResponse = { thumbnail_url: string, content_url: string, preview_url: string, high_quality_url: string | null, 
+/**
+ * For a video found by its picture: the moment that matched. Absent for
+ * a still, and absent when the match came from text rather than from the
+ * image vectors, because only those carry a timestamp.
+ */
+match_frame_ms?: number, id: number, file_uuid: string, ino: number, virtual_path: string, filename: string, media_type: string, mime: string | null, extension: string, size: number, width: number | null, height: number | null, duration_ms: number | null, captured_at: string | null, modified_at: number | null, gps_lat: number | null, gps_lon: number | null, gps_alt: number | null, place_label: string | null, full_address: string | null, postal_code: string | null, camera_make: string | null, camera_model: string | null, lens_model: string | null, iso: string | null, f_number: string | null, exposure_time: string | null, focal_length: string | null, orientation: string | null, face_count: number, photo_index_status: string, last_indexed_at: number | null, last_error: string | null, derivative_status: string, derivative_error: string | null, derivative_updated_at: number | null, };
+
+export type ManualStatus = "none" | "moved" | "confirmed" | "ignored" | "not_a_face";
+
+export type PhotoAssetFace = { id: number, asset_id: number, frame_ms: number | null, cluster_id: number | null, cluster_key: string | null, effective_cluster_id: number | null, effective_cluster_key: string | null, person_id: number | null, person_name: string | null, person_is_unnamed: boolean, detector_face_id: string | null, bbox_x: number, bbox_y: number, bbox_w: number, bbox_h: number, confidence: number | null, embedding_model: string | null, manual_cluster_id: number | null, manual_status: ManualStatus, 
+/**
+ * Whether it counts in its cluster and person (`ManualStatus::counted`,
+ * read from the table's generated column): the screens filter on it.
+ */
+counted: boolean, created_at: number, updated_at: number, };
+
+export type PhotoAssetDetailResponse = { asset: PhotoAssetResponse, faces: Array<PhotoAssetFace>, };
+
+export type PhotoPerson = { id: number, display_name: string, is_unnamed: boolean, normalized_name: string, aliases: Array<string>, primary_cluster_id: number | null, representative_face_id: number | null, cluster_ids: Array<number>, asset_count: number, face_count: number, created_at: number, updated_at: number, };
+
+export type ShareListing = { 
+/**
+ * The link's secret: to its creator (and an admin) only. Everyone else
+ * who may revoke it uses `handle`; the token acts with the creator's
+ * rights, which can reach further than the reader's own.
+ */
+token: string | null, 
+/**
+ * An opaque name for the share that `DELETE /shares/:id` takes.
+ */
+handle: string, has_password: boolean, 
+/**
+ * Seconds since the epoch.
+ */
+expires_at: number | null, created_at: number, created_by: number, allow_write: boolean, allow_photo_mode: boolean, } & ({ "kind": "tree", inode_id: number, inode_name: string, } | { "kind": "album", photo_album_id: number, title: string, });
+
+export type ShareListingTarget = { "kind": "tree", inode_id: number, inode_name: string, } | { "kind": "album", photo_album_id: number, title: string, };
+
+export type Reach = "unknown" | "up" | "down" | "disabled";
+
+export type ServiceHealth = { 
+/**
+ * Stable within one answer: the service, numbered when it has several
+ * servers.
+ */
+id: string, 
+/**
+ * The table's service (`ollama`, `yomitoku`, ...) or `office`,
+ * `qdrant`, `embedding`.
+ */
+service: string, 
+/**
+ * `infra` or `ai`.
+ */
+kind: string, 
+/**
+ * An AI endpoint's group.
+ */
+group?: string, url: string, state: Reach, latency_ms?: number, error?: string, version?: string, 
+/**
+ * An AI service running an inference: healthy, just occupied, so a long
+ * transcription does not read as an outage.
+ */
+busy?: boolean, 
+/**
+ * An LLM server: the models the table lists on it (one row per model,
+ * one probe per server).
+ */
+models?: Array<string>, 
+/**
+ * When it was last asked (ms since the epoch); none before.
+ */
+checked_at?: number, 
+/**
+ * When its state last changed.
+ */
+changed_at?: number, 
+/**
+ * An AI service's own status (`ocr`, `face`): the dashboard's model lines.
+ */
+detail: unknown, };
+
+export type CoreVersion = { version: string, };
+
+export type ServiceHealthReply = { core: CoreVersion, 
+/**
+ * When the last round finished (ms since the epoch); none before the first.
+ */
+checked_at: number | null, services: Array<ServiceHealth>, };
+
+export type QueueCounts = { queue: string, 
+/**
+ * Ready to be claimed.
+ */
+pending: number, 
+/**
+ * Pending, but not before its retry time.
+ */
+deferred: number, running: number, failed: number, 
+/**
+ * Waiting for its children.
+ */
+waiting: number, oldest_pending_seconds: number | null, };
+
+export type RunningTaskView = { id: string, queue: string, task_type: string, payload: unknown, claimed_by: string | null, attempts: number, running_seconds: number | null, lease_remaining_seconds: number | null, };
+
+export type PendingTaskView = { id: string, queue: string, task_type: string, payload: unknown, };
+
+export type FailedTaskView = { id: string, queue: string, task_type: string, payload: unknown, attempts: number, last_error: string | null, age_seconds: number, };
+
+export type QueueStatus = { queues: Array<QueueCounts>, running: Array<RunningTaskView>, next_pending: Array<PendingTaskView>, failed: Array<FailedTaskView>, resources: ArbiterSnapshot | null, };
+
+export type PerformanceStats = { latency_us: number, seq_read_mbps: number, seq_write_mbps: number, rand_read_iops: number, };
+
+export type PoolStats = { path: string, group: string, total_bytes: number, available_bytes: number, used_bytes: number, 
+/**
+ * The last measure of the pool, when it was measured.
+ */
+performance: PerformanceStats | null, };
+
+export type FuseBenchmark = { measured_at: number, latency_us: number, seq_read_mbps: number, seq_write_mbps: number, rand_read_iops: number, };
+
+export type HistogramSnapshot = { 
+/**
+ * How many waits (holds, checkpoints) were timed.
+ */
+acquisitions: number, total_ms: number, max_ms: number, 
+/**
+ * None before the first.
+ */
+p50_ms_at_most: number | null, p90_ms_at_most: number | null, p99_ms_at_most: number | null, };
+
+export type WriterHoldSite = { at: string, count: number, total_ms: number, max_ms: number, };
+
+export type WriterHoldSnapshot = { longest_in_total: Array<WriterHoldSite>, 
+/**
+ * How many waits (holds, checkpoints) were timed.
+ */
+acquisitions: number, total_ms: number, max_ms: number, 
+/**
+ * None before the first.
+ */
+p50_ms_at_most: number | null, p90_ms_at_most: number | null, p99_ms_at_most: number | null, };
+
+export type CpuStats = { model: string, };
+
+export type MemoryStats = { total_bytes: number, available_bytes: number, used_bytes: number, };
+
+export type StorageStats = { pools: Array<PoolStats>, 
+/**
+ * The mount's last measure, when it was measured.
+ */
+fuse_performance: FuseBenchmark | null, };
+
+export type DatabaseStats = { writer_wait: HistogramSnapshot, writer_hold: WriterHoldSnapshot, checkpoint: HistogramSnapshot, };
+
+export type HostStats = { os: string, uptime_seconds: number, };
+
+export type MountStats = { mount_point: string, };
+
+export type SystemStats = { cpu: CpuStats, memory: MemoryStats, storage: StorageStats, database: DatabaseStats, system: HostStats, config: MountStats, };
+
+export type UsageNode = { name: string, 
+/**
+ * `directory`, `file`, `denied` (nameless) or `error`.
+ */
+kind: string, size: number, children?: Array<UsageNode>, };
+
+export type ChatModelRow = { id: string, label: string, provider: string, model: string, group: string, 
+/**
+ * Checked for the RAG index's captions.
+ */
+caption: boolean, chat_default: boolean, 
+/**
+ * Whether the row's server answered the last round: false is marked in
+ * the menu, still selectable (the state is up to a round old); null is
+ * not asked yet.
+ */
+reachable: boolean | null, 
+/**
+ * Where the row's server is: an admin's only (SR-51).
+ */
+url?: string, };
+
+export type ChatModelState = { provider: string, model: string, 
+/**
+ * Where the default row's server is: the admin's.
+ */
+base_url?: string, id?: string, label?: string, group?: string, available: Array<ChatModelRow>, };
+
+export type CaptionModelRow = { id: string, label: string, provider: string, model: string, url: string, group: string, };
+
+export type CaptionModelState = { provider: string, model: string, base_url?: string, selected: Array<CaptionModelRow>, };
+
+export type NativeModelState = { provider: string, model: string, device?: string, binary?: string, };
+
+export type AiModels = { chat: ChatModelState, caption?: CaptionModelState, embedding?: NativeModelState, ocr?: NativeModelState, transcription?: NativeModelState, };
+
+export type FeatureState = { status: string, };
+
+export type WebSearchState = { enabled: boolean, url: string, };
+
+export type ResourcePolicy = { runtime: string, backend: string, preferred_backends: Array<string>, note: string, };
+
+export type StartupBenchmarkItem = { key: string, 
+/**
+ * Display name when the key is not one the dashboard knows: the LLM
+ * items are one per model row, so the row names itself here rather
+ * than the frontend keeping a table of ids.
+ */
+label?: string, enabled: boolean, status: string, binary?: string, backend?: string, duration_ms?: number, metric_label?: string, metric_value?: number, detail?: string, error?: string, };
+
+export type StartupBenchmarksSnapshot = { status: string, items: Array<StartupBenchmarkItem>, };
+
+export type AiStatus = { 
+/**
+ * `online`.
+ */
+status: string, models: AiModels, 
+/**
+ * The MCP host's own report (security-review-2026-10-06.md SR-24).
+ */
+mcp: unknown, photo: FeatureState, benchmarks?: StartupBenchmarksSnapshot, web_search?: WebSearchState, resource_policy?: ResourcePolicy, };

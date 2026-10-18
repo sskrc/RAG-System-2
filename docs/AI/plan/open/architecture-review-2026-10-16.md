@@ -437,7 +437,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | W9 | 自前のルーター (B1・B2 の後) | 93 |✅ prs `architecture-review-router-2026-10-18.md`。`src/router/` が履歴を書く唯一の所と唯一の popstate の受け手 (`navigate`・`pushEntry`・`replaceEntry`・`setQuery`・持ち主ごとの `historyMark`・`useHistoryPop`・`useLocationValue`)。タブは表 1 つ (`TABS`、シェルは URL から読み、開けないページは `/explorer` に置き換え、サイドバーも表から)。リンクはページの持ち主が出す (`explorerLink`・`photoSubjectPath`)。偽の PopStateEvent と、チャットの「エクスプローラーで開く」でクエリが落ちる不具合を消した。外で history を触ることを ESLint で禁じた |
 | W10 | 言語・シェルの設定・利用者・表示領域 | 94 |✅ prs `architecture-review-ui-shell-2026-10-18.md`。言語は `pickUiLanguage` (自分の選択 > インスタンス > ブラウザ、共有のページも同じ、設定のフォームは自分の言語を変えない、検出の部品は外した)。シェルの設定は App の ConfigProvider が 1 回読む (`config/language` のルートは消した)。表示領域は `followViewport` の 1 つ。利用者の情報は認証だけ (`useShowHidden`・`useNetworkSpeed` に分けた) |
 | W11 | 動画のプレイヤーの `source` | 95 |✅ prs `architecture-review-video-source-2026-10-18.md`。`VideoPlayer` の `attach` (取り付けの関数 `(video, fail) => undo`、`mediaSources.ts` の `attachMpegts`・`attachHls`) で MPEG-TS・FLV・HLS も自前の操作・ジェスチャ・キー・文字起こしで出る。プレイリストの音声も自前の帯と player のスコープ。`<video controls>`・`<audio controls>` は無くなった |
-| W12 | 型付きのルートの表、ESLint、ts-rs | 83 | |
+| W12 | 型付きのルートの表、ESLint、ts-rs | 83 |✅ prs `architecture-review-api-routes-2026-10-18.md`。経路は `lib/api/routes.ts` の表 1 つで URL は `apiUrl` だけ (自由なパスの関数を消し、230 か所を移した。契約のテストは行ごとにバックエンドの `.route` とメソッドを確かめ、呼ばれない行も落とす。`apiUrl(…) + …` は ESLint で禁止)。応答の型は `types/api.generated.ts` を ts-rs で作る: 写真の詳細・共有の一覧 (`ShareListing`、バックエンドの 3 つの `json!` を 1 つに)・ダッシュボード (サービス・キュー・統計・ディスク・AI の状態) で、手書きの重複と `any` を消した |
 
 ### 段 O: セットアップと運用
 

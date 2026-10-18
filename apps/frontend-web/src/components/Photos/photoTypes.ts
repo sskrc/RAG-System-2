@@ -1,4 +1,5 @@
 import type { PhotoAsset } from './photoShared';
+import type { PhotoAssetDetailResponse, PhotoAssetFace, PhotoPerson as ApiPhotoPerson } from '../../types/api.generated';
 
 /**
  * Shapes the photo views pass between each other.
@@ -8,44 +9,20 @@ import type { PhotoAsset } from './photoShared';
  * PhotoExplorer would be a cycle.
  */
 
-export interface PhotoFace {
-  id: number;
-  asset_id: number;
-  frame_ms?: number | null;
-  cluster_id?: number | null;
-  cluster_key?: string | null;
-  effective_cluster_id?: number | null;
-  effective_cluster_key?: string | null;
-  person_id?: number | null;
-  person_name?: string | null;
-  person_is_unnamed?: boolean;
-  detector_face_id?: string | null;
-  bbox_x: number;
-  bbox_y: number;
-  bbox_w: number;
-  bbox_h: number;
-  confidence?: number | null;
-  manual_status: string;
-  /** Whether it counts in its cluster and person (not "not a face", not ignored): the backend decides. */
-  counted: boolean;
-}
+/** A detected face as the API answers it (api.generated.ts). */
+export type PhotoFace = PhotoAssetFace;
 
-export interface PhotoAssetDetail {
-  asset: PhotoAsset;
-  faces: PhotoFace[];
-}
+/** `GET photos/assets/:id`: the photo and its faces. */
+export type PhotoAssetDetail = PhotoAssetDetailResponse;
 
-export interface PhotoPerson {
-  id: number;
-  display_name: string;
-  is_unnamed?: boolean;
-  aliases: string[];
-  primary_cluster_id?: number | null;
-  representative_face_id?: number | null;
-  cluster_ids: number[];
-  asset_count: number;
-  face_count: number;
-}
+/**
+ * A person as the views show one: the API's (api.generated.ts), or a face
+ * cluster drawn as a person on its own page (`clusterAsPhotoPerson`).
+ */
+export type PhotoPerson = Pick<
+  ApiPhotoPerson,
+  'id' | 'display_name' | 'is_unnamed' | 'aliases' | 'primary_cluster_id' | 'representative_face_id' | 'cluster_ids' | 'asset_count' | 'face_count'
+>;
 
 export const visiblePhotoPersonName = (person: PhotoPerson) => (
   person.is_unnamed ? '' : person.display_name
@@ -61,6 +38,7 @@ export const clusterAsPhotoPerson = (cluster: FaceCluster): PhotoPerson => ({
   is_unnamed: !cluster.person_name,
   aliases: cluster.person_name ? [cluster.cluster_key] : [],
   primary_cluster_id: cluster.id,
+  representative_face_id: cluster.representative_face_id ?? null,
   cluster_ids: [cluster.id],
   asset_count: cluster.asset_count,
   face_count: cluster.face_count,

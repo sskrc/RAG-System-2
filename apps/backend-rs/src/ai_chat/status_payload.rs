@@ -8,53 +8,181 @@
 use super::*;
 use crate::common::native_binaries;
 
-/// What an ordinary user's chat reads from `/ai/status`: the model switcher's
-/// rows, without where their servers are, and nothing about the services
-/// behind them but whether each row's server answers. The URLs and error
-/// text (an internal address, a connection string with its credentials) are
-/// the dashboard's, which is admin only (security-review-2026-10-06.md SR-51).
-async fn user_status_payload(state: &ChatContext) -> Value {
-    use crate::common::config::{default_chat_model, llm_models};
-    let app = state.settings.current();
-    let models = llm_models(&app.ai_endpoints);
-    let chat = match default_chat_model(&models) {
-        Some(row) => json!({
-            "provider": row.provider.as_str(),
-            "model": row.model,
-            "id": row.id,
-            "label": row.label,
-            "group": row.group,
-            "available": chat_models_json(&models, false, &state.liveness),
-        }),
-        None => json!({
-            "provider": "disabled",
-            "model": "none",
-            "available": chat_models_json(&models, false, &state.liveness),
-        }),
-    };
-    let photo_enabled = app.photo_explorer_enabled;
-    json!({
-        "status": "online",
-        "models": { "chat": chat },
-        "mcp": mcp_host_status(&state.chat.mcp, false).await,
-        "photo": {"status": if photo_enabled { "enabled" } else { "disabled" }},
-    })
+/// `/ai/status`: the chat's model rows for everyone; the services behind
+/// them, the benchmarks and the search for an admin (`None` otherwise).
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// Every `Option` here is the admin's, left out for anyone else.
+#[cfg_attr(test, ts(optional_fields))]
+pub struct AiStatus {
+    /// `online`.
+    pub status: &'static str,
+    pub models: AiModels,
+    /// The MCP host's own report (security-review-2026-10-06.md SR-24).
+    #[cfg_attr(test, ts(type = "unknown"))]
+    pub mcp: Value,
+    pub photo: FeatureState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub benchmarks: Option<crate::benchmarks::StartupBenchmarksSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web_search: Option<WebSearchState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource_policy: Option<ResourcePolicy>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
+pub struct AiModels {
+    pub chat: ChatModelState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caption: Option<CaptionModelState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embedding: Option<NativeModelState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocr: Option<NativeModelState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transcription: Option<NativeModelState>,
+}
+
+/// The chat's default row (`disabled` / `none` without one), and every row
+/// the model menu offers.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
+pub struct ChatModelState {
+    pub provider: &'static str,
+    pub model: String,
+    /// Where the default row's server is: the admin's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    pub available: Vec<ChatModelRow>,
+}
+
+/// The rows checked for the RAG index's captions; the first is the one
+/// reported (`disabled` / `none` without any).
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
+pub struct CaptionModelState {
+    pub provider: &'static str,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    pub selected: Vec<CaptionModelRow>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CaptionModelRow {
+    pub id: String,
+    pub label: String,
+    pub provider: &'static str,
+    pub model: String,
+    pub url: String,
+    pub group: String,
+}
+
+/// A model run by a native binary (llama.cpp, whisper.cpp): which, on what.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(optional_fields))]
+pub struct NativeModelState {
+    pub provider: &'static str,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
+}
+
+/// `enabled` or `disabled`.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FeatureState {
+    pub status: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WebSearchState {
+    pub enabled: bool,
+    pub url: String,
+}
+
+/// Where the local models run, as the embedding server was started.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ResourcePolicy {
+    pub runtime: &'static str,
+    pub backend: String,
+    pub preferred_backends: Vec<&'static str>,
+    pub note: &'static str,
+}
+
+/// The default chat row as the status reports it.
+fn chat_model_state(models: &[crate::common::config::LlmModel], admin: bool, liveness: &crate::services::liveness::Liveness) -> ChatModelState {
+    let available = chat_model_rows(models, admin, liveness);
+    match crate::common::config::default_chat_model(models) {
+        Some(row) => ChatModelState {
+            provider: row.provider.as_str(),
+            model: row.model.clone(),
+            base_url: admin.then(|| row.url.clone()),
+            id: Some(row.id.clone()),
+            label: Some(row.label.clone()),
+            group: Some(row.group.clone()),
+            available,
+        },
+        None => ChatModelState {
+            provider: "disabled",
+            model: "none".to_string(),
+            base_url: None,
+            id: None,
+            label: None,
+            group: None,
+            available,
+        },
+    }
 }
 
 /// `admin`: whether the caller may see the MCP servers' definitions
 /// (security-review-2026-10-06.md SR-24) and the services' addresses and
-/// probe results (SR-51).
-pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
-    let benchmarks = &state.chat.startup_benchmarks;
-    use crate::common::config::{caption_models, default_chat_model, llm_models};
+/// probe results (SR-51). An ordinary user's chat reads the model switcher's
+/// rows, without where their servers are, and nothing about the services
+/// behind them but whether each row's server answers. The URLs and error
+/// text (an internal address, a connection string with its credentials) are
+/// the dashboard's, which is admin only.
+pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus {
+    use crate::common::config::{caption_models, llm_models};
+    let app = state.settings.current();
+    let models = llm_models(&app.ai_endpoints);
+    let photo = FeatureState { status: if app.photo_explorer_enabled { "enabled" } else { "disabled" } };
+    let mcp = mcp_host_status(&state.chat.mcp, admin).await;
     if !admin {
-        return user_status_payload(state).await;
+        return AiStatus {
+            status: "online",
+            models: AiModels {
+                chat: chat_model_state(&models, false, &state.liveness),
+                caption: None,
+                embedding: None,
+                ocr: None,
+                transcription: None,
+            },
+            mcp,
+            photo,
+            benchmarks: None,
+            web_search: None,
+            resource_policy: None,
+        };
     }
     // Model rows (llm-model-rows-2026-09-20.md): the chat default, the rows
     // checked for RAG index captions, and the whole list for the switcher.
-    let app = state.settings.current();
-    let models = llm_models(&app.ai_endpoints);
-    let default_chat = default_chat_model(&models).cloned();
     let caption_rows: Vec<crate::common::config::LlmModel> =
         caption_models(&models).into_iter().cloned().collect();
     let embedding_selection = if native_binaries::llama_embedding_server_url().is_some() {
@@ -99,83 +227,52 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> Value {
             crate::common::embedding_native::EmbeddingSettings::from_env().model
         }
     };
-    let benchmarks = benchmarks
-        .snapshot()
-        .map(|snapshot| json!(snapshot))
-        .unwrap_or_else(|| {
-            json!({
-                "status": "pending",
-                "items": [],
+    let caption = CaptionModelState {
+        provider: caption_rows.first().map_or("disabled", |row| row.provider.as_str()),
+        model: caption_rows.first().map_or_else(|| "none".to_string(), |row| row.model.clone()),
+        base_url: caption_rows.first().map(|row| row.url.clone()),
+        selected: caption_rows
+            .iter()
+            .map(|row| CaptionModelRow {
+                id: row.id.clone(),
+                label: row.label.clone(),
+                provider: row.provider.as_str(),
+                model: row.model.clone(),
+                url: row.url.clone(),
+                group: row.group.clone(),
             })
-        });
-    json!({
-        "status": "online",
-        "benchmarks": benchmarks,
-        "models": {
-            "chat": match default_chat.as_ref() {
-                Some(row) => json!({
-                    "provider": row.provider.as_str(),
-                    "model": row.model,
-                    "base_url": row.url,
-                    "id": row.id,
-                    "label": row.label,
-                    "group": row.group,
-                    "available": chat_models_json(&models, true, &state.liveness),
-                }),
-                None => json!({
-                    "provider": "disabled",
-                    "model": "none",
-                    "available": chat_models_json(&models, true, &state.liveness),
-                }),
-            },
-                "caption": match caption_rows.first() {
-                    Some(row) => json!({
-                        "provider": row.provider.as_str(),
-                        "model": row.model,
-                        "base_url": row.url,
-                        "selected": caption_rows.iter().map(|row| json!({
-                            "id": row.id,
-                            "label": row.label,
-                            "provider": row.provider.as_str(),
-                            "model": row.model,
-                            "url": row.url,
-                            "group": row.group,
-                        })).collect::<Vec<Value>>(),
-                    }),
-                    None => json!({
-                        "provider": "disabled",
-                        "model": "none",
-                        "selected": Vec::<Value>::new(),
-                    }),
-                },
-                "embedding": {
-                    "provider": "llama.cpp",
-                    "device": native_backend.clone(),
-                    "model": embedding_model,
-                    "binary": embedding_selection
-                        .as_ref()
-                        .map(|selection| selection.display_label()),
-            },
-            "ocr": {"provider": "disabled", "model": "none"},
-            "transcription": {
-                "provider": if whisper_selection.is_some() { "whisper.cpp" } else { "disabled" },
-                "device": whisper_backend,
-                "model": native_binaries::whisper_model_path().display().to_string(),
-                "binary": whisper_selection
-                    .as_ref()
-                    .map(|selection| selection.display_label()),
-            },
+            .collect(),
+    };
+    AiStatus {
+        status: "online",
+        models: AiModels {
+            chat: chat_model_state(&models, true, &state.liveness),
+            caption: Some(caption),
+            embedding: Some(NativeModelState {
+                provider: "llama.cpp",
+                model: embedding_model,
+                device: Some(native_backend.clone()),
+                binary: embedding_selection.as_ref().map(|selection| selection.display_label()),
+            }),
+            ocr: Some(NativeModelState { provider: "disabled", model: "none".to_string(), device: None, binary: None }),
+            transcription: Some(NativeModelState {
+                provider: if whisper_selection.is_some() { "whisper.cpp" } else { "disabled" },
+                model: native_binaries::whisper_model_path().display().to_string(),
+                device: whisper_backend,
+                binary: whisper_selection.as_ref().map(|selection| selection.display_label()),
+            }),
         },
-        "mcp": mcp_host_status(&state.chat.mcp, true).await,
-        "web_search": web_search_status(),
-        "photo": {"status": if app.photo_explorer_enabled { "enabled" } else { "disabled" }},
-        "resource_policy": {
-            "runtime": "local",
-            "backend": native_backend.clone(),
-            "preferred_backends": ["cuda-modern", "cuda-legacy", "hip", "openvino", "vulkan", "cpu"],
-            "note": "Rust backend uses local llama.cpp embeddings for RAG indexing and search."
-        },
-    })
+        mcp,
+        photo,
+        benchmarks: Some(state.chat.startup_benchmarks.snapshot().unwrap_or_default()),
+        web_search: Some(web_search_status()),
+        resource_policy: Some(ResourcePolicy {
+            runtime: "local",
+            backend: native_backend,
+            preferred_backends: vec!["cuda-modern", "cuda-legacy", "hip", "openvino", "vulkan", "cpu"],
+            note: "Rust backend uses local llama.cpp embeddings for RAG indexing and search.",
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -209,7 +306,7 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let mut payload = status_payload(&state, false).await;
+        let mut payload = serde_json::to_value(status_payload(&state, false).await).unwrap();
         // The MCP part is shared process state, and its own rules (SR-24)
         // already take the URLs out of its errors.
         assert!(payload.as_object_mut().unwrap().remove("mcp").is_some());
@@ -256,6 +353,7 @@ mod tests {
             let payload = tokio::time::timeout(std::time::Duration::from_millis(500), status_payload(&state, admin))
                 .await
                 .expect("the reply waited on a server");
+            let payload = serde_json::to_value(payload).unwrap();
             assert!(payload["models"]["chat"]["available"][0]["reachable"].is_null(), "{payload}");
         }
     }

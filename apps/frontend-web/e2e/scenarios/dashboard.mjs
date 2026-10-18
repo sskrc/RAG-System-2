@@ -25,15 +25,16 @@ const systemStats = {
       pool('/srv/rag-data/hdd0', 'archive', 8 * TiB, Math.round(0.93 * 8 * TiB), { latency_us: 6120, seq_read_mbps: 241.8, seq_write_mbps: 228.4, rand_read_iops: 182.6 }),
       pool('/srv/rag-data/hdd1', 'archive', 8 * TiB, Math.round(0.76 * 8 * TiB), null),
     ],
-    fuse_performance: { latency_us: 152, seq_read_mbps: 2210.4, seq_write_mbps: 1580.9, rand_read_iops: 98210.0 },
+    fuse_performance: { latency_us: 152, seq_read_mbps: 2210.4, seq_write_mbps: 1580.9, rand_read_iops: 98210.0, measured_at: 1790812800 },
   },
   database: {
-    writer_wait: { count: 18234, p50_ms: 0.4, p99_ms: 12.8, max_ms: 210.5 },
-    writer_hold: { count: 18234, p50_ms: 1.1, p99_ms: 24.6, max_ms: 380.2 },
-    checkpoint: { count: 412, last_ms: 38.0 },
+    writer_wait: { acquisitions: 18234, total_ms: 9120, max_ms: 210, p50_ms_at_most: 1, p90_ms_at_most: 2, p99_ms_at_most: 16 },
+    writer_hold: { acquisitions: 18234, total_ms: 20510, max_ms: 380, p50_ms_at_most: 2, p90_ms_at_most: 4, p99_ms_at_most: 32,
+      longest_in_total: [{ at: 'src/stores/photo_store/assets.rs:212', count: 830, total_ms: 6400, max_ms: 380 }] },
+    checkpoint: { acquisitions: 412, total_ms: 15656, max_ms: 120, p50_ms_at_most: 32, p90_ms_at_most: 64, p99_ms_at_most: 128 },
   },
   system: { os: 'Ubuntu 24.04.3 LTS', uptime_seconds: 1_123_456 },
-  config: { db_type: 'sqlite', mount_point: '/mnt/rag' },
+  config: { mount_point: '/mnt/rag' },
 };
 
 const benchmarkItems = [
@@ -146,9 +147,14 @@ const pages = [
   { slug: 'release-notes-2026', inode_id: 1202, is_dir: false, owner_uid: 1000, has_password: false, expires_at: null },
 ];
 
+// ShareListing (api/shares.rs): the caller's own links.
+const share = (token, extra) => ({
+  token, handle: `h-${token.slice(0, 6)}`, has_password: false, expires_at: null, created_at: 1790812800, created_by: 1000,
+  allow_write: false, allow_photo_mode: false, ...extra,
+});
 const shares = [
-  { token: 'k3f9a2b7c1d4e8f0a6b5c3d2', inode_id: 1301, inode_name: '設計資料_2026Q3.pdf', has_password: false, expires_at: 1793491200, created_at: 1790812800 },
-  { token: 'p8q2r6s0t4u1v5w9x3y7z2a6', inode_id: 1302, inode_name: '北海道旅行 2026', has_password: true, expires_at: null, created_at: 1789603200 },
+  share('k3f9a2b7c1d4e8f0a6b5c3d2', { kind: 'tree', inode_id: 1301, inode_name: '設計資料_2026Q3.pdf', expires_at: 1793491200 }),
+  share('p8q2r6s0t4u1v5w9x3y7z2a6', { kind: 'album', photo_album_id: 4, title: '北海道旅行 2026', has_password: true, created_at: 1789603200, allow_photo_mode: true }),
 ];
 
 // Disk-usage tree (api/system.rs UsageNode): directories with nested files of

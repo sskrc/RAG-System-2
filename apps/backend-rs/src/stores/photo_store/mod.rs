@@ -40,6 +40,7 @@ pub use places::{GeoPoint, PlaceFacet};
 // photo root 概念は廃止。写真インデックスは (photo explorer 有効時)
 // オブジェクトストレージ上の全メディアを常に対象とする。
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PhotoAsset {
     pub id: i64,
     pub file_uuid: String,
@@ -79,6 +80,7 @@ pub struct PhotoAsset {
     /// The content version its media metadata was read from; -1 when there
     /// is none yet.
     #[serde(default, skip_serializing)]
+    #[cfg_attr(test, ts(skip))]
     pub source_version: i64,
 }
 
@@ -480,6 +482,7 @@ pub struct PhotoUserIndexSettings {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PhotoPerson {
     pub id: i64,
     pub display_name: String,
@@ -526,6 +529,7 @@ pub struct PhotoFaceCluster {
 /// What a person said about a detected face (`photo_asset_faces.manual_status`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum ManualStatus {
     /// Nothing: the clustering decides.
     None,
@@ -577,6 +581,7 @@ impl rusqlite::types::FromSql for ManualStatus {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PhotoAssetFace {
     pub id: i64,
     pub asset_id: i64,

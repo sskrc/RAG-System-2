@@ -14,9 +14,26 @@ use std::sync::Arc;
 /// backend's version.
 pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let snapshot = state.liveness.snapshot();
-    Json(serde_json::json!({
-        "core": { "version": env!("CARGO_PKG_VERSION") },
-        "checked_at": snapshot.checked_at,
-        "services": snapshot.services,
-    }))
+    Json(ServiceHealthReply {
+        core: CoreVersion { version: env!("CARGO_PKG_VERSION") },
+        checked_at: snapshot.checked_at,
+        services: snapshot.services.clone(),
+    })
+}
+
+/// `GET /system/services`.
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ServiceHealthReply {
+    pub core: CoreVersion,
+    /// When the last round finished (ms since the epoch); none before the first.
+    pub checked_at: Option<u64>,
+    pub services: Vec<crate::services::liveness::ServiceHealth>,
+}
+
+/// This backend's version.
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CoreVersion {
+    pub version: &'static str,
 }

@@ -123,7 +123,7 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | 子タスクを作れなければその場で処理する | `rag_index_worker/mod.rs:426` | その場の経路は第 2 のパイプラインで、子の経路の守り (スロット・試行回数) を持たない (2026-10-17 に、分類を `IndexPlan` の 1 つにし、仕上げの段はモデルを呼ばなくなった。prs `architecture-review-stage-results-2026-10-17.md`) | AR-44 |
 | media_jobs の門を 1 つにまとめる (PA-203) | media-job-gate-shared-2026-09-30.md | 借りに来るのはインデックスワーカーだけ。whisper サービスと高解像度化は外にある (2026-10-17 に、門と GPU のグループを調停役の 1 つにし、高解像度化と NVENC も借り手にした。Whisper サービスは呼び手が切り出した音声を受ける。prs `architecture-review-arbiter-2026-10-17.md`) | AR-42 |
 | グループ単位のスケジューリング (RAG だけが対象) | index-group-aware-scheduling-2026-09-21.md | 同じスロット表を写真のワーカーも使うのに、共通の土台が無い (2026-10-17 に、両方のワーカーが同じ runner を使うようにした。prs `architecture-review-stage-batch-2026-10-17.md`) | AR-43 |
-| API のパスは `paths.ts` で組み立てる (ESLint) | `fe/lib/api/paths.ts:1-12` | ESLint が禁じるのは `/api/` の接頭辞だけ。名前付きの関数を通るのは 28 件で、外に 157 件ある | AR-83 |
+| API のパスは `paths.ts` で組み立てる (ESLint) | `fe/lib/api/paths.ts:1-12` | ESLint が禁じるのは `/api/` の接頭辞だけ。名前付きの関数を通るのは 28 件で、外に 157 件ある (2026-10-18 に、経路の表 `lib/api/routes.ts` の行からだけ URL を作るようにし、自由なパスの関数を消した。応答の型は生成にした。prs `architecture-review-api-routes-2026-10-18.md`) | AR-83 |
 | `fileExtensions.ts` が形式の唯一の出所 | `fe/utils/fileExtensions.ts:1-20` | 表の外に 8 系統の拡張子の一覧がある | AR-82 |
 | 新しい形式を足す手順は 3 段 | preview-extension-conflicts の手順 | 実際の配線は 10 か所。手順が要ること自体が、表になっていないことの表れ | AR-82 |
 | キーボードは単一のディスパッチャで | `fe/shortcuts/registry.ts:1-6` | エクスプローラ系にしか適用されていない。'photos'・'chat' のスコープは宣言だけで、定義は 0 行 (2026-10-18 に、ダイアログ・メニュー・プレイヤー・写真の受け手もスコープに載せ、外の keydown を ESLint で禁じた。prs `architecture-review-shortcuts-2026-10-18.md`) | AR-92 |
@@ -277,22 +277,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   9. docs
   10. palette の許可の一覧
 - 過去の決定: `fileExtensions.ts:1-20`「何のファイルかの唯一の出所」。新しい形式を足す手順 (preview-extension-conflicts の 3 段) より、実際の配線は 3 倍ある。「`ROM_SYSTEMS` も grep する」という手順の補足は、表の外にあることを手順で補っている。
-
-### AR-83 「API のパスは paths.ts の 1 か所」が成り立っておらず、応答の型も手書き
-
-- 分類: 破綻・拡張性・未使用・複数経路 / 重さ: 高 / 確度: 確認済み (AST で数えた。Settings の誤ったパスは手でも確認)
-- 根拠:
-  - `fe/lib/api/paths.ts:59-119` に名前付きの組み立て関数が 26 個あり、本番のコードからの呼び出しは合わせて 28 件。そのうち 10 個は本番で呼ばれず、テストだけが使う (`fileContent`・`fileThumbnail`・`metadataByUuid`・`richMetadataByUuid`・`children`・`userInfo`・`config`・`publicShellConfig`・`publicLanguage`・`share`)。
-  - 逃げ道の `api.fs()`・`fsPath()`・`api.public()`・`api.setup()` は、lib/api の外に 157 件・45 ファイルある。`files/{uuid}` は 9 ファイル、`config/shell` は 3 ファイルに書かれている。
-  - ESLint (`eslint.config.js` の no-restricted-syntax) が禁じるのは `/api/` で始まるリテラルだけ。
-  - HTTP の呼び方も 3 通りある (`apiClient.x` 150、`apiFetch` 76、`apiPost` 2)。`apiGet`・`apiPut`・`apiPatch`・`apiDelete` は呼び手が 0 (`fe/lib/api/client.ts:155-163`)。Photos (47 件) には API のラッパーの層が無く、チャットの送信 `api.fs('ai/chat')` は `AIChat.tsx:1167,1885` にその場で書かれている。
-  - バックエンドの応答の型を TS の側で手書きしている。snake_case のフィールドを 2 つ以上持つ interface が 69 個あり、コードの生成は無い。同じ応答を別々の型で書いている例:
-    - `PhotoAssetDetailResponse`: `photoShared.ts`・`photoTypes.ts` の系統と、`MediaInfoSheet.tsx:87-145` の系統
-    - 共有の項目: 3 通り (`Dashboard.tsx:187` の `token: string`、`ShareSection.tsx:17` の `token: string|null`、`AlbumShareModal.tsx:22`)
-    - `ServiceState`: 2 つ
-    - Dashboard は `useState<any>`
-- 影響: バックエンドでルートを改名すると、45 ファイルの文字列を直す必要がある (2026-10-16 から、存在しないルートを呼ぶと契約のテスト `apiRoutes.contract.test.ts` が落ちる)。Rust の構造体を 1 つ変えると、TS の型を 2〜3 か所探して直す必要がある。共有の token が null を取りうるようになった変更は、ShareSection にしか反映されていない。
-- 過去の決定: `paths.ts:1-12,30-34`「ルートを変えるときは 1 行を直せばよい」と ESLint の規則。禁じているのは接頭辞だけなので、規則は「/api/ を直接書かない」にとどまり、「ルートの定義が 1 か所」にはなっていない。2026-10-16 に、設定画面の `files/1/metadata` (`files/:uuid/:filename` に当たっていた) を `metadata/1` に直し、存在しないパスを作る `richMetadataByUuid`・`buildRichMetadataUrl` と、それを正としていたテストを消した。フロントの `api.fs`・`api.public`・`api.setup` のリテラルの呼び出しを Rust の `.route("…")` と突き合わせる契約のテストを入れた (リテラルの語は Rust でもリテラルに当たること。接頭辞として使う呼び出しは `api.fsBase`・`api.publicBase` で書き分ける)。型付きのルートの表と応答の型の生成は段 W12。
 
 ### AR-84 FileExplorer と SharedView が、一覧の操作を別々に実装している
 

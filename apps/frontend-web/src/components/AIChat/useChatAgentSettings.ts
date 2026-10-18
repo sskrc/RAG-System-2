@@ -5,19 +5,8 @@ import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { readChatPreference, writeChatPreference } from './chatPreferences';
 import { dropRowScopedKeys } from './operationFollowUp';
-import type { ChatModelOption, PermissionMode } from './chatTypes';
-
-/** The part of `/ai/status` the chat reads. */
-interface AiStatus {
-    models?: {
-        chat?: {
-            provider?: string;
-            model?: string;
-            /** The endpoint-table LLM rows a conversation can run on. */
-            available?: ChatModelOption[];
-        };
-    };
-}
+import type { PermissionMode } from './chatTypes';
+import type { AiStatus } from '../../types/api.generated';
 
 /** How long a read of `/ai/status` may take. */
 const STATUS_TIMEOUT_MS = 3000;
@@ -89,8 +78,8 @@ export const useChatAgentSettings = (
         dropRowScopedKeys(autoApproveKindsRef.current);
     }, [activeSessionId, modelId]);
 
-    const chat = status?.models?.chat;
-    const models: ChatModelOption[] = Array.isArray(chat?.available) ? chat.available : [];
+    const chat = status?.models.chat;
+    const models = chat?.available ?? [];
     const activeModel = models.find((model) => model.id === modelId)
         || models.find((model) => model.chat_default)
         || models[0];

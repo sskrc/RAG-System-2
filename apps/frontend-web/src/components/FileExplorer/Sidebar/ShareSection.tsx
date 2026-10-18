@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import type { Inode } from '../../../types';
 import ShareDeleteConfirmModal from '../Modals/ShareDeleteConfirmModal';
 import styles from './ShareSection.module.css';
+import type { ShareListing } from '../../../types/api.generated';
 
 interface ShareSectionProps {
     file: Inode;
@@ -15,23 +16,10 @@ interface ShareSectionProps {
     isModal?: boolean;
 }
 
-interface Share {
-    /** Only for shares you created (or as an admin): the token acts with its
-     * creator's rights, so other people's shares arrive without one. */
-    token: string | null;
-    /** Opaque id for revoking a share without seeing its token. */
-    handle: string;
-    inode_id: number;
-    has_password: boolean;
-    expires_at: number | null;
-    created_at: number;
-    allow_write?: boolean;
-    allow_photo_mode?: boolean;
-}
 
 const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm = false, isModal = false }) => {
     const { t } = useTranslation();
-    const [shares, setShares] = useState<Share[]>([]);
+    const [shares, setShares] = useState<ShareListing[]>([]);
     const [loading, setLoading] = useState(true);
     const [creating, setCreating] = useState(false);
     const [showCreateForm, setShowCreateForm] = useState(initialShowCreateForm);
@@ -47,7 +35,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
 
     // Delete Modal state
     const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-    const [shareToDelete, setShareToDelete] = useState<Share | null>(null);
+    const [shareToDelete, setShareToDelete] = useState<ShareListing | null>(null);
 
     const formatExpiry = (unixSeconds: number | null) => {
         if (!unixSeconds) return String(t('sidebar.noExpiry') || 'No expiry');
@@ -130,7 +118,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
         }
     };
 
-    const handleDelete = (share: Share) => {
+    const handleDelete = (share: ShareListing) => {
         setShareToDelete(share);
         setDeleteModalOpen(true);
     };

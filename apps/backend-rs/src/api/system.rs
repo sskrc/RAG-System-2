@@ -200,6 +200,7 @@ const FUSE_BENCHMARK_PARAM: &str = "fuse_benchmark";
 
 /// The mount's last measure: its numbers, and when (seconds since the epoch).
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FuseBenchmark {
     #[serde(flatten)]
     pub stats: crate::storage::PerformanceStats,
@@ -246,48 +247,85 @@ pub async fn run_fuse_benchmark(
     Ok(Json(measured))
 }
 
-pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    let cpu_model = get_cpu_model();
-    let (mem_total, mem_avail) = get_mem_info();
-    let storage_stats = state.storage.get_pool_stats();
-    let fuse_perf = state
+pub async fn get_system_stats(State(state): State<Arc<ApiState>>) -> Json<SystemStats> {
+    let (total_bytes, available_bytes) = get_mem_info();
+    let fuse_performance = state
         .system
         .get_system_param(FUSE_BENCHMARK_PARAM)
         .ok()
         .flatten()
         .and_then(|json| serde_json::from_str::<FuseBenchmark>(&json).ok());
-    let os_info = get_os_info();
-    let uptime = get_uptime();
-
-    Json(serde_json::json!({
-        "cpu": {
-            "model": cpu_model,
-        },
-        "memory": {
-            "total_bytes": mem_total,
-            "available_bytes": mem_avail,
-            "used_bytes": mem_total.saturating_sub(mem_avail),
-        },
-        "storage": {
-            "pools": storage_stats,
-            "fuse_performance": fuse_perf
-        },
+    Json(SystemStats {
+        cpu: CpuStats { model: get_cpu_model() },
+        memory: MemoryStats { total_bytes, available_bytes, used_bytes: total_bytes.saturating_sub(available_bytes) },
+        storage: StorageStats { pools: state.storage.get_pool_stats(), fuse_performance },
         // Contention on the single SQLite write connection. A rising p99 here
         // is what "the photo scan is stalling the mount" looks like before
         // anyone notices it as slowness (sqlite-writer-hold-leftovers-2026-10-13.md).
-        "database": {
-            "writer_wait": crate::stores::db::writer_wait_stats(),
-            "writer_hold": crate::stores::db::writer_hold_stats(),
-            "checkpoint": crate::stores::db::checkpoint_stats(),
+        database: DatabaseStats {
+            writer_wait: crate::stores::db::writer_wait_stats(),
+            writer_hold: crate::stores::db::writer_hold_stats(),
+            checkpoint: crate::stores::db::checkpoint_stats(),
         },
-        "system": {
-            "os": os_info,
-            "uptime_seconds": uptime,
-        },
-        "config": {
-            "mount_point": state.mount_point,
-        }
-    }))
+        system: HostStats { os: get_os_info(), uptime_seconds: get_uptime() },
+        config: MountStats { mount_point: state.mount_point.clone() },
+    })
+}
+
+/// `GET /system/stats`: the host, the storage pools and the mount's last
+/// measure, and the shared writer's contention, for the dashboard.
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SystemStats {
+    pub cpu: CpuStats,
+    pub memory: MemoryStats,
+    pub storage: StorageStats,
+    pub database: DatabaseStats,
+    pub system: HostStats,
+    pub config: MountStats,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CpuStats {
+    pub model: String,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MemoryStats {
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+    pub used_bytes: u64,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct StorageStats {
+    pub pools: Vec<crate::storage::PoolStats>,
+    /// The mount's last measure, when it was measured.
+    pub fuse_performance: Option<FuseBenchmark>,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DatabaseStats {
+    pub writer_wait: crate::stores::db::HistogramSnapshot,
+    pub writer_hold: crate::stores::db::WriterHoldSnapshot,
+    pub checkpoint: crate::stores::db::HistogramSnapshot,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct HostStats {
+    pub os: String,
+    pub uptime_seconds: u64,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MountStats {
+    pub mount_point: String,
 }
 
 /// Serialized disk-usage tree per uid, plus the per-uid lock that makes the
@@ -398,11 +436,14 @@ fn disk_usage_response(body: Bytes) -> axum::response::Response {
 /// so the walk does not build a map per inode, and so the depth and child caps
 /// can be applied while walking.
 #[derive(serde::Serialize)]
-struct UsageNode {
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct UsageNode {
     name: String,
+    /// `directory`, `file`, `denied` (nameless) or `error`.
     kind: &'static str,
     size: u64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<UsageNode>>", optional))]
     children: Vec<UsageNode>,
 }
 

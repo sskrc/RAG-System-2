@@ -427,21 +427,21 @@ impl Storage {
         }
     }
 
-    /// Returns detailed stats for each pool (path, group, total, available, latency).
-    pub fn get_pool_stats(&self) -> Vec<serde_json::Value> {
+    /// Each pool's size, space and measured speed, for `/system/stats`.
+    pub fn get_pool_stats(&self) -> Vec<PoolStats> {
         self.pools
             .all()
             .iter()
             .map(|p| {
                 let stats = self.get_cached_stats(&p.path);
-                serde_json::json!({
-                    "path": p.path,
-                    "group": p.group,
-                    "total_bytes": stats.total,
-                    "available_bytes": stats.avail,
-                    "used_bytes": stats.total.saturating_sub(stats.avail),
-                    "performance": self.benchmarks.pool(&p.path),
-                })
+                PoolStats {
+                    path: p.path.clone(),
+                    group: p.group.clone(),
+                    total_bytes: stats.total,
+                    available_bytes: stats.avail,
+                    used_bytes: stats.total.saturating_sub(stats.avail),
+                    performance: self.benchmarks.pool(&p.path),
+                }
             })
             .collect()
     }
@@ -684,4 +684,17 @@ mod fuse_wait_tests {
         ));
         assert!(started.elapsed() >= std::time::Duration::from_millis(300));
     }
+}
+
+/// One storage pool as `/system/stats` reports it.
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PoolStats {
+    pub path: String,
+    pub group: String,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+    pub used_bytes: u64,
+    /// The last measure of the pool, when it was measured.
+    pub performance: Option<PerformanceStats>,
 }

@@ -5,6 +5,7 @@
 //! group is not the queue's: the arbiter's (`common::arbiter`).
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -46,6 +47,72 @@ pub enum EnqueueOutcome {
     RerunRequested,
     /// A failed (parked) row was reset to pending.
     Revived,
+}
+
+/// The dashboard's queue monitor (`/api/fs/tasks/status` and its event
+/// stream): the counts per queue, and the tasks running, next and failed.
+/// The API adds who holds the arbiter's resources (`resources`).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QueueStatus {
+    pub queues: Vec<QueueCounts>,
+    pub running: Vec<RunningTaskView>,
+    pub next_pending: Vec<PendingTaskView>,
+    pub failed: Vec<FailedTaskView>,
+    pub resources: Option<crate::common::arbiter::ArbiterSnapshot>,
+}
+
+/// One queue's tasks by state.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QueueCounts {
+    pub queue: String,
+    /// Ready to be claimed.
+    pub pending: i64,
+    /// Pending, but not before its retry time.
+    pub deferred: i64,
+    pub running: i64,
+    pub failed: i64,
+    /// Waiting for its children.
+    pub waiting: i64,
+    pub oldest_pending_seconds: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct RunningTaskView {
+    pub id: String,
+    pub queue: String,
+    pub task_type: String,
+    #[cfg_attr(test, ts(type = "unknown"))]
+    pub payload: serde_json::Value,
+    pub claimed_by: Option<String>,
+    pub attempts: i64,
+    pub running_seconds: Option<i64>,
+    pub lease_remaining_seconds: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PendingTaskView {
+    pub id: String,
+    pub queue: String,
+    pub task_type: String,
+    #[cfg_attr(test, ts(type = "unknown"))]
+    pub payload: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FailedTaskView {
+    pub id: String,
+    pub queue: String,
+    pub task_type: String,
+    #[cfg_attr(test, ts(type = "unknown"))]
+    pub payload: serde_json::Value,
+    pub attempts: i64,
+    pub last_error: Option<String>,
+    pub age_seconds: i64,
 }
 
 /// A top-level task the queue parked as `failed`: by its worker's ack, or
@@ -895,8 +962,7 @@ impl TaskQueueStore {
     /// Read-only, on the reader pool: the dashboard asks every 2 seconds,
     /// and on the writer this full-table scan held up every other write —
     /// FUSE's included — while it ran (PA-84).
-    pub fn queue_status(&self) -> Result<serde_json::Value, rusqlite::Error> {
-        use serde_json::json;
+    pub fn queue_status(&self) -> Result<QueueStatus, rusqlite::Error> {
         let now = now_epoch();
         let conn = self.reader();
 
@@ -913,27 +979,19 @@ impl TaskQueueStore {
                  FROM task_queue GROUP BY queue ORDER BY queue",
             )?;
             let rows = statement.query_map(params![now], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, Option<i64>>(5)?,
-                    row.get::<_, i64>(6)?,
-                ))
+                let oldest: Option<i64> = row.get(5)?;
+                Ok(QueueCounts {
+                    queue: row.get(0)?,
+                    pending: row.get(1)?,
+                    deferred: row.get(2)?,
+                    running: row.get(3)?,
+                    failed: row.get(4)?,
+                    waiting: row.get(6)?,
+                    oldest_pending_seconds: oldest.map(|created| (now - created).max(0)),
+                })
             })?;
             for row in rows {
-                let (queue, pending, deferred, running, failed, oldest, waiting) = row?;
-                queues.push(json!({
-                    "queue": queue,
-                    "pending": pending,
-                    "deferred": deferred,
-                    "running": running,
-                    "failed": failed,
-                    "waiting": waiting,
-                    "oldest_pending_seconds": oldest.map(|created| (now - created).max(0)),
-                }));
+                queues.push(row?);
             }
         }
 
@@ -966,16 +1024,16 @@ impl TaskQueueStore {
             })?;
             for row in rows {
                 let (id, queue, task_type, payload, claimed_by, attempts, lease, claimed_at) = row?;
-                running.push(json!({
-                    "id": id,
-                    "queue": queue,
-                    "task_type": task_type,
-                    "payload": parse_payload(payload),
-                    "claimed_by": claimed_by,
-                    "attempts": attempts,
-                    "running_seconds": claimed_at.map(|at| (now - at).max(0)),
-                    "lease_remaining_seconds": lease.map(|at| at - now),
-                }));
+                running.push(RunningTaskView {
+                    id,
+                    queue,
+                    task_type,
+                    payload: parse_payload(payload),
+                    claimed_by,
+                    attempts,
+                    running_seconds: claimed_at.map(|at| (now - at).max(0)),
+                    lease_remaining_seconds: lease.map(|at| at - now),
+                });
             }
         }
 
@@ -998,12 +1056,7 @@ impl TaskQueueStore {
             })?;
             for row in rows {
                 let (id, queue, task_type, payload) = row?;
-                next_pending.push(json!({
-                    "id": id,
-                    "queue": queue,
-                    "task_type": task_type,
-                    "payload": parse_payload(payload),
-                }));
+                next_pending.push(PendingTaskView { id, queue, task_type, payload: parse_payload(payload) });
             }
         }
 
@@ -1027,24 +1080,19 @@ impl TaskQueueStore {
             })?;
             for row in rows {
                 let (id, queue, task_type, payload, attempts, last_error, updated_at) = row?;
-                failed.push(json!({
-                    "id": id,
-                    "queue": queue,
-                    "task_type": task_type,
-                    "payload": parse_payload(payload),
-                    "attempts": attempts,
-                    "last_error": last_error,
-                    "age_seconds": (now - updated_at).max(0),
-                }));
+                failed.push(FailedTaskView {
+                    id,
+                    queue,
+                    task_type,
+                    payload: parse_payload(payload),
+                    attempts,
+                    last_error,
+                    age_seconds: (now - updated_at).max(0),
+                });
             }
         }
 
-        Ok(json!({
-            "queues": queues,
-            "running": running,
-            "next_pending": next_pending,
-            "failed": failed,
-        }))
+        Ok(QueueStatus { queues, running, next_pending, failed, resources: None })
     }
 
     /// Startup recovery for a restarted worker: return its still-"running"
@@ -1178,14 +1226,14 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let reading = store.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(reading.queue_status().map(|status| status["queues"].clone()));
+            let _ = tx.send(reading.queue_status().map(|status| status.queues));
         });
         let queues = rx
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("queue_status waited for the writer")
             .unwrap();
         drop(writer);
-        assert_eq!(queues[0]["pending"], 1);
+        assert_eq!(queues[0].pending, 1);
     }
 
     #[test]

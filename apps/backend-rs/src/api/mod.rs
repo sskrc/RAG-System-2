@@ -45,6 +45,8 @@ pub mod smb;
 pub mod system;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(test)]
+mod response_types;
 pub mod tasks;
 pub mod upload;
 pub mod util;
@@ -98,7 +100,7 @@ pub struct ApiState {
     /// the queue snapshot.
     pub disk_usage: system::DiskUsageCache,
     pub dir_sizes: files::DirSizes,
-    pub queue_status: tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
+    pub queue_status: tokio::sync::Mutex<Option<(std::time::Instant, crate::stores::task_queue_store::QueueStatus)>>,
     /// Held while the mount is measured: one measure at a time.
     pub fuse_benchmark: Arc<tokio::sync::Mutex<()>>,
 }

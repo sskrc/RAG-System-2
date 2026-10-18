@@ -23,7 +23,19 @@ const removeProfile = (profile) => {
   try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* left for the next run's out/ */ }
   profiles.delete(profile);
 };
-process.on('exit', () => { for (const profile of profiles) removeProfile(profile); });
+// The Chromes still running when the script ends. Each is a process group of
+// its own (`detached`), so a script stopped from outside (a `timeout`, Ctrl+C)
+// used to leave them behind, one swiftshader GPU process at full CPU each, for
+// hours (2026-10-18).
+const browsers = new Set();
+const killBrowsers = () => {
+  for (const pid of browsers) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } }
+  browsers.clear();
+};
+process.on('exit', () => { killBrowsers(); for (const profile of profiles) removeProfile(profile); });
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  process.on(signal, () => { killBrowsers(); process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGTERM: 15 })[signal]); });
+}
 
 /**
  * One Chrome, in a process group of its own so that closing kills its helpers
@@ -35,6 +47,8 @@ async function startChrome(dir, args) {
     const profile = mkdtempSync(join(dir, 'chrome-'));
     profiles.add(profile);
     const chrome = spawn('google-chrome', [`--user-data-dir=${profile}`, ...args], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+    browsers.add(chrome.pid);
+    chrome.once('exit', () => browsers.delete(chrome.pid));
     const wsUrl = await new Promise((resolve) => {
       let buf = ''; chrome.stderr.on('data', (d) => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) resolve(m[1]); });
       setTimeout(() => resolve(null), 30000);

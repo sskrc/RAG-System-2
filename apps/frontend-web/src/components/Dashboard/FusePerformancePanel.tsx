@@ -3,16 +3,11 @@ import { Activity, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { apiClient, apiUrl, routes } from '../../lib/api';
 import styles from './FusePerformancePanel.module.css';
+import type { FuseBenchmark } from '../../types/api.generated';
 
 /// The mount's last measure, as /system/stats and /system/fuse-benchmark
 /// give it (seconds since the epoch for `measured_at`).
-export interface FuseMeasure {
-    seq_read_mbps: number;
-    seq_write_mbps: number;
-    rand_read_iops: number;
-    latency_us: number;
-    measured_at: number;
-}
+export type FuseMeasure = FuseBenchmark;
 
 interface PoolPerformance {
     performance?: { seq_read_mbps?: number; seq_write_mbps?: number } | null;

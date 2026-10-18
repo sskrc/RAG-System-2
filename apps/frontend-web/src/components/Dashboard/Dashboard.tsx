@@ -27,42 +27,11 @@ import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfi
 import BenchmarkCard from './BenchmarkCard';
 import FusePerformancePanel, { type FuseMeasure } from './FusePerformancePanel';
 
-interface QueueSummary {
-    queue: string;
-    pending: number;
-    deferred: number;
-    running: number;
-    failed: number;
-    waiting?: number;
-    oldest_pending_seconds: number | null;
-}
-
-interface QueueTaskRow {
-    id: string;
-    queue: string;
-    task_type: string;
-    payload: any;
-    claimed_by?: string | null;
-    attempts?: number;
-    running_seconds?: number | null;
-    lease_remaining_seconds?: number | null;
-    last_error?: string | null;
-    age_seconds?: number;
-}
-
 // Queues that belong to internal pipelines rather than model services; any
 // other queue (including one for a newly added AI service) is treated as a
 // model queue without editing this list.
 const INTERNAL_QUEUES = ['rag_index', 'photo_index', 'rag_delete'];
 
-interface QueueStatus {
-    queues: QueueSummary[];
-    running: QueueTaskRow[];
-    next_pending: QueueTaskRow[];
-    failed: QueueTaskRow[];
-    /** Who holds the GPU groups, the chat's claims and the media pool (the backend's arbiter). */
-    resources?: ArbiterSnapshot;
-}
 
 /** A GPU group's holder, with the group it holds. */
 type GpuHold = HolderSnapshot & { group: string };
@@ -109,8 +78,6 @@ const formatUptime = (seconds: number | undefined) => {
     if (hours > 0) return `${hours}h ${minutes} m`;
     return `${minutes} m`;
 };
-
-type ServiceState = 'operational' | 'down' | 'warning' | 'checking' | 'not_monitored' | 'not_configured';
 
 type ServiceTopologyNode = {
     key: string;
@@ -174,7 +141,17 @@ import StorageTreemap from './StorageTreemap';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import DrawerMenuButton from '../common/DrawerMenuButton';
 import styles from './Dashboard.module.css';
-import type { ArbiterSnapshot, HolderSnapshot } from '../../types/arbiter.generated';
+import type { HolderSnapshot } from '../../types/arbiter.generated';
+import type {
+    AiStatus,
+    QueueStatus,
+    ServiceHealth,
+    ServiceHealthReply,
+    SystemStats,
+    UsageNode,
+} from '../../types/api.generated';
+import type { ServiceState } from './serviceState';
+import { ownShareListings, shareTargetName, type OwnShareListing } from '../../utils/shareLinks';
 
 interface PublishedPage {
     slug: string;
@@ -185,14 +162,6 @@ interface PublishedPage {
     expires_at: number | null;
 }
 
-interface ShareItem {
-    token: string;
-    inode_id: number;
-    inode_name: string;
-    has_password: boolean;
-    expires_at: number | null;
-    created_at: number;
-}
 
 interface AiWorkerOcrStatus {
     provider?: string;
@@ -217,58 +186,14 @@ interface AiWorkerFaceStatus {
     error?: string | null;
 }
 
-interface StartupBenchmarkItem {
-    key: string;
-    /// Display name for keys the label switch does not know: one item per
-    /// LLM model row, named by the row.
-    label?: string | null;
-    enabled?: boolean;
-    status?: string;
-    binary?: string | null;
-    backend?: string | null;
-    duration_ms?: number;
-    metric_label?: string | null;
-    metric_value?: number | null;
-    detail?: string | null;
-    error?: string | null;
-}
-
-interface StartupBenchmarksStatus {
-    status?: string;
-    items?: StartupBenchmarkItem[];
-}
-
 // One entry per service from /api/fs/system/services: what the backend's
 // last background round found (ai-liveness-polling-2026-10-16.md). The set
 // follows the endpoint table, so the dashboard renders whatever arrives and
 // a service added to the table shows up without a change here.
-interface ServiceHealthItem {
-    id: string;
-    service: string;
-    kind: 'infra' | 'ai' | string;
-    group?: string;
-    url: string;
-    /** `unknown` until the first round asked it. */
-    state: 'up' | 'down' | 'unknown' | 'disabled';
-    latency_ms?: number;
-    error?: string;
-    version?: string;
-    // An AI service occupied by an inference: healthy, but not free. Without
-    // this a long transcription used to read as an outage.
-    busy?: boolean;
-    // LLM endpoints: the models the endpoint table lists on this url.
-    models?: string[];
-    checked_at?: number;
-    changed_at?: number;
-    /** An AI service's own status: `ocr` or `face`. */
-    detail?: { ocr?: AiWorkerOcrStatus; face?: AiWorkerFaceStatus };
-}
-
-interface ServiceHealthReply {
-    core?: { version?: string };
-    /** When the last round finished (ms since the epoch). */
-    checked_at?: number | null;
-    services?: ServiceHealthItem[];
+/** What an AI service reports of itself (`detail`): its own status JSON, passed through as it is. */
+interface AiWorkerDetail {
+    ocr?: AiWorkerOcrStatus;
+    face?: AiWorkerFaceStatus;
 }
 
 const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
@@ -276,15 +201,15 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const { config } = useConfig();
     const { user } = useUser();
     const dashScrollRef = useRef<HTMLDivElement | null>(null);
-    const [status, setStatus] = useState<any>(null);
-    const [systemStats, setSystemStats] = useState<any>(null);
-    const [diskUsage, setDiskUsage] = useState<any>(null);
+    const [status, setStatus] = useState<AiStatus | null>(null);
+    const [systemStats, setSystemStats] = useState<SystemStats | null>(null);
+    const [diskUsage, setDiskUsage] = useState<UsageNode | null>(null);
     const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
     const [publishedPages, setPublishedPages] = useState<PublishedPage[]>([]);
     const [publishedPagesLoading, setPublishedPagesLoading] = useState(false);
     const [publishedPagesError, setPublishedPagesError] = useState<string | null>(null);
     const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
-    const [shares, setShares] = useState<ShareItem[]>([]);
+    const [shares, setShares] = useState<OwnShareListing[]>([]);
     const [sharesLoading, setSharesLoading] = useState(false);
     const [sharesError, setSharesError] = useState<string | null>(null);
     const [copiedToken, setCopiedToken] = useState<string | null>(null);
@@ -296,7 +221,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         rustError: undefined as string | undefined,
     });
     const isAdmin = user?.is_admin === true;
-    const aiHardwareDevice = status?.models?.chat?.device || status?.models?.caption?.device || status?.models?.embedding?.device;
+    // Where the local models run: the embedding server's device (the chat and caption rows are remote servers).
+    const aiHardwareDevice = status?.models.embedding?.device;
 
     // navigator.clipboard is missing over plain HTTP: these copied nothing
     // and still showed the check mark (PA-260).
@@ -346,7 +272,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             setSharesLoading(true);
             try {
                 const resp = await apiClient.get(apiUrl(routes.shares), { timeout: 3000 });
-                setShares(Array.isArray(resp.data) ? resp.data : []);
+                setShares(ownShareListings(resp.data));
                 setSharesError(null);
             } catch (err) {
                 console.error('Failed to fetch shares:', err);
@@ -563,13 +489,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const services = monitored?.services ?? [];
     // The model lines: each AI service reports its own (OCR is yomitoku's,
     // the face detector the face service's).
-    const aiWorkerOcrStatus = services.find((item) => item.service === 'yomitoku')?.detail?.ocr;
-    const aiWorkerFaceStatus = services.find((item) => item.service === 'face')?.detail?.face;
-    const startupBenchmarks = (status?.benchmarks || {}) as StartupBenchmarksStatus;
-    const startupBenchmarkItems = Array.isArray(startupBenchmarks.items) ? startupBenchmarks.items : [];
-    const startupBenchmarkOverallStatus = typeof startupBenchmarks.status === 'string'
-        ? startupBenchmarks.status.trim().toLowerCase()
-        : undefined;
+    const aiWorkerOcrStatus = (services.find((item) => item.service === 'yomitoku')?.detail as AiWorkerDetail | undefined)?.ocr;
+    const aiWorkerFaceStatus = (services.find((item) => item.service === 'face')?.detail as AiWorkerDetail | undefined)?.face;
+    const startupBenchmarkItems = status?.benchmarks?.items ?? [];
+    const startupBenchmarkOverallStatus = status?.benchmarks?.status.trim().toLowerCase();
     const startupBenchmarkOverallLabel = startupBenchmarkOverallStatus === 'complete'
         ? t('dashboard.benchmarks.complete')
         : startupBenchmarkOverallStatus === 'running'
@@ -581,7 +504,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                     : startupBenchmarkOverallStatus || t('dashboard.benchmarks.pending');
     const startupBenchmarkCompleted = startupBenchmarkItems.filter((item) => (item.status || '').trim().toLowerCase() === 'operational').length;
 
-    const serviceStateFromHealth = (item: ServiceHealthItem): ServiceState => {
+    const serviceStateFromHealth = (item: ServiceHealth): ServiceState => {
         switch (item.state) {
             case 'up':
                 return 'operational';
@@ -603,7 +526,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             return undefined;
         }
     };
-    const serviceHealthLabel = (item: ServiceHealthItem): string => {
+    const serviceHealthLabel = (item: ServiceHealth): string => {
         switch (item.service) {
             case 'office':
                 return t('dashboard.stats.officeService');
@@ -1229,13 +1152,13 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                             {config?.allow_sharing !== false && shares.map((s) => {
                                 const shortToken = (s.token || '').substring(0, 10).toUpperCase();
                                 return (
-                                    <div key={s.token} className={styles.shareRow}>
+                                    <div key={s.handle} className={styles.shareRow}>
                                         <div className={styles.shareInfo}>
                                             <div className={`ui-text-ellipsis ${styles.shareToken}`}>
                                                 {shortToken}
                                             </div>
                                             <div className={`ui-text-ellipsis ${styles.shareTarget}`}>
-                                                {s.inode_name || `inode:${s.inode_id}`}
+                                                {shareTargetName(s)}
                                             </div>
                                             {(s.has_password || s.expires_at) && (
                                                 <div className={styles.shareMeta}>

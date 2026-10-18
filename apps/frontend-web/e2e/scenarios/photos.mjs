@@ -17,7 +17,7 @@
 //   GET  /api/fs/photos/places                      { places, geo_assets, geo_asset_total, pending_geocode }
 //   GET  /api/fs/photos/albums?limit                { albums }
 //   GET  /api/fs/photos/albums/:id?limit&offset     { album, assets, next_offset, has_more }
-//   GET  /api/fs/photos/albums/:id/shares           AlbumShare[]
+//   GET  /api/fs/photos/albums/:id/shares           ShareListing[]
 //   POST /api/fs/photos/people/:id/merge            held (the merge modal's busy card)
 //   GET  /api/fs/photos/events                      SSE, held open
 //
@@ -147,9 +147,14 @@ const ALBUMS = [
   album(3, '空のアルバム', null, 0),
   album(4, 'とても長いアルバムの名前が折り返されるかどうかを確かめるためのアルバム', A[2], 1),
 ];
+// ShareListing (api/shares.rs) of an album.
+const albumShare = (token, extra) => ({
+  token, handle: `h-${token}`, has_password: false, expires_at: null, created_at: 1_760_000_000, created_by: 1000,
+  allow_write: false, allow_photo_mode: true, kind: 'album', photo_album_id: 1, title: '北海道旅行 2026', ...extra,
+});
 const SHARES = [
-  { token: 'Xq3vN8sLk2PzR5tW', has_password: true, expires_at: 1_792_540_800, created_at: 1_760_000_000 },
-  { token: 'Hj7TbR4mWc9YeA2s', has_password: false, expires_at: null, created_at: 1_760_100_000 },
+  albumShare('Xq3vN8sLk2PzR5tW', { has_password: true, expires_at: 1_792_540_800 }),
+  albumShare('Hj7TbR4mWc9YeA2s', { created_at: 1_760_100_000 }),
 ];
 
 const CAMERAS = [

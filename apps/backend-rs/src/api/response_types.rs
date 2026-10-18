@@ -1,0 +1,99 @@
+//! The TypeScript types of the API's answers, written into the web app by
+//! the test below (architecture-review-api-routes-2026-10-18.md). The web app
+//! read these answers through types it wrote by hand, two or three of them
+//! per answer, which drifted from the structs (AR-83).
+
+#[cfg(test)]
+mod tests {
+    use crate::ai_chat::{
+        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelRow, ChatModelState, FeatureState, NativeModelState,
+        ResourcePolicy, WebSearchState,
+    };
+    use crate::api::photos::{PhotoAssetDetailResponse, PhotoAssetResponse};
+    use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
+    use crate::api::service_health::{CoreVersion, ServiceHealthReply};
+    use crate::api::shares::{ShareListing, ShareListingTarget};
+    use crate::api::system::{
+        CpuStats, DatabaseStats, FuseBenchmark, HostStats, MemoryStats, MountStats, StorageStats, SystemStats, UsageNode,
+    };
+    use crate::services::liveness::{Reach, ServiceHealth};
+    use crate::storage::{PerformanceStats, PoolStats};
+    use crate::stores::db::{HistogramSnapshot, WriterHoldSite, WriterHoldSnapshot};
+    use crate::stores::photo_store::{ManualStatus, PhotoAsset, PhotoAssetFace, PhotoPerson};
+    use crate::stores::task_queue_store::{FailedTaskView, PendingTaskView, QueueCounts, QueueStatus, RunningTaskView};
+    use std::path::Path;
+    use ts_rs::TS;
+
+    #[test]
+    fn the_frontend_types_are_generated_from_the_answers() {
+        let cfg = ts_rs::Config::new().with_large_int("number");
+        let exported = |declaration: String| match declaration.strip_prefix("type ") {
+            Some(rest) => format!("export type {rest}\n\n"),
+            None => format!("{}\n\n", declaration.replacen("\ntype ", "\nexport type ", 1)),
+        };
+        let mut out = String::from(
+            "// Made from the API's answer types (apps/backend-rs/src/api/response_types.rs)\n\
+             // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
+             // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
+             import type { ArbiterSnapshot } from './arbiter.generated';\n\n",
+        );
+        for declaration in [
+            // The gallery.
+            PhotoAsset::decl(&cfg),
+            PhotoAssetResponse::decl(&cfg),
+            ManualStatus::decl(&cfg),
+            PhotoAssetFace::decl(&cfg),
+            PhotoAssetDetailResponse::decl(&cfg),
+            PhotoPerson::decl(&cfg),
+            // Share links.
+            ShareListing::decl(&cfg),
+            ShareListingTarget::decl(&cfg),
+            // The dashboard.
+            Reach::decl(&cfg),
+            ServiceHealth::decl(&cfg),
+            CoreVersion::decl(&cfg),
+            ServiceHealthReply::decl(&cfg),
+            QueueCounts::decl(&cfg),
+            RunningTaskView::decl(&cfg),
+            PendingTaskView::decl(&cfg),
+            FailedTaskView::decl(&cfg),
+            QueueStatus::decl(&cfg),
+            PerformanceStats::decl(&cfg),
+            PoolStats::decl(&cfg),
+            FuseBenchmark::decl(&cfg),
+            HistogramSnapshot::decl(&cfg),
+            WriterHoldSite::decl(&cfg),
+            WriterHoldSnapshot::decl(&cfg),
+            CpuStats::decl(&cfg),
+            MemoryStats::decl(&cfg),
+            StorageStats::decl(&cfg),
+            DatabaseStats::decl(&cfg),
+            HostStats::decl(&cfg),
+            MountStats::decl(&cfg),
+            SystemStats::decl(&cfg),
+            UsageNode::decl(&cfg),
+            // The AI status (the chat's model menu, the dashboard).
+            ChatModelRow::decl(&cfg),
+            ChatModelState::decl(&cfg),
+            CaptionModelRow::decl(&cfg),
+            CaptionModelState::decl(&cfg),
+            NativeModelState::decl(&cfg),
+            AiModels::decl(&cfg),
+            FeatureState::decl(&cfg),
+            WebSearchState::decl(&cfg),
+            ResourcePolicy::decl(&cfg),
+            StartupBenchmarkItem::decl(&cfg),
+            StartupBenchmarksSnapshot::decl(&cfg),
+            AiStatus::decl(&cfg),
+        ] {
+            out.push_str(&exported(declaration));
+        }
+        let out = out.trim_end().to_string() + "\n";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend-web/src/types/api.generated.ts");
+        if std::env::var_os("RAG_WRITE_GENERATED").is_some() {
+            std::fs::write(&path, &out).unwrap();
+        }
+        let written = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(written == out, "api.generated.ts is not what the answers make: write it again with RAG_WRITE_GENERATED=1 and commit it");
+    }
+}

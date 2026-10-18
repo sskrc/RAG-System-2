@@ -104,15 +104,21 @@ const projectsFiles = makeInodes([
 const tree = { 1: rootFiles, 100: documentsFiles, 200: reportsFiles, 300: [], 101: projectsFiles, 400: [] };
 
 const T0 = 1790000000; // 2026-09-21T13:33:20Z, fixed
+// ShareListing (api/shares.rs): the token for the creator only, `handle` for
+// everyone who may revoke, the target by kind.
+const share = (ino, name, extra) => ({
+  token: null, handle: '', has_password: false, expires_at: null, created_at: T0, created_by: 1000,
+  allow_write: false, allow_photo_mode: false, kind: 'tree', inode_id: ino, inode_name: name, ...extra,
+});
 const shares = {
   105: [
-    { token: 'a1b2c3d4e5f60718', handle: 'h-105-1', inode_id: 105, has_password: true, expires_at: T0 + 30 * 86400, created_at: T0 },
-    { token: 'f0e1d2c3b4a59687', handle: 'h-105-2', inode_id: 105, has_password: false, expires_at: null, created_at: T0 + 3600 },
-    { token: null, handle: 'h-105-3', inode_id: 105, has_password: false, expires_at: T0 + 7 * 86400, created_at: T0 + 7200 },
+    share(105, 'report-final.pdf', { token: 'a1b2c3d4e5f60718', handle: 'h-105-1', has_password: true, expires_at: T0 + 30 * 86400 }),
+    share(105, 'report-final.pdf', { token: 'f0e1d2c3b4a59687', handle: 'h-105-2', created_at: T0 + 3600 }),
+    share(105, 'report-final.pdf', { handle: 'h-105-3', expires_at: T0 + 7 * 86400, created_at: T0 + 7200, created_by: 2000 }),
   ],
   100: [
-    { token: '9a8b7c6d5e4f3a2b', handle: 'h-100-1', inode_id: 100, has_password: true, expires_at: T0 + 7 * 86400, created_at: T0, allow_write: true, allow_photo_mode: true },
-    { token: '1122334455667788', handle: 'h-100-2', inode_id: 100, has_password: false, expires_at: null, created_at: T0 + 60, allow_write: false, allow_photo_mode: true },
+    share(100, 'Documents', { token: '9a8b7c6d5e4f3a2b', handle: 'h-100-1', has_password: true, expires_at: T0 + 7 * 86400, allow_write: true, allow_photo_mode: true }),
+    share(100, 'Documents', { token: '1122334455667788', handle: 'h-100-2', created_at: T0 + 60, allow_photo_mode: true }),
   ],
 };
 const pages = {

@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PerformanceStats {
     pub latency_us: u64,
     pub seq_read_mbps: f64,

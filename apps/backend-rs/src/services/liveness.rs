@@ -31,6 +31,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// What the last round found of a target.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum Reach {
     /// Not asked yet: the first round after a start, or a row just added.
     Unknown,
@@ -42,6 +43,9 @@ pub enum Reach {
 
 /// One target as the last round found it.
 #[derive(Serialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// Every `Option` here is left out when it is none.
+#[cfg_attr(test, ts(optional_fields))]
 pub struct ServiceHealth {
     /// Stable within one answer: the service, numbered when it has several
     /// servers.
@@ -69,6 +73,7 @@ pub struct ServiceHealth {
     /// An LLM server: the models the table lists on it (one row per model,
     /// one probe per server).
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub models: Vec<String>,
     /// When it was last asked (ms since the epoch); none before.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -78,6 +83,7 @@ pub struct ServiceHealth {
     pub changed_at: Option<u64>,
     /// An AI service's own status (`ocr`, `face`): the dashboard's model lines.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(type = "unknown"))]
     pub detail: Option<Value>,
 }
 

@@ -5,6 +5,7 @@ use crate::services::task_queue::protocol::{
 };
 use crate::services::task_queue::protocol::QueueClient;
 use crate::stores::task_kind::TaskKind;
+use crate::stores::task_queue_store::{QueueCounts, QueueStatus};
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -92,60 +93,44 @@ pub async fn get_child_results(Query(query): Query<ChildResultsQuery>, State(sta
 }
 
 /// Ensure the dashboard always sees the full queue roster (models first),
-/// including queues that currently have no tasks.
-fn enrich_queue_status(
-    _state: &super::ApiState,
-    mut status: serde_json::Value,
-) -> serde_json::Value {
+/// including queues that currently have no tasks, and who holds the
+/// arbiter's resources.
+fn enrich_queue_status(mut status: QueueStatus) -> QueueStatus {
     // Every kind's queue, the model stages first.
     let known: Vec<TaskKind> = TaskKind::ALL
         .into_iter()
         .filter(|kind| matches!(kind, TaskKind::Stage(_)))
         .chain(TaskKind::ALL.into_iter().filter(|kind| !matches!(kind, TaskKind::Stage(_))))
         .collect();
-    let existing: Vec<serde_json::Value> = status
-        .get("queues")
-        .and_then(serde_json::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let queue_of = |entry: &serde_json::Value| {
-        entry.get("queue").and_then(serde_json::Value::as_str).unwrap_or("").to_string()
-    };
-    let mut ordered: Vec<serde_json::Value> = Vec::new();
+    let mut existing = std::mem::take(&mut status.queues);
+    let mut ordered = Vec::with_capacity(existing.len().max(known.len()));
     for kind in &known {
-        let entry = existing
-            .iter()
-            .find(|entry| queue_of(entry) == kind.queue())
-            .cloned()
-            .unwrap_or_else(|| {
-                serde_json::json!({
-                    "queue": kind.queue(),
-                    "pending": 0,
-                    "deferred": 0,
-                    "running": 0,
-                    "failed": 0,
-                    "waiting": 0,
-                    "oldest_pending_seconds": null,
-                })
-            });
+        let entry = match existing.iter().position(|entry| entry.queue == kind.queue()) {
+            Some(index) => existing.remove(index),
+            None => QueueCounts {
+                queue: kind.queue().to_string(),
+                pending: 0,
+                deferred: 0,
+                running: 0,
+                failed: 0,
+                waiting: 0,
+                oldest_pending_seconds: None,
+            },
+        };
         ordered.push(entry);
     }
-    for entry in existing {
-        if !known.iter().any(|kind| kind.queue() == queue_of(&entry)) {
-            ordered.push(entry);
-        }
-    }
-    status["queues"] = serde_json::json!(ordered);
+    ordered.extend(existing);
+    status.queues = ordered;
     // Who holds the GPU groups, the chat's claims, and the media pool's
     // load: the arbiter's (`common::arbiter`).
-    status["resources"] = serde_json::to_value(crate::common::arbiter::arbiter().snapshot()).unwrap_or_default();
+    status.resources = Some(crate::common::arbiter::arbiter().snapshot());
     status
 }
 
 /// The queue snapshot the dashboard shows, computed at most once per
 /// [`QUEUE_STATUS_MAX_AGE`] however many viewers are polling, and off the
 /// async threads (PA-84).
-async fn queue_status_snapshot(state: &Arc<super::ApiState>) -> Result<serde_json::Value, String> {
+async fn queue_status_snapshot(state: &Arc<super::ApiState>) -> Result<QueueStatus, String> {
     let mut cached = state.queue_status.lock().await;
     if let Some((at, status)) = cached.as_ref() {
         if at.elapsed() < QUEUE_STATUS_MAX_AGE {
@@ -157,7 +142,7 @@ async fn queue_status_snapshot(state: &Arc<super::ApiState>) -> Result<serde_jso
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
-    let status = enrich_queue_status(state, status);
+    let status = enrich_queue_status(status);
     *cached = Some((std::time::Instant::now(), status.clone()));
     Ok(status)
 }
@@ -203,7 +188,7 @@ pub async fn task_events(
                 async move {
                     match queue_status_snapshot(&state).await {
                         Ok(status) => {
-                            Ok::<Event, Infallible>(Event::default().data(status.to_string()))
+                            Ok::<Event, Infallible>(Event::default().data(serde_json::to_string(&status).unwrap_or_default()))
                         }
                         Err(e) => Ok::<Event, Infallible>(
                             Event::default().data(format!("{{\"error\": \"{}\"}}", e)),

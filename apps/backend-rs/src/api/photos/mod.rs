@@ -66,6 +66,7 @@ pub struct ListCameraOptionsQuery {
     pub q: Option<String>,
 }
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PhotoAssetResponse {
     #[serde(flatten)]
     pub asset: PhotoAsset,
@@ -77,9 +78,11 @@ pub struct PhotoAssetResponse {
     /// a still, and absent when the match came from text rather than from the
     /// image vectors, because only those carry a timestamp.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub match_frame_ms: Option<i64>,
 }
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PhotoAssetDetailResponse {
     pub asset: PhotoAssetResponse,
     pub faces: Vec<PhotoAssetFace>,

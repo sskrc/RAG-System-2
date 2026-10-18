@@ -1,45 +1,12 @@
+import type { PhotoAssetResponse } from '../../types/api.generated';
 import { errorMessage, isApiError, apiUrl, routes } from '../../lib/api';
 
-export interface PhotoAsset {
-  id: number;
-  file_uuid: string;
-  ino: number;
-  virtual_path: string;
-  filename: string;
-  media_type: 'image' | 'video' | string;
-  mime?: string | null;
-  extension: string;
-  size: number;
-  width?: number | null;
-  height?: number | null;
-  duration_ms?: number | null;
-  /**
-   * 検索が当てたキーフレームの時刻 (ミリ秒)。`POST {apiBase}/search` が
-   * **動画を絵で当てたときだけ**返す。静止画と、テキスト経路で当たった動画では
-   * **キーごと落ちる** (null ではない)。
-   */
-  match_frame_ms?: number;
-  captured_at?: string | null;
-  modified_at?: number | null;
-  gps_lat?: number | null;
-  gps_lon?: number | null;
-  place_label?: string | null;
-  full_address?: string | null;
-  postal_code?: string | null;
-  camera_make?: string | null;
-  camera_model?: string | null;
-  lens_model?: string | null;
-  face_count?: number;
-  photo_index_status?: string;
-  last_error?: string | null;
-  derivative_status?: string;
-  derivative_error?: string | null;
-  derivative_updated_at?: number | null;
-  thumbnail_url?: string;
-  content_url?: string;
-  preview_url?: string;
-  high_quality_url?: string | null;
-}
+/**
+ * A photo as the API answers it: the stored row and where to read it
+ * (`thumbnail_url`, …), and `match_frame_ms` when a search matched a video by
+ * a frame. Made from the backend's struct (api.generated.ts).
+ */
+export type PhotoAsset = PhotoAssetResponse;
 
 /** The photo views' name for `errorMessage` (it read an axios `response` the ApiError does not have). */
 export const readError = (e: unknown, fallback: string) => errorMessage(e, fallback);

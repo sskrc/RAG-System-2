@@ -151,13 +151,66 @@ pub async fn create_share(
     })))
 }
 
+/// One share link as the three lists show it: a file's (`files/:ino/shares`),
+/// an album's (`photos/albums/:id/shares`) and the caller's own
+/// (`/shares`). They were three hand-built shapes (architecture-review-api-routes-2026-10-18.md).
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ShareListing {
+    /// The link's secret: to its creator (and an admin) only. Everyone else
+    /// who may revoke it uses `handle`; the token acts with the creator's
+    /// rights, which can reach further than the reader's own.
+    pub token: Option<String>,
+    /// An opaque name for the share that `DELETE /shares/:id` takes.
+    pub handle: String,
+    pub has_password: bool,
+    /// Seconds since the epoch.
+    pub expires_at: Option<u64>,
+    pub created_at: u64,
+    pub created_by: u32,
+    pub allow_write: bool,
+    pub allow_photo_mode: bool,
+    /// What it shares.
+    #[serde(flatten)]
+    pub target: ShareListingTarget,
+}
+
+/// A share's target, as the lists name it.
+#[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShareListingTarget {
+    /// A file or folder.
+    Tree { inode_id: u64, inode_name: String },
+    /// A photo album: read only, in the photo view.
+    Album { photo_album_id: i64, title: String },
+}
+
+impl ShareListing {
+    /// `visible`: whether the caller may see the token.
+    fn of(share: &Share, visible: bool, target: ShareListingTarget) -> Self {
+        let album = matches!(target, ShareListingTarget::Album { .. });
+        Self {
+            token: visible.then(|| share.token.clone()),
+            handle: crate::common::util::share_handle(&share.token),
+            has_password: share.password_hash.is_some(),
+            expires_at: share.expires_at,
+            created_at: share.created_at,
+            created_by: share.created_by,
+            allow_write: !album && share.allow_write,
+            allow_photo_mode: album || share.allow_photo_mode,
+            target,
+        }
+    }
+}
+
 pub async fn list_shares(
     State(state): State<Arc<ApiState>>,
     Path(ino): Path<u64>,
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
 ) -> Result<impl IntoResponse, AppError> {
     if !sharing_enabled(&state) {
-        return Ok(Json(Vec::<serde_json::Value>::new()));
+        return Ok(Json(Vec::<ShareListing>::new()));
     }
 
 
@@ -190,20 +243,11 @@ pub async fn list_shares(
     // revoke them through `handle` (with write access), but the token itself
     // goes only to its creator: it acts with the creator's rights, which can
     // reach further than the reader's own.
-    let safe_shares: Vec<_> = shares
+    let safe_shares: Vec<ShareListing> = shares
         .into_iter()
         .map(|s| {
-            let token = (is_admin || s.created_by == uid).then(|| s.token.clone());
-            serde_json::json!({
-                "token": token,
-                "handle": crate::common::util::share_handle(&s.token),
-                "has_password": s.password_hash.is_some(),
-                "expires_at": s.expires_at,
-                "created_at": s.created_at,
-                "created_by": s.created_by,
-                "allow_write": s.allow_write,
-                "allow_photo_mode": s.allow_photo_mode,
-            })
+            let visible = is_admin || s.created_by == uid;
+            ShareListing::of(&s, visible, ShareListingTarget::Tree { inode_id: ino, inode_name: inode.name.clone() })
         })
         .collect();
 
@@ -342,10 +386,10 @@ pub async fn list_photo_album_shares(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
 ) -> Result<impl IntoResponse, AppError> {
     if !sharing_enabled(&state) {
-        return Ok(Json(Vec::<serde_json::Value>::new()));
+        return Ok(Json(Vec::<ShareListing>::new()));
     }
 
-    state
+    let album = state
         .photo_store
         .get_album(album_id, uid)
         .map_err(|e| AppError::internal(e.to_string()))?
@@ -356,18 +400,7 @@ pub async fn list_photo_album_shares(
     let safe_shares = shares
         .into_iter()
         .filter(|share| share.created_by == uid)
-        .map(|share| {
-            serde_json::json!({
-                "token": share.token,
-                "has_password": share.password_hash.is_some(),
-                "expires_at": share.expires_at,
-                "created_at": share.created_at,
-                "created_by": share.created_by,
-                "allow_write": false,
-                "allow_photo_mode": true,
-                "is_photo_album": true,
-            })
-        })
+        .map(|share| ShareListing::of(&share, true, ShareListingTarget::Album { photo_album_id: album_id, title: album.title.clone() }))
         .collect::<Vec<_>>();
     Ok(Json(safe_shares))
 }
@@ -387,7 +420,7 @@ pub async fn list_all_shares(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
 ) -> Result<impl IntoResponse, AppError> {
     if !sharing_enabled(&state) {
-        return Ok(Json(Vec::<serde_json::Value>::new()));
+        return Ok(Json(Vec::<ShareListing>::new()));
     }
 
     let is_admin = state.is_admin_uid(uid);
@@ -408,20 +441,7 @@ pub async fn list_all_shares(
             if !is_admin && s.created_by != uid {
                 continue;
             }
-            safe_shares.push(serde_json::json!({
-                "token": s.token,
-                "handle": crate::common::util::share_handle(&s.token),
-                "photo_album_id": album_id,
-                "inode_id": null,
-                "inode_name": album.title,
-                "has_password": s.password_hash.is_some(),
-                "expires_at": s.expires_at,
-                "created_at": s.created_at,
-                "created_by": s.created_by,
-                "allow_write": false,
-                "allow_photo_mode": true,
-                "is_photo_album": true,
-            }));
+            safe_shares.push(ShareListing::of(&s, true, ShareListingTarget::Album { photo_album_id: album_id, title: album.title.clone() }));
             continue;
             }
         };
@@ -441,19 +461,7 @@ pub async fn list_all_shares(
             continue;
         }
 
-        safe_shares.push(serde_json::json!({
-            "token": s.token,
-            "handle": crate::common::util::share_handle(&s.token),
-            "inode_id": ino,
-            "inode_name": inode.name,
-            "has_password": s.password_hash.is_some(),
-            "expires_at": s.expires_at,
-            "created_at": s.created_at,
-            "created_by": s.created_by,
-            "allow_write": s.allow_write,
-            "allow_photo_mode": s.allow_photo_mode,
-            "is_photo_album": false,
-        }));
+        safe_shares.push(ShareListing::of(&s, true, ShareListingTarget::Tree { inode_id: ino, inode_name: inode.name.clone() }));
     }
 
     Ok(Json(safe_shares))

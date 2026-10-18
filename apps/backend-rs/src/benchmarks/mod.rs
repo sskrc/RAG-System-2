@@ -35,6 +35,9 @@ const DEFAULT_AI_WORKER_READY_POLL_SECONDS: u64 = 5;
 const RAG_EMBEDDING_BENCHMARK_KEY: &str = "rag_embedding";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// Every `Option` here is left out when it is none.
+#[cfg_attr(test, ts(optional_fields))]
 pub struct StartupBenchmarkItem {
     pub key: String,
     /// Display name when the key is not one the dashboard knows: the LLM
@@ -61,6 +64,7 @@ pub struct StartupBenchmarkItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct StartupBenchmarksSnapshot {
     pub status: String,
     pub items: Vec<StartupBenchmarkItem>,

@@ -1,3 +1,4 @@
+import type { ChatModelRow } from '../../types/api.generated';
 
 
 /**
@@ -123,24 +124,8 @@ export interface Message {
  */
 export type PermissionMode = 'ask' | 'full';
 
-/** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row). */
-export interface ChatModelOption {
-    id: string;
-    label: string;
-    provider: string;
-    model: string;
-    /** Only an admin is told where the row's server is (SR-51). */
-    url?: string;
-    group: string;
-    caption: boolean;
-    chat_default: boolean;
-    /**
-     * Whether the row's server answered the backend's last round of checks
-     * (every 15 s): false is marked but still selectable, since it may be up
-     * again; null when not asked yet.
-     */
-    reachable?: boolean | null;
-}
+/** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row; api.generated.ts). */
+export type ChatModelOption = ChatModelRow;
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 

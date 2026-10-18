@@ -4,24 +4,12 @@ import { Activity, Cpu, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BENCHMARK_PERFORMANCE_COLORS, describeBenchmarkPerformance } from './benchmarkPerformance';
 import styles from './BenchmarkCard.module.css';
+import type { ServiceState } from './serviceState';
+import type { StartupBenchmarkItem } from '../../types/api.generated';
 
-type ServiceState = 'operational' | 'down' | 'warning' | 'not_monitored' | 'not_configured';
 
-export interface BenchmarkItem {
-    key: string;
-    /// Display name for items whose key the switch below does not know:
-    /// the LLM items are one per model row, so the row names itself.
-    label?: string | null;
-    enabled?: boolean;
-    status?: string;
-    binary?: string | null;
-    backend?: string | null;
-    duration_ms?: number;
-    metric_label?: string | null;
-    metric_value?: number | null;
-    detail?: string | null;
-    error?: string | null;
-}
+/** One startup benchmark as `/ai/status` reports it (api.generated.ts). */
+export type BenchmarkItem = StartupBenchmarkItem;
 
 const getServicePalette = (state: ServiceState) => {
     switch (state) {

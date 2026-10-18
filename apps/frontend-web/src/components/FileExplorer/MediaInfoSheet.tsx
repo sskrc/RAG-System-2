@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ShortcutModalScope } from '../../shortcuts';
 import { useTranslation } from 'react-i18next';
+import type { PhotoAssetDetail, PhotoFace, PhotoPerson } from '../Photos/photoTypes';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
 import { formatMediaTime, formatSize } from '../../utils/fileUtils';
@@ -87,74 +88,6 @@ const DeferredThumbnailImage: React.FC<{
     );
 };
 
-export interface PreviewPhotoAsset {
-    size?: number | null;
-    mime?: string | null;
-    media_type?: string | null;
-    width?: number | null;
-    height?: number | null;
-    duration_ms?: number | null;
-    captured_at?: string | null;
-    modified_at?: number | null;
-    gps_lat?: number | null;
-    gps_lon?: number | null;
-    gps_alt?: number | null;
-    place_label?: string | null;
-    full_address?: string | null;
-    postal_code?: string | null;
-    camera_make?: string | null;
-    camera_model?: string | null;
-    lens_model?: string | null;
-    iso?: string | null;
-    f_number?: string | null;
-    exposure_time?: string | null;
-    focal_length?: string | null;
-    orientation?: string | null;
-    photo_index_status?: string;
-    derivative_status?: string | null;
-    derivative_error?: string | null;
-    derivative_updated_at?: number | null;
-    face_count?: number | null;
-    preview_url?: string | null;
-    thumbnail_url?: string | null;
-    high_quality_url?: string | null;
-}
-
-export interface PreviewPhotoFace {
-    id: number;
-    person_id?: number | null;
-    person_name?: string | null;
-    person_is_unnamed?: boolean;
-    effective_cluster_id?: number | null;
-    effective_cluster_key?: string | null;
-    cluster_key?: string | null;
-    frame_ms?: number | null;
-    bbox_x?: number | null;
-    bbox_y?: number | null;
-    bbox_w?: number | null;
-    bbox_h?: number | null;
-    confidence?: number | null;
-    manual_status?: string;
-    /** Whether it counts in its cluster and person: the backend decides. */
-    counted: boolean;
-}
-
-export interface PreviewPhotoDetail {
-    asset: PreviewPhotoAsset;
-    faces: PreviewPhotoFace[];
-}
-
-export interface PreviewPhotoPerson {
-    id: number;
-    display_name: string;
-    is_unnamed?: boolean;
-    primary_cluster_id?: number | null;
-    representative_face_id?: number | null;
-    cluster_ids: number[];
-    asset_count?: number;
-    face_count?: number;
-}
-
 interface PreviewMetadata {
     name: string;
     size: number;
@@ -171,17 +104,17 @@ interface MediaInfoSheetProps {
     onClose: () => void;
     metadata: PreviewMetadata;
     richMetadata?: RichMetadata | null;
-    photoDetail?: PreviewPhotoDetail | null;
+    photoDetail?: PhotoAssetDetail | null;
     faceThumbnailUrl?: (faceId: number) => string;
-    onFaceSelect?: (face: PreviewPhotoFace) => void;
-    onFaceSetName?: (face: PreviewPhotoFace, name: string) => Promise<void>;
-    onFaceMarkNotFace?: (face: PreviewPhotoFace) => Promise<void>;
+    onFaceSelect?: (face: PhotoFace) => void;
+    onFaceSetName?: (face: PhotoFace, name: string) => Promise<void>;
+    onFaceMarkNotFace?: (face: PhotoFace) => Promise<void>;
     onFaceMoveToPerson?: (
-        face: PreviewPhotoFace,
-        person: PreviewPhotoPerson,
+        face: PhotoFace,
+        person: PhotoPerson,
     ) => Promise<void>;
-    onFaceUnassign?: (face: PreviewPhotoFace) => Promise<void>;
-    loadFacePeople?: () => Promise<PreviewPhotoPerson[]>;
+    onFaceUnassign?: (face: PhotoFace) => Promise<void>;
+    loadFacePeople?: () => Promise<PhotoPerson[]>;
     /** Session-local rotation (degrees) applied client-side; shifts the
      * displayed Orientation. */
     sessionRotationDegrees?: number;
@@ -430,16 +363,16 @@ type FaceMenuAnchor = {
 type FaceActionMode = 'menu' | 'name' | 'reassign' | 'not-face';
 
 const FaceActionOverlay: React.FC<{
-    face: PreviewPhotoFace;
+    face: PhotoFace;
     anchor: FaceMenuAnchor;
     thumbnailUrl: string;
     onClose: () => void;
-    onJump?: (face: PreviewPhotoFace) => void;
-    onSetName?: (face: PreviewPhotoFace, name: string) => Promise<void>;
-    onMarkNotFace?: (face: PreviewPhotoFace) => Promise<void>;
-    onMoveToPerson?: (face: PreviewPhotoFace, person: PreviewPhotoPerson) => Promise<void>;
-    onUnassign?: (face: PreviewPhotoFace) => Promise<void>;
-    loadPeople?: () => Promise<PreviewPhotoPerson[]>;
+    onJump?: (face: PhotoFace) => void;
+    onSetName?: (face: PhotoFace, name: string) => Promise<void>;
+    onMarkNotFace?: (face: PhotoFace) => Promise<void>;
+    onMoveToPerson?: (face: PhotoFace, person: PhotoPerson) => Promise<void>;
+    onUnassign?: (face: PhotoFace) => Promise<void>;
+    loadPeople?: () => Promise<PhotoPerson[]>;
     personThumbnailUrl: (faceId: number) => string;
 }> = ({
     face,
@@ -460,7 +393,7 @@ const FaceActionOverlay: React.FC<{
     const fallbackViewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
     const [mode, setMode] = useState<FaceActionMode>('menu');
     const [nameDraft, setNameDraft] = useState('');
-    const [people, setPeople] = useState<PreviewPhotoPerson[]>([]);
+    const [people, setPeople] = useState<PhotoPerson[]>([]);
     const [peopleLoading, setPeopleLoading] = useState(false);
     const [search, setSearch] = useState('');
     const [busy, setBusy] = useState(false);
@@ -867,7 +800,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
     // The phone's sheet; Escape closes it, not the preview under it.
     const modalLayerRef = useModalLayer('all', { onEscape: onClose });
     const [faceAction, setFaceAction] = useState<{
-        face: PreviewPhotoFace;
+        face: PhotoFace;
         anchor: FaceMenuAnchor;
     } | null>(null);
 
@@ -946,7 +879,7 @@ const MediaInfoSheet: React.FC<MediaInfoSheetProps> = ({
         const unknownPerson = t('preview.mediaInfo.unknownPerson');
         // Videos carry one face record per sampled frame, so collapse records
         // that resolve to the same person/cluster into a single chip.
-        const byIdentity = new Map<string, PreviewPhotoFace>();
+        const byIdentity = new Map<string, PhotoFace>();
         for (const face of faces) {
             const identity = face.person_id != null
                 ? `person:${face.person_id}`

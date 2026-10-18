@@ -19,8 +19,8 @@ pub(super) fn web_search_enabled() -> bool {
 /// The web search in an admin's `/ai/status`: whether it is on, and the
 /// SearXNG it asks (an internal address, an admin's only;
 /// security-review-2026-10-06.md SR-24).
-pub(super) fn web_search_status() -> Value {
-    json!({ "enabled": web_search_enabled(), "url": searxng_base_url() })
+pub(super) fn web_search_status() -> super::status_info::WebSearchState {
+    super::status_info::WebSearchState { enabled: web_search_enabled(), url: searxng_base_url() }
 }
 
 pub(super) fn web_search_tool_definition() -> ToolDef {

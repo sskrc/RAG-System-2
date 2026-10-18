@@ -173,8 +173,8 @@ fn writer_wait() -> &'static Log2Histogram {
 
 /// Snapshot of how long callers have been waiting for the shared writer,
 /// for `/system/stats`.
-pub fn writer_wait_stats() -> serde_json::Value {
-    writer_wait().snapshot("wait")
+pub fn writer_wait_stats() -> HistogramSnapshot {
+    writer_wait().snapshot()
 }
 
 /// Process-wide histogram of the background WAL checkpoints that moved frames.
@@ -186,8 +186,8 @@ fn checkpoints() -> &'static Log2Histogram {
 
 /// Snapshot of how long the background checkpoints take, for `/system/stats`.
 /// `acquisitions` counts the checkpoints that had frames to move.
-pub fn checkpoint_stats() -> serde_json::Value {
-    checkpoints().snapshot("checkpoint")
+pub fn checkpoint_stats() -> HistogramSnapshot {
+    checkpoints().snapshot()
 }
 
 /// How often the checkpointer folds the WAL back into the database file.
@@ -260,7 +260,7 @@ fn writer_hold() -> &'static WriterHoldStats {
 /// Snapshot of how long the shared writer is held, with the call sites that
 /// hold it longest in total, for `/system/stats`. The wait histogram says
 /// that FUSE is stalled; this says behind whom.
-pub fn writer_hold_stats() -> serde_json::Value {
+pub fn writer_hold_stats() -> WriterHoldSnapshot {
     writer_hold().snapshot()
 }
 
@@ -302,12 +302,10 @@ impl Log2Histogram {
         self.buckets[bucket].fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Snapshot as JSON: totals plus the p50/p90/p99 upper bucket bounds in
-    /// milliseconds, under keys named for `kind` (`total_wait_ms`,
-    /// `p99_hold_ms_at_most`, ...). Percentiles are bucket bounds, so they read
-    /// as "at most this many ms", which is the honest resolution of a log2
-    /// histogram.
-    pub fn snapshot(&self, kind: &str) -> serde_json::Value {
+    /// Totals plus the p50/p90/p99 upper bucket bounds in milliseconds.
+    /// Percentiles are bucket bounds, so they read as "at most this many ms",
+    /// which is the honest resolution of a log2 histogram.
+    pub fn snapshot(&self) -> HistogramSnapshot {
         let counts: Vec<u64> = self
             .buckets
             .iter()
@@ -328,15 +326,49 @@ impl Log2Histogram {
             }
             None
         };
-        let mut out = serde_json::Map::new();
-        out.insert("acquisitions".into(), total.into());
-        out.insert(format!("total_{kind}_ms"), (self.total_us.load(Ordering::Relaxed) / 1000).into());
-        out.insert(format!("max_{kind}_ms"), (self.max_us.load(Ordering::Relaxed) / 1000).into());
-        for (name, p) in [("p50", 0.50), ("p90", 0.90), ("p99", 0.99)] {
-            out.insert(format!("{name}_{kind}_ms_at_most"), percentile(p).into());
+        HistogramSnapshot {
+            acquisitions: total,
+            total_ms: self.total_us.load(Ordering::Relaxed) / 1000,
+            max_ms: self.max_us.load(Ordering::Relaxed) / 1000,
+            p50_ms_at_most: percentile(0.50),
+            p90_ms_at_most: percentile(0.90),
+            p99_ms_at_most: percentile(0.99),
         }
-        serde_json::Value::Object(out)
     }
+}
+
+/// A [`Log2Histogram`] read out for `/system/stats`: how many, the total and
+/// the longest, and the percentiles as bucket bounds.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct HistogramSnapshot {
+    /// How many waits (holds, checkpoints) were timed.
+    pub acquisitions: u64,
+    pub total_ms: u64,
+    pub max_ms: u64,
+    /// None before the first.
+    pub p50_ms_at_most: Option<u64>,
+    pub p90_ms_at_most: Option<u64>,
+    pub p99_ms_at_most: Option<u64>,
+}
+
+/// How long the shared writer is held, with the call sites holding it longest in total.
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WriterHoldSnapshot {
+    #[serde(flatten)]
+    pub times: HistogramSnapshot,
+    pub longest_in_total: Vec<WriterHoldSite>,
+}
+
+/// One call site that took the writer (`file:line`).
+#[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WriterHoldSite {
+    pub at: String,
+    pub count: u64,
+    pub total_ms: u64,
+    pub max_ms: u64,
 }
 
 /// How long the writer is held, overall and per call site.
@@ -371,30 +403,29 @@ impl WriterHoldStats {
         site.max_us = site.max_us.max(micros);
     }
 
-    fn snapshot(&self) -> serde_json::Value {
+    fn snapshot(&self) -> WriterHoldSnapshot {
         self.snapshot_of_the_longest(HOLD_SITES_REPORTED)
     }
 
     /// [`Self::snapshot`] with `reported` call sites rather than the usual
     /// few.
-    fn snapshot_of_the_longest(&self, reported: usize) -> serde_json::Value {
+    fn snapshot_of_the_longest(&self, reported: usize) -> WriterHoldSnapshot {
         let mut sites: Vec<(&'static Location<'static>, SiteHold)> =
             self.sites.lock().iter().map(|(at, site)| (*at, *site)).collect();
         sites.sort_by_key(|(_, site)| std::cmp::Reverse(site.total_us));
-        let mut out = self.times.snapshot("hold");
-        out["longest_in_total"] = sites
-            .into_iter()
-            .take(reported)
-            .map(|(at, site)| {
-                serde_json::json!({
-                    "at": format!("{}:{}", at.file(), at.line()),
-                    "count": site.count,
-                    "total_ms": site.total_us / 1000,
-                    "max_ms": site.max_us / 1000,
+        WriterHoldSnapshot {
+            times: self.times.snapshot(),
+            longest_in_total: sites
+                .into_iter()
+                .take(reported)
+                .map(|(at, site)| WriterHoldSite {
+                    at: format!("{}:{}", at.file(), at.line()),
+                    count: site.count,
+                    total_ms: site.total_us / 1000,
+                    max_ms: site.max_us / 1000,
                 })
-            })
-            .collect();
-        out
+                .collect(),
+        }
     }
 }
 
@@ -929,27 +960,27 @@ mod tests {
         for _ in 0..10 {
             stats.record(Duration::from_millis(700));
         }
-        let snapshot = stats.snapshot("wait");
-        assert_eq!(snapshot["acquisitions"], 100);
-        assert_eq!(snapshot["p50_wait_ms_at_most"], 1);
-        assert_eq!(snapshot["max_wait_ms"], 700);
+        let snapshot = stats.snapshot();
+        assert_eq!(snapshot.acquisitions, 100);
+        assert_eq!(snapshot.p50_ms_at_most, Some(1));
+        assert_eq!(snapshot.max_ms, 700);
         // 700 ms lands in the "< 1024 ms" bucket.
-        assert_eq!(snapshot["p90_wait_ms_at_most"], 1);
-        assert_eq!(snapshot["p99_wait_ms_at_most"], 1024);
+        assert_eq!(snapshot.p90_ms_at_most, Some(1));
+        assert_eq!(snapshot.p99_ms_at_most, Some(1024));
 
-        let empty = Log2Histogram::default().snapshot("wait");
-        assert_eq!(empty["acquisitions"], 0);
-        assert!(empty["p99_wait_ms_at_most"].is_null());
+        let empty = Log2Histogram::default().snapshot();
+        assert_eq!(empty.acquisitions, 0);
+        assert_eq!(empty.p99_ms_at_most, None);
     }
 
     #[test]
     fn acquiring_the_writer_is_counted() {
         let db = Database::open_temp().unwrap();
-        let before = writer_wait_stats()["acquisitions"].as_u64().unwrap();
+        let before = writer_wait_stats().acquisitions;
         {
             let _guard = db.writer();
         }
-        let after = writer_wait_stats()["acquisitions"].as_u64().unwrap();
+        let after = writer_wait_stats().acquisitions;
         assert!(
             after > before,
             "the acquisition should have been counted ({before} -> {after})"
@@ -971,13 +1002,12 @@ mod tests {
         // which pushed this one's 20 ms out of the list under load.
         let stats = writer_hold().snapshot_of_the_longest(usize::MAX);
         let here = format!("{}:{line}", file!());
-        let site = stats["longest_in_total"]
-            .as_array()
-            .unwrap()
+        let site = stats
+            .longest_in_total
             .iter()
-            .find(|site| site["at"] == here.as_str())
-            .unwrap_or_else(|| panic!("{here} not in {stats}"));
-        assert!(site["max_ms"].as_u64().unwrap() >= 20, "{site}");
+            .find(|site| site.at == here)
+            .unwrap_or_else(|| panic!("{here} not in {stats:?}"));
+        assert!(site.max_ms >= 20, "{site:?}");
     }
 
     /// The writer never checkpoints in a commit; the background thread folds
@@ -997,9 +1027,9 @@ mod tests {
                 conn.execute("INSERT INTO t VALUES (zeroblob(4096))", []).unwrap();
             }
         }
-        let before = checkpoint_stats()["acquisitions"].as_u64().unwrap();
+        let before = checkpoint_stats().acquisitions;
         let deadline = Instant::now() + Duration::from_secs(5);
-        while checkpoint_stats()["acquisitions"].as_u64().unwrap() == before {
+        while checkpoint_stats().acquisitions == before {
             assert!(Instant::now() < deadline, "no checkpoint within 5 s");
             std::thread::sleep(Duration::from_millis(50));
         }

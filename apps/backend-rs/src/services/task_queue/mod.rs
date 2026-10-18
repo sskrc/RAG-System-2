@@ -148,7 +148,7 @@ impl TaskQueue {
         self.handed_out(claimed).into_iter().next()
     }
 
-    pub fn queue_status(&self) -> Result<serde_json::Value, rusqlite::Error> {
+    pub fn queue_status(&self) -> Result<crate::stores::task_queue_store::QueueStatus, rusqlite::Error> {
         self.store.queue_status()
     }
 }
