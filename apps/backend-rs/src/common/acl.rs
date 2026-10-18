@@ -157,14 +157,6 @@ pub fn push_writes(sql: &mut String, params: &mut Vec<Box<dyn ToSql>>, alias: &s
     params.push(Box::new(subject.names_json()));
 }
 
-/// ` <column> IN (the subject's names)`, its parameter pushed: a stored
-/// principal (a visibility set's, a search payload's) the subject answers
-/// to.
-pub fn push_names_match(sql: &mut String, params: &mut Vec<Box<dyn ToSql>>, column: &str, subject: Subject) {
-    sql.push_str(&format!(" {column} IN (SELECT value FROM json_each(?))"));
-    params.push(Box::new(subject.names_json()));
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

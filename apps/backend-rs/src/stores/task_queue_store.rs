@@ -7,7 +7,6 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::stores::db::Database;
 use crate::stores::task_kind::{ChildResult, Stage, StageFailure, StageReport, Task};
@@ -167,13 +166,6 @@ pub struct TaskQueueStore {
     db: Arc<Database>,
 }
 
-fn now_epoch() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 impl TaskQueueStore {
     /// Lock the shared write connection. Never call another store while
     /// holding it (they share the mutex).
@@ -264,7 +256,7 @@ impl TaskQueueStore {
         let queue = task.kind.queue();
         let payload = serde_json::to_string(task)
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let existing: Option<String> = tx
@@ -401,7 +393,7 @@ impl TaskQueueStore {
         if queues.is_empty() {
             return Ok(Claimed::default());
         }
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         if !self.claim_has_work(queues, now)? {
             return Ok(Claimed::default());
         }
@@ -521,7 +513,7 @@ impl TaskQueueStore {
     /// missed: the enqueue wakes `claim_or_wait`, which claims again.
     /// Whether a claim on `queues` would have anything to do now.
     pub fn has_work(&self, queues: &[String]) -> Result<bool, rusqlite::Error> {
-        self.claim_has_work(queues, now_epoch())
+        self.claim_has_work(queues, crate::common::util::unix_now_secs_i64())
     }
 
     fn claim_has_work(&self, queues: &[String], now: i64) -> Result<bool, rusqlite::Error> {
@@ -679,7 +671,7 @@ impl TaskQueueStore {
     /// the row goes back to `pending` once so the latest content gets indexed.
     /// Returns `true` when the task was re-queued that way.
     pub fn complete(&self, task_id: &str) -> Result<Option<FinishedTask>, rusqlite::Error> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let row: Option<(i64, String, String)> = tx
@@ -725,7 +717,7 @@ impl TaskQueueStore {
     /// id, so re-spawning after a crash is idempotent (stale partial results
     /// are discarded).
     pub fn spawn_children(&self, parent_id: &str, children: &[Task]) -> Result<(), rusqlite::Error> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         tx.execute(
@@ -768,7 +760,7 @@ impl TaskQueueStore {
     /// Store a child task's report and re-activate the parent when it was
     /// the last outstanding child.
     pub fn complete_child(&self, child_id: &str, report: &StageReport) -> Result<(), rusqlite::Error> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         Self::complete_child_in_tx(&tx, child_id, &report_json(report), now)?;
@@ -847,7 +839,7 @@ impl TaskQueueStore {
         requeue: bool,
     ) -> Result<Option<FailedTask>, rusqlite::Error> {
         let error_message = failure.error.as_str();
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         // A child task that is out of retries must not be parked as 'failed'
         // (that would leave the parent waiting forever): record the error as
@@ -908,7 +900,7 @@ impl TaskQueueStore {
     /// Return a claimed task to the queue without counting an attempt
     /// (used when work is deferred, e.g. the idle gate is closed).
     pub fn release(&self, task_id: &str, delay_seconds: u64) -> Result<(), rusqlite::Error> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let conn = self.writer();
         conn.execute(
             "UPDATE task_queue SET status = 'pending', claimed_by = NULL,
@@ -928,7 +920,7 @@ impl TaskQueueStore {
         worker: &str,
         lease_seconds: u64,
     ) -> Result<(), rusqlite::Error> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let conn = self.writer();
         for task_id in task_ids {
             conn.execute(
@@ -963,7 +955,7 @@ impl TaskQueueStore {
     /// and on the writer this full-table scan held up every other write —
     /// FUSE's included — while it ran (PA-84).
     pub fn queue_status(&self) -> Result<QueueStatus, rusqlite::Error> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let conn = self.reader();
 
         let mut queues = Vec::new();
@@ -1105,7 +1097,7 @@ impl TaskQueueStore {
     /// tasks parked as `failed`, so their failure is recorded the way a
     /// failed ack's is.
     pub fn reset_worker(&self, worker: &str) -> Result<Vec<FailedTask>, rusqlite::Error> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = crate::stores::db::begin_write(&mut conn)?;
         let exhausted: Vec<(String, bool)> = {
@@ -1136,7 +1128,7 @@ impl TaskQueueStore {
     }
 
     fn prune_failed(&self) -> Result<(), rusqlite::Error> {
-        let cutoff = now_epoch() - FAILED_TASK_TTL_SECONDS;
+        let cutoff = crate::common::util::unix_now_secs_i64() - FAILED_TASK_TTL_SECONDS;
         let conn = self.writer();
         // Their children's results go too: nothing will finalize them.
         conn.execute(

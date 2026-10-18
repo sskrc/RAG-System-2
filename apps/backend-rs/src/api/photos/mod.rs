@@ -1753,7 +1753,7 @@ mod tests {
         state
             .settings
             .save(&crate::common::settings::SettingsLayer {
-                external_services: Some(crate::common::external_services::ExternalServices { enabled: false, ..Default::default() }),
+                external_services: Some(rag_core::external_services::ExternalServices { enabled: false, ..Default::default() }),
                 ..Default::default()
             })
             .unwrap();

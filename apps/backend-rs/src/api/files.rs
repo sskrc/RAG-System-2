@@ -2090,11 +2090,11 @@ mod delete_name_tests {
         put(&state, crate::api::test_support::make_inode(7, 6, "theirs.txt", crate::common::inode::FileKind::File, 10001));
         let shared = state.metadata.get_inode(2).unwrap().unwrap();
         let d_inode = state.metadata.get_inode(d).unwrap().unwrap();
-        assert!(crate::api::util::authorize_unlink(&state, &shared, &d_inode, 10002, true).is_ok());
+        assert!(state.files.policy().authorize_unlink(&shared, &d_inode, 10002, true).is_ok());
         // The move: `M` (with the other user's file) goes into `D/z`.
         state.metadata.rename_entry(2, "M", 5, "M").unwrap();
         assert!(
-            crate::api::util::authorize_unlink(&state, &shared, &d_inode, 10002, true).is_err(),
+            state.files.policy().authorize_unlink(&shared, &d_inode, 10002, true).is_err(),
             "asked again, the delete is refused"
         );
 

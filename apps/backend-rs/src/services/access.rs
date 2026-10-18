@@ -33,30 +33,3 @@ pub fn ensure_new_folder_fits(
         _ => Ok(()),
     }
 }
-
-/// Whether the folder `source` (and the folders of it that `uid` sees, the
-/// ones a copy makes) fits at `dest_parent_id/name`: a copy puts a whole tree
-/// at a new path without going through the creation of each folder that
-/// measures it ([`ensure_new_folder_fits`], SE-54). A file has no folders.
-pub fn ensure_copy_fits(
-    state: &AppContext,
-    uid: u32,
-    dest_parent_id: u64,
-    name: &str,
-    source: &crate::common::inode::Inode,
-) -> Result<(), String> {
-    if source.kind != crate::common::inode::FileKind::Directory {
-        return Ok(());
-    }
-    let Ok(Some(parent_path)) = state.metadata.get_path(dest_parent_id) else {
-        // No path on record (a synthetic parent): nothing to measure.
-        return Ok(());
-    };
-    let below = state
-        .metadata
-        .folder_chain_below(source.id, crate::common::names::MAX_PATH_BYTES, &|folder| {
-            check_visible(state, folder, uid)
-        })
-        .map_err(|e| e.to_string())?;
-    crate::common::names::ensure_tree_fits(&parent_path, name, below)
-}

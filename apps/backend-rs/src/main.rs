@@ -1,6 +1,5 @@
-use fs::common::settings::{Environment, SettingsLayer};
-use fs::stores::settings_store::SettingsStore;
-use fs::vfs::FuseDispatcher;
+use fs::entry::{FuseDispatcher, SettingsStore};
+use rag_core::settings::{Environment, SettingsLayer};
 use fuser::MountOption;
 use std::path::Path;
 use std::sync::Arc;
@@ -19,13 +18,13 @@ fn main() {
     // Before anything is started: a child of the same user (an MCP server
     // run by hand, a tool) cannot read the backend's keys through /proc
     // (security-review-2026-10-07.md SC-60).
-    let undumpable = fs::common::process::forbid_inspection();
-    fs::common::logging::init();
+    let undumpable = rag_core::process::forbid_inspection();
+    rag_core::logging::init();
     if let Err(error) = undumpable {
         tracing::error!(%error, "the backend could not make itself undumpable");
     }
 
-    let config_db_path = fs::common::data_dir::system_config_db_path();
+    let config_db_path = rag_core::data_dir::system_config_db_path();
     if let Some(parent) = config_db_path.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
             tracing::error!(dir = ?parent, error = %e, "failed to create the system config DB directory");
@@ -71,7 +70,7 @@ fn main() {
     if !is_complete(&layer, mountpoint_arg.is_some()) {
         tracing::info!("configuration is incomplete; starting the first-time setup UI");
         let rt = tokio::runtime::Runtime::new().unwrap();
-        match rt.block_on(fs::bootstrap::setup::start_setup_server(config_dir, layer.clone())) {
+        match rt.block_on(fs::entry::start_setup_server(config_dir, layer.clone())) {
             Some(set) => {
                 tracing::info!("setup finished; applying the configuration and booting");
                 layer = set;
@@ -86,7 +85,7 @@ fn main() {
 
 
     // Ensure mount point exists
-    if let Err(e) = fs::storage::create_mount_point(Path::new(&mountpoint)) {
+    if let Err(e) = fs::entry::create_mount_point(Path::new(&mountpoint)) {
         match e.kind() {
             std::io::ErrorKind::PermissionDenied => {
                 tracing::error!(
@@ -122,7 +121,7 @@ fn main() {
         std::process::exit(1);
     }
 
-    let fs = match fs::app::start(&settings_store.current(), settings_store.clone(), &mountpoint) {
+    let fs = match fs::entry::start(&settings_store.current(), settings_store.clone(), &mountpoint) {
         Ok(fs) => fs,
         Err(error) => {
             tracing::error!(%error, "not starting");
@@ -130,7 +129,7 @@ fn main() {
         }
     };
 
-    fs::common::embedding_profile::warn_about_unprofiled_models();
+    fs::entry::warn_about_unprofiled_models();
     tracing::info!(mountpoint, "mounting filesystem");
     fuser::mount2(
         FuseDispatcher::new(fs),

@@ -32,9 +32,7 @@ pub mod staging;
 
 pub use actor::{Actor, OpCtx, Source};
 pub use copy::{CopyDepth, CopyName};
-pub use create::{Contents, CreatePlan, Origin, Written};
-pub use effects::Op;
-pub use mkdir::FolderChain;
+pub use create::{Contents, Origin, Written};
 pub use new_child::NewChild;
 pub use policy::Policy;
 

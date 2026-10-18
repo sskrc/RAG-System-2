@@ -58,8 +58,10 @@ impl FileAccess {
         self.shared.as_ref()
     }
 
-    /// The file `uuid`, as `uid` sees it (404 for one it does not see).
-    pub fn for_owner(state: &ApiState, uid: u32, uuid: &str) -> Result<Self, AppError> {
+    /// The file `uuid`, as `uid` sees it (404 for one it does not see): the
+    /// owner's side of a handler, for the tests.
+    #[cfg(test)]
+    pub(crate) fn for_owner(state: &ApiState, uid: u32, uuid: &str) -> Result<Self, AppError> {
         let inode = owner_file(state, uid, uuid)?;
         Ok(Self { inode, uid, shared: None })
     }

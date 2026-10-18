@@ -44,19 +44,15 @@ mod converter_media_tests;
 // From rag-core (architecture-review-workspace-2026-10-19.md).
 pub use rag_core::{
     ai_service_client,
-    ai_services,
     arbiter,
     audit,
     backend_runtime,
-    byte_lines,
     config,
-    convert_broker,
     converter,
     converter_sandbox,
     data_dir,
     egress_proxy,
     env,
-    external_services,
     ffmpeg,
     gpu_inventory,
     http,
@@ -65,14 +61,12 @@ pub use rag_core::{
     keyed_locks,
     language,
     llm,
-    logging,
     loopback_owner,
     media_types,
     metadata,
     names,
     native_binaries,
     ollama,
-    openai_compat,
     process,
     scratch,
     settings,
@@ -80,7 +74,6 @@ pub use rag_core::{
     text_tokens,
     transcription,
     util,
-    whisper_cpp,
 };
 #[cfg(test)]
 pub use rag_core::{setup_script, source_scan};

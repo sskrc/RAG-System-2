@@ -347,15 +347,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 読み手が、ほかのモジュールから使われる口だと誤認する。害は小さい。
 - 過去の決定: 2026-10-16 に、どこからも参照されないファイル・export・`api` の経路・`useFileUrls` の欄を消した (段 U8)。
 
-### AR-119 モジュールをまたぐ関数の写しと、一時しのぎの実装
-
-- 分類: 一時しのぎ・未使用・複数経路 / 重さ: 低 / 確度: 確認済み (同一かどうかはスクリプトで判定。手で見たのは Ollama と queue_photo_index)
-- 根拠:
-  - 本体が同一の写し (空白とコメントを除いて一致): `photo_asset_changed_event` (AR-72)。Ollama の写し (`ensure_ollama_model_available`・`ollama_show_response_supports_images`・`ollama_values_include_vision`) は 2026-10-18 に消した (AR-54)。
-  - 同じ名前で中身を写したもの: `emit_photo_*` 3 組、`video_duration_seconds`・`video_frame_timestamps` (AR-75)。Ollama のクライアントの一式 6 組と `unload_ollama_model` は 2026-10-18 に `common::ollama` の 1 つにした。
-- 影響: 小さいものが多いが、写しの片方だけを直すと、チャットとインデックスで同じモデルの扱いが割れる (Ollama の vision の判定など)。
-- 過去の決定: `vfs/def.rs:597` の「VFS Cheeky Hack」(0777 を報告する) は、意図的で理由がコメントにあるので除いた。
-
 ---
 
 ## 調べたが問題ではなかったもの

@@ -1,5 +1,5 @@
-use fs::common::backend_runtime::{self, LauncherSelection};
-use fs::common::native_binaries::{self, NativeBinaryKind, NativeBinarySelection, ProbeResult};
+use rag_core::backend_runtime::{self, LauncherSelection};
+use rag_core::native_binaries::{self, NativeBinaryKind, NativeBinarySelection, ProbeResult};
 use std::process::Command;
 
 #[cfg(unix)]
@@ -29,7 +29,7 @@ fn record_selection(selection: &NativeBinarySelection, probe: Option<&ProbeResul
 }
 
 fn main() {
-    fs::common::logging::init();
+    rag_core::logging::init();
 
     let candidates = native_binaries::resolve_llama_candidates();
     if candidates.is_empty() {

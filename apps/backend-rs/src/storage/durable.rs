@@ -112,17 +112,13 @@ fn replace_all_with(paths: &[PathBuf], fill: &dyn Fn(&mut File) -> io::Result<()
 }
 
 /// [`replace_all`] for one file that is a user's own (the local-directory
-/// backend): the replacement keeps the file's mode and, when the process may
-/// set it, its owner. A file with other hard links is refused: a rename would
-/// leave the other names on the old bytes, and writing it in place wrote, as
-/// root, whatever file outside the root another link named
-/// (security-review-fixes-2026-10-07.md SC-46). So is a set-user-ID or
-/// set-group-ID file, whose bit the replacement would carry over.
-pub fn replace_user_file(path: &Path, content: &[u8]) -> io::Result<()> {
-    replace_user_file_with(path, &|file| file.write_all(content))
-}
-
-/// [`replace_user_file`] with the new bytes read from `source` (PA-46).
+/// backend), the new bytes read from `source` (PA-46): the replacement keeps
+/// the file's mode and, when the process may set it, its owner. A file with
+/// other hard links is refused: a rename would leave the other names on the
+/// old bytes, and writing it in place wrote, as root, whatever file outside
+/// the root another link named (security-review-fixes-2026-10-07.md SC-46).
+/// So is a set-user-ID or set-group-ID file, whose bit the replacement would
+/// carry over.
 pub fn replace_user_file_from_file(path: &Path, source: &Path) -> io::Result<()> {
     replace_user_file_with(path, &|file| copy_from(source, file))
 }
@@ -163,6 +159,11 @@ fn replace_user_file_with(path: &Path, fill: &dyn Fn(&mut File) -> io::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`replace_user_file_from_file`] with the bytes in memory.
+    fn replace_user_file(path: &Path, content: &[u8]) -> io::Result<()> {
+        replace_user_file_with(path, &|file| file.write_all(content))
+    }
 
     fn temp_dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rag-durable-{}", uuid::Uuid::new_v4()));

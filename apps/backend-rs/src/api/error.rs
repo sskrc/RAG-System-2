@@ -168,14 +168,6 @@ impl AppError {
         self.status
     }
 
-    pub fn code(&self) -> ErrorCode {
-        self.code
-    }
-
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-
     /// The status and the words, for the protocol endpoints (WebDAV, WOPI)
     /// that answer in their own form.
     pub fn into_parts(self) -> (StatusCode, String) {

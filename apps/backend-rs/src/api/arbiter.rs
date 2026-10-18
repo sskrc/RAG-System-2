@@ -15,13 +15,7 @@ use axum::extract::Query;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-
-fn answer<T: serde::Serialize>(result: Result<T, String>) -> Response {
-    match result {
-        Ok(value) => Json(value).into_response(),
-        Err(error) => AppError::internal(error).into_response(),
-    }
-}
+use super::util::answer;
 
 fn done(result: Result<(), String>) -> Response {
     match result {

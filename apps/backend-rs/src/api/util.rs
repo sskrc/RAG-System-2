@@ -32,28 +32,14 @@ pub fn write_denial(
     state.files.policy().require_write(inode, uid).err().map(|denied| AppError::from(denied).status())
 }
 
-/// [`crate::fsops::Policy::authorize_unlink`].
-pub fn authorize_unlink(
-    state: &ApiState,
-    parent: &crate::common::inode::Inode,
-    target: &crate::common::inode::Inode,
-    uid: u32,
-    with_contents: bool,
-) -> Result<(), AppError> {
-    state.files.policy().authorize_unlink(parent, target, uid, with_contents).map_err(|denied| match denied {
-        crate::common::fs_error::FsError::NotFound => AppError::not_found("File not found"),
-        other => other.into(),
-    })
-}
-
-/// [`crate::fsops::Policy::authorize_entry_below`].
-pub fn authorize_entry_below(
-    state: &ApiState,
-    directory: &crate::common::inode::Inode,
-    child: &crate::common::inode::Inode,
-    uid: u32,
-) -> Result<(), AppError> {
-    state.files.policy().authorize_entry_below(directory, child, uid).map_err(AppError::from)
+/// `result` as JSON, or a 500 with its error: the worker endpoints' answer
+/// (the task queue's and the arbiter's).
+pub(crate) fn answer<T: serde::Serialize>(result: Result<T, String>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match result {
+        Ok(value) => axum::Json(value).into_response(),
+        Err(error) => AppError::internal(error).into_response(),
+    }
 }
 
 /// Whether the request carries the configured `X-Internal-Token`. Comparison is
@@ -454,6 +440,17 @@ pub(crate) fn attachment_disposition(filename: &str) -> String {
 #[cfg(test)]
 mod authorize_unlink_tests {
     use super::*;
+
+    /// [`crate::fsops::Policy::authorize_unlink`], answered as a handler would.
+    fn authorize_unlink(
+        state: &ApiState,
+        parent: &crate::common::inode::Inode,
+        target: &crate::common::inode::Inode,
+        uid: u32,
+        with_contents: bool,
+    ) -> Result<(), AppError> {
+        state.files.policy().authorize_unlink(parent, target, uid, with_contents).map_err(AppError::from)
+    }
     use crate::api::test_support::{make_inode, test_state};
     use crate::common::inode::{FileKind, Inode, Permission};
     use crate::common::metadata::ROOT_INODE;
@@ -511,7 +508,7 @@ mod authorize_unlink_tests {
         // Someone else's file, hidden from 10002, inside 10002's folder.
         put(&state, make_inode(5, 3, "theirs.txt", FileKind::File, 10001));
         let err = authorize_unlink(&state, &shared, &mine, 10002, true).unwrap_err();
-        assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN, "{}", err.message());
+        assert_eq!(err.status(), axum::http::StatusCode::FORBIDDEN, "{err:?}");
         // Moving or renaming the folder does not touch what is inside.
         assert!(authorize_unlink(&state, &shared, &mine, 10002, false).is_ok());
     }

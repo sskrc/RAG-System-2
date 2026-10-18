@@ -1,8 +1,8 @@
 use crate::api::error::AppError;
 use crate::api::ApiState;
+use crate::common::util::unix_now_secs;
 use crate::services::sessions::{
-    admin_grant_until, end_session, issue_session, no_auth_ended, session_ended, unix_now_secs,
-    SessionBinding,
+    admin_grant_until, end_session, issue_session, no_auth_ended, session_ended, SessionBinding,
 };
 use axum::extract::FromRef;
 use axum::{

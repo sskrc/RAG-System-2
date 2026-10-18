@@ -125,6 +125,10 @@ impl Sources {
     /// changes when an editor saves by renaming a new file into place, and
     /// the name stays the same entry.
     pub fn keys_outlive_writes(&self, mount_id: u64) -> bool {
+        self.is_drive(mount_id)
+    }
+
+    fn is_drive(&self, mount_id: u64) -> bool {
         matches!(self.mount(mount_id).map(|mount| mount.source), Some(MountSource::Drive(_)))
     }
 
@@ -138,7 +142,7 @@ impl Sources {
     /// the mount's create, writes and truncate are refused there
     /// ([`FsError::ReadOnly`]), before anything asks the source.
     fn writes_whole_files(&self, mount_id: u64) -> bool {
-        matches!(self.mount(mount_id).map(|mount| mount.source), Some(MountSource::Drive(_)))
+        self.is_drive(mount_id)
     }
 
     /// Where `inode`'s content is. An inode of a mount that is not attached,

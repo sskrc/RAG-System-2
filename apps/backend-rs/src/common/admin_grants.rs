@@ -17,17 +17,10 @@ pub struct OidcAdminGrants {
     until: RwLock<HashMap<u32, u64>>,
 }
 
-fn unix_now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 impl OidcAdminGrants {
     /// Record, or extend, `uid`'s grant until `until` (unix seconds).
     pub fn grant(&self, uid: u32, until: u64) {
-        let now = unix_now_secs();
+        let now = crate::common::util::unix_now_secs();
         let mut map = self.until.write().unwrap_or_else(|p| p.into_inner());
         map.retain(|_, expires| *expires > now);
         let entry = map.entry(uid).or_insert(until);
@@ -43,7 +36,7 @@ impl OidcAdminGrants {
     }
 
     pub fn is_admin(&self, uid: u32) -> bool {
-        self.is_admin_at(uid, unix_now_secs())
+        self.is_admin_at(uid, crate::common::util::unix_now_secs())
     }
 
     fn is_admin_at(&self, uid: u32, now: u64) -> bool {
@@ -71,7 +64,7 @@ mod tests {
     #[test]
     fn a_newer_session_extends_and_logout_revokes() {
         let grants = OidcAdminGrants::default();
-        let far = unix_now_secs() + 3_600;
+        let far = crate::common::util::unix_now_secs() + 3_600;
         grants.grant(1000, far);
         grants.grant(1000, far - 100);
         assert!(grants.is_admin_at(1000, far - 1));

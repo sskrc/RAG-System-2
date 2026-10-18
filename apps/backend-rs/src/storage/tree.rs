@@ -32,13 +32,6 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 /// Rows per `IN (...)` chunk when loading inodes in bulk.
 const BULK_CHUNK: usize = 500;
 
-fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 
 
 /// `/a/b` + `c` -> `/a/b/c`; `/` + `c` -> `/c`.
@@ -1122,7 +1115,7 @@ impl TreeStore {
                  source_key = excluded.source_key,
                  source_version = excluded.source_version,
                  checked_at = excluded.checked_at",
-            params![ino as i64, mount, key, version, now_secs()],
+            params![ino as i64, mount, key, version, crate::common::util::unix_now_secs_i64()],
         )?;
         Ok(())
     }

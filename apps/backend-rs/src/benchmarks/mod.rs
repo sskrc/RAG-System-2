@@ -1467,13 +1467,6 @@ struct PersistedBenchmarks {
     snapshot: StartupBenchmarksSnapshot,
 }
 
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// The persisted result for exactly these inputs, if it is still fresh.
 fn load_persisted_benchmarks(state: &AppContext, signature: &str) -> Option<StartupBenchmarksSnapshot> {
     let raw = state.system.get_system_param(PERSISTED_SNAPSHOT_KEY)
@@ -1483,7 +1476,7 @@ fn load_persisted_benchmarks(state: &AppContext, signature: &str) -> Option<Star
     if persisted.signature != signature || persisted.snapshot.status != "complete" {
         return None;
     }
-    if unix_now().saturating_sub(persisted.saved_at) > PERSISTED_SNAPSHOT_TTL.as_secs() {
+    if crate::common::util::unix_now_secs().saturating_sub(persisted.saved_at) > PERSISTED_SNAPSHOT_TTL.as_secs() {
         return None;
     }
     Some(persisted.snapshot)
@@ -1499,7 +1492,7 @@ fn has_failed_item(snapshot: &StartupBenchmarksSnapshot) -> bool {
 fn persist_benchmarks(state: &AppContext, signature: &str, snapshot: &StartupBenchmarksSnapshot) {
     let persisted = PersistedBenchmarks {
         signature: signature.to_string(),
-        saved_at: unix_now(),
+        saved_at: crate::common::util::unix_now_secs(),
         snapshot: snapshot.clone(),
     };
     let Ok(raw) = serde_json::to_string(&persisted) else {

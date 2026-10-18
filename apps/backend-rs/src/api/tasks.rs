@@ -1,4 +1,5 @@
 use crate::api::error::AppError;
+use crate::api::util::answer;
 use crate::services::task_queue::protocol::{
     ChildResultsQuery, ClaimAnswer, ClaimRequest, CompleteChildRequest, CompleteRequest, FailRequest,
     HeartbeatRequest, ReleaseRequest, ResetWorkerRequest, SpawnChildrenRequest, WaitAnswer, WaitRequest,
@@ -26,13 +27,6 @@ use tokio_stream::StreamExt;
 // read-only dashboard endpoints at the bottom (`get_queue_status` /
 // `task_events`) are for admins in the browser and use the admin check
 // instead.
-
-fn answer<T: serde::Serialize>(result: Result<T, String>) -> Response {
-    match result {
-        Ok(value) => Json(value).into_response(),
-        Err(error) => AppError::internal(error).into_response(),
-    }
-}
 
 fn done(result: Result<(), String>) -> Response {
     match result {

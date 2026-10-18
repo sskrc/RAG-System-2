@@ -60,7 +60,7 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 @reads-file i apps/backend-rs/src/workers/rag_index_worker/
 @reads-file w apps/backend-rs/src/workers/rag_index_worker/whisper.rs   # WhisperRuntime は whisper_service も使う
 @reads-file w apps/backend-rs/core/src/whisper_service/
-@reads-file l apps/backend-rs/src/bin/llama-native-launcher.rs
+@reads-file l apps/backend-rs/core/src/bin/llama-native-launcher.rs
 @reads-file iwl apps/backend-rs/core/src/native_binaries.rs   # ネイティブのバイナリの選び方 (3 つとも通る)
 @reads-file iwl apps/backend-rs/core/src/logging.rs
 @reads-file iw apps/backend-rs/core/src/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)

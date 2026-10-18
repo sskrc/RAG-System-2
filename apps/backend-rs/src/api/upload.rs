@@ -203,13 +203,6 @@ struct UploadSessionManifest {
     created_at_secs: u64,
 }
 
-fn unix_now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// How long an unfinished chunked upload session (or any stray upload temp
 /// dir) is kept before the cleanup task deletes it. `FS_UPLOAD_SESSION_TTL_SECONDS`.
 pub(crate) fn upload_session_ttl() -> std::time::Duration {
@@ -246,7 +239,7 @@ pub(crate) async fn open_session(owner: SessionOwner) -> Result<String, AppError
     tokio::fs::create_dir_all(&temp_dir)
         .await
         .map_err(|e| AppError::internal(format!("Failed to create temp dir: {e}")))?;
-    let manifest = UploadSessionManifest { owner, created_at_secs: unix_now_secs() };
+    let manifest = UploadSessionManifest { owner, created_at_secs: crate::common::util::unix_now_secs() };
     if let Err(e) = write_upload_manifest(&temp_dir, &manifest).await {
         cleanup_temp_dir(&temp_dir).await;
         return Err(AppError::internal(format!("Failed to record upload session: {e}")));
@@ -273,7 +266,7 @@ pub(crate) async fn session_of(
     if &manifest.owner != owner {
         return Err(not_found());
     }
-    let age = unix_now_secs().saturating_sub(manifest.created_at_secs);
+    let age = crate::common::util::unix_now_secs().saturating_sub(manifest.created_at_secs);
     if age > upload_session_ttl().as_secs() {
         discard_session(&temp_dir, owner, shares).await;
         return Err(AppError::new(StatusCode::GONE, "Upload session expired"));
@@ -322,7 +315,7 @@ pub(crate) async fn cleanup_expired_upload_sessions(shares: &ShareUploadStore) -
     let Ok(mut entries) = tokio::fs::read_dir(&root).await else {
         return 0;
     };
-    let now_secs = unix_now_secs();
+    let now_secs = crate::common::util::unix_now_secs();
     let mut removed = 0;
     while let Ok(Some(entry)) = entries.next_entry().await {
         let path = entry.path();

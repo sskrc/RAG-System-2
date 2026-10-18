@@ -70,13 +70,6 @@ pub(crate) fn session_generation() -> String {
     env_string("FS_SESSION_GENERATION", "").replace(':', "_")
 }
 
-pub(crate) fn unix_now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// What the store keeps for a session id: its SHA-256, so the database
 /// alone does not give anyone a cookie.
 pub(crate) fn session_id_hash(id: &str) -> String {
@@ -109,7 +102,7 @@ pub fn issue_session(
     let mut bytes = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut bytes);
     let id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let now = unix_now_secs();
+    let now = crate::common::util::unix_now_secs();
     state
         .session_store
         .create(
@@ -144,7 +137,7 @@ pub fn resolve_session(state: &AppContext, value: &str) -> Option<SessionClaims>
     };
     claims_from_row(
         &row,
-        unix_now_secs(),
+        crate::common::util::unix_now_secs(),
         SessionLifetimes {
             max_age_secs: session_max_age_secs(),
             admin_max_age_secs: admin_session_max_age_secs(),
@@ -196,7 +189,7 @@ impl SessionBinding {
             max_age_secs: session_max_age_secs(),
             admin_max_age_secs: admin_session_max_age_secs(),
         };
-        let live = claims_from_row(&row, unix_now_secs(), lifetimes, &session_generation())
+        let live = claims_from_row(&row, crate::common::util::unix_now_secs(), lifetimes, &session_generation())
             .is_some_and(|claims| claims.uid == self.uid);
         live && (!self.was_admin || state.is_admin_uid(self.uid))
     }

@@ -15,16 +15,9 @@ use crate::stores::db::Database;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
-
-fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
 
 /// Audit rows older than this are deleted. Override with
 /// `RAG_AUDIT_LOG_RETENTION_DAYS` (0 or negative keeps everything).
@@ -51,7 +44,7 @@ fn prune_audit_logs(conn: &Connection) -> rusqlite::Result<usize> {
     if days <= 0 {
         return Ok(0);
     }
-    let cutoff = now_secs() - days * 86_400;
+    let cutoff = crate::common::util::unix_now_secs_i64() - days * 86_400;
     conn.execute(
         "DELETE FROM audit_logs WHERE timestamp < ?1",
         params![cutoff],
@@ -111,7 +104,7 @@ impl Drop for AuditWriter {
 /// `AUDIT_BATCH_MAX` rows) so the rows of that stretch share a transaction.
 fn run_audit_writer(db: &Database, rx: std::sync::mpsc::Receiver<AuditMessage>) {
     // `TreeStore::new` swept just before spawning this thread.
-    let mut last_prune = now_secs();
+    let mut last_prune = crate::common::util::unix_now_secs_i64();
     while let Ok(first) = rx.recv() {
         let deadline = std::time::Instant::now() + AUDIT_LINGER;
         let mut batch = Vec::with_capacity(64);
@@ -181,7 +174,7 @@ fn write_audit_batch(
     }
     // Retention sweep, at most once per interval, inside the same
     // transaction on the writer we hold.
-    let now = now_secs();
+    let now = crate::common::util::unix_now_secs_i64();
     if now - *last_prune >= AUDIT_PRUNE_INTERVAL_SECS {
         *last_prune = now;
         prune_audit_logs(&tx)?;
@@ -257,7 +250,7 @@ impl SystemStore {
                  indexed_at = excluded.indexed_at,
                  indexed_version = excluded.indexed_version,
                  frames = excluded.frames",
-            params![blob_id, status, now_secs(), version as i64, frames],
+            params![blob_id, status, crate::common::util::unix_now_secs_i64(), version as i64, frames],
         )?;
         Ok(())
     }
@@ -273,7 +266,7 @@ impl SystemStore {
                  status = excluded.status,
                  indexed_at = excluded.indexed_at,
                  indexed_version = excluded.indexed_version",
-            params![blob_id, status, now_secs()],
+            params![blob_id, status, crate::common::util::unix_now_secs_i64()],
         )?;
         Ok(())
     }
@@ -336,7 +329,7 @@ impl SystemStore {
         // of it failed, and the service may be back (PA-95). And so does a
         // video whose frame captions were spaced evenly, once the photo index
         // has its scenes (`FRAMES_SUPERSEDED`).
-        let retry_partial_before = now_secs() - PARTIAL_RETRY_AFTER_SECS;
+        let retry_partial_before = crate::common::util::unix_now_secs_i64() - PARTIAL_RETRY_AFTER_SECS;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
                FROM inodes i
@@ -615,7 +608,7 @@ mod tests {
     fn a_partial_index_is_retried_after_it_rests() {
         let (tree, system) = stores();
         let mut inode = file(10, "blob-10");
-        inode.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
         let stale = |system: &SystemStore| {
             system.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
@@ -643,7 +636,7 @@ mod tests {
     fn captions_from_a_spacing_go_stale_when_the_scenes_come() {
         let (tree, system) = stores();
         let mut inode = file(10, "blob-10");
-        inode.mtime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "v.mp4").unwrap();
         let stale = |system: &SystemStore| {
             system.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
@@ -706,7 +699,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO audit_logs (timestamp, source, action, authority_uid, full_path, status)
                  VALUES (?1, 'web', 'old', 0, '/', 0), (?2, 'web', 'new', 0, '/', 0)",
-                params![now_secs() - (DEFAULT_AUDIT_LOG_RETENTION_DAYS + 1) * 86_400, now_secs()],
+                params![crate::common::util::unix_now_secs_i64() - (DEFAULT_AUDIT_LOG_RETENTION_DAYS + 1) * 86_400, crate::common::util::unix_now_secs_i64()],
             )
             .unwrap();
             prune_audit_logs(&conn).unwrap();
@@ -756,7 +749,7 @@ mod tests {
                 conn.execute(
                     "INSERT INTO audit_logs (timestamp, source, action, authority_uid, full_path, status)
                      VALUES (?1, 'mount', 'write', ?2, ?3, 0)",
-                    params![now_secs(), if i % 2 == 0 { 1000 } else { 2000 }, format!("f{i}")],
+                    params![crate::common::util::unix_now_secs_i64(), if i % 2 == 0 { 1000 } else { 2000 }, format!("f{i}")],
                 )
                 .unwrap();
             }

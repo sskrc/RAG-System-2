@@ -136,11 +136,7 @@ impl BackendClient {
     }
 
     pub(super) fn url(&self, path: &str) -> String {
-        format!(
-            "{}/{}",
-            self.base_url.trim_end_matches('/'),
-            path.trim_start_matches('/')
-        )
+        crate::common::http::join_url(&self.base_url, path)
     }
 
     pub(super) fn request(&self, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {

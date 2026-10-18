@@ -52,15 +52,6 @@ pub(crate) fn directory_uid_start_from(configured: Option<u64>) -> u32 {
         .max(MIN_DIRECTORY_UID_START)
 }
 
-/// The primary group of the account `uid` on this host, or `uid` itself
-/// when the host has no such account: the group a file made for the user
-/// gets.
-pub fn primary_gid(uid: u32) -> u32 {
-    users::get_user_by_uid(uid)
-        .map(|user| user.primary_group_id())
-        .unwrap_or(uid)
-}
-
 /// Whether `uid` is one of the directory's accounts: Authentik's LDAP range,
 /// without the overflow ids (`nobody`, `(uid_t)-1`), systemd's dynamic users
 /// and everything above where the directory ends, and never uid 0

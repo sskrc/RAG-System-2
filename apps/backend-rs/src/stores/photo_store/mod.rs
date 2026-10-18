@@ -31,10 +31,9 @@ use similarity::*;
 use sql::*;
 
 pub use assets::{AssetVisibilityFilter, CatalogScope, RemovedPhoto};
-pub use faces::{SeenFaces, FACE_CLUSTERS_PAGE_MAX};
+pub use faces::FACE_CLUSTERS_PAGE_MAX;
 pub use similarity::SIMILARITY_GROUPS_PAGE_MAX;
 pub use people::GroupsToLeave;
-pub use places::{GeoPoint, PlaceFacet};
 
 
 // photo root 概念は廃止。写真インデックスは (photo explorer 有効時)

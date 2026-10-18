@@ -1,16 +1,31 @@
-pub mod ai_chat;
-pub mod app;
-pub mod api;
-pub mod bootstrap;
-pub mod common;
-pub mod fsops;
-pub mod search;
-pub mod benchmarks;
-pub mod services;
-pub mod storage;
-pub mod stores;
-pub mod vfs;
-pub mod workers;
+mod ai_chat;
+mod app;
+mod api;
+mod bootstrap;
+mod common;
+mod fsops;
+mod search;
+mod benchmarks;
+mod services;
+mod storage;
+mod stores;
+mod vfs;
+mod workers;
+
+/// What the binaries start, and nothing else: the backend (main.rs) and the
+/// index worker. With every module private, rustc's dead_code sees the whole
+/// crate, so a `pub` item nothing uses fails clippy instead of piling up
+/// (architecture-review-lib-surface-2026-10-19.md). What rag-core holds, the
+/// binaries take from rag-core.
+pub mod entry {
+    pub use crate::app::start;
+    pub use crate::bootstrap::setup::start_setup_server;
+    pub use crate::common::embedding_profile::warn_about_unprofiled_models;
+    pub use crate::storage::create_mount_point;
+    pub use crate::stores::settings_store::SettingsStore;
+    pub use crate::vfs::FuseDispatcher;
+    pub use crate::workers::rag_index_worker;
+}
 
 /// The layers, lowest first. A module names the modules below it and not
 /// those above, so a change in a handler cannot change what a worker or the
@@ -58,7 +73,7 @@ mod layering {
         let lib = include_str!("lib.rs");
         let modules: Vec<&str> = lib
             .lines()
-            .filter_map(|line| line.strip_prefix("pub mod ")?.strip_suffix(';'))
+            .filter_map(|line| line.strip_prefix("mod ")?.strip_suffix(';'))
             .collect();
         assert!(modules.len() >= LAYERS.len(), "{modules:?}");
         for module in modules {
@@ -197,5 +212,101 @@ mod mutable_statics {
         );
         let stale: Vec<_> = listed.difference(&changing).collect();
         assert!(stale.is_empty(), "listed but no longer there; take them off the list: {stale:?}");
+    }
+}
+
+/// No function is written twice: a body that is the same, less spaces and
+/// comments, as another function's in another place is one function with two
+/// names, and fixing one copy leaves the other as it was (Ollama's vision
+/// check in the chat and the index split that way;
+/// architecture-review-lib-surface-2026-10-19.md, AR-119). A short body (a
+/// getter, a forwarding call) is not counted.
+#[cfg(test)]
+mod duplicate_functions {
+    use crate::common::source_scan::{classify, production_lines, rust_sources, Class};
+    use std::collections::BTreeMap;
+
+    /// Bodies shorter than this, less spaces, are not compared.
+    const MIN_BODY: usize = 80;
+
+    /// The functions of `code` as (name, body without the code's spaces and
+    /// without comments). A literal is kept as it is, and a brace in one does
+    /// not end a body.
+    fn functions(code: &str) -> Vec<(String, String)> {
+        let class = classify(code);
+        let bytes = code.as_bytes();
+        let fn_re = regex::Regex::new(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)").unwrap();
+        let mut out = Vec::new();
+        for found in fn_re.captures_iter(code) {
+            let whole = found.get(0).unwrap();
+            if class[whole.start()] != Class::Code {
+                continue;
+            }
+            // The body: the first `{` of the code after the signature at depth
+            // 0 of its parentheses; a `;` first is a declaration.
+            let (mut i, mut parens) = (whole.end(), 0i32);
+            let open = loop {
+                match (bytes.get(i), class.get(i)) {
+                    (None, _) => break None,
+                    (Some(byte), Some(Class::Code)) => match byte {
+                        b'(' | b'[' => parens += 1,
+                        b')' | b']' => parens -= 1,
+                        b';' if parens == 0 => break None,
+                        b'{' if parens == 0 => break Some(i),
+                        _ => {}
+                    },
+                    _ => {}
+                }
+                i += 1;
+            };
+            let Some(open) = open else { continue };
+            let (mut depth, mut body) = (0i32, String::new());
+            for j in open..bytes.len() {
+                match class[j] {
+                    Class::Comment => continue,
+                    Class::Literal => body.push(bytes[j] as char),
+                    Class::Code => {
+                        match bytes[j] {
+                            b'{' => depth += 1,
+                            b'}' => depth -= 1,
+                            _ => {}
+                        }
+                        if !bytes[j].is_ascii_whitespace() {
+                            body.push(bytes[j] as char);
+                        }
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+            out.push((found[1].to_string(), body));
+        }
+        out
+    }
+
+    #[test]
+    fn no_function_body_is_written_twice() {
+        let mut bodies: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (rel, path) in rust_sources() {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code: String = production_lines(&text).into_iter().map(|(_, line)| format!("{line}\n")).collect();
+            for (name, body) in functions(&code) {
+                if body.len() >= MIN_BODY {
+                    bodies.entry(body).or_default().push(format!("{rel}: fn {name}"));
+                }
+            }
+        }
+        let copies: Vec<&Vec<String>> = bodies.values().filter(|places| places.len() > 1).collect();
+        assert!(copies.is_empty(), "the same body in more than one place (make it one function): {copies:#?}");
+    }
+
+    #[test]
+    fn the_scan_finds_a_copy_and_skips_what_is_not_code() {
+        let code = "fn a(x: u32) -> u32 {\n    // one }\n    let y = \"}\";\n    x + y.len() as u32\n}\nfn b(x: u32) -> u32 { let y = \"}\"; x + y.len() as u32 }\nfn c();\nconst S: &str = \"fn d() {}\";\n";
+        let found = functions(code);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].1, found[1].1, "the same body, less spaces and comments");
+        assert_eq!(found[0].1, "{lety=\"}\";x+y.len()asu32}");
     }
 }

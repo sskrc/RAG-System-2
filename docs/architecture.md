@@ -13,7 +13,7 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 | ai-worker | Python / FastAPI ([apps/ai-worker/](../apps/ai-worker/)) | OCR (Yomitoku)・顔検出/埋め込み (InsightFace)・画像埋め込み (既定は SigLIP 2)。`AI_WORKER_MODE` ごとに rag-yomitoku / rag-face / rag-clip の 3 つのサービスとして動く (一覧とポートは [deploy/ai-services.json](../deploy/ai-services.json)) |
 | rag_index_worker | Rust (backend-rs 内のバイナリ) | ファイルの内容抽出 → チャンク化 → ベクトル化 → Qdrant 登録 |
 | whisper_service | Rust (rag-core のバイナリ) | 文字起こしのサービス (rag-whisper)。whisper-server を子プロセスとして管理する |
-| llama-native-launcher | Rust (backend-rs 内のバイナリ) | 埋め込みサーバー (rag-llama-embedding) の起動役。GPU に合うプレビルドの `llama-server` を選んで既定ポート 6900 で動かす |
+| llama-native-launcher | Rust (rag-core のバイナリ) | 埋め込みサーバー (rag-llama-embedding) の起動役。GPU に合うプレビルドの `llama-server` を選んで既定ポート 6900 で動かす |
 | native-stack | llama.cpp / whisper.cpp (git の外。[scripts/assets-dist.py](../scripts/assets-dist.py) がノードに要る束だけを GitHub Releases と Hugging Face から取り、コンテナの `/var/lib/rag-system/native-stack` に置く) | BGE-M3 埋め込みサーバーと音声文字起こしのプレビルドバイナリ |
 | Ollama | ネイティブ (任意。`INSTALL_OLLAMA`、既定で入る) | チャット・ビジョンの LLM (`127.0.0.1:11434`)。OpenAI 互換 API の行に置き換えてもよい |
 | mobile-app | Flutter ([apps/mobile-app/](../apps/mobile-app/)) | 写真同期アプリ (Android / iOS) |
@@ -24,8 +24,8 @@ GPU を使うモデル (OCR・顔・画像埋め込み・文字起こし・埋�
 
 backend-rs は 2 つのクレートの Cargo の workspace です。
 
-- rag-core ([apps/backend-rs/core/](../apps/backend-rs/core/)): バックエンドが無くても動くものと、バックエンドが土台にするもの。設定と環境・HTTP のクライアント・GPU の調停とインベントリ・変換器とその仲介・ネイティブのバイナリの選び方・文字起こし・Whisper サービス。バイナリは `whisper_service` と `rag_convert_run` で、AI ノードはこのクレートだけを組みます (バックエンドのクレートは組まない)。
-- fs ([apps/backend-rs/src/](../apps/backend-rs/src/)): バックエンド。rag-core のモジュールを `common::*` として再エクスポートし、その上に下の役割を持ちます。
+- rag-core ([apps/backend-rs/core/](../apps/backend-rs/core/)): バックエンドが無くても動くものと、バックエンドが土台にするもの。設定と環境・HTTP のクライアント・GPU の調停とインベントリ・変換器とその仲介・ネイティブのバイナリの選び方・文字起こし・Whisper サービス。バイナリは `whisper_service`・`rag_convert_run`・`llama-native-launcher` で、AI ノードはこのクレートの前の 2 つだけを組みます (バックエンドのクレートは組まない)。
+- fs ([apps/backend-rs/src/](../apps/backend-rs/src/)): バックエンド。rag-core のモジュールを `common::*` として再エクスポートし、その上に下の役割を持ちます。ライブラリが外に出すのは、バイナリの入口 (`entry`) だけです (使われない `pub` の項目は、rustc の dead_code と CI の clippy が止めます)。
 
 バックエンドは 1 プロセスで次の役割を兼ねる Rust モノリスです。
 

@@ -15,7 +15,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::common::text_tokens;
 use crate::stores::db::{begin_write, Database};
@@ -251,13 +250,6 @@ fn search_snippet(content: &str, words: &[String]) -> String {
     snippet
 }
 
-fn now_epoch() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -444,7 +436,7 @@ impl AiChatStore {
         model_id: Option<&str>,
     ) -> StoreResult<ChatSession> {
         let id = new_id();
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let title = clamp_chars(title.unwrap_or("").trim(), MAX_TITLE_CHARS);
         {
             let conn = self.writer();
@@ -464,7 +456,7 @@ impl AiChatStore {
         owner_uid: u32,
         patch: &SessionPatch,
     ) -> StoreResult<Option<ChatSession>> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         {
             let conn = self.writer();
             if let Some(title) = patch.title.as_deref() {
@@ -731,7 +723,7 @@ impl AiChatStore {
         hidden: bool,
     ) -> StoreResult<(String, i64)> {
         let id = new_id();
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
         let owned: i64 = tx.query_row(
@@ -780,7 +772,7 @@ impl AiChatStore {
         message_id: &str,
         completion: &MessageCompletion,
     ) -> StoreResult<()> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
         tx.execute(
@@ -886,7 +878,7 @@ impl AiChatStore {
         )?;
         tx.execute(
             "UPDATE ai_chat_sessions SET updated_at = ?2 WHERE id = ?1",
-            params![session_id, now_epoch()],
+            params![session_id, crate::common::util::unix_now_secs_i64()],
         )?;
         tx.commit()?;
         Ok(attachment_ids)
@@ -1002,7 +994,7 @@ impl AiChatStore {
         ttl_secs: i64,
         max_per_owner: i64,
     ) -> StoreResult<()> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
         tx.execute(
@@ -1061,7 +1053,7 @@ impl AiChatStore {
         owner_uid: u32,
         ttl_secs: i64,
     ) -> StoreResult<PendingTake> {
-        let now = now_epoch();
+        let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
         let row: Option<(i64, String)> = tx
@@ -1187,7 +1179,7 @@ impl AiChatStore {
                 size,
                 i64::from(truncated),
                 preview.map(|text| clamp_chars(text, MAX_ATTACHMENT_PREVIEW_CHARS)),
-                now_epoch(),
+                crate::common::util::unix_now_secs_i64(),
             ],
         )?;
         Ok(id.to_string())
@@ -1711,7 +1703,7 @@ mod tests {
             .unwrap();
 
         let swept = store
-            .delete_empty_sessions(1000, now_epoch() + 60)
+            .delete_empty_sessions(1000, crate::common::util::unix_now_secs_i64() + 60)
             .unwrap();
         assert_eq!(swept, 1);
         assert!(store.get_session(&empty.id, 1000).unwrap().is_none());

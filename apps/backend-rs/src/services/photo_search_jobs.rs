@@ -4,7 +4,6 @@
 //! the tables they are made of mark the photos they touch
 //! (`photo_search_dirty`), and the worker rebuilds them from there.
 
-use tokio::sync::mpsc;
 
 pub const PHOTO_SEARCH_INDEX_QUEUE_CAPACITY: usize = 8192;
 
@@ -21,14 +20,4 @@ pub enum PhotoSearchIndexJob {
     /// Events were dropped, and nothing says which (PA-329): redo what any
     /// of them could have asked for, over the whole library.
     CatchUp,
-}
-
-/// Queue a job, dropping it if the queue is full.
-///
-/// Dropping is safe by construction: every job type is recomputable from
-/// committed rows, and the startup reconcile finds whatever was lost.
-pub fn enqueue(queue: &mpsc::Sender<PhotoSearchIndexJob>, job: PhotoSearchIndexJob) {
-    if queue.try_send(job.clone()).is_err() {
-        tracing::debug!(?job, "photo search index queue is full; leaving it to the reconcile");
-    }
 }
