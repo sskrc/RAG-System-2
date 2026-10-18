@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Atom as AtomIcon, Box, ChevronLeft, ChevronRight, Maximize2, PanelRight, RotateCcw, X } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { createThreeHost, type ThreeHost } from '../Common/threeHost';
 import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { entryMolecule, LIMITS, MoleculeError, type Bond, type Molecule, type MoleculeFile, type MoleculeFormat } from './molecule/model';
@@ -64,8 +65,8 @@ interface ThreeState {
     content: BuiltMolecule | null;
     cell: { object: THREE.LineSegments; dispose(): void } | null;
     highlight: THREE.Mesh;
-    dirty: boolean;
-    frame: number;
+    /** Asks for the next frame (the scene is drawn only when something changed). */
+    invalidate: () => void;
 }
 
 const toError = (e: unknown): LoadError =>
@@ -179,24 +180,23 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
     useEffect(() => {
         const host = hostRef.current;
         if (!host) return;
-        let renderer: THREE.WebGLRenderer;
+        const w0 = Math.max(host.clientWidth, 1), h0 = Math.max(host.clientHeight, 1);
+        // Render only when something moved: a 100k-atom scene at 60 fps while
+        // the user reads the side panel is wasted battery.
+        let three: ThreeHost<THREE.PerspectiveCamera>;
         try {
-            renderer = new THREE.WebGLRenderer({ antialias: true });
+            three = createThreeHost(host, { camera: new THREE.PerspectiveCamera(40, w0 / h0, 0.1, 5000), renderOnDemand: true });
         } catch {
             setGlError(true);
             return;
         }
-        const w0 = Math.max(host.clientWidth, 1), h0 = Math.max(host.clientHeight, 1);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.setSize(w0, h0);
+        const { renderer, scene, camera } = three;
+        const controls = three.controls!;
         // The same fixed ground `.vw-stage` paints: a model is judged against a constant.
         renderer.setClearColor(hexToInt(STAGE.ground), 1);
-        host.appendChild(renderer.domElement);
         renderer.domElement.style.display = 'block';
         renderer.domElement.style.touchAction = 'none';
 
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(40, w0 / h0, 0.1, 5000);
         camera.position.set(0, 0, 50);
         scene.add(camera);
         scene.add(new THREE.HemisphereLight(LIGHTS.sky, LIGHTS.ground, 1.1));
@@ -215,7 +215,6 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
         highlight.renderOrder = 2;
         scene.add(highlight);
 
-        const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.1;
         controls.rotateSpeed = 0.9;
@@ -223,29 +222,9 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
         controls.panSpeed = 0.9;
         controls.screenSpacePanning = true;
 
-        const state: ThreeState = { renderer, scene, camera, controls, content: null, cell: null, highlight, dirty: true, frame: 0 };
+        const state: ThreeState = { renderer, scene, camera, controls, content: null, cell: null, highlight, invalidate: three.invalidate };
         threeRef.current = state;
 
-        // Render only when something moved: a 100k-atom scene at 60 fps while
-        // the user reads the side panel is wasted battery.
-        const animate = () => {
-            state.frame = requestAnimationFrame(animate);
-            const moved = controls.update();
-            if (moved || state.dirty) {
-                state.dirty = false;
-                renderer.render(scene, camera);
-            }
-        };
-        animate();
-
-        const ro = new ResizeObserver(() => {
-            const w = Math.max(host.clientWidth, 1), h = Math.max(host.clientHeight, 1);
-            renderer.setSize(w, h);
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-            state.dirty = true;
-        });
-        ro.observe(host);
 
         // A click (not a drag) picks the atom under the pointer.
         let down: { x: number; y: number; t: number } | null = null;
@@ -265,17 +244,12 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
         renderer.domElement.addEventListener('pointerup', onUp);
 
         return () => {
-            ro.disconnect();
-            cancelAnimationFrame(state.frame);
             renderer.domElement.removeEventListener('pointerdown', onDown);
             renderer.domElement.removeEventListener('pointerup', onUp);
-            controls.dispose();
             if (state.content) { scene.remove(state.content.group); state.content.dispose(); }
             if (state.cell) { scene.remove(state.cell.object); state.cell.dispose(); }
-            highlight.geometry.dispose();
-            (highlight.material as THREE.Material).dispose();
-            renderer.dispose();
-            if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
+            // The highlight, the lights and the WebGL context (threeHost.ts).
+            three.dispose();
             threeRef.current = null;
             pickRef.current = null;
         };
@@ -301,7 +275,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
         cam.updateProjectionMatrix();
         cam.lookAt(center);
         s.controls.update();
-        s.dirty = true;
+        s.invalidate();
     };
 
     // ───────────── (re)build the model ─────────────
@@ -325,7 +299,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
                 fitView(s, mol, false);
             }
         }
-        s.dirty = true;
+        s.invalidate();
     }, [mol, current, colors, mask, effStyle, showCell]);
 
     // The picked atom's halo.
@@ -339,7 +313,7 @@ const MoleculePreview: React.FC<MoleculePreviewProps> = ({ fileUuid, filename, s
             s.highlight.position.set(a.x, a.y, a.z);
             s.highlight.scale.setScalar(r);
         }
-        s.dirty = true;
+        s.invalidate();
     }, [picked, mol, effStyle]);
 
     const fitCurrent = () => {

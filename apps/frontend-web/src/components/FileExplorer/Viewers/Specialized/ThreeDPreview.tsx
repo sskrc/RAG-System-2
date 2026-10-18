@@ -12,7 +12,8 @@ import { assemble3mf, type Mf3Reference } from './threeMfAssembly';
 import { checkTdsChunkTree } from './tdsChunkTree';
 import { apiFetch } from '../../../../lib/api';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
-import { disposeObject3D, disposeThreeScene } from '../Common/disposeThreeScene';
+import { disposeObject3D } from '../Common/disposeThreeScene';
+import { createThreeHost } from '../Common/threeHost';
 import StatusPane from '../../../common/StatusPane';
 import styles from './ThreeDPreview.module.css';
 
@@ -63,7 +64,6 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
     const skeletonHelperRef = useRef<THREE.SkeletonHelper | null>(null);
     const mixerRef = useRef<THREE.AnimationMixer | null>(null);
     const clockRef = useRef<THREE.Clock>(new THREE.Clock());
-    const frameRef = useRef<number>(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [info, setInfo] = useState<{ vertices: number; faces: number; points: number; lines: number } | null>(null);
@@ -94,8 +94,12 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         const container = containerRef.current;
         if (!container) return;
 
+        const host = createThreeHost(container, {
+            camera: new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.01, 1000),
+            renderer: { alpha: true },
+        });
+        const { scene, camera, renderer } = host;
         // Scene
-        const scene = new THREE.Scene();
         // The same ground `.vw-stage` paints behind the canvas. A THREE.Color
         // cannot read a custom property, which is what `viewerPalette` exists
         // for; the value is fixed across themes because a model, like an image,
@@ -104,17 +108,12 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         sceneRef.current = scene;
 
         // Camera
-        const camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.01, 1000);
         camera.position.set(3, 2, 3);
         cameraRef.current = camera;
 
         // Renderer
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setSize(container.clientWidth, container.clientHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.2;
-        container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
 
         // Set by the cleanup; every async step below checks it before it
@@ -122,22 +121,16 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
         let disposed = false;
 
         // Controls
-        let controls: OrbitControlsType | null = null;
-        const initControls = async () => {
-            const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
-            // Unmounted while the module loaded: binding now would leave
-            // listeners on a canvas nobody frees.
-            if (disposed) return;
-            controls = new OrbitControls(camera, renderer.domElement);
+        const controls: OrbitControlsType | null = host.controls;
+        if (controls) {
             controls.enableDamping = true;
             controls.dampingFactor = 0.08;
             controls.rotateSpeed = 0.8;
             controls.zoomSpeed = 1.2;
             controls.autoRotate = true;
             controls.autoRotateSpeed = 1.0;
-            controlsRef.current = controls;
-        };
-        initControls();
+        }
+        controlsRef.current = controls;
 
         // Lighting. The rig - a white key, an indigo fill, a blue/olive
         // sky-and-ground bounce - is how the model is rendered rather than
@@ -892,34 +885,17 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, compa
             onError(e);
         }
 
-        const animate = () => {
-            frameRef.current = requestAnimationFrame(animate);
+        host.onFrame(() => {
             const delta = clockRef.current.getDelta();
             if (mixerRef.current) mixerRef.current.update(delta);
-            if (controls) controls.update();
-            renderer.render(scene, camera);
-        };
-        animate();
-
-        const handleResize = () => {
-            if (!container) return;
-            const w = container.clientWidth;
-            const h = container.clientHeight;
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-            renderer.setSize(w, h);
-        };
-        const resizeObserver = new ResizeObserver(handleResize);
-        resizeObserver.observe(container);
+        });
 
         return () => {
             disposed = true;
-            resizeObserver.disconnect();
-            cancelAnimationFrame(frameRef.current);
             clearLoadedContent();
             // The grid, the lights and the context itself; the model's
-            // textures went with clearLoadedContent (disposeThreeScene.ts).
-            disposeThreeScene(scene, renderer, controls);
+            // textures went with clearLoadedContent (threeHost.ts).
+            host.dispose();
         };
     }, [fileUuid, filename]);
 

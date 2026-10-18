@@ -10,6 +10,12 @@ export interface ThreeHostOptions<C extends THREE.Camera> {
     /** Orbit controls on the canvas (the default), or none for a viewer that drives the camera itself. */
     controls?: boolean;
     renderer?: THREE.WebGLRendererParameters;
+    /**
+     * Draw only when the camera moved or `invalidate()` was called: a large
+     * scene redrawn at 60 fps while the reader looks at a side panel wastes
+     * the battery.
+     */
+    renderOnDemand?: boolean;
 }
 
 export interface ThreeHost<C extends THREE.Camera> {
@@ -21,6 +27,13 @@ export interface ThreeHost<C extends THREE.Camera> {
     onFrame: (callback: (deltaSeconds: number) => void) => () => void;
     /** Runs after the canvas changes size, with its new size. */
     onResize: (callback: (width: number, height: number) => void) => () => void;
+    /**
+     * Draws through another camera from now on (a viewer that switches between
+     * perspective and orthographic); it is fitted to the canvas at once.
+     */
+    setCamera: (camera: THREE.PerspectiveCamera | THREE.OrthographicCamera) => void;
+    /** Asks for the next frame to be drawn (with `renderOnDemand`). */
+    invalidate: () => void;
     /** Everything given back: the loop, the observer, the scene, the controls and the WebGL context. */
     dispose: () => void;
 }
@@ -49,20 +62,23 @@ export function createThreeHost<C extends THREE.PerspectiveCamera | THREE.Orthog
     const frameCallbacks = new Set<(delta: number) => void>();
     const resizeCallbacks = new Set<(width: number, height: number) => void>();
 
+    let active: THREE.PerspectiveCamera | THREE.OrthographicCamera = camera;
+    let dirty = true;
     const resize = () => {
         const width = container.clientWidth;
         const height = container.clientHeight;
         if (width <= 0 || height <= 0) return;
         renderer.setSize(width, height);
-        if (camera instanceof THREE.PerspectiveCamera) {
-            camera.aspect = width / height;
+        if (active instanceof THREE.PerspectiveCamera) {
+            active.aspect = width / height;
         } else {
             const aspect = width / height;
-            const halfHeight = (camera.top - camera.bottom) / 2;
-            camera.left = -halfHeight * aspect;
-            camera.right = halfHeight * aspect;
+            const halfHeight = (active.top - active.bottom) / 2;
+            active.left = -halfHeight * aspect;
+            active.right = halfHeight * aspect;
         }
-        camera.updateProjectionMatrix();
+        active.updateProjectionMatrix();
+        dirty = true;
         resizeCallbacks.forEach((callback) => callback(width, height));
     };
     resize();
@@ -79,6 +95,7 @@ export function createThreeHost<C extends THREE.PerspectiveCamera | THREE.Orthog
     };
     const onRestored = () => {
         contextLost = false;
+        dirty = true;
     };
     renderer.domElement.addEventListener('webglcontextlost', onLost);
     renderer.domElement.addEventListener('webglcontextrestored', onRestored);
@@ -90,8 +107,10 @@ export function createThreeHost<C extends THREE.PerspectiveCamera | THREE.Orthog
         const delta = clock.getDelta();
         if (contextLost) return;
         frameCallbacks.forEach((callback) => callback(delta));
-        controls?.update();
-        renderer.render(scene, camera);
+        const moved = controls?.update() ?? false;
+        if (options.renderOnDemand && !moved && !dirty) return;
+        dirty = false;
+        renderer.render(scene, active);
     };
     frame = requestAnimationFrame(loop);
 
@@ -103,6 +122,13 @@ export function createThreeHost<C extends THREE.PerspectiveCamera | THREE.Orthog
         onFrame: (callback) => {
             frameCallbacks.add(callback);
             return () => frameCallbacks.delete(callback);
+        },
+        setCamera: (next) => {
+            active = next;
+            resize();
+        },
+        invalidate: () => {
+            dirty = true;
         },
         onResize: (callback) => {
             resizeCallbacks.add(callback);

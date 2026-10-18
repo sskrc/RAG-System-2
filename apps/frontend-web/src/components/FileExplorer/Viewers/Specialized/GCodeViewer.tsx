@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Layers, Printer } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
-import { disposeThreeScene } from '../Common/disposeThreeScene';
+import { createThreeHost } from '../Common/threeHost';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { parseGCode, type GCodeLayer } from './gcode/parseGCode';
@@ -25,7 +25,6 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const controlsRef = useRef<OrbitControls | null>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
-    const frameRef = useRef<number>(0);
     // One LineSegments per move type for the whole print; the layer slider
     // only moves their draw ranges (PA-191).
     const extrusionLinesRef = useRef<THREE.LineSegments | null>(null);
@@ -60,7 +59,11 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
         travelLinesRef.current = null;
         layersRef.current = [];
 
-        const scene = new THREE.Scene();
+        const host = createThreeHost(container, {
+            camera: new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 5000),
+        });
+        const { scene, camera, renderer } = host;
+        const controls = host.controls!;
         // The same neutral floor `.vw-stage` paints behind the canvas, so the
         // WebGL clear color and the element around it stay in step. Fixed in
         // both themes for the reason the token family exists: a print is judged
@@ -68,16 +71,9 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
         scene.background = new THREE.Color(hexToInt(STAGE.ground));
         sceneRef.current = scene;
 
-        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 5000);
         cameraRef.current = camera;
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(container.clientWidth, container.clientHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
 
-        const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.1;
         controls.rotateSpeed = 0.8;
@@ -204,33 +200,10 @@ const GCodeViewer: React.FC<GCodeViewerProps> = ({ fileUuid, filename, compact =
                 }
             });
 
-        // Animate
-        const animate = () => {
-            frameRef.current = requestAnimationFrame(animate);
-            controls.update();
-            renderer.render(scene, camera);
-        };
-        animate();
-
-        // Resize
-        const handleResize = () => {
-            if (!container) return;
-            const w = container.clientWidth;
-            const h = container.clientHeight;
-            camera.aspect = w / h;
-            camera.updateProjectionMatrix();
-            renderer.setSize(w, h);
-        };
-        const resizeObserver = new ResizeObserver(handleResize);
-        resizeObserver.observe(container);
-
         return () => {
             cancelled = true;
-            resizeObserver.disconnect();
-            cancelAnimationFrame(frameRef.current);
-            // The two line sets, the grid, and the WebGL context, which
-            // renderer.dispose() alone left to GC (disposeThreeScene.ts).
-            disposeThreeScene(scene, renderer, controls);
+            // The two line sets, the grid, and the WebGL context (threeHost.ts).
+            host.dispose();
             extrusionLinesRef.current = null;
             travelLinesRef.current = null;
             layersRef.current = [];

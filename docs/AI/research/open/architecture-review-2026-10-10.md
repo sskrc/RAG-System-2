@@ -319,7 +319,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
     1. `ZoomablePreviewImage.tsx` (1,498 行、`:789-1140` に独自のホイール・タッチ・ポインタ・マウスの処理)
     2. `LayeredImageShell.tsx` と `useStagePanZoom` (PSD・XCF)
     3. (2026-10-18 に直した: XPM・XBM・Netpbm・DDS・TGA は共通の `ImageStage` に載る。prs `architecture-review-stage-hooks-2026-10-18.md`)
-  - 3D: three.js のビューアが 9 個あり、それぞれが `WebGLRenderer`・カメラ・`OrbitControls`・RAF のループを自前で作る。リサイズは ResizeObserver が 6 個、window の resize が 3 個。DPR の上限は多数派が `min(dpr, 2)` で、VectorPlot と MMD は上限なし。後片付けは `disposeThreeScene` が 6 個、手書きが 3 個。
+  - 3D: (2026-10-18 に直した: three.js のビューアは全部 `createThreeHost` に載る。CAD の仮の部品は段 W5 で消した)
   - 2D: `useCanvasViewport` を使うのは 5 個で、Dxf・Gerber・Vcd・Edf・Nifti・GeoMap はホイールとポインタを自前で処理する。自前で ResizeObserver を作るファイルが 23、`useElementSize` を使うのが 16。
 - 影響: ピクセルの画像の形式を足すと、どの部品に載せるかで、ズーム・情報のシート・回転・OCR の有無が変わる。「全部の 3D のビューアにコンテキストロスの対策を入れる」には 9 ファイルを直す必要がある。
 - 過去の決定: `useStagePanZoom.ts:13-16` は 2 系統を認めている。ic-vensim の「3D は OrbitControls に統一」は操作系の統一にとどまり、土台は対象外だった。

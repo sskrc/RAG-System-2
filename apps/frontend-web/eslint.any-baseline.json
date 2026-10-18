@@ -21,7 +21,6 @@
   "src/components/FileExplorer/Viewers/Specialized/GerberViewer.tsx",
   "src/components/FileExplorer/Viewers/Specialized/MMDPreview.tsx",
   "src/components/FileExplorer/Viewers/Specialized/OsuPreview.tsx",
-  "src/components/FileExplorer/Viewers/Specialized/StepPreview.tsx",
   "src/components/FileExplorer/Viewers/Specialized/ThreeDPreview.tsx",
   "src/components/FileExplorer/Viewers/Specialized/TorrentPreview.tsx",
   "src/components/FileExplorer/Viewers/Specialized/TraceFlowPreview.tsx",

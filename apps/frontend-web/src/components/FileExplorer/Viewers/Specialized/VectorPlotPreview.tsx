@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { Activity, Info, Box } from 'lucide-react';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
-import { disposeThreeScene } from '../Common/disposeThreeScene';
+import { createThreeHost } from '../Common/threeHost';
 import { arrayMax, arrayMin } from '../../../../utils/arrayExtent';
 import styles from './VectorPlotPreview.module.css';
 
@@ -58,7 +58,11 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
     useEffect(() => {
         if (!canvasRef.current || vectors.length === 0) return;
         const container = canvasRef.current;
-        const scene = new THREE.Scene();
+        const host = createThreeHost(container, {
+            camera: new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000),
+            renderer: { alpha: true },
+        });
+        const { scene, camera } = host;
         // The same ground `.vw-stage` paints on the wrapper below, so the clear
         // colour and the element's background cannot drift apart the way a
         // hand-picked 0x0a0a0a next to a CSS `#000` did. Fixed across themes:
@@ -67,26 +71,10 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
         // `viewerPalette` exists for.
         scene.background = new THREE.Color(hexToInt(STAGE.ground));
 
-        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
         camera.position.set(2, 2, 2);
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setSize(container.clientWidth, container.clientHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        container.appendChild(renderer.domElement);
-
-        // Import OrbitControls dynamically
-        let disposed = false;
-        let controls: { update(): void; dispose(): void } | null = null;
-        import('three/examples/jsm/controls/OrbitControls.js').then(({ OrbitControls }) => {
-            // Unmounted while the module loaded: binding now would leave
-            // listeners on a canvas nobody frees.
-            if (disposed) return;
-            const orbit = new OrbitControls(camera, renderer.domElement);
-            orbit.enableDamping = true;
-            orbit.dampingFactor = 0.05;
-            controls = orbit;
-        });
+        const controls = host.controls!;
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
 
         // Origin axes. The three.js default R/G/B axis colours are left alone on
         // purpose: they are the same X/Y/Z key the vectors themselves are drawn
@@ -137,29 +125,12 @@ export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, fil
 
         scene.add(vectorGroup);
 
-        let frameId: number;
-        const animate = () => {
-            frameId = requestAnimationFrame(animate);
-            if (controls) controls.update();
-            renderer.render(scene, camera);
-        };
-        animate();
-
-        const handleResize = () => {
-            camera.aspect = container.clientWidth / container.clientHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(container.clientWidth, container.clientHeight);
-        };
-        window.addEventListener('resize', handleResize);
-
+        // A panel opening resizes the plot too (the host observes the
+        // element; this followed only the window).
         return () => {
-            disposed = true;
-            window.removeEventListener('resize', handleResize);
-            cancelAnimationFrame(frameId);
-            // Every vector has its own line and dot geometry and material,
-            // and the controls hold listeners on the canvas: all of it, and
-            // the WebGL context, used to wait for GC.
-            disposeThreeScene(scene, renderer, controls);
+            // Every vector's line and dot geometry and material, the controls'
+            // listeners and the WebGL context (threeHost.ts).
+            host.dispose();
         };
     }, [vectors]);
 

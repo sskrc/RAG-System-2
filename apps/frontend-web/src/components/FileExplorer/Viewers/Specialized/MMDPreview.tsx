@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 // @ts-expect-error vendored three.js MMD loader, JavaScript only
 import { MMDLoader } from '../../../../libs/mmd/loaders/MMDLoader.js';
 // @ts-expect-error vendored three.js MMD helper, JavaScript only
@@ -11,7 +11,7 @@ import { isVmdFile, isVpdFile, formatMediaTime } from '../../../../utils/fileUti
 import { useFileUrls } from '../Common/ShareContext';
 import { ASSET_REFERENCE_BASE, createAssetResolver } from '../Common/siblings';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
-import { disposeThreeScene } from '../Common/disposeThreeScene';
+import { createThreeHost, type ThreeHost } from '../Common/threeHost';
 import styles from './MMDPreview.module.css';
 
 let ammoPromise: Promise<void> | null = null;
@@ -65,7 +65,6 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
     const audioRef = useRef<THREE.Audio | null>(null);
     const audioListenerRef = useRef<THREE.AudioListener | null>(null);
     const clockRef = useRef(new THREE.Clock());
-    const frameRef = useRef<number>(0);
 
     const [loading, setLoading] = useState(true);
     const [loadingProgress, setLoadingProgress] = useState(0);
@@ -180,10 +179,10 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
         if (!container) return;
 
         let isDisposed = false;
-        // `setup` is async, so the listener it adds cannot be removed through
-        // a function it returns (the effect only ever saw the Promise): the
-        // old renderer stayed reachable from `window` after close (PA-232).
-        let removeResize: (() => void) | null = null;
+        // `setup` is async, so what it makes cannot be given back through a
+        // function it returns (the effect only ever saw the Promise): the old
+        // renderer stayed reachable from `window` after close (PA-232).
+        let host: ThreeHost<THREE.PerspectiveCamera> | null = null;
 
         const setup = async () => {
             try {
@@ -194,8 +193,12 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
 
                 if (isDisposed) return;
 
+                host = createThreeHost(container, {
+                    camera: new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 2000),
+                    renderer: { alpha: true },
+                });
+                const { scene, camera, renderer } = host;
                 // Scene
-                const scene = new THREE.Scene();
                 // The same ground `.vw-stage` paints behind the canvas. A
                 // THREE.Color cannot read a custom property, which is what
                 // `viewerPalette` exists for; it is fixed across themes because
@@ -206,17 +209,12 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 sceneRef.current = scene;
 
                 // Camera
-                const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 2000);
                 camera.position.set(0, 20, 30);
                 cameraRef.current = camera;
 
                 // Renderer
-                const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-                renderer.setSize(container.clientWidth, container.clientHeight);
-                renderer.setPixelRatio(window.devicePixelRatio);
                 renderer.shadowMap.enabled = true;
                 renderer.toneMapping = THREE.ReinhardToneMapping;
-                container.appendChild(renderer.domElement);
                 rendererRef.current = renderer;
 
                 // Audio
@@ -225,7 +223,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                 audioListenerRef.current = listener;
 
                 // Controls
-                const controls = new OrbitControls(camera, renderer.domElement);
+                const controls = host.controls!;
                 controls.target.set(0, 10, 0);
                 controls.update();
                 controlsRef.current = controls;
@@ -292,10 +290,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                     }
                 );
 
-                const animate = () => {
-                    if (isDisposed) return;
-                    frameRef.current = requestAnimationFrame(animate);
-
+                host.onFrame(() => {
                     if (isPlayingRef.current && helperRef.current) {
                         const delta = clockRef.current.getDelta();
                         helperRef.current.update(delta);
@@ -312,20 +307,7 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
                         // Keep clock updated even when paused to avoid huge delta when resuming
                         clockRef.current.getDelta();
                     }
-
-                    controls.update();
-                    renderer.render(scene, camera);
-                };
-                animate();
-
-                const handleResize = () => {
-                    if (!container || !camera || !renderer) return;
-                    camera.aspect = container.clientWidth / container.clientHeight;
-                    camera.updateProjectionMatrix();
-                    renderer.setSize(container.clientWidth, container.clientHeight);
-                };
-                window.addEventListener('resize', handleResize);
-                removeResize = () => window.removeEventListener('resize', handleResize);
+                });
 
             } catch (err) {
                 setError(`Initialization error: ${err}`);
@@ -337,8 +319,6 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
 
         return () => {
             isDisposed = true;
-            cancelAnimationFrame(frameRef.current);
-            removeResize?.();
             // A dropped track loops until stopped; the AudioContext is three's
             // shared one, so the nodes are disconnected rather than closed.
             const audio = audioRef.current;
@@ -353,8 +333,8 @@ const MMDPreview: React.FC<MMDPreviewProps> = ({ fileUuid, filename, shareToken 
             helperRef.current = null;
             meshRef.current = null;
             // Textures included (the toon and sphere maps live in material
-            // uniforms), and the WebGL context (disposeThreeScene.ts).
-            disposeThreeScene(sceneRef.current, rendererRef.current, controlsRef.current);
+            // uniforms), and the WebGL context (threeHost.ts).
+            host?.dispose();
             sceneRef.current = null;
             rendererRef.current = null;
             controlsRef.current = null;

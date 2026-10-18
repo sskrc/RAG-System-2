@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, RotateCcw } from 'lucide-react';
 import { importStep, type StepMesh } from './stepImport';
 import { buildContentUrl } from '../Common/fileUrls';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
+import { createThreeHost } from '../Common/threeHost';
 import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
 import styles from './StepPreview.module.css';
@@ -137,9 +139,8 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-    const controlsRef = useRef<any>(null);
+    const controlsRef = useRef<OrbitControls | null>(null);
     const modelRef = useRef<THREE.Object3D | null>(null);
-    const frameRef = useRef<number>(0);
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Downloading STEP file...');
     const [error, setError] = useState<string | null>(null);
@@ -178,7 +179,17 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
         let disposed = false;
         const abortController = new AbortController();
 
-        const scene = new THREE.Scene();
+        const host = createThreeHost(container, {
+            camera: new THREE.PerspectiveCamera(
+                45,
+                Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1),
+                0.1,
+                100000
+            ),
+            renderer: { alpha: true },
+        });
+        const { scene, camera, renderer } = host;
+        const controls = host.controls!;
         // The same ground `.vw-stage` paints behind the canvas. The WebGL clear
         // colour and the element's own background used to be two hand-matched
         // near-blacks; both now come from `--media-ground`, which is fixed
@@ -187,23 +198,13 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
         // `viewerPalette` exists for.
         scene.background = new THREE.Color(hexToInt(STAGE.ground));
 
-        const camera = new THREE.PerspectiveCamera(
-            45,
-            Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1),
-            0.1,
-            100000
-        );
         camera.up.set(0, 0, 1);
         camera.position.set(120, -160, 100);
         cameraRef.current = camera;
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setSize(container.clientWidth, container.clientHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.08;
-        container.appendChild(renderer.domElement);
         rendererRef.current = renderer;
 
         // The floor grid is scene furniture rather than part of the modelled
@@ -224,20 +225,13 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
         fillLight.position.set(-4, 2, 3);
         scene.add(fillLight);
 
-        const initControls = async () => {
-            const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
-            if (disposed) return;
-
-            const controls = new OrbitControls(camera, renderer.domElement);
-            controls.enableDamping = true;
-            controls.dampingFactor = 0.08;
-            controls.rotateSpeed = 0.75;
-            controls.zoomSpeed = 1.1;
-            controls.panSpeed = 0.75;
-            controls.autoRotate = false;
-            controlsRef.current = controls;
-        };
-        initControls();
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.rotateSpeed = 0.75;
+        controls.zoomSpeed = 1.1;
+        controls.panSpeed = 0.75;
+        controls.autoRotate = false;
+        controlsRef.current = controls;
 
         const load = async () => {
             try {
@@ -294,36 +288,11 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, compact =
 
         load();
 
-        const animate = () => {
-            frameRef.current = requestAnimationFrame(animate);
-            controlsRef.current?.update();
-            renderer.render(scene, camera);
-        };
-        animate();
-
-        const handleResize = () => {
-            if (!containerRef.current) return;
-            const width = Math.max(containerRef.current.clientWidth, 1);
-            const height = Math.max(containerRef.current.clientHeight, 1);
-            camera.aspect = width / height;
-            camera.updateProjectionMatrix();
-            renderer.setSize(width, height);
-        };
-
-        const resizeObserver = new ResizeObserver(handleResize);
-        resizeObserver.observe(container);
-
         return () => {
             disposed = true;
             abortController.abort();
-            resizeObserver.disconnect();
-            cancelAnimationFrame(frameRef.current);
-            controlsRef.current?.dispose();
-            renderer.dispose();
-            if (renderer.domElement.parentNode === container) {
-                container.removeChild(renderer.domElement);
-            }
-            disposeObject(scene);
+            // The model, the grid and the WebGL context (threeHost.ts).
+            host.dispose();
             cameraRef.current = null;
             controlsRef.current = null;
             rendererRef.current = null;

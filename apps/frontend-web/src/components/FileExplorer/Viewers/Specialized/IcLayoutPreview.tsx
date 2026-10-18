@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three/examples/jsm/controls/OrbitControls.js';
+import { createThreeHost, type ThreeHost } from '../Common/threeHost';
 import { Box, CircuitBoard, Maximize2, PanelRight, RotateCcw } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
@@ -148,6 +149,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     // ───────────────────────── 3D ─────────────────────────
     const threeHostRef = useRef<HTMLDivElement>(null);
     const threeRef = useRef<{
+        host: ThreeHost<THREE.PerspectiveCamera>;
         renderer: THREE.WebGLRenderer;
         scene: THREE.Scene;
         pcam: THREE.PerspectiveCamera;
@@ -160,7 +162,6 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         meshes: THREE.Mesh[];
         bbox: [number, number, number, number] | null;
         zMax: number;
-        frame: number;
         target: THREE.Vector3;
         distance: number;
         ready: boolean;
@@ -284,26 +285,28 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         if (tab !== '3d') return;
         const host = threeHostRef.current;
         if (!host) return;
-        let renderer: THREE.WebGLRenderer;
+        // The controls are this viewer's own: they are made again for the
+        // camera when perspective and orthographic are switched.
+        let three: ThreeHost<THREE.PerspectiveCamera>;
         try {
-            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            three = createThreeHost(host, {
+                camera: new THREE.PerspectiveCamera(48, Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1), 0.05, 10000),
+                controls: false,
+                renderer: { alpha: true },
+            });
         } catch {
             setGlError(t('preview.ic.webglUnavailable'));
             return;
         }
         setGlError(null);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-        renderer.setSize(Math.max(host.clientWidth, 1), Math.max(host.clientHeight, 1));
+        const { renderer, scene, camera: pcam } = three;
         // The same ground `.vw-stage` paints behind the 2D canvas, so switching
         // tabs does not switch floors. Fixed in every theme for the reason the
         // whole `--on-media-*` family is: the model is judged against a constant.
         renderer.setClearColor(hexToInt(STAGE.ground), 1);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
-        host.appendChild(renderer.domElement);
 
-        const scene = new THREE.Scene();
-        const pcam = new THREE.PerspectiveCamera(48, Math.max(host.clientWidth, 1) / Math.max(host.clientHeight, 1), 0.05, 10000);
         const ocam = new THREE.OrthographicCamera(-1, 1, 1, -1, -10000, 10000);
         pcam.up.set(0, 0, 1);
         ocam.up.set(0, 0, 1);
@@ -327,28 +330,20 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         scene.add(floor);
 
         const state = {
-            renderer, scene, pcam, ocam, controls: null as OrbitControlsType | null, group, floor, key, grid: null as THREE.GridHelper | null,
-            meshes: [] as THREE.Mesh[], bbox: null as [number, number, number, number] | null, zMax: 0, frame: 0,
+            host: three, renderer, scene, pcam, ocam, controls: null as OrbitControlsType | null, group, floor, key, grid: null as THREE.GridHelper | null,
+            meshes: [] as THREE.Mesh[], bbox: null as [number, number, number, number] | null, zMax: 0,
             target: new THREE.Vector3(), distance: 100, ready: true,
         };
         threeRef.current = state;
 
-        const onResize = () => {
-            const w = Math.max(host.clientWidth, 1), h = Math.max(host.clientHeight, 1);
-            renderer.setSize(w, h);
-            pcam.aspect = w / h;
-            pcam.updateProjectionMatrix();
+        // The perspective camera's aspect is the host's; the orthographic
+        // frustum follows the framing distance.
+        three.onResize(() => applyOrthoFrustum());
+        if (orthoRef.current) {
             applyOrthoFrustum();
-        };
-        const ro = new ResizeObserver(onResize);
-        ro.observe(host);
-
-        const animate = () => {
-            state.frame = requestAnimationFrame(animate);
-            state.controls?.update();
-            renderer.render(scene, orthoRef.current ? ocam : pcam);
-        };
-        animate();
+            three.setCamera(ocam);
+        }
+        three.onFrame(() => { state.controls?.update(); });
 
         let disposed = false;
         (async () => {
@@ -360,15 +355,10 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
 
         return () => {
             disposed = true;
-            ro.disconnect();
-            cancelAnimationFrame(state.frame);
             state.controls?.dispose();
             disposeMeshes(state.meshes);
-            if (state.grid) { state.grid.geometry.dispose(); (state.grid.material as THREE.Material).dispose(); }
-            floor.geometry.dispose();
-            (floor.material as THREE.Material).dispose();
-            renderer.dispose();
-            if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement);
+            // The floor, the grid, the lights and the WebGL context (threeHost.ts).
+            three.dispose();
             threeRef.current = null;
         };
         // Scene lifetime is tied to the tab only; content updates are separate effects.
@@ -397,6 +387,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         to.lookAt(s.controls.target);
         s.ocam.zoom = 1;
         applyOrthoFrustum();
+        s.host.setCamera(to);
         void attachControls();
     }, [ortho, tab, attachControls, applyOrthoFrustum]);
 
