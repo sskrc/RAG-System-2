@@ -40,6 +40,22 @@ ai_service_units() {
   return 0
 }
 
+# The app's own units on this node (the AI services' are ai_service_units):
+# the converter broker's socket (the Whisper service's ffmpeg runs through it
+# on an AI node too), on a main node with the backend the embedding server,
+# the backend and the index worker, and the Vite server of a dev setup. The
+# installer starts them (start_app_units); a dev setup's host stops them
+# before it mounts the tree again (stop_dev_units).
+app_units() {
+  printf '%s\n' rag-convert.socket
+  if [[ "${RAG_NODE_ROLE:-full}" != "ai" && "${INSTALL_BACKEND:-true}" == "true" ]]; then
+    printf '%s\n' rag-llama-embedding rag-backend rag-index-worker
+  fi
+  if [[ "${DEV_MODE:-false}" == "true" && "${INSTALL_FRONTEND:-true}" == "true" ]]; then
+    printf '%s\n' rag-frontend-dev
+  fi
+}
+
 # AI ゲートウェイが公開するサービスを「service upstream(host:port)」で1行ずつ出す。
 # 入れたものだけ。パスは /<service>/ で、そのまま ai_endpoints の service 名と一致する。
 # Python の AI サービスは AI_WORKER_HOST、Whisper はループバックで待ち受ける。

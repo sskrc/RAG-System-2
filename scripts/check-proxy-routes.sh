@@ -34,7 +34,7 @@ done
 setup_all="$(mktemp)"
 trap 'rm -f "$setup_all"' EXIT
 cat "$setup_sh" "$root"/setup/lib/*.sh "$root"/setup/host/*.sh "$root"/setup/container/*.sh \
-  "$root"/setup/dev/*.sh "$root"/setup/bundle-container.sh >"$setup_all"
+  "$root"/setup/bundle-container.sh >"$setup_all"
 setup_sh="$setup_all"
 
 caddy_routes="$(sed -n '/^CADDY_PROXY_ROUTES=(/,/^)/p' "$setup_sh" |

@@ -114,7 +114,7 @@ jobs:
       - name: セットアップの構文検査 (async-setup.sh と setup/、コンテナのインストーラ)
         run: |
           bash -n async-setup.sh
-          for f in setup/lib/*.sh setup/host/*.sh setup/container/*.sh setup/dev/*.sh setup/bundle-container.sh; do bash -n "$f"; done
+          for f in setup/lib/*.sh setup/host/*.sh setup/container/*.sh setup/bundle-container.sh; do bash -n "$f"; done
           setup/bundle-container.sh | bash -n
       - name: 資産の配布の道具 (scripts/assets-dist.py。どの束を取るか・展開)
         run: python3 -m unittest discover -s scripts/tests

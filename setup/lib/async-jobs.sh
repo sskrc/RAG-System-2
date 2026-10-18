@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Parallel jobs with a log each, shown in tmux (or with prefixed lines) while
-# they run, for the host's setup, the container's installer and the dev steps
-# (the host and the container had the same 258 lines twice, and the dev steps
-# a reduced third copy; architecture-review-setup-split-2026-10-18.md).
+# they run, for the host's setup and the container's installer (the host and
+# the container had the same 258 lines twice, and the dev steps a reduced
+# third copy; architecture-review-setup-split-2026-10-18.md).
 
 ASYNC_LOG_DIR=""
 ASYNC_TMUX_SESSION=""

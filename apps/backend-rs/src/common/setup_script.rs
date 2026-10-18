@@ -11,7 +11,7 @@
 pub(crate) fn setup_sources() -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut text = std::fs::read_to_string(root.join("async-setup.sh")).expect("async-setup.sh");
-    for dir in ["setup/lib", "setup/host", "setup/container", "setup/dev"] {
+    for dir in ["setup/lib", "setup/host", "setup/container"] {
         let mut files: Vec<_> = std::fs::read_dir(root.join(dir))
             .unwrap_or_else(|error| panic!("{dir}: {error}"))
             .map(|entry| entry.unwrap().path())
@@ -256,43 +256,63 @@ mod tests {
     }
 
     /// dev's setup does not build what the tree holds as root: the AI workers'
-    /// Python environment and the backend (cargo runs the tree's build scripts
-    /// and proc-macros) go through a user of their own, with an empty
-    /// environment and no new privileges, and root writes in the tree only the
-    /// directory that is handed to the Vite user (security-review-2026-10-10.md
-    /// SD-93).
+    /// Python environment, the backend (cargo runs the tree's build scripts
+    /// and proc-macros) and the pnpm version go through a user of its own,
+    /// with an empty environment and no new privileges, and root writes in
+    /// the tree only the directory that is handed to the Vite user
+    /// (security-review-fixes-2026-10-10.md SD-93). They are the production setup's
+    /// functions, run in the installer's dev phase on the mounted tree, with
+    /// the build user and the dev places as the profile's values
+    /// (architecture-review-dev-profile-2026-10-19.md).
     #[test]
     fn the_dev_setup_builds_the_tree_as_a_user_of_its_own() {
         let script = super::setup_sources();
-        let user = script.split("\nensure_dev_build_user() {\n").nth(1).expect("the user");
-        let user = &user[..user.find("\n}\n").unwrap()];
-        assert!(user.contains("useradd --system --user-group --no-create-home --home-dir \"$RAG_DEV_BUILD_HOME\" --shell /usr/sbin/nologin"));
+        let body = |name: &str| -> String {
+            let rest = script.split(&format!("\n{name}() {{\n")).nth(1).unwrap_or_else(|| panic!("{name}"));
+            rest[..rest.find("\n}\n").unwrap()].to_string()
+        };
+        // The profile: the dev tree is built by its own user into its own places.
+        assert!(script.contains("  BUILD_STATE_DIR=$RAG_STATE_DIR/dev\n  BUILD_USER=rag-dev-build\n"));
+        assert!(script.contains("\nBACKEND_TARGET_DIR=$BUILD_STATE_DIR/backend-target\nAI_WORKER_VENV=$BUILD_STATE_DIR/ai-worker-venv\n"));
+        let switch = body("as_build_user");
+        assert!(switch.contains("setpriv --reuid=\"$BUILD_USER\" --regid=\"$BUILD_USER\" --init-groups --no-new-privs -- \\\n    env -i "), "{switch}");
+        let user = body("ensure_dev_build_user");
+        assert!(user.contains("useradd --system --user-group --no-create-home --home-dir \"$BUILD_HOME\" --shell /usr/sbin/nologin"));
         // What is inside the user's home is the user's: root does not
         // `install -d` there (it would follow a link the user left), only the
         // user makes the temporary directory.
-        assert!(user.contains("install -d -o \"$RAG_DEV_BUILD_USER\" -g \"$RAG_DEV_BUILD_USER\" -m 0700 \"$RAG_DEV_BUILD_HOME\"\n"), "{user}");
-        assert!(user.contains("--no-new-privs -- \\\n    mkdir -p -m 0700 \"$RAG_DEV_BUILD_HOME/tmp\""), "{user}");
-        // The user exists before configure_dev_runtime and build_dev_backend
-        // run: the unit-writing step of the worker phase makes it.
+        assert!(user.contains("install -d -o \"$BUILD_USER\" -g \"$BUILD_USER\" -m 0700 \"$BUILD_HOME\"\n"), "{user}");
+        assert!(user.contains("as_build_user mkdir -p -m 0700 \"$BUILD_HOME/tmp\""), "{user}");
+        // The user exists before the dev phase: the unit-writing step of the
+        // worker phase makes it.
         assert!(script.contains("    ensure_frontend_dev_user\n    ensure_dev_build_user\n"));
-        assert!(script.contains("\n    -- bash -s <\"$SCRIPT_DIR/setup/dev/runtime.sh\"\n"), "the host pipes its own copy");
-        let runtime = repo_file("../../setup/dev/runtime.sh");
-        let switch = "setpriv --reuid=\"$build_user\" --regid=\"$build_user\" --init-groups --no-new-privs --";
-        assert!(runtime.contains(switch), "{runtime}");
         // Every command that reads the tree's Python is the build user's.
-        let logical = runtime.replace("\\\n", " ");
-        for line in logical.lines().filter(|line| !line.contains("sha256sum") && (line.contains("install_worker_requirements.py") || line.contains("frontend_pnpm_version.py") || line.contains("-m venv"))) {
+        let logical = script.replace("\\\n", " ");
+        let tree_python = format!("{}\n{}", body("install_ai_worker"), body("frontend_pnpm_version")).replace("\\\n", " ");
+        for line in tree_python.lines().filter(|line| !line.contains("sha256sum") && (line.contains("install_worker_requirements.py") || line.contains("frontend_pnpm_version.py") || line.contains("-m venv") || line.contains("-m pip"))) {
             assert!(line.contains("as_build_user "), "{line}");
         }
-        assert!(!logical.lines().any(|line| line.trim_start().starts_with("python3 ")), "root runs no script of the tree");
+        // cargo: the dev tree's build is the user's, with a toolchain it can
+        // read, and no build goes on past a Cargo.lock that is out of date.
+        let cargo = body("cargo_build");
+        assert!(cargo.contains("as_build_user env PATH=\"$toolchain/bin:"), "{cargo}");
+        assert!(cargo.contains("CARGO_HOME=\"$BUILD_HOME/cargo\" CARGO_TARGET_DIR=\"$BACKEND_TARGET_DIR\""), "{cargo}");
+        assert!(logical.lines().filter(|line| line.contains("cargo build")).all(|line| line.contains("cargo build --release --locked")));
         // node_modules is the Vite user's, handed over without following links.
-        assert!(runtime.contains("rm -f \"$node_modules\"") && runtime.contains("chown -R -h \"$frontend_user:$frontend_user\" \"$node_modules\""));
-        assert!(script.contains("-- bash -s <\"$SCRIPT_DIR/setup/dev/build-backend.sh\"\n"), "the host pipes its own copy");
-        let build = repo_file("../../setup/dev/build-backend.sh");
-        assert!(build.contains(switch), "{build}");
-        assert!(build.contains("cargo build --release --bins --locked"));
-        assert!(build.contains("CARGO_HOME=\"$build_home/cargo\" CARGO_TARGET_DIR=\"$target\""));
-        assert!(!build.contains("cargo build --release --bins\n"), "a build that does not stop at a Cargo.lock that is out of date");
+        let frontend = body("prepare_dev_frontend");
+        assert!(frontend.contains("rm -f \"$node_modules\"") && frontend.contains("chown -R -h \"$RAG_FRONTEND_DEV_USER:$RAG_FRONTEND_DEV_USER\" \"$node_modules\""));
+        // The dev phase is the installer the host pushed, not a file of the
+        // mounted tree, and runs the production setup's build jobs.
+        assert!(body("run_install_dev").contains("bash /root/rag-container-install.sh --phase dev"));
+        assert!(!script.contains("bash -s <\"$SCRIPT_DIR/setup/dev/"));
+        let dev = body("dev_container");
+        assert!(dev.contains("run_container_jobs \"${BUILD_JOBS[@]}\"") && dev.contains("start_app_units"), "{dev}");
+        assert!(body("run_parallel_setup_phase").contains("|| jobs+=(\"${BUILD_JOBS[@]}\")"));
+        // The dev units run what the dev phase built.
+        let backend = rendered_file("--dev", "/etc/systemd/system/rag-backend.service");
+        assert!(backend.contains("\nExecStart=/var/lib/rag-system/dev/backend-target/release/fs"), "{backend}");
+        let backend = rendered_file("", "/etc/systemd/system/rag-backend.service");
+        assert!(backend.contains("\nExecStart=/var/lib/rag-system/backend-target/release/fs"), "{backend}");
     }
 
     /// Ollama runs in the rag-ai units' sandbox, with its models bound back
@@ -458,7 +478,7 @@ mod tests {
         assert!(rules.contains("\"$FS_API_PORT\" \"$(guard_uid_list caddy \"$RAG_INDEX_USER\" \"$RAG_AI_USER\")\""));
         assert!(rules.contains("tcp dport %s fib daddr type local meta skuid != 0 reject with tcp reset\\n' \"$APP_SERVICE_PORT\""));
         // Nothing of the services that a crafted file may have taken over:
-        for user in ["ollama", "RAG_MCP_USER", "RAG_FRONTEND_DEV_USER", "RAG_DEV_BUILD_USER"] {
+        for user in ["ollama", "RAG_MCP_USER", "RAG_FRONTEND_DEV_USER", "BUILD_USER"] {
             assert!(!rules.contains(user), "{user} may connect");
         }
         // In the static table the unit loads.
@@ -889,14 +909,33 @@ mod tests {
         assert!(script.contains("  [[ -n \"${AI_ENDPOINTS:-}\" ]] || AI_ENDPOINTS=\"$(installed_ai_endpoints_json)\"\n"));
     }
 
+    /// The app's own units, one list the installer starts and a dev setup's
+    /// host stops before it mounts the tree again
+    /// (architecture-review-dev-profile-2026-10-19.md).
+    #[test]
+    fn the_app_units_are_one_list() {
+        let run = |prelude: &str| {
+            let (ok, out, error) = run_setup_functions(&["app_units"], prelude, "app_units");
+            assert!(ok, "{error}");
+            out.lines().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(run(""), ["rag-convert.socket", "rag-llama-embedding", "rag-backend", "rag-index-worker"]);
+        assert_eq!(run("DEV_MODE=true").last().map(String::as_str), Some("rag-frontend-dev"));
+        assert_eq!(run("RAG_NODE_ROLE=ai"), ["rag-convert.socket"]);
+        let script = super::setup_sources();
+        let start = script.split("\nstart_app_units() {\n").nth(1).expect("start_app_units");
+        assert!(start[..start.find("\n}\n").unwrap()].contains("done < <(app_units)"));
+        let stop = script.split("\nstop_dev_units() {\n").nth(1).expect("stop_dev_units");
+        assert!(stop[..stop.find("\n}\n").unwrap()].contains("< <(app_units; ai_service_units)"));
+    }
+
     /// The setup's functions that read deploy/ai-services.json, and the list
     /// they read here.
-    const LIST_FUNCTIONS: [&str; 7] = [
+    const LIST_FUNCTIONS: [&str; 6] = [
         "ai_services",
         "ai_service_installed",
         "ai_service_port",
         "ai_service_units",
-        "ai_units_enabled",
         "ai_gateway_services",
         "installed_ai_endpoints_json",
     ];
@@ -924,7 +963,6 @@ mod tests {
             .filter_map(|service| service.unit.clone())
             .collect();
         assert_eq!(run("", "ai_service_units").lines().collect::<Vec<_>>(), units);
-        assert_eq!(run("INSTALL_AI_CLIP=false", "ai_units_enabled"), units.iter().filter(|unit| *unit != "rag-clip").cloned().collect::<Vec<_>>().join(" "));
         let routes = run("AI_WORKER_HOST=10.0.0.2", "ai_gateway_services");
         for service in services().iter().filter(|service| service.install.is_some()) {
             let port = service.port.unwrap();

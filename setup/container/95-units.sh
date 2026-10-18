@@ -32,9 +32,9 @@ write_systemd_services() {
     ensure_frontend_dev_user
     ensure_dev_build_user
   else
-    mkdir -p "$AI_WORKER_RUNTIME_DIR"
     systemctl disable --now rag-frontend-dev >/dev/null 2>&1 || true
   fi
+  mkdir -p "$AI_WORKER_RUNTIME_DIR"
   write_app_units
 
   # What lies outside the data directory, hidden from these units by a drop-in
@@ -45,7 +45,9 @@ write_systemd_services() {
 
   write_loopback_guard require
   start_loopback_guard
-  start_app_units
+  # A dev setup builds what the units run in its dev phase, from the tree
+  # mounted after this one, and starts them there.
+  [[ "${DEV_MODE:-false}" == "true" ]] || start_app_units
 }
 
 # The units of the app (backend, index worker, embedding server, AI services,
@@ -73,28 +75,14 @@ write_app_units() {
     rag_ai_after="ollama.service ${rag_ai_after}"
     rag_ai_wants="ollama.service ${rag_ai_wants}"
   fi
-  if [[ "${DEV_MODE:-false}" == "true" ]]; then
-    backend_exec="/var/lib/rag-system/dev/backend-target/release/fs"
-    ai_workdir="/var/lib/rag-system/dev/ai-worker-runtime"
-    ai_exec="/var/lib/rag-system/dev/ai-worker-venv/bin/python /opt/rag-system/apps/ai-worker/main.py"
-    rag_index_workdir="/opt/rag-system/apps/backend-rs"
-    rag_index_exec="/var/lib/rag-system/dev/backend-target/release/rag_index_worker"
-    whisper_service_exec="/var/lib/rag-system/dev/backend-target/release/whisper_service"
-    convert_run_exec="/var/lib/rag-system/dev/backend-target/release/rag_convert_run"
-  else
-    backend_exec="$BACKEND_TARGET_DIR/release/fs"
-    ai_workdir="$AI_WORKER_RUNTIME_DIR"
-    ai_exec="$AI_WORKER_VENV/bin/python /opt/rag-system/apps/ai-worker/main.py"
-    rag_index_workdir="/opt/rag-system/apps/backend-rs"
-    rag_index_exec="$BACKEND_TARGET_DIR/release/rag_index_worker"
-    whisper_service_exec="$BACKEND_TARGET_DIR/release/whisper_service"
-    convert_run_exec="$BACKEND_TARGET_DIR/release/rag_convert_run"
-  fi
-  if [[ "${DEV_MODE:-false}" == "true" ]]; then
-    llama_embedding_exec="/var/lib/rag-system/dev/backend-target/release/llama-native-launcher"
-  else
-    llama_embedding_exec="$BACKEND_TARGET_DIR/release/llama-native-launcher"
-  fi
+  backend_exec="$BACKEND_TARGET_DIR/release/fs"
+  ai_workdir="$AI_WORKER_RUNTIME_DIR"
+  ai_exec="$AI_WORKER_VENV/bin/python /opt/rag-system/apps/ai-worker/main.py"
+  rag_index_workdir="/opt/rag-system/apps/backend-rs"
+  rag_index_exec="$BACKEND_TARGET_DIR/release/rag_index_worker"
+  whisper_service_exec="$BACKEND_TARGET_DIR/release/whisper_service"
+  convert_run_exec="$BACKEND_TARGET_DIR/release/rag_convert_run"
+  llama_embedding_exec="$BACKEND_TARGET_DIR/release/llama-native-launcher"
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
     # AI ノード: バックエンド系ユニットは書かない
     drop_file /etc/systemd/system/rag-llama-embedding.service \
@@ -348,9 +336,8 @@ EOF
     #  - The first ExecStartPre is root's and touches only the state outside
     #    the tree: the pnpm store and home and Vite's cache are the Vite user's.
     #  - The install is the Vite user's (no `+`): node_modules is its, which
-    #    the setup hands over once (prepare_dev_frontend_tree in
-    #    configure_dev_runtime), and the install runs no script and no pnpmfile
-    #    of the tree's (SC-79).
+    #    the setup hands over once (prepare_dev_frontend), and the install
+    #    runs no script and no pnpmfile of the tree's (SC-79).
     #  - Vite loads its config in memory (--configLoader runner) rather than
     #    writing a bundled copy to node_modules/.vite-temp, and the preview
     #    runtime's cache goes to XDG_CACHE_HOME/tsx-preview-runtime (the config
@@ -397,36 +384,23 @@ EOF
   fi
 }
 
-# Each unit of this node enabled and started again; the AI services the
-# settings leave out are stopped.
+# Each unit of this node (app_units) enabled and started again; the AI
+# services the settings leave out are stopped.
 start_app_units() {
+  local unit ai_unit ai_install
   systemctl daemon-reload
-  if [[ "${DEV_MODE:-false}" != "true" ]]; then
-    systemctl enable rag-convert.socket
-    systemctl restart rag-convert.socket
-  fi
-  if [[ "$INSTALL_BACKEND" == "true" && "${DEV_MODE:-false}" != "true" ]]; then
-    systemctl enable rag-llama-embedding
-    systemctl restart rag-llama-embedding
-    systemctl enable rag-backend
-    systemctl restart rag-backend
-    systemctl enable rag-index-worker
-    systemctl restart rag-index-worker
-  fi
-  if [[ "${DEV_MODE:-false}" != "true" ]]; then
-    local ai_unit ai_install
-    while read -r ai_unit ai_install; do
-      if ai_service_installed "$ai_install"; then
-        systemctl enable "$ai_unit" </dev/null
-        systemctl restart "$ai_unit" </dev/null
-      else
-        systemctl disable --now "$ai_unit" </dev/null >/dev/null 2>&1 || true
-      fi
-    done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
-  fi
-  if [[ "$INSTALL_FRONTEND" == "true" && "${DEV_MODE:-false}" == "true" ]]; then
-    systemctl enable rag-frontend-dev >/dev/null
-  fi
+  while read -r unit; do
+    systemctl enable "$unit" </dev/null
+    systemctl restart "$unit" </dev/null
+  done < <(app_units)
+  while read -r ai_unit ai_install; do
+    if ai_service_installed "$ai_install"; then
+      systemctl enable "$ai_unit" </dev/null
+      systemctl restart "$ai_unit" </dev/null
+    else
+      systemctl disable --now "$ai_unit" </dev/null >/dev/null 2>&1 || true
+    fi
+  done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
 }
 
 quiet_container_units() {

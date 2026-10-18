@@ -6,8 +6,7 @@
 | --- | --- |
 | `setup/lib/` | ホストとコンテナの両方が使う部品 (ログと計時・AI サービスの一覧・並列のジョブ) |
 | `setup/host/` | ホストの手順 (設定の表・設定の読み込み・秘密・LXD・送るもの・dev・完了の表示) |
-| `setup/container/` | コンテナのインストーラ。`setup/bundle-container.sh` が `setup/lib/` と合わせて 1 つのファイルにし、ホストが木より先に送る |
-| `setup/dev/` | dev のときにコンテナで動かす手順。ホストが自分の写しを流し込む (コンテナに付けた木からは動かさない) |
+| `setup/container/` | コンテナのインストーラ。`setup/bundle-container.sh` が `setup/lib/` と合わせて 1 つのファイルにし、ホストが木より先に送る。dev も同じインストーラで、違うのは木の出どころとビルドする利用者だけ (下の 6) |
 | `setup/constants.json` | セットアップとバックエンドが両方持つ値 (変換器の利用者とソケット、MCP の利用者、補助のサービスのポート、Caddy の口)。シェルはここから変数を作り、コンテナのインストーラには値を書き込む。バックエンドは `common::setup_constants` で読む |
 2 回目以降の実行では、既存のコンテナと、初回に生成した秘密をそのまま使います (コンテナを作り直すのは `RECREATE_CONTAINER` を付けたときだけ)。
 多くのフェーズは並列の非同期ジョブとして実行され、進捗は tmux のログダッシュボードで見られます。
@@ -50,7 +49,7 @@
 3. GPU パススルー — `lxc query /1.0/resources` で GPU を検出し、NVIDIA / AMD / Intel の CDI デバイスを自動設定 (`ENABLE_GPU=auto`)
 4. データディレクトリのマウントと、アプリ・Authentik ポートの LXD proxy デバイス設定
 5. コンテナへの転送とコンテナ内セットアップの実行。木 (ソース) は git が追跡するファイルだけを送り、native-stack (ノードに要る束だけ) と web-assets の束は、コンテナのキャッシュに無いものだけを送ります ([native-stack-distribution.md](native-stack-distribution.md))
-6. (開発モード) ホストのソースをマウントし、ビルドして開発サービスを起動
+6. (開発モード) ホストのソースをマウントし、インストーラの dev の段が本番と同じビルド (バックエンド・AI ワーカーの venv・pnpm) を、ビルド用の利用者 `rag-dev-build` で `/var/lib/rag-system/dev/` に作ってから、サービスを起動。付けた木はコンテナの uid 1000 が書けるので、木の中のものを root では動かさない
 
 ### コンテナ内
 

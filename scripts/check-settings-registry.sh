@@ -45,7 +45,7 @@ done
 tmp="$(mktemp -d)"
 # The setup is async-setup.sh and the files of setup/: read as one text.
 cat "$setup_sh" "$root"/setup/lib/*.sh "$root"/setup/host/*.sh "$root"/setup/container/*.sh \
-  "$root"/setup/dev/*.sh "$root"/setup/bundle-container.sh >"$tmp/setup-all.sh"
+  "$root"/setup/bundle-container.sh >"$tmp/setup-all.sh"
 setup_sh="$tmp/setup-all.sh"
 trap 'rm -rf "$tmp"' EXIT
 

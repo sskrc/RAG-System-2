@@ -4,6 +4,8 @@
 #
 # Phases:
 #   bootstrap / workers / all  install (the host runs bootstrap, then workers)
+#   dev                        a dev setup's builds and units, from the
+#                              host's tree the host mounted after workers
 #   config                     write the configuration again from the settings
 #                              and restart what reads a file that changed
 #                              (./async-setup.sh apply-config)
@@ -39,7 +41,7 @@ if [[ $# -gt 0 ]]; then
         ;;
       -h|--help)
         cat <<'EOF'
-Usage: rag-container-install.sh [--phase bootstrap|workers|all|config]
+Usage: rag-container-install.sh [--phase bootstrap|workers|all|dev|config]
        rag-container-install.sh --phase render --root DIR
 EOF
         exit 0
@@ -53,6 +55,7 @@ fi
 
 case "$INSTALL_PHASE" in
   bootstrap|workers|all|config) [[ -z "$RENDER_ROOT" ]] || die "--root is for --phase render" ;;
+  dev) [[ "${DEV_MODE:-false}" == "true" ]] || die "--phase dev is for a dev setup (./async-setup.sh --dev)" ;;
   render) [[ "$RENDER_ROOT" == /* ]] || die "--phase render needs --root <absolute directory>" ;;
   *) die "Unsupported install phase: $INSTALL_PHASE" ;;
 esac

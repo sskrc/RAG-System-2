@@ -72,27 +72,20 @@ ensure_frontend_dev_user() {
   fi
 }
 
-# dev only: the user that builds what the tree holds (the Python environment of
-# the AI workers and the backend with cargo) in place of root. The tree is the
-# host's repository, which the container's uid 1000 can write, and a build
-# script, a proc-macro or a setup script in it ran as root
-# (security-review-fixes-2026-10-10.md SD-93). It owns the build outputs and its own
+# dev only: BUILD_USER, the user that builds what the tree holds (the Python
+# environment of the AI workers, the backend with cargo, the pnpm version)
+# in place of root (as_build_user). It owns the build outputs and its own
 # home; the tree only reads. Its home is under the dev state directory, as the
-# venv and the cargo target are. configure_dev_runtime and build_dev_backend
-# (the host's script, run inside the container) switch to it with setpriv.
-RAG_DEV_BUILD_USER=rag-dev-build
-RAG_DEV_BUILD_HOME=/var/lib/rag-system/dev/build-home
-
+# venv and the cargo target are.
 ensure_dev_build_user() {
-  if ! id "$RAG_DEV_BUILD_USER" >/dev/null 2>&1; then
-    useradd --system --user-group --no-create-home --home-dir "$RAG_DEV_BUILD_HOME" --shell /usr/sbin/nologin "$RAG_DEV_BUILD_USER"
+  if ! id "$BUILD_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir "$BUILD_HOME" --shell /usr/sbin/nologin "$BUILD_USER"
   fi
   # root touches only the home itself (its parent is root's). What is inside
   # is the user's, so the temporary directory is made as that user: an
   # `install -d` as root would follow a link the user put there.
-  install -d -o "$RAG_DEV_BUILD_USER" -g "$RAG_DEV_BUILD_USER" -m 0700 "$RAG_DEV_BUILD_HOME"
-  setpriv --reuid="$RAG_DEV_BUILD_USER" --regid="$RAG_DEV_BUILD_USER" --init-groups --no-new-privs -- \
-    mkdir -p -m 0700 "$RAG_DEV_BUILD_HOME/tmp"
+  install -d -o "$BUILD_USER" -g "$BUILD_USER" -m 0700 "$BUILD_HOME"
+  as_build_user mkdir -p -m 0700 "$BUILD_HOME/tmp"
 }
 
 ensure_converter_user() {

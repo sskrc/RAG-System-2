@@ -1,40 +1,58 @@
 # shellcheck shell=bash
 # The builds and installs: backend, frontend, AI worker, Real-ESRGAN, Ollama.
 
+# cargo build --release --locked <arguments> in the backend's tree, into
+# BACKEND_TARGET_DIR, as the build user (--locked: a Cargo.lock that is out of
+# date is an error, not a file cargo rewrites in the tree). For a dev tree,
+# what the build needs of root's toolchain (rustup's, in /root, which only
+# root can enter) is copied where the build user can read it: hard links
+# where the disk is the same one, so the copy costs nothing and a later
+# `rustup update` (which puts new files beside the old) leaves it as it was.
+cargo_build() {
+  install_rust
+  # shellcheck disable=SC1091
+  source "$HOME/.cargo/env"
+  cd /opt/rag-system/apps/backend-rs
+  if [[ "$BUILD_USER" == root ]]; then
+    CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --locked "$@"
+    return
+  fi
+  local toolchain="$BUILD_STATE_DIR/rust-toolchain" sysroot stamp
+  sysroot="$(rustc --print sysroot)"
+  stamp="$(rustc -vV | sha256sum | awk '{print $1}')"
+  if [[ "$(cat "$toolchain/.stamp" 2>/dev/null || true)" != "$stamp" ]]; then
+    rm -rf "$toolchain"
+    cp -al "$sysroot" "$toolchain" 2>/dev/null || { rm -rf "$toolchain"; cp -a "$sysroot" "$toolchain"; }
+    printf '%s\n' "$stamp" >"$toolchain/.stamp"
+  fi
+  mkdir -p "$BACKEND_TARGET_DIR"
+  # What a root build left in the target (a cargo run by hand) is the user's again.
+  if [[ -n "$(find "$BACKEND_TARGET_DIR" ! -user "$BUILD_USER" -print -quit)" ]]; then
+    chown -R -h "$BUILD_USER:$BUILD_USER" "$BACKEND_TARGET_DIR"
+  fi
+  as_build_user env PATH="$toolchain/bin:/usr/local/bin:/usr/bin:/bin" \
+    CARGO_HOME="$BUILD_HOME/cargo" CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" \
+    cargo build --release --locked "$@"
+}
+
 build_backend() {
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
     # AI ノードにバックエンドは無いが、whisper サービスは同じ cargo
     # ワークスペースの whisper_service バイナリなので、それと変換の仲介だけを単体ビルドする。
     [[ "$INSTALL_AI_WHISPER" == "true" ]] || return 0
     log "Building whisper_service only (AI node)"
-    install_rust
-    # shellcheck disable=SC1091
-    source "$HOME/.cargo/env"
-    cd /opt/rag-system/apps/backend-rs
     # rag_convert_run too: the Whisper service's ffmpeg runs through the
     # converter broker (SC-18).
-    CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bin whisper_service --bin rag_convert_run
-    return 0
+    cargo_build --bin whisper_service --bin rag_convert_run
+    return
   fi
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
   log "Building native Rust Backend"
-  install_rust
-  if [[ "${DEV_MODE:-false}" == "true" ]]; then
-    log "Skipping production backend build in dev mode"
-    return
-  fi
-  # shellcheck disable=SC1091
-  source "$HOME/.cargo/env"
-  cd /opt/rag-system/apps/backend-rs
-  CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --bins
+  cargo_build --bins
 }
 
 build_frontend() {
   [[ "$INSTALL_FRONTEND" == "true" ]] || return 0
-  if [[ "${DEV_MODE:-false}" == "true" ]]; then
-    log "Skipping production frontend build in dev mode"
-    return
-  fi
   log "Building Frontend with native pnpm"
   install_frontend_toolchain
   mkdir -p /var/lib/rag-system/pnpm-store
@@ -85,15 +103,32 @@ build_frontend() {
   find "$FRONTEND_STATE_DIR" -mindepth 1 -maxdepth 1 -name 'site.*' ! -path "$site" -exec rm -rf {} +
 }
 
+# The tree of a dev setup, for the Vite unit (rag-frontend-dev), which installs
+# and serves as its own user and never writes the tree as root: node_modules
+# is handed over to that user here, once for each setup. The one place root
+# writes in the tree is the directory itself: a symlink or file another user
+# left there goes (rm -f does not follow it), the directory is made if it is
+# missing, and chown -R -h changes owners without following a link. The pnpm
+# store and home are the Vite user's too (the install hard-links node_modules
+# from the store).
+prepare_dev_frontend() {
+  [[ "$INSTALL_FRONTEND" == "true" ]] || return 0
+  install_frontend_toolchain
+  local node_modules=/opt/rag-system/apps/frontend-web/node_modules
+  if [[ -L "$node_modules" || -f "$node_modules" ]]; then
+    rm -f "$node_modules"
+  fi
+  [[ -d "$node_modules" ]] || mkdir "$node_modules"
+  mkdir -p "$BUILD_STATE_DIR/pnpm-store" "$BUILD_STATE_DIR/pnpm-home"
+  chown -R -h "$RAG_FRONTEND_DEV_USER:$RAG_FRONTEND_DEV_USER" "$node_modules" \
+    "$BUILD_STATE_DIR/pnpm-store" "$BUILD_STATE_DIR/pnpm-home"
+}
+
 install_ai_worker() {
   # venv が必要なのは Python 系サービスのみ (whisper は Rust バイナリ)
   if [[ "$INSTALL_AI_YOMITOKU" != "true" && "$INSTALL_AI_FACE" != "true" && "$INSTALL_AI_CLIP" != "true" ]]; then
     log "Skipping AI Worker venv (no Python AI service enabled)"
     return 0
-  fi
-  if [[ "${DEV_MODE:-false}" == "true" ]]; then
-    log "Skipping production AI Worker venv in dev mode"
-    return
   fi
   log "Installing native AI Worker Python environment"
   cd /opt/rag-system/apps/ai-worker
@@ -101,8 +136,8 @@ install_ai_worker() {
   # Rebuild the venv from scratch when the requirements change: pip treats an
   # already-installed PyPI wheel (e.g. torchvision 0.28.0) as satisfying an
   # unpinned requirement, so an in-place install would keep a stale build
-  # instead of pulling the +cu126 variant from the selected index.
-  # The GPUs are in it too: another GPU can take another list.
+  # instead of pulling the +cu126 variant from the selected index. The GPUs
+  # are in the hash too: another GPU can take another list.
   local req_hash marker
   req_hash="$(sha256sum \
     /opt/rag-system/apps/ai-worker/requirements.txt \
@@ -113,17 +148,18 @@ install_ai_worker() {
     | sha256sum | awk '{print $1}')"
   # The venv and its marker are outside the source tree (PA-168), so a new
   # tree with the same requirements keeps the venv.
-  marker=$RAG_STATE_DIR/ai-worker-requirements.sha256
+  marker=$BUILD_STATE_DIR/ai-worker-requirements.sha256
   if [[ -x "$venv/bin/python" && "$req_hash" == "$(cat "$marker" 2>/dev/null || true)" ]]; then
     log "AI Worker venv is up to date; skipping reinstall"
     return
   fi
   rm -rf "$venv"
-  python3 -m venv "$venv"
+  install -d -o "$BUILD_USER" -g "$BUILD_USER" -m 0755 "$venv"
+  as_build_user python3 -m venv "$venv"
   # The venv's own tools from a hashed list, wheels only (SC-72).
-  "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
+  as_build_user "$venv/bin/python" -m pip install --require-hashes --only-binary :all: \
     -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
-  "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
+  as_build_user "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python "$venv/bin/python" \
     --gpu-file "$RAG_GPU_FILE" \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt

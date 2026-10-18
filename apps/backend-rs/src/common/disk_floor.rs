@@ -197,12 +197,17 @@ impl ServerWrite {
 
 impl Drop for ServerWrite {
     fn drop(&mut self) {
-        let _ = self
-            .meter
-            .reserved
-            .fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |now| {
-                Some(now.saturating_sub(self.bytes))
-            });
+        saturating_sub(&self.meter.reserved, self.bytes, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// `counter -= amount`, stopping at zero, against other threads' changes.
+/// (A loop of its own: `fetch_update` is deprecated in newer toolchains and
+/// its successor `try_update` is newer than the crate's rust-version.)
+fn saturating_sub(counter: &std::sync::atomic::AtomicU64, amount: u64, order: std::sync::atomic::Ordering) {
+    let mut now = counter.load(order);
+    while let Err(seen) = counter.compare_exchange_weak(now, now.saturating_sub(amount), order, order) {
+        now = seen;
     }
 }
 
@@ -355,7 +360,7 @@ impl DiskFloor {
         }
         self.ensure(0)?;
         // Only what this look has seen: others have written meanwhile.
-        let _ = unchecked.fetch_update(Relaxed, Relaxed, |now| Some(now.saturating_sub(total)));
+        saturating_sub(unchecked, total, Relaxed);
         Ok(())
     }
 }

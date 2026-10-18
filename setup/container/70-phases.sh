@@ -18,38 +18,39 @@ sssd_async_job() {
   configure_sssd
 }
 
+# The frontend of a production tree is built and published; a dev tree's is
+# served by Vite (rag-frontend-dev), which needs pnpm and node_modules.
 frontend_async_job() {
-  build_frontend
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
-    install_frontend_toolchain
+    prepare_dev_frontend
+  else
+    build_frontend
   fi
 }
 
-run_parallel_setup_phase() {
-  local rc
-  local job_names
-  rc=0
-  job_names=(
-    support-services
-    authentik
-    sssd
-    backend
-    frontend
-    ai-worker
-    realesrgan
-    ollama-models
-  )
+# The jobs of the parallel phases, by name.
+declare -A CONTAINER_JOBS=(
+  [support-services]=support_services_async_job
+  [authentik]=authentik_async_job
+  [sssd]=sssd_async_job
+  [realesrgan]=install_realesrgan_native
+  [ollama-models]=install_ollama
+  [backend]=build_backend
+  [frontend]=frontend_async_job
+  [ai-worker]=install_ai_worker
+)
+# The jobs that build from the tree: in the workers phase for a production
+# tree, in the dev phase for the host's tree mounted after it (dev_container).
+BUILD_JOBS=(backend frontend ai-worker)
 
-  log "Launching ${#job_names[@]} parallel container jobs: ${job_names[*]}"
+# Runs the jobs <job>... at once, with the dashboard, until all are done.
+run_container_jobs() {
+  local rc=0 job
+  log "Launching $# parallel container jobs: $*"
   async_prepare_logs
-  run_async_job support-services support_services_async_job
-  run_async_job authentik authentik_async_job
-  run_async_job sssd sssd_async_job
-  run_async_job backend build_backend
-  run_async_job frontend frontend_async_job
-  run_async_job ai-worker install_ai_worker
-  run_async_job realesrgan install_realesrgan_native
-  run_async_job ollama-models install_ollama
+  for job in "$@"; do
+    run_async_job "$job" "${CONTAINER_JOBS[$job]}"
+  done
 
   trap cleanup_async_view EXIT
   trap 'abort_async_jobs; exit 130' INT
@@ -65,4 +66,10 @@ run_parallel_setup_phase() {
   cleanup_async_view
   trap - EXIT INT TERM
   return "$rc"
+}
+
+run_parallel_setup_phase() {
+  local -a jobs=(support-services authentik sssd realesrgan ollama-models)
+  [[ "${DEV_MODE:-false}" == "true" ]] || jobs+=("${BUILD_JOBS[@]}")
+  run_container_jobs "${jobs[@]}"
 }

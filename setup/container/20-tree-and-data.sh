@@ -7,10 +7,39 @@
 # the frontend build used to go, so every setup rebuilt everything while the
 # services and the site had nothing to run from.
 RAG_STATE_DIR=/var/lib/rag-system
-BACKEND_TARGET_DIR=$RAG_STATE_DIR/backend-target
-AI_WORKER_VENV=$RAG_STATE_DIR/ai-worker-venv
-AI_WORKER_RUNTIME_DIR=$RAG_STATE_DIR/ai-worker-runtime
 FRONTEND_STATE_DIR=$RAG_STATE_DIR/frontend
+
+# The two profiles differ in where the tree comes from and who builds it, and
+# in nothing else of the build (architecture-review-dev-profile-2026-10-19.md).
+# A production tree is the payload, root's, and root builds it in the workers
+# phase. A dev tree is the host's repository mounted in its place after the
+# workers phase, which the container's uid 1000 can write: what it holds (a
+# build script, a proc-macro, a setup script) runs as the build user, never as
+# root (security-review-fixes-2026-10-10.md SD-93), in the dev phase, into
+# places of its own. Both run the same functions (BUILD_JOBS).
+if [[ "${DEV_MODE:-false}" == "true" ]]; then
+  BUILD_STATE_DIR=$RAG_STATE_DIR/dev
+  BUILD_USER=rag-dev-build
+else
+  BUILD_STATE_DIR=$RAG_STATE_DIR
+  BUILD_USER=root
+fi
+BUILD_HOME=$BUILD_STATE_DIR/build-home
+BACKEND_TARGET_DIR=$BUILD_STATE_DIR/backend-target
+AI_WORKER_VENV=$BUILD_STATE_DIR/ai-worker-venv
+AI_WORKER_RUNTIME_DIR=$BUILD_STATE_DIR/ai-worker-runtime
+
+# A command over the tree, as BUILD_USER: root's own environment for a
+# production tree; for a dev tree the build user's, with an emptied
+# environment and no way to gain privileges (setpriv). Arguments: the command.
+as_build_user() {
+  if [[ "$BUILD_USER" == root ]]; then
+    "$@"
+    return
+  fi
+  setpriv --reuid="$BUILD_USER" --regid="$BUILD_USER" --init-groups --no-new-privs -- \
+    env -i HOME="$BUILD_HOME" TMPDIR="$BUILD_HOME/tmp" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 "$@"
+}
 
 wait_for_repo_archive() {
   while [[ ! -s /root/rag-system.tar.gz ]]; do

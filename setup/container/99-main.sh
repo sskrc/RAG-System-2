@@ -37,6 +37,13 @@ workers_container() {
   run_timed_step "Quieting container units" quiet_container_units
 }
 
+# A dev setup's last phase, after the host mounted its tree in place of the
+# payload's: the builds (as the build user, BUILD_JOBS), then the units.
+dev_container() {
+  run_timed_step "Building from the mounted tree" run_container_jobs "${BUILD_JOBS[@]}"
+  run_timed_step "Starting the units" start_app_units
+}
+
 install_caddy_config() {
   write_caddyfile || return 1
   reload_caddy
@@ -178,6 +185,10 @@ main() {
       phase_label="Container setup"
       bootstrap_container
       workers_container
+      ;;
+    dev)
+      phase_label="Dev phase"
+      dev_container
       ;;
     config)
       phase_label="Applying the configuration"

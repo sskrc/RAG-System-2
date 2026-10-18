@@ -109,8 +109,7 @@ main() {
   run_timed_step "Configuring LXD proxy devices (client addresses)" configure_lxd_proxies
   if [[ "$DEV_MODE" == "true" ]]; then
     run_timed_step "Mounting dev source" mount_dev_source
-    run_timed_step "Running dev parallel setup" run_dev_parallel_phase
-    run_timed_step "Starting dev services" start_dev_services
+    run_timed_step "Building and starting from the dev source" run_install_dev
   fi
   print_summary
   log "Setup flow completed in $(format_duration_ns "$(( $(now_ns) - setup_started_ns ))")"

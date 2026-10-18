@@ -353,14 +353,16 @@ install_rust() {
   fi
 }
 
+# package.json's pnpm version (or, with --sha512, its tarball's hash), read
+# by the build user: a dev tree's script does not run as root.
 frontend_pnpm_version() {
-  python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py "$@"
+  as_build_user python3 /opt/rag-system/scripts/setup/frontend_pnpm_version.py "$@"
 }
 
 # pnpm from its tarball, checked against the sha512 in package.json's
 # packageManager before npm installs it: `npm install -g pnpm@<version>` took
 # whatever the registry (or the way to it) gave (security-review-2026-10-07.md
-# SC-72). The configure_dev_runtime heredoc does the same.
+# SC-72).
 install_pinned_pnpm() {
   local version sha512 dir tarball
   version="$(frontend_pnpm_version)"

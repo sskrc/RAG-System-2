@@ -2,23 +2,6 @@
 # The configuration: the TOML file, its defaults and checks, the dev config,
 # and the endpoint table of what is installed.
 
-# INSTALL_AI_* フラグから有効/無効な AI サービスユニット名を空白区切りで返す
-ai_units_enabled() {
-  local unit units="" install
-  while read -r unit install; do
-    if ai_service_installed "$install"; then units+=" $unit"; fi
-  done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
-  printf '%s' "${units# }"
-}
-
-ai_units_disabled() {
-  local unit units="" install
-  while read -r unit install; do
-    if ! ai_service_installed "$install"; then units+=" $unit"; fi
-  done < <(ai_services | awk '$2 != "llm" && $3 != "-" {print $3, $4}')
-  printf '%s' "${units# }"
-}
-
 # 入れた AI サービスだけの既定のエンドポイント表 (JSON)。AI_ENDPOINTS を書かなかった
 # ときにこれを使う。入れていないサービスの行が残っていると、その仕事が存在しない
 # サービスへ向かい続けた (architecture-review-install-switches-2026-10-17.md)。行の形と既定の

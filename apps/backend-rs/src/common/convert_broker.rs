@@ -1058,8 +1058,9 @@ pub(crate) mod tests {
         for word in ["SystemCallFilter=@system-service", "SystemCallErrorNumber=EPERM", "SystemCallArchitectures=native", "RestrictNamespaces=yes"] {
             assert!(sandbox.contains(word), "the AI units lack {word}");
         }
-        // The binary is this crate's, in the dev and the production place.
-        assert_eq!(setup.matches("release/rag_convert_run\"\n").count(), 2, "convert_run_exec");
+        // The binary is this crate's, in the profile's target (the dev and
+        // the production place are BACKEND_TARGET_DIR's two values).
+        assert_eq!(setup.matches("convert_run_exec=\"$BACKEND_TARGET_DIR/release/rag_convert_run\"\n").count(), 1, "convert_run_exec");
         assert!(!setup.contains("\nRAG_CONVERT_USER=rag-convert-run\n"), "the run's user is not the converter user");
         assert!(setup.contains("rag_index_wants=\"rag-backend.service rag-llama-embedding.service rag-convert.socket "), "the index worker");
         assert!(setup.contains("Wants=rag-convert.socket network-online.target"), "the Whisper service");
