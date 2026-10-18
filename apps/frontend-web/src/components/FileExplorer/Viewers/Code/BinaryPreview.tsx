@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, isApiError } from '../../../../lib/api';
+import { isApiError } from '../../../../lib/api';
+import { joinRange, readRange } from '../../../../lib/rangeBuffer';
 import { Terminal, Database, Loader2, AlertCircle } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { formatSize } from '../../../../utils/fileUtils';
@@ -33,26 +34,6 @@ const HEX_BYTES_PER_ROW = 16;
 const HEX_ROW_HEIGHT = 21;
 const HEX_OVERSCAN_ROWS = 32;
 const LOAD_MORE_SCROLL_RATIO = 0.8;
-
-const concatUint8Arrays = (left: Uint8Array, right: Uint8Array): Uint8Array => {
-    if (left.length === 0) return right;
-    if (right.length === 0) return left;
-
-    const merged = new Uint8Array(left.length + right.length);
-    merged.set(left, 0);
-    merged.set(right, left.length);
-    return merged;
-};
-
-const parseContentRangeTotal = (value?: string): number | null => {
-    if (!value) return null;
-
-    const match = value.match(/bytes\s+\d+-\d+\/(\d+|\*)/i);
-    if (!match || match[1] === '*') return null;
-
-    const total = Number(match[1]);
-    return Number.isFinite(total) ? total : null;
-};
 
 const getErrorMessage = (err: unknown): string => {
     // ApiError.message is already the backend's text when it sent any.
@@ -198,24 +179,17 @@ const BinaryPreview: React.FC<BinaryPreviewProps> = ({ fileUuid, filename, share
                 let data = currentData;
 
                 if (needsMoreBytes || isInitialLoad) {
-                    const response = await apiClient.get(sourceUrl, {
-                        responseType: 'arraybuffer',
-                        headers: {
-                            Range: `bytes=${currentLength}-${targetBytes - 1}`,
-                        },
-                        signal: abortController.signal,
-                    });
-
-                    const chunk = new Uint8Array(response.data);
-                    data = currentLength > 0 && currentData ? concatUint8Arrays(currentData, chunk) : chunk;
+                    // A server that ignores Range sends the file from byte 0:
+                    // that is the data by itself, not more to append to it.
+                    const read = await readRange(sourceUrl, currentLength, targetBytes, { signal: abortController.signal });
+                    data = joinRange(currentData ?? new Uint8Array(0), read, targetBytes);
                     if (abortController.signal.aborted) return;
 
                     setBinaryData(data);
 
-                    const total = parseContentRangeTotal(response.headers?.['content-range']);
-                    if (total != null) {
-                        setFileSize(total);
-                    } else if (response.status === 200 || chunk.length < (targetBytes - currentLength)) {
+                    if (read.totalBytes != null) {
+                        setFileSize(read.totalBytes);
+                    } else if (read.ended) {
                         setFileSize(data.length);
                     }
 

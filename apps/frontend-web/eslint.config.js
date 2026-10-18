@@ -16,6 +16,46 @@ const anyBaseline = JSON.parse(
   readFileSync(new URL('./eslint.any-baseline.json', import.meta.url), 'utf8'),
 )
 
+// The /api/ path rules and the ApiError rule share one no-restricted-syntax
+// entry: a second entry for the same files would replace them rather than add
+// to them (see the block that uses these).
+const apiPathAndErrorRules = [
+  {
+    selector: "Literal[value=/^\\/api\\//]",
+    message:
+      'Do not hardcode an /api/ path. Build it in src/lib/api/paths.ts — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
+  },
+  {
+    selector: "TemplateElement[value.raw=/^\\/api\\//]",
+    message:
+      'Do not hardcode an /api/ path. Build it in src/lib/api/paths.ts — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
+  },
+  // A failed apiClient / apiFetch call is an ApiError, which has no
+  // axios `response`. Code that read `e.response?.status` never saw the
+  // 401 or the 409 it branched on, and `e.response?.data` as a message
+  // fell back to axios's English or rendered "[object Object]" (PA-242,
+  // PA-286, PA-288).
+  {
+    // `.response` inside a catch block, or on anything named like an
+    // error (the `.catch((e) => ...)` form). HAR entries and pcap
+    // fields keep their own `response`.
+    selector:
+      "MemberExpression[property.name='response']:matches(CatchClause *, [object.name=/^(e|err|error|ex|reason|failure)$/])",
+    message:
+      'An API failure is an ApiError and has no `response`. Use errorStatus(e) / errorMessage(e, fallback) / isAbortLike(e) from lib/api.',
+  },
+]
+
+// Only lib/rangeBuffer.ts asks for part of a file: the text preview, the hex
+// view, the media info and the disk sniff each had their own Range read, and
+// only that one stopped at the limit when the server sent the whole file
+// (architecture-review-range-reads-2026-10-18.md).
+const rangeHeaderRule = {
+  selector:
+    "Property[key.name='Range'], Property[key.value=/^range$/i], CallExpression[callee.property.name=/^(set|append)$/] > Literal.arguments:first-child[value=/^range$/i]",
+  message: 'Read part of a file with fetchHead / readRange / openRangeBuffer from lib/rangeBuffer.ts.',
+}
+
 export default defineConfig([
   globalIgnores([
     'dist',
@@ -91,35 +131,14 @@ export default defineConfig([
       'src/**/__tests__/**',
     ],
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "Literal[value=/^\\/api\\//]",
-          message:
-            'Do not hardcode an /api/ path. Build it in src/lib/api/paths.ts — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
-        },
-        {
-          selector: "TemplateElement[value.raw=/^\\/api\\//]",
-          message:
-            'Do not hardcode an /api/ path. Build it in src/lib/api/paths.ts — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
-        },
-        // A failed apiClient / apiFetch call is an ApiError, which has no
-        // axios `response`. Code that read `e.response?.status` never saw the
-        // 401 or the 409 it branched on, and `e.response?.data` as a message
-        // fell back to axios's English or rendered "[object Object]" (PA-242,
-        // PA-286, PA-288). This rule lives in this block because a second
-        // no-restricted-syntax entry for the same files would replace the
-        // /api/ rules above rather than add to them.
-        {
-          // `.response` inside a catch block, or on anything named like an
-          // error (the `.catch((e) => ...)` form). HAR entries and pcap
-          // fields keep their own `response`.
-          selector:
-            "MemberExpression[property.name='response']:matches(CatchClause *, [object.name=/^(e|err|error|ex|reason|failure)$/])",
-          message:
-            'An API failure is an ApiError and has no `response`. Use errorStatus(e) / errorMessage(e, fallback) / isAbortLike(e) from lib/api.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules, rangeHeaderRule],
+    },
+  },
+  {
+    // The one module that writes a Range header.
+    files: ['src/lib/rangeBuffer.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...apiPathAndErrorRules],
     },
   },
   {

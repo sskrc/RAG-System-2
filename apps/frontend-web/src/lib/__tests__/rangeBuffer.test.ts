@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchHead, openRangeBuffer } from '../rangeBuffer';
+import { contentRangeTotal, fetchHead, joinRange, openRangeBuffer, readRange } from '../rangeBuffer';
 import { FAKE_CHUNK, serveFile } from './fakeRangeServer';
 
 const pattern = (offset: number) => offset % 251;
@@ -7,6 +7,51 @@ const GiB = 2 ** 30;
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe('contentRangeTotal', () => {
+    it('reads the total of a 206 and of a 416', () => {
+        expect(contentRangeTotal('bytes 0-65535/2147483648')).toBe(2147483648);
+        expect(contentRangeTotal('bytes */0')).toBe(0);
+    });
+
+    it('has no total for anything else', () => {
+        expect(contentRangeTotal(null)).toBeNull();
+        expect(contentRangeTotal('bytes 0-10/*')).toBeNull();
+        expect(contentRangeTotal('items 0-10/20')).toBeNull();
+    });
+});
+
+describe('readRange and joinRange', () => {
+    it('reads on from where the bytes before stop', async () => {
+        const log = serveFile({ size: 1000, byteAt: pattern });
+        const head = await readRange('/api/fs/files/x', 0, 300);
+        const rest = await readRange('/api/fs/files/x', 300, 700);
+        const joined = joinRange(head.bytes, rest);
+        expect(joined.length).toBe(700);
+        expect(joined[650]).toBe(650 % 251);
+        expect(rest.totalBytes).toBe(1000);
+        expect(log.map((r) => r.range)).toEqual(['bytes=0-299', 'bytes=300-699']);
+    });
+
+    // The hex view appended a 200's whole body to the bytes it had, so the
+    // file's head came twice in the middle of the data.
+    it('takes a read the server answered from byte 0 by itself', async () => {
+        serveFile({ size: 1000, byteAt: pattern, ignoreRange: true });
+        const head = await readRange('/api/fs/files/x', 0, 300);
+        const rest = await readRange('/api/fs/files/x', 300, 700);
+        expect(rest.offset).toBe(0);
+        const joined = joinRange(head.bytes, rest, 700);
+        expect(joined.length).toBe(700);
+        expect(joined[650]).toBe(650 % 251);
+    });
+
+    it('reads nothing past the end of the file (416)', async () => {
+        serveFile({ size: 300, byteAt: pattern });
+        const rest = await readRange('/api/fs/files/x', 300, 700);
+        expect(rest.bytes.length).toBe(0);
+        expect(rest.ended).toBe(true);
+    });
 });
 
 describe('fetchHead (PA-211)', () => {

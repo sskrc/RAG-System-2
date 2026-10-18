@@ -342,14 +342,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: ビューアの props の名前を変えても、登録の行の誤りはコンパイルで見つからない。中身を渡して描かせる仕組み (gzip の中の形式、振り分けの部品) を共通にしようにも、受け口の名前が揃っていない。
 - 過去の決定: なし。
 
-### AR-88 Range でファイルの先頭を読む処理が 4 つある
-
-- 分類: 複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: `fe/lib/rangeBuffer.ts:41,66,133`、`fe/components/FileExplorer/utils/previewText.ts:89,168,201,223`、`Viewers/Common/MediaInfoPanel.tsx:37`、`Viewers/Code/BinaryPreview.tsx:47,200-207` (axios で Range)。`V86Preview.tsx:5` は lib ではなく previewText の `fetchHeadBytes` を使う。
-- 何が起きているか: `rangeBuffer.ts` の冒頭は「サーバーが Range を無視しても読み過ぎない」ことを保証している。BinaryPreview の axios 版は本文をストリームで切れないので、この保証を受けない。
-- 影響: Range の周り (416 の扱い、総サイズの解釈) を直すとき、4 か所を揃える必要がある。先頭だけ読みたい新しいビューアが、どれを使うべきか分からない。
-- 過去の決定: `rangeBuffer.ts:5-8` (PA-211) で共通にしたが、先にあった 3 つの実装は移していない。
-
 ### AR-89 画像の描画の部品が 4 つに分かれ、3D と 2D のキャンバスの土台も各ビューアが手で書いている
 
 - 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み

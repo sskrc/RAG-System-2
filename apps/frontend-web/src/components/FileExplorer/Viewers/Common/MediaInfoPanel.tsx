@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Info } from 'lucide-react';
 import { buildContentUrl } from './fileUrls';
 import { formatSize } from '../../../../utils/fileUtils';
-import { apiFetch } from '../../../../lib/api';
+import { fetchHead } from '../../../../lib/rangeBuffer';
 import StatusPane from '../../../common/StatusPane';
 import styles from './MediaInfoPanel.module.css';
 
@@ -35,35 +35,6 @@ const pickFields = (track: Record<string, unknown>, fields: Array<[string, strin
     return rows;
 };
 
-const fetchHead = async (url: string, limit: number): Promise<Uint8Array> => {
-    const res = await apiFetch(url, { headers: { Range: `bytes=0-${limit - 1}` } });
-    if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
-    if (!res.body) {
-        const buf = await res.arrayBuffer();
-        return new Uint8Array(buf.slice(0, limit));
-    }
-    // Cap the read even when the server ignores Range and streams the full body
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    while (total < limit) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        total += value.length;
-    }
-    void reader.cancel().catch(() => {});
-    const merged = new Uint8Array(Math.min(total, limit));
-    let offset = 0;
-    for (const chunk of chunks) {
-        const take = Math.min(chunk.length, merged.length - offset);
-        merged.set(chunk.subarray(0, take), offset);
-        offset += take;
-        if (offset >= merged.length) break;
-    }
-    return merged;
-};
-
 const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, fileSizeBytes }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
@@ -79,7 +50,7 @@ const MediaInfoPanel: React.FC<MediaInfoPanelProps> = ({ fileUuid, shareToken, f
 
         (async () => {
             try {
-                const [{ default: mediaInfoFactory }, head] = await Promise.all([
+                const [{ default: mediaInfoFactory }, { bytes: head }] = await Promise.all([
                     import('mediainfo.js'),
                     fetchHead(buildContentUrl(fileUuid, shareToken), HEAD_BYTES),
                 ]);

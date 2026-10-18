@@ -143,7 +143,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 return;
             }
 
-            // 2) Lightweight range-based download (~100KB)
+            // 2) A small download: the endpoint sends 100 KB of random bytes.
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 5000);
             const startTime = performance.now();
@@ -152,14 +152,13 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 headers: {
                     'Cache-Control': 'no-cache',
                     'Accept-Encoding': 'identity',
-                    'Range': 'bytes=0-102399' // first 100KB
                 },
                 cache: 'no-store',
                 signal: controller.signal
             });
             clearTimeout(timeout);
 
-            if (!res.ok && res.status !== 206) {
+            if (!res.ok) {
                 throw new Error(`Speed test failed: status ${res.status}`);
             }
 

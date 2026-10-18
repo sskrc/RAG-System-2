@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileUrls } from '../Common/ShareContext';
 import StatusPane from '../../../common/StatusPane';
-import { fetchHeadBytes } from '../../utils/previewText';
+import { fetchHead } from '../../../../lib/rangeBuffer';
 import {
     DISK_IMAGE_FORMAT_LABEL,
     DISK_IMAGE_SNIFF_BYTES,
@@ -71,7 +71,7 @@ const V86Preview: React.FC<V86PreviewProps> = ({
         void (async () => {
             let format: DiskImageFormat = 'raw';
             try {
-                format = sniffDiskImage(await fetchHeadBytes(sourcePath, DISK_IMAGE_SNIFF_BYTES, controller.signal));
+                format = sniffDiskImage((await fetchHead(sourcePath, DISK_IMAGE_SNIFF_BYTES, { signal: controller.signal })).bytes);
             } catch (e) {
                 if (controller.signal.aborted) return;
                 // Could not look: boot as before and let the guest say what it finds.

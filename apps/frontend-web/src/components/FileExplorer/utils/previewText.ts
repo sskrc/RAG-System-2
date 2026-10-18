@@ -1,4 +1,4 @@
-import { apiFetch, isApiError } from '../../../lib/api';
+import { joinRange, readRange } from '../../../lib/rangeBuffer';
 import {
     isArchiveFile,
     isBinaryFile,
@@ -88,15 +88,6 @@ export const needsPreviewText = (filename: string, hasViewer: boolean, viewerChe
     return true;
 };
 
-// The total in `Content-Range: bytes 0-65535/2147483648`, or in the
-// `bytes */0` a 416 carries.
-export const parseContentRangeTotal = (value: string | null | undefined): number | null => {
-    const match = value?.match(/^\s*bytes\s+(?:\d+-\d+|\*)\/(\d+)\s*$/i);
-    if (!match) return null;
-    const total = Number(match[1]);
-    return Number.isSafeInteger(total) ? total : null;
-};
-
 /** `isLikelyBinary`, over the head's bytes instead of the whole file's text. */
 export const headLooksBinary = (head: Uint8Array): boolean =>
     isLikelyBinary(new TextDecoder().decode(head.subarray(0, BINARY_TEST_BYTES)));
@@ -151,82 +142,6 @@ export const decodePreviewBytes = (
     return { text: decodePreviewText(bytes, truncated), notUtf8: { shownAs: 'utf-8' } };
 };
 
-const concatBytes = (chunks: Uint8Array[], limit: number): Uint8Array => {
-    const size = Math.min(limit, chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-    const out = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-        if (offset >= size) break;
-        const take = Math.min(chunk.length, size - offset);
-        out.set(chunk.subarray(0, take), offset);
-        offset += take;
-    }
-    return out;
-};
-
-/**
- * At most `limit` bytes of the body. The rest is cancelled, so a server that
- * ignores Range and streams the whole file costs a few chunks, not the file.
- * `ended`: the body finished before the limit.
- */
-const readBoundedBody = async (res: Response, limit: number): Promise<{ bytes: Uint8Array; ended: boolean }> => {
-    if (!res.body) {
-        const all = new Uint8Array(await res.arrayBuffer());
-        return { bytes: all.subarray(0, limit), ended: all.length <= limit };
-    }
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    let ended = false;
-    try {
-        while (size < limit) {
-            const { done, value } = await reader.read();
-            if (done) {
-                ended = true;
-                break;
-            }
-            chunks.push(value);
-            size += value.length;
-        }
-    } finally {
-        if (!ended) void reader.cancel().catch(() => {});
-    }
-    return { bytes: concatBytes(chunks, limit), ended };
-};
-
-interface RangeRead {
-    bytes: Uint8Array;
-    /** Where `bytes` starts in the file: 0 when the server ignored Range. */
-    offset: number;
-    totalBytes: number | null;
-    ended: boolean;
-}
-
-const readRange = async (url: string, start: number, end: number, signal?: AbortSignal): Promise<RangeRead> => {
-    let res: Response;
-    try {
-        res = await apiFetch(url, { headers: { Range: `bytes=${start}-${end - 1}` }, signal });
-    } catch (error) {
-        // Nothing at or after `start`: an empty file, or one that shrank
-        // between the head and this read.
-        if (isApiError(error) && error.status === 416) {
-            return { bytes: new Uint8Array(0), offset: start, totalBytes: start, ended: true };
-        }
-        throw error;
-    }
-    if (res.status === 206) {
-        const { bytes, ended } = await readBoundedBody(res, end - start);
-        return { bytes, offset: start, totalBytes: parseContentRangeTotal(res.headers.get('content-range')), ended };
-    }
-    // A 200 is the whole file from byte 0, whatever was asked for.
-    const { bytes, ended } = await readBoundedBody(res, end);
-    return { bytes, offset: 0, totalBytes: ended ? bytes.length : null, ended };
-};
-
-/** The first `length` bytes of the file (fewer if it is shorter), by Range. */
-export const fetchHeadBytes = async (url: string, length: number, signal?: AbortSignal): Promise<Uint8Array> =>
-    (await readRange(url, 0, length, signal)).bytes;
-
 export const loadPreviewText = async (
     url: string,
     options: { signal?: AbortSignal; maxBytes?: number; sniffBytes?: number } = {},
@@ -237,14 +152,14 @@ export const loadPreviewText = async (
         sniffBytes = PREVIEW_SNIFF_BYTES,
     } = options;
 
-    const head = await readRange(url, 0, Math.min(sniffBytes, maxBytes), signal);
+    const head = await readRange(url, 0, Math.min(sniffBytes, maxBytes), { signal });
     const plan = planPreviewText(head.bytes, head.totalBytes, maxBytes);
     if (plan.kind === 'binary') return { kind: 'binary' };
 
     let { bytes, totalBytes, ended } = head;
     if (plan.kind === 'more') {
-        const rest = await readRange(url, bytes.length, plan.end, signal);
-        bytes = rest.offset === 0 ? rest.bytes : concatBytes([bytes, rest.bytes], plan.end);
+        const rest = await readRange(url, bytes.length, plan.end, { signal });
+        bytes = joinRange(bytes, rest, plan.end);
         totalBytes = rest.totalBytes ?? totalBytes;
         ended = rest.ended;
     }

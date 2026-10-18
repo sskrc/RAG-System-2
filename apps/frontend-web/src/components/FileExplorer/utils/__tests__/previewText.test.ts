@@ -7,25 +7,11 @@ import {
     headLooksBinary,
     loadPreviewText,
     needsPreviewText,
-    parseContentRangeTotal,
     planPreviewText,
 } from '../previewText';
 import { isLikelyBinary } from '../../../../utils/fileUtils';
 
 const ascii = (text: string) => new TextEncoder().encode(text);
-
-describe('parseContentRangeTotal', () => {
-    it('reads the total of a 206 and of a 416', () => {
-        expect(parseContentRangeTotal('bytes 0-65535/2147483648')).toBe(2147483648);
-        expect(parseContentRangeTotal('bytes */0')).toBe(0);
-    });
-
-    it('has no total for anything else', () => {
-        expect(parseContentRangeTotal(null)).toBeNull();
-        expect(parseContentRangeTotal('bytes 0-10/*')).toBeNull();
-        expect(parseContentRangeTotal('items 0-10/20')).toBeNull();
-    });
-});
 
 describe('headLooksBinary — the same answer isLikelyBinary gave on the whole file', () => {
     const cases: Array<[string, Uint8Array]> = [

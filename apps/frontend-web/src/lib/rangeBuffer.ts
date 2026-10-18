@@ -1,7 +1,13 @@
 /*
  * Byte-bounded reads of a file URL, for viewers that must not pull a whole
- * file into one ArrayBuffer.
+ * file into one ArrayBuffer. The one place a request carries a `Range`
+ * header (an ESLint rule keeps it so): the text preview, the hex view, the
+ * media info and the disk-image sniff each had their own read, and only this
+ * one stopped at the limit when the server sent the whole file.
  *
+ * - `readRange(url, start, end)`: bytes [start, end), and where they start
+ *   in the file (0 when the server ignored Range); `joinRange` adds a read
+ *   to the bytes before it.
  * - `fetchHead(url, maxBytes)`: the first `maxBytes` bytes of the file. For
  *   viewers that show "the head of a big file" (pcap, FASTQ, EDF, ...): their
  *   limit used to be applied after `res.arrayBuffer()` had already downloaded
@@ -93,16 +99,19 @@ export const readBoundedBody = async (res: Response, limit: number): Promise<{ b
     return { bytes: concat(chunks, limit), ended };
 };
 
-interface RangeRead {
+export interface RangeRead {
     bytes: Uint8Array;
     /** Where `bytes` starts in the file: `start`, or 0 when the server ignored Range. */
     offset: number;
+    /** The file's size when the server told it (Content-Range, or the body ended); null otherwise. */
     totalBytes: number | null;
+    /** Nothing follows `bytes` in the file. */
     ended: boolean;
 }
 
-/** Bytes [start, end) by one Range request. */
-const readRange = async (url: string, start: number, end: number, signal?: AbortSignal): Promise<RangeRead> => {
+/** Bytes [start, end) by one Range request; never more of the body than asked for. */
+export const readRange = async (url: string, start: number, end: number, options: RangeReadOptions = {}): Promise<RangeRead> => {
+    const { signal } = options;
     let res: Response;
     try {
         res = await apiFetch(url, { headers: { Range: `bytes=${start}-${end - 1}` }, signal });
@@ -127,6 +136,18 @@ const readRange = async (url: string, start: number, end: number, signal?: Abort
 };
 
 /**
+ * `before` (the file's bytes from 0) followed by `read`, at most `limit`
+ * bytes. A read the server answered from byte 0 (it ignored Range) is the
+ * file from the start by itself: appending it would repeat the head.
+ */
+export const joinRange = (before: Uint8Array, read: RangeRead, limit = Infinity): Uint8Array => {
+    if (read.offset === 0) return read.bytes.length <= limit ? read.bytes : read.bytes.slice(0, limit);
+    const skip = before.length - read.offset;
+    const tail = skip > 0 ? read.bytes.subarray(skip) : read.bytes;
+    return concat([before, tail], limit);
+};
+
+/**
  * The first `maxBytes` bytes of the file (all of it if it is shorter). Never
  * holds more than `maxBytes` of the body, whatever the server does.
  */
@@ -135,7 +156,7 @@ export const fetchHead = async (url: string, maxBytes: number, options: RangeRea
     if (limit === 0) {
         return { bytes: new Uint8Array(0), buffer: new ArrayBuffer(0), totalBytes: null, truncated: true };
     }
-    const { bytes, totalBytes, ended } = await readRange(url, 0, limit, options.signal);
+    const { bytes, totalBytes, ended } = await readRange(url, 0, limit, options);
     const truncated = totalBytes !== null ? totalBytes > bytes.length : !ended;
     return { bytes, buffer: bytes.buffer as ArrayBuffer, totalBytes, truncated };
 };
@@ -147,7 +168,7 @@ export const fetchHead = async (url: string, maxBytes: number, options: RangeRea
  */
 export const openRangeBuffer = async (url: string, options: RangeReadOptions = {}): Promise<RangeAsyncBuffer> => {
     const { signal } = options;
-    const probe = await readRange(url, 0, 1, signal);
+    const probe = await readRange(url, 0, 1, { signal });
     const byteLength = probe.totalBytes;
     if (byteLength === null) {
         throw new Error('The server did not report the file size (no Content-Range).');
@@ -158,7 +179,7 @@ export const openRangeBuffer = async (url: string, options: RangeReadOptions = {
             const from = Math.max(0, Math.min(byteLength, Math.floor(start)));
             const to = Math.max(from, Math.min(byteLength, Math.floor(end)));
             if (to === from) return new ArrayBuffer(0);
-            const read = await readRange(url, from, to, signal);
+            const read = await readRange(url, from, to, { signal });
             const skip = from - read.offset;
             const bytes = read.bytes.subarray(skip, skip + (to - from));
             if (bytes.length !== to - from) {
