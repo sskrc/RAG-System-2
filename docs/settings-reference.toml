@@ -21,7 +21,7 @@
 ## UIに表示するインスタンス名 (既定: prod=RAG System / dev=RAG System Dev)
 #FS_INSTANCE_NAME = "(自動導出)"
 
-## LXDコンテナのベースイメージ
+## LXDコンテナのベースイメージ (ubuntu:X.Y。systemd 257 以上。docs/setup.md の「対応する環境」)
 #LXD_IMAGE = "ubuntu:26.04"
 
 ## true で既存コンテナを破棄して再作成

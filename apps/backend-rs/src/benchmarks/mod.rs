@@ -403,7 +403,7 @@ fn resolve_photo_embedding_config(state: &AppContext) -> PhotoEmbeddingBenchmark
 
 fn resolve_image_upscale_config(app: &Settings) -> ImageUpscaleBenchmarkConfig {
     let sample_path = sample_path("benchmarks/upscale.jpg");
-    let enabled = app.image_upscale_enabled && sample_path.exists();
+    let enabled = app.image_upscale_offered() && sample_path.exists();
     let model_id = default_image_upscale_model_id().to_string();
     ImageUpscaleBenchmarkConfig {
         enabled,

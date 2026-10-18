@@ -305,14 +305,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## セットアップ・運用・他のアプリ
 
-### AR-101 対応するディストリビューション・Python の版・アーキテクチャを部品ごとに決めていて、LXD_IMAGE は設定なのに実質 ubuntu:26.04 に固定
-
-- 分類: 拡張性 / 重さ: 中 / 確度: 確認済み (zip の中身が x86_64 だけなのは推測)
-- 根拠: 設定の表の LXD_IMAGE (async-setup.sh:177)。1057-1061 は `ubuntu:X.Y` だけを受け付け、apt のリポジトリは Ubuntu 用 (1893-1899,2086-2089)。ロックの一覧は Python 3.14 用だけで、版が合わなければインストーラが止まる (`install_worker_requirements.py:391-396`)。yomitoku は Python 3.14 のために 0.4.1 が上限。Real-ESRGAN は ubuntu の zip を 1 つ、sha256 も 1 つで固定し、機械を見ない (3072・3146)。rustup (2106-2109) と Ollama (3317-3321) は機械ごとの値を持ち、cu126 は x86_64 だけ。
-- 何が起きているか: venv はコンテナの python3 で作るので、ディストリビューションの版が Python の版を決め、その版がロック・yomitoku・openvino の有無を決める。
-- 影響: LXD_IMAGE を変えると AI ワーカーを入れられない。aarch64 の機械では、ほかの部品は入るが、高解像度化だけが x86 のバイナリになる見込み。
-- 過去の決定: hashed-installs-2026-10-10.md。
-
 ### AR-105 AI ノードの whisper のために、Rust の toolchain とバックエンドのクレート全体のビルドが要る
 
 - 分類: 破綻 / 重さ: 中 / 確度: 確認済み
@@ -340,9 +332,9 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 ### AR-110 yomitoku の内部の 3 か所にモンキーパッチを当てている
 
 - 分類: 一時しのぎ / 重さ: 低 / 確度: 確認済み
-- 根拠: `apps/ai-worker/ocr_worker.py:255-268` (`_cfg.data.num_workers`)、`:278-343` (`detector.preprocess` の差し替え)、`:359-404` (`model.forward` を fp16 で包む)、`:424-429`。requirements.lock:76 は yomitoku==0.4.1。
+- 根拠: `apps/ai-worker/ocr_worker.py:255-268` (`_cfg.data.num_workers`)、`:278-343` (`detector.preprocess` の差し替え)、`:359-404` (`model.forward` を fp16 で包む)、`:424-429`。yomitoku は 0.4.1 (2026-10-19 から `apps/ai-worker/pyproject.toml` で固定し、理由にこの差し替えを書いた)。
 - 何が起きているか: 私的な属性に依存するが、実測と、出力が 1 ビットも変わらないことを確かめるテストが付いている。属性が無くなれば元の処理に戻る。
-- 影響: AR-101 の Python 3.14 による上限と重なり、yomitoku の版を上げにくくしている。
+- 影響: yomitoku の版を上げるときは、差し替えを確かめ直す必要がある (Python 3.14 による上限 (AR-101) は、2026-10-19 に venv の Python をプロジェクトが決めるようにして無くなった。prs `architecture-review-support-table-2026-10-19.md`)。
 - 過去の決定: yomitoku-ocr-speedup-remaining-2026-09-28.md、yomitoku-ocr-slow-2026-09-21.md。判断は妥当で、記録としての指摘。
 
 ### AR-111 モバイルアプリ: android と ios が「setup.sh が作る」と「git で追跡する」の両方で、設定のキーも 2 重にある

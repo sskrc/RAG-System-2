@@ -32,7 +32,7 @@ DEV_MODE|c|!code|--dev フラグで設定される (直接編集しない)
 CONTAINER_TIMEZONE|c||コンテナのタイムゾーン (未設定=UTC、devブートストラップはAsia/Tokyo)
 LXD_CONTAINER_NAME|h|!code|LXDコンテナ名 (既定: prod=rag-system / dev=rag-system-dev)
 FS_INSTANCE_NAME|cb|!code|UIに表示するインスタンス名 (既定: prod=RAG System / dev=RAG System Dev)
-LXD_IMAGE|h|ubuntu:26.04|LXDコンテナのベースイメージ
+LXD_IMAGE|h|ubuntu:26.04|LXDコンテナのベースイメージ (ubuntu:X.Y。systemd 257 以上。docs/setup.md の「対応する環境」)
 RECREATE_CONTAINER|h|false|true で既存コンテナを破棄して再作成
 PUBLIC_BIND_ADDRESS|h|!required|LXD proxy がホスト側で LISTEN するアドレス (既定値は無い)
 APP_SERVICE_PORT|c|28080|アプリのホスト公開ポート (Caddy への proxy)

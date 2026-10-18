@@ -22,9 +22,14 @@ pub async fn get_config(
 /// The public rows of the settings (`Kind::Public`): the page needs them
 /// before it renders anything, and a share's visitor, who has not signed in,
 /// too (the instance's name and language among them). Host names and
-/// switches, nothing secret.
+/// switches, nothing secret. Upscaling shows as on only where it is offered
+/// (realesrgan-ncnn-vulkan installed), so the page offers nothing that
+/// cannot run.
 pub async fn get_public_shell_config(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
-    Json(state.settings.current().public())
+    let settings = state.settings.current();
+    let mut public = settings.public();
+    public.insert("image_upscale_enabled".into(), settings.image_upscale_offered().into());
+    Json(public)
 }
 
 pub fn public_router() -> Router<Arc<ApiState>> {

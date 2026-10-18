@@ -40,6 +40,21 @@
 
 リポジトリ直下の設定ファイル (`*.toml`・`*.env` と、その `.bak` などの写し) は、名前を問わず鍵やトークンを持つものとして扱います。`.gitignore` で無視し、`git-update.sh` は追加を断り、コンテナへ送るペイロードにも入れません。追跡するのは `*.example` だけです (security-review-2026-10-07.md SC-78)。
 
+## 対応する環境
+
+どの部品がどの機械で動くかの表です。値を固定している場所は、右の列のとおり部品ごとにあります (版とハッシュは下の「固定した版とハッシュの更新」)。
+
+| 部品 | x86_64 | aarch64 | 決めているところ |
+| --- | --- | --- | --- |
+| コンテナ | Ubuntu (`LXD_IMAGE` は `ubuntu:X.Y`)。apt のリポジトリが Ubuntu 向けで、systemd 257 以上が要る (`rag-convert@` の `PrivatePIDs=`)。確かめたのは 26.04 | 同じ | `setup/host/40-lxd.sh`・`setup/container/95-units.sh` |
+| AI ワーカー・yt-dlp の Python | プロジェクトの `requires-python` (3.14) を、版を固定した uv が入れる。ディストリビューションの python3 には依らない | 同じ | `apps/ai-worker/pyproject.toml`・`deploy/yt-dlp/pyproject.toml`・`setup/container/10-packages.sh` (`UV_SHA256`) |
+| AI ワーカーの torch・onnxruntime | `cuda`・`cu126`・`cpu` | `cuda`・`cpu` (`cu126` は x86_64 だけ) | `apps/ai-worker/pyproject.toml` の extra |
+| llama.cpp・whisper.cpp | CPU・CUDA・ROCm・OpenVINO・Vulkan | CPU・Vulkan | `native-stack.manifest.json` |
+| Ollama | amd64 (AMD の GPU があれば ROCm の runner も) | arm64 | `PINNED_OLLAMA_SHA256` |
+| 高解像度化 (Real-ESRGAN) | 入る | 入らない (リリースに版が無い)。高解像度化は出ない | `REALESRGAN_MACHINES` |
+| rustup | 入る | 入る | `RUSTUP_INIT_SHA256` |
+| run_code の像 | `python:3.13-slim` (像の索引のダイジェスト) | 同じ | `deploy/code-sandbox/` |
+
 ## セットアップの流れ
 
 ### ホスト側
@@ -53,7 +68,7 @@
 
 ### コンテナ内
 
-1. bootstrap — 基本パッケージ、yt-dlp (専用 venv。版とハッシュを固定)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
+1. bootstrap — 基本パッケージ、yt-dlp (専用 venv。Python は uv が入れ、版とハッシュを固定)、タイムゾーン、Docker、データディレクトリ、秘密の写し、サポートサービスの compose ファイル (CUDA は llama.cpp / whisper.cpp のプレビルドに同梱のランタイムを使うので、apt では入れない)
 2. workers — 並列のジョブ (サポートサービス起動、Authentik 設定、SSSD 設定、バックエンドのビルド、フロントエンドビルド、AI サービスの venv、Real-ESRGAN、Ollama。モデルは使うときに取得) の後に、env ファイル生成、Caddyfile、Samba、systemd ユニット登録
 
 ### ホストのデータディレクトリ (RAG_DATA_DIR)

@@ -147,15 +147,17 @@ ensure_caddy_repo() {
   printf 'deb [signed-by=%s] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main\n' "$keyring" >"$list"
 }
 
+# python3 is the setup's own scripts' (the standard library and requests).
+# The venvs run the Python uv installs (managed_python), not this one.
 install_base_packages() {
   log "Installing base packages with apt-fast"
   ensure_apt_fast || true
   ensure_caddy_repo
   apt_fast_update
   apt_fast_install \
-    ca-certificates curl gnupg lsb-release jq python3 python3-venv python3-pip python3-requests \
+    ca-certificates curl gnupg lsb-release jq python3 python3-requests \
     nodejs npm \
-    build-essential pkg-config cmake ninja-build python3-dev libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
+    build-essential pkg-config cmake ninja-build libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
     va-driver-all vainfo \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl zstd nftables \
@@ -223,15 +225,15 @@ YTDLP_REQUIREMENTS=/opt/rag-system/deploy/yt-dlp/requirements.txt
 install_yt_dlp() {
   log "Installing yt-dlp into dedicated venv via pip ($YTDLP_VENV_DIR)"
   [[ -f "$YTDLP_REQUIREMENTS" ]] || die "$YTDLP_REQUIREMENTS がありません (リポジトリの展開の後に呼ぶ)"
-  # 固定した一覧か Python が変わったときだけ venv を作り直す。古い venv に残った
-  # 固定の外のもの (前の手順の pip install -U pip wheel setuptools など) も消える。
-  local stamp="$YTDLP_VENV_DIR/.rag-requirements" want
-  want="$(sha256sum "$YTDLP_REQUIREMENTS" | awk '{print $1}') $(python3 -c 'import sys; print(sys.version.split()[0])')"
+  # 固定した一覧か Python が変わったときだけ venv を作り直す。
+  local stamp="$YTDLP_VENV_DIR/.rag-requirements" want python
+  python="$(managed_python /opt/rag-system/deploy/yt-dlp)" || return 1
+  want="$(sha256sum "$YTDLP_REQUIREMENTS" | awk '{print $1}') $("$python" -c 'import sys; print(sys.version.split()[0])')"
   if [[ -x "$YTDLP_VENV_DIR/bin/yt-dlp" && "$(cat "$stamp" 2>/dev/null)" == "$want" ]]; then
     log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) already matches $YTDLP_REQUIREMENTS"
   else
     rm -rf "$YTDLP_VENV_DIR"
-    python3 -m venv "$YTDLP_VENV_DIR"
+    "$python" -m venv "$YTDLP_VENV_DIR"
     "$YTDLP_VENV_DIR/bin/python" -m pip install --quiet --no-cache-dir \
       --require-hashes --no-deps -r "$YTDLP_REQUIREMENTS" ||
       die "yt-dlp を固定したハッシュで入れられません ($YTDLP_REQUIREMENTS)"
@@ -286,6 +288,59 @@ declare -A RUSTUP_INIT_SHA256=(
   [x86_64-unknown-linux-gnu]=dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71
   [aarch64-unknown-linux-gnu]=15f6e4ce9f583b929c996c91562bad6d4454f3281de858b02cdfdef615fac433
 )
+
+# uv, from its release tarball of a fixed version checked against its
+# sha256 (as rustup-init is): it installs the Python the venvs run
+# (managed_python). The packages go in with the venvs' own pip, from the
+# hashed lists; uv only fetches Python, whose downloads it checks against the
+# hashes it carries.
+UV_VERSION=0.13.1
+declare -A UV_SHA256=(
+  [x86_64-unknown-linux-gnu]=eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+  [aarch64-unknown-linux-gnu]=9041c73c99fdc5892cf128140beb354eca9231d502068cc36e6cb53a8e59ad14
+)
+# The Pythons uv installs, root's and readable by all (a dev setup's build
+# user makes its venv with one).
+MANAGED_PYTHON_DIR=/usr/local/lib/rag-system/python
+
+install_uv() {
+  [[ "$(/usr/local/bin/uv --version 2>/dev/null | awk '{print $2}')" == "$UV_VERSION" ]] && return 0
+  local target tmp
+  case "$(uname -m)" in
+    x86_64) target=x86_64-unknown-linux-gnu ;;
+    aarch64|arm64) target=aarch64-unknown-linux-gnu ;;
+    *) die "uv の対応していないアーキテクチャです: $(uname -m)" ;;
+  esac
+  tmp="$(mktemp -d)"
+  if ! curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/uv.tar.gz" \
+    "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${target}.tar.gz"; then
+    rm -rf "$tmp"
+    die "uv を取得できません"
+  fi
+  if ! printf '%s  %s\n' "${UV_SHA256[$target]}" "$tmp/uv.tar.gz" | sha256sum --check --quiet --status -; then
+    rm -rf "$tmp"
+    die "uv ($UV_VERSION, $target) の sha256 が固定値と一致しません"
+  fi
+  tar -xzf "$tmp/uv.tar.gz" -C "$tmp" --no-same-owner "uv-${target}/uv" || { rm -rf "$tmp"; die "uv のアーカイブを展開できません"; }
+  install -m 0755 -o root -g root "$tmp/uv-${target}/uv" /usr/local/bin/uv
+  rm -rf "$tmp"
+}
+
+# The Python a project asks for (requires-python, ==X.Y.*, in
+# <project>/pyproject.toml), installed by uv where it is missing; prints its
+# path. A venv runs the version its hashed lists were written for, whatever
+# python3 the distribution has (architecture-review-support-table-2026-10-19.md).
+managed_python() {  # <project directory>
+  local version
+  version="$(python3 -c 'import re, sys, tomllib
+spec = tomllib.load(open(sys.argv[1], "rb"))["project"]["requires-python"]
+print(re.fullmatch(r"==(\d+\.\d+)\.\*", spec.strip()).group(1))' "$1/pyproject.toml")" ||
+    die "$1/pyproject.toml の requires-python から Python の版を読めません"
+  install_uv
+  UV_PYTHON_INSTALL_DIR="$MANAGED_PYTHON_DIR" uv python install --quiet "$version" >&2 ||
+    die "uv で Python $version を入れられません"
+  UV_PYTHON_INSTALL_DIR="$MANAGED_PYTHON_DIR" uv python find --managed-python "$version"
+}
 
 install_rustup() {
   local target tmp

@@ -595,6 +595,13 @@ impl Settings {
         errors
     }
 
+    /// Whether upscaling is offered: switched on, and realesrgan-ncnn-vulkan
+    /// installed (image_upscale::installed). What offers it, takes it or
+    /// measures it asks this.
+    pub fn image_upscale_offered(&self) -> bool {
+        self.image_upscale_enabled && crate::common::image_upscale::installed()
+    }
+
     /// Whether the endpoint table has a row for `service`: whether that AI
     /// service is there to take work at all.
     pub fn has_service(&self, service: &str) -> bool {

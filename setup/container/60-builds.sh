@@ -132,18 +132,21 @@ install_ai_worker() {
   fi
   log "Installing native AI Worker Python environment"
   cd /opt/rag-system/apps/ai-worker
-  local venv="$AI_WORKER_VENV"
+  local venv="$AI_WORKER_VENV" python python_version
+  python="$(managed_python /opt/rag-system/apps/ai-worker)" || return 1
+  python_version="$("$python" -c 'import platform; print(platform.python_version())')"
   # Rebuild the venv from scratch when the requirements change: pip treats an
   # already-installed PyPI wheel (e.g. torchvision 0.28.0) as satisfying an
   # unpinned requirement, so an in-place install would keep a stale build
-  # instead of pulling the +cu126 variant from the selected index. The GPUs
-  # are in the hash too: another GPU can take another list.
+  # instead of pulling the +cu126 variant from the selected index. The GPUs,
+  # the choice and the Python are in the hash too: another GPU can take
+  # another list, and a new Python another venv.
   local req_hash marker
   req_hash="$( { sha256sum \
     /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
     /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     /opt/rag-system/apps/ai-worker/locks/*.txt \
-    "$RAG_GPU_FILE"; printf '%s\n' "${AI_WORKER_LOCK:-auto}"; } | sha256sum | awk '{print $1}')"
+    "$RAG_GPU_FILE"; printf '%s %s\n' "${AI_WORKER_LOCK:-auto}" "$python_version"; } | sha256sum | awk '{print $1}')"
   # The venv and its marker are outside the source tree (PA-168), so a new
   # tree with the same requirements keeps the venv.
   marker=$BUILD_STATE_DIR/ai-worker-requirements.sha256
@@ -153,7 +156,7 @@ install_ai_worker() {
   fi
   rm -rf "$venv"
   install -d -o "$BUILD_USER" -g "$BUILD_USER" -m 0755 "$venv"
-  as_build_user python3 -m venv "$venv"
+  as_build_user "$python" -m venv "$venv"
   # The venv's own tools from a hashed list, wheels only (SC-72).
   as_build_user "$venv/bin/python" -m pip install --require-hashes --no-deps \
     -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
@@ -212,8 +215,16 @@ path_is_root_only() {  # <path>
   done
 }
 
+# The release has a build for x86_64 only; elsewhere nothing is installed and
+# the backend does not offer upscaling (image_upscale::installed).
+REALESRGAN_MACHINES=(x86_64)
+
 install_realesrgan_native() {
   [[ "$INSTALL_BACKEND" == "true" ]] || return 0
+  if [[ " ${REALESRGAN_MACHINES[*]} " != *" $(uname -m) "* ]]; then
+    log "realesrgan-ncnn-vulkan has no build for $(uname -m); upscaling is not offered"
+    return 0
+  fi
 
   local binary="$AI_IMAGE_UPSCALE_BINARY" model_dir="$AI_IMAGE_UPSCALE_MODEL_DIR"
   local data path tmpdir archive staged sum name
@@ -267,12 +278,6 @@ install_realesrgan_native() {
     rm -rf "$tmpdir"
     realesrgan_installed_matches "$binary" "$model_dir" || die "realesrgan-ncnn-vulkan was not installed at $binary"
   fi
-
-  # An earlier setup's copy in the data directory: nothing runs it any more,
-  # and a binary left where others may write invites pointing the setting
-  # back at it.
-  rm -rf "$RAG_CONTAINER_DATA_DIR/tools/realesrgan-ncnn-vulkan"
-  rmdir "$RAG_CONTAINER_DATA_DIR/tools" 2>/dev/null || true
 }
 
 # Ollama comes from the release tarball of a fixed version, checked against

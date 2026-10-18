@@ -123,7 +123,7 @@ impl Switch {
             Self::Always => true,
             Self::PhotoExplorer => offer.settings.photo_explorer_enabled,
             Self::MediaConversion => offer.settings.media_conversion_enabled,
-            Self::ImageUpscale => offer.settings.image_upscale_enabled,
+            Self::ImageUpscale => offer.settings.image_upscale_offered(),
             Self::CodeSandbox => offer.settings.code_sandbox_enabled,
             Self::YtDlp => offer.settings.ai_chat_ytdlp_enabled,
             Self::WebSearch => web_search_enabled(),
@@ -497,7 +497,13 @@ mod tests {
         let models = TurnModels::resolve(&state, None).unwrap();
         let offered = build_tool_definitions(&state, Some(&models)).await;
         let names = offered.iter().map(|def| def.name.as_str()).collect::<Vec<_>>();
-        let table = Tool::ALL.iter().map(|tool| tool.name()).collect::<Vec<_>>();
+        // Upscaling is offered where realesrgan-ncnn-vulkan is installed.
+        let installed = crate::common::image_upscale::installed();
+        let table = Tool::ALL
+            .iter()
+            .filter(|tool| installed || **tool != Tool::ImageUpscale)
+            .map(|tool| tool.name())
+            .collect::<Vec<_>>();
         assert_eq!(names, table);
     }
 

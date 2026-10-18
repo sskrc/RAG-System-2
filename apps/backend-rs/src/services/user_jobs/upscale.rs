@@ -40,16 +40,9 @@ struct RuntimeConfig {
     allow_cpu_fallback: bool,
 }
 
-/// Where the setup puts realesrgan-ncnn-vulkan, its models in `models/`
-/// beside it: outside the data directory, where only root may write
-/// (security-review-fixes-2026-10-06.md SR-43). The setup writes it to
-/// `AI_IMAGE_UPSCALE_BINARY`; this is the same default for a run without it.
-const DEFAULT_BINARY: &str = "/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan";
-
 impl RuntimeConfig {
     fn from_env() -> Self {
-        let binary = crate::common::env::env_optional_string("AI_IMAGE_UPSCALE_BINARY")
-            .unwrap_or_else(|| DEFAULT_BINARY.to_string());
+        let binary = crate::common::image_upscale::binary_path();
         let model_dir = crate::common::env::env_path("AI_IMAGE_UPSCALE_MODEL_DIR").unwrap_or_else(|| {
             Path::new(&binary).parent().map(|parent| parent.join("models")).unwrap_or_else(|| PathBuf::from("models"))
         });
@@ -557,6 +550,7 @@ mod tests {
         };
         let binary = default("AI_IMAGE_UPSCALE_BINARY");
         let models = default("AI_IMAGE_UPSCALE_MODEL_DIR");
+        use crate::common::image_upscale::DEFAULT_BINARY;
         assert_eq!(binary, DEFAULT_BINARY);
         assert_eq!(Path::new(&models), Path::new(DEFAULT_BINARY).parent().unwrap().join("models"));
         for path in [&binary, &models] {

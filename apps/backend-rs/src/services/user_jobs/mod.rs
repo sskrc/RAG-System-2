@@ -606,7 +606,7 @@ pub async fn start_job(
     let source = request.source;
     let enabled = match &request.work {
         WorkRequest::Conversion { .. } => settings.media_conversion_enabled,
-        WorkRequest::Upscale { .. } => settings.image_upscale_enabled,
+        WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
     };
     if !enabled {
         return Err(StartError::Disabled);

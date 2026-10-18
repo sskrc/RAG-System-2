@@ -2,6 +2,25 @@ use serde::Serialize;
 
 pub const IMAGE_UPSCALE_OUTPUT_FORMAT: &str = "png";
 
+/// Where the setup puts realesrgan-ncnn-vulkan, its models in `models/`
+/// beside it: outside the data directory, where only root may write
+/// (security-review-fixes-2026-10-06.md SR-43). The setup writes it to
+/// `AI_IMAGE_UPSCALE_BINARY`; this is the same default for a run without it.
+pub const DEFAULT_BINARY: &str = "/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan";
+
+/// realesrgan-ncnn-vulkan's path.
+pub fn binary_path() -> String {
+    crate::common::env::env_optional_string("AI_IMAGE_UPSCALE_BINARY").unwrap_or_else(|| DEFAULT_BINARY.to_string())
+}
+
+/// Whether realesrgan-ncnn-vulkan is installed. The setup installs it only
+/// on the machines its release has a build for (x86_64): elsewhere upscaling
+/// is not offered, rather than offered and failing at every start
+/// (architecture-review-support-table-2026-10-19.md).
+pub fn installed() -> bool {
+    std::path::Path::new(&binary_path()).is_file()
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct ImageUpscaleModelSpec {
     pub id: &'static str,
