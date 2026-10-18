@@ -5,6 +5,7 @@ import { X, Download, Music, AlertTriangle, Trash, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { UtaformatixService } from '../../../services/UtaformatixService';
+import { utaformatixIcon } from '../../../services/utaformatixFormats';
 import type { SupportedFormat, ProcessorOptions } from '../../../services/UtaformatixService';
 import { UtaformatixProcessor, JapaneseLyricsType } from '../../../lib/utaformatix-core/UtaformatixProcessor';
 import type { ReplacementRule } from '../../../lib/utaformatix-core/UtaformatixProcessor';
@@ -20,20 +21,23 @@ interface UtaformatixModalProps {
     filename: string;
 }
 
-const SUPPORTED_OUTPUT_FORMATS = [
-    { value: 'vsqx', labelKey: 'utaformatix.outputFormats.vsqx', ext: '.vsqx', icon: '/utaformatix-icons/vocaloid4.png' },
-    { value: 'vpr', labelKey: 'utaformatix.outputFormats.vpr', ext: '.vpr', icon: '/utaformatix-icons/vocaloid5.png' },
-    { value: 'vsq', labelKey: 'utaformatix.outputFormats.vsq', ext: '.vsq', icon: '/utaformatix-icons/vocaloid2.png' },
-    { value: 'mid', labelKey: 'utaformatix.outputFormats.mid', ext: '.mid', icon: '/utaformatix-icons/midi.png' },
-    { value: 'ust', labelKey: 'utaformatix.outputFormats.ust', ext: '.ust', icon: '/utaformatix-icons/utau.png' },
-    { value: 'ustx', labelKey: 'utaformatix.outputFormats.ustx', ext: '.ustx', icon: '/utaformatix-icons/openutau.png' },
-    { value: 'ccs', labelKey: 'utaformatix.outputFormats.ccs', ext: '.ccs', icon: '/utaformatix-icons/cevio.png' },
-    { value: 'svp', labelKey: 'utaformatix.outputFormats.svp', ext: '.svp', icon: '/utaformatix-icons/svr2.png' },
-    { value: 's5p', labelKey: 'utaformatix.outputFormats.s5p', ext: '.s5p', icon: '/utaformatix-icons/svr1.png' },
-    { value: 'musicxml', labelKey: 'utaformatix.outputFormats.musicxml', ext: '.xml', icon: null }, // no specific icon found
-    { value: 'dv', labelKey: 'utaformatix.outputFormats.dv', ext: '.dv', icon: '/utaformatix-icons/dv.png' },
-    { value: 'ufdata', labelKey: 'utaformatix.outputFormats.ufdata', ext: '.ufdata', icon: '/utaformatix-icons/ufdata.png' },
-];
+const SUPPORTED_OUTPUT_FORMATS = ([
+    { value: 'vsqx', labelKey: 'utaformatix.outputFormats.vsqx', ext: '.vsqx' },
+    { value: 'vpr', labelKey: 'utaformatix.outputFormats.vpr', ext: '.vpr' },
+    { value: 'vsq', labelKey: 'utaformatix.outputFormats.vsq', ext: '.vsq' },
+    { value: 'mid', labelKey: 'utaformatix.outputFormats.mid', ext: '.mid' },
+    { value: 'ust', labelKey: 'utaformatix.outputFormats.ust', ext: '.ust' },
+    { value: 'ustx', labelKey: 'utaformatix.outputFormats.ustx', ext: '.ustx' },
+    { value: 'ccs', labelKey: 'utaformatix.outputFormats.ccs', ext: '.ccs' },
+    { value: 'svp', labelKey: 'utaformatix.outputFormats.svp', ext: '.svp' },
+    { value: 's5p', labelKey: 'utaformatix.outputFormats.s5p', ext: '.s5p' },
+    { value: 'musicxml', labelKey: 'utaformatix.outputFormats.musicxml', ext: '.xml' },
+    { value: 'dv', labelKey: 'utaformatix.outputFormats.dv', ext: '.dv' },
+    { value: 'ufdata', labelKey: 'utaformatix.outputFormats.ufdata', ext: '.ufdata' },
+] as const satisfies ReadonlyArray<{ value: SupportedFormat; labelKey: string; ext: string }>).map((format) => ({
+    ...format,
+    icon: utaformatixIcon(format.value),
+}));
 
 const JapaneseOptions = [
     { value: JapaneseLyricsType.RomajiCv, labelKey: 'utaformatix.japaneseOptions.RomajiCv' },

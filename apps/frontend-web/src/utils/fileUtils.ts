@@ -29,8 +29,6 @@ export const isGeoMapFile = (name: string) => {
 
 export const isImageFile = (name: string) => hasKind(name, 'image');
 
-export const isUpscaleableImageFile = (name: string) => hasKind(name, 'upscaleableImage');
-
 export const isExifRotatableImage = (name: string) => hasKind(name, 'exifRotatableImage');
 
 export const isXbmFile = (name: string) => hasKind(name, 'xbm');

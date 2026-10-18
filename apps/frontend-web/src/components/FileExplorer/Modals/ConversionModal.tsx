@@ -1,11 +1,11 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Play, AlertTriangle, FileVideo } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { useTranslation } from 'react-i18next';
 import { isWebmAudioOnly } from '../../../utils/fileUtils';
-import { getJobCapabilities, type JobCapabilities } from '../../../services/UserJobService';
+import { useJobCapabilities } from '../../../services/UserJobService';
 import type { Inode } from '../../../types';
 import styles from './ConversionModal.module.css';
 import { useModalLayer } from '../../../hooks/useModalLayer';
@@ -37,22 +37,9 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
     const { start } = useUserJobs();
     const [targetFormat, setTargetFormat] = useState('mp4');
     const [quality, setQuality] = useState('medium');
-    const [fetchError, setFetchError] = useState<string | null>(null);
-    const [capabilities, setCapabilities] = useState<JobCapabilities['conversion']>(null);
-
-    useEffect(() => {
-        const fetchCaps = async () => {
-            try {
-                const caps = (await getJobCapabilities()).conversion;
-                setCapabilities(caps);
-                setFetchError(caps ? null : t('conversion.errors.fetchFailed'));
-            } catch (err) {
-                console.error("Failed to fetch conversion capabilities", err);
-                setFetchError(t('conversion.errors.fetchFailed'));
-            }
-        };
-        fetchCaps();
-    }, [t]);
+    const jobs = useJobCapabilities();
+    const capabilities = jobs.capabilities?.conversion ?? null;
+    const fetchError = jobs.failed || (jobs.capabilities && !capabilities) ? t('conversion.errors.fetchFailed') : null;
 
     const QUALITY_OPTIONS = [
         { label: t('conversion.qualityOptions.high'), value: 'high' },

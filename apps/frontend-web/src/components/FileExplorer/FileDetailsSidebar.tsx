@@ -9,7 +9,8 @@ import type { AiIndexReport } from './Sidebar/aiIndexTypes';
 import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
-import { formatSize, isUtaformatixSupported, isVideoFile, isAudioFile, isImageFile, isPotentiallyRom, isMidiFile, isModelFile, isWebPublishable, isUpscaleableImageFile } from '../../utils/fileUtils';
+import { formatSize, isUtaformatixSupported, isPotentiallyRom, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
+import { canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
 import { api, apiClient, errorMessage, publishedPagePath, publishedPageUrl } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import PublishModal from './Modals/PublishModal';
@@ -83,10 +84,10 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
         }
         setSplitLoading(false);
     };
-    const isFfmpegSupportedFile = (fileName: string) => (
-        (isVideoFile(fileName) || isAudioFile(fileName) || isImageFile(fileName)) && !isModelFile(fileName)
-    );
-    const canBatchConvert = mediaConversionEnabled && selectedFiles.length > 1 && selectedFiles.every(file => isFfmpegSupportedFile(file.name));
+    // What the server converts and upscales, as the dialogs see it.
+    const { capabilities: jobCapabilities } = useJobCapabilities();
+    const isConvertible = (fileName: string) => conversionMediaType(jobCapabilities, fileName) !== null;
+    const canBatchConvert = mediaConversionEnabled && selectedFiles.length > 1 && selectedFiles.every(file => isConvertible(file.name));
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: publishedPagesRaw, refresh: refreshPublished } = useApiResource<any[]>(
@@ -240,8 +241,8 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     </button>
 
                                     {(() => {
-                                        const canOpenImageUpscale = imageUpscaleEnabled && isUpscaleableImageFile(selectedFile.name);
-                                        const canOpenConversion = mediaConversionEnabled && isFfmpegSupportedFile(selectedFile.name);
+                                        const canOpenImageUpscale = imageUpscaleEnabled && canUpscale(jobCapabilities, selectedFile.name);
+                                        const canOpenConversion = mediaConversionEnabled && isConvertible(selectedFile.name);
                                         const canOpenEmulator = isPotentiallyRom(selectedFile.name) || selectedFile.name.toLowerCase().endsWith('.zip');
                                         const hasMenuItems = isMidiFile(selectedFile.name) || isUtaformatixSupported(selectedFile.name) || canOpenConversion || canOpenImageUpscale || canOpenEmulator || (allowPublishing && isWebPublishable(selectedFile));
                                         return hasMenuItems ? (

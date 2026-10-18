@@ -37,3 +37,29 @@ export const utaformatixInputFormat = (name: string): SupportedFormat | null => 
         ? UTAFORMATIX_INPUTS[extension as keyof typeof UTAFORMATIX_INPUTS]
         : null;
 };
+
+/**
+ * The picture of each format's application, under `/utaformatix-icons/`: the
+ * file list's icon for a project file and the conversion dialog's output
+ * formats both use it.
+ */
+const UTAFORMATIX_ICONS: Partial<Record<SupportedFormat, string>> = {
+    vsqx: 'vocaloid4.png',
+    vpr: 'vocaloid5.png',
+    vsq: 'vocaloid2.png',
+    svp: 'svr2.png',
+    s5p: 'svr1.png',
+    ust: 'utau.png',
+    ustx: 'openutau.png',
+    dv: 'dv.png',
+    mid: 'midi.png',
+    ufdata: 'ufdata.png',
+    ccs: 'cevio.png',
+    tssln: 'voisona.png',
+};
+
+/** The application's picture for `format`, or null when there is none. */
+export const utaformatixIcon = (format: SupportedFormat): string | null => {
+    const icon = UTAFORMATIX_ICONS[format];
+    return icon ? `/utaformatix-icons/${icon}` : null;
+};

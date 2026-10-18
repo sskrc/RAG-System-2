@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { api, apiClient } from '../lib/api';
+import { extensionOf } from '../utils/fileExtensions';
 import type { JobKind, JobState, UserJob } from '../types/userJobs.generated';
 
 export type { JobKind, JobState, UserJob };
@@ -45,3 +47,55 @@ export const jobDownloadUrl = (id: string): string => api.fs(`jobs/${id}/downloa
 
 /** The caller's jobs as they change: a `snapshot` event, then one per change. */
 export const jobEventsUrl = (): string => api.fs('jobs/events');
+
+let capabilitiesRequest: Promise<JobCapabilities> | null = null;
+let loadedCapabilities: JobCapabilities | null = null;
+
+/**
+ * What the job kinds take, asked once per page
+ * (architecture-review-file-icons-2026-10-18.md): the details panel's menu
+ * and the conversion and upscale dialogs read the same answer, the server's.
+ * The menu used to decide by the file kinds (any video, audio or image) while
+ * the dialog asked the server, so it offered a conversion the dialog then
+ * refused. A failed ask is asked again next time.
+ */
+export const loadJobCapabilities = (): Promise<JobCapabilities> => {
+    capabilitiesRequest ??= getJobCapabilities().then(
+        (capabilities) => {
+            loadedCapabilities = capabilities;
+            return capabilities;
+        },
+        (error: unknown) => {
+            capabilitiesRequest = null;
+            throw error;
+        },
+    );
+    return capabilitiesRequest;
+};
+
+/** What a conversion makes of `name` (`video`, `audio`, `image`), or null when it takes none. */
+export const conversionMediaType = (capabilities: JobCapabilities | null, name: string): string | null =>
+    capabilities?.conversion?.extensions[extensionOf(name)] ?? null;
+
+/** Whether the upscaler takes `name`. */
+export const canUpscale = (capabilities: JobCapabilities | null, name: string): boolean =>
+    capabilities?.upscale?.supported_input_extensions.includes(extensionOf(name)) ?? false;
+
+/** `loadJobCapabilities` for a component: null until the answer is in, `failed` when it could not be read. */
+export const useJobCapabilities = (): { capabilities: JobCapabilities | null; failed: boolean } => {
+    const [state, setState] = useState<{ capabilities: JobCapabilities | null; failed: boolean }>(() => ({
+        capabilities: loadedCapabilities,
+        failed: false,
+    }));
+    const known = state.capabilities !== null;
+    useEffect(() => {
+        if (known) return undefined;
+        let live = true;
+        loadJobCapabilities().then(
+            (capabilities) => { if (live) setState({ capabilities, failed: false }); },
+            () => { if (live) setState({ capabilities: null, failed: true }); },
+        );
+        return () => { live = false; };
+    }, [known]);
+    return state;
+};

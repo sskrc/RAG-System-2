@@ -180,3 +180,68 @@
 .unknown {
   color: var(--text-secondary);
 }
+
+/* The kinds that used to fall through to the plain file icon. */
+.music {
+  color: #c084fc;
+}
+
+.playlist {
+  color: #a78bfa;
+}
+
+.circuit {
+  color: #22c55e;
+}
+
+.signal {
+  color: #14b8a6;
+}
+
+.molecule {
+  color: #06b6d4;
+}
+
+.sequence {
+  color: #10b981;
+}
+
+.astronomy {
+  color: #818cf8;
+}
+
+.network {
+  color: #38bdf8;
+}
+
+.geo {
+  color: #84cc16;
+}
+
+.mail {
+  color: #f59e0b;
+}
+
+.calendar {
+  color: #ef4444;
+}
+
+.contact {
+  color: #0ea5e9;
+}
+
+.certificate {
+  color: #eab308;
+}
+
+.link {
+  color: #3b82f6;
+}
+
+.disk {
+  color: #94a3b8;
+}
+
+.subtitle {
+  color: #a3a3a3;
+}

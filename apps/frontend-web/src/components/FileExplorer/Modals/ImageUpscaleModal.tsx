@@ -1,13 +1,13 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, Loader2, Play, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Thumbnail } from '../Components/Thumbnail';
-import { formatSize, isUpscaleableImageFile } from '../../../utils/fileUtils';
+import { formatSize } from '../../../utils/fileUtils';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
-import { getJobCapabilities, type JobCapabilities, type UpscaleModel } from '../../../services/UserJobService';
+import { canUpscale, useJobCapabilities, type UpscaleModel } from '../../../services/UserJobService';
 import type { Inode } from '../../../types';
 import { errorMessage } from '../../../lib/api';
 import styles from './ImageUpscaleModal.module.css';
@@ -25,65 +25,19 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
     const titleId = useId();
     const { start } = useUserJobs();
     const isCompact = useIsMobile();
-    const [capabilities, setCapabilities] = useState<JobCapabilities['upscale']>(null);
-    const [selectedModelId, setSelectedModelId] = useState('');
-    const [loadingCapabilities, setLoadingCapabilities] = useState(false);
+    const jobs = useJobCapabilities();
+    const capabilities = jobs.capabilities?.upscale ?? null;
+    const loadingCapabilities = !jobs.capabilities && !jobs.failed;
+    const capabilityError = jobs.failed || (jobs.capabilities && !capabilities) ? t('upscale.errors.fetchFailed') : null;
+    const [pickedModelId, setSelectedModelId] = useState('');
+    // The picked model while the upscaler has it, else its default.
+    const selectedModelId = pickedModelId && capabilities?.models.some((model) => model.id === pickedModelId)
+        ? pickedModelId
+        : capabilities?.default_model_id || capabilities?.models[0]?.id || '';
     const [startingMode, setStartingMode] = useState<'save' | 'download' | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
-        if (!isOpen) {
-            setCapabilities(null);
-            setSelectedModelId('');
-            setLoadingCapabilities(false);
-            setStartingMode(null);
-            setError(null);
-            return;
-        }
-
-        let mounted = true;
-        const load = async () => {
-            setLoadingCapabilities(true);
-            setError(null);
-            try {
-                const caps = (await getJobCapabilities()).upscale;
-                if (!mounted) return;
-                if (!caps) {
-                    setCapabilities(null);
-                    setError(t('upscale.errors.fetchFailed'));
-                    return;
-                }
-                setCapabilities(caps);
-                setSelectedModelId((current) => {
-                    if (current && caps.models.some(model => model.id === current)) return current;
-                    return caps.default_model_id || caps.models[0]?.id || '';
-                });
-            } catch (err) {
-                console.error('Failed to load image upscale capabilities', err);
-                if (mounted) {
-                    setCapabilities(null);
-                    setError(t('upscale.errors.fetchFailed'));
-                }
-            } finally {
-                if (mounted) {
-                    setLoadingCapabilities(false);
-                }
-            }
-        };
-
-        void load();
-        return () => {
-            mounted = false;
-        };
-    }, [isOpen, t]);
-
-    useEffect(() => {
-        if (!capabilities) return;
-        if (selectedModelId && capabilities.models.some(model => model.id === selectedModelId)) return;
-        setSelectedModelId(capabilities.default_model_id || capabilities.models[0]?.id || '');
-    }, [capabilities, selectedModelId]);
-
-    const selectedFileSupported = Boolean(file && isUpscaleableImageFile(file.name));
+    const selectedFileSupported = Boolean(file && canUpscale(jobs.capabilities, file.name));
     const fileError = !file
         ? t('upscale.errors.noFile')
         : !file.file_uuid
@@ -92,7 +46,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
                 ? t('upscale.errors.unsupported')
                 : null;
 
-    const combinedError = error || fileError;
+    const combinedError = error || capabilityError || fileError;
     const canStart = Boolean(file && file.file_uuid && selectedFileSupported && selectedModelId && !loadingCapabilities && !startingMode && !fileError);
 
     const handleStart = async (saveToStorage: boolean) => {
@@ -100,7 +54,7 @@ const ImageUpscaleModal: React.FC<ImageUpscaleModalProps> = ({ isOpen, onClose, 
             setError(t('upscale.errors.noFileUuid'));
             return;
         }
-        if (!isUpscaleableImageFile(file.name)) {
+        if (!canUpscale(jobs.capabilities, file.name)) {
             setError(t('upscale.errors.unsupported'));
             return;
         }

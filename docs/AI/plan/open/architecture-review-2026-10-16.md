@@ -431,7 +431,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | W3 | 長い接尾辞から引く拡張子の索引 | 86 |✅ prs `architecture-review-viewer-extensions-2026-10-18.md`。種別の表に複合の拡張子 (`nii.gz`・`tar.gz`・`fb2.zip` など) を置き、名前は最も長い接尾辞の種別、ファイル名で決まるものは `FILE_NAME_KINDS`。述語の特例 5 つと索引の `gz`・`zip`・`data`・`json`・`bin` の特例を消した |
 | W4 | `sniff` の宣言と先頭の 1 回の読み取り、gzip の包み、本文の読み方の宣言 | 80・86 | |
 | W5 | TextEditor の中のプレビューを表の行に | 85 | |
-| W6 | アイコンの規則の表と `useMediaCapabilities` | 82 | |
+| W6 | アイコンの規則の表と `useMediaCapabilities` | 82 |✅ prs `architecture-review-file-icons-2026-10-18.md`。アイコンは `ICON_RULES` (先に当たったもの、全部の種別に規則があることを試験)、UtaFormatix の絵は `utaformatixIcon`、変換と高解像度化の可否は `jobs/capabilities` を 1 回読む `useJobCapabilities` (種別 `upscaleableImage` は消した)。AR-82 の 4〜7 は W4・W5・W11 と残り |
 | W7 | `useStagePanZoom`・`useThreeHost`・`useCanvasViewport` | 89 | |
 | W8 | ショートカット (modal スコープ・player スコープ・listener の禁止。B2 と合わせる) | 92 | |
 | W9 | 自前のルーター (B1・B2 の後) | 93 | |

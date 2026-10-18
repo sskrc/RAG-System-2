@@ -264,14 +264,14 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 - 分類: 拡張性・複数経路 / 重さ: 高 / 確度: 確認済み
 - 根拠:
-  1. アイコン: `fe/components/FileExplorer/Components/FileIcon.tsx:11-25,55-66,116-118,142,148`。アーカイブの行は `['zip','rar','tar','gz','7z','xz','ace','lzh','lha']` で、archive の種別にある tgz・cab・bz2・tbz2・osz が抜け、種別に無い xz が入っている
+  1. (2026-10-18 に直した: アイコンは `fileIconRules.ts` の規則の表で、全部の種別に規則があることを試験が確かめる。prs `architecture-review-file-icons-2026-10-18.md`)
   2. (2026-10-16 に直した: Utaformatix の対応判定は `services/utaformatixFormats.ts` の入力の表 1 つになり、メニューとサービスが共有する)
-  3. Utaformatix の出力形式の表 (`UtaformatixModal.tsx:21-34`。アイコンのパスが 1 と重複)
+  3. (2026-10-18 に直した: Utaformatix の形式の絵は `utaformatixIcon` の 1 つ)
   4. テキストエディタ: Monaco の言語の表 (`TextEditor.tsx:144-209`) と拡張子の配列 (`:232-240`)。`isSubtitle` は subtitle の種別の写し
   5. 動画: `isBrowserPlayableVideo` の MIME の表 (`fileUtils.ts:56-81`) と、`Registry.tsx:767` の 'video-native' の直書きの一覧
   6. 名指しの特例: `FullPreviewOverlay.tsx:680` (.mid)、`:698,1514` (.drawio)、`:877` (heic)、`:1114` (.zip)、`:1931,1935` (.dat)、`FileDetailsSidebar.tsx:239,327` (.zip)
   7. サムネイルを出すか: `FileGrid.tsx:113,120`、`FileList.tsx:197`
-  8. 変換できるか: `FileDetailsSidebar.tsx:74-76` は種別で決め、`ConversionModal.tsx:69` はバックエンドの表で決める
+  8. (2026-10-18 に直した: 変換と高解像度化の可否は `jobs/capabilities` の答え 1 つで決める)
   - バックエンドの拡張子の表 (`common/media_types.rs`) とフロントの表は、`fileExtensions.ts` の「keep in sync」のコメントと、Rust のソースを読む試験 (`serverThumbnailExtensions.test.ts`) で合わせている。
 - 影響: バイナリの形式のビューアを 1 つ足すとき、触る場所は最低でも 10 か所ある。FileIcon を忘れても汎用のアイコンになるだけで、テストは落ちない。
   1. 表の行

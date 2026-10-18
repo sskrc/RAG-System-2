@@ -1,0 +1,182 @@
+import {
+    Activity, Atom, BookOpen, Binary, Blocks, Box, Calendar, Captions, CircuitBoard, Contact, Database, Dna,
+    FileArchive, FileAudio, FileCode, FileImage, FileJson, FileSpreadsheet, FileText, FileVideo, Gamepad2,
+    HardDrive, Link, ListMusic, Magnet, Mail, Map as MapIcon, Music, Network, Presentation, Printer, ShieldCheck,
+    Stethoscope, Telescope, Terminal, Type, Brain, Workflow, type LucideIcon,
+} from 'lucide-react';
+import { extensionOf, kindsOf, type FileKind } from '../../../utils/fileExtensions';
+import { isRomFile } from '../../../utils/fileUtils';
+
+export type IconTint =
+    | 'eps'
+    | 'rust'
+    | 'python'
+    | 'go'
+    | 'javascript'
+    | 'typescript'
+    | 'notebook'
+    | 'html'
+    | 'csharp'
+    | 'cpp'
+    | 'script'
+    | 'assembly'
+    | 'otherCode'
+    | 'config'
+    | 'database'
+    | 'word'
+    | 'spreadsheet'
+    | 'presentation'
+    | 'pdf'
+    | 'svgImage'
+    | 'pngImage'
+    | 'netpbmImage'
+    | 'image'
+    | 'mkvVideo'
+    | 'aviVideo'
+    | 'video'
+    | 'music'
+    | 'playlist'
+    | 'audio'
+    | 'rom'
+    | 'cad'
+    | 'mmd'
+    | 'model3d'
+    | 'gcode'
+    | 'scratch'
+    | 'drawio'
+    | 'dicom'
+    | 'circuit'
+    | 'signal'
+    | 'molecule'
+    | 'sequence'
+    | 'astronomy'
+    | 'network'
+    | 'geo'
+    | 'mlModel'
+    | 'font'
+    | 'mail'
+    | 'calendar'
+    | 'contact'
+    | 'certificate'
+    | 'link'
+    | 'torrent'
+    | 'epub'
+    | 'archive'
+    | 'disk'
+    | 'executable'
+    | 'subtitle'
+    | 'plainText';
+
+/**
+ * One row of the icon table: which files it is for (extensions, kinds, or a
+ * test for what the kind table does not hold) and how they are drawn.
+ */
+export interface IconRule {
+    icon: LucideIcon;
+    /** Its colour: a class of FileIcon.module.css (`FileIcon` maps each). */
+    tint: IconTint;
+    extensions?: readonly string[];
+    kinds?: readonly FileKind[];
+    test?: (name: string) => boolean;
+}
+
+/**
+ * The file icons, first match wins (architecture-review-file-icons-2026-10-18.md).
+ * The icon used to be a chain of `if`s with lists of its own: archives were
+ * `zip rar tar gz 7z xz ace lzh lha`, which missed half the `archive` kind
+ * and named an extension no kind has, and every kind added since fell
+ * through to the plain file icon. `fileIconRules.test.ts` requires a rule
+ * for every extension of every kind.
+ *
+ * Specific extensions come first (a language's colour, the Office brands),
+ * then the kinds, and plain text last.
+ */
+export const ICON_RULES: readonly IconRule[] = [
+    // Code, by language.
+    { icon: FileCode, tint: 'rust', extensions: ['rs'] },
+    { icon: FileCode, tint: 'python', extensions: ['py'] },
+    { icon: FileCode, tint: 'go', extensions: ['go'] },
+    { icon: FileCode, tint: 'javascript', extensions: ['js', 'jsx', 'mjs', 'cjs'] },
+    { icon: FileCode, tint: 'typescript', extensions: ['ts', 'tsx'] },
+    { icon: FileCode, tint: 'notebook', kinds: ['ipynb'] },
+    { icon: FileCode, tint: 'html', extensions: ['html', 'htm'], kinds: ['mhtml'] },
+    { icon: FileCode, tint: 'csharp', extensions: ['cs'] },
+    { icon: FileCode, tint: 'cpp', extensions: ['c', 'cpp', 'cc', 'h', 'hpp', 'ino'] },
+    { icon: Terminal, tint: 'script', extensions: ['sh', 'bash', 'zsh', 'bat', 'cmd', 'vbs', 'vsh', 'ps1', 'ahk'] },
+    { icon: FileCode, tint: 'assembly', extensions: ['asm'] },
+    { icon: FileCode, tint: 'otherCode', extensions: ['sql', 'rb', 'php', 'swift', 'kt', 'tlh', 'java', 'vb', 'qml', 'tex', 'diff', 'patch'] },
+    // Configuration and structured data.
+    { icon: FileJson, tint: 'config', extensions: ['json', 'json5', 'jsonl', 'ndjson', 'toml', 'yaml', 'yml', 'xml', 'xsd', 'conf', 'ini', 'cfg', 'htaccess', 'config', 'user', 'list'] },
+    { icon: Database, tint: 'database', extensions: ['db'], kinds: ['sqlite', 'parquet'] },
+    // Office documents, by application.
+    { icon: FileText, tint: 'word', extensions: ['doc', 'docx', 'docm', 'dotx', 'dotm', 'odt', 'ott', 'fodt', 'rtf', 'wpd'] },
+    { icon: FileSpreadsheet, tint: 'spreadsheet', extensions: ['xls', 'xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'ods', 'ots', 'fods', 'csv'] },
+    { icon: Presentation, tint: 'presentation', extensions: ['ppt', 'pptx', 'pptm', 'potx', 'potm', 'ppsx', 'pps', 'odp', 'otp', 'fodp'] },
+    { icon: FileText, tint: 'word', kinds: ['office'] },
+    { icon: FileText, tint: 'pdf', kinds: ['pdf'] },
+    // Pictures.
+    { icon: FileImage, tint: 'svgImage', extensions: ['svg'] },
+    { icon: FileImage, tint: 'pngImage', extensions: ['png'] },
+    { icon: FileImage, tint: 'netpbmImage', kinds: ['netpbm'] },
+    // EPS had a colour of its own that the image rule always reached first.
+    { icon: FileImage, tint: 'eps', kinds: ['eps'] },
+    { icon: FileImage, tint: 'image', kinds: ['image', 'psd', 'xcf', 'xbm', 'xpm', 'dds', 'tga', 'vector', 'ai', 'embeddedPreview'] },
+    // Video and sound.
+    { icon: FileVideo, tint: 'mkvVideo', extensions: ['mkv'] },
+    { icon: FileVideo, tint: 'aviVideo', extensions: ['avi'] },
+    { icon: FileVideo, tint: 'video', kinds: ['video', 'mpegTsVideo', 'swf'] },
+    { icon: Music, tint: 'music', kinds: ['musicXml', 'vocaloid', 'midi', 'osu'] },
+    { icon: ListMusic, tint: 'playlist', kinds: ['playlist'] },
+    { icon: FileAudio, tint: 'audio', kinds: ['audio', 'trackerAudio'] },
+    // Games and emulators: the ROM table is outside the kind table.
+    { icon: Gamepad2, tint: 'rom', test: isRomFile },
+    // 3D, CAD and printing.
+    { icon: Box, tint: 'cad', kinds: ['cad', 'dxf'] },
+    { icon: Box, tint: 'mmd', kinds: ['pmx', 'vmd', 'vpd'] },
+    { icon: Box, tint: 'model3d', kinds: ['threeD', 'x3d', 'vox'] },
+    { icon: Printer, tint: 'gcode', kinds: ['gCode'] },
+    { icon: Blocks, tint: 'scratch', kinds: ['scratch'] },
+    // Diagrams.
+    { icon: Workflow, tint: 'drawio', kinds: ['drawio', 'excalidraw', 'vensimModel'] },
+    // Science and engineering.
+    { icon: Stethoscope, tint: 'dicom', kinds: ['dicom', 'nifti', 'volume', 'dwi'] },
+    { icon: CircuitBoard, tint: 'circuit', kinds: ['kicad', 'edaSchematic', 'xschem', 'gds'] },
+    { icon: Activity, tint: 'signal', kinds: ['edf', 'vcd', 'touchstone', 'trace'] },
+    { icon: Atom, tint: 'molecule', kinds: ['molecule'] },
+    { icon: Dna, tint: 'sequence', kinds: ['bioSequence'] },
+    { icon: Telescope, tint: 'astronomy', kinds: ['fits'] },
+    { icon: Network, tint: 'network', kinds: ['pcap'] },
+    { icon: MapIcon, tint: 'geo', kinds: ['gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit'] },
+    // Models, fonts.
+    { icon: Brain, tint: 'mlModel', kinds: ['model'] },
+    { icon: Type, tint: 'font', kinds: ['font'] },
+    // Mail, calendars, keys, links.
+    { icon: Mail, tint: 'mail', kinds: ['email', 'msg'] },
+    { icon: Calendar, tint: 'calendar', kinds: ['calendar'] },
+    { icon: Contact, tint: 'contact', kinds: ['vCard'] },
+    { icon: ShieldCheck, tint: 'certificate', kinds: ['certificate'] },
+    { icon: Link, tint: 'link', kinds: ['url'] },
+    // Books, archives, torrents, disks, programs.
+    { icon: Magnet, tint: 'torrent', kinds: ['torrent'] },
+    { icon: BookOpen, tint: 'epub', kinds: ['epub', 'ebook', 'comicArchive', 'djvu'] },
+    { icon: FileArchive, tint: 'archive', kinds: ['archive', 'gzip'] },
+    { icon: HardDrive, tint: 'disk', kinds: ['virtualDisk'] },
+    { icon: Binary, tint: 'executable', extensions: ['exe', 'bin', 'app', 'so', 'dll'], kinds: ['binary', 'wasm', 'executableIcon'] },
+    // Text that is more than prose, then prose.
+    { icon: Captions, tint: 'subtitle', kinds: ['subtitle'] },
+    { icon: FileJson, tint: 'config', kinds: ['plist', 'har', 'unity', 'ui'] },
+    { icon: FileCode, tint: 'otherCode', kinds: ['shader'] },
+    { icon: FileText, tint: 'plainText', kinds: ['text'] },
+];
+
+const matches = (rule: IconRule, name: string, extension: string, kinds: ReadonlySet<FileKind>): boolean =>
+    (rule.extensions?.includes(extension) ?? false)
+    || (rule.kinds?.some((kind) => kinds.has(kind)) ?? false)
+    || (rule.test?.(name) ?? false);
+
+/** The icon for a file named `name`, or null for the plain file icon. */
+export const iconRuleFor = (name: string): IconRule | null => {
+    const extension = extensionOf(name);
+    const kinds = kindsOf(name);
+    return ICON_RULES.find((rule) => matches(rule, name, extension, kinds)) ?? null;
+};
