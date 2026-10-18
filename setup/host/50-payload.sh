@@ -12,23 +12,24 @@ ASSETS_HOST_CACHE="${RAG_ASSETS_CACHE:-$SCRIPT_DIR/.assets-cache}"
 ASSETS_CONTAINER_CACHE=/var/lib/rag-system/assets-cache
 
 # The native bundles this node takes, as assets-dist.py selectors: its machine,
-# the backends of the GPUs it is given (CPU always; Vulkan beside a GPU's own,
-# for the GPUs its own build does not run on), and the components it runs (the
-# embedding server on a main node, whisper where it is installed).
+# the backends of the GPUs the container has (probe_container_gpus; CPU
+# always, Vulkan beside a GPU's own, for the GPUs its own build does not run
+# on), and the components it runs (the embedding server on a main node,
+# whisper where it is installed).
 native_selection() {
   local -a components=() backends=(cpu)
-  local device
+  local kind
   [[ "${RAG_NODE_ROLE:-full}" == "ai" ]] || components+=(llama)
   [[ "${INSTALL_AI_WHISPER:-true}" == "true" ]] && components+=(whisper)
   (( ${#components[@]} > 0 )) || return 0
   components+=(source)
-  while read -r device; do
-    case "$device" in
-      nvidia.com/*) backends+=(cuda vulkan) ;;
-      amd.com/*) backends+=(rocm vulkan) ;;
-      intel.com/*) backends+=(openvino vulkan) ;;
+  for kind in ${GPU_KINDS:-}; do
+    case "$kind" in
+      nvidia) backends+=(cuda vulkan) ;;
+      amd) backends+=(rocm vulkan) ;;
+      intel) backends+=(openvino vulkan) ;;
     esac
-  done < <(gpu_attach_plan_from_setting 2>/dev/null || true)
+  done
   local IFS=,
   printf 'machine=%s backend=%s component=%s\n' "$(uname -m)" \
     "$(printf '%s\n' "${backends[@]}" | awk '!seen[$0]++' | paste -sd,)" "${components[*]}"

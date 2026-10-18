@@ -9,7 +9,6 @@ bootstrap_container() {
   run_timed_step "Installing base packages" install_base_packages
   run_timed_step "Hardening the ImageMagick policy" write_imagemagick_policy
   run_timed_step "Configuring timezone" configure_timezone
-  run_timed_step "Preparing CUDA runtime" install_nvidia_cuda_toolkit
   if [[ "${RAG_NODE_ROLE:-full}" != "ai" ]]; then
     run_timed_step "Installing Docker" install_docker
   fi

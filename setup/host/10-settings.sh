@@ -152,7 +152,7 @@ RAG_COLLECTION_NAME|cbi|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
 AI_WORKER_HOST|ca|127.0.0.1|Python の AI サービス (deploy/ai-services.json の family が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
 AI_WORKER_TORCH_INDEX_URL|c|auto|torch を取得するインデックス (auto=GPU から自動判定 / pypi / cpu / cu126)。選んだ組み合わせのハッシュ付きの一覧 (apps/ai-worker/locks) で入れる。一覧の無い組み合わせや自前の URL では止まる
-AI_WORKER_ONNXRUNTIME_PACKAGE|c|auto|onnxruntime の配布指定 (auto/cpu/cuda/gpu)。openvino は Python 3.14 の wheel が無く一覧が無いので止まる (auto は Intel のアクセラレータでも CPU 版)
+AI_WORKER_ONNXRUNTIME_PACKAGE|c|auto|onnxruntime の配布指定 (auto/cpu/cuda/gpu)。auto は NVIDIA の GPU があれば CUDA 版、無ければ CPU 版 (AMD・Intel 向けの版は Python 3.14 の wheel が無い)
 AI_WORKER_ONNXRUNTIME_INDEX_URL|c|auto|onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12)。cu126 の torch とだけ cuda12 を組み合わせられる
 AI_WORKER_MAX_INFERENCE_BATCH|ca|16|AIサービスが 1 回の推論でまとめる最大件数
 AI_WORKER_IDLE_RESTART_SECONDS|ca|600|完全アイドルがこの秒数続いたら自己再起動してメモリをOSへ返す (0以下=無効)

@@ -256,11 +256,6 @@ install_yt_dlp() {
   log "yt-dlp $("$YTDLP_VENV_DIR/bin/yt-dlp" --version 2>/dev/null || echo unknown) installed"
 }
 
-install_nvidia_cuda_toolkit() {
-  log "Using bundled CUDA runtime from prebuilt llama.cpp/whisper.cpp binaries; no apt install needed"
-  return 0
-}
-
 configure_timezone() {
   local timezone="${CONTAINER_TIMEZONE:-UTC}"
   local zoneinfo="/usr/share/zoneinfo/$timezone"

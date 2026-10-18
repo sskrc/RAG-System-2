@@ -44,6 +44,7 @@ configure_dev_runtime() {
   [[ "$DEV_MODE" == "true" ]] || return 0
   log "Configuring dev runtime from mounted source"
   lxc exec "$LXD_CONTAINER_NAME" \
+    --env RAG_GPU_FILE="$RAG_GPU_FILE" \
     --env RAG_DEV_UNITS="$(dev_app_units | tr '\n' ' ')" \
     --env RAG_AI_UNITS_ENABLED="$(ai_units_enabled)" \
     --env RAG_AI_UNITS_DISABLED="$(ai_units_disabled)" \

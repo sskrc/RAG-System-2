@@ -183,8 +183,8 @@ fn build_ffmpeg_command(
             // (h264_nvenc included — it uploads internally) can consume them.
             cmd.args(["-hwaccel", "cuda"]);
         }
-        Some(FfmpegHwAccel::Vaapi) => {
-            cmd.args(["-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128"]);
+        Some(FfmpegHwAccel::Vaapi(render_node)) => {
+            cmd.args(["-hwaccel", "vaapi", "-hwaccel_device", render_node]);
             if hw_mp4_encode {
                 // h264_vaapi consumes VAAPI surfaces; keep frames on the GPU.
                 // For software targets (webm/gif/...) frames must come back
@@ -210,7 +210,7 @@ fn build_ffmpeg_command(
                 cmd.args(["-c:v", "h264_nvenc", "-cq", qp]);
                 vcodec_set = true;
             }
-            Some(FfmpegHwAccel::Vaapi) if hw_mp4_encode => {
+            Some(FfmpegHwAccel::Vaapi(_)) if hw_mp4_encode => {
                 cmd.args(["-c:v", "h264_vaapi", "-qp", qp]);
                 vcodec_set = true;
             }
@@ -225,7 +225,7 @@ fn build_ffmpeg_command(
             Some(FfmpegHwAccel::Cuda) => {
                 cmd.args(["-c:v", "h264_nvenc"]);
             }
-            Some(FfmpegHwAccel::Vaapi) => {
+            Some(FfmpegHwAccel::Vaapi(_)) => {
                 cmd.args(["-c:v", "h264_vaapi"]);
             }
             None => {}
@@ -359,7 +359,7 @@ mod tests {
         let build = |hw| build_ffmpeg_command(&source, &target, "mp4", None, hw).unwrap();
         assert!(!build(None).uses_gpu());
         assert!(build(Some(FfmpegHwAccel::Cuda)).uses_gpu());
-        assert!(build(Some(FfmpegHwAccel::Vaapi)).uses_gpu());
+        assert!(build(Some(FfmpegHwAccel::Vaapi("/dev/dri/renderD129"))).uses_gpu());
     }
 
     /// SE-59: a conversion whose output grows until the disk is at its floor

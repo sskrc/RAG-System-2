@@ -3,7 +3,7 @@
 //! the group that may connect to it; the user and home of the stdio MCP
 //! servers; the tool that hides the storage from the AI units; the Caddy ports
 //! the LXD proxy devices connect to; the support services' ports and
-//! Authentik's application. The setup makes the users and writes the
+//! Authentik's application; where the GPU inventory is. The setup makes the users and writes the
 //! units with the same file (the container's installer gets its values written
 //! in, setup/bundle-container.sh). Each side had its own copy, which a test
 //! compared (architecture-review-setup-render-2026-10-18.md).
@@ -53,6 +53,10 @@ pub struct SetupConstants {
     pub authentik_https_port: u16,
     #[serde(rename = "AUTHENTIK_APP_SLUG")]
     pub authentik_app_slug: String,
+    /// The GPUs the setup found in the container (scripts/setup/gpu_probe.py,
+    /// common::gpu_inventory).
+    #[serde(rename = "RAG_GPU_FILE")]
+    pub gpu_file: String,
 }
 
 static CONSTANTS: LazyLock<SetupConstants> = LazyLock::new(|| {

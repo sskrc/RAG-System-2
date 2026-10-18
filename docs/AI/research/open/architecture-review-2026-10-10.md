@@ -137,7 +137,6 @@ ID (`AR-n`) は振り直さない。直したら本文から消し、要約は�
 | --- | --- | --- |
 | docs/frontend-preview.md:56「dds tga はブラウザでデコード」 | DDS はサーバーのサムネイルを `<img>` で出すだけ | AR-89 |
 | `api/files.rs:1489`「same ETag」 | ETag を付けるのは WebDAV だけ | AR-29 |
-| docs/setup.md:272「onnxruntime-openvino を選べる」 | インストーラは CUDA 版か CPU 版しか入れない | AR-100 |
 | `apps/ai-worker/requirements-torch-pypi.txt:2-4` | 使われ方の説明が古い | AR-102 |
 
 ---
@@ -313,17 +312,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 根拠: `DEV_MODE` の分岐は 29 か所 (コンテナの側に 12 か所)。configure_dev_runtime の venv の作り方 (async-setup.sh:5048-5068) は install_ai_worker (3041-3062) の写しで、pnpm の検証 (5070-5082) は install_pinned_pnpm (2170-2183) の写し。enable と restart の一覧が 5091・5238・5243 に、stop の一覧が 5018・5030 にあった。stop の一覧には rag-llama-embedding が無いが、start (5243) は再起動した (2026-10-18 に `dev_app_units` の 1 つにした。prs `architecture-review-setup-basics-2026-10-18.md`)。dev でもペイロードを送って展開し、秘密の入った compose (2380) をソースの木に書き、そのあと dev のマウント (5023-5036) で木ごと隠す。
 - 影響: venv の作り方を変える (例: SC-72 のハッシュ化) と、2 か所を直す必要がある (2169 のコメント「The configure_dev_runtime heredoc does the same」が、それを人に頼んでいる)。本番で確かめていない経路が dev だけで動くことも、その逆も起きる。
 - 過去の決定: 2166-2169 のコメント。セキュリティの面は SD-93。
-
-### AR-100 GPU の判定を 3 言語の 6 か所で別々に行い、ONNX の CUDA 以外の経路は届かない
-
-- 分類: 複数経路・拡張性・未使用 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - ホスト: `scripts/setup/gpu_attach_plan.py:18-31` (LXD の vendor id)。コンテナ: async-setup.sh:3324-3327 (`/dev/kfd`・lspci)。インストーラ: `apps/ai-worker/install_worker_requirements.py:70-123` (nvidia-smi の compute_cap が 7.5 未満なら cu126、Intel は sysfs)。
-  - 実行時: `ai_worker_common.py:85-169` (NVML の空き VRAM)、`face_worker.py:257-284` (torch.cuda・mps)・`:129-155` (ONNX の provider の順)、`ocr_worker.py:346-356` と `face_worker.py:67-80` (fp16 は sm7 以上という同じ規則が 2 つ)。
-  - Rust: `common/native_binaries.rs:183-219` (cuda13 は 7.5)・`:252-282` (Intel の判定は Python と同じ実装)、`common/hwaccel.rs:53-80`。
-  - face_worker は ROCm・MIGraphX・OpenVINO の provider を順に試すが、インストーラが入れる onnxruntime は CUDA 版か CPU 版だけ (`install_worker_requirements.py:126-168,276-296`、`scripts/hashed-locks.sh:41-44`)。torch にも ROCm のインデックスが無い。docs/setup.md:272 は今も onnxruntime-openvino を選べると書く。
-- 影響: AMD や Intel の GPU では、native の部品 (llama.cpp・whisper.cpp) は HIP や Vulkan で動き、Python の 3 サービスは CPU で動く。どちらになるかを 1 か所で知る手段が無い。新しい GPU の世代や種類を足すと、5 か所前後を直す必要がある。
-- 過去の決定: requirements-torch-cu126.txt のコメント、`native_binaries.rs:183-186`。Pascal の GPU の機械が Vulkan を要するのも同じ根。
 
 ### AR-101 対応するディストリビューション・Python の版・アーキテクチャを部品ごとに決めていて、LXD_IMAGE は設定なのに実質 ubuntu:26.04 に固定
 

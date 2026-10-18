@@ -120,7 +120,7 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
-/// A command for a probe (`--help`, `--list-devices`, `nvidia-smi`, `rocminfo`,
+/// A command for a probe (`--help`, `--list-devices`, `vulkaninfo`,
 /// `ldconfig`): started with an emptied environment, as every other child of
 /// the backend and the workers is (`common::process::clear_environment`). The
 /// probes read no input of anyone's, so nothing here crosses a boundary by
@@ -161,70 +161,41 @@ fn ldconfig_has_any_library(library_names: &[&str]) -> bool {
         .any(|library_name| ldconfig_has_library(library_name))
 }
 
-fn nvidia_available() -> bool {
-    let device_nodes = [
-        "/dev/nvidiactl",
-        "/dev/nvidia0",
-        "/dev/nvidia-modeset",
-        "/dev/nvidia-uvm",
-    ]
-    .iter()
-    .any(|path| Path::new(path).exists());
-    let libraries_present =
-        ldconfig_has_library("libcuda.so.1") && ldconfig_has_library("libnvidia-ml.so.1");
-
-    (device_nodes && libraries_present) || command_succeeds("nvidia-smi", &["-L"])
+// The GPUs come from the setup's inventory (common::gpu_inventory); what is
+// probed here is the bundles themselves and the Vulkan loader.
+fn gpus() -> &'static crate::common::gpu_inventory::GpuInventory {
+    crate::common::gpu_inventory::get()
 }
 
 /// Minimum GPU compute capability a CUDA toolkit generation can still emit
 /// kernels for. CUDA 13 dropped Maxwell/Pascal/Volta (< 7.5): those bundles
 /// enumerate devices fine but abort with "no kernel image is available" on the
 /// first kernel launch, so `--list-devices` alone cannot reject them.
-fn cuda_bundle_min_compute_cap(path: &str) -> Option<f32> {
+fn cuda_bundle_min_compute_cap(path: &str) -> Option<(u32, u32)> {
     let lowered = path.to_ascii_lowercase();
     if lowered.contains("cuda13") {
-        Some(7.5)
+        Some((7, 5))
     } else if lowered.contains("cuda12") {
-        Some(5.0)
+        Some((5, 0))
     } else {
         None
     }
 }
 
-fn parse_compute_caps(output: &str) -> Vec<f32> {
-    output
-        .lines()
-        .filter_map(|line| line.trim().parse::<f32>().ok())
-        .collect()
-}
-
-fn nvidia_max_compute_cap() -> Option<f32> {
-    static CACHE: OnceLock<Option<f32>> = OnceLock::new();
-    *CACHE.get_or_init(|| {
-        let output = probe_command("nvidia-smi")
-            .args(["--query-gpu=compute_cap", "--format=csv,noheader"])
-            .output()
-            .ok()
-            .filter(|output| output.status.success())?;
-        parse_compute_caps(&String::from_utf8_lossy(&output.stdout))
-            .into_iter()
-            .reduce(f32::max)
-    })
-}
-
 /// Rejects a CUDA bundle whose toolkit no longer supports any GPU on this
 /// machine. Returns `None` (no rejection) when the requirement is met or when
-/// the compute capability cannot be determined.
+/// the inventory lists no NVIDIA GPU (the probe then decides).
 fn cuda_compute_cap_rejection(selection: &NativeBinarySelection) -> Option<String> {
     if selection.backend != "cuda" {
         return None;
     }
     let required = cuda_bundle_min_compute_cap(&selection.executable_path.to_string_lossy())?;
-    let available = nvidia_max_compute_cap()?;
+    let available = gpus().best_compute_capability()?;
     if available < required {
         Some(format!(
-            "bundle needs GPU compute capability >= {required} but the best available is \
-             {available}; device enumeration would succeed but kernels cannot run"
+            "bundle needs GPU compute capability >= {}.{} but the best available is \
+             {}.{}; device enumeration would succeed but kernels cannot run",
+            required.0, required.1, available.0, available.1
         ))
     } else {
         None
@@ -246,61 +217,25 @@ fn vulkan_available() -> bool {
             ]))
 }
 
-fn sysfs_class_has_intel_device(class_dir: &str) -> bool {
-    let Ok(entries) = std::fs::read_dir(class_dir) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let vendor_path = entry.path().join("device/vendor");
-        if let Ok(vendor) = std::fs::read_to_string(&vendor_path) {
-            if vendor.trim().eq_ignore_ascii_case("0x8086") {
-                return true;
-            }
-        }
+/// The whisper ROCm bundle built for an AMD GPU's gfx target.
+fn rocm_dir_for_gfx(gfx: &str) -> Option<&'static str> {
+    let gfx = gfx.to_ascii_lowercase();
+    if gfx.starts_with("gfx120") {
+        Some(WHISPER_ROCM_GFX120X_DIR)
+    } else if gfx == "gfx1151" {
+        Some(WHISPER_ROCM_GFX1151_DIR)
+    } else if gfx == "gfx1150" {
+        Some(WHISPER_ROCM_GFX1150_DIR)
+    } else if gfx.starts_with("gfx110") {
+        Some(WHISPER_ROCM_GFX110X_DIR)
+    } else {
+        None
     }
-    false
 }
 
-/// OpenVINO is only worth selecting when an Intel accelerator (GPU or NPU) is
-/// actually present. Its CPU plugin runs on any x86 machine and reports a
-/// generic `OPENVINO0` device, which would otherwise hijack the CPU tier on
-/// AMD systems.
-fn openvino_accelerator_available() -> bool {
-    let render_nodes_present = std::fs::read_dir("/dev/dri")
-        .map(|entries| {
-            entries
-                .flatten()
-                .any(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
-        })
-        .unwrap_or(false);
-    if render_nodes_present && sysfs_class_has_intel_device("/sys/class/drm") {
-        return true;
-    }
-
-    Path::new("/dev/accel").exists() && sysfs_class_has_intel_device("/sys/class/accel")
-}
-
+/// The ROCm bundle for the first AMD GPU that has one.
 fn rocm_arch_hint() -> Option<&'static str> {
-    let output = probe_command("rocminfo").output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
-    if stdout.contains("gfx120") {
-        return Some(WHISPER_ROCM_GFX120X_DIR);
-    }
-    if stdout.contains("gfx1151") {
-        return Some(WHISPER_ROCM_GFX1151_DIR);
-    }
-    if stdout.contains("gfx1150") {
-        return Some(WHISPER_ROCM_GFX1150_DIR);
-    }
-    if stdout.contains("gfx110") {
-        return Some(WHISPER_ROCM_GFX110X_DIR);
-    }
-
-    None
+    gpus().amd_gfx().find_map(rocm_dir_for_gfx)
 }
 
 fn normalize_backend(raw: &str) -> Option<String> {
@@ -526,7 +461,7 @@ impl NativeBinaryKind {
     fn push_auto_candidates(self, push: &mut impl FnMut(&'static str)) {
         match self {
             NativeBinaryKind::WhisperCli => {
-                if nvidia_available() {
+                if gpus().has_nvidia() {
                     push(WHISPER_CUDA_DIR);
                 }
                 if let Some(arch) = rocm_arch_hint() {
@@ -534,10 +469,10 @@ impl NativeBinaryKind {
                 }
             }
             NativeBinaryKind::LlamaServer | NativeBinaryKind::LlamaEmbedding => {
-                if nvidia_available() {
+                if gpus().has_nvidia() {
                     push(LLAMA_CUDA_DIR);
                 }
-                if openvino_accelerator_available() {
+                if gpus().has_intel_accelerator() {
                     push(LLAMA_OPENVINO_DIR);
                 }
             }
@@ -789,7 +724,7 @@ fn probe_requirement_met(
         // the cheap hardware heuristics.
         None => {
             let plausible = match expected {
-                "cuda" => nvidia_available(),
+                "cuda" => gpus().has_nvidia(),
                 "vulkan" => vulkan_available(),
                 "hip" => true,
                 // A working OpenVINO build always reports an OPENVINO device
@@ -910,7 +845,7 @@ pub fn probe_selection(kind: NativeBinaryKind, selection: &NativeBinarySelection
 }
 
 /// Resolved candidate lists, per binary and CPU-only flag. Resolving runs
-/// `nvidia-smi` / `rocminfo` / `ldconfig` and walks the binary tree, and the
+/// `vulkaninfo` / `ldconfig` and the bundles' probes and walks the binary tree, and the
 /// status page, the chat and the index asked on every request, synchronously
 /// on the async threads (PA-116). What is installed does not change while
 /// the process runs.
@@ -1364,27 +1299,28 @@ mod tests {
             cuda_bundle_min_compute_cap(
                 "/opt/rag-system/native-stack/prebuilt-binaries/llama.cpp/b10087/cuda13.2/llama-server"
             ),
-            Some(7.5)
+            Some((7, 5))
         );
         assert_eq!(
             cuda_bundle_min_compute_cap("/opt/native/whisper.cpp/cuda12.4/whisper-cli"),
-            Some(5.0)
+            Some((5, 0))
         );
         assert_eq!(
             cuda_bundle_min_compute_cap("/opt/native/llama.cpp/b10087/vulkan/llama-server"),
             None
         );
+        // A GTX 1080 (6.1) is below the CUDA 13 floor; 6.1 < 7.5 compares
+        // as the pair, as 7.10 > 7.5 does.
+        assert!((6, 1) < (7, 5) && (7, 10) > (7, 5));
     }
 
     #[test]
-    fn parse_compute_caps_reads_nvidia_smi_csv_output() {
-        // GTX 1070 + Tesla P40 style output; the max (6.1) is still below the
-        // CUDA 13 floor of 7.5, so cuda13.x bundles must be rejected.
-        let caps = parse_compute_caps("6.1\n6.1\n");
-        assert_eq!(caps, vec![6.1, 6.1]);
-        assert!(caps.into_iter().reduce(f32::max).unwrap() < 7.5);
-
-        assert_eq!(parse_compute_caps(""), Vec::<f32>::new());
-        assert_eq!(parse_compute_caps(" 7.5 \n8.9\n"), vec![7.5, 8.9]);
+    fn an_amd_gpu_s_gfx_picks_its_rocm_bundle() {
+        assert_eq!(rocm_dir_for_gfx("gfx1100"), Some(WHISPER_ROCM_GFX110X_DIR));
+        assert_eq!(rocm_dir_for_gfx("gfx1102"), Some(WHISPER_ROCM_GFX110X_DIR));
+        assert_eq!(rocm_dir_for_gfx("gfx1150"), Some(WHISPER_ROCM_GFX1150_DIR));
+        assert_eq!(rocm_dir_for_gfx("gfx1151"), Some(WHISPER_ROCM_GFX1151_DIR));
+        assert_eq!(rocm_dir_for_gfx("gfx1201"), Some(WHISPER_ROCM_GFX120X_DIR));
+        assert_eq!(rocm_dir_for_gfx("gfx90a"), None);
     }
 }

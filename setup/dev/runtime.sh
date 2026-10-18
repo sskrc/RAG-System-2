@@ -21,11 +21,13 @@ as_build_user() {
 }
 
 mkdir -p /var/lib/rag-system/dev/ai-worker-runtime /var/lib/rag-system/dev/backend-target
+# The GPUs are in it too: another GPU can take another list.
 req_hash="$(sha256sum \
   /opt/rag-system/apps/ai-worker/requirements.txt \
   /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
   /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
   /opt/rag-system/apps/ai-worker/locks/*.txt \
+  "$RAG_GPU_FILE" \
   | sha256sum | awk '{print $1}')"
 venv=/var/lib/rag-system/dev/ai-worker-venv
 marker=/var/lib/rag-system/dev/ai-worker-requirements.sha256
@@ -40,6 +42,7 @@ if [[ ! -x "$venv/bin/python" || "$req_hash" != "$(cat "$marker" 2>/dev/null || 
     -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
   as_build_user "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python "$venv/bin/python" \
+    --gpu-file "$RAG_GPU_FILE" \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt
   printf '%s\n' "$req_hash" >"$marker"
 elif [[ "$(stat -c %U "$venv")" != "$build_user" ]]; then

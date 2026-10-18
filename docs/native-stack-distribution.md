@@ -17,11 +17,11 @@ manifest の `bundles` は、ディレクトリ 1 つを固めた束です。nat
 | `whisper` (文字起こし、`INSTALL_AI_WHISPER`) | `whisper.cpp-v1.9.1-{cpu,cpu-arm64}`・`whisper.cpp-cuda13.2`・`whisper.cpp-rocm-v1.8.4-{rocm-gfx110X,rocm-gfx1150,rocm-gfx1151,rocm-gfx120X,vulkan}`、モデル `ggml-large-v3-turbo.bin` |
 | `source` | `native-src` (ソースのツリー。モデルは除く) |
 
-セットアップは、ノードに要る束だけを取ります (`native_selection`): 機械はホストの `uname -m`、バックエンドは CPU に加えて、渡す GPU が NVIDIA なら CUDA、AMD なら ROCm、Intel なら OpenVINO、GPU があれば Vulkan (自分の版が動かない GPU のため。Pascal の NVIDIA など)。x86_64 で GPU の無い機械は、CPU の束とソースとモデルだけを取ります。
+セットアップは、ノードに要る束だけを取ります (`native_selection`): 機械はホストの `uname -m`、バックエンドは CPU に加えて、コンテナの GPU (`scripts/setup/gpu_probe.py` が `/etc/rag-system/gpu.json` に書いたもの) が NVIDIA なら CUDA、AMD なら ROCm、Intel なら OpenVINO、GPU があれば Vulkan (自分の版が動かない GPU のため。Pascal の NVIDIA など)。x86_64 で GPU の無い機械は、CPU の束とソースとモデルだけを取ります。
 
 ## セットアップでの流れ
 
-1. ホスト: `Ensuring native-stack assets`・`Ensuring web assets` の段が、要る束を `.assets-cache/` (sha256 の名前) に取ります。取ってあれば何もしません。dev では web-assets をホストの木にも展開します (Vite がホストの木を配るため)。
+1. ホスト: コンテナを起動して GPU を調べたあと、`Ensuring native-stack assets`・`Ensuring web assets` の段が、要る束を `.assets-cache/` (sha256 の名前) に取ります。取ってあれば何もしません。dev では web-assets をホストの木にも展開します (Vite がホストの木を配るため)。
 2. ホスト: 送る段の `assets` のジョブが、コンテナの `/var/lib/rag-system/assets-cache/` に無い束だけを送ります。2 回目からは、変わった束だけが動きます。
 3. コンテナ: workers の段の最初 (`unpack_assets`) が、native の束を `RAG_NATIVE_STACK_ROOT` に、web-assets の束を木に展開します。束のディレクトリの `.bundle-sha256` が同じなら、展開し直しません。モデルはキャッシュからのハードリンクで置きます。
 

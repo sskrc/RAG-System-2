@@ -28,6 +28,7 @@ pub mod embedding_profile;
 pub mod encoding;
 pub mod env;
 pub mod gpu_group;
+pub mod gpu_inventory;
 pub mod heavy_read;
 pub mod event;
 pub mod external_services;

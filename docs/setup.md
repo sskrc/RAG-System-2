@@ -304,9 +304,12 @@ llama-server -m <model>.gguf --port 8080 -c 32768 -ngl 99 --jinja --reasoning-fo
 
 ## GPU 対応
 
-- LXD — NVIDIA / AMD / Intel GPU を検出して CDI デバイスとしてパススルー
-- ネイティブスタック — llama.cpp / whisper.cpp は CUDA → HIP(ROCm) → Vulkan → CPU の順にフォールバック
-- ai-worker — [install_worker_requirements.py](../apps/ai-worker/install_worker_requirements.py) が GPU の compute capability を確認して適切な torch wheel と ONNX Runtime バリアント (`onnxruntime-gpu` / `onnxruntime-openvino` / CPU 版) を選択
+- LXD — NVIDIA / AMD / Intel GPU を検出して CDI デバイスとしてパススルー (`ENABLE_GPU`)
+- GPU を調べるのは 1 回 — コンテナが GPU 付きで起動した直後に、[gpu_probe.py](../scripts/setup/gpu_probe.py) がコンテナの中の GPU (NVIDIA は名前と compute capability、AMD は gfx、Intel は GPU と NPU) を `/etc/rag-system/gpu.json` に書きます。起動できずに外した GPU は載りません。下の選び方は、どれもこのファイルを読みます。GPU を足したり外したりしたら、セットアップを流し直してください
+- ネイティブスタック — 送る束 (NVIDIA は CUDA、AMD は ROCm、Intel は OpenVINO、GPU があれば Vulkan も) と、llama.cpp / whisper.cpp の候補 (CUDA → ROCm (whisper は gfx に合う版) か OpenVINO → Vulkan → CPU)。どの候補も使う前に試しに動かし、CUDA 13 の版は compute capability 7.5 未満の GPU では使いません
+- ai-worker — [install_worker_requirements.py](../apps/ai-worker/install_worker_requirements.py) が、NVIDIA の GPU の compute capability から torch の wheel (7.5 未満は cu126) と onnxruntime (NVIDIA があれば CUDA 版、無ければ CPU 版) を選びます。AMD と Intel の GPU では CPU で動きます (ROCm 版と OpenVINO 版の onnxruntime には Python 3.14 の wheel が無い)
+- Ollama — AMD の GPU があれば ROCm の runner も入れます
+- ffmpeg — 変換のハードウェア加速は、NVIDIA なら CUDA、AMD と Intel ならその GPU の描画ノードで VAAPI を、実際に動かして確かめてから使います
 - Real-ESRGAN — プレビルドの `realesrgan-ncnn-vulkan` を使用 (Vulkan)
 
 ## 固定した版とハッシュの更新
@@ -351,7 +354,7 @@ curl -fsSI -H "Authorization: Bearer $token" \
 - `AUTHENTIK_OUTPOST_IMAGE` を `ghcr.io/goauthentik/ldap:<タグ>` に、`AUTHENTIK_OUTPOST_IMAGE_DIGEST` を取った `sha256:...` にします。Authentik のサーバの像 (`AUTHENTIK_IMAGE`) の版と同じにそろえます
 - タグだけ上げてダイジェストを残すと、セットアップの警告 (固定したダイジェストと違う) が出ます。警告が出たら、像を調べてから、ダイジェストを書き換えます
 
-Python の一覧 (AI ワーカーの venv、pip・setuptools・wheel、run_code の像) は、セットアップが `pip install --require-hashes --only-binary :all:` で入れます。どれも `scripts/hashed-locks.sh` が uv で作ります。版は `.in`・`requirements.lock`・`requirements-torch-*.txt` に書き、一覧 (`.txt`) は手で書きません。AI ワーカーは、インストーラが GPU に合わせて選ぶ組み合わせ (`pypi-cuda`・`cu126`・`pypi-cpu`・`cpu`) と機械 (x86_64・aarch64) ごとに一覧が 1 つあり、一覧の無い組み合わせ (onnxruntime-openvino など) は入れずに止まります (security-review-2026-10-07.md SC-72)。
+Python の一覧 (AI ワーカーの venv、pip・setuptools・wheel、run_code の像) は、セットアップが `pip install --require-hashes --only-binary :all:` で入れます。どれも `scripts/hashed-locks.sh` が uv で作ります。版は `.in`・`requirements.lock`・`requirements-torch-*.txt` に書き、一覧 (`.txt`) は手で書きません。AI ワーカーは、インストーラが GPU に合わせて選ぶ組み合わせ (`pypi-cuda`・`cu126`・`pypi-cpu`・`cpu`) と機械 (x86_64・aarch64) ごとに一覧が 1 つあり、一覧の無い組み合わせ (自分で指定したインデックスなど) は入れずに止まります (security-review-2026-10-07.md SC-72)。
 
 ```bash
 python3 -m venv /tmp/uv && /tmp/uv/bin/pip install uv

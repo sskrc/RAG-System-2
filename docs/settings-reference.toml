@@ -381,7 +381,7 @@
 ## torch を取得するインデックス (auto=GPU から自動判定 / pypi / cpu / cu126)。選んだ組み合わせのハッシュ付きの一覧 (apps/ai-worker/locks) で入れる。一覧の無い組み合わせや自前の URL では止まる
 #AI_WORKER_TORCH_INDEX_URL = "auto"
 
-## onnxruntime の配布指定 (auto/cpu/cuda/gpu)。openvino は Python 3.14 の wheel が無く一覧が無いので止まる (auto は Intel のアクセラレータでも CPU 版)
+## onnxruntime の配布指定 (auto/cpu/cuda/gpu)。auto は NVIDIA の GPU があれば CUDA 版、無ければ CPU 版 (AMD・Intel 向けの版は Python 3.14 の wheel が無い)
 #AI_WORKER_ONNXRUNTIME_PACKAGE = "auto"
 
 ## onnxruntime の wheel インデックス (auto/default/none/pypi/cuda12)。cu126 の torch とだけ cuda12 を組み合わせられる

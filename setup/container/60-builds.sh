@@ -102,12 +102,14 @@ install_ai_worker() {
   # already-installed PyPI wheel (e.g. torchvision 0.28.0) as satisfying an
   # unpinned requirement, so an in-place install would keep a stale build
   # instead of pulling the +cu126 variant from the selected index.
+  # The GPUs are in it too: another GPU can take another list.
   local req_hash marker
   req_hash="$(sha256sum \
     /opt/rag-system/apps/ai-worker/requirements.txt \
     /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt \
     /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     /opt/rag-system/apps/ai-worker/locks/*.txt \
+    "$RAG_GPU_FILE" \
     | sha256sum | awk '{print $1}')"
   # The venv and its marker are outside the source tree (PA-168), so a new
   # tree with the same requirements keeps the venv.
@@ -123,6 +125,7 @@ install_ai_worker() {
     -r /opt/rag-system/apps/ai-worker/requirements-bootstrap.txt
   "$venv/bin/python" /opt/rag-system/apps/ai-worker/install_worker_requirements.py \
     --python "$venv/bin/python" \
+    --gpu-file "$RAG_GPU_FILE" \
     --requirements /opt/rag-system/apps/ai-worker/requirements.txt
   printf '%s\n' "$req_hash" >"$marker"
 }
@@ -251,10 +254,10 @@ declare -A PINNED_OLLAMA_SHA256=(
   [amd64-rocm]=0bcad4a1908e4beba8de87bdc7af6476ea3ff8f57d10d218dadaf2b5ab0ebde9
 )
 
-# install.sh's test for an AMD GPU (vendor 1002), plus the ROCm device node.
-ollama_has_amd_gpu() {
-  [[ -e /dev/kfd ]] && return 0
-  command -v lspci >/dev/null 2>&1 && lspci -d '1002:' 2>/dev/null | grep -q 'AMD'
+# Whether the container has a GPU of <kind> (nvidia, amd, intel), from the
+# GPU inventory the setup wrote (probe_container_gpus).
+gpu_kind_present() {
+  python3 /opt/rag-system/scripts/setup/gpu_probe.py kinds "$RAG_GPU_FILE" | grep -qxF -- "$1"
 }
 
 # Download, check and unpack the tarballs ($2...) of version $1 into
@@ -305,7 +308,7 @@ install_ollama() {
     *) die "Ollama の対応していないアーキテクチャです: $(uname -m)" ;;
   esac
   local -a flavors=("$arch")
-  if [[ "$arch" == amd64 ]] && ollama_has_amd_gpu; then
+  if [[ "$arch" == amd64 ]] && gpu_kind_present amd; then
     flavors+=("amd64-rocm")
   fi
   [[ -f /etc/nv_tegra_release ]] &&
