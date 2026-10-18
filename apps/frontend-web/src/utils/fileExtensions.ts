@@ -12,12 +12,30 @@
  * - the ability to ask which kinds claim an extension, which is what makes
  *   viewer-registry conflicts detectable at all.
  *
- * A handful of kinds are NOT here because a plain extension cannot express
- * them — multi-part suffixes (`.tar.gz`, `.fb2.zip`, `.onnx.data`), exact
- * basenames (`pytorch_model.bin`), exclusions (`.gz` but not `.tar.gz`), and
- * one runtime codec probe. Those stay as explicit functions in fileUtils.ts,
- * where the exception is visible rather than encoded in table metadata.
+ * A row may hold a compound suffix (`nii.gz`, `tar.gz`): a name belongs to
+ * the kinds of its longest suffix the table knows, so `brain.nii.gz` is a
+ * NIfTI volume and not a gzipped file, and `notes.txt.gz` is gzip
+ * (architecture-review-viewer-extensions-2026-10-18.md). A compound suffix
+ * therefore names every kind it has (the checkpoint indexes are text too).
+ * Kinds a file name decides whole (`pytorch_model.bin`) are in
+ * `FILE_NAME_KINDS`. These used to be explicit checks and exclusions in
+ * fileUtils.ts, repeated in the viewer registry (`.nii.gz` alone was handled
+ * in four places).
  */
+
+/** The last path segment of `name`, lowercased. */
+export const basenameOf = (name: string): string => (name.split('/').pop() ?? '').toLowerCase();
+
+/**
+ * Every dot-suffix of the name, longest first: `brain.nii.gz` gives `nii.gz`
+ * and `gz`. Empty when the name has no dot (`.htaccess` gives `htaccess`).
+ */
+export const suffixesOf = (name: string): string[] => {
+    const parts = basenameOf(name).split('.');
+    const suffixes: string[] = [];
+    for (let index = 1; index < parts.length; index++) suffixes.push(parts.slice(index).join('.'));
+    return suffixes;
+};
 
 /**
  * The extension, lowercased, or `''` when the name has no dot at all.
@@ -44,6 +62,9 @@ export const FILE_KIND_EXTENSIONS = {
         'traceevents', 'dwi', 'osu', 'prototxt', 'pbtxt', 'param', 'params', 'tnnproto',
         'jsonl', 'ndjson', 'dot', 'gv', 'adoc', 'asciidoc', 'srt', 'vtt', 'ass', 'ssa', 'lrc',
         'mmd', 'puml', 'plantuml', 'pu',
+        // Model checkpoints' indexes: JSON, which their longer suffix would
+        // otherwise hide (a name has only its longest suffix's kinds).
+        'safetensors.index.json', 'bin.index.json',
     ],
     eps: ['eps'],
     torrent: ['torrent'],
@@ -194,8 +215,8 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     // Astronomy images and tables. Not `.fit`, which is Garmin FIT above.
     fits: ['fits', 'fts'],
-    // NIfTI brain volumes. `.nii.gz` is a compound suffix, so isNiftiFile adds it.
-    nifti: ['nii'],
+    // NIfTI brain volumes, also gzipped (the viewer inflates them itself).
+    nifti: ['nii', 'nii.gz'],
     // Touchstone S-parameters: `.sNp` for N ports. Not `.s5p`, which is a
     // Synthesizer V project in `vocaloid` above.
     touchstone: ['s1p', 's2p', 's3p', 's4p', 's6p', 's7p', 's8p', 'snp'],
@@ -214,13 +235,12 @@ export const FILE_KIND_EXTENSIONS = {
         'vsd', 'vsdx', 'wpd',
         'rtf', 'csv',
     ],
-    // The `.fb2.zip` variant is a compound suffix, so isEbookFile keeps an
-    // explicit check for it on top of this row.
-    ebook: ['mobi', 'azw', 'azw3', 'fb2', 'fbz'],
-    // Machine-learning model formats Netron can open. isModelFile adds the
-    // compound suffixes and exact basenames a single extension cannot express
-    // (`.onnx.data`, `pytorch_model.bin`, ...).
+    ebook: ['mobi', 'azw', 'azw3', 'fb2', 'fbz', 'fb2.zip'],
+    // Machine-learning model formats Netron can open. The exact file names
+    // (`pytorch_model.bin`) are in FILE_NAME_KINDS.
     model: [
+        'onnx.data', 'ort.onnx',                       // ONNX external data / ONNX Runtime
+        'safetensors.index.json', 'bin.index.json',    // sharded checkpoints' indexes
         'onnx',                                        // ONNX
         'onn', 'onnxtxt', 'ort',                       // ONNX / ONNX Runtime
         'tflite', 'lite', 'tfl',                       // TensorFlow Lite
@@ -248,11 +268,10 @@ export const FILE_KIND_EXTENSIONS = {
         'dlc', 'om', 'xmodel', 'kmodel', 'armnn',
         'mar',                                         // MXNet Model Archive
     ],
-    // Containers isArchiveFile also matches through compound suffixes
-    // (`.tar.gz`, `.tar.bz2`).
-    archive: ['zip', 'tar', 'tgz', 'ace', 'lzh', 'lha', 'rar', '7z', 'cab', 'tbz2', 'bz2', 'osz'],
-    // `.svgz` is gzip too; isGzipFile additionally rejects `.tar.gz`, which is
-    // an archive rather than a single compressed file.
+    // `.tar.gz` is an archive, not a single gzipped file.
+    archive: ['zip', 'tar', 'tgz', 'tar.gz', 'ace', 'lzh', 'lha', 'rar', '7z', 'cab', 'tbz2', 'bz2', 'osz'],
+    // A single gzipped file (`.svgz` too); a compound suffix with a kind of its
+    // own (`.tar.gz`, `.nii.gz`) is that kind instead.
     gzip: ['gz', 'svgz'],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -290,6 +309,12 @@ export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
     'yuv',
 ]);
 
+/** Kinds a file's whole name decides, whatever its suffix. */
+export const FILE_NAME_KINDS: Readonly<Record<string, readonly FileKind[]>> = {
+    'pytorch_model.bin': ['model', 'binary'],
+    'serialized_exported_program.json': ['model', 'text'],
+};
+
 /** Reverse index, built once: extension → every kind that claims it. */
 const KINDS_BY_EXTENSION: ReadonlyMap<string, ReadonlySet<FileKind>> = (() => {
     const index = new Map<string, Set<FileKind>>();
@@ -305,17 +330,29 @@ const KINDS_BY_EXTENSION: ReadonlyMap<string, ReadonlySet<FileKind>> = (() => {
 
 const NO_KINDS: ReadonlySet<FileKind> = new Set();
 
-/** Every kind claiming this name's extension. */
-export const kindsOf = (name: string): ReadonlySet<FileKind> =>
-    KINDS_BY_EXTENSION.get(extensionOf(name)) ?? NO_KINDS;
+const KINDS_BY_NAME: ReadonlyMap<string, ReadonlySet<FileKind>> = new Map(
+    Object.entries(FILE_NAME_KINDS).map(([name, kinds]) => [name, new Set(kinds)]),
+);
 
-/** Whether this name's extension belongs to `kind`. */
-export const hasKind = (name: string, kind: FileKind): boolean =>
-    KINDS_BY_EXTENSION.get(extensionOf(name))?.has(kind) ?? false;
+/**
+ * Every kind of this name: its whole name's (`FILE_NAME_KINDS`), else its
+ * longest suffix's that the table knows.
+ */
+export const kindsOf = (name: string): ReadonlySet<FileKind> => {
+    const named = KINDS_BY_NAME.get(basenameOf(name));
+    if (named) return named;
+    for (const suffix of suffixesOf(name)) {
+        const kinds = KINDS_BY_EXTENSION.get(suffix);
+        if (kinds) return kinds;
+    }
+    return NO_KINDS;
+};
 
-/** Whether this name's extension belongs to any of `kinds`. */
+/** Whether this name belongs to `kind` (`kindsOf`). */
+export const hasKind = (name: string, kind: FileKind): boolean => kindsOf(name).has(kind);
+
+/** Whether this name belongs to any of `kinds` (`kindsOf`). */
 export const hasAnyKind = (name: string, kinds: readonly FileKind[]): boolean => {
-    const claimed = KINDS_BY_EXTENSION.get(extensionOf(name));
-    if (!claimed) return false;
+    const claimed = kindsOf(name);
     return kinds.some((kind) => claimed.has(kind));
 };

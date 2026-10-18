@@ -8,8 +8,8 @@ import { needsPreviewText } from '../../utils/previewText';
 import type { RichMetadata } from '../../richMetadata';
 
 /**
- * The registry resolves by an extension index now instead of scanning all 56
- * predicates. That is only safe while every `extensions` declaration is at
+ * The registry resolves by an index of names and suffixes instead of scanning
+ * every predicate. That is only safe while every `extensions` declaration is at
  * least as wide as the `test` it guards: a declaration that is too narrow
  * would make one format silently open in the wrong viewer, which is the
  * regression that kept this index from being built earlier.
@@ -73,6 +73,16 @@ describe('viewer registry index', () => {
         expect(findViewer('notes.txt.gz')?.id).toBe('gzip');
     });
 
+    it('asks the longest suffix first, and the whole name before that', () => {
+        expect(findViewer('book.fb2.zip')?.id).toBe('ebook');
+        expect(findViewer('photos.zip')?.id).not.toBe('ebook');
+        expect(findViewer('weights/pytorch_model.bin')?.id).toBe('netron');
+        expect(findViewer('m.safetensors.index.json')?.id).toBe('netron');
+        // Netron used to declare every .json, .bin and .data for these names.
+        expect(findViewer('package.json')).toBeNull();
+        expect(findViewer('firmware.bin')?.id).not.toBe('netron');
+    });
+
     it('sends .gb to the dispatcher that tells GenBank from a Game Boy ROM', () => {
         // A registry entry claiming .gb outright would outrank the emulator,
         // which the overlay only reaches when no viewer matches.
@@ -96,7 +106,7 @@ describe('viewer registry index', () => {
         // a surprise. This pins the set that exists today.
         const byExtension = new Map<string, string[]>();
         for (const viewer of VIEWER_REGISTRY) {
-            for (const extension of new Set(viewer.extensions ?? [])) {
+            for (const extension of new Set(viewer.extensions)) {
                 byExtension.set(extension, [...(byExtension.get(extension) ?? []), viewer.id]);
             }
         }
@@ -107,7 +117,6 @@ describe('viewer registry index', () => {
 
         expect(shared).toMatchInlineSnapshot(`
           [
-            "gz: nifti > gzip",
             "meta: netron-meta > netron",
             "x3d: x3d > 3d",
           ]

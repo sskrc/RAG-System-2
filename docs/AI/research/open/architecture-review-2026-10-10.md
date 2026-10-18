@@ -320,7 +320,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: テキストの系統のプレビューを足すと、TextEditor の 3 か所と import を直す必要がある。遅延読み込みの仕組みも無いので、足すほど全テキストの初回の表示が重くなる。
 - 過去の決定: docs/frontend-preview.md の表がこの分岐を仕様として並べている。
 
-### AR-86 「中身を見て決める」仕組みが 5 系統あり、zip の特別扱いが 5 経路、複合拡張子の扱いが述語と索引に漏れている
+### AR-86 「中身を見て決める」仕組みが 5 系統あり、zip の特別扱いが 4 経路ある
 
 - 分類: 破綻・拡張性・複数経路 / 重さ: 中 / 確度: 確認済み
 - 根拠:
@@ -330,10 +330,10 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
     3. オーバーレイの `.ts` のスニッフ
     4. ビューアの中での自己判定 (pcap・edf・molecule・vensim・certificate・v86 など)
     5. 「自分の形式でなければテキストへ」の 2 つの実装。EdaSchematic は先頭 20,000 文字を `<pre>` で出し、1 はオーバーレイの TextEditor に戻す (8 MiB の上限、Shift_JIS の判定、編集可)
-  - zip の特別扱い: コミックは拡張子、埋め込みのプレビューは拡張子と自前の一覧、ebook は extensions に `'zip'` (`:569`)、Gerber はバックエンドの archive_type をオーバーレイが自前のタブの状態で描く (`FullPreviewOverlay.tsx:260,913,1867-1897`)、ROM の zip はオーバーレイが `rom/detect` を叩く (`:746`)。
-  - 複合拡張子: `extensionOf` は最後の 1 区切りしか返さない (`fileExtensions.ts:29-32`)。`.nii.gz` 1 つのために 4 か所を直している (`isNiftiFile`、`isGzipFile` の除外、Registry の nifti の行の `'gz'`、スナップショット)。netron は `'data'`・`'json'`・`'bin'` を、ebook は `'zip'` を宣言するので、すべての `.json`・`.bin`・`.zip` で余分な test が走る。`GzipPreview.tsx:57-81` は中身を画像・テキスト・バイナリの 3 択でしか見ない。
+  - zip の特別扱い: コミックは拡張子、埋め込みのプレビューは拡張子と自前の一覧、Gerber はバックエンドの archive_type をオーバーレイが自前のタブの状態で描く (`FullPreviewOverlay.tsx:260,913,1867-1897`)、ROM の zip はオーバーレイが `rom/detect` を叩く (`:746`)。
+  - `GzipPreview.tsx:57-81` は中身を画像・テキスト・バイナリの 3 択でしか見ない。複合拡張子 (`.nii.gz` など) は、段 W3 で種別の表と索引が長い接尾辞から引くようにして直した (prs `architecture-review-viewer-extensions-2026-10-18.md`)。
 - 影響: 次に衝突する拡張子を足すとき、どの仕組みを選ぶかの基準が無い。判定に外れたファイルの表示 (編集できるか、文字コード、サイズの上限) が仕組みによって変わる (SPICE の `.lib` は 20,000 文字の読み取り専用、`pom.xml` は編集できる)。`.vcd.gz`・`.pcap.gz`・`.fits.gz` などは、ビューアごとに特例を書かないと開けない。
-- 過去の決定: preview-extension-conflicts で衝突ごとに個別に判断してきた (個々の判断は妥当)。`fileExtensions.ts:13-19`「複合拡張子は明示的な関数に置き、例外を見えるようにする」は、そのたびに Registry の extensions まで広げる必要があることを含んでいない。
+- 過去の決定: preview-extension-conflicts で衝突ごとに個別に判断してきた (個々の判断は妥当)。
 
 ### AR-87 先に取得した中身を受ける prop の名前が 3 種類ある
 

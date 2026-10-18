@@ -155,12 +155,7 @@ export const getRomSystem = (name: string) => {
 
 export const isPotentiallyRom = (name: string) => hasKind(name, 'potentiallyRom');
 
-export const isArchiveFile = (name: string) => {
-    const lower = name.toLowerCase();
-    // Compound suffixes first; the rest is the `archive` row of the table.
-    if (lower.endsWith('.tar.gz') || lower.endsWith('.tar.bz2')) return true;
-    return hasKind(name, 'archive');
-};
+export const isArchiveFile = (name: string) => hasKind(name, 'archive');
 
 export const isPsdFile = (name: string) => hasKind(name, 'psd');
 
@@ -198,24 +193,7 @@ export const hasServerThumbnail = (name: string) => SERVER_THUMBNAIL_EXTENSIONS.
 
 export const isBinaryFile = (name: string) => hasKind(name, 'binary');
 
-export const isModelFile = (name: string) => {
-    const lower = name.toLowerCase();
-    const basename = lower.split('/').pop() || lower;
-    // Compound suffixes and exact basenames, which a single extension cannot
-    // express; the plain extensions live in the `model` row of the table.
-    if (
-        lower.endsWith('.onnx.data') ||
-        lower.endsWith('.ort.onnx') ||
-        lower.endsWith('.safetensors.index.json') ||
-        lower.endsWith('.bin.index.json') ||
-        basename === 'pytorch_model.bin' ||
-        basename === 'serialized_exported_program.json'
-    ) {
-        return true;
-    }
-
-    return hasKind(name, 'model');
-};
+export const isModelFile = (name: string) => hasKind(name, 'model');
 
 export const isDicomFile = (name: string) => hasKind(name, 'dicom');
 
@@ -291,22 +269,12 @@ export const isMhtmlFile = (name: string) => hasKind(name, 'mhtml');
 
 export const isMsgFile = (name: string) => hasKind(name, 'msg');
 
-// Single-file gzip payloads (tarballs stay with the archive viewer)
-export const isGzipFile = (name: string) => {
-    // `.tar.gz` is an archive, not a single gzipped file — isArchiveFile has
-    // it. Everything else in the `gzip` row (`.gz`, `.svgz`) belongs here.
-    // `.nii.gz` is a NIfTI volume the NIfTI viewer inflates itself.
-    const lower = name.toLowerCase();
-    if (lower.endsWith('.tar.gz') || lower.endsWith('.nii.gz')) return false;
-    return hasKind(name, 'gzip');
-};
+// Single-file gzip payloads: a `.tar.gz` is an archive and a `.nii.gz` a
+// NIfTI volume (their compound suffixes are kinds of their own).
+export const isGzipFile = (name: string) => hasKind(name, 'gzip');
 
 // E-book formats handled by foliate-js (EPUB has its own viewer)
-export const isEbookFile = (name: string) => {
-    // `.fb2.zip` is a compound suffix, which the extension table cannot hold.
-    if (name.toLowerCase().endsWith('.fb2.zip')) return true;
-    return hasKind(name, 'ebook');
-};
+export const isEbookFile = (name: string) => hasKind(name, 'ebook');
 
 export const isExcalidrawFile = (name: string) => hasKind(name, 'excalidraw');
 
@@ -356,9 +324,7 @@ export const isBioSequenceFile = (name: string) => hasKind(name, 'bioSequence');
 
 export const isFitsFile = (name: string) => hasKind(name, 'fits');
 
-// `.nii.gz` is a compound suffix the table cannot hold; isGzipFile gives it up.
-export const isNiftiFile = (name: string) =>
-    name.toLowerCase().endsWith('.nii.gz') || hasKind(name, 'nifti');
+export const isNiftiFile = (name: string) => hasKind(name, 'nifti');
 
 export const isTouchstoneFile = (name: string) => hasKind(name, 'touchstone');
 

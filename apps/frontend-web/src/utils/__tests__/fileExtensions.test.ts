@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-    FILE_KINDS,
-    FILE_KIND_EXTENSIONS,
-    extensionOf,
-    hasAnyKind,
-    hasKind,
-    kindsOf,
-} from '../fileExtensions';
+import { FILE_KINDS, FILE_KIND_EXTENSIONS, extensionOf, hasAnyKind, hasKind, kindsOf, suffixesOf } from '../fileExtensions';
 import * as fileUtils from '../fileUtils';
 
 describe('extensionOf', () => {
@@ -48,11 +41,13 @@ describe('the kind table', () => {
         expect(duplicated).toEqual([]);
     });
 
-    it('holds only lowercase, dot-free extensions', () => {
+    // A compound suffix (`nii.gz`) is fine; an empty part, a leading or a
+    // trailing dot is not.
+    it('holds only lowercase extensions without empty parts', () => {
         const malformed: string[] = [];
         for (const kind of FILE_KINDS) {
             for (const extension of FILE_KIND_EXTENSIONS[kind]) {
-                if (extension !== extension.toLowerCase() || extension.includes('.') || !extension) {
+                if (extension !== extension.toLowerCase() || extension.split('.').some((part) => !part)) {
                     malformed.push(`${kind}:${extension}`);
                 }
             }
@@ -135,5 +130,31 @@ describe('predicates that the table cannot express on its own', () => {
         expect(fileUtils.isRomFile('game.nes')).toBe(true);
         expect(fileUtils.getRomSystem('game.nes')).toBe('fceumm');
         expect(fileUtils.isPotentiallyRom('game.bin')).toBe(true);
+    });
+});
+
+// architecture-review-viewer-extensions-2026-10-18.md: a name is the kinds of
+// its longest suffix the table knows, or of its whole name.
+describe('compound suffixes and file names', () => {
+    it('lists the suffixes longest first', () => {
+        expect(suffixesOf('dir/brain.NII.gz')).toEqual(['nii.gz', 'gz']);
+        expect(suffixesOf('.htaccess')).toEqual(['htaccess']);
+        expect(suffixesOf('Makefile')).toEqual([]);
+    });
+
+    it('takes the longest suffix with a kind', () => {
+        expect([...kindsOf('brain.nii.gz')]).toEqual(['nifti']);
+        expect([...kindsOf('notes.txt.gz')]).toEqual(['gzip']);
+        expect([...kindsOf('backup.tar.gz')]).toEqual(['archive']);
+        expect([...kindsOf('book.fb2.zip')]).toEqual(['ebook']);
+        expect(hasKind('jquery.min.js', 'text')).toBe(true);
+        // A compound suffix names every kind it has: the index is JSON too.
+        expect(hasKind('m.safetensors.index.json', 'model')).toBe(true);
+        expect(hasKind('m.safetensors.index.json', 'text')).toBe(true);
+    });
+
+    it('lets a whole file name decide', () => {
+        expect([...kindsOf('ckpt/pytorch_model.bin')]).toEqual(['model', 'binary']);
+        expect(hasKind('other.bin', 'model')).toBe(false);
     });
 });

@@ -1,6 +1,8 @@
 import React from 'react';
 import * as utils from '../../../utils/fileUtils';
-import { FILE_KIND_EXTENSIONS, extensionOf, type FileKind } from '../../../utils/fileExtensions';
+import {
+    FILE_KIND_EXTENSIONS, FILE_NAME_KINDS, basenameOf, extensionOf, suffixesOf, type FileKind,
+} from '../../../utils/fileExtensions';
 import type { RichMetadata } from '../richMetadata';
 import type { PreviewViewerContext } from '../Preview/previewTypes';
 
@@ -21,16 +23,16 @@ export interface ViewerFileProps {
 interface ViewerMatch {
     id: string;
     /**
-     * Every extension this viewer could claim, used to build the lookup index
-     * in `findViewer`. It narrows the candidates; `test` still decides, so a
+     * Every extension this viewer could claim, compound ones included
+     * (`nii.gz`): `findViewer` asks only the viewers that declare one of the
+     * file's suffixes. It narrows the candidates; `test` still decides, so a
      * viewer that also inspects rich metadata keeps working.
-     *
-     * Omit it only when a match cannot depend on the extension alone. Such a
-     * viewer is consulted for every file, which is correct but linear — hence
-     * `viewerExtensionCoverage()` and its test, which fail if a declaration
-     * is narrower than the `test` it guards.
+     * `viewerExtensionCoverage()` and its test fail if a declaration is
+     * narrower than the `test` it guards.
      */
-    extensions?: readonly string[];
+    extensions: readonly string[];
+    /** Whole file names this viewer claims whatever their suffix (`pytorch_model.bin`). */
+    fileNames?: readonly string[];
     test: (filename: string, richMetadata?: RichMetadata | null) => boolean;
     /**
      * For a viewer whose extension also names plain text files: given the text
@@ -75,6 +77,7 @@ export const defineViewer = <L extends { readonly _result: unknown }>(
 ): ViewerDefinition => ({
     id: row.id,
     extensions: row.extensions,
+    fileNames: row.fileNames,
     test: row.test,
     acceptsText: row.acceptsText,
     component: row.component as unknown as React.ComponentType<Record<string, unknown>>,
@@ -107,6 +110,12 @@ const saving = (c: PreviewViewerContext) => ({
 const fromKinds = (...kinds: FileKind[]): readonly string[] => [
     ...new Set(kinds.flatMap((kind) => FILE_KIND_EXTENSIONS[kind] as readonly string[])),
 ];
+
+/** The whole file names the kind table gives these kinds (`FILE_NAME_KINDS`). */
+const fileNamesOfKinds = (...kinds: FileKind[]): readonly string[] =>
+    Object.entries(FILE_NAME_KINDS)
+        .filter(([, named]) => named.some((kind) => kinds.includes(kind)))
+        .map(([name]) => name);
 
 // Lazy-loaded components
 const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
@@ -323,7 +332,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     }),
     defineViewer({
         id: 'nifti',
-        extensions: [...fromKinds('nifti'), 'gz'],
+        extensions: fromKinds('nifti'),
         test: (name) => utils.isNiftiFile(name),
         component: NiftiPreview,
     }),
@@ -402,7 +411,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     }),
     defineViewer({
         id: 'ebook',
-        extensions: [...fromKinds('ebook'), 'zip'],
+        extensions: fromKinds('ebook'),
         test: (name) => utils.isEbookFile(name),
         component: EbookPreview,
     }),
@@ -524,10 +533,8 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     }),
     defineViewer({
         id: 'netron',
-        // Plus the extensions isModelFile reaches through a compound suffix
-        // or an exact basename: `.onnx.data`, `.safetensors.index.json`,
-        // `pytorch_model.bin`, `serialized_exported_program.json`.
-        extensions: [...fromKinds('model'), 'data', 'json', 'bin'],
+        extensions: fromKinds('model'),
+        fileNames: fileNamesOfKinds('model'),
         test: (name) => utils.isModelFile(name),
         component: NetronPreview,
         props: fileSize,
@@ -602,46 +609,42 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
     })
 ];
 
-/**
- * Extension → the viewers that could claim it, in registry order.
- *
- * Resolution used to be `VIEWER_REGISTRY.find(v => v.test(name, meta))`: a
- * linear scan over ~56 predicates, run on every render of the preview
- * overlay. The index cuts that to the one or two viewers that declared the
- * extension, plus any viewer that declared none (those cannot be indexed —
- * see `ViewerDefinition.extensions`).
- *
- * Registry order is the tie-breaker for an extension two viewers claim, so
- * candidate lists are built by filtering the registry rather than by
- * appending, and `findViewer` still takes the first `test` that passes. The
- * behaviour is identical to the scan; only the number of predicates called
- * changes.
- */
-const UNINDEXABLE_VIEWERS = VIEWER_REGISTRY.filter((viewer) => !viewer.extensions);
-
-const candidateCache = new Map<string, ViewerDefinition[]>();
-
-const candidatesFor = (extension: string): ViewerDefinition[] => {
-    const cached = candidateCache.get(extension);
-    if (cached) return cached;
-
-    const candidates = extension
-        ? VIEWER_REGISTRY.filter(
-            (viewer) => !viewer.extensions || viewer.extensions.includes(extension)
-        )
-        : UNINDEXABLE_VIEWERS;
-
-    candidateCache.set(extension, candidates);
-    return candidates;
+/** Index, built once: a key (an extension, or a whole name) → the viewers declaring it, in registry order. */
+const indexViewers = (keysOf: (viewer: ViewerDefinition) => readonly string[]) => {
+    const index = new Map<string, ViewerDefinition[]>();
+    for (const viewer of VIEWER_REGISTRY) {
+        for (const key of new Set(keysOf(viewer))) index.set(key, [...(index.get(key) ?? []), viewer]);
+    }
+    return index as ReadonlyMap<string, readonly ViewerDefinition[]>;
 };
 
-/** The viewer that handles this file, or null to fall back to the built-ins. */
+const VIEWERS_BY_NAME = indexViewers((viewer) => viewer.fileNames ?? []);
+const VIEWERS_BY_SUFFIX = indexViewers((viewer) => viewer.extensions);
+
+/**
+ * The viewer that handles this file, or null to fall back to the built-ins
+ * (architecture-review-viewer-extensions-2026-10-18.md). The viewers that
+ * declare the file's whole name are asked first, then those that declare its
+ * suffixes, longest first (`brain.nii.gz`: `nii.gz`, then `gz`), each group
+ * in registry order; the first whose `test` passes takes it. The index used
+ * to key on the last extension alone, so `.nii.gz` had to be declared as
+ * `gz` by the NIfTI viewer (and excluded by gzip's test), and Netron
+ * declared every `.json`, `.bin` and `.data` for a handful of names.
+ */
 export const findViewer = (
     filename: string,
     richMetadata?: RichMetadata | null
-): ViewerDefinition | null =>
-    candidatesFor(extensionOf(filename)).find((viewer) => viewer.test(filename, richMetadata))
-    ?? null;
+): ViewerDefinition | null => {
+    const groups = [
+        VIEWERS_BY_NAME.get(basenameOf(filename)),
+        ...suffixesOf(filename).map((suffix) => VIEWERS_BY_SUFFIX.get(suffix)),
+    ];
+    for (const viewers of groups) {
+        const viewer = viewers?.find((candidate) => candidate.test(filename, richMetadata));
+        if (viewer) return viewer;
+    }
+    return null;
+};
 
 /**
  * Every extension any viewer declares, plus every extension in the file-kind
@@ -656,7 +659,7 @@ export const viewerExtensionCoverage = (): string[] => {
         for (const extension of extensions) all.add(extension);
     }
     for (const viewer of VIEWER_REGISTRY) {
-        for (const extension of viewer.extensions ?? []) all.add(extension);
+        for (const extension of viewer.extensions) all.add(extension);
     }
     return [...all].sort();
 };
