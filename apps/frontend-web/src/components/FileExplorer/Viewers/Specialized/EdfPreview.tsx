@@ -4,6 +4,7 @@ import {
     Activity, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, Minus, PanelRight, Plus, ScanLine,
 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { attachCanvasGestures } from '../Common/canvasGestures';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
@@ -215,51 +216,30 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
     }, [tab, size, narrow, tView, span, rows, windowAnnotations, gaps, clockAt0, hover, hoverInPlot, hoverRow]);
 
     // ───────────────────────── pan: drag + wheel ─────────────────────────
-    const dragRef = useRef<{ x: number; t0: number; id: number; moved: boolean } | null>(null);
-    const plotWRef = useRef(layout.plotW);
-    useEffect(() => { plotWRef.current = layout.plotW; }, [layout.plotW]);
-
-    const localXY = (e: React.PointerEvent) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        return { x: e.clientX - r.left, y: e.clientY - r.top };
-    };
-    const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-        if (e.button !== 0) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        dragRef.current = { x: e.clientX, t0: tView, id: e.pointerId, moved: false };
-        setHover(localXY(e));
-    };
-    const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-        const d = dragRef.current;
-        if (d && d.id === e.pointerId) {
-            const dx = e.clientX - d.x;
-            if (Math.abs(dx) > 3) d.moved = true;
-            if (d.moved) {
-                setT0(clampT(d.t0 - (dx / Math.max(1, plotWRef.current)) * span));
-                if (e.pointerType !== 'mouse') return;
-            }
-        }
-        setHover(localXY(e));
-    };
-    const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-        if (dragRef.current?.id === e.pointerId) dragRef.current = null;
-    };
-
-    const wheelRef = useRef({ span, clampT });
-    useEffect(() => { wheelRef.current = { span, clampT }; }, [span, clampT]);
+    // The shared input layer (canvasGestures.ts). The window's length is
+    // picked from the steps above, so a drag, two fingers and the wheel all
+    // move it along time.
+    const panRef = useRef({ span, clampT, plotW: layout.plotW });
+    useEffect(() => { panRef.current = { span, clampT, plotW: layout.plotW }; }, [span, clampT, layout.plotW]);
     useEffect(() => {
         const el = hostRef.current;
         if (!el) return;
-        const onWheel = (ev: WheelEvent) => {
-            const d = Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY;
-            if (!d) return;
-            ev.preventDefault();
-            const { span: sp, clampT: clamp } = wheelRef.current;
-            const px = ev.deltaMode === 1 ? d * 16 : d;
-            setT0(prev => clamp(prev + (px / Math.max(1, plotWRef.current)) * sp));
+        const moveBy = (px: number) => {
+            const { span: sp, clampT: clamp, plotW } = panRef.current;
+            setT0((prev) => clamp(prev + (px / Math.max(1, plotW)) * sp));
         };
-        el.addEventListener('wheel', onWheel, { passive: false });
-        return () => el.removeEventListener('wheel', onWheel);
+        return attachCanvasGestures(el, () => ({
+            onPan: (dx, _dy, [x, y], e) => {
+                moveBy(-dx);
+                if (e.pointerType === 'mouse') setHover({ x, y });
+            },
+            onPinch: (_factor, _center, dx) => moveBy(-dx),
+            onWheel: (_factor, _at, e) => {
+                const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+                moveBy(e.deltaMode === 1 ? d * 16 : d);
+            },
+            onHover: (at) => setHover(at ? { x: at[0], y: at[1] } : null),
+        }));
     }, [tab, loaded]);
 
     // ───────────────────────── actions ─────────────────────────
@@ -378,11 +358,6 @@ const EdfPreview: React.FC<EdfPreviewProps> = ({ fileUuid, filename, shareToken,
                             <div
                                 ref={hostRef}
                                 className={styles.panSurface}
-                                onPointerDown={onPointerDown}
-                                onPointerMove={onPointerMove}
-                                onPointerUp={onPointerUp}
-                                onPointerCancel={onPointerUp}
-                                onPointerLeave={() => { if (!dragRef.current) setHover(null); }}
                             >
                                 <canvas ref={canvasRef} className={styles.traceCanvas} style={{ width: `${size.w}px`, height: `${size.h}px` }} />
                             </div>

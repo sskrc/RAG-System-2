@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next';
 import { Activity, ChevronDown, ChevronRight, Maximize2, PanelLeft, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
+import { attachCanvasGestures } from '../Common/canvasGestures';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
@@ -222,89 +223,42 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
             if (!v.touched) fitView();
             drawNow();
         };
-        const pos = (e: PointerEvent | WheelEvent): [number, number] => {
-            const r = canvas.getBoundingClientRect();
-            return [e.clientX - r.left, e.clientY - r.top];
-        };
-        const pts = new Map<number, [number, number]>();
-        let pinch: { d: number; k: number; tMid: number } | null = null;
-        let downAt: [number, number] | null = null;
-        let moved = false;
-        const pinchState = () => {
-            const a = [...pts.values()];
-            const mx = (a[0][0] + a[1][0]) / 2;
-            return { d: Math.max(Math.abs(a[0][0] - a[1][0]), 20), k: v.k, tMid: v.t0 + mx / v.k };
-        };
         const scrollBy = (dy: number) => {
             const el = namesRef.current;
             if (el) el.scrollTop = el.scrollTop - dy;
         };
-
-        const onDown = (e: PointerEvent) => {
-            if (e.button !== 0 && e.pointerType === 'mouse') return;
-            try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-            pts.set(e.pointerId, pos(e));
-            pinch = pts.size >= 2 ? pinchState() : null;
-            moved = pts.size >= 2;
-            downAt = pos(e);
-        };
-        const onMove = (e: PointerEvent) => {
-            const prev = pts.get(e.pointerId);
-            if (!prev) return;
-            const p = pos(e);
-            pts.set(e.pointerId, p);
-            if (downAt && Math.hypot(p[0] - downAt[0], p[1] - downAt[1]) > 4) moved = true;
-            if (!moved) return;
-            v.touched = true;
-            if (pts.size >= 2) {
-                const a = [...pts.values()];
-                const d = Math.max(Math.abs(a[0][0] - a[1][0]), 20);
-                const mx = (a[0][0] + a[1][0]) / 2;
-                if (!pinch) pinch = pinchState();
-                v.k = pinch.k * d / pinch.d;
-                clampView();
-                v.t0 = pinch.tMid - mx / v.k;
-                clampView();
-            } else {
-                v.t0 -= (p[0] - prev[0]) / v.k;
-                clampView();
-                scrollBy(p[1] - prev[1]);
-            }
-            requestDraw();
-        };
-        const onUp = (e: PointerEvent) => {
-            const had = pts.delete(e.pointerId);
-            pinch = pts.size >= 2 ? pinchState() : null;
-            if (!pts.size) {
-                if (had && !moved && downAt) {
-                    const [x, y] = downAt;
-                    const time = snapTime(drawRef.current.rows, v.t0 + x / v.k, v.k);
-                    const row = y < RULER_H ? -1 : Math.floor((y - RULER_H + scrollRef.current) / ROW_H);
-                    pickRef.current(time, row < drawRef.current.rows.length ? row : -1);
-                }
-                downAt = null;
-            }
-        };
-        const onWheel = (e: WheelEvent) => {
-            e.preventDefault();
-            const [x] = pos(e);
-            if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-                v.t0 += (e.shiftKey ? e.deltaY || e.deltaX : e.deltaX) / v.k;
+        // The shared input layer (canvasGestures.ts); the view is the time
+        // axis: a drag moves time and scrolls the rows, a pinch zooms time
+        // only (its horizontal spread), a sideways wheel moves time.
+        const detachGestures = attachCanvasGestures(canvas, () => ({
+            onPan: (dx, dy) => {
                 v.touched = true;
+                v.t0 -= dx / v.k;
                 clampView();
+                scrollBy(dy);
                 requestDraw();
-                return;
-            }
-            zoomAt(x, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
-        };
-        const onDbl = () => fitView();
-
-        canvas.addEventListener('pointerdown', onDown);
-        canvas.addEventListener('pointermove', onMove);
-        canvas.addEventListener('pointerup', onUp);
-        canvas.addEventListener('pointercancel', onUp);
-        canvas.addEventListener('wheel', onWheel, { passive: false });
-        canvas.addEventListener('dblclick', onDbl);
+            },
+            onPinch: (_factor, center, dx, _dy, factorX) => {
+                v.t0 -= dx / v.k;
+                zoomAt(center[0], factorX);
+            },
+            onWheel: (factor, [x], e) => {
+                if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+                    v.t0 += (e.shiftKey ? e.deltaY || e.deltaX : e.deltaX) / v.k;
+                    v.touched = true;
+                    clampView();
+                    requestDraw();
+                    return;
+                }
+                zoomAt(x, factor);
+            },
+            onClick: ([x, y]) => {
+                const time = snapTime(drawRef.current.rows, v.t0 + x / v.k, v.k);
+                const row = y < RULER_H ? -1 : Math.floor((y - RULER_H + scrollRef.current) / ROW_H);
+                pickRef.current(time, row < drawRef.current.rows.length ? row : -1);
+            },
+            onDoubleClick: () => fitView(),
+        }));
         const ro = new ResizeObserver(resize);
         ro.observe(canvas.parentElement ?? canvas);
         resize();
@@ -312,12 +266,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
             ro.disconnect();
             cancelAnimationFrame(rafRef.current);
             rafRef.current = 0;
-            canvas.removeEventListener('pointerdown', onDown);
-            canvas.removeEventListener('pointermove', onMove);
-            canvas.removeEventListener('pointerup', onUp);
-            canvas.removeEventListener('pointercancel', onUp);
-            canvas.removeEventListener('wheel', onWheel);
-            canvas.removeEventListener('dblclick', onDbl);
+            detachGestures();
         };
     }, [clampView, drawNow, fitView, requestDraw, zoomAt]);
 

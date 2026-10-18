@@ -1,17 +1,18 @@
-import React, { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Minus, Plus } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE } from '../Common/viewerPalette';
+import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport';
 import { walkDxfEntities } from './dxfWalk';
 import styles from './DxfPreview.module.css';
 
 // 2D DXF viewer: dxf-parser + a small canvas renderer supporting the common
 // entity types (LINE, LWPOLYLINE, POLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE,
-// TEXT/MTEXT, POINT, INSERT with block transforms). Pan with drag, zoom with
-// the wheel.
+// TEXT/MTEXT, POINT, INSERT with block transforms). The view is the shared
+// `useCanvasViewport` (drag, wheel, pinch, double click to fit).
 
 interface DxfPreviewProps {
     fileUuid: string;
@@ -55,39 +56,27 @@ interface DxfDocument {
     tables?: { layer?: { layers?: Record<string, { color?: number; visible?: boolean }> } };
 }
 
-interface ViewState { offsetX: number; offsetY: number; scale: number }
-
 const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
     const { t } = useTranslation();
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
     const dxfRef = useRef<DxfDocument | null>(null);
-    const viewRef = useRef<ViewState>({ offsetX: 0, offsetY: 0, scale: 1 });
-    const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [entityCount, setEntityCount] = useState(0);
     const [truncated, setTruncated] = useState(false);
 
-    const draw = useCallback(() => {
-        const canvas = canvasRef.current;
-        const dxf = dxfRef.current;
-        if (!canvas || !dxf) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        const { offsetX, offsetY, scale } = viewRef.current;
-        const dpr = window.devicePixelRatio || 1;
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const draw = useCallback((ctx: CanvasRenderingContext2D, view: Viewport2D) => {
         // The sheet the drawing is laid on. It is the shared stage ground, not
         // a theme surface: a DXF is judged against a constant, and the plates
         // that float on the canvas are light-on-dark in every theme because of
         // it. A `ctx.fillStyle` cannot read a custom property, which is why
         // `viewerPalette` carries the same value as `--media-ground` in JS.
         ctx.fillStyle = STAGE.ground;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        // World → screen: translate, scale, flip Y
-        ctx.setTransform(scale * dpr, 0, 0, -scale * dpr, offsetX * dpr, offsetY * dpr);
+        ctx.fillRect(0, 0, view.w, view.h);
+        const dxf = dxfRef.current;
+        if (!dxf) return;
+        // World → screen: translate, scale, flip Y (the view is y-up)
+        const { k: scale, dpr } = view;
+        ctx.setTransform(scale * dpr, 0, 0, -scale * dpr, view.ox * dpr, view.oy * dpr);
 
         const layers = dxf.tables?.layer?.layers || {};
 
@@ -256,6 +245,17 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                 include(entity.center ?? null, entity.radius || 0);
                 include(entity.position ?? null);
                 include(entity.startPoint ?? null);
+                // A text runs up and to the right of its insertion point, as
+                // tall as its height and about 0.6 of it per character (the
+                // sans-serif it is drawn in): the point alone cut titles off.
+                if ((entity.type === 'TEXT' || entity.type === 'MTEXT') && entity.text) {
+                    const at = entity.startPoint || entity.position;
+                    const height = entity.height || 12;
+                    if (at) {
+                        include({ x: at.x, y: at.y + height });
+                        include({ x: at.x + entity.text.length * height * 0.6, y: at.y });
+                    }
+                }
                 if (entity.type === 'INSERT' && entity.name && dxf.blocks?.[entity.name]?.entities) {
                     include(entity.position ?? null);
                 }
@@ -266,26 +266,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
         return { minX, minY, maxX, maxY };
     }, []);
 
-    const fitView = useCallback(() => {
-        const canvas = canvasRef.current;
-        const dxf = dxfRef.current;
-        if (!canvas || !dxf) return;
-        const bounds = computeBounds(dxf);
-        const width = canvas.clientWidth;
-        const height = canvas.clientHeight;
-        if (!bounds || width === 0) {
-            viewRef.current = { offsetX: width / 2, offsetY: height / 2, scale: 1 };
-            return;
-        }
-        const spanX = Math.max(bounds.maxX - bounds.minX, 1e-6);
-        const spanY = Math.max(bounds.maxY - bounds.minY, 1e-6);
-        const scale = Math.min((width - 40) / spanX, (height - 40) / spanY);
-        viewRef.current = {
-            scale,
-            offsetX: width / 2 - ((bounds.minX + bounds.maxX) / 2) * scale,
-            offsetY: height / 2 + ((bounds.minY + bounds.maxY) / 2) * scale,
-        };
-    }, [computeBounds]);
+    const { canvasRef, fit, zoomCenter } = useCanvasViewport({ yUp: true, minScale: 1e-4, maxScale: 1e6, draw });
 
     useEffect(() => {
         let cancelled = false;
@@ -311,8 +292,8 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                 // Whether the limits cut anything depends on the document, not
                 // on the view, so it is found once here rather than per redraw.
                 setTruncated(walkDxfEntities(parsed.entities, parsed.blocks, () => {}, (_e, _b, expand) => expand()).truncated);
-                fitView();
-                draw();
+                const bounds = computeBounds(parsed);
+                fit(bounds ? [bounds.minX, bounds.minY, bounds.maxX, bounds.maxY] : null);
                 setLoading(false);
             } catch (e) {
                 if (!cancelled) {
@@ -323,84 +304,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
         })();
 
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, draw, fitView]);
-
-    // Canvas sizing
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        const container = containerRef.current;
-        if (!canvas || !container) return;
-
-        const resize = () => {
-            const dpr = window.devicePixelRatio || 1;
-            canvas.width = container.clientWidth * dpr;
-            canvas.height = container.clientHeight * dpr;
-            canvas.style.width = `${container.clientWidth}px`;
-            canvas.style.height = `${container.clientHeight}px`;
-            fitView();
-            draw();
-        };
-        resize();
-        const observer = new ResizeObserver(resize);
-        observer.observe(container);
-        return () => observer.disconnect();
-    }, [draw, fitView]);
-
-    const zoomAt = useCallback((clientX: number, clientY: number, factor: number) => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const rect = canvas.getBoundingClientRect();
-        const x = clientX - rect.left;
-        const y = clientY - rect.top;
-        const view = viewRef.current;
-        const nextScale = Math.min(Math.max(view.scale * factor, 1e-4), 1e6);
-        const ratio = nextScale / view.scale;
-        viewRef.current = {
-            scale: nextScale,
-            offsetX: x - (x - view.offsetX) * ratio,
-            offsetY: y - (y - view.offsetY) * ratio,
-        };
-        draw();
-    }, [draw]);
-
-    // Listened for on the canvas itself, not through `onWheel`: React attaches
-    // that passive, so `preventDefault()` in it did nothing but log "Unable to
-    // preventDefault inside passive event listener" on every notch.
-    const handleWheel = useEffectEvent((e: WheelEvent) => {
-        e.preventDefault();
-        zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15);
-    });
-    // The canvas is not rendered while an error is shown.
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const listener = (e: WheelEvent) => handleWheel(e);
-        canvas.addEventListener('wheel', listener, { passive: false });
-        return () => canvas.removeEventListener('wheel', listener);
-    }, [error]);
-
-    const handlePointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        dragRef.current = { pointerId: e.pointerId, lastX: e.clientX, lastY: e.clientY };
-    }, []);
-
-    const handlePointerMove = useCallback((e: React.PointerEvent) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== e.pointerId) return;
-        const view = viewRef.current;
-        viewRef.current = {
-            ...view,
-            offsetX: view.offsetX + (e.clientX - drag.lastX),
-            offsetY: view.offsetY + (e.clientY - drag.lastY),
-        };
-        drag.lastX = e.clientX;
-        drag.lastY = e.clientY;
-        draw();
-    }, [draw]);
-
-    const handlePointerUp = useCallback((e: React.PointerEvent) => {
-        if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
-    }, []);
+    }, [fileUuid, shareToken, computeBounds, fit]);
 
     if (error) {
         return (
@@ -417,7 +321,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
         // stage class does not carry on its own, and `.vw-stage--grab` owns the
         // grab/grabbing cursor - no `cursor` is passed to the canvas, because
         // an inline one would beat the class's `:active` rule.
-        <div ref={containerRef} className="vw-shell vw-stage vw-stage--grab">
+        <div className="vw-shell vw-stage vw-stage--grab">
             {loading && <StatusPane tone="loading" overlay onMedia>{t('preview.loadingPreview')}</StatusPane>}
             {!compact && !loading && (
                 <div className="vw-plate vw-plate--top-left vw-plate-dim">
@@ -429,7 +333,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                 <div className={`vw-plate vw-plate--bottom-right ${styles.zoomControls}`}>
                     <button
                         type="button"
-                        onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.3); } }}
+                        onClick={() => zoomCenter(1.3)}
                         aria-label={t('preview.zoomIn')}
                         title={t('preview.zoomIn')}
                         className={`vw-media-btn ${styles.zoomButton}`}
@@ -438,7 +342,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                     </button>
                     <button
                         type="button"
-                        onClick={() => { const c = canvasRef.current; if (c) { const r = c.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.3); } }}
+                        onClick={() => zoomCenter(1 / 1.3)}
                         aria-label={t('preview.zoomOut')}
                         title={t('preview.zoomOut')}
                         className={`vw-media-btn ${styles.zoomButton}`}
@@ -447,14 +351,7 @@ const DxfPreview: React.FC<DxfPreviewProps> = ({ fileUuid, filename, shareToken,
                     </button>
                 </div>
             )}
-            <canvas
-                ref={canvasRef}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerUp}
-                className={styles.drawingCanvas}
-            />
+            <canvas ref={canvasRef} className={styles.drawingCanvas} />
         </div>
     );
 };

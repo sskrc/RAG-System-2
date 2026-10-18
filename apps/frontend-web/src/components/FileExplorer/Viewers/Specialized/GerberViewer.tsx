@@ -1,4 +1,4 @@
-import React, { useEffect, useEffectEvent, useLayoutEffect, useState, useMemo, useCallback, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { Layers, Eye, EyeOff, Settings2, CircuitBoard, RotateCcw, Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
@@ -9,6 +9,7 @@ import { replaceWithSvgMarkup, sanitizeSvgMarkup } from '../../../../utils/svgSa
 import { buildArchiveExtractUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import ViewModeTabs from '../Common/ViewModeTabs';
+import { attachCanvasGestures } from '../Common/canvasGestures';
 import {
     type ColorSilkscreenRole,
     type GerberUnits,
@@ -295,61 +296,51 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
     /* ---- pan and zoom ------------------------------------------------ */
 
     const [view, setView] = useState<number[] | null>(null);
-    const drag = useRef<{ x: number; y: number; box: number[] } | null>(null);
     const stageRef = useRef<HTMLDivElement | null>(null);
 
     const box = view ?? stack?.box ?? null;
     const resetView = useCallback(() => setView(null), []);
     useEffect(() => { setView(null); }, [stack, mode, side]);
 
-    // Listened for on the stage itself, not through `onWheel`: React attaches
-    // that passive, so `preventDefault()` in it did nothing but log "Unable to
-    // preventDefault inside passive event listener" on every notch.
-    const onWheel = useEffectEvent((e: WheelEvent) => {
-        if (!box) return;
-        e.preventDefault();
-        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        // Anchor on the pointer so the board zooms where you are looking.
-        const fx = (e.clientX - rect.left) / rect.width;
-        const fy = (e.clientY - rect.top) / rect.height;
-        const k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
-        const [x, y, w, h] = box;
-        const nw = w * k;
-        const nh = h * k;
-        setView([x + (w - nw) * fx, y + (h - nh) * fy, nw, nh]);
-    });
-    // The stage is rendered once the stack is (the states before return early).
+    // The gestures come from the shared input layer (canvasGestures.ts): drag,
+    // wheel, pinch, double click to reset. The view stays this viewer's: an
+    // SVG viewBox. Each step starts from the latest box (the updater), so
+    // quick moves between renders are not lost.
+    const fittedBoxRef = useRef(stack?.box ?? null);
+    useEffect(() => { fittedBoxRef.current = stack?.box ?? null; });
     useEffect(() => {
         const stage = stageRef.current;
         if (!stage) return;
-        const listener = (e: WheelEvent) => onWheel(e);
-        stage.addEventListener('wheel', listener, { passive: false });
-        return () => stage.removeEventListener('wheel', listener);
-    }, [stack]);
-
-    const onPointerDown = useCallback((e: React.PointerEvent) => {
-        if (!box) return;
-        drag.current = { x: e.clientX, y: e.clientY, box };
-        e.currentTarget.setPointerCapture(e.pointerId);
-    }, [box]);
-
-    const onPointerMove = useCallback((e: React.PointerEvent) => {
-        const start = drag.current;
-        if (!start) return;
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (!rect) return;
         // The board is letterboxed inside the stage, so one screen pixel is
         // worth the same amount on both axes: use the tighter fit.
-        const perPx = Math.max(start.box[2] / rect.width, start.box[3] / rect.height);
-        setView([
-            start.box[0] - (e.clientX - start.x) * perPx,
-            start.box[1] - (e.clientY - start.y) * perPx,
-            start.box[2],
-            start.box[3],
-        ]);
-    }, []);
-
-    const endDrag = useCallback(() => { drag.current = null; }, []);
+        const perPx = (b: number[]) => {
+            const rect = stage.getBoundingClientRect();
+            return Math.max(b[2] / rect.width, b[3] / rect.height);
+        };
+        const step = (change: (b: number[]) => number[]) =>
+            setView((current) => {
+                const b = current ?? fittedBoxRef.current;
+                return b ? change(b) : current;
+            });
+        // Zoom in by `factor`, keeping the point at `at` (in stage pixels) where it is.
+        const zoomAround = (b: number[], factor: number, at: [number, number]) => {
+            const rect = stage.getBoundingClientRect();
+            const fx = at[0] / rect.width;
+            const fy = at[1] / rect.height;
+            const nw = b[2] / factor;
+            const nh = b[3] / factor;
+            return [b[0] + (b[2] - nw) * fx, b[1] + (b[3] - nh) * fy, nw, nh];
+        };
+        return attachCanvasGestures(stage, () => ({
+            onPan: (dx, dy) => step((b) => [b[0] - dx * perPx(b), b[1] - dy * perPx(b), b[2], b[3]]),
+            onPinch: (factor, center, dx, dy) => step((b) => {
+                const moved = [b[0] - dx * perPx(b), b[1] - dy * perPx(b), b[2], b[3]];
+                return zoomAround(moved, factor, center);
+            }),
+            onWheel: (factor, at) => step((b) => zoomAround(b, factor, at)),
+            onDoubleClick: () => setView(null),
+        }));
+    }, [stack]);
 
     /* ---- render ------------------------------------------------------ */
 
@@ -451,11 +442,6 @@ const GerberViewer: React.FC<GerberViewerProps> = ({ fileUuid, richMetadata, sha
             <div
                 ref={stageRef}
                 className={`vw-stage vw-stage--grab ${styles.boardStage}`}
-                onPointerDown={onPointerDown}
-                onPointerMove={onPointerMove}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                onDoubleClick={resetView}
             >
                 <div className={styles.boardFrame}>
                     {mode === 'board' ? (

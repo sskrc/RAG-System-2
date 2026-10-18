@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, Crosshair, ExternalLink, FileText, Loader2, Map, MapPin, Minus, Plus, Route } from 'lucide-react';
 import ViewModeTabs from '../Common/ViewModeTabs';
 import { buildContentUrl } from '../Common/fileUrls';
+import { attachCanvasGestures, type CanvasGestureHandlers } from '../Common/canvasGestures';
 import { formatTileUrl, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
@@ -751,12 +752,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     const viewportRef = useRef<HTMLDivElement>(null);
     const manualViewRef = useRef(false);
     const autoFitKeyRef = useRef<string | null>(null);
-    const dragRef = useRef<{
-        pointerId: number;
-        startX: number;
-        startY: number;
-        startView: ViewState;
-    } | null>(null);
 
     const givenBytes = bytes && bytes.byteLength > 0 ? bytes : null;
 
@@ -957,32 +952,40 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         });
     };
 
-    // Listened for on the viewport itself, not through `onWheel`: React
-    // attaches that passive, so `preventDefault()` in it did nothing but log
-    // "Unable to preventDefault inside passive event listener" on every notch.
-    const handleWheel = useEffectEvent((event: WheelEvent) => {
-        if (!documentData?.bounds || viewMode !== 'map') return;
-        event.preventDefault();
-        const wheelDelta = Math.max(-0.6, Math.min(0.6, -event.deltaY / 360));
-        const normalizedDelta = Math.abs(wheelDelta) < 0.08
-            ? (wheelDelta < 0 ? -0.08 : 0.08)
-            : wheelDelta;
-        zoomBy(normalizedDelta, { clientX: event.clientX, clientY: event.clientY });
+    // The gestures come from the shared input layer (canvasGestures.ts):
+    // drag, wheel, pinch, double click to zoom in. The view stays this
+    // viewer's (the tile zoom and the centre); each step starts from the
+    // latest view. The map's own buttons and links start no gesture.
+    const panBy = (dx: number, dy: number) => {
+        manualViewRef.current = true;
+        setView((prev) => {
+            const current = prev || effectiveView;
+            const centerPx = project(current.centerLat, current.centerLon, current.zoom);
+            const next = unproject(centerPx.x - dx, centerPx.y - dy, current.zoom);
+            return { centerLat: next.lat, centerLon: next.lon, zoom: current.zoom };
+        });
+    };
+    const anchorOf = ([x, y]: [number, number]) => {
+        const rect = viewportNode?.getBoundingClientRect();
+        return { clientX: (rect?.left ?? 0) + x, clientY: (rect?.top ?? 0) + y };
+    };
+    const gestureHandlers = useEffectEvent((): CanvasGestureHandlers => {
+        if (!documentData?.bounds || viewMode !== 'map') return {};
+        return {
+            onPan: (dx, dy) => panBy(dx, dy),
+            onPinch: (factor, center, dx, dy) => {
+                panBy(dx, dy);
+                zoomBy(Math.log2(factor), anchorOf(center));
+            },
+            // A wheel notch is at most 0.6 of a zoom level.
+            onWheel: (factor, at) => zoomBy(Math.max(-0.6, Math.min(0.6, Math.log2(factor))), anchorOf(at)),
+            onDoubleClick: (at) => zoomBy(1, anchorOf(at)),
+        };
     });
     useEffect(() => {
         if (!viewportNode) return;
-        const listener = (event: WheelEvent) => handleWheel(event);
-        viewportNode.addEventListener('wheel', listener, { passive: false });
-        return () => viewportNode.removeEventListener('wheel', listener);
+        return attachCanvasGestures(viewportNode, () => gestureHandlers(), { ignore: MAP_IGNORED_SELECTOR });
     }, [viewportNode]);
-
-    const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
-        if (!documentData?.bounds || viewMode !== 'map') return;
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest(MAP_IGNORED_SELECTOR)) return;
-        event.preventDefault();
-        zoomBy(1, { clientX: event.clientX, clientY: event.clientY });
-    };
 
     const stopMapControlPointer = (event: React.PointerEvent<HTMLElement>) => {
         event.stopPropagation();
@@ -992,48 +995,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         if (!documentData?.bounds || containerSize.width <= 0 || containerSize.height <= 0) return;
         manualViewRef.current = false;
         setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, compact ? 24 : 40));
-    };
-
-    const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0 || !documentData?.bounds || viewMode !== 'map') return;
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest(MAP_IGNORED_SELECTOR)) return;
-
-        manualViewRef.current = true;
-        dragRef.current = {
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            startView: effectiveView,
-        };
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-    };
-
-    const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-
-        const startCenterPx = project(drag.startView.centerLat, drag.startView.centerLon, drag.startView.zoom);
-        const nextCenterPx = {
-            x: startCenterPx.x - (event.clientX - drag.startX),
-            y: startCenterPx.y - (event.clientY - drag.startY),
-        };
-        const nextCenter = unproject(nextCenterPx.x, nextCenterPx.y, drag.startView.zoom);
-        setView({
-            centerLat: nextCenter.lat,
-            centerLon: nextCenter.lon,
-            zoom: drag.startView.zoom,
-        });
-    };
-
-    const clearDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-        if (dragRef.current?.pointerId === event.pointerId) {
-            dragRef.current = null;
-        }
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-        }
     };
 
     // The chips stay inline styles: the shared vocabulary has classes for a bar,
@@ -1165,11 +1126,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         return (
             <div
                 ref={setMapViewportRef}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={clearDrag}
-                onPointerCancel={clearDrag}
-                onDoubleClick={handleDoubleClick}
                 /* The basemap is the file's own pixels, so the rectangle it
                    occupies is a media stage. `.vw-stage` brings the fixed
                    `--media-ground` that raster tiles are judged against - a

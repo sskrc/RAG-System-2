@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { attachCanvasGestures, type CanvasPoint } from './canvasGestures';
 
-// Shared 2D canvas viewport: pan with drag / one finger, zoom with wheel or
-// two-finger pinch, double click or fit() to frame a bounding box. Used by the
-// GDS layout, xschem schematic and Vensim diagram previews so they all feel
-// the same as DxfPreview (drag = move, wheel = zoom).
+// Shared 2D canvas viewport, the transform layer over `canvasGestures`: pan
+// with drag / one finger, zoom with wheel or two-finger pinch, double click
+// or fit() to frame a bounding box. Every 2D viewer with a world view (DXF,
+// GDS, xschem, KiCad, Vensim, FITS) uses it, so they all feel the same
+// (architecture-review-stage-hooks-2026-10-18.md).
 
 export type Bounds = [number, number, number, number]; // x0, y0, x1, y1 (world)
 
@@ -134,105 +136,49 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
             else drawNow();
         };
 
-        const pos = (e: PointerEvent | WheelEvent): [number, number] => {
-            const r = canvas.getBoundingClientRect();
-            return [e.clientX - r.left, e.clientY - r.top];
-        };
-        const pts = new Map<number, [number, number]>();
-        let pinch: { d: number; k: number; wx: number; wy: number } | null = null;
-        let moved = false;
-        let downAt: [number, number] | null = null;
-        const minK = () => optionsRef.current.minScale ?? 1e-9;
-        const maxK = () => optionsRef.current.maxScale ?? 1e9;
-        const clampK = (k: number) => Math.max(minK(), Math.min(maxK(), k));
-        const pinchState = () => {
-            const a = [...pts.values()];
-            const d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]);
-            const mx = (a[0][0] + a[1][0]) / 2;
-            const my = (a[0][1] + a[1][1]) / 2;
-            const w = toWorld(v, mx, my);
-            return { d: Math.max(d, 1e-6), k: v.k, wx: w[0], wy: w[1] };
-        };
-
-        const onDown = (e: PointerEvent) => {
-            if (e.button !== 0 && e.pointerType === 'mouse') return;
-            try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-            pts.set(e.pointerId, pos(e));
-            pinch = pts.size >= 2 ? pinchState() : null;
-            moved = false;
-            downAt = pos(e);
-            canvas.style.cursor = 'grabbing';
-        };
-        const onMove = (e: PointerEvent) => {
-            const p = pos(e);
-            if (!pts.has(e.pointerId)) {
-                v.mouse = toWorld(v, p[0], p[1]);
-                v.mouseScreen = p;
-                optionsRef.current.onHover?.(v.mouse, p);
-                optionsRef.current.onViewChange?.(v);
-                return;
-            }
-            const prev = pts.get(e.pointerId)!;
-            pts.set(e.pointerId, p);
-            if (downAt && Math.hypot(p[0] - downAt[0], p[1] - downAt[1]) > 3) moved = true;
-            v.touched = true;
-            if (pts.size >= 2) {
-                const a = [...pts.values()];
-                const d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]);
-                const mx = (a[0][0] + a[1][0]) / 2;
-                const my = (a[0][1] + a[1][1]) / 2;
-                if (!pinch) pinch = pinchState();
-                v.k = clampK(pinch.k * d / pinch.d);
-                v.ox = mx - pinch.wx * v.k;
-                v.oy = v.yUp ? my + pinch.wy * v.k : my - pinch.wy * v.k;
-            } else {
-                v.ox += p[0] - prev[0];
-                v.oy += p[1] - prev[1];
-                v.mouse = toWorld(v, p[0], p[1]);
-                v.mouseScreen = p;
-            }
-            requestDraw();
-        };
-        const onUp = (e: PointerEvent) => {
-            const had = pts.delete(e.pointerId);
-            pinch = pts.size >= 2 ? pinchState() : null;
-            if (!pts.size) {
-                canvas.style.cursor = 'grab';
-                if (had && !moved && downAt) {
-                    optionsRef.current.onClick?.(toWorld(v, downAt[0], downAt[1]), e);
-                }
-                downAt = null;
-            }
-        };
-        const onLeave = () => {
-            v.mouse = null;
-            v.mouseScreen = null;
-            optionsRef.current.onHover?.(null, null);
-            optionsRef.current.onViewChange?.(v);
-        };
-        const onDblClick = () => fit();
-        const onWheel = (e: WheelEvent) => {
-            e.preventDefault();
-            const p = pos(e);
-            // A trackpad pinch arrives as ctrl+wheel: give it more travel.
-            const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
-            const nk = clampK(v.k * f);
-            v.touched = true;
-            v.ox = p[0] - (p[0] - v.ox) * (nk / v.k);
-            v.oy = p[1] - (p[1] - v.oy) * (nk / v.k);
+        const clampK = (k: number) => Math.max(optionsRef.current.minScale ?? 1e-9, Math.min(optionsRef.current.maxScale ?? 1e9, k));
+        // Zoom by `factor` keeping the world point under `at` where it is.
+        const zoomAround = (factor: number, [sx, sy]: CanvasPoint) => {
+            const nk = clampK(v.k * factor);
+            v.ox = sx - (sx - v.ox) * (nk / v.k);
+            v.oy = sy - (sy - v.oy) * (nk / v.k);
             v.k = nk;
-            v.mouse = toWorld(v, p[0], p[1]);
-            v.mouseScreen = p;
-            requestDraw();
         };
+        const pointAt = (at: CanvasPoint | null) => {
+            v.mouse = at ? toWorld(v, at[0], at[1]) : null;
+            v.mouseScreen = at;
+        };
+        const detachGestures = attachCanvasGestures(canvas, () => ({
+            onPan: (dx, dy, at) => {
+                v.touched = true;
+                v.ox += dx;
+                v.oy += dy;
+                pointAt(at);
+                requestDraw();
+            },
+            onPinch: (factor, center, dx, dy) => {
+                v.touched = true;
+                v.ox += dx;
+                v.oy += dy;
+                zoomAround(factor, center);
+                requestDraw();
+            },
+            onWheel: (factor, at) => {
+                v.touched = true;
+                zoomAround(factor, at);
+                pointAt(at);
+                requestDraw();
+            },
+            onHover: (at) => {
+                pointAt(at);
+                optionsRef.current.onHover?.(v.mouse, at);
+                optionsRef.current.onViewChange?.(v);
+            },
+            onClick: (at, event) => optionsRef.current.onClick?.(toWorld(v, at[0], at[1]), event),
+            onDoubleClick: () => fit(),
+            onDragChange: (dragging) => { canvas.style.cursor = dragging ? 'grabbing' : 'grab'; },
+        }));
 
-        canvas.addEventListener('pointerdown', onDown);
-        canvas.addEventListener('pointermove', onMove);
-        canvas.addEventListener('pointerup', onUp);
-        canvas.addEventListener('pointercancel', onUp);
-        canvas.addEventListener('pointerleave', onLeave);
-        canvas.addEventListener('dblclick', onDblClick);
-        canvas.addEventListener('wheel', onWheel, { passive: false });
         const ro = new ResizeObserver(resize);
         ro.observe(parent ?? canvas);
         resize();
@@ -241,13 +187,7 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
             ro.disconnect();
             cancelAnimationFrame(rafRef.current);
             rafRef.current = 0;
-            canvas.removeEventListener('pointerdown', onDown);
-            canvas.removeEventListener('pointermove', onMove);
-            canvas.removeEventListener('pointerup', onUp);
-            canvas.removeEventListener('pointercancel', onUp);
-            canvas.removeEventListener('pointerleave', onLeave);
-            canvas.removeEventListener('dblclick', onDblClick);
-            canvas.removeEventListener('wheel', onWheel);
+            detachGestures();
         };
     }, [drawNow, fit, requestDraw]);
 
