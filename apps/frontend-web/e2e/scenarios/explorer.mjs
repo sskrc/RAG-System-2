@@ -123,21 +123,23 @@ const pages = {
 };
 const linkStatus = { 102: { inherited_shared: true, inherited_published: false } };
 
-const unit = (i, type, label, modality, role, roleLabel, extra) => ({
-  point_id: `00000000-0000-4000-9000-00000000000${i}`, unit_index: i, unit_type: type, unit_type_label: label, modality, search_role: role, search_role_label: roleLabel,
+// unit_type and search_role are codes the frontend names from its catalogs
+// (sidebar.aiIndexUnitTypes / aiIndexSearchRoles), as the indexer writes them.
+const unit = (i, type, modality, role, extra) => ({
+  point_id: `00000000-0000-4000-9000-00000000000${i}`, unit_index: i, unit_type: type, modality, search_role: role,
   filename: 'photo.jpg', path: '/photo.jpg', payload_keys: ['file_uuid', 'unit_type', 'modality'], payload: { file_uuid: uuidOf(105), width: 1024, height: 768 }, ...extra,
 });
 const photoReport = {
   summary: '夕方の港の写真。手前に係留された漁船、奥に倉庫と街灯が並ぶ。',
   file_uuid: uuidOf(105), filename: 'photo.jpg', path: '/photo.jpg', collection: 'rag_files', schema_version: 3, point_count: 3,
-  counts: { unit_types: { caption: 1, ocr: 1, metadata: 1 }, search_roles: { primary: 2, filter: 1 }, modalities: { image: 2, text: 1 } },
+  counts: { unit_types: { image_caption: 1, image_ocr: 1, metadata: 1 }, search_roles: { caption: 1, ocr: 1, metadata: 1 }, modalities: { image: 2, text: 1 } },
   index_shape: { storage: 'dense_vector + payload' },
   units: [
-    unit(0, 'caption', 'キャプション', 'image', 'primary', '検索本文', {
+    unit(0, 'image_caption', 'image', 'caption', {
       caption_text: '夕方の港の写真。手前に係留された漁船、奥に倉庫と街灯が並ぶ。\n空は橙色で、水面に街灯の光が映っている。\n人物は写っていない。',
       caption_provider: 'ollama', caption_model: 'qwen2.5vl:7b', caption_device: 'cuda:0', search_text: '港 漁船 倉庫 街灯 夕方' }),
-    unit(1, 'ocr', 'OCR', 'image', 'primary', '検索本文', { ocr_text: '第三埠頭\n関係者以外立入禁止', ocr_provider: 'yomitoku', ocr_device: 'cuda:0', ocr_chunk: 0 }),
-    unit(2, 'metadata', 'メタデータ', 'text', 'filter', '絞り込み', { display_text: 'FUJIFILM X-T5 / 23.0 mm / f/5.6 / 1/250 / ISO 200', custom_fields: { camera: 'FUJIFILM X-T5', iso: 200 } }),
+    unit(1, 'image_ocr', 'image', 'ocr', { ocr_text: '第三埠頭\n関係者以外立入禁止', ocr_provider: 'yomitoku', ocr_device: 'cuda:0', ocr_chunk: 0 }),
+    unit(2, 'metadata', 'text', 'metadata', { display_text: 'FUJIFILM X-T5 / 23.0 mm / f/5.6 / 1/250 / ISO 200', custom_fields: { camera: 'FUJIFILM X-T5', iso: 200 } }),
   ],
 };
 
@@ -150,9 +152,9 @@ const photoDetail = {
     preview_url: '/api/fs/photos/assets/7/preview?v=1', thumbnail_url: '/api/fs/photos/assets/7/thumbnail?v=1', high_quality_url: null,
   },
   faces: [
-    { id: 101, person_id: 1, person_name: 'Alice', person_is_unnamed: false, effective_cluster_id: 11, bbox_x: 0.12, bbox_y: 0.2, bbox_w: 0.12, bbox_h: 0.16, confidence: 0.98, manual_status: 'auto' },
-    { id: 102, person_id: 2, person_name: 'Bob', person_is_unnamed: false, effective_cluster_id: 12, bbox_x: 0.42, bbox_y: 0.22, bbox_w: 0.11, bbox_h: 0.15, confidence: 0.95, manual_status: 'auto' },
-    { id: 103, person_id: null, person_name: null, person_is_unnamed: true, effective_cluster_id: null, bbox_x: 0.7, bbox_y: 0.25, bbox_w: 0.1, bbox_h: 0.14, confidence: 0.81, manual_status: 'auto' },
+    { id: 101, person_id: 1, person_name: 'Alice', person_is_unnamed: false, effective_cluster_id: 11, bbox_x: 0.12, bbox_y: 0.2, bbox_w: 0.12, bbox_h: 0.16, confidence: 0.98, manual_status: 'auto', counted: true },
+    { id: 102, person_id: 2, person_name: 'Bob', person_is_unnamed: false, effective_cluster_id: 12, bbox_x: 0.42, bbox_y: 0.22, bbox_w: 0.11, bbox_h: 0.15, confidence: 0.95, manual_status: 'auto', counted: true },
+    { id: 103, person_id: null, person_name: null, person_is_unnamed: true, effective_cluster_id: null, bbox_x: 0.7, bbox_y: 0.25, bbox_w: 0.1, bbox_h: 0.14, confidence: 0.81, manual_status: 'auto', counted: true },
   ],
 };
 const photoOcr = {
@@ -555,8 +557,8 @@ export const explorerScenarios = {
     await selectRow(cdp, 'photo.jpg');
     await must(cdp, `!!(${byLabel('全チャンクを表示')})`, 'index ready');
     await click(cdp, byLabel('全チャンクを表示'));
-    await modalUp(cdp, `!!(${inScope(MODAL, '1. キャプション')})`, 'ai index modal');
-    await click(cdp, inScope(MODAL, '1. キャプション'));
+    await modalUp(cdp, `!!(${inScope(MODAL, '1. 画像キャプション')})`, 'ai index modal');
+    await click(cdp, inScope(MODAL, '1. 画像キャプション'));
     await must(cdp, `!!(${inScope(MODAL, '保存済みQdrant payload')})`, 'unit expanded');
   } }),
 

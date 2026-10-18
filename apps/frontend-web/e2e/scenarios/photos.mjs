@@ -12,7 +12,7 @@
 //   GET  /api/fs/photos/cameras                     PhotoCameraOption[]
 //   GET  /api/fs/photos/summary                     { asset_count }
 //   POST /api/fs/photos/search                      { assets, resolved_people, search_meta, next_offset, has_more }
-//   POST /api/fs/photos/assets                      { assets, next_offset, has_more } (person / cluster / place / gps box)
+//                                                   (also a person's / cluster's / place's photos: person_groups, cluster_ids, place_labels)
 //   GET  /api/fs/photos/assets/:id                  { asset, faces }
 //   GET  /api/fs/photos/places                      { places, geo_assets, geo_asset_total, pending_geocode }
 //   GET  /api/fs/photos/albums?limit                { albums }
@@ -208,7 +208,8 @@ export const makeRoutes = (opts = {}) => {
     if (p === '/api/fs/photos/events') return 'hold';
     if (p === '/api/fs/photos/summary') return json({ asset_count: d.summary });
     if (p === '/api/fs/photos/cameras') return json(d.cameras);
-    if (p === '/api/fs/photos/people' && method === 'GET') return opts.peopleError ? json({ error: 'database is locked' }, 500) : json(state.newPerson ? [...d.people, NEW_PERSON] : d.people);
+    // An API error is `{ error: <code>, message }`; the banner shows `message`.
+    if (p === '/api/fs/photos/people' && method === 'GET') return opts.peopleError ? json({ error: 'internal', message: 'database is locked' }, 500) : json(state.newPerson ? [...d.people, NEW_PERSON] : d.people);
     if (p === '/api/fs/photos/people' && method === 'POST') { state.newPerson = true; return json(NEW_PERSON); }
     if (p === '/api/fs/photos/face-clusters') {
       const list = state.newPerson ? d.clusters.map((c) => (c.id === 12 ? { ...c, person_id: 20 } : c)) : d.clusters;
@@ -220,17 +221,16 @@ export const makeRoutes = (opts = {}) => {
     if ((m = p.match(/^\/api\/fs\/photos\/people\/(\d+)\/merge$/))) return 'hold';
     if (p === '/api/fs/photos/search' && method === 'POST') {
       if (req.query) return json({ assets: offset > 0 ? [] : SEARCH_HITS, resolved_people: [PEOPLE[0], PEOPLE[5], PEOPLE[6]], cluster_keys: [], next_offset: SEARCH_HITS.length, has_more: false, search_meta: { retrievers: { clip: 0, text: 3, lexical: 2 }, degraded: ['clip'] } });
+      // The filter is the server's MediaFilter: a person's page (and the
+      // person filter) sends person_groups, a face cluster's page cluster_ids,
+      // a place opened from the list place_labels.
+      if (req.person_groups?.length) return page(pick(1, 2, 3, 5, 8, 10), offset, opts.personMore);
+      if (req.cluster_ids?.length) return page(pick(4, 10), offset, false);
+      if (req.place_labels?.length) return page(pick(1, 2, 3, 5, 8), offset, true);
       let list = d.timeline;
-      if (req.person_ids?.length) list = pick(1, 2, 5);
       if (req.media_type === 'video') list = list.filter((a) => a.media_type === 'video');
       if (req.gps_bounds) list = list.filter((a) => a.gps_lat != null);
       return page(list, offset, opts.timelineMore);
-    }
-    if (p === '/api/fs/photos/assets' && method === 'POST') {
-      if (req.person_ids) return page(pick(1, 2, 3, 5, 8, 10), offset, opts.personMore);
-      if (req.cluster_ids) return page(pick(4, 10), offset, false);
-      if (req.places || req.gps_bounds) return page(pick(1, 2, 3, 5, 8), offset, true);
-      return page(d.timeline, offset, false);
     }
     if ((m = p.match(/^\/api\/fs\/photos\/assets\/(\d+)$/))) { const a = A[m[1]]; return a ? json({ asset: a, faces: [] }) : json({ error: 'not_found' }, 404); }
     if (p === '/api/fs/photos/places') return json(d.places);
