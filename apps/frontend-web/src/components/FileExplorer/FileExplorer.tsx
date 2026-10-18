@@ -124,9 +124,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         handleCreateFile,
         handleCreateFolder,
         confirmCreateItem,
-        handleDelete,
-        confirmDelete,
-        deleteImmediately,
+        deleteItems,
         handleDownload,
         isCreatingFolder,
         setIsCreatingFolder,
@@ -134,16 +132,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         newFolderName,
         setNewFolderName,
         newFolderInputRef,
-        itemsToDelete,
-        deleteConfirmOpen,
-        setDeleteConfirmOpen,
         downloadLoading,
-        conflictInfo: opsConflict,
-        setConflictInfo: setOpsConflict,
-        moveToModalOpen,
-        setMoveToModalOpen,
-        itemsToMove,
-        setItemsToMove,
         handleBatchMove,
         handleBatchCopy,
         handleRename,
@@ -151,19 +140,13 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         currentIno,
         setSelectedFiles,
         onCreateSuccess: selection.revealCreated,
+        onNameConflict: (name, overwrite) => dialogs.open({ kind: 'nameConflict', name, overwrite }),
     });
 
     // Explorer-wide keys. The dispatcher skips this scope whenever something
     // above it -- an open preview, one of the modals below -- claims the
     // keyboard.
     const explorerScope = useShortcutScope('explorer');
-    // An open modal owns the keyboard. It handles Escape itself, so this scope
-    // registers no bindings -- being exclusive is the whole point.
-    useShortcutScope('modal', {
-        enabled: dialogs.dialog?.kind === 'rename' || deleteConfirmOpen || moveToModalOpen,
-        exclusive: true,
-    });
-
     const preview = useFullPreview(sortedFiles);
 
     // The selection, the keyboard cursor and the preview let go of a file
@@ -187,6 +170,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         currentIno: () => navigation.currentInoRef.current,
         putUploaded,
         reveal: selection.revealUploaded,
+    });
+    // An open dialog owns the keyboard. It handles Escape itself, so this
+    // scope registers no bindings -- being exclusive is the whole point.
+    useShortcutScope('modal', {
+        enabled: dialogs.dialog !== null || Boolean(uploads.conflict),
+        exclusive: true,
     });
 
     const clipboard = useExplorerClipboard({
@@ -341,9 +330,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setMobileInfoOpen(true);
     };
 
-    const openMoveDialog = (targets: Inode[]) => {
-        setItemsToMove(targets);
-        setMoveToModalOpen(true);
+    const openMoveDialog = (targets: Inode[]) => dialogs.open({ kind: 'move', items: targets });
+    /** Delete, after the confirmation. */
+    const requestDelete = (targets: Inode[]) => {
+        if (targets.length > 0) dialogs.open({ kind: 'delete', items: targets });
     };
 
     const handleFileContextMenu = useEventCallback((e: React.MouseEvent, file: Inode) => {
@@ -389,8 +379,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         }
         if (e.key === 'Delete' && selectedFiles.length > 0) {
             e.preventDefault();
-            if (e.shiftKey) void deleteImmediately(selectedFiles);
-            else handleDelete(selectedFiles);
+            if (e.shiftKey) void deleteItems(selectedFiles);
+            else requestDelete(selectedFiles);
             return;
         }
         selection.handleKeyDown(e);
@@ -454,7 +444,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     });
     const stableConfirmCreateItem = useEventCallback(() => { void confirmCreateItem(); });
     const stableCancelCreateItem = useEventCallback(() => setIsCreatingFolder(false));
-    const stableSwipeDelete = useEventCallback((file: Inode) => handleDelete([file]));
+    const stableSwipeDelete = useEventCallback((file: Inode) => requestDelete([file]));
     const stableSwipeClose = useEventCallback(() => rowSwipe.close());
 
     const navigatorProps = {
@@ -559,7 +549,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             <FileDetailsSidebar
                                 selectedFiles={selectedFiles}
                                 setSelectedFiles={setSelectedFiles}
-                                onDelete={handleDelete}
+                                onDelete={requestDelete}
                                 onDownload={handleDownload}
                                 downloadLoading={downloadLoading}
                                 onOpenUtaformatix={() => dialogs.open({ kind: 'utaformatix' })}
@@ -613,7 +603,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         allowSharing={allowSharing}
                         showDetails={isMobile}
                         onRename={dialogs.rename}
-                        onDelete={(file) => handleDelete([file])}
+                        onDelete={(file) => requestDelete([file])}
                         onShare={handleShare}
                         onDetails={openMobileDetails}
                         onClose={() => setFileContextMenu(null)}
@@ -625,7 +615,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         onRename={dialogs.rename}
                         onDownload={(targets) => handleDownload(targets)}
                         onMove={openMoveDialog}
-                        onDelete={(targets) => handleDelete(targets)}
+                        onDelete={requestDelete}
                         onShare={handleShare}
                         allowSharing={allowSharing}
                         onInfo={openMobileDetails}
@@ -702,33 +692,43 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                     )}
                 </React.Suspense>
                 <React.Suspense fallback={null}>
-                    {deleteConfirmOpen && (
+                    {dialog?.kind === 'delete' && (
                         <DeleteConfirmModal
-                            isOpen={deleteConfirmOpen}
-                            onClose={() => setDeleteConfirmOpen(false)}
-                            onConfirm={confirmDelete}
-                            items={itemsToDelete}
+                            isOpen
+                            onClose={dialogs.close}
+                            onConfirm={() => {
+                                dialogs.close();
+                                void deleteItems(dialog.items);
+                            }}
+                            items={dialog.items}
                         />
                     )}
-                    {!!(opsConflict || uploads.conflict) && (
+                    {dialog?.kind === 'nameConflict' && (
                         <ConflictModal
-                            isOpen={!!(opsConflict || uploads.conflict)}
-                            onClose={() => {
-                                setOpsConflict(null);
-                                uploads.setConflict(null);
-                            }}
+                            isOpen
+                            onClose={dialogs.close}
                             onResolve={(action) => {
-                                if (opsConflict) opsConflict.onResolve(action === 'overwrite' ? 'overwrite' : 'cancel');
-                                if (uploads.conflict) uploads.conflict.onResolve(action);
+                                dialogs.close();
+                                if (action === 'overwrite') dialog.overwrite();
                             }}
-                            itemName={opsConflict?.name || uploads.conflict?.name || ''}
+                            itemName={dialog.name}
                         />
                     )}
-                    {moveToModalOpen && (
+                    {uploads.conflict && dialog?.kind !== 'nameConflict' && (
+                        <ConflictModal
+                            isOpen
+                            onClose={() => uploads.setConflict(null)}
+                            onResolve={(action) => uploads.conflict?.onResolve(action)}
+                            itemName={uploads.conflict.name}
+                        />
+                    )}
+                    {dialog?.kind === 'move' && (
                         <MoveToModal
-                            isOpen={moveToModalOpen}
-                            onClose={() => setMoveToModalOpen(false)}
-                            onMove={(destIno) => handleBatchMove(itemsToMove.map((item) => item.id), destIno)}
+                            isOpen
+                            onClose={dialogs.close}
+                            onMove={async (destIno) => {
+                                if (await handleBatchMove(dialog.items.map((item) => item.id), destIno)) dialogs.close();
+                            }}
                         />
                     )}
                     {dialog?.kind === 'rename' && (

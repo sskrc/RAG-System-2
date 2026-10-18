@@ -17,8 +17,7 @@
 //   GET  /api/fs/files/<id>/link-status          FileDetailsSidebar ({ inherited_shared, inherited_published })
 //   POST /api/fs/files/<id>/rename               useFileOperations — 409 → RenameModal conflict
 //   POST /api/fs/fs/directories                  useFileOperations — 409 → ConflictModal
-//   GET  /api/fs/convert/capabilities            ConversionModal
-//   GET  /api/fs/ai/image-upscale/capabilities   ImageUpscaleModal
+//   GET  /api/fs/jobs/capabilities               ConversionModal, ImageUpscaleModal
 //   GET  /api/fs/photos/assets/by-file/<uuid>    FullPreviewOverlay → MediaInfoSheet (PreviewPhotoDetail)
 //   GET  /api/fs/photos/assets/<id>/preview      the photo's ready preview derivative
 //   GET  /api/fs/photos/faces/<id>/thumbnail     MediaInfoSheet people chips
@@ -218,8 +217,7 @@ const exRoutes = (opts = {}) => async (url, request) => {
   if ((m = p.match(/^\/api\/fs\/files\/(\d+)\/link-status$/))) return json(linkStatus[m[1]] || { inherited_shared: false, inherited_published: false });
   if (/^\/api\/fs\/files\/\d+\/rename$/.test(p) && method === 'POST') return json({ error: 'name_conflict', message: 'already exists' }, 409);
   if (p === '/api/fs/fs/directories' && method === 'POST') return json({ error: 'already_exists' }, 409);
-  if (p === '/api/fs/convert/capabilities') return json(conversionCaps);
-  if (p === '/api/fs/ai/image-upscale/capabilities') return json(upscaleCaps);
+  if (p === '/api/fs/jobs/capabilities') return json({ conversion: conversionCaps, upscale: upscaleCaps });
   if ((m = p.match(/^\/api\/fs\/photos\/assets\/by-file\/([^/]+)$/))) return idOfUuid(m[1]) === 105 ? json(photoDetail) : json({ error: 'not_found' }, 404);
   if (/^\/api\/fs\/photos\/assets\/\d+\/(preview|thumbnail)$/.test(p)) return { body: readFileSync(S('photo-c.jpg')), contentType: 'image/jpeg' };
   if ((m = p.match(/^\/api\/fs\/photos\/faces\/(\d+)\/thumbnail$/))) return { body: readFileSync(S(`face${(Number(m[1]) % 3) + 1}.png`)), contentType: 'image/png' };

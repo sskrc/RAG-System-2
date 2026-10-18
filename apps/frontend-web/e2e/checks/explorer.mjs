@@ -423,6 +423,25 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // An open dialog owns the keyboard: F2 under the share dialog does not swap it for the rename dialog.
+  'dialog-owns-keys': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await click(cdp, rowOf(101));
+      if (!(await waitFor(cdp, `!!document.querySelector('.sidebar-info button[title="共有"]')`, 5000))) return { ok: false, detail: 'no share button' };
+      await click(cdp, `document.querySelector('.sidebar-info button[title="共有"]')`);
+      const shareOpen = `!!document.querySelector('.modal-content--nested')`;
+      if (!(await waitFor(cdp, shareOpen, 8000))) return { ok: false, detail: 'share dialog did not open' };
+      await sleep(600);
+      await evaluate(cdp, `(document.querySelector('.modal-content--nested button')?.focus(), true)`);
+      await key(cdp, 'F2', 'F2', 113);
+      await sleep(800);
+      const renaming = await evaluate(cdp, `[...document.querySelectorAll('input')].some((i) => i.value === 'alpha.txt')`);
+      const stillShare = await evaluate(cdp, shareOpen);
+      return { ok: !renaming && stillShare, detail: { renaming, stillShare } };
+    } finally { cdp.close(); }
+  },
+
   // A folder's stream that breaks before its end: the rows that arrived are not the folder, so it is read whole as JSON.
   'partial-stream': async () => {
     const strip = ({ __bytes, __rich, ...rest }) => rest;

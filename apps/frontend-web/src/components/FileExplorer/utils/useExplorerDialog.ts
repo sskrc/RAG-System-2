@@ -2,14 +2,22 @@ import { useState } from 'react';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 
-/** The explorer's own dialogs, one at a time. (Delete, move and conflict belong to the file operations.) */
+/**
+ * The explorer's dialogs, one at a time, and the only place that says which
+ * is open (frontend-structure-followups-2026-10-15.md 段 B2). An upload's
+ * name conflict is the upload provider's; it shares the conflict dialog.
+ */
 export type ExplorerDialog =
     | { kind: 'acl' }
     | { kind: 'rename'; ino: number; name: string }
     | { kind: 'share'; file: Inode }
     | { kind: 'conversion' }
     | { kind: 'upscale' }
-    | { kind: 'utaformatix' };
+    | { kind: 'utaformatix' }
+    | { kind: 'delete'; items: Inode[] }
+    | { kind: 'move'; items: Inode[] }
+    /** A new file or folder's name is taken: `overwrite` creates it anyway. */
+    | { kind: 'nameConflict'; name: string; overwrite: () => void };
 
 /**
  * Which dialog is open. UtaFormatix stays mounted after its first open, so

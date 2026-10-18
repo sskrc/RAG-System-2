@@ -17,6 +17,8 @@ interface UseFileOperationsProps {
     currentIno: number;
     setSelectedFiles: (files: Inode[]) => void;
     onCreateSuccess?: (file: Inode) => void;
+    /** The new item's name is taken: ask, and call `overwrite` to create it anyway. */
+    onNameConflict: (name: string, overwrite: () => void) => void;
 }
 
 /**
@@ -24,26 +26,14 @@ interface UseFileOperationsProps {
  * copy. The folder's rows are `useDirectoryListing`'s; the live events bring
  * what these change back into them.
  */
-export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSuccess }: UseFileOperationsProps) => {
+export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSuccess, onNameConflict }: UseFileOperationsProps) => {
     const { t } = useTranslation();
     const [isCreatingFolder, setIsCreatingFolder] = useState(false);
     const [createItemKind, setCreateItemKind] = useState<CreateItemKind>('folder');
     const [newFolderName, setNewFolderName] = useState(t('hooks.newFolderDefault'));
     const newFolderInputRef = useRef<HTMLInputElement>(null);
 
-    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const [itemsToDelete, setItemsToDelete] = useState<Inode[]>([]);
-
     const [downloadLoading, setDownloadLoading] = useState(false);
-
-    const [conflictInfo, setConflictInfo] = useState<{
-        name: string;
-        type: 'folder' | 'file';
-        onResolve: (action: 'overwrite' | 'cancel') => void;
-    } | null>(null);
-
-    const [moveToModalOpen, setMoveToModalOpen] = useState(false);
-    const [itemsToMove, setItemsToMove] = useState<Inode[]>([]);
 
     const getDefaultCreateName = useCallback((kind: CreateItemKind) => (
         kind === 'file' ? t('hooks.newFileDefault') : t('hooks.newFolderDefault')
@@ -80,16 +70,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
             onCreateSuccess?.(createdInode);
         } catch (err) {
             if (isApiError(err) && err.status === 409) {
-                setConflictInfo({
-                    name,
-                    type: createItemKind,
-                    onResolve: (action) => {
-                        if (action === 'overwrite') {
-                            confirmCreateItem(true);
-                        }
-                        setConflictInfo(null);
-                    }
-                });
+                onNameConflict(name, () => { void confirmCreateItem(true); });
                 return;
             }
             console.error(err);
@@ -97,7 +78,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
             setIsCreatingFolder(false);
             setNewFolderName(getDefaultCreateName(createItemKind));
         }
-    }, [newFolderName, currentIno, createItemKind, getDefaultCreateName, onCreateSuccess, t]);
+    }, [newFolderName, currentIno, createItemKind, getDefaultCreateName, onCreateSuccess, onNameConflict, t]);
 
     const handleCreateItem = useCallback((kind: CreateItemKind) => {
         setCreateItemKind(kind);
@@ -114,30 +95,14 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
         handleCreateItem('file');
     }, [handleCreateItem]);
 
-    const handleDelete = useCallback(async (items: Inode[]) => {
-        if (items.length === 0) return;
-        setItemsToDelete(items);
-        setDeleteConfirmOpen(true);
-    }, []);
-
     const { handleDelete: handleJobDelete } = useFileUploadGlobal();
 
-    // Shift+Delete deletes straight away: there is no trash to fall back on, so
-    // the confirmation modal is the only thing being skipped here.
-    const deleteImmediately = useCallback(async (items: Inode[]) => {
+    /** Delete `items` (asked first by the caller, or not: Shift+Delete; there is no trash). */
+    const deleteItems = useCallback(async (items: Inode[]) => {
         if (items.length === 0) return;
         await handleJobDelete(items);
         setSelectedFiles([]);
     }, [handleJobDelete, setSelectedFiles]);
-
-    const confirmDelete = useCallback(async () => {
-        setDeleteConfirmOpen(false);
-        const items = itemsToDelete;
-        if (items.length === 0) return;
-
-        await handleJobDelete(items);
-        setSelectedFiles([]);
-    }, [itemsToDelete, setSelectedFiles, handleJobDelete]);
 
     const handleDownload = useCallback(async (items: Inode[]) => {
         if (items.length === 0) return;
@@ -193,17 +158,19 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
         }
     }, [t]);
 
-    const handleBatchMove = useCallback(async (inos: number[], destParentIno: number) => {
+    /** Move `inos` into folder `destParentIno`; whether it went through. */
+    const handleBatchMove = useCallback(async (inos: number[], destParentIno: number): Promise<boolean> => {
         try {
             await apiClient.post(api.fs('files/batch-move'), {
                 inos,
                 destination_parent_ino: destParentIno
             });
-            setMoveToModalOpen(false);
             setSelectedFiles([]);
+            return true;
         } catch (err) {
             console.error("Batch move failed:", err);
             alert(t('hooks.moveFailed') || 'Move failed');
+            return false;
         }
     }, [setSelectedFiles, t]);
 
@@ -240,25 +207,13 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
         handleCreateFolder,
         confirmCreateItem,
 
-        itemsToDelete,
-        deleteConfirmOpen,
-        setDeleteConfirmOpen, // Exposed for modal
-        handleDelete,
-        confirmDelete,
-        deleteImmediately,
+        deleteItems,
 
         downloadLoading,
         handleDownload,
 
-        moveToModalOpen,
-        setMoveToModalOpen,
-        itemsToMove,
-        setItemsToMove,
         handleBatchMove,
         handleBatchCopy,
         handleRename,
-
-        conflictInfo,
-        setConflictInfo,
     };
 };
