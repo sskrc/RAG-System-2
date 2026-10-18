@@ -1,5 +1,5 @@
 import type { PhotoAsset } from './photoShared';
-import type { PhotoAssetDetailResponse, PhotoAssetFace, PhotoPerson as ApiPhotoPerson } from '../../types/api.generated';
+import type { PhotoAssetDetailResponse, PhotoAssetFace, PhotoFaceCluster, PhotoPerson as ApiPhotoPerson } from '../../types/api.generated';
 
 /**
  * Shapes the photo views pass between each other.
@@ -94,14 +94,5 @@ export interface SimilarityGroup {
   items: SimilarityItem[];
 }
 
-export interface FaceCluster {
-  id: number;
-  cluster_key: string;
-  representative_asset_id?: number | null;
-  representative_face_id?: number | null;
-  face_count: number;
-  asset_count: number;
-  status: string;
-  person_id?: number | null;
-  person_name?: string | null;
-}
+/** A face cluster as the API answers it (api.generated.ts). */
+export type FaceCluster = PhotoFaceCluster;

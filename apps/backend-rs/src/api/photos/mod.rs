@@ -214,16 +214,31 @@ pub struct PhotoSimilarityGroupResponse {
     pub items: Vec<PhotoSimilarityItemResponse>,
 }
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct CreatePersonRequest {
     pub display_name: String,
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+
     pub is_unnamed: bool,
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+
     pub aliases: Vec<String>,
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<Vec<i64>>", optional))]
+
     pub cluster_ids: Vec<i64>,
 }
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct PatchPersonRequest {
     pub display_name: Option<String>,
     pub aliases: Option<Vec<String>>,
@@ -232,44 +247,80 @@ pub struct PatchPersonRequest {
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct CreatePersonGroupRequest {
     pub name: String,
     pub description: Option<String>,
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<Vec<i64>>", optional))]
+
     pub parent_group_ids: Vec<i64>,
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<Vec<i64>>", optional))]
+
     pub members: Vec<i64>,
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+
     pub exclusive_members: bool,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct PatchPersonGroupRequest {
     pub name: Option<String>,
     pub description: Option<String>,
     pub parent_group_ids: Option<Vec<i64>>,
     pub members: Option<Vec<i64>>,
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+
     pub exclusive_members: bool,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct MovePeopleToPersonGroupRequest {
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<Vec<i64>>", optional))]
+
     pub person_ids: Vec<i64>,
 }
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct MergePersonRequest {
     pub target_person_id: i64,
 }
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct AssignClusterRequest {
     pub person_id: i64,
     /// Make it the person's primary cluster (the one that shows them).
     #[serde(default)]
+
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+
     pub primary: bool,
 }
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// A field the client may leave out is optional (`Option`, `#[serde(default)]`).
+#[cfg_attr(test, ts(optional_fields))]
 pub struct FaceMoveRequest {
     pub target_cluster_id: Option<i64>,
 }
@@ -283,6 +334,7 @@ pub struct SimilarityQuery {
 /// A page of face clusters. `next_offset` counts rows read, not clusters
 /// returned: the ones the caller cannot see are skipped (PA-59).
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FaceClusterPage<T> {
     pub clusters: Vec<T>,
     pub next_offset: i64,

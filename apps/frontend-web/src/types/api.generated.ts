@@ -27,6 +27,32 @@ export type PhotoAssetDetailResponse = { asset: PhotoAssetResponse, faces: Array
 
 export type PhotoPerson = { id: number, display_name: string, is_unnamed: boolean, normalized_name: string, aliases: Array<string>, primary_cluster_id: number | null, representative_face_id: number | null, cluster_ids: Array<number>, asset_count: number, face_count: number, created_at: number, updated_at: number, };
 
+export type PhotoPersonGroup = { id: number, name: string, description: string | null, parent_group_ids: Array<number>, child_group_ids: Array<number>, members: Array<number>, created_at: number, updated_at: number, };
+
+export type PhotoFaceCluster = { id: number, cluster_key: string, representative_asset_id: number | null, representative_face_id: number | null, embedding_model: string | null, face_count: number, asset_count: number, status: string, person_id: number | null, person_name: string | null, created_at: number, updated_at: number, };
+
+export type FaceClusterPage<T> = { clusters: Array<T>, next_offset: number, has_more: boolean, };
+
+export type CreatePersonRequest = { display_name: string, is_unnamed?: boolean, aliases?: Array<string>, cluster_ids?: Array<number>, };
+
+export type PatchPersonRequest = { display_name?: string, aliases?: Array<string>, primary_cluster_id?: number, cluster_ids?: Array<number>, };
+
+export type MergePersonRequest = { target_person_id: number, };
+
+export type AssignClusterRequest = { person_id: number, 
+/**
+ * Make it the person's primary cluster (the one that shows them).
+ */
+primary?: boolean, };
+
+export type FaceMoveRequest = { target_cluster_id?: number, };
+
+export type CreatePersonGroupRequest = { name: string, description?: string, parent_group_ids?: Array<number>, members?: Array<number>, exclusive_members?: boolean, };
+
+export type PatchPersonGroupRequest = { name?: string, description?: string, parent_group_ids?: Array<number>, members?: Array<number>, exclusive_members?: boolean, };
+
+export type MovePeopleToPersonGroupRequest = { person_ids?: Array<number>, };
+
 export type ShareListing = { 
 /**
  * The link's secret: to its creator (and an admin) only. Everyone else

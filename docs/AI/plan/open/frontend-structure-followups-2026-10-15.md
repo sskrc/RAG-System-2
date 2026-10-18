@@ -44,7 +44,7 @@
 | **B2** | 削除の確認・移動・名前の衝突を `useExplorerDialog` に。`modal` スコープをダイアログから決める | ✅ prs `explorer-dialogs-2026-10-18.md`。共用体に `delete`・`move`・`nameConflict`、`useFileOperations` は `deleteItems` と `onNameConflict`、`modal` はダイアログが開いているか |
 | **C1** | 共有フォルダの並べ替えと隠しファイルを `sortExplorerFiles` に。行の id の型を実際の値に合わせる | ✅ prs `shared-view-explorer-rules-2026-10-18.md`。`useExplorerView` と `useShowHidden`、行の id はパスごとの番号、台本 `shared-view-rules` |
 | **C2** | 共有のアップロード: 公開の経路の分割の送信を調べ、あれば `FileUploadProvider` に載せる | |
-| **D1** | 顔と人物の API を 1 つのモジュールに (AR-90) | |
+| **D1** | 顔と人物の API を 1 つのモジュールに (AR-90) | ✅ prs `photo-people-api-2026-10-18.md`。`Photos/photoPeopleApi.ts`、本文と答えはバックエンドの型 (`api.generated.ts`) |
 | **D2** | 要約の進みを `useReconnectingEventSource` に。高解像度化は SSE かポーリングの片方に。300 ms のまとめを共有の関数に (AR-91) | |
 | **E1** | `'video-native'` の行・`setForceEmulatorActive`・`Dashboard.tsx` の約 250 行を消す。MIDI の位置の往復を確かめて決める (AR-115) | ✅ prs `frontend-dead-wiring-2026-10-18.md`。4 つとも消した。MIDI の往復は同じファイルでは使われず (中身はファイルごとの key)、進んで戻ると勝手に再生が始まっただけだった |
 | **E2** | 使われない `compact` の分岐 (38 ファイル) を消す (AR-115) | |

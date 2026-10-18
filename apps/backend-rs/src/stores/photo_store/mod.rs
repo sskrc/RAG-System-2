@@ -499,6 +499,7 @@ pub struct PhotoPerson {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PhotoPersonGroup {
     pub id: i64,
     pub name: String,
@@ -511,6 +512,7 @@ pub struct PhotoPersonGroup {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PhotoFaceCluster {
     pub id: i64,
     pub cluster_key: String,

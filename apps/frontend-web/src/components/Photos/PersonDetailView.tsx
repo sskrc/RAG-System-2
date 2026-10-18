@@ -16,6 +16,7 @@ import type { PhotoSubject } from './photoRoute';
 import { patchAssetIn, usePhotoAssetPatches, usePhotoEvents } from './photoEvents';
 import { LIVE_RELOAD, photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 import styles from './PersonDetailView.module.css';
+import { assignClusterToPerson, createPerson, mergePerson, patchPerson } from './photoPeopleApi';
 
 interface PersonDetailViewProps {
   subject: PhotoSubject;
@@ -138,18 +139,13 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     onError(null);
     try {
       if (!isClusterView) {
-        const { data } = await apiClient.patch(apiUrl(routes.photoPerson, { id: subject.id }), { display_name: nextName });
-        setNameDraft(data?.display_name || nextName);
+        const renamed = await patchPerson(subject.id, { display_name: nextName });
+        setNameDraft(renamed.display_name || nextName);
         await onPeopleReload();
       } else if (cluster) {
-        const { data } = await apiClient.post(apiUrl(routes.photoPeople, { share: shareToken }), {
-          display_name: nextName,
-          cluster_ids: [cluster.id],
-        });
-        if (data?.id) {
-          await onPeopleReload();
-          onRetarget({ kind: 'person', id: data.id });
-        }
+        const created = await createPerson({ display_name: nextName, cluster_ids: [cluster.id] });
+        await onPeopleReload();
+        onRetarget({ kind: 'person', id: created.id });
       }
     } catch (e: unknown) {
       onError(readError(e, isClusterView ? t('photos.errors.createPerson') : t('photos.errors.updatePerson')));
@@ -172,12 +168,12 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     setMergeTargetId(target.id);
     onError(null);
     try {
-      const { data } = isClusterView
-        ? await apiClient.post(apiUrl(routes.photoFaceClusterPerson, { id: subject.id }), { person_id: target.id })
-        : await apiClient.post(apiUrl(routes.photoPersonMerge, { id: subject.id }), { target_person_id: target.id });
+      const kept = isClusterView
+        ? await assignClusterToPerson(subject.id, { person_id: target.id })
+        : await mergePerson(subject.id, target.id);
       setMergeOpen(false);
       await onPeopleReload();
-      onRetarget({ kind: 'person', id: data?.id ?? target.id });
+      onRetarget({ kind: 'person', id: kept.id });
     } catch (e: unknown) {
       onError(readError(e, isClusterView ? t('photos.errors.assignCluster') : t('photos.errors.mergePeople')));
     } finally {

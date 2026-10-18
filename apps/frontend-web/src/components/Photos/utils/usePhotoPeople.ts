@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, apiUrl, routes } from '../../../lib/api';
-import { photoListPage, readAllPages, readError } from '../photoShared';
+
+import { readAllPages, readError } from '../photoShared';
 import type { FaceCluster, PhotoPerson } from '../photoTypes';
 import { usePhotoEvents, type PhotoEventHub } from '../photoEvents';
+import { listFaceClusters, listPeople } from '../photoPeopleApi';
 
 /**
  * The people and face clusters, read when the view opens and again when the
@@ -17,14 +18,14 @@ export const usePhotoPeople = (shareToken: string | undefined, hub: PhotoEventHu
 
   const reload = useCallback(async () => {
     try {
-      const [peopleRes, clusterList] = await Promise.all([
-        apiClient.get(apiUrl(routes.photoPeople, { share: shareToken })),
+      const [peopleList, clusterList] = await Promise.all([
+        listPeople(shareToken),
         readAllPages<FaceCluster>(async (offset) => {
-          const { data } = await apiClient.get(apiUrl(routes.photoFaceClusters, { share: shareToken }), { params: { limit: 300, offset } });
-          return photoListPage<FaceCluster>(data, 'clusters');
+          const page = await listFaceClusters(offset, 300, shareToken);
+          return { items: page.clusters, nextOffset: page.next_offset, hasMore: page.has_more };
         }),
       ]);
-      setPeople(Array.isArray(peopleRes.data) ? peopleRes.data : []);
+      setPeople(peopleList);
       setClusters(clusterList);
     } catch (e: unknown) {
       onError(readError(e, t('photos.errors.loadPeople')));

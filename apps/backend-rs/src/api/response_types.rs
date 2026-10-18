@@ -9,7 +9,10 @@ mod tests {
         AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelRow, ChatModelState, FeatureState, NativeModelState,
         ResourcePolicy, WebSearchState,
     };
-    use crate::api::photos::{PhotoAssetDetailResponse, PhotoAssetResponse};
+    use crate::api::photos::{
+        AssignClusterRequest, CreatePersonGroupRequest, CreatePersonRequest, FaceClusterPage, FaceMoveRequest, MergePersonRequest,
+        MovePeopleToPersonGroupRequest, PatchPersonGroupRequest, PatchPersonRequest, PhotoAssetDetailResponse, PhotoAssetResponse,
+    };
     use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
     use crate::api::service_health::{CoreVersion, ServiceHealthReply};
     use crate::api::shares::{ShareListing, ShareListingTarget};
@@ -19,7 +22,7 @@ mod tests {
     use crate::services::liveness::{Reach, ServiceHealth};
     use crate::storage::{PerformanceStats, PoolStats};
     use crate::stores::db::{HistogramSnapshot, WriterHoldSite, WriterHoldSnapshot};
-    use crate::stores::photo_store::{ManualStatus, PhotoAsset, PhotoAssetFace, PhotoPerson};
+    use crate::stores::photo_store::{ManualStatus, PhotoAsset, PhotoAssetFace, PhotoFaceCluster, PhotoPerson, PhotoPersonGroup};
     use crate::stores::task_queue_store::{FailedTaskView, PendingTaskView, QueueCounts, QueueStatus, RunningTaskView};
     use std::path::Path;
     use ts_rs::TS;
@@ -45,6 +48,18 @@ mod tests {
             PhotoAssetFace::decl(&cfg),
             PhotoAssetDetailResponse::decl(&cfg),
             PhotoPerson::decl(&cfg),
+            PhotoPersonGroup::decl(&cfg),
+            PhotoFaceCluster::decl(&cfg),
+            FaceClusterPage::<PhotoFaceCluster>::decl(&cfg),
+            // What the people and faces routes take (photoPeopleApi.ts).
+            CreatePersonRequest::decl(&cfg),
+            PatchPersonRequest::decl(&cfg),
+            MergePersonRequest::decl(&cfg),
+            AssignClusterRequest::decl(&cfg),
+            FaceMoveRequest::decl(&cfg),
+            CreatePersonGroupRequest::decl(&cfg),
+            PatchPersonGroupRequest::decl(&cfg),
+            MovePeopleToPersonGroupRequest::decl(&cfg),
             // Share links.
             ShareListing::decl(&cfg),
             ShareListingTarget::decl(&cfg),

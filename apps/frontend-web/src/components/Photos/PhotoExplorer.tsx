@@ -302,7 +302,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
             {tab === 'people' && (
               <PeopleWorkspace
                 key={`people-${navigationResetToken}`}
-                shareToken={shareToken}
                 people={people}
                 clusters={clusters}
                 isMobile={isMobile}

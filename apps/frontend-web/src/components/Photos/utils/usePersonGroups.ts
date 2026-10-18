@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient, apiUrl, routes } from '../../../lib/api';
+
 import { readError } from '../photoShared';
 import type { PersonGroup } from '../peopleTypes';
+import { listPersonGroups } from '../photoPeopleApi';
 
 /**
  * The person folders, read once when the view opens and again after each
@@ -27,8 +28,7 @@ export const usePersonGroups = (
     setLoading(true);
     onError(null);
     try {
-      const { data } = await apiClient.get<PersonGroup[]>(apiUrl(routes.photoPersonGroups));
-      setGroups(Array.isArray(data) ? data : []);
+      setGroups(await listPersonGroups());
       setLoaded(true);
     } catch (error: unknown) {
       onError(readError(error, t('photos.peopleWorkspace.errors.loadGroups')));

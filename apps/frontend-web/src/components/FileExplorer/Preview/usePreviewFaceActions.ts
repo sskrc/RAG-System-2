@@ -1,14 +1,14 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiFetch, apiUrl, routes } from '../../../lib/api';
+import { errorMessage } from '../../../lib/api';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { navigate } from '../../../router';
 import { toFiniteNumber } from '../utils/ocrRegions';
 import { photoSubjectPath } from '../../Photos/photoRoute';
 import type { PhotoAssetDetail, PhotoFace, PhotoPerson } from '../../Photos/photoTypes';
+import * as peopleApi from '../../Photos/photoPeopleApi';
 
 interface UsePreviewFaceActionsOptions {
-  /** The photo API (`/api/fs/photos`, or the share's): where people and faces are changed. */
   /** The file whose faces are shown: its detail is read again after a change. */
   fileUuid: string | null;
   faces: readonly PhotoFace[];
@@ -42,7 +42,8 @@ const positiveId = (value: unknown): number | null => {
  * What the info sheet can do with a face in the preview: open the person,
  * name them, say it is not a face, move it to someone else, take it off its
  * person. The preview is the file viewer for every file type; these are the
- * photo library's writes, kept here rather than in it (AR-90).
+ * photo library's writes, kept here rather than in it, through the gallery's
+ * own calls (photoPeopleApi.ts, AR-90).
  *
  * Undefined when the file is shared: the sheet then shows faces without actions.
  */
@@ -56,21 +57,18 @@ export const usePreviewFaceActions = ({
 }: UsePreviewFaceActionsOptions) => {
   const { t } = useTranslation();
 
-  const requestPhotoApi = useEventCallback(async (url: string, init?: RequestInit): Promise<unknown> => {
-    const headers = new Headers(init?.headers);
-    if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
-    const response = await apiFetch(url, { ...init, credentials: 'include', headers });
-    if (!response.ok) {
-      const message = (await response.text()).trim();
-      throw new Error(message || t('preview.mediaInfo.faceActions.actionFailed'));
+  /** The server's reason (or the sheet's own words) as the error the sheet shows. */
+  const withActionError = async <T,>(run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (error: unknown) {
+      throw new Error(errorMessage(error, t('preview.mediaInfo.faceActions.actionFailed')));
     }
-    if (response.status === 204) return null;
-    return response.json();
-  });
+  };
 
   const refreshAfterChange = useEventCallback(async () => {
     if (fileUuid) {
-      const detail = await requestPhotoApi(apiUrl(routes.photoAssetByFile, { uuid: fileUuid })) as PhotoAssetDetail;
+      const detail = await withActionError(() => peopleApi.assetByFile(fileUuid));
       onDetailRefreshed(fileUuid, detail);
     }
     if (onFacesChanged) {
@@ -90,10 +88,7 @@ export const usePreviewFaceActions = ({
   });
 
   const moveFace = (faceId: number, targetClusterId: number | null) => (
-    requestPhotoApi(apiUrl(routes.photoFaceMove, { id: faceId }), {
-      method: 'POST',
-      body: JSON.stringify({ target_cluster_id: targetClusterId }),
-    }) as Promise<PhotoFace>
+    withActionError(() => peopleApi.moveFace(faceId, targetClusterId))
   );
 
   const onFaceSelect = useEventCallback((face: PhotoFace) => {
@@ -110,29 +105,24 @@ export const usePreviewFaceActions = ({
   });
 
   const loadFacePeople = useEventCallback(async (): Promise<PhotoPerson[]> => {
-    const data = await requestPhotoApi(apiUrl(routes.photoPeople));
-    return Array.isArray(data) ? data as PhotoPerson[] : [];
+    return withActionError(() => peopleApi.listPeople());
   });
 
   const onFaceSetName = useEventCallback(async (face: PhotoFace, name: string) => {
-    if (face.person_id != null) {
-      await requestPhotoApi(apiUrl(routes.photoPerson, { id: face.person_id }), {
-        method: 'PATCH',
-        body: JSON.stringify({ display_name: name }),
-      });
+    const personId = face.person_id;
+    const clusterId = face.effective_cluster_id;
+    if (personId != null) {
+      await withActionError(() => peopleApi.patchPerson(personId, { display_name: name }));
     } else {
-      if (face.effective_cluster_id == null) throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
-      await requestPhotoApi(apiUrl(routes.photoPeople), {
-        method: 'POST',
-        body: JSON.stringify({ display_name: name, aliases: [], cluster_ids: [face.effective_cluster_id] }),
-      });
+      if (clusterId == null) throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
+      await withActionError(() => peopleApi.createPerson({ display_name: name, cluster_ids: [clusterId] }));
     }
     await refreshAfterChange();
   });
 
   const onFaceMarkNotFace = useEventCallback(async (face: PhotoFace) => {
     for (const target of identitySiblings(face)) {
-      await requestPhotoApi(apiUrl(routes.photoFaceNotAFace, { id: target.id }), { method: 'POST' });
+      await withActionError(() => peopleApi.markNotAFace(target.id));
     }
     await refreshAfterChange();
   });
@@ -145,10 +135,8 @@ export const usePreviewFaceActions = ({
       const moved = await moveFace(firstFace.id, null);
       targetClusterId = moved.effective_cluster_id ?? null;
       if (targetClusterId == null) throw new Error(t('preview.mediaInfo.faceActions.noCluster'));
-      await requestPhotoApi(apiUrl(routes.photoFaceClusterPerson, { id: targetClusterId }), {
-        method: 'POST',
-        body: JSON.stringify({ person_id: person.id, relation: 'confirmed' }),
-      });
+      const clusterId = targetClusterId;
+      await withActionError(() => peopleApi.assignClusterToPerson(clusterId, { person_id: person.id }));
     } else {
       await moveFace(firstFace.id, targetClusterId);
     }
