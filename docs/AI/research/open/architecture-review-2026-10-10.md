@@ -316,7 +316,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 分類: 複数経路・拡張性 / 重さ: 中 / 確度: 確認済み
 - 根拠:
   - 画像:
-    1. `ZoomablePreviewImage.tsx` (1,498 行、`:789-1140` に独自のホイール・タッチ・ポインタ・マウスの処理)
+    1. `ZoomablePreviewImage.tsx` (写真の画面、独自のホイール・タッチ・ポインタ・マウスの処理)。段 W7 で、ページのスクロールと送りへ譲る決まりがこの画面だけのものなので、共通の土台に入れないと決めた (prs `architecture-review-stage-hooks-2026-10-18.md`)
     2. `LayeredImageShell.tsx` と `useStagePanZoom` (PSD・XCF)
     3. (2026-10-18 に直した: XPM・XBM・Netpbm・DDS・TGA は共通の `ImageStage` に載る。prs `architecture-review-stage-hooks-2026-10-18.md`)
   - 3D: (2026-10-18 に直した: three.js のビューアは全部 `createThreeHost` に載る。CAD の仮の部品は段 W5 で消した)
