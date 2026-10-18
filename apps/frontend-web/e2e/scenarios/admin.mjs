@@ -30,7 +30,6 @@ const backends = [
   {
     name: 'Default',
     backend_type: 'object',
-    db_connection: '/srv/rag-data/metadata/metadata.db',
     storage_pools: [
       { path: '/srv/rag-data/nvme0', group: 'fast' },
       { path: '/srv/rag-data/nvme1', group: 'fast' },
@@ -178,9 +177,9 @@ const settingsReady = `/\\d Mbps/.test(document.body.innerText) && !!document.qu
 
 // --- setup wizard ---------------------------------------------------------
 
-// What /api/setup/defaults sends: backends as a JSON string with the Google
-// secrets stripped, no ai_endpoints / external_services (the form fills in
-// its own defaults), and only a flag for the OIDC secret.
+// What /api/setup/defaults sends (bootstrap/setup.rs get_setup_defaults): the
+// settings with the secrets taken out (an endpoint's key sent as '', backends
+// without the Google secrets) and the names of the rows that had one.
 const setupDefaults = {
   mount_point: '/mnt/rag',
   auth_enabled: true,
@@ -227,13 +226,15 @@ const setupDefaults = {
   oidc_issuer_url: 'https://auth.lab.example.org/realms/rag',
   oidc_client_id: 'rag-system',
   oidc_client_secret: '',
-  oidc_client_secret_configured: true,
   oidc_redirect_url: 'http://127.0.0.1:28899/api/auth/callback',
-  backends: JSON.stringify([
-    { name: 'Default', backend_type: 'object', db_connection: '/srv/rag-data/metadata/metadata.db',
+  backends: [
+    { name: 'Default', backend_type: 'object',
       storage_pools: [{ path: '/srv/rag-data/files', group: 'default' }, { path: '/srv/rag-data/files2', group: 'default' }] },
     { name: 'home', backend_type: 'fs', path: '/home/shared', owner_uid: 1000, owner_gid: 1000, acl: { '*': ['Read'] } },
-  ]),
+  ],
+  ai_endpoints: aiEndpoints.map((row) => (row.api_key ? { ...row, api_key: '' } : row)),
+  external_services: externalServices,
+  configured_secrets: ['ai_endpoints', 'oidc_client_secret'],
 };
 
 const setupRoutes = async (url, request) => {

@@ -15,6 +15,8 @@ interface StepPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
 }
 
 interface MeshStats {
@@ -133,7 +135,7 @@ const disposeObject = (object: THREE.Object3D) => {
     });
 };
 
-const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes }) => {
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -237,8 +239,10 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToke
                 setLoading(true);
                 setError(null);
                 setStatus('Downloading STEP file...');
-                const res = await apiFetch(resolveUrl(), { signal: abortController.signal });
-                const buffer = await res.arrayBuffer();
+                // importStep hands the buffer to the worker, so given bytes go as a copy.
+                const buffer = givenBytes
+                    ? givenBytes.slice().buffer
+                    : await (await apiFetch(resolveUrl(), { signal: abortController.signal })).arrayBuffer();
                 if (disposed) return;
 
                 // The CAD kernel itself loads in the worker, with the first file.
@@ -297,7 +301,7 @@ const StepPreview: React.FC<StepPreviewProps> = ({ fileUuid, filename, shareToke
             rendererRef.current = null;
             modelRef.current = null;
         };
-    }, [fileUuid, filename, shareToken, resolveUrl]);
+    }, [fileUuid, filename, shareToken, resolveUrl, givenBytes]);
 
     const handleResetView = () => {
         if (modelRef.current) {

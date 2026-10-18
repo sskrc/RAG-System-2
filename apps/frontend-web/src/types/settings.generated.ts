@@ -251,7 +251,7 @@ export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_exp
 export type PublicSettings = Pick<Settings, PublicSettingKey>;
 
 /** The rows the setup page leaves out (it names them in `configured_secrets`). */
-export type SecretSettingKey = 'oidc_client_secret' | 'backends';
+export type SecretSettingKey = 'ai_endpoints' | 'oidc_client_secret' | 'backends';
 
 /** The rows the setup sets: the settings screen sends them back unchanged. */
 export type BootSettingKey = 'mount_point' | 'api_port';

@@ -561,8 +561,6 @@
             "objects": "Objects",
             "id": "ID",
             "class": "Class",
-            "cadView": "CAD VIEW",
-            "cadNote": "Note: this cube is a placeholder; the file's geometry is not drawn. Text mode is available for raw data inspection.",
             "volumeHeaderError": "Failed to parse volumetric header",
             "gridInfo": "GRID INFO",
             "grid": "Grid",

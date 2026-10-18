@@ -958,7 +958,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   autoComplete="off"
                                   className="glass-input"
                                   value={entry.api_key || ''}
-                                  placeholder={t('settings.ai.aiEndpointApiKeyPlaceholder')}
+                                  // The setup page sends a configured key as '' (it keeps it when left blank).
+                                  placeholder={entry.api_key === '' ? t('setup.fields.secretConfigured') : t('settings.ai.aiEndpointApiKeyPlaceholder')}
                                   disabled={disableAiChildren}
                                   onChange={(e) => {
                                     const value = e.target.value;

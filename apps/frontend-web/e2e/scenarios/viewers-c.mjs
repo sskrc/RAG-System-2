@@ -240,8 +240,8 @@ export const viewerScenariosC = {
   'vwc-shader': { path: '/', inodesByParent: files(['toon.shader', null, 'text/plain']), act: steps(openPreview('toon.shader', inCard('.text-editor-layout-toolbar')), plate(all(cardText(/構造グラフビュー/), inCard(`${PREVIEW_PANE} .vw-card`)))) },
   'vwc-uitree': { path: '/', inodesByParent: files(['login.ui', null, 'text/plain']), act: steps(openPreview('login.ui', inCard('.text-editor-layout-toolbar')), plate(all(cardText(/UI 定義ツリー/), inCard(`${PREVIEW_PANE} .vw-row`)))) },
   'vwc-volume': { path: '/', inodesByParent: files(['density.cube', null, 'text/plain']), act: steps(openPreview('density.cube', inCard('.text-editor-layout-toolbar')), plate(cardText(/グリッド情報/))) },
-  // CadPreview is only reachable through a TextEditor named .step: GzipPreview inflates part.step.gz into one
-  'vwc-cad': { path: '/', inodesByParent: files(['part.step.gz', null, 'application/gzip']), act: steps(openPreview('part.step.gz', inCard('.text-editor-layout-toolbar')), plate(cardText(/CAD ビュー/))) },
+  // GzipPreview inflates part.step.gz and hands the payload to StepPreview (the row draws from bytes)
+  'vwc-cad': { path: '/', inodesByParent: files(['part.step.gz', null, 'application/gzip']), act: openPreview('part.step.gz', all(inCard('.vw-plate--bottom-left.vw-plate-dim'), cardText(/meshes/), noOverlay)) },
 
   // V86Preview: pre-boot pane (shown size over 48 MB, so it does not auto-mount) and a QCOW image it cannot boot
   'vwc-v86': { path: '/', inodesByParent: files(['disk.img', null, 'application/octet-stream', { size: 64 * 1024 * 1024 }]), act: openPreview('disk.img', cardText(/別タブで開く/)) },

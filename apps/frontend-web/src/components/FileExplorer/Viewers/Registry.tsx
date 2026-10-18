@@ -517,6 +517,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'step',
         extensions: fromKinds('cad'),
         test: (name) => utils.isCadFile(name),
+        fromBytes: true,
         component: StepPreview,
     }),
     defineViewer({
