@@ -16,7 +16,7 @@ import {
     Trash2,
     Zap
 } from 'lucide-react';
-import { api, apiClient, publishedPagePath, publishedPageUrl } from '../../lib/api';
+import { apiClient, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
@@ -325,7 +325,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const fetchPublishedPages = async () => {
             setPublishedPagesLoading(true);
             try {
-                const resp = await apiClient.get(api.fs('pages'), { timeout: 3000 });
+                const resp = await apiClient.get(apiUrl(routes.pages), { timeout: 3000 });
                 setPublishedPages(Array.isArray(resp.data) ? resp.data : []);
                 setPublishedPagesError(null);
             } catch (err) {
@@ -345,7 +345,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         const fetchShares = async () => {
             setSharesLoading(true);
             try {
-                const resp = await apiClient.get(api.fs('shares'), { timeout: 3000 });
+                const resp = await apiClient.get(apiUrl(routes.shares), { timeout: 3000 });
                 setShares(Array.isArray(resp.data) ? resp.data : []);
                 setSharesError(null);
             } catch (err) {
@@ -367,7 +367,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         if (!isAdmin) return;
         const fetchInitialStatus = async () => {
             try {
-                const res = await apiClient.get(api.fs('tasks/status'));
+                const res = await apiClient.get(apiUrl(routes.tasksStatus));
                 setQueueStatus(res.data);
             } catch (e) {
                 console.error('Failed to fetch initial queue status', e);
@@ -380,7 +380,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     // its first error and leave the queue view stale until a reload (PA-290).
     useReconnectingEventSource({
         enabled: isAdmin,
-        url: () => api.fs('tasks/events'),
+        url: () => apiUrl(routes.tasksEvents),
         onMessage: (event) => {
             try {
                 const data = JSON.parse(event.data);
@@ -409,7 +409,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         // background and these read the last round.
         const fetchAiStatus = async () => {
             try {
-                const resp = await apiClient.get(api.fs('ai/status'), { timeout: 3000 });
+                const resp = await apiClient.get(apiUrl(routes.aiStatus), { timeout: 3000 });
                 setStatus(resp.data);
             } catch (err) {
                 console.error('AI status fetch failed:', err);
@@ -419,7 +419,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
         const fetchServiceHealth = async () => {
             try {
-                const resp = await apiClient.get<ServiceHealthReply>(api.fs('system/services'), { timeout: 3000 });
+                const resp = await apiClient.get<ServiceHealthReply>(apiUrl(routes.systemServices), { timeout: 3000 });
                 setMonitored(resp.data);
             } catch (err) {
                 console.error('Service health fetch failed:', err);
@@ -429,7 +429,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
 
         const fetchSystemStats = async () => {
             try {
-                const resp = await apiClient.get(api.fs('system/stats'), { timeout: 2000 });
+                const resp = await apiClient.get(apiUrl(routes.systemStats), { timeout: 2000 });
                 setSystemStats(resp.data);
                 setServiceStatus(prev => ({ ...prev, rust: true, rustError: undefined }));
             } catch (err) {
@@ -455,7 +455,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 // just burned CPU and never produced a tree. The server's
                 // cache outlives this poll interval, so one slow first call
                 // makes every later one instant.
-                const diskResp = await apiClient.get(api.fs('system/disk-usage'), { timeout: 120000 });
+                const diskResp = await apiClient.get(apiUrl(routes.systemDiskUsage), { timeout: 120000 });
                 setDiskUsage(diskResp.data);
             } catch (e) {
                 console.error('Disk usage fetch failed:', e);
@@ -1312,7 +1312,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 onConfirm={async () => {
                     if (!publishToDelete) return;
                     try {
-                        await apiClient.delete(api.page(publishToDelete));
+                        await apiClient.delete(apiUrl(routes.page, { slug: publishToDelete }));
                         setPublishedPages(prev => prev.filter(x => x.slug !== publishToDelete));
                     } finally {
                         setPublishToDelete(null);
@@ -1326,7 +1326,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 onConfirm={async () => {
                     if (!shareToDelete) return;
                     try {
-                        await apiClient.delete(api.fs(`shares/${shareToDelete}`));
+                        await apiClient.delete(apiUrl(routes.share, { token: shareToDelete }));
                         setShares(prev => prev.filter(x => x.token !== shareToDelete));
                     } finally {
                         setShareToDelete(null);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { AiIndexReport } from '../Sidebar/aiIndexTypes';
 import type { Inode } from '../../../types';
 
@@ -76,7 +76,7 @@ export function useAiIndexModal(options: {
         setLoading(true);
 
         try {
-            const resp = await apiClient.get(api.fs(`ai/summary/${uuid}`), { params: { mode: 'full' } });
+            const resp = await apiClient.get(apiUrl(routes.aiSummary, { uuid }), { params: { mode: 'full' } });
             setReport(normalizeAiIndexReport(resp.data));
         } catch (err) {
             console.error('Failed to load full AI index report:', err);

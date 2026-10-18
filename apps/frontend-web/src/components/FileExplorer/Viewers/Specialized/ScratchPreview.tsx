@@ -6,7 +6,7 @@ import { ViewModeTabs } from '../Common/ViewModeTabs';
 import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/useElementWidth';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { EDITOR_LAYOUT_WIDTH, editorScale } from './scratchLayout';
-import { api, apiFetch } from '../../../../lib/api';
+import { apiFetch, apiUrl, routes } from '../../../../lib/api';
 import styles from './ScratchPreview.module.css';
 
 // Scratch 3 projects (.sb3 / .sb2 / .sb) opened in the official editor.
@@ -125,7 +125,7 @@ const ScratchPreview: React.FC<ScratchPreviewProps> = ({
             const bytes = await requestProjectBytes();
             // Write path: the registry passes readOnly={isShareMode}, so a share
             // visitor never reaches save().
-            await apiFetch(api.fs(`files/${fileUuid}`), {
+            await apiFetch(apiUrl(routes.file, { uuid: fileUuid }), {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/octet-stream' },
                 body: bytes,

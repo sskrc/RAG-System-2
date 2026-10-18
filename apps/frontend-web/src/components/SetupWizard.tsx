@@ -5,7 +5,7 @@ import BackendOffline from './BackendOffline';
 import UnifiedConfigForm from './Config/UnifiedConfigForm';
 import type { UnifiedConfig } from '../types/config';
 import { checkSetupStatus, describeSettingErrors, getSetupDefaults, setSetupToken, settingErrorsOf, submitSetup } from '../services/configService';
-import { api } from '../lib/api';
+import { apiUrl, routes } from '../lib/api';
 import { errorMessage } from '../lib/api';
 import styles from './SetupWizard.module.css';
 
@@ -36,7 +36,7 @@ const SetupWizard: React.FC = () => {
       // origin, unless the environment says otherwise.
       setConfig({
         ...defaults,
-        oidc_redirect_url: defaults.oidc_redirect_url || `${window.location.origin}${api.authCallback()}`,
+        oidc_redirect_url: defaults.oidc_redirect_url || `${window.location.origin}${apiUrl(routes.authCallback)}`,
       });
     } finally {
       setLoading(false);

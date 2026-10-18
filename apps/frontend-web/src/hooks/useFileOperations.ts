@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
-import { api, apiClient, buildUploadForm, isApiError } from '../lib/api';
+import { apiClient, buildUploadForm, isApiError, apiUrl, routes } from '../lib/api';
 import { chunkInos, copyFailureKey } from './batchCopy';
 import { useTranslation } from 'react-i18next';
 import type { Inode } from '../types';
@@ -53,12 +53,12 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
                     overwrite,
                     file: new File([''], name, { type: 'text/plain' }),
                 });
-                const response = await apiClient.post<Inode>(api.fs('fs/upload'), formData, {
+                const response = await apiClient.post<Inode>(apiUrl(routes.upload), formData, {
                     headers: { 'Content-Type': 'multipart/form-data' }
                 });
                 createdInode = response.data;
             } else {
-                const response = await apiClient.post<Inode>(api.fs('fs/directories'), {
+                const response = await apiClient.post<Inode>(apiUrl(routes.directories), {
                     parent_id: currentIno,
                     name,
                     overwrite
@@ -116,13 +116,13 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
                 // One file (as an attachment) or one folder (as a ZIP), streamed
                 // to disk by the browser rather than held in memory.
                 const link = document.createElement('a');
-                link.href = api.download(undefined, uuids[0]);
+                link.href = apiUrl(routes.download, { query: { uuid: uuids[0] } });
                 link.download = items[0].kind === 'File' ? items[0].name : `${items[0].name}.zip`;
                 document.body.appendChild(link);
                 link.click();
                 link.remove();
             } else {
-                const response = await apiClient.post(api.download(), { uuids }, { responseType: 'blob' });
+                const response = await apiClient.post(apiUrl(routes.download), { uuids }, { responseType: 'blob' });
                 const url = window.URL.createObjectURL(new Blob([response.data]));
                 const link = document.createElement('a');
                 link.href = url;
@@ -142,7 +142,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
 
     const handleRename = useCallback(async (ino: number, newName: string) => {
         try {
-            await apiClient.post(api.fs(`files/${ino}/rename`), {
+            await apiClient.post(apiUrl(routes.fileRename, { ino }), {
                 new_name: newName
             });
         } catch (err) {
@@ -161,7 +161,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
     /** Move `inos` into folder `destParentIno`; whether it went through. */
     const handleBatchMove = useCallback(async (inos: number[], destParentIno: number): Promise<boolean> => {
         try {
-            await apiClient.post(api.fs('files/batch-move'), {
+            await apiClient.post(apiUrl(routes.batchMove), {
                 inos,
                 destination_parent_ino: destParentIno
             });
@@ -180,7 +180,7 @@ export const useFileOperations = ({ currentIno, setSelectedFiles, onCreateSucces
         const copied: Inode[] = [];
         try {
             for (const chunk of chunkInos(inos)) {
-                const response = await apiClient.post(api.fs('files/batch-copy'), {
+                const response = await apiClient.post(apiUrl(routes.batchCopy), {
                     inos: chunk,
                     destination_parent_ino: destParentIno
                 });

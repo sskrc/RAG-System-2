@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
-import { api, apiFetchOptional } from '../../../../lib/api';
+import { apiFetchOptional, apiUrl, routes } from '../../../../lib/api';
 import { randomUUID } from '../../../../utils/randomId';
 
 /**
@@ -206,7 +206,7 @@ const collabWebSocketUrl = (fileUuid: string, clientId: string) => {
     const url = new URL(
         // Collaborative editing is authenticated-only; there is no public share
         // equivalent of the editor socket.
-        api.fs(`files/${encodeURIComponent(fileUuid)}/editor/ws?client_id=${encodeURIComponent(clientId)}`),
+        apiUrl(routes.fileEditorSocket, { uuid: fileUuid }, { query: { client_id: clientId } }),
         window.location.href
     );
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -575,7 +575,7 @@ export class CollabSession {
     async save(): Promise<boolean> {
         this.flushDocUpdates();
         // Same as the socket above: an authenticated-only write path.
-        const response = await apiFetchOptional(api.fs(`files/${encodeURIComponent(this.fileUuid)}/editor/save`), {
+        const response = await apiFetchOptional(apiUrl(routes.fileEditorSave, { uuid: this.fileUuid }), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',

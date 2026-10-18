@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, apiFetch } from '../../lib/api';
+import { apiFetch, apiUrl, routes } from '../../lib/api';
 
 /** The Network Information API, where the browser has it (Chromium). */
 interface NetworkInformation extends EventTarget {
@@ -45,7 +45,7 @@ export const useNetworkSpeed = () => {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 5000);
             const startTime = performance.now();
-            const res = await apiFetch(api.fs('system/speed-test'), {
+            const res = await apiFetch(apiUrl(routes.systemSpeedTest), {
                 method: 'GET',
                 headers: {
                     'Cache-Control': 'no-cache',
@@ -61,7 +61,7 @@ export const useNetworkSpeed = () => {
 
             // The on-wire size, when the browser reports it.
             let sizeBytes = buffer.byteLength;
-            const entries = performance.getEntriesByName(api.fs('system/speed-test'));
+            const entries = performance.getEntriesByName(apiUrl(routes.systemSpeedTest));
             const last = entries[entries.length - 1] as PerformanceResourceTiming | undefined;
             if (last?.transferSize) sizeBytes = last.transferSize;
             if (sizeBytes === 0 || durationMs === 0) throw new Error('Empty speed-test response');

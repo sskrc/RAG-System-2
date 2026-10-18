@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { Copy, Trash2, Check, Lock as LockIcon, Calendar, ExternalLink, Pencil, Images } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -66,7 +66,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
         const request = ++sharesRequestRef.current;
         setLoading(true);
         try {
-            const res = await apiClient.get(api.fs(`files/${file.id}/shares`));
+            const res = await apiClient.get(apiUrl(routes.fileShares, { ino: file.id }));
             if (request !== sharesRequestRef.current) return;
             if (Array.isArray(res.data)) {
                 setShares(res.data);
@@ -103,7 +103,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
         try {
             const expires_in_seconds = expiryDays ? (expiryDays * 24 * 60 * 60) : null;
             const isDirectory = file.kind === 'Directory';
-            const res = await apiClient.post(api.fs(`files/${file.id}/shares`), {
+            const res = await apiClient.post(apiUrl(routes.fileShares, { ino: file.id }), {
                 // An empty field means no password, as its placeholder says.
                 // Sent as "", it was stored as a password anyone could type:
                 // the share showed a lock and opened for everybody (PA-145).
@@ -138,7 +138,7 @@ const ShareSection: React.FC<ShareSectionProps> = ({ file, initialShowCreateForm
     const confirmDelete = async () => {
         if (!shareToDelete) return;
         try {
-            await apiClient.delete(api.fs(`shares/${shareToDelete.handle}`));
+            await apiClient.delete(apiUrl(routes.share, { token: shareToDelete.handle }));
             window.dispatchEvent(new CustomEvent('shares-updated', { detail: { fileId: file.id } }));
             fetchShares();
             if (shareToDelete.token && lastCreatedToken === shareToDelete.token) setLastCreatedToken(null);

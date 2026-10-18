@@ -1,6 +1,7 @@
 import type { GpsBoundsValue } from './MapAreaPicker';
 import type { PhotoAsset } from './photoShared';
 import { assetThumbnailUrl } from './photoShared';
+import { apiUrl, routes } from '../../lib/api';
 
 /**
  * Pure helpers behind the photo gallery: zoom arithmetic, date formatting and
@@ -74,7 +75,8 @@ export const buildPhotoSearchPayload = (
 
 export const previewPosterUrl = (asset: PhotoAsset) => assetThumbnailUrl(asset);
 
-export const faceThumbnailUrlById = (faceId: number, apiBase: string) => `${apiBase}/faces/${faceId}/thumbnail`;
+export const faceThumbnailUrlById = (faceId: number, shareToken?: string) =>
+  apiUrl(routes.photoFaceThumbnail, { id: faceId }, { share: shareToken });
 
 export const formatLocalizedDate = (
   value: Date,

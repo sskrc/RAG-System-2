@@ -1,0 +1,268 @@
+/**
+ * Every backend route the frontend calls, in one table: where it is mounted,
+ * its path as the Rust router writes it, and the methods called on it
+ * (architecture-review-api-routes-2026-10-18.md). A URL is built from a row,
+ * `apiUrl(routes.fileThumbnail, { uuid }, { share })`, and nowhere else: the
+ * builders that took a free path (`api.fs('…')`) are gone, so a route the
+ * table does not have cannot be called, and `apiRoutes.contract.test.ts`
+ * holds every row to a `.route(…)` of the backend with the same path and the
+ * methods.
+ *
+ * Before, 26 named builders covered 28 calls and 157 calls in 45 files spelled
+ * the rest of the path out (`files/{uuid}` in 9 files, the photo routes as
+ * `${apiBasePath}/…` in 20), so renaming a route meant searching strings.
+ */
+
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/**
+ * Where a route is mounted:
+ *  - `fs`: the signed-in user's API (`/api/fs`)
+ *  - `shared`: a file's, the gallery's and the download routes, which the
+ *    owner reads under `/api/fs` and a share's visitor under the share's root
+ *    (`/api/v1/public/shares/:token`, api/file_access.rs): pass `share`
+ *  - `public`: no session (`/api/v1/public`)
+ *  - `setup`: the first-run wizard (`/api/setup`)
+ *  - `root`: a path of its own under `/api` (sign-in, OAuth, WOPI)
+ */
+export type Mount = 'fs' | 'shared' | 'public' | 'setup' | 'root';
+
+export interface Route<P extends string = string, M extends Mount = Mount> {
+    readonly mount: M;
+    /** The path below the mount; `:name` segments are parameters. */
+    readonly path: P;
+    readonly methods: readonly Method[];
+}
+
+const route = <M extends Mount, P extends string>(mount: M, path: P, ...methods: Method[]): Route<P, M> => ({ mount, path, methods });
+const fs = <P extends string>(path: P, ...methods: Method[]) => route('fs', path, ...methods);
+const shared = <P extends string>(path: P, ...methods: Method[]) => route('shared', path, ...methods);
+const pub = <P extends string>(path: P, ...methods: Method[]) => route('public', path, ...methods);
+
+export const routes = {
+    // ── Folders and files (the owner) ───────────────────────────────────────
+    userInfo: fs('user/info', 'GET'),
+    metadata: fs('metadata/:ino', 'GET'),
+    metadataByUuid: fs('metadata/uuid/:uuid', 'GET'),
+    children: fs('metadata/:ino/children', 'GET'),
+    childrenEvents: fs('metadata/:ino/children/events', 'GET'),
+    fsEvents: fs('fs/events', 'GET'),
+    directories: fs('fs/directories', 'POST'),
+    /** A file or folder by inode: DELETE moves it to the bin. */
+    inode: fs('fs/files/:ino', 'DELETE'),
+    upload: fs('fs/upload', 'POST'),
+    uploadInit: fs('fs/upload/init', 'POST'),
+    uploadChunk: fs('fs/upload/chunk/:upload_id', 'POST'),
+    uploadFinish: fs('fs/upload/finish/:upload_id', 'POST'),
+    uploadDirs: fs('fs/upload/dirs', 'POST'),
+    batchMove: fs('files/batch-move', 'POST'),
+    batchCopy: fs('files/batch-copy', 'POST'),
+    fileRename: fs('files/:ino/rename', 'POST'),
+    fileAcl: fs('files/:ino/acl', 'PUT'),
+    fileLinkStatus: fs('files/:ino/link-status', 'GET'),
+    fileShares: fs('files/:ino/shares', 'GET', 'POST'),
+    fileRotate: fs('files/:uuid/rotate', 'POST'),
+    fileSummaryEvents: fs('files/:uuid/summary/events', 'GET'),
+    /** The collaborative editor's socket (`?client_id=`). */
+    fileEditorSocket: fs('files/:uuid/editor/ws', 'GET'),
+    fileEditorSave: fs('files/:uuid/editor/save', 'POST'),
+    wopiToken: fs('wopi/token/:uuid', 'GET'),
+
+    // ── One file, for its owner or a share's visitor ────────────────────────
+    /** The bytes; PUT saves text (the owner only). */
+    file: shared('files/:uuid', 'GET', 'PUT'),
+    /** A reference inside the file (`?path=`), resolved against its folder. */
+    fileRelative: shared('files/:uuid/relative', 'GET'),
+    /** The bytes with the file's name last, for a reader that takes the extension from the URL. */
+    fileNamed: shared('files/:uuid/:filename', 'GET'),
+    fileThumbnail: shared('files/:uuid/thumbnail', 'GET'),
+    filePreview: shared('files/:uuid/preview', 'GET'),
+    fileRichMetadata: shared('files/:uuid/metadata/rich', 'GET'),
+    fileOcr: shared('files/:uuid/metadata/ocr', 'GET'),
+    fileTranscript: shared('files/:uuid/transcript', 'GET'),
+    fileArchiveContents: shared('files/:uuid/archive/contents', 'GET'),
+    /** One entry of an archive (`?path=`). */
+    fileArchiveExtract: shared('files/:uuid/archive/extract', 'GET'),
+    fileRomDetect: shared('files/:uuid/rom/detect', 'GET'),
+    fileSqliteTables: shared('files/:uuid/sqlite/tables', 'GET'),
+    fileSqliteTable: shared('files/:uuid/sqlite/tables/:table/content', 'GET'),
+    /** `GET ?uuid=` one item (a folder as a ZIP), `POST { uuids }` a selection as one ZIP. */
+    download: shared('download', 'GET', 'POST'),
+
+    // ── The gallery, for its owner or a share's visitor ─────────────────────
+    photoSearch: shared('photos/search', 'POST'),
+    photoSummary: shared('photos/summary', 'GET'),
+    photoCameras: shared('photos/cameras', 'GET'),
+    photoPlaces: shared('photos/places', 'GET'),
+    photoEvents: shared('photos/events', 'GET'),
+    photoAsset: shared('photos/assets/:id', 'GET'),
+    photoAssetByFile: shared('photos/assets/by-file/:uuid', 'GET'),
+    /** POST names a new person (the owner only). */
+    photoPeople: shared('photos/people', 'GET', 'POST'),
+    photoFaceClusters: shared('photos/face-clusters', 'GET'),
+    photoFaceThumbnail: shared('photos/faces/:id/thumbnail', 'GET'),
+    photoSimilarityGroups: shared('photos/similarity/groups', 'GET'),
+
+    // ── The gallery, the owner's changes ────────────────────────────────────
+    photoIndexSettings: fs('photos/index-settings', 'GET', 'PATCH'),
+    photoAssetPreviewRegenerate: fs('photos/assets/:id/preview/regenerate', 'POST'),
+    photoPerson: fs('photos/people/:id', 'PATCH'),
+    photoPersonMerge: fs('photos/people/:id/merge', 'POST'),
+    photoFaceClusterPerson: fs('photos/face-clusters/:id/person', 'POST'),
+    photoFaceMove: fs('photos/faces/:id/move', 'POST'),
+    photoFaceNotAFace: fs('photos/faces/:id/not-a-face', 'POST'),
+    photoPersonGroups: fs('photos/person-groups', 'GET', 'POST'),
+    photoPersonGroup: fs('photos/person-groups/:id', 'PATCH', 'DELETE'),
+    photoPersonGroupMembersMove: fs('photos/person-groups/:id/members/move', 'POST'),
+    photoPersonGroupMembersUnassign: fs('photos/person-groups/members/unassign', 'POST'),
+    photoAlbums: fs('photos/albums', 'GET', 'POST'),
+    photoAlbum: fs('photos/albums/:id', 'GET', 'PATCH', 'DELETE'),
+    photoAlbumItems: fs('photos/albums/:id/items', 'POST', 'DELETE'),
+    photoAlbumCover: fs('photos/albums/:id/cover', 'PUT'),
+    photoAlbumShares: fs('photos/albums/:id/shares', 'GET', 'POST'),
+
+    // ── Shares and published pages (the owner) ──────────────────────────────
+    shares: fs('shares', 'GET'),
+    share: fs('shares/:token', 'DELETE'),
+    /** `GET ?inode_id=` the pages of a file; POST publishes one. */
+    pages: fs('pages', 'GET', 'POST'),
+    page: fs('pages/:slug', 'DELETE'),
+
+    // ── A share, for its visitor ────────────────────────────────────────────
+    shareInfo: pub('shares/:token/info', 'GET'),
+    shareVerify: pub('shares/:token/verify', 'POST'),
+    /** `?uuid=` the folder; the share's root without. */
+    shareChildren: pub('shares/:token/children', 'GET'),
+    shareUpload: pub('shares/:token/upload', 'POST'),
+    shareDirectories: pub('shares/:token/directories', 'POST'),
+    shareFiles: pub('shares/:token/files', 'DELETE'),
+    shareFilesRename: pub('shares/:token/files/rename', 'POST'),
+    shareWopiToken: pub('shares/:token/wopi-token', 'GET'),
+
+    // ── The AI chat ─────────────────────────────────────────────────────────
+    aiChat: fs('ai/chat', 'POST'),
+    aiChatStop: fs('ai/chat/stop', 'POST'),
+    aiChatActivity: fs('ai/chat/activity', 'POST'),
+    /** `?limit=&offset=` */
+    aiChatSessions: fs('ai/chat/sessions', 'GET', 'POST'),
+    aiChatSession: fs('ai/chat/sessions/:session_id', 'GET', 'PATCH', 'DELETE'),
+    aiChatSessionTruncate: fs('ai/chat/sessions/:session_id/truncate', 'POST'),
+    /** Join a turn that is still running, from its first event. 204 when none is. */
+    aiChatSessionStream: fs('ai/chat/sessions/:session_id/stream', 'GET'),
+    /** `?q=&limit=`: the caller's conversations that mention every word. */
+    aiChatSearch: fs('ai/chat/search', 'GET'),
+    aiChatAttachment: fs('ai/chat/attachments/:attachment_id', 'GET'),
+    /** Audio / video for the next message, streamed ahead of it. */
+    aiChatUploads: fs('ai/chat/uploads', 'POST'),
+    aiChatUpload: fs('ai/chat/uploads/:upload_id', 'GET'),
+    aiOperationsExecute: fs('ai/operations/execute', 'POST'),
+    aiStatus: fs('ai/status', 'GET'),
+    /** `?mode=preview|full` */
+    aiSummary: fs('ai/summary/:uuid', 'GET'),
+
+    // ── Jobs the user waits for ─────────────────────────────────────────────
+    jobs: fs('jobs', 'POST'),
+    job: fs('jobs/:job_id', 'GET', 'DELETE'),
+    jobDownload: fs('jobs/:job_id/download', 'GET'),
+    jobCapabilities: fs('jobs/capabilities', 'GET'),
+    jobEvents: fs('jobs/events', 'GET'),
+
+    // ── Administration and the system ───────────────────────────────────────
+    config: fs('config', 'GET', 'PATCH'),
+    configCodeSandbox: fs('config/code-sandbox', 'GET'),
+    configFavicon: fs('config/favicon', 'POST'),
+    adminMounts: fs('admin/mounts', 'GET'),
+    adminMount: fs('admin/mounts/:id', 'DELETE'),
+    /** `?limit=&since_id=` */
+    logs: fs('logs', 'GET'),
+    /** `?since_id=` */
+    logEvents: fs('logs/events', 'GET'),
+    tasksStatus: fs('tasks/status', 'GET'),
+    tasksEvents: fs('tasks/events', 'GET'),
+    smbStatus: fs('smb/status', 'GET'),
+    smbEnable: fs('smb/enable', 'POST'),
+    systemStats: fs('system/stats', 'GET'),
+    systemDiskUsage: fs('system/disk-usage', 'GET'),
+    systemServices: fs('system/services', 'GET'),
+    systemSpeedTest: fs('system/speed-test', 'GET'),
+    systemFuseBenchmark: fs('system/fuse-benchmark', 'POST'),
+
+    // ── Without a session ───────────────────────────────────────────────────
+    shellConfig: pub('config/shell', 'GET'),
+    branding: pub('branding/:name', 'GET'),
+    wopiSrc: pub('wopi/src/:identifier', 'GET'),
+    setup: route('setup', '', 'POST'),
+    setupStatus: route('setup', 'status', 'GET'),
+    setupDefaults: route('setup', 'defaults', 'GET'),
+    setupFavicon: route('setup', 'favicon', 'POST'),
+    authLogin: route('root', 'auth/login', 'GET'),
+    authLogout: route('root', 'auth/logout', 'POST'),
+    /** Where the identity provider sends the browser back; written into the settings, not fetched. */
+    authCallback: route('root', 'auth/callback', 'GET'),
+    googleDriveOAuthStart: route('root', 'google-drive/oauth/start', 'POST'),
+    /** Where Google sends the browser back; written into the settings, not fetched. */
+    googleDriveOAuthCallback: route('root', 'google-drive/oauth/callback', 'GET'),
+    /** The WOPI host endpoint Collabora calls back on; handed to it, not fetched. */
+    wopiFile: route('root', 'wopi/files/:uuid', 'GET'),
+} as const;
+
+type ParamName<P extends string> =
+    P extends `${string}:${infer Name}/${infer Rest}` ? Name | ParamName<Rest>
+        : P extends `${string}:${infer Name}` ? Name
+            : never;
+
+export type RouteParams<P extends string> = { readonly [K in ParamName<P>]: string | number };
+
+export type QueryParams = Record<string, string | number | boolean | null | undefined>;
+
+export type UrlOptions<M extends Mount> = {
+    /** Added as `?…`; empty, null and undefined values are left out. */
+    query?: QueryParams;
+} & (M extends 'shared'
+    ? { /** A share's visitor reads the route from the share's root. */ share?: string }
+    : { share?: never });
+
+type UrlArgs<P extends string, M extends Mount> = [ParamName<P>] extends [never]
+    ? [options?: UrlOptions<M>]
+    : [params: RouteParams<P>, options?: UrlOptions<M>];
+
+const SHARES_ROOT = '/api/v1/public/shares';
+const MOUNTS: Record<Exclude<Mount, 'shared'>, string> = {
+    fs: '/api/fs',
+    public: '/api/v1/public',
+    setup: '/api/setup',
+    root: '/api',
+};
+
+/** `?a=1&b=x`, without the empty values, or nothing. */
+export const queryString = (params: QueryParams = {}): string => {
+    const search = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+        if (value === undefined || value === null || value === '') continue;
+        search.set(key, String(value));
+    }
+    const encoded = search.toString();
+    return encoded ? `?${encoded}` : '';
+};
+
+/** Where a mounted route starts, for the owner or the share `share`. */
+const mountRoot = (mount: Mount, share: string | undefined) => {
+    if (mount !== 'shared') return MOUNTS[mount];
+    return share ? `${SHARES_ROOT}/${encodeURIComponent(share)}` : MOUNTS.fs;
+};
+
+/** The URL of `route` with its parameters (each encoded), for the owner or a share. */
+export function apiUrl<P extends string, M extends Mount>(route: Route<P, M>, ...args: UrlArgs<P, M>): string {
+    const hasParams = route.path.includes(':');
+    const params = (hasParams ? args[0] : undefined) as Record<string, string | number> | undefined;
+    const options = (hasParams ? args[1] : args[0]) as { query?: QueryParams; share?: string } | undefined;
+    const path = route.path.replace(/:([A-Za-z_]+)/g, (_, name: string) => {
+        const value = params?.[name];
+        return encodeURIComponent(value === undefined ? '' : String(value));
+    });
+    const root = mountRoot(route.mount, options?.share);
+    return `${path ? `${root}/${path}` : root}${queryString(options?.query)}`;
+}
+
+/** Whether `url` is a file route (`files/:uuid/…`) of the owner or of a share: a reference the viewers resolve. */
+export const isFileRouteUrl = (url: string) => url.startsWith(`${MOUNTS.fs}/files/`) || url.startsWith(`${SHARES_ROOT}/`);

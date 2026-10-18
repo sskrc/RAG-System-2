@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import { readError, type PhotoAsset } from '../photoShared';
 import type { PhotoPerson } from '../photoTypes';
 import type { PhotoFilterValues } from '../PhotoFilterBar';
@@ -31,7 +31,7 @@ export interface GallerySearchMeta {
 }
 
 interface UsePhotoGalleryListOptions {
-  apiBasePath: string;
+  shareToken?: string;
   /** The view's stream: the hook runs in the view, above the stream's context. */
   hub: PhotoEventHub;
   /** The search tab sends the filters; the timeline sends none. */
@@ -51,7 +51,7 @@ interface UsePhotoGalleryListOptions {
  * and the scroll position are still there after a person opened from them
  * (PA-279: Back to the search is instant).
  */
-export const usePhotoGalleryList = ({ apiBasePath, hub, search, filters, enabled, onError }: UsePhotoGalleryListOptions) => {
+export const usePhotoGalleryList = ({ shareToken, hub, search, filters, enabled, onError }: UsePhotoGalleryListOptions) => {
   const { t } = useTranslation();
   const {
     query,
@@ -80,12 +80,12 @@ export const usePhotoGalleryList = ({ apiBasePath, hub, search, filters, enabled
   // なるよう captured_at/modified_at の同じ優先順で並べ直す。
   const fusedOrder = typeof payload.query === 'string';
   const gallery = usePagedPhotoQuery<PhotoAsset, GallerySearchMeta>({
-    key: `${apiBasePath} ${JSON.stringify(payload)}`,
+    key: `${shareToken} ${JSON.stringify(payload)}`,
     enabled,
     pageSize: PHOTO_PAGE_SIZE,
     fetchPage: async (offset, signal) => {
       const { data } = await apiClient.post<PhotoSearchResponse>(
-        `${apiBasePath}/search`,
+        apiUrl(routes.photoSearch, { share: shareToken }),
         buildPhotoSearchPayload(searchFilters, offset),
         { signal },
       );

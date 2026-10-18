@@ -1,6 +1,6 @@
 import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { Folder, ChevronRight, ChevronDown, Move, Loader2 } from 'lucide-react';
-import { api, apiClient, errorMessage, isAbortLike } from '../../../lib/api';
+import { apiClient, errorMessage, isAbortLike, apiUrl, routes } from '../../../lib/api';
 import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../../common/NestedModalShell';
 import { useShowHidden } from '../../../hooks/useShowHidden';
@@ -29,7 +29,7 @@ const fetchChildDirectories = async (ino: number, signal: AbortSignal): Promise<
     const directories: Inode[] = [];
     let offset = 0;
     for (;;) {
-        const res = await apiClient.get<Inode[]>(api.fs(`metadata/${ino}/children`), {
+        const res = await apiClient.get<Inode[]>(apiUrl(routes.children, { ino }), {
             params: { offset, limit: CHILDREN_PAGE_SIZE },
             signal,
         });

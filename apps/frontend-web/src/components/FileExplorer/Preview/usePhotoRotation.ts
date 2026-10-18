@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { api, apiFetch } from '../../../lib/api';
+import { apiFetch, apiUrl, routes } from '../../../lib/api';
 import useEventCallback from '../../../hooks/useEventCallback';
 
 interface RotationSession {
@@ -74,7 +74,7 @@ export const usePhotoRotation = ({ fileUuid, allowed, getBaseOrientation, readyP
         frozenPreviewUrl: started ? started.frozenPreviewUrl : readyPreviewUrl,
       };
     });
-    apiFetch(api.fs(`files/${encodeURIComponent(uuid)}/rotate`), {
+    apiFetch(apiUrl(routes.fileRotate, { uuid }), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ delta_degrees: deltaDegrees }),

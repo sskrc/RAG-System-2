@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { api, apiPost, errorStatus, isApiError } from '../../lib/api';
+import { apiPost, errorStatus, isApiError, apiUrl, routes } from '../../lib/api';
 import { HardDrive, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import NestedModalShell from '../common/NestedModalShell';
@@ -36,7 +36,7 @@ const EnableSmbModal: React.FC<EnableSmbModalProps> = ({ isOpen, onClose, userna
             // 401, which the client took for an expired session and sent the
             // page to the sign-in screen (PA-244); skipAuthRedirect keeps that
             // from happening against a backend that still answers 401.
-            await apiPost(api.fs('smb/enable'), { password }, { skipAuthRedirect: true });
+            await apiPost(apiUrl(routes.smbEnable), { password }, { skipAuthRedirect: true });
             onEnabled();
             onClose();
         } catch (err) {

@@ -7,7 +7,7 @@ import {
     normalizeAssetReference,
     normalizeChildrenListing,
 } from '../siblings';
-import { api } from '../../../../../lib/api';
+import { apiUrl, routes } from '../../../../../lib/api';
 
 describe('normalizeChildrenListing', () => {
     it('reads the authenticated listing shape', () => {
@@ -73,8 +73,8 @@ describe('normalizeAssetReference', () => {
             'blob:http://localhost/abc',
             'https://example.com/a.png',
             '//cdn.example.com/a.png',
-            api.fs('files/u1'),
-            api.public('shares/t/files/u1'),
+            apiUrl(routes.file, { uuid: 'u1' }),
+            apiUrl(routes.file, { uuid: 'u1' }, { share: 't' }),
         ]) {
             expect(normalizeAssetReference(url)).toBeNull();
         }
@@ -105,21 +105,21 @@ describe('createAssetResolver', () => {
     it('resolves a reference against the file holding it', () => {
         const resolve = createAssetResolver({ baseFileUuid: 'model-uuid' });
         expect(resolve('tex/body.png')).toBe(
-            `${api.fs('files/model-uuid/relative')}?path=tex%2Fbody.png`
+            apiUrl(routes.fileRelative, { uuid: 'model-uuid' }, { query: { path: 'tex/body.png' } })
         );
     });
 
     it('goes through the share endpoint when a token is bound', () => {
         const resolve = createAssetResolver({ baseFileUuid: 'model-uuid', shareToken: 'tok' });
         expect(resolve('tex/body.png')).toBe(
-            `${api.public('shares/tok/files/model-uuid/relative')}?path=tex%2Fbody.png`
+            apiUrl(routes.fileRelative, { uuid: 'model-uuid' }, { share: 'tok', query: { path: 'tex/body.png' } })
         );
     });
 
     it('passes through the bytes and already-resolved URLs, but blocks off-origin fetches', () => {
         const resolve = createAssetResolver({ baseFileUuid: 'model-uuid' });
         // The model's own URL goes through the same modifier.
-        expect(resolve(api.fs('files/model-uuid'))).toBe(api.fs('files/model-uuid'));
+        expect(resolve(apiUrl(routes.file, { uuid: 'model-uuid' }))).toBe(apiUrl(routes.file, { uuid: 'model-uuid' }));
         expect(resolve('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
         // A closed network must not be made to reach out for a texture.
         expect(resolve('https://example.com/a.png')).toBe('data:,');
@@ -150,14 +150,14 @@ describe('createAssetResolver', () => {
     it('still passes the bytes and an already-resolved URL through without a base file', () => {
         const resolve = createAssetResolver({});
         expect(resolve('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
-        expect(resolve(api.fs('files/u1/relative?path=a.png'))).toBe(api.fs('files/u1/relative?path=a.png'));
+        expect(resolve(apiUrl(routes.fileRelative, { uuid: 'u1' }, { query: { path: 'a.png' } }))).toBe(apiUrl(routes.fileRelative, { uuid: 'u1' }, { query: { path: 'a.png' } }));
     });
 });
 
 describe('isResolvedAssetUrl', () => {
     it('recognizes both the authenticated and the share prefix', () => {
-        expect(isResolvedAssetUrl(api.fs('files/u1'))).toBe(true);
-        expect(isResolvedAssetUrl(api.public('shares/t/files/u1'))).toBe(true);
+        expect(isResolvedAssetUrl(apiUrl(routes.file, { uuid: 'u1' }))).toBe(true);
+        expect(isResolvedAssetUrl(apiUrl(routes.file, { uuid: 'u1' }, { share: 't' }))).toBe(true);
     });
 
     it('rejects raw references', () => {

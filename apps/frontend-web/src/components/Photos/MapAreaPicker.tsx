@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { Check, MapPin, Trash2, X } from 'lucide-react';
 import L from 'leaflet';
@@ -44,11 +44,11 @@ const countPointsInBounds = (points: GeoPoint[], bounds: L.LatLngBounds) => {
 const MapAreaPicker: React.FC<{
   isOpen: boolean;
   bounds: GpsBoundsValue | null;
-  apiBasePath: string;
+  shareToken?: string;
   onApply: (bounds: GpsBoundsValue) => void;
   onClear: () => void;
   onClose: () => void;
-}> = ({ isOpen, bounds, apiBasePath, onApply, onClear, onClose }) => {
+}> = ({ isOpen, bounds, shareToken, onApply, onClear, onClose }) => {
   const { t } = useTranslation();
   const modalLayerRef = useModalLayer('all', { onEscape: onClose });
   const titleId = useId();
@@ -78,7 +78,7 @@ const MapAreaPicker: React.FC<{
       refreshCount();
     } else {
       apiClient
-        .get<{ geo_assets?: GeoPoint[] }>(`${apiBasePath}/places`)
+        .get<{ geo_assets?: GeoPoint[] }>(apiUrl(routes.photoPlaces, { share: shareToken }))
         .then(({ data }) => {
           if (cancelled) return;
           geoPointsRef.current = Array.isArray(data?.geo_assets) ? data.geo_assets : [];
@@ -91,7 +91,7 @@ const MapAreaPicker: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [apiBasePath, isOpen]);
+  }, [shareToken, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return undefined;

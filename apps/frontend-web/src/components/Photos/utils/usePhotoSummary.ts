@@ -1,4 +1,5 @@
 import { useApiResource } from '../../../hooks/useApiResource';
+import { apiUrl, routes } from '../../../lib/api';
 import { usePhotoEvents, type PhotoEventHub } from '../photoEvents';
 
 interface PhotoSummaryResponse {
@@ -17,8 +18,8 @@ export interface PhotoSummary {
 }
 
 /** What the header says of the whole gallery. */
-export const usePhotoSummary = (apiBasePath: string, hub: PhotoEventHub): PhotoSummary => {
-  const summary = useApiResource<PhotoSummaryResponse>(`${apiBasePath}/summary`);
+export const usePhotoSummary = (shareToken: string | undefined, hub: PhotoEventHub): PhotoSummary => {
+  const summary = useApiResource<PhotoSummaryResponse>(apiUrl(routes.photoSummary, { share: shareToken }));
 
   usePhotoEvents((batch) => {
     if (

@@ -12,7 +12,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, Image as ImageIcon, ListChecks, Loader2, ShieldCheck, X } from 'lucide-react';
-import { api } from '../../lib/api';
+import { apiUrl, routes } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
@@ -508,8 +508,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             <ZoomableImage
                                 key={figure.id}
                                 className="chat-code-figure"
-                                href={api.chatAttachment(figure.id)}
-                                src={api.chatAttachment(figure.id)}
+                                href={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
+                                src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
                                 alt={figure.name}
                                 loading="lazy"
                             >
@@ -532,7 +532,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 {trace.figures.map((figure) => {
                     const content = (
                         <>
-                            <img src={api.chatAttachment(figure.id)} alt={figure.name} loading="lazy" />
+                            <img src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })} alt={figure.name} loading="lazy" />
                             <span className="chat-frame-time">{figure.label || figure.name}</span>
                         </>
                     );
@@ -551,8 +551,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         <ZoomableImage
                             key={figure.id}
                             className="chat-frame"
-                            href={api.chatAttachment(figure.id)}
-                            src={api.chatAttachment(figure.id)}
+                            href={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
+                            src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
                             alt={figure.name}
                             loading="lazy"
                         >

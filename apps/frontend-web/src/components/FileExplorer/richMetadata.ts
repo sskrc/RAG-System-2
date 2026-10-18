@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { api } from '../../lib/api';
+import { apiUrl, routes } from '../../lib/api';
 import { useApiResource } from '../../hooks/useApiResource';
 
 /**
@@ -105,7 +105,7 @@ export function useRichMetadata(
     { filename, shareToken, enabled = true }: { filename?: string; shareToken?: string; enabled?: boolean } = {},
 ): RichMetadataState {
     const asks = Boolean(enabled && fileUuid && (filename === undefined || hasRichMetadata(filename)));
-    const url = asks && fileUuid ? api.file(fileUuid, 'metadata/rich', shareToken) : null;
+    const url = asks && fileUuid ? apiUrl(routes.fileRichMetadata, { uuid: fileUuid }, { share: shareToken }) : null;
     const { data: answer, error, loading, refresh } = useApiResource<RichMetadataAnswer>(url);
     const pending = answer?.state === 'pending';
     const retries = useRef({ url, count: 0 });

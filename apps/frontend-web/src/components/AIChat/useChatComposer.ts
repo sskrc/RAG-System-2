@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiFetch, isApiError } from '../../lib/api';
+import { apiFetch, isApiError, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import useTimedNotice from '../../hooks/useTimedNotice';
 import type { ChatAttachment } from './chatTypes';
@@ -183,7 +183,7 @@ export const useChatComposer = (activityModelId: () => string | null) => {
         const now = Date.now();
         if (now - lastActivityRef.current < 4000) return;
         lastActivityRef.current = now;
-        void apiFetch(api.fs('ai/chat/activity'), {
+        void apiFetch(apiUrl(routes.aiChatActivity), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ model_id: activityModelId() }),

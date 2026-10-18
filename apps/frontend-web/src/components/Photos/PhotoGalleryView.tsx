@@ -21,7 +21,7 @@ interface PhotoGalleryViewProps {
   onFiltersChange: (patch: Partial<PhotoFilterValues>) => void;
   people: PhotoPerson[];
   faceIdOf: (person: PhotoPerson) => number | null;
-  apiBasePath: string;
+  shareToken?: string;
   gridColumns: string;
   gridGap: string;
   scrollRef: React.RefObject<HTMLElement | null>;
@@ -36,7 +36,7 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
   onFiltersChange,
   people,
   faceIdOf,
-  apiBasePath,
+  shareToken,
   gridColumns,
   gridGap,
   scrollRef,
@@ -111,7 +111,7 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         onChange={onFiltersChange}
         people={people}
         getAvatarFaceId={faceIdOf}
-        apiBasePath={apiBasePath}
+        shareToken={shareToken}
         onOpenMapPicker={() => setMapPickerOpen(true)}
       />
       {/* CLIP 側だけが落ちた回は、語彙・テキストの結果は出ている。
@@ -144,7 +144,7 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
                     aria-label={accessibleName}
                     title={accessibleName}
                   >
-                    <FaceThumbnailAvatar faceId={faceIdOf(person)} label={accessibleName} size={52} apiBasePath={apiBasePath} />
+                    <FaceThumbnailAvatar faceId={faceIdOf(person)} label={accessibleName} size={52} shareToken={shareToken} />
                     <span className={styles.candidateText}>
                       <span className={`ui-text-ellipsis ${styles.candidateName}`}>
                         {personName || ' '}
@@ -172,7 +172,7 @@ const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
       <MapAreaPicker
         isOpen={mapPickerOpen}
         bounds={filters.gpsBounds}
-        apiBasePath={apiBasePath}
+        shareToken={shareToken}
         onApply={(next) => {
           onFiltersChange({ gpsBounds: next });
           setMapPickerOpen(false);

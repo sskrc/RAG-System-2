@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient, isApiError } from '../../../lib/api';
+import { apiClient, isApiError, apiUrl, routes } from '../../../lib/api';
 import { useReconnectingEventSource } from '../../../hooks/useReconnectingEventSource';
 import { createPhotoEventBatch, PhotoEventHub, type ChangedAssetDetail, type PhotoEvent } from '../photoEvents';
 import type { PhotoAssetDetail } from '../photoTypes';
@@ -14,14 +14,14 @@ import type { PhotoAssetDetail } from '../photoTypes';
  * A dropped connection comes back (it used to stay down after an HTTP error
  * until the page was reloaded, AR-91).
  */
-export const usePhotoEventStream = (apiBasePath: string, scopeQuery: string): PhotoEventHub => {
+export const usePhotoEventStream = (shareToken: string | undefined, scopeQuery: string): PhotoEventHub => {
   const [hub] = useState(() => new PhotoEventHub());
   const pendingRef = useRef<PhotoEvent[]>([]);
   const timerRef = useRef<number | null>(null);
 
   const fetchDetail = async (assetId: number): Promise<ChangedAssetDetail | null> => {
     try {
-      const { data } = await apiClient.get<PhotoAssetDetail>(`${apiBasePath}/assets/${assetId}`);
+      const { data } = await apiClient.get<PhotoAssetDetail>(apiUrl(routes.photoAsset, { id: assetId }, { share: shareToken }));
       return data;
     } catch (e: unknown) {
       if (isApiError(e) && e.status === 404) return 'gone';
@@ -31,8 +31,8 @@ export const usePhotoEventStream = (apiBasePath: string, scopeQuery: string): Ph
   };
 
   useReconnectingEventSource({
-    url: () => (scopeQuery ? `${apiBasePath}/events?${scopeQuery}` : `${apiBasePath}/events`),
-    connectionKey: `${apiBasePath}?${scopeQuery}`,
+    url: () => apiUrl(routes.photoEvents, { share: shareToken, query: Object.fromEntries(new URLSearchParams(scopeQuery)) }),
+    connectionKey: `${shareToken}?${scopeQuery}`,
     onMessage: (message) => {
       try {
         pendingRef.current.push(JSON.parse(message.data) as PhotoEvent);

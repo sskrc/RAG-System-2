@@ -9,9 +9,9 @@ const FaceThumbnailAvatar: React.FC<{
   faceId?: number | null;
   label: string;
   size?: number | string;
-  apiBasePath: string;
+  shareToken?: string;
   eager?: boolean;
-}> = ({ faceId, label, size = 42, apiBasePath, eager = false }) => {
+}> = ({ faceId, label, size = 42, shareToken, eager = false }) => {
   const [failed, setFailed] = useState(false);
   const cssSize = typeof size === 'number' ? `${size}px` : size;
   const fallbackIconSize = typeof size === 'number' ? Math.max(16, Math.round(size * 0.43)) : 24;
@@ -19,7 +19,7 @@ const FaceThumbnailAvatar: React.FC<{
   // changes, so a new face gets a fresh load attempt. Done during render by comparing
   // against the previous key instead of in an effect, to avoid a fallback-icon flash
   // and an extra committed render.
-  const thumbKey = `${apiBasePath}\u0000${faceId}`;
+  const thumbKey = `${shareToken}\u0000${faceId}`;
   const [prevThumbKey, setPrevThumbKey] = useState(thumbKey);
   if (prevThumbKey !== thumbKey) {
     setPrevThumbKey(thumbKey);
@@ -40,7 +40,7 @@ const FaceThumbnailAvatar: React.FC<{
         <User size={fallbackIconSize} />
       ) : eager ? (
         <img
-          src={faceThumbnailUrlById(faceId, apiBasePath)}
+          src={faceThumbnailUrlById(faceId, shareToken)}
           alt=""
           loading="eager"
           decoding="async"
@@ -49,7 +49,7 @@ const FaceThumbnailAvatar: React.FC<{
         />
       ) : (
         <SmartThumbnailImage
-          src={faceThumbnailUrlById(faceId, apiBasePath)}
+          src={faceThumbnailUrlById(faceId, shareToken)}
           alt=""
           onError={() => setFailed(true)}
           className={styles.faceImage}

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Users } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import { readError } from './photoShared';
 import { personFaceIdLookup } from './photoTypes';
@@ -22,7 +22,7 @@ import PersonFolderDialog from './PersonFolderDialog';
 import styles from './PeopleWorkspace.module.css';
 
 interface PeopleWorkspaceProps {
-  apiBasePath: string;
+  shareToken?: string;
   people: PeopleWorkspacePerson[];
   clusters: PeopleWorkspaceCluster[];
   isMobile: boolean;
@@ -47,7 +47,7 @@ interface PeopleWorkspaceProps {
  * folder adds it; out of an open folder takes it out.
  */
 const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
-  apiBasePath,
+  shareToken,
   people,
   clusters,
   isMobile,
@@ -66,7 +66,6 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const folderSheetRef = useRef<HTMLDivElement | null>(null);
   const { groups, loading, loaded: groupsLoaded, reload: reloadGroups } = usePersonGroups(
-    apiBasePath,
     groupsAvailable,
     setError,
   );
@@ -146,7 +145,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
     const cluster = clusterById.get(clusterId);
     if (!cluster) throw new Error('Face cluster not found');
     if (cluster.person_id != null) return cluster.person_id;
-    const { data } = await apiClient.post<PeopleWorkspacePerson>(`${apiBasePath}/people`, {
+    const { data } = await apiClient.post<PeopleWorkspacePerson>(apiUrl(routes.photoPeople, { share: shareToken }), {
       display_name: cluster.cluster_key,
       is_unnamed: true,
       aliases: [],
@@ -167,7 +166,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
       if (!targetGroup) return;
       void runChange('photos.peopleWorkspace.errors.saveGroup', async () => {
         const sourcePersonId = await resolveDraggedPersonId(person, sourceClusterId);
-        await apiClient.post(`${apiBasePath}/person-groups/${targetGroup.id}/members/move`, {
+        await apiClient.post(apiUrl(routes.photoPersonGroupMembersMove, { id: targetGroup.id }), {
           person_ids: [sourcePersonId],
         });
         await Promise.all([reloadGroups(), onPeopleReload()]);
@@ -186,7 +185,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
         resolveDraggedPersonId(person, sourceClusterId),
         target.kind === 'person' ? Promise.resolve(target.id) : materializeClusterAsPerson(target.id),
       ]);
-      const { data } = await apiClient.post<PersonGroup>(`${apiBasePath}/person-groups`, {
+      const { data } = await apiClient.post<PersonGroup>(apiUrl(routes.photoPersonGroups), {
         name: t('photos.peopleWorkspace.overview.newFolderName'),
         parent_group_ids: [],
         members: [sourcePersonId, targetPersonId],
@@ -203,7 +202,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
 
   const movePersonOutsideFolder = (person: PeopleWorkspacePerson) => {
     void runChange('photos.peopleWorkspace.errors.saveGroup', async () => {
-      await apiClient.post(`${apiBasePath}/person-groups/members/unassign`, { person_ids: [person.id] });
+      await apiClient.post(apiUrl(routes.photoPersonGroupMembersUnassign), { person_ids: [person.id] });
       await reloadGroups();
       folder.close();
       setNotice(t('photos.peopleWorkspace.overview.movedOutside', { person: visiblePersonName(person) }));
@@ -214,7 +213,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
     const group = openGroup;
     if (!group || busy) return Promise.resolve(false);
     return runChange('photos.peopleWorkspace.errors.saveGroup', async () => {
-      await apiClient.patch(`${apiBasePath}/person-groups/${group.id}`, { name });
+      await apiClient.patch(apiUrl(routes.photoPersonGroup, { id: group.id }), { name });
       await reloadGroups();
       setNotice(t('photos.peopleWorkspace.overview.renamed', { name }));
     });
@@ -224,7 +223,7 @@ const PeopleWorkspace: React.FC<PeopleWorkspaceProps> = ({
     const group = openGroup;
     if (!group || !canEdit || busy) return;
     void runChange('photos.peopleWorkspace.errors.deleteGroup', async () => {
-      await apiClient.delete(`${apiBasePath}/person-groups/${group.id}`);
+      await apiClient.delete(apiUrl(routes.photoPersonGroup, { id: group.id }));
       folder.close();
       await reloadGroups();
       setNotice(t('photos.peopleWorkspace.overview.deleted', { name: group.name }));

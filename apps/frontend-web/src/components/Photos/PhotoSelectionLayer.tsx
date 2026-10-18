@@ -7,7 +7,6 @@ import type { PhotoSelection } from './utils/usePhotoSelection';
 
 interface PhotoSelectionLayerProps {
   selection: PhotoSelection;
-  apiBasePath: string;
   /** Wide screens put the toolbar on the right, clear of the navigation. */
   alignRight: boolean;
   /** The photos went into this album. */
@@ -15,7 +14,7 @@ interface PhotoSelectionLayerProps {
 }
 
 /** What acts on the picked photos: the toolbar over the grid and the album picker it opens. */
-const PhotoSelectionLayer: React.FC<PhotoSelectionLayerProps> = ({ selection, apiBasePath, alignRight, onAdded }) => {
+const PhotoSelectionLayer: React.FC<PhotoSelectionLayerProps> = ({ selection, alignRight, onAdded }) => {
   const { t } = useTranslation();
   return (
     <>
@@ -35,7 +34,6 @@ const PhotoSelectionLayer: React.FC<PhotoSelectionLayerProps> = ({ selection, ap
       />
       <AlbumPickerModal
         open={selection.pickerOpen}
-        apiBasePath={apiBasePath}
         assetIds={Array.from(selection.selectedIds)}
         onClose={() => selection.setPickerOpen(false)}
         onAdded={(album) => {

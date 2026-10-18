@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -31,7 +31,6 @@ interface AlbumShare {
 interface AlbumShareModalProps {
   open: boolean;
   album: PhotoAlbum;
-  apiBasePath: string;
   onClose: () => void;
 }
 
@@ -43,7 +42,6 @@ const copyText = async (value: string) => {
 const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
   open,
   album,
-  apiBasePath,
   onClose,
 }) => {
   const { t } = useTranslation();
@@ -59,7 +57,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
   const [deleteToken, setDeleteToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const endpoint = `${apiBasePath}/albums/${album.id}/shares`;
+  const endpoint = apiUrl(routes.photoAlbumShares, { id: album.id });
 
   const loadShares = useCallback(async () => {
     setLoading(true);
@@ -133,7 +131,7 @@ const AlbumShareModal: React.FC<AlbumShareModalProps> = ({
   const deleteShare = async () => {
     if (!deleteToken) return;
     try {
-      await apiClient.delete(api.fs(`shares/${deleteToken}`));
+      await apiClient.delete(apiUrl(routes.share, { token: deleteToken }));
       setDeleteToken(null);
       await loadShares();
     } catch (requestError: unknown) {

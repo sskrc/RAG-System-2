@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TextEditor from '../TextEditor';
-import { api } from '../../../../../lib/api';
+import { apiUrl, routes } from '../../../../../lib/api';
 
 // security-review-fixes-2026-10-12.md SE-8: the text inside a .gz is not a file of
 // its own, so TextEditor takes the .gz as `assetBaseFileUuid`. GzipPreview
@@ -69,7 +69,7 @@ describe('TextEditor with an assetBaseFileUuid', () => {
         const root = await mount({ filename: 'notes.md', value: '![a](pic.png)', assetBaseFileUuid: 'gz' });
         const sources = imageSources();
         expect(sources).toHaveLength(1);
-        expect(sources[0]).toContain(api.fs('files/gz/relative'));
+        expect(sources[0]).toContain(apiUrl(routes.fileRelative, { uuid: 'gz' }));
         expect(sources[0]).toContain('pic.png');
         act(() => root.unmount());
     });
@@ -78,9 +78,8 @@ describe('TextEditor with an assetBaseFileUuid', () => {
         const root = await mount({ filename: 'notes.md', value: '![a](pic.png)', assetBaseFileUuid: 'gz', shareToken: 'tok' });
         const sources = imageSources();
         expect(sources).toHaveLength(1);
-        expect(sources[0]).toContain(api.public('shares/'));
-        expect(sources[0]).toContain('tok');
-        expect(sources[0]).not.toContain(api.fs('files/gz/relative'));
+        expect(sources[0]).toContain(apiUrl(routes.fileRelative, { uuid: 'gz' }, { share: 'tok' }));
+        expect(sources[0]).not.toContain(apiUrl(routes.fileRelative, { uuid: 'gz' }));
         act(() => root.unmount());
     });
 

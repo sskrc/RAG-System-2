@@ -4,7 +4,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const post = vi.fn();
-vi.mock('../../../lib/api', () => ({ apiClient: { post: (...args: unknown[]) => post(...args) }, api: { fs: (path: string) => `/api/fs/${path}` } }));
+vi.mock('../../../lib/api', async () => {
+    const { apiUrl, routes } = await vi.importActual<typeof import('../../../lib/api/routes')>('../../../lib/api/routes');
+    return { apiClient: { post: (...args: unknown[]) => post(...args) }, apiUrl, routes };
+});
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }));
 
 const { default: FusePerformancePanel } = await import('../FusePerformancePanel');

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useEventCallback } from '../../../hooks/useEventCallback';
-import { api, apiClient, errorMessage, isValidPageSlug, publishedPagePath, publishedPageUrl } from '../../../lib/api';
+import { apiClient, errorMessage, isValidPageSlug, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../../lib/api';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { Copy, Trash2, Check, ExternalLink, Lock as LockIcon, Calendar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -62,7 +62,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
         if (!file?.id) return;
         setLoading(true);
         try {
-            const res = await apiClient.get(api.fs(`pages?inode_id=${file.id}`));
+            const res = await apiClient.get(apiUrl(routes.pages, { query: { inode_id: file.id } }));
             const list = Array.isArray(res.data) ? res.data : [];
             setEntries(list);
         } catch (e) {
@@ -89,7 +89,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
         }
         setCreating(true);
         try {
-            await apiClient.post(api.fs('pages'), {
+            await apiClient.post(apiUrl(routes.pages), {
                 slug: normalizedSlug,
                 inode_id: file.id,
                 password: usePassword ? password : null,
@@ -117,7 +117,7 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
     const confirmDelete = async () => {
         if (!slugToDelete) return;
         try {
-            await apiClient.delete(api.page(slugToDelete));
+            await apiClient.delete(apiUrl(routes.page, { slug: slugToDelete }));
             window.dispatchEvent(new CustomEvent('published-updated', { detail: { fileId: file.id } }));
             fetchEntries();
             if (lastCreatedSlug === slugToDelete) setLastCreatedSlug(null);

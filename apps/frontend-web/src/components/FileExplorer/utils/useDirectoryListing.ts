@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 
@@ -57,7 +57,7 @@ export const useDirectoryListing = (currentIno: number) => {
         const current = () => readRef.current === readId;
 
         const received: Inode[] = [];
-        const source = new EventSource(api.fs(`metadata/${ino}/children/events`), { withCredentials: true });
+        const source = new EventSource(apiUrl(routes.childrenEvents, { ino }), { withCredentials: true });
         streamRef.current = source;
 
         // One row per message. Re-rendering per row is O(N^2) for a large
@@ -99,7 +99,7 @@ export const useDirectoryListing = (currentIno: number) => {
             if (streamRef.current === source) streamRef.current = null;
             if (!current()) return;
             void apiClient
-                .get<Inode[]>(api.fs(`metadata/${ino}/children`))
+                .get<Inode[]>(apiUrl(routes.children, { ino }))
                 .then(({ data }) => finish(data))
                 .catch((error: unknown) => {
                     // A silent reload keeps what is on screen; a first load

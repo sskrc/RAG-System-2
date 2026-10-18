@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { api, apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import styles from './FusePerformancePanel.module.css';
 
 /// The mount's last measure, as /system/stats and /system/fuse-benchmark
@@ -45,7 +45,7 @@ const FusePerformancePanel: React.FC<Props> = ({ pools, measure, onMeasured }) =
         setMeasuring(true);
         setFailed(false);
         try {
-            const resp = await apiClient.post(api.fs('system/fuse-benchmark'), undefined, { timeout: MEASURE_TIMEOUT_MS });
+            const resp = await apiClient.post(apiUrl(routes.systemFuseBenchmark), undefined, { timeout: MEASURE_TIMEOUT_MS });
             onMeasured(resp.data as FuseMeasure);
         } catch (err) {
             console.error('Failed to measure the mount:', err);

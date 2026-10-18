@@ -25,7 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { useViewportMetrics } from '../../hooks/useViewportMetrics';
 import MetadataItem from './Components/MetadataItem';
 import { formatMediaTime, formatSize } from '../../utils/fileUtils';
-import { api } from '../../lib/api';
+import { apiUrl, routes } from '../../lib/api';
 import { displayedOrientation } from './utils/photoOrientation';
 import { useExternalService } from '../../config';
 import ExternalServiceUnavailable from '../common/ExternalServiceUnavailable';
@@ -195,7 +195,7 @@ interface MediaInfoSheetProps {
     sessionRotationBaseOrientation?: string | null;
 }
 
-const faceThumbnailUrlById = (faceId: number) => api.fs(`photos/faces/${faceId}/thumbnail`);
+const faceThumbnailUrlById = (faceId: number) => apiUrl(routes.photoFaceThumbnail, { id: faceId });
 
 const asText = (value: unknown): string | null => {
     if (value == null) return null;

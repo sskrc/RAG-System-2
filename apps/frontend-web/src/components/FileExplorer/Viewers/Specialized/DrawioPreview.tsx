@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, apiClient } from '../../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { buildContentUrl } from '../Common/fileUrls';
 import { externalServiceOrigin, useExternalService } from '../../../../config';
@@ -100,7 +100,7 @@ const DrawioPreview: React.FC<DrawioPreviewProps> = ({ fileUuid, filename, readO
                 // We use the standard file update endpoint (matches FileExplorer.tsx)
                 // Write path: the registry passes readOnly={isShareMode}, so a share
                 // visitor never reaches save().
-                await apiClient.put(api.fs(`files/${fileUuid}`), { content: xml });
+                await apiClient.put(apiUrl(routes.file, { uuid: fileUuid }), { content: xml });
             } catch (err) {
                 console.error('Failed to save draw.io content:', err);
             }

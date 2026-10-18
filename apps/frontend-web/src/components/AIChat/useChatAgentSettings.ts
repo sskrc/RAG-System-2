@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiClient, api } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
@@ -67,7 +67,7 @@ export const useChatAgentSettings = (
         // waits no longer than any other read.
         const fetchStatus = async () => {
             try {
-                const resp = await apiClient.get<AiStatus>(api.fs('ai/status'), { timeout: STATUS_TIMEOUT_MS });
+                const resp = await apiClient.get<AiStatus>(apiUrl(routes.aiStatus), { timeout: STATUS_TIMEOUT_MS });
                 if (mounted) setStatus(resp.data);
             } catch {
                 // A failed read keeps the rows read before: dropping them took

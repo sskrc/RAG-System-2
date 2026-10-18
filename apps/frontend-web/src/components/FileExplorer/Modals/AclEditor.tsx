@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { X, Plus, Trash2, Save } from 'lucide-react';
-import { api, apiClient, errorMessage } from '../../../lib/api';
+import { apiClient, errorMessage, apiUrl, routes } from '../../../lib/api';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import styles from './AclEditor.module.css';
@@ -57,7 +57,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
             const payloadEntries: Record<string, string[]> = {};
             entries.forEach(e => payloadEntries[e.uid] = e.permissions);
 
-            await apiClient.put(api.fs(`files/${fileId}/acl`), {
+            await apiClient.put(apiUrl(routes.fileAcl, { ino: fileId }), {
                 entries: payloadEntries,
                 inherit,
                 inherit_owner: inheritOwner,

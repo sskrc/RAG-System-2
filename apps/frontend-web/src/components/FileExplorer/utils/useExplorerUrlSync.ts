@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { currentUrl, onHistoryPop } from '../../../router';
@@ -67,7 +67,7 @@ export const useExplorerUrlSync = (options: ExplorerUrlSyncOptions) => {
             return undefined;
         }
         let cancelled = false;
-        void apiClient.get(api.fs(`metadata/${currentIno}`))
+        void apiClient.get(apiUrl(routes.metadata, { ino: currentIno }))
             .then((resp) => {
                 if (cancelled) return;
                 const inode = resp.data as Inode;

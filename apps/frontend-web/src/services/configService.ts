@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { api, apiClient, apiPost, errorStatus, isApiError } from '../lib/api';
+import { apiClient, apiPost, errorStatus, isApiError, apiUrl, routes } from '../lib/api';
 import type { ApiRequestConfig } from '../lib/api';
 import type { SettingError, Settings, UnifiedConfig } from '../types/config';
 import { trimExternalServices } from '../config/externalServices';
@@ -42,10 +42,10 @@ export const uploadFavicon = async (file: File, mode: 'bootstrap' | 'runtime'): 
   formData.append('file', file);
 
   if (mode === 'bootstrap') {
-    const { data } = await apiPost<UploadFaviconResponse>(api.setup('favicon'), formData, setupTokenConfig());
+    const { data } = await apiPost<UploadFaviconResponse>(apiUrl(routes.setupFavicon), formData, setupTokenConfig());
     return data;
   }
-  const { data } = await apiClient.post(api.fs('config/favicon'), formData);
+  const { data } = await apiClient.post(apiUrl(routes.configFavicon), formData);
   return data;
 };
 
@@ -54,7 +54,7 @@ export const startGoogleDriveOAuth = async (
 ): Promise<GoogleDriveOAuthStartResponse> => {
   // The same route serves the wizard (token) and the admin's settings (session).
   const config = setupToken ? setupTokenConfig() : undefined;
-  const { data } = await apiPost<GoogleDriveOAuthStartResponse>(api.googleDriveOAuthStart(), payload, config);
+  const { data } = await apiPost<GoogleDriveOAuthStartResponse>(apiUrl(routes.googleDriveOAuthStart), payload, config);
   return data;
 };
 
@@ -64,7 +64,7 @@ export const startGoogleDriveOAuth = async (
  * ones it has.
  */
 export const getSetupDefaults = async (): Promise<UnifiedConfig> => {
-  const { data } = await apiClient.get<Settings & { configured_secrets?: string[] }>(api.setup('defaults'));
+  const { data } = await apiClient.get<Settings & { configured_secrets?: string[] }>(apiUrl(routes.setupDefaults));
   const { configured_secrets: configuredSecrets, ...settings } = data;
   return {
     ...settings,
@@ -74,7 +74,7 @@ export const getSetupDefaults = async (): Promise<UnifiedConfig> => {
 
 export const checkSetupStatus = async (): Promise<{ setupRequired: boolean; apiDown: boolean; tokenFile?: string }> => {
   try {
-    const { data } = await apiClient.get(api.setup('status'));
+    const { data } = await apiClient.get(apiUrl(routes.setupStatus));
     // Where the setup token was written, for the wizard to name (SR-7).
     const tokenFile = typeof data?.setup_token_file === 'string' ? data.setup_token_file : undefined;
     return { setupRequired: true, apiDown: false, tokenFile };
@@ -103,7 +103,7 @@ const settingsOf = (config: UnifiedConfig): Omit<UnifiedConfig, 'oidc_client_sec
 
 export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
   await apiPost(
-    api.setup(),
+    apiUrl(routes.setup),
     {
       ...settingsOf(config),
       // The form keeps what is typed, spaces included (PA-291); trim here, once.
@@ -114,12 +114,12 @@ export const submitSetup = async (config: UnifiedConfig): Promise<void> => {
 };
 
 export const getRuntimeConfig = async (): Promise<UnifiedConfig> => {
-  const response = await apiClient.get<Settings>(api.fs('config'));
+  const response = await apiClient.get<Settings>(apiUrl(routes.config));
   return response.data;
 };
 
 export const saveRuntimeConfig = async (config: UnifiedConfig): Promise<void> => {
-  await apiClient.patch(api.fs('config'), {
+  await apiClient.patch(apiUrl(routes.config), {
     ...settingsOf(config),
     // The form keeps what is typed, spaces included (PA-291); trim here, once.
     external_services: trimExternalServices(config.external_services),

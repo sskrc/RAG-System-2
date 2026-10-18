@@ -1,5 +1,5 @@
 import React, { useState, useCallback, type ReactNode } from 'react';
-import { api, apiClient, buildUploadForm, errorStatus, isAbortLike } from '../lib/api';
+import { apiClient, buildUploadForm, errorStatus, isAbortLike, apiUrl, routes } from '../lib/api';
 import type { Inode } from '../types';
 import { randomUUID } from '../utils/randomId';
 import {
@@ -57,7 +57,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
     const uploadNormal = useCallback(async (file: File, parentIno: number, jobId: string, signal: AbortSignal, overwrite = false, path?: string): Promise<Inode> => {
         const formData = buildUploadForm({ parentId: parentIno, path, overwrite, file });
 
-        const response = await apiClient.post<Inode>(api.fs('fs/upload'), formData, {
+        const response = await apiClient.post<Inode>(apiUrl(routes.upload), formData, {
             headers: { 'Content-Type': 'multipart/form-data' },
             signal,
             onUploadProgress: (progressEvent) => {
@@ -75,7 +75,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         const CHUNK_SIZE = 10 * 1024 * 1024; // 10MB
         const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
-        const initRes = await apiClient.post<{ upload_id: string }>(api.fs('fs/upload/init'), {
+        const initRes = await apiClient.post<{ upload_id: string }>(apiUrl(routes.uploadInit), {
             parent_id: parentIno,
         }, { signal });
         const uploadId = initRes.data.upload_id;
@@ -85,7 +85,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
             const end = Math.min(start + CHUNK_SIZE, file.size);
             const chunk = file.slice(start, end);
 
-            await apiClient.post(api.fs(`fs/upload/chunk/${uploadId}?index=${i}`), chunk, {
+            await apiClient.post(apiUrl(routes.uploadChunk, { upload_id: uploadId }, { query: { index: i } }), chunk, {
                 headers: { 'Content-Type': 'application/octet-stream' },
                 signal,
                 onUploadProgress: (progressEvent) => {
@@ -98,7 +98,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
             });
         }
 
-        const finishRes = await apiClient.post<Inode>(api.fs(`fs/upload/finish/${uploadId}`), {
+        const finishRes = await apiClient.post<Inode>(apiUrl(routes.uploadFinish, { upload_id: uploadId }), {
             filename: file.name,
             parent_id: parentIno,
             total_chunks: totalChunks,
@@ -127,7 +127,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
         }]);
 
         try {
-            const response = await apiClient.post<Inode[]>(api.fs('fs/upload/dirs'), {
+            const response = await apiClient.post<Inode[]>(apiUrl(routes.uploadDirs), {
                 parent_id: targetIno,
                 paths: cleaned,
             });
@@ -244,7 +244,7 @@ export const FileUploadProvider: React.FC<{ children: ReactNode }> = ({ children
 
             updateJob(job.id, { status: 'deleting' });
             try {
-                await apiClient.delete(api.fs(`fs/files/${job.ino}`), {
+                await apiClient.delete(apiUrl(routes.inode, { ino: job.ino }), {
                     signal: job.abortController.signal
                 });
                 updateJob(job.id, { status: 'completed', progress: 100 });

@@ -6,7 +6,7 @@
  * selection — so Back closes what was opened last.
  */
 
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import {
     currentQuery,
     currentUrl,
@@ -146,14 +146,14 @@ const isNumericToken = (value: string) => /^\d+$/.test(value);
 
 export const resolveInodeFromToken = async (token: string): Promise<Inode> => {
     try {
-        const resp = await apiClient.get(api.fs(`metadata/uuid/${encodeURIComponent(token)}`));
+        const resp = await apiClient.get(apiUrl(routes.metadataByUuid, { uuid: token }));
         return resp.data as Inode;
     } catch (uuidErr) {
         if (!isNumericToken(token)) {
             throw uuidErr;
         }
 
-        const resp = await apiClient.get(api.fs(`metadata/${token}`));
+        const resp = await apiClient.get(apiUrl(routes.metadata, { ino: token }));
         return resp.data as Inode;
     }
 };

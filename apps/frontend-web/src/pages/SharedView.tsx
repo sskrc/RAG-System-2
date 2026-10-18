@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useEffectEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiClient, buildUploadForm, errorMessage, errorStatus } from '../lib/api';
+import { apiClient, buildUploadForm, errorMessage, errorStatus, apiUrl, routes } from '../lib/api';
 import { motion } from 'framer-motion';
 import { Download, Folder, Lock, AlertCircle, Share2, Loader2, UploadCloud, Trash2, Pencil } from 'lucide-react';
 import { formatSize } from '../utils/fileUtils';
@@ -44,12 +44,12 @@ interface SharedPreviewFile {
 }
 
 /**
- * A shared file's bytes and thumbnail are the owner's file routes from the
- * share's root (`api.file`); the photo preview of a file is the share's own
- * route.
+ * A shared file's bytes, thumbnail and photo preview are the owner's file
+ * routes read from the share's root (`share` on `apiUrl`).
  */
-const publicShareFileUrl = (token: string, endpoint: 'content' | 'thumbnail' | 'preview', fileUuid: string) =>
-    api.file(fileUuid.trim(), endpoint === 'content' ? '' : endpoint, token);
+const SHARED_FILE_ROUTES = { content: routes.file, thumbnail: routes.fileThumbnail, preview: routes.filePreview };
+const publicShareFileUrl = (token: string, endpoint: keyof typeof SHARED_FILE_ROUTES, fileUuid: string) =>
+    apiUrl(SHARED_FILE_ROUTES[endpoint], { uuid: fileUuid.trim() }, { share: token });
 
 /** A shared file's preview has no close button (`hideCloseButton`). */
 const keepSharedFileOpen = () => {};
@@ -224,7 +224,7 @@ const SharedView: React.FC = () => {
     const fetchInfo = async (shareTokenValue: string) => {
         setLoading(true);
         try {
-            const res = await apiClient.get(api.public(`shares/${shareTokenValue}/info`));
+            const res = await apiClient.get(apiUrl(routes.shareInfo, { token: shareTokenValue }));
             const data = res.data as SharedItemInfo;
             setInfo(data);
             const rootUuid = data.file_uuid?.trim() || '';
@@ -244,7 +244,7 @@ const SharedView: React.FC = () => {
     const fetchContents = async (shareTokenValue: string, directoryUuid: string = '') => {
         setContentsLoading(true);
         try {
-            const res = await apiClient.get(api.public(`shares/${shareTokenValue}/children`), {
+            const res = await apiClient.get(apiUrl(routes.shareChildren, { token: shareTokenValue }), {
                 params: { uuid: directoryUuid || undefined }
             });
             if (Array.isArray(res.data)) {
@@ -269,7 +269,7 @@ const SharedView: React.FC = () => {
         setVerifying(true);
         setVerifyError('');
         try {
-            await apiClient.post(api.public(`shares/${token}/verify`), { password });
+            await apiClient.post(apiUrl(routes.shareVerify, { token }), { password });
             setNeedsPassword(false);
             // The pre-verification info is redacted (no name / file_uuid /
             // preview_url); fetch the real one now that the cookie is set.
@@ -289,7 +289,7 @@ const SharedView: React.FC = () => {
     /** The whole shared folder as a ZIP (a single file downloads from its preview's toolbar). */
     const handleDownload = () => {
         const uuid = info?.file_uuid?.trim() || currentDirectoryUuid;
-        window.location.href = api.download(token, uuid || undefined);
+        window.location.href = apiUrl(routes.download, { share: token, query: { uuid: uuid || undefined } });
     };
 
     const handleDownloadSelected = async () => {
@@ -300,13 +300,13 @@ const SharedView: React.FC = () => {
         if (uuids.length === 0) return;
 
         if (uuids.length === 1) {
-            window.location.href = api.download(token, uuids[0]);
+            window.location.href = apiUrl(routes.download, { share: token, query: { uuid: uuids[0] } });
             return;
         }
 
         try {
             const response = await apiClient.post(
-                api.download(token),
+                apiUrl(routes.download, { share: token }),
                 { uuids },
                 { responseType: 'blob' },
             );
@@ -341,7 +341,7 @@ const SharedView: React.FC = () => {
             for (const file of Array.from(files)) {
                 try {
                     const formData = buildUploadForm({ parentUuid: currentDirectoryUuid, overwrite: false, file });
-                    await apiClient.post(api.public(`shares/${token}/upload`), formData);
+                    await apiClient.post(apiUrl(routes.shareUpload, { token }), formData);
                 } catch (e) {
                     failures.push(`${file.name}: ${errorMessage(e, getUiText(t).actions.uploadFailedItem)}`);
                 }
@@ -370,7 +370,7 @@ const SharedView: React.FC = () => {
         }
         setWriteBusy(true);
         try {
-            await apiClient.post(api.public(`shares/${token}/directories`), {
+            await apiClient.post(apiUrl(routes.shareDirectories, { token }), {
                 parent_uuid: currentDirectoryUuid,
                 name,
                 overwrite: false,
@@ -397,7 +397,7 @@ const SharedView: React.FC = () => {
         if (!renameTarget?.file_uuid?.trim()) return;
         setWriteBusy(true);
         try {
-            await apiClient.post(api.public(`shares/${token}/files/rename`), {
+            await apiClient.post(apiUrl(routes.shareFilesRename, { token }), {
                 uuid: renameTarget.file_uuid.trim(),
                 new_name: nextName,
             });
@@ -436,7 +436,7 @@ const SharedView: React.FC = () => {
         try {
             for (const item of items) {
                 try {
-                    await apiClient.delete(api.public(`shares/${token}/files`), {
+                    await apiClient.delete(apiUrl(routes.shareFiles, { token }), {
                         params: { uuid: String(item.file_uuid || '') },
                     });
                 } catch (e) {

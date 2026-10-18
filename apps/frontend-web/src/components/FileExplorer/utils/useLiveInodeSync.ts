@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { api, apiClient, isApiError } from '../../../lib/api';
+import { apiClient, isApiError, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { useFsWatcher, type FsEvent } from '../../../hooks/useFsWatcher';
@@ -80,7 +80,7 @@ export const useLiveInodeSync = ({ currentIno, enabled, rows, onGone, onChanged,
 
     const refresh = useEventCallback(async (ino: number) => {
         try {
-            const resp = await apiClient.get(api.fs(`metadata/${ino}`));
+            const resp = await apiClient.get(apiUrl(routes.metadata, { ino }));
             upsert(resp.data as Inode);
         } catch (err) {
             if (isApiError(err) && err.status === 404) {

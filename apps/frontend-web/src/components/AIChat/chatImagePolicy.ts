@@ -1,4 +1,4 @@
-import { api } from '../../lib/api';
+import { apiUrl, routes } from '../../lib/api';
 
 /**
  * Which pictures the chat draws by itself.
@@ -27,7 +27,7 @@ export const isChatImageSrc = (src: string, origin: string = window.location.ori
     // A `blob:` URL carries the origin that made it.
     if (url.protocol === 'blob:') return url.origin === origin;
     if (url.origin !== origin || url.search !== '' || url.hash !== '') return false;
-    const attachments = new URL(api.chatAttachment('_'), `${origin}/`).pathname.slice(0, -1);
+    const attachments = new URL(apiUrl(routes.aiChatAttachment, { attachment_id: '_' }), `${origin}/`).pathname.slice(0, -1);
     const id = url.pathname.startsWith(attachments) ? url.pathname.slice(attachments.length) : '';
     return id !== '' && !id.includes('/');
 };

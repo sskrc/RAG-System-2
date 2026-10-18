@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../../lib/api';
+import {  } from '../../lib/api';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import useEventCallback from '../../hooks/useEventCallback';
@@ -51,7 +51,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
   // width test calls it a desktop.
   const isMobile = useIsCompact();
   const selectionToolbarAlignRight = !useIsMobile(BREAKPOINT.WIDE);
-  const apiBasePath = api.photosRoot(shareToken);
   const isSharedGallery = Boolean(shareToken);
   const canEditPeople = !isSharedGallery;
   const route = usePhotoRoute(isSharedGallery);
@@ -78,27 +77,26 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
   const [error, setError] = useState<string | null>(null);
   const photoEventQuery = photoEventScope(tab, subject, selectedPersonIds, selectedClusterId);
 
-  const photoEvents = usePhotoEventStream(apiBasePath, photoEventQuery);
+  const photoEvents = usePhotoEventStream(shareToken, photoEventQuery);
   const { people, clusters, loaded: peopleLoaded, reload: loadPeopleAndClusters } = usePhotoPeople(
-    apiBasePath,
+    shareToken,
     photoEvents,
     setError,
   );
-  const { assetCount: assetTotalCount, similarityEnabled } = usePhotoSummary(apiBasePath, photoEvents);
+  const { assetCount: assetTotalCount, similarityEnabled } = usePhotoSummary(shareToken, photoEvents);
   const { groups: similarGroups, setGroups: setSimilarGroups, reload: reloadSimilarGroups } = useSimilarGroups(
-    apiBasePath,
+    shareToken,
     photoEvents,
     setError,
   );
   const lightbox = usePhotoLightbox({
-    apiBasePath,
+    shareToken,
     isShared: isSharedGallery,
     subject,
     hub: photoEvents,
     onError: setError,
   });
   const previewRegeneration = usePreviewRegeneration({
-    apiBasePath,
     enabled: !isSharedGallery,
     hub: photoEvents,
     onError: setError,
@@ -112,7 +110,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
   const galleryScrollRef = useRef<HTMLElement | null>(null);
 
   const gallery = usePhotoGalleryList({
-    apiBasePath,
+    shareToken,
     hub: photoEvents,
     search: tab === 'search',
     filters: filterValues,
@@ -256,7 +254,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
         person={focusRecord}
         cluster={focusCluster}
         people={people}
-        apiBasePath={apiBasePath}
+        shareToken={shareToken}
         canEdit={canEditPeople}
         gridColumns={personGridColumns}
         scrollRef={galleryScrollRef}
@@ -276,7 +274,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
             {tab === 'albums' && !isSharedGallery && (
               <AlbumsView
                 key={`albums-${navigationResetToken}`}
-                apiBasePath={apiBasePath}
                 isMobile={isMobile}
                 gridColumns={photoGridColumns}
                 gridGap={photoGridGap}
@@ -294,7 +291,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
                 onFiltersChange={updateFilterValues}
                 people={people}
                 faceIdOf={getPersonAvatarFaceId}
-                apiBasePath={apiBasePath}
+                shareToken={shareToken}
                 gridColumns={photoGridColumns}
                 gridGap={photoGridGap}
                 scrollRef={galleryScrollRef}
@@ -305,7 +302,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
             {tab === 'people' && (
               <PeopleWorkspace
                 key={`people-${navigationResetToken}`}
-                apiBasePath={apiBasePath}
+                shareToken={shareToken}
                 people={people}
                 clusters={clusters}
                 isMobile={isMobile}
@@ -318,7 +315,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
                     faceId={faceId}
                     label={label}
                     size={size}
-                    apiBasePath={apiBasePath}
+                    shareToken={shareToken}
                   />
                 )}
                 onPersonOpen={(personId) => openPersonSubject({ kind: 'person', id: personId })}
@@ -343,7 +340,7 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
             {tab === 'places' && !isSharedGallery && (
               <PlacesView
                 key={`places-${navigationResetToken}`}
-                apiBasePath={apiBasePath}
+                shareToken={shareToken}
                 gridColumns={photoGridColumns}
                 gridGap={photoGridGap}
                 onOpenAsset={openFullPreview}
@@ -371,7 +368,6 @@ const PhotoExplorer: React.FC<PhotoExplorerProps> = ({ onMenuClick, shareToken }
           {body}
           <PhotoSelectionLayer
             selection={selection}
-            apiBasePath={apiBasePath}
             alignRight={selectionToolbarAlignRight}
             onAdded={route.openAlbum}
           />

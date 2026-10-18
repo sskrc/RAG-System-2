@@ -11,7 +11,7 @@ import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isPotentiallyRom, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
 import { canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
-import { api, apiClient, errorMessage, publishedPagePath, publishedPageUrl } from '../../lib/api';
+import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import PublishModal from './Modals/PublishModal';
 import PublishDeleteConfirmModal from './Modals/PublishDeleteConfirmModal';
@@ -91,7 +91,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: publishedPagesRaw, refresh: refreshPublished } = useApiResource<any[]>(
-        singleFile && allowPublishing ? api.fs(`pages?inode_id=${singleFile.id}`) : null
+        singleFile && allowPublishing ? apiUrl(routes.pages, { query: { inode_id: singleFile.id } }) : null
     );
     const publishedPages = React.useMemo(
         () => (publishedPagesRaw || []).filter((p: any) => singleFileId !== null ? p.inode_id === singleFileId : true),
@@ -103,7 +103,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     const [publishSlugToDelete, setPublishSlugToDelete] = React.useState<string | null>(null);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: linkStatus } = useApiResource<any>(
-        singleFile ? api.fs(`files/${singleFile.id}/link-status`) : null
+        singleFile ? apiUrl(routes.fileLinkStatus, { ino: singleFile.id }) : null
     );
 
     React.useEffect(() => {
@@ -590,7 +590,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                 onConfirm={async () => {
                     if (!publishSlugToDelete) return;
                     try {
-                        await apiClient.delete(api.page(publishSlugToDelete));
+                        await apiClient.delete(apiUrl(routes.page, { slug: publishSlugToDelete }));
                         refreshPublished();
                     } catch (e) {
                         const detail = errorMessage(e, '');

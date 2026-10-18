@@ -7,7 +7,7 @@
 // Viewers kept re-implementing the normalization (and several only handled the
 // authenticated shape, so share links silently lost every texture).
 
-import { api } from '../../../../lib/api';
+import { isFileRouteUrl } from '../../../../lib/api';
 import { buildRelativeAssetUrl } from './fileUrls';
 
 export interface SiblingEntry {
@@ -167,7 +167,4 @@ export const createAssetResolver = ({
 };
 
 /** True once a reference has been rewritten to a URL this app can fetch. */
-export const isResolvedAssetUrl = (url: string) =>
-    // A prefix test, not a URL being built: this asks whether a reference has
-    // already been resolved against either API.
-    url.startsWith(api.fsBase('files/')) || url.startsWith(api.publicBase('shares/'));
+export const isResolvedAssetUrl = (url: string) => isFileRouteUrl(url);

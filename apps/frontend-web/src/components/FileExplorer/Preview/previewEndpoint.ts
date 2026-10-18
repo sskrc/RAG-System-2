@@ -1,4 +1,4 @@
-import { api } from '../../../lib/api';
+import { apiUrl, routes, type Route } from '../../../lib/api';
 
 export type PreviewEndpointKind = 'content' | 'thumbnail' | 'metadata' | 'ocr' | 'archive' | 'rom-detect';
 
@@ -8,20 +8,20 @@ export interface PreviewEndpointContext {
   shareToken?: string;
 }
 
-const SUB_PATHS: Record<PreviewEndpointKind, string> = {
-  content: '',
-  thumbnail: 'thumbnail',
-  metadata: 'metadata/rich',
-  ocr: 'metadata/ocr',
-  archive: 'archive/contents',
-  'rom-detect': 'rom/detect',
+const ROUTES: Record<PreviewEndpointKind, Route<`files/:uuid${string}`, 'shared'>> = {
+  content: routes.file,
+  thumbnail: routes.fileThumbnail,
+  metadata: routes.fileRichMetadata,
+  ocr: routes.fileOcr,
+  archive: routes.fileArchiveContents,
+  'rom-detect': routes.fileRomDetect,
 };
 
 /**
  * Where the preview reads one thing about a file: its bytes, its thumbnail,
  * its rich metadata, its OCR, its archive listing, the ROM check. The owner
  * and a share link read the same `files/:uuid/...` routes from different
- * roots (`api.file`).
+ * roots (`share`).
  */
 export const previewEndpoint = (kind: PreviewEndpointKind, context: PreviewEndpointContext): string =>
-  api.file(context.fileUuid, SUB_PATHS[kind], context.shareToken);
+  apiUrl(ROUTES[kind], { uuid: context.fileUuid }, { share: context.shareToken });

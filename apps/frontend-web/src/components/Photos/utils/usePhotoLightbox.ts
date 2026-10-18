@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { currentUrl, goBack, onHistoryPop } from '../../../router';
 import { readError, type PhotoAsset } from '../photoShared';
@@ -18,7 +18,7 @@ import {
 } from '../photoUiHistory';
 
 interface UsePhotoLightboxOptions {
-  apiBasePath: string;
+  shareToken?: string;
   isShared: boolean;
   /** The person or cluster open under the photo: its entry carries it, for Back in a shared gallery. */
   subject: PhotoSubject | null;
@@ -43,7 +43,7 @@ const blurActiveElement = () => {
  * reload opens it again. The detail (faces) is read after the photo opens;
  * until then the preview shows the photo alone.
  */
-export const usePhotoLightbox = ({ apiBasePath, isShared, subject, hub, onError }: UsePhotoLightboxOptions) => {
+export const usePhotoLightbox = ({ shareToken, isShared, subject, hub, onError }: UsePhotoLightboxOptions) => {
   const { t } = useTranslation();
   const [asset, setAsset] = useState<PhotoAsset | null>(null);
   const [items, setItems] = useState<PhotoAsset[]>([]);
@@ -60,12 +60,12 @@ export const usePhotoLightbox = ({ apiBasePath, isShared, subject, hub, onError 
   const loadDetail = useCallback(async (target: PhotoAsset) => {
     onError(null);
     try {
-      const { data } = await apiClient.get<PhotoAssetDetail>(`${apiBasePath}/assets/${target.id}`);
+      const { data } = await apiClient.get<PhotoAssetDetail>(apiUrl(routes.photoAsset, { id: target.id }, { share: shareToken }));
       setDetail(data);
     } catch (e: unknown) {
       onError(readError(e, t('photos.errors.loadDetail')));
     }
-  }, [apiBasePath, onError, t]);
+  }, [shareToken, onError, t]);
 
   /** Opens `target` among `list`; `startAt` is where a video starts (the search's match). */
   const open = useEventCallback((target: PhotoAsset, list: PhotoAsset[] = [target], startAt: number | null = null) => {
@@ -119,7 +119,7 @@ export const usePhotoLightbox = ({ apiBasePath, isShared, subject, hub, onError 
   // URL の ?photo= からの復元 (マウント時/popstate 時) に使う
   const openById = useCallback(async (assetId: number) => {
     try {
-      const { data } = await apiClient.get<PhotoAssetDetail>(`${apiBasePath}/assets/${assetId}`);
+      const { data } = await apiClient.get<PhotoAssetDetail>(apiUrl(routes.photoAsset, { id: assetId }, { share: shareToken }));
       blurActiveElement();
       setDetail(data);
       setItems([data.asset]);
@@ -130,7 +130,7 @@ export const usePhotoLightbox = ({ apiBasePath, isShared, subject, hub, onError 
     } catch {
       return false;
     }
-  }, [apiBasePath]);
+  }, [shareToken]);
 
   const index = useMemo(() => (asset ? items.findIndex((item) => item.id === asset.id) : -1), [asset, items]);
   const hasPrev = index > 0;

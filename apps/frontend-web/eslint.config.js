@@ -16,19 +16,19 @@ const anyBaseline = JSON.parse(
   readFileSync(new URL('./eslint.any-baseline.json', import.meta.url), 'utf8'),
 )
 
-// The /api/ path rules and the ApiError rule share one no-restricted-syntax
+// The /api/ path rules, the apiUrl rule and the ApiError rule share one no-restricted-syntax
 // entry: a second entry for the same files would replace them rather than add
 // to them (see the block that uses these).
 const apiPathAndErrorRules = [
   {
     selector: "Literal[value=/^\\/api\\//]",
     message:
-      'Do not hardcode an /api/ path. Build it in src/lib/api/paths.ts — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
+      'Do not hardcode an /api/ path. Build it from a row of src/lib/api/routes.ts with apiUrl — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
   },
   {
     selector: "TemplateElement[value.raw=/^\\/api\\//]",
     message:
-      'Do not hardcode an /api/ path. Build it in src/lib/api/paths.ts — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
+      'Do not hardcode an /api/ path. Build it from a row of src/lib/api/routes.ts with apiUrl — a viewer that hardcodes /api/fs/ also 401s for share-link visitors.',
   },
   // A failed apiClient / apiFetch call is an ApiError, which has no
   // axios `response`. Code that read `e.response?.status` never saw the
@@ -43,6 +43,13 @@ const apiPathAndErrorRules = [
       "MemberExpression[property.name='response']:matches(CatchClause *, [object.name=/^(e|err|error|ex|reason|failure)$/])",
     message:
       'An API failure is an ApiError and has no `response`. Use errorStatus(e) / errorMessage(e, fallback) / isAbortLike(e) from lib/api.',
+  },
+  // A URL is built from a row of lib/api/routes.ts and nothing is added to
+  // it: a path appended to a built URL is a route the table does not have
+  // (architecture-review-api-routes-2026-10-18.md).
+  {
+    selector: "BinaryExpression[operator='+'][left.type='CallExpression'][left.callee.name='apiUrl']",
+    message: 'Do not append to apiUrl(...). Add the route to lib/api/routes.ts, and pass the query as apiUrl(route, params, { query }).',
   },
 ]
 
@@ -135,7 +142,7 @@ export default defineConfig([
     },
   },
   {
-    // Every API path is built in src/lib/api/paths.ts.
+    // Every API URL is built from a row of src/lib/api/routes.ts (apiUrl).
     //
     // This started as a viewer-only rule: a share-link visitor is
     // unauthenticated, so any `/api/fs/...` a viewer built itself 401'd for
@@ -145,12 +152,12 @@ export default defineConfig([
     //
     // It now covers the whole app, because the same class of bug is not
     // specific to viewers: a route that moves has to be findable in one
-    // place. Build the URL in lib/api/paths.ts, or annotate the exception.
+    // place. Since 2026-10-18 the place is the route table, and the free-path
+    // builders are gone (architecture-review-api-routes-2026-10-18.md).
     files: ['src/**/*.{ts,tsx}'],
     ignores: [
-      // The two modules that are allowed to know the wire format.
+      // The module that is allowed to know the wire format.
       'src/lib/api/**',
-      'src/components/FileExplorer/Viewers/Common/fileUrls.ts',
       // The URL builders' own tests assert the literal shapes on purpose:
       // asserting them against the builders would pin nothing.
       'src/**/__tests__/**',

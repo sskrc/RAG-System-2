@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { currentUrl, goBack, replaceEntry } from '../../../router';
@@ -102,7 +102,7 @@ export const useFullPreview = (files: Inode[]) => {
             // Prefer the collaborative session: the server persists the merged
             // document (all participants' edits), not just this client's view.
             const savedViaCollab = await saveCollabDocument(file.file_uuid).catch(() => false);
-            if (!savedViaCollab) await apiClient.put(api.fs(`files/${file.file_uuid}`), { content: editContent });
+            if (!savedViaCollab) await apiClient.put(apiUrl(routes.file, { uuid: file.file_uuid }), { content: editContent });
             return true;
         } catch (err) {
             console.error('Save failed:', err);

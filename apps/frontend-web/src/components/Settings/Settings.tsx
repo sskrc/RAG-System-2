@@ -1,5 +1,5 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { api, apiClient, isApiError } from '../../lib/api';
+import { apiClient, isApiError, apiUrl, routes } from '../../lib/api';
 import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
@@ -195,7 +195,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
 
   const refreshSmbStatus = React.useCallback(async () => {
     try {
-      const { data } = await apiClient.get(api.fs('smb/status'));
+      const { data } = await apiClient.get(apiUrl(routes.smbStatus));
       setSmbStatus(data);
     } catch {
       setSmbStatus(null);
@@ -236,7 +236,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
     setPhotoSettingsLoading(true);
     setPhotoSettingsError(null);
     try {
-      const { data } = await apiClient.get(api.fs('photos/index-settings'));
+      const { data } = await apiClient.get(apiUrl(routes.photoIndexSettings));
       setPhotoSettings({
         mode: data?.mode === 'whitelist' ? 'whitelist' : 'blacklist',
         directories: Array.isArray(data?.directories) ? data.directories : [],
@@ -290,7 +290,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
     setPhotoSettingsSaving(true);
     setPhotoSettingsError(null);
     try {
-      const { data } = await apiClient.patch(api.fs('photos/index-settings'), {
+      const { data } = await apiClient.patch(apiUrl(routes.photoIndexSettings), {
         mode: photoSettings.mode,
         directories: photoSettings.directories.map((dir) => ({
           path: dir.path,
@@ -318,7 +318,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   const openRootAclEditor = async () => {
     setRootAclLoading(true);
     try {
-      const resp = await apiClient.get(api.fs('metadata/1'));
+      const resp = await apiClient.get(apiUrl(routes.metadata, { ino: 1 }));
       const data = resp.data;
       setRootAcl(data?.acl || { entries: {}, inherit: true, inherit_owner: false });
       setRootAclDialogOpen(true);
@@ -783,7 +783,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
           onSave={async () => {
             setRootAclDialogOpen(false);
             try {
-              const resp = await apiClient.get(api.fs('metadata/1'));
+              const resp = await apiClient.get(apiUrl(routes.metadata, { ino: 1 }));
               setRootAcl(resp.data?.acl || { entries: {}, inherit: true, inherit_owner: false });
             } catch (e) {
               console.error('Failed to refresh root ACL', e);

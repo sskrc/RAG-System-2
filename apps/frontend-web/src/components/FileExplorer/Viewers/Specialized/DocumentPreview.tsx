@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiFetch } from '../../../../lib/api';
+import { apiFetch, apiUrl, routes } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './DocumentPreview.module.css';
 
@@ -37,9 +37,9 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
             // Prefer the backend-provided WOPISrc (a fixed internal callback
             // URL) so Collabora never depends on the public host name; fall
             // back to our own origin when none is configured.
-            let wopiSrc = `${window.location.origin}${api.wopiFiles(wopiIdentifier)}`;
+            let wopiSrc = `${window.location.origin}${apiUrl(routes.wopiFile, { uuid: wopiIdentifier })}`;
             try {
-                const wopiSrcResponse = await apiFetch(api.public(`wopi/src/${encodeURIComponent(wopiIdentifier)}`));
+                const wopiSrcResponse = await apiFetch(apiUrl(routes.wopiSrc, { identifier: wopiIdentifier }));
                 if (wopiSrcResponse.ok) {
                     const wopiSrcData = await wopiSrcResponse.json();
                     if (wopiSrcData.wopi_src) wopiSrc = wopiSrcData.wopi_src;
@@ -55,8 +55,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
                 // cookie, so obtain a signed token that proves this browser
                 // already passed the share's password check.
                 const response = await apiFetch(
-                    api.public(`shares/${encodeURIComponent(shareToken)}/wopi-token`)
-                        + api.query({ uuid: fileUuid || undefined }),
+                    apiUrl(routes.shareWopiToken, { token: shareToken }, { query: { uuid: fileUuid || undefined } }),
                     { credentials: 'include' },
                 );
                 const data = await response.json();
@@ -64,7 +63,7 @@ const DocumentPreview: React.FC<DocumentPreviewProps> = ({ fileUuid, filename, r
             } else {
                 // The share branch above uses the public wopi-token route; this is
                 // the private counterpart.
-                const response = await apiFetch(api.fs(`wopi/token/${encodeURIComponent(fileUuid)}`), {
+                const response = await apiFetch(apiUrl(routes.wopiToken, { uuid: fileUuid }), {
                     credentials: 'include',
                 });
                 const data = await response.json();

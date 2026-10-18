@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { TFunction } from 'i18next';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import { readError } from '../photoShared';
 import type { SimilarityGroup } from '../photoTypes';
 
@@ -116,7 +116,7 @@ export function useDuplicateDelete({
     if (targets.length === 0) return;
     try {
       setDeleting(true);
-      await Promise.all(targets.map((asset) => apiClient.delete(api.fs(`fs/files/${asset.ino}`))));
+      await Promise.all(targets.map((asset) => apiClient.delete(apiUrl(routes.inode, { ino: asset.ino }))));
       const prune = (groups: SimilarityGroup[]) => pruneDeletedFromGroups(groups, targets);
       // Twice on purpose: once now so the gallery updates immediately, and
       // again after the reloads, because the backend can still be returning

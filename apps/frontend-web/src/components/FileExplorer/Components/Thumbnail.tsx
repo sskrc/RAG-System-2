@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import { FileIcon } from './FileIcon';
 import { hasServerThumbnail, isImageFile } from '../../../utils/fileUtils';
-import { api } from '../../../lib/api';
+import { apiUrl, routes } from '../../../lib/api';
 import { useThumbnailNonce } from '../../../hooks/useThumbnailNonce';
 
 interface ThumbnailProps {
@@ -31,13 +31,13 @@ const ThumbnailInner: React.FC<ThumbnailProps> = ({ file, size = 100, fallbackIc
     // after an in-place change — an EXIF rotation keeps the mtime — swaps
     // the src and re-fetches the regenerated thumbnail.
     const versionKey = [file.content_version, file.mtime].filter((part) => part !== undefined && part !== '').join('-');
-    const thumbnailVersion = versionKey ? `?v=${encodeURIComponent(versionKey)}` : '';
+    // `v` / `d` below go on the URL as `?v=…&d=…`.
     // ...and by the nonce, for the case the mtime cannot cover: the thumbnail
     // arriving after the file did. Generation belongs to the upload pipeline,
     // so a just-uploaded file 404s here until the worker is done and says so.
     const refreshNonce = useThumbnailNonce(file.id);
-    const thumbnailNonce = refreshNonce ? `${thumbnailVersion ? '&' : '?'}d=${refreshNonce}` : '';
-    const thumbnailSrc = file.thumbnail_url || (file.file_uuid ? api.fs(`files/${file.file_uuid}/thumbnail${thumbnailVersion}${thumbnailNonce}`) : '');
+    const thumbnailSrc = file.thumbnail_url
+        || (file.file_uuid ? apiUrl(routes.fileThumbnail, { uuid: file.file_uuid }, { query: { v: versionKey, d: refreshNonce || undefined } }) : '');
     const previewFallbackSrc = isImageFile(file.name) && file.preview_url && file.preview_url !== thumbnailSrc
         ? file.preview_url
         : '';

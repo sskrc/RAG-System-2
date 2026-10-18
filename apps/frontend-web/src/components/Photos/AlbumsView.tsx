@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
@@ -52,7 +52,6 @@ interface PhotoAlbumDetailResponse {
 }
 
 interface AlbumsViewProps {
-  apiBasePath: string;
   isMobile: boolean;
   gridColumns: string;
   gridGap: string;
@@ -63,7 +62,6 @@ interface AlbumsViewProps {
 
 interface AlbumPickerModalProps {
   open: boolean;
-  apiBasePath: string;
   assetIds: number[];
   onClose: () => void;
   onAdded: (album: PhotoAlbum) => void;
@@ -105,7 +103,6 @@ const AlbumCover: React.FC<{
 
 export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
   open,
-  apiBasePath,
   assetIds,
   onClose,
   onAdded,
@@ -125,7 +122,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const { data } = await apiClient.get<PhotoAlbumListResponse>(`${apiBasePath}/albums`, {
+      const { data } = await apiClient.get<PhotoAlbumListResponse>(apiUrl(routes.photoAlbums), {
         params: { limit: 200 },
       });
       setAlbums(normalizeAlbums(data?.albums));
@@ -134,7 +131,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [apiBasePath, t]);
+  }, [t]);
 
   useEffect(() => {
     if (!open) return;
@@ -148,7 +145,7 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     setBusyId(album.id);
     setError(null);
     try {
-      await apiClient.post(`${apiBasePath}/albums/${album.id}/items`, { asset_ids: assetIds });
+      await apiClient.post(apiUrl(routes.photoAlbumItems, { id: album.id }), { asset_ids: assetIds });
       onAdded({ ...album, item_count: album.item_count + assetIds.length });
     } catch (requestError: unknown) {
       setError(isAlbumPhotoNotWritable(requestError)
@@ -166,8 +163,8 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
     setBusyId('new');
     setError(null);
     try {
-      const { data: album } = await apiClient.post<PhotoAlbum>(`${apiBasePath}/albums`, { title });
-      await apiClient.post(`${apiBasePath}/albums/${album.id}/items`, { asset_ids: assetIds });
+      const { data: album } = await apiClient.post<PhotoAlbum>(apiUrl(routes.photoAlbums), { title });
+      await apiClient.post(apiUrl(routes.photoAlbumItems, { id: album.id }), { asset_ids: assetIds });
       onAdded({ ...album, item_count: assetIds.length });
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.create')));
@@ -262,7 +259,6 @@ export const AlbumPickerModal: React.FC<AlbumPickerModalProps> = ({
 };
 
 const AlbumsView: React.FC<AlbumsViewProps> = ({
-  apiBasePath,
   isMobile,
   gridColumns,
   gridGap,
@@ -300,7 +296,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const { data } = await apiClient.get<PhotoAlbumListResponse>(`${apiBasePath}/albums`, {
+      const { data } = await apiClient.get<PhotoAlbumListResponse>(apiUrl(routes.photoAlbums), {
         params: { limit: 200 },
       });
       setAlbums(normalizeAlbums(data?.albums));
@@ -309,7 +305,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [apiBasePath, t]);
+  }, [t]);
 
   // The open album's photos (PA-281). The offset of the next page was taken
   // from a closure that went stale between renders, removing photos did not
@@ -321,7 +317,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     clearOnKeyChange: true,
     pageSize: ALBUM_PAGE_SIZE,
     fetchPage: async (offset, signal) => {
-      const { data } = await apiClient.get<PhotoAlbumDetailResponse>(`${apiBasePath}/albums/${activeAlbumId}`, {
+      const { data } = await apiClient.get<PhotoAlbumDetailResponse>(apiUrl(routes.photoAlbum, { id: activeAlbumId ?? '' }), {
         params: { limit: ALBUM_PAGE_SIZE, offset },
         signal,
       });
@@ -366,7 +362,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const { data } = await apiClient.post<PhotoAlbum>(`${apiBasePath}/albums`, {
+      const { data } = await apiClient.post<PhotoAlbum>(apiUrl(routes.photoAlbums), {
         title,
         description: newDescription.trim(),
       });
@@ -394,7 +390,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const { data } = await apiClient.patch<PhotoAlbum>(`${apiBasePath}/albums/${album.id}`, {
+      const { data } = await apiClient.patch<PhotoAlbum>(apiUrl(routes.photoAlbum, { id: album.id }), {
         title: titleDraft.trim(),
         description: descriptionDraft.trim(),
       });
@@ -412,7 +408,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     if (!window.confirm(t('photos.albums.confirmDelete'))) return;
     setSaving(true);
     try {
-      await apiClient.delete(`${apiBasePath}/albums/${album.id}`);
+      await apiClient.delete(apiUrl(routes.photoAlbum, { id: album.id }));
       closeAlbum();
     } catch (requestError: unknown) {
       setError(readError(requestError, t('photos.albums.errors.delete')));
@@ -428,7 +424,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     try {
       const removedIds = new Set(selectedIds);
       const { data } = await apiClient.delete<{ album: PhotoAlbum; changed_count: number }>(
-        `${apiBasePath}/albums/${album.id}/items`,
+        apiUrl(routes.photoAlbumItems, { id: album.id }),
         { data: { asset_ids: Array.from(removedIds) } },
       );
       albumQuery.setMeta(data.album);
@@ -453,7 +449,7 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const { data } = await apiClient.put<PhotoAlbum>(`${apiBasePath}/albums/${album.id}/cover`, {
+      const { data } = await apiClient.put<PhotoAlbum>(apiUrl(routes.photoAlbumCover, { id: album.id }), {
         asset_id: assetId,
       });
       albumQuery.setMeta(data);
@@ -523,7 +519,6 @@ const AlbumsView: React.FC<AlbumsViewProps> = ({
             <AlbumShareModal
               open={shareOpen}
               album={album}
-              apiBasePath={apiBasePath}
               onClose={() => setShareOpen(false)}
             />
 

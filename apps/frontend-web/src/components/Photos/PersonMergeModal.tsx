@@ -20,7 +20,7 @@ const PersonMergeModal: React.FC<{
   onMerge: (person: PhotoPerson) => Promise<void>;
   getAvatarFaceId: (person: PhotoPerson) => number | null;
   busyTargetId: number | null;
-  apiBasePath: string;
+  shareToken?: string;
 }> = ({
   isOpen,
   currentPerson,
@@ -31,7 +31,7 @@ const PersonMergeModal: React.FC<{
   onMerge,
   getAvatarFaceId,
   busyTargetId,
-  apiBasePath,
+  shareToken,
 }) => {
   const { t } = useTranslation();
   const modalLayerRef = useModalLayer('all', { onEscape: onClose });
@@ -138,7 +138,7 @@ const PersonMergeModal: React.FC<{
                           aria-label={accessibleName}
                           title={accessibleName}
                         >
-                          <FaceThumbnailAvatar faceId={getAvatarFaceId(person)} label={accessibleName} size={72} apiBasePath={apiBasePath} />
+                          <FaceThumbnailAvatar faceId={getAvatarFaceId(person)} label={accessibleName} size={72} shareToken={shareToken} />
                           <div className={styles.candidateInfo}>
                             <div className={`ui-text-ellipsis ${styles.candidateName}`}>
                               {personName || '\u00a0'}

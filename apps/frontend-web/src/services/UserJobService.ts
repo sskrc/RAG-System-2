@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, apiClient } from '../lib/api';
+import { apiClient, apiUrl, routes } from '../lib/api';
 import { extensionOf } from '../utils/fileExtensions';
 import type { JobKind, JobState, UserJob } from '../types/userJobs.generated';
 
@@ -31,22 +31,22 @@ export interface JobCapabilities {
 export const isActiveState = (state: JobState): boolean => state === 'pending' || state === 'running';
 
 export const startJob = async (request: StartJobRequest): Promise<UserJob> =>
-    (await apiClient.post<UserJob>(api.fs('jobs'), request)).data;
+    (await apiClient.post<UserJob>(apiUrl(routes.jobs), request)).data;
 
 export const getJob = async (id: string): Promise<UserJob> =>
-    (await apiClient.get<UserJob>(api.fs(`jobs/${id}`))).data;
+    (await apiClient.get<UserJob>(apiUrl(routes.job, { job_id: id }))).data;
 
 export const cancelJob = async (id: string): Promise<void> => {
-    await apiClient.delete(api.fs(`jobs/${id}`));
+    await apiClient.delete(apiUrl(routes.job, { job_id: id }));
 };
 
 export const getJobCapabilities = async (): Promise<JobCapabilities> =>
-    (await apiClient.get<JobCapabilities>(api.fs('jobs/capabilities'))).data;
+    (await apiClient.get<JobCapabilities>(apiUrl(routes.jobCapabilities))).data;
 
-export const jobDownloadUrl = (id: string): string => api.fs(`jobs/${id}/download`);
+export const jobDownloadUrl = (id: string): string => apiUrl(routes.jobDownload, { job_id: id });
 
 /** The caller's jobs as they change: a `snapshot` event, then one per change. */
-export const jobEventsUrl = (): string => api.fs('jobs/events');
+export const jobEventsUrl = (): string => apiUrl(routes.jobEvents);
 
 let capabilitiesRequest: Promise<JobCapabilities> | null = null;
 let loadedCapabilities: JobCapabilities | null = null;

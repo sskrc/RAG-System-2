@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import { Check, Image as ImageIcon, Loader2, MapPin } from 'lucide-react';
 import PhotoMap from './PhotoMap';
@@ -140,7 +140,7 @@ const PlacesEmptyState: React.FC<{ icon: React.ReactNode; label: string }> = ({ 
 );
 
 const PlacesView: React.FC<{
-  apiBasePath: string;
+  shareToken?: string;
   gridColumns: string;
   gridGap: string;
   onOpenAsset: (asset: PhotoAsset, items: PhotoAsset[]) => void;
@@ -153,7 +153,7 @@ const PlacesView: React.FC<{
     items: PhotoAsset[],
   ) => void;
 }> = ({
-  apiBasePath,
+  shareToken,
   gridColumns,
   gridGap,
   onOpenAsset,
@@ -286,7 +286,7 @@ const PlacesView: React.FC<{
         setError(null);
       }
       apiClient
-        .get<PhotoPlacesResponse>(`${apiBasePath}/places`)
+        .get<PhotoPlacesResponse>(apiUrl(routes.photoPlaces, { share: shareToken }))
         .then(({ data: response }) => {
           if (cancelled) return;
           setData(response ?? {});
@@ -311,7 +311,7 @@ const PlacesView: React.FC<{
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [apiBasePath, t]);
+  }, [shareToken, t]);
 
   // What the gallery is fetched by. Closing a preview goes Back, and the
   // popstate hands over the selection read out of history.state: a new
@@ -332,7 +332,7 @@ const PlacesView: React.FC<{
     setPlaceLoading(true);
     setError(null);
     apiClient
-      .post<PlaceAssetsResponse>(`${apiBasePath}/search`, {
+      .post<PlaceAssetsResponse>(apiUrl(routes.photoSearch, { share: shareToken }), {
         ...JSON.parse(selectionFilterKey),
         limit: PLACE_PAGE_SIZE,
       })
@@ -352,14 +352,14 @@ const PlacesView: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [selectionFilterKey, apiBasePath, t]);
+  }, [selectionFilterKey, shareToken, t]);
 
   const loadMorePlaceAssets = useCallback(async () => {
     if (!selection || placeLoadingMore) return;
     setPlaceLoadingMore(true);
     const requestId = placeRequestSeqRef.current;
     try {
-      const { data: response } = await apiClient.post<PlaceAssetsResponse>(`${apiBasePath}/search`, {
+      const { data: response } = await apiClient.post<PlaceAssetsResponse>(apiUrl(routes.photoSearch, { share: shareToken }), {
         ...selectionRequestFilter(selection),
         limit: PLACE_PAGE_SIZE,
         offset: placeNextOffsetRef.current,
@@ -383,11 +383,11 @@ const PlacesView: React.FC<{
     } finally {
       setPlaceLoadingMore(false);
     }
-  }, [selection, apiBasePath, placeLoadingMore, t]);
+  }, [selection, shareToken, placeLoadingMore, t]);
 
   const openAssetById = useCallback(async (assetId: number) => {
     try {
-      const { data: response } = await apiClient.get<{ asset?: PhotoAsset }>(`${apiBasePath}/assets/${assetId}`);
+      const { data: response } = await apiClient.get<{ asset?: PhotoAsset }>(apiUrl(routes.photoAsset, { id: assetId }, { share: shareToken }));
       if (response?.asset) {
         const activeElement = document.activeElement;
         if (activeElement instanceof HTMLElement && activeElement !== document.body && activeElement !== document.documentElement) {
@@ -398,7 +398,7 @@ const PlacesView: React.FC<{
     } catch (e: unknown) {
       setError(readError(e, t('photos.errors.loadDetail')));
     }
-  }, [apiBasePath, onOpenAsset, t]);
+  }, [shareToken, onOpenAsset, t]);
 
   // 地図クラスタのクリック: そのクラスタに含まれる写真だけのギャラリーを開く。
   // クラスタの座標範囲(バウンディングボックス)をサーバー側フィルタに使う。

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { api } from '../lib/api';
+import { apiUrl, routes } from '../lib/api';
 import { useReconnectingEventSource } from './useReconnectingEventSource';
 
 export interface FsEvent {
@@ -50,7 +50,7 @@ export const useFsWatcher = (
     useEffect(() => cancelBatch, [currentIno, enabled]);
 
     useReconnectingEventSource({
-        url: () => api.fs('fs/events'),
+        url: () => apiUrl(routes.fsEvents),
         enabled,
         onMessage: (message) => {
             let event: FsEvent;

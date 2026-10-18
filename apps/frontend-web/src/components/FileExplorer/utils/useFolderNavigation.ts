@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { goBack, pushEntry, replaceEntry } from '../../../router';
@@ -90,7 +90,7 @@ export const useFolderNavigation = (rootName: string) => {
         let cursor = ino;
         while (cursor > 1 && !seen.has(cursor)) {
             seen.add(cursor);
-            const resp = await apiClient.get(api.fs(`metadata/${cursor}`));
+            const resp = await apiClient.get(apiUrl(routes.metadata, { ino: cursor }));
             const inode = resp.data as Inode;
             chain.push({ id: inode.id, name: inode.name || `#${inode.id}` });
             cursor = inode.parent_id;

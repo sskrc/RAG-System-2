@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import { RefreshCw, Clock, User } from 'lucide-react';
 import { motion } from 'framer-motion';
 import OverlayScrollbar from '../common/OverlayScrollbar';
@@ -65,8 +65,8 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         try {
             const sinceId = lastIdRef.current;
             const url = sinceId
-                ? api.fs(`logs?limit=100&since_id=${sinceId}`)
-                : api.fs('logs?limit=50');
+                ? apiUrl(routes.logs, { query: { limit: 100, since_id: sinceId } })
+                : apiUrl(routes.logs, { query: { limit: 50 } });
 
             const resp = await apiClient.get<AuditEntry[]>(url);
             const newLogs = resp.data;
@@ -115,7 +115,7 @@ const LogViewer: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         enabled: streamReady,
         url: () => {
             const sinceId = lastIdRef.current;
-            return sinceId ? api.fs(`logs/events?since_id=${sinceId}`) : api.fs('logs/events');
+            return sinceId ? apiUrl(routes.logEvents, { query: { since_id: sinceId } }) : apiUrl(routes.logEvents);
         },
         onMessage: (ev) => {
             try {

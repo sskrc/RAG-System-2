@@ -1,4 +1,4 @@
-import { apiClient, api, isApiError } from '../../lib/api';
+import { apiClient, isApiError, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import type { SourceItem, ToolTraceItem } from './chatTypes';
 import { mergePresentedFiles, mergeSources, presentedFilesFromUploaded } from './chatMessages';
@@ -47,7 +47,7 @@ export const useOperationApprovals = (
         }));
 
         try {
-            const response = await apiClient.post<Json>(api.fs('ai/operations/execute'), { operation });
+            const response = await apiClient.post<Json>(apiUrl(routes.aiOperationsExecute), { operation });
             const result = record(response.data);
             const meta = record(result.meta);
             const isObject = (value: unknown) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);

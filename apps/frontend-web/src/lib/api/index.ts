@@ -1,4 +1,6 @@
-export { api, fsPath, isValidPageSlug, publicPath, publishedPagePath, publishedPageUrl, setupPath } from './paths';
+export { isValidPageSlug, publishedPagePath, publishedPageUrl } from './paths';
+export { apiUrl, isFileRouteUrl, queryString, routes } from './routes';
+export type { Method, Mount, QueryParams, Route, RouteParams, UrlOptions } from './routes';
 export { buildUploadForm } from './uploadForm';
 export type { UploadFormFields } from './uploadForm';
 export {

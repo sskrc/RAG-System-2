@@ -7,7 +7,7 @@
  * and the calls that reach them.
  */
 
-import { api, apiClient, apiFetch, errorStatus, isApiError } from '../../lib/api';
+import { apiClient, apiFetch, errorStatus, isApiError, apiUrl, routes } from '../../lib/api';
 import { readChatEvents } from './chatStream';
 import type { ChatAttachment, Message, PresentedFileItem, SourceItem, TodoItem, ToolTraceItem } from './chatTypes';
 
@@ -68,20 +68,20 @@ export interface ChatSessionPatch {
 }
 
 export const listChatSessions = async (limit = 100): Promise<ChatSessionSummary[]> => {
-    const response = await apiClient.get(api.chatSessions({ limit }));
+    const response = await apiClient.get(apiUrl(routes.aiChatSessions, { query: { limit } }));
     const sessions = response.data?.sessions;
     return Array.isArray(sessions) ? sessions : [];
 };
 
 export const createChatSession = async (modelId?: string | null): Promise<ChatSessionSummary> => {
-    const response = await apiClient.post(api.chatSessions(), {
+    const response = await apiClient.post(apiUrl(routes.aiChatSessions), {
         model_id: modelId || null,
     });
     return response.data;
 };
 
 export const fetchChatSession = async (id: string): Promise<ChatSessionDetail> => {
-    const response = await apiClient.get(api.chatSession(id));
+    const response = await apiClient.get(apiUrl(routes.aiChatSession, { session_id: id }));
     return response.data;
 };
 
@@ -89,12 +89,12 @@ export const patchChatSession = async (
     id: string,
     patch: ChatSessionPatch,
 ): Promise<ChatSessionSummary> => {
-    const response = await apiClient.patch(api.chatSession(id), patch);
+    const response = await apiClient.patch(apiUrl(routes.aiChatSession, { session_id: id }), patch);
     return response.data;
 };
 
 export const deleteChatSession = async (id: string): Promise<void> => {
-    await apiClient.delete(api.chatSession(id));
+    await apiClient.delete(apiUrl(routes.aiChatSession, { session_id: id }));
 };
 
 /** One conversation that matched a search, with its best message. */
@@ -113,14 +113,14 @@ export const searchChatSessions = async (
     q: string,
     signal?: AbortSignal,
 ): Promise<ChatSearchHit[]> => {
-    const response = await apiClient.get(api.chatSearch(q), { signal });
+    const response = await apiClient.get(apiUrl(routes.aiChatSearch, { query: { q } }), { signal });
     const hits = response.data?.hits;
     return Array.isArray(hits) ? hits : [];
 };
 
 /** Drop `fromSeq` and everything after it: editing or retrying a message. */
 export const truncateChatSession = async (id: string, fromSeq: number): Promise<void> => {
-    await apiClient.post(api.chatSessionTruncate(id), { from_seq: fromSeq });
+    await apiClient.post(apiUrl(routes.aiChatSessionTruncate, { session_id: id }), { from_seq: fromSeq });
 };
 
 /**
@@ -134,7 +134,7 @@ export const truncateChatSession = async (id: string, fromSeq: number): Promise<
  */
 export const stopChatTurn = async (sessionId: string): Promise<boolean> => {
     try {
-        await apiFetch(api.fs('ai/chat/stop'), {
+        await apiFetch(apiUrl(routes.aiChatStop), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ session_id: sessionId }),
@@ -152,7 +152,7 @@ export const stopChatTurn = async (sessionId: string): Promise<boolean> => {
  */
 export const waitForTurnToEnd = async (sessionId: string, signal?: AbortSignal): Promise<void> => {
     try {
-        const response = await apiFetch(api.chatSessionStream(sessionId), {
+        const response = await apiFetch(apiUrl(routes.aiChatSessionStream, { session_id: sessionId }), {
             headers: { Accept: 'text/event-stream' },
             signal,
         });
@@ -204,7 +204,7 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
             && new TextEncoder().encode(attachment.preview ?? '').length < attachment.size
             ? true
             : undefined,
-        previewUrl: api.chatAttachment(attachment.id),
+        previewUrl: apiUrl(routes.aiChatAttachment, { attachment_id: attachment.id }),
     }));
     const interrupted = message.status === 'stopped' || message.status === 'error';
     return {
@@ -264,7 +264,7 @@ export const fetchAttachmentDataUrl = async (
     mime: string,
 ): Promise<string | null> => {
     try {
-        const response = await apiFetch(api.chatAttachment(attachmentId));
+        const response = await apiFetch(apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }));
         const bytes = await response.arrayBuffer();
         const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
         return await new Promise<string | null>((resolve) => {
@@ -284,7 +284,7 @@ export const fetchAttachmentDataUrl = async (
  */
 export const fetchAttachmentText = async (attachmentId: string): Promise<string | null> => {
     try {
-        const response = await apiFetch(api.chatAttachment(attachmentId));
+        const response = await apiFetch(apiUrl(routes.aiChatAttachment, { attachment_id: attachmentId }));
         return new TextDecoder().decode(await response.arrayBuffer());
     } catch {
         return null;
@@ -314,7 +314,7 @@ export const uploadChatMedia = async (
 ): Promise<ChatMediaUpload> => {
     const form = new FormData();
     form.append('file', file, file.name);
-    const response = await apiClient.post<ChatMediaUpload>(api.chatUploads(), form, {
+    const response = await apiClient.post<ChatMediaUpload>(apiUrl(routes.aiChatUploads), form, {
         signal,
         // A multi-GB file is minutes of upload; the default timeout would
         // cut it off.
@@ -336,7 +336,7 @@ export interface ChatUploadStatus {
 /** Where the transcription an upload started stands. */
 export const fetchChatUploadStatus = async (id: string): Promise<ChatUploadStatus | null> => {
     try {
-        const response = await apiClient.get<ChatUploadStatus>(api.chatUpload(id));
+        const response = await apiClient.get<ChatUploadStatus>(apiUrl(routes.aiChatUpload, { upload_id: id }));
         return response.data;
     } catch {
         return null;

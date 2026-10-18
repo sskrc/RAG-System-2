@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, GitMerge, Image as ImageIcon, Loader2 } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { isImeComposing } from '../../utils/ime';
 import EmptyState from './EmptyState';
@@ -28,7 +28,7 @@ interface PersonDetailViewProps {
   cluster: FaceCluster | null;
   /** Everyone, for the merge dialog. */
   people: PhotoPerson[];
-  apiBasePath: string;
+  shareToken?: string;
   canEdit: boolean;
   gridColumns: string;
   scrollRef: React.RefObject<HTMLElement | null>;
@@ -51,7 +51,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
   person,
   cluster,
   people,
-  apiBasePath,
+  shareToken,
   canEdit,
   gridColumns,
   scrollRef,
@@ -84,7 +84,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     key: `${subject.kind}:${subject.id}`,
     pageSize: PHOTO_PAGE_SIZE,
     fetchPage: async (offset, signal) => {
-      const { data } = await apiClient.post(`${apiBasePath}/search`, {
+      const { data } = await apiClient.post(apiUrl(routes.photoSearch, { share: shareToken }), {
         limit: PHOTO_PAGE_SIZE,
         offset,
         ...(subject.kind === 'person' ? { person_groups: [[subject.id]] } : { cluster_ids: [subject.id] }),
@@ -138,11 +138,11 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     onError(null);
     try {
       if (!isClusterView) {
-        const { data } = await apiClient.patch(`${apiBasePath}/people/${subject.id}`, { display_name: nextName });
+        const { data } = await apiClient.patch(apiUrl(routes.photoPerson, { id: subject.id }), { display_name: nextName });
         setNameDraft(data?.display_name || nextName);
         await onPeopleReload();
       } else if (cluster) {
-        const { data } = await apiClient.post(`${apiBasePath}/people`, {
+        const { data } = await apiClient.post(apiUrl(routes.photoPeople, { share: shareToken }), {
           display_name: nextName,
           cluster_ids: [cluster.id],
         });
@@ -173,8 +173,8 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     onError(null);
     try {
       const { data } = isClusterView
-        ? await apiClient.post(`${apiBasePath}/face-clusters/${subject.id}/person`, { person_id: target.id })
-        : await apiClient.post(`${apiBasePath}/people/${subject.id}/merge`, { target_person_id: target.id });
+        ? await apiClient.post(apiUrl(routes.photoFaceClusterPerson, { id: subject.id }), { person_id: target.id })
+        : await apiClient.post(apiUrl(routes.photoPersonMerge, { id: subject.id }), { target_person_id: target.id });
       setMergeOpen(false);
       await onPeopleReload();
       onRetarget({ kind: 'person', id: data?.id ?? target.id });
@@ -200,7 +200,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                     faceId={faceIdOf(person)}
                     label={accessibleName}
                     size={80}
-                    apiBasePath={apiBasePath}
+                    shareToken={shareToken}
                   />
                   <div className={styles.nameColumn}>
                     <div className={styles.nameLabel}>
@@ -316,7 +316,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
           onMerge={mergeInto}
           getAvatarFaceId={faceIdOf}
           busyTargetId={mergeTargetId}
-          apiBasePath={apiBasePath}
+          shareToken={shareToken}
         />
       )}
     </>

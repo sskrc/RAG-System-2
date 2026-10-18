@@ -46,7 +46,7 @@ interface PhotoFilterBarProps {
   people: PhotoPerson[];
   /** 人物のアバター候補は face クラスタを引くので、解決は親に置いたまま渡す。 */
   getAvatarFaceId: (person: PhotoPerson) => number | null;
-  apiBasePath: string;
+  shareToken?: string;
   /** 地図モーダル自体は親が `<main>` の外に描くので、開く合図だけ受け取る。 */
   onOpenMapPicker: () => void;
 }
@@ -56,11 +56,11 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
   onChange,
   people,
   getAvatarFaceId,
-  apiBasePath,
+  shareToken,
   onOpenMapPicker,
 }) => {
   const { t } = useTranslation();
-  const cameraOptions = usePhotoCameras(apiBasePath);
+  const cameraOptions = usePhotoCameras(shareToken);
   const {
     query,
     camera,
@@ -168,7 +168,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                 <Users size={14} />
               </span>
             ) : (
-              <FaceThumbnailAvatar faceId={singleSelectedPerson.faceId} label={singleSelectedPerson.label} size={24} apiBasePath={apiBasePath} eager />
+              <FaceThumbnailAvatar faceId={singleSelectedPerson.faceId} label={singleSelectedPerson.label} size={24} shareToken={shareToken} eager />
             )}
             <span className={`ui-text-ellipsis ${styles.personTriggerLabel}`}>
               {personFilterLabel}
@@ -224,7 +224,7 @@ const PhotoFilterBar: React.FC<PhotoFilterBarProps> = ({
                         <Users size={15} />
                       </span>
                     ) : (
-                      <FaceThumbnailAvatar faceId={option.faceId} label={option.label} size={28} apiBasePath={apiBasePath} eager />
+                      <FaceThumbnailAvatar faceId={option.faceId} label={option.label} size={28} shareToken={shareToken} eager />
                     )}
                     <span className={styles.personOptionText}>
                       <span className={`ui-text-ellipsis ${styles.personOptionName}`}>

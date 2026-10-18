@@ -9,7 +9,7 @@ import type { TextChangeMeta } from '../Code/CollaborativeMonacoEditor';
 import { saveCollabDocument } from '../Code/collabSession';
 import type { ViewerBytesProps, ViewerFileProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
-import { api, apiClient, apiFetch } from '../../../../lib/api';
+import { apiClient, apiFetch, apiUrl, routes } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './MusicXmlViewer.module.css';
 
@@ -158,7 +158,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
             // Same order as the explorer's own save: the collaborative session
             // holds everyone's edits; without one, the text as shown.
             const viaCollab = await saveCollabDocument(fileUuid).catch(() => false);
-            if (!viaCollab) await apiClient.put(api.fs(`files/${fileUuid}`), { content: text });
+            if (!viaCollab) await apiClient.put(apiUrl(routes.file, { uuid: fileUuid }), { content: text });
             savedContentRef.current = text;
             onDirtyStateChange?.(false);
             return true;

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Cloud, Folder, Trash2, Unplug } from 'lucide-react';
-import { api, apiClient, errorMessage } from '../../lib/api';
+import { apiClient, errorMessage, apiUrl, routes } from '../../lib/api';
 import ConfirmDialog from '../common/ConfirmDialog';
 import styles from './DetachedMounts.module.css';
 
@@ -35,7 +35,7 @@ const DetachedMounts: React.FC<{ reloadKey: number }> = ({ reloadKey }) => {
   useEffect(() => {
     let cancelled = false;
     apiClient
-      .get<MountListing[]>(api.fs('admin/mounts'))
+      .get<MountListing[]>(apiUrl(routes.adminMounts))
       .then(({ data }) => {
         if (cancelled) return;
         setMounts(data.filter((mount) => !mount.attached));
@@ -51,7 +51,7 @@ const DetachedMounts: React.FC<{ reloadKey: number }> = ({ reloadKey }) => {
 
   const remove = async (mount: MountListing) => {
     try {
-      await apiClient.delete(api.fs(`admin/mounts/${mount.id}`));
+      await apiClient.delete(apiUrl(routes.adminMount, { id: mount.id }));
       setPending(null);
       setRemovedCount((count) => count + 1);
     } catch (e: unknown) {

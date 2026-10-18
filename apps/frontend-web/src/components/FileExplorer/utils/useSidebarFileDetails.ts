@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, apiClient, errorStatus } from '../../../lib/api';
+import { apiClient, errorStatus, apiUrl, routes } from '../../../lib/api';
 import type { AiIndexReport } from '../Sidebar/aiIndexTypes';
 import type { Inode } from '../../../types';
 import { useRichMetadata, type RichMetadata } from '../richMetadata';
@@ -152,7 +152,7 @@ export function useSidebarFileDetails(
         }
 
         try {
-            const resp = await apiClient.get(api.fs(`ai/summary/${uuid}`), { params: { mode: 'preview' } });
+            const resp = await apiClient.get(apiUrl(routes.aiSummary, { uuid }), { params: { mode: 'preview' } });
             const data = normalizeAiIndexReport(resp.data);
             const summaryText = typeof data.summary === 'string' ? data.summary : '';
             const units = Array.isArray(data.units) ? data.units : [];
@@ -340,7 +340,7 @@ export function useSidebarFileDetails(
         if (!primaryFileUuid || !isAiIndexingSession || !aiSummaryEnabled || !pageVisible) return;
 
         console.log(`Subscribing to summary events for ${primaryFileUuid}...`);
-        const eventSource = new EventSource(api.fs(`files/${primaryFileUuid}/summary/events`), { withCredentials: true });
+        const eventSource = new EventSource(apiUrl(routes.fileSummaryEvents, { uuid: primaryFileUuid }), { withCredentials: true });
 
         eventSource.onmessage = (e) => {
             try {

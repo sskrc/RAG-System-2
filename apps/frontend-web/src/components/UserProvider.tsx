@@ -1,6 +1,6 @@
 import React, { useState, useEffect, type ReactNode } from 'react';
 
-import { api, apiClient, isApiError, onAuthFailure } from '../lib/api';
+import { apiClient, isApiError, onAuthFailure, apiUrl, routes } from '../lib/api';
 import { UserContext, type User } from './UserContext';
 
 const getCurrentReturnTo = () => {
@@ -9,13 +9,13 @@ const getCurrentReturnTo = () => {
 };
 
 const buildLoginUrl = () => {
-    const url = new URL(api.authLogin(), window.location.origin);
+    const url = new URL(apiUrl(routes.authLogin), window.location.origin);
     url.searchParams.set('return_to', getCurrentReturnTo());
     return `${url.pathname}${url.search}`;
 };
 
 const buildLogoutUrl = () => {
-    const url = new URL(api.authLogout(), window.location.origin);
+    const url = new URL(apiUrl(routes.authLogout), window.location.origin);
     return `${url.pathname}${url.search}`;
 };
 
@@ -57,7 +57,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const fetchUserInfo = React.useCallback(async () => {
         setIsLoading(true);
         try {
-            const response = await apiClient.get(api.fs('user/info'));
+            const response = await apiClient.get(apiUrl(routes.userInfo));
             setUser(response.data);
             setIsAuthenticated(true);
             setIsOffline(false);

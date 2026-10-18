@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import { readError } from '../photoShared';
 import type { PersonGroup } from '../peopleTypes';
 
@@ -15,7 +15,6 @@ import type { PersonGroup } from '../peopleTypes';
  * after the read it triggers.
  */
 export const usePersonGroups = (
-  apiBasePath: string,
   available: boolean,
   onError: (message: string | null) => void,
 ) => {
@@ -28,7 +27,7 @@ export const usePersonGroups = (
     setLoading(true);
     onError(null);
     try {
-      const { data } = await apiClient.get<PersonGroup[]>(`${apiBasePath}/person-groups`);
+      const { data } = await apiClient.get<PersonGroup[]>(apiUrl(routes.photoPersonGroups));
       setGroups(Array.isArray(data) ? data : []);
       setLoaded(true);
     } catch (error: unknown) {
@@ -36,7 +35,7 @@ export const usePersonGroups = (
     } finally {
       setLoading(false);
     }
-  }, [apiBasePath, onError, t]);
+  }, [onError, t]);
 
   useEffect(() => {
     if (available && !loaded) void load();

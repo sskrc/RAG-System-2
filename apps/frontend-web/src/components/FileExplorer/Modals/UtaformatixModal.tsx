@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, apiClient } from '../../../lib/api';
+import { apiClient, apiUrl, routes } from '../../../lib/api';
 import { X, Download, Music, AlertTriangle, Trash, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -233,7 +233,7 @@ const UtaformatixModal: React.FC<UtaformatixModalProps> = ({ isOpen, onClose, fi
             }
 
             // 2. Fetch the file content
-            const response = await apiClient.get(api.fs(`files/${fileUuid}`), { responseType: 'blob' });
+            const response = await apiClient.get(apiUrl(routes.file, { uuid: fileUuid }), { responseType: 'blob' });
             const file = new File([response.data], filename);
 
             // 3. Convert

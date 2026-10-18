@@ -1,5 +1,5 @@
 import type { Inode } from '../../types';
-import { api, apiClient } from '../../lib/api';
+import { apiClient, apiUrl, routes } from '../../lib/api';
 import { isImageFile, isVideoFile } from '../../utils/fileUtils';
 import type { ContextUsage, Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
 
@@ -117,12 +117,12 @@ export const previewablePresentedFiles = (items: PresentedFileItem[] = []): Pres
 
 export const resolvePresentedFileInode = async (token: string): Promise<Inode | undefined> => {
     try {
-        const resp = await apiClient.get(api.fs(`metadata/uuid/${encodeURIComponent(token)}`));
+        const resp = await apiClient.get(apiUrl(routes.metadataByUuid, { uuid: token }));
         return resp.data as Inode;
     } catch {
         if (!/^\d+$/.test(token)) return undefined;
         try {
-            const resp = await apiClient.get(api.fs(`metadata/${token}`));
+            const resp = await apiClient.get(apiUrl(routes.metadata, { ino: token }));
             return resp.data as Inode;
         } catch {
             return undefined;

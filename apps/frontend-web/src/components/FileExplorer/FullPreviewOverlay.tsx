@@ -26,7 +26,7 @@ import {
     getRomSystem, isExifRotatableImage,
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
-import { api } from '../../lib/api';
+import { apiUrl, routes } from '../../lib/api';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { useApiResource } from '../../hooks/useApiResource';
 import { usePreviewFaceActions } from './Preview/usePreviewFaceActions';
@@ -105,7 +105,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const actualFileUuid = file?.file_uuid || fileUuid || 'root';
     const actualFilename = file?.name || filename || 'File';
-    const photoApiBasePath = api.photosRoot(shareToken);
     const lookupPhotoFileUuid = file?.file_uuid || fileUuid || null;
     const photoDerivativeGenerationEnabled = configContext?.config?.photo_derivative_generation_enabled ?? true;
     const photoHeicHighQualityEnabled = configContext?.config?.photo_heic_high_quality_enabled ?? true;
@@ -179,7 +178,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // library has none.
     const fetchesPhotoDetail = photoDetail === undefined && Boolean(lookupPhotoFileUuid && hasInlineMediaPage);
     const photoDetailResource = useApiResource<PreviewPhotoDetail>(fetchesPhotoDetail && lookupPhotoFileUuid
-        ? `${api.photosRoot(shareToken)}/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`
+        ? apiUrl(routes.photoAssetByFile, { uuid: lookupPhotoFileUuid }, { share: shareToken })
         : null);
     const localPhotoDetail = photoDetailResource.data ?? null;
     const [isAiChatOpen, setIsAiChatOpen] = useState(false);
@@ -369,7 +368,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         durationMs: finalPhotoDetail?.asset?.duration_ms ?? null,
         mediaType: finalPhotoDetail?.asset?.media_type || (showsAsVideo ? 'video' : (isImageFile(actualFilename) ? 'image' : null)),
     };
-    const mediaInfoFaceThumbnailUrl = (faceId: number) => `${api.photosRoot(shareToken)}/faces/${faceId}/thumbnail`;
+    const mediaInfoFaceThumbnailUrl = (faceId: number) => apiUrl(routes.photoFaceThumbnail, { id: faceId }, { share: shareToken });
     // VideoPlayer の seekRequest は**オブジェクトの同一性**で発火するので、
     // 毎レンダーで作り直すと再生中に頭へ巻き戻る。ミリ秒が変わったときだけ
     // 新しい要求にする (requestId も同じ値でよい — 識別子として十分に一意)。
@@ -422,11 +421,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const romUrlPath = actualFileUuid
         ? (isShareMode
             ? resolveUrl('content')
-            : api.fs(`files/${actualFileUuid}/${encodeURIComponent(actualFilename)}`))
+            : apiUrl(routes.fileNamed, { uuid: actualFileUuid, filename: actualFilename }))
         : '';
 
     const faceActions = usePreviewFaceActions({
-        photoApiBase: photoApiBasePath,
         fileUuid: lookupPhotoFileUuid,
         faces: finalPhotoDetail?.faces ?? EMPTY_FACES,
         enabled: !isShareMode,

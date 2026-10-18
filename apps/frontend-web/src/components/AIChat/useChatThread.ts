@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, apiFetch, isAbortLike } from '../../lib/api';
+import { apiFetch, isAbortLike, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import { randomUUID } from '../../utils/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
@@ -287,7 +287,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         };
         let response: Response;
         try {
-            response = await apiFetch(api.chatSessionStream(sessionId), {
+            response = await apiFetch(apiUrl(routes.aiChatSessionStream, { session_id: sessionId }), {
                 headers: { Accept: 'text/event-stream' },
                 signal: turn.controller.signal,
             });
@@ -481,7 +481,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 return turns.isLive(turn) ? giveBack() : undefined;
             }
             if (!turns.isLive(turn)) return undefined;
-            const response = await apiFetch(api.fs('ai/chat'), {
+            const response = await apiFetch(apiUrl(routes.aiChat), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
                 signal: turn.controller.signal,
@@ -601,7 +601,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 continue;
             }
             try {
-                const response = await apiFetch(api.fs('ai/chat'), {
+                const response = await apiFetch(apiUrl(routes.aiChat), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
                     body: chatRequestBody({

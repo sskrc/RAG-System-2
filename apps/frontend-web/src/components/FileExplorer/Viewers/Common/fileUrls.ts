@@ -1,17 +1,17 @@
 // Shared URL builders for viewer components.
 //
 // A file's routes are the same for its owner and for a share's visitor; only
-// where they start differs (`api.file`, which takes the share token). The
+// where they start differs (`share`, the share token, on `apiUrl`). The
 // backend answers both with the same handlers (api/file_access.rs, AR-24).
 //
 // Viewers must never hardcode `/api/fs/...`: a share-link visitor is
 // unauthenticated and would get a 401. Always build URLs here (or through the
 // `useFileUrls()` hook in ShareContext, which binds the current share token).
 
-import { api } from '../../../../lib/api';
+import { apiUrl, routes } from '../../../../lib/api';
 
 export const buildContentUrl = (fileUuid?: string, shareToken?: string) =>
-    api.file(fileUuid ?? '', '', shareToken);
+    apiUrl(routes.file, { uuid: fileUuid ?? '' }, { share: shareToken });
 
 /**
  * A reference found inside `baseFileUuid` (a texture in a model, an image in a
@@ -27,17 +27,17 @@ export const buildRelativeAssetUrl = (
     baseFileUuid: string | undefined,
     relativePath: string,
     shareToken?: string
-) => api.fileRelative(baseFileUuid ?? '', relativePath, shareToken);
+) => apiUrl(routes.fileRelative, { uuid: baseFileUuid ?? '' }, { share: shareToken, query: { path: relativePath } });
 
 /**
  * The content URL with the filename as its last segment, for consumers that
  * read the extension off the URL (EmulatorJS names its save files after it).
  */
 export const buildNamedContentUrl = (fileUuid: string, filename: string, shareToken?: string) =>
-    api.file(fileUuid, encodeURIComponent(filename), shareToken);
+    apiUrl(routes.fileNamed, { uuid: fileUuid, filename }, { share: shareToken });
 
 export const buildThumbnailUrl = (fileUuid?: string, shareToken?: string) =>
-    api.file(fileUuid ?? '', 'thumbnail', shareToken);
+    apiUrl(routes.fileThumbnail, { uuid: fileUuid ?? '' }, { share: shareToken });
 
 /**
  * Sibling listing for viewers that resolve external references (textures,
@@ -53,24 +53,24 @@ export const buildChildrenUrl = (
 ): string | null => {
     if (shareToken) {
         if (!shareParentUuid) return null;
-        return api.public(`shares/${encodeURIComponent(shareToken)}/children`) + api.query({ uuid: shareParentUuid });
+        return apiUrl(routes.shareChildren, { token: shareToken }, { query: { uuid: shareParentUuid } });
     }
     if (parentIno === undefined || parentIno === null) return null;
-    return api.fs(`metadata/${parentIno}/children`);
+    return apiUrl(routes.children, { ino: parentIno });
 };
 
 /** Timestamped transcript chunks (RDB-backed; not the Qdrant text). */
 export const buildTranscriptUrl = (fileUuid: string, shareToken?: string) =>
-    api.file(fileUuid, 'transcript', shareToken);
+    apiUrl(routes.fileTranscript, { uuid: fileUuid }, { share: shareToken });
 
 export const buildSqliteTablesUrl = (fileUuid?: string, shareToken?: string) =>
-    api.file(fileUuid ?? '', 'sqlite/tables', shareToken);
+    apiUrl(routes.fileSqliteTables, { uuid: fileUuid ?? '' }, { share: shareToken });
 
 export const buildSqliteTableContentUrl = (fileUuid: string | undefined, table: string, shareToken?: string) =>
-    api.file(fileUuid ?? '', `sqlite/tables/${encodeURIComponent(table)}/content`, shareToken);
+    apiUrl(routes.fileSqliteTable, { uuid: fileUuid ?? '', table }, { share: shareToken });
 
 export const buildArchiveListUrl = (fileUuid?: string, shareToken?: string) =>
-    api.file(fileUuid ?? '', 'archive/contents', shareToken);
+    apiUrl(routes.fileArchiveContents, { uuid: fileUuid ?? '' }, { share: shareToken });
 
 export const buildArchiveExtractUrl = (fileUuid: string | undefined, entryPath: string, shareToken?: string) =>
-    api.file(fileUuid ?? '', 'archive/extract', shareToken) + api.query({ path: entryPath });
+    apiUrl(routes.fileArchiveExtract, { uuid: fileUuid ?? '' }, { share: shareToken, query: { path: entryPath } });

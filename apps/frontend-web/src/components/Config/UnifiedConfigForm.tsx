@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, errorMessage } from '../../lib/api';
+import { errorMessage, apiUrl, routes } from '../../lib/api';
 import { useTranslation } from 'react-i18next';
 import {
   Save,
@@ -117,7 +117,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
   const { t } = useTranslation();
   // Whether the chat's run_code can run here (the settings screen only).
   const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
-    mode === 'runtime' ? api.fs('config/code-sandbox') : null,
+    mode === 'runtime' ? apiUrl(routes.configCodeSandbox) : null,
   ).data?.readiness;
   const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
   const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -316,7 +316,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
     }));
 
     try {
-      const redirectUri = `${window.location.origin}${api.googleDriveOAuthCallback()}`;
+      const redirectUri = `${window.location.origin}${apiUrl(routes.googleDriveOAuthCallback)}`;
       const { auth_url } = await startGoogleDriveOAuth({
         client_id: backend.google_client_id,
         client_secret: backend.google_client_secret,

@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { ChatAttachment, ChatAttachmentPayload } from './chatTypes';
-import { api } from '../../lib/api';
+import { apiUrl, routes } from '../../lib/api';
 import { randomUUID } from '../../utils/randomId';
 
 /**
@@ -420,7 +420,7 @@ export const attachmentPayloads = (attachments: ChatAttachment[]): ChatAttachmen
  */
 export const sentAttachments = (attachments: ChatAttachment[]): ChatAttachment[] => attachments.map((attachment) => {
     if (mediaKindOfAttachment(attachment) && attachment.uploadId) {
-        return { ...attachment, id: attachment.uploadId, previewUrl: api.chatAttachment(attachment.uploadId) };
+        return { ...attachment, id: attachment.uploadId, previewUrl: apiUrl(routes.aiChatAttachment, { attachment_id: attachment.uploadId }) };
     }
     return {
         ...attachment,

@@ -1,4 +1,4 @@
-import { api, errorMessage, isApiError } from '../../lib/api';
+import { errorMessage, isApiError, apiUrl, routes } from '../../lib/api';
 
 export interface PhotoAsset {
   id: number;
@@ -54,7 +54,7 @@ export const isAlbumPhotoNotWritable = (e: unknown) =>
 
 export const assetThumbnailUrl = (asset: Pick<PhotoAsset, 'file_uuid' | 'thumbnail_url' | 'preview_url'>) => {
   if (asset.thumbnail_url) return asset.thumbnail_url;
-  if (asset.file_uuid) return api.fs(`files/${asset.file_uuid}/thumbnail`);
+  if (asset.file_uuid) return apiUrl(routes.fileNamed, { uuid: asset.file_uuid, filename: 'thumbnail' });
   if (asset.preview_url) return asset.preview_url;
   return '';
 };
