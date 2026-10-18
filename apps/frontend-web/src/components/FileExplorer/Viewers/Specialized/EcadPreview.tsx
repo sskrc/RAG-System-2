@@ -47,10 +47,8 @@ interface EcadPreviewProps {
     shareToken?: string;
     shareParentUuid?: string;
     parentIno?: number;
-    /** Already-fetched text, handed over by the .sch/.sym/.lib dispatcher. */
-    initialText?: string;
-    /** The same, for a pre-v6 EAGLE file, which is binary and has no text form. */
-    initialBytes?: Uint8Array;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
     compact?: boolean;
 }
 
@@ -67,7 +65,7 @@ interface Sibling { uuid: string; name: string }
 const MAX_SIDE_LIST = 400;
 
 const EcadPreview: React.FC<EcadPreviewProps> = ({
-    fileUuid, filename, shareToken, shareParentUuid, parentIno, initialText, initialBytes,
+    fileUuid, filename, shareToken, shareParentUuid, parentIno, bytes: givenBytes,
     compact = false,
 }) => {
     const { t } = useTranslation();
@@ -159,17 +157,13 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
 
         (async () => {
             try {
-                let text = initialText;
-                let bytes = initialBytes;
-                if (text === undefined && bytes === undefined) {
-                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                    // Pre-v6 EAGLE is binary, so the bytes are kept whole and only
-                    // decoded once they turn out to be one of the text formats.
-                    const raw = new Uint8Array(await res.arrayBuffer());
-                    if (looksLikeEagleBin(raw)) bytes = raw;
-                    else text = new TextDecoder().decode(raw);
-                }
+                const raw = givenBytes
+                    ?? new Uint8Array(await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer());
                 if (cancelled) return;
+                // Pre-v6 EAGLE is binary, so the bytes are kept whole and only
+                // decoded once they turn out to be one of the text formats.
+                const bytes = looksLikeEagleBin(raw) ? raw : undefined;
+                const text = bytes ? undefined : new TextDecoder().decode(raw);
 
                 if (bytes !== undefined || (text !== undefined && looksLikeEagle(text))) {
                     const doc: EagleDoc = bytes !== undefined
@@ -269,7 +263,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         // `pcbOpt` is read only to seed the first draw state; the upkeep effect
         // below keeps it current, so it is deliberately not a dependency.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fileUuid, filename, shareToken, initialText, initialBytes, fit, viewRef]);
+    }, [fileUuid, filename, shareToken, givenBytes, fit, viewRef]);
 
     /* -------------------------------------------------- sibling files (schematic) */
 

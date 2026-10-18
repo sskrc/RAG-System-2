@@ -806,8 +806,6 @@
         "kicad": {
             "notKicad": "KiCad 形式として解釈できないため、テキストとして表示しています",
             "notKicadBinary": "KiCad 形式ではないバイナリファイルのため表示できません",
-            "notEda": "対応する EDA 形式 (KiCad / EAGLE / xschem) ではないため、テキストとして表示しています",
-            "notEdaBinary": "対応する EDA 形式 (KiCad / EAGLE / xschem) ではないバイナリファイルのため表示できません",
             "kind_pcb": "基板",
             "kind_sch": "回路図",
             "kind_symlib": "シンボルライブラリ",

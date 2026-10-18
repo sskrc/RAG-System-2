@@ -2,9 +2,8 @@ import React from 'react';
 import styles from './EmulatorFrame.module.css';
 
 // EmulatorJS runs in its own page (public/emulator.html). The overlay opens it
-// for a ROM, and GbDispatchPreview opens it for a `.gb` that turned out to be a
-// Game Boy ROM rather than a GenBank file — one definition so the two cannot
-// drift apart.
+// for a ROM: a `.gb` whose head is not a GenBank file comes here too, since the
+// sequence viewer's sniff turns it down.
 
 interface EmulatorFrameProps {
     romUrl: string;

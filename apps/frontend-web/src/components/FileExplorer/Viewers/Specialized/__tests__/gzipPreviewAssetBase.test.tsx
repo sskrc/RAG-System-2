@@ -17,6 +17,8 @@ import { createAssetResolver } from '../../Common/siblings';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const editorProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
+const vcdProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
+const served = vi.hoisted(() => ({ text: '# hi\n\n<img src="/\\other.test/a.png">\n' }));
 
 vi.mock('../../Code/TextEditor', () => ({
     default: (props: Record<string, unknown>) => {
@@ -25,21 +27,40 @@ vi.mock('../../Code/TextEditor', () => ({
     },
 }));
 
+vi.mock('../VcdPreview', () => ({
+    default: (props: Record<string, unknown>) => {
+        vcdProps.last = props;
+        return null;
+    },
+}));
+
 vi.mock('../../../../../lib/api', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../../../../lib/api')>();
-    const gz = gzipSync(new TextEncoder().encode('# hi\n\n<img src="/\\other.test/a.png">\n'));
     return {
         ...actual,
-        apiFetch: async () => ({ arrayBuffer: async () => gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength) }),
+        apiFetch: async () => {
+            const gz = gzipSync(new TextEncoder().encode(served.text));
+            return { arrayBuffer: async () => gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.byteLength) };
+        },
     };
 });
 
-const mount = async (props: { shareToken?: string }) => {
+const mount = async (props: { shareToken?: string; filename?: string }) => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
+    const filename = props.filename ?? 'notes.md.gz';
+    const context = {
+        actualFileUuid: 'gz-uuid',
+        actualFilename: filename,
+        shareToken: props.shareToken,
+        fileSizeBytes: 100,
+        isShareMode: Boolean(props.shareToken),
+        setIsDirty: () => {},
+        registerSaveHandler: () => () => {},
+    };
     await act(async () => {
-        root.render(<GzipPreview fileUuid="gz-uuid" filename="notes.md.gz" {...props} />);
+        root.render(<GzipPreview fileUuid="gz-uuid" filename={filename} shareToken={props.shareToken} context={context} />);
     });
     await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -50,6 +71,8 @@ const mount = async (props: { shareToken?: string }) => {
 describe('GzipPreview', () => {
     beforeEach(() => {
         editorProps.last = null;
+        vcdProps.last = null;
+        served.text = '# hi\n\n<img src="/\\other.test/a.png">\n';
     });
     afterEach(() => {
         document.body.innerHTML = '';
@@ -68,6 +91,22 @@ describe('GzipPreview', () => {
         const unmount = await mount({ shareToken: 'tok' });
         expect(editorProps.last!.assetBaseFileUuid).toBe('gz-uuid');
         expect(editorProps.last!.shareToken).toBe('tok');
+        await unmount();
+    });
+
+    // architecture-review-viewer-sniff-2026-10-18.md: the payload goes to the
+    // viewer its inner name has, with the bytes in hand.
+    it('hands the payload of trace.vcd.gz to the VCD viewer', async () => {
+        served.text = '$timescale 1ns $end\n$enddefinitions $end\n#0\n';
+        const unmount = await mount({ filename: 'trace.vcd.gz' });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(vcdProps.last).not.toBeNull();
+        expect(vcdProps.last!.filename).toBe('trace.vcd');
+        expect(vcdProps.last!.fileUuid).toBe('gz-uuid');
+        expect(new TextDecoder().decode(vcdProps.last!.bytes as Uint8Array)).toBe(served.text);
+        expect(editorProps.last).toBeNull();
         await unmount();
     });
 

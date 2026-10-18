@@ -7,10 +7,10 @@
 // view when it recognises nothing.
 //
 // These are deliberately cheap string tests with no parser behind them: the
-// dispatcher runs them before it knows which (large, lazily loaded) parser the
-// file needs.
+// viewer registry runs them on the file's head (its `sniff`) before it knows
+// which (large, lazily loaded) viewer the file needs.
 
-import { extOf } from './kicadSexpr';
+import { extensionOf } from '../../../../../utils/fileExtensions';
 
 export type KicadKind = 'pcb' | 'sch' | 'symlib' | 'footprint' | 'netlist' | 'project';
 
@@ -40,7 +40,7 @@ const AMBIGUOUS = new Set(['sch', 'sym', 'lib', 'net', 'mod', 'brd', 'pro']);
 
 export function sniffKicad(name: string, text: string): KicadKind | null {
     const head = text.slice(0, 4000);
-    const ext = extOf(name);
+    const ext = extensionOf(name);
 
     // Content wins: a `.txt` copy of a board is still a board.
     if (RE.pcb.test(head)) return 'pcb';
@@ -77,6 +77,13 @@ export function looksLikeEagleBin(bytes: Uint8Array): boolean {
 /** Autodesk EAGLE XML, file format v6 and later. */
 export function looksLikeEagle(src: string): boolean {
     return /<eagle[\s>]/i.test(src.slice(0, 4000));
+}
+
+/** Heuristic: does this text look like an xschem schematic/symbol? */
+export function looksLikeXschem(src: string): boolean {
+    const head = src.slice(0, 4000);
+    if (/^\s*v\s*\{\s*xschem/m.test(head)) return true;
+    return /^[NCBLTPA]\s+-?\d/m.test(head) && !/<\?xml|EESchema|\(kicad_sch/.test(head);
 }
 
 /** True when the text looks like it came from a binary file rather than an ECAD source. */

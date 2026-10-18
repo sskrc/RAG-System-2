@@ -26,6 +26,8 @@ interface PcapPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
     compact?: boolean;
 }
 
@@ -34,7 +36,7 @@ type Loaded = { key: string; session: CaptureSession; headOnly: boolean } | { ke
 /** Bytes of a capture read at most; the packets after that are not listed. */
 const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
 
-const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToken, bytes, compact = false }) => {
     const { t } = useTranslation();
     const key = `${fileUuid}|${shareToken ?? ''}`;
     const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -46,7 +48,9 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
             try {
                 // Only the head is downloaded: MAX_PACKETS used to be applied
                 // after a multi-GB capture was already in memory (PA-211).
-                const head = await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_CAPTURE_BYTES);
+                const head = bytes
+                    ? { bytes: bytes.subarray(0, MAX_CAPTURE_BYTES), truncated: bytes.length > MAX_CAPTURE_BYTES, totalBytes: bytes.length }
+                    : await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_CAPTURE_BYTES);
                 if (cancelled) return;
                 const cap = parseCapture(head.bytes);
                 if (head.truncated) {
@@ -61,7 +65,7 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
             }
         })();
         return () => { cancelled = true; };
-    }, [key, fileUuid, shareToken]);
+    }, [key, fileUuid, shareToken, bytes]);
 
     if (!current) return <StatusPane tone="loading">{t('preview.pcap.loading')}</StatusPane>;
     if ('error' in current) {

@@ -16,7 +16,8 @@ interface GeoMapPreviewProps {
     filename: string;
     shareToken?: string;
     compact?: boolean;
-    initialData?: string | ArrayBuffer;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
 }
 
 type GeoSourceKind = 'gpx' | 'kml' | 'geojson' | 'topojson' | 'shp' | 'fit';
@@ -730,7 +731,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     filename,
     shareToken,
     compact = false,
-    initialData,
+    bytes,
 }) => {
     const { t } = useTranslation();
     // The basemap is a third-party raster source. The geometry itself is in
@@ -757,16 +758,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         startView: ViewState;
     } | null>(null);
 
-    const normalizeInitialData = useMemo(() => {
-        if (typeof initialData === 'string') {
-            const text = normalizeSourceText(initialData);
-            return text.trim() ? text : null;
-        }
-        if (initialData instanceof ArrayBuffer) {
-            return initialData.byteLength > 0 ? initialData : null;
-        }
-        return null;
-    }, [initialData]);
+    const givenBytes = bytes && bytes.byteLength > 0 ? bytes : null;
 
     const sourceLabel = useMemo(() => {
         const lower = filename.toLowerCase();
@@ -799,12 +791,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
                 if (isBinarySource) {
                     let buffer: ArrayBuffer;
-                    if (normalizeInitialData instanceof ArrayBuffer) {
+                    if (givenBytes) {
                         // importFit hands its buffer to the worker, which detaches
                         // it here; the prop is the caller's and this effect can run
-                        // again on it (a new filename, the dev double run), so a
-                        // .fit parses a copy.
-                        buffer = lower.endsWith('.fit') ? normalizeInitialData.slice(0) : normalizeInitialData;
+                        // again on it (a new filename, the dev double run), so it
+                        // parses a copy.
+                        buffer = givenBytes.slice().buffer;
                     } else {
                         const response = await apiFetch(resolveSourceUrl(fileUuid, shareToken));
                         buffer = await response.arrayBuffer();
@@ -820,12 +812,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
                 let sourceText: string;
 
-                if (typeof normalizeInitialData === 'string') {
-                    sourceText = normalizeInitialData;
-                } else if (normalizeInitialData instanceof ArrayBuffer) {
+                if (givenBytes) {
                     sourceText = wantsZipExtraction
-                        ? await extractKmzText(normalizeInitialData)
-                        : decodeUtf8(normalizeInitialData);
+                        ? await extractKmzText(givenBytes.slice().buffer)
+                        : decodeUtf8(givenBytes.slice().buffer);
                 } else {
                     const response = await apiFetch(resolveSourceUrl(fileUuid, shareToken));
                     if (wantsZipExtraction) {
@@ -860,7 +850,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         return () => {
             cancelled = true;
         };
-    }, [fileUuid, filename, normalizeInitialData, shareToken]);
+    }, [fileUuid, filename, givenBytes, shareToken]);
 
     const setMapViewportRef = useCallback((node: HTMLDivElement | null) => {
         viewportRef.current = node;

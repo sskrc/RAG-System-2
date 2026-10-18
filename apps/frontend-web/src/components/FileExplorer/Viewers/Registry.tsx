@@ -1,10 +1,12 @@
 import React from 'react';
 import * as utils from '../../../utils/fileUtils';
 import {
-    FILE_KIND_EXTENSIONS, FILE_NAME_KINDS, basenameOf, extensionOf, suffixesOf, type FileKind,
+    FILE_KIND_EXTENSIONS, FILE_NAME_KINDS, basenameOf, suffixesOf, type FileKind,
 } from '../../../utils/fileExtensions';
 import type { RichMetadata } from '../richMetadata';
 import type { PreviewViewerContext } from '../Preview/previewTypes';
+import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';
+import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from './Specialized/ic/ecadSniff';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -35,12 +37,29 @@ interface ViewerMatch {
     fileNames?: readonly string[];
     test: (filename: string, richMetadata?: RichMetadata | null) => boolean;
     /**
-     * For a viewer whose extension also names plain text files: given the text
-     * the overlay has read (its head, up to the preview cap), whether this file
-     * really is its format. `false` hands the file on to the text editor. Only
-     * asked when the overlay reads the file as text at all (PA-190).
+     * For extensions other formats share: whether the file's head (its first
+     * `PREVIEW_SNIFF_BYTES`) is this viewer's format
+     * (architecture-review-viewer-sniff-2026-10-18.md). The overlay reads the
+     * head once and asks the candidates in order (`chooseViewer`); a file
+     * none of them takes opens as text, or as hex when the head is binary.
+     * `extensions`, when given, are the row's extensions that need the look;
+     * the others are taken without reading.
      */
-    acceptsText?: (text: string, filename: string) => boolean;
+    sniff?: {
+        extensions?: readonly string[];
+        test: (head: Uint8Array, filename: string) => boolean;
+    };
+    /** The viewer can draw the file from bytes in hand (`ViewerBytesProps`): the gzip wrapper's payload. */
+    fromBytes?: boolean;
+}
+
+/**
+ * The file's content in hand, for a viewer whose row says `fromBytes`: the
+ * gzip wrapper inflates `trace.vcd.gz` and hands the VCD viewer the payload.
+ * Without it the viewer reads the file from the server.
+ */
+export interface ViewerBytesProps {
+    bytes?: Uint8Array;
 }
 
 /** A registry row, as the preview uses it (`defineViewer` makes them). */
@@ -53,7 +72,7 @@ export interface ViewerDefinition extends ViewerMatch {
 /** The props of a lazy viewer component. */
 type LazyProps<L> = L extends { readonly _result: React.JSXElementConstructor<infer P> } ? P : never;
 /** Its props beyond the ones every viewer gets. */
-type OwnProps<L> = Omit<LazyProps<L>, keyof ViewerFileProps>;
+type OwnProps<L> = Omit<LazyProps<L>, keyof ViewerFileProps | keyof ViewerBytesProps>;
 /** `props` is required when the component has a required prop of its own. */
 type RowProps<L> = object extends OwnProps<L>
     ? { props?: (context: PreviewViewerContext) => OwnProps<L> }
@@ -63,6 +82,10 @@ type SharedKeys<L> = Extract<keyof LazyProps<L>, keyof ViewerFileProps>;
 type TakesFileProps<L> = Pick<ViewerFileProps, SharedKeys<L>> extends Pick<LazyProps<L>, SharedKeys<L>>
     ? unknown
     : { component: never };
+/** `fromBytes` only on a component that takes `bytes`. */
+type TakesBytes<L> = 'bytes' extends keyof LazyProps<L>
+    ? (LazyProps<L> extends ViewerBytesProps ? unknown : { fromBytes?: false })
+    : { fromBytes?: false };
 
 /**
  * A registry row, typed by its component (architecture-review-viewer-registry-2026-10-18.md):
@@ -73,13 +96,14 @@ type TakesFileProps<L> = Pick<ViewerFileProps, SharedKeys<L>> extends Pick<LazyP
  * the same `fileUuid: c.actualFileUuid`.
  */
 export const defineViewer = <L extends { readonly _result: unknown }>(
-    row: ViewerMatch & { component: L } & RowProps<L> & TakesFileProps<L>,
+    row: ViewerMatch & { component: L } & RowProps<L> & TakesFileProps<L> & TakesBytes<L>,
 ): ViewerDefinition => ({
     id: row.id,
     extensions: row.extensions,
     fileNames: row.fileNames,
     test: row.test,
-    acceptsText: row.acceptsText,
+    sniff: row.sniff,
+    fromBytes: row.fromBytes,
     component: row.component as unknown as React.ComponentType<Record<string, unknown>>,
     props: (row as { props?: (context: PreviewViewerContext) => object }).props ?? (() => ({})),
 });
@@ -92,6 +116,9 @@ export const resolveViewerProps = (viewer: ViewerDefinition, context: PreviewVie
     shareParentUuid: context.shareParentUuid,
     ...viewer.props(context),
 });
+
+/** The head as text, for the sniffs that look for a signature in it. */
+const headText = (head: Uint8Array) => new TextDecoder().decode(head);
 
 /** The file's size, for viewers that read only part of it. */
 const fileSize = (c: PreviewViewerContext) => ({ fileSizeBytes: c.fileSizeBytes });
@@ -172,7 +199,7 @@ const MpegtsPlayer = React.lazy(() => import('./Video/MpegtsPlayer'));
 const VensimPreview = React.lazy(() => import('./Specialized/VensimPreview'));
 const IcLayoutPreview = React.lazy(() => import('./Specialized/IcLayoutPreview'));
 const EcadPreview = React.lazy(() => import('./Specialized/EcadPreview'));
-const EdaSchematicPreview = React.lazy(() => import('./Specialized/EdaSchematicPreview'));
+const XschemPreview = React.lazy(() => import('./Specialized/XschemPreview'));
 const VcdPreview = React.lazy(() => import('./Specialized/VcdPreview'));
 const FitsPreview = React.lazy(() => import('./Specialized/FitsPreview'));
 const TouchstonePreview = React.lazy(() => import('./Specialized/TouchstonePreview'));
@@ -181,7 +208,6 @@ const EdfPreview = React.lazy(() => import('./Specialized/EdfPreview'));
 const MoleculePreview = React.lazy(() => import('./Specialized/MoleculePreview'));
 const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
 const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
-const GbDispatchPreview = React.lazy(() => import('./Specialized/GbDispatchPreview'));
 
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
@@ -316,12 +342,14 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'vcd',
         extensions: fromKinds('vcd'),
         test: (name) => utils.isVcdFile(name),
+        fromBytes: true,
         component: VcdPreview,
     }),
     defineViewer({
         id: 'fits',
         extensions: fromKinds('fits'),
         test: (name) => utils.isFitsFile(name),
+        fromBytes: true,
         component: FitsPreview,
     }),
     defineViewer({
@@ -352,38 +380,52 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'pcap',
         extensions: fromKinds('pcap'),
         test: (name) => utils.isPcapFile(name),
+        fromBytes: true,
         component: PcapPreview,
     }),
     defineViewer({
-        // `.gb` is also a Game Boy ROM: gb-dispatch below looks at the bytes
-        // and hands GenBank text back to this viewer.
         id: 'sequence',
-        extensions: fromKinds('bioSequence').filter((extension) => extension !== 'gb'),
-        test: (name) => utils.isBioSequenceFile(name) && extensionOf(name) !== 'gb',
+        extensions: fromKinds('bioSequence'),
+        test: (name) => utils.isBioSequenceFile(name),
+        // `.gb` is a GenBank file to a biologist and a Game Boy ROM to everyone
+        // else: a ROM goes on to the emulator, the overlay's own body for ROMs.
+        sniff: { extensions: ['gb'], test: (head) => !looksLikeGameBoyRom(head) },
+        fromBytes: true,
         component: SequencePreview,
-    }),
-    defineViewer({
-        id: 'gb-dispatch',
-        extensions: ['gb'],
-        test: (name) => extensionOf(name) === 'gb',
-        component: GbDispatchPreview,
     }),
     defineViewer({
         id: 'kicad',
         extensions: fromKinds('kicad'),
         test: (name) => utils.isKicadFile(name),
+        fromBytes: true,
         component: EcadPreview,
         props: (c) => ({ parentIno: c.file?.parent_id }),
     }),
     defineViewer({
-        // .sch / .sym / .lib / .net / .brd / .lbr are shared by xschem, KiCad,
-        // EAGLE and others: the dispatcher reads the file and picks the viewer
-        // from its content, falling back to plain text.
-        id: 'eda-schematic',
+        // .sch / .sym / .lib / .net / .brd / .lbr are shared by KiCad, EAGLE,
+        // xschem and unrelated formats (a SPICE `.lib`): the head decides, and
+        // a file neither EDA viewer takes opens as text. KiCad's and EAGLE's
+        // signatures are exact strings, so they are asked before xschem's
+        // looser line match. Pre-v6 EAGLE is binary and settled on the bytes.
+        id: 'eda-ecad',
         extensions: fromKinds('edaSchematic', 'xschem'),
         test: (name) => utils.isEdaSchematicFile(name) || utils.isXschemFile(name),
-        component: EdaSchematicPreview,
+        sniff: {
+            test: (head, name) => looksLikeEagleBin(head)
+                || sniffKicad(name, headText(head)) !== null
+                || looksLikeEagle(headText(head)),
+        },
+        fromBytes: true,
+        component: EcadPreview,
         props: (c) => ({ parentIno: c.file?.parent_id }),
+    }),
+    defineViewer({
+        id: 'eda-xschem',
+        extensions: fromKinds('edaSchematic', 'xschem'),
+        test: (name) => utils.isEdaSchematicFile(name) || utils.isXschemFile(name),
+        sniff: { test: (head) => looksLikeXschem(headText(head)) },
+        fromBytes: true,
+        component: XschemPreview,
     }),
     defineViewer({
         id: 'ai-pdf',
@@ -408,6 +450,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('gzip'),
         test: (name) => utils.isGzipFile(name),
         component: GzipPreview,
+        props: (c) => ({ context: c }),
     }),
     defineViewer({
         id: 'ebook',
@@ -455,6 +498,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'geomap',
         extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit'),
         test: (name) => utils.isGeoMapFile(name),
+        fromBytes: true,
         component: GeoMapPreview,
     }),
     defineViewer({
@@ -491,6 +535,7 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'midi',
         extensions: fromKinds('midi'),
         test: (name) => utils.isMidiFile(name),
+        fromBytes: true,
         component: MidiDAWPlayer,
     }),
     defineViewer({
@@ -499,8 +544,9 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => utils.isMusicXmlFile(name),
         // `.xml` is also pom.xml and every config file. Those used to land here,
         // fail to render as a score, and leave a CODE tab that could not save
-        // (PA-190). `.musicxml` / `.mxl` are not read as text, so they always come.
-        acceptsText: (text) => /<score-(partwise|timewise)\b/.test(text.slice(0, 64 * 1024)),
+        // (PA-190). `.musicxml` / `.mxl` are scores whatever their head.
+        sniff: { extensions: ['xml'], test: (head) => /<score-(partwise|timewise)\b/.test(headText(head)) },
+        fromBytes: true,
         component: MusicXmlViewer,
         props: saving,
     }),
@@ -517,25 +563,15 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         component: DatabasePreview,
     }),
     defineViewer({
-        // `.meta` is a TensorFlow MetaGraph (binary protobuf) and also the
-        // sidecar Unity writes next to every asset (YAML text). By extension
-        // alone the Unity ones opened in Netron, which cannot read them
-        // (PA-270); the text decides, and YAML goes to the text editor and its
-        // Unity view. An entry of its own ahead of `netron`, so the overlay
-        // reads the text for this extension only: the other model files are
-        // loaded by the viewer itself (needsPreviewText).
-        id: 'netron-meta',
-        extensions: ['meta'],
-        test: (name) => extensionOf(name) === 'meta',
-        acceptsText: (text) => !/^\uFEFF?\s*(%YAML|fileFormatVersion:)/.test(text),
-        component: NetronPreview,
-        props: fileSize,
-    }),
-    defineViewer({
         id: 'netron',
         extensions: fromKinds('model'),
         fileNames: fileNamesOfKinds('model'),
         test: (name) => utils.isModelFile(name),
+        // `.meta` is a TensorFlow MetaGraph (binary protobuf, or its text form)
+        // and also the YAML sidecar Unity writes next to every asset, which
+        // Netron cannot read (PA-270): YAML goes on to the text editor and its
+        // Unity view.
+        sniff: { extensions: ['meta'], test: (head) => !/^\uFEFF?\s*(%YAML|fileFormatVersion:)/.test(headText(head)) },
         component: NetronPreview,
         props: fileSize,
     }),
@@ -622,28 +658,63 @@ const VIEWERS_BY_NAME = indexViewers((viewer) => viewer.fileNames ?? []);
 const VIEWERS_BY_SUFFIX = indexViewers((viewer) => viewer.extensions);
 
 /**
- * The viewer that handles this file, or null to fall back to the built-ins
- * (architecture-review-viewer-extensions-2026-10-18.md). The viewers that
- * declare the file's whole name are asked first, then those that declare its
- * suffixes, longest first (`brain.nii.gz`: `nii.gz`, then `gz`), each group
- * in registry order; the first whose `test` passes takes it. The index used
- * to key on the last extension alone, so `.nii.gz` had to be declared as
- * `gz` by the NIfTI viewer (and excluded by gzip's test), and Netron
- * declared every `.json`, `.bin` and `.data` for a handful of names.
+ * The viewers that claim this file, in the order they are asked
+ * (architecture-review-viewer-extensions-2026-10-18.md): those that declare
+ * its whole name, then those that declare its suffixes, longest first
+ * (`brain.nii.gz`: `nii.gz`, then `gz`), each group in registry order, and
+ * only those whose `test` passes. The index used to key on the last
+ * extension alone, so `.nii.gz` had to be declared as `gz` by the NIfTI
+ * viewer (and excluded by gzip's test), and Netron declared every `.json`,
+ * `.bin` and `.data` for a handful of names.
  */
-export const findViewer = (
+export const viewerCandidates = (
     filename: string,
     richMetadata?: RichMetadata | null
-): ViewerDefinition | null => {
+): ViewerDefinition[] => {
     const groups = [
         VIEWERS_BY_NAME.get(basenameOf(filename)),
         ...suffixesOf(filename).map((suffix) => VIEWERS_BY_SUFFIX.get(suffix)),
     ];
-    for (const viewers of groups) {
-        const viewer = viewers?.find((candidate) => candidate.test(filename, richMetadata));
-        if (viewer) return viewer;
+    const candidates: ViewerDefinition[] = [];
+    for (const viewer of groups.flatMap((viewers) => viewers ?? [])) {
+        if (!candidates.includes(viewer) && viewer.test(filename, richMetadata)) candidates.push(viewer);
     }
-    return null;
+    return candidates;
+};
+
+/** Whether `viewer` has to see the head before it takes `filename`. */
+const sniffsHead = (viewer: ViewerDefinition, filename: string): boolean => {
+    const only = viewer.sniff?.extensions;
+    return Boolean(viewer.sniff) && (!only || suffixesOf(filename).some((suffix) => only.includes(suffix)));
+};
+
+export type ViewerChoice =
+    | { kind: 'viewer'; viewer: ViewerDefinition }
+    /** A candidate has to see the head first. */
+    | { kind: 'needs-head' }
+    /** No viewer: the built-in bodies (text, hex, an archive's listing, the emulator). */
+    | { kind: 'none' };
+
+/**
+ * The viewer for this file (architecture-review-viewer-sniff-2026-10-18.md):
+ * the first candidate that takes it without looking, or whose sniff passes on
+ * `head`. `head` is null until the overlay has read it, and a candidate that
+ * has to look then answers `needs-head`. Two components used to decide this
+ * for their extensions by downloading the whole file (the `.gb` and the
+ * `.sch`/`.lib` dispatchers), and the overlay read the text for a third rule
+ * (`acceptsText`).
+ */
+export const chooseViewer = (
+    filename: string,
+    richMetadata: RichMetadata | null | undefined,
+    head: Uint8Array | null,
+): ViewerChoice => {
+    for (const viewer of viewerCandidates(filename, richMetadata)) {
+        if (!sniffsHead(viewer, filename)) return { kind: 'viewer', viewer };
+        if (!head) return { kind: 'needs-head' };
+        if (viewer.sniff?.test(head, filename)) return { kind: 'viewer', viewer };
+    }
+    return { kind: 'none' };
 };
 
 /**

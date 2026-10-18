@@ -806,8 +806,6 @@
         "kicad": {
             "notKicad": "Not readable as a KiCad file — showing it as text",
             "notKicadBinary": "Binary file that is not a KiCad format, so there is nothing to show",
-            "notEda": "Not a supported EDA format (KiCad / EAGLE / xschem) — showing it as text",
-            "notEdaBinary": "Binary file that is not a supported EDA format (KiCad / EAGLE / xschem)",
             "kind_pcb": "Board",
             "kind_sch": "Schematic",
             "kind_symlib": "Symbol library",

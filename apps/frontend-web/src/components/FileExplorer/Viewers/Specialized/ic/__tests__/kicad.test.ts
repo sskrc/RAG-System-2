@@ -9,8 +9,7 @@ import { newSymbolIndex, parseLibLegacy, parseSymLib, symFind } from '../kicadSy
 import { compBB, parseSchematic, schBBox, schHit } from '../kicadSch';
 import { parseNetlistText } from '../kicadNetlist';
 import { parseProject } from '../kicadProject';
-import { looksBinary, sniffKicad } from '../ecadSniff';
-import { looksLikeXschem } from '../xschemParser';
+import { looksBinary, looksLikeXschem, sniffKicad } from '../ecadSniff';
 
 // Fixtures are hand-written miniatures of each KiCad format, small enough to
 // read but covering the shapes the parsers actually branch on: wildcard pad

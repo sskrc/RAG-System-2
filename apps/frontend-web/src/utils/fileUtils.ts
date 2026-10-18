@@ -39,11 +39,6 @@ export const isDdsFile = (name: string) => hasKind(name, 'dds');
 
 export const isTgaFile = (name: string) => hasKind(name, 'tga');
 
-export const isSpecializedImageFile = (name: string) => {
-    if (!name) return false;
-    return isPsdFile(name) || isXcfFile(name) || isXbmFile(name) || isXpmFile(name) || isNetpbmFile(name) || isDdsFile(name) || isTgaFile(name);
-};
-
 export const isBrowserViewableImage = (name: string) => hasKind(name, 'browserViewableImage');
 
 export const isAudioFile = (name: string) => hasKind(name, 'audio');

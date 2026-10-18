@@ -8,16 +8,24 @@ import { OPAQUE_BLOB_TYPE, rasterImageBlobType, svgDataUrl } from '../../../../u
 import TextEditor from '../Code/TextEditor';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import type { PreviewViewerContext } from '../../Preview/previewTypes';
+import { chooseViewer, resolveViewerProps, type ViewerDefinition } from '../Registry';
 import styles from './GzipPreview.module.css';
 
 // Viewer for single-file gzip payloads (.gz, .svgz): decompress in the
-// browser and hand the payload to the matching inline preview.
-// Tarballs (.tar.gz/.tgz) stay with the archive viewer.
+// browser and hand the payload on by its inner name
+// (architecture-review-viewer-sniff-2026-10-18.md). A viewer row that can
+// draw from bytes in hand (`fromBytes`) takes it as the overlay would take the
+// file itself, sniff included: `trace.vcd.gz` opens in the VCD viewer. Else
+// it is shown as an image, as text, or offered as a download.
+// Tarballs (.tar.gz/.tgz) and NIfTI volumes (.nii.gz) have kinds of their own.
 
 interface GzipPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** What the overlay gives its viewers: the inner one gets it for the inner name. */
+    context: PreviewViewerContext;
 }
 
 const MAX_DECOMPRESSED_TEXT = 32 * 1024 * 1024;
@@ -30,11 +38,12 @@ const innerNameOf = (filename: string) => {
 };
 
 type InnerContent =
+    | { kind: 'viewer'; viewer: ViewerDefinition; bytes: Uint8Array }
     | { kind: 'image'; url: string }
     | { kind: 'text'; text: string }
     | { kind: 'binary'; url: string; size: number };
 
-const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToken, context }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -58,6 +67,12 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
                 const decompressed = gunzipSync(new Uint8Array(buffer));
                 const name = innerNameOf(filename);
                 const ext = name.split('.').pop()?.toLowerCase() || '';
+
+                const choice = chooseViewer(name, null, decompressed);
+                if (choice.kind === 'viewer' && choice.viewer.fromBytes) {
+                    setInner({ kind: 'viewer', viewer: choice.viewer, bytes: decompressed });
+                    return;
+                }
 
                 if (isBrowserViewableImage(name)) {
                     // An SVG as a blob: URL would be a page of the app once
@@ -105,6 +120,15 @@ const GzipPreview: React.FC<GzipPreviewProps> = ({ fileUuid, filename, shareToke
     if (error || !inner) {
         return (
             <StatusPane tone="error">{error || t('preview.gzip.error')}</StatusPane>
+        );
+    }
+
+    if (inner.kind === 'viewer') {
+        const Inner = inner.viewer.component;
+        return (
+            <React.Suspense fallback={<StatusPane tone="loading">{t('preview.gzip.decompressing')}</StatusPane>}>
+                <Inner {...resolveViewerProps(inner.viewer, { ...context, actualFilename: innerName })} bytes={inner.bytes} />
+            </React.Suspense>
         );
     }
 

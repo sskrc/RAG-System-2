@@ -108,7 +108,8 @@ interface MidiDAWPlayerProps {
     fileUuid: string;
     filename: string;
     compact?: boolean;
-    initialData?: string | ArrayBuffer;
+    /** The file's bytes in hand (MusicXmlViewer's score, the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
     shareToken?: string;
 }
 
@@ -261,7 +262,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     fileUuid,
     filename,
     compact = false,
-    initialData,
+    bytes,
     shareToken,
 }) => {
     const { t } = useTranslation();
@@ -916,22 +917,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             }
             try {
                 /* Fetch MIDI binary */
-                let buf: ArrayBuffer;
-                let musicXmlText: string | null = null;
-                if (initialData) {
-                    if (initialData instanceof ArrayBuffer) {
-                        buf = initialData;
-                    } else {
-                        musicXmlText = initialData;
-                        buf = new TextEncoder().encode(initialData).buffer;
-                    }
-                } else {
-                const fetchUrl = buildContentUrl(fileUuid, shareToken);
-
-                    const res = await apiFetch(fetchUrl);
-                    if (dead) return;
-                    buf = await res.arrayBuffer();
-                }
+                let buf: ArrayBuffer = bytes
+                    ? bytes.slice().buffer
+                    : await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer();
 
                 if (dead) return;
 
@@ -940,7 +928,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         if (filename.toLowerCase().endsWith('.mxl')) {
                             throw new Error('MXL archives are converted through the fallback converter.');
                         }
-                        const xml = musicXmlText || new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/, '');
+                        const xml = new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/, '');
                         buf = MusicXmlPlaybackService.toMidiArrayBuffer(xml);
                     } catch (e) {
                         console.warn('Direct MusicXML playback conversion failed, falling back to Utaformatix:', e);
@@ -1231,7 +1219,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             cancelWafQueue();
             disposeLiteVoices();
         };
-    }, [fileUuid, filename, initialData, shareToken]);
+    }, [fileUuid, filename, bytes, shareToken]);
 
 
     /* ── Scheduler loop ──

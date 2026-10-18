@@ -23,6 +23,8 @@ interface VcdPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
     compact?: boolean;
 }
 
@@ -53,7 +55,7 @@ function defaultExpanded(root: VcdScope): Set<string> {
     return out;
 }
 
-const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken, bytes: givenBytes, compact = false }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [progress, setProgress] = useState(0);
@@ -89,16 +91,14 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
         setProgress(0);
         (async () => {
             try {
-                let buf: ArrayBuffer;
+                let bytes: Uint8Array;
                 try {
-                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                    buf = await res.arrayBuffer();
+                    bytes = givenBytes ?? new Uint8Array(await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer());
                 } catch (e) {
                     if (!cancelled) { setError({ code: 'FETCH', detail: e instanceof Error ? e.message : String(e) }); setLoading(false); }
                     return;
                 }
                 if (cancelled) return;
-                const bytes = new Uint8Array(buf);
                 // Binary content under a .vcd name (a disc image, say) is not a dump.
                 const head = bytes.subarray(0, 4096);
                 if (head.includes(0)) throw new VcdError('NOT_VCD');
@@ -126,7 +126,7 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken]);
+    }, [fileUuid, shareToken, givenBytes]);
 
     const rows = useMemo<DrawRow[]>(() => {
         if (!file) return [];

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Music, Code, Play } from 'lucide-react';
 import JSZip from 'jszip';
@@ -7,7 +7,7 @@ import ScoreView from '../Audio/ScoreView';
 import TextEditor from '../Code/TextEditor';
 import type { TextChangeMeta } from '../Code/CollaborativeMonacoEditor';
 import { saveCollabDocument } from '../Code/collabSession';
-import type { ViewerFileProps } from '../Registry';
+import type { ViewerBytesProps, ViewerFileProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
 import { api, apiClient, apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -74,9 +74,7 @@ const normalizeMusicXmlSource = async (filename: string, data: string | ArrayBuf
     };
 };
 
-interface MusicXmlViewerProps extends ViewerFileProps {
-    /** The score's text, when the caller has read it already. */
-    initialData?: string | ArrayBuffer;
+interface MusicXmlViewerProps extends ViewerFileProps, ViewerBytesProps {
     readOnly?: boolean;
     onDirtyStateChange?: (dirty: boolean) => void;
     registerSaveHandler?: (handler: () => Promise<boolean>) => () => void;
@@ -86,7 +84,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     fileUuid,
     filename,
     shareToken,
-    initialData,
+    bytes,
     readOnly = false,
     onDirtyStateChange,
     registerSaveHandler,
@@ -94,7 +92,9 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     const { t } = useTranslation();
     const [viewMode, setViewMode] = useState<'score' | 'daw' | 'code'>('score');
     const [content, setContent] = useState<string | null>(null);
-    const [xmlData, setXmlData] = useState<string | null>(typeof initialData === 'string' ? initialData : null);
+    const [xmlData, setXmlData] = useState<string | null>(null);
+    // The score the player plays, as bytes: it parses MusicXML by the name.
+    const xmlBytes = useMemo(() => (xmlData === null ? undefined : new TextEncoder().encode(xmlData)), [xmlData]);
     const [playbackFilename, setPlaybackFilename] = useState(filename);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -113,17 +113,10 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
             setLoading(true);
             setError(null);
             try {
-                let source: string | ArrayBuffer;
-
-                if (initialData) {
-                    source = initialData;
-                } else {
-                    const fetchUrl = buildContentUrl(fileUuid, shareToken);
-
-                    const res = await apiFetch(fetchUrl);
-                    if (dead) return;
-                    source = await res.arrayBuffer();
-                }
+                const source = bytes
+                    ? bytes.slice().buffer
+                    : await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer();
+                if (dead) return;
 
                 const normalized = await normalizeMusicXmlSource(filename, source);
                 if (dead) return;
@@ -147,7 +140,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
 
         fetchData();
         return () => { dead = true; };
-    }, [fileUuid, filename, shareToken, initialData]);
+    }, [fileUuid, filename, shareToken, bytes]);
 
     const handleContentChange = (newVal: string, meta?: TextChangeMeta) => {
         setContent(newVal);
@@ -230,7 +223,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
                         <MidiDAWPlayer
                             fileUuid={fileUuid}
                             filename={playbackFilename}
-                            initialData={xmlData || undefined}
+                            bytes={xmlBytes}
                             shareToken={shareToken}
                         />
                     </React.Suspense>

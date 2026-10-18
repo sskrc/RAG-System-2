@@ -173,7 +173,7 @@ export const viewerScenariosC = {
   'vwc-vensim-equations': { path: '/', inodesByParent: files(['population.mdl']), act: steps(openPreview('population.mdl', R.vensim), clickTab('方程式', inCard('[id^="vensim-eq-"]'))) },
   'vwc-vensim-source': { path: '/', inodesByParent: files(['population.mdl']), act: steps(openPreview('population.mdl', R.vensim), clickTab('ソース', inCard('pre.vw-code .vw-syn-comment'))) },
 
-  // SequencePreview: GenBank (through GbDispatchPreview) overview / sequence / features, FASTQ overview / quality, FASTA sequence grid
+  // SequencePreview: GenBank (a .gb the head says is not a Game Boy ROM) overview / sequence / features, FASTQ overview / quality, FASTA sequence grid
   'vwc-sequence-gb': { path: '/', inodesByParent: files(['complex.gb']), act: openPreview('complex.gb', all(R.seqOverview, cardText(/SYN0001/))) },
   'vwc-sequence-gb-seq': { path: '/', inodesByParent: files(['complex.gb']), act: steps(openPreview('complex.gb', R.seqOverview), clickTab('配列', inCard('svg[role=img][aria-label="特徴マップ"]'))) },
   'vwc-sequence-gb-features': { path: '/', inodesByParent: files(['complex.gb']), act: steps(openPreview('complex.gb', R.seqOverview), clickTab('特徴', inCard('table.vw-table tbody tr'))) },
@@ -225,7 +225,7 @@ export const viewerScenariosC = {
   'vwc-kicad-sch': { path: '/', inodesByParent: files(...kicadSet), act: openPreview('demo.kicad_sch', all(R.schematic, cardText(/Demo Sheet/))) },
   'vwc-kicad-pro': { path: '/', inodesByParent: files(...kicadSet), act: openPreview('demo.kicad_pro', all(inCard('.vw-section'), inCard('.vw-kv'), cardText(/プロジェクト設定/))) },
   'vwc-kicad-net': { path: '/', inodesByParent: files(['demo.net', null, 'text/plain']), act: openPreview('demo.net', all(inCard('table.vw-table tbody tr'), cardText(/ネットリスト/))) },
-  // EdaSchematicPreview dispatching EAGLE to EcadPreview, and xschem to XschemPreview
+  // The shared EDA extensions: the head sends EAGLE to EcadPreview and xschem to XschemPreview (the registry's sniffs)
   'vwc-eagle-brd': { path: '/', inodesByParent: files(['eagle.brd'], ['eagle.sch']), act: openPreview('eagle.brd', all(R.board, cardText(/EAGLE 9\.6\.2/))) },
   'vwc-eagle-sch': { path: '/', inodesByParent: files(['eagle.brd'], ['eagle.sch']), act: openPreview('eagle.sch', all(R.schematic, cardText(/Input stage/))) },
   'vwc-xschem': { path: '/', inodesByParent: files(['xschem_style.sch']), act: openPreview('xschem_style.sch', all(inCard('.vw-hint'), cardText(/xschem version=3\.4\.4/), cardText(/ワイヤ \d+/))) },

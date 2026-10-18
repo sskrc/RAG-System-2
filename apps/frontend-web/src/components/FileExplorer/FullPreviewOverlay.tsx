@@ -10,22 +10,20 @@ import MediaInfoSheet, {
 } from './MediaInfoSheet';
 import CloseConfirmModal from './Modals/CloseConfirmModal';
 import type { ArchiveEntry } from './Viewers/ArchiveViewer';
-import { findViewer } from './Viewers/Registry';
+import { chooseViewer } from './Viewers/Registry';
 import { EmulatorFrame } from './Viewers/Common/EmulatorFrame';
 import { toFiniteNumber } from './utils/ocrRegions';
 import ErrorBoundary from '../common/ErrorBoundary';
+import StatusPane from '../common/StatusPane';
 import ZoomablePreviewImage from './ZoomablePreviewImage';
 import { ShareProvider } from './Viewers/Common/ShareProvider';
-import { needsPreviewText } from './utils/previewText';
-import { MPEG_TS_SNIFF_BYTES, isMpegTsHead } from './utils/mpegTsSniff';
-import { fetchHead } from '../../lib/rangeBuffer';
 import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import {
     formatSize, isTextFile, isImageFile,
     isRomFile, isPotentiallyRom,
-    isVideoFile, isArchiveFile, isSpecializedImageFile,
-    getRomSystem, isLikelyBinary, isExifRotatableImage,
+    isVideoFile, isArchiveFile,
+    getRomSystem, isExifRotatableImage,
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { api } from '../../lib/api';
@@ -36,6 +34,7 @@ import { previewEndpoint, type PreviewEndpointKind } from './Preview/previewEndp
 import { previewMediaSources } from './Preview/previewMediaSources';
 import { usePhotoRotation } from './Preview/usePhotoRotation';
 import { usePreviewOcr } from './Preview/usePreviewOcr';
+import { usePreviewHead } from './Preview/usePreviewHead';
 import { usePreviewText } from './Preview/usePreviewText';
 import { useUnsavedCloseGuard } from './Preview/useUnsavedCloseGuard';
 import { useInlineMediaPage } from './Preview/useInlineMediaPage';
@@ -120,26 +119,56 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // be another (the preview steps on its own).
     const richMetadataState = useRichMetadata(actualFileUuid, { filename: actualFilename, shareToken });
     const richMetadata = richMetadataState.metadata;
-    // findViewer indexes by extension, but the memo still matters: it also
-    // keeps the returned object identity stable across renders.
-    const matchedViewer = React.useMemo(
-        () => findViewer(actualFilename, richMetadata),
-        [actualFilename, richMetadata]
-    );
-    // `.ts` is TypeScript and MPEG-TS at once: the first packets decide
-    // (mpegTsSniff.ts). Until they are in, it is neither.
     const contentKey = `${actualFileUuid}\u0000${shareToken ?? ''}`;
-    const sniffsVideo = isVideoFile(actualFilename) && isTextFile(actualFilename);
-    const [videoSniff, setVideoSniff] = useState<{ key: string; video: boolean } | null>(null);
-    const sniffedVideo = sniffsVideo ? (videoSniff?.key === contentKey ? videoSniff.video : null) : null;
-    const showsAsVideo = isVideoFile(actualFilename) && (!sniffsVideo || sniffedVideo === true);
-    // The video page is for what the generic player plays. A video extension
-    // that has a viewer of its own (swf, .dv, flv / m2ts / mts, an audio-only
-    // webm) goes to that viewer: the page used to take every video extension
-    // before the registry was asked (PA-319).
-    const hasDedicatedViewer = Boolean(matchedViewer);
-    const hasInlineMediaPage = (isImageFile(actualFilename) && !isSpecializedImageFile(actualFilename))
-        || (showsAsVideo && !hasDedicatedViewer);
+    const canRead = Boolean(actualFileUuid || shareToken);
+    // The listing of an archive; the preview shows its loading state until it is in.
+    const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) ? resolveUrl('archive') : null);
+    const localArchiveEntries = Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES;
+    const archivePending = archiveResource.loading;
+    // A `.zip` may be a ROM set: the server looks inside and names the system.
+    const romDetect = useApiResource<{ system?: unknown; is_mame_rom?: unknown }>(
+        actualFilename.toLowerCase().endsWith('.zip') ? resolveUrl('rom-detect') : null,
+    );
+    const detectedRomSystem = typeof romDetect.data?.system === 'string' ? romDetect.data.system.trim() : '';
+    const zipRomSystem = !romDetect.data?.is_mame_rom && detectedRomSystem ? detectedRomSystem : null;
+    const isStandardRom = isRomFile(actualFilename);
+    const isZipFile = actualFilename.toLowerCase().endsWith('.zip');
+    const isGerberArchive = isArchiveFile(actualFilename) && richMetadata?.archive_type === 'gerber';
+    const forcedZipRomSystem = isZipFile && forceEmulatorActive ? 'mame2003_plus' : null;
+    const shouldOpenAsZipRom = isZipFile && Boolean(zipRomSystem || forcedZipRomSystem);
+    const shouldUseEmulator = !isGerberArchive && (isStandardRom || shouldOpenAsZipRom || (isPotentiallyRom(actualFilename) && forceEmulatorActive)) && actualFileUuid;
+
+    // The body, first as far as it can be told without reading the file: the
+    // head is read when it decides (a viewer's sniff, the `.ts` check, a body
+    // that goes by it), and the body is planned again with it.
+    const bodyInput = {
+        filename: actualFilename,
+        loading: archivePending,
+        archiveListed: localArchiveEntries.length > 0,
+        richMetadataKnown: richMetadataState.known,
+        canRead,
+        gerberArchive: isGerberArchive,
+        emulator: Boolean(shouldUseEmulator),
+    };
+    const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null), head: 'unread' });
+    const headRead = usePreviewHead({
+        contentKey,
+        contentUrl: resolveUrl('content'),
+        wanted: canRead && unreadPlan.kind === 'needs-head',
+    });
+    const headBytes = headRead.head?.bytes ?? null;
+    // useMemo keeps the viewer's identity across renders.
+    const viewerChoice = React.useMemo(
+        () => chooseViewer(actualFilename, richMetadata, headBytes),
+        [actualFilename, richMetadata, headBytes]
+    );
+    const plan = planPreviewBody({
+        ...bodyInput,
+        viewer: viewerChoice,
+        head: headRead.failed ? 'failed' : (headBytes ?? 'unread'),
+    });
+    const hasInlineMediaPage = plan.kind === 'inline-media';
+    const showsAsVideo = hasInlineMediaPage && isVideoFile(actualFilename);
     const [actionPhotoDetail, setActionPhotoDetail] = useState<{
         fileUuid: string;
         detail: PreviewPhotoDetail;
@@ -152,10 +181,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         ? `${api.photosRoot(shareToken)}/assets/by-file/${encodeURIComponent(lookupPhotoFileUuid)}`
         : null);
     const localPhotoDetail = photoDetailResource.data ?? null;
-    // The listing of an archive; the preview shows its loading state until it is in.
-    const archiveResource = useApiResource<ArchiveEntry[]>(isArchiveFile(actualFilename) ? resolveUrl('archive') : null);
-    const localArchiveEntries = Array.isArray(archiveResource.data) ? archiveResource.data : EMPTY_ARCHIVE_ENTRIES;
-    const archivePending = archiveResource.loading;
     const [isAiChatOpen, setIsAiChatOpen] = useState(false);
     const [direction, setDirection] = useState(0);
     // The Gerber archive's tab, as picked on this file; until then a Gerber
@@ -174,43 +199,18 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const canDownloadContent = actualFileUuid !== 'root';
 
-    // A `.ts`: read its first packets once per file (PA-319).
-    useEffect(() => {
-        if (!sniffsVideo || (!actualFileUuid && !shareToken)) return;
-        if (videoSniff?.key === contentKey) return;
-        const controller = new AbortController();
-        void fetchHead(resolveUrl('content'), MPEG_TS_SNIFF_BYTES, { signal: controller.signal })
-            .then(head => setVideoSniff({ key: contentKey, video: isMpegTsHead(head.bytes) }))
-            .catch(() => {
-                // Unreadable: the text path reports the error properly.
-                if (!controller.signal.aborted) setVideoSniff({ key: contentKey, video: false });
-            });
-        return () => controller.abort();
-    }, [actualFileUuid, contentKey, resolveUrl, shareToken, sniffsVideo, videoSniff?.key]);
+    const handleLoadOriginalPreview = () => setOriginalRequestedFor(contentKey);
 
-    const handleLoadOriginalPreview = useCallback(() => {
-        setOriginalRequestedFor(contentKey);
-    }, [contentKey]);
-
-    // A `.ts` that is not a transport stream is source text; otherwise the
-    // registry and the extension decide whether the preview reads the text.
-    const wantsRawText = React.useMemo(
-        () => {
-            if (sniffsVideo) return sniffedVideo === false;
-            return needsPreviewText(actualFilename, Boolean(matchedViewer), Boolean(matchedViewer?.acceptsText));
-        },
-        [actualFilename, matchedViewer, sniffsVideo, sniffedVideo]
-    );
-    const videoSniffPending = sniffsVideo && sniffedVideo === null && Boolean(actualFileUuid || shareToken);
     const text = usePreviewText({
         contentKey,
         contentUrl: resolveUrl('content'),
-        wantsText: wantsRawText,
-        canRead: Boolean(actualFileUuid || shareToken),
+        head: headRead.head,
+        headFailed: headRead.failed,
+        wantsText: plan.kind === 'text',
         editContent,
         setEditContent,
         onSave,
-        otherLoading: archivePending || videoSniffPending,
+        otherLoading: archivePending || headRead.pending,
     });
     const { isDirty } = text;
     const guard = useUnsavedCloseGuard({
@@ -322,13 +322,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         },
     });
 
-    // A `.zip` may be a ROM set: the server looks inside and names the system.
-    const romDetect = useApiResource<{ system?: unknown; is_mame_rom?: unknown }>(
-        actualFilename.toLowerCase().endsWith('.zip') ? resolveUrl('rom-detect') : null,
-    );
-    const detectedRomSystem = typeof romDetect.data?.system === 'string' ? romDetect.data.system.trim() : '';
-    const zipRomSystem = !romDetect.data?.is_mame_rom && detectedRomSystem ? detectedRomSystem : null;
-
     const handleSaveWrapper = () => {
         void text.save();
     };
@@ -418,28 +411,12 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const currentEditContent = text.content;
     const rawTextResult = text.result;
-    const rawTextPending = text.pending;
-    const currentPreviewLoading = archivePending || rawTextPending || videoSniffPending;
-    // The head decided binary: there is no text, and BinaryPreview reads its
-    // own head. It is decided once per file, so an edit can never flip an
-    // open editor into the hex view; the live-content test stays where it
-    // was (`.dat` and the final fallback).
-    const headIsBinary = rawTextResult?.kind === 'binary';
-    const contentIsBinary = headIsBinary || isLikelyBinary(currentEditContent || '');
-    // A viewer that also has to see the text (`acceptsText`, PA-190): a `.xml`
-    // that is not a score goes to the text editor instead of the MusicXML
-    // viewer. Until the text is in, the overlay shows its loading state anyway.
-    const registryViewer = matchedViewer?.acceptsText
-        && rawTextResult?.kind === 'text'
-        && !matchedViewer.acceptsText(rawTextResult.text, actualFilename)
-        ? null
-        : matchedViewer;
-    const isStandardRom = isRomFile(actualFilename);
-    const isZipFile = actualFilename.toLowerCase().endsWith('.zip');
-    const isGerberArchive = isArchiveFile(actualFilename) && richMetadata?.archive_type === 'gerber';
-    const forcedZipRomSystem = isZipFile && forceEmulatorActive ? 'mame2003_plus' : null;
-    const shouldOpenAsZipRom = isZipFile && Boolean(zipRomSystem || forcedZipRomSystem);
-    const shouldUseEmulator = !isGerberArchive && (isStandardRom || shouldOpenAsZipRom || (isPotentiallyRom(actualFilename) && forceEmulatorActive)) && actualFileUuid;
+    // The body to draw: the plan, with the text editor's wait for the rest of
+    // the text and a read that failed.
+    const body = plan.kind === 'text' && rawTextResult?.kind === 'error'
+        ? { kind: 'read-failed' as const }
+        : plan;
+    const bodyLoading = body.kind === 'loading' || body.kind === 'needs-head' || (body.kind === 'text' && text.pending);
     const emulatorSystem = isStandardRom
         ? getRomSystem(actualFilename)
         : (shouldOpenAsZipRom ? (zipRomSystem || forcedZipRomSystem) : getRomSystem(actualFilename));
@@ -483,22 +460,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     // The text editor saves through the caller (the explorer), and only it:
     // another body has no text of the file to save.
     const textEditable = !isShareMode && Boolean(onSave);
-    const plan = planPreviewBody({
-        filename: actualFilename,
-        loading: currentPreviewLoading,
-        inlineMedia: hasInlineMediaPage,
-        viewer: registryViewer,
-        archiveListed: localArchiveEntries.length > 0,
-        richMetadataKnown: richMetadataState.known,
-        canRead: Boolean(actualFileUuid || isShareMode),
-        gerberArchive: isGerberArchive,
-        emulator: Boolean(shouldUseEmulator),
-        headIsBinary,
-        contentIsBinary,
-    });
     // The text editor registers its save like any viewer that saves; nothing
     // else falls back to it.
-    const textSaves = plan.kind === 'text' && textEditable;
+    const textSaves = body.kind === 'text' && textEditable;
     const { registerSaveHandler, saveText } = text;
     useEffect(
         () => (textSaves ? registerSaveHandler(saveText) : undefined),
@@ -517,12 +481,15 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         </React.Suspense>
     );
     const renderBody = (): React.ReactNode => {
-        switch (plan.kind) {
+        switch (body.kind) {
             case 'loading':
+            case 'needs-head':
             case 'inline-media':
                 return null;
+            case 'read-failed':
+                return <StatusPane tone="error">{t('preview.contentLoadFailed')}</StatusPane>;
             case 'viewer':
-                return <RegistryViewerHost viewer={plan.viewer} context={viewerContext} fileKey={actualFileUuid || actualFilename} />;
+                return <RegistryViewerHost viewer={body.viewer} context={viewerContext} fileKey={actualFileUuid || actualFilename} />;
             case 'archive-loading':
                 return spinner(<Clock size={48} />);
             case 'gerber-archive':
@@ -674,9 +641,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             onClose={hideCloseButton ? null : handleClose}
                         />
                         <div className={styles.previewBody}>
-                            {plan.kind === 'loading' ? (
+                            {bodyLoading ? (
                                 <div className="status-pane status-pane--filled">{t('preview.loadingPreview')}</div>
-                            ) : plan.kind === 'inline-media' ? (
+                            ) : body.kind === 'inline-media' ? (
                                 <InlineMediaPage
                                     scrollPageRef={scrollPageRef}
                                     mediaSectionRef={mediaSectionRef}

@@ -16,8 +16,9 @@ const mount = (onSave: () => Promise<boolean>) => {
             contentKey,
             contentUrl: `/content/${contentKey}`,
             // Like an Office document or a diagram: the preview reads no text.
+            head: null,
+            headFailed: false,
             wantsText: false,
-            canRead: true,
             editContent: '',
             setEditContent: () => {},
             onSave,

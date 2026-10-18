@@ -100,13 +100,6 @@ export function parseXschem(src: string): XschemDoc {
     return d;
 }
 
-/** Heuristic: does this text look like an xschem schematic/symbol? */
-export function looksLikeXschem(src: string): boolean {
-    const head = src.slice(0, 4000);
-    if (/^\s*v\s*\{\s*xschem/m.test(head)) return true;
-    return /^[NCBLTPA]\s+-?\d/m.test(head) && !/<\?xml|EESchema|\(kicad_sch/.test(head);
-}
-
 export function xsRot(rot: number, flip: number, x: number, y: number): [number, number] {
     if (flip) x = -x;
     switch (((rot % 4) + 4) % 4) {

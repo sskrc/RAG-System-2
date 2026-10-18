@@ -238,20 +238,12 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 
 ## フロントエンド
 
-### AR-80 ビューアの選び方が 7 か所の判定の合成で決まり、どれも他を知らない
+### AR-80 ビューアの選び方に、呼び手の状態が残っている
 
-- 分類: 破綻・拡張性・複数経路 / 重さ: 高 / 確度: 確認済み
-- 根拠:
-  1. 登録表の順序と `test`・`acceptsText`: `fe/components/FileExplorer/Viewers/Registry.tsx:154-948` (66 行)
-  2. インラインのメディアのページの判定: `FullPreviewOverlay.tsx:210-212`。`'video-native'` という id の文字列を名指しで除き、`isSpecializedImageFile` (`fe/utils/fileUtils.ts:43`) で振り分ける
-  3. `.ts` を先頭のバイトで見分ける処理: `FullPreviewOverlay.tsx:200-205,311-323`
-  4. 本文を読むかどうかを、表示先とは別に決める関数: `fe/components/FileExplorer/utils/previewText.ts:71-82`
-  5. 中身の振り分け: `fe/components/FileExplorer/Preview/planPreviewBody.ts` (2026-10-15 に IIFE の 8 段から純関数とテストにした。届かない画像と動画の分岐は消した)
-  6. 中身で振り分ける部品: `EdaSchematicPreview.tsx`、`GbDispatchPreview.tsx`
-  7. 呼ぶ側の状態: `forceEmulatorActive` (`FileDetailsSidebar.tsx:239,327`)。エクスプローラのアーカイブの一覧の先読みは 2026-10-15 に消した
-- 何が起きているか: 拡張子の重複を検査するテスト (`registry.test.ts:94-117`、`fileExtensions.test.ts`) は 1 しか見ない。4 は「ビューアが無いか、`acceptsText` を持ってテキストの拡張子か」で決まり、実際の描画先 (5) とは別の関数として並んでいる。
-- 影響: 新しい形式が既存の拡張子 (テキスト・ROM・画像・動画) と重なるとき、1〜7 のどれが先に効くかはコードを追わないと分からない。`.gb` の衝突は 1 のテストでは検出できなかった。
-- 過去の決定: 5 の優先順の正本は 2026-10-15 に `planPreviewBody` とそのテストになり、docs/frontend-preview.md はそこを指す。ほかの 6 か所は互いを知らないまま残っている。PA-319 (`FullPreviewOverlay.tsx:206-209`) は id による除外で塞ぎ、分散そのものは残した。
+- 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
+- 根拠: 詳細の欄の「エミュレータで開く」が `forceEmulatorActive` をオーバーレイに渡し、ROM かもしれないファイルと zip をエミュレータで開かせる (`FileDetailsSidebar.tsx`)。ほかの判定 (登録表の `test`・`sniff`、メディアのページ、`.ts`、本文を読むか、振り分けの部品) は、段 W4 で登録表と `planPreviewBody` の 2 つにまとめた (prs `architecture-review-viewer-sniff-2026-10-18.md`)。
+- 影響: エミュレータで開くかは、ファイルでなく開いた経路で決まる (AR-81 と同じ形)。
+- 過去の決定: なし。
 
 ### AR-81 プレビューでできることが、ファイルではなく「開いた呼び手」の渡す props で決まる
 
@@ -320,27 +312,12 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: テキストの系統のプレビューを足すと、TextEditor の 3 か所と import を直す必要がある。遅延読み込みの仕組みも無いので、足すほど全テキストの初回の表示が重くなる。
 - 過去の決定: docs/frontend-preview.md の表がこの分岐を仕様として並べている。
 
-### AR-86 「中身を見て決める」仕組みが 5 系統あり、zip の特別扱いが 4 経路ある
+### AR-86 zip の特別扱いが 4 経路ある
 
-- 分類: 破綻・拡張性・複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠:
-  - 中身で決める仕組み:
-    1. `acceptsText` (`Registry.tsx:39-45`)
-    2. 振り分けの部品 (`EdaSchematicPreview.tsx:44-64`、`GbDispatchPreview.tsx:36-48`。どちらもファイル全体を取得する)
-    3. オーバーレイの `.ts` のスニッフ
-    4. ビューアの中での自己判定 (pcap・edf・molecule・vensim・certificate・v86 など)
-    5. 「自分の形式でなければテキストへ」の 2 つの実装。EdaSchematic は先頭 20,000 文字を `<pre>` で出し、1 はオーバーレイの TextEditor に戻す (8 MiB の上限、Shift_JIS の判定、編集可)
-  - zip の特別扱い: コミックは拡張子、埋め込みのプレビューは拡張子と自前の一覧、Gerber はバックエンドの archive_type をオーバーレイが自前のタブの状態で描く (`FullPreviewOverlay.tsx:260,913,1867-1897`)、ROM の zip はオーバーレイが `rom/detect` を叩く (`:746`)。
-  - `GzipPreview.tsx:57-81` は中身を画像・テキスト・バイナリの 3 択でしか見ない。複合拡張子 (`.nii.gz` など) は、段 W3 で種別の表と索引が長い接尾辞から引くようにして直した (prs `architecture-review-viewer-extensions-2026-10-18.md`)。
-- 影響: 次に衝突する拡張子を足すとき、どの仕組みを選ぶかの基準が無い。判定に外れたファイルの表示 (編集できるか、文字コード、サイズの上限) が仕組みによって変わる (SPICE の `.lib` は 20,000 文字の読み取り専用、`pom.xml` は編集できる)。`.vcd.gz`・`.pcap.gz`・`.fits.gz` などは、ビューアごとに特例を書かないと開けない。
+- 分類: 複数経路 / 重さ: 低 / 確度: 確認済み
+- 根拠: コミックは拡張子、埋め込みのプレビューは拡張子と自前の一覧、Gerber はバックエンドの archive_type をオーバーレイが自前のタブの状態で描き、ROM の zip はオーバーレイが `rom/detect` を叩く。中身で決める仕組み (登録表の `sniff` と先頭の 1 回の読み取り) と複合拡張子は、段 W3・W4 で直した (prs `architecture-review-viewer-extensions-2026-10-18.md`・`architecture-review-viewer-sniff-2026-10-18.md`)。
+- 影響: zip の中身で決まる形式を足すとき、どの経路に載せるかの基準が無い。
 - 過去の決定: preview-extension-conflicts で衝突ごとに個別に判断してきた (個々の判断は妥当)。
-
-### AR-87 先に取得した中身を受ける prop の名前が 3 種類ある
-
-- 分類: 拡張性 / 重さ: 低 / 確度: 確認済み
-- 根拠: 先に取得した中身の prop の名前が `initialData`・`initialText`・`initialBytes` の 3 種類。登録表の契約の `any` と定型文は、段 W2 で `defineViewer` にして直した (prs `architecture-review-viewer-registry-2026-10-18.md`)。
-- 影響: 中身を渡して描かせる仕組み (gzip の中の形式、振り分けの部品) を共通にしようにも、受け口の名前が揃っていない。
-- 過去の決定: なし。
 
 ### AR-89 画像の描画の部品が 4 つに分かれ、3D と 2D のキャンバスの土台も各ビューアが手で書いている
 

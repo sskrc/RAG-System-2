@@ -174,7 +174,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | Web アーカイブ | `mht` `mhtml` | サンドボックスで表示 (スクリプトは取り除く) |
 | HTTP Archive | `har` | リクエスト一覧とタイミングのウォーターフォール、エントリごとのヘッダ |
 | プロパティリスト | `plist` | XML とバイナリ (bplist) の構造ツリー |
-| gzip | `gz` `svgz` | ブラウザで展開し、中身に合うプレビューで表示 (`.tar.gz` はアーカイブ) |
+| gzip | `gz` `svgz` | ブラウザで展開し、中の名前の専用ビューアで表示 (中身を受け取れるもの: 配列・KiCad・EAGLE・xschem・VCD・PCAP・FITS・地図・MIDI・楽譜)。当たらなければ画像・テキストで表示し、それ以外はダウンロード (`.tar.gz` はアーカイブ、`.nii.gz` は脳画像) |
 
 ![Netron](./assets/NETRON.png)
 

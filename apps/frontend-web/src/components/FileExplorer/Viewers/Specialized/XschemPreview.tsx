@@ -7,7 +7,8 @@ import { useCanvasViewport, type Viewport2D } from '../Common/useCanvasViewport'
 import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
 import { drawSch, symDisplayName } from './ic/icDraw';
-import { baseName, bboxSch, looksLikeXschem, parseXschem, xcol, type SymbolLibrary, type XschemDoc } from './ic/xschemParser';
+import { baseName, bboxSch, parseXschem, xcol, type SymbolLibrary, type XschemDoc } from './ic/xschemParser';
+import { looksLikeXschem } from './ic/ecadSniff';
 import { apiFetch, apiFetchOptional } from '../../../../lib/api';
 import styles from './XschemPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
@@ -20,8 +21,8 @@ interface XschemPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    /** Already-fetched bytes, handed over by the .sch/.sym/.lib dispatcher. */
-    initialText?: string;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
     compact?: boolean;
 }
 
@@ -31,7 +32,7 @@ interface Loaded {
     raw: string;
 }
 
-const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, initialText, compact = false }) => {
+const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, shareToken, bytes, compact = false }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -66,9 +67,9 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     // (React's "storing information from previous renders" pattern) rather than
     // from inside the load effect, so the previous file's schematic, error or
     // missing-symbol list is never committed for one frame under the new file.
-    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, initialText });
-    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.initialText !== initialText) {
-        setPrevSource({ fileUuid, shareToken, initialText });
+    const [prevSource, setPrevSource] = useState({ fileUuid, shareToken, bytes });
+    if (prevSource.fileUuid !== fileUuid || prevSource.shareToken !== shareToken || prevSource.bytes !== bytes) {
+        setPrevSource({ fileUuid, shareToken, bytes });
         setLoading(true);
         setError(null);
         setNotXschem(null);
@@ -82,11 +83,9 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
 
         (async () => {
             try {
-                let text = initialText;
-                if (text === undefined) {
-                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                    text = await res.text();
-                }
+                const text = bytes
+                    ? new TextDecoder().decode(bytes)
+                    : await (await apiFetch(buildContentUrl(fileUuid, shareToken))).text();
                 if (cancelled) return;
                 if (!looksLikeXschem(text)) {
                     setNotXschem(text.slice(0, 20000));
@@ -143,7 +142,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, initialText, fit, viewRef]);
+    }, [fileUuid, shareToken, bytes, fit, viewRef]);
 
     const nets = React.useMemo(() => {
         const m = new Map<string, number>();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import useEventCallback from '../../../hooks/useEventCallback';
-import { loadPreviewText, type PreviewText } from '../utils/previewText';
+import { continuePreviewText, type PreviewHead, type PreviewText } from '../utils/previewText';
 import type { TextEditorChangeMeta } from './previewTypes';
 
 type SaveHandler = () => Promise<boolean>;
@@ -9,16 +9,18 @@ interface UsePreviewTextOptions {
   /** The file (and share) on screen: everything below belongs to one of these. */
   contentKey: string;
   contentUrl: string;
-  /** The preview shows the file as text (or must look at its head to know). */
+  /** The file's head (`usePreviewHead`): the text goes on from it. */
+  head: PreviewHead | null;
+  /** The head could not be read: neither can the text. */
+  headFailed: boolean;
+  /** The preview shows the file in the text editor. */
   wantsText: boolean;
-  /** There is something to read (a file, or a shared file). */
-  canRead: boolean;
   /** The parent keeps the text (the explorer, to save it); otherwise the preview does. */
   editContent?: string;
   setEditContent?: (content: string) => void;
   /** The parent's save of that text: what `saveText` runs for the text editor. */
   onSave?: () => boolean | void | Promise<boolean | void>;
-  /** Something else still loads (the caller's own read, the `.ts` check): no baseline yet. */
+  /** Something else still loads (the archive's listing, the head): no baseline yet. */
   otherLoading: boolean;
 }
 
@@ -40,10 +42,10 @@ interface TextBaseline {
 /**
  * The text of the file in the preview: read once, edited, saved.
  *
- * The body is read here and nowhere else: the explorer used to read it too,
+ * The text is read here and nowhere else: the explorer used to read it too,
  * in full, for every disk image and model it opened
- * (virtual-disk-preview-oom-2026-09-29.md). Only the head is read to tell
- * text from binary, and text only up to a cap (previewText.ts). A parent that
+ * (virtual-disk-preview-oom-2026-09-29.md). It goes on from the head the
+ * overlay has read (`usePreviewHead`), only up to a cap (previewText.ts). A parent that
  * owns the content (the explorer, for saving) gets it through `setEditContent`
  * exactly as the editor's edits reach it.
  *
@@ -60,8 +62,9 @@ interface TextBaseline {
 export const usePreviewText = ({
   contentKey,
   contentUrl,
+  head,
+  headFailed,
   wantsText,
-  canRead,
   editContent,
   setEditContent,
   onSave,
@@ -70,8 +73,8 @@ export const usePreviewText = ({
   // What the head read found for one file. It only counts while its key
   // matches, so switching files reads as "not loaded yet" without a reset.
   const [read, setRead] = useState<{ contentKey: string; result: PreviewText | { kind: 'error' } } | null>(null);
-  const result = read?.contentKey === contentKey ? read.result : null;
-  const pending = wantsText && canRead && !result;
+  const result = read?.contentKey === contentKey ? read.result : (wantsText && headFailed ? { kind: 'error' as const } : null);
+  const pending = wantsText && !result;
 
   const [session, setSession] = useState<EditSession | null>(null);
   const current = session?.contentKey === contentKey ? session : null;
@@ -97,21 +100,21 @@ export const usePreviewText = ({
 
   const readKey = read?.contentKey;
   useEffect(() => {
-    if (!wantsText || !canRead || readKey === contentKey) return;
+    if (!wantsText || !head || readKey === contentKey) return;
     const controller = new AbortController();
-    loadPreviewText(contentUrl, { signal: controller.signal })
+    continuePreviewText(contentUrl, head, { signal: controller.signal })
       .catch((e: unknown): { kind: 'error' } | null => {
         if (controller.signal.aborted) return null;
-        console.error('Failed to self-fetch content:', e);
+        console.error('Failed to read the text:', e);
         return { kind: 'error' };
       })
       .then((loaded) => {
         if (!loaded || controller.signal.aborted) return;
-        putText(loaded.kind === 'text' ? loaded.text : (loaded.kind === 'error' ? 'Failed to load content.' : ''));
+        if (loaded.kind === 'text') putText(loaded.text);
         setRead({ contentKey, result: loaded });
       });
     return () => controller.abort();
-  }, [canRead, contentKey, contentUrl, putText, readKey, wantsText]);
+  }, [contentKey, contentUrl, head, putText, readKey, wantsText]);
 
   // The text as it stands is the saved one until the user changes it.
   const loading = otherLoading || pending;

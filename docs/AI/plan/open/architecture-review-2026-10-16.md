@@ -429,7 +429,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | W1 | `rangeBuffer` の `readRange` を公開し、写しを消す (BinaryPreview の連結の不具合も) | 88 |✅ prs `architecture-review-range-reads-2026-10-18.md`。`readRange`・`joinRange` を公開し、previewText・MediaInfoPanel・BinaryPreview・V86 の写しを消した。Range を書けるのは rangeBuffer だけ (ESLint) |
 | W2 | `defineViewer` で登録表を型付きに (E1 の後) | 87 |✅ prs `architecture-review-viewer-registry-2026-10-18.md`。行の props の型をコンポーネントから推論し、共通の 4 つは `resolveViewerProps` が渡す (行に書く props は 11 行)。`PreviewViewerContext` は 9 個に。先に取得した中身の名前 (AR-87 の残り) は W4 |
 | W3 | 長い接尾辞から引く拡張子の索引 | 86 |✅ prs `architecture-review-viewer-extensions-2026-10-18.md`。種別の表に複合の拡張子 (`nii.gz`・`tar.gz`・`fb2.zip` など) を置き、名前は最も長い接尾辞の種別、ファイル名で決まるものは `FILE_NAME_KINDS`。述語の特例 5 つと索引の `gz`・`zip`・`data`・`json`・`bin` の特例を消した |
-| W4 | `sniff` の宣言と先頭の 1 回の読み取り、gzip の包み、本文の読み方の宣言 | 80・86 | |
+| W4 | `sniff` の宣言と先頭の 1 回の読み取り、gzip の包み、本文の読み方の宣言 | 80・86 |✅ prs `architecture-review-viewer-sniff-2026-10-18.md`。行の `sniff` と `chooseViewer`、先頭は `usePreviewHead` の 1 回 (本文はその続き)、`planPreviewBody` がメディアのページ・`.ts`・先頭が要るかも決める (`needsPreviewText`・`acceptsText`・振り分けの部品 2 つ・`isSpecializedImageFile` を消した)。gzip は中の名前で表を引き `fromBytes` の行に `bytes` を渡す。先に取得した中身は `bytes` の 1 つ (AR-87 の残り)。zip の 4 経路 (AR-86) と `forceEmulatorActive` (AR-80) は残り |
 | W5 | TextEditor の中のプレビューを表の行に | 85 | |
 | W6 | アイコンの規則の表と `useMediaCapabilities` | 82 |✅ prs `architecture-review-file-icons-2026-10-18.md`。アイコンは `ICON_RULES` (先に当たったもの、全部の種別に規則があることを試験)、UtaFormatix の絵は `utaformatixIcon`、変換と高解像度化の可否は `jobs/capabilities` を 1 回読む `useJobCapabilities` (種別 `upscaleableImage` は消した)。AR-82 の 4〜7 は W4・W5・W11 と残り |
 | W7 | `useStagePanZoom`・`useThreeHost`・`useCanvasViewport` | 89 | |

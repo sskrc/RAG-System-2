@@ -7,8 +7,7 @@ import { parseXml, xAttr, xKid, xKids } from '../xmlLite';
 import { curveMid, eagleBoard, eagleLibrary, eagleSchematic, parseEagle, rotSpec } from '../eagleXml';
 import { newSymbolIndex, symFind } from '../kicadSym';
 import { compBB, schBBox } from '../kicadSch';
-import { looksLikeEagle, sniffKicad } from '../ecadSniff';
-import { looksLikeXschem } from '../xschemParser';
+import { looksLikeEagle, looksLikeXschem, sniffKicad } from '../ecadSniff';
 import { bbOk } from '../kicadSexpr';
 
 // EAGLE files are millimetres with y up; every board and sheet coordinate is

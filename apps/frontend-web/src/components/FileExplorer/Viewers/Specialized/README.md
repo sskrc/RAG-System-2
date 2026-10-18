@@ -16,7 +16,7 @@
 
 | ディレクトリ | 中身 | 使うビューア |
 |---|---|---|
-| `ic/` | KiCad / EAGLE / GDSII / xschem のパーサと描画 (17 モジュール) | `EcadPreview` `EdaSchematicPreview` `IcLayoutPreview` `XschemPreview` |
+| `ic/` | KiCad / EAGLE / GDSII / xschem のパーサと描画・中身の判定 (17 モジュール) | `EcadPreview` `IcLayoutPreview` `XschemPreview` と登録表の `sniff` |
 | `vensim/` | `.mdl` のモデル解析・シミュレーション・描画 (3 モジュール) | `VensimPreview` |
 | `vcd/` | VCD の解析・値の書式・波形描画 | `VcdPreview` |
 | `molecule/` | 分子構造 7 形式のパーサ・結合推定・three.js シーン | `MoleculePreview` |
@@ -28,7 +28,7 @@
 | `edf/` | EDF 系のパーサ・時間窓の復号・フィルタ・描画 | `EdfPreview` |
 | `v86/` | ディスクイメージの形式判別 (raw か、VHD / VMDK / VDI / qcow か) | `V86Preview` |
 
-複数のビューアが同じディレクトリを共有するのは構わない (`ic/` が 4 つから
+複数のビューアが同じディレクトリを共有するのは構わない (`ic/` が 3 つと登録表から
 使われているように)。逆に、補助モジュールが 1 つもないビューアに
 ディレクトリを作らない。
 

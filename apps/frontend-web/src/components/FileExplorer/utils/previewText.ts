@@ -1,13 +1,5 @@
 import { joinRange, readRange } from '../../../lib/rangeBuffer';
-import {
-    isArchiveFile,
-    isBinaryFile,
-    isEpsFile,
-    isImageFile,
-    isLikelyBinary,
-    isTextFile,
-    isVideoFile,
-} from '../../../utils/fileUtils';
+import { isLikelyBinary } from '../../../utils/fileUtils';
 
 // The body a preview shows as text, read without reading the whole file.
 //
@@ -19,8 +11,9 @@ import {
 // and a text file is read only up to a cap.
 
 /**
- * The first read. The same size as BinaryPreview's first Range, and far more
- * than the 1024 characters `isLikelyBinary` looks at.
+ * The first read: the head the viewer registry's sniffs look at, the `.ts`
+ * check and the text start from. The same size as BinaryPreview's first
+ * Range, and far more than the 1024 characters `isLikelyBinary` looks at.
  */
 export const PREVIEW_SNIFF_BYTES = 64 * 1024;
 
@@ -62,31 +55,6 @@ export type PreviewEncoding = 'shift_jis' | 'euc-jp' | 'utf-8';
  * read-only either way.
  */
 const LEGACY_ENCODINGS = ['shift_jis', 'euc-jp'] as const;
-
-/**
- * Whether the overlay shows this file through its body: the TextEditor, or
- * the binary fallback when no viewer claims the extension.
- */
-export const needsPreviewText = (filename: string, hasViewer: boolean, viewerChecksText = false): boolean => {
-    if (isArchiveFile(filename)) return false;
-    // Images/videos render via the media viewers (preview derivative or the
-    // <img>/<video> element) and never consume text content. Plain jpg/png are
-    // not in VIEWER_REGISTRY, so without this the no-viewer rule below would
-    // read every photo.
-    if (isImageFile(filename) || isVideoFile(filename) || isEpsFile(filename)) return false;
-    // `.bin` `.exe` and the rest go to BinaryPreview by extension, and it reads
-    // its own head. `.dat` is also a text extension and still needs the look.
-    if (isBinaryFile(filename) && !isTextFile(filename)) return false;
-    // A viewer reads the file itself; the text is read for it only when it
-    // has to see it to know the file is its format, which only a text
-    // extension leaves open (`acceptsText`: a Unity `.meta` is YAML, a
-    // TensorFlow one binary, PA-270; an `.xml` may be a score, a `.musicxml`
-    // is one). A `.csv` (Collabora) or an `.mhtml` used to be read in full
-    // first, up to the cap, because the extension is also a text one, and
-    // then read again by its viewer.
-    if (hasViewer) return viewerChecksText && isTextFile(filename);
-    return true;
-};
 
 /** `isLikelyBinary`, over the head's bytes instead of the whole file's text. */
 export const headLooksBinary = (head: Uint8Array): boolean =>
@@ -142,21 +110,36 @@ export const decodePreviewBytes = (
     return { text: decodePreviewText(bytes, truncated), notUtf8: { shownAs: 'utf-8' } };
 };
 
-export const loadPreviewText = async (
-    url: string,
-    options: { signal?: AbortSignal; maxBytes?: number; sniffBytes?: number } = {},
-): Promise<PreviewText> => {
-    const {
-        signal,
-        maxBytes = PREVIEW_TEXT_MAX_BYTES,
-        sniffBytes = PREVIEW_SNIFF_BYTES,
-    } = options;
+/** The file's first bytes, read once per file in the preview. */
+export interface PreviewHead {
+    bytes: Uint8Array;
+    /** null when the server did not say (it ignored the Range header). */
+    totalBytes: number | null;
+    /** The file ends within these bytes. */
+    ended: boolean;
+}
 
-    const head = await readRange(url, 0, Math.min(sniffBytes, maxBytes), { signal });
+export const loadPreviewHead = async (
+    url: string,
+    options: { signal?: AbortSignal; bytes?: number } = {},
+): Promise<PreviewHead> => {
+    const { signal, bytes = PREVIEW_SNIFF_BYTES } = options;
+    const head = await readRange(url, 0, bytes, { signal });
+    return { bytes: head.bytes, totalBytes: head.totalBytes, ended: head.ended };
+};
+
+/** The text, from a head already read: binary, or the head and the rest up to the cap. */
+export const continuePreviewText = async (
+    url: string,
+    head: PreviewHead,
+    options: { signal?: AbortSignal; maxBytes?: number } = {},
+): Promise<PreviewText> => {
+    const { signal, maxBytes = PREVIEW_TEXT_MAX_BYTES } = options;
     const plan = planPreviewText(head.bytes, head.totalBytes, maxBytes);
     if (plan.kind === 'binary') return { kind: 'binary' };
 
     let { bytes, totalBytes, ended } = head;
+    if (bytes.length > maxBytes) bytes = bytes.subarray(0, maxBytes);
     if (plan.kind === 'more') {
         const rest = await readRange(url, bytes.length, plan.end, { signal });
         bytes = joinRange(bytes, rest, plan.end);
@@ -174,4 +157,18 @@ export const loadPreviewText = async (
         totalBytes,
         ...(notUtf8 ? { notUtf8 } : {}),
     };
+};
+
+/** The head, then the text from it. */
+export const loadPreviewText = async (
+    url: string,
+    options: { signal?: AbortSignal; maxBytes?: number; sniffBytes?: number } = {},
+): Promise<PreviewText> => {
+    const {
+        signal,
+        maxBytes = PREVIEW_TEXT_MAX_BYTES,
+        sniffBytes = PREVIEW_SNIFF_BYTES,
+    } = options;
+    const head = await loadPreviewHead(url, { signal, bytes: Math.min(sniffBytes, maxBytes) });
+    return continuePreviewText(url, head, { signal, maxBytes });
 };

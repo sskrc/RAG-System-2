@@ -5,8 +5,9 @@ import {
     decodePreviewBytes,
     decodePreviewText,
     headLooksBinary,
+    continuePreviewText,
+    loadPreviewHead,
     loadPreviewText,
-    needsPreviewText,
     planPreviewText,
 } from '../previewText';
 import { isLikelyBinary } from '../../../../utils/fileUtils';
@@ -92,41 +93,6 @@ describe('decodePreviewBytes', () => {
     it('falls back to UTF-8 with replacement characters when nothing fits', () => {
         const result = decodePreviewBytes(new Uint8Array([0x61, 0xff, 0x62]), false);
         expect(result).toEqual({ text: 'a\ufffdb', notUtf8: { shownAs: 'utf-8' } });
-    });
-});
-
-describe('needsPreviewText — the condition FullPreviewOverlay had', () => {
-    it('reads files no viewer claims', () => {
-        expect(needsPreviewText('disk.vhdx', false)).toBe(true);
-        expect(needsPreviewText('Makefile', false)).toBe(true);
-    });
-
-    it('reads text files no viewer claims', () => {
-        expect(needsPreviewText('notes.txt', false)).toBe(true);
-        expect(needsPreviewText('page.md', false)).toBe(true);
-    });
-
-    it('leaves a text extension to its viewer unless the viewer checks the text (AR-80)', () => {
-        // Collabora and MhtmlPreview read the file themselves.
-        expect(needsPreviewText('table.csv', true)).toBe(false);
-        expect(needsPreviewText('saved.mhtml', true)).toBe(false);
-        // A score has to be told from any other `.xml`; a `.musicxml` is one.
-        expect(needsPreviewText('pom.xml', true, true)).toBe(true);
-        expect(needsPreviewText('score.musicxml', true, true)).toBe(false);
-    });
-
-    it('leaves binaries to BinaryPreview, but looks at a .dat', () => {
-        expect(needsPreviewText('firmware.bin', false)).toBe(false);
-        expect(needsPreviewText('setup.exe', false)).toBe(false);
-        expect(needsPreviewText('records.dat', false)).toBe(true);
-    });
-
-    it('leaves viewers, archives and media to themselves', () => {
-        expect(needsPreviewText('win98.vhd', true)).toBe(false);
-        expect(needsPreviewText('model.onnx', true)).toBe(false);
-        expect(needsPreviewText('bundle.zip', false)).toBe(false);
-        expect(needsPreviewText('photo.jpg', false)).toBe(false);
-        expect(needsPreviewText('clip.mp4', false)).toBe(false);
     });
 });
 
@@ -218,6 +184,21 @@ describe('loadPreviewText', () => {
             `bytes=${PREVIEW_SNIFF_BYTES}-${maxBytes - 1}`,
         ]);
         expect(log.reduce((sum, r) => sum + r.served, 0)).toBe(maxBytes);
+    });
+
+    // architecture-review-viewer-sniff-2026-10-18.md: the overlay reads the
+    // head once (the sniffs look at it) and the text goes on from it.
+    it('goes on from a head already read, without reading it again', async () => {
+        const size = PREVIEW_SNIFF_BYTES + 10;
+        const log = serve({ size, byteAt: letters });
+        const head = await loadPreviewHead('/api/fs/files/x');
+        expect(head).toMatchObject({ totalBytes: size, ended: false });
+        const result = await continuePreviewText('/api/fs/files/x', head);
+        expect(result).toMatchObject({ kind: 'text', truncated: false, loadedBytes: size, totalBytes: size });
+        expect(log.map((r) => r.range)).toEqual([
+            `bytes=0-${PREVIEW_SNIFF_BYTES - 1}`,
+            `bytes=${PREVIEW_SNIFF_BYTES}-${size - 1}`,
+        ]);
     });
 
     it('reads a text file between the head and the cap to its end', async () => {

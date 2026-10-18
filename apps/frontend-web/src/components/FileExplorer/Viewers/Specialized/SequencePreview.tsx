@@ -30,8 +30,8 @@ interface SequencePreviewProps {
     filename: string;
     shareToken?: string;
     compact?: boolean;
-    /** Bytes already fetched by a dispatcher (GbDispatchPreview), so they are not fetched twice. */
-    initialBytes?: Uint8Array;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
 }
 
 type Tab = 'overview' | 'sequence' | 'quality' | 'features';
@@ -869,7 +869,7 @@ const FeaturePanel: React.FC<{
 const FRAMES: (Frame | 0)[] = [0, 1, 2, 3, -1, -2, -3];
 const frameText = (f: Frame | 0) => (f > 0 ? `+${f}` : f < 0 ? `−${-f}` : '');
 
-const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, shareToken, compact = false, initialBytes }) => {
+const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, shareToken, compact = false, bytes: givenBytes }) => {
     const { t } = useTranslation();
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const [load, setLoad] = useState<LoadState | null>(null);
@@ -884,13 +884,14 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
             try {
                 // Only the head of a big file is downloaded; the statistics
                 // then cover a prefix. The whole file used to be read first (PA-211).
-                const head = initialBytes ? null : await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_SEQUENCE_BYTES);
-                const bytes = initialBytes ?? head!.bytes;
+                const head = givenBytes
+                    ? { bytes: givenBytes.subarray(0, MAX_SEQUENCE_BYTES), truncated: givenBytes.length > MAX_SEQUENCE_BYTES }
+                    : await fetchHead(buildContentUrl(fileUuid, shareToken), MAX_SEQUENCE_BYTES);
                 if (cancelled) return;
                 // Let the loading pane paint before a long synchronous parse.
                 await new Promise(r => setTimeout(r, 0));
                 if (cancelled) return;
-                const file = parseSequenceFile(bytes, DEFAULT_LIMITS, head?.truncated ?? false);
+                const file = parseSequenceFile(head.bytes, DEFAULT_LIMITS, head.truncated);
                 if (!cancelled) setLoad({ key: loadKey, file });
             } catch (e) {
                 if (cancelled) return;
@@ -898,7 +899,7 @@ const SequencePreview: React.FC<SequencePreviewProps> = ({ fileUuid, filename, s
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, loadKey, initialBytes]);
+    }, [fileUuid, shareToken, loadKey, givenBytes]);
 
     const current = load && load.key === loadKey ? load : null;
     const file = current?.file ?? null;

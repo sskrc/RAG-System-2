@@ -32,6 +32,8 @@ interface FitsPreviewProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
+    /** The file's bytes in hand (the gzip wrapper's payload); read from the server otherwise. */
+    bytes?: Uint8Array;
     compact?: boolean;
 }
 
@@ -70,7 +72,7 @@ interface Readout {
     world: [number, number] | null;
 }
 
-const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToken, compact = false }) => {
+const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToken, bytes, compact = false }) => {
     const { t } = useTranslation();
     const loadKey = `${fileUuid}|${shareToken ?? ''}`;
     const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -99,10 +101,15 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
         let cancelled = false;
         (async () => {
             try {
-                const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
-                const len = Number(res.headers.get('content-length') ?? 0);
-                if (len > MAX_FILE_BYTES) throw new Error(`TOO_LARGE:${len}`);
-                const data = await res.arrayBuffer();
+                let data: ArrayBuffer;
+                if (bytes) {
+                    data = bytes.slice().buffer;
+                } else {
+                    const res = await apiFetch(buildContentUrl(fileUuid, shareToken));
+                    const len = Number(res.headers.get('content-length') ?? 0);
+                    if (len > MAX_FILE_BYTES) throw new Error(`TOO_LARGE:${len}`);
+                    data = await res.arrayBuffer();
+                }
                 if (cancelled) return;
                 if (data.byteLength > MAX_FILE_BYTES) throw new Error(`TOO_LARGE:${data.byteLength}`);
                 const file = parseFits(data);
@@ -114,7 +121,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, loadKey]);
+    }, [fileUuid, shareToken, loadKey, bytes]);
 
     const hduIndex = fits ? (sel && sel.key === loadKey ? sel.hdu : defaultHdu(fits)) : 0;
     const hdu: FitsHdu | null = fits?.hdus[hduIndex] ?? null;

@@ -197,9 +197,8 @@ export const FILE_KIND_EXTENSIONS = {
     // KiCad files whose extension belongs to KiCad alone.
     kicad: ['kicad_pcb', 'kicad_sch', 'kicad_sym', 'kicad_mod', 'kicad_pro', 'kicad_prl'],
     // Extensions several EDA tools share (xschem / KiCad new + legacy / other
-    // netlists). EdaSchematicPreview sniffs the content and picks the viewer, or
-    // falls back to plain text — see isXschemFile / isKicadFile for the
-    // unambiguous cases.
+    // netlists). The viewer registry's sniffs read the head and pick the viewer;
+    // a file none of them takes opens as text.
     edaSchematic: ['sch', 'sym', 'lib', 'net', 'brd', 'lbr'],
     // Value Change Dump: the waveform every Verilog / VHDL simulator writes.
     vcd: ['vcd'],

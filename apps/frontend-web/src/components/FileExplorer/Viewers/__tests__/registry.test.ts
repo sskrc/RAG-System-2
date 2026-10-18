@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
     VIEWER_REGISTRY,
-    findViewer,
+    chooseViewer,
+    viewerCandidates,
     viewerExtensionCoverage,
 } from '../Registry';
-import { needsPreviewText } from '../../utils/previewText';
 import type { RichMetadata } from '../../richMetadata';
+
+/** The first viewer a name claims, before any head is read. */
+const findViewer = (filename: string, richMetadata?: RichMetadata | null) =>
+    viewerCandidates(filename, richMetadata)[0] ?? null;
+const text = (value: string) => new TextEncoder().encode(value);
+/** The viewer `chooseViewer` settles on for this head, or null for the built-in bodies. */
+const chosen = (filename: string, head: Uint8Array) => {
+    const choice = chooseViewer(filename, null, head);
+    return choice.kind === 'viewer' ? choice.viewer.id : null;
+};
 
 /**
  * The registry resolves by an index of names and suffixes instead of scanning
@@ -83,11 +93,16 @@ describe('viewer registry index', () => {
         expect(findViewer('firmware.bin')?.id).not.toBe('netron');
     });
 
-    it('sends .gb to the dispatcher that tells GenBank from a Game Boy ROM', () => {
-        // A registry entry claiming .gb outright would outrank the emulator,
-        // which the overlay only reaches when no viewer matches.
-        expect(findViewer('cartridge.gb')?.id).toBe('gb-dispatch');
-        expect(findViewer('plasmid.gbk')?.id).toBe('sequence');
+    it('lets the head tell a GenBank .gb from a Game Boy ROM', () => {
+        // Claiming .gb outright would outrank the emulator, which the overlay
+        // only reaches when no viewer takes the file.
+        expect(chooseViewer('cartridge.gb', null, null)).toEqual({ kind: 'needs-head' });
+        const rom = new Uint8Array(0x150);
+        rom.set([0xce, 0xed, 0x66, 0x66, 0xcc, 0x0d, 0x00, 0x0b], 0x104);
+        expect(chosen('cartridge.gb', rom)).toBeNull();
+        expect(chosen('plasmid.gb', text('LOCUS       pUC19   2686 bp    DNA     circular\n'))).toBe('sequence');
+        // The other sequence extensions are taken without looking.
+        expect(chooseViewer('plasmid.gbk', null, null)).toMatchObject({ kind: 'viewer', viewer: { id: 'sequence' } });
         expect(findViewer('cartridge.gbc')).toBeNull();
     });
 
@@ -117,58 +132,83 @@ describe('viewer registry index', () => {
 
         expect(shared).toMatchInlineSnapshot(`
           [
-            "meta: netron-meta > netron",
+            "brd: eda-ecad > eda-xschem",
+            "lbr: eda-ecad > eda-xschem",
+            "lib: eda-ecad > eda-xschem",
+            "net: eda-ecad > eda-xschem",
+            "sch: eda-ecad > eda-xschem",
+            "sym: eda-ecad > eda-xschem",
             "x3d: x3d > 3d",
           ]
         `);
     });
 });
 
+// architecture-review-viewer-sniff-2026-10-18.md: a viewer whose extensions
+// other formats share looks at the head; one that does not is taken without
+// reading anything.
+describe('what reads the head', () => {
+    const before = (filename: string) => chooseViewer(filename, null, null).kind;
+
+    it('reads it only where a viewer has to look', () => {
+        expect(before('pom.xml')).toBe('needs-head');
+        expect(before('design.sch')).toBe('needs-head');
+        expect(before('spice.lib')).toBe('needs-head');
+        expect(before('Player.prefab.meta')).toBe('needs-head');
+        expect(before('cartridge.gb')).toBe('needs-head');
+        // Collabora and MhtmlPreview read the file themselves.
+        expect(before('table.csv')).toBe('viewer');
+        expect(before('saved.mhtml')).toBe('viewer');
+        expect(before('score.musicxml')).toBe('viewer');
+        expect(before('model.onnx')).toBe('viewer');
+        expect(before('graph.pbtxt')).toBe('viewer');
+        expect(before('board.kicad_pcb')).toBe('viewer');
+        expect(before('notes.txt')).toBe('none');
+    });
+});
+
 // PA-190: `.xml` is claimed by the MusicXML viewer by extension, but only a
 // score should stay there; pom.xml and config files go to the text editor.
-describe('a viewer that also reads the text', () => {
-    const musicxml = findViewer('song.xml');
-
+describe('a .xml file', () => {
     it('keeps a score in the MusicXML viewer', () => {
-        expect(musicxml?.id).toBe('musicxml');
         const score = '<?xml version="1.0"?>\n<!DOCTYPE score-partwise>\n<score-partwise version="4.0"><part-list/></score-partwise>';
-        expect(musicxml?.acceptsText?.(score, 'song.xml')).toBe(true);
-        expect(musicxml?.acceptsText?.('<score-timewise version="3.1"/>', 'song.xml')).toBe(true);
+        expect(chosen('song.xml', text(score))).toBe('musicxml');
+        expect(chosen('song.xml', text('<score-timewise version="3.1"/>'))).toBe('musicxml');
     });
 
     it('hands any other XML on', () => {
         const pom = '<?xml version="1.0"?>\n<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion></project>';
-        expect(musicxml?.acceptsText?.(pom, 'pom.xml')).toBe(false);
+        expect(chosen('pom.xml', text(pom))).toBeNull();
         // Only an element counts, not the word in a comment or attribute.
-        expect(musicxml?.acceptsText?.('<config note="score-partwise"/>', 'config.xml')).toBe(false);
+        expect(chosen('config.xml', text('<config note="score-partwise"/>'))).toBeNull();
     });
 });
 
 // PA-270: `.meta` is a TensorFlow MetaGraph (binary) or a Unity asset's
 // sidecar (YAML). The Unity ones used to open in Netron by extension.
 describe('a .meta file', () => {
-    const meta = findViewer('Player.prefab.meta');
-
-    it('is claimed by Netron only after its text is seen', () => {
-        expect(meta?.id).toBe('netron-meta');
-        expect(meta?.acceptsText).toBeTypeOf('function');
-        // The overlay reads the head for it, and for no other model file.
-        expect(needsPreviewText('Player.prefab.meta', true, Boolean(meta?.acceptsText))).toBe(true);
-        const onnx = findViewer('model.onnx');
-        expect(needsPreviewText('model.onnx', true, Boolean(onnx?.acceptsText))).toBe(false);
-        const pbtxt = findViewer('graph.pbtxt');
-        expect(needsPreviewText('graph.pbtxt', true, Boolean(pbtxt?.acceptsText))).toBe(false);
-    });
-
     it('hands Unity YAML on to the text editor', () => {
         const unity = 'fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\nPrefabImporter:\n  externalObjects: {}\n';
-        expect(meta?.acceptsText?.(unity, 'Player.prefab.meta')).toBe(false);
-        expect(meta?.acceptsText?.('\uFEFF%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n', 'x.meta')).toBe(false);
+        expect(chosen('Player.prefab.meta', text(unity))).toBeNull();
+        expect(chosen('x.meta', text('\uFEFF%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n'))).toBeNull();
     });
 
-    it('keeps a TensorFlow MetaGraph in text format in Netron', () => {
-        // A binary one never reaches acceptsText: the head decides binary and
-        // the registry viewer is used as is.
-        expect(meta?.acceptsText?.('meta_info_def {\n  stripped_op_list {\n', 'model.ckpt.meta')).toBe(true);
+    it('keeps a TensorFlow MetaGraph in Netron, binary or text', () => {
+        expect(chosen('model.ckpt.meta', new Uint8Array([0x0a, 0x8f, 0x03, 0x0a, 0x0c, 0x00, 0x01]))).toBe('netron');
+        expect(chosen('model.ckpt.meta', text('meta_info_def {\n  stripped_op_list {\n'))).toBe('netron');
+    });
+});
+
+// The `.sch` / `.lib` family: KiCad, EAGLE, xschem, or none of them.
+describe('a shared EDA extension', () => {
+    it('picks the viewer by the head, and leaves the rest to the text editor', () => {
+        expect(chosen('board.sch', text('(kicad_sch (version 20230121) (generator eeschema)\n'))).toBe('eda-ecad');
+        expect(chosen('board.sch', text('EESchema Schematic File Version 4\n'))).toBe('eda-ecad');
+        expect(chosen('board.brd', text('<?xml version="1.0"?>\n<eagle version="9.6.2">\n'))).toBe('eda-ecad');
+        const eagleBin = new Uint8Array(48);
+        eagleBin[0] = 0x10;
+        expect(chosen('old.brd', eagleBin)).toBe('eda-ecad');
+        expect(chosen('inv.sch', text('v {xschem version=3.4.5 file_version=1.2}\nN 0 0 10 0 {lab=A}\n'))).toBe('eda-xschem');
+        expect(chosen('models.lib', text('* SPICE model library\n.model D1N4148 D(Is=2.52n)\n'))).toBeNull();
     });
 });
