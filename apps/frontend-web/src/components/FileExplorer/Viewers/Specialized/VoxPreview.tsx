@@ -4,7 +4,6 @@ import { buildContentUrl } from '../Common/fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import { STAGE, hexToInt } from '../Common/viewerPalette';
-import { disposeThreeScene } from '../Common/disposeThreeScene';
 import { parseVox, voxGridFor, voxPlacements } from './voxParser';
 import styles from './VoxPreview.module.css';
 
@@ -35,31 +34,26 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
 
         (async () => {
             try {
-                const [THREE, { OrbitControls }, res] = await Promise.all([
+                const [THREE, { createThreeHost }, res] = await Promise.all([
                     import('three'),
-                    import('three/examples/jsm/controls/OrbitControls.js'),
+                    import('../Common/threeHost'),
                     apiFetch(buildContentUrl(fileUuid, shareToken)),
                 ]);
                 const voxFile = parseVox(await res.arrayBuffer());
                 const mount = mountRef.current;
                 if (disposed || !mount) return;
 
-                const width = mount.clientWidth || 400;
-                const height = mount.clientHeight || 300;
-
-                const scene = new THREE.Scene();
+                const host = createThreeHost(mount, {
+                    camera: new THREE.PerspectiveCamera(50, (mount.clientWidth || 400) / (mount.clientHeight || 300), 0.1, 5000),
+                });
+                const { scene, camera } = host;
+                const controls = host.controls!;
                 // The floor the model is judged against, matching the
                 // `.vw-stage` the canvas sits in. Fixed in every theme for the
                 // reason the whole `--on-media-*` family is, and taken from
                 // `viewerPalette` because a THREE.Color cannot read a custom
                 // property.
                 scene.background = new THREE.Color(hexToInt(STAGE.ground));
-
-                const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 5000);
-                const renderer = new THREE.WebGLRenderer({ antialias: true });
-                renderer.setPixelRatio(window.devicePixelRatio);
-                renderer.setSize(width, height);
-                mount.appendChild(renderer.domElement);
 
                 // Neutral white lighting: this is how the voxel palette is lit,
                 // i.e. part of the render rather than app chrome, so it does
@@ -119,38 +113,14 @@ const VoxPreview: React.FC<VoxPreviewProps> = ({ fileUuid, filename, shareToken,
                 grid.position.y = box.min.y;
                 scene.add(grid);
 
-                const controls = new OrbitControls(camera, renderer.domElement);
                 controls.target.copy(center);
                 controls.enableDamping = true;
                 controls.autoRotate = true;
                 controls.autoRotateSpeed = 1.2;
                 controls.update();
 
-                let raf = 0;
-                const animate = () => {
-                    raf = requestAnimationFrame(animate);
-                    controls.update();
-                    renderer.render(scene, camera);
-                };
-                animate();
-
-                const onResize = () => {
-                    const w = mount.clientWidth || width;
-                    const h = mount.clientHeight || height;
-                    camera.aspect = w / h;
-                    camera.updateProjectionMatrix();
-                    renderer.setSize(w, h);
-                };
-                const resizeObserver = new ResizeObserver(onResize);
-                resizeObserver.observe(mount);
-
-                cleanup = () => {
-                    cancelAnimationFrame(raf);
-                    resizeObserver.disconnect();
-                    // The instanced mesh's buffers, the grid, and the WebGL
-                    // context, which renderer.dispose() alone left to GC.
-                    disposeThreeScene(scene, renderer, controls);
-                };
+                // The instanced mesh's buffers, the grid, and the WebGL context.
+                cleanup = host.dispose;
 
                 setStats({ voxels: totalVoxels, models: voxFile.models.length, truncated: voxFile.truncated });
                 setLoading(false);
