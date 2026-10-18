@@ -7,7 +7,7 @@ import ScoreView from '../Audio/ScoreView';
 import TextEditor from '../Code/TextEditor';
 import type { TextChangeMeta } from '../Code/CollaborativeMonacoEditor';
 import { saveCollabDocument } from '../Code/collabSession';
-import type { ViewerProps } from '../Registry';
+import type { ViewerFileProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
 import { api, apiClient, apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
@@ -74,7 +74,10 @@ const normalizeMusicXmlSource = async (filename: string, data: string | ArrayBuf
     };
 };
 
-interface MusicXmlViewerProps extends ViewerProps {
+interface MusicXmlViewerProps extends ViewerFileProps {
+    /** The score's text, when the caller has read it already. */
+    initialData?: string | ArrayBuffer;
+    readOnly?: boolean;
     onDirtyStateChange?: (dirty: boolean) => void;
     registerSaveHandler?: (handler: () => Promise<boolean>) => () => void;
 }
@@ -201,7 +204,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
             <div className="vw-bar">
                 <ViewModeTabs
                     active={viewMode}
-                    onChange={setViewMode as any}
+                    onChange={setViewMode}
                     items={[
                         { key: 'score', label: <><Music size={14} />{t('preview.score')}</> },
                         { key: 'daw', label: <><Play size={14} />{t('preview.daw')}</> },

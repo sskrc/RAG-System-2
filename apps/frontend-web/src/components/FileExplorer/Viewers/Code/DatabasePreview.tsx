@@ -7,16 +7,16 @@ import { useFileUrls } from '../Common/ShareContext';
 import styles from './DatabasePreview.module.css';
 
 interface DatabasePreviewProps {
-    uuid: string;
+    fileUuid: string;
     shareToken?: string;
 }
 
-const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) => {
+const DatabasePreview: React.FC<DatabasePreviewProps> = ({ fileUuid, shareToken }) => {
     const { t } = useTranslation();
     const { sqliteTablesUrl, sqliteTableContentUrl } = useFileUrls({ shareToken });
     const [tables, setTables] = useState<string[]>([]);
     const [selectedTable, setSelectedTable] = useState<string | null>(null);
-    const [data, setData] = useState<{ columns: string[], rows: any[][] } | null>(null);
+    const [data, setData] = useState<{ columns: string[], rows: unknown[][] } | null>(null);
     const [loading, setLoading] = useState(true);
     const [dataLoading, setDataLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -25,7 +25,7 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
         setLoading(true);
         setError(null);
         try {
-            const res = await apiClient.get(sqliteTablesUrl(uuid));
+            const res = await apiClient.get(sqliteTablesUrl(fileUuid));
             const tableList = res.data?.tables || [];
             setTables(tableList);
             if (tableList.length > 0) {
@@ -41,14 +41,14 @@ const DatabasePreview: React.FC<DatabasePreviewProps> = ({ uuid, shareToken }) =
 
     useEffect(() => {
         fetchTables();
-    }, [uuid, fetchTables]);
+    }, [fileUuid, fetchTables]);
 
 
     const handleTableSelect = async (table: string) => {
         setSelectedTable(table);
         setDataLoading(true);
         try {
-            const res = await apiClient.get(sqliteTableContentUrl(uuid, table));
+            const res = await apiClient.get(sqliteTableContentUrl(fileUuid, table));
             setData(res.data);
         } catch (e) {
             setError(errorMessage(e, t('preview.database.error')));

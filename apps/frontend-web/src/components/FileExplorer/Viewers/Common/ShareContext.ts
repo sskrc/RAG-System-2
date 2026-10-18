@@ -12,7 +12,7 @@ import {
  * Share context for viewers.
  *
  * A share-link visitor is unauthenticated, so `/api/fs/...` returns 401 for
- * them. Rather than threading `shareToken` through every propsMapper (which is
+ * them. Rather than threading `shareToken` through every registry row (which is
  * how 13 viewers silently ended up broken), the overlay provides the token
  * once (see `ShareProvider`) and viewers pull pre-bound URL builders out of
  * `useFileUrls()`.

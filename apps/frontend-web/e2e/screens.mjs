@@ -180,6 +180,7 @@ for (const name of names) {
     const cdp = await launch({ dir: OUT, mobile: !!sc.mobile, width: 1440, height: 1000 });
     try {
       await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `${FREEZE}\ntry { localStorage.setItem('rag-theme', ${JSON.stringify(theme)}); localStorage.setItem('i18nextLng', 'ja'); } catch (e) {}` });
+      if (sc.init) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: sc.init });
       await mockApi(cdp, { inodesByParent: sc.inodesByParent || { 1: rootFiles }, archives: sc.archives || {}, appRoutes: sc.appRoutes || (() => undefined), shell: sc.shell || {}, user: sc.user || {}, routes: sc.routes || (() => undefined) });
       await cdp.send('Page.navigate', { url: APP + sc.path });
       await sleep(2500);

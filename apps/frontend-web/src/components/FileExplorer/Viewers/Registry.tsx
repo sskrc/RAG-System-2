@@ -2,24 +2,23 @@ import React from 'react';
 import * as utils from '../../../utils/fileUtils';
 import { FILE_KIND_EXTENSIONS, extensionOf, type FileKind } from '../../../utils/fileExtensions';
 import type { RichMetadata } from '../richMetadata';
+import type { PreviewViewerContext } from '../Preview/previewTypes';
 
-export interface ViewerProps {
-    file?: any;
+/**
+ * What every viewer is given, whatever its row says: the file, and the share
+ * it is read through. A share-link visitor is unauthenticated, so a viewer
+ * that never saw the token fell back to `/api/fs/...` and 401'd; handing
+ * these out here means a new row cannot forget them.
+ */
+export interface ViewerFileProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
     shareParentUuid?: string;
-    richMetadata?: RichMetadata | null;
-    parentIno?: number;
-    // For text editor
-    value?: string;
-    onChange?: (val: string) => void;
-    readOnly?: boolean;
-    fileSizeBytes?: number;
-    initialData?: string | ArrayBuffer;
 }
 
-export interface ViewerDefinition {
+/** What decides that a viewer takes a file. */
+interface ViewerMatch {
     id: string;
     /**
      * Every extension this viewer could claim, used to build the lookup index
@@ -40,9 +39,65 @@ export interface ViewerDefinition {
      * asked when the overlay reads the file as text at all (PA-190).
      */
     acceptsText?: (text: string, filename: string) => boolean;
-    component: React.LazyExoticComponent<React.FC<any>>;
-    propsMapper: (common: any) => any;
 }
+
+/** A registry row, as the preview uses it (`defineViewer` makes them). */
+export interface ViewerDefinition extends ViewerMatch {
+    component: React.ComponentType<Record<string, unknown>>;
+    /** The viewer's own props, beyond `ViewerFileProps`, from what the preview knows. */
+    props: (context: PreviewViewerContext) => object;
+}
+
+/** The props of a lazy viewer component. */
+type LazyProps<L> = L extends { readonly _result: React.JSXElementConstructor<infer P> } ? P : never;
+/** Its props beyond the ones every viewer gets. */
+type OwnProps<L> = Omit<LazyProps<L>, keyof ViewerFileProps>;
+/** `props` is required when the component has a required prop of its own. */
+type RowProps<L> = object extends OwnProps<L>
+    ? { props?: (context: PreviewViewerContext) => OwnProps<L> }
+    : { props: (context: PreviewViewerContext) => OwnProps<L> };
+type SharedKeys<L> = Extract<keyof LazyProps<L>, keyof ViewerFileProps>;
+/** The component takes the common props it names as the preview gives them. */
+type TakesFileProps<L> = Pick<ViewerFileProps, SharedKeys<L>> extends Pick<LazyProps<L>, SharedKeys<L>>
+    ? unknown
+    : { component: never };
+
+/**
+ * A registry row, typed by its component (architecture-review-viewer-registry-2026-10-18.md):
+ * `props` returns exactly the props the component takes beyond
+ * `ViewerFileProps`, so renaming a viewer's prop fails to compile here
+ * rather than rendering it with `undefined`. The contract used to be
+ * `React.FC<any>` and `(common: any) => any`, and 65 of 66 rows wrote out
+ * the same `fileUuid: c.actualFileUuid`.
+ */
+export const defineViewer = <L extends { readonly _result: unknown }>(
+    row: ViewerMatch & { component: L } & RowProps<L> & TakesFileProps<L>,
+): ViewerDefinition => ({
+    id: row.id,
+    extensions: row.extensions,
+    test: row.test,
+    acceptsText: row.acceptsText,
+    component: row.component as unknown as React.ComponentType<Record<string, unknown>>,
+    props: (row as { props?: (context: PreviewViewerContext) => object }).props ?? (() => ({})),
+});
+
+/** The props `viewer` is rendered with for the file the preview shows. */
+export const resolveViewerProps = (viewer: ViewerDefinition, context: PreviewViewerContext): ViewerFileProps & object => ({
+    fileUuid: context.actualFileUuid,
+    filename: context.actualFilename,
+    shareToken: context.shareToken,
+    shareParentUuid: context.shareParentUuid,
+    ...viewer.props(context),
+});
+
+/** The file's size, for viewers that read only part of it. */
+const fileSize = (c: PreviewViewerContext) => ({ fileSizeBytes: c.fileSizeBytes });
+/** A viewer that edits and saves the file: read-only through a share link. */
+const saving = (c: PreviewViewerContext) => ({
+    readOnly: c.isShareMode,
+    onDirtyStateChange: c.setIsDirty,
+    registerSaveHandler: c.registerSaveHandler,
+});
 
 /**
  * Shorthand for declaring `extensions` from the file-kind table. Deduplicated,
@@ -52,20 +107,6 @@ export interface ViewerDefinition {
 const fromKinds = (...kinds: FileKind[]): readonly string[] => [
     ...new Set(kinds.flatMap((kind) => FILE_KIND_EXTENSIONS[kind] as readonly string[])),
 ];
-
-/**
- * Share props every viewer receives, whatever its propsMapper returns.
- *
- * Viewers fetch their own bytes, and a share-link visitor is unauthenticated —
- * a viewer that never sees the token falls back to `/api/fs/...` and 401s.
- * Handing these out centrally means a new viewer cannot forget them; the
- * propsMapper only has to add what is specific to that viewer.
- */
-export const resolveViewerProps = (viewer: ViewerDefinition, common: any) => ({
-    shareToken: common?.shareToken,
-    shareParentUuid: common?.shareParentUuid,
-    ...viewer.propsMapper(common),
-});
 
 // Lazy-loaded components
 const DatabasePreview = React.lazy(() => import('./Code/DatabasePreview'));
@@ -133,329 +174,199 @@ const PcapPreview = React.lazy(() => import('./Specialized/PcapPreview'));
 const SequencePreview = React.lazy(() => import('./Specialized/SequencePreview'));
 const GbDispatchPreview = React.lazy(() => import('./Specialized/GbDispatchPreview'));
 
-const netronProps: ViewerDefinition['propsMapper'] = (c) => ({
-    fileUuid: c.actualFileUuid,
-    filename: c.actualFilename,
-    fileSizeBytes: c.metadata.size,
-    shareToken: c.shareToken,
-});
 
 export const VIEWER_REGISTRY: ViewerDefinition[] = [
-    {
+    defineViewer({
         id: 'psd',
         extensions: fromKinds('psd'),
         test: (name) => utils.isPsdFile(name),
         component: PsdPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
-    },
-    {
+    }),
+    defineViewer({
         id: 'xcf',
         extensions: fromKinds('xcf'),
         test: (name) => utils.isXcfFile(name),
         component: XcfPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
-    },
-    {
+    }),
+    defineViewer({
         id: 'xbm',
         extensions: fromKinds('xbm'),
         test: (name) => utils.isXbmFile(name),
         component: XbmPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
-    },
-    {
+    }),
+    defineViewer({
         id: 'xpm',
         extensions: fromKinds('xpm'),
         test: (name) => utils.isXpmFile(name),
         component: XpmPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
-    },
-    {
+    }),
+    defineViewer({
         id: 'netpbm',
         extensions: fromKinds('netpbm'),
         test: (name) => utils.isNetpbmFile(name),
         component: NetpbmPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
-    },
-    {
+    }),
+    defineViewer({
         id: 'dds',
         extensions: fromKinds('dds'),
         test: (name) => utils.isDdsFile(name),
         component: DdsPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
-    },
-    {
+    }),
+    defineViewer({
         id: 'tga',
         extensions: fromKinds('tga'),
         test: (name) => utils.isTgaFile(name),
         component: TgaPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
-    },
-    {
+    }),
+    defineViewer({
         id: 'torrent',
         extensions: fromKinds('torrent'),
         test: (name) => utils.isTorrentFile(name),
         component: TorrentPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid })
-    },
-    {
+    }),
+    defineViewer({
         id: 'epub',
         extensions: fromKinds('epub'),
         test: (name) => utils.isEpubFile(name),
         component: EpubPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'comic',
         extensions: fromKinds('comicArchive'),
         test: (name) => utils.isComicArchiveFile(name),
         component: ComicViewer,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'embedded-image',
         extensions: fromKinds('embeddedPreview'),
         test: (name) => utils.isEmbeddedPreviewFile(name),
         component: EmbeddedImagePreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'swf',
         extensions: fromKinds('swf'),
         test: (name) => utils.isSwfFile(name),
         component: SwfPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'tracker',
         extensions: fromKinds('trackerAudio'),
         test: (name) => utils.isTrackerAudioFile(name),
         component: TrackerPlayer,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'email',
         extensions: fromKinds('email'),
         test: (name) => utils.isEmailFile(name),
         component: EmailPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'calendar-contact',
         extensions: fromKinds('calendar', 'vCard'),
         test: (name) => utils.isCalendarFile(name) || utils.isVCardFile(name),
         component: CalendarContactPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'certificate',
         extensions: fromKinds('certificate'),
         test: (name) => utils.isCertificateFile(name),
         component: CertificatePreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'parquet',
         extensions: fromKinds('parquet'),
         test: (name) => utils.isParquetFile(name),
         component: ParquetPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            fileSizeBytes: c.metadata?.size,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+        props: fileSize,
+    }),
+    defineViewer({
         id: 'vox',
         extensions: fromKinds('vox'),
         test: (name) => utils.isVoxFile(name),
         component: VoxPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'dxf',
         extensions: fromKinds('dxf'),
         test: (name) => utils.isDxfFile(name),
         component: DxfPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'vensim',
         extensions: fromKinds('vensimModel'),
         test: (name) => utils.isVensimModelFile(name),
         component: VensimPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'gds',
         extensions: fromKinds('gds'),
         test: (name) => utils.isGdsFile(name),
         component: IcLayoutPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'vcd',
         extensions: fromKinds('vcd'),
         test: (name) => utils.isVcdFile(name),
         component: VcdPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'fits',
         extensions: fromKinds('fits'),
         test: (name) => utils.isFitsFile(name),
         component: FitsPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'touchstone',
         extensions: fromKinds('touchstone'),
         test: (name) => utils.isTouchstoneFile(name),
         component: TouchstonePreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'nifti',
         extensions: [...fromKinds('nifti'), 'gz'],
         test: (name) => utils.isNiftiFile(name),
         component: NiftiPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'edf',
         extensions: fromKinds('edf'),
         test: (name) => utils.isEdfFile(name),
         component: EdfPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'molecule',
         extensions: fromKinds('molecule'),
         test: (name) => utils.isMoleculeFile(name),
         component: MoleculePreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'pcap',
         extensions: fromKinds('pcap'),
         test: (name) => utils.isPcapFile(name),
         component: PcapPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         // `.gb` is also a Game Boy ROM: gb-dispatch below looks at the bytes
         // and hands GenBank text back to this viewer.
         id: 'sequence',
         extensions: fromKinds('bioSequence').filter((extension) => extension !== 'gb'),
         test: (name) => utils.isBioSequenceFile(name) && extensionOf(name) !== 'gb',
         component: SequencePreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'gb-dispatch',
         extensions: ['gb'],
         test: (name) => extensionOf(name) === 'gb',
         component: GbDispatchPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'kicad',
         extensions: fromKinds('kicad'),
         test: (name) => utils.isKicadFile(name),
         component: EcadPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            parentIno: c.file?.parent_id,
-            shareToken: c.shareToken,
-            shareParentUuid: c.shareParentUuid
-        })
-    },
-    {
+        props: (c) => ({ parentIno: c.file?.parent_id }),
+    }),
+    defineViewer({
         // .sch / .sym / .lib / .net / .brd / .lbr are shared by xschem, KiCad,
         // EAGLE and others: the dispatcher reads the file and picks the viewer
         // from its content, falling back to plain text.
@@ -463,206 +374,117 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('edaSchematic', 'xschem'),
         test: (name) => utils.isEdaSchematicFile(name) || utils.isXschemFile(name),
         component: EdaSchematicPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            parentIno: c.file?.parent_id,
-            shareToken: c.shareToken,
-            shareParentUuid: c.shareParentUuid
-        })
-    },
-    {
+        props: (c) => ({ parentIno: c.file?.parent_id }),
+    }),
+    defineViewer({
         id: 'ai-pdf',
         extensions: fromKinds('ai'),
         test: (name) => utils.isAiFile(name),
         component: AiPdfPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'mhtml',
         extensions: fromKinds('mhtml'),
         test: (name) => utils.isMhtmlFile(name),
         component: MhtmlPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'msg',
         extensions: fromKinds('msg'),
         test: (name) => utils.isMsgFile(name),
         component: MsgPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'gzip',
         extensions: fromKinds('gzip'),
         test: (name) => utils.isGzipFile(name),
         component: GzipPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'ebook',
         extensions: [...fromKinds('ebook'), 'zip'],
         test: (name) => utils.isEbookFile(name),
         component: EbookPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'excalidraw',
         extensions: fromKinds('excalidraw'),
         test: (name) => utils.isExcalidrawFile(name),
         component: ExcalidrawPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'djvu',
         extensions: fromKinds('djvu'),
         test: (name) => utils.isDjvuFile(name),
         component: DjvuPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'plist',
         extensions: fromKinds('plist'),
         test: (name) => utils.isPlistFile(name),
         component: PlistPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'har',
         extensions: fromKinds('har'),
         test: (name) => utils.isHarFile(name),
         component: HarPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'mpegts',
         extensions: fromKinds('mpegTsVideo'),
         test: (name) => utils.isMpegTsVideoFile(name),
         component: MpegtsPlayer,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'playlist',
         extensions: fromKinds('playlist'),
         test: (name) => utils.isPlaylistFile(name),
         component: PlaylistPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-            shareParentUuid: c.shareParentUuid
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'geomap',
         extensions: fromKinds('gpx', 'kml', 'kmz', 'geoJson', 'shapefile', 'fit'),
         test: (name) => utils.isGeoMapFile(name),
         component: GeoMapPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'url',
         extensions: fromKinds('url'),
         test: (name) => utils.isUrlFile(name),
         component: UrlPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
-    },
-    {
+    }),
+    defineViewer({
         id: 'x3d',
         extensions: fromKinds('x3d'),
         test: (name) => utils.isX3dFile(name),
         component: X3dPreview,
-        propsMapper: (c) => ({ fileUuid: c.actualFileUuid, filename: c.actualFilename })
-    },
-    {
+    }),
+    defineViewer({
         id: 'step',
         extensions: fromKinds('cad'),
         test: (name) => utils.isCadFile(name),
         component: StepPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: '3d',
         extensions: fromKinds('threeD'),
         test: (name) => utils.is3DFile(name),
         component: ThreeDPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'gcode',
         extensions: fromKinds('gCode'),
         test: (name) => utils.isGCodeFile(name),
         component: GCodeViewer,
-        propsMapper: (c) => ({ 
-            fileUuid: c.actualFileUuid, 
-            filename: c.actualFilename, 
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'midi',
         extensions: fromKinds('midi'),
         test: (name) => utils.isMidiFile(name),
         component: MidiDAWPlayer,
-        propsMapper: (c) => ({ 
-            fileUuid: c.actualFileUuid, 
-            filename: c.actualFilename, 
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'musicxml',
         extensions: fromKinds('musicXml'),
         test: (name) => utils.isMusicXmlFile(name),
@@ -671,34 +493,21 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         // (PA-190). `.musicxml` / `.mxl` are not read as text, so they always come.
         acceptsText: (text) => /<score-(partwise|timewise)\b/.test(text.slice(0, 64 * 1024)),
         component: MusicXmlViewer,
-        propsMapper: (c) => ({ 
-            fileUuid: c.actualFileUuid, 
-            filename: c.actualFilename, 
-            shareToken: c.shareToken,
-            readOnly: c.isShareMode,
-            onDirtyStateChange: c.setIsDirty,
-            registerSaveHandler: c.registerSaveHandler
-        })
-    },
-    {
+        props: saving,
+    }),
+    defineViewer({
         id: 'audio-analysis',
         extensions: [...fromKinds('browserPlayableAudio'), 'webm'],
         test: (name, meta) => utils.isBrowserPlayableAudio(name) || utils.isWebmAudioOnly(name, meta),
         component: AudioAnalysisPlayer,
-        propsMapper: (c) => ({ 
-            fileUuid: c.actualFileUuid, 
-            filename: c.actualFilename, 
-            shareToken: c.shareToken, 
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'sqlite',
         extensions: fromKinds('sqlite'),
         test: (name) => utils.isSqliteFile(name),
         component: DatabasePreview,
-        propsMapper: (c) => ({ uuid: c.actualFileUuid })
-    },
-    {
+    }),
+    defineViewer({
         // `.meta` is a TensorFlow MetaGraph (binary protobuf) and also the
         // sidecar Unity writes next to every asset (YAML text). By extension
         // alone the Unity ones opened in Netron, which cannot read them
@@ -711,9 +520,9 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         test: (name) => extensionOf(name) === 'meta',
         acceptsText: (text) => !/^\uFEFF?\s*(%YAML|fileFormatVersion:)/.test(text),
         component: NetronPreview,
-        propsMapper: netronProps,
-    },
-    {
+        props: fileSize,
+    }),
+    defineViewer({
         id: 'netron',
         // Plus the extensions isModelFile reaches through a compound suffix
         // or an exact basename: `.onnx.data`, `.safetensors.index.json`,
@@ -721,126 +530,76 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: [...fromKinds('model'), 'data', 'json', 'bin'],
         test: (name) => utils.isModelFile(name),
         component: NetronPreview,
-        propsMapper: netronProps,
-    },
-    {
+        props: fileSize,
+    }),
+    defineViewer({
         id: 'scratch',
         extensions: fromKinds('scratch'),
         test: (name) => utils.isScratchFile(name),
         component: ScratchPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-            readOnly: c.isShareMode,
-            onDirtyStateChange: c.setIsDirty,
-            registerSaveHandler: c.registerSaveHandler
-        })
-    },
-    {
+        props: saving,
+    }),
+    defineViewer({
         id: 'ipynb',
         extensions: fromKinds('ipynb'),
         test: (name) => utils.isIpynbFile(name),
         component: IpynbPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'dicom',
         extensions: fromKinds('dicom'),
         test: (name) => utils.isDicomFile(name),
         component: DicomPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'vocaloid',
         extensions: fromKinds('vocaloid'),
         test: (name) => utils.isVocaloidFile(name),
         component: VocaloidPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'pdf',
         extensions: fromKinds('pdf'),
         test: (name) => utils.isPdfFile(name),
         component: PdfPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'office',
         extensions: fromKinds('office'),
         test: (name) => utils.isOfficeFile(name),
         component: DocumentPreview,
         // Collabora saves through WOPI itself, and when its frame closes it
         // saves what is left: the preview offers no save of its own.
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            readOnly: c.isShareMode,
-            shareToken: c.shareToken
-        })
-    },
-    {
+        props: (c) => ({ readOnly: c.isShareMode }),
+    }),
+    defineViewer({
         id: 'drawio',
         extensions: fromKinds('drawio'),
         test: (name) => utils.isDrawioFile(name),
         component: DrawioPreview,
         // The editor sends each edit as an autosave, which the viewer writes
         // at once: the preview offers no save of its own.
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            readOnly: c.isShareMode,
-            shareToken: c.shareToken,
-        })
-    },
-    {
+        props: (c) => ({ readOnly: c.isShareMode }),
+    }),
+    defineViewer({
         id: 'mmd',
         extensions: fromKinds('pmx'),
         test: (name) => utils.isPmxFile(name),
         component: MMDPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'font',
         extensions: fromKinds('font'),
         test: (name) => utils.isFontFile(name),
         component: FontPreview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename
-        })
-    },
-    {
+    }),
+    defineViewer({
         id: 'v86',
         extensions: fromKinds('virtualDisk'),
         test: (name) => utils.isVirtualDiskFile(name),
         component: V86Preview,
-        propsMapper: (c) => ({
-            fileUuid: c.actualFileUuid,
-            filename: c.actualFilename,
-            fileSizeBytes: c.metadata?.size,
-            shareToken: c.shareToken,
-        })
-    }
+        props: fileSize,
+    })
 ];
 
 /**

@@ -427,7 +427,7 @@ frontend-structure-followups の A1 (台本と画面の比較)・B1・B2・E1 �
 | 段 | 内容 | AR | 状態 |
 | --- | --- | --- | --- |
 | W1 | `rangeBuffer` の `readRange` を公開し、写しを消す (BinaryPreview の連結の不具合も) | 88 |✅ prs `architecture-review-range-reads-2026-10-18.md`。`readRange`・`joinRange` を公開し、previewText・MediaInfoPanel・BinaryPreview・V86 の写しを消した。Range を書けるのは rangeBuffer だけ (ESLint) |
-| W2 | `defineViewer` で登録表を型付きに (E1 の後) | 87 | |
+| W2 | `defineViewer` で登録表を型付きに (E1 の後) | 87 |✅ prs `architecture-review-viewer-registry-2026-10-18.md`。行の props の型をコンポーネントから推論し、共通の 4 つは `resolveViewerProps` が渡す (行に書く props は 11 行)。`PreviewViewerContext` は 9 個に。先に取得した中身の名前 (AR-87 の残り) は W4 |
 | W3 | 長い接尾辞から引く拡張子の索引 | 86 | |
 | W4 | `sniff` の宣言と先頭の 1 回の読み取り、gzip の包み、本文の読み方の宣言 | 80・86 | |
 | W5 | TextEditor の中のプレビューを表の行に | 85 | |

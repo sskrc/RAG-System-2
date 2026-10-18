@@ -337,10 +337,8 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         ? actionPhotoDetail.detail
         : (photoDetail ?? localPhotoDetail);
     const {
-        previewUrl: photoPreviewUrl,
         posterUrl: photoPreviewPosterUrl,
         canLoadHeicHighQuality,
-        previewSourceVisible,
         showPreviewSourceMenu,
         readyPreviewUrl,
         imageHighResolutionUrl,
@@ -477,18 +475,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const viewerContext: PreviewViewerContext = {
         actualFileUuid, actualFilename, file, shareToken, shareParentUuid,
-        metadata, isShareMode,
+        fileSizeBytes: metadata.size,
+        isShareMode,
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
-        richMetadata: richMetadata,
-        photoPreviewUrl,
-        photoPreviewPosterUrl,
-        isPreview: previewSourceVisible,
-        onLoadOriginalPreview: handleLoadOriginalPreview,
-        loadOriginalRequested: showOriginalPreview,
-        originalSourceUrl: resolveUrl('content'),
-        onOriginalLoadError: () => setOriginalRequestedFor(null),
-        deferOriginalLoad: false,
     };
     // The text editor saves through the caller (the explorer), and only it:
     // another body has no text of the file to save.
@@ -632,7 +622,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     return createPortal(
         // Share credentials are provided once here so viewers can build URLs
-        // via useFileUrls() instead of every propsMapper remembering to thread
+        // via useFileUrls() instead of every registry row remembering to thread
         // the token through (13 of them did not, and 401'd on share links).
         <ShareProvider shareToken={shareToken} shareParentUuid={shareParentUuid}>
         {/* A dialog over the app, except on a shared file's page, where the

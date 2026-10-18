@@ -14,7 +14,7 @@
 // Endpoints answered here besides lib.mjs's defaults (shapes from the viewers):
 //   GET /api/fs/files/<uuid>/thumbnail            DdsPreview (server-drawn PNG), AudioAnalysisPlayer artwork,
 //                                                 explorer row thumbnails (Object storage only)
-//   GET /api/fs/ai/transcript/<uuid>              TranscriptPanel ({ units: [{ unit_type: 'media_transcript',
+//   GET /api/fs/files/<uuid>/transcript           TranscriptPanel ({ units: [{ unit_type: 'media_transcript',
 //                                                 source_text, custom_fields: { transcription_chunks } }] })
 //   GET /api/fs/photos/assets/by-file/<uuid>      FullPreviewOverlay photo detail -> VideoPlayer preview source
 //   GET /api/fs/photos/assets/<id>/preview|thumbnail   the ready preview derivative / poster (Range-aware)
@@ -84,7 +84,7 @@ const ranged = (request, bytes, contentType) => {
 /**
  * opts:
  *   thumbs:     { [id]: sample path }   /files/<uuid>/thumbnail (PNG)
- *   transcript: { [id]: lines }          /ai/transcript/<uuid>
+ *   transcript: { [id]: lines }          /files/<uuid>/transcript
  *   photo:      { [id]: detail }         /photos/assets/by-file/<uuid>
  */
 const vwaRoutes = (opts = {}) => async (url, request) => {
@@ -93,7 +93,7 @@ const vwaRoutes = (opts = {}) => async (url, request) => {
     const f = (opts.thumbs || {})[idOfUuid(m[1])];
     return f ? { body: readFileSync(f), contentType: 'image/png' } : json({ error: 'not_found' }, 404);
   }
-  if ((m = p.match(/^\/api\/fs\/ai\/transcript\/([^/]+)$/))) {
+  if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/transcript$/))) {
     const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))];
     return lines ? json(transcriptReport(m[1], lines)) : json({ units: [] });
   }
@@ -321,7 +321,9 @@ export const viewerScenariosA = {
   // title, type and song message. (Stopping while playing left a late
   // position message behind: "Row N" varied run to run.)
   // Over plain HTTP (dev): no AudioWorklet, so the player says why instead of failing.
+  // serve.mjs is on 127.0.0.1, which the browser counts as secure, so the page is told otherwise.
   'vwa-tracker-insecure': single({ name: 'chip.mod', path: V('chip.mod'), mime: 'audio/x-mod' }, {
+    init: `Object.defineProperty(window, 'isSecureContext', { get: () => false });`,
     act: async (cdp) => { await openPreview(cdp, 'chip.mod', `!!${inCard('.status-pane')}`); } }),
   'vwa-tracker': single({ name: 'chip.mod', path: V('chip.mod'), mime: 'audio/x-mod' }, {
     act: async (cdp) => {

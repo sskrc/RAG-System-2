@@ -1,5 +1,4 @@
 import type { Inode } from '../../../types';
-import type { RichMetadata } from '../richMetadata';
 
 /**
  * What the file preview reads about a file besides its bytes. Shared by the
@@ -14,8 +13,9 @@ export type TextEditorChangeMeta = {
 };
 
 /**
- * What the preview hands every registry viewer; each registry row picks the
- * props its viewer takes from it (`resolveViewerProps`).
+ * What a registry row may read to give its viewer the props beyond the
+ * common ones (`defineViewer`): the file's row and size, whether it is shown
+ * through a share, and the save hooks of a viewer that edits.
  */
 export interface PreviewViewerContext {
   actualFileUuid: string;
@@ -23,26 +23,9 @@ export interface PreviewViewerContext {
   file?: Inode;
   shareToken?: string;
   shareParentUuid?: string;
-  metadata: {
-    name: string;
-    size: number;
-    mime: string;
-    width: number | null;
-    height: number | null;
-    durationMs: number | null;
-    mediaType: string | null;
-  };
+  fileSizeBytes: number;
   isShareMode: boolean;
   setIsDirty: (dirty: boolean) => void;
   /** Makes the viewer's save the preview's; returns the undo (usePreviewText). */
   registerSaveHandler: (handler: () => Promise<boolean>) => () => void;
-  richMetadata: RichMetadata | null;
-  photoPreviewUrl: string | null;
-  photoPreviewPosterUrl: string | null;
-  isPreview: boolean;
-  onLoadOriginalPreview: () => void;
-  loadOriginalRequested: boolean;
-  originalSourceUrl: string;
-  onOriginalLoadError: () => void;
-  deferOriginalLoad: boolean;
 }

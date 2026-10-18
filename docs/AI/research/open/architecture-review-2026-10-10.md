@@ -335,11 +335,11 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
 - 影響: 次に衝突する拡張子を足すとき、どの仕組みを選ぶかの基準が無い。判定に外れたファイルの表示 (編集できるか、文字コード、サイズの上限) が仕組みによって変わる (SPICE の `.lib` は 20,000 文字の読み取り専用、`pom.xml` は編集できる)。`.vcd.gz`・`.pcap.gz`・`.fits.gz` などは、ビューアごとに特例を書かないと開けない。
 - 過去の決定: preview-extension-conflicts で衝突ごとに個別に判断してきた (個々の判断は妥当)。`fileExtensions.ts:13-19`「複合拡張子は明示的な関数に置き、例外を見えるようにする」は、そのたびに Registry の extensions まで広げる必要があることを含んでいない。
 
-### AR-87 ビューアの登録表の契約が `any` で、propsMapper の 9 割が同じ定型文
+### AR-87 先に取得した中身を受ける prop の名前が 3 種類ある
 
-- 分類: 破綻・拡張性 / 重さ: 中 / 確度: 確認済み
-- 根拠: `ViewerDefinition.component: React.LazyExoticComponent<React.FC<any>>`、`propsMapper: (common: any) => any` (`Registry.tsx:46-47`)。`ViewerProps` (`:6-24`) を使うのは MusicXmlViewer だけ。66 行のうち `fileUuid: c.actualFileUuid` が 65 行、`filename: c.actualFilename` が 60 行。sqlite だけ `uuid` (`:793`)。先に取得した中身の prop の名前が `initialData`・`initialText`・`initialBytes` の 3 種類。オーバーレイは `resolveViewerProps` に 21 個のキーを渡し (`FullPreviewOverlay.tsx:1826-1838`)、そのうち 8 個を読むのは到達しない 'video-native' の行 (AR-115) だけ。
-- 影響: ビューアの props の名前を変えても、登録の行の誤りはコンパイルで見つからない。中身を渡して描かせる仕組み (gzip の中の形式、振り分けの部品) を共通にしようにも、受け口の名前が揃っていない。
+- 分類: 拡張性 / 重さ: 低 / 確度: 確認済み
+- 根拠: 先に取得した中身の prop の名前が `initialData`・`initialText`・`initialBytes` の 3 種類。登録表の契約の `any` と定型文は、段 W2 で `defineViewer` にして直した (prs `architecture-review-viewer-registry-2026-10-18.md`)。
+- 影響: 中身を渡して描かせる仕組み (gzip の中の形式、振り分けの部品) を共通にしようにも、受け口の名前が揃っていない。
 - 過去の決定: なし。
 
 ### AR-89 画像の描画の部品が 4 つに分かれ、3D と 2D のキャンバスの土台も各ビューアが手で書いている

@@ -25,21 +25,35 @@ const removeProfile = (profile) => {
 };
 process.on('exit', () => { for (const profile of profiles) removeProfile(profile); });
 
+/**
+ * One Chrome, in a process group of its own so that closing kills its helpers
+ * too. Under load (a build, other Chromes) it can take longer than the wait:
+ * that one is killed and another started, rather than ending the whole run.
+ */
+async function startChrome(dir, args) {
+  for (let attempt = 1; ; attempt++) {
+    const profile = mkdtempSync(join(dir, 'chrome-'));
+    profiles.add(profile);
+    const chrome = spawn('google-chrome', [`--user-data-dir=${profile}`, ...args], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+    const wsUrl = await new Promise((resolve) => {
+      let buf = ''; chrome.stderr.on('data', (d) => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) resolve(m[1]); });
+      setTimeout(() => resolve(null), 30000);
+    });
+    if (wsUrl) return { chrome, profile, wsUrl };
+    try { process.kill(-chrome.pid, 'SIGKILL'); } catch { /* already gone */ }
+    removeProfile(profile);
+    if (attempt === 3) throw new Error('chrome did not start');
+  }
+}
+
 export async function launch({ dir, width = 1440, height = 1000, mobile = false, extraArgs = [] } = {}) {
-  const profile = mkdtempSync(join(dir, 'chrome-'));
-  profiles.add(profile);
-  const args = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+  const args = ['--headless=new', '--remote-debugging-port=0',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', `--window-size=${width},${height}`, '--autoplay-policy=no-user-gesture-required',
     ...(process.env.GPU_ARGS ? process.env.GPU_ARGS.split(' ') : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist'];
   if (!mobile) args.push('--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2');
   args.push(...extraArgs);
   args.push('about:blank');
-  // A process group of its own, so that closing kills its helpers too.
-  const chrome = spawn('google-chrome', args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
-  const wsUrl = await new Promise((resolve, reject) => {
-    let buf = ''; chrome.stderr.on('data', (d) => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) resolve(m[1]); });
-    setTimeout(() => reject(new Error('chrome did not start')), 15000);
-  });
+  const { chrome, profile, wsUrl } = await startChrome(dir, args);
   const port = new URL(wsUrl).port;
   const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
