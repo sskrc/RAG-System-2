@@ -1,0 +1,22 @@
+.markdownPage {
+  height: 100%;
+  overflow-y: auto;
+  padding: clamp(16px, 4vw, 32px);
+  line-height: var(--leading-normal);
+}
+
+.markdownColumn {
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.diagramPage {
+  height: 100%;
+  overflow-y: auto;
+  padding: clamp(16px, 4vw, 32px);
+}
+
+.diagramColumn {
+  max-width: 900px;
+  margin: 0 auto;
+}

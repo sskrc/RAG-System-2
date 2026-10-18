@@ -3,8 +3,6 @@ import { useTranslation } from 'react-i18next';
 import Editor, { type OnMount } from '@monaco-editor/react';
 // Before any <Editor> (this one and CollaborativeMonacoEditor): Monaco from this build, not a CDN.
 import '../../../../lib/monacoLoader';
-import LatexPreview from './LatexPreview';
-import DiffPreview from './DiffPreview';
 import CollaborativeMonacoEditor, { type TextChangeMeta } from './CollaborativeMonacoEditor';
 import EditorShortcutHelp from './EditorShortcutHelp';
 import EditorLanguagePicker from './EditorLanguagePicker';
@@ -14,76 +12,16 @@ import {
     type EditorShortcutHandlers,
     type MonacoApi,
 } from './editorShortcuts';
-import { Eye, Code, Play, ChevronRight, ChevronDown, Columns2 } from 'lucide-react';
-import * as TOML from 'smol-toml';
+import { Eye, Code, Play, Columns2 } from 'lucide-react';
 import yaml from 'js-yaml';
-import JSON5 from 'json5';
-import UnityStructureView from '../Specialized/UnityStructureView';
-import UnityShaderGraphView from '../Specialized/UnityShaderGraphView';
-import VectorPlotPreview from '../Specialized/VectorPlotPreview';
-import VolumePreview from '../Specialized/VolumePreview';
-import CadPreview from '../Specialized/CadPreview';
-import UITreePreview from '../Specialized/UITreePreview';
-import TraceFlowPreview from '../Specialized/TraceFlowPreview';
-import DwiPreview from '../Specialized/DwiPreview';
-import OsuPreview from '../Specialized/OsuPreview';
-import { isUnityFile, isShaderFile, isVectorFile, isVolumeFile, isCadFile, isUIFile, isTraceFile, isDwiFile, isOsuFile, isModelFile } from '../../../../utils/fileUtils';
-import NetronPreview from '../Specialized/NetronPreview';
 import ViewModeTabs from '../Common/ViewModeTabs';
-import GrowiMarkdownPreview from '../../../Markdown/GrowiMarkdownPreview';
-import SubtitlePreview from './SubtitlePreview';
-import JsonlPreview from './JsonlPreview';
-import GraphvizPreview from './GraphvizPreview';
-import AsciidocPreview from './AsciidocPreview';
-import { buildTsxPreviewDocument } from './tsxPreviewDocument';
-import { looksLikeCsv } from './csvDetection';
 import { MONACO_THEME } from '../Common/viewerPalette';
 import { createAssetResolver } from '../Common/siblings';
-import { inlineHtmlAssets, readBodyUpTo, type InlinedAsset } from '../Common/inlineHtmlAssets';
-import ScriptedPreviewFrame from '../Common/ScriptedPreviewFrame';
-import { withPreviewCsp } from '../../../../utils/htmlPreviewSrcDoc';
-import { apiFetchOptional } from '../../../../lib/api';
 import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
-import styles from './TextEditor.module.css';
+import { pickEditorPreview } from './editorPreviews';
 
-const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdown', 'mkd', 'mkdn']);
-
-/** How long after the last keystroke the HTML pane re-embeds its assets. */
-const HTML_INLINE_DEBOUNCE_MS = 400;
-
-const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-});
-
-/** A `<script>`, an `on…=` handler or a `javascript:` URL: what would run. */
-const HTML_SCRIPT_PATTERN = /<script\b|\son[a-z]+\s*=|javascript:/i;
-
-/**
- * Fetched out here, with the app's session, because the frame has none. A body
- * over `maxBytes` is refused from its headers rather than downloaded (PA-189).
- */
-const fetchInlineAsset = async (
-    url: string,
-    wantText: boolean,
-    maxBytes: number,
-    signal?: AbortSignal
-): Promise<InlinedAsset | null> => {
-    const res = await apiFetchOptional(url, { credentials: 'include', signal });
-    if (!res) return null;
-    const blob = await readBodyUpTo(res, maxBytes);
-    if (!blob) return null;
-    const contentType = res.headers.get('content-type') || blob.type || undefined;
-    const text = wantText || (contentType || '').includes('text/css') ? await blob.text() : undefined;
-    return { dataUrl: await blobToDataUrl(blob), bytes: blob.size, text, contentType };
-};
-
-type StructuredData = null | string | number | boolean | StructuredData[] | { [key: string]: StructuredData };
-type StructuredRecord = Record<string, StructuredData>;
 type TextEditorViewMode = 'edit' | 'preview' | 'split';
 
 interface TextEditorProps {
@@ -237,16 +175,6 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         return 'plaintext';
     }, [extension, value]);
 
-    const isHtml = ['html', 'htm', 'mhtml'].includes(extension);
-    const isMarkdown = MARKDOWN_EXTENSIONS.has(extension);
-    const isTsx = ['tsx', 'jsx'].includes(extension);
-    const isSubtitle = ['srt', 'vtt', 'ass', 'ssa', 'lrc'].includes(extension);
-    const isJsonl = ['jsonl', 'ndjson'].includes(extension);
-    const isDot = ['dot', 'gv'].includes(extension);
-    const isAdoc = ['adoc', 'asciidoc'].includes(extension);
-    const isMermaid = extension === 'mmd';
-    const isPlantUml = ['puml', 'plantuml', 'pu'].includes(extension);
-
     // `images/a.png` in a markdown file, `logo.png` in an HTML one: a reference
     // relative to the file being previewed, which the app's own route is not a
     // base for (viewer-relative-asset-resolution-2026-09-21.md).
@@ -256,144 +184,13 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         [assetBaseUuid, shareToken]
     );
 
-    // The HTML pane renders in a sandbox without `allow-same-origin`: an opaque
-    // origin with no cookies, so it cannot fetch anything itself. The referenced
-    // files are embedded as `data:` URLs out here instead. Until that finishes
-    // the pane shows the document as written, and it is keyed by source so a
-    // half-typed document is never shown with a previous document's assets.
-    const [inlinedHtml, setInlinedHtml] = useState<{ source: string; html: string } | null>(null);
-    // Only while the pane is on screen, only what the document newly names, and
-    // never two passes at once (PA-189). Every keystroke used to re-download
-    // every referenced file - editing view or not, typed here or by a
-    // collaborator - and a `<video src>` of a lecture meant a gigabyte each time.
-    // The cache is by resolved URL and lives as long as this file is open, so a
-    // file changed elsewhere shows its new bytes when the document is reopened.
-    const showsHtmlPane = viewMode !== 'edit';
-    const inlineCacheRef = useRef<{ fileUuid?: string; assets: Map<string, InlinedAsset> }>({ assets: new Map() });
-    useEffect(() => {
-        if (!isHtml || !fileUuid || !value || !showsHtmlPane) return;
-        if (inlineCacheRef.current.fileUuid !== fileUuid) {
-            inlineCacheRef.current = { fileUuid, assets: new Map() };
-        }
-        const cache = inlineCacheRef.current.assets;
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => {
-            void (async () => {
-                try {
-                    const html = await inlineHtmlAssets({
-                        html: value,
-                        resolveUrl: resolveAssetUrl,
-                        fetchAsset: async (url, wantText, maxBytes) => {
-                            const cached = cache.get(url);
-                            if (cached && (!wantText || cached.text !== undefined)) return cached;
-                            const asset = await fetchInlineAsset(url, wantText, maxBytes, controller.signal);
-                            if (asset) cache.set(url, asset);
-                            return asset;
-                        },
-                    });
-                    if (!controller.signal.aborted) setInlinedHtml({ source: value, html });
-                } catch {
-                    // Aborted by the next pass, or failed: show the document as
-                    // written; the assets simply stay blank.
-                }
-            })();
-        }, HTML_INLINE_DEBOUNCE_MS);
-        return () => {
-            controller.abort();
-            window.clearTimeout(timer);
-        };
-    }, [isHtml, value, fileUuid, resolveAssetUrl, showsHtmlPane]);
-    const htmlSrcDoc = useMemo(
-        () => (isHtml ? withPreviewCsp(inlinedHtml?.source === value ? inlinedHtml.html : value) : ''),
-        [isHtml, inlinedHtml, value]
+    // The preview beside the editor, from the table (editorPreviews.tsx):
+    // the text as it stands, edits included.
+    const preview = useMemo(
+        () => pickEditorPreview({ filename, extension, value, language, fileUuid }),
+        [filename, extension, value, language, fileUuid]
     );
-    // A document's scripts run only once the reader asks, per file. The
-    // preview embeds the files it names, the reader's own included, and a
-    // script can carry them out of the frame by navigating it or through a
-    // popup - which the CSP in the srcDoc does not stop (PA-315). Without
-    // scripts a page cannot read what it embeds.
-    const htmlHasScripts = useMemo(() => isHtml && HTML_SCRIPT_PATTERN.test(value), [isHtml, value]);
-    const scriptsKey = fileUuid ?? filename;
-    const [scriptsAllowedFor, setScriptsAllowedFor] = useState<string | null>(null);
-    const htmlScriptsRun = htmlHasScripts && scriptsAllowedFor === scriptsKey;
-    const isLatex = extension === 'tex';
-    const isDiffLike = extension === 'diff' || extension === 'patch';
-
-    const detectedJson = useMemo(() => {
-        if (isLatex || isDiffLike) return false;
-        if (extension === 'json' || extension === 'mcmeta') return true;
-        const trimmed = value.trim();
-        if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-            try { JSON.parse(trimmed); return true; } catch { /* not JSON */ }
-        }
-        return false;
-    }, [extension, value, isLatex, isDiffLike]);
-
-    const detectedXml = useMemo(() => {
-        if (isLatex || isDiffLike) return false;
-        if (['xml', 'user', 'xsd', 'xms'].includes(extension)) return true;
-        const trimmed = value.trim();
-        if (trimmed.startsWith('<') && (trimmed.toLowerCase().startsWith('<?xml') || trimmed.endsWith('>'))) {
-            try {
-                const parser = new DOMParser();
-                const xmlDoc = parser.parseFromString(trimmed, 'text/xml');
-                return xmlDoc.getElementsByTagName('parsererror').length === 0;
-            } catch { /* not XML */ }
-        }
-        return false;
-    }, [extension, value, isLatex, isDiffLike]);
-
-    const detectedYaml = useMemo(() => {
-        if (isLatex || isDiffLike) return false;
-        if (['yml', 'yaml'].includes(extension)) return true;
-        if (value.includes(': ') && !value.trim().startsWith('{') && !value.trim().startsWith('<')) {
-            try {
-                const doc = yaml.load(value);
-                return typeof doc === 'object' && doc !== null;
-            } catch { /* not YAML */ }
-        }
-        return false;
-    }, [extension, value, isLatex, isDiffLike]);
-
-    const detectedUnity = useMemo(() => {
-        if (isLatex || isDiffLike) return false;
-        if (isUnityFile(filename) && !isShaderFile(filename)) return true;
-        const trimmed = value.trim();
-        // Unity headers: %YAML, !u!, or standard separators
-        if (trimmed.startsWith('%YAML') || trimmed.includes('--- !u!') || trimmed.match(/!u!\d+\s+&\d+/)) {
-            return true;
-        }
-        return false;
-    }, [filename, value, isLatex, isDiffLike]);
-
-    const isJson = detectedJson;
-    const isXml = detectedXml;
-    const isToml = extension === 'toml';
-    const isIni = ['ini', 'htaccess', 'config'].includes(extension);
-    const isToon = extension === 'toon';
-    const isList = extension === 'list';
-    const isYaml = detectedYaml;
-    const isJson5 = extension === 'json5';
-    const isUnity = detectedUnity;
-    const isShader = isShaderFile(filename);
-    const isVector = isVectorFile(filename);
-    const isVolume = isVolumeFile(filename);
-    const isCad = isCadFile(filename);
-    const isUI = isUIFile(filename);
-    const isTrace = isTraceFile(filename);
-    const isDwi = isDwiFile(filename);
-    const isOsu = isOsuFile(filename);
-    const isModel = isModelFile(filename);
-    const hasOwnPreview = isHtml || isMarkdown || isTsx || isLatex || isJson5 || isDiffLike || isSubtitle || isJsonl || isDot || isAdoc || isMermaid || isPlantUml || isJson || isXml || isToml || isIni || isToon || isList || isYaml || isUnity || isShader || isVector || isVolume || isCad || isUI || isTrace || isDwi || isOsu || isModel;
-    // A table by content only for plain text nothing else claims, and only when
-    // it has several records of the same number of fields. A comma on the first
-    // line was enough before, so JSON arrays, YAML and source code opened as a
-    // CSV table (PA-269).
-    const isCsv = useMemo(
-        () => extension === 'csv' || (language === 'plaintext' && !hasOwnPreview && looksLikeCsv(value)),
-        [extension, language, hasOwnPreview, value]
-    );
-    const hasPreview = hasOwnPreview || isCsv;
+    const hasPreview = preview !== null;
     const useCollaborativeEditor = Boolean(fileUuid && !readOnly);
 
     // Monaco actions are registered once per mount, so the toggles read the
@@ -438,153 +235,6 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         disposeShortcutsRef.current = null;
     }, []);
 
-    const runtimeErrorMessage = t('preview.textEditor.tsxRuntimeUnavailable');
-
-    const tsxPreviewContent = useMemo(
-        () => (isTsx ? buildTsxPreviewDocument(value, runtimeErrorMessage, window.location.origin) : ''),
-        [value, isTsx, runtimeErrorMessage],
-    );
-
-    const csvData = useMemo(() => {
-        // Only while the table is on screen: this splits every line on each edit.
-        if (!isCsv || viewMode === 'edit') return [];
-        const lines = value.split(/\r?\n/).filter(line => line.trim() !== '');
-        return lines.map(line => {
-            const matches = line.match(/(".*?"|[^",\t]+|(?<=,|^)(?=,|$))/g);
-            return matches ? matches.map(m => m.replace(/^"|"$/g, '')) : [];
-        });
-    }, [value, isCsv, viewMode]);
-
-    const jsonData = useMemo(() => {
-        if (isJson || isJson5) {
-            try {
-                if (isJson5) return JSON5.parse(value);
-                return JSON.parse(value);
-            } catch {
-                return null;
-            }
-        }
-        if (isToml) {
-            try {
-                return TOML.parse(value);
-            } catch {
-                return null;
-            }
-        }
-        if (isIni) {
-            try {
-                const lines = value.split(/\r?\n/);
-                const result: StructuredRecord = {};
-                let currentSection: StructuredRecord = result;
-
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (!trimmed || trimmed.startsWith(';') || trimmed.startsWith('#')) continue;
-
-                    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-                        const sectionName = trimmed.substring(1, trimmed.length - 1);
-                        const section: StructuredRecord = {};
-                        result[sectionName] = section;
-                        currentSection = section;
-                    } else {
-                        const [key, ...vals] = trimmed.split('=');
-                        if (key) {
-                            currentSection[key.trim()] = vals.join('=').trim();
-                        }
-                    }
-                }
-                return result;
-            } catch {
-                return null;
-            }
-        }
-        if (isToon) {
-            try {
-                const lines = value.split(/\r?\n/);
-                const result: StructuredRecord = {};
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
-                    const parts = trimmed.split(':');
-                    if (parts.length >= 2) {
-                        result[parts[0].trim()] = parts.slice(1).join(':').trim();
-                    }
-                }
-                return result;
-            } catch {
-                return null;
-            }
-        }
-        if (isList) {
-            return value.split(/\r?\n/).map(l => l.trim()).filter(l => l !== '');
-        }
-        if (isYaml) {
-            try {
-                return yaml.load(value);
-            } catch {
-                return null;
-            }
-        }
-        return null;
-    }, [value, isJson, isJson5, isToml, isIni, isToon, isList, isYaml]);
-
-    const xmlData = useMemo(() => {
-        if (!isXml) return null;
-        try {
-            const parser = new DOMParser();
-            const xmlDoc = parser.parseFromString(value, 'text/xml');
-            if (xmlDoc.getElementsByTagName('parsererror').length > 0) return null;
-
-            const parseNode = (node: Node): StructuredData => {
-                if (node.nodeType === 3) return node.nodeValue?.trim() || null;
-                if (node.nodeType !== 1) return null;
-
-                const el = node as Element;
-                const obj: StructuredRecord = {};
-
-                if (el.attributes.length > 0) {
-                    for (let i = 0; i < el.attributes.length; i++) {
-                        const attr = el.attributes[i];
-                        obj[`@${attr.name}`] = attr.value;
-                    }
-                }
-
-                let textContent = '';
-                let hasElements = false;
-                for (let i = 0; i < el.childNodes.length; i++) {
-                    const child = el.childNodes[i];
-                    if (child.nodeType === 1) {
-                        hasElements = true;
-                        const name = child.nodeName;
-                        const parsed = parseNode(child);
-                        if (obj[name]) {
-                            const existing = obj[name];
-                            obj[name] = Array.isArray(existing) ? [...existing, parsed] : [existing, parsed];
-                        } else {
-                            obj[name] = parsed;
-                        }
-                    } else if (child.nodeType === 3) {
-                        textContent += child.nodeValue?.trim() || '';
-                    }
-                }
-
-                if (!hasElements && Object.keys(obj).length === 0) return textContent || '';
-                if (textContent) obj['#text'] = textContent;
-                return obj;
-            };
-
-            return { [xmlDoc.documentElement.nodeName]: parseNode(xmlDoc.documentElement) };
-        } catch {
-            return null;
-        }
-    }, [value, isXml]);
-
-    const structuredData = useMemo(() => {
-        if (isJson || isJson5 || isToml || isIni || isToon || isList || isYaml) return jsonData;
-        if (isXml) return xmlData;
-        return null;
-    }, [isJson, isJson5, isToml, isIni, isToon, isList, isXml, isYaml, jsonData, xmlData]);
-
     const effectiveLanguage = languageOverride?.key === viewModeKey ? languageOverride.language : language;
 
     const editorNode = useCollaborativeEditor && fileUuid ? (
@@ -611,9 +261,9 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         />
     );
 
-    const previewLabel = isHtml || isTsx ? t('preview.plateMode') : t('preview.preview');
+    const previewLabel = preview?.runs ? t('preview.plateMode') : t('preview.preview');
     const previewTabLabel = t('preview.plate');
-    const previewIcon = isHtml || isTsx ? <Play size={14} /> : <Eye size={14} />;
+    const previewIcon = preview?.runs ? <Play size={14} /> : <Eye size={14} />;
 
     const startSplitResize = (event: React.PointerEvent<HTMLDivElement>) => {
         const container = splitContainerRef.current;
@@ -652,163 +302,20 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
         setSplitRatio((current) => Math.min(80, Math.max(20, current + delta)));
     };
 
-    const previewNode = isHtml ? (
-        <div className="vw-html-preview">
-            {htmlHasScripts && !htmlScriptsRun && (
-                <div className="vw-html-preview__notice" role="status">
-                    <span>
-                        {t('preview.htmlScriptsStopped')}
-                    </span>
-                    <button type="button" className="ui-secondary-action" onClick={() => setScriptsAllowedFor(scriptsKey)}>
-                        {t('preview.htmlRunScripts')}
-                    </button>
-                </div>
-            )}
-            {/* Preview untrusted HTML in an opaque-origin sandbox: without
-                `allow-same-origin` its scripts (when the reader runs them)
-                cannot touch the app's cookies/localStorage or make
-                authenticated same-origin requests. The document also carries
-                a CSP that shuts the network, because the embedded files are
-                the reader's (htmlPreviewSrcDoc.ts, PA-38).
-
-                The document in here draws its own page, so the frame around it
-                is PAPER: pinned to the light theme rather than following the
-                chrome. `data-theme` is matched at any depth, including on the
-                element carrying it, so `.vw-paper-frame`'s `--bg-elevated`
-                resolves white whichever theme the app is in. */}
-            {htmlScriptsRun ? (
-                // Scripts run from a page of its own: a srcDoc would inherit
-                // the app's CSP, which allows no inline script.
-                <ScriptedPreviewFrame
-                    title={t('preview.htmlPreview')}
-                    sandbox="allow-scripts allow-popups"
-                    html={htmlSrcDoc}
-                    className="vw-paper-frame vw-paper-frame--fill"
-                    data-theme="light"
-                />
-            ) : (
-                <iframe
-                    title={t('preview.htmlPreview')}
-                    sandbox="allow-popups"
-                    srcDoc={htmlSrcDoc}
-                    className="vw-paper-frame vw-paper-frame--fill"
-                    data-theme="light"
-                />
-            )}
-        </div>
-    ) : isMarkdown ? (
-        // A rendered markdown document is a page we lay out ourselves, which
-        // is the other half of PAPER: instead of a second hand-written light
-        // palette, the wrapper pins the subtree to the light theme and the
-        // ordinary classes resolve light inside it.
-        //
-        // `variant="light"` stays on the preview on purpose. The wrapper's
-        // attribute already re-points every token in the subtree, but mermaid
-        // lays its diagrams out in JS and reads the variant prop directly,
-        // because it cannot see a `data-theme` attribute at all - dropping the
-        // prop would leave a dark diagram on a white page.
-        <div
-            className={`vw-paper ${styles.markdownPage}`}
-            data-theme="light"
-        >
-            <div className={styles.markdownColumn}>
-                <GrowiMarkdownPreview content={value} variant="light" resolveAssetUrl={resolveAssetUrl} />
-            </div>
-        </div>
-    ) : isTsx ? (
-        <ScriptedPreviewFrame
-            title={t('preview.tsxPreview')}
-            sandbox="allow-scripts allow-popups"
-            html={tsxPreviewContent}
-            className="vw-paper-frame vw-paper-frame--fill"
-            data-theme="light"
-        />
-    ) : isLatex ? (
-        <LatexPreview value={value} />
-    ) : isDiffLike ? (
-        <DiffPreview value={value} />
-    ) : isSubtitle ? (
-        <SubtitlePreview value={value} filename={filename} />
-    ) : isJsonl ? (
-        <JsonlPreview value={value} />
-    ) : isDot ? (
-        <GraphvizPreview value={value} />
-    ) : isAdoc ? (
-        <AsciidocPreview value={value} />
-    ) : (isMermaid || isPlantUml) ? (
-        // Standalone diagram sources reuse the markdown pipeline's mermaid /
-        // PlantUML fence renderers by wrapping the file in a code fence. Same
-        // page as the markdown pane above, so the same light island and the
-        // same reason for keeping `variant="light"`.
-        <div
-            className={`vw-paper ${styles.diagramPage}`}
-            data-theme="light"
-        >
-            <div className={styles.diagramColumn}>
-                <GrowiMarkdownPreview
-                    content={'```' + (isMermaid ? 'mermaid' : 'plantuml') + '\n' + value.replace(/```/g, '') + '\n```'}
-                    variant="light"
-                />
-            </div>
-        </div>
-    ) : isCsv ? (
-        // Unlike the panes above this is NOT paper. A CSV has no page of its
-        // own: the grid is the app tabulating rows, so it is ordinary chrome
-        // and follows the theme. It was drawn white next to a dark editor
-        // before, which is the mismatch this is fixing - in dark it now reads
-        // as a dark table, and that is the intended change. `.vw-table` is the
-        // same grid the parquet, database and HAR viewers use.
-        <div className={styles.csvPane}>
-            <table className={`vw-table vw-table--grid ${styles.csvTable}`}>
-                <tbody>
-                    {csvData.map((row, i) => (
-                        <tr key={i}>
-                            {row.map((cell, j) => (
-                                <td key={j} className={styles.csvCell}>
-                                    {cell}
-                                </td>
-                            ))}
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-        </div>
-    ) : isShader ? (
-        <UnityShaderGraphView value={value} filename={filename} />
-    ) : isVector ? (
-        <VectorPlotPreview value={value} filename={filename} />
-    ) : isVolume ? (
-        <VolumePreview value={value} filename={filename} />
-    ) : isCad ? (
-        <CadPreview value={value} filename={filename} />
-    ) : isUI ? (
-        <UITreePreview value={value} filename={filename} />
-    ) : isTrace ? (
-        <TraceFlowPreview value={value} filename={filename} />
-    ) : isDwi ? (
-        <DwiPreview value={value} filename={filename} />
-    ) : isOsu ? (
-        <OsuPreview value={value} filename={filename} />
-    ) : isUnity ? (
-        <UnityStructureView value={value} filename={filename} />
-    ) : isModel && fileUuid ? (
-        <NetronPreview
-            fileUuid={fileUuid}
-            filename={filename}
-            fileSizeBytes={fileSizeBytes}
-            shareToken={shareToken}
-        />
-    ) : structuredData !== null && structuredData !== undefined ? (
-        // A structure tree is a code listing, not app text: `.vw-code` carries
-        // the mono face and `--syntax-plain` as its ink, and the ground is
-        // `--code-bg` - the same ground the editor beside it sits on - rather
-        // than the near-black this had written out by hand.
-        <div className={`vw-code ${styles.structurePane}`}>
-            <JsonNode data={structuredData} label="root" isRoot={true} />
-        </div>
-    ) : (
-        <StatusPane tone="error">{t('preview.invalidDataStructure')}</StatusPane>
-    );
+    const PreviewComponent = preview?.component;
+    // Mounted only while the preview is on screen (not in the edit view).
+    const previewNode = PreviewComponent ? (
+        <React.Suspense fallback={<StatusPane tone="loading">{t('preview.loadingPreview')}</StatusPane>}>
+            <PreviewComponent
+                value={value}
+                filename={filename}
+                fileUuid={fileUuid}
+                shareToken={shareToken}
+                fileSizeBytes={fileSizeBytes}
+                resolveAssetUrl={resolveAssetUrl}
+            />
+        </React.Suspense>
+    ) : null;
 
     // The editor pane stays mounted in every view mode (edit / preview /
     // split) — switching modes only changes CSS. This keeps the Monaco
@@ -910,61 +417,6 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
                     }}
                     onClose={() => setIsLanguagePickerOpen(false)}
                 />
-            )}
-        </div>
-    );
-};
-
-const JsonNode: React.FC<{ data: StructuredData | unknown, label: string, isRoot?: boolean }> = ({ data, label, isRoot }) => {
-    const [expanded, setExpanded] = useState(isRoot || false);
-    const isObject = data !== null && typeof data === 'object';
-    const isArray = Array.isArray(data);
-
-    // The spans below name the ROLE each piece of the tree plays and never a
-    // color. What they replace was VS Code Dark+ written out literally - the
-    // key in #9cdcfe, strings in #ce9178, everything else in #b5cea8, the
-    // collapsible header in #569cd6 - which is what kept this tree unreadable
-    // on anything but a near-black ground.
-    if (!isObject) {
-        return (
-            <div className={styles.jsonLeaf}>
-                <span className="vw-syn-key">{label}:</span>
-                <span className={typeof data === 'string' ? 'vw-syn-string' : 'vw-syn-number'}>
-                    {typeof data === 'string' ? `"${data}"` : String(data)}
-                </span>
-            </div>
-        );
-    }
-
-    return (
-        <div className={styles.jsonBranch}>
-            {/* The keyword color is on the row rather than on the chevron so
-                the icon picks it up through `currentColor`, which is how it
-                already worked. */}
-            <button
-                type="button"
-                onClick={() => setExpanded(!expanded)}
-                aria-expanded={expanded}
-                className={`ui-plain-button vw-syn-keyword ${styles.jsonBranchHeader}`}
-            >
-                {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                <span className="vw-syn-key">{label}:</span>
-                {/* "Object" / "Array(3)" is this viewer annotating the data,
-                    not anything the file says, so it is arguably chrome and a
-                    later reader could reasonably reach for --text-muted. It
-                    takes the syntax family's dim role instead because it sits
-                    inside ink that family owns, and an app grey dropped into a
-                    code listing is the mixture this pass is undoing. */}
-                <span className={`vw-syn-comment ${styles.jsonContainerType}`}>
-                    {isArray ? `Array(${data.length})` : 'Object'}
-                </span>
-            </button>
-            {expanded && (
-                <div className="vw-tree-children">
-                    {Object.entries(data as Record<string, unknown>).map(([key, val]) => (
-                        <JsonNode key={key} label={key} data={val} />
-                    ))}
-                </div>
             )}
         </div>
     );

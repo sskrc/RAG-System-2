@@ -111,7 +111,7 @@ describe('who draws Markdown', () => {
         for (const path of [
             'components/AIChat/ChatMessage.tsx',
             'components/AIChat/ToolTraceView.tsx',
-            'components/FileExplorer/Viewers/Code/TextEditor.tsx',
+            'components/FileExplorer/Viewers/Code/PaperMarkdownPreview.tsx',
             'components/FileExplorer/Viewers/Code/IpynbPreview.tsx',
         ]) {
             expect(readFileSync(join(srcRoot, path), 'utf8'), path).toContain('<GrowiMarkdownPreview');

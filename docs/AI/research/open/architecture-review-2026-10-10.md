@@ -259,7 +259,7 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   1. (2026-10-18 に直した: アイコンは `fileIconRules.ts` の規則の表で、全部の種別に規則があることを試験が確かめる。prs `architecture-review-file-icons-2026-10-18.md`)
   2. (2026-10-16 に直した: Utaformatix の対応判定は `services/utaformatixFormats.ts` の入力の表 1 つになり、メニューとサービスが共有する)
   3. (2026-10-18 に直した: Utaformatix の形式の絵は `utaformatixIcon` の 1 つ)
-  4. テキストエディタ: Monaco の言語の表 (`TextEditor.tsx:144-209`) と拡張子の配列 (`:232-240`)。`isSubtitle` は subtitle の種別の写し
+  4. テキストエディタ: Monaco の言語の表 (`TextEditor.tsx` の `language`)。横のプレビューは段 W5 で表 (`editorPreviews.tsx`) にし、字幕は種別で引くようにした
   5. 動画: `isBrowserPlayableVideo` の MIME の表 (`fileUtils.ts:56-81`) と、`Registry.tsx:767` の 'video-native' の直書きの一覧
   6. 名指しの特例: `FullPreviewOverlay.tsx:680` (.mid)、`:698,1514` (.drawio)、`:877` (heic)、`:1114` (.zip)、`:1931,1935` (.dat)、`FileDetailsSidebar.tsx:239,327` (.zip)
   7. サムネイルを出すか: `FileGrid.tsx:113,120`、`FileList.tsx:197`
@@ -303,14 +303,6 @@ AR-1〜7 は 2026-10-17 までに直した。書き換わる static を持ち主
   - キーボードと選択の状態機械は 2026-10-15 に `useFileNavigatorSelection` の 1 つにした (両方が使う)。残るのは上の一覧の操作である。
 - 影響: 一覧の挙動の修正が、片方にしか入らない。認証した側と共有の側で、並び順・表示の対象・アップロードの扱いが違う。
 - 過去の決定: W-21 の修正は FileExplorer だけを対象にした。remaining.md 28 は FileExplorer.tsx の分割の候補に選択を挙げていない。
-
-### AR-85 TextEditor が 2 つ目の登録表になっている
-
-- 分類: 拡張性・複数経路 / 重さ: 中 / 確度: 確認済み
-- 根拠: `fe/components/FileExplorer/Viewers/Code/TextEditor.tsx:232-240,369-378` で真偽値を 29 個作り、`hasOwnPreview` は 29 項の OR (`:378`)、プレビューは 22 分岐の三項の連鎖 (`:738-905`)。サブビューア 10 個 (UnityStructureView・CadPreview・VectorPlotPreview・NetronPreview など) を静的に import し、`React.lazy` は 0 件。
-- 何が起きているか: テキストの系統のサブ形式 (Markdown・TSX・JSONL・Graphviz・字幕・Unity など) を、Registry ではなく TextEditor の中で拡張子で振り分けている。CadPreview と VectorPlotPreview は three.js を静的に import するので、どの `.txt` を開いても three.js が一緒に読み込まれる。CadPreview は「Wireframe Box for placeholder」(`CadPreview.tsx:59`) を描く仮の部品で、届くのは `foo.stp.gz` を GzipPreview が TextEditor に渡したときだけ。`isHtml` に含まれる `mhtml` も、Registry が先に取るので届かない。
-- 影響: テキストの系統のプレビューを足すと、TextEditor の 3 か所と import を直す必要がある。遅延読み込みの仕組みも無いので、足すほど全テキストの初回の表示が重くなる。
-- 過去の決定: docs/frontend-preview.md の表がこの分岐を仕様として並べている。
 
 ### AR-86 zip の特別扱いが 4 経路ある
 

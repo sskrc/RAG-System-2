@@ -1,0 +1,15 @@
+.csvPane {
+  height: 100%;
+  overflow: auto;
+  color: var(--text-primary);
+  padding: var(--space-6);
+}
+
+.csvTable {
+  min-width: 100%;
+}
+
+.csvCell {
+  min-width: 100px;
+  white-space: nowrap;
+}

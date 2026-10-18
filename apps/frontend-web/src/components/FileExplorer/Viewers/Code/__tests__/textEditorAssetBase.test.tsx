@@ -53,6 +53,12 @@ const mount = async (props: Partial<React.ComponentProps<typeof TextEditor>> & {
     await act(async () => {
         tabs[1].click();
     });
+    // The preview is loaded on demand (editorPreviews.tsx).
+    for (let i = 0; i < 50 && !host.querySelector('img'); i++) {
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+    }
     return root;
 };
 
