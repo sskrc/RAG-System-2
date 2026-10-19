@@ -4331,7 +4331,7 @@ input:checked+.slider:before {
 }
 
 /* The drawer's own close control; the desktop column cannot be closed. */
-.chat-sessions-close {
+.chat-sessions .chat-sessions-close {
   display: none;
 }
 
@@ -4799,7 +4799,7 @@ input:checked+.slider:before {
     backdrop-filter: blur(4px);
   }
 
-  .chat-sessions-close {
+  .chat-sessions .chat-sessions-close {
     display: inline-flex;
   }
 
@@ -6255,7 +6255,7 @@ input:checked+.slider:before {
   backdrop-filter: blur(4px);
 }
 
-.chat-embedded .chat-sessions-close,
+.chat-embedded .chat-sessions .chat-sessions-close,
 .chat-embedded .chat-header-session {
   display: inline-flex;
 }
@@ -6284,4 +6284,9 @@ input:checked+.slider:before {
 
 .chat-embedded .chat-header-session {
   flex: 0 1 auto;
+}
+
+/* The panel's own close button sits over the header's right edge; leave it room. */
+.chat-embedded .chat-header {
+  padding-inline-end: calc(var(--space-4) + 32px);
 }
