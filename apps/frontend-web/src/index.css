@@ -6225,16 +6225,17 @@ input:checked+.slider:before {
     background: var(--row-hover);
 }
 
-/* The editor's Ctrl+L chat: the conversation list is the drawer at every
-   width (the chat tab keeps its column), closed until the header's title
-   button opens it. Same rules as the phone-width block above. */
+/* The editor's Ctrl+L chat: the conversation list is a drawer at every width
+   (the chat tab keeps its column), closed until the header's title button
+   opens it. It slides in inside the panel (the panel's `position: absolute`
+   is the containing block), not from the screen's edge. */
 .chat-embedded .chat-sessions {
-  position: fixed;
+  position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
-  width: min(320px, 86vw);
-  height: var(--app-viewport-height);
+  width: min(320px, 86%);
+  height: auto;
   margin: 0;
   border-radius: 0;
   z-index: var(--z-drawer);
@@ -6248,7 +6249,7 @@ input:checked+.slider:before {
 
 .chat-embedded .chat-sessions-scrim.is-open {
   display: block;
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: var(--z-drawer-backdrop);
   background: var(--overlay-scrim);
