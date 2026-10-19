@@ -5661,6 +5661,10 @@ input:checked+.slider:before {
     display: none;
   }
 
+  .chat-guide-label {
+    display: none;
+  }
+
   .chat-header-heading {
     gap: var(--space-4);
   }
@@ -6267,4 +6271,26 @@ input:checked+.slider:before {
 
 .chat-embedded .chat-with-sessions {
   gap: 0;
+}
+
+/* "What it can do" loses its label first, at a medium width; "new
+   conversation" keeps its label until the compact breakpoint. */
+@media (max-width: 1100px) {
+  .chat-guide-label {
+    display: none;
+  }
+}
+
+/* The editor's side panel is narrow at any window width: the compact header. */
+.chat-embedded .chat-header-title,
+.chat-embedded .chat-guide-label {
+  display: none;
+}
+
+.chat-embedded .chat-header-heading {
+  gap: var(--space-4);
+}
+
+.chat-embedded .chat-header-session {
+  flex: 0 1 auto;
 }

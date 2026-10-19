@@ -73,10 +73,12 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                         type="button"
                         onClick={() => setGuideOpen((value) => !value)}
                         aria-expanded={guideOpen}
+                        aria-label={t('chat.capabilities.button')}
+                        title={t('chat.capabilities.button')}
                         className={`${styles.guideButton} ${guideOpen ? styles.guideButtonOpen : styles.guideButtonClosed}`}
                     >
                         <Info size={14} />
-                        {t('chat.capabilities.button')}
+                        <span className="chat-guide-label">{t('chat.capabilities.button')}</span>
                     </button>
                     <button
                         type="button"

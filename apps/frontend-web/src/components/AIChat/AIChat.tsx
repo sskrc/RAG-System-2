@@ -44,6 +44,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
     // condition the stylesheet uses, so a short screen gets the compact
     // answer too.
     const isMobile = useIsCompact();
+    // The side panel is always narrow: it takes the compact header at any window width.
+    const compactHeader = isMobile || Boolean(embedded);
     // The conversation list. Both mounts of the chat share the *last opened*
     // conversation rather than one hidden global one
     // (ai-chat-session-storage-2026-09-23.md).
@@ -172,7 +174,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                 activeModel={agent.activeModel}
                 subtitle={subtitle}
                 onNewConversation={handleNewConversation}
-                compact={isMobile}
+                compact={compactHeader}
                 guide={{
                     mediaConversion: shellConfig?.media_conversion_enabled !== false,
                     imageUpscale: shellConfig?.image_upscale_enabled !== false,

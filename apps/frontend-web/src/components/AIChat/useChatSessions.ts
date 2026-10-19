@@ -6,8 +6,8 @@
  * the list is a self-contained piece of state with its own requests.
  *
  * The chat has two mount points — the tab and the preview's Ctrl+L side
- * panel — which used to share one hidden conversation. They now share the
- * *last opened* one, remembered here, and either can switch away from it.
+ * panel. Each opens on a new conversation (an empty one is reused) and can
+ * switch to any other from the list.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -18,26 +18,6 @@ import {
     patchChatSession,
 } from './chatSessionsApi';
 import type { ChatSessionSummary } from './chatSessionsApi';
-
-const LAST_SESSION_STORAGE_KEY = 'aiChat.lastSessionId';
-
-const readLastSessionId = (): string | null => {
-    try {
-        return window.localStorage.getItem(LAST_SESSION_STORAGE_KEY);
-    } catch {
-        return null;
-    }
-};
-
-const writeLastSessionId = (id: string | null) => {
-    try {
-        if (id) window.localStorage.setItem(LAST_SESSION_STORAGE_KEY, id);
-        else window.localStorage.removeItem(LAST_SESSION_STORAGE_KEY);
-    } catch {
-        // Private windows and blocked storage: the chat opens on the newest
-        // conversation instead, which is the same thing most of the time.
-    }
-}
 
 export interface UseChatSessions {
     sessions: ChatSessionSummary[];
@@ -89,7 +69,6 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
             const created = await createChatSession(modelId ?? null);
             setSessions((previous) => [created, ...previous]);
             setActiveId(created.id);
-            writeLastSessionId(created.id);
             return created.id;
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : String(cause));
@@ -99,8 +78,8 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         }
     }, []);
 
-    // First load: the conversation this browser was last in, or the newest
-    // one, or a fresh one when the user has none.
+    // First load: a new conversation. An empty one left by an earlier open is
+    // reused, so opening the chat again does not pile up blank conversations.
     useEffect(() => {
         if (!enabled) return;
         let cancelled = false;
@@ -116,11 +95,9 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
             }
             if (cancelled) return;
             setSessions(listed);
-            const remembered = readLastSessionId();
-            const wanted = listed.find((session) => session.id === remembered) || listed[0];
+            const wanted = listed.find((session) => session.message_count === 0);
             if (wanted) {
                 setActiveId(wanted.id);
-                writeLastSessionId(wanted.id);
                 setReady(true);
                 return;
             }
@@ -135,7 +112,6 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
 
     const select = useCallback((id: string) => {
         setActiveId(id);
-        writeLastSessionId(id);
     }, []);
 
     const patch = useCallback(async (id: string, body: Parameters<typeof patchChatSession>[1]) => {
@@ -192,7 +168,6 @@ export const useChatSessions = (enabled: boolean): UseChatSessions => {
         }
         setActiveId((current) => {
             if (current !== id) return current;
-            writeLastSessionId(nextId);
             return nextId;
         });
     }, [refresh]);
