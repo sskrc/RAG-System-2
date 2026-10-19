@@ -102,7 +102,7 @@ const FusePerformancePanel: React.FC<Props> = ({ pools, measure, onMeasured }) =
                 {failed && <span className={styles.fuseMeasureFailed}>{t('dashboard.storagePool.fuseMeasureFailed')}</span>}
                 <button
                     type="button"
-                    className="ui-pill-action"
+                    className="ui-outline-action"
                     onClick={() => void runMeasure()}
                     disabled={measuring}
                 >
