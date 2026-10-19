@@ -152,10 +152,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
         composer.editText(message.content || '');
     });
 
-    const subtitle = agent.activeModel
-        ? `${agent.activeModel.provider}/${agent.activeModel.model}`
-        : agent.statusModelLabel ?? t('chat.subtitle');
-
     // The header shows this instead of the page name below COMPACT. Same
     // fallback the session list uses for a conversation with no title yet.
     const activeSessionTitle =
@@ -171,8 +167,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                 onMenuClick={onMenuClick}
                 sessionTitle={activeSessionTitle}
                 onOpenSessions={() => setSessionsDrawerOpen(true)}
-                activeModel={agent.activeModel}
-                subtitle={subtitle}
                 onNewConversation={handleNewConversation}
                 compact={compactHeader}
                 guide={{

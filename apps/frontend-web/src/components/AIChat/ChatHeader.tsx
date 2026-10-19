@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Info, MessageSquarePlus, Sparkles } from 'lucide-react';
 import DrawerMenuButton from '../common/DrawerMenuButton';
-import type { ChatModelOption } from './chatTypes';
 import styles from './ChatHeader.module.css';
 
 interface ChatHeaderProps {
@@ -10,9 +9,6 @@ interface ChatHeaderProps {
     /** The open conversation's title (below COMPACT it replaces the page name). */
     sessionTitle: string;
     onOpenSessions: () => void;
-    activeModel: ChatModelOption | undefined;
-    /** "provider/model" of the model answering. */
-    subtitle: string;
     onNewConversation: () => void;
     /** Below COMPACT the new-conversation button drops its label. */
     compact: boolean;
@@ -25,8 +21,6 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     onMenuClick,
     sessionTitle,
     onOpenSessions,
-    activeModel,
-    subtitle,
     onNewConversation,
     compact,
     guide,
@@ -60,12 +54,6 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                     <h2 className="chat-header-title">
                         <Sparkles size={20} className={`gradient-text chat-header-spark ${styles.titleIcon}`} />
                         <span className="chat-header-name">{t('chat.title')}</span>
-                        <span
-                            className="ui-text-ellipsis chat-header-model"
-                            title={activeModel ? [activeModel.provider, activeModel.model, activeModel.url].filter(Boolean).join(' · ') : undefined}
-                        >
-                            {subtitle}
-                        </span>
                     </h2>
                 </div>
                 <div className={styles.headerActions}>

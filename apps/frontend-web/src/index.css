@@ -4518,15 +4518,6 @@ input:checked+.slider:before {
   min-width: 0;
 }
 
-.chat-header-model {
-  font-size: var(--text-2);
-  font-weight: var(--weight-normal);
-  color: var(--text-muted);
-  margin-left: var(--space-4);
-  flex: 1 1 auto;
-  min-width: 48px;
-}
-
 /* Only below COMPACT, where it stands in for the page name. */
 .chat-header-session {
   display: none;
@@ -6275,7 +6266,7 @@ input:checked+.slider:before {
 
 /* "What it can do" loses its label first, at a medium width; "new
    conversation" keeps its label until the compact breakpoint. */
-@media (max-width: 1100px) {
+@media (max-width: 1024px) {
   .chat-guide-label {
     display: none;
   }
