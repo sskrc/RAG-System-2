@@ -1,9 +1,17 @@
-/** The conversation list: a drawer over the chat at every width, closed until the header's title button opens it. */
+/**
+ * The conversation list beside the chat.
+ *
+ * A column on the desktop, a drawer below the compact breakpoint. Which of
+ * the two is a question about width, so it is answered by `.chat-sessions`
+ * and one `@media` block in `index.css` — never by a ternary on `isMobile`
+ * (responsive-css-single-mechanism).
+ */
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
 import ConfirmDialog from '../common/ConfirmDialog';
+import { useIsMobile } from '../../hooks/useIsMobile';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { searchChatSessions } from './chatSessionsApi';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
@@ -14,8 +22,10 @@ const SEARCH_DEBOUNCE_MS = 250;
 interface ChatSessionListProps {
     sessions: ChatSessionSummary[];
     activeId: string | null;
-    /** Drawer state. */
+    /** Drawer state; ignored by the desktop column, which is always shown. */
     open: boolean;
+    /** A drawer at every width (the editor's chat panel), not only below the compact breakpoint. */
+    alwaysDrawer?: boolean;
     onClose: () => void;
     onSelect: (id: string) => void;
     onNew: () => void;
@@ -30,6 +40,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     sessions,
     activeId,
     open,
+    alwaysDrawer,
     onClose,
     onSelect,
     onNew,
@@ -38,11 +49,15 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     onDelete,
 }) => {
     const { t } = useTranslation();
-    // The list is a drawer over the thread at every width (index.css,
+    // Below COMPACT the list is a drawer over the thread (index.css,
     // `.chat-sessions`): a modal dialog while open, inert while closed, since
-    // closed it is only moved off the screen.
-    const drawerOpen = open;
+    // closed it is only moved off the screen. Above it, a column of the page.
+    const isDrawerWidth = useIsMobile() || Boolean(alwaysDrawer);
+    const drawerOpen = isDrawerWidth && open;
     const drawerLayerRef = useModalLayer('all', { onEscape: onClose });
+    useEffect(() => {
+        if (open && !isDrawerWidth) onClose();
+    }, [isDrawerWidth, open, onClose]);
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [draftTitle, setDraftTitle] = useState('');
     const renameInputRef = useRef<HTMLInputElement | null>(null);
@@ -108,7 +123,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                 aria-modal={drawerOpen ? true : undefined}
                 className={`chat-sessions glass${open ? ' is-open' : ''}`}
                 aria-label={t('chat.sessions.title')}
-                inert={!open}
+                inert={isDrawerWidth && !open}
             >
                 <div className="chat-sessions-header">
                     <button type="button" className="chat-sessions-new" onClick={onNew}>

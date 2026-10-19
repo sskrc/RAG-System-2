@@ -28,6 +28,8 @@ interface ChatInterfaceProps {
     onMenuClick?: () => void;
     selectedFileUuid?: string;
     autoFocus?: boolean;
+    /** The editor's Ctrl+L panel: the conversation list is a closed drawer at every width. */
+    embedded?: boolean;
 }
 
 /**
@@ -35,7 +37,7 @@ interface ChatInterfaceProps {
  * twice — as its tab, and as the file preview's Ctrl+L panel — and each
  * mount reads its own turns.
  */
-const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFileUuid, autoFocus }) => {
+const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFileUuid, autoFocus, embedded }) => {
     const { t } = useTranslation();
     const { config: shellConfig } = useConfig();
     // Icon sizes and the labels that drop off the session buttons. Same
@@ -160,7 +162,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
 
     return (
         <div
-            className={`animate-fade ${styles.chatPage}`}
+            className={`animate-fade ${styles.chatPage}${embedded ? ' chat-embedded' : ''}`}
             {...composer.dropHandlers}
         >
             <ChatHeader
@@ -183,6 +185,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                 sessions={sessions.sessions}
                 activeId={sessions.activeId}
                 open={sessionsDrawerOpen}
+                alwaysDrawer={embedded}
                 onClose={() => setSessionsDrawerOpen(false)}
                 onSelect={handleSelectConversation}
                 onNew={handleNewConversation}
