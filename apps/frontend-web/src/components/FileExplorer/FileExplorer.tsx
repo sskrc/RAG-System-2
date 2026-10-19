@@ -97,7 +97,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
 
     const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
     const selectedPreviewableFile = selectedFiles.length === 1 && selectedFiles[0].kind !== 'Directory' ? selectedFiles[0] : null;
-    const sidebarDetailsVisible = selectedFiles.length > 0 && (isMobile ? mobileInfoOpen : sidebarOpen);
+    // The grid lays its tiles out again whenever a panel beside it comes or
+    // goes, so on a wide screen the details panel is the list's alone. The
+    // phone's sheet covers the listing instead and opens in either view.
+    const sidebarDetailsVisible = selectedFiles.length > 0 && (isMobile ? mobileInfoOpen : sidebarOpen && viewMode === 'list');
     const sidebarDetails = useSidebarFileDetails({
         aiProcessingEnabled: config?.ai_processing_enabled !== false,
         selectedFiles,
@@ -111,6 +114,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
         setSelectedFiles,
         viewMode,
         fileNavigatorRef,
+        detailsShown: sidebarDetailsVisible,
         setDetailsOpen: setSidebarOpen,
         showDetails: (file) => {
             setSidebarOpen(true);
@@ -397,6 +401,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
             openMobileDetails(target);
             return true;
         }
+        // The grid has no details panel (`sidebarDetailsVisible`).
+        if (viewMode === 'grid') return false;
         // Alt+Enter on a multi-selection shows the whole selection, matching the
         // way the sidebar already summarises several files at once.
         if (!selectedFiles.some((file) => file.id === target.id)) selection.selectSingle(target);

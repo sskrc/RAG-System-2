@@ -121,6 +121,55 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // With the details panel open, a click on another row changes what it shows at once, as an arrow does: the same panel stays, never closing for the double-click window.
+  // The grid shows no panel: a click, Alt+Enter or a multi-selection there leave the tiles as wide as they were.
+  'sidebar-switch': async () => {
+    const cdp = await open(harness()); try {
+      await ready(cdp);
+      await click(cdp, rowOf(101));
+      const opened = await waitFor(cdp, `${sidebarOpen} && document.querySelector('.sidebar-info').textContent.includes('alpha.txt')`, 3000);
+      await sleep(800);
+      // Every frame: the panel is the same element and fully shown. A panel that
+      // slides out and back in is the same element too (framer-motion re-enters
+      // an exiting child), so its opacity is what tells.
+      await evaluate(cdp, `(() => {
+        const aside = document.querySelector('.sidebar-info');
+        window.__asideKept = true;
+        const sample = () => {
+          const now = document.querySelector('.sidebar-info');
+          if (now !== aside || Number(getComputedStyle(aside).opacity) < 0.99) window.__asideKept = false;
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        return true;
+      })()`);
+      await click(cdp, rowOf(102));
+      const switched = await waitFor(cdp, `document.querySelector('.sidebar-info')?.textContent.includes('beta.txt')`, 250);
+      await sleep(700);
+      const kept = await evaluate(cdp, 'window.__asideKept');
+
+      await click(cdp, `document.querySelector('svg.lucide-layout-grid')?.closest('button, div')`);
+      const grid = await waitFor(cdp, `!!document.querySelector('.file-grid')`, 3000);
+      await sleep(700);
+      const gridHidden = !(await evaluate(cdp, sidebarOpen));
+      await click(cdp, rowOf(103));
+      await sleep(700);
+      const gridClick = !(await evaluate(cdp, sidebarOpen));
+      await focusList(cdp);
+      await key(cdp, 'Enter', 'Enter', 13, 1);
+      await sleep(500);
+      const gridAltEnter = !(await evaluate(cdp, sidebarOpen));
+      await click(cdp, rowOf(104), { modifiers: CTRL });
+      await sleep(500);
+      const gridMulti = !(await evaluate(cdp, sidebarOpen)) && (await evaluate(cdp, selectedIds)).join() === '103,104';
+      // Back in the list, the selection made in the grid has its panel.
+      await click(cdp, `document.querySelector('svg.lucide-list')?.closest('button, div')`);
+      const listAgain = await waitFor(cdp, `!document.querySelector('.file-grid') && ${sidebarOpen}`, 3000);
+      const ok = opened && switched && kept && grid && gridHidden && gridClick && gridAltEnter && gridMulti && listAgain;
+      return { ok, detail: { opened, switched, kept, grid, gridHidden, gridClick, gridAltEnter, gridMulti, listAgain } };
+    } finally { cdp.close(); }
+  },
+
   // Ctrl-click adds and removes, Shift-click takes the range, the sidebar summarises several.
   'multi-select': async () => {
     const cdp = await open(harness()); try {

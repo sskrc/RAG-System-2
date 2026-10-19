@@ -393,13 +393,22 @@ export const explorerScenarios = {
     await must(cdp, `!!document.querySelector('.file-grid-preview.is-file')`, 'draft tile');
   } }),
 
-  // Grid view, six media files ctrl-selected: multi-select sidebar ("他 1 件", ZIP, batch convert).
+  // List view, six media files ctrl-selected: multi-select sidebar ("他 1 件", ZIP, batch convert).
+  'ex-list-multi': base({ shell: { media_conversion_enabled: true }, routes: exRoutes(), act: async (cdp) => {
+    await selectRow(cdp, 'art.png');
+    for (const n of ['clip.mp4', 'photo.jpg', 'scan-002.png', 'scan-003.png', 'tone.mp3']) { await click(cdp, byText(n), { modifiers: CTRL }); await sleep(150); }
+    await must(cdp, `!!(${inScope(SIDEBAR, '6 個の項目を選択中')}) && !!(${button('メディア変換', SIDEBAR)})`, 'multi-select sidebar');
+  } }),
+
+  // Grid view, the same six files selected: the tiles keep the whole width (the grid shows no details panel).
   'ex-grid-multi': base({ shell: { media_conversion_enabled: true }, routes: exRoutes(), act: async (cdp) => {
     await toGrid(cdp);
     await must(cdp, imagesLoaded, 'grid thumbnails');
-    await selectRow(cdp, 'art.png'); // the sidebar narrows the grid; let it reflow before the ctrl-clicks
+    await click(cdp, byText('art.png'));
     for (const n of ['clip.mp4', 'photo.jpg', 'scan-002.png', 'scan-003.png', 'tone.mp3']) { await click(cdp, byText(n), { modifiers: CTRL }); await sleep(150); }
-    await must(cdp, `!!(${inScope(SIDEBAR, '6 個の項目を選択中')}) && !!(${button('メディア変換', SIDEBAR)})`, 'multi-select sidebar');
+    await must(cdp, `document.querySelectorAll('[role=listbox] [aria-selected=true]').length === 6`, 'six tiles selected');
+    await sleep(700);
+    if (await evaluate(cdp, `!!document.querySelector(${JSON.stringify(SIDEBAR)})`)) throw new Error('details panel in the grid');
   } }),
 
   // A nested folder (ルート > Documents > Reports > 2026): breadcrumbs and the empty list.

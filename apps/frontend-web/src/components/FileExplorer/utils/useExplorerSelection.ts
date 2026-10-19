@@ -26,6 +26,8 @@ interface ExplorerSelectionOptions {
     setSelectedFiles: React.Dispatch<React.SetStateAction<Inode[]>>;
     viewMode: FileNavigatorViewMode;
     fileNavigatorRef: React.RefObject<HTMLDivElement | null>;
+    /** The details panel is on screen now. */
+    detailsShown: boolean;
     /** The details panel: shown or not. */
     setDetailsOpen: (open: boolean) => void;
     /** The details panel loads `file` (and shows). */
@@ -46,7 +48,9 @@ export type SelectionPop = { sameFolder: boolean } | null;
  * - A click selects at once, and its details load after the double-click
  *   window, so a double-click opens the preview without first fetching the
  *   details of the same file. A modifier, a range or the keyboard shows them
- *   at once (several files: the summary).
+ *   at once (several files: the summary), and so does a click while the
+ *   panel is already on screen: it changes what it shows, as an arrow does,
+ *   instead of closing for the window and sliding in again.
  * - Touch selection mode (a long press): taps toggle, a finger sweep adds or
  *   removes a range, and the mode is a history entry, so Back leaves it.
  * - A file just created, or files just uploaded, are selected and scrolled
@@ -107,7 +111,7 @@ export const useExplorerSelection = (options: ExplorerSelectionOptions) => {
 
     const onSelect = (next: Inode[], reason: SelectionReason) => {
         cancelPendingClick();
-        if (reason === 'click') {
+        if (reason === 'click' && !options.detailsShown) {
             // Selection is visual feedback and must happen immediately; the
             // details wait briefly so a double-click can become the preview
             // without first flashing or fetching them for the same file.
