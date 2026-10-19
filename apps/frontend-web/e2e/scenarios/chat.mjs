@@ -566,7 +566,7 @@ export const chatScenarios = {
     },
   },
   // Message attachments (image, truncated text, PDF, audio, video), the
-  // session column searching ("予算": three hits with snippets), and the
+  // session drawer searching ("予算": three hits with snippets), and the
   // composer notice for full access switched off by the admin (the default shell).
   'ch-attachments': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: attachmentsConversation, hits: SEARCH_HITS }), ready: threadReady(4),
@@ -574,6 +574,8 @@ export const chatScenarios = {
       await evaluate(cdp, KEEP_NOTICES);
       await jsClick(cdp, `document.querySelector('.chat-mode-chip')`);
       await must(cdp, `!!document.querySelector('.chat-composer-notice')`, 'composer notice');
+      await jsClick(cdp, `document.querySelector('.chat-header-session')`);
+      await must(cdp, `!!document.querySelector('.chat-sessions.is-open')`, 'drawer open');
       await typeInto(cdp, '.chat-sessions-search input', '予算');
       await must(cdp, `document.querySelectorAll('.chat-session-snippet').length === 3`, 'search hits');
       await must(cdp, `[...document.querySelectorAll('audio, video')].every((m) => m.readyState >= 1)`, 'media metadata');

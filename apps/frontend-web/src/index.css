@@ -4298,9 +4298,36 @@ input:checked+.slider:before {
   gap: var(--space-5);
 }
 
-/* Off the desktop layout entirely: the column is always present there. */
+/* The list is a drawer over the thread at every width, closed by default. */
+.chat-sessions {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: min(320px, 86vw);
+  height: var(--app-viewport-height);
+  margin: 0;
+  border-radius: 0;
+  z-index: var(--z-drawer);
+  transform: translateX(-100%);
+  transition: transform var(--duration-slow) var(--ease-standard);
+}
+
+.chat-sessions.is-open {
+  transform: translateX(0);
+}
+
 .chat-sessions-scrim {
   display: none;
+}
+
+.chat-sessions-scrim.is-open {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer-backdrop);
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(4px);
 }
 
 .chat-sessions-header {
@@ -4330,9 +4357,8 @@ input:checked+.slider:before {
   background: var(--surface-hover);
 }
 
-/* The drawer's own close control; the desktop column cannot be closed. */
 .chat-sessions-close {
-  display: none;
+  display: inline-flex;
 }
 
 .chat-sessions-list {
@@ -4459,12 +4485,11 @@ input:checked+.slider:before {
   padding: var(--space-2);
 }
 
-/* The chat and its list side by side. */
+/* The chat; its list is a drawer beside it. */
 .chat-with-sessions {
   display: flex;
   min-height: 0;
   flex: 1;
-  gap: var(--space-5);
 }
 
 /* Opens the drawer; pointless while the column is on screen. */
@@ -4527,9 +4552,9 @@ input:checked+.slider:before {
   min-width: 48px;
 }
 
-/* Only below COMPACT, where it stands in for the page name. */
+/* Opens the conversation list; below COMPACT it also stands in for the page name. */
 .chat-header-session {
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
@@ -4779,47 +4804,11 @@ input:checked+.slider:before {
 /* The number is for the wide composer; on a phone the ring alone carries it
    and the model chip needs the room. */
 @media (max-width: 768px) {
-  /* The list becomes a drawer over the thread: same element, same band as
-     the app shell's sidebar (--z-drawer / --z-drawer-backdrop). */
-  .chat-sessions {
-    position: fixed;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: min(320px, 86vw);
-    height: var(--app-viewport-height);
-    margin: 0;
-    border-radius: 0;
-    z-index: var(--z-drawer);
-    transform: translateX(-100%);
-    transition: transform var(--duration-slow) var(--ease-standard);
-  }
-
-  .chat-sessions.is-open {
-    transform: translateX(0);
-  }
-
-  .chat-sessions-scrim.is-open {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-drawer-backdrop);
-    background: var(--overlay-scrim);
-    backdrop-filter: blur(4px);
-  }
-
-  .chat-sessions-close {
-    display: inline-flex;
-  }
-
   /* No hover on touch: the actions stay out. */
   .chat-session-actions {
     display: inline-flex;
   }
 
-  .chat-with-sessions {
-    gap: 0;
-  }
 }
 
 @media (max-width: 768px) {
@@ -5666,7 +5655,6 @@ input:checked+.slider:before {
   }
 
   .chat-header-session {
-    display: inline-flex;
     flex: 0 1 auto;
   }
 
