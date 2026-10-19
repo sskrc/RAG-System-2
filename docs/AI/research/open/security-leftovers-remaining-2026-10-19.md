@@ -1,4 +1,6 @@
-# セキュリティの精査で残ったもの (38〜47)
+# セキュリティの精査で残ったもの (38〜47) の残り
+
+[security-leftovers-2026-10-13.md](../done/security-leftovers-2026-10-13.md) の残り。2026-10-19 に、40 の全部と 44 の一部が設計の監査の修正 (2026-10-16〜19) で済んでいたので、済んだ部分を元の名前の文書に残して `done/` に移し、残りをここに分けた。番号 (38〜47) は元のまま (40 は無い)。
 
 見送ると決めたもの・範囲の外に置いたもの・見ていない範囲・直した後に残った別の問題。
 
@@ -8,7 +10,7 @@
 
 17 までは 2026-10-05 に閉じた (フロントの `pnpm audit --prod --audit-level high` は 0 件で、CI で失敗扱い)。
 2026-10-06 の精査 (security-review-2026-10-06.md) は 2026-10-07 にすべて直した。ここには、その方針で見送ると決めたもの (38) と、範囲の外に置いたもの (39) を置く。
-2026-10-12 の 4 回目の精査 ([security-review-2026-10-12.md](../done/security-review-2026-10-12.md)、SE-1〜SE-80) の修正は、SE-23 を除いて 2026-10-13 に全部入った。直しで残ったもの (SE-15・SE-38 の 40・41)、見ていない範囲 (42)、別の問題 (43〜47) は、ここに置く。
+2026-10-12 の 4 回目の精査 ([security-review-2026-10-12.md](../done/security-review-2026-10-12.md)、SE-1〜SE-80) の修正は、SE-23 を除いて 2026-10-13 に全部入った。直しで残ったもの (SE-38 の 41。SE-15 の 40 は 2026-10-17 に無くなった)、見ていない範囲 (42)、別の問題 (43〜47) は、ここに置く。
 同じ日の 2 回目の精査 ([security-review-2026-10-07.md](../done/security-review-2026-10-07.md)、SC-1〜SC-80) は、その文書で扱う。
 2026-10-10 の 3 回目の精査 ([security-review-2026-10-10.md](../done/security-review-2026-10-10.md)、SD-1〜SD-95) も、その文書で扱う。
 
@@ -45,18 +47,6 @@ WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 �
 Rust で書かれたもの (7z の `sevenz-rust2`、`image` の各形式、`zip` のほかの圧縮、`delharc`・`cab`・`icns`、PE のアイコン) も同じプロセスで読む。メモリの安全は言語が持つが、論理の欠陥と資源の食い潰しは残る (量の上限は SR-28・SR-30・SR-31・SR-33 で付けた)。
 
 **残り**: これらの解析を、変換器と同じく別の利用者の子プロセスに出す。一覧やプレビューの結果だけを返す小さな bin を同じ crate に作り、`common::converter` で起動する形が、今の部品で組める。
-
-## 40. AI ワーカーは、バックエンドのループバックの相手を確かめない (SE-15 の残り)
-
-[security-review-2026-10-12.md](../done/security-review-2026-10-12.md) の SE-15 (AI ワーカーの `fetch_remote_config` が、バックエンドのループバックのポートで答えた相手の応答の全キーを型も見ずに設定へ重ねる) は、2026-10-13 に**採るキーを 5 つに絞る**ところまで直した (9f0430ab)。
-モデルの場所・`trust_remote_code`・アイドルの時間は、応答では変わらなくなった。
-方針の「着手前に決めること」2 の推奨は 2 段で、後ろの**相手がバックエンドであることを確かめる手段**は、まだ無い。
-
-- バックエンドの再起動の隙にそのポートを取った別の uid は、今も 4 つの bool (OCR・顔検出・類似検出・意味検索の無効化) と `AI_OCR_DEVICE` の文字列 (`ocr_worker.py` で `YomitokuOcrProvider` に渡る) を決められる。
-- AI ワーカーが AI トークンをそのポートへ送るので、相手にトークンが渡る。トークンが通るのは worker-config だけなので、被害は設定の取得に限られる。
-- 索引ワーカー側には、同じ問いに `loopback_owner` (`/proc/net/tcp` で待ち受けの持ち主の uid を見る。SE-80) がある。AI ワーカーの Python 側には無い。
-
-**残り**: 相手の確認を足す。`/proc/net/tcp` の持ち主の確認を Python に移すか、root 所有の Unix ソケット (か root 所有の秘密) でバックエンドと話す。トークンを渡す側 (AI ワーカーから rag-ai の 3000 へ) にも同じ確認が要る。
 
 ## 41. 埋め込みサーバーの 127.0.0.1:6900 は、ユニットが止まっている間に取れる (SE-38 の残り)
 
@@ -96,15 +86,15 @@ SE-2・SE-6・SE-5・SE-24 は、共有の外にもう 1 本の名前を持つ�
 - `util::get_full_path` は「リンクの無い inode」を `/` で返す設計で、`ai_chat/grep_tool.rs` の `root_path`・`fs_helpers.rs` の `dir_path` など範囲の絞り込みに使う呼び手が、SE-24 と同じ型の欠陥でないかは点検していない。
 - GoogleDrive・LocalFS のバックエンドは `get_path_below` の既定 (1 名) を使う。複数の名前を持たない構造なので問題は無いが、ハードリンクを持たせるなら override が要る。
 
-## 44. 応答の読みと redirect の方針が、AI サービス以外に残る (SE-60 の残り)
+## 44. 上限なしの応答の読みが、AI サービス以外に残る (SE-60 の残り)
+
+redirect の方針と、自前の reqwest で AI サービスを呼ぶファイル、同じモデルの pull の重なりは済んだ (元の文書 [security-leftovers-2026-10-13.md](../done/security-leftovers-2026-10-13.md) の 44)。
 
 SE-60〜62 で、AI サービス・Ollama・Whisper・埋め込みサーバーの応答の読みは `common/http.rs` の `read_capped` と ByteLineBuffer に揃え、直読みの禁止はテストで見張るようにした。AI サービスでない所は対象外にしたので、上限なしの読みが残る。
 
-- SearXNG・Collabora の HTML の中継 (`api/system.rs`)・Nominatim (`api/photos/places.rs`)・`api/pages.rs`・`bootstrap/google_oauth.rs`・`workers/media_jobs.rs` の `LeaseGrant`。
+- SearXNG (`ai_chat/searxng.rs`)・Collabora の HTML の中継 (`api/collabora.rs`)・Nominatim (`api/photos/places.rs`)・Google の OAuth (`api/google_oauth.rs`)。2026-10-19 に数え直した。元の一覧の `api/pages.rs` には上限なしの読みが無く、`workers/media_jobs.rs` の `LeaseGrant` は `common::arbiter` に移った (その読みは確かめていない)。
 - `BackendClient::download_to_temp` は、`Content-Length` の無い (chunked の) 応答では空き容量の事前検査が効かず、idle タイムアウトの間は書き続けられる。
-- redirect の方針 (`redirect(Policy::none())`) は rag_index_worker の `BackendClient` (SE-43) にだけ入れた。`workers/media_jobs.rs` の内部 API のクライアント・`common/embedding_native.rs` の埋め込みクライアント・`workers/rag_index_worker/whisper.rs` の起動待ちにも、方針が無い。
-- 直読み禁止のテストは、`AI_SERVICE_FILES` と `BOUNDED_READ_FILES` に載るファイルだけを走査する。`ai_client` を使わず自前の reqwest で AI サービスを呼ぶファイルは、一覧に足さない限り走査の外にある。
-- Ollama の pull はチャットの停止 (`until_turn_stopped`) を見ず、同じモデルの pull が重なりうる (`PullRegistration::start` は登録を上書きするだけ)。
+- Ollama の pull はチャットの停止 (`until_turn_stopped`) を見ない。`LlmClient::chat` は、モデルの事実を集める段 (無いモデルの pull を含む) と、消えたモデルの取り直しを、停止を見る前に待つ。
 
 ## 45. root を通す所と、同じ uid で同居するサービスの残り (SE-29 の残り)
 
@@ -128,7 +118,11 @@ SE-60〜62 で、AI サービス・Ollama・Whisper・埋め込みサーバー�
 - **索引** (段 8): Qdrant に残っている付け替え済みの点 (payload の `uuid` が運び役と違うもの) は、再インデックスでは消えない (SE-16)。
 - **写真** (段 4): クラスタが 0 本になった人物を消す手段が無い (SE-1)。`GET /assets` の q に長さの上限が無い。公開の `list_public_photo_assets` と owner の `list_similarity_groups` は、重い読みの門の外にある。lexical 索引の BM25 の順位に、隠れたフォルダ名の影響が残る (SE-5。当否は漏れない)。PhotoExplorer の SSE の再接続は、429 で失敗した購読を作り直さない。
 - **GPU と変換器** (段 6): dev の realesrgan-ncnn-vulkan は CPU の指定 (`-g -1`) に `invalid gpu device` と答えるので、`AI_IMAGE_UPSCALE` の CPU 指定は動かない (この精査より前からの欠陥)。私有の `/dev` に `/dev/pts` は入れていないので、pty を使う MCP サーバーは動かない。`AI_EDIT_BACKUP_DIR` の先が symlink の場合は `create_dir_all` が辿る。
-- **試験の揺れ**: `ai_chat::mcp::stdio_env_tests::a_stdio_server_does_not_run_as_root` (段 6 と段 8 の実装役の実行で、それぞれ 1 度だけ fd 3 を見て落ちた。200 回近く単独で流して再現せず)・`common::hwaccel` の `the_probe_reaches_the_gpu...` (SE-59 の実装役の絞り込みで 1 度失敗、単独では通る)・photo_ をまとめて流したときだけ落ちた `a_page_of_a_clusters_faces_counts_only_the_faces_the_gate_shows` は、原因を特定していない。全件のテストを流すときに出たら、この件として扱う (この作業では、全件のテストは所有者の指示で省いた)。`startup_benchmarks.rs` の `se60_tests` の `sample_file` は `/tmp` に 1 バイトのファイルを残す。
+- **試験の揺れ**: 全件を流したときだけ落ち、単独では通るものが 2 つある。原因は特定していない。全件のテストを流すときに出たら、この件として扱う。
+  - `ai_chat::mcp::stdio_env_tests::a_stdio_server_does_not_run_as_root`: 段 6 と段 8 の実装役の実行で、それぞれ 1 度だけ fd 3 を見て落ちた (200 回近く単独で流して再現せず)。2026-10-16〜19 の設計の監査の作業でも、全件の実行で 3 度落ちた。他の試験が並んで開いた記述子が、子に渡ったとみている。
+  - `common::hwaccel` の `the_probe_reaches_the_gpu_a_converter_without_one_does_not`: SE-59 の実装役の絞り込みで 1 度、2026-10-16〜19 の全件の実行で 4 度、`the probe does not reach the GPU` (`hwaccel.rs:119`) で落ちた。
+  - photo_ をまとめて流したときだけ落ちた `a_page_of_a_clusters_faces_counts_only_the_faces_the_gate_shows` は、その試験がもう無い (2026-10-19 に確かめた)。
+  - `benchmarks/mod.rs` (旧 `startup_benchmarks.rs`) の `se60_tests` の `sample_file` は、`/tmp` に 1 バイトのファイルを残す。
 
 ## 47. 精査の修正で残った、クライアント側の小さな欠陥
 

@@ -108,7 +108,7 @@ RestartSec=5
 # of the data directory, and it writes only the launcher's record
 # (security-review-2026-10-06.md SR-16 / SR-37 / SR-74). A PID namespace of
 # its own, so the parsers that share its user cannot signal it (SE-38; the port
-# is still open to whoever binds it while the unit is down, security-leftovers-2026-10-13.md).
+# is still open to whoever binds it while the unit is down, security-leftovers-remaining-2026-10-19.md).
 $(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llama")
 
 [Install]
