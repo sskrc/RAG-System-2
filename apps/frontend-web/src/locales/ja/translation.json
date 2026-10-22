@@ -2147,6 +2147,7 @@
             "aiWorker": "AI Worker",
             "ollama": "Ollama",
             "openai": "OpenAI 互換 LLM",
+            "anthropic": "Anthropic",
             "coreApiRust": "Core API",
             "vectorDbQdrant": "Vector DB (Qdrant)",
             "port": "ポート {{port}}",
@@ -2170,6 +2171,7 @@
             "items": {
                 "ollama": "Ollama",
                 "openai": "OpenAI 互換 LLM",
+                "anthropic": "Anthropic (Claude)",
                 "ragAiEmbedding": "RAG-AI埋め込み",
                 "yomitoku": "Yomitoku OCR",
                 "faceDetection": "顔検出",
@@ -2587,7 +2589,11 @@
                 },
                 "openai": {
                     "label": "OpenAI 互換",
-                    "meta": "llama-server / OpenAI / Gemini / Claude"
+                    "meta": "llama-server / OpenAI / Gemini"
+                },
+                "anthropic": {
+                    "label": "Anthropic",
+                    "meta": "Claude (Messages API)"
                 },
                 "whisper": {
                     "label": "Whisper",

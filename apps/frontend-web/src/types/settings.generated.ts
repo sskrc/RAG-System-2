@@ -66,9 +66,10 @@ acl?: { [key in string]: Array<Permission> } | null, };
 
 export type AiEndpoint = { service: string, url: string, group: string, 
 /**
- * Bearer credential for `openai` rows (cloud APIs, or a llama-server
- * started with `--api-key`). Never attached to any other service, and
- * the internal token is never attached to `openai` rows: the two
+ * Credential for `openai` rows (cloud APIs, or a llama-server started
+ * with `--api-key`) and `anthropic` rows (Anthropic's `x-api-key`). Never
+ * attached to any other service, and the internal token is never
+ * attached to those rows: the two
  * credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5,
  * `LlmProvider::takes_api_key`).
  */
@@ -241,7 +242,7 @@ export type Invalid = { "code": "at_least", min: number, } | { "code": "between"
 export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" });
 
 /** The services an endpoint row may name (`deploy/ai-services.json`). */
-export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'whisper', 'yomitoku', 'face', 'clip'] as const;
+export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'anthropic', 'whisper', 'yomitoku', 'face', 'clip'] as const;
 
 export type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];
 

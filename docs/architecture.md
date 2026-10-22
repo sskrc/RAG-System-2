@@ -111,7 +111,7 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 ```
 ブラウザ → Caddy → backend-rs API → ストレージ抽象化 → 各バックエンド
                      ├→ ai-worker (OCR・顔認識)          [内部トークン認証]
-                     ├→ Ollama または OpenAI 互換 API (チャット・ビジョン。llama-server / OpenAI / Gemini / Anthropic)
+                     ├→ Ollama・OpenAI 互換 API・Anthropic Messages API (チャット・ビジョン。llama-server / OpenAI / Gemini / Anthropic)
                      ├→ Collabora (Office 編集、WOPI コールバックは backend へ)
                      └→ Qdrant / SearXNG
 ```

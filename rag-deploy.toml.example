@@ -57,14 +57,16 @@ PUBLIC_BIND_ADDRESS = ""
 ## --- LLM は 1 行 1 モデル。Ollama でも OpenAI 互換 API でも何本でも並べられる ---
 ## model = その行のモデル、chat_default = チャットの既定 (1 行)、caption = RAG index (索引キャプション) に使う (複数可)。
 ## openai 行の url は OpenAI SDK の base_url と同じ規約 (バージョン区分まで含む)。鍵は行の api_key か OPENAI_API_KEY。
+## anthropic 行 (Messages API) の url は Anthropic SDK の base_url と同じ規約 (https://api.anthropic.com、/v1 は付けても付けなくてもよい)。鍵は行の api_key か ANTHROPIC_API_KEY。
 ## group は GPU を使わないクラウドなら専用名 (cloud)、ローカル llama-server が GPU に載るなら gpu1。
 ##   llama-server : {"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","caption":true}
 ##   OpenAI       : {"service":"openai","url":"https://api.openai.com/v1","group":"cloud","model":"gpt-5-mini","api_key":"sk-..."}
 ##   Gemini       : {"service":"openai","url":"https://generativelanguage.googleapis.com/v1beta/openai","group":"cloud","model":"gemini-2.5-flash","api_key":"..."}
-##   Anthropic    : {"service":"openai","url":"https://api.anthropic.com/v1","group":"cloud","model":"claude-sonnet-4-6","api_key":"sk-ant-..."}
-## (Anthropic の互換層は公式に「比較・テスト用」。思考テキストは返らない。索引キャプションをクラウド行に付けると全画像が課金対象)
+##   Anthropic    : {"service":"anthropic","url":"https://api.anthropic.com","group":"cloud","model":"claude-sonnet-4-6","api_key":"sk-ant-..."}
+## (索引キャプションをクラウド行に付けると全画像が課金対象。anthropic 行は temperature に 0〜1 を送る。受け付けないモデルは空文字にする)
 #AI_ENDPOINTS = '[{"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"gemma4:e4b","chat_default":true,"caption":true},{"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","caption":true},{"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"},{"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"},{"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"},{"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}]'
 #OPENAI_API_KEY = ""                  # 行の api_key が空の openai 行に使う
+#ANTHROPIC_API_KEY = ""               # 行の api_key が空の anthropic 行に使う
 
 [features]
 #FS_SMB_ENABLED = false

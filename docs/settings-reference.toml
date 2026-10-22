@@ -501,7 +501,7 @@
 ## OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 #AI_OCR_DEVICE = "auto"
 
-## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai) は 1 行 1 モデルで model/label/caption/chat_default/id、openai 行は任意で api_key/temperature。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
+## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai/anthropic) は 1 行 1 モデルで model/label/caption/chat_default/id、openai・anthropic 行は任意で api_key/temperature。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
 #AI_ENDPOINTS = "(自動導出)"
 
 ## 埋め込みベクトルの次元数
@@ -722,6 +722,9 @@
 
 ## OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
 #OPENAI_API_KEY = ""
+
+## Anthropic API の鍵 (エンドポイント行の api_key が空の anthropic 行すべてに使う)
+#ANTHROPIC_API_KEY = ""
 
 ## インデックスワーカーから見たバックエンドのワーカー用 API (公開サイトからは届かない)
 #INTERNAL_BACKEND_API_URL = "http://127.0.0.1:${FS_API_PORT}/api/v1/worker"

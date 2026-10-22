@@ -85,8 +85,8 @@ write_ai_env() {
 
 # The index worker (rag-index-worker, user rag-index): the full token
 # (FS_INTERNAL_API_TOKEN, it reads every user's files through the backend's
-# internal API), QDRANT_API_KEY, OPENAI_API_KEY (captions on an `openai` row
-# without a key of its own), the embedding server's key and the AI token.
+# internal API), QDRANT_API_KEY, OPENAI_API_KEY and ANTHROPIC_API_KEY (captions on
+# an `openai` or `anthropic` row without a key of its own), the embedding server's key and the AI token.
 write_index_worker_env() {
   log "Writing index worker environment"
   {

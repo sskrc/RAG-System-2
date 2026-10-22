@@ -153,6 +153,8 @@ const BenchmarkCard: React.FC<{
                 return t('dashboard.benchmarks.items.ollama');
             case 'openai':
                 return t('dashboard.benchmarks.items.openai');
+            case 'anthropic':
+                return t('dashboard.benchmarks.items.anthropic');
             case 'rag_embedding':
                 return t('dashboard.benchmarks.items.ragAiEmbedding');
             case 'yomitoku':

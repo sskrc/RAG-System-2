@@ -136,7 +136,7 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 | ユニット | 利用者 | env ファイル | 持つ鍵 |
 | --- | --- | --- | --- |
 | rag-backend | root | backend.env | すべて (`FS_COOKIE_KEY`・`FS_WOPI_TOKEN_SECRET`・`FS_SHARE_COOKIE_SECRET`・OIDC のクライアントの秘密など) |
-| rag-index-worker | rag-index | index-worker.env | `FS_INTERNAL_API_TOKEN` (全権)・`FS_AI_INTERNAL_API_TOKEN`・`QDRANT_API_KEY`・`OPENAI_API_KEY`・`LLAMA_CPP_EMBEDDING_SERVER_API_KEY` |
+| rag-index-worker | rag-index | index-worker.env | `FS_INTERNAL_API_TOKEN` (全権)・`FS_AI_INTERNAL_API_TOKEN`・`QDRANT_API_KEY`・`OPENAI_API_KEY`・`ANTHROPIC_API_KEY`・`LLAMA_CPP_EMBEDDING_SERVER_API_KEY` |
 | rag-whisper | rag-ai | whisper.env | `FS_AI_INTERNAL_API_TOKEN` |
 | rag-yomitoku / rag-face / rag-clip | rag-ai | ai-worker.env | `FS_AI_INTERNAL_API_TOKEN` |
 | rag-llama-embedding | rag-ai | embedding.env | 自分の API キー (`LLAMA_CPP_EMBEDDING_SERVER_API_KEY` を `LLAMA_API_KEY` として) |
@@ -264,11 +264,12 @@ AI ノードが落ちている間、そのサービスのタスクは attempt �
 
 LLM はエンドポイント表に 1 行 = 1 モデルで登録します。Ollama の行も OpenAI 互換の行も何本でも並べられ、
 チャット画面のヘッダで切り替えられます。Ollama に無いアーキテクチャ (Ternary Bonsai 2 など llama.cpp 系) や
-ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何もインストールせずに `service = openai` の行として足します
-(バックエンドが使うのは OpenAI 互換の `POST /chat/completions` だけです)。
+ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何もインストールせずに足します。
+ChatGPT・Gemini・llama-server は `service = openai` の行です (バックエンドが使うのは OpenAI 互換の `POST /chat/completions` だけです)。
+Claude は `service = anthropic` の行で、Messages API (`POST /v1/messages`) で直接話します。
 
 1. 管理画面「AIサービス エンドポイント」(TOML なら `AI_ENDPOINTS`) に行を足す。LLM 行の列: `service` / `url` / `group` / `model` /
-   表示名 / 「RAG index (キャプション) に使う」/ 「チャット既定」/ temperature / コンテキスト長 / (openai のみ) API キー。
+   表示名 / 「RAG index (キャプション) に使う」/ 「チャット既定」/ temperature / コンテキスト長 / (openai・anthropic のみ) API キー。
 
    | 先 | url | group | model の例 | 備考 |
    | --- | --- | --- | --- | --- |
@@ -276,9 +277,9 @@ ChatGPT / Gemini / Claude のクラウドモデルは、このシステムに何
    | llama-server (ローカル GPU) | `http://127.0.0.1:8080/v1` | `gpu1` | `GET /v1/models` の id か `--alias` | Ollama と同じ GPU なら同じグループ (排他の対象) |
    | OpenAI | `https://api.openai.com/v1` | `cloud` | `gpt-5-mini` | GPU を使わないので専用グループ |
    | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `cloud` | `gemini-2.5-flash` | |
-   | Anthropic | `https://api.anthropic.com/v1` | `cloud` | `claude-sonnet-4-6` | 互換層は公式に「比較・テスト用」。思考テキストは返らない |
+   | Anthropic (サービス `anthropic`) | `https://api.anthropic.com` | `cloud` | `claude-sonnet-4-6` | Messages API で直接話す。`/v1` は付けても付けなくてもよい。鍵は行の API キーか `ANTHROPIC_API_KEY` |
 
-   url は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。鍵は行の API キーか `OPENAI_API_KEY`。
+   OpenAI 互換の url は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。鍵は行の API キーか `OPENAI_API_KEY`。
 2. 「チャット既定」を 1 行に付ける (ラジオ)。利用者はチャット画面のヘッダで他の行に切り替えられ、選択はブラウザに残ります。
 3. インデックスのキャプションに使ってよい行に「RAG index (キャプション) に使う」を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。
    **全画像・全動画フレームがバッチで送られる**ので、クラウドの行に付けると画像の枚数だけ課金されます (バッチ開始時に WARN ログ)。1 行も付けなければインデックスはキャプション無しで完了します。

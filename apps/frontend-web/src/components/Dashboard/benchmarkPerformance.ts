@@ -62,6 +62,7 @@ export const describeBenchmarkPerformance = (entry?: BenchmarkPerformanceEntryLi
             break;
         case 'ollama':
         case 'openai':
+        case 'anthropic':
             if (typeof entry.metric_value === 'number') {
                 score = scoreHigherIsBetter(entry.metric_value, [100, 50, 30]);
             }

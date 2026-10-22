@@ -534,6 +534,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 return t('dashboard.services.ollama');
             case 'openai':
                 return t('dashboard.services.openai');
+            case 'anthropic':
+                return t('dashboard.services.anthropic');
             case 'qdrant':
                 return t('dashboard.services.vectorDbQdrant');
             default:

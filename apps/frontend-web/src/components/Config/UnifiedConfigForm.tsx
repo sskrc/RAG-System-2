@@ -31,7 +31,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { BackendType, UnifiedConfig } from '../../types/config';
 import type { AiEndpoint, AuditLevel } from '../../types/settings.generated';
-import { isLlmService } from '../../types/config';
+import { isHostedLlmService, isLlmService } from '../../types/config';
 import { AI_ENDPOINT_SERVICES } from '../../types/settings.generated';
 import { randomUUID } from '../../utils/randomId';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
@@ -63,11 +63,22 @@ const backendTypeTint: Record<BackendType, string> = {
  */
 const ENDPOINT_SERVICE_INFO: Record<string, { icon: LucideIcon; label: string; meta: string }> = {
   ollama: { icon: Server, label: 'Ollama', meta: 'Local LLM / vision model' },
-  openai: { icon: Cloud, label: 'OpenAI-compatible', meta: 'llama-server / OpenAI / Gemini / Claude' },
+  openai: { icon: Cloud, label: 'OpenAI-compatible', meta: 'llama-server / OpenAI / Gemini' },
+  anthropic: { icon: Cloud, label: 'Anthropic', meta: 'Claude (Messages API)' },
   whisper: { icon: AudioLines, label: 'Whisper', meta: 'Audio and video transcription' },
   yomitoku: { icon: ScanText, label: 'Yomitoku', meta: 'Japanese OCR' },
   face: { icon: ScanFace, label: 'Face', meta: 'Face detection and face vectors' },
   clip: { icon: Images, label: 'CLIP', meta: 'Image vectors for semantic search' },
+};
+
+const ENDPOINT_URL_PLACEHOLDER: Record<string, string> = {
+  openai: 'http://127.0.0.1:8080/v1',
+  anthropic: 'https://api.anthropic.com',
+};
+
+const MODEL_PLACEHOLDER: Record<string, string> = {
+  openai: 'gpt-5-mini / qwen3-vl-2b',
+  anthropic: 'claude-sonnet-4-6',
 };
 
 const ToggleRow: React.FC<{
@@ -786,9 +797,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   const drop: OptionalEndpointField[] = [];
                                   // A hosted API uses no local GPU: default it to its own group so a
                                   // chat turn never evicts the local batch models. Keys belong to
-                                  // openai rows; model fields, temperature and window to LLM rows.
-                                  if (service === 'openai' && entry.group === 'gpu1') patch.group = 'cloud';
-                                  if (service !== 'openai') drop.push('api_key');
+                                  // hosted rows; model fields, temperature and window to LLM rows.
+                                  if (isHostedLlmService(service) && entry.group === 'gpu1') patch.group = 'cloud';
+                                  if (!isHostedLlmService(service)) drop.push('api_key');
                                   if (!nowLlm) {
                                     drop.push('model', 'id', 'label', 'confirm_reads', 'temperature', 'context_length', 'images');
                                     patch.caption = false;
@@ -802,7 +813,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 type="text"
                                 className="glass-input config-endpoint-url"
                                 value={entry.url}
-                                placeholder={entry.service === 'openai' ? 'http://127.0.0.1:8080/v1' : 'http://127.0.0.1:11434'}
+                                placeholder={ENDPOINT_URL_PLACEHOLDER[entry.service] ?? 'http://127.0.0.1:11434'}
                                 disabled={disableAiChildren}
                                 onChange={(e) => updateRow({ url: e.target.value })}
                               />
@@ -810,7 +821,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 type="text"
                                 className="glass-input"
                                 value={entry.group}
-                                placeholder={entry.service === 'openai' ? 'cloud' : 'gpu1'}
+                                placeholder={isHostedLlmService(entry.service) ? 'cloud' : 'gpu1'}
                                 disabled={disableAiChildren}
                                 onChange={(e) => updateRow({ group: e.target.value })}
                               />
@@ -834,7 +845,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   type="text"
                                   className="glass-input"
                                   value={entry.model || ''}
-                                  placeholder={entry.service === 'openai' ? 'gpt-5-mini / qwen3-vl-2b' : 'gemma4:e4b'}
+                                  placeholder={MODEL_PLACEHOLDER[entry.service] ?? 'gemma4:e4b'}
                                   disabled={disableAiChildren}
                                   onChange={(e) => {
                                     const value = e.target.value;
@@ -935,7 +946,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                     inputMode="numeric"
                                     className={`glass-input ${styles.contextLengthInput}`}
                                     value={entry.context_length ?? ''}
-                                    placeholder={entry.service === 'openai' ? '128000' : 'auto'}
+                                    placeholder={isHostedLlmService(entry.service) ? '128000' : 'auto'}
                                     disabled={disableAiChildren}
                                     onChange={(e) => {
                                       const tokens = Number.parseInt(e.target.value.replace(/[^0-9]/g, ''), 10);
@@ -948,7 +959,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 </label>
                               </div>
                             )}
-                            {entry.service === 'openai' && (
+                            {isHostedLlmService(entry.service) && (
                               <div className="config-endpoint-key-row">
                                 <label className={`ui-field-label ${styles.apiKeyLabel}`}>
                                   <Key size={12} /> {t('settings.ai.aiEndpointApiKey')}
