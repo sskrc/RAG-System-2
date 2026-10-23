@@ -228,7 +228,7 @@
    - `none`: 対応しない。何も送らない。
 3. **`auto` の判定はサーバーの答えだけで行う。** 名前からは推定しない。
    - Ollama: `/api/show` の `capabilities` に `thinking` があれば `toggle`。切れないモデル (gpt-oss) は `/api/show` では見分けられないので、管理者が `always` にする。
-   - llama-server: `/props` の `chat_template` に `enable_thinking` が出てくれば `toggle`。そうでなければ `none`。段 T0 で、`/props` の中身を測ってから決める。
+   - llama-server: `/props` の `chat_template` に `enable_thinking` が出てくれば `toggle`。そうでなければ `none`。段 T0 で、gemma4 のテンプレートに出てくることを確かめた。
    - Anthropic: `always`。今のモデルは思考を既定で行うため。切れるモデルは、管理者が `toggle` にする。`GET /v1/models/{model}` の `capabilities` に思考の項目があることは公開の文書で読めるが、実物の API は呼ばない (10-23 の回答) ので、名前を確かめられない項目は読まない。
    - その他の OpenAI 互換 (クラウドなど): 分からないので `none`。管理者が `toggle` か `always` にしたときだけ送る。
    - 判定は `ModelFacts` に `thinking: Option<ThinkingFacts>` として足す。読み取りは `ollama.rs`・`openai_compat.rs`・`anthropic_compat.rs` の各ワイヤ層に置き、`facts()` の中で組む。写しは `ModelCatalog` の今の写し (1 分) をそのまま使う。
@@ -253,7 +253,7 @@
    - Anthropic:
      - `On` は `thinking: {type: "adaptive", display: "summarized"}`。深さがあれば `output_config: {effort: <深さ>}` を足す。`display` を送らないと、今のモデルは思考の文字を空で返し、画面に何も出ない。
      - `Off` は `toggle` の行だけで起きる。切り方はモデルで違う (公開の文書では、`{type: "disabled"}` を受けるモデルと `{type: "between_tools"}` で切るモデルがある)。モデルの名前から決めず、行の `thinking_wire` (`disabled` か `between_tools`、既定 `disabled`) で管理者が決める。
-   - OpenAI 互換の行がどちらの方式かも、行の `thinking_wire` (`reasoning_effort` か `chat_template_kwargs`) が決める。既定は段 T0 の測定で決める。暫定は、`/props` に答える行が `chat_template_kwargs`、答えない行が `reasoning_effort`。
+   - OpenAI 互換の行がどちらの方式かも、行の `thinking_wire` (`reasoning_effort` か `chat_template_kwargs`) が決める。既定は、`/props` に答える行が `chat_template_kwargs`、答えない行が `reasoning_effort` (段 T0 で確かめた: llama-server は `reasoning_effort` を受けても効かず、`chat_template_kwargs.enable_thinking: false` で止まる)。
    - `thinking_wire` の選べる値は系統ごとの表 (W) から出す。系統に合わない値は解析で捨てる。
 8. **Anthropic の思考は、ツールの往復で署名ごと返す。**
    - 思考とツールを併せて使うと、同じターンの次の要求に、直前の assistant の思考のブロックを変えずに返す必要がある。
@@ -687,7 +687,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **W2** | フロント: `components/Config/AiBackends/` に分けた新しい画面 (行・用途・状態)。`isHostedLlmService` を消す。文言 (日本語・英語)。インラインの style を消す。SetupWizard も同じ部品。e2e の台本と画面の比較 | |
 | **W3** | チャットのモデルの選択欄: 表示名の下の `provider · model · group` と、チップの `title` の詳細を消す。表示名の既定 (`model @ group`) は変えない | |
 | **X1** | すべての行の `benchmark` の切り替え (既定は公開の API と生成の系統が OFF)、URL での除外を既定の値だけに移す、`measure` で 3 系統とも速さを出す (トークン数と時間)、行ごとの状態 (測った・測らない・測れない・失敗)、課金の注意。`BenchmarkCard` の表示とインラインの style。試験 | |
-| **T0** | dev で実測し、research に追記する。(a) Ollama の gemma4:e4b に `think` の true・false・文字列を送った結果と、gpt-oss の `think: false`。(b) llama-server (Qwen3-1.7B) の `/props` の中身 (`chat_template` に `enable_thinking` が出るか) と、`chat_template_kwargs.enable_thinking`・`reasoning_effort` が効くか。(c) 対応しないモデルに送ったときのエラーの文。結果で、T の決めたこと 3・7 を直す。Anthropic の API は呼ばない (10-23 の回答)。Anthropic の分は公開の文書に従い、T3 の模擬のサーバーの試験で形を確かめる | |
+| **T0** | dev で実測し、research に追記する。(a) Ollama の gemma4:e4b に `think` の true・false・文字列を送った結果と、gpt-oss の `think: false`。(b) llama-server (Qwen3-1.7B) の `/props` の中身 (`chat_template` に `enable_thinking` が出るか) と、`chat_template_kwargs.enable_thinking`・`reasoning_effort` が効くか。(c) 対応しないモデルに送ったときのエラーの文。結果で、T の決めたこと 3・7 を直す。Anthropic の API は呼ばない (10-23 の回答)。Anthropic の分は公開の文書に従い、T3 の模擬のサーバーの試験で形を確かめる | ✅ (2026-10-23、結果は chat-thinking-control-2026-10-16.md の 5 節。gpt-oss と対応しないモデルは dev に無く測っていない) |
 | **T1** | バックエンドの行: `AiEndpoint` と `LlmModel` に `thinking` (auto/toggle/always/none)・`thinking_level`・`thinking_wire` (系統ごとに選べる値が違う) を足す。解析 (知らない値は捨てる)・`to_endpoint` での往復・試験 | |
 | **T2** | バックエンド: `ModelFacts.thinking` と 3 系統の読み取り。巡回 (`services::liveness`) での行ごとの写し (10 分・保存時)。`ChatModelRow` に `thinking`・`images` を足す (ts-rs の型も) | |
 | **T3** | バックエンド: `ChatRequest.thinking`、`LlmClient::with_thinking` と `ThinkingMode` の解決、4 通りの送り方、Anthropic の `display`・温度を送らない・`disabled`/`between_tools`・署名の往復 (`wire_blocks`)、断られたときの再送、題名づけは `Off`、サブエージェントは親に従う、`measure` も同じ解決を通す。模擬のサーバーで本体を捕まえる試験 (対応しない行には指定が無い・OFF・ON と深さ・`always`・断られて外して再送・Anthropic の往復で署名が返る) | |

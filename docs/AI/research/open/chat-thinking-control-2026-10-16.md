@@ -45,3 +45,60 @@ dev の Ollama 0.30.7 で `POST /api/show` を叩いた。
 - 要求の中でサービスの死活を調べない ([ai-liveness-polling-2026-10-16.md](../../plan/done/ai-liveness-polling-2026-10-16.md))。`/ai/status` のために、要求の中で `/api/show` を叩く作りにはできない。
 - 「モデルの名前から能力を推定しない」(`context_length` の扱い。memory の llm-provider-openai-compat)。
 - 一般ユーザーには、サービスの場所 (URL) などを渡さない (SR-51)。
+
+## 5. 実測 (2026-10-23、段 T0)
+
+方針 [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の段 T0。dev (`rag-system-dev`) で測った。
+問いは同じ 1 つ (「バットとボールで 1.10、バットはボールより 1.00 高い。ボールはいくら」) を `stream: false` で送った。
+
+### (a) Ollama 0.34.2 と gemma4:e4b
+
+`/api/show` の `capabilities` は `completion, vision, audio, tools, thinking`。
+
+| `think` | 状態 | 思考の字数 | 出力のトークン |
+| --- | --- | --- | --- |
+| 付けない | 200 | 742 | 483 |
+| `true` | 200 | 710 | 511 |
+| `false` | 200 | 0 | 299 |
+| `"low"` | 200 | 743 | 469 |
+| `"high"` | 200 | 985 | 590 |
+| `"extreme"` | 400 | — | — |
+
+- 付けないときも思考する。gemma4 の既定は ON。
+- `false` で思考が止まる。
+- 深さの文字列は gpt-oss だけでなく gemma4 でも受ける。`"high"` は `"low"` より長く考えた。
+- 知らない値の 400 の文は `invalid think value: "extreme" (must be "high", "medium", "low", "max", true, or false)`。`think` の語が入る。
+- 単純な問い (17×23) では、`true` でも思考が 0 字のことがあった。モデルが考える要らないと決める。
+- dev の Ollama には gemma4:e4b しか無い。gpt-oss は無いので、`think: false` を受けても止まらないかは測っていない (pull はしない)。
+
+### (b) llama-server
+
+dev のチャットの llama-server (Qwen3-1.7B) は無い。動いている llama-server は埋め込み (`:6900`、bge-m3、鍵付き) だけ。
+そこで、同梱の llama-server (b10087、CPU 版) を、Ollama の gemma4:e4b の重み (GGUF の blob) で一時的に `--jinja` で立てて測った (測ったあと止めた)。
+
+- `/props` の項目: `bos_token`・`build_info`・`chat_template`・`chat_template_caps`・`default_generation_settings`・`eos_token`・`modalities`・`model_alias`・`model_path`・`total_slots` ほか。
+- `chat_template` (18,566 字) に `enable_thinking` が出てくる (`{%- set enable_thinking = enable_thinking | default(false) -%}`)。`chat_template_caps` に思考の項目は無い (`supports_preserve_reasoning` だけ)。
+- 投影器を付けずに立てたので `modalities.vision` は false。
+
+| 送ったもの | 状態 | `reasoning_content` の字数 | 出力のトークン |
+| --- | --- | --- | --- |
+| 何も付けない | 200 | 668 | 319 |
+| `chat_template_kwargs.enable_thinking: true` | 200 | 584 | 293 |
+| `chat_template_kwargs.enable_thinking: false` | 200 | 0 | 6 |
+| `reasoning_effort: "low"` | 200 | 652 | 312 |
+| `reasoning_effort: "none"` | 200 | 957 | 400 (上限で切れ、本文は空) |
+
+- 付けないときは思考する (テンプレートの既定は false だが、このビルドの llama-server は既定で思考を ON にして渡す)。
+- `chat_template_kwargs.enable_thinking: false` で止まる。
+- `reasoning_effort` は受けるが効かない。`"none"` でも思考し、上限まで考えて本文が空になった。llama-server の行に `reasoning_effort` で切る送り方は使えない。
+
+### (c) 対応しないモデルに送ったとき
+
+dev に思考に対応しないチャットのモデルが無いので、測っていない (pull はしない)。分かっているのは (a) の知らない値の 400 の文だけ。
+llama-server は (b) のとおり、知らない項目 (`reasoning_effort`) を黙って捨てる。
+
+### 方針への反映
+
+- T の決めたこと 3 (`auto` の判定): Ollama は `capabilities` の `thinking`、llama-server は `chat_template` の `enable_thinking` で読める。測ったとおり。
+- T の決めたこと 7 (送り方): llama-server は `chat_template_kwargs` で切る。`/props` に答える行の既定を `chat_template_kwargs`、答えない行を `reasoning_effort` にする暫定は、そのまま既定にする。
+- Ollama の深さ (`"low"` など) は gemma4 でも効くので、`toggle` の行にも行の `thinking_level` を送る。
