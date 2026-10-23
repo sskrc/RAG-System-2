@@ -693,7 +693,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **T3** | バックエンド: `ChatRequest.thinking`、`LlmClient::with_thinking` と `ThinkingMode` の解決、4 通りの送り方、Anthropic の `display`・温度を送らない・`disabled`/`between_tools`・署名の往復 (`wire_blocks`)、断られたときの再送、題名づけは `Off`、サブエージェントは親に従う、`measure` も同じ解決を通す。模擬のサーバーで本体を捕まえる試験 (対応しない行には指定が無い・OFF・ON と深さ・`always`・断られて外して再送・Anthropic の往復で署名が返る) | |
 | **T4** | フロント: W の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames` の試験 | |
 | **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に書く | |
-| **A0** | 実測: dev で長い会話 (思考と大きなツール結果、`write_file` の確認待ちを含む) を作り、開く応答の大きさ・フロントのヒープ・スマホ相当 (CPU/メモリを絞った headless) を測り、research に書く | |
+| **A0** | 実測: dev で長い会話 (思考と大きなツール結果、`write_file` の確認待ちを含む) を作り、開く応答の大きさ・フロントのヒープ・スマホ相当 (CPU/メモリを絞った headless) を測り、research に書く | ✅ |
 | **A1** | バックエンド: `thinking_chars`・`thinking_tail` の列、開く応答の切り詰め、ページ分け (`before`)、`details` の API。確認待ちが本文を持たないフロントで承認できる試験 | |
 | **A2** | フロント: ストリームの思考を 1 か所に・rAF のまとめ・末尾 N 行・展開で全文取得・上への読み足し・窓掛け。vitest と CDP での実画面。A0 と同じ測り方で前後を比べる | |
 | **B1** | バックエンド: OpenAI 互換と Anthropic の蓄積器から `ToolDraft`、Anthropic の `eager_input_streaming`、`ReplySink::tool_draft`、`tool_draft` のイベントと間引き。試験 | |

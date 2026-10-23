@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 
 pub mod ai;
 pub mod ai_chat;
+pub mod ai_chat_view;
 pub mod auth;
 pub mod branding;
 pub mod collabora;
