@@ -1,9 +1,9 @@
-# AI チャットの機能追加の方針: 思考の切り替えと新機能 (2026-10-22)
+# AI チャットと AI サービスの機能追加の方針 (2026-10-22、10-23 に更新)
 
 2 つの方針を 1 つにまとめ、いまのコードに合わせて書き直した。
 
 - 思考の ON/OFF と深さ (旧 `chat-thinking-toggle-2026-10-16.md`)。ここの **T**。
-- 新機能 18 項目 (旧 `chat-new-features-2026-10-19.md`)。ここの **A〜Q**。
+- 新機能 (旧 `chat-new-features-2026-10-19.md`)。ここの **A〜Q**。
 
 旧の 2 つは、どちらも段に着手していないので消した。本文は git の履歴にある。
 
@@ -11,6 +11,28 @@
 
 - [chat-thinking-control-2026-10-16.md](../../research/open/chat-thinking-control-2026-10-16.md): 思考の受け取り側と行の形。
 - [chat-features-current-state-2026-10-22.md](../../research/open/chat-features-current-state-2026-10-22.md): 統合のときに確かめた各項目の現状。以下「現状」と書くのはこの文書。
+- [ai-media-services-and-settings-2026-10-23.md](../../research/open/ai-media-services-and-settings-2026-10-23.md): 10-23 の追加の要望のために確かめた現状と外のエンジン。以下「現状 10-23」と書くのはこの文書。
+
+## 10-23 の更新 (ユーザーの指示)
+
+- **消した:** E (アバター。表示しない方針になった)、J (HyperFlame)。記号は詰めない。
+- **変えた:**
+  - F: TTS は Kokoro TTS にする。コンテナに含める。VOICEVOX のエンジンはやめる。AI.VOICE・CeVIO のプロジェクトは、中の文だけを読んで画面に出し、音声は Kokoro で読み上げる。ファイルの中に音声のデータ (base64 など) があれば、それを使う。
+  - I: 翻訳は LLM で行う。翻訳は利用者の操作なので、チャットと同じく他の処理を止めて先に走らせる。吹き替えでは UVR-MDX-NET で声と伴奏を分ける。
+  - L: 1 つのバックエンドで同時に何本まで走らせるかは、管理者が行ごとに決める。既定は 1。
+  - N: 画像生成は FLUX.2 を主にし、他のエンジンにも替えられる形にする。コンテナに含めず、この PC では動かさない。GPU グループと順番待ちには乗せる。
+- **足した:**
+  - **S**: 重い AI サービス (TTS・音源分離・画像生成・音楽生成) の共通の枠。API・順番待ち・GPU グループ・優先度。
+  - **U**: UVR-MDX-NET で、音声と動画のファイルの音を分ける機能。コンテナに含める。
+  - **R**: 音楽生成。YuE2 を主にし、他のエンジンにも替えられる形にする。コンテナに含めず、この PC では動かさない。
+  - **W**: AI バックエンドの設定画面を分かりやすくする。
+  - **X**: ベンチマークを、どの行を測りどの行を測らないかが分かる形にする。
+  - **Y**: マウスカーソルの `.ani` のプレビュー。
+- **全体に効く指示** (「全体で決めたこと」の 11〜14):
+  - 場当たり的な実装をしない。
+  - セキュリティ上の安全性を考える。
+  - インラインの CSS を出さない (過去に排除した状態を保つ)。
+  - ファイルを適切に分ける。
 
 ## 統合で直したこと (旧の方針から)
 
@@ -35,7 +57,7 @@
   - `tool_progress` は既にある別の形のイベントで、名前がぶつかる。
 - **C**: 派生物の生成はアップロードに限らない (FsEvent で動く)。疑わしいのはフロントの 404 からの立ち直り。
 - **D**: プロンプトは 1 つの `format!` で、「基本」と「安全」の節は分かれていない。`direct_system_prompt` が抜けていた。
-- **F**: `.ccs` は既に CeVIO のソングの形式に取られている。系統を足すには `Family` の列挙とセットアップの両方が要る。
+- **F**: `.ccs` は既に CeVIO のソングの形式に取られている。
 - **G**:
   - 短い音声を文字にする同期の API は無い。
   - Caddy の `Permissions-Policy` がマイクとカメラを止めているので、HTTPS だけでは動かない。
@@ -57,22 +79,117 @@
 
 ## 全体で決めたこと
 
-1. 依存の順に 4 つの束で進める。
-   - 安定: T・A・B・C
-   - 土台: D・K・L・O
-   - 声と目: V0・F・G・H
-   - 見た目と生成: E・I・M・N
+1. 依存の順に 5 つの束で進める。
+   - 設定と安定: W・X・T・A・B・C
+   - 土台: S・D・K・L・O
+   - 声と音: V0・F・G・H・U
+   - 翻訳と生成: I・M・N・R
+   - 独立: P・Q・Y (どの束と並べてもよい)
 
-   P (シークバー) と Q (変換の詳細) は他に依存しないので、どの束と並べてもよい。束の中は並べ替えてよい。T は A より先に入れる (A の保存の形が思考の行を前提にするため)。
-2. 新しい外部サービス (TTS・画像生成) は `deploy/ai-services.json` に行を足し、`core/src/ai_services.rs` の `Family` に系統を足し、セットアップの対応 (`setup/`) も同じコミットで入れる。ポートを他に書かない。呼び出しは `common::ai_service_client` だけ。
+   束の中は並べ替えてよい。ただし次の順は守る。
+   - W は、行に項目を足す段 (T4・L1・F1・U1・N1・R1) より先。散らかった今のフォームに項目を積まないため。
+   - T は A より先 (A の保存の形が思考の行を前提にするため)。
+   - S は F・U・N・R より先。I の吹き替え (I4) は F と U の後。
+2. 新しい AI サービスは `deploy/ai-services.json` に行を足し、セットアップの対応 (`setup/`) も同じコミットで入れる。ポートを他に書かない。呼び出しは `common::ai_service_client` だけ。系統と置き場所の決め方は S。
 3. LLM の系統の違いは `core/src/llm.rs` (と各系統のワイヤ層 `ollama.rs`・`openai_compat.rs`・`anthropic_compat.rs`) の中だけで扱う。チャットの側 (`ai_chat/`) で `provider` を見て分けない。
-4. GPU を使うもの (画像生成・TTS の一部) は `common::arbiter` の順番待ちに乗せる。LLM と同じ GPU を奪い合うので、画像生成は exclusive。
-5. ファイルを書く新しいツールは、既存の確認待ち (承認) の経路と `fsops::FileOps` に乗せる。
+4. GPU を使うものは、行の `group` で `common::arbiter` の順番待ちに乗せる。優先度の決め方は S の「優先度」。
+5. ファイルを書く新しいツールは、既存の確認待ち (承認) の経路と `fsops::FileOps` に乗せる。利用者が待つ長い処理は `services::user_jobs` に乗せる。
 6. 設定は `common/settings.rs` の `settings!` の 1 行。env を直接読まない。LLM の行ごとの値は、エンドポイントの行 (`AiEndpoint` → `LlmModel`) の項目にする。
-7. 利用者ごとの設定はサーバーの表に置く (端末をまたぐため)。端末ごとの好み (見た目・思考の ON/OFF) だけ `localStorage`。
+7. 利用者ごとの設定はサーバーの表に置く (端末をまたぐため)。端末ごとの好み (思考の ON/OFF・読み上げの声) だけ `localStorage`。
 8. 新しい API は `lib/api/routes.ts` の行と `apiUrl` で呼び、応答の型は ts-rs で `types/api.generated.ts` に生成する。SSE の新しいイベントは、既存の名前 (`tool_progress` など) とぶつけない。
 9. 一般ユーザーへの応答に、サービスの場所 (URL) を入れない (SR-51)。
 10. 移行・後方互換のコードは書かない。スキーマは `stores/schema/metadata.sql` に足すだけ。
+11. **場当たり的な実装をしない。** 新しい機能は、既にある 1 つの仕組みに載せる。載らないときは、その仕組みを広げる。別の道を横に作らない。この方針で使う仕組みは次のとおり。
+    - AI サービスの一覧 (`ai-services.json`)・呼び出し (`ai_service_client`)・死活 (`services::liveness`)
+    - GPU とメディアの順番 (`common::arbiter`)
+    - 利用者のジョブ (`services::user_jobs`)
+    - ファイルの書き込み (`fsops::FileOps`) と確認待ち
+    - 拡張子の型 (`media_types::FORMATS`) と、フロントのビューアの表 (`Registry.tsx`)
+    - 設定 (`settings!`)・エンドポイントの行
+    - 外への HTTP (`common::http::Clients`・`egress_proxy`)
+
+    1 つの仕組みに系統ごとの `if` を足していくのも、場当たりに数える。違いは、表の行か型の腕として持つ。
+12. **セキュリティ。** 次を、各節の試験に入れる。
+    - 外から来るバイト列 (利用者のファイル・リモートのノードの応答・モデルの出力) は、大きさの上限を決めて読み、形を確かめてから使う。
+    - 利用者のファイルを解析するのは、型の決まった小さいパーサか ffmpeg だけ。Python の AI サービスに、利用者のファイルの容れ物 (mp4 など) を直接読ませない。バックエンドが ffmpeg で音を PCM/WAV にしてから渡す。
+    - 新しい AI サービスは、今の AI サービスと同じく `X-Internal-Token` とループバックの守り (`rag-loopback-guard`) の内側に置く。
+    - ファイルの中に書かれたパス (外部の音声の参照など) を、たどって読まない。
+    - 実装のあとに、セキュリティの見直しを 1 回行う段を置く (O2・Z)。
+13. **インラインの CSS を出さない。** 静的な見た目は部品の隣の CSS Modules (memory の css-modules-architecture)。`style={{}}` は計算した値 (位置・大きさ・スプライトの `background-position` など) だけ。
+    - 触るファイルに残っているインラインは、同じ段で消す。今あるのは `UnifiedConfigForm.tsx` 1・`Settings.tsx` 2・`BenchmarkCard.tsx` 5 (現状 10-23 の 3)。字下げの深さは、深さのクラスか CSS の変数 1 つにする。
+    - 両テーマのトークン・`aria-label`+`title`・`useModalLayer` の規約に従う。
+14. **ファイルを分ける。** 大きいファイルに機能を積まない。
+    - 新しい機能は、それぞれの部品とフックのファイルに置く。殻 (`AIChat.tsx`・`VideoPlayer.tsx` 1,167 行・`UnifiedConfigForm.tsx` 1,220 行) には差し込む 1 行だけを足す (memory の explorer-chat-hook-structure)。
+    - バックエンドも、サービスごとに 1 つのモジュール (`user_jobs/separation.rs` など) にする。
+    - 純粋な処理 (形式のパーサ・時刻の計算・字幕の割り当て) は、画面から分けて単体の試験を付ける。
+
+## S. 重い AI サービスの共通の枠 (TTS・音源分離・画像生成・音楽生成)
+
+### 置き場所
+
+| サービス | エンジン | 系統 | どこで動くか |
+| --- | --- | --- | --- |
+| `kokoro` | Kokoro TTS | `ai-worker` | コンテナに含める (`INSTALL_AI_KOKORO`) |
+| `separator` | UVR-MDX-NET ほか (python-audio-separator) | `ai-worker` | コンテナに含める (`INSTALL_AI_SEPARATOR`) |
+| `flux2` など | FLUX.2 ほか | `image-gen` | 別の機械だけ (この PC では動かさない) |
+| `yue2` など | YuE2 ほか | `music-gen` | 別の機械だけ (この PC では動かさない) |
+
+- **Kokoro と分離は ai-worker の系統に足す。** どちらも Python で、ai-worker は「1 つのプロセスが 1 つのサービス」の形 (`ai-worker/main.py:38-40`) を既に持つ。次の部品をそのまま使える。
+  - `/api/ai/status`・`load`・`unload` と `X-Internal-Token`
+  - 死活 (`Probe::AiService`)
+  - グループの切り替えで下ろすこと (`gpu_group.rs`)
+  - venv と、ハッシュで固定した依存 (`scripts/hashed-locks.py` の locks)
+  - ユニットを一覧からループで作るところ (`95-units.sh:190-218`)
+  - AI ノードのゲートウェイ
+- **画像生成と音楽生成は、系統を足す** (`image-gen`・`music-gen`)。
+  - 同じ系統のエンジンは同じ約束 (下の「約束」) で話す。バックエンドは系統の約束だけを知り、エンジンの名前を見ない。エンジンを替えるのは、表の行を替えることになる。
+  - 「この PC では動かさない」は、セットアップで表す。2 つの系統はメインのノード (`RAG_NODE_ROLE` が ai でないとき) では入れられないようにし、セットアップがそう案内する。行は、AI ノードを指す URL と、そのノードのグループ名で足す (`70-summary.sh` の案内と同じ形)。
+  - エンジンを動かす側をどう用意するかは、未確定 1。
+  - `ai_services.rs:97` の試験 (「`Llm` 以外は `install` を持つ」) は、系統ごとの「どこに入れられるか」(`Placement`) の試験に置き換える。
+- 4 つとも `ai_service_client` に入口を 1 つずつ足す (`speech`・`separate`・`generate_image`・`generate_music`)。`/api/ai/` のパスは、今の番人の試験のとおり、このファイルの外に書かない。
+
+### 約束
+
+- **共通:** `GET /api/ai/status`・`POST /api/ai/load`・`POST /api/ai/unload`。今の ai-worker と同じ。
+- **`kokoro`:** `POST /api/ai/speech` `{text, voice, speed, lang}` → WAV。
+  - 1 回の文は 1,000 字まで。長い文は、バックエンドが文で区切って順に送る。
+  - 声の一覧は `GET /api/ai/voices`。
+- **`separator`:** `POST /api/ai/separate` `{model, stems}`。本体は WAV (バックエンドが ffmpeg で作る。全体で決めたこと 12) → stem ごとの WAV。
+  - 長いものは、サービスの中で `chunk_duration` で分けて処理する。
+  - 使えるモデルは `GET /api/ai/models`。行に「管理者が許したモデル」の一覧を持ち、それ以外は断る。
+- **`image-gen`:** `POST /api/ai/generate` `{prompt, negative?, width, height, count, seed?, steps?}` → PNG の列。
+- **`music-gen`:** `POST /api/ai/generate` `{lyrics?, tags, duration, seed?}` → 音声。
+- **生成は時間がかかる** (YuE2 は 3.6 分の曲に 4090 で約 71 秒)。HTTP の 1 回の要求で待つか、ジョブを作って取りに行くかは、段 S0 で決める。決めた形は 2 つの系統で同じにする。
+- **リモートのノードの応答は信じない。** 大きさの上限 (`read_capped`) で読む。画像は、デコードできて寸法が上限の内にあることを確かめてから保存する。音声は ffmpeg で確かめる。
+
+### 順番待ちと GPU グループ
+
+- どの行も、エンドポイントの行の `group` に属する。順番は `common::arbiter` の、そのグループの排他の保持。
+  - グループの切り替えで前のサービスを下ろすのは、今の `gpu_group.rs` のまま。新しい 4 つも `/api/ai/unload` を持つので、そのまま下ろせる。
+  - リモートのノードのグループは、その行に付けた名前 (`remote1` など) で表す。アービタは名前で動くので、足すものは無い。
+- 利用者が待つ長い処理 (ファイルの分離・画像生成・音楽生成) は `services::user_jobs` のジョブにする。
+  - 利用者ごとの数の上限・取り消し・出力の取り込み・失敗の記録は、ジョブの枠がもう持っている。
+  - `JobKind` に `Separation`・`ImageGeneration`・`MusicGeneration` を足す。
+- **出力が複数のファイルになる** (分離の stem・画像の `count`)。`user_jobs` の `Output` は今 1 ファイルなので、複数のファイルを持てる形に広げる。取り込みは 1 つずつ `FileOps::create_unique` を通す。zip にはしない。
+
+### 優先度
+
+利用者が画面の前で結果を待つものは、チャットと同じく、同じグループの裏の仕事を止める。
+
+| 種類 | 例 | アービタのクラス |
+| --- | --- | --- |
+| 対話 (画面の前で待つ) | チャット・字幕の翻訳・吹き替え・読み上げ・音声入力 | `Interactive` (`InteractiveLease`) |
+| 利用者のジョブ | ファイルの分離・画像生成・音楽生成・変換・アップスケール | `UserJob` |
+| 裏の仕事 | インデックス・写真の解析 | `Batch` |
+
+- `InteractiveLease` の保持者の名前は今 `ai-chat-` で固定されている (現状 10-23 の 1)。これを、呼び手が名前を渡す形にする (`for_turn`・`for_tool` に `holder`)。チャット以外の対話もこの 1 つを使う。
+- `InteractiveLease` が止めるのは、同じグループの `Batch` だけ。他のグループと `UserJob` は止めない。これは今のまま変えない (利用者のジョブを、別の利用者の翻訳で止めない)。
+- 種類の分け方は、未確定 2。
+
+### しないこと
+
+- AI サービスのエンジンを、メインのバックエンドのプロセスに入れること。
+- 画像生成・音楽生成のエンジンを、この PC に入れること。
 
 ## T. 思考 (Thinking) の ON/OFF と深さ
 
@@ -104,6 +221,7 @@
    - `ChatModelRow` に `thinking: "toggle" | "always" | "none" | null` を足す。`null` はまだ調べていない行で、切り替えは出さない。
    - 写しは `services::liveness` の巡回に載せる。巡回で「つながる」と分かった LLM の行について、10 分に 1 回、`facts()` を呼んで行ごとの答えを覚える。設定の保存で巡回を起こす (`wake`) ときは、間隔を待たずに調べ直す。
    - 同じ写しに `images: Option<bool>` も入れる (H で使う)。深さは一般ユーザーに渡さない。
+   - 同じ写しを、管理者の設定画面にも「自動の答え」として出す (W)。
 5. **ON/OFF は利用者の要求ごとに送る。**
    - `ChatRequest.thinking: Option<bool>`。無い (None) は ON。
    - ブラウザの `localStorage` の `aiChat.thinking` (`chatPreferences.ts`) に覚える。初期値は ON。
@@ -133,6 +251,7 @@
 11. **思考を使わない呼び出しは、思考を切る。**
     - 会話の題名づけ (`persistence.rs`) は `Off` にする。`always` の行では深さを `low` にする。
     - サブエージェントは、親のターンの ON/OFF に従う。深さは子の行のものを使う。
+    - 字幕の翻訳 (I) は `Off`。
     - 画像の説明・RAG のキャプション (`describe_image`) は、今のまま変えない。
 12. **深さの値は 3 つだけ。** `low`・`medium`・`high`。設定画面は選択式にし、バックエンドの解析は、これ以外の文字列を捨てる。空は「サーバーの既定」。Anthropic の `xhigh`・`max` は出さない。
 
@@ -199,6 +318,7 @@
   - `present_files` の項目に、`content_version` と inode の id を足す。
   - チャットでも `AttributesChanged` を購読するか、404 を「生成待ち」として数回だけ待ち直す。
   - リクエストで派生物を作る形には**しない**。
+- 画像生成 (N) と分離 (U) の出力も同じ道で見せるので、C1 はそれより先に入れる。
 
 ## D. 利用者ごとのカスタムシステムプロンプト
 
@@ -215,36 +335,35 @@
   - 他の利用者の行を読まない。
   - 指示の中の「確認しないで書いて」で、確認待ちが外れない。
 
-## E. アバター (かわいい系) / 無機的な UI の両対応
+## E. (消した)
 
-- **選択:** 利用者の選択 `chat_appearance` は `avatar` | `minimal`。端末ごと (`localStorage`)。
-  - `minimal`: いまの UI。
-  - `avatar`: メッセージの横に、状態 (待機・考え中・話し中・ツール実行中) で切り替わる立ち絵/アイコンを出す。
-- **絵:**
-  - 最初は、差し替えできる画像のセット (状態ごとの SVG/PNG) にする。Live2D などの重いランタイムは入れない。
-  - 差し替えの画像は、新しい置き場を作らず、利用者のフォルダのファイルを状態ごとに選ぶ (パスを利用者の設定に覚える)。既定は同梱の 1 セット。
-  - 画像は `<img>` だけで描く。SVG を DOM に埋め込まないので、SVG の中のスクリプトは動かない。
-- **TTS:** 話し中の状態は、TTS の再生 (F) とつなぐ。
-- **規約:** CSS Modules・両テーマのトークン・`aria-label` の規約に従う。狭い幅では小さくする。
-- **同梱の絵:** 権利が自由なものを用意する必要がある。ここでは作らず、段 E0 で決める。
+アバターは表示しない方針になった (10-23)。読み上げ (F) は、アバターとつながずに単独で作る。
 
-## F. TTS
+## F. TTS (Kokoro)
 
-- **サービス:** 新しい AI サービス `tts` (`Family::Tts`)。エンジンは次の順で足す。
-  1. VOICEVOX エンジン (HTTP の `audio_query` → `synthesis`)。
-  2. OpenAI 互換の `/audio/speech` (クラウドや別の TTS サーバー)。
-- **合成の API:** バックエンドが中継し、文ごとに音を返す。ブラウザから TTS のサーバーへ直接つながない。
+- **サービス:** `kokoro` (S の表)。エンジンは Kokoro-82M (Apache-2.0)。日本語は `misaki[ja]` (pyopenjtalk・フルの UniDic、約 1GB) を使う。
+  - 日本語の声は 5 つで、品質の評価は C+〜C- (現状 10-23 の 7)。段 F0 で dev で聞き、既知の不具合 (misaki #106 の音素の脱落) が残っていないかを確かめる。
+  - 英語などの声もあるので、声の一覧は言語ごとに出す。
+  - モデルカードの帰属の節 (学習データの CC BY) を、設定画面の「クレジット」に出す。
+- **合成の API:** `POST /api/fs/ai/speech` `{text, voice, speed}`。バックエンドが `ai_service_client::speech` で中継し、文ごとに音を返す。ブラウザから AI サービスへ直接つながない。
+  - 文は 1 要求あたり上限 (例 5,000 字) で切り、利用者ごとに同時 1 本。
+  - 優先度は対話 (S の「優先度」)。
+  - 合成の結果は保存しない (再生だけ)。
 - **画面:**
-  - メッセージごとの「読み上げ」ボタン、自動読み上げの切り替え、声の選択。
+  - メッセージごとの「読み上げ」ボタン、自動読み上げの切り替え、声の選択 (`localStorage`)。
   - 長い文は文で区切り、順に合成しながら再生する (最初の音が早く出る)。コードブロックと URL は読まない。
-  - VOICEVOX の声は、キャラクターごとに利用規約でクレジットの表記 (例「VOICEVOX:〇〇」) が要る。声を選ぶ画面と再生中の表示にクレジットを出す。エンジンの `/speakers` と各話者の規約から取る。
-- **再生:** 合成の結果は保存しない (再生だけ)。再生側は 1 つの `AudioPlayer` が管理し、同時に 2 つ鳴らさない。
-- **AI.VOICE・CeVIO・VOICEVOX のプロジェクトファイル:**
-  - ファイルブラウザに新しい形式として足す (`media_types::FORMATS` の行 + プレビュー)。中身 (話者・文・調整) を表で見られるところまでを先にやる。
-  - **`.ccs` は既に CeVIO のソングのプロジェクトとして `vocaloid` の形式が持っている。** トークとソングは、`.ts` と同じく中身で見分ける。見分ける印は F4 で実物のファイルで測る。同じ拡張子に 2 つのプレビューを出し分ける。
-  - VOICEVOX のプロジェクト (`.vvproj`) は、VOICEVOX エンジンで合成して再生できる。
-  - AI.VOICE と CeVIO は、製品が Windows の GUI/COM のライブラリで、Linux のサーバーでは合成できない。この方針では読み取りと表示までとする。合成は、Windows のノードに置く橋の実現性を調べてから、別の方針にする。
-  - 拡張子の競合は、preview-extension-conflicts の手順で確かめる。
+  - 再生側は 1 つの `AudioPlayer` が管理し、同時に 2 つ鳴らさない。
+- **音声のプロジェクトファイル (AI.VOICE・CeVIO・VOICEVOX・AivisSpeech):**
+  - **中の文だけを読み、画面に出し、音声は Kokoro で読み上げる。** 話者 (キャスト) の名前は文の横に出すが、声は Kokoro の声で鳴らす。調声 (抑揚・速さ) は再現しない。
+  - **ファイルの中に音声のデータがあれば、それを使う** (base64 など)。ある形式で、音声と分かったものだけ。分かっていない `Metadata` の base64 (CeVIO の調声) は音声ではないので使わない。外のファイルを指す参照 (CeVIO の `OuterAudio` の `FilePath`) はたどらない。パスだけを出す (全体で決めたこと 12)。
+  - 形式ごと:
+    - CeVIO の `.ccs`・`.ccst`: XML。トークは `<Unit Category="TextVocal" … Text="…">` (現状 10-23 の 6)。
+    - **`.ccs` は既に CeVIO のソングとして `vocaloid` の形式が持っている。** トークとソングは中身で見分ける。フロントは Registry の `sniff`、バックエンドは `SharedExt` (`.ts` と同じ形)。見分ける印は F4 で実物のファイルで測る。
+    - VOICEVOX の `.vvproj`: JSON。
+    - AivisSpeech の `.aisp` (A.I.VOICE の形式ではない)。
+    - A.I.VOICE Editor のプロジェクト: 形式の公開の情報が無い。実物のファイルを手に入れてから足す (未確定 4)。
+  - パーサは、純粋な関数として形式ごとに 1 ファイルにし、大きさの上限・XML の深さの上限を持たせる。DTD と外部の実体は読まない。
+  - 拡張子の競合は、preview-extension-conflicts の手順で確かめる。新しい形式の配線は 10 か所 (現状 10-23 の 5)。
 
 ## G. 音声入力 / リアルタイム会話
 
@@ -259,7 +378,7 @@
 
 共通:
 
-- **G0 (測る):** Whisper とチャットの LLM が同じ GPU のグループにいると、音声入力のたびに LLM を下ろすことになりうる (memory の chat-media-tools: Whisper はグループを空けてから動く)。dev で、1 回の音声入力にかかる時間と、LLM の載せ直しが起きるかを測る。起きるなら、短い音声だけ CPU の whisper で文字にするなど、別の道を決める。
+- **G0 (測る):** Whisper とチャットの LLM が同じ GPU のグループにいると、音声入力のたびに LLM を下ろすことになりうる (memory の chat-media-tools: Whisper はグループを空けてから動く)。dev で、1 回の音声入力にかかる時間と、LLM の載せ直しが起きるかを測る。起きるなら、短い音声だけ CPU の whisper で文字にするなど、別の道を決める。Kokoro も同じグループに置くと同じことが起きるので、併せて測る。
 - 音声の生データは保存しない。文字にしたあとは捨てる。
 - 音声入力が使える条件を `/ai/status` に出す (Whisper が動いているか)。安全なコンテキストかどうかはブラウザでしか分からないので、フロントで `isSecureContext` を見る。
 - 常時マイクの状態は、画面に必ず見える印を出す。
@@ -284,7 +403,7 @@
   - フレームは会話の行に保存しない。保存すると A の重さに直結するため。
   - 履歴に残すのは「カメラの画像 (保存なし)」という印だけにする。
 
-## I. 動画の字幕の翻訳 (保存しない)
+## I. 動画の字幕の翻訳と吹き替え (保存しない)
 
 - **翻訳する cue:** 字幕は `TranscriptPanel` が `GET files/:uuid/transcript` から読む cue (Whisper の文字起こしか、動画から抜いた字幕)。この cue を、LLM で目的の言語に訳す。
 - **API:**
@@ -296,19 +415,23 @@
   - 固有名詞の訳を、まとまりの間で揃える (直前の 3 cue を文脈として付ける)。
 - **画面:** プレイヤーに字幕のメニューは無い。
   - `TranscriptPanel` に「翻訳」の言語の切り替えを足す。
-  - 動画の上に、今の cue を重ねる表示 (原文/訳文) を新しく作る。
+  - 動画の上に、今の cue を重ねる表示 (原文/訳文) を新しく作る。`VideoPlayer.tsx` には差し込む 1 行だけを足し、表示は別の部品とフックにする。
   - 先読みで少し先まで訳す。
-- **使う行と順番:**
-  - 使う LLM の行は `settings!` の 1 行 (`subtitle_translate_model_id`)。空ならチャットの既定の行。思考は `Off` で送る (T)。
-  - `common::arbiter` は LLM の要求の順番を付けないので、段 I0 で「チャットのターンが走っている間は待つ」仕組みを決める。候補は、その行のグループに `InteractiveLease` があれば待つ問い合わせを arbiter に足すこと。翻訳の要求は、行ごとに同時 1 本 (L の行ごとの同時数に乗せる)。
-- **吹き替えの検討:**
-  - 上の訳 + TTS (F) を cue の時刻に合わせて鳴らし、元の音声を下げる。
-  - 難所は、訳の音声が cue より長くなること (速度を上げる・次の cue を遅らせる)。
-  - 段 I3 は実装しない。試作で聞こえ方と遅延を測って判断する。
+- **使う行と優先度:**
+  - 使う LLM の行は、W の「用途の割り当て」の 1 つ (字幕の翻訳)。空ならチャットの既定の行。思考は `Off` で送る (T)。
+  - **翻訳は対話の優先度で走らせる** (S の「優先度」)。その行のグループで `InteractiveLease` を取り、同じグループの裏の仕事を止める。保持者の名前は `subtitle-translate-<uid>`。
+  - `common::arbiter` は LLM の要求の順番を付けないので、チャットのターンとの順は L の行ごとの同時数 (セマフォ) で決める。翻訳の要求も、チャットと同じセマフォを通る。
+- **吹き替え:**
+  - 流れ: 動画の音を UVR-MDX-NET (U の `separator`) で声と伴奏に分ける → 訳した cue を Kokoro (F) で読む → cue の時刻に合わせて、伴奏の上で鳴らす。動画の元の音は消す。
+  - 吹き替えの言語は、Kokoro の声がある言語だけにする。
+  - 分けた伴奏は、その利用者のジョブの作業場所 (`user_jobs` の `tmp/user-jobs/<id>/`) に、期限付き (今の 24 時間) で置く。派生物の置き場には入れない (リクエストで派生物を作らない規則のため)。訳と読み上げの音声は保存しない。
+  - 鳴らし方はブラウザで決める。伴奏の音を 1 本、読み上げを cue ごとに重ねる (Web Audio)。
+  - 難所は、読み上げが cue より長くなること。速さを上げる (上限 1.3 倍) → それでも長ければ次の cue を遅らせる。段 I3 で試作して、聞こえ方と遅延を測ってから I4 で作る。
+  - 分離も読み上げも対話の優先度で走らせる。分離は動画 1 本で時間がかかるので、進捗を出し、再生は分離が済んだ区間から始める。
 
-## J. 「小さい HyperFlame のような機能」
+## J. (消した)
 
-HyperFlame が何を指すか、確定できていない (リポジトリのどこにも無い)。**段 J0 でユーザーに確認する。** 確認するまで設計しない。
+HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 
 ## K. ツールの動的な読み込み (MCP Light)
 
@@ -321,6 +444,7 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
   - いまの定義はターンに 1 回、3 か所 (`runtime.rs:35`・`approval.rs:731`・`subagent.rs:197`) で作る。これを、ターンの中で増やせる 1 つの「ツールの組」にまとめ、3 か所はそれを受ける。
   - 読み込んだ定義は、ツールの一覧の末尾に足す。前の定義の並びを変えないので、llama-server と Anthropic のプロンプトの写し (先頭一致) が崩れない。
 - **MCP:** `mcp.rs` のツールも同じ仕組みに載せる。サーバーが多いほど効く。
+- **新しいツール** (`generate_image`・`generate_music`・`separate_audio`・`http_request`・`create_simulation`) は、最初から `defer` にする。
 - **Anthropic:** Anthropic の API には、ネイティブのツール検索 (`defer_loading`) がある。系統で道を分けないため、使わない。
 - **決めること:** 読み込んだ定義をターンをまたいで保つか。保つなら会話の行に覚える。最初は「ターンの間だけ」。
 - **試験:**
@@ -332,10 +456,11 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
 ## L. 1 つの AI バックエンドにサブエージェントを許す
 
 - **公開:** いまは行が 2 本以上のときだけ `task` を公開する。これを 1 本でも公開する。`subagents_available` と `run_task_tool` の 2 つの関所を外す。`pick_subagent_row` は、他の候補が無ければ既に親の行を使う。
-- **行ごとの同時数:**
+- **行ごとの同時数は管理者が決める:**
   - 今は複数の task が `join_all` で全部同時に走り、行が 2 本以上でも 1 つの行に重なる。1 スロットの llama-server では、待たされた要求が時間切れになりうる。
-  - 行の項目 `max_parallel` を足す。既定は、ローカルの系統 (ollama・openai でグループが cloud 以外) が 1、cloud のグループが 4。
+  - 行の項目 `max_parallel` を足す。**既定はどの行も 1** (系統やグループで既定を変えない)。管理者が、そのバックエンドが同時に受けられると分かったときだけ上げる。設定画面の行に「同時に送る数」として出す (W)。
   - `LlmClient::chat` の手前で、行ごとのセマフォを取る。セマフォは `AppContext` に行の id で 1 つずつ持つ。チャットの本編・サブエージェント・題名づけ・字幕の翻訳 (I) が同じセマフォを通る。
+  - 親は子の結果を待つ間セマフォを持たない (セマフォは 1 回の `chat` の間だけ)。`max_parallel` = 1 の行でも、親と子は順に走れる。
   - インデックスのキャプションは、arbiter の別の順番待ちにいるので対象外。
 - **深さ:** 1 のまま (子は `task` を呼べない)。
 - **注意:** 親と子が同じ行だと、親の KV の写し (プロンプトの写し) が子の要求で追い出され、親の次のステップが遅くなる。L1 の実機で前後を測る。
@@ -343,6 +468,7 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
   - 行が 1 本で `task` が出る。
   - `max_parallel` = 1 の行に task を 3 つ渡すと、順に 1 本ずつ走る。
   - 別の行の要求は待たない。
+  - `max_parallel` を変えて保存すると、次の要求から効く。
 
 ## M. リアルタイムのシミュレーション (Gemini のような)
 
@@ -351,19 +477,24 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
   - 本番の CSP は `script-src 'self'` で、インラインのスクリプトを禁じている (memory の spa-csp-preview-frames)。
   - 今の `/preview-frame.html` の CSP (`sandbox allow-scripts allow-popups`) は、外への通信もポップアップも止めない (現状 M)。
   - そこで、**シミュレーション専用のフレーム** `/simulation-frame.html` を足し、専用の CSP を `deploy/content-security-policies.env` と Caddy に置く: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; sandbox allow-scripts`。`allow-popups`・`allow-same-origin` は付けない。
+  - モデルが書く HTML の中のインラインは、この閉じたフレームの中だけで許す。アプリ本体の CSS の規約 (全体で決めたこと 13) の対象外。
   - 渡し方は、今のフレームと同じ `postMessage` (親からの同じオリジンだけ) にする。
   - vite の dev サーバーはこの CSP を送らないので、CSP の確認は Caddy を通した dev で行う。
 - **保存:** ファイルとして書く (確認待ち) か、その会話の中だけに置く。最初は会話の中だけ。
 - **上限:** モデルへの指示で、外部の読み込みを禁じ、サイズの上限 (例 200 KB) を置く。上限はツールの側でも検査する。
 - **試験:** CSP の見出しが付くこと (Caddy の設定の検査)。フレームの中からの `fetch` が拒まれることを、CDP で確かめる。
 
-## N. AI 画像生成のバックエンド
+## N. AI 画像生成 (FLUX.2 が主)
 
-- **サービス:** 新しい AI サービス `image-gen` (`Family::ImageGen`)。エンジンは次の順。
-  1. OpenAI 互換の `/images/generations`。
-  2. ComfyUI または AUTOMATIC1111 の HTTP API (ローカルの GPU)。
-- **ツール:** `generate_image(prompt, size, count)`。結果を保存先のファイルとして `FileOps` で書き (確認待ち)、`present_files` で見せる。サムネイルは C の修正に頼る。
-- **GPU:** `common::arbiter` の exclusive (`LeaseClass::UserJob`)。LLM のモデルのアンロードを待つ。生成中の進捗は、既存の `tool_progress` (`{call_id, message}`) でツールのカードに出す。
+- **サービス:** 系統 `image-gen` (S)。最初の行は FLUX.2。別のエンジン (ComfyUI のワークフロー・他の拡散モデル) は、同じ系統の約束で話す行として足す。
+  - FLUX.2 は版でライセンスが違う。[klein] 4B は Apache-2.0、[klein] 9B と [dev] は非商用 (現状 10-23 の 7)。どの版を使うかは、エンジンを動かす側が決める。行の説明に、版とライセンスを書く欄を置く。
+  - この PC では動かさない。AI ノードの行だけ (S)。
+- **ツール:** `generate_image(prompt, size, count)`。
+  - `user_jobs` の `ImageGeneration` として走らせ、出力を保存先のファイルとして `FileOps` で書く (確認待ち)。`present_files` で見せる。サムネイルは C の修正に頼る。
+  - 寸法と枚数は、行の上限 (管理者が決める) の内に切る。
+  - 生成中の進捗は、既存の `tool_progress` (`{call_id, message}`) でツールのカードに出す。
+- **画面:** チャットのツールのほかに、ファイルブラウザから使う入口を作るかは N2 のあとで決める。
+- **GPU:** 行のグループで `LeaseClass::UserJob` の排他 (S)。
 - **出さないとき:** 画像生成の行がないときは、ツールを出さない (`Switch`)。
 
 ## O. curl のようなツール (`http_request`)
@@ -391,7 +522,8 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
 - **順番:** ffmpeg は `common::arbiter` のメディアの順番待ちを通す。種類 `Storyboard` を、`Preview` と `Index` の間に足す。
 - **置き場:** スプライトは派生物の置き場に置き、元ファイルの (size, mtime) の指紋で再利用を判断する (`get_fresh_*` と同じ形)。
 - **フロント:**
-  - シークバーはネイティブの `<input type="range">` なので、その要素の矩形からホバー位置 → 時刻を計算する。スプライトの切り出しは CSS の `background-position` で行う。
+  - シークバーはネイティブの `<input type="range">` なので、その要素の矩形からホバー位置 → 時刻を計算する。スプライトの切り出しは CSS の `background-position` で行う (計算した値なので、インラインの style でよい)。
+  - 表示は別の部品 (`SeekPreview`) とフックにし、`VideoPlayer.tsx` には差し込む 1 行だけを足す。
   - スプライトが無い間 (生成中・未対応) は時刻だけを出す。
   - URL は `useFileUrls` を通す。キーボード・タッチの規約は shortcut-dispatch に従う。
 - **共有リンク:** 訪問者も、所有者のハンドラ経由で同じ派生物を読める。
@@ -424,6 +556,7 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
   - ファイルの出力先は今までどおり、ジョブが開いたファイルだけ (`ffmpeg_output`)。入力の `-protocol_whitelist fd` もそのまま。
 - **ジョブ:** 時間の上限・進捗・取り消しは、今のジョブの経路 (`execute_ffmpeg`) をそのまま使う。
 - **チャット:** `ffmpeg_convert` ツールにも、詳細の項目を同じ型で通す (`schema.rs:251`・`tool_spec.rs:302`)。
+- **画面の分け方:** 詳細の項目は、`ConversionModal.tsx` に積まず、別の部品 (`ConversionAdvancedFields`) とフックにする。
 - **試験:**
   - 表にない muxer/encoder を拒否する。
   - 組み合わせの検査。
@@ -431,17 +564,108 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
   - 一覧の写しが、ffmpeg の無い環境で空になる。
   - 複数ファイルの muxer が一覧に出ない。
 
+## R. AI 音楽生成 (YuE2 が主)
+
+- **サービス:** 系統 `music-gen` (S)。最初の行は YuE2 (YuE2-3B)。別のエンジン (ACE-Step 1.5 など) は、同じ系統の約束で話す行として足す。
+  - YuE2 の重みは CC BY-NC 4.0 に作者の追加の許諾 (個人の収益化は可、企業の商用は別の契約)。行の説明に、版とライセンスを書く欄を置く (N と同じ)。
+  - YuE2 には HTTP のサーバーが無い (公式は Python の API と ComfyUI のノードだけ)。約束で話す層が要る (未確定 1)。
+  - この PC では動かさない。AI ノードの行だけ (S)。
+- **ツール:** `generate_music(tags, lyrics?, duration)`。`user_jobs` の `MusicGeneration` で走らせ、出力を `FileOps` で書く (確認待ち)。長さは行の上限 (管理者が決める) の内に切る。
+- **GPU:** 行のグループで `LeaseClass::UserJob` の排他 (S)。1 曲に分単位でかかるので、進捗を `tool_progress` で出し、取り消しを効かせる。
+- **出さないとき:** 音楽生成の行がないときは、ツールを出さない (`Switch`)。
+
+## U. 音源の分離 (UVR-MDX-NET)
+
+- **サービス:** `separator` (S の表)。エンジンは python-audio-separator (MIT)。onnxruntime-gpu は ai-worker の locks に既にある (顔)。
+- **モデル:**
+  - 既定は UVR-MDX-NET の 2 stem (声/伴奏) を 1 つ。軽く、Wakapippi の拡張がブラウザで動かすのと同じ系統。
+  - 楽器を分けるモデル (Demucs の htdemucs は 4 stem・6 stem) は、管理者が行で許したときだけ使える。重さの順は MDX-Net < htdemucs < htdemucs_ft・MDX23C < Roformer (現状 10-23 の 7)。Roformer と htdemucs_ft は最初は出さない。
+  - 段 U0 で、dev の GPU と CPU で、3 分の曲を分ける時間と VRAM を、モデルごとに測る。測った値で、許すモデルの既定と長さの上限を決める。
+  - **重みはリリースの束に入れない。** UVR の重みは再配布の可否が明記されていない (現状 10-23 の 7)。セットアップが上流から取り、sha256 で固定する (他のモデルの重みと同じ形)。Kim_Vocal_2 は作者が別で、条件がさらに分からないので使わない。
+- **ファイルブラウザ:** 音声と動画のファイルのメニューに「音を分ける」。
+  - ダイアログでモデル (= 分け方) と出力の形式 (flac・wav・mp3) を選ぶ。部品は `SeparationModal` として新しく作り、変換のダイアログと共有の語彙 (component-class-vocabulary) を使う。
+  - `user_jobs` の `Separation` のジョブ。動画は、バックエンドが ffmpeg (メディアの順番待ち) で音を抜いてから渡す。
+  - 出力は stem ごとのファイル (`<元の名> (ボーカル).flac` など)。元のファイルと同じフォルダに `FileOps::create_unique` で置く。S の「出力が複数のファイル」の広げ方を使う。
+  - 長さの上限 (例 30 分) を `settings!` に置く。
+- **チャット:** `separate_audio(source, model)` ツール。同じ `start_job` を通す (`ffmpeg_convert` と同じ形)。書き込みは確認待ち。
+- **吹き替え (I):** 同じサービスを、対話の優先度で使う。
+- **GPU:** ファイルの分離は `UserJob`、吹き替えのための分離は `Interactive` (S の「優先度」)。
+- **試験:**
+  - 許していないモデルを断る。
+  - 長さの上限を超えたファイルを断る。
+  - 出力が stem の数だけファイルになり、名前がぶつかっても上書きしない。
+  - Python のサービスに、元のファイルの容れ物を渡していない (WAV だけ)。
+
+## W. AI バックエンドの設定を分かりやすくする
+
+現状 10-23 の 3 のとおり、AI の設定は 1,220 行のフォームの 1 つの節に入り、エンドポイントの表は「RAG インデックス設定」の中にある。行は 4 段で、系統によって出る項目が変わるのに、その理由が画面に無い。同じ値の置き場が複数あり、「ホスト型か」の判定はフロントとバックエンドで食い違う。
+
+方針:
+
+- **画面を 2 つの問いに分ける:**
+  1. **「どこで何が動いているか」 (バックエンドの行):** service・URL・グループ・鍵・モデル・表示名・同時に送る数 (L)・思考の扱い (T)。
+  2. **「何に使うか」 (用途の割り当て):** チャットの既定・キャプション・字幕の翻訳 (I)・読み上げ (F)・分離 (U)・画像生成 (N)・音楽生成 (R)。用途ごとに、使う行を選ぶ。今の行ごとの `caption` のチェックと `chat_default` のラジオは、ここへ移す。
+  - AI の設定は「AI バックエンド」という独立した節にし、RAG インデックスの設定 (OCR のデバイス・画素・フレームの間隔・バッチ) から出す。
+- **行に出す項目は、系統ごとの表 1 つから決める。**
+  - バックエンドが、service ごとに「持つ項目・鍵が要るか・モデルを持つか・pull できるか・下ろせるか・ベンチマークの対象か」を表として返す (ts-rs で型を生成)。フロントは service の名前を見て分けない。
+  - フロントの `isHostedLlmService` (service で判定) は消し、バックエンドの `RowReach` (URL で判定) の答えを行ごとに受け取って使う。判定は 1 か所になる。
+- **自動の項目は、今の答えを横に出す。** images・context_length・思考 (T) は、「自動 (今の答え: 画像を受ける・32k・切り替えられる)」と出す。手で決めても効かない項目 (Ollama と llama-server の images) は、手で決める欄を出さない。
+- **行ごとの状態を出す:** つながるか (`liveness`)・ベンチマークの結果か、測らない理由 (X)・今載っているか。
+- **env で固定されている値は、そう出す。** 「env (`AI_ENDPOINTS`) が上書きしているので、ここでの変更は効かない」と出し、入力を読み取りにする。設定の読み込み (`src/main.rs:55-62`) から、値ごとの出どころを返す。
+- **グループは選ぶ形にする。** 自由入力をやめ、今あるグループから選ぶか、新しい名前を足す。同じグループの行を並べて見せ、「同じグループの行は同時に動かない」を 1 行で説明する。service を変えたときの暗黙の書き換え (`gpu1` → `cloud`) は、画面で見える形にする。
+- **既定の表を 1 か所にする。** `default_ai_endpoints()` (Rust) と `20-config.sh` の `installed_ai_endpoints_json` の二重を、Rust の 1 つにする。シェルは、セットアップの道具 (`render`) が書き出したものを読む。
+- **文言を直す。** 「API キー (openai 行のみ)」・anthropic に触れない説明・入力欄の無い「アイドル猶予」を直す。1 段落の説明を、項目ごとの短い説明に分ける。
+- **ファイルを分ける。** AI バックエンドの節は `components/Config/AiBackends/` に移し、行・行の項目・用途の割り当て・行の状態を別の部品にする。`UnifiedConfigForm.tsx` には差し込む 1 行だけを残す。インラインの style (現状 10-23 の 3) は、触るファイルの分を同じ段で消す。
+- 初回のセットアップ (`SetupWizard.tsx`) も同じ部品を使う。
+- **W0:** 画面の案を作り、無認証 dev の模擬 (CDP) で前後を撮って比べる。案はユーザーに見せて決める。
+
+## X. ベンチマークの対象を明確にする
+
+現状 10-23 の 4 のとおり、測るか測らないかは service でなく URL で決まる (課金のある公開の API の行は自動で測らない)。そのため、Anthropic の行だけでなく、公開の API を指す OpenAI 互換の行も測られない。逆に、私用のアドレスの Anthropic 互換の行は測られるが、速さが空で返る。どれも画面では説明されない。
+
+方針:
+
+- **規則は 1 つにして、画面に書く:** 「自動で測るのは、課金の無い行 (自分の機械や AI ノード)。公開の API の行は自動では測らない。系統では分けない」。
+- **行ごとに状態を出す** (W の行の状態と、ダッシュボードの `BenchmarkCard` の両方)。
+  - 測った: 値と日時。
+  - 測らない: 公開の API (課金のため)。
+  - 測れない: 理由 (つながらない・応答が速さを返さない)。
+  - 失敗: エラーの要約。
+- **3 系統とも速さを出す。** サーバーが速さを返さないとき (Anthropic・llama-server 以外の OpenAI 互換) は、ストリームの最初のトークンから終わりまでの時間と、応答の出力トークン数 (Anthropic の `usage.output_tokens`、OpenAI 互換の `usage.completion_tokens`) から計算する。計算は `llm.rs` の `measure` の中だけ。
+- **管理者の「今測る」ボタン** を行ごとに置く。公開の API の行も、課金の注意を出して確かめたうえでなら測れる。API は管理者だけ。
+- **新しい AI サービスも測る。** `kokoro` (1 文の合成の実時間比) と `separator` (30 秒の音の分離の実時間比) を、Whisper と同じく起動時と保存時のベンチマークに足す。画像生成と音楽生成は重いので自動では測らず、「今測る」だけにする。
+
+## Y. マウスカーソルの `.ani` のプレビュー
+
+- **形式:** RIFF `ACON` (現状 10-23 の 5)。フレームは ICO/CUR。
+- **パーサ:** フロントの純粋な関数 `aniFormat.ts` (`Viewers/Image/` の下)。上限と検査を全部持たせる (CVE-2007-0038 の類を作らない)。
+  - チャンクの長さは、親の残りの長さを越えない。奇数長の詰め物を扱う。
+  - `anih` は 1 回だけ、`cbSize == 36`。
+  - `nFrames`・`nSteps` は 1 以上、上限 (例 512) 以下。
+  - `rate`・`seq` の長さは `nSteps × 4` に一致する。`seq` の値は `nFrames` 未満。
+  - `jifRate` が 0 なら既定の値にする。
+  - フレームの寸法の上限 (例 256×256)・チャンクの総数と入れ子の深さの上限・ファイルの大きさの上限。
+- **フレームのデコード:** ICO はブラウザのデコーダ (`createImageBitmap`) に任せる。CUR は ICO と型の値 (2 → 1) だけが違うので、写しの型を書き換えてから渡す。
+- **ビューア:** `AniPreview.tsx`。描画は `ImageStage` (パン・ズーム・`pixelArt`) を使い、フレームの再生は別のフック (`useFramePlayback`) と操作の部品 (再生/停止・コマ送り・フレームの番号・速さ) にする。`ImageStage` には、外から渡すフレームを描く口だけを足す。
+- **サムネイル:** 最初のフレーム。段 Y0 で ImageMagick が `.ani` を読めるかを確かめる。読めれば `media_types` の行を `.cur` と同じ `magick()` にする。読めなければ、バックエンドの `core` に同じ上限の小さいパーサを置き、最初のフレームを image クレートの ICO のデコーダに渡す。
+- **配線:** 新しい形式の 10 か所 (現状 10-23 の 5) と `FORMATS` の行。`.ani` は他の拡張子と競合しないことを preview-extension-conflicts の手順で確かめる。
+- **試験:** パーサの単体の試験 (正しいファイル・`anih` 2 つ・長さの偽り・`seq` の範囲外・0 フレーム・巨大な `nFrames`・切れたファイル)。ビューアの実画面を CDP で見る。
+
 ## 段
 
 先書きで ✅ を付けない。1 件直して検証が通るごとに付ける。
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
+| **W0** | 設定画面の案 (2 つの問い・系統ごとの項目・自動の答え・行の状態・env の固定・グループの選択) を作り、無認証 dev の模擬で前後を撮る。ユーザーに見せて決める | |
+| **W1** | バックエンド: service ごとの項目の表 (ts-rs)・行ごとの `RowReach` と状態・値の出どころ (env の固定)・用途の割り当ての形・既定の表を Rust の 1 つに (`20-config.sh` は `render` を読む)。試験 | |
+| **W2** | フロント: `components/Config/AiBackends/` に分けた新しい画面 (行・用途・状態)。`isHostedLlmService` を消す。文言 (日本語・英語)。インラインの style を消す。SetupWizard も同じ部品。e2e の台本と画面の比較 | |
+| **X1** | `measure` で 3 系統とも速さを出す (トークン数と時間)。行ごとの状態 (測った・測らない・測れない・失敗)。管理者の「今測る」の API とボタン (公開の API の行は注意を出す)。`BenchmarkCard` の表示とインラインの style。試験 | |
 | **T0** | dev で実測し、research に追記する。(a) Ollama の gemma4:e4b に `think` の true・false・文字列を送った結果と、gpt-oss の `think: false`。(b) llama-server (Qwen3-1.7B) の `/props` の中身 (`chat_template` に `enable_thinking` が出るか) と、`chat_template_kwargs.enable_thinking`・`reasoning_effort` が効くか。(c) 対応しないモデルに送ったときのエラーの文。(d) Anthropic: `GET /v1/models/{id}` の `capabilities` の思考の項目、`display: "summarized"` の思考が流れること、`disabled`/`between_tools` の受け方、`temperature` を送ったときの 400、ツールの往復で思考のブロックを返さないときのエラー。(d) は API の鍵と課金が要るので、ユーザーに確かめてから。結果で、T の決めたこと 3・7・8・9 を直す | |
 | **T1** | バックエンドの行: `AiEndpoint` と `LlmModel` に `thinking` (auto/toggle/always/none)・`thinking_level`・`thinking_wire` を足す。解析 (知らない値は捨てる)・`to_endpoint` での往復・試験 | |
 | **T2** | バックエンド: `ModelFacts.thinking` と 3 系統の読み取り。巡回 (`services::liveness`) での行ごとの写し (10 分・保存時)。`ChatModelRow` に `thinking`・`images` を足す (ts-rs の型も) | |
 | **T3** | バックエンド: `ChatRequest.thinking`、`LlmClient::with_thinking` と `ThinkingMode` の解決、4 通りの送り方、Anthropic の `display`・温度・署名の往復 (`wire_blocks`)、断られたときの再送、題名づけは `Off`、サブエージェントは親に従う、`measure` も同じ解決を通す。模擬のサーバーで本体を捕まえる試験 (対応しない行には指定が無い・OFF・ON と深さ・`always`・断られて外して再送・Anthropic の往復で署名が返る) | |
-| **T4** | フロント: `AiEndpointEntry` と `parseAiEndpoints` に 3 項目を足して往復させる。設定画面の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames`・`parseAiEndpoints` の往復の試験 | |
+| **T4** | フロント: W の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames` の試験 | |
 | **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に書く | |
 | **A0** | 実測: dev で長い会話 (思考と大きなツール結果、`write_file` の確認待ちを含む) を作り、開く応答の大きさ・フロントのヒープ・スマホ相当 (CPU/メモリを絞った headless) を測り、research に書く | |
 | **A1** | バックエンド: `thinking_chars`・`thinking_tail` の列、開く応答の切り詰め、ページ分け (`before`)、`details` の API。確認待ちが本文を持たないフロントで承認できる試験 | |
@@ -450,63 +674,81 @@ HyperFlame が何を指すか、確定できていない (リポジトリのど�
 | **B2** | フロント: 下書きのカードと「書いています N 行」、`tool_start` での置き換え。日本語・英語の文言 | |
 | **C0** | `present_files` のサムネイルの再現を research に書く (見立ての確認、yt-dlp と ffmpeg の出力の経路) | |
 | **C1** | C0 に基づく修正 (方針は C0 のあとに決める) | |
+| **S0** | 生成の約束を決める (1 回の要求で待つか、ジョブを作って取りに行くか)。`image-gen`・`music-gen` のエンジンを動かす側の用意の仕方 (未確定 1) を決める。決めたことをこの文書の S に書く | |
+| **S1** | 枠: `ai-services.json` の 4 行と系統 2 つ、`Family` と `Placement` (試験 `ai_services.rs:97` の置き換え)、セットアップ (メインのノードでは `image-gen`・`music-gen` を入れられない)、`ai_service_client` の 4 つの入口、`InteractiveLease` の保持者の名前、`user_jobs` の複数の出力と `JobKind` の 3 つ。試験 | |
 | **D0** | 表と API、サブエージェントに渡すかの決定 | |
 | **D1** | `system_prompt` と `direct_system_prompt` への差し込み、設定の画面、試験 | |
 | **K1** | `ToolSpec.defer`、`tool_search`、ターンの中で増やせるツールの組 (3 か所をまとめる)、末尾への追加。試験 | |
 | **K2** | MCP のツールを同じ仕組みに載せる。実機で文脈の長さを前後で測る | |
-| **L1** | `task` を行 1 本でも公開、行の `max_parallel` と行ごとのセマフォ。試験。実機で親の待ちを前後で測る | |
+| **L1** | `task` を行 1 本でも公開、行の `max_parallel` (既定 1、W の行で管理者が変える) と行ごとのセマフォ。試験。実機で親の待ちを前後で測る | |
 | **O1** | `http_request`: 既存の egress の部品・`has_read` の規則・上限・確認待ち。SSRF の試験 | |
 | **O2** | O1 のセキュリティの見直し | |
 | **V0** | Caddy の `Permissions-Policy`、dev で安全なコンテキストを得る方法、モバイルアプリの権限 (iOS のマイク・Android の 2 つ・WebView の `onPermissionRequest`) | |
-| **F1** | `tts` サービスの行 (`ai-services.json`・`Family`・セットアップ)・VOICEVOX・`/audio/speech`・中継の合成 API (保存しない)・話者のクレジット | |
-| **F2** | フロント: 読み上げボタン・自動読み上げ・声の選択・文ごとの逐次再生・クレジットの表示 | |
-| **F3** | `.vvproj` の形式を足し、表のプレビューと VOICEVOX での再生 | |
-| **F4** | AI.VOICE・CeVIO トークの形式の読み取りとプレビュー (合成なし)。`.ccs` のソングとトークの見分け。橋の実現性を research に | |
-| **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る | |
+| **F0** | dev で Kokoro の日本語の 5 つの声を聞き、読みの誤り (misaki #106 など) と合成の時間を GPU と CPU で測り、research に書く | |
+| **F1** | `kokoro` の ai-worker のモード (locks・UniDic・セットアップ・ユニット)、`/api/ai/speech`・`voices`、中継の API (`POST /api/fs/ai/speech`、上限・同時 1 本・対話の優先度・保存しない)、ベンチマーク (X)、クレジットの表示 | |
+| **F2** | フロント: 読み上げボタン・自動読み上げ・声の選択・文ごとの逐次再生 (`AudioPlayer` 1 つ) | |
+| **F3** | `.vvproj` と `.aisp` の形式: 文を読むパーサ (上限付き)・表のプレビュー・Kokoro での読み上げ | |
+| **F4** | CeVIO のトーク (`.ccs`・`.ccst`): 文を読むパーサ、`.ccs` のソングとトークの見分け (実物で印を測る・フロントの `sniff` とバックエンドの `SharedExt`)、表のプレビュー・Kokoro での読み上げ。音声のデータが入っている形式なら、それを鳴らす | |
+| **F5** | A.I.VOICE のプロジェクト: 実物のファイルで形式を調べて research に書き、F4 と同じ形で足す (未確定 4) | |
+| **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) | |
 | **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 | |
 | **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) | |
 | **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | |
 | **H1** | 静止画のカメラ入力 → 画像の添付 (縮小) | |
 | **H2** | 会話の中のカメラのフレーム (縮小・間隔・保存しない・履歴は印だけ) | |
-| **E0** | アバターの絵の用意と、状態の一覧の決定 | |
-| **E1** | `chat_appearance` の切り替えと、状態でアバターが変わる UI。差し替えは利用者のファイル。両テーマ・狭い幅 | |
-| **I0** | 翻訳の要求を「チャットのターンの間は待つ」仕組みと、使う行の設定を決める | |
-| **I1** | 字幕の翻訳の API (サーバーが cue を読む・まとまりごとのストリーム・数の検査・保存しない) | |
-| **I2** | `TranscriptPanel` の翻訳の切り替え、動画に重ねる字幕、先読み | |
-| **I3** | 吹き替えの試作と判断 (実装でなく測る) | |
-| **J0** | HyperFlame の内容をユーザーに確認 | |
+| **U0** | dev の GPU と CPU で、モデルごと (MDX-Net 2 stem・htdemucs 4 stem・6 stem) に 3 分の曲を分ける時間と VRAM を測り、research に書く。許すモデルの既定と長さの上限を決める | |
+| **U1** | `separator` の ai-worker のモード (locks・重みを上流から取って sha256 で固定・セットアップ・ユニット)、`/api/ai/separate`・`models`、行の「許したモデル」、ベンチマーク (X)。試験 | |
+| **U2** | `user_jobs` の `Separation` (動画は ffmpeg で音を抜く・WAV だけを渡す・stem ごとの出力・長さの上限)、ファイルブラウザの「音を分ける」と `SeparationModal`、チャットの `separate_audio`。試験 | |
+| **I0** | 翻訳の優先度 (`InteractiveLease` を保持者の名前付きで) と、L のセマフォの通し方を決める。用途の割り当て (W) に「字幕の翻訳」を足す | |
+| **I1** | 字幕の翻訳の API (サーバーが cue を読む・まとまりごとのストリーム・数の検査・保存しない・対話の優先度) | |
+| **I2** | `TranscriptPanel` の翻訳の切り替え、動画に重ねる字幕 (別の部品)、先読み | |
+| **I3** | 吹き替えの試作: 分離 (U)+読み上げ (F) を cue に合わせて鳴らし、聞こえ方・遅延・cue より長い読み上げの扱いを測って research に書く | |
+| **I4** | 吹き替えの実装 (I3 の結果に従う): 対話の優先度の分離・伴奏をジョブの作業場所に期限付きで置く・Web Audio での再生・保存しない | |
 | **M1** | `create_simulation` と、専用のフレーム `/simulation-frame.html` と CSP。フレームの中の `fetch` が拒まれる確認 | |
-| **N1** | `image-gen` サービスの行 (`Family`・セットアップ) と OpenAI 互換のエンジン | |
-| **N2** | ComfyUI/A1111 のエンジン、`generate_image` ツール、arbiter の exclusive | |
+| **N1** | `image-gen` の FLUX.2 の行 (S0 で決めた形のエンジン側)、行の上限 (寸法・枚数)・版とライセンスの欄 | |
+| **N2** | `user_jobs` の `ImageGeneration`、`generate_image` ツール (確認待ち・`present_files`・進捗)、応答の検査 (デコードと寸法)。試験 | |
+| **R1** | `music-gen` の YuE2 の行 (S0 で決めた形のエンジン側)、行の上限 (長さ)・版とライセンスの欄 | |
+| **R2** | `user_jobs` の `MusicGeneration`、`generate_music` ツール (確認待ち・進捗・取り消し)、応答の検査 (ffmpeg)。試験 | |
 | **P1** | バックエンド: `video_extract` に 1 回の ffmpeg でスプライトを作る関数、メディアの順番待ちの `Storyboard`、FsEvent のジョブと指紋の再利用。試験 | |
-| **P2** | フロント: シークバーのホバー (タッチは操作中) の表示。スプライトが無い間は時刻だけ。実画面を CDP で確認 | |
+| **P2** | フロント: シークバーのホバー (タッチは操作中) の表示 (`SeekPreview`)。スプライトが無い間は時刻だけ。実画面を CDP で確認 | |
 | **Q0** | 実測: dev の ffmpeg の `-muxers`・`-encoders` の数、1 つのファイルに書ける muxer の見分け方、`ffmpeg_output` が書き戻しできるか、通常モードに無い形式の変換が通るかを research に | |
 | **Q1** | バックエンド: ffmpeg の能力の写し (起動時)、詳細の項目の型、組み合わせの検査、`build_ffmpeg_command` への集約。試験 | |
-| **Q2** | フロント: 変換ダイアログの詳細モードと、チャットの `ffmpeg_convert` への接続。日本語・英語の文言 | |
-| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す | |
+| **Q2** | フロント: 変換ダイアログの詳細モード (`ConversionAdvancedFields`) と、チャットの `ffmpeg_convert` への接続。日本語・英語の文言 | |
+| **Y0** | ImageMagick が `.ani` を読めるかを dev で確かめ、サムネイルの道を決める | |
+| **Y1** | `aniFormat.ts` (上限と検査)・`AniPreview` (`ImageStage` + フレームの再生)・サムネイル・10 か所の配線と `FORMATS` の行。パーサの試験と実画面 | |
+| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | |
 
 ## 確かめ方
 
-- バックエンドは、機能ごとのテスト (上の「試験」) と clippy、既存の番人を通す。番人は `layering`・`duplicate_functions`・`families_are_told_apart_here_only`・settings の表の検査・API の契約のテスト (`routes.ts` と `.route` の突き合わせ)・ts-rs の生成の差分。
-- フロントは vitest と ESLint (`controlNames`・`modalDialogs`・`clickables`)。無認証 dev の実画面は、`/api/*` を CDP で模擬して見る (共有の dev に書かない)。画面を変える段は、e2e の台本と画面の比較 (`apps/frontend-web/e2e/`) を通す。
+- バックエンドは、機能ごとのテスト (上の「試験」) と clippy、既存の番人を通す。番人は `layering`・`duplicate_functions`・`families_are_told_apart_here_only`・settings の表の検査・API の契約のテスト (`routes.ts` と `.route` の突き合わせ)・ts-rs の生成の差分・`/api/ai/` のパスの番人 (`ai_service_client.rs:222-239`)。
+- フロントは vitest と ESLint (`controlNames`・`modalDialogs`・`clickables`)・インラインの style の検査 (`styleConventions`)。無認証 dev の実画面は、`/api/*` を CDP で模擬して見る (共有の dev に書かない)。画面を変える段は、e2e の台本と画面の比較 (`apps/frontend-web/e2e/`) を通す。
 - 声・カメラは実機 (スマホ含む)。OOM の改善は、A0 と同じ測り方で前後を比べる。
 - 段 T2: 要求の中で `/api/show` を呼ばないこと。`/ai/status` が、応答しない Ollama の行があっても、写しを返してすぐ終わること。
+- 重いサービス (F・U・N・R) は、同じグループのインデックスが対話の優先度で止まり、終わると再開することを dev で確かめる。dev の負荷試験は、空きメモリを確かめてから、ビルドと同時に走らせない (memory の dev-load-test-host-oom)。
 
 ## しないこと
 
 - T の「しないこと」の各項。
-- AI.VOICE・CeVIO の合成 (Windows の橋の実現性が分かるまで)。
-- Live2D などの重いアバターのランタイム。
+- AI.VOICE・CeVIO の調声の再現と、元の声での合成 (読み上げは Kokoro の声)。
+- 音声のプロジェクトが指す外のファイルをたどって読むこと。
+- アバターの表示 (E を消した)。
 - 音声と映像の生データの保存。
 - 翻訳の字幕・吹き替えの音声の保存。
 - ffmpeg の入力の許可の一覧を広げること、フィルタの文字列の自由入力。
 - Anthropic のネイティブのツール検索 (`defer_loading`) を使うこと (K は全系統で 1 つの仕組み)。
+- 画像生成・音楽生成のエンジンを、このコンテナに含めること・この PC で動かすこと。
+- UVR の重みを、こちらのリリースの束で配ること。
+- VOICEVOX のエンジンを入れること (TTS は Kokoro 1 つ)。
 
 ## 未確定 (ユーザーに確認する)
 
-1. 「HyperFlame」の指すもの (J0)。
-2. マイクとカメラのため、dev をどう安全なコンテキストにするか (V0)。本番は前に立つものの HTTPS でよいか。
-3. AI.VOICE・CeVIO は、読み取りと表示までで先に進めてよいか。
-4. アバターの絵は、誰が用意するか (E0)。
-5. 段 T0 の (d) で、Anthropic の API を実際に呼んでよいか (鍵と課金)。
-6. 行ごとの同時数 `max_parallel` の既定 (ローカル 1・クラウド 4) でよいか (L1)。
+1. 画像生成・音楽生成のエンジンを動かす側を、どう用意するか (S0)。
+   - 案 1 (推奨): このリポジトリに、約束で話す薄い層 (ai-worker のモード `flux2`・`yue2`) を置き、AI ノードのセットアップ (`RAG_NODE_ROLE=ai`) で入れたときだけ動かす。GPU グループの下ろしと死活が、今の AI サービスと同じに効く。
+   - 案 2: エンジンは利用者が別に立てる (ComfyUI など)。こちらはその API に合わせた行を持つ。下ろしと死活は、エンジンが持つ範囲だけになる。
+2. 優先度の分け方 (S)。「画面の前で待つもの (翻訳・吹き替え・読み上げ・音声入力) は裏の仕事を止める。ファイルの分離・画像生成・音楽生成は利用者のジョブとして、裏の仕事より先に走るが割り込まない」でよいか。
+3. 分離で使えるようにするモデル (U0 の測定の後で決める)。案は「既定は MDX-Net の 2 stem だけ。htdemucs の 4 stem と 6 stem は管理者が許したときだけ。Roformer は出さない」。UVR の重みはセットアップが上流から取る形でよいか。
+4. A.I.VOICE のプロジェクトの実物のファイル (F5)。形式の公開の情報が無い。
+5. VOICEVOX (`.vvproj`) と AivisSpeech (`.aisp`) も、AI.VOICE・CeVIO と同じく「文を出して Kokoro で読む」でよいか。
+6. マイクとカメラのため、dev をどう安全なコンテキストにするか (V0)。本番は前に立つものの HTTPS でよいか。
+7. 段 T0 の (d) で、Anthropic の API を実際に呼んでよいか (鍵と課金)。
+8. 設定画面の案 (W0) は、作った後に見せて決める。

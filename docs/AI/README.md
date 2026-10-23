@@ -30,13 +30,14 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | [sqlite-writer-hold-leftovers-remaining-2026-10-13.md](research/open/sqlite-writer-hold-leftovers-remaining-2026-10-13.md) | 共有 writer を長く握る書き込みの残り: ディスクの待ち (顔のクラスタの照合は外へ出した。旧 4。VFS の回帰確認の手順は [元の文書](research/done/sqlite-writer-hold-leftovers-2026-10-13.md)) |
 | [chat-thinking-control-2026-10-16.md](research/open/chat-thinking-control-2026-10-16.md) | AI チャットで思考 (Thinking) を切り替えるための現状 |
 | [chat-features-current-state-2026-10-22.md](research/open/chat-features-current-state-2026-10-22.md) | AI チャットの機能追加 (思考の切り替えと新機能) の前に確かめた各項目の現状 |
+| [ai-media-services-and-settings-2026-10-23.md](research/open/ai-media-services-and-settings-2026-10-23.md) | 重い AI サービス (Kokoro TTS・UVR の分離・画像/音楽生成) の置き場所と順番待ち、AI の設定画面、ベンチマークの対象、.ani、音声のプロジェクトの形式の現状 |
 | [embeddinggemma2-vs-bge-m3-2026-10-08.md](research/open/embeddinggemma2-vs-bge-m3-2026-10-08.md) | 埋め込みモデルを bge-m3 から EmbeddingGemma 2 に替えられるか |
 
 ### plan/open
 
 | 文書 | 内容 |
 | --- | --- |
-| [chat-features-2026-10-22.md](plan/open/chat-features-2026-10-22.md) | AI チャットの思考の ON/OFF と深さ (T) と新機能 18 項目 (A〜Q) の方針。10-16 と 10-19 の 2 つをまとめた (未着手) |
+| [chat-features-2026-10-22.md](plan/open/chat-features-2026-10-22.md) | AI チャットの思考の ON/OFF と深さ (T)、新機能 (A〜Q)、10-23 に足した重い AI サービスの枠 (S)・音源分離 (U)・音楽生成 (R)・AI の設定画面 (W)・ベンチマーク (X)・.ani (Y) の方針 (未着手) |
 
 ## remaining.md の廃止 (2026-10-13)
 
