@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../lib/api';
 import { extensionOf } from '../utils/fileExtensions';
-import type { JobKind, JobState, UserJob } from '../types/userJobs.generated';
+import type { JobKind, JobOutput, JobState, UserJob } from '../types/userJobs.generated';
 
-export type { JobKind, JobState, UserJob };
+export type { JobKind, JobOutput, JobState, UserJob };
 
 /**
  * The jobs a user waits for (conversions, upscales): one set of routes,
@@ -43,7 +43,9 @@ export const cancelJob = async (id: string): Promise<void> => {
 export const getJobCapabilities = async (): Promise<JobCapabilities> =>
     (await apiClient.get<JobCapabilities>(apiUrl(routes.jobCapabilities))).data;
 
-export const jobDownloadUrl = (id: string): string => apiUrl(routes.jobDownload, { job_id: id });
+/** The download of a job's output `output` (its place in the job's `outputs`). */
+export const jobDownloadUrl = (id: string, output = 0): string =>
+    apiUrl(routes.jobDownload, { job_id: id }, output > 0 ? { query: { output: String(output) } } : undefined);
 
 /** The caller's jobs as they change: a `snapshot` event, then one per change. */
 export const jobEventsUrl = (): string => apiUrl(routes.jobEvents);

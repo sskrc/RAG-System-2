@@ -79,6 +79,9 @@ pub enum Source {
     Chat,
     Conversion,
     Upscale,
+    Separation,
+    ImageGeneration,
+    MusicGeneration,
     Mount,
 }
 
@@ -93,6 +96,9 @@ impl Source {
             Source::Chat => "chat",
             Source::Conversion => "conversion",
             Source::Upscale => "upscale",
+            Source::Separation => "separation",
+            Source::ImageGeneration => "image-generation",
+            Source::MusicGeneration => "music-generation",
             Source::Mount => "mount",
         }
     }

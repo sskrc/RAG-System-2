@@ -13,7 +13,7 @@ installed_ai_endpoints_json() {
   ollama_hostport="${ollama_hostport#http://}"
   ollama_hostport="${ollama_hostport#https://}"
   [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
-  while read -r name family unit install port model; do
+  while read -r name family unit install port model _; do
     ai_service_installed "$install" || continue
     if [[ "$family" == "llm" ]]; then
       rows+=("{\"service\":\"${name}\",\"url\":\"http://${ollama_hostport}\",\"group\":\"gpu1\",\"model\":\"${model}\",\"caption\":true,\"chat_default\":true}")

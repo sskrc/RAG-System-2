@@ -27,6 +27,8 @@ import {
   ShieldOff,
   Pencil,
   ListTree,
+  ImagePlus,
+  Music,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { BackendType, UnifiedConfig } from '../../types/config';
@@ -69,6 +71,8 @@ const ENDPOINT_SERVICE_INFO: Record<string, { icon: LucideIcon; label: string; m
   yomitoku: { icon: ScanText, label: 'Yomitoku', meta: 'Japanese OCR' },
   face: { icon: ScanFace, label: 'Face', meta: 'Face detection and face vectors' },
   clip: { icon: Images, label: 'CLIP', meta: 'Image vectors for semantic search' },
+  'image-gen': { icon: ImagePlus, label: 'Image generation', meta: 'An engine on another machine (docs/ai-service-protocols.md)' },
+  'music-gen': { icon: Music, label: 'Music generation', meta: 'An engine on another machine (docs/ai-service-protocols.md)' },
 };
 
 const ENDPOINT_URL_PLACEHOLDER: Record<string, string> = {

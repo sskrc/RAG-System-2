@@ -248,27 +248,10 @@ fn parse_progress_percent(line: &str) -> Option<f32> {
     line.trim().strip_suffix('%')?.trim().parse::<f32>().ok()
 }
 
-/// The local GPU group, held for this job; waited for, with the job saying
-/// so, while another has it. A cancelled job stops waiting.
+/// The local GPU group, held for this job (`JobRun::hold_group`). A
+/// cancelled job stops waiting.
 async fn hold_gpu(run: &JobRun) -> Option<crate::common::arbiter::gpu::GpuHold<'static>> {
-    use crate::common::arbiter::gpu::LeaseClass;
-    let arbiter = crate::common::arbiter::arbiter();
-    let group = arbiter.local_group();
-    let holder = format!("upscale-{}", run.id());
-    if let Some(hold) = arbiter.gpu.hold(&group, &holder, LeaseClass::UserJob, Duration::ZERO).await {
-        return Some(hold);
-    }
-    run.stage(format!("waiting for the GPU (group {group})"));
-    loop {
-        tokio::select! {
-            hold = arbiter.gpu.hold(&group, &holder, LeaseClass::UserJob, Duration::from_secs(3600)) => {
-                if let Some(hold) = hold {
-                    return Some(hold);
-                }
-            }
-            _ = run.cancel().cancelled() => return None,
-        }
-    }
+    run.hold_group(&crate::common::arbiter::arbiter().local_group()).await
 }
 
 /// How the model is run: on the GPU group held for each device (a job) or

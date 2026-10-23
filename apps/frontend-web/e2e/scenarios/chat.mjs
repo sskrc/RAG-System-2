@@ -60,9 +60,9 @@ const THUMBS = {
 };
 const USER_JOBS = {
   'job-ok': { id: 'job-ok', kind: 'conversion', state: 'completed', error: null, progress: 100, stage: null, created_at: 1791900000,
-    source_name: '会議-1013.mov', output_name: '会議-1013.mp4', output_uuid: UUID(801), save_to_storage: true },
+    source_name: '会議-1013.mov', outputs: [{ name: '会議-1013.mp4', uuid: UUID(801) }], save_to_storage: true },
   'job-fail': { id: 'job-fail', kind: 'conversion', state: 'failed', error: 'codec not supported', progress: 40, stage: null, created_at: 1791900000,
-    source_name: 'broken.avi', output_name: 'broken.mp4', output_uuid: null, save_to_storage: true },
+    source_name: 'broken.avi', outputs: [{ name: 'broken.mp4', uuid: null }], save_to_storage: true },
 };
 const AI_STATUS = {
   models: {

@@ -336,16 +336,15 @@ mod tests {
             progress: 0.0,
             stage: None,
             created_at: 0,
-            source_name: String::new(),
-            output_name: String::new(),
-            output_uuid: None,
+            source_name: None,
+            outputs: Vec::new(),
             save_to_storage: false,
         };
         table.entries.lock().insert(
             "j".to_string(),
             super::super::Entry { job, owner_uid: 0, cancel: Default::default(), dir: PathBuf::new() },
         );
-        JobRun { id: "j".to_string(), table, cancel: Default::default(), output: PathBuf::new() }
+        JobRun::new("j".to_string(), super::super::JobKind::Conversion, table, Default::default(), PathBuf::new(), &[])
     }
 
     /// SE-40: a conversion asks for the GPU only when it is a hardware one;

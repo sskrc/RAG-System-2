@@ -784,7 +784,7 @@ pub(super) async fn chat_stream_inner(
     // The turn's claim on its group (`common::arbiter::gpu`): batches pause
     // at their next item; "queue_wait" until they let go of the device
     // (bounded). Let go when the turn ends, a panic included.
-    let lease = InteractiveLease::for_turn(&models.row().group);
+    let lease = InteractiveLease::for_turn(&models.row().group, "ai-chat");
     lease.wait_for_batches(Duration::from_secs(60), || send_status_stage(&tx, "queue_wait")).await;
     let status_poller = spawn_model_status_poller(state.clone(), tx.clone(), models.client().clone());
     run_chat_request(state, uid, request, models, accept_language, tx).await;
@@ -1077,7 +1077,7 @@ mod priority_guard_tests {
         // A group of its own: the arbiter is the process's, and other tests
         // claim the default one.
         let group = "gpu-priority-guard-test".to_string();
-        let guard = InteractiveLease::for_turn(&group);
+        let guard = InteractiveLease::for_turn(&group, "ai-chat");
         assert!(guard.claimed(), "priority is on by default");
         let gpu = &crate::common::arbiter::arbiter().gpu;
         assert!(gpu.wait_claims_over(&group, Duration::ZERO).await);

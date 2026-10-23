@@ -150,7 +150,7 @@ QDRANT_URL|cbi|http://127.0.0.1:$QDRANT_PORT|Qdrant の接続URL
 QDRANT_API_KEY|cbi|!secret:36|Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
 RAG_COLLECTION_NAME|cbi|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
-AI_WORKER_HOST|ca|127.0.0.1|Python の AI サービス (deploy/ai-services.json の family が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
+AI_WORKER_HOST|ca|127.0.0.1|Python の AI サービス (deploy/ai-services.json の runtime が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
 AI_WORKER_LOCK|c|auto|AI ワーカーの venv に入れる一覧 (apps/ai-worker/locks)。auto は GPU から: NVIDIA の compute capability 7.5 以上は cuda、未満は cu126 (x86_64 だけ)、NVIDIA が無ければ cpu (AMD・Intel 向けの torch と onnxruntime は一覧が無い)
 AI_WORKER_MAX_INFERENCE_BATCH|ca|16|AIサービスが 1 回の推論でまとめる最大件数
 AI_WORKER_IDLE_RESTART_SECONDS|ca|600|完全アイドルがこの秒数続いたら自己再起動してメモリをOSへ返す (0以下=無効)

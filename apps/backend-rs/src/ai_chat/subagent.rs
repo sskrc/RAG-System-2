@@ -327,7 +327,7 @@ async fn run_subagent(run: &SubagentRun<'_>, spec: SubagentSpec, row: LlmModel) 
     let receiver = run.parent.row();
     // The sub-agent's model is on its row's group: the same claim a turn
     // raises, let go when the run ends.
-    let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group);
+    let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group, "ai-chat-subagent");
     let models = run.parent.on(run.state, &row);
     let tool_defs = subagent_tool_defs(run.state, &spec.agent).await;
     let tool_schema = native_tool_schema(&tool_defs);

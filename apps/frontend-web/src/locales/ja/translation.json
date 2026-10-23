@@ -2621,6 +2621,14 @@
                 "clip": {
                     "label": "CLIP",
                     "meta": "画像ベクトル (意味検索)"
+                },
+                "image-gen": {
+                    "label": "画像生成",
+                    "meta": "別の機械のエンジン (約束は docs/ai-service-protocols.md)"
+                },
+                "music-gen": {
+                    "label": "音楽生成",
+                    "meta": "別の機械のエンジン (約束は docs/ai-service-protocols.md)"
                 }
             },
             "ocrDevice": "OCR のデバイス",

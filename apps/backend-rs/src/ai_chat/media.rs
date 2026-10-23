@@ -692,7 +692,7 @@ async fn run_whisper(
     // group ahead of the batches, so whisper waits for the batch instead of
     // pulling its models out from under it.
     let waiting = || progress.say("インデックス処理が GPU を空けるのを待っています");
-    let Some(turn) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&whisper.group, Duration::from_secs(120), waiting).await else {
+    let Some(turn) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&whisper.group, "ai-chat-tool", Duration::from_secs(120), waiting).await else {
         return Err("GPU をインデックス処理が使っています。しばらくしてからもう一度試してください".to_string());
     };
     progress.say("GPU を空けています");
@@ -1668,12 +1668,12 @@ mod whisper_turn_tests {
 
         // A batch worker holds the group: the tool waits, then gives up.
         assert!(gpu.acquire(&names, "batch", LeaseClass::Batch, None, Duration::ZERO).await.is_some());
-        assert!(InteractiveLease::for_tool(group, quick, || {}).await.is_none());
+        assert!(InteractiveLease::for_tool(group, "ai-chat-tool", quick, || {}).await.is_none());
         assert!(!gpu.wait_claims_over(group, Duration::ZERO).await, "no claim was raised");
         gpu.release(group, "batch");
 
         // Free: the tool holds the group, so a batch worker cannot take it.
-        let turn = InteractiveLease::for_tool(group, quick, || {}).await.unwrap();
+        let turn = InteractiveLease::for_tool(group, "ai-chat-tool", quick, || {}).await.unwrap();
         assert!(matches!(turn, InteractiveLease::Held(_)));
         assert!(gpu.acquire(&names, "batch", LeaseClass::Batch, None, Duration::ZERO).await.is_none());
         drop(turn);

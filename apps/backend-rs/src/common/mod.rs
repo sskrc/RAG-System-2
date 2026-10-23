@@ -45,6 +45,7 @@ mod converter_media_tests;
 // From rag-core (architecture-review-workspace-2026-10-19.md).
 pub use rag_core::{
     ai_service_client,
+    ai_services,
     arbiter,
     audit,
     backend_runtime,

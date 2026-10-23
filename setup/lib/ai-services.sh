@@ -5,12 +5,15 @@
 # そこでは一覧を展開した木の /opt/rag-system から読む)。
 AI_SERVICES_MANIFEST="${AI_SERVICES_MANIFEST:-$SCRIPT_DIR/deploy/ai-services.json}"
 
-# 一覧を 1 サービス 1 行で出す: 「name family unit install port model」(無いものは -)。
+# 一覧を 1 サービス 1 行で出す: 「name family unit install port model runtime」(無いものは -)。
+# family はバックエンドが話す約束、runtime はこのリポジトリが動かすプログラム
+# (ollama・ai-worker・whisper)。runtime の無いサービスは別の機械のエンジンで、
+# セットアップは何も入れない (unit・install・port も無い。chat-features-2026-10-22.md S)。
 ai_services() {
   python3 - "$AI_SERVICES_MANIFEST" <<'PY'
 import json, sys
 for s in json.load(open(sys.argv[1]))["services"]:
-    print(s["name"], s["family"], *(str(s.get(key) or "-") for key in ("unit", "install", "port", "model")))
+    print(s["name"], s["family"], *(str(s.get(key) or "-") for key in ("unit", "install", "port", "model", "runtime")))
 PY
 }
 
@@ -29,11 +32,12 @@ ai_service_port() {
   return 0
 }
 
-# セットアップが入れうる AI サービスのユニット (LLM のサーバーは除く)。1 行に 1 つ。
+# セットアップが入れうる AI サービスのユニット (Ollama は除く: ai-worker のモードと
+# Whisper のサービス)。1 行に 1 つ。
 ai_service_units() {
-  local name family unit install port
-  while read -r name family unit install port _; do
-    if [[ "$family" != "llm" && "$unit" != "-" ]]; then
+  local unit runtime
+  while read -r _ _ unit _ _ _ runtime; do
+    if [[ "$runtime" == "ai-worker" || "$runtime" == "whisper" ]]; then
       printf '%s\n' "$unit"
     fi
   done < <(ai_services)
@@ -58,20 +62,21 @@ app_units() {
 
 # AI ゲートウェイが公開するサービスを「service upstream(host:port)」で1行ずつ出す。
 # 入れたものだけ。パスは /<service>/ で、そのまま ai_endpoints の service 名と一致する。
-# Python の AI サービスは AI_WORKER_HOST、Whisper はループバックで待ち受ける。
+# 動かすプログラム (runtime) で待ち受けが決まる: Ollama は OLLAMA_HOST、ai-worker の
+# モードは AI_WORKER_HOST、Whisper はループバック。
 ai_gateway_services() {
-  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport name family unit install port
+  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport name install port runtime
   [[ "$worker_host" == "0.0.0.0" || -z "$worker_host" ]] && worker_host="127.0.0.1"
   ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
   ollama_hostport="${ollama_hostport#http://}"
   ollama_hostport="${ollama_hostport#https://}"
   [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
-  while read -r name family unit install port _; do
+  while read -r name _ _ install port _ runtime; do
     ai_service_installed "$install" || continue
-    case "$family" in
-      llm) printf '%s %s\n' "$name" "$ollama_hostport" ;;
+    case "$runtime" in
+      ollama) printf '%s %s\n' "$name" "$ollama_hostport" ;;
       ai-worker) printf '%s %s:%s\n' "$name" "$worker_host" "$port" ;;
-      *) printf '%s 127.0.0.1:%s\n' "$name" "$port" ;;
+      whisper) printf '%s 127.0.0.1:%s\n' "$name" "$port" ;;
     esac
   done < <(ai_services)
   return 0

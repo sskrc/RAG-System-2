@@ -2621,6 +2621,14 @@
                 "clip": {
                     "label": "CLIP",
                     "meta": "Image vectors for semantic search"
+                },
+                "image-gen": {
+                    "label": "Image generation",
+                    "meta": "An engine on another machine (protocol: docs/ai-service-protocols.md)"
+                },
+                "music-gen": {
+                    "label": "Music generation",
+                    "meta": "An engine on another machine (protocol: docs/ai-service-protocols.md)"
                 }
             },
             "ocrDevice": "OCR device",

@@ -17,7 +17,7 @@ const AppJobMonitor: React.FC = () => {
         ...userJobs.jobs.map(j => ({
             id: j.id,
             type: j.kind,
-            name: j.output_name || j.source_name,
+            name: j.outputs.map((output) => output.name).join(', ') || j.source_name || '',
             progress: j.progress,
             outcome: userJobOutcome(j.state),
             detail: j.stage ?? undefined,

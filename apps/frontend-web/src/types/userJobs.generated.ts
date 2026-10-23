@@ -2,7 +2,7 @@
 // `the_frontend_types_are_generated_from_the_jobs`. Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
-export type JobKind = "conversion" | "upscale";
+export type JobKind = "conversion" | "upscale" | "separation" | "image-generation" | "music-generation";
 
 export type JobState = "pending" | "running" | "completed" | "failed" | "cancelled";
 
@@ -24,15 +24,23 @@ stage: string | null,
  */
 created_at: number, 
 /**
- * The source file's name.
+ * The source file's name; none for a job that reads no file (a
+ * generation).
  */
-source_name: string, 
+source_name: string | null, 
 /**
- * What it makes: the file's name once taken in (the first free one),
- * the download's otherwise.
+ * What it makes, in order: one file, or several (a separation's stems,
+ * a generation's images).
  */
-output_name: string, 
+outputs: Array<JobOutput>, save_to_storage: boolean, };
+
+export type JobOutput = { 
+/**
+ * The file's name once taken in (the first free one), the download's
+ * otherwise.
+ */
+name: string, 
 /**
  * The file it made, once taken in.
  */
-output_uuid: string | null, save_to_storage: boolean, };
+uuid: string | null, };

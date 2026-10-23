@@ -187,11 +187,12 @@ WantedBy=multi-user.target
 EOF
   fi
 
-  # One unit per mode of the AI worker (the list's `ai-worker` entries). The
-  # worker reads its port from the list by its mode.
-  local ai_service ai_family ai_unit ai_install
-  while read -r ai_service ai_family ai_unit ai_install _; do
-    [[ "$ai_family" == "ai-worker" ]] || continue
+  # One unit per mode of the AI worker (the list's entries it runs: runtime
+  # `ai-worker`, whatever protocol each speaks). The worker reads its port
+  # from the list by its mode.
+  local ai_service ai_unit ai_install ai_runtime
+  while read -r ai_service _ ai_unit ai_install _ _ ai_runtime; do
+    [[ "$ai_runtime" == "ai-worker" ]] || continue
     emit_file "/etc/systemd/system/${ai_unit}.service" 0644 <<EOF
 [Unit]
 Description=RAG System AI service (${ai_service})

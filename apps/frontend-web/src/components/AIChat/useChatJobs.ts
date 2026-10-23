@@ -1,9 +1,12 @@
 import { useRef } from 'react';
 import { useUserJobs, type JobSeed } from '../../contexts/UserJobsContext';
 import useEventCallback from '../../hooks/useEventCallback';
+import type { JobKind } from '../../services/UserJobService';
 
 type JobFields = Record<string, unknown>;
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
+const KINDS: readonly JobKind[] = ['conversion', 'upscale', 'separation', 'image-generation', 'music-generation'];
+const kindOf = (value: unknown): JobKind => KINDS.find((kind) => kind === value) ?? 'conversion';
 
 /** A job's id, under either name the server uses. */
 export const chatJobId = (job: JobFields) => String(job.job_id || job.id || '').trim();
@@ -15,9 +18,9 @@ export const chatJobId = (job: JobFields) => String(job.job_id || job.id || '').
  */
 export const chatJobSeed = (job: JobFields): JobSeed => ({
     id: chatJobId(job),
-    kind: job.kind === 'upscale' ? 'upscale' : 'conversion',
-    source_name: text(job.source).split('/').pop() || '',
-    output_name: text(job.output_name),
+    kind: kindOf(job.kind),
+    source_name: text(job.source).split('/').pop() || null,
+    outputs: text(job.output_name) ? [{ name: text(job.output_name), uuid: null }] : [],
     save_to_storage: typeof job.save_to_storage === 'boolean' ? job.save_to_storage : true,
 });
 

@@ -375,7 +375,7 @@
 ## 写真の画像ベクトル用 Qdrant コレクション名
 #PHOTO_CLIP_COLLECTION_NAME = "photo_clip_v1"
 
-## Python の AI サービス (deploy/ai-services.json の family が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
+## Python の AI サービス (deploy/ai-services.json の runtime が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
 #AI_WORKER_HOST = "127.0.0.1"
 
 ## AI ワーカーの venv に入れる一覧 (apps/ai-worker/locks)。auto は GPU から: NVIDIA の compute capability 7.5 以上は cuda、未満は cu126 (x86_64 だけ)、NVIDIA が無ければ cpu (AMD・Intel 向けの torch と onnxruntime は一覧が無い)

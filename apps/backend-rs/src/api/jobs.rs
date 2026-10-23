@@ -7,7 +7,7 @@
 use crate::api::error::AppError;
 use crate::api::ApiState;
 use crate::services::user_jobs::{StartError, StartRequest, UserJob, WorkRequest};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -114,16 +114,26 @@ pub async fn cancel(
     StatusCode::NO_CONTENT.into_response()
 }
 
-/// `GET /jobs/:id/download`: a finished job's output kept for download.
+/// Which output of a job to download: its index in the job's `outputs`
+/// (the first when absent).
+#[derive(Debug, Deserialize)]
+pub struct DownloadQuery {
+    #[serde(default)]
+    output: usize,
+}
+
+/// `GET /jobs/:id/download?output=<n>`: an output of a finished job kept for
+/// download.
 pub async fn download(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(id): Path<String>,
+    Query(query): Query<DownloadQuery>,
     State(state): State<Arc<ApiState>>,
 ) -> Response {
     if state.user_jobs.get(&id, uid, state.is_admin_uid(uid)).is_none() {
         return AppError::not_found("Job not found").into_response();
     }
-    let Some((path, name)) = state.user_jobs.download(&id) else {
+    let Some((path, name)) = state.user_jobs.download(&id, query.output) else {
         return AppError::bad_request("The job has no output to download").into_response();
     };
     let file = match tokio::fs::File::open(&path).await {

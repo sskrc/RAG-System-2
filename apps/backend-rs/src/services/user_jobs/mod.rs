@@ -1,5 +1,6 @@
-//! What a user starts and waits for — a conversion, an upscale — in one
-//! framework (architecture-review-user-jobs-2026-10-18.md AR-50).
+//! What a user starts and waits for — a conversion, an upscale, a heavy AI
+//! service's job (stems, images, music) — in one framework
+//! (architecture-review-user-jobs-2026-10-18.md AR-50).
 //!
 //! The two had a manager, six routes, a start from the chat and a provider in
 //! the frontend each, and what was fixed in one did not reach the other: the
@@ -8,10 +9,16 @@
 //! row and its news, the limits, the cancel, the output taken into the
 //! folder or kept for download, the failure in the app's log, the hourly
 //! sweep. A kind is its work ([`Work`]): what it reads, how it makes the
-//! output, what it says while it runs. The API and the chat start a job with
+//! outputs, what it says while it runs. The API and the chat start a job with
 //! the same [`start_job`].
+//!
+//! A job makes one file or several (a separation's stems, a generation's
+//! images: chat-features-2026-10-22.md S). Its names are known when it
+//! starts, and each output is taken in on its own through
+//! `FileOps::create_unique`; nothing is zipped.
 
 pub mod conversion;
+pub mod remote_ai;
 pub mod upscale;
 
 use parking_lot::Mutex;
@@ -41,10 +48,16 @@ const MAX_ACTIVE_JOBS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum JobKind {
     Conversion,
     Upscale,
+    /// The stems of a recording (a `separation` engine).
+    Separation,
+    /// Images from a prompt (an `image-gen` engine).
+    ImageGeneration,
+    /// Music from tags and lyrics (a `music-gen` engine).
+    MusicGeneration,
 }
 
 impl JobKind {
@@ -53,6 +66,9 @@ impl JobKind {
         match self {
             JobKind::Conversion => "conversion",
             JobKind::Upscale => "upscale",
+            JobKind::Separation => "separation",
+            JobKind::ImageGeneration => "image-generation",
+            JobKind::MusicGeneration => "music-generation",
         }
     }
 
@@ -60,6 +76,9 @@ impl JobKind {
         match self {
             JobKind::Conversion => crate::fsops::Source::Conversion,
             JobKind::Upscale => crate::fsops::Source::Upscale,
+            JobKind::Separation => crate::fsops::Source::Separation,
+            JobKind::ImageGeneration => crate::fsops::Source::ImageGeneration,
+            JobKind::MusicGeneration => crate::fsops::Source::MusicGeneration,
         }
     }
 }
@@ -96,14 +115,32 @@ pub struct UserJob {
     pub stage: Option<String>,
     /// Unix seconds.
     pub created_at: u64,
-    /// The source file's name.
-    pub source_name: String,
-    /// What it makes: the file's name once taken in (the first free one),
-    /// the download's otherwise.
-    pub output_name: String,
-    /// The file it made, once taken in.
-    pub output_uuid: Option<String>,
+    /// The source file's name; none for a job that reads no file (a
+    /// generation).
+    pub source_name: Option<String>,
+    /// What it makes, in order: one file, or several (a separation's stems,
+    /// a generation's images).
+    pub outputs: Vec<JobOutput>,
     pub save_to_storage: bool,
+}
+
+impl UserJob {
+    /// The name of its first output: the one a kind that makes one file
+    /// makes.
+    pub fn output_name(&self) -> &str {
+        self.outputs.first().map_or("", |output| output.name.as_str())
+    }
+}
+
+/// One file a job makes.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct JobOutput {
+    /// The file's name once taken in (the first free one), the download's
+    /// otherwise.
+    pub name: String,
+    /// The file it made, once taken in.
+    pub uuid: Option<String>,
 }
 
 /// Why a job was not started.
@@ -147,12 +184,15 @@ impl std::fmt::Display for StartError {
     }
 }
 
-/// What a kind does: reads its source, writes the output where the job says
-/// ([`JobRun::output`]), says how far it is, and stops on the job's cancel
+/// What a kind does: reads its source, writes the outputs where the job says
+/// ([`JobRun::outputs`]), says how far it is, and stops on the job's cancel
 /// (killing and waiting for its tools before it returns, PA-99).
 pub enum Work {
     Conversion(conversion::Conversion),
     Upscale(upscale::Upscale),
+    /// A job of a heavy AI service's engine (separation, image or music
+    /// generation).
+    RemoteAi(Box<remote_ai::RemoteAiWork>),
 }
 
 impl Work {
@@ -160,14 +200,19 @@ impl Work {
         match self {
             Work::Conversion(_) => JobKind::Conversion,
             Work::Upscale(_) => JobKind::Upscale,
+            Work::RemoteAi(work) => work.kind(),
         }
     }
 
-    /// The source's bytes: about what the output takes on the data disk.
-    fn source_path(&self) -> &Path {
+    /// About what the outputs take on the data disk: the source's bytes for
+    /// a kind that makes a file like its source, the work's own estimate
+    /// otherwise.
+    fn expected_bytes(&self) -> u64 {
+        let source_bytes = |path: &Path| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
         match self {
-            Work::Conversion(work) => work.source.path(),
-            Work::Upscale(work) => work.source.path(),
+            Work::Conversion(work) => source_bytes(work.source.path()),
+            Work::Upscale(work) => source_bytes(work.source.path()),
+            Work::RemoteAi(work) => work.expected_bytes(),
         }
     }
 
@@ -176,6 +221,7 @@ impl Work {
         match self {
             Work::Conversion(work) => format!("Format: {}", work.format),
             Work::Upscale(work) => format!("Model: {}", work.model_id),
+            Work::RemoteAi(work) => work.describe(),
         }
     }
 
@@ -183,24 +229,32 @@ impl Work {
         match self {
             Work::Conversion(work) => work.run(run).await,
             Work::Upscale(work) => work.run(run).await,
+            Work::RemoteAi(work) => work.run(run).await,
         }
     }
 }
 
-/// Where the output goes: into the folder `parent_ino` as `name` (the first
-/// free name like it), or kept for download under `name`.
+/// Where the outputs go: into the folder `parent_ino` under `names` (each
+/// the first free name like it), or kept for download under them.
 pub struct Output {
-    pub name: String,
+    pub names: Vec<String>,
     pub parent_ino: u64,
     pub save: bool,
+}
+
+impl Output {
+    /// One file, named `name`.
+    pub fn one(name: String, parent_ino: u64, save: bool) -> Self {
+        Self { names: vec![name], parent_ino, save }
+    }
 }
 
 struct Entry {
     job: UserJob,
     owner_uid: u32,
     cancel: CancellationToken,
-    /// The job's working directory; the output is `dir/<output_name>` until
-    /// it is taken in.
+    /// The job's working directory; each output is `dir/<its name>` until it
+    /// is taken in.
     dir: PathBuf,
 }
 
@@ -238,30 +292,67 @@ impl Table {
 /// What a running work has of its job.
 pub struct JobRun {
     id: String,
+    /// The name it holds a GPU group under (`upscale-<id>`).
+    holder: String,
     table: Arc<Table>,
     cancel: CancellationToken,
-    output: PathBuf,
+    dir: PathBuf,
+    /// Where each output is written, in the order of the job's names.
+    outputs: Vec<PathBuf>,
 }
 
 impl JobRun {
+    fn new(id: String, kind: JobKind, table: Arc<Table>, cancel: CancellationToken, dir: PathBuf, names: &[String]) -> Self {
+        let outputs = names.iter().map(|name| dir.join(name)).collect();
+        Self { holder: format!("{}-{id}", kind.as_str()), id, table, cancel, dir, outputs }
+    }
+
     /// The job's cancel: the work stops on it, its tools killed and waited
     /// for.
     pub fn cancel(&self) -> &CancellationToken {
         &self.cancel
     }
 
-    /// Where the work writes what it makes.
+    /// Where the work writes what it makes: the first output, the one of a
+    /// kind that makes one file.
     pub fn output(&self) -> &Path {
-        &self.output
+        self.outputs.first().map_or(self.dir.as_path(), PathBuf::as_path)
+    }
+
+    /// Where the work writes each of its outputs, in order.
+    pub fn outputs(&self) -> &[PathBuf] {
+        &self.outputs
     }
 
     /// The job's working directory.
     pub fn dir(&self) -> &Path {
-        self.output.parent().unwrap_or(&self.output)
+        &self.dir
     }
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// The GPU group `group`, held for this job ahead of the batches
+    /// (`LeaseClass::UserJob`), and waited for, the job saying so, while
+    /// another has it. `None` when the job is cancelled while it waits.
+    pub async fn hold_group(&self, group: &str) -> Option<crate::common::arbiter::gpu::GpuHold<'static>> {
+        use crate::common::arbiter::gpu::LeaseClass;
+        let gpu = &crate::common::arbiter::arbiter().gpu;
+        if let Some(hold) = gpu.hold(group, &self.holder, LeaseClass::UserJob, Duration::ZERO).await {
+            return Some(hold);
+        }
+        self.stage(format!("waiting for the GPU (group {group})"));
+        loop {
+            tokio::select! {
+                hold = gpu.hold(group, &self.holder, LeaseClass::UserJob, Duration::from_secs(3600)) => {
+                    if let Some(hold) = hold {
+                        return Some(hold);
+                    }
+                }
+                _ = self.cancel.cancelled() => return None,
+            }
+        }
     }
 
     /// It has left the queue.
@@ -285,7 +376,8 @@ impl JobRun {
     /// A run of no job, for a work run outside the framework (the start-up
     /// benchmark, the tests): what it says goes nowhere.
     pub fn detached(output: PathBuf) -> Self {
-        Self { id: String::new(), table: Arc::new(Table::new()), cancel: CancellationToken::new(), output }
+        let dir = output.parent().map(Path::to_path_buf).unwrap_or_default();
+        Self { id: String::new(), holder: "detached".to_string(), table: Arc::new(Table::new()), cancel: CancellationToken::new(), dir, outputs: vec![output] }
     }
 }
 
@@ -304,21 +396,25 @@ impl UserJobManager {
         Self { table: Arc::new(Table::new()), user_turns: Mutex::new(HashMap::new()), files }
     }
 
-    /// Start `work` for `owner_uid`, on `source_name`, making `output`.
+    /// Start `work` for `owner_uid`, on `source_name` (none for a work that
+    /// reads no file), making `output`.
     pub fn start(
         self: &Arc<Self>,
         owner_uid: u32,
-        source_name: String,
+        source_name: Option<String>,
         work: Work,
         output: Output,
     ) -> Result<UserJob, StartError> {
-        // The output is written under the work directory, about as large as
+        if output.names.is_empty() {
+            return Err(StartError::Failed("a job makes at least one file".to_string()));
+        }
+        // The outputs are written under the work directory, about as large as
         // the source. The floor is held before the job is made, as an
         // upload's is, and what the job is admitted for stays reserved until
         // its work is over, so the jobs waiting in the queue are not all
         // measured against the same free space. A work that grows past it is
         // stopped by its own look while it runs (SE-59).
-        let expected = std::fs::metadata(work.source_path()).map(|meta| meta.len()).unwrap_or(0);
+        let expected = work.expected_bytes();
         let reserved = crate::common::disk_floor::admit_server_write(
             crate::common::scratch::work_dir(USER_JOBS_WORK_KIND),
             expected,
@@ -337,8 +433,7 @@ impl UserJobManager {
             stage: Some("queued".to_string()),
             created_at: now_seconds(),
             source_name,
-            output_name: output.name.clone(),
-            output_uuid: None,
+            outputs: output.names.iter().map(|name| JobOutput { name: name.clone(), uuid: None }).collect(),
             save_to_storage: output.save,
         };
         {
@@ -363,11 +458,11 @@ impl UserJobManager {
         // The owner reads this row: the name of what is made, not the server
         // path it is made from (SC-37).
         let _ = self.files.system().log_audit(
-            crate::common::audit::AuditEntry::by(owner_uid, kind.as_str(), "start", output.name.clone())
+            crate::common::audit::AuditEntry::by(owner_uid, kind.as_str(), "start", output.names.join(", "))
                 .gid(crate::fsops::actor::primary_gid(owner_uid))
                 .detail(format!("Job ID: {id}, {}", work.describe())),
         );
-        tracing::info!(job = %id, kind = kind.as_str(), uid = owner_uid, output = %output.name, "a user job started");
+        tracing::info!(job = %id, kind = kind.as_str(), uid = owner_uid, outputs = %output.names.join(", "), "a user job started");
 
         let turns = self
             .user_turns
@@ -383,7 +478,7 @@ impl UserJobManager {
                 turn = turns.acquire_owned() => turn.ok(),
                 _ = cancel.cancelled() => None,
             };
-            let run = JobRun { id: id.clone(), table: manager.table.clone(), cancel: cancel.clone(), output: dir.join(&output.name) };
+            let run = JobRun::new(id.clone(), kind, manager.table.clone(), cancel.clone(), dir, &output.names);
             let result = match turn {
                 Some(_turn) => work.run(&run).await,
                 None => Err("cancelled".to_string()),
@@ -396,8 +491,8 @@ impl UserJobManager {
         Ok(job)
     }
 
-    /// The end of a job's work: the output taken in, kept or removed, and
-    /// the job's last state.
+    /// The end of a job's work: the outputs taken in one by one, kept or
+    /// removed, and the job's last state.
     async fn finish(&self, run: &JobRun, owner_uid: u32, kind: JobKind, output: Output, result: Result<(), String>) {
         let remove_dir = || {
             let _ = std::fs::remove_dir_all(run.dir());
@@ -407,8 +502,9 @@ impl UserJobManager {
             remove_dir();
             return;
         }
+        let names = output.names.join(", ");
         let fail = |error: String| {
-            self.files.ops_log().job_failure(kind.as_str(), owner_uid, &output.name, &error);
+            self.files.ops_log().job_failure(kind.as_str(), owner_uid, &names, &error);
             self.table.update(&run.id, |job| {
                 job.state = JobState::Failed;
                 job.error = Some(error);
@@ -429,40 +525,46 @@ impl UserJobManager {
             });
             return;
         }
-        if !run.output.exists() {
+        if run.outputs.iter().any(|path| !path.exists()) {
             remove_dir();
-            fail("the output is missing".to_string());
+            fail("an output is missing".to_string());
             return;
         }
-        // Under the first free name of `out.wav`, `out_1.wav`, ...: an output
-        // never takes the place of what is there.
+        // Each under the first free name of `out.wav`, `out_1.wav`, ...: an
+        // output never takes the place of what is there. One that cannot go
+        // in ends the job; those before it stay where they went.
         let ctx = crate::fsops::OpCtx::user(owner_uid, kind.source());
-        let written = self
-            .files
-            .create_unique(&ctx, output.parent_ino, &output.name, crate::fsops::Origin::Spent(&run.output))
-            .await;
-        remove_dir();
-        match written {
-            Ok(written) => {
-                tracing::info!(job = %run.id, ino = written.inode.id, name = %written.inode.name, "a user job's output was taken in");
-                self.table.update(&run.id, |job| {
-                    job.state = JobState::Completed;
-                    job.progress = 100.0;
-                    job.stage = None;
-                    job.output_uuid = Some(written.inode.file_uuid.clone());
-                    job.output_name = written.inode.name.clone();
-                });
-            }
-            Err(error) => {
-                use crate::common::fs_error::FsError;
-                fail(match error {
-                    FsError::NotFound => "The folder is gone".to_string(),
-                    FsError::NotADirectory => "The destination is not a folder".to_string(),
-                    FsError::Denied(_) => "Write access to the folder was taken away".to_string(),
-                    other => format!("The output was not taken in: {other}"),
-                });
+        for (index, (path, name)) in run.outputs.iter().zip(&output.names).enumerate() {
+            let written = self.files.create_unique(&ctx, output.parent_ino, name, crate::fsops::Origin::Spent(path)).await;
+            match written {
+                Ok(written) => {
+                    tracing::info!(job = %run.id, ino = written.inode.id, name = %written.inode.name, "a user job's output was taken in");
+                    self.table.update(&run.id, |job| {
+                        if let Some(output) = job.outputs.get_mut(index) {
+                            output.uuid = Some(written.inode.file_uuid.clone());
+                            output.name = written.inode.name.clone();
+                        }
+                    });
+                }
+                Err(error) => {
+                    use crate::common::fs_error::FsError;
+                    remove_dir();
+                    fail(match error {
+                        FsError::NotFound => "The folder is gone".to_string(),
+                        FsError::NotADirectory => "The destination is not a folder".to_string(),
+                        FsError::Denied(_) => "Write access to the folder was taken away".to_string(),
+                        other => format!("The output was not taken in: {other}"),
+                    });
+                    return;
+                }
             }
         }
+        remove_dir();
+        self.table.update(&run.id, |job| {
+            job.state = JobState::Completed;
+            job.progress = 100.0;
+            job.stage = None;
+        });
     }
 
     /// The job `id`, when `uid` may see it: theirs, or anyone's for an
@@ -511,12 +613,13 @@ impl UserJobManager {
         tracing::info!(job = id, "a user job was cancelled");
     }
 
-    /// The output of a finished job kept for download, and its name.
-    pub fn download(&self, id: &str) -> Option<(PathBuf, String)> {
+    /// The output `index` of a finished job kept for download, and its name.
+    pub fn download(&self, id: &str, index: usize) -> Option<(PathBuf, String)> {
         let entries = self.table.entries.lock();
         let entry = entries.get(id)?;
+        let output = entry.job.outputs.get(index)?;
         (entry.job.state == JobState::Completed && !entry.job.save_to_storage)
-            .then(|| (entry.dir.join(&entry.job.output_name), entry.job.output_name.clone()))
+            .then(|| (entry.dir.join(&output.name), output.name.clone()))
     }
 
     /// Every hour, the jobs finished more than a day ago and what is left of
@@ -664,7 +767,7 @@ pub async fn start_job(
         }
         app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)?;
     }
-    app.user_jobs.start(uid, source.name.clone(), work, Output { name, parent_ino, save: request.save_to_storage })
+    app.user_jobs.start(uid, Some(source.name.clone()), work, Output::one(name, parent_ino, request.save_to_storage))
 }
 
 /// A file name's stem as a piece of another name: what is not a letter, a
@@ -714,7 +817,7 @@ mod tests {
     }
 
     fn output(save: bool) -> Output {
-        Output { name: "out.webm".to_string(), parent_ino: crate::common::metadata::ROOT_INODE, save }
+        Output::one("out.webm".to_string(), crate::common::metadata::ROOT_INODE, save)
     }
 
     fn manager() -> (Arc<UserJobManager>, Arc<crate::api::ApiState>) {
@@ -736,7 +839,7 @@ mod tests {
     #[tokio::test]
     async fn jobs_are_counted_for_each_user_and_in_all() {
         let (manager, _state) = manager();
-        let start = |uid: u32| manager.start(uid, "clip.mp4".to_string(), a_conversion(PathBuf::from("/nonexistent/clip.mp4")), output(false));
+        let start = |uid: u32| manager.start(uid, Some("clip.mp4".to_string()), a_conversion(PathBuf::from("/nonexistent/clip.mp4")), output(false));
         // Every user's turns are taken, so that what they start waits.
         let mut held = vec![manager.hold_turns(7)];
         let mut mine = Vec::new();
@@ -777,7 +880,7 @@ mod tests {
         let (manager, _state) = manager();
         {
             let _floor = crate::common::disk_floor::FloorForTest::set(1 << 60);
-            let refused = manager.start(7, "clip.mp4".to_string(), a_conversion(PathBuf::from("/nonexistent/clip.mp4")), output(false));
+            let refused = manager.start(7, Some("clip.mp4".to_string()), a_conversion(PathBuf::from("/nonexistent/clip.mp4")), output(false));
             assert_eq!(refused.unwrap_err(), StartError::DiskFull);
             assert!(manager.list(7).is_empty(), "nothing was made for it");
         }
@@ -788,7 +891,7 @@ mod tests {
         std::fs::File::create(&source).unwrap().set_len(each).unwrap();
         let _floor = crate::common::disk_floor::FloorUnderForTest::set(&work, free - each * 3 / 2);
         let _turns = manager.hold_turns(7);
-        let start = || manager.start(7, "clip.mp4".to_string(), a_conversion(source.clone()), output(false));
+        let start = || manager.start(7, Some("clip.mp4".to_string()), a_conversion(source.clone()), output(false));
         let first = start().expect("room for the first");
         assert_eq!(start().unwrap_err(), StartError::DiskFull, "the first's room is not offered again");
         manager.cancel(&first.id);
@@ -813,7 +916,7 @@ mod tests {
             .unwrap();
         assert!(made.success());
         let (manager, _state) = manager();
-        let job = manager.start(0, "source.mp4".to_string(), a_conversion(source), output(false)).unwrap();
+        let job = manager.start(0, Some("source.mp4".to_string()), a_conversion(source), output(false)).unwrap();
         let target = crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id).join("out.webm");
         until("ffmpeg never started writing", || target.exists()).await;
         manager.cancel(&job.id);
@@ -837,7 +940,7 @@ mod tests {
             format: "mp3".to_string(),
             options: None,
         });
-        let job = manager.start(2000, "not-media".to_string(), work, Output { name: "out.mp3".to_string(), parent_ino: 1, save: false }).unwrap();
+        let job = manager.start(2000, Some("not-media".to_string()), work, Output::one("out.mp3".to_string(), 1, false)).unwrap();
         until("the job never failed", || manager.get(&job.id, 2000, false).unwrap().state == JobState::Failed).await;
         assert!(manager.get(&job.id, 2000, false).unwrap().error.is_some());
         state.system.flush_audit();
@@ -874,15 +977,15 @@ mod tests {
                     progress: 50.0,
                     stage: None,
                     created_at: now_seconds(),
-                    source_name: "talk.m4a".to_string(),
-                    output_name: "out.wav".to_string(),
-                    output_uuid: None,
+                    source_name: Some("talk.m4a".to_string()),
+                    outputs: vec![JobOutput { name: "out.wav".to_string(), uuid: None }],
                     save_to_storage: true,
                 };
                 manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone() });
-                let run = JobRun { id: id.clone(), table: manager.table.clone(), cancel: CancellationToken::new(), output: dir.join("out.wav") };
+                let names = ["out.wav".to_string()];
+                let run = JobRun::new(id.clone(), JobKind::Conversion, manager.table.clone(), CancellationToken::new(), dir.clone(), &names);
                 std::fs::write(run.output(), b"RIFF").unwrap();
-                manager.finish(&run, 2000, JobKind::Conversion, Output { name: "out.wav".to_string(), parent_ino, save: true }, Ok(())).await;
+                manager.finish(&run, 2000, JobKind::Conversion, Output::one("out.wav".to_string(), parent_ino, true), Ok(())).await;
                 assert!(!dir.exists(), "nothing of it stays in the work directory");
                 manager.get(&id, 2000, false).unwrap()
             }
@@ -898,7 +1001,7 @@ mod tests {
             .update_inode(folder.id, &crate::common::metadata::InodeUpdate { owner_uid: Some(2000), ..Default::default() })
             .unwrap();
         let taken = finish(folder.id).await;
-        assert_eq!((taken.state, taken.output_name.as_str()), (JobState::Completed, "out.wav"), "{:?}", taken.error);
+        assert_eq!((taken.state, taken.output_name()), (JobState::Completed, "out.wav"), "{:?}", taken.error);
         assert!(state.metadata.lookup(folder.id, "out.wav").unwrap().is_some());
         let sent = serde_json::to_string(&taken).unwrap();
         assert!(!sent.contains(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).to_str().unwrap()), "{sent}");
@@ -913,7 +1016,7 @@ mod tests {
         let (manager, _state) = manager();
         let mut news = manager.news();
         let _turns = manager.hold_turns(7);
-        let job = manager.start(7, "clip.mp4".to_string(), a_conversion(PathBuf::from("/nonexistent/clip.mp4")), output(false)).unwrap();
+        let job = manager.start(7, Some("clip.mp4".to_string()), a_conversion(PathBuf::from("/nonexistent/clip.mp4")), output(false)).unwrap();
         let (owner, started) = news.recv().await.unwrap();
         assert_eq!((owner, started.state), (7, JobState::Pending));
         manager.cancel(&job.id);
@@ -938,9 +1041,8 @@ mod tests {
                 progress: 0.0,
                 stage: None,
                 created_at: now_seconds() - age,
-                source_name: String::new(),
-                output_name: String::new(),
-                output_uuid: None,
+                source_name: None,
+                outputs: Vec::new(),
                 save_to_storage: false,
             };
             manager.table.entries.lock().insert(id.to_string(), Entry { job, owner_uid: 1, cancel: CancellationToken::new(), dir });
@@ -976,7 +1078,7 @@ mod tests {
              // `the_frontend_types_are_generated_from_the_jobs`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
         );
-        for declaration in [JobKind::decl(&cfg), JobState::decl(&cfg), UserJob::decl(&cfg)] {
+        for declaration in [JobKind::decl(&cfg), JobState::decl(&cfg), UserJob::decl(&cfg), JobOutput::decl(&cfg)] {
             out.push_str(&exported(declaration));
         }
         let out = out.trim_end().to_string() + "\n";

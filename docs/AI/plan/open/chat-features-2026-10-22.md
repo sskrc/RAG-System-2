@@ -168,12 +168,14 @@
 - **`tts`:** `POST /api/ai/speech` `{text, voice, speed, lang}` → WAV。
   - 1 回の文は 1,000 字まで。長い文は、バックエンドが文で区切って順に送る。
   - 声の一覧は `GET /api/ai/voices`。
-- **`separation`:** `POST /api/ai/separate` `{model, stems}`。本体は WAV (バックエンドが ffmpeg で作る。全体で決めたこと 12) → stem ごとの WAV。
+- **`separation`:** `POST /api/ai/separate` `{model, stems}`。本体は WAV (バックエンドが ffmpeg で作る。全体で決めたこと 12) → stem ごとの WAV (S0 でジョブの形にした。下)。
   - 長いものは、サービスの中で `chunk_duration` で分けて処理する。
   - 使えるモデルは `GET /api/ai/models`。行に「管理者が許したモデル」の一覧を持ち、それ以外は断る。
 - **`image-gen`:** `POST /api/ai/generate` `{prompt, negative?, width, height, count, seed?, steps?}` → PNG の列。
 - **`music-gen`:** `POST /api/ai/generate` `{lyrics?, tags, duration, seed?}` → 音声。
 - **生成は時間がかかる** (YuE2 は 3.6 分の曲に 4090 で約 71 秒)。HTTP の 1 回の要求で待つか、ジョブを作って取りに行くかは、段 S0 で決める。決めた形は 2 つの系統で同じにする。
+  - **S0 で決めた (10-23):** 読み上げ (`tts`) は 1 回の要求で返す。分離・画像生成・音楽生成の 3 つはジョブにする (作る `202 {job}` → `GET /api/ai/jobs/{id}` で様子を聞く → `GET .../outputs/{n}` で 1 つずつ取る → `DELETE` で消す)。分離もジョブにしたのは、長い録音で進み具合と取り消しが要るのが生成と同じだから。理由 (進み具合・取り消しで GPU が止まる・長い接続を持たない・出力ごとの上限) は `docs/ai-service-protocols.md` の冒頭。
+  - 4 つの系統に共通の `GET /api/ai/about` (エンジン・版・ライセンス・クレジット) を足した。F の「クレジット」はここから出す。
 - 約束は `docs/ai-service-protocols.md` に、系統ごとに書く (要求・応答・誤り・上限・`load`/`unload` の意味)。エンジンを替える人が読むのはこの文書だけで済むようにする。
 - **リモートのノードの応答は信じない。** 大きさの上限 (`read_capped`) で読む。画像は、デコードできて寸法が上限の内にあることを確かめてから保存する。音声は ffmpeg で確かめる。
 
@@ -700,8 +702,8 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **B2** | フロント: 下書きのカードと「書いています N 行」、`tool_start` での置き換え。日本語・英語の文言 | |
 | **C0** | `present_files` のサムネイルの再現を research に書く (見立ての確認、yt-dlp と ffmpeg の出力の経路) | ✅ [present-files-thumbnail-2026-10-23.md](../../research/done/present-files-thumbnail-2026-10-23.md) |
 | **C1** | C0 に基づく修正 (方針は C0 のあとに決める) | ✅ カードに inode と版、チャットが `attributes_changed` を見張る ([prs](../../prs/present-files-thumbnail-2026-10-23.md)) |
-| **S0** | 生成の約束を決める (1 回の要求で待つか、ジョブを作って取りに行くか)。4 つの系統の約束を `docs/ai-service-protocols.md` に書く | |
-| **S1** | 枠: `ai-services.json` の `runtime` の項目と 4 つの系統 (`tts`・`separation`・`image-gen`・`music-gen`)、`Family`、試験 `ai_services.rs:97` の置き換え、ai-worker とセットアップが `runtime` で選ぶ形、`ai_service_client` の 4 つの入口、`InteractiveLease` の保持者の名前、`user_jobs` の複数の出力と `JobKind` の 3 つ、約束で話す模擬のエンジン (試験)。試験 | |
+| **S0** | 生成の約束を決める (1 回の要求で待つか、ジョブを作って取りに行くか)。4 つの系統の約束を `docs/ai-service-protocols.md` に書く | ✅ (読み上げは 1 回の要求、分離と生成はジョブ) |
+| **S1** | 枠: `ai-services.json` の `runtime` の項目と 4 つの系統 (`tts`・`separation`・`image-gen`・`music-gen`)、`Family`、試験 `ai_services.rs:97` の置き換え、ai-worker とセットアップが `runtime` で選ぶ形、`ai_service_client` の 4 つの入口、`InteractiveLease` の保持者の名前、`user_jobs` の複数の出力と `JobKind` の 3 つ、約束で話す模擬のエンジン (試験)。試験 | ✅ (行は `image-gen`・`music-gen` を足した。`kokoro`・`separator` は F1・U1。prs は heavy-ai-service-frame-2026-10-23.md) |
 | **D0** | 表と API、サブエージェントに渡すかの決定 | |
 | **D1** | `system_prompt` と `direct_system_prompt` への差し込み、設定の画面、試験 | |
 | **K1** | `ToolSpec.defer`、`tool_search`、ターンの中で増やせるツールの組 (3 か所をまとめる)、末尾への追加。試験 | |

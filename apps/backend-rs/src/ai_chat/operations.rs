@@ -564,11 +564,11 @@ pub(super) async fn execute_image_upscale_operation(
     let job = crate::services::user_jobs::start_job(state, uid, request)
         .await
         .map_err(|error| format!("Failed to start image upscale job: {error}"))?;
-    let output_path = output_path.unwrap_or_else(|| job.output_name.clone());
+    let output_path = output_path.unwrap_or_else(|| job.output_name().to_string());
     let context = if save_to_storage {
         format!("画像の高解像度化を開始しました。保存先: {output_path}")
     } else {
-        format!("画像の高解像度化を開始しました。ダウンロード名: {}", job.output_name)
+        format!("画像の高解像度化を開始しました。ダウンロード名: {}", job.output_name())
     };
     Ok(json!({
         "status": "executed",
@@ -576,7 +576,7 @@ pub(super) async fn execute_image_upscale_operation(
         "context": context,
         "target": {
             "path": output_path,
-            "name": job.output_name,
+            "name": job.output_name(),
         },
         "jobs": [chat_job(&job, &source_path)],
     }))
@@ -589,7 +589,7 @@ fn chat_job(job: &crate::services::user_jobs::UserJob, source: &str) -> Value {
         "job_id": job.id,
         "kind": job.kind,
         "source": source,
-        "output_name": job.output_name,
+        "output_name": job.output_name(),
         "save_to_storage": job.save_to_storage,
     })
 }

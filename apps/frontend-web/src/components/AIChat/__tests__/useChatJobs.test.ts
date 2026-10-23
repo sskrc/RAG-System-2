@@ -13,7 +13,7 @@ describe('chat jobs', () => {
             id: 'u1',
             kind: 'upscale',
             source_name: 'a.png',
-            output_name: 'a__upscaled-x4.png',
+            outputs: [{ name: 'a__upscaled-x4.png', uuid: null }],
             save_to_storage: false,
         });
         expect(chatJobSeed({ job_id: 'c1', kind: 'conversion', source: '/v.mov', output_name: 'v.mp4' })).toMatchObject({
@@ -22,5 +22,7 @@ describe('chat jobs', () => {
             source_name: 'v.mov',
             save_to_storage: true,
         });
+        expect(chatJobSeed({ job_id: 's1', kind: 'separation', output_name: '' })).toMatchObject({ kind: 'separation', source_name: null, outputs: [] });
+        expect(chatJobSeed({ job_id: 'x1', kind: 'nonsense' }).kind).toBe('conversion');
     });
 });

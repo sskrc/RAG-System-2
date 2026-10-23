@@ -85,14 +85,17 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
         const ready = jobs.filter((job) => job.state === 'completed' && !job.save_to_storage && !job.downloaded && !downloadedRef.current.has(job.id));
         ready.forEach((job) => {
             downloadedRef.current.add(job.id);
-            const link = document.createElement('a');
-            link.href = jobDownloadUrl(job.id);
-            link.download = job.output_name || 'download';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
+            // A job of several files (a separation's stems) downloads each.
+            job.outputs.forEach((output, index) => {
+                const link = document.createElement('a');
+                link.href = jobDownloadUrl(job.id, index);
+                link.download = output.name || 'download';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            });
         });
-        const saved = jobs.filter((job) => job.state === 'completed' && job.save_to_storage && job.output_uuid && !notifiedRef.current.has(job.id));
+        const saved = jobs.filter((job) => job.state === 'completed' && job.save_to_storage && job.outputs.some((output) => output.uuid) && !notifiedRef.current.has(job.id));
         if (saved.length > 0) {
             saved.forEach((job) => notifiedRef.current.add(job.id));
             savedCallbacksRef.current.forEach((callback) => callback());
@@ -112,9 +115,8 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
             progress: 0,
             stage: 'queued',
             created_at: Date.now() / 1000,
-            source_name: '',
-            output_name: '',
-            output_uuid: null,
+            source_name: null,
+            outputs: [],
             save_to_storage: true,
             ...seed,
             downloaded: options?.downloaded,

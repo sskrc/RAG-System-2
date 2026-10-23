@@ -43,8 +43,7 @@ const job = (id: string, patch: Partial<UserJob> = {}): UserJob => ({
     stage: 'queued',
     created_at: 0,
     source_name: 'a.mov',
-    output_name: 'a.mp4',
-    output_uuid: null,
+    outputs: [{ name: 'a.mp4', uuid: null }],
     save_to_storage: false,
     ...patch,
 });
@@ -89,7 +88,7 @@ describe('UserJobsProvider', () => {
         act(() => stream().send({ job: job('j1', { state: 'running', progress: 60 }) }));
         expect(seen.current!.jobs[0].progress).toBe(60);
         const source = stream();
-        act(() => source.send({ job: job('j1', { state: 'completed', progress: 100, save_to_storage: true, output_uuid: 'o' }) }));
+        act(() => source.send({ job: job('j1', { state: 'completed', progress: 100, save_to_storage: true, outputs: [{ name: 'a.mp4', uuid: 'o' }] }) }));
         expect(seen.current!.jobs[0].state).toBe('completed');
         expect(source.closed).toBe(true);
         unmount();
@@ -133,6 +132,11 @@ describe('UserJobsProvider', () => {
         act(() => stream().send({ snapshot: [job('mine', { state: 'completed' }), job('restored', { state: 'completed' })] }));
         act(() => seen.current!.clearSucceeded());
         expect(click).toHaveBeenCalledTimes(1);
+        // A job of several files downloads each of them, once.
+        const stems = [{ name: 'a (vocals).wav', uuid: null }, { name: 'a (instrumental).wav', uuid: null }];
+        act(() => seen.current!.track({ id: 'stems', kind: 'separation', save_to_storage: false }));
+        act(() => stream().send({ snapshot: [job('stems', { kind: 'separation', state: 'completed', outputs: stems })] }));
+        expect(click).toHaveBeenCalledTimes(3);
         click.mockRestore();
         unmount();
     });

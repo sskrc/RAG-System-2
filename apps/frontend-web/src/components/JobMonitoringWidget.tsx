@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useEffectEvent } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Check, ChevronDown, ChevronUp, FileCode, FileVideo, AlertCircle, AlertTriangle, X, Trash2, Sparkles } from 'lucide-react';
+import { Loader2, Check, ChevronDown, ChevronUp, FileCode, FileVideo, AlertCircle, AlertTriangle, X, Trash2, Sparkles, AudioLines, Image as ImageIcon, Music } from 'lucide-react';
 import type { JobRow } from './jobRows';
 import { useTranslation } from 'react-i18next';
 import styles from './JobMonitoringWidget.module.css';
@@ -120,6 +120,12 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                                                     <Trash2 size={12} color="var(--danger)" />
                                                 ) : job.type === 'upscale' ? (
                                                     <Sparkles size={12} color="var(--accent-secondary)" />
+                                                ) : job.type === 'separation' ? (
+                                                    <AudioLines size={12} color="var(--accent-primary)" />
+                                                ) : job.type === 'image-generation' ? (
+                                                    <ImageIcon size={12} color="var(--accent-secondary)" />
+                                                ) : job.type === 'music-generation' ? (
+                                                    <Music size={12} color="var(--accent-secondary)" />
                                                 ) : (
                                                     <FileVideo size={12} color="var(--accent-primary)" />
                                                 )}
