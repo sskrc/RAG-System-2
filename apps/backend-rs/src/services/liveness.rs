@@ -12,6 +12,8 @@
 //! Now one round every [`INTERVAL`] probes every target, all at once, and
 //! leaves the results here; the requests read them and never wait on a
 //! server. Saving the settings starts a round at once ([`Liveness::wake`]).
+//! After a round, the model rows' servers that answered are asked what their
+//! models take, now and then (`services::model_answers`).
 //! It probes while nobody looks: the chat needs the answer with the dashboard
 //! closed, and a round is a handful of requests, mostly to this machine.
 
@@ -100,6 +102,8 @@ pub struct Snapshot {
 pub struct Liveness {
     snapshot: RwLock<Arc<Snapshot>>,
     wake: tokio::sync::Notify,
+    /// What the model rows' servers said of their models.
+    pub models: crate::services::model_answers::ModelAnswers,
 }
 
 impl Liveness {
@@ -110,6 +114,7 @@ impl Liveness {
     /// Start the next round now (the settings were saved). A round running
     /// now is not doubled: the next one starts when it ends.
     pub fn wake(&self) {
+        self.models.refresh_all();
         self.wake.notify_one();
     }
 
@@ -150,6 +155,7 @@ pub async fn run(app: Arc<AppContext>) {
     loop {
         let services = round(&app).await;
         app.liveness.publish(services, now_ms());
+        crate::services::model_answers::refresh(&app).await;
         tokio::select! {
             _ = tokio::time::sleep(INTERVAL) => {}
             _ = app.liveness.wake.notified() => {}

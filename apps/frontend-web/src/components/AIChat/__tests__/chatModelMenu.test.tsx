@@ -8,7 +8,7 @@ import type { ChatModelOption } from '../chatTypes';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const row = (id: string, reachable: boolean | null): ChatModelOption => ({
-    id, label: id, provider: 'ollama', model: id, group: 'gpu1', caption: false, chat_default: false, reachable,
+    id, label: id, provider: 'ollama', model: id, group: 'gpu1', caption: false, chat_default: false, reachable, thinking: null, images: null,
 });
 
 let host: HTMLElement;

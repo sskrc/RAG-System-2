@@ -714,6 +714,9 @@ mod tests {
             context_length: None,
             images: None,
             confirm_reads: false,
+            thinking: None,
+            thinking_level: None,
+            thinking_wire: None,
         }
     }
 

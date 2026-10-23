@@ -242,6 +242,14 @@ pub struct ChatModelRow {
     /// the menu, still selectable (the state is up to a round old); null is
     /// not asked yet.
     pub reachable: Option<bool>,
+    /// How the model thinks (chat-features-2026-10-22.md T): the row's own
+    /// setting, else what its server said. The chat shows its switch for a
+    /// `toggle` row only; null is not asked yet. The depth is the admin's
+    /// and is not here.
+    pub thinking: Option<crate::common::thinking::ThinkingSupport>,
+    /// Whether the model takes images (its server, else the row); null is
+    /// not asked yet.
+    pub images: Option<bool>,
     /// Where the row's server is: an admin's only (SR-51).
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -270,6 +278,8 @@ pub(super) fn chat_model_rows(
                 Reach::Down | Reach::Disabled => Some(false),
                 Reach::Unknown => None,
             },
+            thinking: liveness.models.thinking(row, false),
+            images: liveness.models.images(row),
             url: with_urls.then(|| row.url.clone()),
         })
         .collect()
