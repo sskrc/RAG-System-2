@@ -150,7 +150,13 @@ thinking_level?: ThinkingLevel,
  * (`LlmProvider::thinking_wires`); one of another family is dropped.
  * Absent = what the server shows, else the family's first.
  */
-thinking_wire?: ThinkingWire, };
+thinking_wire?: ThinkingWire, 
+/**
+ * LLM rows: how many calls the row takes at once (chat-features-2026-10-22.md
+ * L). Absent = 1 for every family and group: the admin raises it for a
+ * server known to take more.
+ */
+max_parallel?: number, };
 
 export type ExternalServiceSwitches = { drawio: boolean, plantuml: boolean, mapTiles: boolean, soundfont: boolean, geocoding: boolean, 
 /**

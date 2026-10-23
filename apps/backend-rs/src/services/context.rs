@@ -78,6 +78,9 @@ pub struct AppContext {
     /// and the index worker's pulls (through `/api/v1/worker/llm/ready`) share
     /// them, so a model is pulled once and its progress is seen by the chat.
     pub llm_models: Arc<crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>>,
+    /// Each model row's slots: how many calls it takes at once
+    /// (`services::llm_slots`).
+    pub llm_slots: Arc<crate::services::llm_slots::LlmSlots>,
     /// The vector store (`common::qdrant::Qdrant`): where it is, its key and
     /// its collections, read once.
     pub qdrant: crate::common::qdrant::Qdrant,

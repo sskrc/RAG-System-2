@@ -120,6 +120,7 @@ fn state_over_with_storage(
         clip_queries: Default::default(),
         catch_ups: Default::default(),
         llm_models: Default::default(),
+        llm_slots: Default::default(),
         liveness: Default::default(),
         // Nothing listens there: a test never reads the dev's vector store.
         qdrant: crate::common::qdrant::Qdrant::new(

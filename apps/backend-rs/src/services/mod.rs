@@ -7,6 +7,7 @@ pub mod access;
 pub mod clip;
 pub mod context;
 pub mod liveness;
+pub mod llm_slots;
 pub mod model_answers;
 pub mod media_metadata;
 pub mod photo_derivatives;

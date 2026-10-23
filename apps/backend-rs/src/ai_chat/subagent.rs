@@ -30,10 +30,13 @@ fn subagent_max_steps() -> usize {
     crate::common::env::env_positive_usize("AI_SUBAGENT_MAX_STEPS", DEFAULT_SUBAGENT_MAX_STEPS)
 }
 
-/// The tool is offered only when there is a second row to delegate to
-/// (`models` being the rows `delegable_rows` leaves).
+/// The tool is offered when there is a row to delegate to, the
+/// conversation's own included (`models` being the rows `delegable_rows`
+/// leaves; chat-features-2026-10-22.md L). A child on the parent's row waits
+/// for the row's slot (`services::llm_slots`), which the parent does not
+/// hold while it waits for the children.
 pub(super) fn subagents_available(models: &[LlmModel]) -> bool {
-    models.len() >= 2
+    !models.is_empty()
 }
 
 /// The rows a child may run on when the conversation runs on `parent`
@@ -594,7 +597,7 @@ pub(super) async fn run_task_tool(
     // pinned the vanished one would never match the row its report is for
     // (SE-33).
     if !subagents_available(&delegable_rows(models.rows(), Some(parent))) {
-        return Err("サブエージェントには、委任できる LLM 行が 2 本以上必要です。".to_string());
+        return Err("サブエージェントに委任できる LLM 行がありません。".to_string());
     }
     let specs = specs_from_args(&call.arguments)?;
     let mut assignments = Vec::with_capacity(specs.len());
@@ -722,6 +725,7 @@ mod tests {
             thinking: None,
             thinking_level: None,
             thinking_wire: None,
+            max_parallel: 1,
         }
     }
 
@@ -795,11 +799,12 @@ mod tests {
         assert_eq!(pick_subagent_row(&models, Some(parent), None, 2).unwrap().id, "c");
         assert_eq!(pick_subagent_row(&models, Some(parent), Some("b"), 0).unwrap().id, "b");
         assert!(pick_subagent_row(&models, Some(parent), Some("zz"), 0).is_err());
-        // Only one row: the parent itself.
+        // Only one row: the parent itself, which is offered too.
         let single = vec![row("a", "gpu1")];
         assert_eq!(pick_subagent_row(&single, Some(&single[0]), None, 0).unwrap().id, "a");
-        assert!(!subagents_available(&single));
+        assert!(subagents_available(&single));
         assert!(subagents_available(&models));
+        assert!(!subagents_available(&[]));
     }
 
     fn row_at(id: &str, group: &str, url: &str) -> LlmModel {
@@ -843,9 +848,11 @@ mod tests {
         assert!(pick_subagent_row(&models, Some(cloud), Some("other-cloud"), 0).is_err());
         assert_eq!(ids(delegable_rows(&models, Some(cloud))), ["local", "node", "cloud", "cloud-mini"]);
 
-        // A local row and a hosted API's row: nothing to delegate to.
+        // A local row and a hosted API's row: a child of the local row runs
+        // on the local row, never on the API.
         let pair = vec![row("local", "gpu1"), row_at("cloud", "cloud", "https://api.openai.com/v1")];
-        assert!(!subagents_available(&delegable_rows(&pair, Some(&pair[0]))));
+        assert_eq!(ids(delegable_rows(&pair, Some(&pair[0]))), ["local"]);
+        assert!(subagents_available(&delegable_rows(&pair, Some(&pair[0]))));
         assert!(subagents_available(&delegable_rows(&pair, Some(&pair[1]))));
     }
 

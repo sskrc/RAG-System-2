@@ -156,6 +156,12 @@ pub(super) async fn chat_once(
     step: Option<usize>,
 ) -> Result<AssistantReply, String> {
     let mut sink = StepEvents { tx: events, step };
+    // One of the row's slots for the call, and only for it
+    // (chat-features-2026-10-22.md L). A turn stopped while waiting gets no reply.
+    let _slot = tokio::select! {
+        slot = state.llm_slots.acquire(client.row()) => slot,
+        _ = until_turn_stopped() => return Ok(AssistantReply::default()),
+    };
     client.chat(&state.llm_models, messages, tools, stream, &mut sink, until_turn_stopped()).await
 }
 
@@ -434,6 +440,49 @@ mod chat_once_tests {
         assert!(error.contains("HTTP 500"), "{error}");
         assert!(error.len() < 2_000, "{}", error.len());
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+    }
+
+    /// A row of one slot takes its calls one at a time, three tasks'
+    /// children included; a row of two takes two (chat-features-2026-10-22.md L).
+    #[tokio::test]
+    async fn a_row_takes_its_calls_up_to_its_limit() {
+        use axum::routing::post;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (seen_now, seen_most) = (now.clone(), most.clone());
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move || {
+                let (now, most) = (seen_now.clone(), seen_most.clone());
+                async move {
+                    let running = now.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(running, Ordering::SeqCst);
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    now.fetch_sub(1, Ordering::SeqCst);
+                    axum::Json(json!({"choices": [{"message": {"content": "ok"}}]}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let state = crate::api::test_support::test_chat();
+        let run = |limit: u32| {
+            let state = state.clone();
+            let url = url.clone();
+            async move {
+                let rows = crate::common::config::parse_ai_endpoints(
+                    &json!([{"service": "openai", "url": url, "group": "gpu1", "model": format!("m{limit}"), "max_parallel": limit}]).to_string(),
+                );
+                let client = client_for(&state, &llm_models(&rows)[0]);
+                let calls = (0..3).map(|_| chat_once(&state, &client, vec![], None, false, None, None));
+                futures::future::join_all(calls).await.into_iter().for_each(|reply| assert_eq!(reply.unwrap().content, "ok"));
+            }
+        };
+        run(1).await;
+        assert_eq!(most.swap(0, Ordering::SeqCst), 1);
+        run(2).await;
+        assert_eq!(most.load(Ordering::SeqCst), 2);
     }
 
     /// The user's switch reaches the turn's row and a task's child on

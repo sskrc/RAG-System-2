@@ -708,7 +708,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **D1** | `system_prompt` と `direct_system_prompt` への差し込み、設定の画面、試験 | |
 | **K1** | `ToolSpec.defer`、`tool_search`、ターンの中で増やせるツールの組 (3 か所をまとめる)、末尾への追加。試験 | |
 | **K2** | MCP のツールを同じ仕組みに載せる。実機で文脈の長さを前後で測る | |
-| **L1** | `task` を行 1 本でも公開、行の `max_parallel` (既定 1、W の行で管理者が変える) と行ごとのセマフォ。試験。実機で親の待ちを前後で測る | |
+| **L1** | `task` を行 1 本でも公開、行の `max_parallel` (既定 1、W の行で管理者が変える) と行ごとのセマフォ。試験。実機で親の待ちを前後で測る | バックエンド済み (2026-10-23、chat-subagent-row-slots-2026-10-23.md)・画面は W2 の後・実機の測定はまだ |
 | **O1** | `http_request`: 既存の egress の部品・`has_read` の規則・上限・確認待ち。SSRF の試験 | |
 | **O2** | O1 のセキュリティの見直し | |
 | **V0** | Caddy の `Permissions-Policy`、平文の HTTP ではボタンを無効にして理由を出す、モバイルアプリの権限 (iOS のマイク・Android の 2 つ・WebView の `onPermissionRequest`) | |

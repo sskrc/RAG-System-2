@@ -187,6 +187,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         clip_queries: Default::default(),
         catch_ups: Default::default(),
         llm_models: Default::default(),
+        llm_slots: Default::default(),
         qdrant,
         liveness: Default::default(),
     });

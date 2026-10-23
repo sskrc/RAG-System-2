@@ -480,7 +480,8 @@ mod tests {
         }
     }
 
-    /// With every switch on, the chat offers the whole table, in its order.
+    /// With every switch on, the chat offers the whole table, in its order;
+    /// one row is enough for `task` (chat-features-2026-10-22.md L).
     #[tokio::test]
     async fn the_chat_offers_the_table() {
         let state = crate::api::test_support::test_chat();
@@ -491,8 +492,7 @@ mod tests {
         config.code_sandbox_enabled = Some(true);
         config.ai_chat_ytdlp_enabled = Some(true);
         let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "a", "id": "a", "chat_default": true});
-        let other = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu2", "model": "b", "id": "b"});
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, other]).to_string()));
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local]).to_string()));
         state.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, None).unwrap();
         let offered = build_tool_definitions(&state, Some(&models)).await;
