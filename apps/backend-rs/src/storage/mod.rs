@@ -452,6 +452,8 @@ impl Storage {
             .collect()
     }
 
+    // statvfs's fields are u64 on 64-bit Linux and narrower on other targets.
+    #[allow(clippy::unnecessary_cast)]
     fn get_cached_stats(&self, path: &str) -> CachedStats {
         let mut cache = self.stats_cache.lock();
         if let Some(cached) = cache.get(path) {
@@ -522,6 +524,8 @@ impl Storage {
 }
 
 /// Whether `mountpoint` is a FUSE mount, polling until `limit` passes.
+// `f_type` is i64 on 64-bit Linux and narrower on other targets.
+#[allow(clippy::unnecessary_cast)]
 pub fn wait_for_fuse_mount(mountpoint: &str, limit: Duration) -> bool {
     const FUSE_SUPER_MAGIC: i64 = 0x6573_5546;
     let Ok(path) = CString::new(mountpoint) else {

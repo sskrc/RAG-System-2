@@ -598,7 +598,7 @@ pub fn extract_archive_entry(
                 None => return Err(format!("FILE_NOT_FOUND: {}", target_path)),
             };
             if header.entry().filename.to_string_lossy() == target_path {
-                if header.entry().unpacked_size as u64 > sink.limit {
+                if header.entry().unpacked_size > sink.limit {
                     return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
                 }
                 // unrar hands the entry over whole; it stays within the limit
@@ -610,7 +610,7 @@ pub fn extract_archive_entry(
                 return sink.send(std::io::Cursor::new(data), Some(declared));
             }
             if solid {
-                skipped = skipped.saturating_add(header.entry().unpacked_size as u64);
+                skipped = skipped.saturating_add(header.entry().unpacked_size);
                 if skipped > ARCHIVE_SOLID_SKIP_MAX_BYTES {
                     return Err(ARCHIVE_SKIP_TOO_LARGE.to_string());
                 }

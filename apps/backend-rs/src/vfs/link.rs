@@ -28,12 +28,10 @@ impl VirtualFS {
             }
             if inode.kind != FileKind::Symlink {
                 reply.error(libc::EINVAL);
+            } else if let Some(ref target) = inode.symlink_target {
+                reply.data(target.as_bytes());
             } else {
-                if let Some(ref target) = inode.symlink_target {
-                    reply.data(target.as_bytes());
-                } else {
-                    reply.error(ENOENT);
-                }
+                reply.error(ENOENT);
             }
         } else {
             reply.error(ENOENT);

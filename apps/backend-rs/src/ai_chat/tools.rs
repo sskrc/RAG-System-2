@@ -1804,10 +1804,7 @@ fn yt_dlp_download_pending(
     let queries = {
         let mut out = parse_string_list(args.get("queries"));
         if let Some(query) = field_str(args, "query") {
-            if !extract_http_url(query)
-                .as_deref()
-                .is_some_and(|url| url == query)
-            {
+            if extract_http_url(query).as_deref().is_none_or(|url| url != query) {
                 out.push(query.to_string());
             }
         }

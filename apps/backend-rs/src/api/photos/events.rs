@@ -285,7 +285,7 @@ pub(crate) fn photo_event_relevant(
             true
         }
         PhotoEvent::SimilarityChanged { .. } => {
-            !query.tab.as_deref().is_some_and(|tab| tab != "similar")
+            query.tab.as_deref().is_none_or(|tab| tab == "similar")
         }
     }
 }

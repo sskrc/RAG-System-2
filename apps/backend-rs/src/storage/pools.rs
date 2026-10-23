@@ -165,7 +165,7 @@ impl PoolSet {
             .pools
             .iter()
             .filter(|pool| {
-                !identities.get(&pool.path).is_some_and(|expected| read_pool_id(&pool.path).as_deref() == Some(expected.as_str()))
+                identities.get(&pool.path).is_none_or(|expected| read_pool_id(&pool.path).as_deref() != Some(expected.as_str()))
             })
             .map(|pool| pool.path.clone())
             .collect();

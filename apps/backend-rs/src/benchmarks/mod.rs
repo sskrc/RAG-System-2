@@ -717,10 +717,10 @@ fn ai_worker_payload_is_ready(payload: &Value, part: WorkerPart) -> bool {
         return false;
     }
     let no_error = |section: &serde_json::Map<String, Value>| {
-        !section
+        section
             .get("error")
             .and_then(Value::as_str)
-            .is_some_and(|value| !value.trim().is_empty())
+            .is_none_or(|value| value.trim().is_empty())
     };
     let loaded = |section: &serde_json::Map<String, Value>| {
         section.get("loaded").and_then(Value::as_bool).unwrap_or(false)

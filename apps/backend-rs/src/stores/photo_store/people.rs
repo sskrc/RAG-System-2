@@ -740,8 +740,7 @@ fn mentions(text: &str, name: &str) -> Vec<(usize, usize)> {
     text.match_indices(name)
         .map(|(start, _)| (start, start + name.len()))
         .filter(|&(start, end)| {
-            !(starts_word && word(text[..start].chars().next_back()))
-                && !(ends_word && word(text[end..].chars().next()))
+            !((starts_word && word(text[..start].chars().next_back())) || (ends_word && word(text[end..].chars().next())))
         })
         .collect()
 }

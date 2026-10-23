@@ -143,7 +143,7 @@ impl Policy {
             return Err(FsError::NotPermitted("A folder has one name".to_string()));
         }
         let owns = self.is_admin(uid) || source.owner_uid == uid;
-        if !owns && !(self.grants(source, uid, Permission::Read) && self.grants(source, uid, Permission::Write)) {
+        if !(owns || (self.grants(source, uid, Permission::Read) && self.grants(source, uid, Permission::Write))) {
             return Err(FsError::NotPermitted("Only who may read and write a file gives it another name".to_string()));
         }
         Ok(())

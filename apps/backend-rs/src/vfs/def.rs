@@ -506,10 +506,7 @@ impl VirtualFS {
             return Err(libc::EPERM);
         }
         let owns = uid == 0 || source.owner_uid == uid;
-        if !owns
-            && !(self.check_acl(source, uid, Permission::Read)
-                && self.check_acl(source, uid, Permission::Write))
-        {
+        if !(owns || (self.check_acl(source, uid, Permission::Read) && self.check_acl(source, uid, Permission::Write))) {
             return Err(libc::EPERM);
         }
         Ok(())
