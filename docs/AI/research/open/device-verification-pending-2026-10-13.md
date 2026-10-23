@@ -40,6 +40,7 @@
     - チャットのターンがバッチを止めて、また始めること ([architecture-review-arbiter-2026-10-17.md](../../prs/architecture-review-arbiter-2026-10-17.md))
     - 使い回しの印が段 2 まで届くこと ([architecture-review-stage-results-2026-10-17.md](../../prs/architecture-review-stage-results-2026-10-17.md))
     - チャットの yt-dlp の取り込みと run_code の保存 ([architecture-review-fileops-2026-10-17.md](../../prs/architecture-review-fileops-2026-10-17.md))
+- [ ] **アニメーションカーソル `.ani` (2026-10-23)** プレビューは模擬の API の画面 (`vwa-ani`) で、サムネイルは試験でだけ確かめた。共有 dev のバックエンドを差し替えていない。次のデプロイのあとに、実物の `.ani` を置いて、一覧のサムネイル (最初に見せるフレーム) とプレビューの再生を見る ([ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md))。
 - 運用メモ (2026-10-19): dev は 127.0.0.1 で待ち受けている。確認のセットアップを、待ち受けだけをループバックにした写し (`rag-dev-verify.toml`) で流したためである。
   - 手元の `rag-dev.toml` は、認証なしのまま Tailscale のアドレスに出す設定で、セットアップの検査 (`ALLOW_NO_AUTH_REMOTE`) が止める。
   - Tailscale から使うには、認証を有効にするか、`ALLOW_NO_AUTH_REMOTE = true` を書く。どちらにするかは運用者が決める。

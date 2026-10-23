@@ -1,0 +1,431 @@
+//! The frame an animated cursor (`.ani`, a RIFF `ACON`) shows first, for its
+//! thumbnail. ImageMagick has no ANI reader (ani-thumbnail-imagemagick-2026-10-23.md),
+//! so the file is walked here and that frame, an ICO or CUR, goes to the
+//! `image` crate's ICO decoder.
+//!
+//! The browser's viewer reads the same format (`aniFormat.ts`) with the same
+//! limits. The checks are the ones whose absence made the format a classic
+//! hole (CVE-2007-0038 read a second `anih` into a fixed buffer without
+//! looking at its length): every chunk stays inside its parent, `anih` comes
+//! once and is 36 bytes, the frame and step counts are bounded, `rate` and
+//! `seq ` are exactly one word per step and `seq ` names frames that exist.
+
+use image::DynamicImage;
+use std::io::Read;
+use std::path::Path;
+
+/// A larger file is not read: real cursors are a few hundred KB at most.
+pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// Frames and steps a cursor may have.
+pub const MAX_FRAMES: u32 = 512;
+/// Chunks in the whole file, at every level.
+const MAX_CHUNKS: usize = 4096;
+/// `RIFF` holds `LIST`, which holds the frames; nothing goes deeper.
+const MAX_DEPTH: usize = 2;
+/// Images in one frame's icon directory.
+const MAX_ICON_ENTRIES: u16 = 64;
+/// A cursor frame is at most 256×256 (the ICO directory cannot say more).
+pub const MAX_FRAME_SIDE: u32 = 256;
+/// `anih` flag: the frames are icons (not raw bitmaps).
+const AF_ICON: u32 = 1;
+
+/// The `anih` header (its default step time, `jifRate`, matters only to the viewer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AniHeader {
+    frames: u32,
+    steps: u32,
+    flags: u32,
+}
+
+/// A parsed cursor: each frame's icon bytes, as stored, and the frame each
+/// step shows. The step times (`rate`) are checked but matter only to the viewer.
+#[derive(Debug)]
+pub struct Ani<'a> {
+    pub frames: Vec<&'a [u8]>,
+    /// From `seq `; without it the steps show the frames in order.
+    pub sequence: Option<Vec<u32>>,
+}
+
+impl Ani<'_> {
+    /// The frame the cursor shows first.
+    pub fn first_shown(&self) -> &[u8] {
+        let index = self.sequence.as_ref().map_or(0, |s| s[0] as usize);
+        self.frames[index]
+    }
+}
+
+fn u16_at(buf: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_le_bytes(buf.get(at..at + 2)?.try_into().ok()?))
+}
+
+fn u32_at(buf: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(buf.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// One word per step.
+fn words(data: &[u8], steps: u32, what: &'static str) -> Result<Vec<u32>, &'static str> {
+    if data.len() != steps as usize * 4 {
+        return Err(what);
+    }
+    Ok(data.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect())
+}
+
+#[derive(Default)]
+struct Found<'a> {
+    header: Option<AniHeader>,
+    frames: Vec<&'a [u8]>,
+    rate: Option<&'a [u8]>,
+    seq: Option<&'a [u8]>,
+    chunks: usize,
+}
+
+/// Walks the chunks of `buf[start..end]`. A chunk that claims more bytes than
+/// its parent has left is an error, not a read past it.
+fn walk<'a>(
+    buf: &'a [u8],
+    start: usize,
+    end: usize,
+    depth: usize,
+    in_frames: bool,
+    found: &mut Found<'a>,
+) -> Result<(), &'static str> {
+    let mut at = start;
+    while end.saturating_sub(at) >= 8 {
+        found.chunks += 1;
+        if found.chunks > MAX_CHUNKS {
+            return Err("too many chunks");
+        }
+        let id = &buf[at..at + 4];
+        let len = u32_at(buf, at + 4).ok_or("truncated chunk")? as usize;
+        let data_start = at + 8;
+        if len > end - data_start {
+            return Err("a chunk is longer than its parent");
+        }
+        let data = &buf[data_start..data_start + len];
+        if in_frames {
+            if id == b"icon" {
+                if found.frames.len() as u32 >= MAX_FRAMES {
+                    return Err("too many frames");
+                }
+                found.frames.push(data);
+            }
+        } else {
+            match id {
+                b"anih" => {
+                    if found.header.is_some() {
+                        return Err("a second anih");
+                    }
+                    if len != 36 || u32_at(data, 0) != Some(36) {
+                        return Err("anih is not 36 bytes");
+                    }
+                    let word = |i: usize| u32_at(data, i * 4).unwrap_or(0);
+                    found.header =
+                        Some(AniHeader { frames: word(1), steps: word(2), flags: word(8) });
+                }
+                b"rate" => {
+                    if found.rate.replace(data).is_some() {
+                        return Err("a second rate");
+                    }
+                }
+                b"seq " => {
+                    if found.seq.replace(data).is_some() {
+                        return Err("a second seq");
+                    }
+                }
+                b"LIST" => {
+                    if len < 4 {
+                        return Err("a LIST without its type");
+                    }
+                    if depth >= MAX_DEPTH {
+                        return Err("nested too deep");
+                    }
+                    let frames = &data[..4] == b"fram";
+                    walk(buf, data_start + 4, data_start + len, depth + 1, frames, found)?;
+                }
+                _ => {}
+            }
+        }
+        // Odd lengths are padded to even; the last pad may be missing.
+        at = (data_start + len + (len & 1)).min(end);
+    }
+    Ok(())
+}
+
+/// Parses a whole `.ani` held in memory.
+pub fn parse(buf: &[u8]) -> Result<Ani<'_>, &'static str> {
+    if buf.len() as u64 > MAX_FILE_BYTES {
+        return Err("too large");
+    }
+    if buf.len() < 12 || &buf[..4] != b"RIFF" || &buf[8..12] != b"ACON" {
+        return Err("not an ANI");
+    }
+    let riff_len = u32_at(buf, 4).ok_or("not an ANI")? as usize;
+    if riff_len < 4 || riff_len > buf.len() - 8 {
+        return Err("the RIFF length runs past the file");
+    }
+    let mut found = Found::default();
+    walk(buf, 12, 8 + riff_len, 1, false, &mut found)?;
+
+    let header = found.header.ok_or("no anih")?;
+    if !(1..=MAX_FRAMES).contains(&header.frames) || !(1..=MAX_FRAMES).contains(&header.steps) {
+        return Err("frame or step count out of range");
+    }
+    if header.flags & AF_ICON == 0 {
+        return Err("raw-bitmap frames are not read");
+    }
+    if found.frames.len() != header.frames as usize {
+        return Err("the frame count does not match the icons");
+    }
+    if let Some(data) = found.rate {
+        words(data, header.steps, "rate is not one word per step")?;
+    }
+    let sequence = found.seq.map(|data| words(data, header.steps, "seq is not one word per step")).transpose()?;
+    if let Some(sequence) = &sequence {
+        if sequence.iter().any(|&frame| frame >= header.frames) {
+            return Err("seq names a frame that does not exist");
+        }
+    }
+    Ok(Ani { frames: found.frames, sequence })
+}
+
+/// A frame's icon directory checked and made an ICO: a CUR differs only in
+/// its type (2) and in hotspots where an ICO has planes and bit depth, which
+/// the decoder would read as a depth.
+pub fn frame_as_ico(frame: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let kind = u16_at(frame, 2).ok_or("truncated icon")?;
+    let count = u16_at(frame, 4).ok_or("truncated icon")?;
+    if u16_at(frame, 0) != Some(0) || !(kind == 1 || kind == 2) {
+        return Err("not an icon");
+    }
+    if count == 0 || count > MAX_ICON_ENTRIES {
+        return Err("icon entry count out of range");
+    }
+    let directory_end = 6 + usize::from(count) * 16;
+    if frame.len() < directory_end {
+        return Err("truncated icon directory");
+    }
+    let mut ico = frame.to_vec();
+    for entry in 0..usize::from(count) {
+        let at = 6 + entry * 16;
+        let size = u32_at(frame, at + 8).unwrap_or(0) as usize;
+        let offset = u32_at(frame, at + 12).unwrap_or(0) as usize;
+        if size == 0 || offset < directory_end || offset.checked_add(size).is_none_or(|e| e > frame.len()) {
+            return Err("an icon image lies outside the frame");
+        }
+        if kind == 2 {
+            ico[at + 4..at + 8].copy_from_slice(&[1, 0, 0, 0]);
+        }
+    }
+    ico[2] = 1;
+    Ok(ico)
+}
+
+/// Decodes the frame shown first, refusing one larger than a cursor can be.
+pub fn first_frame_from_bytes(buf: &[u8]) -> Result<DynamicImage, &'static str> {
+    let ani = parse(buf)?;
+    let ico = frame_as_ico(ani.first_shown())?;
+    let image = image::load_from_memory_with_format(&ico, image::ImageFormat::Ico)
+        .map_err(|_| "the first frame does not decode")?;
+    if image.width() > MAX_FRAME_SIDE || image.height() > MAX_FRAME_SIDE {
+        return Err("the first frame is larger than a cursor");
+    }
+    Ok(image)
+}
+
+/// The first frame of the file at `path`, or `None` when it is not a cursor
+/// this reads.
+pub fn first_frame(path: &Path) -> Option<DynamicImage> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::new();
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut buf).ok()?;
+    match first_frame_from_bytes(&buf) {
+        Ok(image) => Some(image),
+        Err(error) => {
+            tracing::debug!(path = %path.display(), error, "thumbnail: not an ANI this reads");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 32-bit BMP icon of one colour, as an ICO (or a CUR).
+    fn icon(side: u32, cur: bool) -> Vec<u8> {
+        let mut dib = Vec::new();
+        for v in [40u32, side, side * 2] {
+            dib.extend_from_slice(&v.to_le_bytes());
+        }
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&32u16.to_le_bytes());
+        dib.extend_from_slice(&[0u8; 24]);
+        for _ in 0..side * side {
+            dib.extend_from_slice(&[0, 0, 255, 255]);
+        }
+        let mask_row = side.div_ceil(32) * 4;
+        dib.extend(std::iter::repeat_n(0u8, (mask_row * side) as usize));
+        let mut out = vec![0, 0, if cur { 2 } else { 1 }, 0, 1, 0];
+        out.extend_from_slice(&[(side % 256) as u8, (side % 256) as u8, 0, 0]);
+        let (a, b) = if cur { (3u16, 300u16) } else { (1, 32) };
+        out.extend_from_slice(&a.to_le_bytes());
+        out.extend_from_slice(&b.to_le_bytes());
+        out.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+        out.extend_from_slice(&22u32.to_le_bytes());
+        out.extend(dib);
+        out
+    }
+
+    fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(data);
+        if data.len() % 2 == 1 {
+            out.push(0);
+        }
+        out
+    }
+
+    fn anih(frames: u32, steps: u32) -> Vec<u8> {
+        [36, frames, steps, 0, 0, 0, 0, 10, AF_ICON].iter().flat_map(|w: &u32| w.to_le_bytes()).collect()
+    }
+
+    fn words_of(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    fn riff(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut body = b"ACON".to_vec();
+        for c in chunks {
+            body.extend_from_slice(c);
+        }
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend(body);
+        out
+    }
+
+    fn frames(icons: &[Vec<u8>]) -> Vec<u8> {
+        let mut data = b"fram".to_vec();
+        for i in icons {
+            data.extend(chunk(b"icon", i));
+        }
+        chunk(b"LIST", &data)
+    }
+
+    fn cursor(frames_n: u32, cur: bool) -> Vec<u8> {
+        let icons: Vec<_> = (0..frames_n).map(|_| icon(32, cur)).collect();
+        riff(&[chunk(b"anih", &anih(frames_n, frames_n)), frames(&icons)])
+    }
+
+    #[test]
+    fn reads_the_first_frame_of_a_cursor() {
+        let image = first_frame_from_bytes(&cursor(3, false)).expect("decodes");
+        assert_eq!((image.width(), image.height()), (32, 32));
+        let pixel = image.to_rgba8().get_pixel(0, 0).0;
+        assert_eq!(pixel, [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn reads_the_first_frame_from_a_file_and_not_a_file_that_is_not_one() {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "ani-cursor").unwrap();
+        let good = dir.path().join("busy.ani");
+        std::fs::write(&good, cursor(2, false)).expect("write");
+        assert_eq!(first_frame(&good).map(|i| i.width()), Some(32));
+        let bad = dir.path().join("fake.ani");
+        std::fs::write(&bad, b"RIFF\x04\x00\x00\x00WAVE").expect("write");
+        assert!(first_frame(&bad).is_none());
+    }
+
+    #[test]
+    fn reads_cur_frames_whose_hotspot_would_read_as_a_depth() {
+        let image = first_frame_from_bytes(&cursor(2, true)).expect("decodes");
+        assert_eq!(image.width(), 32);
+    }
+
+    #[test]
+    fn reads_rate_and_seq_one_word_per_step() {
+        let file = riff(&[
+            chunk(b"anih", &anih(2, 3)),
+            chunk(b"rate", &words_of(&[5, 6, 7])),
+            chunk(b"seq ", &words_of(&[1, 0, 1])),
+            frames(&[icon(16, false), icon(16, false)]),
+        ]);
+        let ani = parse(&file).expect("parses");
+        assert_eq!(ani.sequence.as_deref(), Some(&[1, 0, 1][..]));
+        assert!(std::ptr::eq(ani.first_shown(), ani.frames[1]));
+    }
+
+    #[test]
+    fn refuses_a_second_anih() {
+        let file = riff(&[chunk(b"anih", &anih(1, 1)), chunk(b"anih", &anih(1, 1)), frames(&[icon(16, false)])]);
+        assert_eq!(parse(&file).unwrap_err(), "a second anih");
+    }
+
+    #[test]
+    fn refuses_an_anih_of_another_length() {
+        let mut long = anih(1, 1);
+        long.extend_from_slice(&[0; 64]);
+        let file = riff(&[chunk(b"anih", &long), frames(&[icon(16, false)])]);
+        assert_eq!(parse(&file).unwrap_err(), "anih is not 36 bytes");
+    }
+
+    #[test]
+    fn refuses_a_chunk_longer_than_its_parent() {
+        let mut file = cursor(1, false);
+        // The anih chunk's length, right after "RIFF....ACONanih".
+        file[16..20].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+        assert_eq!(parse(&file).unwrap_err(), "a chunk is longer than its parent");
+        let mut file = cursor(1, false);
+        file[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(parse(&file).unwrap_err(), "the RIFF length runs past the file");
+    }
+
+    #[test]
+    fn refuses_a_seq_naming_a_missing_frame() {
+        let file = riff(&[
+            chunk(b"anih", &anih(1, 2)),
+            chunk(b"seq ", &words_of(&[0, 1])),
+            frames(&[icon(16, false)]),
+        ]);
+        assert_eq!(parse(&file).unwrap_err(), "seq names a frame that does not exist");
+    }
+
+    #[test]
+    fn refuses_a_rate_of_the_wrong_length() {
+        let file = riff(&[chunk(b"anih", &anih(1, 2)), chunk(b"rate", &words_of(&[1])), frames(&[icon(16, false)])]);
+        assert_eq!(parse(&file).unwrap_err(), "rate is not one word per step");
+    }
+
+    #[test]
+    fn refuses_zero_and_huge_frame_counts() {
+        let file = riff(&[chunk(b"anih", &anih(0, 0)), frames(&[])]);
+        assert_eq!(parse(&file).unwrap_err(), "frame or step count out of range");
+        let file = riff(&[chunk(b"anih", &anih(1_000_000, 1)), frames(&[icon(16, false)])]);
+        assert_eq!(parse(&file).unwrap_err(), "frame or step count out of range");
+    }
+
+    #[test]
+    fn refuses_a_truncated_file() {
+        let file = cursor(2, false);
+        for cut in [3, 11, 20, file.len() / 2, file.len() - 1] {
+            assert!(parse(&file[..cut]).is_err() || first_frame_from_bytes(&file[..cut]).is_err(), "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn refuses_lists_nested_deeper_than_the_frames() {
+        let inner = chunk(b"LIST", b"fram");
+        let mut outer = b"INFO".to_vec();
+        outer.extend(inner);
+        let file = riff(&[chunk(b"anih", &anih(1, 1)), chunk(b"LIST", &outer), frames(&[icon(16, false)])]);
+        assert_eq!(parse(&file).unwrap_err(), "nested too deep");
+    }
+
+    #[test]
+    fn refuses_an_icon_image_outside_its_frame() {
+        let mut bad = icon(16, false);
+        bad[18..22].copy_from_slice(&10_000u32.to_le_bytes());
+        assert_eq!(frame_as_ico(&bad).unwrap_err(), "an icon image lies outside the frame");
+    }
+}

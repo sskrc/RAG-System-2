@@ -481,7 +481,18 @@
             "tgaAlt": "TGA preview",
             "ddsUnavailable": "DDS preview is unavailable.",
             "psdFlattened": "This file uses a format the browser cannot read (such as 16 bits per channel), so the image the server drew flat is shown. Layers are not available.",
-            "ddsAlt": "DDS preview"
+            "ddsAlt": "DDS preview",
+            "ani": {
+                "alt": "Animated cursor",
+                "invalid": "This animated cursor cannot be read ({{reason}}).",
+                "play": "Play",
+                "pause": "Pause",
+                "previousStep": "Previous step",
+                "nextStep": "Next step",
+                "speed": "Speed",
+                "step": "Step {{step}} / {{steps}}",
+                "frame": "Frame {{frame}} / {{frames}}"
+            }
         },
         "binary": {
             "hexView": "Hex View",

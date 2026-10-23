@@ -36,7 +36,7 @@
 ## 画像
 
 対応拡張子:
-`png` `jpg` `jpeg` `jfif` `gif` `apng` `webp` `avif` `bmp` `svg` `ico` `cur` `icns` `tif` `tiff` `heic` `heif` `jxr` `jxl` `jp2` `j2k` `j2c` `jpc` `exr` `hdr` `dds` `tga` `ktx` `ktx2` `pam` `pbm` `pgm` `pnm` `ppm` `xbm` `xpm` `psd` `psb` `xcf` `eps`
+`png` `jpg` `jpeg` `jfif` `gif` `apng` `webp` `avif` `bmp` `svg` `ico` `cur` `ani` `icns` `tif` `tiff` `heic` `heif` `jxr` `jxl` `jp2` `j2k` `j2c` `jpc` `exr` `hdr` `dds` `tga` `ktx` `ktx2` `pam` `pbm` `pgm` `pnm` `ppm` `xbm` `xpm` `psd` `psb` `xcf` `eps`
 および RAW 形式: `arw` (Sony) `cr2` `cr3` (Canon) `dng` `nef` (Nikon) `orf` (Olympus) `raf` (Fuji) `rw2` (Panasonic)
 
 ![画像プレビューと EXIF 表示](./assets/EXIF.gif)
@@ -54,6 +54,7 @@
 | Photoshop | `psd` `psb` | ブラウザでレイヤーを合成。レイヤーツリーで表示/非表示を切り替え (クリッピングレイヤー対応)、PNG としてダウンロード。ブラウザで読めないもの (16 ビットの RLE など) は、サーバーの ImageMagick が 1 枚に合成した画像を出す (レイヤーは出ない) |
 | GIMP | `xcf` | レイヤーツリー付きの合成表示、PNG としてダウンロード |
 | ゲームテクスチャ | `dds` `tga` | TGA はブラウザでデコード、DDS はサーバーが描いた画像で表示。どちらもパンとズーム |
+| アニメーションカーソル | `ani` | ブラウザでフレームを読み、ファイルの速さと順で再生する。一時停止・コマ送り・速さ (1×・2×・0.5×)・パンとズーム。サムネイルは最初のフレーム (サーバーの小さいパーサが読む) |
 | Netpbm / X11 | `pbm` `pgm` `ppm` `pnm` `xbm` `xpm` | ブラウザでデコードして表示 |
 | ペイント / デザイン | `kra` (Krita) `ora` (OpenRaster) `clip` (Clip Studio) `sketch` `xd` `procreate` | ファイルに埋め込まれた統合プレビュー画像を取り出して表示、PNG としてダウンロード |
 | iWork | `pages` `numbers` `key` | 埋め込みプレビュー (画像 / QuickLook PDF) を取り出して表示 |

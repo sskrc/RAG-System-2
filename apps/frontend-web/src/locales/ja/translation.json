@@ -481,7 +481,18 @@
             "tgaAlt": "TGA プレビュー",
             "ddsUnavailable": "DDS プレビューを利用できません。",
             "psdFlattened": "このファイルはブラウザでは読めない形式 (チャンネルあたり 16 ビットなど) なので、サーバーで 1 枚の画像に合成して表示しています。レイヤーは表示できません。",
-            "ddsAlt": "DDS プレビュー"
+            "ddsAlt": "DDS プレビュー",
+            "ani": {
+                "alt": "アニメーションカーソル",
+                "invalid": "このアニメーションカーソルは読めません ({{reason}})。",
+                "play": "再生",
+                "pause": "一時停止",
+                "previousStep": "前のコマ",
+                "nextStep": "次のコマ",
+                "speed": "速さ",
+                "step": "コマ {{step}} / {{steps}}",
+                "frame": "フレーム {{frame}} / {{frames}}"
+            }
         },
         "binary": {
             "hexView": "Hex 表示",

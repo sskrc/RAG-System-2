@@ -39,6 +39,8 @@ export const isDdsFile = (name: string) => hasKind(name, 'dds');
 
 export const isTgaFile = (name: string) => hasKind(name, 'tga');
 
+export const isAniFile = (name: string) => hasKind(name, 'ani');
+
 export const isBrowserViewableImage = (name: string) => hasKind(name, 'browserViewableImage');
 
 export const isAudioFile = (name: string) => hasKind(name, 'audio');

@@ -738,8 +738,8 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **Q0** | 実測: dev の ffmpeg の `-muxers`・`-encoders` の数、1 つのファイルに書ける muxer の見分け方、`ffmpeg_output` が書き戻しできるか、通常モードに無い形式の変換が通るかを research に |✅ [ffmpeg-advanced-conversion-2026-10-23.md](../../research/open/ffmpeg-advanced-conversion-2026-10-23.md) |
 | **Q1** | バックエンド: ffmpeg の能力の写し (起動時)、詳細の項目の型、組み合わせの検査、`build_ffmpeg_command` への集約。試験 | |
 | **Q2** | フロント: 変換ダイアログの詳細モード (`ConversionAdvancedFields`) と、チャットの `ffmpeg_convert` への接続。日本語・英語の文言 | |
-| **Y0** | ImageMagick が `.ani` を読めるかを dev で確かめ、サムネイルの道を決める | |
-| **Y1** | `aniFormat.ts` (上限と検査)・`AniPreview` (`ImageStage` + フレームの再生)・サムネイル・10 か所の配線と `FORMATS` の行。パーサの試験と実画面 | |
+| **Y0** | ImageMagick が `.ani` を読めるかを dev で確かめ、サムネイルの道を決める | ✅ (読めない。[ani-thumbnail-imagemagick-2026-10-23.md](../../research/done/ani-thumbnail-imagemagick-2026-10-23.md)) |
+| **Y1** | `aniFormat.ts` (上限と検査)・`AniPreview` (`ImageStage` + フレームの再生)・サムネイル・10 か所の配線と `FORMATS` の行。パーサの試験と実画面 | ✅ ([ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md)) |
 | **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | |
 
 ## 確かめ方

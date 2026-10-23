@@ -1,0 +1,11 @@
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.speed {
+  min-width: 3em;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-semibold);
+}

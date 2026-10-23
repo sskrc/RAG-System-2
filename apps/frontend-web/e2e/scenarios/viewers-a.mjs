@@ -420,6 +420,17 @@ export const viewerScenariosA = {
     // Decoded in the page onto the shared image stage (a canvas); the server's
     // thumbnail is only the fallback.
     act: (cdp) => openPreview(cdp, 'texture.tga', `(() => { const c = ${inCard('canvas')}; return !!c && c.width > 0 && !${inCard('.status-pane')}; })()`) }),
+  // AniPreview: three CUR frames shown by a `seq ` of four steps, decoded in
+  // the page (busy.ani). Paused and stepped to the second step so the capture
+  // does not depend on the timer.
+  'vwa-ani': single({ name: 'busy.ani', path: V('busy.ani'), mime: 'application/x-navi-animation' }, {
+    act: async (cdp) => {
+      await openPreview(cdp, 'busy.ani', `(() => { const c = ${inCard('canvas')}; return !!c && c.width === 32 && ${cardText('コマ')}; })()`);
+      await press(cdp, buttonLabel('一時停止'));
+      // Where the pause landed depends on the timer: step on to the second step.
+      for (let i = 0; i < 4 && !(await evaluate(cdp, cardText('コマ 2 / 4'))); i++) await press(cdp, buttonLabel('次のコマ'));
+      await must(cdp, cardText('コマ 2 / 4') + ' && ' + cardText('フレーム 2 / 3'), 'second step');
+    } }),
   // DdsPreview (Object storage: the server's PNG rendering).
   'vwa-dds': single({ name: 'texture.dds', path: V('tex.dds'), mime: 'image/vnd-ms.dds', extra: OBJ }, {
     routeOpts: { thumbs: { 100: S('art.png') } },

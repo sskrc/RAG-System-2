@@ -76,7 +76,7 @@ export const FILE_KIND_EXTENSIONS = {
     shapefile: ['shp'],
     fit: ['fit'],
     image: [
-        'apng', 'arw', 'avif', 'bmp', 'cr2', 'cr3', 'cur', 'dds', 'dng', 'eps', 'exr', 'gif',
+        'ani', 'apng', 'arw', 'avif', 'bmp', 'cr2', 'cr3', 'cur', 'dds', 'dng', 'eps', 'exr', 'gif',
         'hdr', 'heic', 'heif', 'icns', 'ico', 'j2c', 'j2k', 'jfif', 'jp2', 'jpc', 'jpeg', 'jpg',
         'jxr', 'jxl', 'ktx', 'ktx2', 'nef', 'orf', 'pam', 'pbm', 'pgm', 'png', 'pnm', 'ppm',
         'psb', 'psd', 'raf', 'rw2', 'svg', 'tga', 'tif', 'tiff', 'webp', 'xbm', 'xcf', 'xpm',
@@ -88,6 +88,7 @@ export const FILE_KIND_EXTENSIONS = {
     xpm: ['xpm'],
     dds: ['dds'],
     tga: ['tga'],
+    ani: ['ani'],
     browserViewableImage: ['jpg', 'jpeg', 'jfif', 'png', 'gif', 'webp', 'bmp', 'svg'],
     audio: [
         'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc', 'aiff', 'alac', 'amr', 'ape', 'au', 'caf',
@@ -288,7 +289,7 @@ export const FILE_KINDS = Object.keys(FILE_KIND_EXTENSIONS) as FileKind[];
  */
 export const SERVER_THUMBNAIL_EXTENSIONS: ReadonlySet<string> = new Set([
     '264', '265', '3ds', '3g2', '3gp', '3gpp', '3mf', 'aa', 'aac', 'aax', 'ac3', 'aif', 'aifc',
-    'aiff', 'alac', 'amr', 'amv', 'ape', 'apng', 'arw', 'asf', 'au', 'av1', 'avchd', 'avi', 'avif',
+    'aiff', 'alac', 'amr', 'amv', 'ani', 'ape', 'apng', 'arw', 'asf', 'au', 'av1', 'avchd', 'avi', 'avif',
     'bik', 'bmp', 'caf', 'cin', 'cr2', 'cr3', 'cur', 'dae', 'dav', 'dds', 'dff', 'dib', 'divx',
     'dng', 'dpx', 'dsd', 'dsf', 'dts', 'dtshd', 'dv', 'dvr-ms', 'eac3', 'evo', 'exe', 'exr', 'f32',
     'f4v', 'f64', 'farbfeld', 'fbx', 'ff', 'flac', 'flc', 'fli', 'flv', 'gif', 'gifv', 'glb',

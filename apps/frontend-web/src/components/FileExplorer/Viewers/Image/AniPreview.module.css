@@ -1,0 +1,6 @@
+/* The stage takes what the playback bar leaves. */
+.stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}

@@ -340,6 +340,7 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
         let is_xcf = ext_string == "xcf";
         let is_svg = ext_string == "svg";
         let is_icns = ext_string == "icns";
+        let is_ani = ext_string == "ani";
 
         let raw_data = if is_video {
             if let Some(frame) = video_poster_frame(&read_path_buf) {
@@ -366,6 +367,12 @@ pub async fn generate_thumbnail_data(read_path: &std::path::Path, ext: &str) -> 
                 return None; // No cover art
             }
             output.stdout
+        } else if is_ani {
+            // ImageMagick has no ANI reader (ani-thumbnail-imagemagick-2026-10-23.md).
+            let frame = crate::common::ani_cursor::first_frame(&read_path_buf)?;
+            let mut buf = std::io::Cursor::new(Vec::new());
+            frame.write_to(&mut buf, ImageFormat::Png).ok()?;
+            buf.into_inner()
         } else if is_icns {
             // Use icns crate to extract the largest icon
             let file = std::fs::File::open(&read_path_buf).ok()?;

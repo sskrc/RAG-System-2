@@ -170,6 +170,7 @@ const NetpbmPreview = React.lazy(() => import('./Image/NetpbmPreview'));
 const NetronPreview = React.lazy(() => import('./Specialized/NetronPreview'));
 const DdsPreview = React.lazy(() => import('./Image/DdsPreview'));
 const TgaPreview = React.lazy(() => import('./Image/TgaPreview'));
+const AniPreview = React.lazy(() => import('./Image/AniPreview'));
 const TorrentPreview = React.lazy(() => import('./Specialized/TorrentPreview'));
 const MusicXmlViewer = React.lazy(() => import('./Specialized/MusicXmlViewer'));
 const V86Preview = React.lazy(() => import('./Specialized/V86Preview'));
@@ -252,6 +253,12 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('tga'),
         test: (name) => utils.isTgaFile(name),
         component: TgaPreview,
+    }),
+    defineViewer({
+        id: 'ani',
+        extensions: fromKinds('ani'),
+        test: (name) => utils.isAniFile(name),
+        component: AniPreview,
     }),
     defineViewer({
         id: 'torrent',

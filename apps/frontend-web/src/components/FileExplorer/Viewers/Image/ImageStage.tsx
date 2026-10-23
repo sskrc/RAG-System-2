@@ -5,8 +5,11 @@ import { useStagePanZoom } from '../../../../hooks/useStagePanZoom';
 import styles from './ImageStage.module.css';
 
 interface ImageStageProps {
-    /** The decoded picture (a canvas at its pixel size), or an image the server drew. */
-    source: { canvas: HTMLCanvasElement } | { src: string };
+    /**
+     * The decoded picture (a canvas at its pixel size), a frame the viewer
+     * hands in one at a time (an animated cursor's), or an image the server drew.
+     */
+    source: { canvas: HTMLCanvasElement } | { frame: ImageBitmap } | { src: string };
     width: number;
     height: number;
     alt: string;
@@ -35,10 +38,11 @@ const ImageStage: React.FC<ImageStageProps> = ({ source, width, height, alt, pix
         onZoom: setZoom,
     });
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const canvas = 'canvas' in source ? source.canvas : null;
+    const canvas = 'canvas' in source ? source.canvas : 'frame' in source ? source.frame : null;
     useEffect(() => {
         const target = canvasRef.current;
         if (!target || !canvas) return;
+        // Setting the size clears the canvas, so a transparent frame does not keep the last one.
         target.width = canvas.width;
         target.height = canvas.height;
         target.getContext('2d')?.drawImage(canvas, 0, 0);

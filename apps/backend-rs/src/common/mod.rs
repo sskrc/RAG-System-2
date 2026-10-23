@@ -31,6 +31,7 @@ pub mod sevenz_open;
 pub mod subtitles;
 pub mod metadata_extractor;
 pub mod no_auth;
+pub mod ani_cursor;
 pub mod pe_icon;
 pub mod text;
 pub mod thumbnail;
