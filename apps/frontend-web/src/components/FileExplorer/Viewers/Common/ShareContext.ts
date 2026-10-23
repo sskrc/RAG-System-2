@@ -5,6 +5,8 @@ import {
     buildRelativeAssetUrl,
     buildSqliteTableContentUrl,
     buildSqliteTablesUrl,
+    buildStoryboardImageUrl,
+    buildStoryboardUrl,
     buildThumbnailUrl,
 } from './fileUrls';
 
@@ -51,6 +53,9 @@ export const useFileUrls = (overrides?: ShareContextValue) => {
         isShareMode: Boolean(shareToken),
         contentUrl: (fileUuid?: string) => buildContentUrl(fileUuid, shareToken),
         thumbnailUrl: (fileUuid?: string) => buildThumbnailUrl(fileUuid, shareToken),
+        storyboardUrl: (fileUuid: string) => buildStoryboardUrl(fileUuid, shareToken),
+        storyboardImageUrl: (fileUuid: string, contentVersion: number) =>
+            buildStoryboardImageUrl(fileUuid, contentVersion, shareToken),
         /** A reference inside `baseFileUuid`, resolved against its directory. */
         relativeAssetUrl: (baseFileUuid: string | undefined, relativePath: string) =>
             buildRelativeAssetUrl(baseFileUuid, relativePath, shareToken),

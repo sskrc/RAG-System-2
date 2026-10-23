@@ -39,6 +39,14 @@ export const buildNamedContentUrl = (fileUuid: string, filename: string, shareTo
 export const buildThumbnailUrl = (fileUuid?: string, shareToken?: string) =>
     apiUrl(routes.fileThumbnail, { uuid: fileUuid ?? '' }, { share: shareToken });
 
+/** A video's storyboard layout (404 until the worker has made it). */
+export const buildStoryboardUrl = (fileUuid: string, shareToken?: string) =>
+    apiUrl(routes.fileStoryboard, { uuid: fileUuid }, { share: shareToken });
+
+/** The storyboard's picture, keyed by the content it was made from. */
+export const buildStoryboardImageUrl = (fileUuid: string, contentVersion: number, shareToken?: string) =>
+    apiUrl(routes.fileStoryboardImage, { uuid: fileUuid }, { share: shareToken, query: { v: contentVersion } });
+
 /**
  * Sibling listing for viewers that resolve external references (textures,
  * includes, symbol libraries).

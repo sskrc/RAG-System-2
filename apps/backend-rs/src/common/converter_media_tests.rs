@@ -149,6 +149,30 @@ mod tests {
         });
     }
 
+    /// A storyboard is one ffmpeg pass: a 25-second video with a keyframe a
+    /// second has a frame a second, laid out ten to a row, never enlarged.
+    #[tokio::test]
+    async fn a_storyboard_lays_out_a_frame_per_grid_moment() {
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-storyboard").unwrap();
+        let video = dir.path().join("clip.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=25"])
+            .args(["-c:v", "mpeg4", "-g", "5", "-f", "mp4"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let board = crate::common::video_extract::storyboard(&video, MediaJobClass::Storyboard)
+            .await
+            .expect("a storyboard")
+            .expect("a known length");
+        assert_eq!((board.interval_ms, board.columns), (1_000, 10));
+        assert!((24..=25).contains(&board.count), "{}", board.count);
+        assert_eq!((board.frame_width, board.frame_height), (64, 48));
+        let sprite = image::load_from_memory_with_format(&board.jpeg, image::ImageFormat::Jpeg).unwrap();
+        assert_eq!((sprite.width(), sprite.height()), (640, 144), "three rows of ten");
+    }
+
     /// The chat's probe and audio cut, the subtitle transcript and the
     /// thumbnail, run on the concat list: none of them reads the blob it
     /// names (the conversion's test is in services::user_jobs::conversion).

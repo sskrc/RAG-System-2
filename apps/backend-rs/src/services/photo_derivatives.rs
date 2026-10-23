@@ -424,6 +424,8 @@ pub async fn sweep_stale_derivative_temp_files(storage: &crate::storage::Storage
     // The thumbnail worker writes beside the old thumbnail and renames over
     // it (PA-144); a restart between the two leaves the temp file.
     dirs.extend(storage.area_dirs(PoolArea::Thumbnail));
+    // So does the storyboard worker.
+    dirs.extend(storage.area_dirs(PoolArea::Storyboard));
 
     let mut removed = 0usize;
     for dir in dirs {

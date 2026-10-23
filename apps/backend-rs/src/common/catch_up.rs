@@ -139,6 +139,9 @@ pub struct CatchUps {
     pub rag: CatchUp,
     /// Asked by the thumbnail worker, answered by the tree walk.
     pub thumbnails: CatchUp,
+    /// Asked by the storyboard worker (and by its start, for the videos
+    /// that came before it), answered by the tree walk.
+    pub storyboards: CatchUp,
     /// Asked by the mirror sync worker, answered by the mirror sweep.
     pub mirrors: CatchUp,
     /// Asked by the collaborative editor's follower, answered by a check of
@@ -155,6 +158,7 @@ impl Default for CatchUps {
             photo_search_index: CatchUp::new("photo search index worker"),
             rag: CatchUp::new("RAG event worker"),
             thumbnails: CatchUp::new("thumbnail worker"),
+            storyboards: CatchUp::new("storyboard worker"),
             mirrors: CatchUp::new("mirror sync worker"),
             collab: CatchUp::new("collaborative editor"),
             tree: TreeRecoveries::default(),

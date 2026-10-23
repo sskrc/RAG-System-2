@@ -1,0 +1,12 @@
+/* What the scene above the bar is placed against. */
+.track {
+  position: relative;
+  display: flex;
+}
+
+.seekBar {
+  width: 100%;
+  accent-color: var(--on-media-accent);
+  height: 4px;
+  cursor: pointer;
+}

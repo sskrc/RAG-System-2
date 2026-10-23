@@ -48,6 +48,9 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("thumbnails", Kind::Restartable, with!(app, |app| {
             workers::thumbnail_worker::start_thumbnail_worker(app)
         })),
+        WorkerSpec::new("storyboards", Kind::Restartable, with!(app, |app| {
+            workers::storyboard_worker::start_storyboard_worker(app)
+        })),
         WorkerSpec::new("rag-events", Kind::Restartable, with!(app, |app| {
             workers::rag_event_worker::start_rag_event_worker(app)
         })),

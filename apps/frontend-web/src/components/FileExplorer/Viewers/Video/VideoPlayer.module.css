@@ -112,13 +112,6 @@
   gap: var(--space-4);
 }
 
-.seekBar {
-  width: 100%;
-  accent-color: var(--on-media-accent);
-  height: 4px;
-  cursor: pointer;
-}
-
 .transportRow {
   display: flex;
   align-items: center;

@@ -18,6 +18,7 @@ import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
 import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
 import type { AttachMedia } from './mediaSources';
+import VideoSeekBar from './VideoSeekBar';
 import styles from './VideoPlayer.module.css';
 
 interface VideoPlayerProps {
@@ -964,21 +965,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
             {/* Controls Overlay */}
             <div ref={controlsRef} className={`vw-media-scrim ${styles.controlsOverlay} ${isSlimTransport ? styles.controlsOverlayNarrow : styles.controlsOverlayWide} ${((controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen)) ? styles.controlsOverlayVisible : styles.controlsOverlayHidden}`}>
-                {/* Seek Bar */}
-                <input
-                    type="range"
-                    min="0"
-                    max={duration || 100}
-                    step="0.1"
-                    value={currentTime}
-                    onChange={(e) => {
-                        if (videoRef.current) videoRef.current.currentTime = parseFloat(e.target.value);
-                    }}
-                    // On the scrim, over the frame: `--accent-primary` inverts to a dark
-                    // indigo in the light theme, which is what `--on-media-accent` exists
-                    // for. The unfilled half is the browser's own.
-                    className={styles.seekBar}
-                />
+                <VideoSeekBar fileUuid={fileUuid} shareToken={shareToken} duration={duration} currentTime={currentTime} onSeek={(seconds) => { if (videoRef.current) videoRef.current.currentTime = seconds; }} />
 
                 <div className={`${styles.transportRow} ${isSlimTransport ? styles.transportRowNarrow : styles.transportRowWide}`}>
                     <button

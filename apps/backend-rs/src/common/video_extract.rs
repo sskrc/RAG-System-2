@@ -177,6 +177,111 @@ pub async fn keyframes(path: &Path, max_fps: f64, max_edge: u32) -> Result<Vec<V
     }
 }
 
+/// The most frames a storyboard holds.
+pub const STORYBOARD_MAX_FRAMES: usize = 100;
+/// Frames per row of the sprite (fewer for a storyboard of fewer frames).
+pub const STORYBOARD_COLUMNS: usize = 10;
+/// The long edge of one frame of the sprite.
+const STORYBOARD_FRAME_EDGE: u32 = 160;
+/// The intervals a storyboard's grid can have: the shortest that keeps the
+/// video within [`STORYBOARD_MAX_FRAMES`]. A fixed ladder, so a frame's time
+/// is a round number (every 10 s for a ten-minute video).
+const STORYBOARD_INTERVALS_S: [i64; 12] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800];
+/// One pass of keyframes: 0.8 s for a 10-minute H.264 measured.
+const STORYBOARD_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// The grid of a storyboard for a video `duration_ms` long: its interval and
+/// how many frames it has (the frame `k` is the moment `k × interval`).
+/// `None` for a length that is unknown or not positive.
+pub fn storyboard_grid(duration_ms: i64) -> Option<(i64, usize)> {
+    if duration_ms <= 0 {
+        return None;
+    }
+    let max = STORYBOARD_MAX_FRAMES as u64;
+    let duration_ms = duration_ms as u64;
+    let interval_s = STORYBOARD_INTERVALS_S
+        .into_iter()
+        .find(|interval| duration_ms.div_ceil(*interval as u64 * 1000) <= max)
+        // Past 50 hours: the longest interval, the frames still bounded.
+        .unwrap_or(STORYBOARD_INTERVALS_S[STORYBOARD_INTERVALS_S.len() - 1]);
+    let count = duration_ms.div_ceil(interval_s as u64 * 1000).clamp(1, max) as usize;
+    Some((interval_s * 1000, count))
+}
+
+/// A video's storyboard: its frames on a fixed grid, as one JPEG of
+/// `columns` per row, and where they are in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Storyboard {
+    pub jpeg: Vec<u8>,
+    pub interval_ms: i64,
+    /// The frames ffmpeg wrote; the sprite's cells past them are empty.
+    pub count: usize,
+    pub columns: usize,
+    pub frame_width: u32,
+    pub frame_height: u32,
+}
+
+/// The `-vf` of the storyboard pass: the keyframes (the VP9 decoder ignores
+/// `-skip_frame`, see [`keyframes`]), one per grid moment (the nearest
+/// before it is repeated where keyframes are sparse), each counted by
+/// `showinfo`, shrunk, and laid out as one picture.
+fn storyboard_filter(interval_ms: i64, count: usize) -> String {
+    let (columns, rows) = storyboard_cells(count);
+    format!(
+        "select=key,fps=1000/{interval_ms},showinfo,{},tile={columns}x{rows}",
+        bounded_scale_filter(STORYBOARD_FRAME_EDGE)
+    )
+}
+
+/// The sprite's columns and rows for `count` frames.
+fn storyboard_cells(count: usize) -> (usize, usize) {
+    let columns = count.clamp(1, STORYBOARD_COLUMNS);
+    (columns, count.div_ceil(columns).max(1))
+}
+
+/// The storyboard of `path`, in one ffmpeg pass over its keyframes (never a
+/// process per frame). `None` when the length is unknown: there is no grid
+/// to lay out.
+pub async fn storyboard(path: &Path, class: MediaJobClass) -> Result<Option<Storyboard>, String> {
+    let Some(duration) = duration_seconds(path).await else {
+        return Ok(None);
+    };
+    let Some((interval_ms, count)) = storyboard_grid(seconds_to_ms(duration)) else {
+        return Ok(None);
+    };
+    let mut command = crate::common::ffmpeg::ffmpeg();
+    command
+        .args(["-hide_banner", "-nostats", "-nostdin", "-loglevel", "info", "-skip_frame", "nokey"])
+        .ffmpeg_input(path)
+        .args(["-an", "-sn", "-dn", "-vf"])
+        .arg(storyboard_filter(interval_ms, count))
+        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-"]);
+    let output = command
+        .run_media(STORYBOARD_LIMIT, class)
+        .await
+        .map_err(|error| format!("ffmpeg {error}"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() || output.stdout.is_empty() {
+        return Err(format!("ffmpeg made no storyboard: {}", last_lines(&stderr, 2)));
+    }
+    let written = showinfo_times_ms(&stderr).len().min(count);
+    if written == 0 {
+        return Err("no keyframe reached the storyboard".to_string());
+    }
+    let (width, height) = image::ImageReader::with_format(std::io::Cursor::new(&output.stdout), image::ImageFormat::Jpeg)
+        .into_dimensions()
+        .map_err(|error| format!("the storyboard is not a JPEG: {error}"))?;
+    let (columns, rows) = storyboard_cells(count);
+    Ok(Some(Storyboard {
+        jpeg: output.stdout,
+        interval_ms,
+        count: written,
+        columns,
+        frame_width: width / columns as u32,
+        frame_height: height / rows as u32,
+    }))
+}
+
 fn seconds_to_ms(seconds: f64) -> i64 {
     (seconds * 1000.0).round() as i64
 }
@@ -313,6 +418,30 @@ fn last_lines(text: &str, count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The storyboard's grid is the shortest round interval that keeps the
+    /// frames within the cap, and the frame `k` is the moment `k × interval`.
+    #[test]
+    fn a_storyboard_grid_is_a_round_interval_within_the_cap() {
+        assert_eq!(storyboard_grid(4_000), Some((1_000, 4)));
+        assert_eq!(storyboard_grid(4_200), Some((1_000, 5)), "the last part second has a frame");
+        assert_eq!(storyboard_grid(100_000), Some((1_000, 100)));
+        assert_eq!(storyboard_grid(100_001), Some((2_000, 51)));
+        assert_eq!(storyboard_grid(600_000), Some((10_000, 60)), "every 10 s for ten minutes");
+        assert_eq!(storyboard_grid(2 * 3_600_000), Some((120_000, 60)));
+        assert_eq!(storyboard_grid(100 * 3_600_000).map(|(_, count)| count), Some(STORYBOARD_MAX_FRAMES));
+        assert_eq!(storyboard_grid(0), None);
+        assert_eq!(storyboard_grid(-5), None);
+    }
+
+    #[test]
+    fn a_storyboard_is_one_filter_graph_of_keyframes_into_one_tile() {
+        let filter = storyboard_filter(10_000, 60);
+        assert!(filter.starts_with("select=key,fps=1000/10000,showinfo,scale="), "{filter}");
+        assert!(filter.ends_with(",tile=10x6"), "{filter}");
+        assert!(storyboard_filter(1_000, 4).ends_with(",tile=4x1"), "a short video's sprite is one row of its frames");
+        assert_eq!(storyboard_cells(51), (10, 6));
+    }
 
     #[test]
     fn the_last_moment_is_taken_before_the_end() {

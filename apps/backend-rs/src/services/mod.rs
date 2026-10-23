@@ -13,6 +13,7 @@ pub mod photo_derivatives;
 pub mod photo_search_jobs;
 pub mod photo_visibility;
 pub mod sessions;
+pub mod storyboards;
 pub mod task_queue;
 pub mod user_jobs;
 pub mod zip;

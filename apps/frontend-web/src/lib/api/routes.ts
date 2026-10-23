@@ -78,6 +78,9 @@ export const routes = {
     fileNamed: shared('files/:uuid/:filename', 'GET'),
     fileThumbnail: shared('files/:uuid/thumbnail', 'GET'),
     filePreview: shared('files/:uuid/preview', 'GET'),
+    /** A video's seek-bar frames: where they are (`StoryboardLayout`), and the picture (`?v=` its content version). */
+    fileStoryboard: shared('files/:uuid/storyboard', 'GET'),
+    fileStoryboardImage: shared('files/:uuid/storyboard/image', 'GET'),
     fileRichMetadata: shared('files/:uuid/metadata/rich', 'GET'),
     fileOcr: shared('files/:uuid/metadata/ocr', 'GET'),
     fileTranscript: shared('files/:uuid/transcript', 'GET'),

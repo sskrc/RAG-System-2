@@ -16,6 +16,7 @@ mod tests {
     use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
     use crate::api::service_health::{CoreVersion, ServiceHealthReply};
     use crate::api::shares::{ShareListing, ShareListingTarget};
+    use crate::services::storyboards::StoryboardLayout;
     use crate::api::system::{
         CpuStats, DatabaseStats, FuseBenchmark, HostStats, MemoryStats, MountStats, StorageStats, SystemStats, UsageNode,
     };
@@ -61,6 +62,8 @@ mod tests {
             CreatePersonGroupRequest::decl(&cfg),
             PatchPersonGroupRequest::decl(&cfg),
             MovePeopleToPersonGroupRequest::decl(&cfg),
+            // A video's storyboard (the seek bar's frames).
+            StoryboardLayout::decl(&cfg),
             // Share links.
             ShareListing::decl(&cfg),
             ShareListingTarget::decl(&cfg),

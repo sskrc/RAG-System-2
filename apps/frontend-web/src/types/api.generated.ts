@@ -54,6 +54,26 @@ export type PatchPersonGroupRequest = { name?: string, description?: string, par
 
 export type MovePeopleToPersonGroupRequest = { person_ids?: Array<number>, };
 
+export type StoryboardLayout = { 
+/**
+ * The `content_version` of the file it was made from.
+ */
+content_version: number, 
+/**
+ * The frame `k` is the moment `k × interval_ms`.
+ */
+interval_ms: number, 
+/**
+ * Frames in the picture; 0 records that the video has none to make
+ * (an unknown length, a type that turned out not to be video, a
+ * failure), so it is not tried again until the content changes.
+ */
+count: number, 
+/**
+ * Frames per row; the frame `k` is at column `k % columns`, row `k / columns`.
+ */
+columns: number, frame_width: number, frame_height: number, };
+
 export type ShareListing = { 
 /**
  * The link's secret: to its creator (and an admin) only. Everyone else

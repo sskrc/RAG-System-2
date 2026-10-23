@@ -43,6 +43,7 @@ pub mod serve;
 pub mod service_health;
 pub mod shares;
 pub mod smb;
+pub mod storyboards;
 pub mod system;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -290,6 +291,9 @@ pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
         // consumer that reads the extension off the URL.
         .route(&path("/:filename"), get(files::get_file_content_with_filename))
         .route(&path("/thumbnail"), get(files::get_file_thumbnail))
+        // A video's frames for the seek bar, once the worker made them.
+        .route(&path("/storyboard"), get(storyboards::get_file_storyboard))
+        .route(&path("/storyboard/image"), get(storyboards::get_file_storyboard_image))
         // The photo preview of the file, when it is in the photo index.
         .route(&path("/preview"), get(photos::preview::file_preview))
         .route(&path("/metadata/rich"), get(media_meta::get_rich_metadata))

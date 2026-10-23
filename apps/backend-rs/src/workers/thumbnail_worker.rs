@@ -84,28 +84,6 @@ async fn remove_cached_thumbnails(storage: &Storage, uuid: &str) {
     }
 }
 
-/// Put `data` at `path` in one step: written beside it under a temporary
-/// name, then renamed over it, so a reader sees the old file or the new one
-/// and never a half-written one. The temporary name is the one the startup
-/// sweep of derivative directories removes (`.<name>.<uuid>.tmp`).
-async fn replace_file(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let temp = parent.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4()));
-    let written = async {
-        tokio::fs::write(&temp, data).await?;
-        tokio::fs::rename(&temp, path).await
-    }
-    .await;
-    if written.is_err() {
-        let _ = tokio::fs::remove_file(&temp).await;
-    }
-    written
-}
-
 /// The part of a name the thumbnail type is decided by.
 fn thumbnail_ext(name: &str) -> String {
     name.rsplit('.').next().unwrap_or("").to_lowercase()
@@ -194,7 +172,7 @@ pub(crate) async fn generate_for_inode(
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        replace_file(path, &thumb_data).await?;
+        crate::storage::area::replace_derivative(path, &thumb_data).await?;
         let heic_marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
         if matches!(ext.as_str(), "heic" | "heif") {
             tokio::fs::write(heic_marker, b"").await?;

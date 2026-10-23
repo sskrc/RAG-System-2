@@ -317,6 +317,12 @@ impl Storage {
         self.derivative_paths(PoolArea::FaceCrops, uuid, &format!("{uuid}/{face_id}.webp"))
     }
 
+    /// The storyboard of the video `uuid` in `extension` (one of
+    /// [`area::STORYBOARD_EXTENSIONS`]).
+    pub fn get_storyboard_paths(&self, uuid: &str, extension: &str) -> Vec<PathBuf> {
+        self.derivative_paths(PoolArea::Storyboard, uuid, &format!("{uuid}.{extension}"))
+    }
+
     /// Every pool in use's directory of `area`, in read order.
     pub fn area_dirs(&self, area: PoolArea) -> Vec<PathBuf> {
         self.pools.online_paths().into_iter().map(|pool| pool.join(area.dir())).collect()
@@ -640,6 +646,8 @@ mod pool_tests {
             storage.get_photo_preview_paths("inside", "webm").remove(0),
             storage.get_photo_heic_high_quality_paths("inside").remove(0),
             storage.get_photo_face_thumbnail_paths("inside", 3).remove(0),
+            storage.get_storyboard_paths("inside", "jpg").remove(0),
+            storage.get_storyboard_paths("inside", "json").remove(0),
         ] {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"x").unwrap();
