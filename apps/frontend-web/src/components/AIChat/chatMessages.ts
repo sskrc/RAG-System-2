@@ -93,8 +93,11 @@ export const mergePresentedFiles = (existing: PresentedFileItem[] = [], incoming
 };
 
 // Minimal Inode for the Thumbnail component; real metadata is resolved when the preview opens.
+// The id and content version let the thumbnail ask again when the worker has
+// made one (usePresentedThumbnails).
 export const presentedFileToInode = (file: PresentedFileItem): Inode => ({
-    id: 0,
+    id: file.ino ?? 0,
+    content_version: file.content_version ?? undefined,
     parent_id: 0,
     name: file.filename || file.path || 'File',
     kind: file.is_dir ? 'Directory' : 'File',
@@ -153,6 +156,8 @@ export const presentedFilesFromUploaded = (uploaded: unknown): PresentedFileItem
                     || path,
                 ),
                 uuid: uuid || undefined,
+                ino: typeof typed.ino === 'number' ? typed.ino : undefined,
+                content_version: typeof typed.content_version === 'number' ? typed.content_version : undefined,
                 kind: typeof typed.kind === 'string' ? typed.kind : undefined,
                 size: typeof typed.size === 'number' ? typed.size : undefined,
                 is_dir: typeof typed.is_dir === 'boolean' ? typed.is_dir : undefined,

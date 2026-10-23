@@ -929,14 +929,8 @@ pub(super) async fn execute_yt_dlp_operation(
             .inode;
         let path_str = state.metadata.full_path(imported.id)
             .unwrap_or_else(|_| format!("{}/{}", save_path.trim_end_matches('/'), filename));
-        uploaded.push(json!({
-            "path": path_str,
-            "filename": filename,
-            "uuid": imported.file_uuid,
-            "kind": format!("{:?}", imported.kind),
-            "size": imported.size,
-            "is_dir": false,
-        }));
+        // The card of a just-made file: its thumbnail comes later, by the inode.
+        uploaded.push(build_presented_file(&path_str, Some(&imported), "", "yt_dlp_download"));
     }
     let mut lines = vec![
         "yt-dlp ダウンロードを完了しました。".to_string(),

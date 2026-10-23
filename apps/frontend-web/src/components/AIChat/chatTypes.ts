@@ -75,6 +75,9 @@ export interface PresentedFileItem {
     path: string;
     filename: string;
     uuid?: string;
+    /** The inode, so the card's thumbnail can follow the worker's `attributes_changed`. */
+    ino?: number | null;
+    content_version?: number | null;
     kind?: string;
     size?: number;
     note?: string;

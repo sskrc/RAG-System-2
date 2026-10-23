@@ -1,6 +1,6 @@
 // node e2e/checks/chat.mjs <label> [test ...]
 // Behaviour checks for the AI chat on the mocked API (APP serves a build).
-import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, dblclick, byText, join, writeFileSync, mkdirSync } from '../lib.mjs';
+import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, dblclick, byText, join, readFileSync, writeFileSync, mkdirSync } from '../lib.mjs';
 import { chatRoutes, conversation, filesConversation, traceConversation, opsConversation, U, A, MARKDOWN_ANSWER, AI_STATUS } from '../scenarios/chat.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
@@ -22,7 +22,7 @@ const key = async (cdp, k, code, vk, modifiers = 0) => {
 /** Several conversations: the first opens; the rest answer when picked. */
 const routesFor = (convs, extra = () => undefined) => {
   const base = chatRoutes({ active: convs[0] });
-  return async (url, request) => {
+  const routes = async (url, request) => {
     const p = url.pathname; let m;
     const r = await extra(url, request);
     if (r !== undefined) return r;
@@ -35,6 +35,9 @@ const routesFor = (convs, extra = () => undefined) => {
     if (p === '/api/fs/ai/chat/stop') return json({ ok: true });
     return base(url, request);
   };
+  // The chat opens on a new conversation (05e41768); openChat picks this one.
+  routes.first = convs[0].summary.title;
+  return routes;
 };
 
 /**
@@ -63,11 +66,33 @@ const CONTROLLED_STREAM = `(() => {
   return true;
 })()`;
 
-const openChat = async (routes, { height = 1000, inodes = [] } = {}) => {
+/** Fake the fs-events EventSource: window.__fsEmit(event) delivers to whoever listens. */
+const FAKE_FS_EVENTS = `(() => {
+  const Real = window.EventSource;
+  window.__fsSources = [];
+  window.__fsEmit = (event) => { for (const s of window.__fsSources) if (!s.closed && s.onmessage) s.onmessage({ data: JSON.stringify(event) }); };
+  window.EventSource = function (url, init) {
+    if (String(url).includes('/fs/events')) {
+      const s = { url: String(url), closed: false, onmessage: null, onerror: null, onopen: null, close() { this.closed = true; }, addEventListener() {}, removeEventListener() {} };
+      window.__fsSources.push(s);
+      return s;
+    }
+    return new Real(url, init);
+  };
+  window.EventSource.CONNECTING = 0; window.EventSource.OPEN = 1; window.EventSource.CLOSED = 2;
+})();`;
+
+const openChat = async (routes, { height = 1000, inodes = [], init = '' } = {}) => {
   const cdp = await launch({ dir: OUT, width: 1440, height });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+  if (init) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: init });
   await mockApi(cdp, { inodesByParent: { 1: inodes }, shell: SHELL, routes });
   await cdp.send('Page.navigate', { url: APP + '/chat' });
+  if (routes.first) {
+    const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes(${JSON.stringify(routes.first)}))?.querySelector('button')`;
+    if (!(await waitFor(cdp, `!!(${row})`, 40000))) throw new Error('session list not ready');
+    await jsClick(cdp, row);
+  }
   if (!(await waitFor(cdp, `document.querySelectorAll('.chat-message').length >= 2 && !!document.querySelector('.chat-session-row.is-active')`, 40000))) throw new Error('chat not ready');
   await sleep(800);
   return cdp;
@@ -107,6 +132,35 @@ const TESTS = {
       await evaluate(cdp, '(history.back(), true)');
       const backInChat = await waitFor(cdp, `location.pathname === '/chat' && !!document.querySelector('.chat-thread')`, 10000);
       return { ok: at && selected && explorerTab && backInChat, detail: { at, selected, explorerTab, backInChat } };
+    } finally { cdp.close(); }
+  },
+
+  // A file the chat presents right after writing it has no thumbnail yet
+  // (404): the worker makes one later and says so with `attributes_changed`,
+  // and the tile then shows it instead of keeping the icon
+  // (present-files-thumbnail-2026-10-23.md).
+  'presented-thumbnail-arrives': async () => {
+    const uuid = '00000000-0000-4000-8000-000000000731';
+    const conv = conversation('c-made', '作った画像', [
+      U('グラフを作って'),
+      A('作りました。', { presented_files: [{ path: '/work/graph.png', filename: 'graph.png', uuid, ino: 731, content_version: 1, size: 9313 }] }),
+    ]);
+    let ready = false;
+    const extra = (url) => {
+      if (url.pathname === `/api/fs/files/${uuid}/thumbnail`) {
+        return ready ? { body: readFileSync(S('photo-a.png')), contentType: 'image/png' } : json({ error: 'not_found' }, 404);
+      }
+      return undefined;
+    };
+    const cdp = await openChat(routesFor([conv], extra), { init: FAKE_FS_EVENTS });
+    try {
+      const tile = `[...document.querySelectorAll('.chat-message')].pop()`;
+      const fallback = await waitFor(cdp, `!!${tile}?.querySelector('.thumbnail-fallback')`, 10000);
+      ready = true;
+      await evaluate(cdp, `(window.__fsEmit({ type: 'attributes_changed', ino: 731, parent_ino: 2 }), true)`);
+      const loaded = await waitFor(cdp, `!!${tile}?.querySelector('img.thumbnail-image.is-loaded')`, 8000);
+      const listening = await evaluate(cdp, `window.__fsSources.filter((s) => !s.closed).length`);
+      return { ok: fallback && loaded, detail: { fallback, loaded, listening } };
     } finally { cdp.close(); }
   },
 

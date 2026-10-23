@@ -919,6 +919,10 @@ pub(super) fn build_file_source(
     })
 }
 
+/// One card of `present_files`. The inode's id and content version go with
+/// it so the card's thumbnail can wait for the worker: a file written in the
+/// same turn has none yet, and the worker's `attributes_changed` names the
+/// inode (present-files-thumbnail-2026-10-23.md).
 pub(super) fn build_presented_file(
     path: &str,
     inode: Option<&Inode>,
@@ -926,6 +930,8 @@ pub(super) fn build_presented_file(
     source: &str,
 ) -> Value {
     json!({
+        "ino": inode.map(|i| i.id),
+        "content_version": inode.map(|i| i.content_version),
         "path": path,
         "filename": inode.map(|i| i.name.clone()).unwrap_or_else(|| FsPath::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path).to_string()),
         "uuid": inode.map(|i| i.file_uuid.as_str()).unwrap_or_default(),
@@ -1933,6 +1939,37 @@ beta = 20
             normalize_ffmpeg_quality(Some(&Value::String("標準".to_string()))),
             Some("medium".to_string())
         );
+    }
+
+    #[test]
+    fn presented_file_names_the_inode_and_its_version() {
+        let now = std::time::SystemTime::UNIX_EPOCH;
+        let inode = Inode {
+            id: 42,
+            parent_id: 1,
+            name: "graph.png".to_string(),
+            kind: FileKind::File,
+            owner_uid: 1000,
+            owner_gid: 1000,
+            mode: 0o644,
+            acl: Default::default(),
+            file_uuid: "uuid-42".to_string(),
+            size: 10,
+            content_version: 3,
+            mount_id: crate::common::inode::NATIVE_MOUNT,
+            atime: now,
+            mtime: now,
+            ctime: now,
+            crtime: now,
+            nlink: 1,
+            xattrs: Default::default(),
+            symlink_target: None,
+        };
+        let item = build_presented_file("/work/graph.png", Some(&inode), "", "present_files");
+        assert_eq!(item.get("ino").and_then(Value::as_u64), Some(42));
+        assert_eq!(item.get("content_version").and_then(Value::as_u64), Some(3));
+        let missing = build_presented_file("/work/none.png", None, "", "present_files");
+        assert!(missing.get("ino").is_some_and(Value::is_null));
     }
 
     #[test]

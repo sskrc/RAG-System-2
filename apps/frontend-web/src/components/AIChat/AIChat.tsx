@@ -22,6 +22,7 @@ import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
 import { useChatThread } from './useChatThread';
 import { useOperationApprovals } from './useOperationApprovals';
+import { usePresentedThumbnails } from './usePresentedThumbnails';
 import styles from './AIChat.module.css';
 
 interface ChatInterfaceProps {
@@ -61,6 +62,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
     const composer = useChatComposer(() => agent.current().modelId);
     const thread = useChatThread({ sessions, agent, jobs, jobRows, selectedFileUuid, notify: composerNotice.show });
     const approvals = useOperationApprovals(thread, jobs);
+    usePresentedThumbnails(thread.messages);
 
     const togglePermissionMode = () => {
         if (agent.togglePermissionMode()) composerNotice.clear();

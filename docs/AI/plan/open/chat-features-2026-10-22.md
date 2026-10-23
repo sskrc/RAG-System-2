@@ -698,8 +698,8 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **A2** | フロント: ストリームの思考を 1 か所に・rAF のまとめ・末尾 N 行・展開で全文取得・上への読み足し・窓掛け。vitest と CDP での実画面。A0 と同じ測り方で前後を比べる | |
 | **B1** | バックエンド: OpenAI 互換と Anthropic の蓄積器から `ToolDraft`、Anthropic の `eager_input_streaming`、`ReplySink::tool_draft`、`tool_draft` のイベントと間引き。試験 | |
 | **B2** | フロント: 下書きのカードと「書いています N 行」、`tool_start` での置き換え。日本語・英語の文言 | |
-| **C0** | `present_files` のサムネイルの再現を research に書く (見立ての確認、yt-dlp と ffmpeg の出力の経路) | |
-| **C1** | C0 に基づく修正 (方針は C0 のあとに決める) | |
+| **C0** | `present_files` のサムネイルの再現を research に書く (見立ての確認、yt-dlp と ffmpeg の出力の経路) | ✅ [present-files-thumbnail-2026-10-23.md](../../research/done/present-files-thumbnail-2026-10-23.md) |
+| **C1** | C0 に基づく修正 (方針は C0 のあとに決める) | ✅ カードに inode と版、チャットが `attributes_changed` を見張る ([prs](../../prs/present-files-thumbnail-2026-10-23.md)) |
 | **S0** | 生成の約束を決める (1 回の要求で待つか、ジョブを作って取りに行くか)。4 つの系統の約束を `docs/ai-service-protocols.md` に書く | |
 | **S1** | 枠: `ai-services.json` の `runtime` の項目と 4 つの系統 (`tts`・`separation`・`image-gen`・`music-gen`)、`Family`、試験 `ai_services.rs:97` の置き換え、ai-worker とセットアップが `runtime` で選ぶ形、`ai_service_client` の 4 つの入口、`InteractiveLease` の保持者の名前、`user_jobs` の複数の出力と `JobKind` の 3 つ、約束で話す模擬のエンジン (試験)。試験 | |
 | **D0** | 表と API、サブエージェントに渡すかの決定 | |
