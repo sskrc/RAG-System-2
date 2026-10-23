@@ -87,8 +87,28 @@
 外の情報:
 
 - CeVIO の `.ccs` (プロジェクト) と `.ccst` (トラック) は平文の XML (LibSasara のソース)。トークは `<Unit Category="TextVocal" CastId=… Language="Japanese" Text="…">`。調声は `Metadata` 属性の base64 で、中身は解析されていない (音声ではない)。オーディオのトラックは `<Unit Category="OuterAudio" FilePath="…">` で**外のファイルを参照する**。音声を埋め込んだ例は見つからない。https://github.com/InuInu2022/LibSasara
-- **`.aisp` は A.I.VOICE でなく AivisSpeech の形式** (文・話者・アクセント)。A.I.VOICE Editor のプロジェクトの拡張子と形式は、公開の情報が見つからない (公式のマニュアルは本文を取れなかった)。https://github.com/Aivis-Project/AivisSpeech/blob/master/public/howtouse.md ・ https://aivoice.jp/manual/editor/project.html
+- **`.aisp` は A.I.VOICE でなく AivisSpeech の形式** (文・話者・アクセント)。https://github.com/Aivis-Project/AivisSpeech/blob/master/public/howtouse.md
 - VOICEVOX の `.vvproj` は JSON。
+
+A.I.VOICE の実物 (10-23 にユーザーがリポジトリの直下の `sample/` に置いた。`.gitignore:46` で git の外):
+
+- **A.I.VOICE の `.aieproj`** (`sample/sample.aieproj`、3.5 KB): BOM 付き UTF-8 の XML。根は `<ProjectSettings>` (xsd・xsi の名前空間)。
+  - 文は `<Text>こんにちは</Text>` の 1 つ。`<Kana/>`・`<Sentences/>` はこのサンプルでは空。話者の名前は入っていない。
+  - ほかは設定: `VoicePreset`・`LangDic` (辞書のパス)・`SaveWave` (書き出しの形式)・`MasterControl` (音量・速さ・高さ・間)。
+  - パスは `<PartialPath>A.I.VOICE Editor\VoicePresets\user.vpc</PartialPath>` のように、Windows の特別なフォルダ (`SpecialFolder`) からの相対で入る。
+  - 音声のデータは入っていない。
+- **A.I.VOICE 2 の `.aieprojx`** (`sample/Sample.aieprojx`、1.3 KB): JSON。`{"version": "3.0", "textblocks": [...]}`。
+  - ブロックは `character` (例 `唯世かのん(NV)`)・`text`・`imkana`・`tuning`。
+  - `imkana` は JSON の文字列で、`{"header": {"contentType": "imkana", "version": [1,0,0], "encryption": "basic"}, "body": "<base64>"}`。**暗号化された読み (仮名) で、音声ではない。**
+  - `tuning` は `slider` (volume・speed・pitch・emph・styles) と `diffDetail` (文 → アクセント句 → モーラごとの値)。
+  - 音声のデータは入っていない。
+- どちらの拡張子も、今のリポジトリのどこにも出てこない (競合なし)。
+
+## 6.5 チャットのモデルの選択欄
+
+- `frontend-web/src/components/AIChat/ChatModelMenu.tsx:135-140`: 選択肢の表示名の下に、`[provider, model, group].join(' · ')` を薄い文字 (`chat-model-option-meta`) で出している。
+- 同じファイルの `:16-20` `describe`: チップの `title` に `provider · model · url · (つながらない)`。`url` は管理者だけに届く (`ChatModelRow.url`、`ai_chat/provider.rs:245-248`、SR-51)。
+- 表示名が空の行の既定は `format!("{model} @ {}", endpoint.group)` (`core/src/config.rs:296`)。例 `gemma4:e4b @ gpu1` (試験 `:664`)。
 
 ## 7. 外のエンジン (2026-10-23 に Web で確かめた)
 
@@ -125,7 +145,6 @@
 ## 確かめていないこと
 
 - UVR の重みの再配布の可否。
-- A.I.VOICE のプロジェクトの形式 (実物のファイルが要る)。
 - CeVIO のトークとソングを見分ける印 (実物で測る)。
 - ImageMagick が `.ani` を読めるか。
 - misaki #106 が直ったか (dev で Kokoro の日本語を聞いて確かめる)。
