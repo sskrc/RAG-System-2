@@ -1,0 +1,259 @@
+//! `GET /config/ai-backends`: what the settings screen needs to draw the AI
+//! backends besides the saved settings (chat-features-2026-10-22.md W1).
+//!
+//! Each row's state as the background rounds and the benchmark left it,
+//! where each purpose goes now, and which settings the environment pins.
+//! What each service's row takes is static and generated into the web app
+//! (`AI_SERVICE_TRAITS`), not sent here. Nothing is probed here
+//! (ai-liveness-polling-2026-10-16.md).
+
+use crate::api::ApiState;
+use crate::common::ai_backends::{self, AiAssignments, Purpose};
+use crate::common::config::{row_reach, AiEndpoint, RowReach};
+use crate::common::llm::ModelFacts;
+use crate::common::thinking::{ThinkingSupport, ThinkingWire};
+use crate::common::settings::{Setting, SettingsLayer};
+use crate::services::liveness::{Reach, Snapshot};
+use axum::{extract::State, Json};
+use serde::Serialize;
+use std::sync::Arc;
+
+/// The answer of `GET /config/ai-backends`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AiBackendsReport {
+    /// Each row of the endpoint table, in its order.
+    pub rows: Vec<AiBackendRow>,
+    /// Where each purpose goes now, the defaults applied.
+    pub purposes: Vec<PurposeRows>,
+    /// The settings the environment sets: what the screen saves for them is
+    /// replaced by the environment's value at the next start.
+    pub pinned: Vec<PinnedSetting>,
+}
+
+/// One row of the endpoint table as it is now.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+// Every `Option` here is left out when it is none.
+#[cfg_attr(test, ts(optional_fields))]
+pub struct AiBackendRow {
+    pub id: String,
+    pub service: String,
+    /// Where its server is, as its URL tells: a hosted API bills each call
+    /// and is sent less (SR-25).
+    pub reach: RowReach,
+    /// What the last background round found of its server.
+    pub liveness: Reach,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busy: Option<bool>,
+    /// Whether its model is in memory, where the server says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loaded: Option<bool>,
+    /// Whether the dashboard measures it when the admin has not said (the
+    /// row's `benchmark`).
+    pub benchmark_default: bool,
+    /// What the row's server said of its model, as the liveness round last
+    /// asked it (an LLM row; none before it was asked): the screen shows it
+    /// beside the fields left to the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoAnswers>,
+}
+
+/// What a server said of a row's model (`services::model_answers`).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AutoAnswers {
+    /// Whether the model takes images; none when the server does not say.
+    pub images: Option<bool>,
+    pub context_length: Option<u64>,
+    /// How the model thinks; `unsupported` when the server says nothing of it.
+    pub thinking: ThinkingSupport,
+    /// The way the server is told, when it shows which.
+    pub thinking_wire: Option<ThinkingWire>,
+}
+
+impl From<ModelFacts> for AutoAnswers {
+    fn from(facts: ModelFacts) -> Self {
+        Self {
+            images: facts.images,
+            context_length: facts.context_length,
+            thinking: facts.thinking.support.unwrap_or(ThinkingSupport::Unsupported),
+            thinking_wire: facts.thinking.wire,
+        }
+    }
+}
+
+/// The rows a use goes to now, and whether that is the admin's choice.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PurposeRows {
+    pub purpose: Purpose,
+    pub rows: Vec<String>,
+    /// The admin assigned it; otherwise the rows are its default.
+    pub assigned: bool,
+}
+
+/// A setting the environment sets, and the variable it comes from.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PinnedSetting {
+    pub key: String,
+    pub env: String,
+}
+
+/// GET /api/fs/config/ai-backends (admin only, by the route's layer).
+pub async fn get_ai_backends(State(state): State<Arc<ApiState>>) -> Json<AiBackendsReport> {
+    let settings = state.settings.current();
+    let liveness = state.liveness.snapshot();
+    let models = settings.llm_models();
+    let answers = |row: &AiEndpoint| {
+        let model = models.iter().find(|model| row.id.as_deref() == Some(model.id.as_str()))?;
+        state.liveness.models.of(model)
+    };
+    Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &state.settings.environment().explicit))
+}
+
+fn report(
+    rows: &[AiEndpoint],
+    assignments: &AiAssignments,
+    liveness: &Snapshot,
+    answers: &dyn Fn(&AiEndpoint) -> Option<ModelFacts>,
+    explicit: &SettingsLayer,
+) -> AiBackendsReport {
+    AiBackendsReport {
+        rows: rows.iter().map(|row| row_state(row, liveness, answers(row))).collect(),
+        purposes: Purpose::ALL
+            .iter()
+            .map(|purpose| PurposeRows {
+                purpose: *purpose,
+                rows: assignments.rows_for(*purpose, rows),
+                assigned: assigned(assignments, *purpose),
+            })
+            .collect(),
+        pinned: explicit
+            .keys()
+            .into_iter()
+            .filter_map(Setting::named)
+            .map(|setting| PinnedSetting { key: setting.key.to_string(), env: setting.env.to_string() })
+            .collect(),
+    }
+}
+
+fn assigned(assignments: &AiAssignments, purpose: Purpose) -> bool {
+    match purpose {
+        Purpose::Chat => assignments.chat.is_some(),
+        Purpose::Caption => assignments.caption.is_some(),
+        Purpose::SubtitleTranslation => assignments.subtitle_translation.is_some(),
+        Purpose::Speech => assignments.speech.is_some(),
+        Purpose::Separation => assignments.separation.is_some(),
+        Purpose::ImageGeneration => assignments.image_generation.is_some(),
+        Purpose::MusicGeneration => assignments.music_generation.is_some(),
+    }
+}
+
+/// The row's server as the last round found it: an LLM server once for all
+/// its rows, a model of it loaded when the server lists it in memory.
+fn row_state(row: &AiEndpoint, liveness: &Snapshot, answers: Option<ModelFacts>) -> AiBackendRow {
+    let url = row.url.trim_end_matches('/');
+    let health = liveness
+        .services
+        .iter()
+        .find(|health| health.service == row.service && health.url.trim_end_matches('/') == url);
+    let loaded = health.and_then(|health| match (&health.resident, row.model.as_deref()) {
+        (Some(resident), Some(model)) => {
+            let normalize = |name: &str| name.trim().trim_end_matches(":latest").to_string();
+            Some(resident.iter().any(|name| normalize(name) == normalize(model)))
+        }
+        _ => health.loaded,
+    });
+    AiBackendRow {
+        id: row.id.clone().unwrap_or_default(),
+        service: row.service.clone(),
+        reach: row_reach(&row.url),
+        liveness: health.map_or(Reach::Unknown, |health| health.state),
+        latency_ms: health.and_then(|health| health.latency_ms),
+        error: health.and_then(|health| health.error.clone()),
+        busy: health.and_then(|health| health.busy),
+        loaded,
+        benchmark_default: ai_backends::benchmark_by_default(row),
+        auto: answers.map(AutoAnswers::from),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::config::parse_ai_endpoints;
+    use crate::services::liveness::ServiceHealth;
+
+    fn health(service: &str, url: &str, state: Reach) -> ServiceHealth {
+        ServiceHealth {
+            id: service.into(),
+            service: service.into(),
+            kind: "ai",
+            group: None,
+            url: url.into(),
+            state,
+            latency_ms: Some(3),
+            error: None,
+            version: None,
+            busy: None,
+            models: Vec::new(),
+            resident: None,
+            loaded: None,
+            checked_at: Some(1),
+            changed_at: None,
+            detail: None,
+        }
+    }
+
+    /// Each row says where it is, whether its server answered, whether its
+    /// model is in memory and whether it is measured; each use says where it
+    /// goes; the environment's settings are named with their variables.
+    #[test]
+    fn the_report_says_each_rows_state_and_where_each_use_goes() {
+        let rows = parse_ai_endpoints(
+            &serde_json::json!([
+                {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "gemma4:e4b", "id": "a"},
+                {"service": "ollama", "url": "http://127.0.0.1:11434/", "group": "gpu1", "model": "qwen3", "id": "b"},
+                {"service": "anthropic", "url": "https://api.anthropic.com", "group": "cloud", "model": "c", "id": "c"},
+                {"service": "whisper", "url": "http://127.0.0.1:8604", "group": "gpu1"},
+            ])
+            .to_string(),
+        );
+        let mut ollama = health("ollama", "http://127.0.0.1:11434", Reach::Up);
+        ollama.resident = Some(vec!["gemma4:e4b".into()]);
+        let mut whisper = health("whisper", "http://127.0.0.1:8604", Reach::Down);
+        whisper.error = Some("connection refused".into());
+        whisper.loaded = Some(false);
+        let liveness = Snapshot { checked_at: Some(1), services: vec![ollama, whisper] };
+        let explicit = SettingsLayer { ai_endpoints: Some(rows.clone()), ..Default::default() };
+        let assignments = AiAssignments { chat: Some("b".into()), ..Default::default() };
+        let gemma = rows[0].id.clone();
+        let answers = |row: &AiEndpoint| {
+            (row.id == gemma).then(|| ModelFacts { images: Some(true), context_length: Some(32768), ..Default::default() })
+        };
+        let report = report(&rows, &assignments, &liveness, &answers, &explicit);
+
+        let states: Vec<(Reach, Option<bool>, bool)> = report.rows.iter().map(|row| (row.liveness, row.loaded, row.benchmark_default)).collect();
+        assert_eq!(
+            states,
+            [(Reach::Up, Some(true), true), (Reach::Up, Some(false), true), (Reach::Unknown, None, false), (Reach::Down, Some(false), true)]
+        );
+        assert_eq!(report.rows[2].reach, RowReach::HostedApi);
+        let auto = report.rows[0].auto.as_ref().expect("the round's answer");
+        assert_eq!((auto.images, auto.context_length, auto.thinking), (Some(true), Some(32768), ThinkingSupport::Unsupported));
+        assert!(report.rows[1].auto.is_none(), "not asked yet");
+        assert_eq!(report.rows[3].error.as_deref(), Some("connection refused"));
+        let chat = report.purposes.iter().find(|row| row.purpose == Purpose::Chat).unwrap();
+        assert_eq!((chat.rows.clone(), chat.assigned), (vec!["b".to_string()], true));
+        let caption = report.purposes.iter().find(|row| row.purpose == Purpose::Caption).unwrap();
+        assert_eq!((caption.rows.clone(), caption.assigned), (vec!["b".to_string()], false));
+        assert_eq!(report.pinned.len(), 1);
+        assert_eq!((report.pinned[0].key.as_str(), report.pinned[0].env.as_str()), ("ai_endpoints", "AI_ENDPOINTS"));
+    }
+}

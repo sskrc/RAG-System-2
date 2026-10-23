@@ -193,7 +193,8 @@ AI_EMBEDDING_NATIVE_BATCH|cbi|8192|埋め込みのバッチサイズ
 AI_EMBEDDING_NATIVE_UBATCH|cbi|8192|埋め込みのマイクロバッチサイズ
 AI_EMBEDDING_NATIVE_GPU_LAYERS|cbi|999|GPU に載せるレイヤ数 (999=全部)
 AI_OCR_DEVICE|cb|auto|OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
-AI_ENDPOINTS|cb|!code|AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai/anthropic) は 1 行 1 モデルで model/label/caption/chat_default/id、openai・anthropic 行は任意で api_key/temperature。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
+AI_ENDPOINTS|cb||AIサービスのエンドポイント表 (JSON配列: service/url/group/id。LLM 行 (ollama/openai/anthropic) は 1 行 1 モデルで model/label、openai・anthropic 行は任意で api_key、行ごとに benchmark (ダッシュボードで測るか)。行が持てる項目はサービスごとに決まる (設定画面の「AI バックエンド」)。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をバックエンドが作る
+AI_ASSIGNMENTS|cb||AI の用途の割り当て (JSON オブジェクト: chat・caption (配列)・subtitle_translation・speech・separation・image_generation・music_generation に AI_ENDPOINTS の行の id)。書かない用途は既定の行 (その用途を受けられる最初の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない
 AI_VECTOR_SIZE|cbi|1024|埋め込みベクトルの次元数
 AI_YTDLP_ALLOW_PRIVATE_URLS|cb|false|yt-dlp でプライベートURLを許可するか。true なら URL の検査と、yt-dlp の通信を公開の web (80/443) だけに絞る中継の両方を外す
 AI_CHAT_TRACE_ENABLED|cb|false|AIチャットのトレースログを有効にするか (既定 off: 全イベントを書き出すため)
@@ -263,7 +264,7 @@ AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cbi|30|インデックスワーカーが�
 AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS|cbi|60|pdftotext のタイムアウト秒
 AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS|cbi|60|soffice (Office→PDF 変換) のタイムアウト秒
 OLLAMA_VERSION|c||Ollama の版 (空=async-setup.sh に sha256 ごと固定した版。ほかの版を書くと止まる: 版を変えるときは PINNED_OLLAMA_VERSION と PINNED_OLLAMA_SHA256 を更新する)
-OLLAMA_HOST|c|127.0.0.1:11434|Ollama サーバのバインド (host:port)
+OLLAMA_HOST|cb|127.0.0.1:11434|Ollama サーバのバインド (host:port)。バックエンドは既定のエンドポイント表の Ollama の行をここに向ける
 OLLAMA_MODELS|c|$RAG_CONTAINER_DATA_DIR/cache/ollama/models|Ollama モデルの保存先
 OLLAMA_NO_CLOUD|c|1|Ollama のクラウド機能を無効化
 OPENAI_API_KEY|cbi||OpenAI 互換 API の鍵 (エンドポイント行の api_key が空の openai 行すべてに使う。ローカル llama-server だけなら不要)
@@ -307,6 +308,7 @@ SEARXNG_SECRET|c|!secret:36|SearXNG のアプリ秘密鍵 (自動生成)
 FS_COOKIE_SECURE|cb|!code|認証クッキーの Secure 属性 (空=APP_PUBLIC_URL が https なら true)
 MALLOC_ARENA_MAX|x|2|ai-worker.env / backend.env 固定値: glibc malloc アリーナ数制限 (解放済みメモリを OS へ返すため。backend は画像デコード後の arena 残留 700MB を実測して追加)
 FS_NO_AUTH_ALLOWED|x|!code|backend.env 導出値: 設定画面の認証のスイッチを無効にできる構成か。PUBLIC_BIND_ADDRESS がループバックか、ALLOW_NO_AUTH_REMOTE=true のときだけ true (設定画面では、認証を有効から無効へは切り替えられない)
+AI_INSTALLED_SERVICES|x|!code|backend.env 導出値: 入れた AI サービスの name (空白区切り、INSTALL_OLLAMA / INSTALL_AI_* から)。AI_ENDPOINTS が無いとき、バックエンドはこの行だけの既定の表を作る
 FS_ENV_DEFAULTED|x|!code|backend.env 導出値: 運用者が書かず既定値で埋めた設定の名前 (空白区切り)。バックエンドは設定 DB に無い値だけをこれで埋め、管理画面で保存した値には重ねない
 FS_OIDC_ISSUER_URL|x|!code|backend.env 導出値: AUTHENTIK_PUBLIC_URL から生成
 FS_OIDC_CLIENT_ID|x|!code|backend.env 導出値: OIDC_CLIENT_ID の別名

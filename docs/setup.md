@@ -280,22 +280,25 @@ Claude は `service = anthropic` の行で、Messages API (`POST /v1/messages`) 
    | Anthropic (サービス `anthropic`) | `https://api.anthropic.com` | `cloud` | `claude-sonnet-4-6` | Messages API で直接話す。`/v1` は付けても付けなくてもよい。鍵は行の API キーか `ANTHROPIC_API_KEY` |
 
    OpenAI 互換の url は OpenAI SDK の `base_url` と同じ規約でバージョン区分まで含めます。鍵は行の API キーか `OPENAI_API_KEY`。
-2. 「チャット既定」を 1 行に付ける (ラジオ)。利用者はチャット画面のヘッダで他の行に切り替えられ、選択はブラウザに残ります。
-3. インデックスのキャプションに使ってよい行に「RAG index (キャプション) に使う」を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。
-   **全画像・全動画フレームがバッチで送られる**ので、クラウドの行に付けると画像の枚数だけ課金されます (バッチ開始時に WARN ログ)。1 行も付けなければインデックスはキャプション無しで完了します。
+2. 「チャット既定」を 1 行に付ける (ラジオ)。利用者はチャット画面のヘッダで他の行に切り替えられ、選択はブラウザに残ります。付けなければ最初の LLM 行です。
+3. インデックスのキャプションに使ってよい行に「RAG index (キャプション) に使う」を付ける (複数可。バッチは到達可能でビジョン対応、かつグループの空いた行を選ぶ)。どれにも付けなければキャプションは付きません。
+   **全画像・全動画フレームがバッチで送られる**ので、クラウドの行に付けると画像の枚数だけ課金されます (バッチ開始時に WARN ログ)。
+
+   2 と 3 は行の列でなく、用途の割り当て (設定 `ai_assignments`) に入ります。行は `id` で指します。
 
 TOML で書く場合:
 
 ```toml
 AI_ENDPOINTS = '[
-  {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"gemma4:e4b","chat_default":true,"caption":true},
-  {"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","caption":true},
+  {"service":"ollama","url":"http://127.0.0.1:11434","group":"gpu1","model":"gemma4:e4b","id":"chat"},
+  {"service":"openai","url":"http://127.0.0.1:8080/v1","group":"gpu1","model":"qwen3-vl-2b","id":"vl"},
   {"service":"openai","url":"https://api.openai.com/v1","group":"cloud","model":"gpt-5-mini","api_key":"sk-..."},
   {"service":"whisper","url":"http://127.0.0.1:8604","group":"gpu1"},
   {"service":"yomitoku","url":"http://127.0.0.1:8601","group":"gpu1"},
   {"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"},
   {"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}
 ]'
+AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
 ```
 
 `AI_ENDPOINTS` が空なら、全部のサービスが同じ機械にある表になり、Ollama の行は `gemma4:e4b` をチャット既定と RAG index に使います (初めて使うときに Ollama が取りに行きます)。ほかのモデルを使うときは、行の `model` に書きます。

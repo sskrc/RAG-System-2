@@ -33,9 +33,11 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import type { BackendType, UnifiedConfig } from '../../types/config';
 import type { AiEndpoint, AuditLevel } from '../../types/settings.generated';
+import type { AiBackendsReport } from '../../types/api.generated';
 import { isHostedLlmService, isLlmService } from '../../types/config';
 import { AI_ENDPOINT_SERVICES } from '../../types/settings.generated';
 import { randomUUID } from '../../utils/randomId';
+import { effectiveCaptionRowIds, effectiveChatRowId, withCaption, withoutRow } from './aiAssignments';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
@@ -134,6 +136,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
   const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
     mode === 'runtime' ? apiUrl(routes.configCodeSandbox) : null,
   ).data?.readiness;
+  // Where each AI use goes by default, as the server reads the saved settings.
+  const aiBackends = useApiResource<AiBackendsReport>(mode === 'runtime' ? apiUrl(routes.configAiBackends) : null).data;
+  const defaultCaptionRows = aiBackends?.purposes.find((row) => row.purpose === 'caption' && !row.assigned)?.rows;
   const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
   const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
   const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
@@ -782,6 +787,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                     </label>
                     <div className={styles.endpointList}>
                       {config.ai_endpoints.map((entry, index, entries) => {
+                        const chatRowId = effectiveChatRowId(entries, config.ai_assignments);
+                        const captionRowIds = effectiveCaptionRowIds(entries, config.ai_assignments, defaultCaptionRows);
                         const llm = isLlmService(entry.service);
                         // `drop`: the fields to take away (a boolean one becomes false).
                         const updateRow = (patch: Partial<AiEndpoint>, drop: OptionalEndpointField[] = []) => {
@@ -809,14 +816,11 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   // A hosted API uses no local GPU: default it to its own group so a
                                   // chat turn never evicts the local batch models. Keys belong to
                                   // hosted rows; model fields, temperature and window to LLM rows.
+                                  // Every row has an id (what the assignments name).
                                   if (isHostedLlmService(service) && entry.group === 'gpu1') patch.group = 'cloud';
                                   if (!isHostedLlmService(service)) drop.push('api_key');
-                                  if (!nowLlm) {
-                                    drop.push('model', 'id', 'label', 'confirm_reads', 'temperature', 'context_length', 'images');
-                                    patch.caption = false;
-                                    patch.chat_default = false;
-                                  }
-                                  else if (!entry.id) patch.id = randomUUID();
+                                  if (!nowLlm) drop.push('model', 'label', 'confirm_reads', 'temperature', 'context_length', 'images');
+                                  if (!entry.id) patch.id = randomUUID();
                                   updateRow(patch, drop);
                                 }}
                               />
@@ -840,7 +844,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 type="button"
                                 onClick={() => {
                                   const next = entries.filter((_, i) => i !== index);
-                                  setConfig((prev) => ({ ...prev, ai_endpoints: next }));
+                                  setConfig((prev) => ({ ...prev, ai_endpoints: next, ai_assignments: withoutRow(prev.ai_assignments, entry.id) }));
                                 }}
                                 disabled={disableAiChildren}
                                 className={styles.removeEndpointButton}
@@ -882,9 +886,14 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                 <label className={styles.endpointToggle}>
                                   <input
                                     type="checkbox"
-                                    checked={entry.caption === true}
-                                    disabled={disableAiChildren || !entry.model}
-                                    onChange={(e) => updateRow({ caption: e.target.checked })}
+                                    checked={!!entry.id && captionRowIds.includes(entry.id)}
+                                    disabled={disableAiChildren || !entry.model || !entry.id}
+                                    onChange={(e) => {
+                                      const id = entry.id;
+                                      if (!id) return;
+                                      const on = e.target.checked;
+                                      setConfig((prev) => ({ ...prev, ai_assignments: withCaption(prev.ai_endpoints, prev.ai_assignments, id, on, defaultCaptionRows) }));
+                                    }}
                                   />
                                   {t('settings.ai.endpointCaption')}
                                 </label>
@@ -892,11 +901,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                                   <input
                                     type="radio"
                                     name="ai_endpoint_chat_default"
-                                    checked={entry.chat_default === true}
-                                    disabled={disableAiChildren || !entry.model}
+                                    checked={!!entry.id && entry.id === chatRowId}
+                                    disabled={disableAiChildren || !entry.model || !entry.id}
                                     onChange={() => {
-                                      const next = entries.map((row, i) => ({ ...row, chat_default: i === index }));
-                                      setConfig((prev) => ({ ...prev, ai_endpoints: next }));
+                                      const id = entry.id;
+                                      if (!id) return;
+                                      setConfig((prev) => ({ ...prev, ai_assignments: { ...prev.ai_assignments, chat: id } }));
                                     }}
                                   />
                                   {t('settings.ai.endpointChatDefault')}
@@ -999,7 +1009,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                         onClick={() => {
                           const next: AiEndpoint[] = [
                             ...config.ai_endpoints,
-                            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', id: randomUUID(), caption: false, chat_default: false },
+                            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', id: randomUUID() },
                           ];
                           setConfig((prev) => ({ ...prev, ai_endpoints: next }));
                         }}

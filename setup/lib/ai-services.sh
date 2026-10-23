@@ -23,6 +23,19 @@ ai_service_installed() {
   [[ "$1" != "-" && "${!1:-true}" == "true" ]]
 }
 
+# 入れるサービスの name を空白区切りで出す。バックエンドの既定のエンドポイント表は、
+# この一覧のサービスの行だけになる (AI_INSTALLED_SERVICES。表を作るのはバックエンドの
+# default_ai_endpoints の 1 か所で、ここは何を入れたかを渡すだけ)。入れていないサービスの
+# 行が残っていると、その仕事が存在しないサービスへ向かい続けた
+# (architecture-review-install-switches-2026-10-17.md)。
+installed_ai_services() {
+  local name family unit install names=()
+  while read -r name family unit install _; do
+    ai_service_installed "$install" && names+=("$name")
+  done < <(ai_services)
+  printf '%s' "${names[*]}"
+}
+
 # サービス (引数は name) のポート (一覧の port)。
 ai_service_port() {
   local name family unit install port

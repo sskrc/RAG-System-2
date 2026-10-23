@@ -9,7 +9,7 @@
 //! whose server it found up, and keeps the answer here; the request reads
 //! it. The read never pulls a missing model (`LlmClient::facts_without_pull`).
 
-use crate::common::config::{llm_models, LlmModel};
+use crate::common::config::LlmModel;
 use crate::common::llm::{LlmClient, LlmHttp, ModelFacts};
 use crate::common::thinking::ThinkingSupport;
 use crate::services::context::AppContext;
@@ -103,7 +103,7 @@ impl ModelAnswers {
 
 /// Ask the rows that are due (after a liveness round).
 pub async fn refresh(app: &AppContext) {
-    let rows = llm_models(&app.settings.current().ai_endpoints);
+    let rows = app.settings.current().llm_models();
     let answers = &app.liveness.models;
     answers.keep_only(&rows);
     let now = Instant::now();
@@ -133,7 +133,7 @@ mod tests {
     use serde_json::json;
 
     fn rows(spec: serde_json::Value) -> Vec<LlmModel> {
-        llm_models(&crate::common::config::parse_ai_endpoints(&spec.to_string()))
+        crate::common::config::llm_models(&crate::common::config::parse_ai_endpoints(&spec.to_string()), &Default::default())
     }
 
     /// The row's own setting wins; otherwise the kept answer, and nothing
@@ -144,7 +144,7 @@ mod tests {
         let rows = rows(json!([
             {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "a"},
             {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "b", "thinking": "always"},
-            {"service": "openai", "url": "https://api.example.com/v1", "group": "cloud", "model": "c", "caption": true},
+            {"service": "openai", "url": "https://api.example.com/v1", "group": "cloud", "model": "c", "images": true},
         ]));
         let answers = ModelAnswers::default();
         assert_eq!(answers.thinking(&rows[0], false), None);

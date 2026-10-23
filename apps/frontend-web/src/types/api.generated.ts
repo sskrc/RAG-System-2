@@ -3,7 +3,7 @@
 // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
 import type { ArbiterSnapshot } from './arbiter.generated';
-import type { ThinkingSupport } from './settings.generated';
+import type { Purpose, ThinkingSupport, ThinkingWire } from './settings.generated';
 
 export type PhotoAsset = { id: number, file_uuid: string, ino: number, virtual_path: string, filename: string, media_type: string, mime: string | null, extension: string, size: number, width: number | null, height: number | null, duration_ms: number | null, captured_at: string | null, modified_at: number | null, gps_lat: number | null, gps_lon: number | null, gps_alt: number | null, place_label: string | null, full_address: string | null, postal_code: string | null, camera_make: string | null, camera_model: string | null, lens_model: string | null, iso: string | null, f_number: string | null, exposure_time: string | null, focal_length: string | null, orientation: string | null, face_count: number, photo_index_status: string, last_indexed_at: number | null, last_error: string | null, derivative_status: string, derivative_error: string | null, derivative_updated_at: number | null, };
 
@@ -123,6 +123,15 @@ busy?: boolean,
  * one probe per server).
  */
 models?: Array<string>, 
+/**
+ * An LLM server that says which models it holds in memory (Ollama's
+ * `/api/ps`): those.
+ */
+resident?: Array<string>, 
+/**
+ * An AI service: whether its model is in memory (the status's `loaded`).
+ */
+loaded?: boolean, 
 /**
  * When it was last asked (ms since the epoch); none before.
  */
@@ -305,3 +314,68 @@ enabled: boolean, max_chars: number,
 prompt_section: string, };
 
 export type ChatPreferencesUpdate = { custom_instructions: string, };
+
+export type RowReach = "this_machine" | "other_node" | "hosted_api";
+
+export type AutoAnswers = { 
+/**
+ * Whether the model takes images; none when the server does not say.
+ */
+images: boolean | null, context_length: number | null, 
+/**
+ * How the model thinks; `unsupported` when the server says nothing of it.
+ */
+thinking: ThinkingSupport, 
+/**
+ * The way the server is told, when it shows which.
+ */
+thinking_wire: ThinkingWire | null, };
+
+export type AiBackendRow = { id: string, service: string, 
+/**
+ * Where its server is, as its URL tells: a hosted API bills each call
+ * and is sent less (SR-25).
+ */
+reach: RowReach, 
+/**
+ * What the last background round found of its server.
+ */
+liveness: Reach, latency_ms?: number, error?: string, busy?: boolean, 
+/**
+ * Whether its model is in memory, where the server says.
+ */
+loaded?: boolean, 
+/**
+ * Whether the dashboard measures it when the admin has not said (the
+ * row's `benchmark`).
+ */
+benchmark_default: boolean, 
+/**
+ * What the row's server said of its model, as the liveness round last
+ * asked it (an LLM row; none before it was asked): the screen shows it
+ * beside the fields left to the server.
+ */
+auto?: AutoAnswers, };
+
+export type PurposeRows = { purpose: Purpose, rows: Array<string>, 
+/**
+ * The admin assigned it; otherwise the rows are its default.
+ */
+assigned: boolean, };
+
+export type PinnedSetting = { key: string, env: string, };
+
+export type AiBackendsReport = { 
+/**
+ * Each row of the endpoint table, in its order.
+ */
+rows: Array<AiBackendRow>, 
+/**
+ * Where each purpose goes now, the defaults applied.
+ */
+purposes: Array<PurposeRows>, 
+/**
+ * The settings the environment sets: what the screen saves for them is
+ * replaced by the environment's value at the next start.
+ */
+pinned: Array<PinnedSetting>, };

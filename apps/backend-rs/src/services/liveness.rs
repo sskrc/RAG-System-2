@@ -77,6 +77,13 @@ pub struct ServiceHealth {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
     pub models: Vec<String>,
+    /// An LLM server that says which models it holds in memory (Ollama's
+    /// `/api/ps`): those.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resident: Option<Vec<String>>,
+    /// An AI service: whether its model is in memory (the status's `loaded`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loaded: Option<bool>,
     /// When it was last asked (ms since the epoch); none before.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checked_at: Option<u64>,
@@ -206,6 +213,8 @@ impl Target {
                 version: None,
                 busy: None,
                 models: Vec::new(),
+                resident: None,
+                loaded: None,
                 checked_at: None,
                 changed_at: None,
                 detail: None,
@@ -274,8 +283,9 @@ async fn probe(app: &AppContext, target: Target) -> ServiceHealth {
             let probe = server.probe(PROBE_TIMEOUT).await;
             health.latency_ms = Some(probe.latency_ms);
             match probe.state {
-                ServerState::Up { version, .. } => {
+                ServerState::Up { version, resident, .. } => {
                     health.version = version;
+                    health.resident = resident;
                     (Reach::Up, None)
                 }
                 ServerState::Refused { status, message } if message.is_empty() => (Reach::Down, Some(format!("HTTP {status}"))),
@@ -293,6 +303,7 @@ async fn probe(app: &AppContext, target: Target) -> ServiceHealth {
                 match probe.outcome {
                     ProbeOutcome::Answered(payload) => {
                         health.busy = payload.get("busy").and_then(Value::as_bool);
+                        health.loaded = payload.get("loaded").and_then(Value::as_bool);
                         health.detail = Some(payload);
                         (Reach::Up, None)
                     }

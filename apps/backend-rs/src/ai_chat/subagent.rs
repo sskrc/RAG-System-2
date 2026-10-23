@@ -719,6 +719,7 @@ mod tests {
             thinking_level: None,
             thinking_wire: None,
             max_parallel: 1,
+            benchmark: true,
         }
     }
 

@@ -2,29 +2,6 @@
 # The configuration: the TOML file, its defaults and checks, the dev config,
 # and the endpoint table of what is installed.
 
-# 入れた AI サービスだけの既定のエンドポイント表 (JSON)。AI_ENDPOINTS を書かなかった
-# ときにこれを使う。入れていないサービスの行が残っていると、その仕事が存在しない
-# サービスへ向かい続けた (architecture-review-install-switches-2026-10-17.md)。行の形と既定の
-# モデルはバックエンドの default_ai_endpoints (common/config.rs) と同じで、全部を
-# 入れたときに一致することを common/setup_script.rs の試験が見る。
-installed_ai_endpoints_json() {
-  local ollama_hostport rows=() name family unit install port model
-  ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
-  ollama_hostport="${ollama_hostport#http://}"
-  ollama_hostport="${ollama_hostport#https://}"
-  [[ "$ollama_hostport" == 0.0.0.0:* ]] && ollama_hostport="127.0.0.1:${ollama_hostport#0.0.0.0:}"
-  while read -r name family unit install port model _; do
-    ai_service_installed "$install" || continue
-    if [[ "$family" == "llm" ]]; then
-      rows+=("{\"service\":\"${name}\",\"url\":\"http://${ollama_hostport}\",\"group\":\"gpu1\",\"model\":\"${model}\",\"caption\":true,\"chat_default\":true}")
-    else
-      rows+=("{\"service\":\"${name}\",\"url\":\"http://127.0.0.1:${port}\",\"group\":\"gpu1\"}")
-    fi
-  done < <(ai_services)
-  local IFS=,
-  printf '[%s]' "${rows[*]}"
-}
-
 validate_port() {
   local name="$1" value="$2"
   [[ "$value" =~ ^[0-9]+$ ]] || die "$name must be a numeric TCP port: $value"
@@ -252,8 +229,6 @@ source_config() {
     log "WARNING: INSTALL_AI_WHISPER=true はバックエンドのビルド成果物が必要なため無効化します (INSTALL_BACKEND=false)"
     INSTALL_AI_WHISPER=false
   fi
-  # 入れたサービスだけの表 (AR-40)。運用者が書いた表があればそちら。
-  [[ -n "${AI_ENDPOINTS:-}" ]] || AI_ENDPOINTS="$(installed_ai_endpoints_json)"
   if [[ -z "${FS_BACKENDS:-}" ]]; then
     FS_BACKENDS="[{\"name\":\"\",\"backend_type\":\"object\",\"storage_pools\":[{\"path\":\"$RAG_CONTAINER_DATA_DIR/files\",\"group\":\"default\"}]}]"
   fi

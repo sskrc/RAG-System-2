@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::common::config::{
-    caption_models, default_chat_model, find_llm_model, llm_models,
+    caption_models, default_chat_model, find_llm_model,
     LlmModel, DEFAULT_AI_ENDPOINT_GROUP,
 };
 use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
@@ -17,7 +17,7 @@ use crate::common::thinking::ThinkingAsk;
 /// Every LLM row with a model, in table order (what the chat switcher lists).
 pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
     let app = state.settings.current();
-    llm_models(&app.ai_endpoints)
+    app.llm_models()
 }
 
 /// The row a turn runs on: the one named by `model_id` when it still exists,
@@ -107,9 +107,9 @@ impl TurnModels {
     /// tools.
     #[cfg(test)]
     pub(super) fn for_test(state: &ChatContext) -> Self {
-        let rows = llm_models(&crate::common::config::parse_ai_endpoints(
+        let rows = crate::common::config::llm_models(&crate::common::config::parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "m", "id": "test-row"}]).to_string(),
-        ));
+        ), &Default::default());
         Self { client: client_for(state, &rows[0]), rows: Arc::new(rows), thinking: None }
     }
 }
@@ -375,7 +375,7 @@ mod chat_once_tests {
         let rows = crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": base_url, "group": "cloud", "model": "m", "temperature": "", "context_length": 4096}]).to_string(),
         );
-        llm_models(&rows).remove(0)
+        crate::common::config::llm_models(&rows, &Default::default()).remove(0)
     }
 
     /// PA-194: a stop while the model streams ends the reply there, with
@@ -474,7 +474,7 @@ mod chat_once_tests {
                 let rows = crate::common::config::parse_ai_endpoints(
                     &json!([{"service": "openai", "url": url, "group": "gpu1", "model": format!("m{limit}"), "max_parallel": limit}]).to_string(),
                 );
-                let client = client_for(&state, &llm_models(&rows)[0]);
+                let client = client_for(&state, &crate::common::config::llm_models(&rows, &Default::default())[0]);
                 let calls = (0..3).map(|_| chat_once(&state, &client, vec![], None, false, None, None));
                 futures::future::join_all(calls).await.into_iter().for_each(|reply| assert_eq!(reply.unwrap().content, "ok"));
             }

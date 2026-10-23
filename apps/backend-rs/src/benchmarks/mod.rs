@@ -242,8 +242,8 @@ fn sample_path(relative: &str) -> PathBuf {
 /// default first so the model people actually talk to is measured before
 /// the rest of the table (llm-model-rows-2026-09-20.md).
 fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
-    use crate::common::config::{llm_models, RowReach};
-    let models = llm_models(&app.ai_endpoints);
+    use crate::common::config::RowReach;
+    let models = app.llm_models();
     let mut rows: Vec<&crate::common::config::LlmModel> = models
         .iter()
         .filter(|row| row.reach() != RowReach::HostedApi)
@@ -271,8 +271,8 @@ fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
 
 /// Why the LLM slot is empty, for the placeholder item.
 fn llm_placeholder_detail(app: &Settings) -> String {
-    use crate::common::config::{llm_models, RowReach};
-    let models = llm_models(&app.ai_endpoints);
+    use crate::common::config::RowReach;
+    let models = app.llm_models();
     if models.iter().any(|row| row.reach() == RowReach::HostedApi) {
         "rows on a hosted API are monitored but not benchmarked".to_string()
     } else {
@@ -1242,7 +1242,7 @@ mod tests {
         let rows = crate::common::config::parse_ai_endpoints(
             &json!([{"service": "ollama", "url": format!("http://{addr}"), "group": "gpu1", "model": "llama3.2:3b"}]).to_string(),
         );
-        let row = crate::common::config::llm_models(&rows).remove(0);
+        let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
         let http = crate::common::llm::LlmHttp { ai: reqwest::Client::new(), external: reqwest::Client::new() };
         let client = crate::common::llm::LlmClient::new(&row, &http);
 

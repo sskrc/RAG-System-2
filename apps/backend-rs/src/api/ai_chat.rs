@@ -606,7 +606,7 @@ pub struct LlmReadyRequest {
 pub async fn make_llm_ready(State(state): State<Arc<ApiState>>, Json(request): Json<LlmReadyRequest>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let base_url = request.base_url.trim().trim_end_matches('/');
-    let models = crate::common::config::llm_models(&state.settings.current().ai_endpoints);
+    let models = state.settings.current().llm_models();
     let Some(row) = models.iter().find(|row| row.url == base_url && row.model == request.model.trim()) else {
         return crate::api::error::AppError::bad_request("not a model row of the endpoint table").into_response();
     };

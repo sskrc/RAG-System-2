@@ -588,7 +588,7 @@ mod read_confirmation_tests {
     /// row's own setting wins either way.
     #[test]
     fn a_row_on_another_node_confirms_reads_by_default() {
-        let rows = |spec: Value| llm_models(&parse_ai_endpoints(&spec.to_string()));
+        let rows = |spec: Value| llm_models(&parse_ai_endpoints(&spec.to_string()), &Default::default());
         let models = rows(json!([
             {"service": "ollama", "url": "http://100.119.12.1:28090/ollama", "group": "remote1", "model": "a"},
             {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "b"},
@@ -612,7 +612,7 @@ mod read_confirmation_tests {
     fn only_reads_become_cards_and_the_policy_still_applies() {
         let row = llm_models(&parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://100.119.12.1:11434", "group": "remote1", "model": "m", "id": "row"}]).to_string(),
-        ))
+        ), &Default::default())
         .remove(0);
         let ask = ApprovalPolicy::default();
         let card = read_confirmation_card(&row, true, &call("read_file", json!({"target": "/a.txt"})), 3, "/", &ask, super::language::Language::Ja)
@@ -655,7 +655,7 @@ mod read_confirmation_tests {
     fn run_code_inputs_under_any_alias_key_are_a_read() {
         let row = llm_models(&parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://100.119.12.1:11434", "group": "remote1", "model": "m", "id": "row"}]).to_string(),
-        ))
+        ), &Default::default())
         .remove(0);
         let ask = ApprovalPolicy::default();
         for key in RUN_CODE_INPUT_KEYS {
@@ -686,7 +686,7 @@ mod read_confirmation_tests {
                 {"service": "ollama", "url": "http://100.119.12.2:11434", "group": "remote2", "model": "other-model", "id": "other"},
             ])
             .to_string(),
-        ));
+        ), &Default::default());
         let (parent, child, other) = (&rows[0], &rows[1], &rows[2]);
         assert!(parent.confirm_reads && !child.confirm_reads && other.confirm_reads);
         let ask = ApprovalPolicy::default();

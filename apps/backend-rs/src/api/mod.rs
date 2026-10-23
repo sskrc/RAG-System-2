@@ -14,6 +14,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 
 pub mod ai;
+pub mod ai_backends;
 pub mod ai_chat;
 pub mod ai_chat_preferences;
 pub mod ai_chat_view;
@@ -566,6 +567,10 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(branding::upload_branding_favicon),
         )
         .route("/api/fs/config/code-sandbox", get(config::get_code_sandbox_readiness))
+        .route(
+            "/api/fs/config/ai-backends",
+            get(ai_backends::get_ai_backends).layer(axum::middleware::from_fn_with_state(state.clone(), util::require_admin)),
+        )
         .merge(crate::api::google_oauth::runtime_start_router())
         // Images and documents ride in the message as data URLs (24 MiB of
         // binaries at most, 4/3 of that once encoded).

@@ -59,11 +59,11 @@ const backends = [
   },
 ];
 
-// Every kind of endpoint row: an Ollama LLM (caption + chat default), an
+// Every kind of endpoint row: an Ollama LLM (assigned the chat and the captions), an
 // OpenAI-compatible one (key, temperature, context length, confirm reads),
 // and the four batch services on two GPU groups.
 const aiEndpoints = [
-  { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'gemma4:e4b', id: 'llm-gemma4', caption: true, chat_default: true },
+  { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'gemma4:e4b', id: 'llm-gemma4' },
   { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'gpt-5-mini', id: 'llm-openai', label: 'OpenAI (cloud)',
     api_key: 'sk-fixture-0000', temperature: '0.2', context_length: 128000, confirm_reads: true },
   { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
@@ -116,6 +116,7 @@ const runtimeConfig = {
   ai_index_video_frame_interval_seconds: 60,
   ai_index_batch_size: 128,
   ai_endpoints: aiEndpoints,
+  ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
   external_services: externalServices,
   ai_chat_provider: 'ollama',
   ai_caption_provider: 'ollama',
@@ -233,6 +234,7 @@ const setupDefaults = {
     { name: 'home', backend_type: 'fs', path: '/home/shared', owner_uid: 1000, owner_gid: 1000, acl: { '*': ['Read'] } },
   ],
   ai_endpoints: aiEndpoints.map((row) => (row.api_key ? { ...row, api_key: '' } : row)),
+  ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
   external_services: externalServices,
   configured_secrets: ['ai_endpoints', 'oidc_client_secret'],
 };

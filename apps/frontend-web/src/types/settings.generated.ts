@@ -86,9 +86,10 @@ api_key?: string,
  */
 model?: string, 
 /**
- * LLM rows: stable identifier for the chat switcher and the browser's
- * saved choice. The UI generates one on add; rows without one (TOML)
- * get a deterministic id from service, url and model.
+ * Stable identifier: what the assignments, the chat switcher and the
+ * browser's saved choice name. The UI generates one on add; rows without
+ * one (TOML) get a deterministic id from service, url and model
+ * (`derive_row_id`). Every row has one once read.
  */
 id?: string, 
 /**
@@ -96,15 +97,6 @@ id?: string,
  * backend the row runs on: gpu1, remote1, cloud, ...).
  */
 label?: string, 
-/**
- * LLM rows: use this model for RAG index captions (several may be
- * checked; the batch picks one whose group is free).
- */
-caption: boolean, 
-/**
- * LLM rows: the chat model unless the user switches. At most one row.
- */
-chat_default: boolean, 
 /**
  * LLM rows: sampling temperature as text. Absent = the default
  * (`DEFAULT_LLM_TEMPERATURE`); empty string = do not send the field
@@ -156,7 +148,73 @@ thinking_wire?: ThinkingWire,
  * L). Absent = 1 for every family and group: the admin raises it for a
  * server known to take more.
  */
-max_parallel?: number, };
+max_parallel?: number, 
+/**
+ * Whether the dashboard measures the row. Absent =
+ * `ai_backends::benchmark_by_default` (off on a hosted API, which bills
+ * each call).
+ */
+benchmark?: boolean, };
+
+export type AiAssignments = { 
+/**
+ * The chat's model unless the user switches.
+ */
+chat?: string, 
+/**
+ * The rows the index captions with (the batch picks one whose group is
+ * free). Empty: no captions.
+ */
+caption?: Array<string>, subtitle_translation?: string, speech?: string, separation?: string, image_generation?: string, music_generation?: string, };
+
+export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen";
+
+export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_wire" | "max_parallel" | "benchmark";
+
+export type Purpose = "chat" | "caption" | "subtitle_translation" | "speech" | "separation" | "image_generation" | "music_generation";
+
+export type ServiceTraits = { service: string, family: Family, 
+/**
+ * The fields a row of it takes; the others are dropped when a row is
+ * read.
+ */
+fields: Array<RowField>, 
+/**
+ * A row takes an API key (a server that may be a third party).
+ */
+takes_key: boolean, 
+/**
+ * The backend pulls a model the server does not have (Ollama).
+ */
+can_pull: boolean, 
+/**
+ * Switching its GPU group lets go of its model (`/api/ai/unload`, or
+ * Ollama's `keep_alive: 0`).
+ */
+can_unload: boolean, 
+/**
+ * Measured unless the admin turns it off (a row on a hosted API is not,
+ * whatever this says: it would be billed).
+ */
+benchmark_by_default: boolean, 
+/**
+ * What its rows can be assigned to.
+ */
+purposes: Array<Purpose>, 
+/**
+ * The group of a row whose admin left it blank.
+ */
+default_group: string, 
+/**
+ * The ways a row may say whether its model thinks, the default first;
+ * empty for a family with one way.
+ */
+thinking_wires: Array<ThinkingWire>, 
+/**
+ * What a new row's URL looks like (empty for an engine hosted
+ * elsewhere, which has no port of the list).
+ */
+url_example: string, model_example?: string, };
 
 export type ExternalServiceSwitches = { drawio: boolean, plantuml: boolean, mapTiles: boolean, soundfont: boolean, geocoding: boolean, 
 /**
@@ -252,6 +310,13 @@ ai_ocr_device: string, ai_index_max_image_pixels: number, ai_index_video_frame_i
  */
 ai_endpoints: Array<AiEndpoint>, 
 /**
+ * What each row of `ai_endpoints` is used for, by row id: the chat's
+ * default, the captions, the subtitles' translation, the speech, the
+ * separation, the image and the music generation. Unset uses take
+ * their default row (`ai_backends::AiAssignments`).
+ */
+ai_assignments: AiAssignments, 
+/**
  * The third-party hosts the web UI may contact, and the backend's
  * reverse geocoder.
  */
@@ -279,6 +344,199 @@ export type SettingError = { field: string, } & ({ "code": "at_least", min: numb
 export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'anthropic', 'whisper', 'yomitoku', 'face', 'clip', 'image-gen', 'music-gen'] as const;
 
 export type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];
+
+/** What a row of each service takes, and what the backend does with it (`common::ai_backends::traits`). */
+export const AI_SERVICE_TRAITS: ServiceTraits[] = [
+  {
+    "service": "ollama",
+    "family": "llm",
+    "fields": [
+      "model",
+      "label",
+      "temperature",
+      "context_length",
+      "confirm_reads",
+      "thinking",
+      "thinking_level",
+      "max_parallel",
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": true,
+    "can_unload": true,
+    "benchmark_by_default": true,
+    "purposes": [
+      "chat",
+      "caption",
+      "subtitle_translation"
+    ],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": "http://127.0.0.1:11434",
+    "model_example": "gemma4:e4b"
+  },
+  {
+    "service": "openai",
+    "family": "llm",
+    "fields": [
+      "api_key",
+      "model",
+      "label",
+      "temperature",
+      "context_length",
+      "images",
+      "confirm_reads",
+      "thinking",
+      "thinking_level",
+      "thinking_wire",
+      "max_parallel",
+      "benchmark"
+    ],
+    "takes_key": true,
+    "can_pull": false,
+    "can_unload": false,
+    "benchmark_by_default": true,
+    "purposes": [
+      "chat",
+      "caption",
+      "subtitle_translation"
+    ],
+    "default_group": "cloud",
+    "thinking_wires": [
+      "reasoning_effort",
+      "chat_template_kwargs"
+    ],
+    "url_example": "http://127.0.0.1:8080/v1",
+    "model_example": "gpt-5-mini / qwen3-vl-2b"
+  },
+  {
+    "service": "anthropic",
+    "family": "llm",
+    "fields": [
+      "api_key",
+      "model",
+      "label",
+      "context_length",
+      "images",
+      "confirm_reads",
+      "thinking",
+      "thinking_level",
+      "thinking_wire",
+      "max_parallel",
+      "benchmark"
+    ],
+    "takes_key": true,
+    "can_pull": false,
+    "can_unload": false,
+    "benchmark_by_default": true,
+    "purposes": [
+      "chat",
+      "caption",
+      "subtitle_translation"
+    ],
+    "default_group": "cloud",
+    "thinking_wires": [
+      "disabled",
+      "between_tools"
+    ],
+    "url_example": "https://api.anthropic.com",
+    "model_example": "claude-sonnet-4-6"
+  },
+  {
+    "service": "whisper",
+    "family": "whisper",
+    "fields": [
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": true,
+    "purposes": [],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": "http://127.0.0.1:8604"
+  },
+  {
+    "service": "yomitoku",
+    "family": "ai-worker",
+    "fields": [
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": true,
+    "purposes": [],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": "http://127.0.0.1:8601"
+  },
+  {
+    "service": "face",
+    "family": "ai-worker",
+    "fields": [
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": true,
+    "purposes": [],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": "http://127.0.0.1:8602"
+  },
+  {
+    "service": "clip",
+    "family": "ai-worker",
+    "fields": [
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": true,
+    "purposes": [],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": "http://127.0.0.1:8603"
+  },
+  {
+    "service": "image-gen",
+    "family": "image-gen",
+    "fields": [
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": false,
+    "purposes": [
+      "image_generation"
+    ],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": ""
+  },
+  {
+    "service": "music-gen",
+    "family": "music-gen",
+    "fields": [
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": false,
+    "purposes": [
+      "music_generation"
+    ],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": ""
+  }
+];
 
 /** The rows the public shell configuration carries. */
 export type PublicSettingKey = 'allow_sharing' | 'allow_publishing' | 'photo_explorer_enabled' | 'photo_derivative_generation_enabled' | 'photo_heic_high_quality_enabled' | 'media_conversion_enabled' | 'image_upscale_enabled' | 'ai_chat_full_access_enabled' | 'code_sandbox_enabled' | 'ai_processing_enabled' | 'external_services' | 'default_language' | 'instance_name';
@@ -378,39 +636,34 @@ export const EXAMPLE_SETTINGS: Settings = {
       "url": "http://127.0.0.1:11434",
       "group": "gpu1",
       "model": "gemma4:e4b",
-      "id": "6600b5867acd",
-      "caption": true,
-      "chat_default": true
+      "id": "6600b5867acd"
     },
     {
       "service": "whisper",
       "url": "http://127.0.0.1:8604",
       "group": "gpu1",
-      "caption": false,
-      "chat_default": false
+      "id": "bce95fa79616"
     },
     {
       "service": "yomitoku",
       "url": "http://127.0.0.1:8601",
       "group": "gpu1",
-      "caption": false,
-      "chat_default": false
+      "id": "16954c8e87b0"
     },
     {
       "service": "face",
       "url": "http://127.0.0.1:8602",
       "group": "gpu1",
-      "caption": false,
-      "chat_default": false
+      "id": "8af37bc659af"
     },
     {
       "service": "clip",
       "url": "http://127.0.0.1:8603",
       "group": "gpu1",
-      "caption": false,
-      "chat_default": false
+      "id": "cde8a458f3e0"
     }
   ],
+  "ai_assignments": {},
   "external_services": {
     "enabled": true,
     "services": {

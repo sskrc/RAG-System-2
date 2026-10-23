@@ -180,6 +180,7 @@ export const routes = {
     // ── Administration and the system ───────────────────────────────────────
     config: fs('config', 'GET', 'PATCH'),
     configCodeSandbox: fs('config/code-sandbox', 'GET'),
+    configAiBackends: fs('config/ai-backends', 'GET'),
     configFavicon: fs('config/favicon', 'POST'),
     adminMounts: fs('admin/mounts', 'GET'),
     adminMount: fs('admin/mounts/:id', 'DELETE'),

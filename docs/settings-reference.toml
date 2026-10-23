@@ -504,8 +504,11 @@
 ## OCR (YomiToku) のデバイス (auto / cpu / cuda:<番号>)。auto は空きメモリの多い GPU、CUDA が無ければ CPU
 #AI_OCR_DEVICE = "auto"
 
-## AIサービスのエンドポイント表 (JSON配列: service/url/group。LLM 行 (ollama/openai/anthropic) は 1 行 1 モデルで model/label/caption/chat_default/id、openai・anthropic 行は任意で api_key/temperature。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をセットアップが作る
-#AI_ENDPOINTS = "(自動導出)"
+## AIサービスのエンドポイント表 (JSON配列: service/url/group/id。LLM 行 (ollama/openai/anthropic) は 1 行 1 モデルで model/label、openai・anthropic 行は任意で api_key、行ごとに benchmark (ダッシュボードで測るか)。行が持てる項目はサービスごとに決まる (設定画面の「AI バックエンド」)。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をバックエンドが作る
+#AI_ENDPOINTS = ""
+
+## AI の用途の割り当て (JSON オブジェクト: chat・caption (配列)・subtitle_translation・speech・separation・image_generation・music_generation に AI_ENDPOINTS の行の id)。書かない用途は既定の行 (その用途を受けられる最初の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない
+#AI_ASSIGNMENTS = ""
 
 ## 埋め込みベクトルの次元数
 #AI_VECTOR_SIZE = "1024"
@@ -714,7 +717,7 @@
 ## Ollama の版 (空=async-setup.sh に sha256 ごと固定した版。ほかの版を書くと止まる: 版を変えるときは PINNED_OLLAMA_VERSION と PINNED_OLLAMA_SHA256 を更新する)
 #OLLAMA_VERSION = ""
 
-## Ollama サーバのバインド (host:port)
+## Ollama サーバのバインド (host:port)。バックエンドは既定のエンドポイント表の Ollama の行をここに向ける
 #OLLAMA_HOST = "127.0.0.1:11434"
 
 ## Ollama モデルの保存先
@@ -839,6 +842,9 @@
 
 ## backend.env 導出値: 設定画面の認証のスイッチを無効にできる構成か。PUBLIC_BIND_ADDRESS がループバックか、ALLOW_NO_AUTH_REMOTE=true のときだけ true (設定画面では、認証を有効から無効へは切り替えられない) (生成ファイル内の導出値 -- 設定不可)
 #FS_NO_AUTH_ALLOWED = "(自動導出)"
+
+## backend.env 導出値: 入れた AI サービスの name (空白区切り、INSTALL_OLLAMA / INSTALL_AI_* から)。AI_ENDPOINTS が無いとき、バックエンドはこの行だけの既定の表を作る (生成ファイル内の導出値 -- 設定不可)
+#AI_INSTALLED_SERVICES = "(自動導出)"
 
 ## backend.env 導出値: 運用者が書かず既定値で埋めた設定の名前 (空白区切り)。バックエンドは設定 DB に無い値だけをこれで埋め、管理画面で保存した値には重ねない (生成ファイル内の導出値 -- 設定不可)
 #FS_ENV_DEFAULTED = "(自動導出)"

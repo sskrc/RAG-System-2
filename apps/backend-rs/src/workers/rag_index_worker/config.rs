@@ -111,7 +111,7 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
         Ok(None) => {}
         Err(error) => tracing::debug!(%error, "the backend's settings could not be fetched; the last ones stay"),
     }
-    let models = crate::common::config::llm_models(&flags.settings.ai_endpoints);
+    let models = flags.settings.llm_models();
     flags.caption_candidates = crate::common::config::caption_models(&models).into_iter().cloned().collect();
     flags
 }

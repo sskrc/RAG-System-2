@@ -494,7 +494,7 @@ mod se62_tests {
         let rows = crate::common::config::parse_ai_endpoints(
             &json!([{"service": "ollama", "url": url, "group": "gpu1", "model": "se62", "caption": true}]).to_string(),
         );
-        let row = crate::common::config::llm_models(&rows).remove(0);
+        let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
         RemoteFlags {
             settings: Default::default(),
             caption_candidates: vec![row.clone()],

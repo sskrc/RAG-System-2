@@ -9,6 +9,8 @@ mod tests {
         AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelRow, ChatModelState, FeatureState, NativeModelState,
         ResourcePolicy, WebSearchState,
     };
+    use crate::api::ai_backends::{AiBackendRow, AiBackendsReport, AutoAnswers, PinnedSetting, PurposeRows};
+    use crate::common::config::RowReach;
     use crate::api::photos::{
         AssignClusterRequest, CreatePersonGroupRequest, CreatePersonRequest, FaceClusterPage, FaceMoveRequest, MergePersonRequest,
         MovePeopleToPersonGroupRequest, PatchPersonGroupRequest, PatchPersonRequest, PhotoAssetDetailResponse, PhotoAssetResponse,
@@ -41,7 +43,7 @@ mod tests {
              // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
              // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
              import type { ArbiterSnapshot } from './arbiter.generated';\n\
-             import type { ThinkingSupport } from './settings.generated';\n\n",
+             import type { Purpose, ThinkingSupport, ThinkingWire } from './settings.generated';\n\n",
         );
         for declaration in [
             // The gallery.
@@ -108,6 +110,13 @@ mod tests {
             // The user's instructions to the chat (settings).
             ChatPreferences::decl(&cfg),
             ChatPreferencesUpdate::decl(&cfg),
+            // The settings screen's AI backends.
+            RowReach::decl(&cfg),
+            AutoAnswers::decl(&cfg),
+            AiBackendRow::decl(&cfg),
+            PurposeRows::decl(&cfg),
+            PinnedSetting::decl(&cfg),
+            AiBackendsReport::decl(&cfg),
         ] {
             out.push_str(&exported(declaration));
         }

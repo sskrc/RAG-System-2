@@ -159,9 +159,9 @@ fn chat_model_state(models: &[crate::common::config::LlmModel], admin: bool, sta
 /// text (an internal address, a connection string with its credentials) are
 /// the dashboard's, which is admin only.
 pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus {
-    use crate::common::config::{caption_models, llm_models};
+    use crate::common::config::caption_models;
     let app = state.settings.current();
-    let models = llm_models(&app.ai_endpoints);
+    let models = app.llm_models();
     let photo = FeatureState { status: if app.photo_explorer_enabled { "enabled" } else { "disabled" } };
     let mcp = mcp_host_status(&state.chat.mcp, admin).await;
     if !admin {

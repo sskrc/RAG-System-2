@@ -685,7 +685,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | **W0** | 設定画面の案 (2 つの問い・系統ごとの項目・自動の答え・行の状態・env の固定・グループの選択) を作り、無認証 dev の模擬で前後を撮る。ユーザーに見せて決める | |
-| **W1** | バックエンド: service ごとの項目の表 (ts-rs)・行ごとの `RowReach` と状態・値の出どころ (env の固定)・用途の割り当ての形・既定の表を Rust の 1 つに (`20-config.sh` は `render` を読む)。試験 | |
+| **W1** | バックエンド: service ごとの項目の表 (ts-rs)・行ごとの `RowReach` と状態・値の出どころ (env の固定)・用途の割り当ての形・既定の表を Rust の 1 つに (`20-config.sh` は `render` を読む)。試験。済み: [ai-backends-table-2026-10-23.md](../../prs/ai-backends-table-2026-10-23.md) | ✅ |
 | **W2** | フロント: `components/Config/AiBackends/` に分けた新しい画面 (行・用途・状態)。`isHostedLlmService` を消す。文言 (日本語・英語)。インラインの style を消す。SetupWizard も同じ部品。e2e の台本と画面の比較 | |
 | **W3** | チャットのモデルの選択欄: 表示名の下の `provider · model · group` と、チップの `title` の詳細を消す。表示名の既定 (`model @ group`) は変えない | |
 | **X1** | すべての行の `benchmark` の切り替え (既定は公開の API と生成の系統が OFF)、URL での除外を既定の値だけに移す、`measure` で 3 系統とも速さを出す (トークン数と時間)、行ごとの状態 (測った・測らない・測れない・失敗)、課金の注意。`BenchmarkCard` の表示とインラインの style。試験 | |

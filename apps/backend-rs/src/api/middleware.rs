@@ -1301,6 +1301,7 @@ mod auth_middleware_tests {
         for uri in [
             "/api/fs/system/stats",
             "/api/fs/system/services",
+            "/api/fs/config/ai-backends",
         ] {
             assert_eq!(get(uri, &user).await, StatusCode::FORBIDDEN, "{uri}");
         }

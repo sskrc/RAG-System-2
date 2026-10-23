@@ -175,7 +175,7 @@ mod tests {
         let rows = crate::common::config::parse_ai_endpoints(
             &json!([{"service": "ollama", "url": server.url, "group": "gpu1", "model": "m"}]).to_string(),
         );
-        let row = crate::common::config::llm_models(&rows).remove(0);
+        let row = crate::common::config::llm_models(&rows, &Default::default()).remove(0);
         let result = endless_server::within(analyze_image(&state, &row, b"x", "image/png", "q")).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
