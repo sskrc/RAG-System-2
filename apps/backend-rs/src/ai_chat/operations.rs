@@ -1143,7 +1143,8 @@ pub(super) async fn execute_pending_operation(
             | Tool::VideoFrames
             | Tool::PresentFiles
             | Tool::TodoWrite
-            | Tool::Task => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
+            | Tool::Task
+            | Tool::SearchTools => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
         };
     }
     match kind {

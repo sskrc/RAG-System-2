@@ -19,6 +19,9 @@ use std::sync::Arc;
 use crate::common::text_tokens;
 use crate::stores::db::{begin_write, Database};
 
+mod preferences;
+pub use preferences::{InstructionsRefused, MAX_CUSTOM_INSTRUCTIONS_CHARS};
+
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Longest title we keep (the schema CHECKs the same bound).

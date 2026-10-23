@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 
 pub mod ai;
 pub mod ai_chat;
+pub mod ai_chat_preferences;
 pub mod ai_chat_view;
 pub mod auth;
 pub mod branding;
@@ -595,6 +596,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route(
             "/api/fs/ai/chat/search",
             get(ai_chat::search_sessions),
+        )
+        // The caller's own instructions to the chat (chat-features-2026-10-22.md D).
+        .route(
+            "/api/fs/ai/chat/preferences",
+            get(ai_chat_preferences::get_preferences).put(ai_chat_preferences::put_preferences),
         )
         // Join a turn that is still running, from its first event.
         .route(

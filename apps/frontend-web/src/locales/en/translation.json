@@ -2496,6 +2496,19 @@
         "system_lang_desc": "Default language for the system and AI-generated content.",
         "show_hidden": "Show Hidden Files",
         "show_hidden_desc": "Show files and folders starting with a dot.",
+        "chatInstructions": {
+            "title": "Instructions to the AI chat",
+            "description": "What the AI should know in every conversation: tone, the shape of answers, what to assume. The same instructions apply on every device.",
+            "label": "Instructions",
+            "placeholder": "e.g. Answer briefly and put the conclusion first. Write code in Python.",
+            "count": "{{count}} / {{max}} characters",
+            "clear": "Clear",
+            "hint": "The AI ranks these below the system's rules, approvals and security instructions. They cannot skip the approval of file writes and other operations.",
+            "saved": "Saved. They apply from your next message.",
+            "saveFailed": "Could not save.",
+            "tooLong": "At most {{max}} characters.",
+            "preview": "What the AI is given"
+        },
         "webdav": {
             "title": "WebDAV / DAV",
             "description": "Use the same account as the web frontend in any DAV-compatible app to sync and edit files.",
@@ -2628,6 +2641,8 @@
             "chatGroupDescription": "How much the chat may do without asking.",
             "chatYtdlpEnabled": "Let the chat use yt-dlp",
             "chatYtdlpEnabledDesc": "Offers the chat the tools that look up, search and download videos. Every request to an outside site, looking up and searching included, waits for a confirmation click. Check the URL on the card before running it, so instructions hidden in a file cannot send its contents out inside the URL. Off removes the tools from the list.",
+            "chatCustomInstructionsEnabled": "Use each user's instructions",
+            "chatCustomInstructionsEnabledDesc": "Puts what each user wrote under \"Instructions to the AI chat\" in their settings (tone, the shape of answers) into their conversations. The instructions rank below the system's rules, approvals and security instructions and cannot skip an approval. Off uses nobody's instructions and hides the field.",
             "chatFullAccessEnabled": "Allow \"full access\" in the chat",
             "chatFullAccessEnabledDesc": "Lets users switch the composer to full access, where edits, moves, deletes, downloads and conversions run without a confirmation click. Backups and the read-before-edit rule still apply. Off makes every user confirm each operation.",
             "codeSandboxEnabled": "Let the chat run code",

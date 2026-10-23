@@ -687,6 +687,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   label={t('settings.ai.chatYtdlpEnabled')}
                   description={t('settings.ai.chatYtdlpEnabledDesc')}
                 />
+                <ToggleRow
+                  name="ai_chat_custom_instructions_enabled"
+                  checked={config.ai_chat_custom_instructions_enabled}
+                  onChange={handleChange}
+                  label={t('settings.ai.chatCustomInstructionsEnabled')}
+                  description={t('settings.ai.chatCustomInstructionsEnabledDesc')}
+                />
               </div>
 
               <div

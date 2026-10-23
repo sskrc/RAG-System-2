@@ -289,3 +289,19 @@ status: string, models: AiModels,
  * The MCP host's own report (security-review-2026-10-06.md SR-24).
  */
 mcp: unknown, photo: FeatureState, benchmarks?: StartupBenchmarksSnapshot, web_search?: WebSearchState, resource_policy?: ResourcePolicy, };
+
+export type ChatPreferences = { 
+/**
+ * Empty: none.
+ */
+custom_instructions: string, 
+/**
+ * Off: the admin took the feature out, and no turn uses them.
+ */
+enabled: boolean, max_chars: number, 
+/**
+ * What the model is given for them, after the rules (empty for none).
+ */
+prompt_section: string, };
+
+export type ChatPreferencesUpdate = { custom_instructions: string, };

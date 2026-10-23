@@ -728,10 +728,10 @@ mod read_confirmation_tests {
     /// The conversation's step (`AgentLoop::route`) on `state`'s row "row".
     async fn conversation_route(state: &ChatContext, call: &ToolCall, policy: &ApprovalPolicy) -> ToolResult {
         let models = TurnModels::resolve(state, Some("row")).unwrap();
-        let tool_defs = build_tool_definitions(state, Some(&models)).await;
+        let tools = ToolSet::for_turn(state, Some(&models)).await;
         let (tx, _rx) = mpsc::channel(16);
         let ctx = ChatSessionState { confirm_reads: models.row().confirm_reads, ..Default::default() };
-        let mut agent = AgentLoop::new(state, 1000, &models, policy, None, "/", &tool_defs, &[], &tx, AgentRole::Conversation, 0, Vec::new(), ctx);
+        let mut agent = AgentLoop::new(state, 1000, &models, policy, None, "/", tools, &tx, AgentRole::Conversation, 0, Vec::new(), ctx);
         agent.route(call, 1, "signature").await.unwrap()
     }
 

@@ -230,7 +230,12 @@ code_sandbox_enabled: boolean,
  * takes them out of the tool list; on, every call still waits for the
  * user's click.
  */
-ai_chat_ytdlp_enabled: boolean, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
+ai_chat_ytdlp_enabled: boolean, 
+/**
+ * Each user's own instructions to the chat, put into every turn's
+ * system prompt below the rules (chat-features-2026-10-22.md D).
+ */
+ai_chat_custom_instructions_enabled: boolean, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
 /**
  * Which operations of the mount are written to the audit log.
  */
@@ -357,6 +362,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_chat_full_access_enabled": true,
   "code_sandbox_enabled": false,
   "ai_chat_ytdlp_enabled": true,
+  "ai_chat_custom_instructions_enabled": true,
   "ai_processing_enabled": true,
   "image_ai_processing_enabled": true,
   "yomitoku_ocr_enabled": true,

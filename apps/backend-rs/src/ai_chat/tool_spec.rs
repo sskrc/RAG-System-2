@@ -59,6 +59,7 @@ tools! {
     WebSearch,
     TodoWrite,
     Task,
+    SearchTools,
 }
 
 /// What a call of the tool does with what the user can see.
@@ -186,6 +187,10 @@ pub(super) struct ToolSpec {
     /// through the table its test writes (`chatTools.generated.ts`).
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) job: Option<ToolJob>,
+    /// Offered by name and one line only, its definition loaded when the
+    /// model asks for it (`tool_search`, `ToolSet`): the tools a turn
+    /// seldom needs, whose definitions would fill a small model's window.
+    pub(super) defer: bool,
 }
 
 impl Tool {
@@ -254,15 +259,18 @@ impl Tool {
             },
             Tool::YtDlpSearch => ToolSpec {
                 job: Some(ToolJob::YtDlp),
+                defer: true,
                 guide: &["yt_dlp_search は search_source に ytsearch, nicosearch, nicosearchdate, gvsearch などの検索プレフィックスや、yt-dlp が解釈できる検索URLを指定できます。URL を既に持っている場合は yt_dlp_info / yt_dlp_download を使ってください。"],
                 ..row("yt_dlp_search", Outbound, Switch::YtDlp, defs::yt_dlp_search, Detail::Args(&["query", "search_source", "limit"]), Dropped)
             },
             Tool::YtDlpInfo => ToolSpec {
                 job: Some(ToolJob::YtDlp),
+                defer: true,
                 ..row("yt_dlp_info", Outbound, Switch::YtDlp, defs::yt_dlp_info, Detail::Args(&["url"]), Dropped)
             },
             Tool::YtDlpDownload => ToolSpec {
                 job: Some(ToolJob::YtDlp),
+                defer: true,
                 ..row(
                     "yt_dlp_download",
                     Outbound,
@@ -274,6 +282,7 @@ impl Tool {
             },
             Tool::YtDlpDownloadSearch => ToolSpec {
                 job: Some(ToolJob::YtDlp),
+                defer: true,
                 ..row(
                     "yt_dlp_download_search",
                     Outbound,
@@ -301,10 +310,12 @@ impl Tool {
             },
             Tool::FfmpegConvert => ToolSpec {
                 job: Some(ToolJob::Conversion),
+                defer: true,
                 ..row("ffmpeg_convert", Outbound, Switch::MediaConversion, defs::ffmpeg_convert, Detail::Args(&["source", "sources", "target_format", "quality", "advanced"]), Dropped)
             },
             Tool::ImageUpscale => ToolSpec {
                 job: Some(ToolJob::Upscale),
+                defer: true,
                 guide: &[
                     "画像を高解像度化したい場合は image_upscale を使ってください。使える model_id は次の候補だけです: {image_upscale_models}",
                     "image_upscale の output_path は / から始まる仮想パスを指定できます。保存先を変えるときに使い、save_to_storage=true のときだけ有効です。ディレクトリを指定した場合は自動生成名で保存します。",
@@ -312,6 +323,7 @@ impl Tool {
                 ..row("image_upscale", Outbound, Switch::ImageUpscale, defs::image_upscale, Detail::Args(&["source", "output_path", "model_id", "save_to_storage"]), Dropped)
             },
             Tool::RunCode => ToolSpec {
+                defer: true,
                 guide: &["run_code は、桁数の多い計算・集計・統計・日付の計算や、数値を図にして見せたいときに使ってください。暗算で数字を出さずコードで確かめる方が確実です。図はファイル名だけで保存すると (plt.savefig(\"chart.png\")) 会話に表示されます。入力も同じディレクトリに置かれるのでファイル名だけで開けます。ネットワークは使えず、ストレージのファイルは input_files で渡したものだけが読めます。"],
                 ..row("run_code", Code, Switch::CodeSandbox, defs::run_code, Detail::Own(super::runtime::run_code_call_detail), Dropped)
             },
@@ -336,9 +348,11 @@ impl Tool {
                 ..row(TODO_TOOL_NAME, Bookkeeping, Switch::Always, defs::todo_write, Detail::Args(&[]), Dropped)
             },
             Tool::Task => ToolSpec {
+                defer: true,
                 guide: &["task では、多数のファイルを読む探索や互いに独立した調査・編集をサブエージェントに委任できます (agent=explore は読み取り専用、general は編集可)。tasks に複数入れると並列に走ります。委任した結果は報告文として返るので、必要な path や内容は報告から拾って続けてください。単発の検索や 1 ファイルの読み取りは自分で行ってください。"],
                 ..row(TASK_TOOL_NAME, Delegate, Switch::Delegation, defs::task, Detail::Args(&["description", "agent", "model_id", "tasks"]), Dropped)
             },
+            Tool::SearchTools => row(TOOL_SEARCH_TOOL, Bookkeeping, Switch::Always, defs::tool_search, Detail::Args(&["query"]), Dropped),
         }
     }
 }
@@ -352,7 +366,7 @@ fn row(
     detail: Detail,
     sources: Sources,
 ) -> ToolSpec {
-    ToolSpec { name, class, switch, definition, detail, sources, body: &[], guide: &[], job: None }
+    ToolSpec { name, class, switch, definition, detail, sources, body: &[], guide: &[], job: None, defer: false }
 }
 
 /// The built-in tools `offer` offers, in table order.
@@ -553,17 +567,23 @@ mod tests {
     }
 
     /// The prompt tells of the tools offered and of no other: the photo
-    /// search's lines come with it, and go when the switch takes it out.
+    /// search's lines come with it, and go when the switch takes it out. A
+    /// deferred tool is named in one line, and its lines come when it is
+    /// loaded (K).
     #[test]
     fn the_prompt_guides_the_tools_offered() {
         let state = crate::api::test_support::test_chat();
         let defs = everything_on(&state);
         let approval = ApprovalPolicy { full_access: false, auto_kinds: Default::default() };
-        let with = system_prompt(&defs, language::Language::Ja, &approval);
+        let mut tools = ToolSet::from_offered(defs.clone());
+        let with = system_prompt(&tools, language::Language::Ja, &approval, None);
         assert!(with.contains("photo_search の query/queries には"), "{with}");
-        assert!(with.contains("使える model_id は次の候補だけです: ") && !with.contains("{image_upscale_models}"), "{with}");
+        assert!(!with.contains("使える model_id は次の候補だけです") && with.contains("  - image_upscale: "), "{with}");
+        let call = ToolCall { id: "c".into(), name: TOOL_SEARCH_TOOL.into(), arguments: json!({"query": "image_upscale"}) };
+        let loaded = tools.search(&call, 1);
+        assert!(loaded.content.contains("使える model_id は次の候補だけです: ") && !loaded.content.contains("{image_upscale_models}"), "{}", loaded.content);
         let without = defs.into_iter().filter(|def| def.name != "photo_search").collect::<Vec<_>>();
-        let prompt = system_prompt(&without, language::Language::Ja, &approval);
+        let prompt = system_prompt(&ToolSet::from_offered(without), language::Language::Ja, &approval, None);
         assert!(!prompt.contains("photo_search の query/queries には"), "{prompt}");
         assert!(prompt.contains("edit_file_replace, edit_file_lines, write_file"), "the tools that ask first: {prompt}");
     }

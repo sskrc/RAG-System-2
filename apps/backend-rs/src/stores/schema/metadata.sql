@@ -931,6 +931,17 @@ CREATE TABLE ai_chat_pending_operations (
 CREATE INDEX idx_ai_chat_pending_operations_session ON ai_chat_pending_operations(session_id);
 CREATE INDEX idx_ai_chat_pending_operations_created ON ai_chat_pending_operations(created_at);
 
+-- What each user asks of the chat in every conversation (tone, format,
+-- what to assume), put into the system prompt below the rules
+-- (chat-features-2026-10-22.md D). Server-side so it follows the user to
+-- every device. No row = none.
+CREATE TABLE ai_chat_user_preferences (
+    uid                 INTEGER PRIMARY KEY,
+    custom_instructions TEXT    NOT NULL,
+    updated_at          INTEGER NOT NULL,
+    CHECK (length(custom_instructions) BETWEEN 1 AND 4000)
+);
+
 -- Full-text search over a user's conversations: one row per visible user or
 -- assistant message. The text is split into bi-grams in Rust
 -- (common::text_tokens), as for photo_search_fts, because unicode61 cannot

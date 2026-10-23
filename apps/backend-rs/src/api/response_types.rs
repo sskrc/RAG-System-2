@@ -13,6 +13,7 @@ mod tests {
         AssignClusterRequest, CreatePersonGroupRequest, CreatePersonRequest, FaceClusterPage, FaceMoveRequest, MergePersonRequest,
         MovePeopleToPersonGroupRequest, PatchPersonGroupRequest, PatchPersonRequest, PhotoAssetDetailResponse, PhotoAssetResponse,
     };
+    use crate::api::ai_chat_preferences::{ChatPreferences, ChatPreferencesUpdate};
     use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
     use crate::api::service_health::{CoreVersion, ServiceHealthReply};
     use crate::api::shares::{ShareListing, ShareListingTarget};
@@ -104,6 +105,9 @@ mod tests {
             StartupBenchmarkItem::decl(&cfg),
             StartupBenchmarksSnapshot::decl(&cfg),
             AiStatus::decl(&cfg),
+            // The user's instructions to the chat (settings).
+            ChatPreferences::decl(&cfg),
+            ChatPreferencesUpdate::decl(&cfg),
         ] {
             out.push_str(&exported(declaration));
         }

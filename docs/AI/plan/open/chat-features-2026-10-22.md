@@ -704,10 +704,10 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **C1** | C0 に基づく修正 (方針は C0 のあとに決める) | ✅ カードに inode と版、チャットが `attributes_changed` を見張る ([prs](../../prs/present-files-thumbnail-2026-10-23.md)) |
 | **S0** | 生成の約束を決める (1 回の要求で待つか、ジョブを作って取りに行くか)。4 つの系統の約束を `docs/ai-service-protocols.md` に書く | ✅ (読み上げは 1 回の要求、分離と生成はジョブ) |
 | **S1** | 枠: `ai-services.json` の `runtime` の項目と 4 つの系統 (`tts`・`separation`・`image-gen`・`music-gen`)、`Family`、試験 `ai_services.rs:97` の置き換え、ai-worker とセットアップが `runtime` で選ぶ形、`ai_service_client` の 4 つの入口、`InteractiveLease` の保持者の名前、`user_jobs` の複数の出力と `JobKind` の 3 つ、約束で話す模擬のエンジン (試験)。試験 | ✅ (行は `image-gen`・`music-gen` を足した。`kokoro`・`separator` は F1・U1。prs は heavy-ai-service-frame-2026-10-23.md) |
-| **D0** | 表と API、サブエージェントに渡すかの決定 | |
-| **D1** | `system_prompt` と `direct_system_prompt` への差し込み、設定の画面、試験 | |
-| **K1** | `ToolSpec.defer`、`tool_search`、ターンの中で増やせるツールの組 (3 か所をまとめる)、末尾への追加。試験 | |
-| **K2** | MCP のツールを同じ仕組みに載せる。実機で文脈の長さを前後で測る | |
+| **D0** | 表と API、サブエージェントに渡すかの決定 | ✅ 渡さない ([prs](../../prs/chat-custom-instructions-2026-10-23.md)) |
+| **D1** | `system_prompt` と `direct_system_prompt` への差し込み、設定の画面、試験 | ✅ |
+| **K1** | `ToolSpec.defer`、`tool_search`、ターンの中で増やせるツールの組 (3 か所をまとめる)、末尾への追加。試験 | ✅ `ToolSet` ([prs](../../prs/chat-tool-search-2026-10-24.md)) |
+| **K2** | MCP のツールを同じ仕組みに載せる。実機で文脈の長さを前後で測る | ✅ MCP は全部省く側。長さは試験の中の見積もりで 13,059 → 8,660 トークン (実機の会話は未確認) |
 | **L1** | `task` を行 1 本でも公開、行の `max_parallel` (既定 1、W の行で管理者が変える) と行ごとのセマフォ。試験。実機で親の待ちを前後で測る | バックエンド済み (2026-10-23、chat-subagent-row-slots-2026-10-23.md)・画面は W2 の後・実機の測定はまだ |
 | **O1** | `http_request`: 既存の egress の部品・`has_read` の規則・上限・確認待ち。SSRF の試験 | |
 | **O2** | O1 のセキュリティの見直し | |

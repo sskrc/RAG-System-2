@@ -9,6 +9,7 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import i18n, { setOwnUiLanguage, type UiLanguage } from '../../i18n';
 import AclEditor from '../FileExplorer/Modals/AclEditor';
 import EnableSmbModal from './EnableSmbModal';
+import ChatInstructionsCard from './ChatInstructionsCard';
 import UnifiedConfigForm from '../Config/UnifiedConfigForm';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import type { UnifiedConfig } from '../../types/config';
@@ -560,6 +561,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
             </div>
           </section>
         )}
+
+        {shellConfig?.ai_processing_enabled !== false && <ChatInstructionsCard />}
 
         <section className="glass settings-card">
           <h3 className={styles.cardTitleNoDescription}>

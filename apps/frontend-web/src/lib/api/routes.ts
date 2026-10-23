@@ -159,6 +159,8 @@ export const routes = {
     aiChatSessionStream: fs('ai/chat/sessions/:session_id/stream', 'GET'),
     /** `?q=&limit=`: the caller's conversations that mention every word. */
     aiChatSearch: fs('ai/chat/search', 'GET'),
+    /** The caller's own instructions to the chat (`ChatPreferences`). */
+    aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
     aiChatAttachment: fs('ai/chat/attachments/:attachment_id', 'GET'),
     /** Audio / video for the next message, streamed ahead of it. */
     aiChatUploads: fs('ai/chat/uploads', 'POST'),

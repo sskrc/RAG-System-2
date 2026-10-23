@@ -451,6 +451,7 @@ mod status_info;
 mod subagent;
 mod text_diff;
 mod todo_tool;
+mod tool_set;
 mod tool_spec;
 mod tools;
 mod trace;
@@ -475,6 +476,8 @@ use mcp::*;
 use media::*;
 use operations::*;
 use persistence::*;
+use tool_set::*;
+pub use prompt::user_instructions_section;
 pub(crate) use status_info::status_payload;
 /// The answer's types, for the web app's generated types (api/response_types.rs).
 #[cfg(test)]

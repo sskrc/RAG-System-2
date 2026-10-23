@@ -32,8 +32,13 @@ pub(super) async fn run_chat_request(
     // its result as what a tool returned, ahead of the user message (SC-56,
     // SD-70). The user message holds only what the user sent.
     let followup = operation_followup(&state, uid, &request, &models, language);
-    let tool_defs = build_tool_definitions(&state, Some(&models)).await;
-    let tool_schema = native_tool_schema(&tool_defs);
+    // The core, with the rest named; the answered card's tool is loaded,
+    // since the request carries its call (`ToolSet`).
+    let mut tools = ToolSet::for_turn(&state, Some(&models)).await;
+    if let Some(followup) = followup.as_ref() {
+        tools.load_called(&followup.exchange[0]);
+    }
+    let tool_schema = tools.schema().to_vec();
     let tools_enabled = !tool_schema.is_empty();
     let mut messages = Vec::new();
     // The user's message and the empty assistant row go in before the first
@@ -48,10 +53,11 @@ pub(super) async fn run_chat_request(
         &tx,
     )
     .await;
+    let custom_instructions = custom_instructions_for(&state, uid);
     let system_content = if tools_enabled {
-        system_prompt(&tool_defs, language, &approval)
+        system_prompt(&tools, language, &approval, custom_instructions.as_deref())
     } else {
-        direct_system_prompt(language)
+        direct_system_prompt(language, custom_instructions.as_deref())
     };
     let history: Vec<Value> = match turn.as_ref() {
         Some(turn) => {
@@ -142,7 +148,7 @@ pub(super) async fn run_chat_request(
             "message_count": messages.len(),
             "tools_enabled": tools_enabled,
             "tools_count": tool_schema.len(),
-            "tool_names": tool_defs.iter().map(|tool| tool.name.clone()).collect::<Vec<_>>(),
+            "tool_names": tools.names(),
             "permission_mode": approval.mode_label(),
             "auto_approve_kinds": approval.auto_kinds.iter().cloned().collect::<Vec<_>>(),
             "selected_file_uuid": request.selected_file_uuid.clone(),
@@ -154,7 +160,6 @@ pub(super) async fn run_chat_request(
     .await;
 
     // The steps (`AgentLoop`, the same as a task's child's).
-    let offered_schema = if tools_enabled { tool_schema.clone() } else { Vec::new() };
     let mut agent = AgentLoop::new(
         &state,
         uid,
@@ -162,8 +167,7 @@ pub(super) async fn run_chat_request(
         &approval,
         turn.as_ref(),
         &selected_parent_path,
-        &tool_defs,
-        &offered_schema,
+        tools,
         &tx,
         AgentRole::Conversation,
         max_agent_steps,
@@ -334,25 +338,6 @@ pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatS
     });
     let _ = tx.send(metadata).await;
     let _ = tx.send(json!({"type":"done"})).await;
-}
-
-/// A call is only dispatched for a tool this loop offered. The model may
-/// still name one it was not given (a tool taken out of the schema, one a
-/// switch turned off, an old alias): that is an error the model reads, not a
-/// call that runs. Only the subagent loop used to check, so a tool removed
-/// from the parent's schema still ran when named (AR-61).
-pub(super) fn offered_tool(tool_defs: &[ToolDef], name: &str) -> Result<(), ToolError> {
-    if tool_defs.iter().any(|tool| tool.name == name) {
-        return Ok(());
-    }
-    Err(ToolError::final_error(format!(
-        "{name} は使えません。使える tools: {}",
-        tool_defs
-            .iter()
-            .map(|tool| tool.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    )))
 }
 
 /// Whether a result's sources are sources of the answer (`ToolSpec::sources`).
@@ -1043,25 +1028,6 @@ mod reply_language_tests {
         let prompt = en.image_description_prompt("what is this?");
         assert!(!prompt.contains("日本語"), "{prompt}");
         assert!(prompt.contains("in English"), "{prompt}");
-    }
-}
-
-#[cfg(test)]
-mod offered_tool_tests {
-    use super::*;
-
-    /// AR-61: a tool the loop did not offer is refused, whatever its name;
-    /// the parent loop used to dispatch it anyway.
-    #[test]
-    fn only_an_offered_tool_is_dispatched() {
-        let offered = vec![ToolDef {
-            name: "search_rag".to_string(),
-            description: String::new(),
-            parameters: json!({}),
-        }];
-        assert!(offered_tool(&offered, "search_rag").is_ok());
-        let refused = offered_tool(&offered, "media_search").unwrap_err();
-        assert!(refused.contains("media_search") && refused.contains("search_rag"), "{refused}");
     }
 }
 

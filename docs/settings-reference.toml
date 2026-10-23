@@ -207,6 +207,9 @@
 ## AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
 #FS_AI_CHAT_YTDLP_ENABLED = "true"
 
+## AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
+#FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED = "true"
+
 ## AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を使うか。docker と FS_CODE_SANDBOX_IMAGE の像が要る (像は INSTALL_CODE_SANDBOX=true でセットアップが作る)
 #FS_CODE_SANDBOX_ENABLED = "false"
 

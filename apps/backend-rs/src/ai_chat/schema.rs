@@ -510,6 +510,19 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
         todo_tool_definition()
     }
 
+    pub(in crate::ai_chat) fn tool_search(_: &Offer) -> ToolDef {
+        tool_def(
+            TOOL_SEARCH_TOOL,
+            "システムプロンプトの「読み込んで使うツール」の一覧から、使いたいツールの定義を読み込みます。読み込んだツールは、このターンの間、次の呼び出しから使えます。ツールの名前か、したいこと (例: 動画 ダウンロード、画像 高解像度) を query に入れてください。",
+            object_schema(
+                json!({
+                    "query": {"type": "string", "description": "ツールの名前 (複数はスペース区切り) か、したいことを表す語"},
+                }),
+                &["query"],
+            ),
+        )
+    }
+
     pub(in crate::ai_chat) fn task(offer: &Offer) -> ToolDef {
         task_tool_definition(offer.delegable)
     }

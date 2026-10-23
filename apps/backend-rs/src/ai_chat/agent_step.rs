@@ -15,7 +15,7 @@
 //! (`task`, `todo_write`, the media tools' progress) are here.
 
 use super::runtime::{
-    event_result_for_user, generic_tool_result_reprompt, is_generic_help_reply, offered_tool, retryable_tool_error_reprompt,
+    event_result_for_user, generic_tool_result_reprompt, is_generic_help_reply, retryable_tool_error_reprompt,
     should_merge_sources, take_back_draft, tool_call_detail, STOPPED_TOOL_ERROR,
 };
 use super::*;
@@ -57,8 +57,8 @@ pub(super) struct AgentLoop<'a> {
     pub(super) approval: &'a ApprovalPolicy,
     pub(super) turn: Option<&'a TurnRecord>,
     pub(super) selected_parent_path: &'a str,
-    pub(super) tool_defs: &'a [ToolDef],
-    pub(super) tool_schema: &'a [Value],
+    /// What the model can call, growing as it loads tools (`ToolSet`).
+    pub(super) tools: ToolSet,
     pub(super) tx: &'a mpsc::Sender<Value>,
     pub(super) role: AgentRole<'a>,
     pub(super) max_steps: usize,
@@ -84,8 +84,7 @@ impl<'a> AgentLoop<'a> {
         approval: &'a ApprovalPolicy,
         turn: Option<&'a TurnRecord>,
         selected_parent_path: &'a str,
-        tool_defs: &'a [ToolDef],
-        tool_schema: &'a [Value],
+        tools: ToolSet,
         tx: &'a mpsc::Sender<Value>,
         role: AgentRole<'a>,
         max_steps: usize,
@@ -99,8 +98,7 @@ impl<'a> AgentLoop<'a> {
             approval,
             turn,
             selected_parent_path,
-            tool_defs,
-            tool_schema,
+            tools,
             tx,
             role,
             max_steps,
@@ -143,15 +141,15 @@ impl<'a> AgentLoop<'a> {
         if turn_stopped() {
             return StepEnd::Stopped(None);
         }
-        let tools_offered = !self.tool_schema.is_empty();
+        let tools_offered = !self.tools.schema().is_empty();
         log_chat_trace(&self.state.chat.trace, "llm_input", || {
             json!({
                 "step": step,
                 "mode": self.ctx.mode,
                 "message_count": self.messages.len(),
                 "messages": self.messages.clone(),
-                "tools_count": self.tool_schema.len(),
-                "tool_names": self.tool_defs.iter().map(|tool| tool.name.clone()).collect::<Vec<_>>(),
+                "tools_count": self.tools.schema().len(),
+                "tool_names": self.tools.names(),
             })
         })
         .await;
@@ -160,7 +158,7 @@ impl<'a> AgentLoop<'a> {
             self.state,
             self.models.client(),
             self.messages.clone(),
-            tools_offered.then(|| self.tool_schema.to_vec()),
+            tools_offered.then(|| self.tools.schema().to_vec()),
             true,
             events,
             Some(step),
@@ -343,7 +341,13 @@ impl<'a> AgentLoop<'a> {
         if let Some(refusal) = self.ctx.repeat_guard.refusal(&call.name, signature) {
             return Err(refusal);
         }
-        offered_tool(self.tool_defs, &call.name)?;
+        // Only a tool this loop offers runs; one it has not loaded yet is
+        // loaded and asked for again (`ToolSet::check`). The search for
+        // tools is the loop's own: it changes what the loop offers.
+        self.tools.check(&call.name)?;
+        if call.name == TOOL_SEARCH_TOOL {
+            return Ok(self.tools.search(call, step));
+        }
         let row = self.models.row();
         let (receiver, child) = match &self.role {
             AgentRole::Conversation => (row, None),
@@ -469,13 +473,12 @@ mod tests {
         ));
         state.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, Some("row")).unwrap();
-        let tool_defs = build_tool_definitions(&state, None).await;
-        let schema = native_tool_schema(&tool_defs);
+        let tools = ToolSet::for_turn(&state, None).await;
         let (tx, _rx) = mpsc::channel(256);
         let policy = ApprovalPolicy::default();
         let role = AgentRole::Task { agent_id: "task-1", description: "d", receiver: models.row() };
         let messages = vec![json!({"role": "user", "content": "書いて"})];
-        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", &tool_defs, &schema, &tx, role, 10, messages, ChatSessionState::default());
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", tools, &tx, role, 10, messages, ChatSessionState::default());
         assert!(matches!(agent.step(1).await, StepEnd::Next));
         assert_eq!(agent.tool_calls, 1);
         assert!(matches!(agent.step(2).await, StepEnd::Next), "sent back after a retryable failure");
