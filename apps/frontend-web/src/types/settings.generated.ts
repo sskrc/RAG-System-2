@@ -64,6 +64,12 @@ owner_uid?: number | null, owner_gid?: number | null,
  */
 acl?: { [key in string]: Array<Permission> } | null, };
 
+export type ThinkingSupport = "toggle" | "always" | "none";
+
+export type ThinkingLevel = "low" | "medium" | "high";
+
+export type ThinkingWire = "reasoning_effort" | "chat_template_kwargs" | "disabled" | "between_tools";
+
 export type AiEndpoint = { service: string, url: string, group: string, 
 /**
  * Credential for `openai` rows (cloud APIs, or a llama-server started
@@ -127,7 +133,24 @@ images?: boolean,
  * (security-review-fixes-2026-10-06.md SR-25). Absent = on for a row on
  * another node (`RowReach::OtherNode`), off otherwise.
  */
-confirm_reads?: boolean, };
+confirm_reads?: boolean, 
+/**
+ * LLM rows: how the model thinks (chat-features-2026-10-22.md T).
+ * Absent (`auto`) = what its server says. A value this build does not
+ * know costs the field, not the row (`parse_ai_endpoints`).
+ */
+thinking?: ThinkingSupport, 
+/**
+ * LLM rows: how deeply a thinking model thinks. Absent = the server's
+ * default. The admin's, never the user's.
+ */
+thinking_level?: ThinkingLevel, 
+/**
+ * LLM rows of a family with more than one way to say it
+ * (`LlmProvider::thinking_wires`); one of another family is dropped.
+ * Absent = what the server shows, else the family's first.
+ */
+thinking_wire?: ThinkingWire, };
 
 export type ExternalServiceSwitches = { drawio: boolean, plantuml: boolean, mapTiles: boolean, soundfont: boolean, geocoding: boolean, 
 /**
