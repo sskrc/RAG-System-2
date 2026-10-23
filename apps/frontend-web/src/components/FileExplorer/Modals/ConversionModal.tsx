@@ -1,15 +1,18 @@
 import React, { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Play, AlertTriangle, FileVideo } from 'lucide-react';
+import { X, Play, AlertTriangle, FileVideo, SlidersHorizontal } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useUserJobs } from '../../../contexts/UserJobsContext';
 import { useTranslation } from 'react-i18next';
 import { isWebmAudioOnly } from '../../../utils/fileUtils';
-import { useJobCapabilities } from '../../../services/UserJobService';
+import { useJobCapabilities, type StartJobRequest } from '../../../services/UserJobService';
+import { errorMessage } from '../../../lib/api/errors';
 import type { Inode } from '../../../types';
 import styles from './ConversionModal.module.css';
 import { useModalLayer } from '../../../hooks/useModalLayer';
 import { describeRichMetadata, type RichMetadata } from '../richMetadata';
+import ConversionAdvancedFields from './ConversionAdvancedFields';
+import { useAdvancedConversion } from './useAdvancedConversion';
 
 type ConversionTarget = Pick<Inode, 'id' | 'name' | 'file_uuid' | 'kind'>;
 
@@ -37,6 +40,9 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
     const { start } = useUserJobs();
     const [targetFormat, setTargetFormat] = useState('mp4');
     const [quality, setQuality] = useState('medium');
+    const [advancedMode, setAdvancedMode] = useState(false);
+    const [startError, setStartError] = useState<string | null>(null);
+    const [starting, setStarting] = useState(false);
     const jobs = useJobCapabilities();
     const capabilities = jobs.capabilities?.conversion ?? null;
     const fetchError = jobs.failed || (jobs.capabilities && !capabilities) ? t('conversion.errors.fetchFailed') : null;
@@ -76,29 +82,51 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
     }, [isOpen, files, capabilities, richMetadata, t]);
     const mediaType = detection.mediaType;
     const error = fetchError ?? detection.error;
+    const presetFormats = mediaType ? capabilities?.formats[mediaType] : undefined;
+    const advancedCapabilities = capabilities?.advanced ?? null;
+    const advanced = useAdvancedConversion(advancedCapabilities, mediaType, presetFormats);
+    const showAdvanced = advancedMode && !!advancedCapabilities && !!advanced.settings;
 
     // Re-apply the default format whenever the detected media type changes
     const [prevMediaType, setPrevMediaType] = useState<string | null>(null);
     if (mediaType !== prevMediaType) {
         setPrevMediaType(mediaType);
-        const defaultFormat = mediaType ? capabilities?.formats[mediaType]?.[0] : undefined;
+        const defaultFormat = presetFormats?.[0];
         if (defaultFormat) {
             setTargetFormat(defaultFormat);
         }
     }
 
-    const handleStart = (save: boolean) => {
-        if (!mediaType) return;
+    const requestFor = (sourceUuid: string, save: boolean): StartJobRequest | null => {
+        if (showAdvanced) {
+            const settings = advanced.request();
+            return settings ? { kind: 'conversion', source_uuid: sourceUuid, advanced: settings, save_to_storage: save } : null;
+        }
+        return { kind: 'conversion', source_uuid: sourceUuid, target_format: targetFormat, save_to_storage: save, options: { quality } };
+    };
 
-        files.forEach(file => {
-            if (!file.file_uuid) return;
-            start({ kind: 'conversion', source_uuid: file.file_uuid, target_format: targetFormat, save_to_storage: save, options: { quality } })
-                .catch((err: unknown) => {
-                    console.error('Failed to start conversion job', err);
-                    alert(t('jobs.conversionStartFailed'));
-                });
-        });
-        onClose();
+    /**
+     * One after another: a refusal (the server's reason, e.g. a container
+     * that cannot hold the chosen encoder) stays in the dialog, which stays
+     * open for the settings to be changed.
+     */
+    const handleStart = async (save: boolean) => {
+        if (!mediaType || starting) return;
+        setStartError(null);
+        setStarting(true);
+        try {
+            for (const file of files) {
+                if (!file.file_uuid) continue;
+                const request = requestFor(file.file_uuid, save);
+                if (!request) return;
+                await start(request);
+            }
+            onClose();
+        } catch (err: unknown) {
+            setStartError(errorMessage(err, t('conversion.errors.startFailed')));
+        } finally {
+            setStarting(false);
+        }
     };
 
     if (!isOpen) return null;
@@ -119,12 +147,26 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                             role="dialog"
                             aria-modal="true"
                             aria-labelledby={titleId}
-                            className={`modal-sheet ${styles.dialog}`}
+                            className={`modal-sheet ${styles.dialog} ${showAdvanced ? styles.dialogWide : ''}`}
                             onClick={e => e.stopPropagation()}
                         >
                             <div className={styles.header}>
                                 <h3 id={titleId} className={styles.title}>{t('conversion.title')}</h3>
-                                <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}><X size={20} /></button>
+                                <div className={styles.headerActions}>
+                                    {advancedCapabilities && !error && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setAdvancedMode(on => !on)}
+                                            aria-pressed={advancedMode}
+                                            aria-label={t('conversion.advanced.toggle')}
+                                            title={t('conversion.advanced.toggle')}
+                                            className={advancedMode ? 'ui-outline-accent' : 'ui-outline-action'}
+                                        >
+                                            <SlidersHorizontal size={14} /> {t('conversion.advanced.toggleShort')}
+                                        </button>
+                                    )}
+                                    <button type="button" onClick={onClose} aria-label={t('common.close')} title={t('common.close')} className={styles.closeButton}><X size={20} /></button>
+                                </div>
                             </div>
 
                             <div className={styles.body}>
@@ -143,19 +185,31 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
                                     <div className={styles.errorBanner}>
                                         <AlertTriangle size={16} /> {error}
                                     </div>
+                                ) : showAdvanced && advancedCapabilities && advanced.settings && mediaType ? (
+                                    <ConversionAdvancedFields
+                                        capabilities={advancedCapabilities}
+                                        mediaType={mediaType}
+                                        settings={advanced.settings}
+                                        containers={advanced.containers}
+                                        container={advanced.container}
+                                        onChange={(patch) => {
+                                            setStartError(null);
+                                            advanced.update(patch);
+                                        }}
+                                        streams={files.length === 1 ? richMetadata?.streams : undefined}
+                                    />
                                 ) : (
                                     <>
                                         <div className={styles.field}>
                                             <label className="ui-field-label">{t('conversion.targetFormat')}</label>
                                             <div className={styles.formatOptions}>
-                                                {mediaType && capabilities?.formats[mediaType]?.map((fmt: string) => (
+                                                {presetFormats?.map((fmt: string) => (
                                                     <button
+                                                        type="button"
                                                         key={fmt}
                                                         onClick={() => setTargetFormat(fmt)}
+                                                        aria-pressed={targetFormat === fmt}
                                                         className={`${styles.formatButton} ${(targetFormat === fmt) ? styles.formatButtonSelected : styles.formatButtonIdle}`}
-                                                        style={{
-                                                            border: `1px solid ${targetFormat === fmt ? 'var(--accent-primary)' : 'var(--border-color)'}`,
-                                                        }}
                                                     >
                                                         {fmt.toUpperCase()}
                                                     </button>
@@ -178,20 +232,26 @@ const ConversionModal: React.FC<ConversionModalProps> = ({ isOpen, onClose, file
 
                                     </>
                                 )}
+
+                                {startError && (
+                                    <div className={`${styles.errorBanner} ${styles.startError}`} role="alert">
+                                        <AlertTriangle size={16} /> {startError}
+                                    </div>
+                                )}
                             </div>
 
                             <div className={styles.footer}>
                                 <button onClick={onClose} className={`ui-secondary-action ${styles.cancelButton}`}>{t('conversion.buttons.cancel')}</button>
                                 <button
-                                    onClick={() => handleStart(false)}
-                                    disabled={!!error}
+                                    onClick={() => void handleStart(false)}
+                                    disabled={!!error || starting}
                                     className={`ui-secondary-action ${styles.downloadButton}`}
                                 >
                                     {t('conversion.buttons.download')}
                                 </button>
                                 <button
-                                    onClick={() => handleStart(true)}
-                                    disabled={!!error}
+                                    onClick={() => void handleStart(true)}
+                                    disabled={!!error || starting}
                                     className={`ui-primary-action ${styles.saveButton}`}
                                 >
                                     {t('conversion.buttons.save')} <Play size={14} />

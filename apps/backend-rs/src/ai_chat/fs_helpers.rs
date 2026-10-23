@@ -896,6 +896,40 @@ pub(super) fn ffmpeg_options_from_args(args: &Value) -> Option<HashMap<String, S
     })
 }
 
+/// What an `ffmpeg_convert` call converts to: a preset's `target_format` (at
+/// `quality`) or the `advanced` settings, one of the two, as the API takes
+/// them (`services::user_jobs::ConversionRequest`). The advanced settings
+/// are checked against this server's ffmpeg before a card asks the user.
+pub(super) fn ffmpeg_conversion_from_args(args: &Value) -> Result<crate::services::user_jobs::ConversionRequest, String> {
+    use crate::services::user_jobs::{conversion_advanced::AdvancedConversion, ConversionRequest};
+    let preset = field_str(args, "target_format").or_else(|| field_str(args, "format"));
+    match (args.get("advanced").filter(|value| !value.is_null()), preset) {
+        (Some(advanced), None) => {
+            let advanced: AdvancedConversion =
+                serde_json::from_value(advanced.clone()).map_err(|error| format!("advanced: {error}"))?;
+            let capabilities = crate::common::ffmpeg_capabilities::snapshot()
+                .ok_or_else(|| "the advanced conversion is not ready yet; try again in a moment".to_string())?;
+            advanced.check(capabilities)?;
+            Ok(ConversionRequest::Advanced(advanced))
+        }
+        (None, Some(target_format)) => Ok(ConversionRequest::Preset {
+            target_format: normalize_ffmpeg_target_format(target_format)?,
+            options: ffmpeg_options_from_args(args),
+        }),
+        (Some(_), Some(_)) => Err("ffmpeg_convert takes target_format or advanced, not both".to_string()),
+        (None, None) => Err("ffmpeg target_format is required".to_string()),
+    }
+}
+
+/// How a card and its result name a conversion's target: `mp4`, `mkv (詳細)`.
+pub(super) fn ffmpeg_conversion_label(request: &crate::services::user_jobs::ConversionRequest) -> String {
+    use crate::services::user_jobs::ConversionRequest;
+    match request {
+        ConversionRequest::Preset { target_format, .. } => target_format.clone(),
+        ConversionRequest::Advanced(advanced) => format!("{} (詳細)", advanced.container.trim()),
+    }
+}
+
 pub(super) fn build_file_source(
     path: &str,
     filename: &str,

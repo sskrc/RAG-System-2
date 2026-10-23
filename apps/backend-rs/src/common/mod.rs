@@ -17,6 +17,8 @@ pub mod gpu_group;
 pub mod heavy_read;
 pub mod event;
 pub mod exif_orientation;
+pub mod ffmpeg_capabilities;
+pub mod ffmpeg_containers;
 pub mod fs_error;
 pub mod hwaccel;
 pub mod imagemagick;

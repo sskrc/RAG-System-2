@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../lib/api';
 import { extensionOf } from '../utils/fileExtensions';
-import type { JobKind, JobOutput, JobState, UserJob } from '../types/userJobs.generated';
+import type { AdvancedCapabilities, AdvancedConversion, JobKind, JobOutput, JobState, UserJob } from '../types/userJobs.generated';
 
 export type { JobKind, JobOutput, JobState, UserJob };
 
@@ -10,9 +10,10 @@ export type { JobKind, JobOutput, JobState, UserJob };
  * `/jobs`, whatever the kind (architecture-review-user-jobs-2026-10-18.md).
  */
 
-/** A job to start, by its kind. */
+/** A job to start, by its kind. A conversion goes to a preset's format or as the advanced settings say. */
 export type StartJobRequest =
     | { kind: 'conversion'; source_uuid: string; target_format: string; save_to_storage: boolean; options?: Record<string, string> }
+    | { kind: 'conversion'; source_uuid: string; advanced: AdvancedConversion; save_to_storage: boolean }
     | { kind: 'upscale'; source_uuid: string; model_id?: string; save_to_storage: boolean };
 
 export interface UpscaleModel {
@@ -24,7 +25,12 @@ export interface UpscaleModel {
 
 /** What each kind takes; `null` for a kind switched off. */
 export interface JobCapabilities {
-    conversion: { extensions: Record<string, string>; formats: Record<string, string[]> } | null;
+    conversion: {
+        extensions: Record<string, string>;
+        formats: Record<string, string[]>;
+        /** The advanced mode's choices; `null` until the server has asked its ffmpeg. */
+        advanced: AdvancedCapabilities | null;
+    } | null;
     upscale: { default_model_id: string; output_format: string; supported_input_extensions: string[]; models: UpscaleModel[] } | null;
 }
 

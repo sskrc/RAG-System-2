@@ -17,7 +17,51 @@
         "errors": {
             "mixedTypes": "音声・動画・画像のうち、種類の違うファイルが混ざっています。どれか 1 種類だけを選んでください。",
             "unsupported": "サポートされていないファイル形式が含まれています。",
-            "fetchFailed": "変換機能の情報を取得できませんでした。"
+            "fetchFailed": "変換機能の情報を取得できませんでした。",
+            "startFailed": "変換を開始できませんでした。"
+        },
+        "advanced": {
+            "toggle": "詳細設定 (コンテナ・コーデック・解像度・切り出し)",
+            "toggleShort": "詳細",
+            "container": "コンテナ",
+            "noContainer": "コンテナを選んでください",
+            "kinds": {
+                "video": "映像",
+                "audio": "音声",
+                "subtitle": "字幕"
+            },
+            "modes": {
+                "keep": "既定",
+                "keepMeta": "コンテナの既定のエンコーダ",
+                "encode": "エンコード",
+                "copy": "コピー",
+                "copyMeta": "エンコードせずにそのまま",
+                "drop": "書き出さない"
+            },
+            "modeOf": "{{kind}}の扱い",
+            "encoderOf": "{{kind}}のエンコーダ",
+            "hardwareEncoder": "GPU · {{description}}",
+            "fixedEncoder": "{{encoder}} で書き出します",
+            "videoSettings": "映像の設定",
+            "audioSettings": "音声の設定",
+            "crf": "品質 (CRF)",
+            "videoBitrate": "ビットレート (kbps)",
+            "width": "幅 (px)",
+            "height": "高さ (px)",
+            "fps": "フレームレート",
+            "sizeNote": "幅か高さの片方だけを入れると、もう片方は縦横比に合わせます。CRF とビットレートはどちらか一方です。",
+            "audioBitrate": "ビットレート (kbps)",
+            "sampleRate": "サンプルレート",
+            "channels": "チャンネル数",
+            "sourceDefault": "元のまま",
+            "tracks": "トラック",
+            "allTracks": "同じ種類のトラックを全部書き出す",
+            "track": "#{{index}} {{kind}} {{codec}}",
+            "cut": "切り出し (秒)",
+            "start": "開始",
+            "end": "終了",
+            "toTheEnd": "最後まで",
+            "dropMetadata": "タイトル・タグ・チャプターを引き継がない"
         },
         "widget": {
             "convertingCount": "{{count}} 個のファイルを変換中",

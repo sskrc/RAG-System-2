@@ -6,7 +6,8 @@
 
 use crate::api::error::AppError;
 use crate::api::ApiState;
-use crate::services::user_jobs::{StartError, StartRequest, UserJob, WorkRequest};
+use crate::services::user_jobs::conversion_advanced::{AdvancedCapabilities, AdvancedConversion};
+use crate::services::user_jobs::{ConversionRequest, StartError, StartRequest, UserJob, WorkRequest};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -25,11 +26,16 @@ fn yes() -> bool {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum StartJobRequest {
+    /// To `target_format` at `options.quality`, or as `advanced` says (one
+    /// of the two).
     Conversion {
         source_uuid: String,
-        target_format: String,
+        #[serde(default)]
+        target_format: Option<String>,
         #[serde(default)]
         options: Option<HashMap<String, String>>,
+        #[serde(default)]
+        advanced: Option<Box<AdvancedConversion>>,
         #[serde(default = "yes")]
         save_to_storage: bool,
     },
@@ -65,8 +71,13 @@ pub async fn start(
     Json(request): Json<StartJobRequest>,
 ) -> Response {
     let (source_uuid, work, save_to_storage) = match request {
-        StartJobRequest::Conversion { source_uuid, target_format, options, save_to_storage } => {
-            (source_uuid, WorkRequest::Conversion { target_format, options }, save_to_storage)
+        StartJobRequest::Conversion { source_uuid, target_format, options, advanced, save_to_storage } => {
+            let request = match (target_format, advanced) {
+                (Some(target_format), None) => ConversionRequest::Preset { target_format, options },
+                (None, Some(advanced)) => ConversionRequest::Advanced(*advanced),
+                _ => return AppError::bad_request("A conversion takes a target_format or advanced settings, one of the two").into_response(),
+            };
+            (source_uuid, WorkRequest::Conversion(request), save_to_storage)
         }
         StartJobRequest::Upscale { source_uuid, model_id, save_to_storage } => {
             (source_uuid, WorkRequest::Upscale { model_id }, save_to_storage)
@@ -195,6 +206,9 @@ pub struct ConversionCapabilities {
     pub extensions: HashMap<String, String>,
     /// audio, video, image → the targets.
     pub formats: HashMap<String, Vec<String>>,
+    /// The advanced mode's containers and encoders; `null` until this
+    /// server's ffmpeg has been asked, or when there is none.
+    pub advanced: Option<AdvancedCapabilities>,
 }
 
 #[derive(Debug, Serialize)]
@@ -229,6 +243,7 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             .into_iter()
             .map(|(kind, formats)| (kind, formats.into_iter().map(str::to_string).collect()))
             .collect(),
+        advanced: crate::services::user_jobs::conversion_advanced::capabilities(),
     });
     let upscale = settings.image_upscale_offered().then(|| UpscaleCapabilities {
         default_model_id: crate::common::image_upscale::default_image_upscale_model_id(),
@@ -263,8 +278,9 @@ mod tests {
             .unwrap();
         let request = || StartJobRequest::Conversion {
             source_uuid: clip.file_uuid.clone(),
-            target_format: "webm".to_string(),
+            target_format: Some("webm".to_string()),
             options: None,
+            advanced: None,
             save_to_storage: false,
         };
         {
@@ -288,6 +304,24 @@ mod tests {
             serde_json::from_value(serde_json::json!({"kind": "upscale", "source_uuid": "u", "save_to_storage": false})).unwrap();
         assert!(matches!(upscale, StartJobRequest::Upscale { save_to_storage: false, model_id: None, .. }));
         assert!(serde_json::from_value::<StartJobRequest>(serde_json::json!({"kind": "transcription", "source_uuid": "u"})).is_err());
+    }
+
+    /// A conversion takes a preset's format or the advanced settings, not
+    /// both and not neither; the advanced settings take only their typed
+    /// fields.
+    #[tokio::test]
+    async fn a_conversion_names_one_target() {
+        let state = crate::api::test_support::test_state();
+        for body in [
+            serde_json::json!({"kind": "conversion", "source_uuid": "u"}),
+            serde_json::json!({"kind": "conversion", "source_uuid": "u", "target_format": "mp3", "advanced": {"container": "mkv"}}),
+        ] {
+            let request: StartJobRequest = serde_json::from_value(body).unwrap();
+            let response = start(crate::api::util::AuthUid(1000), State(state.clone()), Json(request)).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        let unknown = serde_json::json!({"kind": "conversion", "source_uuid": "u", "advanced": {"container": "mkv", "filter": "movie=/etc/passwd"}});
+        assert!(serde_json::from_value::<StartJobRequest>(unknown).is_err());
     }
 
     /// SR-55: a result named after a source with a quote, a control

@@ -18,7 +18,51 @@
         "errors": {
             "mixedTypes": "Selected files have mixed media types. Please select only Audio, Video, or Image files.",
             "unsupported": "Unsupported file type selected.",
-            "fetchFailed": "Failed to load conversion capabilities."
+            "fetchFailed": "Failed to load conversion capabilities.",
+            "startFailed": "The conversion could not be started."
+        },
+        "advanced": {
+            "toggle": "Advanced settings (container, codecs, size, cut)",
+            "toggleShort": "Advanced",
+            "container": "Container",
+            "noContainer": "Choose a container",
+            "kinds": {
+                "video": "Video",
+                "audio": "Audio",
+                "subtitle": "Subtitles"
+            },
+            "modes": {
+                "keep": "Default",
+                "keepMeta": "The container's default encoder",
+                "encode": "Encode",
+                "copy": "Copy",
+                "copyMeta": "As it is, without encoding",
+                "drop": "Leave out"
+            },
+            "modeOf": "{{kind}}: what to do",
+            "encoderOf": "{{kind}} encoder",
+            "hardwareEncoder": "GPU · {{description}}",
+            "fixedEncoder": "Written with {{encoder}}",
+            "videoSettings": "Video",
+            "audioSettings": "Audio",
+            "crf": "Quality (CRF)",
+            "videoBitrate": "Bitrate (kbps)",
+            "width": "Width (px)",
+            "height": "Height (px)",
+            "fps": "Frame rate",
+            "sizeNote": "With only the width or the height, the other follows the aspect ratio. Use a CRF or a bitrate, not both.",
+            "audioBitrate": "Bitrate (kbps)",
+            "sampleRate": "Sample rate",
+            "channels": "Channels",
+            "sourceDefault": "As the source",
+            "tracks": "Tracks",
+            "allTracks": "Write every track of each kind",
+            "track": "#{{index}} {{kind}} {{codec}}",
+            "cut": "Cut (seconds)",
+            "start": "Start",
+            "end": "End",
+            "toTheEnd": "To the end",
+            "dropMetadata": "Leave out the title, tags and chapters"
         },
         "widget": {
             "convertingCount": "Converting {{count}} files",

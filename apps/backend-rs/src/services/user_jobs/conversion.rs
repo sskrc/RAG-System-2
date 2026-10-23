@@ -12,6 +12,7 @@ use crate::common::converter::Converter;
 use crate::common::hwaccel::FfmpegHwAccel;
 use crate::common::process::{self, GroupedChild};
 
+use super::conversion_advanced::{failure_reason, AdvancedPlan};
 use super::JobRun;
 
 /// The longest line of ffmpeg's `-progress` output that is read (a real one
@@ -29,9 +30,37 @@ pub struct Conversion {
     pub source: crate::storage::local_read::LocalRead,
     /// `audio`, `video` or `image` (`media_types`).
     pub media_type: &'static str,
-    /// The target's extension.
-    pub format: String,
-    pub options: Option<HashMap<String, String>>,
+    pub target: Target,
+}
+
+/// What a conversion makes.
+pub enum Target {
+    /// One of the targets of the source's kind (`media_types`), at a quality.
+    Preset {
+        /// The target's extension.
+        format: String,
+        options: Option<HashMap<String, String>>,
+    },
+    /// The advanced mode's container, encoders and settings, checked.
+    Advanced(Box<AdvancedPlan>),
+}
+
+impl Target {
+    /// The output's extension.
+    pub fn extension(&self) -> &str {
+        match self {
+            Target::Preset { format, .. } => format,
+            Target::Advanced(plan) => plan.extension(),
+        }
+    }
+
+    /// What the job's start row says of it.
+    pub fn describe(&self) -> String {
+        match self {
+            Target::Preset { format, .. } => format!("Format: {format}"),
+            Target::Advanced(plan) => format!("Format: {} (advanced)", plan.extension()),
+        }
+    }
 }
 
 /// How long a conversion of `duration` seconds of sound or video may run:
@@ -78,7 +107,14 @@ impl Conversion {
         // makes ffmpeg abort with "No device available for decoder". The probe
         // verifies the driver stack actually works, and a failed hardware
         // attempt still falls back to the software pipeline once.
-        let mut hw = if self.media_type == "video" { crate::common::hwaccel::ffmpeg_hwaccel() } else { None };
+        // The advanced mode decodes in software, and uses the GPU only for
+        // the hardware encoder it names, with no second try without it.
+        let preset = matches!(self.target, Target::Preset { .. });
+        let mut hw = if preset && self.media_type == "video" { crate::common::hwaccel::ffmpeg_hwaccel() } else { None };
+        let named_hw = match &self.target {
+            Target::Advanced(plan) => plan.hardware(),
+            Target::Preset { .. } => None,
+        };
 
         // Made here and handed to ffmpeg open (see build_ffmpeg_command);
         // emptied before each attempt.
@@ -90,11 +126,11 @@ impl Conversion {
             // A hardware decode and NVENC encode use the machine's GPU beside
             // whatever model is on it: a share of its group, counted by the
             // arbiter (AR-42), not a hold that would wait for a batch.
-            let _gpu_share = hw.map(|_| arbiter.gpu.share(&local_group, &format!("convert-{}", run.id())));
+            let _gpu_share = hw.or(named_hw).map(|_| arbiter.gpu.share(&local_group, &format!("convert-{}", run.id())));
             let attempt = match &target_file {
                 Ok(file) => match crate::common::converter::rewind_output(file)
                     .map_err(|error| error.to_string())
-                    .and_then(|()| build_ffmpeg_command(source, file, &self.format, self.options.as_ref(), hw))
+                    .and_then(|()| build_ffmpeg_command(source, file, &self.target, hw))
                 {
                     Ok(cmd) => execute_ffmpeg(run, cmd, duration, conversion_time_limit(duration), target.parent()).await,
                     Err(error) => Err(std::io::Error::other(error)),
@@ -111,7 +147,8 @@ impl Conversion {
                     return Ok(());
                 }
                 Ok((status, stderr_text)) => {
-                    let detail = stderr_text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("").trim().to_string();
+                    // The line that says why, not the follow-ups after it.
+                    let detail = failure_reason(&stderr_text).unwrap_or_default();
                     let message = if detail.is_empty() {
                         format!("FFMPEG exited with {status}")
                     } else {
@@ -154,14 +191,19 @@ async fn get_duration(source: &Path) -> Option<f64> {
 /// ffmpeg converting `source` into `target`, a file this process made and
 /// hands over open: ffmpeg runs as the converter user, who cannot write in
 /// the jobs' scratch directory (security-review-2026-10-06.md SR-44).
-/// Without an extension to go by, the output's muxer is named from `format`.
+/// Without an extension to go by, the output's muxer is named: from the
+/// preset's format, or the advanced mode's container. Every conversion's
+/// command is made here.
 fn build_ffmpeg_command(
     source: &Path,
     target: &std::fs::File,
-    format: &str,
-    options: Option<&HashMap<String, String>>,
+    what: &Target,
     hw: Option<FfmpegHwAccel>,
 ) -> Result<Converter, String> {
+    let (format, options) = match what {
+        Target::Preset { format, options } => (format.as_str(), options.as_ref()),
+        Target::Advanced(plan) => return Ok(build_advanced_command(source, target, plan)),
+    };
     let output_format =
         crate::common::ffmpeg::output_format_args(format).ok_or_else(|| format!("no output format for .{format}"))?;
     let mut cmd = crate::common::ffmpeg::ffmpeg();
@@ -238,6 +280,24 @@ fn build_ffmpeg_command(
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
     Ok(cmd)
+}
+
+/// [`build_ffmpeg_command`] for the advanced mode: the plan's options around
+/// the same input and output.
+fn build_advanced_command(source: &Path, target: &std::fs::File, plan: &AdvancedPlan) -> Converter {
+    let mut cmd = crate::common::ffmpeg::ffmpeg();
+    if plan.hardware().is_some() {
+        cmd.with_gpu();
+    }
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostats", "-nostdin"]);
+    cmd.args(plan.input_args());
+    cmd.ffmpeg_input(source);
+    cmd.arg("-progress").arg("pipe:1");
+    cmd.args(plan.output_args());
+    cmd.ffmpeg_output(target, &plan.format_args());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    cmd
 }
 
 /// Run one ffmpeg attempt, reporting progress. On the job's cancel ffmpeg is
@@ -355,7 +415,8 @@ mod tests {
         let source = dir.path().join("source.mp4");
         std::fs::write(&source, b"not a video").unwrap();
         let target = std::fs::File::create(dir.path().join("target.mp4")).unwrap();
-        let build = |hw| build_ffmpeg_command(&source, &target, "mp4", None, hw).unwrap();
+        let mp4 = Target::Preset { format: "mp4".to_string(), options: None };
+        let build = |hw| build_ffmpeg_command(&source, &target, &mp4, hw).unwrap();
         assert!(!build(None).uses_gpu());
         assert!(build(Some(FfmpegHwAccel::Cuda)).uses_gpu());
         assert!(build(Some(FfmpegHwAccel::Vaapi("/dev/dri/renderD129"))).uses_gpu());
@@ -485,7 +546,8 @@ mod tests {
         let convert = |source: &Path, name: &str| {
             let target = pool.join(name);
             let file = crate::common::converter::create_output(&target).unwrap();
-            let command = build_ffmpeg_command(source, &file, "wav", None, None).unwrap();
+            let wav = Target::Preset { format: "wav".to_string(), options: None };
+            let command = build_ffmpeg_command(source, &file, &wav, None).unwrap();
             async move {
                 // Run to the end, output collected: the progress goes to a
                 // pipe.

@@ -18,6 +18,7 @@
 //! `FileOps::create_unique`; nothing is zipped.
 
 pub mod conversion;
+pub mod conversion_advanced;
 pub mod remote_ai;
 pub mod upscale;
 
@@ -219,7 +220,7 @@ impl Work {
     /// What its start row says of it.
     fn describe(&self) -> String {
         match self {
-            Work::Conversion(work) => format!("Format: {}", work.format),
+            Work::Conversion(work) => work.target.describe(),
             Work::Upscale(work) => format!("Model: {}", work.model_id),
             Work::RemoteAi(work) => work.describe(),
         }
@@ -389,11 +390,19 @@ pub struct UserJobManager {
     /// Where an output goes in: the owner's Write on the folder is asked
     /// again then, which can be hours after the request was checked (SC-37).
     files: Arc<crate::fsops::FileOps>,
+    /// What ffmpeg answered when asked whether it writes a conversion's
+    /// advanced settings.
+    combinations: conversion_advanced::CombinationAnswers,
 }
 
 impl UserJobManager {
     pub fn new(files: Arc<crate::fsops::FileOps>) -> Self {
-        Self { table: Arc::new(Table::new()), user_turns: Mutex::new(HashMap::new()), files }
+        Self {
+            table: Arc::new(Table::new()),
+            user_turns: Mutex::new(HashMap::new()),
+            files,
+            combinations: Default::default(),
+        }
     }
 
     /// Start `work` for `owner_uid`, on `source_name` (none for a work that
@@ -693,8 +702,16 @@ pub struct StartRequest {
 }
 
 pub enum WorkRequest {
-    Conversion { target_format: String, options: Option<HashMap<String, String>> },
+    Conversion(ConversionRequest),
     Upscale { model_id: Option<String> },
+}
+
+/// A conversion to one of the targets of the source's kind, or the advanced
+/// mode's (`conversion_advanced`).
+#[derive(Debug, Clone)]
+pub enum ConversionRequest {
+    Preset { target_format: String, options: Option<HashMap<String, String>> },
+    Advanced(conversion_advanced::AdvancedConversion),
 }
 
 /// Start a job for `uid`: what the API and the chat both call. The source
@@ -708,7 +725,7 @@ pub async fn start_job(
     let settings = app.settings.current();
     let source = request.source;
     let enabled = match &request.work {
-        WorkRequest::Conversion { .. } => settings.media_conversion_enabled,
+        WorkRequest::Conversion(_) => settings.media_conversion_enabled,
         WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
     };
     if !enabled {
@@ -727,17 +744,30 @@ pub async fn start_job(
     let extension = crate::common::media_types::extension_lower(&source.name)
         .ok_or_else(|| StartError::Unsupported("The source has no extension".to_string()))?;
     let (work, default_name) = match request.work {
-        WorkRequest::Conversion { target_format, options } => {
-            let format = crate::common::media_types::normalize_conversion_target_format(&target_format)
-                .ok_or_else(|| StartError::BadRequest(format!("Unsupported target format: {target_format}")))?;
+        WorkRequest::Conversion(request) => {
             let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path())
                 .await
                 .ok_or_else(|| StartError::Unsupported(format!("Unsupported conversion input: .{extension}")))?;
-            if !crate::common::media_types::conversion_target_allowed(media_type, &format) {
-                return Err(StartError::BadRequest(format!("{format} is not a target for {media_type} inputs")));
-            }
-            let name = format!("{}.{format}", stem_of(&source.name, "converted"));
-            (Work::Conversion(conversion::Conversion { source: source_read, media_type, format, options }), name)
+            let target = match request {
+                ConversionRequest::Preset { target_format, options } => {
+                    let format = crate::common::media_types::normalize_conversion_target_format(&target_format)
+                        .ok_or_else(|| StartError::BadRequest(format!("Unsupported target format: {target_format}")))?;
+                    if !crate::common::media_types::conversion_target_allowed(media_type, &format) {
+                        return Err(StartError::BadRequest(format!("{format} is not a target for {media_type} inputs")));
+                    }
+                    conversion::Target::Preset { format, options }
+                }
+                // Checked against this ffmpeg, then by ffmpeg, before the
+                // job is made: a combination it cannot write is refused with
+                // its reason.
+                ConversionRequest::Advanced(request) => conversion::Target::Advanced(Box::new(
+                    conversion_advanced::plan_checked(&request, media_type, &app.user_jobs.combinations)
+                        .await
+                        .map_err(StartError::BadRequest)?,
+                )),
+            };
+            let name = format!("{}.{}", stem_of(&source.name, "converted"), target.extension());
+            (Work::Conversion(conversion::Conversion { source: source_read, media_type, target }), name)
         }
         WorkRequest::Upscale { model_id } => {
             let model_id = model_id
@@ -811,8 +841,7 @@ mod tests {
         Work::Conversion(conversion::Conversion {
             source: crate::storage::local_read::LocalRead::at(source),
             media_type: "video",
-            format: "webm".to_string(),
-            options: None,
+            target: conversion::Target::Preset { format: "webm".to_string(), options: None },
         })
     }
 
@@ -937,8 +966,7 @@ mod tests {
         let work = Work::Conversion(conversion::Conversion {
             source: crate::storage::local_read::LocalRead::at(source),
             media_type: "audio",
-            format: "mp3".to_string(),
-            options: None,
+            target: conversion::Target::Preset { format: "mp3".to_string(), options: None },
         });
         let job = manager.start(2000, Some("not-media".to_string()), work, Output::one("out.mp3".to_string(), 1, false)).unwrap();
         until("the job never failed", || manager.get(&job.id, 2000, false).unwrap().state == JobState::Failed).await;
@@ -1078,7 +1106,22 @@ mod tests {
              // `the_frontend_types_are_generated_from_the_jobs`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n",
         );
-        for declaration in [JobKind::decl(&cfg), JobState::decl(&cfg), UserJob::decl(&cfg), JobOutput::decl(&cfg)] {
+        use conversion_advanced::{
+            AdvancedCapabilities, AdvancedConversion, AdvancedLimits, ContainerOption, EncoderKind, EncoderOption, StreamPlan,
+        };
+        for declaration in [
+            JobKind::decl(&cfg),
+            JobState::decl(&cfg),
+            UserJob::decl(&cfg),
+            JobOutput::decl(&cfg),
+            StreamPlan::decl(&cfg),
+            AdvancedConversion::decl(&cfg),
+            ContainerOption::decl(&cfg),
+            EncoderKind::decl(&cfg),
+            EncoderOption::decl(&cfg),
+            AdvancedLimits::decl(&cfg),
+            AdvancedCapabilities::decl(&cfg),
+        ] {
             out.push_str(&exported(declaration));
         }
         let out = out.trim_end().to_string() + "\n";

@@ -301,7 +301,7 @@ impl Tool {
             },
             Tool::FfmpegConvert => ToolSpec {
                 job: Some(ToolJob::Conversion),
-                ..row("ffmpeg_convert", Outbound, Switch::MediaConversion, defs::ffmpeg_convert, Detail::Args(&["source", "sources", "target_format", "quality"]), Dropped)
+                ..row("ffmpeg_convert", Outbound, Switch::MediaConversion, defs::ffmpeg_convert, Detail::Args(&["source", "sources", "target_format", "quality", "advanced"]), Dropped)
             },
             Tool::ImageUpscale => ToolSpec {
                 job: Some(ToolJob::Upscale),

@@ -182,6 +182,30 @@ const photoOcr = {
 const conversionCaps = {
   extensions: { mp4: 'video', mov: 'video', webm: 'video', mkv: 'video', mp3: 'audio', wav: 'audio', flac: 'audio', ogg: 'audio', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image' },
   formats: { video: ['mp4', 'webm', 'mkv', 'mov', 'gif'], audio: ['mp3', 'wav', 'flac', 'ogg', 'm4a'], image: ['png', 'jpg', 'webp', 'avif'] },
+  // The advanced mode's choices (a few of what a real ffmpeg offers).
+  advanced: {
+    containers: [
+      { id: 'mkv', label: 'Matroska (MKV)', video: true, audio: true, subtitle: true, still: false },
+      { id: 'mp3', label: 'MP3', video: false, audio: true, subtitle: false, still: false },
+      { id: 'mp4', label: 'MPEG-4 (MP4)', video: true, audio: true, subtitle: true, still: false },
+      { id: 'png', label: 'PNG', video: true, audio: false, subtitle: false, still: true, video_encoder: 'png' },
+      { id: 'webm', label: 'WebM', video: true, audio: true, subtitle: true, still: false },
+    ],
+    encoders: [
+      { name: 'libx264', kind: 'video', description: 'libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10', hardware: false },
+      { name: 'h264_nvenc', kind: 'video', description: 'NVIDIA NVENC H.264 encoder (codec h264)', hardware: true },
+      { name: 'libsvtav1', kind: 'video', description: 'SVT-AV1(Scalable Video Technology for AV1) encoder (codec av1)', hardware: false },
+      { name: 'png', kind: 'video', description: 'PNG (Portable Network Graphics) image', hardware: false },
+      { name: 'aac', kind: 'audio', description: 'AAC (Advanced Audio Coding)', hardware: false },
+      { name: 'libopus', kind: 'audio', description: 'libopus Opus (codec opus)', hardware: false },
+      { name: 'mov_text', kind: 'subtitle', description: '3GPP Timed Text subtitle', hardware: false },
+    ],
+    limits: {
+      min_dimension: 16, max_dimension: 8192, max_fps: 240, max_crf: 63, max_video_bitrate_kbps: 500000,
+      min_audio_bitrate_kbps: 8, max_audio_bitrate_kbps: 1536, max_channels: 8,
+      sample_rates: [8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000], max_excluded_streams: 64,
+    },
+  },
 };
 const upscaleCaps = {
   default_model_id: 'realesrgan-x4plus', output_format: 'png', supported_input_extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'],
@@ -556,6 +580,20 @@ export const explorerScenarios = {
     await openOptions(cdp);
     await click(cdp, button('メディア変換', SIDEBAR));
     await must(cdp, `!!document.querySelector('.modal-sheet') && !!(${button('保存', '.modal-sheet')})`, 'conversion modal');
+  } }),
+
+  // The conversion modal's advanced mode: the container, the video encoded
+  // with a named encoder, the settings and the clip's two tracks.
+  'ex-conversion-advanced': base({ shell: { media_conversion_enabled: true }, routes: exRoutes(), act: async (cdp) => {
+    await selectRow(cdp, 'clip.mp4');
+    await openOptions(cdp);
+    await click(cdp, button('メディア変換', SIDEBAR));
+    await modalUp(cdp, `!!(${byLabel('詳細設定 (コンテナ・コーデック・解像度・切り出し)')})`, 'advanced toggle');
+    await click(cdp, byLabel('詳細設定 (コンテナ・コーデック・解像度・切り出し)'));
+    await must(cdp, `!!(${byLabel('映像の扱い')})`, 'advanced fields');
+    await click(cdp, byLabel('映像の扱い'));
+    await click(cdp, byText('エンコード', '.ui-select-menu .ui-text-ellipsis'));
+    await must(cdp, `!!(${byLabel('映像のエンコーダ')}) && !!(${byText('#1 音声 aac')})`, 'encoder and tracks');
   } }),
 
   // Upscale modal for a photo (three models, default chip).

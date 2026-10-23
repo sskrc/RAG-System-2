@@ -457,9 +457,7 @@ pub(super) async fn execute_ffmpeg_operation(
     operation: &Value,
 ) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
-    let target_format = field_str(args, "target_format")
-        .or_else(|| field_str(args, "format"))
-        .ok_or_else(|| "target_format is required".to_string())?;
+    let conversion = ffmpeg_conversion_from_args(args)?;
     let sources = {
         let mut out = parse_source_values(args.get("source"));
         out.extend(parse_source_values(args.get("sources")));
@@ -479,8 +477,7 @@ pub(super) async fn execute_ffmpeg_operation(
             );
         }
     }
-    let target_format = normalize_ffmpeg_target_format(target_format)?;
-    let ffmpeg_options = ffmpeg_options_from_args(args);
+    let target_format = ffmpeg_conversion_label(&conversion);
     let mut jobs = Vec::new();
     let mut lines = vec![format!(
         "変換を開始しました ({target_format})。変換後のファイルは元と同じフォルダに保存されます。"
@@ -490,10 +487,7 @@ pub(super) async fn execute_ffmpeg_operation(
         // What the API starts too (`services::user_jobs::start_job`).
         let request = crate::services::user_jobs::StartRequest {
             source: inode,
-            work: crate::services::user_jobs::WorkRequest::Conversion {
-                target_format: target_format.clone(),
-                options: ffmpeg_options.clone(),
-            },
+            work: crate::services::user_jobs::WorkRequest::Conversion(conversion.clone()),
             save_to_storage: true,
             into: None,
         };

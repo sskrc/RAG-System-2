@@ -137,5 +137,10 @@ pub(super) fn specs(built: &Built) -> Vec<WorkerSpec> {
         WorkerSpec::new("native-binaries", Kind::Once, || async {
             let _ = tokio::task::spawn_blocking(crate::common::native_binaries::warm_resolution_cache).await;
         }),
+        // What ffmpeg writes, for a conversion's advanced mode: asked here,
+        // never in a request (ffmpeg-advanced-conversion-mode-2026-10-23.md).
+        WorkerSpec::new("ffmpeg-capabilities", Kind::Once, || async {
+            let _ = tokio::task::spawn_blocking(crate::common::ffmpeg_capabilities::warm).await;
+        }),
     ]
 }

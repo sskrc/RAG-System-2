@@ -248,18 +248,57 @@ pub(super) mod defs {
         )
     }
 
+    /// The advanced settings are `services::user_jobs::AdvancedConversion`,
+    /// field for field; the containers are this server's ffmpeg's.
     pub(in crate::ai_chat) fn ffmpeg_convert(_: &Offer) -> ToolDef {
+        let containers = crate::common::ffmpeg_capabilities::snapshot()
+            .map(|answer| answer.containers.iter().map(|spec| spec.id).collect::<Vec<_>>().join(", "))
+            .unwrap_or_default();
+        let stream = json!({
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["keep", "copy", "drop", "encode"]},
+                "encoder": {"type": "string", "description": "mode=encode のときの ffmpeg のエンコーダ名 (libx264・libx265・libsvtav1・libvpx-vp9・aac・libopus・libmp3lame・flac・mov_text など)"},
+            },
+            "required": ["mode"],
+        });
         tool_def(
             "ffmpeg_convert",
-            "ffmpeg 変換の確認待ち操作を作成します。1 回に 20 件まで。",
+            &format!(
+                "ffmpeg 変換の確認待ち操作を作成します。1 回に 20 件まで。target_format (+quality) か advanced のどちらか 1 つを指定します。\
+                 advanced はコンテナとストリームごとの扱い・解像度・ビットレート・切り出しを指定する詳細モードで、container に使えるのは次だけです: {containers}"
+            ),
             object_schema(
                 json!({
                     "source": {"type": "string"},
                     "sources": {"type": "array", "items": {"type": "string"}},
                     "target_format": {"type": "string"},
                     "quality": {"type": "string", "enum": ["high", "medium", "low"]},
+                    "advanced": {
+                        "type": "object",
+                        "properties": {
+                            "container": {"type": "string"},
+                            "video": stream,
+                            "audio": stream,
+                            "subtitle": stream,
+                            "crf": {"type": "integer", "minimum": 0, "maximum": 63},
+                            "video_bitrate_kbps": {"type": "integer", "minimum": 1},
+                            "width": {"type": "integer", "minimum": 16, "maximum": 8192},
+                            "height": {"type": "integer", "minimum": 16, "maximum": 8192},
+                            "fps": {"type": "number", "minimum": 1, "maximum": 240},
+                            "audio_bitrate_kbps": {"type": "integer", "minimum": 8, "maximum": 1536},
+                            "sample_rate": {"type": "integer"},
+                            "channels": {"type": "integer", "minimum": 1, "maximum": 8},
+                            "all_tracks": {"type": "boolean"},
+                            "exclude_streams": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+                            "drop_metadata": {"type": "boolean"},
+                            "start_seconds": {"type": "number", "minimum": 0},
+                            "end_seconds": {"type": "number", "minimum": 0},
+                        },
+                        "required": ["container"],
+                    },
                 }),
-                &["target_format"],
+                &[],
             ),
         )
     }

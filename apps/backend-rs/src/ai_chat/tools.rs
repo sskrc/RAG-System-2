@@ -716,23 +716,24 @@ pub(super) async fn dispatch_tool(
                 // in someone else's folder).
                 ensure_conversion_output_writable(state, uid, source).await?;
             }
-            let raw_target_format = field_str(&call.arguments, "target_format")
-                .or_else(|| field_str(&call.arguments, "format"))
-                .ok_or_else(|| "ffmpeg target_format is required".to_string())?;
-            let target_format = normalize_ffmpeg_target_format(raw_target_format)?;
-            let options = ffmpeg_options_from_args(&call.arguments);
-            let pending_args = json!({
+            let conversion = ffmpeg_conversion_from_args(&call.arguments)?;
+            let target_format = ffmpeg_conversion_label(&conversion);
+            let mut pending_args = json!({
                 "source": sources.first().cloned().unwrap_or_default(),
                 "sources": sources,
-                "target_format": target_format,
-                "quality": options
-                    .as_ref()
-                    .and_then(|options| options.get("quality"))
-                    .cloned()
-                    .unwrap_or_default(),
-                "options": options.unwrap_or_default(),
                 "save_to_storage": true,
             });
+            match &conversion {
+                crate::services::user_jobs::ConversionRequest::Preset { target_format, options } => {
+                    pending_args["target_format"] = json!(target_format);
+                    pending_args["quality"] =
+                        json!(options.as_ref().and_then(|options| options.get("quality")).cloned().unwrap_or_default());
+                    pending_args["options"] = json!(options.clone().unwrap_or_default());
+                }
+                crate::services::user_jobs::ConversionRequest::Advanced(advanced) => {
+                    pending_args["advanced"] = json!(advanced);
+                }
+            }
             let target = pending_args
                 .get("source")
                 .and_then(Value::as_str)

@@ -4,7 +4,14 @@
 
 .dialog {
   width: 500px;
+  max-width: 100%;
+  max-height: 90vh;
   pointer-events: auto;
+}
+
+/* The advanced mode's fields want the room of a second column. */
+.dialogWide {
+  width: 640px;
 }
 
 .header {
@@ -13,6 +20,12 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
 }
 
 .title {
@@ -30,6 +43,8 @@
 
 .body {
   padding: var(--space-8);
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .fileSummary {
@@ -68,6 +83,10 @@
   margin-bottom: var(--space-6);
 }
 
+.startError {
+  margin-top: var(--space-6);
+}
+
 .formatOptions {
   display: flex;
   gap: var(--space-4);
@@ -76,6 +95,7 @@
 
 .formatButton {
   padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--border-color);
   color: var(--text-primary);
   cursor: pointer;
   font-size: var(--text-3);
@@ -115,6 +135,7 @@
 
 .formatButtonSelected {
   background: var(--accent-soft);
+  border-color: var(--accent-primary);
 }
 
 .formatButtonIdle {
