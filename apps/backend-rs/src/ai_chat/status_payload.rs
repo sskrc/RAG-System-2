@@ -127,8 +127,8 @@ pub struct ResourcePolicy {
 }
 
 /// The default chat row as the status reports it.
-fn chat_model_state(models: &[crate::common::config::LlmModel], admin: bool, liveness: &crate::services::liveness::Liveness) -> ChatModelState {
-    let available = chat_model_rows(models, admin, liveness);
+fn chat_model_state(models: &[crate::common::config::LlmModel], admin: bool, state: &ChatContext) -> ChatModelState {
+    let available = chat_model_rows(models, admin, &state.liveness, &state.llm_models);
     match crate::common::config::default_chat_model(models) {
         Some(row) => ChatModelState {
             provider: row.provider.as_str(),
@@ -168,7 +168,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
         return AiStatus {
             status: "online",
             models: AiModels {
-                chat: chat_model_state(&models, false, &state.liveness),
+                chat: chat_model_state(&models, false, state),
                 caption: None,
                 embedding: None,
                 ocr: None,
@@ -246,7 +246,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
     AiStatus {
         status: "online",
         models: AiModels {
-            chat: chat_model_state(&models, true, &state.liveness),
+            chat: chat_model_state(&models, true, state),
             caption: Some(caption),
             embedding: Some(NativeModelState {
                 provider: "llama.cpp",

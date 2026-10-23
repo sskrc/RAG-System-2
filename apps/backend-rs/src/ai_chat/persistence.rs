@@ -559,9 +559,12 @@ pub(super) async fn name_first_turn(
             ),
         }),
     ];
+    // A title needs no thought: off where the model can stop, the least
+    // where it cannot (chat-features-2026-10-22.md T, decision 11).
+    let client = client.clone().with_thinking(crate::common::thinking::ThinkingAsk::Least);
     let reply = match tokio::time::timeout(
         LLM_TITLE_TIMEOUT,
-        chat_once(state, client, messages, None, false, None, None),
+        chat_once(state, &client, messages, None, false, None, None),
     )
     .await
     {

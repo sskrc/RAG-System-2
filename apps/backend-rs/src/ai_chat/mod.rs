@@ -90,6 +90,11 @@ pub struct ChatRequest {
     /// stale = the `chat_default` row (llm-model-rows-2026-09-20.md).
     #[serde(default)]
     pub model_id: Option<String>,
+    /// The user's thinking switch (chat-features-2026-10-22.md T, decision
+    /// 5): `false` stops a model that can stop; absent is on. The depth is
+    /// the row's.
+    #[serde(default)]
+    pub thinking: Option<bool>,
     /// `ask` (default): tools that change files stop for the user's click.
     /// `full`: they run at once and the loop continues, while the admin
     /// leaves `ai_chat_full_access_enabled` on (chat-agent-upgrade-2026-09-20.md).

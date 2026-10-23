@@ -12,6 +12,7 @@ use crate::common::config::{
     LlmModel, DEFAULT_AI_ENDPOINT_GROUP,
 };
 use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
+use crate::common::thinking::ThinkingAsk;
 
 /// Every LLM row with a model, in table order (what the chat switcher lists).
 pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
@@ -51,6 +52,8 @@ pub(super) fn no_chat_model_error() -> String {
 pub(super) struct TurnModels {
     rows: Arc<Vec<LlmModel>>,
     client: LlmClient,
+    /// The user's thinking switch for the turn; a task's child follows it.
+    thinking: Option<bool>,
 }
 
 impl TurnModels {
@@ -64,12 +67,26 @@ impl TurnModels {
             .or_else(|| default_chat_model(&rows))
             .cloned()
             .ok_or_else(no_chat_model_error)?;
-        Ok(Self { client: client_for(state, &row), rows: Arc::new(rows) })
+        Ok(Self { client: client_for(state, &row), rows: Arc::new(rows), thinking: None })
     }
 
-    /// Another row of the same table: a task's child.
+    /// The turn as the user's thinking switch says (`ChatRequest::thinking`).
+    pub(super) fn with_thinking(mut self, thinking: Option<bool>) -> Self {
+        self.client = self.client.with_thinking(ThinkingAsk::from_switch(thinking));
+        self.thinking = thinking;
+        self
+    }
+
+    /// The user's thinking switch, for a card that runs the turn's tasks
+    /// after the click.
+    pub(super) fn thinking_switch(&self) -> Option<bool> {
+        self.thinking
+    }
+
+    /// Another row of the same table: a task's child, which thinks as the
+    /// turn does, at its own row's depth.
     pub(super) fn on(&self, state: &ChatContext, row: &LlmModel) -> Self {
-        Self { rows: self.rows.clone(), client: client_for(state, row) }
+        Self { rows: self.rows.clone(), client: client_for(state, row).with_thinking(self.client.thinking_ask()), thinking: self.thinking }
     }
 
     /// The row the turn runs on.
@@ -93,7 +110,7 @@ impl TurnModels {
         let rows = llm_models(&crate::common::config::parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "m", "id": "test-row"}]).to_string(),
         ));
-        Self { client: client_for(state, &rows[0]), rows: Arc::new(rows) }
+        Self { client: client_for(state, &rows[0]), rows: Arc::new(rows), thinking: None }
     }
 }
 
@@ -260,6 +277,7 @@ pub(super) fn chat_model_rows(
     models: &[LlmModel],
     with_urls: bool,
     liveness: &crate::services::liveness::Liveness,
+    catalog: &crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>,
 ) -> Vec<ChatModelRow> {
     use crate::services::liveness::Reach;
     let default_id = default_chat_model(models).map(|row| row.id.clone());
@@ -278,7 +296,7 @@ pub(super) fn chat_model_rows(
                 Reach::Down | Reach::Disabled => Some(false),
                 Reach::Unknown => None,
             },
-            thinking: liveness.models.thinking(row, false),
+            thinking: liveness.models.thinking(row, catalog.refuses_thinking(&row.id)),
             images: liveness.models.images(row),
             url: with_urls.then(|| row.url.clone()),
         })
@@ -416,6 +434,53 @@ mod chat_once_tests {
         assert!(error.contains("HTTP 500"), "{error}");
         assert!(error.len() < 2_000, "{}", error.len());
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+    }
+
+    /// The user's switch reaches the turn's row and a task's child on
+    /// another row, each at its own row's depth (chat-features-2026-10-22.md
+    /// T, decisions 5 and 11).
+    #[tokio::test]
+    async fn the_switch_reaches_the_turn_and_its_children() {
+        use axum::routing::post;
+        let bodies = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let kept = bodies.clone();
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(move |axum::Json(body): axum::Json<Value>| {
+                let kept = kept.clone();
+                async move {
+                    kept.lock().unwrap().push(body);
+                    axum::Json(json!({"choices": [{"message": {"content": "ok"}}]}))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let state = crate::api::test_support::test_chat();
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([
+                {"service": "openai", "url": url, "group": "cloud", "model": "a", "id": "a", "thinking": "toggle", "thinking_level": "high", "chat_default": true},
+                {"service": "openai", "url": url, "group": "cloud", "model": "b", "id": "b", "thinking": "toggle", "thinking_level": "low"},
+            ])
+            .to_string(),
+        ));
+        state.settings.save(&config).unwrap();
+        let efforts = || bodies.lock().unwrap().drain(..).map(|body| body["reasoning_effort"].clone()).collect::<Vec<_>>();
+
+        let on = TurnModels::resolve(&state, None).unwrap();
+        chat_once(&state, on.client(), vec![], None, false, None, None).await.unwrap();
+        let child = on.on(&state, &on.rows()[1]);
+        chat_once(&state, child.client(), vec![], None, false, None, None).await.unwrap();
+        assert_eq!(efforts(), [json!("high"), json!("low")]);
+
+        let off = TurnModels::resolve(&state, None).unwrap().with_thinking(Some(false));
+        assert_eq!(off.thinking_switch(), Some(false));
+        chat_once(&state, off.client(), vec![], None, false, None, None).await.unwrap();
+        let child = off.on(&state, &off.rows()[1]);
+        chat_once(&state, child.client(), vec![], None, false, None, None).await.unwrap();
+        assert_eq!(efforts(), [json!("none"), json!("none")]);
     }
 }
 

@@ -539,7 +539,8 @@ pub(super) async fn execute_task_delegate_operation(
         full_access: false,
         auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]),
     };
-    let models = TurnModels::resolve(state, field_str(args, "parent_model_id"))?;
+    let models = TurnModels::resolve(state, field_str(args, "parent_model_id"))?
+        .with_thinking(args.get("parent_thinking").and_then(Value::as_bool));
     let result = run_task_tool(
         state,
         uid,
@@ -601,7 +602,11 @@ pub(super) async fn run_task_tool(
         let row = pick_subagent_row(models.rows(), Some(parent), spec.model_id.as_deref(), index)?;
         assignments.push((spec, row));
     }
-    if let Some(card) = delegation_card(call, step, &assignments, selected_parent_path, Some(parent.id.as_str()), language, parent_has_read, approval) {
+    if let Some(mut card) = delegation_card(call, step, &assignments, selected_parent_path, Some(parent.id.as_str()), language, parent_has_read, approval) {
+        // The children that run after the click think as this turn does.
+        if let Some(arguments) = card.pending_operation.as_mut().and_then(|pending| pending.get_mut("arguments")).and_then(Value::as_object_mut) {
+            arguments.insert("parent_thinking".to_string(), json!(models.thinking_switch()));
+        }
         return Ok(card);
     }
     let run = SubagentRun {
