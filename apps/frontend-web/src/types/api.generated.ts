@@ -74,6 +74,26 @@ count: number,
  */
 columns: number, frame_width: number, frame_height: number, };
 
+export type SpeechEngine = { available: boolean, about: EngineAbout | null, voices: Array<Voice>, };
+
+export type EngineAbout = { engine: string, version: string | null, model: string | null, license: string | null, 
+/**
+ * What the screens must show for it (a training set's attribution).
+ */
+credits: Array<Credit>, };
+
+export type Credit = { text: string, 
+/**
+ * Only an `http(s)://` link is kept.
+ */
+url: string | null, };
+
+export type Voice = { id: string, name: string, 
+/**
+ * The language's primary tag (`ja`, `en`).
+ */
+lang: string, };
+
 export type ShareListing = { 
 /**
  * The link's secret: to its creator (and an admin) only. Everyone else

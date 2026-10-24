@@ -54,6 +54,7 @@ INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一�
 INSTALL_AI_YOMITOKU|c|$INSTALL_AI_WORKER|OCRサービス rag-yomitoku を有効化 (ポートは deploy/ai-services.json)
 INSTALL_AI_FACE|c|$INSTALL_AI_WORKER|顔認識サービス rag-face を有効化 (ポートは deploy/ai-services.json)
 INSTALL_AI_CLIP|c|$INSTALL_AI_WORKER|CLIP埋め込みサービス rag-clip を有効化 (ポートは deploy/ai-services.json)
+INSTALL_AI_KOKORO|c|$INSTALL_AI_WORKER|読み上げサービス rag-kokoro (Kokoro TTS。ポートは deploy/ai-services.json。重み・声・UniDic の約 1.1GB を sha256 を確かめて取る)
 INSTALL_AI_WHISPER|c|$INSTALL_AI_WORKER|文字起こしサービス rag-whisper (ポートは deploy/ai-services.json、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 INSTALL_OLLAMA|c|true|Ollama (チャット/キャプションLLM) をインストールするか
 INSTALL_CODE_SANDBOX|c|false|AI チャットの run_code が走らせるコンテナの像 (deploy/code-sandbox、600MB 級) を作るか。使うかどうかは FS_CODE_SANDBOX_ENABLED (設定画面) で、像が無ければ画面は切り替えを出さない

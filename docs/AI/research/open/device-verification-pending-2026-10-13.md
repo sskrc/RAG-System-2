@@ -42,6 +42,10 @@
     - チャットの yt-dlp の取り込みと run_code の保存 ([architecture-review-fileops-2026-10-17.md](../../prs/architecture-review-fileops-2026-10-17.md))
 - [ ] **アニメーションカーソル `.ani` (2026-10-23)** プレビューは模擬の API の画面 (`vwa-ani`) で、サムネイルは試験でだけ確かめた。共有 dev のバックエンドを差し替えていない。次のデプロイのあとに、実物の `.ani` を置いて、一覧のサムネイル (最初に見せるフレーム) とプレビューの再生を見る ([ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md))。
 - [ ] **シークバーのストーリーボード (2026-10-23)** ワーカーとストーリーボードの作り方は試験 (本物の ffmpeg を含む) と dev の ffmpeg での手の実行でだけ確かめた。次のデプロイのあとに、起動時の木の走査で前からある動画にストーリーボードができること (`video-storyboards/` に `.jpg` と `.json`)、新しく上げた動画で数秒のうちにできること、シークバーのホバーで場面が出ること (スマホは押して動かす間) を見る ([video-seek-storyboard-2026-10-23.md](../../prs/video-seek-storyboard-2026-10-23.md))。
+- [ ] **読み上げ Kokoro (2026-10-24)** ai-worker のモード・取得・中継は、模擬のエンジンの試験と、手元の venv での 1 文の合成でだけ確かめた。dev のセットアップを流したあとに、次を見る ([tts-kokoro-2026-10-24.md](../../prs/tts-kokoro-2026-10-24.md))。
+  - `systemctl status rag-kokoro`、`/etc/rag-system/ai-worker.env` に `AI_MODEL_DIR`、`$AI_MODEL_DIR` に重み・声・UniDic (約 1.1GB) が揃うこと。`fetch_models.py` をもう一度流して何も取らないこと。
+  - GPU のグループで、`POST /api/fs/ai/speech` が同じグループのインデックスを止めて読み、終わると再開すること。CUDA で合成できること (Pascal の cu126 でも)。
+  - 日本語の読み (「キョ」など、misaki #106)。
 - 運用メモ (2026-10-19): dev は 127.0.0.1 で待ち受けている。確認のセットアップを、待ち受けだけをループバックにした写し (`rag-dev-verify.toml`) で流したためである。
   - 手元の `rag-dev.toml` は、認証なしのまま Tailscale のアドレスに出す設定で、セットアップの検査 (`ALLOW_NO_AUTH_REMOTE`) が止める。
   - Tailscale から使うには、認証を有効にするか、`ALLOW_NO_AUTH_REMOTE = true` を書く。どちらにするかは運用者が決める。

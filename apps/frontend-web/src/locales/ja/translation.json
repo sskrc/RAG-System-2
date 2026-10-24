@@ -2711,6 +2711,10 @@
                     "label": "CLIP",
                     "meta": "画像ベクトル (意味検索)"
                 },
+                "kokoro": {
+                    "label": "Kokoro TTS",
+                    "meta": "テキストの読み上げ"
+                },
                 "image-gen": {
                     "label": "画像生成",
                     "meta": "別の機械のエンジン (約束は docs/ai-service-protocols.md)"

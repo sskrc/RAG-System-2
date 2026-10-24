@@ -126,7 +126,7 @@ prepare_dev_frontend() {
 
 install_ai_worker() {
   # venv が必要なのは Python 系サービスのみ (whisper は Rust バイナリ)
-  if [[ "$INSTALL_AI_YOMITOKU" != "true" && "$INSTALL_AI_FACE" != "true" && "$INSTALL_AI_CLIP" != "true" ]]; then
+  if [[ "$INSTALL_AI_YOMITOKU" != "true" && "$INSTALL_AI_FACE" != "true" && "$INSTALL_AI_CLIP" != "true" && "$INSTALL_AI_KOKORO" != "true" ]]; then
     log "Skipping AI Worker venv (no Python AI service enabled)"
     return 0
   fi
@@ -152,6 +152,7 @@ install_ai_worker() {
   marker=$BUILD_STATE_DIR/ai-worker-requirements.sha256
   if [[ -x "$venv/bin/python" && "$req_hash" == "$(cat "$marker" 2>/dev/null || true)" ]]; then
     log "AI Worker venv is up to date; skipping reinstall"
+    fetch_ai_models
     return
   fi
   rm -rf "$venv"
@@ -166,6 +167,20 @@ install_ai_worker() {
     --locks /opt/rag-system/apps/ai-worker/locks \
     --lock "${AI_WORKER_LOCK:-auto}"
   printf '%s\n' "$req_hash" >"$marker"
+  fetch_ai_models
+}
+
+# The models of the AI worker's modes that have one to fetch (the speech's
+# Kokoro weights, voices and UniDic: apps/ai-worker/models.json), into
+# AI_MODEL_DIR, each against its pinned sha256. What is in place and right is
+# kept, so a second setup fetches nothing. The services read the directory and
+# fetch nothing themselves (chat-features-2026-10-22.md F1).
+fetch_ai_models() {
+  [[ "$INSTALL_AI_KOKORO" == "true" ]] || return 0
+  log "Fetching the Kokoro model files (about 1.1GB the first time)"
+  install -d -o "$BUILD_USER" -g "$BUILD_USER" -m 0755 "$AI_MODEL_DIR"
+  as_build_user "$AI_WORKER_VENV/bin/python" /opt/rag-system/apps/ai-worker/fetch_models.py \
+    --set kokoro --dest "$AI_MODEL_DIR"
 }
 
 # realesrgan-ncnn-vulkan, which the backend starts for the upscale (as the

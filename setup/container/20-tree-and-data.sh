@@ -28,6 +28,9 @@ BUILD_HOME=$BUILD_STATE_DIR/build-home
 BACKEND_TARGET_DIR=$BUILD_STATE_DIR/backend-target
 AI_WORKER_VENV=$BUILD_STATE_DIR/ai-worker-venv
 AI_WORKER_RUNTIME_DIR=$BUILD_STATE_DIR/ai-worker-runtime
+# The models the setup fetches for the AI worker's modes (apps/ai-worker/models.json),
+# each checked against its sha256; the services read them and fetch nothing.
+AI_MODEL_DIR=$BUILD_STATE_DIR/ai-models
 
 # A command over the tree, as BUILD_USER: root's own environment for a
 # production tree; for a dev tree the build user's, with an emptied

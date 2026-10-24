@@ -87,6 +87,9 @@
 ## CLIP埋め込みサービス rag-clip を有効化 (ポートは deploy/ai-services.json)
 #INSTALL_AI_CLIP = "$INSTALL_AI_WORKER"
 
+## 読み上げサービス rag-kokoro (Kokoro TTS。ポートは deploy/ai-services.json。重み・声・UniDic の約 1.1GB を sha256 を確かめて取る)
+#INSTALL_AI_KOKORO = "$INSTALL_AI_WORKER"
+
 ## 文字起こしサービス rag-whisper (ポートは deploy/ai-services.json、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 #INSTALL_AI_WHISPER = "$INSTALL_AI_WORKER"
 

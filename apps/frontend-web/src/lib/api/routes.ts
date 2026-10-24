@@ -168,6 +168,8 @@ export const routes = {
     aiChatUpload: fs('ai/chat/uploads/:upload_id', 'GET'),
     aiOperationsExecute: fs('ai/operations/execute', 'POST'),
     aiStatus: fs('ai/status', 'GET'),
+    aiSpeech: fs('ai/speech', 'POST'),
+    aiSpeechEngine: fs('ai/speech/engine', 'GET'),
     /** `?mode=preview|full` */
     aiSummary: fs('ai/summary/:uuid', 'GET'),
 

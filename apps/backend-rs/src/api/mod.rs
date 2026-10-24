@@ -45,6 +45,7 @@ pub mod serve;
 pub mod service_health;
 pub mod shares;
 pub mod smb;
+pub mod speech;
 pub mod storyboards;
 pub mod system;
 #[cfg(test)]
@@ -641,6 +642,9 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             post(ai_chat::execute_operation),
         )
         .route("/api/fs/ai/status", get(ai_chat::status))
+        // Reading a text aloud: a short JSON body in, a WAV out.
+        .route("/api/fs/ai/speech", post(speech::speak).layer(DefaultBodyLimit::max(speech::BODY_LIMIT)))
+        .route("/api/fs/ai/speech/engine", get(speech::engine))
         .route("/api/fs/ai/summary/:uuid", get(ai::proxy_summary))
         .route(
             "/api/fs/wopi/token/:uuid",

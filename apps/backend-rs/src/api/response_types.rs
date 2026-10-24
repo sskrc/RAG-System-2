@@ -19,7 +19,10 @@ mod tests {
     use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
     use crate::api::service_health::{CoreVersion, ServiceHealthReply};
     use crate::api::shares::{ShareListing, ShareListingTarget};
+    use crate::services::speech::SpeechEngine;
     use crate::services::storyboards::StoryboardLayout;
+    use crate::common::ai_service_client::{EngineAbout, Voice};
+    use crate::common::ai_service_client::heavy::Credit;
     use crate::api::system::{
         CpuStats, DatabaseStats, FuseBenchmark, HostStats, MemoryStats, MountStats, StorageStats, SystemStats, UsageNode,
     };
@@ -67,6 +70,11 @@ mod tests {
             MovePeopleToPersonGroupRequest::decl(&cfg),
             // A video's storyboard (the seek bar's frames).
             StoryboardLayout::decl(&cfg),
+            // Reading aloud.
+            SpeechEngine::decl(&cfg),
+            EngineAbout::decl(&cfg),
+            Credit::decl(&cfg),
+            Voice::decl(&cfg),
             // Share links.
             ShareListing::decl(&cfg),
             ShareListingTarget::decl(&cfg),

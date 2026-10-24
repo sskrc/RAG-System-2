@@ -2711,6 +2711,10 @@
                     "label": "CLIP",
                     "meta": "Image vectors for semantic search"
                 },
+                "kokoro": {
+                    "label": "Kokoro TTS",
+                    "meta": "Reading text aloud"
+                },
                 "image-gen": {
                     "label": "Image generation",
                     "meta": "An engine on another machine (protocol: docs/ai-service-protocols.md)"
