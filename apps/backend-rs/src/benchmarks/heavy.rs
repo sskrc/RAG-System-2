@@ -178,7 +178,7 @@ async fn measure(service: &AiService, kind: Kind) -> Result<BenchmarkResult, Str
             let options = SeparationOptions { model: model.id, stems: None };
             let started = Instant::now();
             let job = service.separate(&path, &options, REQUEST_TIMEOUT).await?;
-            let done = service.await_job(&job.id, &CancellationToken::new(), |_| {}).await;
+            let done = service.await_job(&job.id, &CancellationToken::new(), JOB_TIMEOUT, |_| {}).await;
             let elapsed = started.elapsed();
             let _ = service.delete_job(&job.id, Duration::from_secs(30)).await;
             done?;
@@ -210,7 +210,7 @@ async fn timed_job(
 ) -> Result<BenchmarkResult, String> {
     let started = Instant::now();
     let job = start.await?;
-    let done = service.await_job(&job.id, &CancellationToken::new(), |_| {}).await;
+    let done = service.await_job(&job.id, &CancellationToken::new(), JOB_TIMEOUT, |_| {}).await;
     let elapsed = started.elapsed();
     let _ = service.delete_job(&job.id, Duration::from_secs(30)).await;
     done?;
