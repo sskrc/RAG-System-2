@@ -360,6 +360,14 @@ separation_max_minutes: number,
  */
 ai_endpoints: Array<AiEndpoint>, 
 /**
+ * The services the setup installed that the admin took out of the table
+ * on purpose. A saved table lists the rows of the services installed
+ * when it was saved; a service installed later has no row in it, and is
+ * given its default row unless it is named here (`resolve_settings`).
+ * The screen's save writes it.
+ */
+ai_services_declined: Array<string>, 
+/**
  * What each row of `ai_endpoints` is used for, by row id: the chat's
  * default, the captions, the subtitles' translation, the speech, the
  * separation, the image and the music generation. Unset uses take
@@ -768,6 +776,7 @@ export const EXAMPLE_SETTINGS: Settings = {
       "id": "9371ce514788"
     }
   ],
+  "ai_services_declined": [],
   "ai_assignments": {},
   "external_services": {
     "enabled": true,

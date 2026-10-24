@@ -519,6 +519,9 @@
 ## AIサービスのエンドポイント表 (JSON配列: service/url/group/id。LLM 行 (ollama/openai/anthropic) は 1 行 1 モデルで model/label、openai・anthropic 行は任意で api_key、行ごとに benchmark (ダッシュボードで測るか)。行が持てる項目はサービスごとに決まる (設定画面の「AI バックエンド」)。service は deploy/ai-services.json の name)。AI のサービスを使えるかは、この表に行があるかで決まる。書かなければ、INSTALL_OLLAMA / INSTALL_AI_* で入れたサービスだけの表 (このホストの既定のポート) をバックエンドが作る
 #AI_ENDPOINTS = ""
 
+## 設定画面で表から外した、入れたサービスの名前 (空白かカンマ区切り)。保存した表には、あとから入れたサービスの行が無いので、ここに名前が無ければ既定の行を足す。AI_ENDPOINTS を環境に書いたときは、その表がそのまま使われる
+#AI_SERVICES_DECLINED = ""
+
 ## AI の用途の割り当て (JSON オブジェクト: chat・caption (配列)・subtitle_translation・speech・separation・image_generation・music_generation に AI_ENDPOINTS の行の id)。書かない用途は既定の行 (その用途を受けられる最初の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない
 #AI_ASSIGNMENTS = ""
 

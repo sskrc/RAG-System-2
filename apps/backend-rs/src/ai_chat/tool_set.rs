@@ -363,7 +363,7 @@ mod tests {
         let core = ToolSet::from_offered(offered);
         let (before_chars, before_tokens, before_tools) = measure(&everything);
         let (after_chars, after_tokens, after_tools) = measure(&core);
-        eprintln!("K2: before {before_tools} tools, {before_chars} chars, ~{before_tokens} tokens; after {after_tools} tools, {after_chars} chars, ~{after_tokens} tokens");
+        tracing::info!("K2: before {before_tools} tools, {before_chars} chars, ~{before_tokens} tokens; after {after_tools} tools, {after_chars} chars, ~{after_tokens} tokens");
         assert!(after_tokens * 10 < before_tokens * 7, "the core is not much smaller: {after_tokens} vs {before_tokens}");
     }
 

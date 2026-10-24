@@ -65,7 +65,7 @@ impl SettingsStore {
             tracing::error!(%error, "could not read the saved settings; the environment's and the defaults apply");
             SettingsLayer::default()
         });
-        let current = Arc::new(self.environment.all().overlay(stored.clone()).resolve());
+        let current = Arc::new(self.environment.resolve(&stored));
         if let Ok(mut cache) = self.cache.write() {
             *cache = Some((stored.clone(), current.clone()));
         }
@@ -82,7 +82,22 @@ impl SettingsStore {
     }
 
     /// Save `layer` as the saved settings: a key it does not set has no row.
+    /// A save that changes the endpoint table is the admin's word on every
+    /// installed service, so a service with no row in it is recorded as
+    /// declined and is not given its default row again
+    /// (`Environment::resolve`); a save that leaves the table as it was
+    /// (another setting's) says nothing about it. The screen sends the
+    /// declined list back as it loaded it, so it is the table that says.
     pub fn save(&self, layer: &SettingsLayer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let mut layer = layer.clone();
+        if let Some(rows) = layer.ai_endpoints.clone() {
+            let rows = crate::common::config::normalize_ai_endpoints(rows);
+            let before = self.stored().ai_endpoints.map(crate::common::config::normalize_ai_endpoints);
+            if before.as_ref() != Some(&rows) {
+                layer.ai_services_declined = Some(crate::common::config::services_left_out(&rows));
+            }
+        }
+        let layer = &layer;
         let mut conn = self.db.writer();
         let tx = begin_write(&mut conn)?;
         for (key, value) in layer.to_rows() {
@@ -122,6 +137,45 @@ mod tests {
         store.save(&SettingsLayer::default()).unwrap();
         assert!(store.current().ai_processing_enabled);
         assert!(store.stored().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saved table is the admin's word on the services installed then. One
+    /// installed later is given its row; one the admin took out stays out;
+    /// a save of another setting does not decline what the table lacks.
+    #[test]
+    fn a_service_installed_later_is_offered_and_one_taken_out_stays_out() {
+        let dir = std::env::temp_dir().join(format!("rag-settings-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = SettingsStore::new(dir.join("config.db"), Environment::default()).unwrap();
+        let services = |store: &SettingsStore| store.current().ai_endpoints.iter().map(|row| row.service.clone()).collect::<Vec<_>>();
+        let all = crate::common::config::default_ai_endpoints();
+        let without = |service: &str| all.iter().filter(|row| row.service != service).cloned().collect::<Vec<_>>();
+
+        // A table saved before the service was installed (written as it was then).
+        let mut old = SettingsLayer { ai_endpoints: Some(without("kokoro")), ..Default::default() };
+        store.save(&old).unwrap();
+        assert_eq!(store.stored().ai_services_declined, Some(vec!["kokoro".to_string()]), "the save said the table has no kokoro");
+        // The service is installed later: the saved layer is the old one, with no word on it.
+        old.ai_services_declined = None;
+        let rows: std::collections::HashMap<String, String> = old.to_rows().into_iter().filter_map(|(key, value)| value.map(|value| (key.to_string(), value))).collect();
+        assert!(SettingsLayer::from_rows(&rows).ai_services_declined.is_none());
+        assert!(Environment::default().resolve(&SettingsLayer::from_rows(&rows)).ai_endpoints.iter().any(|row| row.service == "kokoro"));
+
+        // The screen sends the table it loaded (with the new row): nothing is left out.
+        store.save(&SettingsLayer { ai_endpoints: Some(all.clone()), ..Default::default() }).unwrap();
+        assert!(services(&store).contains(&"kokoro".to_string()));
+        assert_eq!(store.stored().ai_services_declined, Some(Vec::new()));
+
+        // The admin takes it out: it stays out.
+        store.save(&SettingsLayer { ai_endpoints: Some(without("separator")), ..Default::default() }).unwrap();
+        assert!(!services(&store).contains(&"separator".to_string()));
+
+        // Another setting saved with the table as it is changes nothing about it.
+        let mut stored = store.stored();
+        stored.ai_processing_enabled = Some(false);
+        store.save(&stored).unwrap();
+        assert!(!services(&store).contains(&"separator".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

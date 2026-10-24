@@ -56,7 +56,7 @@ fn patched(state: &ApiState, patch: SettingsLayer) -> Result<(SettingsLayer, Set
         return Err(at_setup);
     }
     let saved = state.settings.stored().overlay(patch);
-    let after = state.settings.environment().all().overlay(saved.clone()).resolve();
+    let after = state.settings.environment().resolve(&saved);
     let errors = after.validate();
     if errors.is_empty() {
         Ok((saved, after))
