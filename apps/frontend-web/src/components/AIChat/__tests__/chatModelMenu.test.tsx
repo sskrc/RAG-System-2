@@ -11,7 +11,7 @@ const row = (id: string, reachable: boolean | null): ChatModelOption => ({
     id, label: id, provider: 'ollama', model: id, group: 'gpu1', caption: false, chat_default: false, reachable, thinking: null, thinking_levels: [], thinking_level: null, images: null,
 });
 
-const noThinking: ThinkingChoice = { efforts: ['on'], effort: 'on', select: () => undefined };
+const noThinking: ThinkingChoice = { efforts: ['on'], effort: 'on', picked: false, select: () => undefined, reset: () => undefined };
 
 let host: HTMLElement;
 let root: Root;
@@ -67,37 +67,59 @@ describe('ChatModelMenu', () => {
         expect(host.querySelector('.chat-model-unreachable-icon')).toBeNull();
     });
 
-    // chat-features-2026-10-22.md T 2: the thinking steps open from one row
-    // under the models (off, then the depths); the chip names the step in
-    // use, and a pick closes the menu.
-    it('opens the thinking steps from the row under the models', () => {
+    // thinking-levels-all-2026-10-24.md: with steps to choose, the chip opens on
+    // them as a slider; the model's name leads to the list, and the reset
+    // goes back to the row's own.
+    it('opens on the thinking slider, with the list behind the model name', () => {
         const select = vi.fn();
-        const thinking: ThinkingChoice = { efforts: ['off', 'low', 'medium', 'high'], effort: 'high', select };
-        const models = [row('up', true)];
+        const reset = vi.fn();
+        const thinking: ThinkingChoice = { efforts: ['off', 'low', 'medium', 'high'], effort: 'high', picked: true, select, reset };
+        const models = [row('up', true), row('other', true)];
         act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={thinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
         expect(chip.querySelector('.chat-model-chip-effort')?.textContent).toBe('chat.thinking.efforts.high');
 
         act(() => chip.click());
-        const effortRow = host.querySelector<HTMLButtonElement>('.chat-model-effort-row')!;
-        expect(effortRow.getAttribute('aria-expanded')).toBe('false');
-        act(() => effortRow.click());
-        expect(effortRow.getAttribute('aria-expanded')).toBe('true');
-        const steps = Array.from(host.querySelectorAll<HTMLButtonElement>('.chat-model-submenu [role="menuitemradio"]'));
-        expect(steps.map((step) => step.textContent)).toEqual(['chat.thinking.efforts.off', 'chat.thinking.efforts.low', 'chat.thinking.efforts.medium', 'chat.thinking.efforts.high']);
-        expect(steps.map((step) => step.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'true']);
+        const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+        expect([slider.min, slider.max, slider.value]).toEqual(['0', '3', '3']);
+        expect(slider.getAttribute('aria-valuetext')).toBe('chat.thinking.efforts.high');
+        expect(host.querySelector('[role="menuitemradio"]')).toBeNull();
 
-        act(() => steps[0].click());
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        act(() => {
+            setValue.call(slider, '0');
+            slider.dispatchEvent(new Event('input', { bubbles: true }));
+        });
         expect(select).toHaveBeenCalledWith('off');
-        expect(host.querySelector('.chat-model-menu')).toBeNull();
+
+        act(() => host.querySelector<HTMLButtonElement>('button[aria-label="chat.thinking.reset"]')!.click());
+        expect(reset).toHaveBeenCalled();
+
+        act(() => host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"][aria-label^="chat.modelSwitcher:"]')!.click());
+        const options = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+        expect(options.map((option) => option.textContent)).toEqual(['up', 'other']);
+        expect(host.querySelector('input[type="range"]')).toBeNull();
     });
 
-    it('has no thinking row where there is nothing to choose', () => {
+    it('waits faded in the middle with no step in use, and cannot reset what was not picked', () => {
+        const thinking: ThinkingChoice = { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: null, picked: false, select: () => undefined, reset: () => undefined };
+        const models = [row('up', true)];
+        act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={thinking} />));
+        act(() => host.querySelector<HTMLButtonElement>('.chat-model-chip')!.click());
+        const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+        expect(slider.value).toBe('2');
+        expect(slider.hasAttribute('aria-valuetext')).toBe(false);
+        expect(host.textContent).toContain('chat.thinking.unset');
+        expect(host.querySelector<HTMLButtonElement>('button[aria-label="chat.thinking.reset"]')!.disabled).toBe(true);
+    });
+
+    it('opens on the list where there is nothing to choose', () => {
         const models = [row('up', true)];
         act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={noThinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
         expect(chip.querySelector('.chat-model-chip-effort')).toBeNull();
         act(() => chip.click());
-        expect(host.querySelector('.chat-model-effort-row')).toBeNull();
+        expect(host.querySelector('input[type="range"]')).toBeNull();
+        expect(host.querySelectorAll('[role="menuitemradio"]')).toHaveLength(1);
     });
 });

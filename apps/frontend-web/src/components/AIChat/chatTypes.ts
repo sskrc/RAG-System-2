@@ -161,7 +161,11 @@ export interface ThinkingChoice {
     efforts: ThinkingEffort[];
     /** Null: no depth picked, and the row's own is not one of the steps. */
     effort: ThinkingEffort | null;
+    /** The user moved off the row's own (a depth, or off). */
+    picked: boolean;
     select: (effort: ThinkingEffort) => void;
+    /** Back to the row's own: thinking on, no depth picked. */
+    reset: () => void;
 }
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';

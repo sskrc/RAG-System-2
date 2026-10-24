@@ -1,10 +1,12 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { motion } from 'framer-motion';
-import { Brain, Check, ChevronDown, ChevronRight, CircleAlert } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, RotateCcw } from 'lucide-react';
 import { ShortcutModalScope } from '../../shortcuts';
+import ThinkingEffortSlider from './ThinkingEffortSlider';
 import type { ChatModelOption, ThinkingChoice, ThinkingEffort } from './chatTypes';
+import styles from './ChatModelMenu.module.css';
 
 interface ChatModelMenuProps {
     models: ChatModelOption[];
@@ -16,8 +18,7 @@ interface ChatModelMenuProps {
     thinking: ThinkingChoice;
 }
 
-/** The width the thinking list takes beside the menu (`.chat-model-submenu`), with its gap. */
-const SUBMENU_SPACE = 228;
+type View = 'effort' | 'models';
 
 /** The chip's title: the display name, and that the server did not answer. */
 const describe = (model: ChatModelOption | undefined, unreachable: string) => (
@@ -30,23 +31,18 @@ const effortLabel = (t: TFunction, effort: ThinkingEffort) => t(`chat.thinking.e
 
 const items = (menu: HTMLElement | null) => Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? []);
 
-const checkedOrFirst = (menu: HTMLElement | null) => {
-    const all = items(menu);
-    return all.find((item) => item.getAttribute('aria-checked') === 'true') ?? all[0];
-};
-
 /**
- * The model switcher: a menu that opens upward from the composer (the
- * composer sits at the bottom edge, so a native <select> would open off-screen
- * or over the bar). Click or tap outside closes it. The arrows move through
- * it here; Escape goes through the shortcut dispatcher, so inside the
- * preview's chat panel it closes the menu and not the preview behind it
- * (the dispatcher listens before React, PA-262).
+ * The model switcher, opening upward from the composer (the composer sits
+ * at the bottom edge, so a native <select> would open off-screen or over the
+ * bar). Click or tap outside closes it. Escape goes through the shortcut
+ * dispatcher, so inside the preview's chat panel it closes this and not the
+ * preview behind it (the dispatcher listens before React, PA-262).
  *
- * Under the models, the row's thinking: one row that opens the steps beside
- * the menu (off, then shallow to deep; chat-features-2026-10-22.md T 2), or
- * above it where the composer has no room to the left. The chip names the
- * step in use.
+ * Where the row in use has thinking steps to choose from, it opens on them:
+ * the step in use, the model's name (which turns the card into the list of
+ * models), a reset to the row's own, and the steps as a slider (off, then
+ * shallow to deep; thinking-levels-all-2026-10-24.md). Elsewhere it opens on
+ * the list. The chip names the step in use.
  *
  * A row whose server did not answer the backend's last check is marked, here
  * and on the chip when it is the one in use, but stays selectable: the check
@@ -55,16 +51,13 @@ const checkedOrFirst = (menu: HTMLElement | null) => {
 const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled, onSelect, thinking }) => {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
-    const [effortsOpen, setEffortsOpen] = useState(false);
-    const [stacked, setStacked] = useState(false);
+    const [view, setView] = useState<View>('models');
     const anchorRef = useRef<HTMLDivElement>(null);
     const chipRef = useRef<HTMLButtonElement>(null);
-    const menuRef = useRef<HTMLDivElement>(null);
-    const effortRowRef = useRef<HTMLButtonElement>(null);
-    const effortsRef = useRef<HTMLDivElement>(null);
-    const hintId = useId();
+    const panelRef = useRef<HTMLDivElement>(null);
     const choosable = thinking.efforts.length > 1;
     const currentEffort = thinking.effort ? effortLabel(t, thinking.effort) : null;
+    const effortIndex = thinking.effort ? thinking.efforts.indexOf(thinking.effort) : -1;
     // The chip names a depth or "no thinking"; plain "on" needs no word.
     const chipEffort = !choosable || thinking.effort === 'on'
         ? null
@@ -73,10 +66,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
     useEffect(() => {
         if (!open) return undefined;
         const closeIfOutside = (event: MouseEvent | TouchEvent) => {
-            if (anchorRef.current && !anchorRef.current.contains(event.target as Node)) {
-                setOpen(false);
-                setEffortsOpen(false);
-            }
+            if (anchorRef.current && !anchorRef.current.contains(event.target as Node)) setOpen(false);
         };
         document.addEventListener('mousedown', closeIfOutside);
         document.addEventListener('touchstart', closeIfOutside);
@@ -86,29 +76,32 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
         };
     }, [open]);
 
+    /** Focus what the view is about: the slider, or the model in use. */
+    const focusView = (next: View) => {
+        window.requestAnimationFrame(() => {
+            const panel = panelRef.current;
+            if (next === 'effort') {
+                panel?.querySelector<HTMLInputElement>('input[type="range"]')?.focus();
+                return;
+            }
+            const all = items(panel);
+            (all.find((item) => item.getAttribute('aria-checked') === 'true') ?? all[0])?.focus();
+        });
+    };
+
+    const show = (next: View) => {
+        setView(next);
+        focusView(next);
+    };
+
     const openMenu = () => {
         setOpen(true);
-        window.requestAnimationFrame(() => checkedOrFirst(menuRef.current)?.focus());
+        show(choosable ? 'effort' : 'models');
     };
 
     const close = () => {
         setOpen(false);
-        setEffortsOpen(false);
         chipRef.current?.focus();
-    };
-
-    /** Beside the menu where the composer leaves room on its left, else above it. */
-    const openEfforts = (focus: boolean) => {
-        const shell = anchorRef.current?.closest('.chat-composer-shell');
-        const menu = menuRef.current;
-        if (shell && menu) setStacked(menu.getBoundingClientRect().left - shell.getBoundingClientRect().left < SUBMENU_SPACE);
-        setEffortsOpen(true);
-        if (focus) window.requestAnimationFrame(() => checkedOrFirst(effortsRef.current)?.focus());
-    };
-
-    const closeEfforts = () => {
-        setEffortsOpen(false);
-        effortRowRef.current?.focus();
     };
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -119,19 +112,10 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
             }
             return;
         }
-        const inEfforts = effortsRef.current?.contains(document.activeElement) ?? false;
-        if (inEfforts && event.key === 'ArrowRight') {
-            event.preventDefault();
-            closeEfforts();
-            return;
-        }
-        if (!inEfforts && document.activeElement === effortRowRef.current && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-            event.preventDefault();
-            openEfforts(true);
-            return;
-        }
+        // The slider keeps its own arrows.
+        if (view !== 'models') return;
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Home' && event.key !== 'End') return;
-        const all = items(inEfforts ? effortsRef.current : menuRef.current);
+        const all = items(panelRef.current);
         if (all.length === 0) return;
         event.preventDefault();
         const current = all.findIndex((item) => item === document.activeElement);
@@ -145,17 +129,11 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
         all[next].focus();
     };
 
-    // A mouse that moves onto another row folds the steps away, except when
-    // they sit above the menu and the way to them crosses the rows; touch
-    // only opens them by tapping.
-    const foldOnHover = (event: React.PointerEvent) => {
-        if (event.pointerType === 'mouse' && !stacked) setEffortsOpen(false);
-    };
-
     if (models.length === 0) return null;
+    const onEffortCard = choosable && view === 'effort';
     return (
         <div className="chat-model-menu-anchor" ref={anchorRef} onKeyDown={handleKeyDown}>
-            {open && <ShortcutModalScope onClose={effortsOpen ? closeEfforts : close} />}
+            {open && <ShortcutModalScope onClose={choosable && view === 'models' ? () => show('effort') : close} />}
             <button
                 ref={chipRef}
                 type="button"
@@ -173,93 +151,87 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                 <ChevronDown size={14} className="chat-model-chevron" />
             </button>
             {open && (
-                <div className={`chat-model-popover${stacked ? ' is-stacked' : ''}`}>
-                    <motion.div
-                        ref={menuRef}
-                        className="chat-model-menu"
-                        role="menu"
-                        aria-label={t('chat.modelSwitcher')}
-                        initial={{ opacity: 0, scale: 0.97, y: 6 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        transition={{ duration: 0.12, ease: 'easeOut' }}
-                    >
-                        {models.map((model) => {
-                            const selected = model.id === active?.id;
-                            return (
+                <motion.div
+                    key={onEffortCard ? 'effort' : 'models'}
+                    ref={panelRef}
+                    className={`chat-model-menu${onEffortCard ? ` ${styles.card}` : ''}`}
+                    role={onEffortCard ? 'group' : 'menu'}
+                    aria-label={onEffortCard ? t('chat.thinking.label') : t('chat.modelSwitcher')}
+                    initial={{ opacity: 0, scale: 0.97, y: 6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={{ duration: 0.12, ease: 'easeOut' }}
+                >
+                    {onEffortCard ? (
+                        <>
+                            <div className={styles.head}>
+                                <span className={styles.effort} title={t('chat.thinking.hint')}>{currentEffort ?? t('chat.thinking.unset')}</span>
                                 <button
-                                    key={model.id}
                                     type="button"
-                                    role="menuitemradio"
-                                    aria-checked={selected}
-                                    className={`file-context-menu-item chat-model-option${selected ? ' is-selected' : ''}`}
-                                    onPointerEnter={foldOnHover}
-                                    onClick={() => {
-                                        onSelect(model.id);
-                                        close();
-                                    }}
-                                >
-                                    <span className="chat-model-option-text">
-                                        <span className="chat-model-option-label">{model.label}</span>
-                                        {model.reachable === false && (
-                                            <span className="chat-model-option-meta">
-                                                <span className="chat-model-option-unreachable">{t('chat.modelUnreachable')}</span>
-                                            </span>
-                                        )}
-                                    </span>
-                                    {selected && <Check size={14} className="chat-model-option-check" />}
-                                </button>
-                            );
-                        })}
-                        {choosable && (
-                            <>
-                                <div className="chat-model-menu-separator" role="separator" />
-                                <button
-                                    ref={effortRowRef}
-                                    type="button"
-                                    role="menuitem"
+                                    className={`ui-plain-button ${styles.model}`}
                                     aria-haspopup="menu"
-                                    aria-expanded={effortsOpen}
-                                    className={`file-context-menu-item chat-model-effort-row${effortsOpen ? ' is-open' : ''}`}
-                                    onPointerEnter={(event) => {
-                                        if (event.pointerType === 'mouse' && !effortsOpen) openEfforts(false);
-                                    }}
-                                    onClick={() => (effortsOpen ? setEffortsOpen(false) : openEfforts(true))}
+                                    aria-label={`${t('chat.modelSwitcher')}: ${active?.label ?? ''}`}
+                                    title={describe(active, t('chat.modelUnreachable'))}
+                                    onClick={() => show('models')}
                                 >
-                                    <Brain size={14} aria-hidden="true" />
-                                    <span className="chat-model-effort-name">{t('chat.thinking.label')}</span>
-                                    {currentEffort && <span className="chat-model-effort-value">{currentEffort}</span>}
-                                    <ChevronRight size={14} className="chat-model-effort-chevron" aria-hidden="true" />
+                                    {active?.reachable === false && <CircleAlert size={12} className="chat-model-unreachable-icon" aria-hidden="true" />}
+                                    <span className="ui-text-ellipsis">{active?.label}</span>
+                                    <ChevronRight size={14} aria-hidden="true" />
                                 </button>
-                            </>
-                        )}
-                    </motion.div>
-                    {choosable && effortsOpen && (
-                        <div className="chat-model-menu chat-model-submenu">
-                            <p id={hintId} className="chat-model-submenu-hint">{t('chat.thinking.hint')}</p>
-                            <div ref={effortsRef} className="chat-model-submenu-items" role="menu" aria-label={t('chat.thinking.label')} aria-describedby={hintId}>
-                                {thinking.efforts.map((effort) => {
-                                    const selected = effort === thinking.effort;
-                                    return (
-                                        <button
-                                            key={effort}
-                                            type="button"
-                                            role="menuitemradio"
-                                            aria-checked={selected}
-                                            className={`file-context-menu-item chat-model-option${selected ? ' is-selected' : ''}`}
-                                            onClick={() => {
-                                                thinking.select(effort);
-                                                close();
-                                            }}
-                                        >
-                                            <span className="chat-model-option-label">{effortLabel(t, effort)}</span>
-                                            {selected && <Check size={14} className="chat-model-option-check" />}
-                                        </button>
-                                    );
-                                })}
+                                <button
+                                    type="button"
+                                    className={`ui-icon-button ${styles.reset}`}
+                                    aria-label={t('chat.thinking.reset')}
+                                    title={t('chat.thinking.reset')}
+                                    disabled={!thinking.picked}
+                                    onClick={thinking.reset}
+                                >
+                                    <RotateCcw size={15} />
+                                </button>
                             </div>
-                        </div>
+                            <ThinkingEffortSlider
+                                labels={thinking.efforts.map((effort) => effortLabel(t, effort))}
+                                index={effortIndex >= 0 ? effortIndex : null}
+                                label={t('chat.thinking.label')}
+                                onChange={(index) => thinking.select(thinking.efforts[index])}
+                            />
+                        </>
+                    ) : (
+                        <>
+                            {choosable && (
+                                <button type="button" role="menuitem" className={`file-context-menu-item chat-model-option ${styles.back}`} onClick={() => show('effort')}>
+                                    <ChevronLeft size={14} aria-hidden="true" />
+                                    <span className="chat-model-option-label">{t('chat.thinking.label')}</span>
+                                </button>
+                            )}
+                            {models.map((model) => {
+                                const selected = model.id === active?.id;
+                                return (
+                                    <button
+                                        key={model.id}
+                                        type="button"
+                                        role="menuitemradio"
+                                        aria-checked={selected}
+                                        className={`file-context-menu-item chat-model-option${selected ? ' is-selected' : ''}`}
+                                        onClick={() => {
+                                            onSelect(model.id);
+                                            close();
+                                        }}
+                                    >
+                                        <span className="chat-model-option-text">
+                                            <span className="chat-model-option-label">{model.label}</span>
+                                            {model.reachable === false && (
+                                                <span className="chat-model-option-meta">
+                                                    <span className="chat-model-option-unreachable">{t('chat.modelUnreachable')}</span>
+                                                </span>
+                                            )}
+                                        </span>
+                                        {selected && <Check size={14} className="chat-model-option-check" />}
+                                    </button>
+                                );
+                            })}
+                        </>
                     )}
-                </div>
+                </motion.div>
             )}
         </div>
     );

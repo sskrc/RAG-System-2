@@ -154,6 +154,12 @@ export const useChatAgentSettings = (
         setThinkingLevel(effort);
         writeChatPreference('thinkingLevel', uid, effort);
     });
+    const resetThinking = useEventCallback(() => {
+        setThinking(true);
+        writeChatPreference('thinking', uid, null);
+        setThinkingLevel(null);
+        writeChatPreference('thinkingLevel', uid, null);
+    });
 
     const allowKindAlways = useEventCallback((kind: string) => {
         const trimmed = kind.trim();
@@ -185,7 +191,9 @@ export const useChatAgentSettings = (
         thinking: {
             efforts: thinkingEfforts,
             effort: thinkingEffort,
+            picked: (thinkingSwitchable && !thinking) || chosenLevel !== null,
             select: selectThinkingEffort,
+            reset: resetThinking,
         } satisfies ThinkingChoice,
         allowKindAlways,
         current,

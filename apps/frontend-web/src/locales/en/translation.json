@@ -2397,6 +2397,8 @@
             "label": "Thinking",
             "hint": "Deeper thinking gives more careful answers but takes longer. Applies from the next message.",
             "offChip": "No thinking",
+            "reset": "Reset",
+            "unset": "Not set",
             "efforts": {
                 "off": "Off",
                 "on": "On",

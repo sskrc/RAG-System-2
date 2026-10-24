@@ -4823,23 +4823,11 @@ input:checked+.slider:before {
   transform: rotate(180deg);
 }
 
-.chat-model-popover {
+.chat-model-menu {
   position: absolute;
   right: 0;
   bottom: calc(100% + var(--space-3));
   z-index: 5;
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-
-/* No room left of the menu in the composer: the thinking steps go above it. */
-.chat-model-popover.is-stacked {
-  flex-direction: column-reverse;
-}
-
-.chat-model-menu {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -4853,50 +4841,6 @@ input:checked+.slider:before {
   background: var(--panel-strong);
   backdrop-filter: blur(18px);
   box-shadow: var(--shadow-lg);
-}
-
-.chat-model-submenu {
-  width: 220px;
-  min-width: 0;
-}
-
-.chat-model-submenu-hint {
-  margin: 0;
-  padding: var(--space-2) var(--space-4) var(--space-3);
-  color: var(--text-muted);
-  font-size: var(--text-2);
-  line-height: var(--leading-normal);
-}
-
-.chat-model-submenu-items {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.chat-model-menu-separator {
-  flex-shrink: 0;
-  height: 1px;
-  margin: var(--space-1) var(--space-2);
-  background: var(--border-color);
-}
-
-.chat-model-effort-row.is-open {
-  background: var(--surface-active);
-}
-
-.chat-model-effort-name {
-  flex: 1;
-}
-
-.chat-model-effort-value {
-  color: var(--text-muted);
-  font-weight: var(--weight-normal);
-}
-
-.chat-model-effort-chevron {
-  flex-shrink: 0;
-  color: var(--text-muted);
 }
 
 /* The step gives way before the model's name when the bar is narrow. */

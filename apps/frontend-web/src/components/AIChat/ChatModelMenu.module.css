@@ -1,0 +1,49 @@
+/* The thinking card: the step in use over the model's name, a reset in the
+   corner, the slider under them. The plate is `.chat-model-menu`'s. */
+.card {
+  width: 260px;
+  min-width: 0;
+  gap: var(--space-4);
+  overflow: visible;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  grid-template-areas:
+    '. effort reset'
+    '. model .';
+  align-items: center;
+  justify-items: center;
+  row-gap: var(--space-1);
+}
+
+.effort {
+  grid-area: effort;
+  color: var(--accent-primary);
+  font-size: var(--text-3);
+  font-weight: var(--weight-semibold);
+}
+
+.model {
+  grid-area: model;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-2);
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.reset {
+  grid-area: reset;
+}
+
+/* The way back from the list to the card. */
+.back {
+  justify-content: flex-start;
+  color: var(--text-secondary);
+}

@@ -491,8 +491,8 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
-  // T (10-24): a row that thinks and offers depths has a thinking row in the
-  // model menu (off, then the depths); the pick rides in the request and
+  // T (10-24): a row that thinks and offers depths opens the chip on a slider
+  // of its steps (off, then the depths); the pick rides in the request and
   // names itself on the chip.
   'thinking-depth-is-sent': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
@@ -500,24 +500,25 @@ const TESTS = {
     const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : undefined);
     const cdp = await openChat(routesFor([runCodeConv], extra));
     try {
+      if (process.env.NARROW) { await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800); }
       await evaluate(cdp, CONTROLLED_STREAM);
       const chip = `document.querySelector('.chat-model-chip')`;
       await waitFor(cdp, `!!(${chip})`, 8000);
       await jsClick(cdp, chip);
-      const row = `document.querySelector('.chat-model-effort-row')`;
-      const shown = await waitFor(cdp, `!!(${row})`, 4000);
-      await jsClick(cdp, row);
-      const steps = `[...document.querySelectorAll('.chat-model-submenu [role="menuitemradio"]')]`;
-      const listed = await waitFor(cdp, `${steps}.length === 6`, 4000);
-      const names = await evaluate(cdp, `${steps}.map((o) => o.textContent)`);
-      if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-menu'); }
-      await jsClick(cdp, `${steps}.find((o) => o.textContent === '最大')`);
+      const slider = `document.querySelector('.chat-model-menu input[type="range"]')`;
+      const shown = await waitFor(cdp, `!!(${slider})`, 4000);
+      const range = await evaluate(cdp, `[${slider}.max, ${slider}.value, ${slider}.getAttribute('aria-valuetext')]`);
+      if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-slider'); }
+      await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '5'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const label = await evaluate(cdp, `${slider}.getAttribute('aria-valuetext')`);
+      if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-slider-max'); }
       const chipText = await evaluate(cdp, `${chip}.textContent`);
       const kept = await evaluate(cdp, `localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('aiChat.thinkingLevel')) || '')`);
+      await key(cdp, 'Escape', 'Escape', 27);
       await send(cdp, '深く考えて');
       const body = await evaluate(cdp, `(window.__chatBodies || [])[0] || null`);
-      const ok = shown && listed && names.join(',') === '無し,低,中,高,超高,最大' && chipText.includes('最大') && kept === 'max' && body?.thinking_level === 'max' && body?.thinking === true;
-      return { ok, detail: { shown, listed, names, chipText, kept, thinking: body?.thinking, level: body?.thinking_level } };
+      const ok = shown && range.join(',') === '5,2,中' && label === '最大' && chipText.includes('最大') && kept === 'max' && body?.thinking_level === 'max' && body?.thinking === true;
+      return { ok, detail: { shown, range, label, chipText, kept, thinking: body?.thinking, level: body?.thinking_level } };
     } finally { cdp.close(); }
   },
 };

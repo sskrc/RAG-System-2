@@ -128,6 +128,12 @@ describe('useChatAgentSettings', () => {
         act(() => settings.thinking.select('medium'));
         expect(settings.thinking.effort).toBe('medium');
         expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBe('medium');
+        // The reset goes back to the row's own: on, no depth picked.
+        expect(settings.thinking.picked).toBe(true);
+        act(() => settings.thinking.reset());
+        expect(settings.thinking.picked).toBe(false);
+        expect(settings.thinking.effort).toBe('medium');
+        expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBeNull();
         // Off keeps the depth for when thinking comes back.
         act(() => settings.thinking.select('high'));
         act(() => settings.thinking.select('off'));
