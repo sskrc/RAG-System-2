@@ -50,6 +50,20 @@
 
 [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の段で入れたもの。どれも試験と、`/api` を模擬した画面でだけ確かめた (共有の dev は読むだけで、バックエンドを差し替えていない)。dev に入れたあと、束ごとに次を見る。束は plan の「全体で決めたこと」の 1 の順。
 
+**dev で確かめた (2026-10-24、`3b1ca9ca` のバックエンドを dev のコンテナに入れて、`rag-backend`・`rag-index-worker` を再起動した)**
+([installed-services-get-their-rows-2026-10-24.md](../../prs/installed-services-get-their-rows-2026-10-24.md))。
+dev に新しいバージョンを入れたあと、`rag-kokoro`・`rag-separator` は動いたが、以前に保存した表がその行を隠して、読み上げも分離も使えなかった。直したあとに次を確かめた。
+
+- `GET /api/fs/config` の `ai_endpoints` に `kokoro`・`separator` の行が出る (`ai_services_declined` は空)。`GET /api/fs/config/ai-backends` の用途は、`speech`・`separation` が受けられる行を指す (`assigned: false`、既定の行)。
+- `GET /api/fs/ai/speech/engine` は `available: true`、日本語の声 5 つ、クレジット (Kokoro-82M・Koniwa・SIWIS・UniDic)。
+- `POST /api/fs/ai/speech` (jf_alpha、「こんにちは。今日はいい天気ですね。」) は WAV (24 kHz・mono・2.95 秒)。最初の 1 回は **12.2 秒** (モデルの読み込み)、2 回目は **1.75 秒**。
+- 分離: 6 秒の WAV (330 Hz の音 + 読み上げ) を `POST /api/fs/jobs` (`kind: separation`、flac) に流すと、`mix (ボーカル).flac` (245 KB) と `mix (伴奏).flac` (200 KB) の 2 つが元と同じフォルダにできた。GPU (RTX 系、VRAM 12 GB)、数秒で完了。確かめたあと、テスト用の 3 ファイルは消した。
+- **G0 の測り直し (Kokoro と LLM が同じグループ `gpu1`):**
+  - gemma4:e4b を載せた状態 (VRAM 5.8 GB) で読み上げを 1 回頼むと **7.4 秒** (Kokoro の読み込みを含む)。
+  - 読み上げのあと、Ollama の LLM は**下ろされていた** (`ollama ps` が空、VRAM 2.0 GB)。次の LLM の呼び出しは載せ直しで **5.8 秒** (載っているときの 1 回目は 7.5 秒)。
+  - 読み上げを含む 1 往復は、LLM の載せ直しで 6〜7 秒伸びる。音声会話を同じグループで続ける場合の待ちはこれが下限。同居させるには、Kokoro を別のグループに置くか、VRAM に余裕のある機械で LLM と Kokoro を別のグループにする。
+- 残り (HTTPS・スマホ・GPU の長い曲・取り消しで VRAM が戻ること・設定画面の実表示) は、下の各項のまま。
+
 ### 設定と安定 (W・X・T・A・B・C)
 
 - [ ] **AI バックエンドの設定画面と割り当て (W、2026-10-23〜24)** ([ai-backends-table-2026-10-23.md](../../prs/ai-backends-table-2026-10-23.md)・[ai-backends-settings-2026-10-24.md](../../prs/ai-backends-settings-2026-10-24.md))。
