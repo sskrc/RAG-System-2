@@ -154,7 +154,32 @@ max_parallel?: number,
  * `ai_backends::benchmark_by_default` (off on a hosted API, which bills
  * each call).
  */
-benchmark?: boolean, };
+benchmark?: boolean, 
+/**
+ * `image-gen` rows: the most images one request may ask for. Absent =
+ * [`DEFAULT_MAX_IMAGES`]. The admin's: the machine behind the row is
+ * theirs to know.
+ */
+max_images?: number, 
+/**
+ * `image-gen` rows: the longest side, in pixels, of an image a request
+ * may ask for and an engine may send back. Absent =
+ * [`DEFAULT_MAX_IMAGE_SIDE`].
+ */
+max_image_side?: number, 
+/**
+ * `music-gen` rows: the longest piece, in seconds, a request may ask
+ * for. Absent = [`DEFAULT_MAX_MUSIC_SECONDS`].
+ */
+max_duration?: number, 
+/**
+ * `image-gen` and `music-gen` rows: which engine, version and licence
+ * the row's server runs, in the admin's words (FLUX.2 [klein] 4B,
+ * Apache-2.0). Shown beside the row and to the admin who assigns it;
+ * the licences of these engines differ in what may be done with their
+ * output, and the backend cannot ask the server.
+ */
+license_note?: string, };
 
 export type AiAssignments = { 
 /**
@@ -169,7 +194,7 @@ caption?: Array<string>, subtitle_translation?: string, speech?: string, separat
 
 export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen";
 
-export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_wire" | "max_parallel" | "benchmark";
+export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note";
 
 export type Purpose = "chat" | "caption" | "subtitle_translation" | "speech" | "separation" | "image_generation" | "music_generation";
 
@@ -535,7 +560,10 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "service": "image-gen",
     "family": "image-gen",
     "fields": [
-      "benchmark"
+      "benchmark",
+      "max_images",
+      "max_image_side",
+      "license_note"
     ],
     "takes_key": false,
     "can_pull": false,
@@ -552,7 +580,9 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "service": "music-gen",
     "family": "music-gen",
     "fields": [
-      "benchmark"
+      "benchmark",
+      "max_duration",
+      "license_note"
     ],
     "takes_key": false,
     "can_pull": false,
