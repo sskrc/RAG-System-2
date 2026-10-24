@@ -322,18 +322,16 @@ mod tests {
 
     /// The answer that opens the heavy conversation: the newest page, with
     /// no thinking text and no long string. 10.7 MB before
-    /// (research chat-history-weight-2026-10-23.md). With
-    /// `RAG_CHAT_MEASURE_OUT=<file>` it is also written there, for the
-    /// browser measurement.
+    /// (research chat-history-weight-2026-10-23.md). The answer is also
+    /// written to `<temp dir>/rag-chat-heavy-opening.json`, for the browser
+    /// measurement (e2e/measure-chat-weight.mjs).
     #[test]
     fn opening_the_heavy_conversation() {
         let store = store();
         let id = heavy::conversation(&store, 1000);
         let page = opening(&store, &id, None);
         let body = serde_json::to_string(&page).unwrap();
-        if let Some(path) = std::env::var_os("RAG_CHAT_MEASURE_OUT") {
-            std::fs::write(path, &body).unwrap();
-        }
+        std::fs::write(std::env::temp_dir().join("rag-chat-heavy-opening.json"), &body).unwrap();
         assert_eq!(page.messages.len() as i64, PAGE_MESSAGES);
         assert!(page.has_more);
         assert!(body.len() < 1024 * 1024, "{} bytes", body.len());

@@ -13,7 +13,7 @@
     - 本文 2,000 字
     - トレース: `read_file` (要約 900 字)、`run_code` (コード 2,000 字・出力 30,000 字)、`write_file` の確認待ち (本文 50,000 字と、同じ行数の差分)
   - どれも今のコードで起こりうる大きさ。思考は上限、`run_code` の出力と確認待ちの本文は要約されない (現状 A)。
-- **開く応答:** 試験 `opening_the_heavy_conversation` が、`get_session` と同じ `SessionDetailResponse` を JSON にした大きさを出す。`RAG_CHAT_MEASURE_OUT=<file>` で、その JSON をファイルに書く。
+- **開く応答:** 試験 `opening_the_heavy_conversation` が、`get_session` と同じ `SessionDetailResponse` を JSON にした大きさを出す。その JSON は `<一時フォルダ>/rag-chat-heavy-opening.json` にも書く (env は設定の表の規則に合わない)。
 - **画面:** `apps/frontend-web/e2e/measure-chat-weight.mjs <label> <file>`。ビルドしたアプリ (`e2e/build.sh`) を headless Chrome で開き、`/api` を全部模擬して、上の JSON を開く会話として返す。
   - `open_ms`: 移動から、メッセージの数が落ち着くまで。`fetched_ms`: 会話の応答を受け終えた時刻。模擬は CDP の `Fetch.fulfillRequest` で本体を base64 にして渡すので、10 MB では受け取りそのものに 20 秒以上かかる。これは道具の遅さで、実の回線の時間ではない。**画面の時間は `open_ms - fetched_ms` で読む。**
   - `heap_mb`: GC のあとの JS のヒープ。`dom_nodes`: 要素の数。
