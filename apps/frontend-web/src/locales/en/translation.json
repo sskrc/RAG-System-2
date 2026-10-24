@@ -2804,7 +2804,8 @@
                 "maxImages": "Images per request",
                 "maxImageSide": "Longest side (px)",
                 "maxDuration": "Longest piece (s)",
-                "licenseNote": "Engine, version and licence"
+                "licenseNote": "Engine, version and licence",
+                "allowedModels": "Allowed models"
             },
             "url": {
                 "empty": "no URL",
@@ -3011,7 +3012,9 @@
                 "maxImageSide": "The longest side of an image, for what a request asks and for what the engine sends back. Empty: 1024.",
                 "maxDuration": "The longest piece, in seconds. Empty: 120.",
                 "licenseNote": "The engine, version and licence of this row, in your own words (e.g. FLUX.2 [klein] 4B, Apache-2.0). What may be done with the output differs between engines.",
-                "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0"
+                "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0",
+                "allowedModels": "The ids of the models of the separation engine that users may choose, separated by commas or spaces. Empty: only the engine's first-listed (default) model. A heavy model is used only when it is written here.",
+                "allowedModelsPlaceholder": "UVR-MDX-NET-Inst_HQ_3"
             },
             "credits": {
                 "unavailable": "The speech engine is not answering.",

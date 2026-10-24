@@ -2804,7 +2804,8 @@
                 "maxImages": "1 回の最大枚数",
                 "maxImageSide": "最大の辺 (px)",
                 "maxDuration": "最大の長さ (秒)",
-                "licenseNote": "エンジンと版・ライセンス"
+                "licenseNote": "エンジンと版・ライセンス",
+                "allowedModels": "許したモデル"
             },
             "url": {
                 "empty": "URL なし",
@@ -3011,7 +3012,9 @@
                 "maxImageSide": "画像の長い辺の上限です。要求にも、エンジンが返す画像にも掛けます。空なら 1024。",
                 "maxDuration": "1 曲の長さの上限です。空なら 120 秒。",
                 "licenseNote": "この行のエンジンと版・ライセンスを、自分の言葉で書きます (例: FLUX.2 [klein] 4B, Apache-2.0)。エンジンによって、出力をどう使えるかが違います。",
-                "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0"
+                "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0",
+                "allowedModels": "分離のエンジンが挙げたモデルのうち、利用者が選べるものの id を、カンマか空白で区切って書きます。空なら、エンジンの先頭のモデル (既定) だけです。重いモデルは、ここに書いたときだけ使えます。",
+                "allowedModelsPlaceholder": "UVR-MDX-NET-Inst_HQ_3"
             },
             "credits": {
                 "unavailable": "読み上げのエンジンが答えていません。",

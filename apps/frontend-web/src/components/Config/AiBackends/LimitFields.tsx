@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import RowField from './RowField';
 import { hasField } from './kinds';
+import { parseModelIds } from './modelIds';
 import type { RowField as Field } from './kinds';
 import type { RowEditorProps } from './rowEditor';
 import styles from './LimitFields.module.css';
@@ -20,7 +21,37 @@ const NUMBER_FIELDS: { field: NumberField; key: string; min: number; empty: numb
     { field: 'max_duration', key: 'maxDuration', min: 1, empty: 120 },
 ];
 
-const LimitFields: React.FC<RowEditorProps> = ({ row, kind, disabled, idPrefix, onPatch }) => {
+/**
+ * The models of a separation engine users may ask for, as ids in one line.
+ * Left empty, the row serves the engine's first-listed model only (the
+ * backend's rule, `AiEndpoint::permitted_models`). The line is kept as typed
+ * while it is edited, so a comma just typed is not taken back.
+ */
+const AllowedModelsField: React.FC<RowEditorProps> = ({ row, disabled, idPrefix, onPatch }) => {
+    const { t } = useTranslation();
+    const saved = row.allowed_models?.join(', ') ?? '';
+    const [draft, setDraft] = useState(saved);
+    // The row changed under us (a reload, another row's card): follow it.
+    const [seen, setSeen] = useState(saved);
+    if (seen !== saved) {
+        setSeen(saved);
+        if (parseModelIds(draft).join(', ') !== saved) setDraft(saved);
+    }
+    return (
+        <RowField wide label={t('settings.aiBackends.fields.allowedModels')} htmlFor={`${idPrefix}-allowed-models`} hint={t('settings.aiBackends.limits.allowedModels')}>
+            <input id={`${idPrefix}-allowed-models`} type="text" className="glass-input" disabled={disabled}
+                value={draft} placeholder={t('settings.aiBackends.limits.allowedModelsPlaceholder')}
+                onChange={(e) => {
+                    setDraft(e.target.value);
+                    const ids = parseModelIds(e.target.value);
+                    onPatch(ids.length ? { allowed_models: ids } : {}, ids.length ? [] : ['allowed_models']);
+                }} />
+        </RowField>
+    );
+};
+
+const LimitFields: React.FC<RowEditorProps> = (props) => {
+    const { row, kind, disabled, idPrefix, onPatch } = props;
     const { t } = useTranslation();
     const id = (name: string) => `${idPrefix}-${name}`;
     return (
@@ -43,6 +74,7 @@ const LimitFields: React.FC<RowEditorProps> = ({ row, kind, disabled, idPrefix, 
                         onChange={(e) => onPatch(e.target.value ? { license_note: e.target.value } : {}, e.target.value ? [] : ['license_note'])} />
                 </RowField>
             )}
+            {hasField(kind, 'allowed_models') && <AllowedModelsField {...props} />}
         </div>
     );
 };

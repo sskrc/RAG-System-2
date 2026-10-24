@@ -4,7 +4,7 @@
 測定は [separation-cpu-measure-2026-10-24.md](../research/open/separation-cpu-measure-2026-10-24.md)。
 読み上げ (F1) と同じ作り: [tts-kokoro-2026-10-24.md](tts-kokoro-2026-10-24.md)。
 
-U1 のうち、設定画面の「許したモデル」の欄は入れていない (W2 の後)。U2 (ジョブの `Separation` の使い手・ファイルブラウザ・チャットのツール) もまだ。
+設定画面の「許したモデル」の欄は、下の「設定画面」で入れた。U2 (ジョブの `Separation` の使い手・ファイルブラウザ・チャットのツール) もまだ。
 
 ## 入ったもの
 
@@ -18,6 +18,13 @@ U1 のうち、設定画面の「許したモデル」の欄は入れていな�
 | **許したモデル**: 行の項目 `allowed_models` (分離の行だけが持つ)。無ければエンジンの先頭のモデル (既定) だけ、あればエンジンが挙げたもののうち許したものを、エンジンの順で。id は 128 字まで・英数字と `_-.` だけ・重複なし・32 個まで。`AiEndpoint::permitted_models` | `core/src/config.rs`、`core/src/ai_backends.rs` (`RowField::AllowedModels`)、`settings.generated.ts` |
 | **ベンチマーク (X)**: 読み上げ・分離・画像生成・音楽生成の行を、行の切り替え (`ai_backends::benchmarks`) に従って 1 行 1 項目で測る。読み上げは 1 文、分離は 30 秒の音 (どちらも実時間の何倍か)、画像は 512×512 を 1 枚、音楽は 10 秒 (どちらも時間)。モデルを載せてから測り、測ったあと下ろす。エンジンのジョブは消す。生成の 2 つは既定が OFF で、管理者が ON にしたときだけ | `src/benchmarks/heavy.rs` (新)、`benchmarks/mod.rs` の 5 か所 |
 | 試験の模擬のエンジンが、WAV の大きさ (axum の 2 MB の既定) を超える本体を受ける | `core/src/ai_service_client/mock.rs` |
+
+## 設定画面 (W2 の部品に足した)
+
+- 分離の行の「上限と出どころ」の枠に「許したモデル」を足した (`AiBackends/LimitFields.tsx` の `AllowedModelsField`)。表 (`AI_SERVICE_TRAITS`) の `separator` の行に `allowed_models` が出ているので、`hasField` で出る。ほかの行には出ない。
+- 入力は 1 行の id (カンマ・空白・読点で区切る。同じ id は 1 つに)。空にすると項目ごと消える (= エンジンの先頭のモデルだけ)。打っている途中のカンマが戻らないよう、入力中の文字は欄の中で持ち、行が外から変わったときだけ追う。区切りは `modelIds.ts` (部品でないファイル)。
+- 読み上げの行 (`kokoro`) の項目は、ベンチマークの切り替えだけ (声は一覧から使い手が選ぶ)。クレジットは W2 が入れた `SpeechCredits` が `GET /ai/speech/engine` から出す。
+- 試験: `BackendRowCard.test.tsx` に、分離の行に出ること・値・ほかの行に出ないこと・id の分け方。日本語・英語の文言。
 
 ## 判断
 

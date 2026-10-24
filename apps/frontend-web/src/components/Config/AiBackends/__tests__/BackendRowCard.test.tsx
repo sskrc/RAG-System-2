@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import BackendRowCard from '../BackendRowCard';
+import { parseModelIds } from '../modelIds';
 import { SERVICE_KINDS, kindOf } from '../kinds';
 import type { BackendRow } from '../kinds';
 import type { AiBackendRowStatus } from '../rowStatus';
@@ -89,6 +90,16 @@ describe('BackendRowCard', () => {
         expect(music).toContain('settings.aiBackends.fields.maxDuration');
         expect(music).not.toContain('settings.aiBackends.fields.maxImages');
         expect(render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' })).not.toContain('settings.aiBackends.blocks.limits');
+    });
+
+    it('gives a separation row its allowed models, and no other row', () => {
+        const row: BackendRow = { service: 'separator', url: 'http://127.0.0.1:8606', group: 'gpu1', id: 's', allowed_models: ['UVR-MDX-NET-Inst_HQ_3', 'htdemucs'] };
+        const html = render(row);
+        expect(html).toContain('settings.aiBackends.fields.allowedModels');
+        expect(html).toContain('value="UVR-MDX-NET-Inst_HQ_3, htdemucs"');
+        expect(html).not.toContain('settings.aiBackends.fields.maxImages');
+        expect(render({ service: 'kokoro', url: 'http://127.0.0.1:8605', group: 'gpu1', id: 'k' })).not.toContain('settings.aiBackends.fields.allowedModels');
+        expect(parseModelIds(' a, b  c,,a、d ')).toEqual(['a', 'b', 'c', 'd']);
     });
 
     // Judgement 3 of the security review: a generator row's url that is a public address gets the internal token.
