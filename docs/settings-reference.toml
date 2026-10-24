@@ -210,6 +210,12 @@
 ## AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
 #FS_AI_CHAT_YTDLP_ENABLED = "true"
 
+## AI チャットに http_request (公開ウェブへ HTTP 要求を送る) を出すか。ポート 80/443 の公開アドレスだけに行け、変える要求と、会話が何かを読んだ後の GET は 1 回ずつ確認待ちになる。応答は 1 MB まで読み、テキストだけをモデルに渡す
+#FS_AI_CHAT_HTTP_REQUEST_ENABLED = "false"
+
+## http_request の GET/HEAD を、会話が何かを読んだ後でも確認なしで通すホスト (カンマか空白区切り。*.example.com は example.com の下の名前)。変える要求は、書いても確認待ちのまま
+#FS_AI_CHAT_HTTP_ALLOW_HOSTS = ""
+
 ## AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
 #FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED = "true"
 

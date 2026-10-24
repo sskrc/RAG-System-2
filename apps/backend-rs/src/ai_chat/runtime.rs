@@ -208,6 +208,9 @@ pub(super) async fn run_chat_request(
                 let ctx = &mut agent.ctx;
                 // 承認時はサーバー側に登録した内容だけを実行する
                 register_pending_operation(&state, &pending, uid, turn.as_ref().map(|turn| turn.session_id.as_str()));
+                // What the screen and the trace hold of a request's card has
+                // its secret headers hidden; the server runs the whole one.
+                let pending = pending_for_screen(&pending);
                 ctx.pending_operations.push(pending.clone());
                 result.pending_operation = Some(pending);
                 let event = result.clone().into_event();

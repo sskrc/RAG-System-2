@@ -95,6 +95,8 @@ FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トラン�
 FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効にするか
 FS_AI_CHAT_FULL_ACCESS_ENABLED|cb|true|AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 FS_AI_CHAT_YTDLP_ENABLED|cb|true|AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
+FS_AI_CHAT_HTTP_REQUEST_ENABLED|cb|false|AI チャットに http_request (公開ウェブへ HTTP 要求を送る) を出すか。ポート 80/443 の公開アドレスだけに行け、変える要求と、会話が何かを読んだ後の GET は 1 回ずつ確認待ちになる。応答は 1 MB まで読み、テキストだけをモデルに渡す
+FS_AI_CHAT_HTTP_ALLOW_HOSTS|cb||http_request の GET/HEAD を、会話が何かを読んだ後でも確認なしで通すホスト (カンマか空白区切り。*.example.com は example.com の下の名前)。変える要求は、書いても確認待ちのまま
 FS_AI_CHAT_CUSTOM_INSTRUCTIONS_ENABLED|cb|true|AI チャットで、利用者ごとの指示 (設定の「AI チャットへの指示」) を会話のシステムプロンプトに入れるか。指示は規則・確認待ち・セキュリティの指示より下に置かれ、確認待ちは外せない。false なら誰の指示も使わない
 FS_CODE_SANDBOX_ENABLED|cb|false|AI チャットの run_code (Python をコンテナで実行し、計算結果とグラフを返す) を使うか。docker と FS_CODE_SANDBOX_IMAGE の像が要る (像は INSTALL_CODE_SANDBOX=true でセットアップが作る)
 FS_CODE_SANDBOX_IMAGE|cb|rag-code-sandbox:1|run_code が走らせるコンテナイメージ (deploy/code-sandbox/Dockerfile から setup がビルドする)

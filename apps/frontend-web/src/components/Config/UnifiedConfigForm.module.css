@@ -697,3 +697,8 @@
   opacity: 0.45;
   pointer-events: none;
 }
+
+/* A field under a switch it belongs to, lined up with the switch's text. */
+.indentedField {
+  margin: var(--space-3) 0 var(--space-5) var(--space-9);
+}

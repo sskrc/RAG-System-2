@@ -168,7 +168,7 @@ fn edits_storage(name: &str) -> bool {
 pub(super) fn tool_reads(name: &str, arguments: &Value) -> bool {
     reads_storage(name, arguments)
         || edits_storage(name)
-        || Tool::named(name).is_some_and(|tool| tool.class() == ToolClass::Delegate)
+        || Tool::named(name).is_some_and(|tool| matches!(tool.class(), ToolClass::Delegate | ToolClass::HttpRequest))
         || name.starts_with("mcp__")
 }
 

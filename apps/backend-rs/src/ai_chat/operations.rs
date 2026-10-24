@@ -1129,6 +1129,7 @@ pub(super) async fn execute_pending_operation(
             Tool::YtDlpSearch => Ok(execute_yt_dlp_search_operation(operation).await?),
             Tool::YtDlpDownload | Tool::YtDlpDownloadSearch => execute_yt_dlp_operation(state, uid, operation).await,
             Tool::WebSearch => Ok(execute_web_search_operation(state, operation).await?),
+            Tool::HttpRequest => Ok(execute_http_request_operation(state, operation).await?),
             // The tools whose calls are not cards.
             Tool::SearchRag
             | Tool::SearchFiles

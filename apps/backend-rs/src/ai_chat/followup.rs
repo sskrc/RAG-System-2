@@ -95,7 +95,7 @@ impl OperationRuns {
 /// `settle_pending_result` passes on in a turn.
 fn result_chars(kind: &str) -> usize {
     match kind {
-        READ_TOOL_KIND | WEB_SEARCH_KIND | TASK_DELEGATE_KIND => 16_000,
+        READ_TOOL_KIND | WEB_SEARCH_KIND | HTTP_REQUEST_KIND | TASK_DELEGATE_KIND => 16_000,
         _ => 4_000,
     }
 }
@@ -155,7 +155,7 @@ fn call_of(operation: Option<&Value>) -> (String, Value) {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let kind = field_str(operation, "kind").unwrap_or("operation");
     let (name, arguments) = match kind {
-        READ_TOOL_KIND | WEB_SEARCH_KIND => (
+        READ_TOOL_KIND | WEB_SEARCH_KIND | HTTP_REQUEST_KIND => (
             field_str(args, "tool").unwrap_or(kind).to_string(),
             args.get("arguments").cloned().unwrap_or_else(|| json!({})),
         ),

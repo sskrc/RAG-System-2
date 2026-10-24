@@ -369,6 +369,10 @@ impl<'a> AgentLoop<'a> {
         if let Some(card) = web_search_confirmation_card(call, step, self.ctx.has_read, &seen_by, self.approval) {
             return Ok(card);
         }
+        let allow_hosts = self.state.settings.current().ai_chat_http_allow_hosts.clone();
+        if let Some(card) = http_request_confirmation_card(call, step, self.ctx.has_read, &seen_by, self.approval, &allow_hosts) {
+            return Ok(card);
+        }
         let had_read = self.ctx.has_read;
         if tool_reads(&call.name, &call.arguments) {
             self.ctx.has_read = true;

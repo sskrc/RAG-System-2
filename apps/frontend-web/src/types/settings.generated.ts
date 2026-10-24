@@ -293,7 +293,19 @@ ai_chat_ytdlp_enabled: boolean,
  * Each user's own instructions to the chat, put into every turn's
  * system prompt below the rules (chat-features-2026-10-22.md D).
  */
-ai_chat_custom_instructions_enabled: boolean, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
+ai_chat_custom_instructions_enabled: boolean, 
+/**
+ * The chat's `http_request` (chat-features-2026-10-22.md O): off until
+ * an admin turns it on. Anything but a plain read, and a read after the
+ * conversation has read something, waits for a click.
+ */
+ai_chat_http_request_enabled: boolean, 
+/**
+ * The hosts a read by `http_request` may go to without a click after
+ * the conversation has read something (names separated by commas or
+ * spaces; `*.example.com` for the names below it).
+ */
+ai_chat_http_allow_hosts: string, ai_processing_enabled: boolean, image_ai_processing_enabled: boolean, yomitoku_ocr_enabled: boolean, whisper_transcription_enabled: boolean, 
 /**
  * Which operations of the mount are written to the audit log.
  */
@@ -638,6 +650,8 @@ export const EXAMPLE_SETTINGS: Settings = {
   "code_sandbox_enabled": false,
   "ai_chat_ytdlp_enabled": true,
   "ai_chat_custom_instructions_enabled": true,
+  "ai_chat_http_request_enabled": false,
+  "ai_chat_http_allow_hosts": "",
   "ai_processing_enabled": true,
   "image_ai_processing_enabled": true,
   "yomitoku_ocr_enabled": true,

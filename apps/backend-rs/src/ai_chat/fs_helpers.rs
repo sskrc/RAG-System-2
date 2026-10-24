@@ -788,30 +788,43 @@ pub(super) fn ytdlp_target(raw: &str) -> Result<String, String> {
 /// there would send the name to a DNS server before the user's click
 /// (security-review-2026-10-06.md SR-4).
 pub(super) fn check_public_http_url_shape(raw_url: &str) -> Result<url::Url, String> {
-    const NOT_A_URL: &str = "yt-dlp URL は http/https の完全な URL にしてください";
-    let value = raw_url.trim();
-    if value.starts_with('-') {
-        // Never let a value be interpreted as a yt-dlp option flag.
-        return Err(NOT_A_URL.to_string());
-    }
-    // A value without a scheme (`//host`, `host:port/x`) does not parse, and
-    // `localhost:6333` parses with the scheme `localhost`: both are refused.
-    let parsed = url::Url::parse(value).map_err(|_| NOT_A_URL.to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
-        return Err(NOT_A_URL.to_string());
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("yt-dlp URL に認証情報を含めないでください".to_string());
-    }
+    let parsed = parse_http_url(raw_url, "yt-dlp URL")?;
     if allow_private_ytdlp_urls() {
         return Ok(parsed);
     }
+    refuse_non_public_url(parsed, "yt-dlp")
+}
 
-    // The web's ports only. yt-dlp's own connections (redirects included)
-    // go through `common::egress_proxy`, which holds them to the same rule.
+/// A complete http(s) URL with a host and no credentials, and not one that
+/// could be read as an option flag. `what` names the argument in the error.
+pub(super) fn parse_http_url(raw_url: &str, what: &str) -> Result<url::Url, String> {
+    let not_a_url = format!("{what} は http/https の完全な URL にしてください");
+    let value = raw_url.trim();
+    if value.starts_with('-') {
+        // Never let a value be interpreted as a yt-dlp option flag.
+        return Err(not_a_url);
+    }
+    // A value without a scheme (`//host`, `host:port/x`) does not parse, and
+    // `localhost:6333` parses with the scheme `localhost`: both are refused.
+    let parsed = url::Url::parse(value).map_err(|_| not_a_url.clone())?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host().is_none() {
+        return Err(not_a_url);
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(format!("{what} に認証情報を含めないでください"));
+    }
+    Ok(parsed)
+}
+
+/// `parsed` when it names the public web: the web's ports only, and no
+/// address written as the host that is private, loopback or link-local. The
+/// connections themselves go through `common::egress_proxy`, which holds
+/// them to the same rule (the address resolved from a name, redirects).
+/// `who` is the tool, for the error.
+pub(super) fn refuse_non_public_url(parsed: url::Url, who: &str) -> Result<url::Url, String> {
     if let Some(explicit_port) = parsed.port() {
         if !matches!(explicit_port, 80 | 443) {
-            return Err("yt-dlp URL には標準ポート(80/443)以外を指定できません".to_string());
+            return Err(format!("{who} の URL には標準ポート(80/443)以外を指定できません"));
         }
     }
     let literal = match parsed.host() {
@@ -820,7 +833,7 @@ pub(super) fn check_public_http_url_shape(raw_url: &str) -> Result<url::Url, Str
         _ => None,
     };
     if literal.is_some_and(|ip| !is_public_address(ip)) {
-        return Err("private/loopback/link-local URL は yt-dlp で利用できません".to_string());
+        return Err(format!("private/loopback/link-local URL は {who} で利用できません"));
     }
     Ok(parsed)
 }

@@ -964,6 +964,7 @@ pub(super) async fn dispatch_tool(
             Ok(result)
         }
         Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step).await?),
+        Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
         // The turn's own tools run in its loop (`AgentLoop`).
         Tool::TodoWrite | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", spec.name))),
     }

@@ -701,6 +701,28 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                   label={t('settings.ai.chatCustomInstructionsEnabled')}
                   description={t('settings.ai.chatCustomInstructionsEnabledDesc')}
                 />
+                <ToggleRow
+                  name="ai_chat_http_request_enabled"
+                  checked={config.ai_chat_http_request_enabled}
+                  onChange={handleChange}
+                  label={t('settings.ai.chatHttpRequestEnabled')}
+                  description={t('settings.ai.chatHttpRequestEnabledDesc')}
+                />
+                {config.ai_chat_http_request_enabled && (
+                  <div className={styles.indentedField}>
+                    <label className="ui-field-label" htmlFor="ai_chat_http_allow_hosts">{t('settings.ai.chatHttpAllowHosts')}</label>
+                    <input
+                      id="ai_chat_http_allow_hosts"
+                      type="text"
+                      name="ai_chat_http_allow_hosts"
+                      value={config.ai_chat_http_allow_hosts}
+                      onChange={handleChange}
+                      className="glass-input"
+                      placeholder="example.com, *.docs.example.org"
+                    />
+                    <div className="ui-field-hint">{t('settings.ai.chatHttpAllowHostsDesc')}</div>
+                  </div>
+                )}
               </div>
 
               <div
