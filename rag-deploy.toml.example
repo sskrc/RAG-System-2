@@ -41,6 +41,7 @@ PUBLIC_BIND_ADDRESS = ""
 #INSTALL_AI_CLIP = true        # CLIP 埋め込み (rag-clip, 8603)
 #INSTALL_AI_WHISPER = true     # 文字起こし (rag-whisper, 8604)
 #INSTALL_AI_KOKORO = true      # 読み上げ (rag-kokoro, 8605。約 1.1GB を取る)
+#INSTALL_AI_SEPARATOR = true   # 音源の分離 (rag-separator, 8606。約 70MB を取る)
 
 [ai]
 ## --- AI サービスを別ノードに分離する (docs/setup.md「AI 専用ノード」参照) ---

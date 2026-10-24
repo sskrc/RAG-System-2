@@ -90,6 +90,9 @@
 ## 読み上げサービス rag-kokoro (Kokoro TTS。ポートは deploy/ai-services.json。重み・声・UniDic の約 1.1GB を sha256 を確かめて取る)
 #INSTALL_AI_KOKORO = "$INSTALL_AI_WORKER"
 
+## 音源の分離サービス rag-separator (UVR-MDX-NET。ポートは deploy/ai-services.json。重みは上流から取って sha256 を確かめる。リリースの束には入れない)
+#INSTALL_AI_SEPARATOR = "$INSTALL_AI_WORKER"
+
 ## 文字起こしサービス rag-whisper (ポートは deploy/ai-services.json、要INSTALL_BACKEND。RAG_NODE_ROLE=ai では whisper_service と変換の仲介 rag_convert_run だけを単体ビルドする)
 #INSTALL_AI_WHISPER = "$INSTALL_AI_WORKER"
 

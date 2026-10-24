@@ -126,7 +126,7 @@ prepare_dev_frontend() {
 
 install_ai_worker() {
   # venv が必要なのは Python 系サービスのみ (whisper は Rust バイナリ)
-  if [[ "$INSTALL_AI_YOMITOKU" != "true" && "$INSTALL_AI_FACE" != "true" && "$INSTALL_AI_CLIP" != "true" && "$INSTALL_AI_KOKORO" != "true" ]]; then
+  if [[ "$INSTALL_AI_YOMITOKU" != "true" && "$INSTALL_AI_FACE" != "true" && "$INSTALL_AI_CLIP" != "true" && "$INSTALL_AI_KOKORO" != "true" && "$INSTALL_AI_SEPARATOR" != "true" ]]; then
     log "Skipping AI Worker venv (no Python AI service enabled)"
     return 0
   fi
@@ -171,16 +171,20 @@ install_ai_worker() {
 }
 
 # The models of the AI worker's modes that have one to fetch (the speech's
-# Kokoro weights, voices and UniDic: apps/ai-worker/models.json), into
+# Kokoro weights, voices and UniDic, the separator's UVR model and tables:
+# apps/ai-worker/models.json), into
 # AI_MODEL_DIR, each against its pinned sha256. What is in place and right is
 # kept, so a second setup fetches nothing. The services read the directory and
 # fetch nothing themselves (chat-features-2026-10-22.md F1).
 fetch_ai_models() {
-  [[ "$INSTALL_AI_KOKORO" == "true" ]] || return 0
-  log "Fetching the Kokoro model files (about 1.1GB the first time)"
+  local -a sets=()
+  [[ "$INSTALL_AI_KOKORO" == "true" ]] && sets+=(--set kokoro)
+  [[ "$INSTALL_AI_SEPARATOR" == "true" ]] && sets+=(--set separator)
+  (( ${#sets[@]} )) || return 0
+  log "Fetching the AI worker's model files (Kokoro about 1.1GB, the separator about 70MB, the first time)"
   install -d -o "$BUILD_USER" -g "$BUILD_USER" -m 0755 "$AI_MODEL_DIR"
   as_build_user "$AI_WORKER_VENV/bin/python" /opt/rag-system/apps/ai-worker/fetch_models.py \
-    --set kokoro --dest "$AI_MODEL_DIR"
+    "${sets[@]}" --dest "$AI_MODEL_DIR"
 }
 
 # realesrgan-ncnn-vulkan, which the backend starts for the upscale (as the
