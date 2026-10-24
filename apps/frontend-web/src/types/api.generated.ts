@@ -274,9 +274,9 @@ thinking: ThinkingSupport | null,
  */
 thinking_levels: Array<ThinkingLevel>, 
 /**
- * The row's own depth, where the user chooses among `thinking_levels`:
- * the chat checks it until the user picks one. Null: the server's
- * default, or no choice to check it in.
+ * The row's own depth, when it is one of `thinking_levels`: the chat
+ * checks it until the user picks one. Null: the server's default, or
+ * not one of the choices.
  */
 thinking_level: ThinkingLevel | null, 
 /**

@@ -496,7 +496,7 @@ const TESTS = {
   // names itself on the chip.
   'thinking-depth-is-sent': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
-      index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: false, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };
+      index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high', 'xhigh', 'max'], thinking_level: 'medium', images: false, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };
     const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : undefined);
     const cdp = await openChat(routesFor([runCodeConv], extra));
     try {
@@ -508,15 +508,15 @@ const TESTS = {
       const shown = await waitFor(cdp, `!!(${row})`, 4000);
       await jsClick(cdp, row);
       const steps = `[...document.querySelectorAll('.chat-model-submenu [role="menuitemradio"]')]`;
-      const listed = await waitFor(cdp, `${steps}.length === 4`, 4000);
+      const listed = await waitFor(cdp, `${steps}.length === 6`, 4000);
       const names = await evaluate(cdp, `${steps}.map((o) => o.textContent)`);
       if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-menu'); }
-      await jsClick(cdp, `${steps}.find((o) => o.textContent === '高')`);
+      await jsClick(cdp, `${steps}.find((o) => o.textContent === '最大')`);
       const chipText = await evaluate(cdp, `${chip}.textContent`);
       const kept = await evaluate(cdp, `localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('aiChat.thinkingLevel')) || '')`);
       await send(cdp, '深く考えて');
       const body = await evaluate(cdp, `(window.__chatBodies || [])[0] || null`);
-      const ok = shown && listed && names.join(',') === '無し,低,中,高' && chipText.includes('高') && kept === 'high' && body?.thinking_level === 'high' && body?.thinking === true;
+      const ok = shown && listed && names.join(',') === '無し,低,中,高,超高,最大' && chipText.includes('最大') && kept === 'max' && body?.thinking_level === 'max' && body?.thinking === true;
       return { ok, detail: { shown, listed, names, chipText, kept, thinking: body?.thinking, level: body?.thinking_level } };
     } finally { cdp.close(); }
   },

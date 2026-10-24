@@ -134,9 +134,24 @@ describe('useChatAgentSettings', () => {
         expect(settings.current()).toMatchObject({ thinking: false, thinkingLevel: 'high' });
     });
 
+    // thinking-levels-all-2026-10-24.md: the deeper and shallower depths are kept like the others.
+    it('keeps a pick among every depth a row offers', async () => {
+        const wide = { data: { models: { chat: { provider: 'anthropic', model: 'a', available: [
+            { ...row('a', true, 'always'), thinking_levels: ['minimal', 'xhigh', 'max'] },
+        ] } } } };
+        get.mockResolvedValue(wide);
+        window.localStorage.setItem('aiChat.thinkingLevel.1000', 'max');
+        await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
+        expect(settings.thinking.efforts).toEqual(['minimal', 'xhigh', 'max']);
+        expect(settings.thinking.effort).toBe('max');
+        act(() => settings.thinking.select('minimal'));
+        expect(settings.current().thinkingLevel).toBe('minimal');
+        expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBe('minimal');
+    });
+
     it('ignores a saved depth that means nothing', async () => {
         get.mockResolvedValue(levelStatus);
-        window.localStorage.setItem('aiChat.thinkingLevel.1000', 'xhigh');
+        window.localStorage.setItem('aiChat.thinkingLevel.1000', 'ultra');
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
         expect(settings.thinking.effort).toBe('medium');
         expect(settings.current().thinkingLevel).toBeNull();

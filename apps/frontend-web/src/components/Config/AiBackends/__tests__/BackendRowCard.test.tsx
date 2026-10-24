@@ -123,4 +123,20 @@ describe('BackendRowCard', () => {
         const whisper = render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' });
         expect(whisper).not.toContain('settings.aiBackends.fields.thinkingLevels');
     });
+
+    // thinking-levels-all-2026-10-24.md: each family offers the depths its API takes, and
+    // a row whose way of sending has no depth offers none.
+    it('offers each family the depths its API takes', () => {
+        const depths = (row: BackendRow) => {
+            const html = render(row, status({ service: row.service }));
+            const group = /aria-label="settings.aiBackends.fields.thinkingLevels">(.*?)<\/div>/.exec(html)?.[1] ?? '';
+            return Array.from(group.matchAll(/<span>([a-z]+)<\/span>/g), (match) => match[1]);
+        };
+        expect(depths({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a' })).toEqual(['low', 'medium', 'high']);
+        expect(depths({ service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'b', thinking: 'toggle' }))
+            .toEqual(['minimal', 'low', 'medium', 'high', 'xhigh']);
+        expect(depths({ service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'c', id: 'c', thinking: 'always' }))
+            .toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+        expect(depths({ service: 'openai', url: 'http://127.0.0.1:8080/v1', group: 'gpu1', model: 'q', id: 'd', thinking: 'toggle', thinking_wire: 'chat_template_kwargs' })).toEqual([]);
+    });
 });

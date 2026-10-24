@@ -2400,9 +2400,12 @@
             "efforts": {
                 "off": "Off",
                 "on": "On",
+                "minimal": "Minimal",
                 "low": "Low",
                 "medium": "Medium",
-                "high": "High"
+                "high": "High",
+                "xhigh": "Extra high",
+                "max": "Max"
             }
         },
         "thinkingPanel": {
@@ -2921,7 +2924,7 @@
                 "hint": "The depth used when the user has not chosen one."
             },
             "thinkingLevels": {
-                "hint": "Users can pick any depth checked here in the chat input. With none checked they cannot choose and the default depth is used. It has no effect on a row whose way of sending has no depth (llama-server, vLLM)."
+                "hint": "Users can pick any depth checked here in the chat's model menu. With none checked they cannot choose and the default depth is used. The list is what this service's API takes; a model may take only some of them. A depth the model refuses is taken off the row's choices (until the backend restarts)."
             },
             "thinkingWire": {
                 "reasoning_effort": "OpenAI and other clouds",

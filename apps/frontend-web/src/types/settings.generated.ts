@@ -66,7 +66,7 @@ acl?: { [key in string]: Array<Permission> } | null, };
 
 export type ThinkingSupport = "toggle" | "always" | "none";
 
-export type ThinkingLevel = "low" | "medium" | "high";
+export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type ThinkingWire = "reasoning_effort" | "chat_template_kwargs" | "disabled" | "between_tools";
 
@@ -140,8 +140,9 @@ thinking_level?: ThinkingLevel,
 /**
  * LLM rows: the depths the admin lets the user choose from
  * (chat-features-2026-10-22.md T, 10-24). Absent or empty = the user
- * does not choose and `thinking_level` is used. Kept in the order low,
- * medium, high without repeats (`thinking::offered_levels`).
+ * does not choose and `thinking_level` is used. Kept shallow to deep
+ * without repeats (`thinking::offered_levels`), and only the family's
+ * (`LlmProvider::thinking_levels`).
  */
 thinking_levels?: Array<ThinkingLevel>, 
 /**
@@ -250,6 +251,11 @@ default_group: string,
  * empty for a family with one way.
  */
 thinking_wires: Array<ThinkingWire>, 
+/**
+ * The depths its API takes, shallow to deep (`LlmProvider::thinking_levels`);
+ * empty for a service that does not think.
+ */
+thinking_levels: Array<ThinkingLevel>, 
 /**
  * What a new row's URL looks like (empty for an engine hosted
  * elsewhere, which has no port of the list).
@@ -438,6 +444,11 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     ],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [
+      "low",
+      "medium",
+      "high"
+    ],
     "url_example": "http://127.0.0.1:11434",
     "model_example": "gemma4:e4b"
   },
@@ -473,6 +484,13 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "reasoning_effort",
       "chat_template_kwargs"
     ],
+    "thinking_levels": [
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
     "url_example": "http://127.0.0.1:8080/v1",
     "model_example": "gpt-5-mini / qwen3-vl-2b"
   },
@@ -507,6 +525,13 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "disabled",
       "between_tools"
     ],
+    "thinking_levels": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
     "url_example": "https://api.anthropic.com",
     "model_example": "claude-sonnet-4-6"
   },
@@ -523,6 +548,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": "http://127.0.0.1:8604"
   },
   {
@@ -538,6 +564,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": "http://127.0.0.1:8601"
   },
   {
@@ -553,6 +580,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": "http://127.0.0.1:8602"
   },
   {
@@ -568,6 +596,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": "http://127.0.0.1:8603"
   },
   {
@@ -585,6 +614,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     ],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": "http://127.0.0.1:8605"
   },
   {
@@ -603,6 +633,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     ],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": "http://127.0.0.1:8606"
   },
   {
@@ -623,6 +654,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     ],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": ""
   },
   {
@@ -642,6 +674,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     ],
     "default_group": "gpu1",
     "thinking_wires": [],
+    "thinking_levels": [],
     "url_example": ""
   }
 ];

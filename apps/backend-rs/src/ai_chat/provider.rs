@@ -315,9 +315,9 @@ pub struct ChatModelRow {
     /// The depths the user may choose from on this row (the admin's list,
     /// where a depth is sent at all); empty = the user does not choose.
     pub thinking_levels: Vec<ThinkingLevel>,
-    /// The row's own depth, where the user chooses among `thinking_levels`:
-    /// the chat checks it until the user picks one. Null: the server's
-    /// default, or no choice to check it in.
+    /// The row's own depth, when it is one of `thinking_levels`: the chat
+    /// checks it until the user picks one. Null: the server's default, or
+    /// not one of the choices.
     pub thinking_level: Option<ThinkingLevel>,
     /// Whether the model takes images (its server, else the row); null is
     /// not asked yet.
@@ -339,7 +339,7 @@ pub(super) fn chat_model_rows(
     models
         .iter()
         .map(|row| {
-            let thinking_levels = liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id));
+            let thinking_levels = liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id), &catalog.refused_levels(&row.id));
             ChatModelRow {
                 id: row.id.clone(),
                 label: row.label.clone(),
@@ -354,7 +354,7 @@ pub(super) fn chat_model_rows(
                     Reach::Unknown => None,
                 },
                 thinking: liveness.models.thinking(row, catalog.refuses_thinking(&row.id)),
-                thinking_level: row.thinking_level.filter(|_| !thinking_levels.is_empty()),
+                thinking_level: row.thinking_level.filter(|level| thinking_levels.contains(level)),
                 thinking_levels,
                 images: liveness.models.images(row),
                 url: with_urls.then(|| row.url.clone()),

@@ -20,7 +20,7 @@ const savedPermissionMode = (uid: number | undefined): PermissionMode => (
 /** Thinking is on unless the user turned it off: the model's own default is to think. */
 const savedThinking = (uid: number | undefined): boolean => readChatPreference('thinking', uid) !== 'off';
 
-const LEVELS: readonly ThinkingLevel[] = ['low', 'medium', 'high'];
+const LEVELS: readonly ThinkingLevel[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 /** The depth saved on this browser, or null (the row's own). */
 const savedThinkingLevel = (uid: number | undefined): ThinkingLevel | null => {

@@ -12,8 +12,6 @@ import styles from './LlmFields.module.css';
 /** `auto` is the field left out: the server's answer decides. */
 type Thinking = ThinkingSupport | 'auto';
 type Level = ThinkingLevel;
-/** The depths a row can offer, in the order the backend keeps them. */
-const THINKING_LEVELS: readonly Level[] = ['low', 'medium', 'high'];
 
 /**
  * The fields of a model row (T, L, and today's per-row values). An automatic
@@ -36,11 +34,13 @@ const LlmFields: React.FC<RowEditorProps> = ({ row, kind, status, disabled, idPr
         { value: 'always', label: t('settings.aiBackends.thinking.always'), meta: t('settings.aiBackends.thinking.alwaysMeta') },
         { value: 'none', label: t('settings.aiBackends.thinking.none'), meta: t('settings.aiBackends.thinking.noneMeta') },
     ];
+    // The depths the family's API takes, shallow to deep, as the API spells
+    // them (thinking-levels-all-2026-10-24.md); none on a way of saying it
+    // that has no depth.
+    const familyLevels: readonly Level[] = row.thinking_wire === 'chat_template_kwargs' ? [] : kind?.thinking_levels ?? [];
     const levelOptions: SelectMenuOption<Level | 'default'>[] = [
         { value: 'default', label: t('settings.aiBackends.thinkingLevel.default') },
-        { value: 'low', label: 'low' },
-        { value: 'medium', label: 'medium' },
-        { value: 'high', label: 'high' },
+        ...familyLevels.map((level) => ({ value: level, label: level })),
     ];
     const wireOptions: SelectMenuOption<ThinkingWire>[] = (kind?.thinking_wires ?? []).map((wire) => ({
         value: wire,
@@ -65,20 +65,20 @@ const LlmFields: React.FC<RowEditorProps> = ({ row, kind, status, disabled, idPr
                         onChange={(value) => onPatch(value === 'auto' ? {} : { thinking: value }, value === 'auto' ? ['thinking'] : [])} />
                 </RowField>
             )}
-            {hasField(kind, 'thinking_level') && effectiveThinking !== 'none' && (
+            {hasField(kind, 'thinking_level') && effectiveThinking !== 'none' && familyLevels.length > 0 && (
                 <RowField label={t('settings.aiBackends.fields.thinkingLevel')} htmlFor={id('level')} hint={t('settings.aiBackends.thinkingLevel.hint')}>
                     <SelectMenu<Level | 'default'> id={id('level')} value={row.thinking_level ?? 'default'} options={levelOptions} disabled={disabled}
                         onChange={(value) => onPatch(value === 'default' ? {} : { thinking_level: value }, value === 'default' ? ['thinking_level'] : [])} />
                 </RowField>
             )}
-            {hasField(kind, 'thinking_levels') && effectiveThinking !== 'none' && (
+            {hasField(kind, 'thinking_levels') && effectiveThinking !== 'none' && familyLevels.length > 0 && (
                 <RowField label={t('settings.aiBackends.fields.thinkingLevels')} hint={t('settings.aiBackends.thinkingLevels.hint')}>
                     <div className={styles.choices} role="group" aria-label={t('settings.aiBackends.fields.thinkingLevels')}>
-                        {THINKING_LEVELS.map((level) => (
+                        {familyLevels.map((level) => (
                             <label key={level} className={styles.choice}>
                                 <input type="checkbox" checked={offered.includes(level)} disabled={disabled}
                                     onChange={() => {
-                                        const next = THINKING_LEVELS.filter((other) => (other === level ? !offered.includes(level) : offered.includes(other)));
+                                        const next = familyLevels.filter((other) => (other === level ? !offered.includes(level) : offered.includes(other)));
                                         onPatch(next.length ? { thinking_levels: next } : {}, next.length ? [] : ['thinking_levels']);
                                     }} />
                                 <span>{level}</span>
