@@ -127,6 +127,8 @@ pub(super) fn chat_group(state: &ChatContext, model_id: Option<&str>) -> String 
 struct StepEvents<'a> {
     tx: Option<&'a mpsc::Sender<Value>>,
     step: Option<usize>,
+    /// Which drafts of a file being written go out (`tool_draft`).
+    drafts: crate::common::tool_draft::DraftThrottle,
 }
 
 impl ReplySink for StepEvents<'_> {
@@ -140,6 +142,28 @@ impl ReplySink for StepEvents<'_> {
         if let Some(tx) = self.tx {
             let _ = tx.send(step_chunk_event("thinking", text, self.step)).await;
         }
+    }
+
+    /// A file being written: which file, how many lines so far, never the
+    /// text. Its own event: `tool_progress` is a tool's progress line.
+    async fn tool_draft(&mut self, draft: &crate::common::tool_draft::ToolDraft) {
+        let Some(tx) = self.tx else { return };
+        if !self.drafts.allows(draft, std::time::Instant::now()) {
+            return;
+        }
+        let mut fields = vec![
+            ("index", Value::from(draft.index)),
+            ("tool", Value::String(draft.tool.clone())),
+            ("lines", Value::from(draft.lines)),
+            ("bytes", Value::from(draft.bytes)),
+        ];
+        if let Some(target) = &draft.target {
+            fields.push(("target", Value::String(target.clone())));
+        }
+        if let Some(step) = self.step {
+            fields.push(("step", Value::from(step)));
+        }
+        let _ = tx.send(json_event("tool_draft", fields)).await;
     }
 }
 
@@ -155,7 +179,7 @@ pub(super) async fn chat_once(
     events: Option<&mpsc::Sender<Value>>,
     step: Option<usize>,
 ) -> Result<AssistantReply, String> {
-    let mut sink = StepEvents { tx: events, step };
+    let mut sink = StepEvents { tx: events, step, drafts: Default::default() };
     // One of the row's slots for the call, and only for it
     // (chat-features-2026-10-22.md L). A turn stopped while waiting gets no reply.
     let _slot = tokio::select! {
@@ -600,5 +624,30 @@ mod image_row_tests {
             {"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "chat_default": true, "confirm_reads": true}
         ]));
         assert_eq!(resolve_image_model(&state, &TurnModels::resolve(&state, Some("vision")).unwrap()).await.unwrap().id, "vision");
+    }
+
+    /// chat-features-2026-10-22.md B: a file being written goes out as its own
+    /// `tool_draft` event (not `tool_progress`, which is a tool's progress
+    /// line), without the text, and not on every token.
+    #[tokio::test]
+    async fn a_draft_is_its_own_event_and_is_thinned_out() {
+        use crate::common::tool_draft::ToolDraft;
+        let (tx, mut rx) = mpsc::channel(64);
+        let mut sink = StepEvents { tx: Some(&tx), step: Some(2), drafts: Default::default() };
+        let draft = |lines: usize| ToolDraft { index: 1, tool: "write_file".into(), target: Some("/a.md".into()), lines, bytes: lines * 9 };
+        for lines in 0..10 {
+            sink.tool_draft(&draft(lines)).await;
+        }
+        drop(sink);
+        drop(tx);
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+        assert!(events.len() <= 4, "{} events", events.len());
+        assert_eq!(events[0]["type"], "tool_draft");
+        assert_eq!(events[0]["target"], "/a.md");
+        assert_eq!((events[0]["step"].as_u64(), events[0]["index"].as_u64()), (Some(2), Some(1)));
+        assert!(events.iter().all(|event| event.get("content").is_none() && event.get("message").is_none()));
     }
 }

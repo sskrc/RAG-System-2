@@ -78,6 +78,7 @@ pub use rag_core::{
     setup_constants,
     text_tokens,
     thinking,
+    tool_draft,
     transcription,
     util,
 };
