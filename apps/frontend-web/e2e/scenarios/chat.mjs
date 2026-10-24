@@ -368,7 +368,10 @@ const SEARCH_HITS = [
  */
 const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
   const p = url.pathname; let m;
-  if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') return json({ sessions: [active.summary, ...OTHER_SESSIONS] });
+  // The chat opens on the first empty conversation of the list (a new one
+  // otherwise, 05e41768), so the one these scenes show is listed as the empty
+  // one it would reuse; its messages come with the detail below.
+  if (p === '/api/fs/ai/chat/sessions' && request.method === 'GET') return json({ sessions: [{ ...active.summary, message_count: 0 }, ...OTHER_SESSIONS] });
   if ((m = p.match(/^\/api\/fs\/ai\/chat\/sessions\/([^/]+)$/)) && request.method === 'GET') {
     return decodeURIComponent(m[1]) === active.summary.id ? json(active.detail) : json({ error: 'not_found' }, 404);
   }
