@@ -2512,6 +2512,19 @@
                 "failed": "The photo could not be taken"
             }
         },
+        "voiceChat": {
+            "toggle": "Voice chat",
+            "onHint": "Start a voice chat: the microphone stays open and the answer is read aloud after you speak",
+            "offHint": "End the voice chat (closes the microphone)",
+            "needsSpeech": "Voice chat needs reading aloud (the speech service is not running)",
+            "phases": {
+                "listening": "Listening",
+                "hearing": "Hearing you",
+                "transcribing": "Writing your words",
+                "thinking": "Thinking",
+                "speaking": "Reading the answer"
+            }
+        },
         "voice": {
             "hold": "Hold to record your voice",
             "recording": "Recording",

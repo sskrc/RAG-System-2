@@ -10,10 +10,11 @@ const chatIsReading = (): boolean => Boolean(speechPlayer.getState().owner?.star
 /**
  * Reads an answer aloud by itself when it is done and the user has the switch
  * on (chat-features-2026-10-22.md F). Only an answer that was seen coming is
- * read: opening a conversation reads nothing. A new answer, a conversation
+ * read: opening a conversation reads nothing. While `suspended` (the spoken
+ * conversation reads its own answers) nothing is read from here. A new answer, a conversation
  * left or the chat gone stops the reading of the chat that is still going.
  */
-export const useAutoSpeak = (messages: readonly Message[]): void => {
+export const useAutoSpeak = (messages: readonly Message[], suspended = false): void => {
     const speech = useSpeech();
     const lastIndex = messages.length - 1;
     const last: Message | undefined = messages[lastIndex];
@@ -29,7 +30,7 @@ export const useAutoSpeak = (messages: readonly Message[]): void => {
             if (chatIsReading()) speech.stop();
         } else if (streamed.current === owner) {
             streamed.current = null;
-            if (speech.autoRead && speech.available && last.content) speech.speak(owner, last.content);
+            if (!suspended && speech.autoRead && speech.available && last.content) speech.speak(owner, last.content);
         }
     });
     useEffect(() => onAnswer(), [owner, streaming, onAnswer]);

@@ -22,6 +22,7 @@ import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
 import { useChatThread } from './useChatThread';
 import { useAutoSpeak } from './useAutoSpeak';
+import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
 import { usePresentedThumbnails } from './usePresentedThumbnails';
 import styles from './AIChat.module.css';
@@ -64,7 +65,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
     const thread = useChatThread({ sessions, agent, jobs, jobRows, selectedFileUuid, notify: composerNotice.show });
     const approvals = useOperationApprovals(thread, jobs);
     usePresentedThumbnails(thread.messages);
-    useAutoSpeak(thread.messages);
+    const voiceConversation = useVoiceConversation({
+        messages: thread.messages,
+        loading: thread.loading,
+        sendText: (text) => {
+            void thread.send({ text, attachments: [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
+        },
+        stopTurn: thread.stop,
+        onFailure: (reason) => composerNotice.show(t(`chat.voice.failures.${reason}`)),
+    });
+    // The spoken conversation reads its own answers.
+    useAutoSpeak(thread.messages, voiceConversation.phase !== 'off');
 
     const togglePermissionMode = () => {
         if (agent.togglePermissionMode()) composerNotice.clear();
@@ -238,6 +249,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                     voiceInput={agent.voiceInput}
                     cameraOffered={agent.cameraOffered}
                     onNotice={composerNotice.show}
+                    voiceConversation={voiceConversation}
                     autoFocus={autoFocus}
                 />
             </div>

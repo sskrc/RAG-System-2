@@ -1,0 +1,17 @@
+/* The open microphone: danger-toned, with a pulsing ring, whatever the phase. */
+.open {
+  background: var(--danger-soft);
+  color: var(--danger);
+  animation: voicePulse 1.4s ease-in-out infinite;
+}
+
+.phase {
+  font-size: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes voicePulse {
+  50% {
+    box-shadow: 0 0 0 3px var(--danger-soft);
+  }
+}

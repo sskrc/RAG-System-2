@@ -730,7 +730,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **F4** | CeVIO のトーク (`.ccs`・`.ccst`): 文を読むパーサ、`.ccs` のソングとトークの見分け (実物で印を測る・フロントの `sniff` とバックエンドの `SharedExt`)、F3 の部品で表示・読み上げ。音声のデータが入っている形式なら、それを鳴らす |  済み: [cevio-talk-preview-2026-10-24.md](../../prs/cevio-talk-preview-2026-10-24.md) (**CeVIO の実物が無く、印は公開の仕様から決めた。実物で測っていない**。音声のデータが入る形式は見つかっていない) | ✅ |
 | **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) |✅ [voice-input-whisper-group-2026-10-24.md](../../research/open/voice-input-whisper-group-2026-10-24.md) |
 | **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
-| **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) | |
+| **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) (答えは書き終わってから読む。書きながら読むのはプレイヤーに続きを足す口を足してから) |
 | **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | |
 | **H1** | 静止画のカメラ入力 → 画像の添付 (縮小) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **H2** | 会話の中のカメラのフレーム (縮小・間隔・保存しない・履歴は印だけ) |(G2 のあとに回す。G2 は F の読み上げ (Kokoro) のあと。[chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) の H2) |
