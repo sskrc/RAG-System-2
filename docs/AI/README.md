@@ -31,13 +31,16 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | [chat-thinking-control-2026-10-16.md](research/open/chat-thinking-control-2026-10-16.md) | AI チャットで思考 (Thinking) を切り替えるための現状 |
 | [chat-features-current-state-2026-10-22.md](research/open/chat-features-current-state-2026-10-22.md) | AI チャットの機能追加 (思考の切り替えと新機能) の前に確かめた各項目の現状 |
 | [ai-media-services-and-settings-2026-10-23.md](research/open/ai-media-services-and-settings-2026-10-23.md) | 重い AI サービス (Kokoro TTS・UVR の分離・画像/音楽生成) の置き場所と順番待ち、AI の設定画面、ベンチマークの対象、.ani、音声のプロジェクトの形式の現状 |
+| [voice-input-whisper-group-2026-10-24.md](research/open/voice-input-whisper-group-2026-10-24.md) | 音声入力 1 回の時間と、チャットの LLM の載せ直し (段 G0)。リアルタイム (G3) を決める材料 |
+| [dubbing-prototype-2026-10-24.md](research/open/dubbing-prototype-2026-10-24.md) | 吹き替えの試作の、CPU での測定 (段 I3)。I4 の実装の前提 |
+| [security-review-chat-features-remaining-2026-10-24.md](research/open/security-review-chat-features-remaining-2026-10-24.md) | 機能追加の見直しで、直さずに残した 3 件 (字幕の翻訳の送り先・生成の PNG のデコード・公開の URL への内部トークン)。判断は plan の「未確定」 |
 | [embeddinggemma2-vs-bge-m3-2026-10-08.md](research/open/embeddinggemma2-vs-bge-m3-2026-10-08.md) | 埋め込みモデルを bge-m3 から EmbeddingGemma 2 に替えられるか |
 
 ### plan/open
 
 | 文書 | 内容 |
 | --- | --- |
-| [chat-features-2026-10-22.md](plan/open/chat-features-2026-10-22.md) | AI チャットの思考の ON/OFF と深さ (T)、新機能 (A〜Q)、10-23 に足した重い AI サービスの枠 (S: TTS・分離・画像/音楽生成を約束で話す系統に)・音源分離 (U)・音楽生成 (R)・AI の設定画面 (W)・ベンチマークの行ごとの切り替え (X)・.ani (Y) の方針 (未着手) |
+| [chat-features-2026-10-22.md](plan/open/chat-features-2026-10-22.md) | AI チャットと AI サービスの機能追加の方針 (思考・会話の軽量化・書きかけのカード・サムネイル・カスタム指示・ツール検索・行ごとの同時数・シミュレーション・`http_request`・声とカメラ・読み上げ・字幕の翻訳・分離・画像/音楽生成・設定画面・ベンチマーク・ストーリーボード・変換の詳細・`.ani`)。残り: T5・I4 (吹き替え)・G3 と、実機の確認。ユーザーの判断待ちは末尾の「未確定」 |
 
 ## remaining.md の廃止 (2026-10-13)
 

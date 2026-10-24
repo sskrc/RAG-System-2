@@ -40,18 +40,49 @@
     - チャットのターンがバッチを止めて、また始めること ([architecture-review-arbiter-2026-10-17.md](../../prs/architecture-review-arbiter-2026-10-17.md))
     - 使い回しの印が段 2 まで届くこと ([architecture-review-stage-results-2026-10-17.md](../../prs/architecture-review-stage-results-2026-10-17.md))
     - チャットの yt-dlp の取り込みと run_code の保存 ([architecture-review-fileops-2026-10-17.md](../../prs/architecture-review-fileops-2026-10-17.md))
-- [ ] **アニメーションカーソル `.ani` (2026-10-23)** プレビューは模擬の API の画面 (`vwa-ani`) で、サムネイルは試験でだけ確かめた。共有 dev のバックエンドを差し替えていない。次のデプロイのあとに、実物の `.ani` を置いて、一覧のサムネイル (最初に見せるフレーム) とプレビューの再生を見る ([ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md))。
-- [ ] **シークバーのストーリーボード (2026-10-23)** ワーカーとストーリーボードの作り方は試験 (本物の ffmpeg を含む) と dev の ffmpeg での手の実行でだけ確かめた。次のデプロイのあとに、起動時の木の走査で前からある動画にストーリーボードができること (`video-storyboards/` に `.jpg` と `.json`)、新しく上げた動画で数秒のうちにできること、シークバーのホバーで場面が出ること (スマホは押して動かす間) を見る ([video-seek-storyboard-2026-10-23.md](../../prs/video-seek-storyboard-2026-10-23.md))。
+- 運用メモ (2026-10-19): dev は 127.0.0.1 で待ち受けている。確認のセットアップを、待ち受けだけをループバックにした写し (`rag-dev-verify.toml`) で流したためである。
+  - 手元の `rag-dev.toml` は、認証なしのまま Tailscale のアドレスに出す設定で、セットアップの検査 (`ALLOW_NO_AUTH_REMOTE`) が止める。
+  - Tailscale から使うには、認証を有効にするか、`ALLOW_NO_AUTH_REMOTE = true` を書く。どちらにするかは運用者が決める。
+- [x] **死活の裏の巡回 (2026-10-18)** バックエンドの再起動を伴うので、ここに書く約束だった ([ai-liveness-polling-2026-10-16.md](../../plan/done/ai-liveness-polling-2026-10-16.md))。dev に入れて確かめた: 再起動の直後は全部「確認中」で、2 秒ほどで別ノードの 3 つ (落ちている機械) だけが停止になる。`/system/services` と `/ai/status` は落ちている行があっても 1 ms ほどで返る。チャットのメニューは応答しない 4 行に「応答なし」を付け、選べる。ダッシュボードの顔の行が顔のサービスの状態を出す。記録は [ai-liveness-polling-2026-10-18.md](../../prs/ai-liveness-polling-2026-10-18.md)。
+- [x] **インラインスタイルの CSS Modules 化 (2026-10-14)** 2026-10-14 に dev (Vite の開発サーバーがリポジトリをそのまま配っているので、push した版がそのまま出ている) を実データのまま headless Chrome で開き、2 テーマで確かめた。エクスプローラ・写真の 6 つのタブと地図の範囲選択・写真を開いた画面と情報の面と顔のメニュー・チャット・ダッシュボード・操作ログ・設定・プレビュー 30 種 (動画と音声の文字起こしの面を含む)・スマホ幅の 6 画面で、`undefined` のクラス・横のはみ出し・移行に関わる console のエラーは 0 件、見た目の崩れも無かった。地図の外皮 (タイルのフィルター・54px のマーカー)、FontFace で読み込んだ書体、V86 の焦点の規則が自分の iframe だけに効くこと (全体の `iframe:focus` が無い) も計算済みスタイルで確かめた。見られなかったもの: V86 の仮想マシンの画面 (dev にある VHD は可変長で v86 が起動しない)、draw.io (外部の `embed.diagrams.net` が 403)、NES (dev にエミュレータの資材が無い)。手順と結果は [inline-style-to-css-modules-2026-10-14.md](../../prs/inline-style-to-css-modules-2026-10-14.md) の「dev での確認」。
+
+## 次のデプロイ後に確かめること (2026-10-23〜24 の段)
+
+[chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の段で入れたもの。どれも試験と、`/api` を模擬した画面でだけ確かめた (共有の dev は読むだけで、バックエンドを差し替えていない)。dev に入れたあと、束ごとに次を見る。束は plan の「全体で決めたこと」の 1 の順。
+
+### 設定と安定 (W・X・T・A・B・C)
+
+- [ ] **AI バックエンドの設定画面と割り当て (W、2026-10-23〜24)** ([ai-backends-table-2026-10-23.md](../../prs/ai-backends-table-2026-10-23.md)・[ai-backends-settings-2026-10-24.md](../../prs/ai-backends-settings-2026-10-24.md))。
+  - 設定画面の「チャット既定」「RAG index に使う」などが今の割り当てを出し、保存で `ai_assignments` に入ること。行の状態 (つながる・測った・測らない) と「env が上書きしている」の表示。
+  - セットアップを流し直した dev で、backend.env に `AI_INSTALLED_SERVICES` と `OLLAMA_HOST` が出て、`AI_ENDPOINTS` を書いていない環境の既定の表が今と同じ行になること。
+  - 保存済みの DB の `caption`・`chat_default` は読むときに捨てる。割り当ては空から始まるので、キャプションが前と同じ行に付くこと。
+- [ ] **ベンチマークの行ごとの切り替え (X、2026-10-24)** ([benchmark-switch-2026-10-24.md](../../prs/benchmark-switch-2026-10-24.md))。Anthropic か OpenAI 互換の行を `benchmark: true` にして保存し、ダッシュボードに速さと「呼ぶたびに課金される」の注意が出ること。読み上げと分離の行は既定で ON、生成の行は OFF。
+- [ ] **思考の ON/OFF (T5、2026-10-23〜24)** ([chat-thinking-backend-2026-10-23.md](../../prs/chat-thinking-backend-2026-10-23.md)・[chat-thinking-switch-composer-2026-10-24.md](../../prs/chat-thinking-switch-composer-2026-10-24.md))。
+  - dev の gemma4:e4b で入力欄の切り替えを ON/OFF し、思考の表示が出る・出ないこと。思考に対応しない行で切り替えが出ないこと。llama-server の行。
+  - 管理者が行の深さを変えて保存すると、送る本体が変わること。
+  - 実物は dev に無い: gpt-oss (`always`)、Anthropic (`display: summarized`・署名の往復・`between_tools`)。承認の後の続きのターンは保存した履歴から組むので、ツール呼び出しの前の思考のブロックが無く、Anthropic が断れば、その行の思考がプロセスの間外れる。
+- [ ] **長い会話を開く軽さ (A、2026-10-23)** ([chat-history-light-2026-10-23.md](../../prs/chat-history-light-2026-10-23.md)・測定は [chat-history-weight-2026-10-23.md](../../research/done/chat-history-weight-2026-10-23.md))。Android の WebView で、長い会話 (思考と大きなツール結果) を開いても OOM にならないこと、上へスクロールで前の 50 件が読み足されること、展開で全文が出ること。画面の台本 `long-opens-and-follows-at-the-bottom` は、負荷の下で 3 回に 1 回ほど落ちる (単独では通る)。
+- [ ] **書いている途中のカード (B、2026-10-24)** ([chat-file-draft-2026-10-24.md](../../prs/chat-file-draft-2026-10-24.md))。OpenAI 互換と Anthropic の実物のサーバーで、`write_file` の引数が流れている間「<path> に書いています… N 行」が出て、`tool_start` で本物のカードに替わること。Ollama の行ではカードは `tool_start` から出る。
+- [ ] **`present_files` のサムネイル (C、2026-10-23)** ([present-files-thumbnail-2026-10-23.md](../../prs/present-files-thumbnail-2026-10-23.md))。チャットで画像を `write_file`/`run_code` で作らせ、カードのサムネイルが数秒後に出ること。
+
+### 土台 (S・D・K・L・O)
+
+- [ ] **重い AI サービスの枠 (S、2026-10-23)** ([heavy-ai-service-frame-2026-10-23.md](../../prs/heavy-ai-service-frame-2026-10-23.md))。セットアップを流し直して、`systemctl list-units 'rag-*'` のユニットと AI ゲートウェイの振り分けが前と同じに作られること。ジョブの一覧で複数の出力を全部ダウンロードする動き (分離・生成の実画面)。
+- [ ] **利用者ごとの指示 (D、2026-10-23)** ([chat-custom-instructions-2026-10-23.md](../../prs/chat-custom-instructions-2026-10-23.md))。dev で指示を保存し、答えの口調が変わること。
+- [ ] **ツールの動的な読み込み (K、2026-10-24)** ([chat-tool-search-2026-10-24.md](../../prs/chat-tool-search-2026-10-24.md))。実物のモデル (gemma4:e4b など) が一覧を見て `tool_search` を呼び、読み込んだツールを使えること (選べないときは中核を広げるか一覧の文を直す)。llama-server の行で、読み込みの後のプロンプトの写しが効くこと (`timings` の `prompt_n`)。
+- [ ] **サブエージェントの行ごとの同時数 (L1、2026-10-24)** 試験と設定画面の欄の試験は通った。試験で代えられないので実機で見る。
+  - 1 本の llama-server の行 (`max_parallel` = 1) で、`task` を 3 つ出させて、順に 1 本ずつ走り、待たされた要求が時間切れにならないこと。
+  - 親と子が同じ行のとき、親の次のステップの待ちが、行を 2 本にした場合と比べてどれだけ延びるか (プロンプトの写しが子の要求で追い出されるため)。前後の時間を測る。
+  - 管理者が「同時に送る数」を変えて保存したあと、次の要求から効くこと。
+- [ ] **`http_request` (O、2026-10-24)** ([chat-http-request-2026-10-24.md](../../prs/chat-http-request-2026-10-24.md)・[chat-http-request-review-2026-10-24.md](../../prs/chat-http-request-review-2026-10-24.md))。本物のサイト (https) への要求 (CONNECT のトンネル)、承認のカードの見え方 (秘密を伏せた引数)。
+
+### 声と音 (V0・F・G・H・U)
+
 - [ ] **読み上げ Kokoro (2026-10-24)** ai-worker のモード・取得・中継は、模擬のエンジンの試験と、手元の venv での 1 文の合成でだけ確かめた。dev のセットアップを流したあとに、次を見る ([tts-kokoro-2026-10-24.md](../../prs/tts-kokoro-2026-10-24.md))。
   - `systemctl status rag-kokoro`、`/etc/rag-system/ai-worker.env` に `AI_MODEL_DIR`、`$AI_MODEL_DIR` に重み・声・UniDic (約 1.1GB) が揃うこと。`fetch_models.py` をもう一度流して何も取らないこと。
   - GPU のグループで、`POST /api/fs/ai/speech` が同じグループのインデックスを止めて読み、終わると再開すること。CUDA で合成できること (Pascal の cu126 でも)。
   - 日本語の読み (「キョ」など、misaki #106)。
   - 英語の声は出していない (espeakng-loader 0.2.4 の espeak-ng が起動でプロセスごと終わる)。足すときは dev で確かめる。
-- [ ] **音源の分離 separator (2026-10-24)** サービス・取得・依存は、模擬の子の試験と、手元の venv の CPU での 30 秒の分離でだけ確かめた ([separation-separator-2026-10-24.md](../../prs/separation-separator-2026-10-24.md)・[separation-cpu-measure-2026-10-24.md](../../research/open/separation-cpu-measure-2026-10-24.md))。dev にインストールしたあとに見る。
-  - `systemctl status rag-separator`、`$AI_MODEL_DIR/separator/` に onnx と表 3 つ (約 70MB)。
-  - GPU で分離できること (onnxruntime-gpu の `CUDAExecutionProvider`、Pascal の cu126)、3 分の曲の時間と VRAM。htdemucs などを許したときの時間。
-  - 取り消し (ジョブの `DELETE`) で子が死に、VRAM が戻ること。同じグループのインデックスが、分離のジョブで止まって、終わると再開すること。
-  - ベンチマーク (読み上げと分離は既定で ON): ダッシュボードに 2 行出て、実時間の倍率が出ること。
 - [ ] **マイクとカメラ (2026-10-24、V0・G1・H1)** 試験と模擬の画面でだけ確かめた。dev が平文の HTTP で、`getUserMedia` が使えない。HTTPS の前に立つものがある環境と、スマホ (iOS・Android のアプリの WebView も) で、次を見る ([chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md))。
   - Caddy の `Permissions-Policy: camera=(self), microphone=(self)` が届き、ブラウザがマイクとカメラの許可を聞くこと。平文の HTTP ではボタンが無効で、理由が `title` に出ること。
   - 入力欄のマイクを押している間だけ録音の印と秒数が出て、離すと入力欄に文字が入ること (送られないこと)。60 秒で自動で止まること。許可を断ったときの案内。
@@ -61,15 +92,24 @@
   - 音声会話の「画面を見せる」(H2): 入っている間、プレビューと赤い「カメラの映像を送信中」が出続けること。話しかけた答えがカメラの様子に触れること。スイッチを切る・音声会話を閉じるとカメラの灯りが消えること。会話の行 (`ai_chat_attachments` の行と `ai-chat-attachments/<セッション>/` のファイル) にフレームが残らず、「カメラの画像 (保存なし)」の印だけがあること。
   - Kokoro と LLM と Whisper が同じグループに載ったときの音声入力・音声会話の待ち (G0 の測り直し。F1 が dev に入ってから)。
   - モバイルのアプリ: iOS のマイクの許可の文言、Android の実行時の許可、サーバー以外のオリジンの要求が断られること、カメラの映像がページの中に出ること。
-- [ ] **画像生成・音楽生成のツール (2026-10-23)** 約束で話す模擬のエンジンでだけ確かめた (エンジンの側はこのリポジトリに無い)。約束で話す層に FLUX.2・YuE2 などを載せたあと、行の URL に入れて、チャットで 1 枚・1 曲を作る。確かめること: 承認のあと保存先に PNG・音声ができる、同じ GPU のグループのインデックスが止まり終わると再開する、取り消しでエンジンの仕事が止まる、行の上限より大きい画像・長い曲を返すエンジンのときジョブが失敗する ([chat-generate-image-music-2026-10-23.md](../../prs/chat-generate-image-music-2026-10-23.md))。
-- [ ] **吹き替えの試作 (2026-10-24)** CPU の手元での測定だけ ([dubbing-prototype-2026-10-24.md](dubbing-prototype-2026-10-24.md))。dev にインストールしたあとに、`apps/ai-worker/prototypes/dub_prototype.py` を GPU で流し、分離と合成の時間を測る。出力の `dub.wav` を人が聞いて、速さ (1.3 倍)・声の間・伴奏の下げ方を決める。
-- 運用メモ (2026-10-19): dev は 127.0.0.1 で待ち受けている。確認のセットアップを、待ち受けだけをループバックにした写し (`rag-dev-verify.toml`) で流したためである。
-  - 手元の `rag-dev.toml` は、認証なしのまま Tailscale のアドレスに出す設定で、セットアップの検査 (`ALLOW_NO_AUTH_REMOTE`) が止める。
-  - Tailscale から使うには、認証を有効にするか、`ALLOW_NO_AUTH_REMOTE = true` を書く。どちらにするかは運用者が決める。
-- [x] **死活の裏の巡回 (2026-10-18)** バックエンドの再起動を伴うので、ここに書く約束だった ([ai-liveness-polling-2026-10-16.md](../../plan/done/ai-liveness-polling-2026-10-16.md))。dev に入れて確かめた: 再起動の直後は全部「確認中」で、2 秒ほどで別ノードの 3 つ (落ちている機械) だけが停止になる。`/system/services` と `/ai/status` は落ちている行があっても 1 ms ほどで返る。チャットのメニューは応答しない 4 行に「応答なし」を付け、選べる。ダッシュボードの顔の行が顔のサービスの状態を出す。記録は [ai-liveness-polling-2026-10-18.md](../../prs/ai-liveness-polling-2026-10-18.md)。
-- [x] **インラインスタイルの CSS Modules 化 (2026-10-14)** 2026-10-14 に dev (Vite の開発サーバーがリポジトリをそのまま配っているので、push した版がそのまま出ている) を実データのまま headless Chrome で開き、2 テーマで確かめた。エクスプローラ・写真の 6 つのタブと地図の範囲選択・写真を開いた画面と情報の面と顔のメニュー・チャット・ダッシュボード・操作ログ・設定・プレビュー 30 種 (動画と音声の文字起こしの面を含む)・スマホ幅の 6 画面で、`undefined` のクラス・横のはみ出し・移行に関わる console のエラーは 0 件、見た目の崩れも無かった。地図の外皮 (タイルのフィルター・54px のマーカー)、FontFace で読み込んだ書体、V86 の焦点の規則が自分の iframe だけに効くこと (全体の `iframe:focus` が無い) も計算済みスタイルで確かめた。見られなかったもの: V86 の仮想マシンの画面 (dev にある VHD は可変長で v86 が起動しない)、draw.io (外部の `embed.diagrams.net` が 403)、NES (dev にエミュレータの資材が無い)。手順と結果は [inline-style-to-css-modules-2026-10-14.md](../../prs/inline-style-to-css-modules-2026-10-14.md) の「dev での確認」。
+- [ ] **音源の分離 separator (2026-10-24)** サービス・取得・依存は、模擬の子の試験と、手元の venv の CPU での 30 秒の分離でだけ確かめた ([separation-separator-2026-10-24.md](../../prs/separation-separator-2026-10-24.md)・[separation-cpu-measure-2026-10-24.md](../../research/done/separation-cpu-measure-2026-10-24.md))。dev にインストールしたあとに見る。
+  - `systemctl status rag-separator`、`$AI_MODEL_DIR/separator/` に onnx と表 3 つ (約 70MB)。
+  - GPU で分離できること (onnxruntime-gpu の `CUDAExecutionProvider`、Pascal の cu126)、3 分の曲の時間と VRAM。htdemucs などを許したときの時間。
+  - 取り消し (ジョブの `DELETE`) で子が死に、VRAM が戻ること。同じグループのインデックスが、分離のジョブで止まって、終わると再開すること。
+  - ベンチマーク (読み上げと分離は既定で ON): ダッシュボードに 2 行出て、実時間の倍率が出ること。
+- [ ] **音源の分離のジョブと画面 (U2、2026-10-24)** ([separation-job-2026-10-24.md](../../prs/separation-job-2026-10-24.md))。模擬のエンジンと本物の ffmpeg でだけ確かめた。dev に分離のサービスを入れたあとに、ファイルの詳細パネルの「音を分ける」から 1 曲 (と動画 1 本) を分け、stem が元のフォルダに `<元の名> (ボーカル).flac` などで入ること、同じ名前があれば `_1` が付くこと、長さの上限 (`SEPARATION_MAX_MINUTES`) を超えると断られること、チャットの `separate_audio` のカードを見る。
+- [ ] **音声プロジェクトのプレビュー (F3・F4、2026-10-24)** ([voice-project-preview-2026-10-24.md](../../prs/voice-project-preview-2026-10-24.md)・[cevio-talk-preview-2026-10-24.md](../../prs/cevio-talk-preview-2026-10-24.md))。CeVIO の実物の `.ccs` で、トークとソングの見分けの印が合うこと、`CastId` が人の読める名前か。A.I.VOICE・VOICEVOX・AivisSpeech の実物のプロジェクトで文が出ること。
+- [ ] **読み上げの画面 (F2、2026-10-24)** ([speech-frontend-2026-10-24.md](../../prs/speech-frontend-2026-10-24.md))。Kokoro が動く dev で、答えのボタン・自動で読む・声の選択・プレビューの読み上げ。
 
-- [ ] **サブエージェントの行ごとの同時数 (L1、2026-10-24)** バックエンド (`services/llm_slots.rs`・`ai_chat/subagent.rs`) の試験と、設定画面の「同時に送る数」の欄の試験は通った。試験で代えられないので実機で見る。
-  - 1 本の llama-server の行 (`max_parallel` = 1) で、`task` を 3 つ出させて、順に 1 本ずつ走り、待たされた要求が時間切れにならないこと。
-  - 親と子が同じ行のとき、親の次のステップの待ちが、行を 2 本にした場合と比べてどれだけ延びるか (プロンプトの写しが子の要求で追い出されるため)。前後の時間を測る。
-  - 管理者が設定画面で「同時に送る数」を変えて保存したあと、次の要求から効くこと。
+### 翻訳と生成 (I・M・N・R)
+
+- [ ] **動画の字幕の翻訳 (I、2026-10-24)** ([subtitle-translation-2026-10-24.md](../../prs/subtitle-translation-2026-10-24.md))。実物のモデルで、訳の質・数の合う割合 (合わなければ原文の `fallback`)・遅さ。再生位置の先読みとシーク、チャットのターンと同じ行のときの待ち。共有リンクでは言語の選択が出ないこと。
+- [ ] **吹き替えの試作 (2026-10-24)** CPU の手元での測定だけ ([dubbing-prototype-2026-10-24.md](dubbing-prototype-2026-10-24.md))。dev にインストールしたあとに、`apps/ai-worker/prototypes/dub_prototype.py` を GPU で流し、分離と合成の時間を測る。出力の `dub.wav` を人が聞いて、速さ (1.3 倍)・声の間・伴奏の下げ方を決める。
+- [ ] **シミュレーション (M、2026-10-24)** ([chat-simulation-2026-10-24.md](../../prs/chat-simulation-2026-10-24.md))。Caddy を通した本物のヘッダー (CSP・`X-DNS-Prefetch-Control`・`Referrer-Policy`) での動き。Firefox・Safari。モデルが実際に書いたシミュレーションが、この枠で動くこと (CDN に頼る書き方は動かない)。
+- [ ] **画像生成・音楽生成のツール (2026-10-23)** 約束で話す模擬のエンジンでだけ確かめた (エンジンの側はこのリポジトリに無い)。約束で話す層に FLUX.2・YuE2 などを載せたあと、行の URL に入れて、チャットで 1 枚・1 曲を作る。確かめること: 承認のあと保存先に PNG・音声ができる、同じ GPU のグループのインデックスが止まり終わると再開する、取り消しでエンジンの仕事が止まる、行の上限より大きい画像・長い曲を返すエンジンのときジョブが失敗する ([chat-generate-image-music-2026-10-23.md](../../prs/chat-generate-image-music-2026-10-23.md))。
+
+### 独立 (P・Q・Y)
+
+- [ ] **シークバーのストーリーボード (2026-10-23)** ワーカーとストーリーボードの作り方は試験 (本物の ffmpeg を含む) と dev の ffmpeg での手の実行でだけ確かめた。次のデプロイのあとに、起動時の木の走査で前からある動画にストーリーボードができること (`video-storyboards/` に `.jpg` と `.json`)、新しく上げた動画で数秒のうちにできること、シークバーのホバーで場面が出ること (スマホは押して動かす間) を見る ([video-seek-storyboard-2026-10-23.md](../../prs/video-seek-storyboard-2026-10-23.md))。
+- [ ] **変換の詳細モード (Q、2026-10-23)** ([ffmpeg-advanced-conversion-mode-2026-10-23.md](../../prs/ffmpeg-advanced-conversion-mode-2026-10-23.md))。dev のバックエンドに入れて、実物のファイルで詳細の変換を流すこと。NVENC・VAAPI を名指ししたときのジョブ (GPU の持ち分を数えること)。スマホの幅 (768px で 1 列) での欄。
+- [ ] **アニメーションカーソル `.ani` (2026-10-23)** プレビューは模擬の API の画面 (`vwa-ani`) で、サムネイルは試験でだけ確かめた。共有 dev のバックエンドを差し替えていない。次のデプロイのあとに、実物の `.ani` を置いて、一覧のサムネイル (最初に見せるフレーム) とプレビューの再生を見る ([ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md))。

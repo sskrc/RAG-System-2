@@ -1,7 +1,7 @@
 # 音源の分離の最初のエンジン separator (UVR-MDX-NET) (段 U0・U1) (2026-10-24)
 
 方針: chat-features-2026-10-22.md の U・S。約束は [docs/ai-service-protocols.md](../../ai-service-protocols.md) の `separation`。
-測定は [separation-cpu-measure-2026-10-24.md](../research/open/separation-cpu-measure-2026-10-24.md)。
+測定は [separation-cpu-measure-2026-10-24.md](../research/done/separation-cpu-measure-2026-10-24.md)。
 読み上げ (F1) と同じ作り: [tts-kokoro-2026-10-24.md](tts-kokoro-2026-10-24.md)。
 
 設定画面の「許したモデル」の欄は、下の「設定画面」で入れた。U2 (ジョブの `Separation` の使い手・ファイルブラウザ・チャットのツール) もまだ。
