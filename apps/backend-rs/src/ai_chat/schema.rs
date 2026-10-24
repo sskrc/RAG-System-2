@@ -324,6 +324,56 @@ pub(super) mod defs {
         )
     }
 
+    /// What the row of the endpoint table allows, said in the definition so
+    /// the model asks for what can be made (the call is cut to it anyway).
+    pub(in crate::ai_chat) fn generate_image(offer: &Offer) -> ToolDef {
+        let row = offer.settings.assigned_row(crate::common::ai_backends::Purpose::ImageGeneration);
+        let (side, count) = row.as_ref().map_or((1024, 4), |row| (row.image_side_limit(), row.image_count_limit()));
+        tool_def(
+            "generate_image",
+            &format!(
+                "画像生成の確認待ち操作を作成します。prompt の描写から画像を作り、保存先のフォルダに PNG で保存します (生成は数分かかることがあります。終わったら present_files で見せます)。\
+                 大きさは長辺 {side} px まで、枚数は {count} 枚までで、超えた分は上限に切られます。"
+            ),
+            object_schema(
+                json!({
+                    "prompt": {"type": "string", "description": "作りたい画像の描写 (4000 字まで)"},
+                    "negative_prompt": {"type": "string", "description": "入れたくないもの"},
+                    "width": {"type": "integer", "minimum": 64, "maximum": side, "description": "横の px (16 の倍数に切られる)"},
+                    "height": {"type": "integer", "minimum": 64, "maximum": side, "description": "縦の px (16 の倍数に切られる)"},
+                    "count": {"type": "integer", "minimum": 1, "maximum": count},
+                    "seed": {"type": "integer", "minimum": 0},
+                    "title": {"type": "string", "description": "ファイル名のもとになる題。省くと prompt の最初の語"},
+                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ"},
+                }),
+                &["prompt"],
+            ),
+        )
+    }
+
+    pub(in crate::ai_chat) fn generate_music(offer: &Offer) -> ToolDef {
+        let row = offer.settings.assigned_row(crate::common::ai_backends::Purpose::MusicGeneration);
+        let seconds = row.as_ref().map_or(120, |row| row.music_seconds_limit());
+        tool_def(
+            "generate_music",
+            &format!(
+                "音楽生成の確認待ち操作を作成します。tags と lyrics から曲を作り、保存先のフォルダに保存します (生成は数分かかることがあります。終わったら present_files で見せます)。\
+                 長さは {seconds} 秒までで、超えた分は上限に切られます。"
+            ),
+            object_schema(
+                json!({
+                    "tags": {"type": "string", "description": "ジャンル・楽器・声・雰囲気 (1000 字まで)"},
+                    "lyrics": {"type": "string", "description": "歌詞 ([verse] [chorus] などの見出し付き、10000 字まで)。省くと歌の無い曲"},
+                    "duration": {"type": "integer", "minimum": 5, "maximum": seconds, "description": "秒"},
+                    "seed": {"type": "integer", "minimum": 0},
+                    "title": {"type": "string", "description": "ファイル名のもとになる題。省くと tags の最初の語"},
+                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ"},
+                }),
+                &["tags"],
+            ),
+        )
+    }
+
     /// `paths` only: the handler also reads `path` / `target` / `targets` and
     /// `description` for `note`, which the schema listed side by side with
     /// nothing to say they were the same.

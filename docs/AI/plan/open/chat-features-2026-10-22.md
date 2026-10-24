@@ -744,9 +744,9 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **I4** | 吹き替えの実装 (I3 の結果に従う): 対話の優先度の分離・伴奏をジョブの作業場所に期限付きで置く・Web Audio での再生・保存しない | |
 | **M1** | `create_simulation` と、専用のフレーム `/simulation-frame.html` と CSP。フレームの中の `fetch` が拒まれる確認 | |
 | **N1** | `image-gen` の行の項目: 上限 (寸法・枚数)・版とライセンスの欄。エンジンの側は作らない | ✅ ([generator-row-limits-2026-10-23.md](../../prs/generator-row-limits-2026-10-23.md)。設定画面の欄は W2 の後) |
-| **N2** | `user_jobs` の `ImageGeneration`、`generate_image` ツール (確認待ち・`present_files`・進捗)、応答の検査 (デコードと寸法)。約束で話す模擬のエンジンを URL の行に入れて、ツールから画像のファイルができるまでを通す試験 | |
+| **N2** | `user_jobs` の `ImageGeneration`、`generate_image` ツール (確認待ち・`present_files`・進捗)、応答の検査 (デコードと寸法)。約束で話す模擬のエンジンを URL の行に入れて、ツールから画像のファイルができるまでを通す試験 | ✅ ([chat-generate-image-music-2026-10-23.md](../../prs/chat-generate-image-music-2026-10-23.md)) |
 | **R1** | `music-gen` の行の項目: 上限 (長さ)・版とライセンスの欄。エンジンの側は作らない | ✅ ([generator-row-limits-2026-10-23.md](../../prs/generator-row-limits-2026-10-23.md)。設定画面の欄は W2 の後) |
-| **R2** | `user_jobs` の `MusicGeneration`、`generate_music` ツール (確認待ち・進捗・取り消し)、応答の検査 (ffmpeg)。約束で話す模擬のエンジンを URL の行に入れて、ツールから音声のファイルができるまでを通す試験 | |
+| **R2** | `user_jobs` の `MusicGeneration`、`generate_music` ツール (確認待ち・進捗・取り消し)、応答の検査 (ffmpeg)。約束で話す模擬のエンジンを URL の行に入れて、ツールから音声のファイルができるまでを通す試験 | ✅ ([chat-generate-image-music-2026-10-23.md](../../prs/chat-generate-image-music-2026-10-23.md)) |
 | **P1** | バックエンド: `video_extract` に 1 回の ffmpeg でスプライトを作る関数、メディアの順番待ちの `Storyboard`、FsEvent のジョブと指紋の再利用。試験 | ✅ ([video-seek-storyboard-2026-10-23.md](../../prs/video-seek-storyboard-2026-10-23.md)) |
 | **P2** | フロント: シークバーのホバー (タッチは操作中) の表示 (`SeekPreview`)。スプライトが無い間は時刻だけ。実画面を CDP で確認 | ✅ ([video-seek-storyboard-2026-10-23.md](../../prs/video-seek-storyboard-2026-10-23.md)) |
 | **Q0** | 実測: dev の ffmpeg の `-muxers`・`-encoders` の数、1 つのファイルに書ける muxer の見分け方、`ffmpeg_output` が書き戻しできるか、通常モードに無い形式の変換が通るかを research に |✅ [ffmpeg-advanced-conversion-2026-10-23.md](../../research/done/ffmpeg-advanced-conversion-2026-10-23.md) |

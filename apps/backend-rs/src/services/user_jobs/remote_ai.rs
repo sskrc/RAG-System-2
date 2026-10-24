@@ -11,7 +11,7 @@
 //! to its file within its limit and of its kind, and lets the engine's
 //! model go again.
 
-use super::{JobKind, JobRun};
+use super::{output_check, JobKind, JobRun};
 use crate::common::ai_service_client::{AiService, ImageRequest, MusicRequest, OutputShape, RemoteJob, SeparationOptions};
 use crate::common::ai_services::Family;
 use crate::common::config::AiEndpoint;
@@ -56,6 +56,31 @@ pub struct ExpectedOutput {
     pub remote_name: Option<String>,
     pub shape: OutputShape,
     pub max_bytes: u64,
+    /// What the file is looked at for once it is fetched, beyond its first
+    /// bytes.
+    pub check: OutputCheck,
+    /// The output's extension is what the engine made (the engine may send
+    /// any of the audio containers): the file is named so when it is in.
+    pub name_by_kind: bool,
+}
+
+impl ExpectedOutput {
+    /// An output of `shape` within `max_bytes`, taken as it is.
+    pub fn new(remote_name: Option<String>, shape: OutputShape, max_bytes: u64) -> Self {
+        Self { remote_name, shape, max_bytes, check: OutputCheck::None, name_by_kind: false }
+    }
+}
+
+/// What a fetched output is looked at for. The engine is a machine on the
+/// network: its picture is decoded, and its music read by ffmpeg, before
+/// either is kept (docs/ai-service-protocols.md, "形の確かめ").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputCheck {
+    None,
+    /// A PNG that decodes, no larger than `max_side` either way.
+    Picture { max_side: u32 },
+    /// Audio that ffmpeg decodes to its end, no longer than `max_seconds`.
+    Sound { max_seconds: u32 },
 }
 
 pub struct RemoteAiWork {
@@ -183,6 +208,16 @@ impl RemoteAiWork {
                 fetched = fetch => { fetched?; }
                 _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
             }
+            let looked = output_check::look(expected.check, path);
+            tokio::select! {
+                looked = looked => looked?,
+                _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
+            }
+            if expected.name_by_kind {
+                let extension = crate::common::ai_service_client::heavy::audio_extension(&done.outputs[index].content_type)
+                    .ok_or_else(|| "the engine's output is not an audio kind".to_string())?;
+                run.name_output(place, extension)?;
+            }
         }
         Ok(())
     }
@@ -218,7 +253,7 @@ mod tests {
     }
 
     fn pngs(count: usize) -> Vec<ExpectedOutput> {
-        (0..count).map(|_| ExpectedOutput { remote_name: None, shape: OutputShape::Png, max_bytes: IMAGE_OUTPUT_MAX_BYTES }).collect()
+        (0..count).map(|_| ExpectedOutput::new(None, OutputShape::Png, IMAGE_OUTPUT_MAX_BYTES)).collect()
     }
 
     /// A generation reads no file: the job has no source, makes one output
@@ -288,7 +323,7 @@ mod tests {
     #[test]
     fn the_row_must_speak_the_jobs_protocol() {
         let music = || RemoteStart::Music(MusicRequest { tags: "piano".to_string(), lyrics: None, duration: 30, seed: None });
-        let audio = || vec![ExpectedOutput { remote_name: None, shape: OutputShape::Audio, max_bytes: 1 }];
+        let audio = || vec![ExpectedOutput::new(None, OutputShape::Audio, 1)];
         let image_row = AiEndpoint::new("image-gen", "http://127.0.0.1:1", "gpu1");
         assert!(RemoteAiWork::new(music(), audio(), image_row, Vec::new(), clients()).is_err());
         let unknown = AiEndpoint::new("nobody", "http://127.0.0.1:1", "gpu1");
@@ -303,6 +338,58 @@ mod tests {
         assert!(crate::common::config::endpoints_for_family(&table, Family::ImageGen).is_empty(), "an engine someone else hosts has no default row");
     }
 
+    /// A picture the engine makes larger than the row allows fails the job,
+    /// whatever its first bytes say; one within is kept.
+    #[tokio::test]
+    async fn a_picture_outside_the_limit_fails_the_job() {
+        let engine = MockEngine::start().await;
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        for (max_side, ends) in [(64, JobState::Completed), (32, JobState::Failed)] {
+            let row = row("image-gen", &engine);
+            let expect = vec![ExpectedOutput { check: OutputCheck::Picture { max_side }, ..ExpectedOutput::new(None, OutputShape::Png, IMAGE_OUTPUT_MAX_BYTES) }];
+            let work = RemoteAiWork::new(image(1), expect, row.clone(), vec![row], clients()).unwrap();
+            let output = Output::one("a.png".to_string(), crate::common::metadata::ROOT_INODE, false);
+            let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), output).unwrap();
+            until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+            let ended = manager.get(&job.id, 7, false).unwrap();
+            assert_eq!(ended.state, ends, "{:?}", ended.error);
+            if ends == JobState::Failed {
+                assert!(ended.error.as_deref().unwrap_or_default().contains("limit"), "{:?}", ended.error);
+                assert!(!crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id).exists());
+            } else {
+                let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
+            }
+        }
+    }
+
+    /// An output named by its kind takes the extension of what the engine
+    /// made, in the job and for the download.
+    #[tokio::test]
+    async fn an_output_is_named_by_what_the_engine_made() {
+        let engine = MockEngine::start().await;
+        let row = row("music-gen", &engine);
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let start = RemoteStart::Music(MusicRequest { tags: "piano".to_string(), lyrics: None, duration: 30, seed: None });
+        let expect = vec![ExpectedOutput {
+            name_by_kind: true,
+            check: OutputCheck::Sound { max_seconds: 30 },
+            ..ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, 1 << 20)
+        }];
+        let work = RemoteAiWork::new(start, expect, row.clone(), vec![row], clients()).unwrap();
+        let output = Output::one("piano.flac".to_string(), crate::common::metadata::ROOT_INODE, false);
+        let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), output).unwrap();
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+        let ended = manager.get(&job.id, 7, false).unwrap();
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        assert_eq!(ended.outputs[0].name, "piano.wav");
+        let (path, name) = manager.download(&job.id, 0).unwrap();
+        assert_eq!(name, "piano.wav");
+        assert!(std::fs::read(path).unwrap().starts_with(b"RIFF"));
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
+    }
+
     /// A cancel stops the engine's job and leaves nothing.
     #[tokio::test]
     async fn a_cancel_stops_the_engines_job() {
@@ -312,7 +399,7 @@ mod tests {
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone()));
         let start = RemoteStart::Music(MusicRequest { tags: "piano".to_string(), lyrics: None, duration: 30, seed: None });
-        let expect = vec![ExpectedOutput { remote_name: Some("music".to_string()), shape: OutputShape::Audio, max_bytes: 1 << 20 }];
+        let expect = vec![ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, 1 << 20)];
         let work = RemoteAiWork::new(start, expect, row.clone(), vec![row], clients()).unwrap();
         let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output::one("piano.wav".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap();
         until("the engine never got the job", || engine.requests("job") > 0).await;

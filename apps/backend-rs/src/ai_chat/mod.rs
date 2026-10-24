@@ -427,6 +427,7 @@ mod edit_match;
 mod events;
 mod followup;
 mod fs_helpers;
+mod generation;
 mod grep_tool;
 mod http_request;
 mod image_copy;

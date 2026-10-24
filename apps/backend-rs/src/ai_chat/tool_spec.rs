@@ -52,6 +52,8 @@ tools! {
     PhotoSearch,
     FfmpegConvert,
     ImageUpscale,
+    GenerateImage,
+    GenerateMusic,
     RunCode,
     MediaTranscript,
     VideoFrames,
@@ -106,6 +108,10 @@ pub(super) enum Switch {
     PhotoExplorer,
     MediaConversion,
     ImageUpscale,
+    /// A row of the endpoint table serves the use (assigned, or the first
+    /// that does): no row, no tool (chat-features-2026-10-22.md N, R).
+    ImageGeneration,
+    MusicGeneration,
     CodeSandbox,
     /// The yt-dlp tools, which each send a request to a site the model
     /// picked (SR-4).
@@ -131,6 +137,8 @@ impl Switch {
             Self::PhotoExplorer => offer.settings.photo_explorer_enabled,
             Self::MediaConversion => offer.settings.media_conversion_enabled,
             Self::ImageUpscale => offer.settings.image_upscale_offered(),
+            Self::ImageGeneration => offer.settings.assigned_row(crate::common::ai_backends::Purpose::ImageGeneration).is_some(),
+            Self::MusicGeneration => offer.settings.assigned_row(crate::common::ai_backends::Purpose::MusicGeneration).is_some(),
             Self::CodeSandbox => offer.settings.code_sandbox_enabled,
             Self::YtDlp => offer.settings.ai_chat_ytdlp_enabled,
             Self::WebSearch => web_search_enabled(),
@@ -153,6 +161,8 @@ pub(super) enum ToolJob {
     Conversion,
     /// One job the card follows to its end (`JobPayload::job_id`).
     Upscale,
+    /// Images or music made by an engine of the endpoint table.
+    Generation,
 }
 
 /// What becomes of the sources a result carries.
@@ -329,6 +339,20 @@ impl Tool {
                 ],
                 ..row("image_upscale", Outbound, Switch::ImageUpscale, defs::image_upscale, Detail::Args(&["source", "output_path", "model_id", "save_to_storage"]), Dropped)
             },
+            Tool::GenerateImage => ToolSpec {
+                job: Some(ToolJob::Generation),
+                defer: true,
+                body: &["prompt", "negative_prompt", "negative"],
+                guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。確認待ちのあと、生成は数分かかることがあります。終わったファイルは present_files で見せます。"],
+                ..row("generate_image", Outbound, Switch::ImageGeneration, defs::generate_image, Detail::Args(&["prompt", "width", "height", "count", "title", "parent_path"]), Dropped)
+            },
+            Tool::GenerateMusic => ToolSpec {
+                job: Some(ToolJob::Generation),
+                defer: true,
+                body: &["tags", "lyrics"],
+                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。確認待ちのあと、生成は数分かかることがあります。終わったファイルは present_files で見せます。"],
+                ..row("generate_music", Outbound, Switch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "duration", "title", "parent_path"]), Dropped)
+            },
             Tool::RunCode => ToolSpec {
                 defer: true,
                 guide: &["run_code は、桁数の多い計算・集計・統計・日付の計算や、数値を図にして見せたいときに使ってください。暗算で数字を出さずコードで確かめる方が確実です。図はファイル名だけで保存すると (plt.savefig(\"chart.png\")) 会話に表示されます。入力も同じディレクトリに置かれるのでファイル名だけで開けます。ネットワークは使えず、ストレージのファイルは input_files で渡したものだけが読めます。"],
@@ -488,7 +512,8 @@ mod tests {
     }
 
     /// Every argument a card shows is one the tool offers; the body
-    /// arguments the loop guard leaves out are the edit tools' own.
+    /// arguments the loop guard leaves out are the edit tools' own and the
+    /// generators' (their prompts).
     #[test]
     fn the_shown_arguments_are_in_the_schema() {
         let state = crate::api::test_support::test_chat();
@@ -501,7 +526,7 @@ mod tests {
                 }
             }
             if !tool.spec().body.is_empty() {
-                assert_eq!(tool.class(), ToolClass::EditText, "{tool:?}");
+                assert!(matches!(tool.class(), ToolClass::EditText | ToolClass::Outbound), "{tool:?}");
             }
             assert_eq!(tool.spec().job.is_some(), tool.class() == ToolClass::Outbound, "{tool:?}: a card that starts a job says which");
         }
@@ -520,7 +545,10 @@ mod tests {
         config.ai_chat_ytdlp_enabled = Some(true);
         config.ai_chat_http_request_enabled = Some(true);
         let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "a", "id": "a", "chat_default": true});
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local]).to_string()));
+        // The generators are offered where a row serves them.
+        let image = json!({"service": "image-gen", "url": "http://127.0.0.1:9", "group": "remote1"});
+        let music = json!({"service": "music-gen", "url": "http://127.0.0.1:9", "group": "remote2"});
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, image, music]).to_string()));
         state.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, None).unwrap();
         let offered = build_tool_definitions(&state, Some(&models)).await;
@@ -560,13 +588,14 @@ mod tests {
             ToolJob::YtDlp => "yt_dlp",
             ToolJob::Conversion => "conversion",
             ToolJob::Upscale => "upscale",
+            ToolJob::Generation => "generation",
         };
         let mut out = String::from(
             "// Made from apps/backend-rs/src/ai_chat/tool_spec.rs by its test\n\
              // `the_frontend_types_are_generated_from_the_tools`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
              export type ToolClass = 'read' | 'edit_text' | 'change_files' | 'outbound' | 'web_search' | 'http_request' | 'code' | 'delegate' | 'bookkeeping';\n\n\
-             export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale';\n\n\
+             export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale' | 'generation';\n\n\
              export interface ChatToolInfo {\n    class: ToolClass;\n    job?: ToolJob;\n}\n\n\
              /** The chat's built-in tools: what each does, and the job its card starts. */\n\
              export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {\n",
@@ -620,7 +649,7 @@ mod tests {
         );
         assert_eq!(
             tools_that_ask_first(),
-            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale"]
+            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music"]
         );
     }
 }

@@ -1,0 +1,309 @@
+//! Starting a generation: images from a prompt, music from tags and lyrics,
+//! on the engine the assignments name (chat-features-2026-10-22.md N, R).
+//!
+//! What the user's job is, `remote_ai` runs. What is here is what comes
+//! before it, and the API and the chat both ask for it: the row the use
+//! goes to (no row, no generation), the request cut to the row's limits, the
+//! folder the files go into (the user's to write), and the names they will
+//! have there.
+
+use super::remote_ai::{ExpectedOutput, OutputCheck, RemoteAiWork, RemoteStart};
+use super::{Output, StartError, UserJob, Work};
+use crate::common::ai_backends::Purpose;
+use crate::common::ai_service_client::heavy::{IMAGE_OUTPUT_MAX_BYTES, MUSIC_OUTPUT_MAX_BYTES};
+use crate::common::ai_service_client::{ImageRequest, MusicRequest, OutputShape};
+use crate::common::config::AiEndpoint;
+
+/// The protocol's text limits (docs/ai-service-protocols.md).
+pub const PROMPT_MAX_CHARS: usize = 4_000;
+pub const TAGS_MAX_CHARS: usize = 1_000;
+pub const LYRICS_MAX_CHARS: usize = 10_000;
+/// The longest stem a file name gets from the user's words.
+const NAME_STEM_MAX_CHARS: usize = 40;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageAsk {
+    pub prompt: String,
+    pub negative: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub count: u32,
+    pub seed: Option<u32>,
+    pub steps: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MusicAsk {
+    pub tags: String,
+    pub lyrics: Option<String>,
+    /// Seconds.
+    pub duration: u32,
+    pub seed: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    Image(ImageAsk),
+    Music(MusicAsk),
+}
+
+pub struct GenerationRequest {
+    pub ask: Ask,
+    /// The folder the files go into.
+    pub parent_ino: u64,
+    /// What the file names are made of (a title the user or the model
+    /// gave); the prompt's first words when none.
+    pub stem: Option<String>,
+}
+
+/// What was asked, as it was cut to the row: the caller tells the user when
+/// it is not what they asked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fitted {
+    Image { width: u32, height: u32, count: u32, changed: bool },
+    Music { seconds: u32, changed: bool },
+}
+
+pub struct Started {
+    pub job: UserJob,
+    /// The names the files are meant to have in the folder (the first free
+    /// ones when the job began; an output that finds its name taken by then
+    /// takes the next, as every job's does).
+    pub names: Vec<String>,
+    pub fitted: Fitted,
+}
+
+/// `ask` cut to what `row` allows: the longest side and the count at the
+/// row's limits, the picture's shape kept, both sides a multiple of 16 and
+/// at least 64.
+pub fn fit_image(ask: &ImageAsk, row: &AiEndpoint) -> ImageAsk {
+    let limit = row.image_side_limit();
+    let side = |value: u32| (value.clamp(crate::common::config::MIN_IMAGE_SIDE, crate::common::config::MAX_IMAGE_SIDE_BOUND) / 16 * 16).max(crate::common::config::MIN_IMAGE_SIDE);
+    let (mut width, mut height) = (side(ask.width), side(ask.height));
+    let longest = width.max(height);
+    if longest > limit {
+        // Proportionally, so a wide picture stays wide.
+        let shrink = |value: u32| ((u64::from(value) * u64::from(limit) / u64::from(longest)) as u32 / 16 * 16).max(crate::common::config::MIN_IMAGE_SIDE);
+        (width, height) = (shrink(width), shrink(height));
+    }
+    ImageAsk { width, height, count: ask.count.clamp(1, row.image_count_limit()), ..ask.clone() }
+}
+
+/// `ask` with its length at most the row's, and at least the protocol's.
+pub fn fit_music(ask: &MusicAsk, row: &AiEndpoint) -> MusicAsk {
+    MusicAsk { duration: ask.duration.clamp(crate::common::config::MIN_MUSIC_SECONDS, row.music_seconds_limit()), ..ask.clone() }
+}
+
+/// A piece of a file name from the user's words: letters and digits as they
+/// are, any run of the rest one `-`, at most [`NAME_STEM_MAX_CHARS`]; the
+/// fallback when nothing is left.
+pub fn name_stem(text: &str, fallback: &str) -> String {
+    let mut out = String::new();
+    let mut pending_dash = false;
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            if pending_dash && !out.is_empty() {
+                out.push('-');
+            }
+            pending_dash = false;
+            out.push(ch);
+            if out.chars().count() >= NAME_STEM_MAX_CHARS {
+                break;
+            }
+        } else {
+            pending_dash = true;
+        }
+    }
+    if out.is_empty() {
+        fallback.to_string()
+    } else {
+        out
+    }
+}
+
+/// The names of `count` pictures under `stem`: `stem.png`, or
+/// `stem-1.png`, `stem-2.png`, ...
+fn image_names(stem: &str, count: u32) -> Vec<String> {
+    if count == 1 {
+        vec![format!("{stem}.png")]
+    } else {
+        (1..=count).map(|index| format!("{stem}-{index}.png")).collect()
+    }
+}
+
+/// The first of `stem`, `stem (2)`, `stem (3)`, ... whose names are all
+/// free in the folder: a generation does not land next to the files of
+/// another with the same words, mixing the two.
+fn free_names(
+    app: &crate::services::context::AppContext,
+    parent_ino: u64,
+    stem: &str,
+    names_of: impl Fn(&str) -> Vec<String>,
+) -> Result<Vec<String>, StartError> {
+    for attempt in 1..=99u32 {
+        let candidate = if attempt == 1 { stem.to_string() } else { format!("{stem} ({attempt})") };
+        let names = names_of(&candidate);
+        let mut taken = false;
+        for name in &names {
+            if app.metadata.lookup(parent_ino, name).map_err(|error| StartError::Failed(error.to_string()))?.is_some() {
+                taken = true;
+                break;
+            }
+        }
+        if !taken {
+            return Ok(names);
+        }
+    }
+    Err(StartError::BadRequest("The folder already has many files of that name; give another title".to_string()))
+}
+
+fn too_long(what: &str, max: usize) -> StartError {
+    StartError::BadRequest(format!("{what} is at most {max} characters"))
+}
+
+/// Start the generation `request` asks for, for `uid`, on the engine of the
+/// row its use goes to. The files go into the folder one by one when they
+/// are made (`UserJobManager::finish`).
+pub async fn start_generation(
+    app: &crate::services::context::AppContext,
+    uid: u32,
+    request: GenerationRequest,
+) -> Result<Started, StartError> {
+    let settings = app.settings.current();
+    let purpose = match request.ask {
+        Ask::Image(_) => Purpose::ImageGeneration,
+        Ask::Music(_) => Purpose::MusicGeneration,
+    };
+    let row = settings.assigned_row(purpose).ok_or(StartError::Disabled)?;
+
+    let parent = app
+        .metadata
+        .get_inode(request.parent_ino)
+        .map_err(|error| StartError::Failed(error.to_string()))?
+        .ok_or(StartError::NotFound("Output folder not found"))?;
+    if parent.kind != crate::common::inode::FileKind::Directory {
+        return Err(StartError::BadRequest("The destination is not a folder".to_string()));
+    }
+    app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)?;
+
+    let (start, expect, names, fitted) = match &request.ask {
+        Ask::Image(ask) => {
+            if ask.prompt.trim().is_empty() {
+                return Err(StartError::BadRequest("The prompt is empty".to_string()));
+            }
+            if ask.prompt.chars().count() > PROMPT_MAX_CHARS {
+                return Err(too_long("The prompt", PROMPT_MAX_CHARS));
+            }
+            if ask.negative.as_ref().is_some_and(|text| text.chars().count() > PROMPT_MAX_CHARS) {
+                return Err(too_long("The negative prompt", PROMPT_MAX_CHARS));
+            }
+            let fit = fit_image(ask, &row);
+            let changed = (fit.width, fit.height, fit.count) != (ask.width, ask.height, ask.count);
+            let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.prompt), "image");
+            let names = free_names(app, request.parent_ino, &stem, |stem| image_names(stem, fit.count))?;
+            let expect = (0..fit.count)
+                .map(|_| ExpectedOutput {
+                    check: OutputCheck::Picture { max_side: row.image_side_limit() },
+                    ..ExpectedOutput::new(None, OutputShape::Png, IMAGE_OUTPUT_MAX_BYTES)
+                })
+                .collect();
+            let fitted = Fitted::Image { width: fit.width, height: fit.height, count: fit.count, changed };
+            let wire = ImageRequest {
+                prompt: fit.prompt.trim().to_string(),
+                negative: fit.negative.filter(|text| !text.trim().is_empty()),
+                width: fit.width,
+                height: fit.height,
+                count: fit.count,
+                seed: fit.seed,
+                steps: fit.steps,
+            };
+            (RemoteStart::Image(wire), expect, names, fitted)
+        }
+        Ask::Music(ask) => {
+            if ask.tags.trim().is_empty() {
+                return Err(StartError::BadRequest("The tags are empty".to_string()));
+            }
+            if ask.tags.chars().count() > TAGS_MAX_CHARS {
+                return Err(too_long("The tags", TAGS_MAX_CHARS));
+            }
+            if ask.lyrics.as_ref().is_some_and(|text| text.chars().count() > LYRICS_MAX_CHARS) {
+                return Err(too_long("The lyrics", LYRICS_MAX_CHARS));
+            }
+            let fit = fit_music(ask, &row);
+            let changed = fit.duration != ask.duration;
+            let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
+            // The extension is what the engine makes; `.flac` stands for it
+            // until then, and the file is named by its kind when it is in.
+            let names = free_names(app, request.parent_ino, &stem, |stem| vec![format!("{stem}.flac")])?;
+            let expect = vec![ExpectedOutput {
+                check: OutputCheck::Sound { max_seconds: row.music_seconds_limit() },
+                name_by_kind: true,
+                ..ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, MUSIC_OUTPUT_MAX_BYTES)
+            }];
+            let wire = MusicRequest {
+                tags: fit.tags.trim().to_string(),
+                lyrics: fit.lyrics.filter(|text| !text.trim().is_empty()),
+                duration: fit.duration,
+                seed: fit.seed,
+            };
+            (RemoteStart::Music(wire), expect, names, Fitted::Music { seconds: fit.duration, changed })
+        }
+    };
+    let work = RemoteAiWork::new(start, expect, row, settings.ai_endpoints.clone(), app.clients.clone()).map_err(StartError::Failed)?;
+    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), Output { names: names.clone(), parent_ino: request.parent_ino, save: true })?;
+    Ok(Started { job, names, fitted })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(side: u32, count: u32, seconds: u32) -> AiEndpoint {
+        AiEndpoint {
+            max_image_side: Some(side),
+            max_images: Some(count),
+            max_duration: Some(seconds),
+            ..AiEndpoint::new("image-gen", "http://10.0.0.5:9000", "remote1")
+        }
+    }
+
+    fn ask(width: u32, height: u32, count: u32) -> ImageAsk {
+        ImageAsk { prompt: "a lighthouse".to_string(), negative: None, width, height, count, seed: Some(7), steps: None }
+    }
+
+    /// The size is cut to the row's longest side with the shape kept, the
+    /// count to its count; what is within stays as it is.
+    #[test]
+    fn a_picture_is_cut_to_the_rows_limits() {
+        let row = row(1024, 4, 60);
+        let same = fit_image(&ask(1024, 768, 2), &row);
+        assert_eq!((same.width, same.height, same.count), (1024, 768, 2));
+        let wide = fit_image(&ask(2048, 1024, 9), &row);
+        assert_eq!((wide.width, wide.height, wide.count), (1024, 512, 4));
+        let odd = fit_image(&ask(1000, 700, 1), &row);
+        assert_eq!((odd.width, odd.height), (992, 688), "a multiple of 16");
+        let tiny = fit_image(&ask(10, 5000, 0), &row);
+        assert_eq!((tiny.width, tiny.height, tiny.count), (64, 1024, 1));
+        assert_eq!(tiny.seed, Some(7), "what is not a limit is kept");
+    }
+
+    #[test]
+    fn music_is_cut_to_the_rows_length() {
+        let row = row(1024, 4, 60);
+        let music = |duration| MusicAsk { tags: "piano".to_string(), lyrics: None, duration, seed: None };
+        assert_eq!(fit_music(&music(300), &row).duration, 60);
+        assert_eq!(fit_music(&music(30), &row).duration, 30);
+        assert_eq!(fit_music(&music(1), &row).duration, 5);
+    }
+
+    #[test]
+    fn a_name_comes_from_the_words_and_not_from_the_path() {
+        assert_eq!(name_stem("a lighthouse at dawn", "image"), "a-lighthouse-at-dawn");
+        assert_eq!(name_stem("朝の灯台、霧", "image"), "朝の灯台-霧");
+        assert_eq!(name_stem("../../etc/passwd", "image"), "etc-passwd");
+        assert_eq!(name_stem("  !!  ", "image"), "image");
+        assert_eq!(name_stem(&"x".repeat(100), "image").chars().count(), NAME_STEM_MAX_CHARS);
+        assert_eq!(image_names("a", 1), ["a.png"]);
+        assert_eq!(image_names("a", 3), ["a-1.png", "a-2.png", "a-3.png"]);
+    }
+}

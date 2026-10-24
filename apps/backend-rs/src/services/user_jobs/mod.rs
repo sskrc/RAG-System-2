@@ -19,7 +19,9 @@
 
 pub mod conversion;
 pub mod conversion_advanced;
-pub mod remote_ai;
+pub mod generation;
+mod output_check;
+mod remote_ai;
 pub mod upscale;
 
 use parking_lot::Mutex;
@@ -284,6 +286,11 @@ impl Table {
         }
     }
 
+    /// The name output `index` of job `id` has now.
+    fn output_name(&self, id: &str, index: usize) -> Option<String> {
+        self.entries.lock().get(id)?.job.outputs.get(index).map(|output| output.name.clone())
+    }
+
     #[cfg(test)]
     fn job(&self, id: &str) -> Option<UserJob> {
         self.entries.lock().get(id).map(|entry| entry.job.clone())
@@ -328,6 +335,27 @@ impl JobRun {
     /// The job's working directory.
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Output `index` takes the extension `extension`, its stem as it was:
+    /// for an engine that says what it made only when it is made (music in
+    /// any of the audio containers). The file is renamed in the work
+    /// directory and the job names it so from now on (`finish` reads the
+    /// names off the table).
+    pub fn name_output(&self, index: usize, extension: &str) -> Result<(), String> {
+        let current = self.table.output_name(&self.id, index).ok_or("no such output")?;
+        let stem = Path::new(&current).file_stem().and_then(|stem| stem.to_str()).unwrap_or("output");
+        let renamed = format!("{stem}.{extension}");
+        if renamed == current {
+            return Ok(());
+        }
+        std::fs::rename(self.dir.join(&current), self.dir.join(&renamed)).map_err(|error| format!("failed to name the output: {error}"))?;
+        self.table.update(&self.id, |job| {
+            if let Some(output) = job.outputs.get_mut(index) {
+                output.name = renamed;
+            }
+        });
+        Ok(())
     }
 
     pub fn id(&self) -> &str {
@@ -534,7 +562,13 @@ impl UserJobManager {
             });
             return;
         }
-        if run.outputs.iter().any(|path| !path.exists()) {
+        // The names the work left them (an output may have been named by
+        // what it turned out to be).
+        let names_now: Vec<String> = (0..output.names.len())
+            .map(|index| self.table.output_name(&run.id, index).unwrap_or_else(|| output.names[index].clone()))
+            .collect();
+        let paths_now: Vec<PathBuf> = names_now.iter().map(|name| run.dir().join(name)).collect();
+        if paths_now.iter().any(|path| !path.exists()) {
             remove_dir();
             fail("an output is missing".to_string());
             return;
@@ -543,7 +577,7 @@ impl UserJobManager {
         // output never takes the place of what is there. One that cannot go
         // in ends the job; those before it stay where they went.
         let ctx = crate::fsops::OpCtx::user(owner_uid, kind.source());
-        for (index, (path, name)) in run.outputs.iter().zip(&output.names).enumerate() {
+        for (index, (path, name)) in paths_now.iter().zip(&names_now).enumerate() {
             let written = self.files.create_unique(&ctx, output.parent_ino, name, crate::fsops::Origin::Spent(path)).await;
             match written {
                 Ok(written) => {

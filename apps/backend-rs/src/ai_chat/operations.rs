@@ -578,7 +578,7 @@ pub(super) async fn execute_image_upscale_operation(
 
 /// A job the chat started, as its tool event carries it: the transfer
 /// widget tracks it by `job_id` (which the model does not see).
-fn chat_job(job: &crate::services::user_jobs::UserJob, source: &str) -> Value {
+pub(super) fn chat_job(job: &crate::services::user_jobs::UserJob, source: &str) -> Value {
     json!({
         "job_id": job.id,
         "kind": job.kind,
@@ -1125,6 +1125,7 @@ pub(super) async fn execute_pending_operation(
             | Tool::CreateDirectory => execute_edit_operation(state, uid, operation).await,
             Tool::FfmpegConvert => execute_ffmpeg_operation(state, uid, operation).await,
             Tool::ImageUpscale => execute_image_upscale_operation(state, uid, operation).await,
+            Tool::GenerateImage | Tool::GenerateMusic => super::generation::execute_generation_operation(state, uid, tool, operation).await,
             Tool::YtDlpInfo => Ok(execute_yt_dlp_info_operation(operation).await?),
             Tool::YtDlpSearch => Ok(execute_yt_dlp_search_operation(operation).await?),
             Tool::YtDlpDownload | Tool::YtDlpDownloadSearch => execute_yt_dlp_operation(state, uid, operation).await,

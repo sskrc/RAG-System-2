@@ -893,6 +893,9 @@ pub(super) async fn dispatch_tool(
             });
             Ok(result)
         }
+        Tool::GenerateImage | Tool::GenerateMusic => {
+            Ok(super::generation::generation_pending(state, uid, tool, call, step, selected_parent_path).await?)
+        }
         Tool::PresentFiles => {
             let mut paths = Vec::new();
             for value in [
