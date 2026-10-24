@@ -742,7 +742,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **I2** | `TranscriptPanel` の翻訳の切り替え、動画に重ねる字幕 (別の部品)、先読み | ✅ (2026-10-24、同上。実画面は e2e の場面 vwa-video-subtitle-translate で確かめた) |
 | **I3** | 吹き替えの試作: 分離 (U)+読み上げ (F) を cue に合わせて鳴らし、聞こえ方・遅延・cue より長い読み上げの扱いを測って research に書く | |
 | **I4** | 吹き替えの実装 (I3 の結果に従う): 対話の優先度の分離・伴奏をジョブの作業場所に期限付きで置く・Web Audio での再生・保存しない | |
-| **M1** | `create_simulation` と、専用のフレーム `/simulation-frame.html` と CSP。フレームの中の `fetch` が拒まれる確認 | |
+| **M1** | `create_simulation` と、専用のフレーム `/simulation-frame.html` と CSP。フレームの中の `fetch` が拒まれる確認 | ✅ 枠は 2 重 (ホストのページの `frame-src` でないと、枠が自分を外へ移すのを止められなかった)。[prs](../../prs/chat-simulation-2026-10-24.md) |
 | **N1** | `image-gen` の行の項目: 上限 (寸法・枚数)・版とライセンスの欄。エンジンの側は作らない | ✅ ([generator-row-limits-2026-10-23.md](../../prs/generator-row-limits-2026-10-23.md)。設定画面の欄は W2 の後) |
 | **N2** | `user_jobs` の `ImageGeneration`、`generate_image` ツール (確認待ち・`present_files`・進捗)、応答の検査 (デコードと寸法)。約束で話す模擬のエンジンを URL の行に入れて、ツールから画像のファイルができるまでを通す試験 | ✅ ([chat-generate-image-music-2026-10-23.md](../../prs/chat-generate-image-music-2026-10-23.md)) |
 | **R1** | `music-gen` の行の項目: 上限 (長さ)・版とライセンスの欄。エンジンの側は作らない | ✅ ([generator-row-limits-2026-10-23.md](../../prs/generator-row-limits-2026-10-23.md)。設定画面の欄は W2 の後) |

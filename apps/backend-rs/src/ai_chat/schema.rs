@@ -564,6 +564,10 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
         http_request_tool_definition()
     }
 
+    pub(in crate::ai_chat) fn create_simulation(_: &Offer) -> ToolDef {
+        create_simulation_tool_definition()
+    }
+
     pub(in crate::ai_chat) fn tool_search(_: &Offer) -> ToolDef {
         tool_def(
             TOOL_SEARCH_TOOL,

@@ -1,4 +1,4 @@
-import type { Message, RunCodeFigure, SearchImageItem, ToolTraceItem } from './chatTypes';
+import type { Message, RunCodeFigure, SearchImageItem, SimulationRef, ToolTraceItem } from './chatTypes';
 import {
     mergePresentedFiles,
     mergeSources,
@@ -43,6 +43,14 @@ const searchImageOf = (value: unknown): SearchImageItem | null => {
     };
 };
 
+/** The simulation a `create_simulation` result names, if it names one. */
+const simulationOf = (value: unknown): SimulationRef | undefined => {
+    const item = record(value);
+    const id = str(item?.id);
+    if (!item || !id) return undefined;
+    return { id, title: str(item.title) ?? '', size: num(item.size) ?? 0 };
+};
+
 /** The trace card of a `tool_start` / `tool_result` / `tool_error` event. */
 export const traceItemFromEvent = (event: ChatStreamPayload): ToolTraceItem => {
     const pending = record(event.pending_operation);
@@ -80,6 +88,7 @@ export const traceItemFromEvent = (event: ChatStreamPayload): ToolTraceItem => {
         operation_result: result,
         operation_status: pending ? 'pending' : (result ? 'executed' : undefined),
         code: str(event.code),
+        simulation: simulationOf(event.simulation),
         figures: Array.isArray(event.figures)
             ? event.figures.filter((figure): figure is RunCodeFigure => Boolean(record(figure)) && typeof (figure as JsonRecord).id === 'string')
             : undefined,

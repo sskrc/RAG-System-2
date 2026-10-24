@@ -64,8 +64,12 @@ export const updateOperationCard = (
 export const attachmentsToShow = (message: Message) => {
     const attachments = message.attachments;
     if (!attachments || attachments.length === 0) return attachments;
+    // A simulation's page is filed the same way and drawn by its own card.
     const figureIds = new Set(
-        (message.toolTrace || []).flatMap((trace) => (trace.figures || []).map((figure) => figure.id)),
+        (message.toolTrace || []).flatMap((trace) => [
+            ...(trace.figures || []).map((figure) => figure.id),
+            ...(trace.simulation ? [trace.simulation.id] : []),
+        ]),
     );
     if (figureIds.size === 0) return attachments;
     const rest = attachments.filter((attachment) => !figureIds.has(attachment.id));

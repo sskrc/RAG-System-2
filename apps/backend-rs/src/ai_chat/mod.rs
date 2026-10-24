@@ -218,6 +218,8 @@ enum ToolPayload {
     Frames(FramesPayload),
     /// The files `present_files` shows.
     Presented(PresentedPayload),
+    /// The page `create_simulation` filed in the conversation.
+    Simulation(SimulationPayload),
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -459,6 +461,7 @@ mod rag_search;
 mod runtime;
 mod safety;
 mod schema;
+mod simulation;
 mod searxng;
 #[path = "status_payload.rs"]
 mod status_info;
@@ -492,6 +495,7 @@ use mcp::*;
 use media::*;
 use operations::*;
 use persistence::*;
+use simulation::*;
 use tool_set::*;
 pub use prompt::user_instructions_section;
 pub(crate) use status_info::status_payload;

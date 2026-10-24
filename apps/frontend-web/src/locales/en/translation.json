@@ -2590,6 +2590,15 @@
             "searchPlaceholder": "Search conversations…",
             "noMatches": "No matches"
         },
+        "simulation": {
+            "size": "{{size}} KB",
+            "note": "Runs the code the model wrote inside a frame that cannot reach the network. Nothing runs until you press Run.",
+            "run": "Run",
+            "stop": "Stop",
+            "showSource": "Show code",
+            "hideSource": "Hide code",
+            "unreadable": "This simulation could not be loaded."
+        },
         "runCode": {
             "source": "Code that ran",
             "showSource": "Show code",

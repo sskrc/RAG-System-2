@@ -44,4 +44,5 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     task: { class: 'delegate' },
     tool_search: { class: 'bookkeeping' },
     http_request: { class: 'http_request' },
+    create_simulation: { class: 'bookkeeping' },
 };

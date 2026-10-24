@@ -1146,7 +1146,8 @@ pub(super) async fn execute_pending_operation(
             | Tool::PresentFiles
             | Tool::TodoWrite
             | Tool::Task
-            | Tool::SearchTools => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
+            | Tool::SearchTools
+            | Tool::CreateSimulation => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),
         };
     }
     match kind {

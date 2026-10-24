@@ -289,6 +289,8 @@ export interface ToolTraceItem {
     code?: string;
     /** `run_code` / `video_frames`: pictures it produced, filed in the attachment store. */
     figures?: RunCodeFigure[];
+    /** `create_simulation`: the page it filed in the conversation. */
+    simulation?: SimulationRef;
     /** The latest `tool_progress` line of a call still running. */
     progress?: string;
     /**
@@ -324,6 +326,13 @@ export interface RunCodeFigure {
     label?: string;
     /** `video_frames`: the storage file it came from, so a click can open it there. */
     source_uuid?: string | null;
+}
+
+/** A simulation (`create_simulation`): the page is an attachment, not in the trace. */
+export interface SimulationRef {
+    id: string;
+    title: string;
+    size: number;
 }
 
 export interface SearchImageItem {

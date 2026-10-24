@@ -16,6 +16,7 @@ import { apiUrl, routes } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
+import SimulationCard from './SimulationCard';
 import type { Message, ToolTraceItem } from './chatTypes';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
@@ -694,6 +695,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             <div className={styles.toolError}>{trace.error}</div>
                         )}
                         {renderRunCode(trace, traceIndex)}
+                        {trace.simulation && <SimulationCard simulation={trace.simulation} />}
                         {renderVideoFrames(trace)}
                         {renderSearchImages(trace)}
                         {!nested && renderInlineProgress(trace)}

@@ -291,7 +291,10 @@ caddy_global_options() {
 CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-policies.env"
 
 # Files of the frontend served under a policy other than the app's: "<path>
-# <variable holding the policy, or - for none>". The separate apps (v86,
+# <variable holding the policy, or - for none> [isolated]". `isolated` adds the
+# headers for a page that runs what a model wrote: no DNS prefetch (a name in a
+# <link rel=dns-prefetch> reaches a resolver outside the policy's connect rules)
+# and no Referer. The separate apps (v86,
 # EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
 # are; the preview frames and the STEP worker have policies of their own. Each
 # is a handle of its own with no fallback, so a missing file there is a 404.
@@ -300,6 +303,8 @@ CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-
 # and the app went out without its policy (SC-23).
 FRONTEND_OWN_POLICY_FILES=(
   "/preview-frame.html PREVIEW_FRAME_CONTENT_SECURITY_POLICY"
+  "/simulation-host.html SIMULATION_HOST_CONTENT_SECURITY_POLICY isolated"
+  "/simulation-frame.html SIMULATION_FRAME_CONTENT_SECURITY_POLICY isolated"
   "/swf-frame.html SWF_FRAME_CONTENT_SECURITY_POLICY"
   "/assets/stepImport.worker-* STEP_WORKER_CONTENT_SECURITY_POLICY"
   "/v86.html -"
@@ -312,12 +317,16 @@ FRONTEND_OWN_POLICY_FILES=(
 
 # The handles for FRONTEND_OWN_POLICY_FILES.
 frontend_own_policy_handles() {
-  local entry path policy_var
+  local entry path policy_var isolated
   for entry in "${FRONTEND_OWN_POLICY_FILES[@]}"; do
-    read -r path policy_var <<<"$entry"
+    isolated=""
+    read -r path policy_var isolated <<<"$entry"
     printf '    handle %s {\n        root * %s/current\n' "$path" "$FRONTEND_STATE_DIR"
     if [[ "$policy_var" != "-" ]]; then
       printf '        header Content-Security-Policy "%s"\n' "${!policy_var}"
+    fi
+    if [[ "$isolated" == "isolated" ]]; then
+      printf '        header X-DNS-Prefetch-Control "off"\n        header Referrer-Policy "no-referrer"\n'
     fi
     printf '        file_server\n    }\n\n'
   done

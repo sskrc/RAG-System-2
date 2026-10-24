@@ -19,6 +19,8 @@ const viteConfig = read('../../vite.config.ts');
 const POLICIES = [
     'SPA_CONTENT_SECURITY_POLICY',
     'PREVIEW_FRAME_CONTENT_SECURITY_POLICY',
+    'SIMULATION_HOST_CONTENT_SECURITY_POLICY',
+    'SIMULATION_FRAME_CONTENT_SECURITY_POLICY',
     'STEP_WORKER_CONTENT_SECURITY_POLICY',
     'SWF_FRAME_CONTENT_SECURITY_POLICY',
     'NETRON_CONTENT_SECURITY_POLICY',
@@ -59,6 +61,8 @@ describe('the frontend handles in the Caddyfile', () => {
         const handles = ownPolicyHandles();
         expect(handles.map((h) => h.path)).toEqual([
             '/preview-frame.html',
+            '/simulation-host.html',
+            '/simulation-frame.html',
             '/swf-frame.html',
             '/assets/stepImport.worker-*',
             '/v86.html',
@@ -79,10 +83,21 @@ describe('the frontend handles in the Caddyfile', () => {
         const header = (path: string) =>
             ownPolicyHandles().find((h) => h.path === path)?.body.find((l) => l.startsWith('header '));
         expect(header('/preview-frame.html')).toBe(`header Content-Security-Policy "${policyOf('PREVIEW_FRAME_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/simulation-host.html')).toBe(`header Content-Security-Policy "${policyOf('SIMULATION_HOST_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/simulation-frame.html')).toBe(`header Content-Security-Policy "${policyOf('SIMULATION_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/swf-frame.html')).toBe(`header Content-Security-Policy "${policyOf('SWF_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/assets/stepImport.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/netron/*')).toBe(`header Content-Security-Policy "${policyOf('NETRON_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/emulatorjs/*')).toBeUndefined();
+    });
+
+    it('keep the page that runs what a model wrote from prefetching names and sending a Referer', () => {
+        const body = (path: string) => ownPolicyHandles().find((h) => h.path === path)?.body ?? [];
+        for (const path of ['/simulation-host.html', '/simulation-frame.html']) {
+            expect(body(path)).toContain('header X-DNS-Prefetch-Control "off"');
+            expect(body(path)).toContain('header Referrer-Policy "no-referrer"');
+        }
+        expect(body('/preview-frame.html')).not.toContain('header Referrer-Policy "no-referrer"');
     });
 
     it('put the app policy on everything the app handle serves, after the rewrite as before it', () => {

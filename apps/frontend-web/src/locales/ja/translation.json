@@ -2590,6 +2590,15 @@
             "searchPlaceholder": "会話を検索…",
             "noMatches": "見つかりませんでした"
         },
+        "simulation": {
+            "size": "{{size}} KB",
+            "note": "モデルが書いたコードを、外へつながらない枠の中で動かします。「動かす」を押すまで動きません。",
+            "run": "動かす",
+            "stop": "止める",
+            "showSource": "コードを見る",
+            "hideSource": "コードを隠す",
+            "unreadable": "このシミュレーションを読み込めませんでした。"
+        },
         "runCode": {
             "source": "実行したコード",
             "showSource": "コードを見る",

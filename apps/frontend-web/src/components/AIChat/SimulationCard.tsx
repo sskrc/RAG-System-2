@@ -1,0 +1,72 @@
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Code2, Play, Square } from 'lucide-react';
+import ScriptedPreviewFrame from '../FileExplorer/Viewers/Common/ScriptedPreviewFrame';
+import type { SimulationRef } from './chatTypes';
+import { useSimulationHtml } from './useSimulationHtml';
+import styles from './SimulationCard.module.css';
+
+interface SimulationCardProps {
+    simulation: SimulationRef;
+}
+
+/**
+ * A simulation the model wrote (`create_simulation`): its title, a button that
+ * runs it, and its source.
+ *
+ * The page is the model's, written from whatever it had read, so nothing
+ * runs until the button is pressed. It runs in `/simulation-frame.html`: a
+ * sandbox with an opaque origin (no session, no storage) under a policy
+ * that loads nothing and connects nowhere, held by `/simulation-host.html`,
+ * whose policy keeps the frame from being sent to another address. The source is one click away for
+ * whoever wants to read what is about to run
+ * (chat-features-2026-10-22.md M).
+ */
+const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
+    const { t } = useTranslation();
+    const [running, setRunning] = useState(false);
+    const [showSource, setShowSource] = useState(false);
+    const page = useSimulationHtml(simulation.id, running || showSource);
+    return (
+        <div className={styles.card}>
+            <div className={styles.header}>
+                <span className={styles.title}>{simulation.title}</span>
+                <span className={styles.size}>{t('chat.simulation.size', { size: (simulation.size / 1024).toFixed(1) })}</span>
+            </div>
+            <p className={styles.note}>{t('chat.simulation.note')}</p>
+            <div className={styles.actions}>
+                <button
+                    type="button"
+                    className="ui-secondary-action"
+                    aria-pressed={running}
+                    onClick={() => setRunning((on) => !on)}
+                >
+                    {running ? <Square size={13} /> : <Play size={13} />}
+                    {running ? t('chat.simulation.stop') : t('chat.simulation.run')}
+                </button>
+                <button
+                    type="button"
+                    className="ui-quiet-action"
+                    aria-expanded={showSource}
+                    onClick={() => setShowSource((on) => !on)}
+                >
+                    <Code2 size={13} />
+                    {showSource ? t('chat.simulation.hideSource') : t('chat.simulation.showSource')}
+                </button>
+            </div>
+            {page.status === 'error' && <p className={styles.error} role="status">{t('chat.simulation.unreadable')}</p>}
+            {running && page.status === 'ready' && (
+                <ScriptedPreviewFrame
+                    src="/simulation-host.html"
+                    sandbox="allow-scripts"
+                    html={page.html}
+                    title={simulation.title}
+                    className={styles.frame}
+                />
+            )}
+            {showSource && page.status === 'ready' && <pre className={`chat-code-source ${styles.source}`}>{page.html}</pre>}
+        </div>
+    );
+};
+
+export default SimulationCard;

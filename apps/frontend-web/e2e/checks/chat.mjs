@@ -164,6 +164,36 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // A simulation the model wrote (create_simulation): nothing is read or run
+  // until Run is pressed, then the page runs in the host page's frame, and the
+  // frame the app holds is the host's, not the model's page itself.
+  'simulation-runs-on-request': async () => {
+    const conv = conversation('c-sim', '振り子', [
+      U('振り子のシミュレーションを作って'),
+      A('作りました。', { tool_trace: [{ type: 'tool_result', tool: 'create_simulation', call_id: 'c1', step: 1, label: 'create_simulation', content: 'ok', simulation: { id: 'att-sim', title: '振り子の運動', size: 600 } }] }),
+    ]);
+    let fetched = 0;
+    const html = `<!doctype html><body style="margin:0"><canvas id="c" width="40" height="40"></canvas><script>parent.postMessage({type:'simulation:ran',value:'inline-ok'},'*');</script></body>`;
+    const extra = (url) => {
+      if (url.pathname === '/api/fs/ai/chat/attachments/att-sim') { fetched += 1; return { body: html, contentType: 'application/octet-stream' }; }
+      return undefined;
+    };
+    const cdp = await openChat(routesFor([conv], extra));
+    try {
+      await evaluate(cdp, `(window.__sim = [], window.addEventListener('message', (e) => { if (e.data && e.data.type === 'simulation:ran') window.__sim.push(e.data.value); }), true)`);
+      const shown = await waitFor(cdp, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '動かす')`, 10000);
+      const idleFetched = fetched;
+      const idleFrame = await evaluate(cdp, `!!document.querySelector('iframe[src="/simulation-host.html"]')`);
+      await jsClick(cdp, byButtonText('動かす'));
+      const frame = await waitFor(cdp, `!!document.querySelector('iframe[src="/simulation-host.html"]')`, 10000);
+      const ran = await waitFor(cdp, `window.__sim.includes('inline-ok')`, 15000);
+      const sandbox = await evaluate(cdp, `document.querySelector('iframe[src="/simulation-host.html"]')?.getAttribute('sandbox')`);
+      await jsClick(cdp, byButtonText('止める'));
+      const stopped = await waitFor(cdp, `!document.querySelector('iframe[src="/simulation-host.html"]')`, 5000);
+      return { ok: shown && idleFetched === 0 && !idleFrame && frame && ran && sandbox === 'allow-scripts' && stopped, detail: { shown, idleFetched, idleFrame, frame, ran, sandbox, stopped } };
+    } finally { cdp.close(); }
+  },
+
   // A panel opened in one conversation does not open the message at the same place in the next.
   'panels-per-conversation': async () => {
     const b = renamed(traceConversation, 'c-trace-b', '議事録の集計とグラフ (写し)');
