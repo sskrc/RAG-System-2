@@ -91,6 +91,12 @@ const vwaRoutes = (opts = {}) => async (url, request) => {
     const f = (opts.thumbs || {})[idOfUuid(m[1])];
     return f ? { body: readFileSync(f), contentType: 'image/png' } : json({ error: 'not_found' }, 404);
   }
+  // The seek bar's storyboard (VideoSeekBar): 404 until made, as the server answers.
+  if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/storyboard(\/image)?$/))) {
+    const board = (opts.storyboard || {})[idOfUuid(decodeURIComponent(m[1]))];
+    if (!board) return { status: 404, body: '' };
+    return m[2] ? { body: readFileSync(board.image), contentType: 'image/jpeg' } : json(board.layout);
+  }
   if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/transcript$/))) {
     const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))];
     return lines ? json(transcriptReport(m[1], lines)) : json({ units: [] });
@@ -348,6 +354,21 @@ export const viewerScenariosA = {
   // never moves over the player, so the hide timer is never armed).
   'vwa-video': single({ name: 'clip.mp4', path: S('video-a.mp4'), mime: 'video/mp4', rich: videoRich }, {
     act: (cdp) => openVideo(cdp, 'clip.mp4') }),
+  // ... the pointer over the seek bar at 2.5 s: the storyboard's third frame
+  // and the time above the bar (VideoSeekBar / SeekPreview).
+  'vwa-video-seek-preview': single({ name: 'clip.mp4', path: S('video-a.mp4'), mime: 'video/mp4', rich: videoRich }, {
+    routeOpts: { storyboard: { 100: {
+      image: V('clip-storyboard.jpg'),
+      layout: { content_version: 0, interval_ms: 1000, count: 4, columns: 4, frame_width: 160, frame_height: 120 },
+    } } },
+    act: async (cdp) => {
+      await openVideo(cdp, 'clip.mp4');
+      const bar = await boxOf(cdp, inCard('input[type=range]'));
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bar.x - bar.w / 2 + bar.w * 0.625, y: bar.y });
+      await must(cdp, `[...document.querySelectorAll('${CARD} [aria-hidden=true]')].some((e) => e.textContent.includes('0:02') && [...e.querySelectorAll('div')].some((d) => d.style.backgroundImage.includes('storyboard/image') && d.style.backgroundPosition === '-320px 0px'))`, 'storyboard frame at 2.5 s');
+      // The controls fade 2 s after the last mouse move: move again, so the capture is inside it.
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: bar.x - bar.w / 2 + bar.w * 0.625 + 1, y: bar.y });
+    } }),
   // ... the playback-speed menu open.
   'vwa-video-speed': single({ name: 'clip.mp4', path: S('video-a.mp4'), mime: 'video/mp4', rich: videoRich }, {
     act: async (cdp) => {

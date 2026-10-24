@@ -736,7 +736,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **R1** | `music-gen` の行の項目: 上限 (長さ)・版とライセンスの欄。エンジンの側は作らない | |
 | **R2** | `user_jobs` の `MusicGeneration`、`generate_music` ツール (確認待ち・進捗・取り消し)、応答の検査 (ffmpeg)。約束で話す模擬のエンジンを URL の行に入れて、ツールから音声のファイルができるまでを通す試験 | |
 | **P1** | バックエンド: `video_extract` に 1 回の ffmpeg でスプライトを作る関数、メディアの順番待ちの `Storyboard`、FsEvent のジョブと指紋の再利用。試験 | ✅ ([video-seek-storyboard-2026-10-23.md](../../prs/video-seek-storyboard-2026-10-23.md)) |
-| **P2** | フロント: シークバーのホバー (タッチは操作中) の表示 (`SeekPreview`)。スプライトが無い間は時刻だけ。実画面を CDP で確認 | |
+| **P2** | フロント: シークバーのホバー (タッチは操作中) の表示 (`SeekPreview`)。スプライトが無い間は時刻だけ。実画面を CDP で確認 | ✅ ([video-seek-storyboard-2026-10-23.md](../../prs/video-seek-storyboard-2026-10-23.md)) |
 | **Q0** | 実測: dev の ffmpeg の `-muxers`・`-encoders` の数、1 つのファイルに書ける muxer の見分け方、`ffmpeg_output` が書き戻しできるか、通常モードに無い形式の変換が通るかを research に |✅ [ffmpeg-advanced-conversion-2026-10-23.md](../../research/done/ffmpeg-advanced-conversion-2026-10-23.md) |
 | **Q1** | バックエンド: ffmpeg の能力の写し (起動時)、詳細の項目の型、組み合わせの検査、`build_ffmpeg_command` への集約。試験 |✅ [ffmpeg-advanced-conversion-mode-2026-10-23.md](../../prs/ffmpeg-advanced-conversion-mode-2026-10-23.md) |
 | **Q2** | フロント: 変換ダイアログの詳細モード (`ConversionAdvancedFields`) と、チャットの `ffmpeg_convert` への接続。日本語・英語の文言 |✅ [ffmpeg-advanced-conversion-mode-2026-10-23.md](../../prs/ffmpeg-advanced-conversion-mode-2026-10-23.md) |

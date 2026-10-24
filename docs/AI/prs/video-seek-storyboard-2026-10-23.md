@@ -27,6 +27,8 @@
 - `cargo test -p fs --lib -- storyboard …`: 格子 (`storyboard_grid`)・フィルタの形・`may_be_video`・版の合わない記録を使わないこと・イベントの振り分け・本物の ffmpeg で 25 秒の動画から 10 列 3 行の絵ができること (`a_storyboard_lays_out_a_frame_per_grid_moment`)・派生物が消えること・API の型の生成・層と重複の番人が通った。`cargo test -p rag-core --lib arbiter` (20 件、優先順の試験に `Storyboard` を足した) が通った。
 - vitest: `storyboardMath.test.ts` (時刻と絵の中の位置・端・長さ不明・空の記録・壊れた応答)、API の契約 (`routes.ts` と `.route`)、スタイルの番人が通った。`tsc --noEmit` と ESLint が通った。
 
+- 実画面: `e2e/build.sh WORKTREE` で配り、場面 `vwa-video-seek-preview` (シークバーの 62.5% にマウス、模擬の API が 4 枚のストーリーボードを返す) を撮った。0:02 の場面 (絵の 3 コマ目、`background-position: -320px 0`) と時刻がバーの上に出る。ストーリーボードが 404 のとき (既存の `vwa-video` など) は何も変わらない。
+
 ## 実機で確かめていないこと
 
 - 共有 dev のバックエンドを差し替えていないので、dev でワーカーがストーリーボードを作ることと、前からある動画が起動時の走査で埋まることは見ていない ([device-verification-pending-2026-10-13.md](../research/open/device-verification-pending-2026-10-13.md))。
