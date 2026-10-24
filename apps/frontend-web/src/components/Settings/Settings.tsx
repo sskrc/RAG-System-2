@@ -80,14 +80,6 @@ const PhotoRuleCheckbox: React.FC<{
 }> = ({ mode, enabled, onEnabledChange }) => {
   const selected = mode === 'whitelist' ? enabled : !enabled;
   const isWhitelist = mode === 'whitelist';
-  // The checked box is the app's status triple (soft fill + border + coloured
-  // glyph), the same one the error banner further down uses. Its border was a
-  // 0.7 alpha of the raw green/red, which no token carries, so it steps down
-  // to --*-border, the family's outline.
-  const activeColor = isWhitelist ? 'var(--success)' : 'var(--danger)';
-  const activeBackground = isWhitelist ? 'var(--success-soft)' : 'var(--danger-soft)';
-  const activeBorder = isWhitelist ? 'var(--success-border)' : 'var(--danger-border)';
-
   return (
     <>
       <input
@@ -98,12 +90,7 @@ const PhotoRuleCheckbox: React.FC<{
       />
       <span
         aria-hidden="true"
-        className={styles.ruleCheckboxBox}
-        style={{
-          border: `1px solid ${selected ? activeBorder : 'var(--border-color)'}`,
-          background: selected ? activeBackground : 'var(--surface-color)',
-          color: selected ? activeColor : 'transparent',
-        }}
+        className={`${styles.ruleCheckboxBox} ${!selected ? styles.ruleCheckboxOff : isWhitelist ? styles.ruleCheckboxAllow : styles.ruleCheckboxDeny}`}
       >
         {selected && (isWhitelist ? <Check size={15} strokeWidth={3} /> : <X size={15} strokeWidth={3} />)}
       </span>
@@ -721,7 +708,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
                         <label
                           key={dir.path}
                           className={styles.directoryOption}
-                          style={{ paddingLeft: `${10 + dir.depth * 18}px` }}
+                          style={{ '--depth': dir.depth } as React.CSSProperties}
                         >
                           <PhotoRuleCheckbox
                             mode={photoSettings.mode}

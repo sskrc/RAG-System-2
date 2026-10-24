@@ -3883,35 +3883,6 @@ input:checked+.slider:before {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
-/* One model row of the endpoint table: model / label / caption / remove. Its
-   first column matches `.config-endpoint-row`'s, so the model field starts
-   where the url field above it does. */
-.config-endpoint-model-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 170px) 1fr 1fr 32px;
-  gap: var(--space-4);
-  align-items: center;
-}
-
-/* The endpoint itself: service / url / group / remove. The service column is
-   sized for the dropdown's label and chevron rather than for a bare `<select>`,
-   which is what it held until the control became `SelectMenu`. */
-.config-endpoint-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 170px) 1fr minmax(70px, 110px) 32px;
-  gap: var(--space-4);
-  align-items: center;
-}
-
-/* The API key line an `openai` endpoint adds under itself, on the same first
-   column as the two rows above it. */
-.config-endpoint-key-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 170px) 1fr 32px;
-  gap: var(--space-4);
-  align-items: center;
-}
-
 .config-grid-3col {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -4114,30 +4085,6 @@ input:checked+.slider:before {
   .config-grid-240,
   .config-grid-220,
   .config-grid-3col {
-    grid-template-columns: 1fr;
-  }
-
-  .config-endpoint-model-row {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  /* The url is the one field that needs the whole width, so it drops to a row
-     of its own under service / group / remove.
-
-     `minmax(0, …)` on the service column, not a bare `1fr`: a fr track keeps a
-     min-content floor, and the dropdown's label is longer for some services
-     than others, so the rows ended up 98, 103, 109 and 116px wide -- a column
-     that was not a column. The label ellipsizes instead. */
-  .config-endpoint-row {
-    grid-template-columns: minmax(0, 1fr) minmax(56px, 84px) 32px;
-  }
-
-  .config-endpoint-url {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .config-endpoint-key-row {
     grid-template-columns: 1fr;
   }
 

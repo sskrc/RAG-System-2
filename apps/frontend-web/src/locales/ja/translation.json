@@ -2675,7 +2675,7 @@
             "embeddingModel": "埋め込みモデル",
             "embeddingDevice": "埋め込みデバイス",
             "indexingGroupTitle": "RAG インデックス設定",
-            "indexingGroupDescription": "RAG インデックスを作るときの実行条件 (デバイス、アイドル猶予、画像の大きさ、バッチ) と、使う AI サービスを設定します。",
+            "indexingGroupDescription": "RAG インデックスを作るときの実行条件 (OCR のデバイス、画像の大きさ、動画のフレームの間隔、バッチ) を設定します。使う AI サービスは「AI バックエンド」の節で決めます。",
             "maxImagePixels": "最大画像ピクセル数",
             "videoFrameIntervalSeconds": "動画フレーム取得間隔（秒）",
             "videoFrameIntervalDescription": "指定した間隔で1フレームを取得します。最初のフレームは、5秒以上の動画では固定で5秒目、5秒未満では動画の先頭です。",
@@ -2685,33 +2685,6 @@
             "mediaProcessingDescription": "インデックスで使うモデルを、画像キャプション・OCR・音声と動画の文字起こしごとに切り替えます。",
             "whisperTranscriptionEnabled": "Whisper 文字起こし",
             "whisperTranscriptionEnabledDesc": "インデックス時に whisper.cpp で音声・動画ファイルを文字起こしします。",
-            "aiEndpointApiKey": "API キー (openai 行のみ)",
-            "aiEndpointApiKeyPlaceholder": "sk-...(ローカル llama-server なら空)",
-            "endpointModel": "モデル",
-            "endpointLabelPlaceholder": "表示名 (任意)",
-            "endpointCaption": "RAG index (キャプション) に使う",
-            "endpointChatDefault": "チャット既定",
-            "endpointConfirmReads": "読み取りの確認",
-            "endpointConfirmReadsHint": "このモデルでチャットするとき、ファイルを読む・探すツールの結果をモデルに渡す前に、利用者の確認を求めるか。別のノードのモデルは、そのノードが乗っ取られると、利用者が見られるファイルを読み出せてしまうため、既定で確認します。",
-            "endpointConfirmReadsOptions": {
-                "auto": "自動 (別のノードなら確認)",
-                "on": "確認する",
-                "off": "確認しない"
-            },
-            "endpointImages": "画像入力",
-            "endpointImagesHint": "このモデルが画像を受けるか。Ollama と llama-server ではサーバーが答えるので、その答えを使います。答えないサーバー (ホスト型 API) では、ここで決めます。自動のままなら、RAG index (キャプション) に使う行だけが画像を受けます。",
-            "endpointImagesOptions": {
-                "auto": "自動 (サーバーに聞く)",
-                "on": "受ける",
-                "off": "受けない"
-            },
-            "endpointTemperature": "Temperature",
-            "endpointContextLength": "コンテキスト長",
-            "endpointContextLengthHint": "コンテキスト長 (トークン数)。Ollama はこの長さでモデルを読み込みます。空欄なら、モデル自身の長さを下限と上限 (AI_OLLAMA_NUM_CTX_MIN・MAX) の間に収めた長さです。ホスト型 API からはこの値を取得できないので、空欄だとチャットのコンテキスト使用率は表示されません。llama-server では、サーバーから取得した値を優先します。",
-            "aiEndpoints": "AIサービス エンドポイント",
-            "aiEndpointsDescription": "AI サービスはそれぞれ別のプロセスで動きます。同じグループ (gpu1、remote1 など) の行は同時には動かず、切り替えるときは前のモデルをアンロードしてから次のモデルをロードします。ollama と openai の行は 1 行が 1 モデルで、行ごとにモデル名を入れます。画像のキャプションに使ってよい行には「RAG index (キャプション) に使う」を付け (バッチはそのうち空いている行を使います)、1 行をチャット既定にします (チャット画面のヘッダーで切り替えられます)。openai 行の URL は SDK の base_url と同じく、バージョンの部分まで含めます (http://host:8080/v1、https://api.openai.com/v1、https://generativelanguage.googleapis.com/v1beta/openai、https://api.anthropic.com/v1)。クラウド API の行は専用のグループ (cloud) に入れます。ローカルのモデルと同じグループにすると、GPU を使わないのにチャットのたびにローカルのモデルがアンロードされるためです。キャプションをクラウドの行に任せると、すべての画像が外部へ送られ、1 枚ごとに課金されます。",
-            "aiEndpointAdd": "エンドポイントを追加",
-            "aiEndpointRemove": "エンドポイントを削除",
             "chatGroupTitle": "AI チャット",
             "chatGroupDescription": "チャットが確認なしで実行できる操作と、使えるツールを設定します。",
             "chatYtdlpEnabled": "チャットに yt-dlp を使わせる",
@@ -2730,15 +2703,174 @@
                 "no_docker": "このサーバーでは Docker が使えないため、切り替えられません。",
                 "no_image": "サンドボックスのイメージが無いため、切り替えられません。INSTALL_CODE_SANDBOX=true でセットアップを流し直すと作られます。"
             },
-            "aiEndpointService": "サービス",
-            "endpointServices": {
+            "ocrDevice": "OCR のデバイス",
+            "ocrDeviceHint": "OCR (YomiToku) を動かすデバイスです。自動は空きメモリの多い GPU を選び、CUDA が使えないときは CPU で処理します。変えると次の OCR から変わります。キャプション・埋め込み・文字起こしのデバイスは、「AI バックエンド」の行で決まります。",
+            "ocrDeviceOptions": {
+                "auto": "自動",
+                "cpu": "CPU"
+            }
+        },
+        "aiBackends": {
+            "title": "AI バックエンド",
+            "lead": "AI のサービスがどこで動いているかと、それぞれを何に使うかを決めます。チャットは、ファイルのインデックスを止めていてもここの行を使います。",
+            "envLocked": "この一覧は環境変数 {{name}} が上書きしています。ここで変えても効きません。変えるときは、セットアップの設定ファイルを直してください。",
+            "rowsTitle": "どこで何が動いているか",
+            "rowsLead": "1 行が 1 つのサービスです。LLM の行は 1 行が 1 モデルです。",
+            "usesTitle": "何に使うか",
+            "usesLead": "用途ごとに、使う行を選びます。選べるのは、その用途を受け持てる行だけです。",
+            "row": {
+                "add": "行を足す",
+                "expand": "詳しく見る",
+                "collapse": "閉じる",
+                "remove": "この行を消す"
+            },
+            "group": {
+                "new": "新しいグループ…",
+                "newPlaceholder": "remote1",
+                "add": "決める",
+                "hint": "同じ機械の同じ GPU で動く行を、同じグループにします。",
+                "inline": "グループ {{group}}",
+                "rule": "同じグループの行は同時に動きません。切り替えるときは、前のモデルを下ろしてから次を載せます。クラウドの API は、ローカルと別のグループ (cloud) にします。"
+            },
+            "blocks": {
+                "connection": "接続",
+                "model": "モデルの振る舞い",
+                "benchmark": "ベンチマーク"
+            },
+            "fields": {
+                "service": "サービス",
+                "group": "グループ",
+                "url": "URL",
+                "apiKey": "API キー",
+                "model": "モデル",
+                "label": "表示名",
+                "thinking": "思考",
+                "thinkingLevel": "思考の深さ",
+                "thinkingWire": "思考の送り方",
+                "images": "画像入力",
+                "contextLength": "コンテキスト長",
+                "temperature": "Temperature",
+                "maxParallel": "同時に送る数",
+                "confirmReads": "読み取りの確認",
+                "benchmark": "ベンチマークで測る"
+            },
+            "url": {
+                "empty": "URL なし",
+                "hint": {
+                    "ollama": "Ollama のアドレスです (例 http://127.0.0.1:11434)。",
+                    "openai": "SDK の base_url と同じく、/v1 まで含めます (llama-server・OpenAI・Gemini)。",
+                    "anthropic": "https://api.anthropic.com か、同じ API を話すサーバーです。",
+                    "service": "サービスのアドレスです。別の機械なら、その機械のゲートウェイの URL を入れます。"
+                }
+            },
+            "apiKey": {
+                "hint": "このサービスの鍵です。内部のトークンは、この行には送りません。",
+                "placeholder": "sk-… (ローカルの llama-server なら空)"
+            },
+            "model": {
+                "hint": "サーバーが一覧に出すモデルの id です。",
+                "hintPull": "Ollama のモデル名です。無ければ自動で取り込みます。"
+            },
+            "label": {
+                "hint": "チャットのモデルの選択欄に出る名前です。空なら「モデル @ グループ」。"
+            },
+            "auto": {
+                "notAsked": "まだ調べていません",
+                "thinking": {
+                    "toggle": "切り替えられる",
+                    "always": "常に思考",
+                    "none": "対応しない"
+                },
+                "images": {
+                    "true": "画像を受ける",
+                    "false": "画像を受けない"
+                }
+            },
+            "thinking": {
+                "auto": "自動 (今の答え: {{answer}})",
+                "toggle": "切り替えられる",
+                "toggleMeta": "利用者が入力欄で ON/OFF できる",
+                "always": "常に思考",
+                "alwaysMeta": "切れないモデル。深さだけ送る",
+                "none": "対応しない",
+                "noneMeta": "思考の指定を何も送らない",
+                "hint": {
+                    "toggle": "入力欄に思考の切り替えが出ます。",
+                    "always": "このモデルは思考を切れません。切り替えは出さず、深さだけ送ります。",
+                    "none": "思考の指定を送りません。",
+                    "unknown": "サーバーの答えから決めます。まだ答えがありません。"
+                }
+            },
+            "thinkingLevel": {
+                "default": "サーバーの既定",
+                "hint": "思考の深さは管理者が決めます。利用者は ON/OFF だけを選べます。"
+            },
+            "thinkingWire": {
+                "reasoning_effort": "OpenAI などのクラウド",
+                "chat_template_kwargs": "llama-server・vLLM (深さは送れない)",
+                "disabled": "切るときに disabled を送る",
+                "between_tools": "切るときに between_tools を送る",
+                "hint": {
+                    "openai": "OpenAI 互換のサーバーへの思考の指定の形です。",
+                    "anthropic": "思考を切るときの送り方です。モデルによって受ける形が違います。"
+                }
+            },
+            "images": {
+                "auto": "自動 ({{answer}})",
+                "on": "受ける",
+                "off": "受けない",
+                "hint": "サーバーが答えないときだけ、ここで決めます。",
+                "answered": "サーバーの答えを使います。手では変えられません。"
+            },
+            "confirmReads": {
+                "auto": "自動 (別のノードなら確認)",
+                "on": "確認する",
+                "off": "確認しない",
+                "hint": "ファイルを読んだ結果をモデルに渡す前に、利用者に確認するか。"
+            },
+            "contextLength": {
+                "hint": "空なら自動です。ホスト型の API では、ここに入れた値でチャットの使用率を出します。",
+                "auto": "自動 ({{tokens}})",
+                "unknown": "自動 (不明)"
+            },
+            "temperature": {
+                "hint": "空にすると送りません (受けないモデル向け)。"
+            },
+            "maxParallel": {
+                "hint": "既定は 1。バックエンドが同時に受けられると分かったときだけ上げます。チャット・サブエージェント・翻訳が同じ数を分け合います。"
+            },
+            "benchmark": {
+                "onHint": "起動時と設定の保存時に測ります。",
+                "offHint": "この行は測りません。",
+                "defaultOn": "(既定で測る行です)",
+                "defaultOff": "(既定で測らない行です)",
+                "billing": "この行は公開の API です。測るたびに課金されます。"
+            },
+            "status": {
+                "unsaved": "保存すると状態が出ます",
+                "liveness": {
+                    "up": "つながる",
+                    "down": "つながらない",
+                    "unknown": "未確認",
+                    "disabled": "使わない設定"
+                },
+                "loaded": "載っている",
+                "unloaded": "下ろしている"
+            },
+            "notice": {
+                "groupMoved": "グループを {{from}} から {{to}} に変えました (クラウドの API はローカルの GPU を使わないため)。",
+                "fieldsDropped": "このサービスに無い項目を消しました: {{fields}}。",
+                "purposesDropped": "このサービスは受け持てないので、用途から外しました: {{purposes}}。",
+                "undo": "元に戻す"
+            },
+            "services": {
                 "ollama": {
                     "label": "Ollama",
-                    "meta": "ローカルの LLM / ビジョンモデル"
+                    "meta": "ローカルの LLM・画像を読むモデル"
                 },
                 "openai": {
                     "label": "OpenAI 互換",
-                    "meta": "llama-server / OpenAI / Gemini"
+                    "meta": "llama-server・OpenAI・Gemini"
                 },
                 "anthropic": {
                     "label": "Anthropic",
@@ -2750,34 +2882,70 @@
                 },
                 "yomitoku": {
                     "label": "Yomitoku",
-                    "meta": "日本語 OCR"
+                    "meta": "日本語の OCR"
                 },
                 "face": {
                     "label": "Face",
-                    "meta": "顔検出・顔ベクトル"
+                    "meta": "顔の検出と顔のベクトル"
                 },
                 "clip": {
                     "label": "CLIP",
-                    "meta": "画像ベクトル (意味検索)"
+                    "meta": "画像のベクトル (意味検索)"
                 },
                 "kokoro": {
-                    "label": "Kokoro TTS",
-                    "meta": "テキストの読み上げ"
+                    "label": "読み上げ (Kokoro)",
+                    "meta": "文を声にする (tts の約束で話すエンジン)"
                 },
                 "image-gen": {
                     "label": "画像生成",
-                    "meta": "別の機械のエンジン (約束は docs/ai-service-protocols.md)"
+                    "meta": "image-gen の約束で話す別の機械のエンジン"
                 },
                 "music-gen": {
                     "label": "音楽生成",
-                    "meta": "別の機械のエンジン (約束は docs/ai-service-protocols.md)"
+                    "meta": "music-gen の約束で話す別の機械のエンジン"
                 }
             },
-            "ocrDevice": "OCR のデバイス",
-            "ocrDeviceHint": "OCR (YomiToku) を動かすデバイスです。自動は空きメモリの多い GPU を選び、CUDA が使えないときは CPU で処理します。変えると次の OCR から変わります。キャプション・埋め込み・文字起こしのデバイスは、下の「AIサービス エンドポイント」の行で決まります。",
-            "ocrDeviceOptions": {
-                "auto": "自動",
-                "cpu": "CPU"
+            "purposes": {
+                "noRows": "使える行がありません。{{service}}の行を足すと選べます。",
+                "unused": "使わない",
+                "chat": {
+                    "title": "チャットの既定",
+                    "hint": "利用者が切り替えないときのモデルです。利用者はチャットの画面で、どの LLM の行にも切り替えられます。",
+                    "needs": "モデルを持つ LLM ",
+                    "unset": "選んでいません"
+                },
+                "caption": {
+                    "title": "画像の説明 (インデックス)",
+                    "hint": "インデックスで画像を文にする行です。複数選ぶと、空いているグループの行を使います。",
+                    "needs": "モデルを持つ LLM ",
+                    "hosted": "画像を外へ送り、1 枚ごとに課金されます"
+                },
+                "subtitle_translation": {
+                    "title": "字幕の翻訳",
+                    "hint": "動画の字幕を訳すモデルです。思考は切って送ります。",
+                    "needs": "LLM ",
+                    "sameAsChat": "チャットの既定と同じ"
+                },
+                "speech": {
+                    "title": "読み上げ",
+                    "hint": "チャットの読み上げと、音声のプロジェクトの読み上げに使います。",
+                    "needs": "読み上げ"
+                },
+                "separation": {
+                    "title": "音の分離",
+                    "hint": "ファイルの「音を分ける」と、吹き替えに使います。",
+                    "needs": "音の分離"
+                },
+                "image_generation": {
+                    "title": "画像生成",
+                    "hint": "チャットの generate_image に使います。",
+                    "needs": "画像生成"
+                },
+                "music_generation": {
+                    "title": "音楽生成",
+                    "hint": "チャットの generate_music に使います。",
+                    "needs": "音楽生成"
+                }
             }
         },
         "retry_connection": "再接続",

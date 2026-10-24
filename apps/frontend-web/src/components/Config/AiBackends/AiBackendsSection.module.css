@@ -1,0 +1,64 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-7);
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border-color);
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: 0;
+  font-size: var(--text-5);
+  font-weight: var(--weight-semibold);
+  color: var(--info);
+}
+
+.lead {
+  margin: 0;
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.locked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-2);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--text-2);
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.partHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.partTitle {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.add {
+  max-width: 320px;
+}

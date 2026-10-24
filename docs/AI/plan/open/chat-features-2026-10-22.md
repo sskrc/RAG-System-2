@@ -696,16 +696,16 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| **W0** | 設定画面の案 (2 つの問い・系統ごとの項目・自動の答え・行の状態・env の固定・グループの選択) を作り、無認証 dev の模擬で前後を撮る。ユーザーに見せて決める | |
+| **W0** | 設定画面の案 (2 つの問い・系統ごとの項目・自動の答え・行の状態・env の固定・グループの選択) を作り、無認証 dev の模擬で前後を撮る。ユーザーに見せて決める | ✅ (2026-10-24、案は ai-backends-settings-ui-2026-10-23.md、決定は同じ文書の「決まったこと」) |
 | **W1** | バックエンド: service ごとの項目の表 (ts-rs)・行ごとの `RowReach` と状態・値の出どころ (env の固定)・用途の割り当ての形・既定の表を Rust の 1 つに (`20-config.sh` は `render` を読む)。試験。済み: [ai-backends-table-2026-10-23.md](../../prs/ai-backends-table-2026-10-23.md) | ✅ |
-| **W2** | フロント: `components/Config/AiBackends/` に分けた新しい画面 (行・用途・状態)。`isHostedLlmService` を消す。文言 (日本語・英語)。インラインの style を消す。SetupWizard も同じ部品。e2e の台本と画面の比較 | |
+| **W2** | フロント: `components/Config/AiBackends/` に分けた新しい画面 (行・用途・状態)。`isHostedLlmService` を消す。文言 (日本語・英語)。インラインの style を消す。SetupWizard も同じ部品。e2e の台本と画面の比較 | ✅ (2026-10-24、ai-backends-settings-2026-10-24.md。BenchmarkCard のインラインは X1 で消す) |
 | **W3** | チャットのモデルの選択欄: 表示名の下の `provider · model · group` と、チップの `title` の詳細を消す。表示名の既定 (`model @ group`) は変えない ✅ |
 | **X1** | すべての行の `benchmark` の切り替え (既定は公開の API と生成の系統が OFF)、URL での除外を既定の値だけに移す、`measure` で 3 系統とも速さを出す (トークン数と時間)、行ごとの状態 (測った・測らない・測れない・失敗)、課金の注意。`BenchmarkCard` の表示とインラインの style。試験。済み: [benchmark-switch-2026-10-24.md](../../prs/benchmark-switch-2026-10-24.md)。**設定画面の行の切り替えの欄は W2 に残る** (ここは API と `BenchmarkCard` まで。生成・読み上げ・分離の行の測り方は F1・U1・N1・R1) | ✅ |
 | **T0** | dev で実測し、research に追記する。(a) Ollama の gemma4:e4b に `think` の true・false・文字列を送った結果と、gpt-oss の `think: false`。(b) llama-server (Qwen3-1.7B) の `/props` の中身 (`chat_template` に `enable_thinking` が出るか) と、`chat_template_kwargs.enable_thinking`・`reasoning_effort` が効くか。(c) 対応しないモデルに送ったときのエラーの文。結果で、T の決めたこと 3・7 を直す。Anthropic の API は呼ばない (10-23 の回答)。Anthropic の分は公開の文書に従い、T3 の模擬のサーバーの試験で形を確かめる | ✅ (2026-10-23、結果は chat-thinking-control-2026-10-16.md の 5 節。gpt-oss と対応しないモデルは dev に無く測っていない) |
 | **T1** | バックエンドの行: `AiEndpoint` と `LlmModel` に `thinking` (auto/toggle/always/none)・`thinking_level`・`thinking_wire` (系統ごとに選べる値が違う) を足す。解析 (知らない値は捨てる)・`to_endpoint` での往復・試験 | ✅ (2026-10-23。型は `core/src/thinking.rs`、知らない値は `parse_ai_endpoints` が項目だけ捨てる) |
 | **T2** | バックエンド: `ModelFacts.thinking` と 3 系統の読み取り。巡回 (`services::liveness`) での行ごとの写し (10 分・保存時)。`ChatModelRow` に `thinking`・`images` を足す (ts-rs の型も) | ✅ (2026-10-23。写しは `services/model_answers.rs`、巡回の後に 10 分ごと・保存で全部。pull はしない) |
 | **T3** | バックエンド: `ChatRequest.thinking`、`LlmClient::with_thinking` と `ThinkingMode` の解決、4 通りの送り方、Anthropic の `display`・温度を送らない・`disabled`/`between_tools`・署名の往復 (`wire_blocks`)、断られたときの再送、題名づけは `Off`、サブエージェントは親に従う、`measure` も同じ解決を通す。模擬のサーバーで本体を捕まえる試験 (対応しない行には指定が無い・OFF・ON と深さ・`always`・断られて外して再送・Anthropic の往復で署名が返る) | ✅ (2026-10-23、chat-thinking-backend-2026-10-23.md。ターンの中の切り詰めは今のコードに無い) |
-| **T4** | フロント: W の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames` の試験 | |
+| **T4** | フロント: W の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames` の試験 | ✅ (2026-10-24、入力欄は chat-thinking-switch-composer-2026-10-24.md、行の欄は ai-backends-settings-2026-10-24.md) |
 | **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に書く | |
 | **A0** | 実測: dev で長い会話 (思考と大きなツール結果、`write_file` の確認待ちを含む) を作り、開く応答の大きさ・フロントのヒープ・スマホ相当 (CPU/メモリを絞った headless) を測り、research に書く | ✅ |
 | **A1** | バックエンド: `thinking_chars`・`thinking_tail` の列、開く応答の切り詰め、ページ分け (`before`)、`details` の API。確認待ちが本文を持たないフロントで承認できる試験 | |

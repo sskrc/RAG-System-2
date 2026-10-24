@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import BackendRowCard from '../BackendRowCard';
+import { SERVICE_KINDS, kindOf } from '../kinds';
+import type { BackendRow } from '../kinds';
+import type { AiBackendRowStatus } from '../rowStatus';
+
+const render = (row: BackendRow, status?: AiBackendRowStatus) =>
+    renderToStaticMarkup(
+        <BackendRowCard
+            idPrefix="r"
+            row={row}
+            kind={kindOf(SERVICE_KINDS, row.service)}
+            status={status}
+            live
+            disabled={false}
+            open
+            onToggle={() => undefined}
+            onRemove={() => undefined}
+            onPatch={() => undefined}
+            notices={[]}
+            onUndo={() => undefined}
+            serviceOptions={[]}
+            groups={[{ name: row.group, members: [0] }]}
+            describeGroup={() => ''}
+            onServiceChange={() => undefined}
+        />,
+    );
+
+const status = (patch: Partial<AiBackendRowStatus>): AiBackendRowStatus => ({
+    id: 'a', service: 'ollama', reach: 'this_machine', liveness: 'up', loaded: true,
+    auto: { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null },
+    benchmark_default: true, ...patch,
+});
+
+describe('BackendRowCard', () => {
+    // security-review-fixes-2026-10-06.md SR-25: each model row says whether its
+    // reads wait for a click.
+    it('offers the confirm-reads choice on model rows only', () => {
+        const model = render({ service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', id: 'a' });
+        expect(model).toContain('settings.aiBackends.fields.confirmReads');
+        const whisper = render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' });
+        expect(whisper).not.toContain('settings.aiBackends.fields.confirmReads');
+    });
+
+    it('shows the key field only on a service that takes one, and no temperature on anthropic', () => {
+        const anthropic = render({ service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'c', id: 'b' });
+        expect(anthropic).toContain('settings.aiBackends.fields.apiKey');
+        expect(anthropic).not.toContain('settings.aiBackends.fields.temperature');
+        const ollama = render({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a' });
+        expect(ollama).not.toContain('settings.aiBackends.fields.apiKey');
+    });
+
+    it('shows the server answer instead of a manual images field where the server decides', () => {
+        const row: BackendRow = { service: 'openai', url: 'http://127.0.0.1:8080/v1', group: 'gpu1', model: 'm', id: 'a' };
+        expect(render(row, status({}))).toContain('settings.aiBackends.images.answered');
+        expect(render(row, status({ auto: { images: null, context_length: null, thinking: 'none', thinking_wire: null } }))).toContain('settings.aiBackends.images.hint');
+    });
+
+    it('warns about billing when a hosted API row is measured', () => {
+        const row: BackendRow = { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c', benchmark: true };
+        const hosted = status({ reach: 'hosted_api', benchmark_default: false });
+        expect(render(row, hosted)).toContain('settings.aiBackends.benchmark.billing');
+        expect(render({ ...row, benchmark: undefined }, hosted)).not.toContain('settings.aiBackends.benchmark.billing');
+    });
+
+    it('puts the benchmark switch on every kind of row', () => {
+        for (const row of [
+            { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' },
+            { service: 'image-gen', url: 'http://192.168.5.4:9001', group: 'remote1', id: 'g' },
+        ] as BackendRow[]) {
+            expect(render(row)).toContain('settings.aiBackends.fields.benchmark');
+        }
+    });
+
+    it('hides the depth when the row does not think', () => {
+        const row: BackendRow = { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', thinking: 'none' };
+        expect(render(row, status({}))).not.toContain('settings.aiBackends.fields.thinkingLevel');
+        expect(render({ ...row, thinking: 'always' }, status({}))).toContain('settings.aiBackends.fields.thinkingLevel');
+    });
+});

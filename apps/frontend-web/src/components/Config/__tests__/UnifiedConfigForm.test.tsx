@@ -30,49 +30,6 @@ describe('UnifiedConfigForm chat switches', () => {
         expect(off).toContain('type="checkbox"');
         expect(off).not.toContain('checked');
     });
-
-    // security-review-fixes-2026-10-06.md SR-25: each model row says whether its
-    // reads wait for a click.
-    it('offers the confirm-reads choice on model rows only', () => {
-        const config = {
-            ...EXAMPLE_SETTINGS,
-            ai_endpoints: [
-                { service: 'ollama', url: 'http://100.119.12.1:11434', group: 'remote1', model: 'm', id: 'a' },
-                { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
-            ],
-        };
-        const html = render(config);
-        const choices = html.match(/settings\.ai\.endpointConfirmReads(?!Hint|Options)/g) ?? [];
-        // The label and the menu's name, once for the one model row.
-        expect(choices.length).toBeGreaterThan(0);
-        expect(html).toContain('settings.ai.endpointConfirmReadsOptions.auto');
-        const withChoice = render({
-            ...config,
-            ai_endpoints: [{ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', confirm_reads: true }],
-        });
-        expect(withChoice).toContain('settings.ai.endpointConfirmReadsOptions.on');
-        const noModelRow = render({ ...config, ai_endpoints: [{ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' }] });
-        expect(noModelRow).not.toContain('settings.ai.endpointConfirmReads');
-    });
-});
-
-describe('UnifiedConfigForm AI assignments', () => {
-    // chat-features-2026-10-22.md W1: the chat's default and the captions
-    // are the assignments, not flags on the rows.
-    it('shows the assigned chat row and caption rows', () => {
-        const html = render({
-            ...EXAMPLE_SETTINGS,
-            ai_endpoints: [
-                { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'a', id: 'a' },
-                { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'b', id: 'b' },
-            ],
-            ai_assignments: { chat: 'b', caption: ['a'] },
-        });
-        const radios = html.match(/<input type="radio"[^>]*name="ai_endpoint_chat_default"[^>]*>/g) ?? [];
-        expect(radios.map((radio) => radio.includes('checked'))).toEqual([false, true]);
-        const boxes = html.match(/<input type="checkbox"[^>]*>(?=settings\.ai\.endpointCaption)/g) ?? [];
-        expect(boxes.map((box) => box.includes('checked'))).toEqual([true, false]);
-    });
 });
 
 describe('UnifiedConfigForm backend access', () => {

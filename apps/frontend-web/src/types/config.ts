@@ -20,9 +20,6 @@ export type BackendPermission = Permission;
 /** Rows that carry a model: the chat / caption LLMs. */
 export const isLlmService = (service: string): boolean => service === 'ollama' || service === 'openai' || service === 'anthropic';
 
-/** LLM rows of a hosted API: they take an API key, and default to the `cloud` group. */
-export const isHostedLlmService = (service: string): boolean => service === 'openai' || service === 'anthropic';
-
 /**
  * The settings as the form holds them: every setting, and, on the setup
  * page, whether the server has an OIDC client secret (the page is not sent

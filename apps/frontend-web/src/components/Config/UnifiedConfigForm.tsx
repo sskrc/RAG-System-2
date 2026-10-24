@@ -20,73 +20,27 @@ import {
   Settings,
   ExternalLink,
   MessageSquare,
-  AudioLines,
-  Images,
-  ScanFace,
-  ScanText,
   ShieldOff,
   Pencil,
   ListTree,
-  ImagePlus,
-  Music,
-  Volume2,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import type { BackendType, UnifiedConfig } from '../../types/config';
-import type { AiEndpoint, AuditLevel } from '../../types/settings.generated';
-import type { AiBackendsReport } from '../../types/api.generated';
-import { isHostedLlmService, isLlmService } from '../../types/config';
-import { AI_ENDPOINT_SERVICES } from '../../types/settings.generated';
-import { randomUUID } from '../../utils/randomId';
-import { effectiveCaptionRowIds, effectiveChatRowId, withCaption, withoutRow } from './aiAssignments';
+import type { AuditLevel } from '../../types/settings.generated';
 import { startGoogleDriveOAuth, uploadFavicon } from '../../services/configService';
 import { applyBrandingFavicon } from '../../utils/favicon';
 import ExternalServicesSection from './ExternalServicesSection';
 import { useApiResource } from '../../hooks/useApiResource';
 import BackendAccessFields from './BackendAccessFields';
 import DetachedMounts from './DetachedMounts';
+import AiBackendsSection from './AiBackends/AiBackendsSection';
 import SelectMenu from '../common/SelectMenu';
 import type { SelectMenuOption } from '../common/SelectMenu';
 import styles from './UnifiedConfigForm.module.css';
-
-/** The fields of an endpoint row that may be absent. */
-type OptionalEndpointField = 'api_key' | 'model' | 'id' | 'label' | 'temperature' | 'context_length' | 'images' | 'confirm_reads';
 
 const backendTypeTint: Record<BackendType, string> = {
   fs: styles.backendTypeFs,
   gdrive: styles.backendTypeGdrive,
   object: styles.backendTypeObject,
-};
-
-/**
- * Icon and English fallback for each service in `AI_ENDPOINT_SERVICES`.
- *
- * The six values are proper nouns, and the endpoint table showed nothing but
- * the noun -- "yomitoku" says nothing about OCR to whoever is filling the form
- * in. The registry in `types/config.ts` stays the source of the list; a service
- * added there and not here still appears, under its own name.
- */
-const ENDPOINT_SERVICE_INFO: Record<string, { icon: LucideIcon; label: string; meta: string }> = {
-  ollama: { icon: Server, label: 'Ollama', meta: 'Local LLM / vision model' },
-  openai: { icon: Cloud, label: 'OpenAI-compatible', meta: 'llama-server / OpenAI / Gemini' },
-  anthropic: { icon: Cloud, label: 'Anthropic', meta: 'Claude (Messages API)' },
-  whisper: { icon: AudioLines, label: 'Whisper', meta: 'Audio and video transcription' },
-  yomitoku: { icon: ScanText, label: 'Yomitoku', meta: 'Japanese OCR' },
-  face: { icon: ScanFace, label: 'Face', meta: 'Face detection and face vectors' },
-  clip: { icon: Images, label: 'CLIP', meta: 'Image vectors for semantic search' },
-  kokoro: { icon: Volume2, label: 'Kokoro TTS', meta: 'Reading text aloud' },
-  'image-gen': { icon: ImagePlus, label: 'Image generation', meta: 'An engine on another machine (docs/ai-service-protocols.md)' },
-  'music-gen': { icon: Music, label: 'Music generation', meta: 'An engine on another machine (docs/ai-service-protocols.md)' },
-};
-
-const ENDPOINT_URL_PLACEHOLDER: Record<string, string> = {
-  openai: 'http://127.0.0.1:8080/v1',
-  anthropic: 'https://api.anthropic.com',
-};
-
-const MODEL_PLACEHOLDER: Record<string, string> = {
-  openai: 'gpt-5-mini / qwen3-vl-2b',
-  anthropic: 'claude-sonnet-4-6',
 };
 
 const ToggleRow: React.FC<{
@@ -96,14 +50,10 @@ const ToggleRow: React.FC<{
   label: React.ReactNode;
   description?: React.ReactNode;
   disabled?: boolean;
-  indent?: number;
-}> = ({ name, checked, onChange, label, description, disabled = false, indent = 0 }) => {
+}> = ({ name, checked, onChange, label, description, disabled = false }) => {
   return (
     <label
       className={`${styles.toggleRow} ${description ? styles.toggleRowDescribed : styles.toggleRowPlain} ${disabled ? styles.toggleRowDisabled : styles.toggleRowEnabled}`}
-      style={{
-        paddingLeft: indent,
-      }}
     >
       <div className={`switch ${description ? styles.toggleSwitchDescribed : styles.toggleSwitchPlain}`}>
         <input type="checkbox" name={name} checked={checked} onChange={onChange} disabled={disabled} />
@@ -138,9 +88,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
   const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
     mode === 'runtime' ? apiUrl(routes.configCodeSandbox) : null,
   ).data?.readiness;
-  // Where each AI use goes by default, as the server reads the saved settings.
-  const aiBackends = useApiResource<AiBackendsReport>(mode === 'runtime' ? apiUrl(routes.configAiBackends) : null).data;
-  const defaultCaptionRows = aiBackends?.purposes.find((row) => row.purpose === 'caption' && !row.assigned)?.rows;
   const googleOAuthPendingIndexRef = React.useRef<number | null>(null);
   const faviconInputRef = React.useRef<HTMLInputElement | null>(null);
   const [googleOAuthBusyIndex, setGoogleOAuthBusyIndex] = useState<number | null>(null);
@@ -156,28 +103,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       ? []
       : [{ value: config.ai_ocr_device, label: config.ai_ocr_device }]),
   ];
-  // Whether a model row's reads wait for a click (security-review-2026-10-06.md
-  // SR-25). "auto" leaves the field out, and the server turns it on for a row
-  // on another node.
-  const confirmReadsOptions: SelectMenuOption[] = [
-    { value: 'auto', label: t('settings.ai.endpointConfirmReadsOptions.auto') },
-    { value: 'on', label: t('settings.ai.endpointConfirmReadsOptions.on') },
-    { value: 'off', label: t('settings.ai.endpointConfirmReadsOptions.off') },
-  ];
-  const imagesOptions: SelectMenuOption[] = [
-    { value: 'auto', label: t('settings.ai.endpointImagesOptions.auto') },
-    { value: 'on', label: t('settings.ai.endpointImagesOptions.on') },
-    { value: 'off', label: t('settings.ai.endpointImagesOptions.off') },
-  ];
-  const endpointServiceOptions: SelectMenuOption[] = AI_ENDPOINT_SERVICES.map((service) => {
-    const info = ENDPOINT_SERVICE_INFO[service];
-    return {
-      value: service,
-      icon: info?.icon,
-      label: t(`settings.ai.endpointServices.${service}.label`, info?.label ?? service),
-      meta: t(`settings.ai.endpointServices.${service}.meta`, info?.meta ?? ''),
-    };
-  });
   const auditLevelOptions: SelectMenuOption<AuditLevel>[] = [
     { value: 'off', icon: ShieldOff, label: t('settings.audit_level_off') },
     { value: 'write', icon: Pencil, label: t('settings.audit_level_write') },
@@ -805,249 +730,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
                       {t('settings.ai.indexBatchSizeDescription')}
                     </div>
                   </div>
-                  <div>
-                    <label className="ui-field-label">
-                      {t('settings.ai.aiEndpoints')}
-                    </label>
-                    <div className={styles.endpointList}>
-                      {config.ai_endpoints.map((entry, index, entries) => {
-                        const chatRowId = effectiveChatRowId(entries, config.ai_assignments);
-                        const captionRowIds = effectiveCaptionRowIds(entries, config.ai_assignments, defaultCaptionRows);
-                        const llm = isLlmService(entry.service);
-                        // `drop`: the fields to take away (a boolean one becomes false).
-                        const updateRow = (patch: Partial<AiEndpoint>, drop: OptionalEndpointField[] = []) => {
-                          const next = entries.map((row, i) => {
-                            if (i !== index) return row;
-                            const merged: AiEndpoint = { ...row, ...patch };
-                            for (const key of drop) delete merged[key];
-                            return merged;
-                          });
-                          setConfig((prev) => ({ ...prev, ai_endpoints: next }));
-                        };
-                        return (
-                          <div key={entry.id || index} className={styles.endpointEntry}>
-                            <div className="config-endpoint-row">
-                              <SelectMenu
-                                compact
-                                value={entry.service}
-                                options={endpointServiceOptions}
-                                ariaLabel={t('settings.ai.aiEndpointService')}
-                                disabled={disableAiChildren}
-                                onChange={(service) => {
-                                  const nowLlm = isLlmService(service);
-                                  const patch: Partial<AiEndpoint> = { service };
-                                  const drop: OptionalEndpointField[] = [];
-                                  // A hosted API uses no local GPU: default it to its own group so a
-                                  // chat turn never evicts the local batch models. Keys belong to
-                                  // hosted rows; model fields, temperature and window to LLM rows.
-                                  // Every row has an id (what the assignments name).
-                                  if (isHostedLlmService(service) && entry.group === 'gpu1') patch.group = 'cloud';
-                                  if (!isHostedLlmService(service)) drop.push('api_key');
-                                  if (!nowLlm) drop.push('model', 'label', 'confirm_reads', 'temperature', 'context_length', 'images');
-                                  if (!entry.id) patch.id = randomUUID();
-                                  updateRow(patch, drop);
-                                }}
-                              />
-                              <input
-                                type="text"
-                                className="glass-input config-endpoint-url"
-                                value={entry.url}
-                                placeholder={ENDPOINT_URL_PLACEHOLDER[entry.service] ?? 'http://127.0.0.1:11434'}
-                                disabled={disableAiChildren}
-                                onChange={(e) => updateRow({ url: e.target.value })}
-                              />
-                              <input
-                                type="text"
-                                className="glass-input"
-                                value={entry.group}
-                                placeholder={isHostedLlmService(entry.service) ? 'cloud' : 'gpu1'}
-                                disabled={disableAiChildren}
-                                onChange={(e) => updateRow({ group: e.target.value })}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = entries.filter((_, i) => i !== index);
-                                  setConfig((prev) => ({ ...prev, ai_endpoints: next, ai_assignments: withoutRow(prev.ai_assignments, entry.id) }));
-                                }}
-                                disabled={disableAiChildren}
-                                className={styles.removeEndpointButton}
-                                title={t('settings.ai.aiEndpointRemove')}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                            {llm && (
-                              <div className="config-endpoint-model-row">
-                                <label className={`ui-field-label ${styles.endpointModelLabel}`}>{t('settings.ai.endpointModel')}</label>
-                                <input
-                                  type="text"
-                                  className="glass-input"
-                                  value={entry.model || ''}
-                                  placeholder={MODEL_PLACEHOLDER[entry.service] ?? 'gemma4:e4b'}
-                                  disabled={disableAiChildren}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    updateRow(value ? { model: value, id: entry.id || randomUUID() } : {}, value ? [] : ['model']);
-                                  }}
-                                />
-                                <input
-                                  type="text"
-                                  className="glass-input"
-                                  value={entry.label || ''}
-                                  placeholder={entry.model ? `${entry.model} @ ${entry.group || 'gpu1'}` : t('settings.ai.endpointLabelPlaceholder')}
-                                  disabled={disableAiChildren}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    updateRow(value ? { label: value } : {}, value ? [] : ['label']);
-                                  }}
-                                />
-                                <span />
-                              </div>
-                            )}
-                            {llm && (
-                              <div className={styles.endpointOptions}>
-                                <label className={styles.endpointToggle}>
-                                  <input
-                                    type="checkbox"
-                                    checked={!!entry.id && captionRowIds.includes(entry.id)}
-                                    disabled={disableAiChildren || !entry.model || !entry.id}
-                                    onChange={(e) => {
-                                      const id = entry.id;
-                                      if (!id) return;
-                                      const on = e.target.checked;
-                                      setConfig((prev) => ({ ...prev, ai_assignments: withCaption(prev.ai_endpoints, prev.ai_assignments, id, on, defaultCaptionRows) }));
-                                    }}
-                                  />
-                                  {t('settings.ai.endpointCaption')}
-                                </label>
-                                <label className={styles.endpointToggle}>
-                                  <input
-                                    type="radio"
-                                    name="ai_endpoint_chat_default"
-                                    checked={!!entry.id && entry.id === chatRowId}
-                                    disabled={disableAiChildren || !entry.model || !entry.id}
-                                    onChange={() => {
-                                      const id = entry.id;
-                                      if (!id) return;
-                                      setConfig((prev) => ({ ...prev, ai_assignments: { ...prev.ai_assignments, chat: id } }));
-                                    }}
-                                  />
-                                  {t('settings.ai.endpointChatDefault')}
-                                </label>
-                                <label
-                                  className={styles.endpointInlineField}
-                                  title={t('settings.ai.endpointConfirmReadsHint')}
-                                >
-                                  {t('settings.ai.endpointConfirmReads')}
-                                  <SelectMenu
-                                    compact
-                                    value={entry.confirm_reads === undefined ? 'auto' : entry.confirm_reads ? 'on' : 'off'}
-                                    options={confirmReadsOptions}
-                                    ariaLabel={t('settings.ai.endpointConfirmReads')}
-                                    disabled={disableAiChildren}
-                                    onChange={(value) => updateRow(
-                                      value === 'auto' ? {} : { confirm_reads: value === 'on' },
-                                      value === 'auto' ? ['confirm_reads'] : [],
-                                    )}
-                                  />
-                                </label>
-                                <label
-                                  className={styles.endpointInlineField}
-                                  title={t('settings.ai.endpointImagesHint')}
-                                >
-                                  {t('settings.ai.endpointImages')}
-                                  <SelectMenu
-                                    compact
-                                    value={entry.images === undefined ? 'auto' : entry.images ? 'on' : 'off'}
-                                    options={imagesOptions}
-                                    ariaLabel={t('settings.ai.endpointImages')}
-                                    disabled={disableAiChildren}
-                                    onChange={(value) => updateRow(
-                                      value === 'auto' ? {} : { images: value === 'on' },
-                                      value === 'auto' ? ['images'] : [],
-                                    )}
-                                  />
-                                </label>
-                                <label className={styles.endpointInlineField}>
-                                  {t('settings.ai.endpointTemperature')}
-                                  <input
-                                    type="text"
-                                    inputMode="decimal"
-                                    className={`glass-input ${styles.temperatureInput}`}
-                                    value={entry.temperature ?? '0.2'}
-                                    placeholder="0.2"
-                                    disabled={disableAiChildren}
-                                    onChange={(e) => updateRow({ temperature: e.target.value })}
-                                  />
-                                </label>
-                                <label
-                                  className={styles.endpointInlineField}
-                                  title={t('settings.ai.endpointContextLengthHint')}
-                                >
-                                  {t('settings.ai.endpointContextLength')}
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    className={`glass-input ${styles.contextLengthInput}`}
-                                    value={entry.context_length ?? ''}
-                                    placeholder={isHostedLlmService(entry.service) ? '128000' : 'auto'}
-                                    disabled={disableAiChildren}
-                                    onChange={(e) => {
-                                      const tokens = Number.parseInt(e.target.value.replace(/[^0-9]/g, ''), 10);
-                                      updateRow(
-                                        Number.isFinite(tokens) && tokens > 0 ? { context_length: tokens } : {},
-                                        Number.isFinite(tokens) && tokens > 0 ? [] : ['context_length'],
-                                      );
-                                    }}
-                                  />
-                                </label>
-                              </div>
-                            )}
-                            {isHostedLlmService(entry.service) && (
-                              <div className="config-endpoint-key-row">
-                                <label className={`ui-field-label ${styles.apiKeyLabel}`}>
-                                  <Key size={12} /> {t('settings.ai.aiEndpointApiKey')}
-                                </label>
-                                <input
-                                  type="password"
-                                  autoComplete="off"
-                                  className="glass-input"
-                                  value={entry.api_key || ''}
-                                  // The setup page sends a configured key as '' (it keeps it when left blank).
-                                  placeholder={entry.api_key === '' ? t('setup.fields.secretConfigured') : t('settings.ai.aiEndpointApiKeyPlaceholder')}
-                                  disabled={disableAiChildren}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    updateRow(value ? { api_key: value } : {}, value ? [] : ['api_key']);
-                                  }}
-                                />
-                                <span />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next: AiEndpoint[] = [
-                            ...config.ai_endpoints,
-                            { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', id: randomUUID() },
-                          ];
-                          setConfig((prev) => ({ ...prev, ai_endpoints: next }));
-                        }}
-                        disabled={disableAiChildren}
-                        className={styles.addEndpointButton}
-                      >
-                        <Plus size={14} />
-                        {t('settings.ai.aiEndpointAdd')}
-                      </button>
-                    </div>
-                    <div className="ui-field-hint">
-                      {t('settings.ai.aiEndpointsDescription')}
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>
@@ -1181,6 +863,8 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           </div>
         </div>
       </div>
+
+      <AiBackendsSection mode={mode} config={config} setConfig={setConfig} />
 
       <div className={styles.formSection}>
         <h3 className={styles.sectionTitle}>

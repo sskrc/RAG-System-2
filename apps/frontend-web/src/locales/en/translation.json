@@ -2675,7 +2675,7 @@
             "embeddingModel": "Embedding Model",
             "embeddingDevice": "Embedding Device",
             "indexingGroupTitle": "RAG Indexing Controls",
-            "indexingGroupDescription": "Control how RAG indexing runs (device, idle grace, image size, batch) and which AI services it uses.",
+            "indexingGroupDescription": "How RAG indexing runs: the OCR device, image size, video frame interval and batch. The AI services it uses are chosen under \"AI backends\".",
             "maxImagePixels": "Max Image Pixels",
             "videoFrameIntervalSeconds": "Video Frame Interval (seconds)",
             "videoFrameIntervalDescription": "Extract one frame at this interval. The first frame is fixed at 5 seconds for videos at least 5 seconds long, otherwise at the beginning.",
@@ -2685,33 +2685,6 @@
             "mediaProcessingDescription": "Per-model switches for indexing: image captioning, OCR and audio/video transcription.",
             "whisperTranscriptionEnabled": "Whisper Transcription",
             "whisperTranscriptionEnabledDesc": "Transcribe audio and video files with whisper.cpp during indexing.",
-            "aiEndpointApiKey": "API key (openai rows only)",
-            "aiEndpointApiKeyPlaceholder": "sk-... (empty for a local llama-server)",
-            "endpointModel": "Model",
-            "endpointLabelPlaceholder": "Display name (optional)",
-            "endpointCaption": "Use for RAG index (captions)",
-            "endpointChatDefault": "Chat default",
-            "endpointConfirmReads": "Confirm reads",
-            "endpointConfirmReadsHint": "When chatting with this model, ask the user before what the tools that read or search files return goes to the model. A model on another node could read out every file the user can see if that node were taken over, so such rows confirm by default.",
-            "endpointConfirmReadsOptions": {
-                "auto": "Auto (confirm on another node)",
-                "on": "Confirm",
-                "off": "Do not confirm"
-            },
-            "endpointImages": "Image input",
-            "endpointImagesHint": "Whether this model takes images. Ollama and llama-server say so themselves and their answer is used. For a server that does not (a hosted API), decide here; left on auto, only a row used for RAG index captions takes images.",
-            "endpointImagesOptions": {
-                "auto": "Auto (ask the server)",
-                "on": "Takes images",
-                "off": "Text only"
-            },
-            "endpointTemperature": "Temperature",
-            "endpointContextLength": "Context length",
-            "endpointContextLengthHint": "Context window in tokens. Ollama loads the model with it (blank: the model's own, within AI_OLLAMA_NUM_CTX_MIN/MAX). Needed for the chat ring on hosted APIs; llama-server reports its own.",
-            "aiEndpoints": "AI Service Endpoints",
-            "aiEndpointsDescription": "Each AI service runs as its own process. Endpoints sharing a group (gpu1, remote1, ...) never run at the same time: the scheduler evicts the previous model before the next one loads. ollama / openai rows are one row per model: give each its model name, tick \"Use for RAG index\" on the rows that may caption images (the batch picks a free one), and mark one row as the chat default (the chat header lets users switch). openai rows: the url is the SDK base_url including the version segment (http://host:8080/v1, https://api.openai.com/v1, https://generativelanguage.googleapis.com/v1beta/openai, https://api.anthropic.com/v1); put a hosted API in its own group (cloud) since it uses no local GPU. Captions on a hosted API send every image off-site and bill each one.",
-            "aiEndpointAdd": "Add endpoint",
-            "aiEndpointRemove": "Remove endpoint",
             "chatGroupTitle": "AI Chat",
             "chatGroupDescription": "How much the chat may do without asking.",
             "chatYtdlpEnabled": "Let the chat use yt-dlp",
@@ -2730,8 +2703,167 @@
                 "no_docker": "Docker is not available on this server, so this cannot be turned on.",
                 "no_image": "The sandbox image is not there, so this cannot be turned on. Run the setup again with INSTALL_CODE_SANDBOX=true to build it."
             },
-            "aiEndpointService": "Service",
-            "endpointServices": {
+            "ocrDevice": "OCR device",
+            "ocrDeviceHint": "Where YomiToku OCR runs. Auto picks the GPU with the most free memory and uses the CPU when CUDA is unavailable. A change applies from the next OCR. Captions, embeddings and transcription run on the rows under \"AI backends\".",
+            "ocrDeviceOptions": {
+                "auto": "Auto",
+                "cpu": "CPU"
+            }
+        },
+        "aiBackends": {
+            "title": "AI backends",
+            "lead": "Where each AI service runs, and what each one is used for. The chat uses these rows even while file indexing is off.",
+            "envLocked": "The environment variable {{name}} overrides this list, so changes here have no effect. Edit the setup's configuration file instead.",
+            "rowsTitle": "Where things run",
+            "rowsLead": "One row is one service. An LLM row is one model.",
+            "usesTitle": "What each is used for",
+            "usesLead": "Pick the rows for each use. Only rows that can do that use are offered.",
+            "row": {
+                "add": "Add a row",
+                "expand": "Show details",
+                "collapse": "Hide details",
+                "remove": "Remove this row"
+            },
+            "group": {
+                "new": "New group…",
+                "newPlaceholder": "remote1",
+                "add": "Set",
+                "hint": "Rows on the same GPU of the same machine share a group.",
+                "inline": "group {{group}}",
+                "rule": "Rows in one group never run at the same time: switching unloads the previous model before loading the next. Put cloud APIs in a group of their own (cloud)."
+            },
+            "blocks": {
+                "connection": "Connection",
+                "model": "Model behaviour",
+                "benchmark": "Benchmark"
+            },
+            "fields": {
+                "service": "Service",
+                "group": "Group",
+                "url": "URL",
+                "apiKey": "API key",
+                "model": "Model",
+                "label": "Display name",
+                "thinking": "Thinking",
+                "thinkingLevel": "Thinking depth",
+                "thinkingWire": "How thinking is sent",
+                "images": "Image input",
+                "contextLength": "Context length",
+                "temperature": "Temperature",
+                "maxParallel": "Requests at once",
+                "confirmReads": "Confirm reads",
+                "benchmark": "Measure in benchmarks"
+            },
+            "url": {
+                "empty": "no URL",
+                "hint": {
+                    "ollama": "The Ollama address (e.g. http://127.0.0.1:11434).",
+                    "openai": "Like an SDK's base_url, up to /v1 (llama-server, OpenAI, Gemini).",
+                    "anthropic": "https://api.anthropic.com, or a server speaking the same API.",
+                    "service": "The service's address. On another machine, that machine's gateway URL."
+                }
+            },
+            "apiKey": {
+                "hint": "This service's key. The internal token is never sent to this row.",
+                "placeholder": "sk-… (empty for a local llama-server)"
+            },
+            "model": {
+                "hint": "The model id the server lists.",
+                "hintPull": "The Ollama model name. A missing model is pulled automatically."
+            },
+            "label": {
+                "hint": "The name in the chat's model menu. Empty: \"model @ group\"."
+            },
+            "auto": {
+                "notAsked": "not asked yet",
+                "thinking": {
+                    "toggle": "can be switched",
+                    "always": "always thinks",
+                    "none": "not supported"
+                },
+                "images": {
+                    "true": "takes images",
+                    "false": "no images"
+                }
+            },
+            "thinking": {
+                "auto": "Automatic (now: {{answer}})",
+                "toggle": "Can be switched",
+                "toggleMeta": "Users turn it on and off in the composer",
+                "always": "Always thinks",
+                "alwaysMeta": "Cannot be turned off; only the depth is sent",
+                "none": "Not supported",
+                "noneMeta": "Nothing about thinking is sent",
+                "hint": {
+                    "toggle": "The composer shows a thinking switch.",
+                    "always": "This model cannot stop thinking. No switch is shown; only the depth is sent.",
+                    "none": "Nothing about thinking is sent.",
+                    "unknown": "Decided from the server's answer, which has not come yet."
+                }
+            },
+            "thinkingLevel": {
+                "default": "Server default",
+                "hint": "Administrators set the depth; users only turn thinking on or off."
+            },
+            "thinkingWire": {
+                "reasoning_effort": "OpenAI and other clouds",
+                "chat_template_kwargs": "llama-server, vLLM (no depth)",
+                "disabled": "Send disabled to turn it off",
+                "between_tools": "Send between_tools to turn it off",
+                "hint": {
+                    "openai": "The form an OpenAI-compatible server takes thinking in.",
+                    "anthropic": "How thinking is turned off; models differ in what they accept."
+                }
+            },
+            "images": {
+                "auto": "Automatic ({{answer}})",
+                "on": "Takes images",
+                "off": "No images",
+                "hint": "Set here only for a server that does not say.",
+                "answered": "The server's answer is used; it cannot be set by hand."
+            },
+            "confirmReads": {
+                "auto": "Automatic (confirm on another node)",
+                "on": "Confirm",
+                "off": "Do not confirm",
+                "hint": "Whether users confirm before what a read returns goes to the model."
+            },
+            "contextLength": {
+                "hint": "Empty is automatic. For a hosted API, the chat's usage gauge counts against this value.",
+                "auto": "Automatic ({{tokens}})",
+                "unknown": "Automatic (unknown)"
+            },
+            "temperature": {
+                "hint": "Empty: not sent (for models that reject it)."
+            },
+            "maxParallel": {
+                "hint": "1 by default. Raise it only when the backend is known to take more at once. Chat, subagents and translation share it."
+            },
+            "benchmark": {
+                "onHint": "Measured at start-up and when settings are saved.",
+                "offHint": "This row is not measured.",
+                "defaultOn": "(measured by default)",
+                "defaultOff": "(not measured by default)",
+                "billing": "This row is a public API: every measurement is billed."
+            },
+            "status": {
+                "unsaved": "Save to see its state",
+                "liveness": {
+                    "up": "Reachable",
+                    "down": "Unreachable",
+                    "unknown": "Not checked",
+                    "disabled": "Switched off"
+                },
+                "loaded": "Loaded",
+                "unloaded": "Unloaded"
+            },
+            "notice": {
+                "groupMoved": "Moved from group {{from}} to {{to}} (a cloud API uses no local GPU).",
+                "fieldsDropped": "Removed fields this service does not have: {{fields}}.",
+                "purposesDropped": "Taken off uses this service cannot do: {{purposes}}.",
+                "undo": "Undo"
+            },
+            "services": {
                 "ollama": {
                     "label": "Ollama",
                     "meta": "Local LLM / vision model"
@@ -2761,23 +2893,59 @@
                     "meta": "Image vectors for semantic search"
                 },
                 "kokoro": {
-                    "label": "Kokoro TTS",
-                    "meta": "Reading text aloud"
+                    "label": "Speech (Kokoro)",
+                    "meta": "Reads text aloud (an engine speaking the tts contract)"
                 },
                 "image-gen": {
                     "label": "Image generation",
-                    "meta": "An engine on another machine (protocol: docs/ai-service-protocols.md)"
+                    "meta": "An engine on another machine speaking the image-gen contract"
                 },
                 "music-gen": {
                     "label": "Music generation",
-                    "meta": "An engine on another machine (protocol: docs/ai-service-protocols.md)"
+                    "meta": "An engine on another machine speaking the music-gen contract"
                 }
             },
-            "ocrDevice": "OCR device",
-            "ocrDeviceHint": "Where YomiToku OCR runs. Auto picks the GPU with the most free memory and uses the CPU when CUDA is unavailable. A change applies from the next OCR. Captions, embeddings and transcription run on the rows of the AI service endpoints below.",
-            "ocrDeviceOptions": {
-                "auto": "Auto",
-                "cpu": "CPU"
+            "purposes": {
+                "noRows": "No row can do this. Add a {{service}}row to pick one.",
+                "unused": "Not used",
+                "chat": {
+                    "title": "Chat default",
+                    "hint": "The model when users do not switch. Users can switch to any LLM row in the chat.",
+                    "needs": "LLM ",
+                    "unset": "Not chosen"
+                },
+                "caption": {
+                    "title": "Image descriptions (indexing)",
+                    "hint": "Rows that turn images into text while indexing. With several, a row in a free group is used.",
+                    "needs": "LLM ",
+                    "hosted": "Sends images out; billed per image"
+                },
+                "subtitle_translation": {
+                    "title": "Subtitle translation",
+                    "hint": "The model that translates a video's subtitles. Thinking is turned off.",
+                    "needs": "LLM ",
+                    "sameAsChat": "Same as the chat default"
+                },
+                "speech": {
+                    "title": "Speech",
+                    "hint": "Reading chat replies and voice projects aloud.",
+                    "needs": "speech "
+                },
+                "separation": {
+                    "title": "Audio separation",
+                    "hint": "A file's \"Separate audio\" and dubbing.",
+                    "needs": "audio separation "
+                },
+                "image_generation": {
+                    "title": "Image generation",
+                    "hint": "The chat's generate_image.",
+                    "needs": "image generation "
+                },
+                "music_generation": {
+                    "title": "Music generation",
+                    "hint": "The chat's generate_music.",
+                    "needs": "music generation "
+                }
             }
         },
         "retry_connection": "Retry Connection",

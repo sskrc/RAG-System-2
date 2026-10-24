@@ -18,7 +18,7 @@
 // duration between 2.6 s and the page's 5 s abort, and toFixed(2) prints
 // "0.01 Mbps" every time.
 
-import { click, waitFor, sleep } from '../lib.mjs';
+import { click, evaluate, waitFor, sleep } from '../lib.mjs';
 
 const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
 
@@ -61,16 +61,42 @@ const backends = [
 
 // Every kind of endpoint row: an Ollama LLM (assigned the chat and the captions), an
 // OpenAI-compatible one (key, temperature, context length, confirm reads),
-// and the four batch services on two GPU groups.
+// an Anthropic one, and the four batch services on two GPU groups. Every row
+// has an id: the AI backends section finds each row's state by it.
 const aiEndpoints = [
   { service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'gemma4:e4b', id: 'llm-gemma4' },
   { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'gpt-5-mini', id: 'llm-openai', label: 'OpenAI (cloud)',
     api_key: 'sk-fixture-0000', temperature: '0.2', context_length: 128000, confirm_reads: true },
-  { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1' },
-  { service: 'yomitoku', url: 'http://127.0.0.1:8601', group: 'gpu1' },
-  { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu2' },
-  { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu2' },
+  { service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'claude-sonnet-5-5', id: 'llm-claude', label: 'Claude Sonnet',
+    api_key: 'sk-ant-fixture', thinking: 'always', thinking_level: 'medium' },
+  { service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'svc-whisper' },
+  { service: 'yomitoku', url: 'http://127.0.0.1:8601', group: 'gpu1', id: 'svc-yomitoku' },
+  { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu2', id: 'svc-face' },
+  { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu2', id: 'svc-clip' },
 ];
+
+// GET /api/fs/config/ai-backends (api/ai_backends.rs AiBackendsReport): what the
+// backend knows about each saved row (the liveness sweep's copy, the server's
+// answers) and where each use goes. One row of each state: reachable and
+// loaded, a hosted API, one that cannot be reached.
+const rowState = (id, service, reach, liveness, loaded, auto, benchmark_default = true) =>
+  ({ id, service, reach, liveness, ...(loaded === null ? {} : { loaded }), benchmark_default, ...(auto ? { auto } : {}) });
+const aiBackendsStatus = {
+  rows: [
+    rowState('llm-gemma4', 'ollama', 'this_machine', 'up', true, { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null }),
+    rowState('llm-openai', 'openai', 'hosted_api', 'down', null, { images: null, context_length: null, thinking: 'none', thinking_wire: null }, false),
+    rowState('llm-claude', 'anthropic', 'hosted_api', 'up', null, { images: null, context_length: null, thinking: 'always', thinking_wire: null }, false),
+    rowState('svc-whisper', 'whisper', 'this_machine', 'up', false),
+    rowState('svc-yomitoku', 'yomitoku', 'this_machine', 'up', false),
+    rowState('svc-face', 'face', 'this_machine', 'up', false),
+    rowState('svc-clip', 'clip', 'this_machine', 'down', false),
+  ],
+  purposes: [
+    { purpose: 'chat', rows: ['llm-gemma4'], assigned: false },
+    { purpose: 'caption', rows: ['llm-gemma4'], assigned: false },
+  ],
+  pinned: [],
+};
 
 // Mixed destinations: a self-hosted draw.io (non-default host), defaults,
 // a blanked soundfont URL ("no destination") and geocoding switched off.
@@ -162,6 +188,7 @@ const settingsShell = { instance_name: 'RAG-System Lab', photo_explorer_enabled:
 const settingsRoutes = async (url) => {
   const p = url.pathname;
   if (p === '/api/fs/config') return json(runtimeConfig);
+  if (p === '/api/fs/config/ai-backends') return json(aiBackendsStatus);
   if (p === '/api/fs/smb/status') return json(smbStatus);
   if (p === '/api/fs/photos/index-settings') return json(photoIndexSettings);
   if (p === '/api/fs/system/speed-test') {
@@ -295,6 +322,19 @@ export const adminScenarios = {
     act: async (cdp) => {
       await click(cdp, `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'SMBアクセスを有効化' || b.textContent.trim() === 'Enable SMB access')`);
       if (!(await waitFor(cdp, `!!document.querySelector('[role=dialog][aria-modal=true] input[type=password]')`, 15000))) throw new Error('SMB modal did not open');
+    },
+  },
+  // The AI backends section with its three model rows open (W, T, X).
+  'settings-ai-backends': {
+    path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
+    act: async (cdp) => {
+      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet']) {
+        const toggle = `[...document.querySelectorAll('section')].find((s) => s.querySelector('[id$=-name]')?.textContent.trim() === ${JSON.stringify(name)})?.querySelector('button[aria-expanded]')`;
+        await evaluate(cdp, `(${toggle})?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await sleep(500);
+        await click(cdp, toggle);
+        if (!(await waitFor(cdp, `(${toggle})?.getAttribute('aria-expanded') === 'true'`, 10000))) throw new Error(`row ${name} did not open`);
+      }
     },
   },
   setup: { path: '/', routes: setupRoutes, ready: setupReady },
