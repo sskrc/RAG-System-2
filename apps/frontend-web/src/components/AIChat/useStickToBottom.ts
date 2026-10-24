@@ -15,18 +15,24 @@ export const useStickToBottom = (scrollRef: React.RefObject<HTMLDivElement | nul
     const stickRef = useRef(true);
     const lastStreamingRef = useRef(false);
     const lastTopRef = useRef(0);
+    const lastHeightRef = useRef(0);
 
-    // Only the reader scrolling up lets go of the bottom. The answer growing
-    // between the jump and the scroll event also leaves the list far from
-    // its bottom, and that used to read as the reader scrolling away: a fast
-    // stream stopped being followed half way (chat-history-light-2026-10-23.md).
+    // Only the reader scrolling up lets go of the bottom. The list getting
+    // shorter does not: rows off the newest six give up the height they were
+    // drawn at (content-visibility), the browser clamps scrollTop to the new
+    // end, and a scroll event after the stream has grown the list again saw a
+    // smaller scrollTop and a bottom far away: a fast stream stopped being
+    // followed about one run in three under load
+    // (chat-history-light-2026-10-23.md).
     const onScroll = useEventCallback(() => {
         const element = scrollRef.current;
         if (!element) return;
         const top = element.scrollTop;
+        const shrank = element.scrollHeight < lastHeightRef.current;
         if (element.scrollHeight - top - element.clientHeight < NEAR_BOTTOM_PX) stickRef.current = true;
-        else if (top < lastTopRef.current) stickRef.current = false;
+        else if (top < lastTopRef.current && !shrank) stickRef.current = false;
         lastTopRef.current = top;
+        lastHeightRef.current = element.scrollHeight;
     });
 
     useEffect(() => {
