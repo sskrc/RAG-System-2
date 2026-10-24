@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askedSpeed, clockAt, dueSounds, fitLine, heardSpeed, MAX_ASKED_SPEED, placeLines, segmentOf } from '../dubPlan';
+import { askedSpeed, CATCH_UP_LAG, CATCH_UP_SPEED, clockAt, dueSounds, fitLine, heardSpeed, lagBefore, MAX_ASKED_SPEED, MIN_ROOM_SHARE, placeLines, segmentOf, speedLimit } from '../dubPlan';
 
 describe('the speed asked of the voice', () => {
     it('is 1 for a line that fits, and never above 1.3', () => {
@@ -40,6 +40,53 @@ describe('fitting a line to its room', () => {
         expect(calls).toBe(2);
         expect(hopeless.asked).toBe(MAX_ASKED_SPEED);
         expect(hopeless.sound.length).toBeGreaterThan(2);
+    });
+});
+
+describe('catching up', () => {
+    const voice = (natural: number) => async (asked: number) => ({ length: natural / heardSpeed(asked) });
+
+    it('lets the voice read faster the further behind the dub is, to a limit', () => {
+        expect(speedLimit(0)).toBe(MAX_ASKED_SPEED);
+        expect(speedLimit(-1)).toBe(MAX_ASKED_SPEED);
+        expect(speedLimit(CATCH_UP_LAG / 2)).toBeCloseTo((MAX_ASKED_SPEED + CATCH_UP_SPEED) / 2, 5);
+        expect(speedLimit(CATCH_UP_LAG)).toBe(CATCH_UP_SPEED);
+        expect(speedLimit(30)).toBe(CATCH_UP_SPEED);
+        // A line twice its room is asked the limit, and the late dub's is higher.
+        expect(askedSpeed(6, 3)).toBe(MAX_ASKED_SPEED);
+        expect(askedSpeed(6, 3, speedLimit(2))).toBe(CATCH_UP_SPEED);
+    });
+
+    it('reads a late line to the room left after the lateness, so the next one is on time again', async () => {
+        // Room 3 s, the line 3.4 s at speed 1, the dub 0.8 s late: it should end by the next cue (2.2 s from its late start).
+        const late = await fitLine(3, voice(3.4), 0.8);
+        expect(late.asked).toBeGreaterThan(1.3);
+        expect(late.asked).toBeLessThanOrEqual(CATCH_UP_SPEED);
+        expect(late.sound.length).toBeLessThan(3.4 / heardSpeed(1.3));
+        // On time it is read only as much as it needs: 3.4 s in 3 s.
+        const onTime = await fitLine(3, voice(3.4), 0);
+        expect(onTime.asked).toBeLessThan(late.asked);
+        expect(onTime.asked).toBeLessThanOrEqual(MAX_ASKED_SPEED);
+        // A line that fits its room even after the lateness is read at speed 1.
+        expect((await fitLine(5, voice(3), 1)).asked).toBe(1);
+    });
+
+    it('does not crush a line to nothing: the room left is never under its share of the room', async () => {
+        // Lateness of 10 s on a 3 s room: the budget stays MIN_ROOM_SHARE of it, and the speed at the limit.
+        const crushed = await fitLine(3, voice(3.4), 10);
+        expect(crushed.asked).toBe(CATCH_UP_SPEED);
+        expect(MIN_ROOM_SHARE).toBeGreaterThan(0);
+        expect(crushed.sound.length).toBeCloseTo(3.4 / heardSpeed(CATCH_UP_SPEED), 5);
+    });
+
+    it('finds how late a line would begin after the lines before it', () => {
+        expect(lagBefore([], 5)).toBe(0);
+        // A line 2..6, the next due at 5: it begins at 6.15, 1.15 late.
+        expect(lagBefore([{ start: 2, length: 4 }], 5)).toBeCloseTo(1.15, 5);
+        // The chain counts: a late line pushes the one after it.
+        expect(lagBefore([{ start: 0, length: 5 }, { start: 1, length: 3 }], 4)).toBeCloseTo(5 + 0.15 + 3 + 0.15 - 4, 5);
+        // A gap recovers it.
+        expect(lagBefore([{ start: 0, length: 5 }], 20)).toBe(0);
     });
 });
 

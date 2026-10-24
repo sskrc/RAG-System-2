@@ -8,13 +8,22 @@
  * (dubbing-prototype-2026-10-24.md): the voice's `speed` does not shorten a
  * line in proportion (1.3 asked gave about 1.24 heard), so the speed asked is
  * worked from what is heard, never above 1.3; and a line that still does not
- * fit its room is let run on, the next one starting after it.
+ * fit its room is let run on, the next one starting after it. A dub that has
+ * fallen behind catches up (dub-catch-up-2026-10-24.md): the lines after a
+ * late one are read to the time left them after the lateness, and faster than
+ * 1.3 as far as the lateness goes, to [`CATCH_UP_SPEED`].
  */
 
 /** The smallest pause kept between two dubbed lines, in seconds (the server's `DUB_GAP`). */
 export const DUB_GAP = 0.15;
-/** The fastest the voice is asked to read. */
+/** The fastest the voice is asked to read a line that is on time. */
 export const MAX_ASKED_SPEED = 1.3;
+/** The fastest it is asked to read when the dub is behind by [`CATCH_UP_LAG`] or more (1.6 asked is about 1.5 heard). */
+export const CATCH_UP_SPEED = 1.6;
+/** How far behind (seconds) the dub is when the voice is asked for all of [`CATCH_UP_SPEED`]. */
+export const CATCH_UP_LAG = 1.0;
+/** A line is never read to less than this part of its room, however late the dub is. */
+export const MIN_ROOM_SHARE = 0.4;
 /** Of the speed asked above 1, how much is heard (1.3 asked, 1.24 heard). */
 export const SPEED_GAIN = 0.8;
 /** How far ahead of the playhead lines are put to sound, in seconds. */
@@ -23,15 +32,19 @@ export const SCHEDULE_AHEAD = 20;
 /** The speed heard when `asked` is asked of the voice. */
 export const heardSpeed = (asked: number): number => (asked <= 1 ? asked : 1 + (asked - 1) * SPEED_GAIN);
 
+/** The fastest to ask for a line that starts `lag` seconds late: [`MAX_ASKED_SPEED`] on time, up to [`CATCH_UP_SPEED`] at [`CATCH_UP_LAG`]. */
+export const speedLimit = (lag: number): number =>
+    MAX_ASKED_SPEED + (CATCH_UP_SPEED - MAX_ASKED_SPEED) * Math.min(1, Math.max(0, lag) / CATCH_UP_LAG);
+
 /**
  * The speed to ask for a line that is `natural` seconds long in a room of
  * `room` seconds: 1 when it fits, else what should make it fit, at most
- * [`MAX_ASKED_SPEED`], to a hundredth.
+ * `limit` ([`MAX_ASKED_SPEED`] unless the dub is late), to a hundredth.
  */
-export const askedSpeed = (natural: number, room: number): number => {
+export const askedSpeed = (natural: number, room: number, limit = MAX_ASKED_SPEED): number => {
     if (!(natural > room) || !(room > 0)) return 1;
     const asked = 1 + (natural / room - 1) / SPEED_GAIN;
-    return Math.round(Math.min(MAX_ASKED_SPEED, asked) * 100) / 100;
+    return Math.round(Math.min(limit, asked) * 100) / 100;
 };
 
 /** A line read: its sound's length and the speed it was asked at. */
@@ -45,15 +58,33 @@ export interface Reading {
  * than the room, and kept as it comes the second time (a third reading would
  * gain a little and cost a cue's time). `read` makes the sound of the text at
  * a speed and says its length.
+ *
+ * `lag` is how late the line would start (the lines before it ran on): it is
+ * to end by the time the next line is due, so the room it gets is what is left
+ * after the lag (not less than [`MIN_ROOM_SHARE`] of it), and a late dub is
+ * let read faster ([`speedLimit`]). That is how it catches up.
  */
 export const fitLine = async <T extends { length: number }>(
     room: number,
     read: (asked: number) => Promise<T>,
+    lag = 0,
 ): Promise<{ sound: T; asked: number }> => {
     const first = await read(1);
-    const asked = askedSpeed(first.length, room);
+    const budget = Math.max(room - Math.max(0, lag), room * MIN_ROOM_SHARE);
+    const asked = askedSpeed(first.length, budget, speedLimit(lag));
     if (asked <= 1) return { sound: first, asked: 1 };
     return { sound: await read(asked), asked };
+};
+
+/**
+ * How late a line due at `start` would begin after the `previous` lines (in
+ * order, each with its start and the length of its sound), seconds, 0 when
+ * the one before it is done by then.
+ */
+export const lagBefore = (previous: readonly { start: number; length: number }[], start: number, gap = DUB_GAP): number => {
+    const placed = placeLines(previous, gap);
+    const last = placed[placed.length - 1];
+    return last ? Math.max(0, last.end + gap - start) : 0;
 };
 
 /** Where a line goes: when it begins, how late that is against its cue, when it ends. */

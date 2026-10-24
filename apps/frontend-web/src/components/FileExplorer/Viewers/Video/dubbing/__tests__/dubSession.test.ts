@@ -151,6 +151,19 @@ describe('a dub from the choice of a language to its end', () => {
         session.stop();
     });
 
+    it('catches up: a line after one that ran on is read faster than 1.3, to end by its own cue', async () => {
+        // Each line is 4 s at speed 1. The first has 2 s (asked 1.3, 3.2 s heard), so the second, due at 2.5 s, begins at 3.35 s:
+        // 0.85 s late, and it is read to the 1.15 s that are left it, at more than 1.3.
+        const { session, calls } = kit({ cues: [cue(0, 0, 2), cue(1, 2.5, 2)] });
+        await session.start();
+        await settle();
+        const asked = calls.synthesize.map((call) => call.asked);
+        expect(asked.slice(0, 2)).toEqual([1, 1.3]);
+        expect(asked[3]).toBeGreaterThan(1.3);
+        expect(asked[3]).toBeLessThanOrEqual(1.6);
+        session.stop();
+    });
+
     it('does not play a film that was not playing', async () => {
         const { session, film } = kit();
         await session.start();

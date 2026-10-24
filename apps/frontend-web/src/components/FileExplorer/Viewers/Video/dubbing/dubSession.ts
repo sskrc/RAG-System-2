@@ -3,7 +3,7 @@ import type { UserJob } from '../../../../../services/UserJobService';
 import { SpeechError } from '../../../../../lib/speech/speechApi';
 import { DubError, type DubFailure } from './dubClient';
 import { DubPlayback, type FilmClock } from './dubPlayback';
-import { fitLine, placeLines, segmentOf } from './dubPlan';
+import { fitLine, lagBefore, placeLines, segmentOf } from './dubPlan';
 
 /**
  * One dub of one video, from the choice of a language to its end
@@ -280,6 +280,16 @@ export class DubSession {
         if (this.active) this.pump();
     }
 
+    /** How late the lines voiced before `cue` leave it (seconds): the dub is behind by that much when it comes, and reads it faster to catch up. */
+    private lagBefore(cue: TranslatedCue): number {
+        const starts = new Map(this.cues.map((item) => [item.index, item.start]));
+        const before = [...this.voiced.keys()]
+            .filter((index) => index < cue.index)
+            .sort((a, b) => a - b)
+            .map((index) => ({ start: starts.get(index) ?? 0, length: this.voiced.get(index)!.length }));
+        return lagBefore(before, cue.start);
+    }
+
     /** The next cue from the playhead that has a translation and no voice: within a few cues, and not a failed batch's source text. */
     private nextToVoice(time: number): TranslatedCue | null {
         const upcoming = this.cues.filter((cue) => cue.end >= time && !cue.fallback);
@@ -300,10 +310,14 @@ export class DubSession {
         const signal = this.controller.signal;
         try {
             const room = cue.room ?? Math.max(0.5, cue.end - cue.start);
-            const { sound, asked } = await fitLine<{ length: number; buffer: AudioBuffer }>(room, async (speed) => {
-                const buffer = await this.readLine(cue.text, speed, signal);
-                return { length: buffer.duration, buffer };
-            });
+            const { sound, asked } = await fitLine<{ length: number; buffer: AudioBuffer }>(
+                room,
+                async (speed) => {
+                    const buffer = await this.readLine(cue.text, speed, signal);
+                    return { length: buffer.duration, buffer };
+                },
+                this.lagBefore(cue),
+            );
             if (!this.active) return;
             this.voiced.set(cue.index, { buffer: sound.buffer, length: sound.length, asked });
             this.place(playback);
