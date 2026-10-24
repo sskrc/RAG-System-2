@@ -4718,6 +4718,13 @@ input:checked+.slider:before {
   background: var(--warning-soft);
 }
 
+.chat-mode-chip.is-on {
+  color: var(--accent-primary);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.chat-mode-chip:disabled,
 .chat-mode-chip[aria-disabled='true'] {
   opacity: 0.55;
 }

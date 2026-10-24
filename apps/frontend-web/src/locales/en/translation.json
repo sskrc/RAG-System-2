@@ -2306,7 +2306,11 @@
         "placeholderImage": "Ask about this image...",
         "placeholderAttachment": "Ask about the attached file...",
         "empty": "How can I help you today?",
-        "thinking": "Thinking...",
+        "thinking": {
+            "label": "Thinking",
+            "onHint": "Thinking is on. Click to turn it off (from the next message)",
+            "offHint": "Thinking is off. Click to turn it on (from the next message)"
+        },
         "stageQueueWait": "Waiting for the GPU queue...",
         "stageModelLoading": "Loading the model...",
         "stageModelDownloading": "Downloading the model...",

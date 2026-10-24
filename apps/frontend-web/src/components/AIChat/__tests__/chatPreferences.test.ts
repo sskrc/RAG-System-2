@@ -11,6 +11,9 @@ describe('chat preferences', () => {
     it('are kept per user', () => {
         writeChatPreference('permissionMode', 1000, 'full');
         writeChatPreference('modelId', 1000, 'remote-row');
+        writeChatPreference('thinking', 1000, 'off');
+        expect(readChatPreference('thinking', 1000)).toBe('off');
+        expect(readChatPreference('thinking', 2000)).toBeNull();
         expect(readChatPreference('permissionMode', 1000)).toBe('full');
         expect(readChatPreference('permissionMode', 2000)).toBeNull();
         expect(readChatPreference('modelId', 2000)).toBeNull();

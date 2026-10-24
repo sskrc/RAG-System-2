@@ -15,6 +15,9 @@ const savedPermissionMode = (uid: number | undefined): PermissionMode => (
     readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask'
 );
 
+/** Thinking is on unless the user turned it off: the model's own default is to think. */
+const savedThinking = (uid: number | undefined): boolean => readChatPreference('thinking', uid) !== 'off';
+
 /**
  * What a turn runs with: the model row, the permission mode and the
  * operation kinds the user said to always allow.
@@ -37,6 +40,7 @@ export const useChatAgentSettings = (
     const [status, setStatus] = useState<AiStatus | null>(null);
     const [modelId, setModelId] = useState<string>(() => readChatPreference('modelId', uid) || '');
     const [permissionMode, setPermissionMode] = useState<PermissionMode>(() => savedPermissionMode(uid));
+    const [thinking, setThinking] = useState<boolean>(() => savedThinking(uid));
     // Another user (or the user arriving after the first render): their own
     // choices, not the ones on screen. Adjusted while rendering, before
     // anything is sent with the old ones.
@@ -45,6 +49,7 @@ export const useChatAgentSettings = (
         setPreferencesUid(uid);
         setModelId(readChatPreference('modelId', uid) || '');
         setPermissionMode(savedPermissionMode(uid));
+        setThinking(savedThinking(uid));
     }
     // "Always allow" answers, per operation kind, for this page session only.
     const autoApproveKindsRef = useRef<Set<string>>(new Set());
@@ -109,6 +114,15 @@ export const useChatAgentSettings = (
         return true;
     });
 
+    // A switch only for a row that can be switched (`thinking: toggle`): one
+    // that always thinks or never does has nothing to turn, and gets no field.
+    const thinkingSwitchable = activeModel?.thinking === 'toggle';
+    const toggleThinking = useEventCallback(() => {
+        const next = !thinking;
+        setThinking(next);
+        writeChatPreference('thinking', uid, next ? null : 'off');
+    });
+
     const allowKindAlways = useEventCallback((kind: string) => {
         const trimmed = kind.trim();
         if (trimmed) autoApproveKindsRef.current.add(trimmed);
@@ -119,6 +133,8 @@ export const useChatAgentSettings = (
         modelId: modelId || null,
         permissionMode: effectivePermissionMode,
         autoApproveKinds: Array.from(autoApproveKindsRef.current),
+        // Left out (the server's `None`, thinking on) unless this row can be switched.
+        thinking: thinkingSwitchable ? thinking : null,
     }));
 
     return {
@@ -130,6 +146,7 @@ export const useChatAgentSettings = (
         permissionMode: effectivePermissionMode,
         fullAccessAllowed,
         togglePermissionMode,
+        thinking: { switchable: thinkingSwitchable, on: thinking, toggle: toggleThinking },
         allowKindAlways,
         current,
     };

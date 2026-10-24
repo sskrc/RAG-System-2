@@ -2306,7 +2306,11 @@
         "placeholderImage": "この画像について質問してください...",
         "placeholderAttachment": "添付ファイルについて質問してください...",
         "empty": "今日はどのようなお手伝いができますか？",
-        "thinking": "思考中...",
+        "thinking": {
+            "label": "思考",
+            "onHint": "思考は ON です。クリックで OFF にします (次の送信から)",
+            "offHint": "思考は OFF です。クリックで ON にします (次の送信から)"
+        },
         "stageQueueWait": "キューで待機中...",
         "stageModelLoading": "モデル読み込み中...",
         "stageModelDownloading": "モデルをダウンロード中...",

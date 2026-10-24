@@ -226,6 +226,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                     permissionMode={agent.permissionMode}
                     fullAccessAllowed={agent.fullAccessAllowed}
                     onTogglePermission={togglePermissionMode}
+                    thinking={agent.thinking}
                     contextUsage={thread.contextUsage}
                     models={agent.models}
                     activeModel={agent.activeModel}
