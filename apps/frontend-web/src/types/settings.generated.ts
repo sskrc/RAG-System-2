@@ -503,6 +503,23 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "url_example": "http://127.0.0.1:8603"
   },
   {
+    "service": "kokoro",
+    "family": "tts",
+    "fields": [
+      "benchmark"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": true,
+    "purposes": [
+      "speech"
+    ],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": "http://127.0.0.1:8605"
+  },
+  {
     "service": "image-gen",
     "family": "image-gen",
     "fields": [
@@ -661,6 +678,12 @@ export const EXAMPLE_SETTINGS: Settings = {
       "url": "http://127.0.0.1:8603",
       "group": "gpu1",
       "id": "cde8a458f3e0"
+    },
+    {
+      "service": "kokoro",
+      "url": "http://127.0.0.1:8605",
+      "group": "gpu1",
+      "id": "9d99f3eb0dff"
     }
   ],
   "ai_assignments": {},

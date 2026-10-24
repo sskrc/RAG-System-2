@@ -296,11 +296,11 @@ mod tests {
         let music_row = AiEndpoint::new("music-gen", "http://127.0.0.1:1", "gpu1");
         assert!(RemoteAiWork::new(music(), Vec::new(), music_row.clone(), Vec::new(), clients()).is_err(), "no output");
         assert!(RemoteAiWork::new(music(), audio(), music_row, Vec::new(), clients()).is_ok());
-        // No row of a family yet (tts, separation before their engines):
-        // nothing to pick, and nothing else changes.
+        // Rows are picked by the protocol, never by the engine's name: the
+        // default table's one speech row is the engine this repository runs.
         let table = crate::common::config::default_ai_endpoints();
-        assert!(crate::common::config::endpoints_for_family(&table, Family::Separation).is_empty());
-        assert!(crate::common::config::endpoints_for_family(&table, Family::Tts).is_empty());
+        assert_eq!(crate::common::config::endpoints_for_family(&table, Family::Tts).len(), 1);
+        assert!(crate::common::config::endpoints_for_family(&table, Family::ImageGen).is_empty(), "an engine someone else hosts has no default row");
     }
 
     /// A cancel stops the engine's job and leaves nothing.

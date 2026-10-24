@@ -14,7 +14,7 @@ F1 のうち、ベンチマーク (X1 の後) と、設定画面のクレジッ�
 | モデルの取得: 重み (`kokoro-v1_0.pth`)・声 9 つ (日本語 5・英語 4)・UniDic 3.1.0 を、固定した版の URL から取り、大きさと sha256 を確かめる。置き場は `AI_MODEL_DIR` (root のもの、サービスは読むだけで取りに行かない、`HF_HUB_OFFLINE=1`)。zip は中の `unidic/` だけを、外へ出る名前を断って展開する | `apps/ai-worker/models.json`・`fetch_models.py` (新)、`setup/container/{20,40,60}-*.sh` |
 | 依存: `kokoro`・`misaki`・`fugashi`・`jaconv`・`mojimoji`・`unidic`・`pyopenjtalk-plus`・`en-core-web-sm` (spaCy の英語のモデルを、実行時に pip で入れさせず、ハッシュ付きの一覧に入れた)。mojimoji の sdist は C++ の拡張で、ブートストラップの一覧に Cython を足して組む | `apps/ai-worker/pyproject.toml`・`uv.lock`・`locks/*.txt`・`requirements-bootstrap.txt` |
 | 中継: 文を 5,000 字まで受け、エンジンの受ける 1,000 字以下に文の切れ目で切って順に読ませ、1 つの WAV にして返す。利用者ごとに同時 1 本 (2 本目は 429)。対話の優先度 (`InteractiveLease`、保持者 `speech-<uid>`) で同じグループの裏の仕事を止め、同じグループの他のサービスを下ろす。音は保存せず、`Cache-Control: no-store`。文はログに出さない。エンジンの場所と失敗の文は利用者に返さない | `src/services/speech/` (`mod.rs`・`split.rs`・`wav.rs`)、`src/api/speech.rs` |
-| API: `POST /api/fs/ai/speech` `{text, voice, speed}` → `audio/wav`、`GET /api/fs/ai/speech/engine` → `{available, about (エンジン・版・ライセンス・クレジット), voices}` (30 秒覚える)。型は ts-rs で `api.generated.ts` に | `src/api/mod.rs`、`routes.ts`、`response_types.rs` |
+| API: `POST /api/fs/ai/speech` `{text, voice, speed}` → `audio/wav`、`GET /api/fs/ai/speech/engine` → `{available, about (エンジン・版・ライセンス・クレジット), voices}` (30 秒覚える)。型は ts-rs で `api.generated.ts` に | `src/api/mod.rs`、`response_types.rs` (`routes.ts` の行は、呼ぶ画面を入れる F2 で足す。呼び手の無い行は契約の試験が断る) |
 | 設定画面のサービスの選択肢に Kokoro TTS (ja/en) | `UnifiedConfigForm.tsx`、`locales/*/translation.json` |
 
 ## 判断

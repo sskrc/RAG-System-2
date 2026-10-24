@@ -110,7 +110,7 @@ mod tests {
         assert_eq!((format.channels(), format.rate(), format.bits()), (1, 24_000, 16));
         assert_eq!(samples.len(), (2400 + 4800) * 2);
         assert!((seconds(&joined).unwrap() - 0.3).abs() < 1e-9);
-        assert_eq!(join(&[a.clone()]).unwrap(), a, "one piece is itself");
+        assert_eq!(join(std::slice::from_ref(&a)).unwrap(), a, "one piece is itself");
     }
 
     #[test]
