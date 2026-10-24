@@ -687,7 +687,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **W0** | 設定画面の案 (2 つの問い・系統ごとの項目・自動の答え・行の状態・env の固定・グループの選択) を作り、無認証 dev の模擬で前後を撮る。ユーザーに見せて決める | |
 | **W1** | バックエンド: service ごとの項目の表 (ts-rs)・行ごとの `RowReach` と状態・値の出どころ (env の固定)・用途の割り当ての形・既定の表を Rust の 1 つに (`20-config.sh` は `render` を読む)。試験。済み: [ai-backends-table-2026-10-23.md](../../prs/ai-backends-table-2026-10-23.md) | ✅ |
 | **W2** | フロント: `components/Config/AiBackends/` に分けた新しい画面 (行・用途・状態)。`isHostedLlmService` を消す。文言 (日本語・英語)。インラインの style を消す。SetupWizard も同じ部品。e2e の台本と画面の比較 | |
-| **W3** | チャットのモデルの選択欄: 表示名の下の `provider · model · group` と、チップの `title` の詳細を消す。表示名の既定 (`model @ group`) は変えない | |
+| **W3** | チャットのモデルの選択欄: 表示名の下の `provider · model · group` と、チップの `title` の詳細を消す。表示名の既定 (`model @ group`) は変えない ✅ |
 | **X1** | すべての行の `benchmark` の切り替え (既定は公開の API と生成の系統が OFF)、URL での除外を既定の値だけに移す、`measure` で 3 系統とも速さを出す (トークン数と時間)、行ごとの状態 (測った・測らない・測れない・失敗)、課金の注意。`BenchmarkCard` の表示とインラインの style。試験 | |
 | **T0** | dev で実測し、research に追記する。(a) Ollama の gemma4:e4b に `think` の true・false・文字列を送った結果と、gpt-oss の `think: false`。(b) llama-server (Qwen3-1.7B) の `/props` の中身 (`chat_template` に `enable_thinking` が出るか) と、`chat_template_kwargs.enable_thinking`・`reasoning_effort` が効くか。(c) 対応しないモデルに送ったときのエラーの文。結果で、T の決めたこと 3・7 を直す。Anthropic の API は呼ばない (10-23 の回答)。Anthropic の分は公開の文書に従い、T3 の模擬のサーバーの試験で形を確かめる | ✅ (2026-10-23、結果は chat-thinking-control-2026-10-16.md の 5 節。gpt-oss と対応しないモデルは dev に無く測っていない) |
 | **T1** | バックエンドの行: `AiEndpoint` と `LlmModel` に `thinking` (auto/toggle/always/none)・`thinking_level`・`thinking_wire` (系統ごとに選べる値が違う) を足す。解析 (知らない値は捨てる)・`to_endpoint` での往復・試験 | ✅ (2026-10-23。型は `core/src/thinking.rs`、知らない値は `parse_ai_endpoints` が項目だけ捨てる) |

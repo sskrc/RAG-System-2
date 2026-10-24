@@ -45,6 +45,20 @@ describe('ChatModelMenu', () => {
         expect(onSelect).toHaveBeenCalledWith('down');
     });
 
+    // chat-features-2026-10-22.md W3: the list shows the display name and the
+    // mark, not the provider, model and group under it; the chip's title the
+    // name, not the address.
+    it('shows the display name only', () => {
+        const models = [{ ...row('up', true), url: 'http://10.0.0.5:11434' }];
+        act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} />));
+        const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
+        expect(chip.title).toBe('up');
+        act(() => chip.click());
+        const option = host.querySelector('[role="option"]')!;
+        expect(option.textContent).toBe('up');
+        expect(option.textContent).not.toContain('gpu1');
+    });
+
     it('puts no mark on the chip while its row answers', () => {
         const models = [row('up', true)];
         act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} />));

@@ -13,9 +13,10 @@ interface ChatModelMenuProps {
     onSelect: (id: string) => void;
 }
 
+/** The chip's title: the display name, and that the server did not answer. */
 const describe = (model: ChatModelOption | undefined, unreachable: string) => (
     model
-        ? [model.provider, model.model, model.url, model.reachable === false ? unreachable : undefined].filter(Boolean).join(' · ')
+        ? [model.label, model.reachable === false ? unreachable : undefined].filter(Boolean).join(' · ')
         : undefined
 );
 
@@ -132,12 +133,11 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                             >
                                 <span className="chat-model-option-text">
                                     <span className="chat-model-option-label">{model.label}</span>
-                                    <span className="chat-model-option-meta">
-                                        {model.reachable === false && (
+                                    {model.reachable === false && (
+                                        <span className="chat-model-option-meta">
                                             <span className="chat-model-option-unreachable">{t('chat.modelUnreachable')}</span>
-                                        )}
-                                        {[model.provider, model.model, model.group].filter(Boolean).join(' · ')}
-                                    </span>
+                                        </span>
+                                    )}
                                 </span>
                                 {selected && <Check size={14} className="chat-model-option-check" />}
                             </button>
