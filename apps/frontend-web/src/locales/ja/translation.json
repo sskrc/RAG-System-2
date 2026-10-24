@@ -2747,7 +2747,8 @@
             "blocks": {
                 "connection": "接続",
                 "model": "モデルの振る舞い",
-                "benchmark": "ベンチマーク"
+                "benchmark": "ベンチマーク",
+                "limits": "上限と出どころ"
             },
             "fields": {
                 "service": "サービス",
@@ -2764,7 +2765,11 @@
                 "temperature": "Temperature",
                 "maxParallel": "同時に送る数",
                 "confirmReads": "読み取りの確認",
-                "benchmark": "ベンチマークで測る"
+                "benchmark": "ベンチマークで測る",
+                "maxImages": "1 回の最大枚数",
+                "maxImageSide": "最大の辺 (px)",
+                "maxDuration": "最大の長さ (秒)",
+                "licenseNote": "エンジンと版・ライセンス"
             },
             "url": {
                 "empty": "URL なし",
@@ -2964,6 +2969,13 @@
                     "hint": "チャットの generate_music に使います。",
                     "needs": "音楽生成"
                 }
+            },
+            "limits": {
+                "maxImages": "1 回の要求で作らせる枚数の上限です。空なら 4。",
+                "maxImageSide": "画像の長い辺の上限です。要求にも、エンジンが返す画像にも掛けます。空なら 1024。",
+                "maxDuration": "1 曲の長さの上限です。空なら 120 秒。",
+                "licenseNote": "この行のエンジンと版・ライセンスを、自分の言葉で書きます (例: FLUX.2 [klein] 4B, Apache-2.0)。エンジンによって、出力をどう使えるかが違います。",
+                "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0"
             }
         },
         "retry_connection": "再接続",

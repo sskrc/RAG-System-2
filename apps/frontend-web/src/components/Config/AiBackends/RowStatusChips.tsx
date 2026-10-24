@@ -25,7 +25,7 @@ const Chip: React.FC<{ tone: Tone; title?: string; children: React.ReactNode }> 
  * (W "行ごとの状態を出す"). The benchmark's figure, or why there is none, closes the line.
  * A row not saved yet has no status; it says so instead.
  */
-const RowStatusChips: React.FC<{ status: AiBackendRowStatus | undefined; canUnload: boolean }> = ({ status, canUnload }) => {
+const RowStatusChips: React.FC<{ status: AiBackendRowStatus | undefined; canUnload: boolean; measured: boolean }> = ({ status, canUnload, measured }) => {
     const { t } = useTranslation();
     if (!status) {
         return (
@@ -34,7 +34,7 @@ const RowStatusChips: React.FC<{ status: AiBackendRowStatus | undefined; canUnlo
             </div>
         );
     }
-    const benchmark = benchmarkChip(t, status.benchmark);
+    const benchmark = benchmarkChip(t, status.benchmark, measured);
     return (
         <div className={styles.chips}>
             <Chip tone={LIVENESS_TONE[status.liveness]} title={status.error}>

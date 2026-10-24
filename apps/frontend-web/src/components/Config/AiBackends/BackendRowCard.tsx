@@ -4,11 +4,12 @@ import { ChevronDown, Info, Trash2, Undo2 } from 'lucide-react';
 import type { SelectMenuOption } from '../../common/SelectMenu';
 import BenchmarkField from './BenchmarkField';
 import ConnectionFields from './ConnectionFields';
+import LimitFields from './LimitFields';
 import LlmFields from './LlmFields';
 import RowStatusChips from './RowStatusChips';
 import { hostOf, rowName } from './endpointRows';
 import type { ServiceChangeNotice } from './endpointRows';
-import { hasField } from './kinds';
+import { hasField, hasLimitFields } from './kinds';
 import { serviceIcon } from './serviceIcons';
 import type { RowEditorProps } from './rowEditor';
 import styles from './BackendRowCard.module.css';
@@ -64,7 +65,7 @@ const BackendRowCard: React.FC<RowEditorProps & {
                         ].join(' · ')}
                     </div>
                 </div>
-                {live && <RowStatusChips status={status} canUnload={Boolean(kind?.can_unload)} />}
+                {live && <RowStatusChips status={status} canUnload={Boolean(kind?.can_unload)} measured={row.benchmark ?? status?.benchmark_default ?? kind?.benchmark_by_default ?? true} />}
                 <div className={styles.actions}>
                     <button type="button" className="ui-icon-button" aria-expanded={open} aria-controls={bodyId}
                         aria-label={t(open ? 'settings.aiBackends.row.collapse' : 'settings.aiBackends.row.expand')}
@@ -97,6 +98,12 @@ const BackendRowCard: React.FC<RowEditorProps & {
                         <div className={styles.block}>
                             <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.model')}</h4>
                             <LlmFields {...props} />
+                        </div>
+                    )}
+                    {hasLimitFields(kind) && (
+                        <div className={styles.block}>
+                            <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.limits')}</h4>
+                            <LimitFields {...props} />
                         </div>
                     )}
                     {hasField(kind, 'benchmark') && (

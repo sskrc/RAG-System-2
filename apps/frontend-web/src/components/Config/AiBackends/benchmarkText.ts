@@ -6,10 +6,14 @@ export type Tone = 'good' | 'bad' | 'quiet';
 /**
  * One line for what the benchmark found of a row: the figure, or why there
  * is none (switched off, the server's reply had no speed, it failed, it is
- * waiting). Nothing before the first round has an item for the row.
+ * waiting). A row the benchmark has no item for (the generators, CLIP) is
+ * "not measured" when its switch is off, and "nothing yet" when it is on:
+ * `measured` is the row's switch as the admin has it.
  */
-export function benchmarkChip(t: TFunction, item: StartupBenchmarkItem | undefined): { tone: Tone; text: string } | null {
-    if (!item) return null;
+export function benchmarkChip(t: TFunction, item: StartupBenchmarkItem | undefined, measured: boolean): { tone: Tone; text: string } | null {
+    if (!item) {
+        return { tone: 'quiet', text: t(measured ? 'settings.aiBackends.benchmark.unused' : 'settings.aiBackends.benchmark.off') };
+    }
     if (item.reason === 'off') return { tone: 'quiet', text: t('settings.aiBackends.benchmark.off') };
     if (item.reason === 'no_speed') return { tone: 'quiet', text: t('settings.aiBackends.benchmark.noSpeed') };
     if (item.error || item.status === 'error' || item.status === 'failed') {

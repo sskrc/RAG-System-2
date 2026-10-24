@@ -78,4 +78,16 @@ describe('BackendRowCard', () => {
         expect(render(row, status({}))).not.toContain('settings.aiBackends.fields.thinkingLevel');
         expect(render({ ...row, thinking: 'always' }, status({}))).toContain('settings.aiBackends.fields.thinkingLevel');
     });
+
+    it('shows each generator only the limits its service takes', () => {
+        const image = render({ service: 'image-gen', url: 'http://192.168.5.4:9001', group: 'remote1', id: 'g', max_images: 6, license_note: 'FLUX.2 [klein] 4B' });
+        expect(image).toContain('settings.aiBackends.fields.maxImages');
+        expect(image).toContain('settings.aiBackends.fields.maxImageSide');
+        expect(image).toContain('value="FLUX.2 [klein] 4B"');
+        expect(image).not.toContain('settings.aiBackends.fields.maxDuration');
+        const music = render({ service: 'music-gen', url: 'http://192.168.5.4:9000', group: 'remote1', id: 'm' });
+        expect(music).toContain('settings.aiBackends.fields.maxDuration');
+        expect(music).not.toContain('settings.aiBackends.fields.maxImages');
+        expect(render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' })).not.toContain('settings.aiBackends.blocks.limits');
+    });
 });

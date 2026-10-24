@@ -2747,7 +2747,8 @@
             "blocks": {
                 "connection": "Connection",
                 "model": "Model behaviour",
-                "benchmark": "Benchmark"
+                "benchmark": "Benchmark",
+                "limits": "Limits and origin"
             },
             "fields": {
                 "service": "Service",
@@ -2764,7 +2765,11 @@
                 "temperature": "Temperature",
                 "maxParallel": "Requests at once",
                 "confirmReads": "Confirm reads",
-                "benchmark": "Measure in benchmarks"
+                "benchmark": "Measure in benchmarks",
+                "maxImages": "Images per request",
+                "maxImageSide": "Longest side (px)",
+                "maxDuration": "Longest piece (s)",
+                "licenseNote": "Engine, version and licence"
             },
             "url": {
                 "empty": "no URL",
@@ -2964,6 +2969,13 @@
                     "hint": "The chat's generate_music.",
                     "needs": "music generation "
                 }
+            },
+            "limits": {
+                "maxImages": "The most images one request may ask for. Empty: 4.",
+                "maxImageSide": "The longest side of an image, for what a request asks and for what the engine sends back. Empty: 1024.",
+                "maxDuration": "The longest piece, in seconds. Empty: 120.",
+                "licenseNote": "The engine, version and licence of this row, in your own words (e.g. FLUX.2 [klein] 4B, Apache-2.0). What may be done with the output differs between engines.",
+                "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0"
             }
         },
         "retry_connection": "Retry Connection",

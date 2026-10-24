@@ -73,6 +73,8 @@ const aiEndpoints = [
   { service: 'yomitoku', url: 'http://127.0.0.1:8601', group: 'gpu1', id: 'svc-yomitoku' },
   { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu2', id: 'svc-face' },
   { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu2', id: 'svc-clip' },
+  { service: 'image-gen', url: 'http://192.168.5.4:9001/image-gen', group: 'remote1', id: 'svc-imagegen', max_images: 4, max_image_side: 1024, license_note: 'FLUX.2 [klein] 4B, Apache-2.0' },
+  { service: 'music-gen', url: 'http://192.168.5.4:9001/music-gen', group: 'remote1', id: 'svc-musicgen', max_duration: 180 },
 ];
 
 // GET /api/fs/config/ai-backends (api/ai_backends.rs AiBackendsReport): what the
@@ -94,6 +96,8 @@ const aiBackendsStatus = {
     rowState('svc-yomitoku', 'yomitoku', 'this_machine', 'up', false),
     rowState('svc-face', 'face', 'this_machine', 'up', false),
     rowState('svc-clip', 'clip', 'this_machine', 'down', false),
+    rowState('svc-imagegen', 'image-gen', 'other_node', 'up', false, undefined, false),
+    rowState('svc-musicgen', 'music-gen', 'other_node', 'unknown', null, undefined, false),
   ],
   purposes: [
     { purpose: 'chat', rows: ['llm-gemma4'], assigned: false },
@@ -332,7 +336,7 @@ export const adminScenarios = {
   'settings-ai-backends': {
     path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
     act: async (cdp) => {
-      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet']) {
+      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet', '画像生成', '音楽生成']) {
         const toggle = `[...document.querySelectorAll('section')].find((s) => s.querySelector('[id$=-name]')?.textContent.trim() === ${JSON.stringify(name)})?.querySelector('button[aria-expanded]')`;
         await evaluate(cdp, `(${toggle})?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
         await sleep(500);
