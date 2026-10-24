@@ -397,7 +397,13 @@ benchmark_default: boolean,
  * asked it (an LLM row; none before it was asked): the screen shows it
  * beside the fields left to the server.
  */
-auto?: AutoAnswers, };
+auto?: AutoAnswers, 
+/**
+ * What the dashboard's benchmark last found of the row: a figure, why
+ * there is none (`reason`, `error`), or whether a run is billed. None
+ * before the first round, and for a service the benchmark has no item for.
+ */
+benchmark?: StartupBenchmarkItem, };
 
 export type PurposeRows = { purpose: Purpose, rows: Array<string>, 
 /**

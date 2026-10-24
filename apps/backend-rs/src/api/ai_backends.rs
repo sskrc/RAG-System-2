@@ -8,6 +8,7 @@
 //! (ai-liveness-polling-2026-10-16.md).
 
 use crate::api::ApiState;
+use crate::benchmarks::StartupBenchmarkItem;
 use crate::common::ai_backends::{self, AiAssignments, Purpose};
 use crate::common::config::{row_reach, AiEndpoint, RowReach};
 use crate::common::llm::ModelFacts;
@@ -61,6 +62,11 @@ pub struct AiBackendRow {
     /// beside the fields left to the server.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto: Option<AutoAnswers>,
+    /// What the dashboard's benchmark last found of the row: a figure, why
+    /// there is none (`reason`, `error`), or whether a run is billed. None
+    /// before the first round, and for a service the benchmark has no item for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub benchmark: Option<StartupBenchmarkItem>,
 }
 
 /// What a server said of a row's model (`services::model_answers`).
@@ -114,7 +120,23 @@ pub async fn get_ai_backends(State(state): State<Arc<ApiState>>) -> Json<AiBacke
         let model = models.iter().find(|model| row.id.as_deref() == Some(model.id.as_str()))?;
         state.liveness.models.of(model)
     };
-    Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &state.settings.environment().explicit))
+    let benchmarks = state.chat.startup_benchmarks.snapshot().unwrap_or_default().items;
+    Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &benchmarks, &state.settings.environment().explicit))
+}
+
+/// The key of the benchmark item that measures `row`: an LLM row has its own
+/// (`llm:<id>`), the other services one each by what they do. None for a
+/// service the benchmark has no item for.
+fn benchmark_key(row: &AiEndpoint) -> Option<String> {
+    if row.model.is_some() {
+        return row.id.as_ref().map(|id| format!("llm:{id}"));
+    }
+    match row.service.as_str() {
+        "whisper" => Some("whisper".into()),
+        "yomitoku" => Some("yomitoku".into()),
+        "face" => Some("face_detection".into()),
+        _ => None,
+    }
 }
 
 fn report(
@@ -122,10 +144,17 @@ fn report(
     assignments: &AiAssignments,
     liveness: &Snapshot,
     answers: &dyn Fn(&AiEndpoint) -> Option<ModelFacts>,
+    benchmarks: &[StartupBenchmarkItem],
     explicit: &SettingsLayer,
 ) -> AiBackendsReport {
     AiBackendsReport {
-        rows: rows.iter().map(|row| row_state(row, liveness, answers(row))).collect(),
+        rows: rows
+            .iter()
+            .map(|row| {
+                let item = benchmark_key(row).and_then(|key| benchmarks.iter().find(|item| item.key == key));
+                row_state(row, liveness, answers(row), item.cloned())
+            })
+            .collect(),
         purposes: Purpose::ALL
             .iter()
             .map(|purpose| PurposeRows {
@@ -157,7 +186,7 @@ fn assigned(assignments: &AiAssignments, purpose: Purpose) -> bool {
 
 /// The row's server as the last round found it: an LLM server once for all
 /// its rows, a model of it loaded when the server lists it in memory.
-fn row_state(row: &AiEndpoint, liveness: &Snapshot, answers: Option<ModelFacts>) -> AiBackendRow {
+fn row_state(row: &AiEndpoint, liveness: &Snapshot, answers: Option<ModelFacts>, benchmark: Option<StartupBenchmarkItem>) -> AiBackendRow {
     let url = row.url.trim_end_matches('/');
     let health = liveness
         .services
@@ -181,6 +210,7 @@ fn row_state(row: &AiEndpoint, liveness: &Snapshot, answers: Option<ModelFacts>)
         loaded,
         benchmark_default: ai_backends::benchmark_by_default(row),
         auto: answers.map(AutoAnswers::from),
+        benchmark,
     }
 }
 
@@ -237,7 +267,23 @@ mod tests {
         let answers = |row: &AiEndpoint| {
             (row.id == gemma).then(|| ModelFacts { images: Some(true), context_length: Some(32768), ..Default::default() })
         };
-        let report = report(&rows, &assignments, &liveness, &answers, &explicit);
+        let item = |key: &str, status: &str, value: Option<f64>| StartupBenchmarkItem {
+            key: key.into(),
+            label: None,
+            enabled: true,
+            status: status.into(),
+            binary: None,
+            backend: None,
+            duration_ms: None,
+            metric_label: None,
+            metric_value: value,
+            detail: None,
+            error: None,
+            reason: None,
+            billed: None,
+        };
+        let benchmarks = [item("llm:a", "completed", Some(41.8)), item("whisper", "completed", Some(18.5))];
+        let report = report(&rows, &assignments, &liveness, &answers, &benchmarks, &explicit);
 
         let states: Vec<(Reach, Option<bool>, bool)> = report.rows.iter().map(|row| (row.liveness, row.loaded, row.benchmark_default)).collect();
         assert_eq!(
@@ -245,6 +291,9 @@ mod tests {
             [(Reach::Up, Some(true), true), (Reach::Up, Some(false), true), (Reach::Unknown, None, false), (Reach::Down, Some(false), true)]
         );
         assert_eq!(report.rows[2].reach, RowReach::HostedApi);
+        // A row has the benchmark item of its own key: an LLM row by id, whisper by service.
+        let measured: Vec<Option<f64>> = report.rows.iter().map(|row| row.benchmark.as_ref().and_then(|item| item.metric_value)).collect();
+        assert_eq!(measured, [Some(41.8), None, None, Some(18.5)]);
         let auto = report.rows[0].auto.as_ref().expect("the round's answer");
         assert_eq!((auto.images, auto.context_length, auto.thinking), (Some(true), Some(32768), ThinkingSupport::Unsupported));
         assert!(report.rows[1].auto.is_none(), "not asked yet");

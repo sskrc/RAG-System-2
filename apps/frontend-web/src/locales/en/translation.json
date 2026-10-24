@@ -2844,7 +2844,13 @@
                 "offHint": "This row is not measured.",
                 "defaultOn": "(measured by default)",
                 "defaultOff": "(not measured by default)",
-                "billing": "This row is a public API: every measurement is billed."
+                "billing": "This row is a public API: every measurement is billed.",
+                "title": "Benchmark",
+                "off": "Not measured",
+                "noSpeed": "Cannot measure: no speed in the reply",
+                "failed": "Failed: {{error}}",
+                "pending": "Waiting to be measured",
+                "unused": "Not measured yet"
             },
             "status": {
                 "unsaved": "Save to see its state",

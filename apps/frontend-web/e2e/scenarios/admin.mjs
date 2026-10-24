@@ -79,14 +79,18 @@ const aiEndpoints = [
 // backend knows about each saved row (the liveness sweep's copy, the server's
 // answers) and where each use goes. One row of each state: reachable and
 // loaded, a hosted API, one that cannot be reached.
-const rowState = (id, service, reach, liveness, loaded, auto, benchmark_default = true) =>
-  ({ id, service, reach, liveness, ...(loaded === null ? {} : { loaded }), benchmark_default, ...(auto ? { auto } : {}) });
+const rowState = (id, service, reach, liveness, loaded, auto, benchmark_default = true, benchmark = undefined) =>
+  ({ id, service, reach, liveness, ...(loaded === null ? {} : { loaded }), benchmark_default, ...(auto ? { auto } : {}), ...(benchmark ? { benchmark } : {}) });
+const item = (key, patch) => ({ key, enabled: true, status: 'complete', ...patch });
 const aiBackendsStatus = {
   rows: [
-    rowState('llm-gemma4', 'ollama', 'this_machine', 'up', true, { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null }),
-    rowState('llm-openai', 'openai', 'hosted_api', 'down', null, { images: null, context_length: null, thinking: 'none', thinking_wire: null }, false),
-    rowState('llm-claude', 'anthropic', 'hosted_api', 'up', null, { images: null, context_length: null, thinking: 'always', thinking_wire: null }, false),
-    rowState('svc-whisper', 'whisper', 'this_machine', 'up', false),
+    rowState('llm-gemma4', 'ollama', 'this_machine', 'up', true, { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null }, true,
+      item('llm:llm-gemma4', { metric_value: 41.8, metric_label: 'tok/s' })),
+    rowState('llm-openai', 'openai', 'hosted_api', 'down', null, { images: null, context_length: null, thinking: 'none', thinking_wire: null }, false,
+      item('llm:llm-openai', { status: 'error', error: 'connection refused' })),
+    rowState('llm-claude', 'anthropic', 'hosted_api', 'up', null, { images: null, context_length: null, thinking: 'always', thinking_wire: null }, false,
+      item('llm:llm-claude', { reason: 'off' })),
+    rowState('svc-whisper', 'whisper', 'this_machine', 'up', false, undefined, true, item('whisper', { metric_value: 18.5, metric_label: '× realtime' })),
     rowState('svc-yomitoku', 'yomitoku', 'this_machine', 'up', false),
     rowState('svc-face', 'face', 'this_machine', 'up', false),
     rowState('svc-clip', 'clip', 'this_machine', 'down', false),

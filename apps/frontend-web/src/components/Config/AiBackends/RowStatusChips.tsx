@@ -1,9 +1,9 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiBackendRowStatus } from './rowStatus';
+import { benchmarkChip } from './benchmarkText';
+import type { Tone } from './benchmarkText';
 import styles from './RowStatusChips.module.css';
-
-type Tone = 'good' | 'bad' | 'quiet';
 
 const TONE: Record<Tone, string> = {
     good: styles.chipGood,
@@ -22,7 +22,7 @@ const Chip: React.FC<{ tone: Tone; title?: string; children: React.ReactNode }> 
 
 /**
  * The row's state in its header: can it be reached, is its model loaded
- * (W "行ごとの状態を出す"). The benchmark's result joins them with X1.
+ * (W "行ごとの状態を出す"). The benchmark's figure, or why there is none, closes the line.
  * A row not saved yet has no status; it says so instead.
  */
 const RowStatusChips: React.FC<{ status: AiBackendRowStatus | undefined; canUnload: boolean }> = ({ status, canUnload }) => {
@@ -34,6 +34,7 @@ const RowStatusChips: React.FC<{ status: AiBackendRowStatus | undefined; canUnlo
             </div>
         );
     }
+    const benchmark = benchmarkChip(t, status.benchmark);
     return (
         <div className={styles.chips}>
             <Chip tone={LIVENESS_TONE[status.liveness]} title={status.error}>
@@ -44,6 +45,7 @@ const RowStatusChips: React.FC<{ status: AiBackendRowStatus | undefined; canUnlo
                     {t(status.loaded ? 'settings.aiBackends.status.loaded' : 'settings.aiBackends.status.unloaded')}
                 </Chip>
             )}
+            {benchmark && <Chip tone={benchmark.tone} title={t('settings.aiBackends.benchmark.title')}>{benchmark.text}</Chip>}
         </div>
     );
 };

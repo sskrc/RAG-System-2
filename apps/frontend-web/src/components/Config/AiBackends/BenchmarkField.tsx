@@ -30,7 +30,7 @@ const BenchmarkField: React.FC<RowEditorProps> = ({ row, kind, status, disabled,
                     </span>
                 </span>
             </label>
-            {on && status?.reach === 'hosted_api' && (
+            {on && (status?.benchmark?.billed ?? status?.reach === 'hosted_api') && (
                 <div className={styles.billing} role="note">
                     <TriangleAlert size={14} aria-hidden="true" />
                     {t('settings.aiBackends.benchmark.billing')}
