@@ -34,7 +34,7 @@ const draw = (props: { loading?: boolean; hasContent?: boolean; serverReady?: bo
             loading={props.loading ?? false}
             hasContent={props.hasContent ?? false}
             onSend={onSend}
-            conversation={{ phase: 'off', toggle, speechReady: props.speechReady ?? true }}
+            conversation={{ phase: 'off', toggle, speechReady: props.speechReady ?? true, voices: [], voice: null, selectVoice: () => undefined }}
             serverReady={props.serverReady ?? true}
         />,
     ));

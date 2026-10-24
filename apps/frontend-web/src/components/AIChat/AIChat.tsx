@@ -22,7 +22,7 @@ import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
 import { useChatThread } from './useChatThread';
-import { useCameraShare } from './useCameraShare';
+import { useLiveShare } from './useLiveShare';
 import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
 import { usePresentedThumbnails } from './usePresentedThumbnails';
@@ -66,22 +66,24 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
     const thread = useChatThread({ sessions, agent, jobs, jobRows, selectedFileUuid, notify: composerNotice.show });
     const approvals = useOperationApprovals(thread, jobs);
     usePresentedThumbnails(thread.messages);
-    // The camera shown during the spoken conversation: its latest frame rides
-    // with the next spoken message, and nowhere else.
-    const cameraShare = useCameraShare((reason) => composerNotice.show(t(`chat.camera.failures.${reason}`)));
+    // The camera or the screen shown during the spoken conversation: its
+    // latest frame rides with the next spoken message, and nowhere else.
+    const liveShare = useLiveShare((source, reason) => composerNotice.show(
+        source === 'screen' ? t('chat.liveShare.screenFailed') : t(`chat.camera.failures.${reason}`),
+    ));
     const voiceConversation = useVoiceConversation({
         messages: thread.messages,
         loading: thread.loading,
         sendText: (text) => {
-            const frame = cameraShare.takeFrame();
+            const frame = liveShare.takeFrame();
             void thread.send({ text, attachments: frame ? [frame] : [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
         },
         stopTurn: thread.stop,
         onFailure: (reason) => composerNotice.show(t(`chat.voice.failures.${reason}`)),
     });
     const inCall = voiceConversation.phase !== 'off';
-    // The camera is shown only during the conversation.
-    if (!inCall && cameraShare.on) cameraShare.setOn(false);
+    // The camera and the screen are shown only during the conversation.
+    if (!inCall && liveShare.source) liveShare.share(null);
     // The conversation thinks as it was told to during it ("off" when it opens).
     if (inCall !== agent.spokenConversation) agent.setSpokenConversation(inCall);
 
@@ -223,7 +225,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                 {inCall ? (
                     <VoiceCallView
                         conversation={voiceConversation}
-                        cameraShare={cameraShare}
+                        liveShare={liveShare}
+                        loading={thread.loading}
+                        models={agent.models}
+                        activeModel={agent.activeModel}
+                        onSelectModel={agent.selectModel}
                         thinking={agent.thinking}
                         messages={thread.messages}
                         notice={composerNotice.notice}

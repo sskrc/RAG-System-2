@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import useEventCallback from '../../hooks/useEventCallback';
-import { useSpeech } from '../../hooks/useSpeech';
+import { pickVoice, useSpeech } from '../../hooks/useSpeech';
+import { useUser } from '../UserContext';
 import { errorStatus } from '../../lib/api';
 import { speechPlayer } from '../../lib/speech/audioPlayer';
 import { speechSegments } from '../../lib/speech/speechText';
 import { chatReadingOwner } from './chatMessages';
+import { readChatPreference, writeChatPreference } from './chatPreferences';
 import { transcribeVoice } from './chatSessionsApi';
 import type { Message } from './chatTypes';
 import type { VoiceFailure } from './useVoiceInput';
@@ -39,10 +42,26 @@ interface VoiceConversationArgs {
  *
  * The answer is read when it is complete, not as it comes: the player takes a
  * reading's pieces up front, and reading a half-written answer would stop at
- * its last whole sentence.
+ * its last whole sentence. It is read in the voice the user picked, kept per
+ * user (`chatPreferences` `voice`), or the first of the page's language.
  */
 export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, onFailure }: VoiceConversationArgs) => {
     const speech = useSpeech();
+    const { i18n } = useTranslation();
+    const { user } = useUser();
+    const uid = user?.uid;
+    const [chosenVoice, setChosenVoice] = useState<string | null>(() => readChatPreference('voice', uid));
+    // Another user: their own voice.
+    const [voiceUid, setVoiceUid] = useState(uid);
+    if (voiceUid !== uid) {
+        setVoiceUid(uid);
+        setChosenVoice(readChatPreference('voice', uid));
+    }
+    const voice = pickVoice(speech.voices, i18n.language, chosenVoice);
+    const selectVoice = useEventCallback((id: string) => {
+        setChosenVoice(id);
+        writeChatPreference('voice', uid, id);
+    });
     const [state, setState] = useState<VoiceState>(VOICE_OFF);
     const stateRef = useRef<VoiceState>(VOICE_OFF);
     const micRef = useRef<VoiceMicrophone | null>(null);
@@ -165,9 +184,9 @@ export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, on
         disarm();
         if (text && !answerStartedRef.current) dispatch({ type: 'answerStarted' });
         dispatch({ type: 'answerEnded' });
-        if (text && owner && speech.available && speech.voice) {
+        if (text && owner && speech.available && voice) {
             void speechPlayer
-                .read({ owner, segments: speechSegments(text), voice: speech.voice, speed: 1 })
+                .read({ owner, segments: speechSegments(text), voice, speed: 1 })
                 .then(() => dispatch({ type: 'speechPlaybackEnded' }));
         } else {
             dispatch({ type: 'speechPlaybackEnded' });
@@ -187,7 +206,7 @@ export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, on
         dispatch({ type: stateRef.current.phase === 'off' ? 'open' : 'close' });
     });
 
-    return { phase: state.phase, toggle, speechReady: speech.available };
+    return { phase: state.phase, toggle, speechReady: speech.available, voices: speech.voices, voice, selectVoice };
 };
 
 export type VoiceConversation = ReturnType<typeof useVoiceConversation>;

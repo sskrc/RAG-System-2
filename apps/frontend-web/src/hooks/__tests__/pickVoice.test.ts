@@ -8,6 +8,11 @@ const voices = [
 ];
 
 describe('the voice to read with', () => {
+    it('is the one chosen if the engine has it', () => {
+        expect(pickVoice(voices, 'en-US', 'ja_b')).toBe('ja_b');
+        expect(pickVoice(voices, 'ja', 'gone')).toBe('ja_a');
+    });
+
     it('is the first of the page language, else the first', () => {
         expect(pickVoice(voices, 'ja-JP')).toBe('ja_a');
         expect(pickVoice(voices, 'en-US')).toBe('en_a');

@@ -19,8 +19,9 @@ const askEngine = (): Promise<SpeechEngine | null> => {
     return engineAsked.answer;
 };
 
-/** The voice to read with: the first of the language's, else the first (there is no choosing one). */
-export const pickVoice = (voices: readonly Voice[], language: string): string | null => {
+/** The voice to read with: the one chosen if the engine has it, else the first of the language's, else the first. */
+export const pickVoice = (voices: readonly Voice[], language: string, chosen: string | null = null): string | null => {
+    if (chosen && voices.some((voice) => voice.id === chosen)) return chosen;
     const primary = language.toLowerCase().split('-')[0];
     return (voices.find((voice) => voice.lang === primary) ?? voices[0])?.id ?? null;
 };

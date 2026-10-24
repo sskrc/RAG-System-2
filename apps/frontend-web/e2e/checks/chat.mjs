@@ -84,7 +84,7 @@ const FAKE_FS_EVENTS = `(() => {
 
 const openChat = async (routes, { height = 1000, inodes = [], init = '', args = [] } = {}) => {
   const cdp = await launch({ dir: OUT, width: 1440, height, extraArgs: args });
-  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', '${process.env.THEME || 'dark'}'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
   if (init) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: init });
   await mockApi(cdp, { inodesByParent: { 1: inodes }, shell: SHELL, routes });
   await cdp.send('Page.navigate', { url: APP + '/chat' });
@@ -367,7 +367,7 @@ const TESTS = {
     const files = makeInodes([{ name: 'photo.png', path: S('photo.png') }]);
     const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
     try {
-      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', '${process.env.THEME || 'dark'}'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
       await mockApi(cdp, { inodesByParent: { 1: files }, shell: SHELL, routes: async (url, request) => {
         const p = url.pathname;
         if (p === '/api/fs/ai/status') return json(AI_STATUS);
@@ -528,38 +528,58 @@ const TESTS = {
   'voice-call': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
       index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: true, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };
-    const engine = { available: true, about: null, voices: [{ id: 'jf_alpha', name: 'alpha', lang: 'ja' }] };
+    const engine = { available: true, about: null, voices: [{ id: 'jf_alpha', name: 'alpha', lang: 'ja' }, { id: 'jm_kumo', name: 'kumo', lang: 'ja' }] };
     const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : url.pathname === '/api/fs/ai/speech/engine' ? json(engine) : undefined);
     const cdp = await openChat(routesFor([runCodeConv], extra), { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     const SHOT = process.env.SHOT ? (await import('../lib.mjs')).shot : async () => undefined;
     try {
       if (process.env.NARROW) { await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800); }
       const sendButton = `document.querySelector('.chat-send-button')`;
+      const rect = (expr) => `(() => { const r = (${expr}).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; })()`;
       const offered = await waitFor(cdp, `${sendButton}.getAttribute('aria-label') === '音声会話を始める' && !${sendButton}.disabled`, 8000);
+      const sendAt = await evaluate(cdp, rect(sendButton));
       await jsClick(cdp, sendButton);
       const call = `document.querySelector('section[aria-label="音声会話"]')`;
-      const opened = await waitFor(cdp, `!!(${call}) && !document.querySelector('.chat-composer') && !document.querySelector('.chat-thread')`, 8000);
+      const opened = await waitFor(cdp, `!!(${call}) && !document.querySelector('.chat-composer-input') && !document.querySelector('.chat-thread')`, 8000);
       const listening = await waitFor(cdp, `${call}.textContent.includes('聞いています')`, 8000);
-      const thinkingButton = `[...${call}.querySelectorAll('button')].find((b) => b.textContent.startsWith('思考'))`;
-      const thinkingOff = await evaluate(cdp, `${thinkingButton}?.textContent`);
+      // The end is where the button that opened the conversation was.
+      const endButton = `${call}.querySelector('button[aria-label="終了"]')`;
+      const endAt = await evaluate(cdp, rect(endButton));
+      const chip = `${call}.querySelector('.chat-model-chip')`;
+      const thinkingOff = await evaluate(cdp, `${chip}.textContent.includes('思考なし')`);
       await SHOT(cdp, 'voice-call');
-      await jsClick(cdp, thinkingButton);
-      const slider = `${call}.querySelector('input[type="range"]')`;
+      await jsClick(cdp, chip);
+      const slider = `document.querySelector('.chat-model-menu input[type="range"]')`;
       const sliderShown = await waitFor(cdp, `!!(${slider})`, 4000);
       await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '3'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-      const thinkingHigh = await evaluate(cdp, `${thinkingButton}?.textContent`);
-      const cameraButton = `[...${call}.querySelectorAll('button')].find((b) => b.textContent === '画面を見せる')`;
-      await jsClick(cdp, cameraButton);
-      const camera = await waitFor(cdp, `!!${call}.querySelector('video') && ${call}.querySelector('video').readyState >= 2`, 8000);
-      await SHOT(cdp, 'voice-call-thinking-camera');
-      await jsClick(cdp, `[...${call}.querySelectorAll('button')].find((b) => b.textContent === '終了')`);
-      const closed = await waitFor(cdp, `!(${call}) && !!document.querySelector('.chat-composer')`, 8000);
+      await SHOT(cdp, 'voice-call-thinking');
+      await key(cdp, 'Escape', 'Escape', 27);
+      const thinkingHigh = await evaluate(cdp, `${chip}.textContent.includes('高')`);
+      // The voice the answers are read in is chosen here, and kept.
+      const voiceMenu = `${call}.querySelector('[aria-label="読み上げの声"]')`;
+      await jsClick(cdp, voiceMenu);
+      await jsClick(cdp, `[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.includes('kumo'))`);
+      const voiceKept = await waitFor(cdp, `localStorage.getItem('aiChat.voice.1000') === 'jm_kumo' && ${voiceMenu}.textContent.includes('kumo')`, 4000);
+      const chipButton = (label) => `[...${call}.querySelectorAll('button')].find((b) => b.textContent === ${JSON.stringify(label)})`;
+      const shown = (source) => `!!${call}.querySelector('video[data-source="${source}"]') && ${call}.querySelector('video').readyState >= 2`;
+      await jsClick(cdp, chipButton('カメラ'));
+      const camera = await waitFor(cdp, shown('camera'), 8000);
+      // Only what the user shares is shown: it fills the stage.
+      const cameraWide = await evaluate(cdp, `${call}.querySelector('video').getBoundingClientRect().width > ${call}.getBoundingClientRect().width * 0.8`);
+      await SHOT(cdp, 'voice-call-camera');
+      // The screen takes the camera's place.
+      await jsClick(cdp, chipButton('画面'));
+      const screen = await waitFor(cdp, shown('screen'), 8000);
+      await SHOT(cdp, 'voice-call-screen');
+      await jsClick(cdp, endButton);
+      const closed = await waitFor(cdp, `!(${call}) && !!document.querySelector('.chat-composer-input')`, 8000);
       // The box's own thinking is as it was: nothing of the call was kept.
       const kept = await evaluate(cdp, `[localStorage.getItem('aiChat.thinking.1000'), localStorage.getItem('aiChat.thinkingLevel.1000')]`);
       const noReadButtons = await evaluate(cdp, `![...document.querySelectorAll('.chat-message button')].some((b) => b.getAttribute('aria-label') === '読み上げ')`);
-      const ok = offered && opened && listening && thinkingOff === '思考: 無し' && sliderShown && thinkingHigh === '思考: 高' && camera && closed
+      const samePlace = JSON.stringify(sendAt) === JSON.stringify(endAt);
+      const ok = offered && opened && listening && samePlace && thinkingOff && sliderShown && thinkingHigh && voiceKept && camera && cameraWide && screen && closed
         && kept.every((v) => v === null) && noReadButtons;
-      return { ok, detail: { offered, opened, listening, thinkingOff, sliderShown, thinkingHigh, camera, closed, kept, noReadButtons } };
+      return { ok, detail: { offered, opened, listening, sendAt, endAt, thinkingOff, sliderShown, thinkingHigh, voiceKept, camera, cameraWide, screen, closed, kept, noReadButtons } };
     } finally { cdp.close(); }
   },
 };

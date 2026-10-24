@@ -2574,7 +2574,7 @@
         "camera": {
             "open": "Take a photo and attach it",
             "title": "Camera",
-            "unsaved": "Camera image (not saved)",
+            "unsaved": "Camera or screen image (not saved)",
             "preview": "Camera preview",
             "opening": "Opening the camera",
             "shoot": "Take photo",
@@ -2584,18 +2584,12 @@
                 "failed": "The photo could not be taken"
             }
         },
-        "cameraShare": {
-            "toggle": "Show camera",
-            "hint": "Send the camera image, one frame every {{seconds}} seconds, with each thing you say (not saved)",
-            "live": "Sending the camera image"
-        },
         "voiceChat": {
             "title": "Voice conversation",
             "start": "Start a voice conversation",
             "onHint": "Start a voice conversation. The microphone stays open, and each answer is read aloud when you finish speaking",
             "offHint": "End the voice conversation (closes the microphone)",
             "end": "End",
-            "thinking": "Thinking: {{effort}}",
             "needsSpeech": "Voice chat needs reading aloud (the speech service is not running)",
             "phases": {
                 "listening": "Listening",
@@ -2603,7 +2597,8 @@
                 "transcribing": "Writing your words",
                 "thinking": "Thinking",
                 "speaking": "Reading the answer"
-            }
+            },
+            "voice": "Voice for reading aloud"
         },
         "voice": {
             "hold": "Hold to record your voice",
@@ -2674,6 +2669,20 @@
         },
         "frames": {
             "openAt": "Open the video at {{time}}"
+        },
+        "liveShare": {
+            "camera": "Camera",
+            "screen": "Screen",
+            "hint": "Send the picture, one frame every {{seconds}} seconds, with each thing you say (not saved)",
+            "live": {
+                "camera": "Sending the camera image",
+                "screen": "Sending the screen"
+            },
+            "preview": {
+                "camera": "Camera image",
+                "screen": "The shared screen"
+            },
+            "screenFailed": "The screen could not be shared"
         }
     },
     "settings": {
