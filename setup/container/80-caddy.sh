@@ -391,11 +391,15 @@ EOF
   fi
   # Browser-side hardening headers. HSTS only makes sense when the public URL
   # is https (Caddy here terminates plain HTTP behind whatever fronts it).
+  # The chat's voice input and camera ask for the microphone and the camera,
+  # for the app's own origin only (no frame of another origin gets them); the
+  # browser offers them only on a secure context, so over plain HTTP the
+  # buttons stay off (chat-media-input-2026-10-24.md).
   local security_headers
   security_headers='        X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
         X-Frame-Options SAMEORIGIN
-        Permissions-Policy "camera=(), microphone=(), geolocation=()"'
+        Permissions-Policy "camera=(self), microphone=(self), geolocation=()"'
   if [[ "$app_scheme" == "https" ]]; then
     security_headers+='
         Strict-Transport-Security "max-age=31536000; includeSubDomains"'

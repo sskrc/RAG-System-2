@@ -711,12 +711,12 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **L1** | `task` を行 1 本でも公開、行の `max_parallel` (既定 1、W の行で管理者が変える) と行ごとのセマフォ。試験。実機で親の待ちを前後で測る | バックエンド済み (2026-10-23、chat-subagent-row-slots-2026-10-23.md)・画面は W2 の後・実機の測定はまだ |
 | **O1** | `http_request`: 既存の egress の部品・`has_read` の規則・上限・確認待ち。SSRF の試験 | |
 | **O2** | O1 のセキュリティの見直し | |
-| **V0** | Caddy の `Permissions-Policy`、平文の HTTP ではボタンを無効にして理由を出す、モバイルアプリの権限 (iOS のマイク・Android の 2 つ・WebView の `onPermissionRequest`) | |
+| **V0** | Caddy の `Permissions-Policy`、平文の HTTP ではボタンを無効にして理由を出す、モバイルアプリの権限 (iOS のマイク・Android の 2 つ・WebView の `onPermissionRequest`) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **F1** | `tts` の最初のエンジン `kokoro` (ai-worker・locks・UniDic・セットアップ・ユニット)、約束の `/api/ai/speech`・`voices`・`credits`、中継の API (`POST /api/fs/ai/speech`、上限・同時 1 本・対話の優先度・保存しない)、ベンチマーク (X)、クレジットの表示 | |
 | **F2** | フロント: 読み上げボタン・自動読み上げ・声の選択・文ごとの逐次再生 (`AudioPlayer` 1 つ) | |
 | **F3** | `VoiceProjectPreview` (話者・文の表と読み上げ) と、A.I.VOICE (`.aieproj`)・A.I.VOICE 2 (`.aieprojx`)・VOICEVOX (`.vvproj`)・AivisSpeech (`.aisp`) のパーサ (上限付き・パスをたどらない・符号化された値を解読しない)。`sample/` のサンプルで試験を作る (サンプルは git の外なので、試験には同じ形の最小のファイルを作って入れる) | |
 | **F4** | CeVIO のトーク (`.ccs`・`.ccst`): 文を読むパーサ、`.ccs` のソングとトークの見分け (実物で印を測る・フロントの `sniff` とバックエンドの `SharedExt`)、F3 の部品で表示・読み上げ。音声のデータが入っている形式なら、それを鳴らす | |
-| **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) | |
+| **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) |✅ [voice-input-whisper-group-2026-10-24.md](../../research/open/voice-input-whisper-group-2026-10-24.md) |
 | **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 | |
 | **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) | |
 | **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | |

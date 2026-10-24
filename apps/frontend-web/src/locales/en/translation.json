@@ -1,4 +1,16 @@
 {
+    "media": {
+        "blocked": {
+            "insecure": {
+                "microphone": "The microphone needs HTTPS; this connection is not encrypted",
+                "camera": "The camera needs HTTPS; this connection is not encrypted"
+            },
+            "unsupported": {
+                "microphone": "This browser cannot record from the microphone",
+                "camera": "This browser cannot use the camera"
+            }
+        }
+    },
     "conversion": {
         "title": "Convert Media",
         "targetFormat": "Target Format",

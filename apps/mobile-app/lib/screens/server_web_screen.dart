@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../services/api_client.dart';
+import '../services/media_permission.dart';
 import '../services/origin.dart';
 import '../state/app_state.dart';
 
@@ -34,6 +37,52 @@ class _ServerWebScreenState extends State<ServerWebScreen>
   void initState() {
     super.initState();
     _prepared = _prepare();
+  }
+
+  /// A page's ask for the microphone or the camera (the chat's voice input
+  /// and camera): granted to the server's own origin only
+  /// ([mediaToGrant]). On Android the app holds the runtime permission the
+  /// WebView passes on, so it is asked for first; on iOS WebKit asks the user
+  /// itself, with the Info.plist's reasons.
+  Future<PermissionResponse> _answerPermissionRequest(
+    Uri server,
+    PermissionRequest request,
+  ) async {
+    MediaResource? asMedia(PermissionResourceType type) {
+      if (type == PermissionResourceType.MICROPHONE) {
+        return MediaResource.microphone;
+      }
+      if (type == PermissionResourceType.CAMERA) return MediaResource.camera;
+      if (type == PermissionResourceType.CAMERA_AND_MICROPHONE) {
+        return MediaResource.camera;
+      }
+      return null;
+    }
+
+    final types = request.resources;
+    final asked = [
+      for (final type in types) asMedia(type),
+      if (types.contains(PermissionResourceType.CAMERA_AND_MICROPHONE))
+        MediaResource.microphone,
+    ];
+    final grant = mediaToGrant(server, request.origin, asked);
+    if (grant == null) {
+      return PermissionResponse(
+          resources: types, action: PermissionResponseAction.DENY);
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      for (final resource in grant) {
+        final permission = resource == MediaResource.microphone
+            ? Permission.microphone
+            : Permission.camera;
+        if (!(await permission.request()).isGranted) {
+          return PermissionResponse(
+              resources: types, action: PermissionResponseAction.DENY);
+        }
+      }
+    }
+    return PermissionResponse(
+        resources: types, action: PermissionResponseAction.GRANT);
   }
 
   /// Cookie を注入してから表示する URL を返す。未接続なら null。
@@ -144,8 +193,13 @@ class _ServerWebScreenState extends State<ServerWebScreen>
                 initialSettings: InAppWebViewSettings(
                   thirdPartyCookiesEnabled: true,
                   useOnDownloadStart: true,
+                  // The chat's camera preview plays in the page (iOS
+                  // otherwise opens it full screen).
+                  allowsInlineMediaPlayback: true,
                 ),
                 onWebViewCreated: (controller) => _controller = controller,
+                onPermissionRequest: (_, request) =>
+                    _answerPermissionRequest(Uri.parse(url), request),
                 onDownloadStartRequest: (_, request) {
                   unawaited(_handleDownloadStartRequest(request));
                 },

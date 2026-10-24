@@ -1,4 +1,16 @@
 {
+    "media": {
+        "blocked": {
+            "insecure": {
+                "microphone": "マイクは HTTPS でしか使えません。この接続は暗号化されていません",
+                "camera": "カメラは HTTPS でしか使えません。この接続は暗号化されていません"
+            },
+            "unsupported": {
+                "microphone": "このブラウザではマイクで録音できません",
+                "camera": "このブラウザではカメラを使えません"
+            }
+        }
+    },
     "conversion": {
         "title": "メディア変換",
         "targetFormat": "変換後の形式",

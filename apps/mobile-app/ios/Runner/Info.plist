@@ -37,6 +37,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>写真を撮影するためにカメラへのアクセスを許可してください</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AI チャットの音声入力で声を録るためにマイクへのアクセスを許可してください</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>撮影した写真を保存するためにフォトライブラリへのアクセスを許可してください</string>
 	<key>NSPhotoLibraryUsageDescription</key>
