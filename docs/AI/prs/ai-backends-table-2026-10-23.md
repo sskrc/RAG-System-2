@@ -1,6 +1,6 @@
 # AI バックエンドの表・用途の割り当て・行の状態 (段 W1、2026-10-23)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の W と段 W1。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の W と段 W1。
 現状の調査: [ai-media-services-and-settings-2026-10-23.md](../research/open/ai-media-services-and-settings-2026-10-23.md) の 1・3。
 
 設定画面そのもの (W2) は W0 の案 (`ai-backends-settings-ui-2026-10-23.md`、試作のブランチ) のあとに作る。この段はバックエンドと、今のフォームが壊れない追従だけ。形は W0 の試作の「API の形」に寄せた (全部の行に `id`・系統の表は生成物・`ai_assignments`・ルート `config/ai-backends`)。

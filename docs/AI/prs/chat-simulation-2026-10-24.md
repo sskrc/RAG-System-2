@@ -1,6 +1,6 @@
 # `create_simulation` (チャットの中で動くシミュレーション) (2026-10-24、段 M1)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の M。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の M。
 
 ## 何を変えたか
 

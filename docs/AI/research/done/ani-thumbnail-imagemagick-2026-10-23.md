@@ -1,6 +1,6 @@
 # `.ani` を ImageMagick で読めるか (2026-10-23、段 Y0)
 
-方針は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の Y。結果に従った修正は [ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md)。サムネイルの道を決めるために、dev の ImageMagick で試した。
+方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の Y。結果に従った修正は [ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md)。サムネイルの道を決めるために、dev の ImageMagick で試した。
 
 ## 試したこと
 

@@ -1,5 +1,7 @@
 # AI チャットと AI サービスの機能追加の方針 (2026-10-22、10-23 に更新)
 
+> **2026-10-24 に分けた。** この文書は実装済みの設計で、進捗表の T0〜Y1 は T5・G3・Z を除いて ✅ になっている (実装の記録は `prs/` の各文書)。済んでいない 3 段 — T5 (思考の実機の確認)・G3 (リアルタイムの会話。実機の測定の結果しだい)・Z (各束の実機確認の追記と、声と音・翻訳と生成の束のセキュリティの見直し) — と、ユーザーの判断待ちの 6 件は、[chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) に移した。コードのコメントがこの文書の名前で指しているのは、ここに書かれた設計である。
+
 2 つの方針を 1 つにまとめ、いまのコードに合わせて書き直した。
 
 - 思考の ON/OFF と深さ (旧 `chat-thinking-toggle-2026-10-16.md`)。ここの **T**。
@@ -706,7 +708,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **T2** | バックエンド: `ModelFacts.thinking` と 3 系統の読み取り。巡回 (`services::liveness`) での行ごとの写し (10 分・保存時)。`ChatModelRow` に `thinking`・`images` を足す (ts-rs の型も) | ✅ (2026-10-23。写しは `services/model_answers.rs`、巡回の後に 10 分ごと・保存で全部。pull はしない) |
 | **T3** | バックエンド: `ChatRequest.thinking`、`LlmClient::with_thinking` と `ThinkingMode` の解決、4 通りの送り方、Anthropic の `display`・温度を送らない・`disabled`/`between_tools`・署名の往復 (`wire_blocks`)、断られたときの再送、題名づけは `Off`、サブエージェントは親に従う、`measure` も同じ解決を通す。模擬のサーバーで本体を捕まえる試験 (対応しない行には指定が無い・OFF・ON と深さ・`always`・断られて外して再送・Anthropic の往復で署名が返る) | ✅ (2026-10-23、chat-thinking-backend-2026-10-23.md。ターンの中の切り詰めは今のコードに無い) |
 | **T4** | フロント: W の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames` の試験 | ✅ (2026-10-24、入力欄は chat-thinking-switch-composer-2026-10-24.md、行の欄は ai-backends-settings-2026-10-24.md) |
-| **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に書く | |
+| **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に書く | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) の T5) |
 | **A0** | 実測: dev で長い会話 (思考と大きなツール結果、`write_file` の確認待ちを含む) を作り、開く応答の大きさ・フロントのヒープ・スマホ相当 (CPU/メモリを絞った headless) を測り、research に書く | ✅ |
 | **A1** | バックエンド: `thinking_chars`・`thinking_tail` の列、開く応答の切り詰め、ページ分け (`before`)、`details` の API。確認待ちが本文を持たないフロントで承認できる試験 | ✅ |
 | **A2** | フロント: ストリームの思考を 1 か所に・rAF のまとめ・末尾 N 行・展開で全文取得・上への読み足し・窓掛け。vitest と CDP での実画面。A0 と同じ測り方で前後を比べる | ✅ |
@@ -731,11 +733,11 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) |✅ [voice-input-whisper-group-2026-10-24.md](../../research/open/voice-input-whisper-group-2026-10-24.md) |
 | **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) (答えは書き終わってから読む。書きながら読むのはプレイヤーに続きを足す口を足してから) |
-| **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める |**実機の測定待ち・ユーザーの判断。** G2 を実機 (HTTPS・スマホ・実際の話し声) で測り、ターン制で足りない (間が長い・割り込みが遅い) と分かったときに、ユーザーが着手するかを決める。それまでは着手しない |
+| **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) の G3) |
 | **H1** | 静止画のカメラ入力 → 画像の添付 (縮小) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **H2** | 会話の中のカメラのフレーム (縮小・間隔・保存しない・履歴は印だけ) | ✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **U0** | dev の GPU と CPU で、モデルごと (MDX-Net 2 stem・htdemucs 4 stem・6 stem) に 3 分の曲を分ける時間と VRAM を測り、research に書く。許すモデルの既定と長さの上限を決める | ✅ 範囲を絞った: CPU の 1 モデル (MDX-Net 2 stem) の 30 秒だけを測った (実時間の 2.5 倍、読み込み 36 秒)。dev の GPU・htdemucs・6 stem・3 分の曲は測っていない (理由と続きは [separation-cpu-measure-2026-10-24.md](../../research/done/separation-cpu-measure-2026-10-24.md)、dev での確認は device-verification-pending) |
-| **U1** | `separator` の ai-worker のモード (locks・重みを上流から取って sha256 で固定・セットアップ・ユニット)、`/api/ai/separate`・`models`、行の「許したモデル」、ベンチマーク (X)。試験 | バックエンド済み (`separator` のモード・子のプロセス・取得と固定・locks・セットアップ・ユニット・`allowed_models` の項目・ベンチマーク)。設定画面の「許したモデル」の欄も済み (`AiBackends/LimitFields.tsx`)。prs は separation-separator-2026-10-24.md |
+| **U1** | `separator` の ai-worker のモード (locks・重みを上流から取って sha256 で固定・セットアップ・ユニット)、`/api/ai/separate`・`models`、行の「許したモデル」、ベンチマーク (X)。試験 | ✅ バックエンド済み (`separator` のモード・子のプロセス・取得と固定・locks・セットアップ・ユニット・`allowed_models` の項目・ベンチマーク)。設定画面の「許したモデル」の欄も済み (`AiBackends/LimitFields.tsx`)。prs は separation-separator-2026-10-24.md |
 | **U2** | `user_jobs` の `Separation` (動画は ffmpeg で音を抜く・WAV だけを渡す・stem ごとの出力・長さの上限)、ファイルブラウザの「音を分ける」と `SeparationModal`、チャットの `separate_audio`。試験 | ✅ (2026-10-24、separation-job-2026-10-24.md。実物のエンジンでは未確認) |
 | **I0** | 翻訳の優先度 (`InteractiveLease` を保持者の名前付きで) と、L のセマフォの通し方を決める。用途の割り当て (W) に「字幕の翻訳」を足す | ✅ (2026-10-24、上の「I0 で決めたこと」) |
 | **I1** | 字幕の翻訳の API (サーバーが cue を読む・まとまりごとのストリーム・数の検査・保存しない・対話の優先度) | ✅ (2026-10-24、subtitle-translation-2026-10-24.md) |
@@ -754,7 +756,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **Q2** | フロント: 変換ダイアログの詳細モード (`ConversionAdvancedFields`) と、チャットの `ffmpeg_convert` への接続。日本語・英語の文言 |✅ [ffmpeg-advanced-conversion-mode-2026-10-23.md](../../prs/ffmpeg-advanced-conversion-mode-2026-10-23.md) |
 | **Y0** | ImageMagick が `.ani` を読めるかを dev で確かめ、サムネイルの道を決める | ✅ (読めない。[ani-thumbnail-imagemagick-2026-10-23.md](../../research/done/ani-thumbnail-imagemagick-2026-10-23.md)) |
 | **Y1** | `aniFormat.ts` (上限と検査)・`AniPreview` (`ImageStage` + フレームの再生)・サムネイル・10 か所の配線と `FORMATS` の行。パーサの試験と実画面 | ✅ ([ani-cursor-preview-2026-10-23.md](../../prs/ani-cursor-preview-2026-10-23.md)) |
-| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | |
+| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | 残りの文書へ移した ([chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) の Z) |
 
 ## 確かめ方
 
@@ -786,29 +788,4 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 
 ## 未確定 (ユーザーの判断待ち)
 
-実装の途中で、ユーザーが決めることとして残したものを、ここ 1 か所にまとめる (2026-10-24)。各項目は、事実の出どころ・選択肢・推奨。推奨は、実装の手間でなく出来上がりの質で選んだ。どれも、決まるまで今の動きのままにしてある。
-
-1. **字幕の翻訳を、共有リンクの訪問者に使わせるか。**
-   - 今: 403 (`api/subtitle_translate.rs`)。翻訳はサーバーのモデルを使い、訪問者は利用者として数えられず、「1 人 1 本まで」の制限も掛けられないため ([subtitle-translation-2026-10-24.md](../../prs/subtitle-translation-2026-10-24.md))。
-   - (a) 今のまま 403。(b) 訪問者にも許し、枠は共有の作成者のものにして、共有のトークンごとに同時 1 本と時間あたりの数を制限する。(c) 共有ごとに、作成者が「翻訳を許す」を選ぶ。
-   - **推奨: (a)。** 共有の訪問者は、見るだけの立場で、サーバーの GPU を使わせる理由が薄い。使わせるなら、(c) の明示の許しが先で、(b) の制限はその上に要る。
-2. **字幕の翻訳が、別のノード・ホスト型 API の行へ、確認なしで本文を送ること。**
-   - 事実: [security-review-chat-features-remaining-2026-10-24.md](../../research/open/security-review-chat-features-remaining-2026-10-24.md) の 1。チャットのファイルを読むツールは、別のノードの行では `confirm_reads` (SR-25) で利用者の確認を挟む。字幕の翻訳にはその確認が無い。
-   - (a) 翻訳の行が `OtherNode`・`HostedApi` のときは、割り当てが無い既定にしない (キャプションと同じ)。(b) 最初に翻訳を切り替えるときに送り先を見せて確認する (利用者ごと・行ごとに 1 回)。(c) 今のまま (管理者が割り当てた行を信じる)。
-   - **推奨: (a) と、管理者が明示で割り当てた行は信じる (c) の組み合わせ。** 割り当ては管理者の同意で、毎回の確認は要らない。ただし、割り当てが無いときに、チャットの既定の行が外へ出る行なら翻訳は出さない。
-3. **生成のエンジンの PNG を、バックエンドのプロセスでデコードすること。**
-   - 事実: 同じ文書の 2。`output_check.rs` が `image` クレートで、バックエンド本体のプロセスの中で、寸法を先に読み、メモリを 512 MiB までにしてデコードする。全体で決めたこと 12 は、利用者のファイルの話で、エンジンの出力は含めていない。
-   - (a) 今のまま (制限が頼り)。(b) 変換用のユーザー (ImageMagick) にデコードさせ、検査と同時に PNG を作り直して保存する。
-   - **推奨: (b)。** 乗っ取られたエンジンの入力を、利用者全員のファイルを扱うプロセスで読まずに済み、PNG に付くメタデータや規格外の部分も残らない。変換用のユーザーの仕事が 1 つ増える。
-4. **カメラの「見えたものの文」を、会話の履歴に残すか。**
-   - 今: そのターンの文の一部として履歴に残る (`model_content`、1 枚 600 字まで。画像のバイトは書かない)。方針の H2 の「履歴に残すのは印だけ」とは違う ([chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) の「決めたこと (H2)」)。
-   - (a) 今のまま残す (次のターンも「さっきカメラに見えていたもの」を知っている)。(b) 方針どおり、印だけにする。(c) 残すが、吹き出しに見えた文を出し、利用者が消せるようにする。
-   - **推奨: (c)。** 会話の続きに役立つが、部屋の様子の文が見えないまま残るのは避けたい。(c) まで作らないなら (b)。
-5. **リアルタイムの会話 (G3、WebSocket のストリーム)に着手するか。**
-   - ターン制 (G2) を実機 (HTTPS・スマホ・実際の話し声) で測り、間が長い・割り込みが遅いと分かったときの話。それまでは着手しない。
-   - (a) 測ってから決める。(b) 測らずに作る。
-   - **推奨: (a)。** G2 の実機の確認 ([device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) の「マイクとカメラ」) が先。
-6. **AI サービスの行の URL が公開のアドレスのとき、内部トークンが付くこと (`tts`・`separation`・`image-gen`・`music-gen`)。**
-   - 事実: 同じ文書の 3。`Clients::ai` は、行の URL がどこでも AI の内部トークンを付ける (リダイレクトはたどらない)。AI ノードを公開の名前で動かす設計と同じ前提で、生成だけの話ではない。
-   - (a) 今のまま。(b) 設定画面で、これらの行の URL が公開のアドレス (`RowReach::HostedApi`) のとき警告を出す。(c) 公開のアドレスの行には、内部トークンを付けない。
-   - **推奨: (b)。** 公開の名前で動かす AI ノードは、設計として認めているので (c) は使えない。警告で、管理者が気づけるようにする。
+6 件は [chat-features-remaining-2026-10-24.md](../open/chat-features-remaining-2026-10-24.md) に移した。

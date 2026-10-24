@@ -1,6 +1,6 @@
 # ツールの動的な読み込み (`tool_search`) (2026-10-24、段 K1・K2)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の K。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の K。
 
 ## 何を変えたか
 

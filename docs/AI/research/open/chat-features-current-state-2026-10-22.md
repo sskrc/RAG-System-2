@@ -1,6 +1,6 @@
 # AI チャットの機能追加の前に確かめた現状 (2026-10-22)
 
-方針は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md)。ここには、コードを読んで確かめた事実だけを置く。
+方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md)。ここには、コードを読んで確かめた事実だけを置く。
 10-23 に足した要望 (TTS・分離・画像/音楽生成・設定画面・ベンチマーク・.ani) の現状は [ai-media-services-and-settings-2026-10-23.md](ai-media-services-and-settings-2026-10-23.md) にある。
 思考 (Thinking) の受け取り側と行の形は [chat-thinking-control-2026-10-16.md](chat-thinking-control-2026-10-16.md) にある。そのうち経路の節 (2 節) は、下の T の節のとおり形が変わった。
 

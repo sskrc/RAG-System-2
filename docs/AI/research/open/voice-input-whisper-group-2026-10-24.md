@@ -1,6 +1,6 @@
 # 音声入力 1 回の時間と、チャットの LLM の載せ直し (2026-10-24、段 G0)
 
-方針は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の G。ここには dev で測った事実だけを置く。
+方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の G。ここには dev で測った事実だけを置く。
 
 ## 測った形
 

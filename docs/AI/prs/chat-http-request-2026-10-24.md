@@ -1,6 +1,6 @@
 # `http_request` (curl のようなツール) (2026-10-24、段 O1)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の O。見直し (O2) は同じ文書の下の節に書く。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の O。見直し (O2) は同じ文書の下の節に書く。
 
 ## 何を変えたか
 

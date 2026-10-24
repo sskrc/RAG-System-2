@@ -1,6 +1,6 @@
 # 画像生成・音楽生成の行の項目 (2026-10-23、段 N1・R1)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の N と R。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の N と R。
 
 ## 入ったもの
 

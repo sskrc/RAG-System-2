@@ -1,6 +1,6 @@
 # 読み上げのフロント (段 F2、2026-10-24)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の F と段 F2。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の F と段 F2。
 バックエンドの `POST /api/fs/ai/speech`・`GET /api/fs/ai/speech/engine` (段 F1) を呼ぶ。
 
 ## 入ったもの

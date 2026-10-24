@@ -1,6 +1,6 @@
 # 利用者ごとの AI チャットへの指示 (2026-10-23、段 D0・D1)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の D。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の D。
 
 ## 決めたこと (D0)
 

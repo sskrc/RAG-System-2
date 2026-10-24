@@ -1,6 +1,6 @@
 # 重い AI サービス (TTS・音源分離・画像/音楽生成)・AI の設定画面・ベンチマーク・.ani の現状 (2026-10-23)
 
-方針は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md)。10-23 の追加の要望 (Kokoro TTS・UVR-MDX-NET・Flux2・YuE2・AI の設定の整理・ベンチマークの明確化・.ani) の前に、コードと外の情報を確かめた事実だけを置く。
+方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md)。10-23 の追加の要望 (Kokoro TTS・UVR-MDX-NET・Flux2・YuE2・AI の設定の整理・ベンチマークの明確化・.ani) の前に、コードと外の情報を確かめた事実だけを置く。
 10-22 に確かめた各項目の現状は [chat-features-current-state-2026-10-22.md](chat-features-current-state-2026-10-22.md) にある。
 
 パスは `apps/` からの相対。行番号は 2026-10-23 (b2d6d2e4) の時点のもの。

@@ -1,6 +1,6 @@
 # 音源の分離のジョブと画面 (段 U2、2026-10-24)
 
-方針は [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の U。エンジン側 (`separator` の ai-worker のモード・`/api/ai/separate`・`models`) は段 U1 で、ここでは作っていない。約束 (`docs/ai-service-protocols.md`) と `ai_service_client` の入口 (`heavy.rs`) と、約束で話す模擬のエンジン (`mock.rs`) だけで確かめた。
+方針は [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の U。エンジン側 (`separator` の ai-worker のモード・`/api/ai/separate`・`models`) は段 U1 で、ここでは作っていない。約束 (`docs/ai-service-protocols.md`) と `ai_service_client` の入口 (`heavy.rs`) と、約束で話す模擬のエンジン (`mock.rs`) だけで確かめた。
 
 ## 何を変えたか
 

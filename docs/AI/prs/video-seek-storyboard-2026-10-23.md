@@ -1,6 +1,6 @@
 # シークバーのホバーで場面を出す (2026-10-23、段 P1・P2)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の P。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の P。
 
 ## 入ったもの
 

@@ -1,6 +1,6 @@
 # 音声プロジェクトのプレビュー: A.I.VOICE・A.I.VOICE 2・VOICEVOX・AivisSpeech (段 F3、2026-10-24)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の F と段 F3。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の F と段 F3。
 形の調査: [ai-media-services-and-settings-2026-10-23.md](../research/open/ai-media-services-and-settings-2026-10-23.md) の 6。
 
 ## 入ったもの

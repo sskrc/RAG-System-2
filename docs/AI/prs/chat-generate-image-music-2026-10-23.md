@@ -1,6 +1,6 @@
 # チャットの `generate_image` と `generate_music` (2026-10-23、段 N2・R2)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の N と R。行の項目は [generator-row-limits-2026-10-23.md](generator-row-limits-2026-10-23.md)。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の N と R。行の項目は [generator-row-limits-2026-10-23.md](generator-row-limits-2026-10-23.md)。
 エンジンの側は作らない (10-23 の回答)。約束 (`docs/ai-service-protocols.md`) で話すサーバーの URL を行に入れれば動く。
 
 ## 入ったもの

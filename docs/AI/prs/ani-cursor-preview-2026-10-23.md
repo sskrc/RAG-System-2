@@ -1,6 +1,6 @@
 # アニメーションカーソル (`.ani`) のプレビューとサムネイル (2026-10-23、段 Y0・Y1)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の Y。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の Y。
 調査: [ani-thumbnail-imagemagick-2026-10-23.md](../research/done/ani-thumbnail-imagemagick-2026-10-23.md) (ImageMagick は `.ani` を読めない)。
 
 ## 入ったもの

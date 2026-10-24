@@ -1,6 +1,6 @@
 # CeVIO のトークのプレビュー (段 F4、2026-10-24)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の F と段 F4。F3 の部品 ([voice-project-preview-2026-10-24.md](voice-project-preview-2026-10-24.md)) の上に載せた。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の F と段 F4。F3 の部品 ([voice-project-preview-2026-10-24.md](voice-project-preview-2026-10-24.md)) の上に載せた。
 
 ## 入ったもの
 

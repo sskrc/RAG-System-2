@@ -1,6 +1,6 @@
 # 長い会話を開く重さの実測 (2026-10-23、段 A0)
 
-方針は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の A。ここには測り方と測った値だけを置く。
+方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の A。ここには測り方と測った値だけを置く。
 
 ## 測り方
 

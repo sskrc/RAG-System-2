@@ -1,6 +1,6 @@
 # チャットのモデルの選択欄を表示名だけにした (段 W3、2026-10-24)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の W3。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の W3。
 
 ## 変えたこと
 

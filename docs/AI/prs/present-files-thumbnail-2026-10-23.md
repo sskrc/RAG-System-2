@@ -1,6 +1,6 @@
 # `present_files` のカードが、後から作られたサムネイルを出す (2026-10-23、段 C1)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の C。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の C。
 調査: [present-files-thumbnail-2026-10-23.md](../research/done/present-files-thumbnail-2026-10-23.md)。
 
 ## 何を変えたか

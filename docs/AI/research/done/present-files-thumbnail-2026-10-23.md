@@ -1,6 +1,6 @@
 # `present_files` のカードにサムネイルが出ない (2026-10-23、段 C0)
 
-方針は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の C。修正は [present-files-thumbnail-2026-10-23.md](../../prs/present-files-thumbnail-2026-10-23.md)。
+方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の C。修正は [present-files-thumbnail-2026-10-23.md](../../prs/present-files-thumbnail-2026-10-23.md)。
 
 パスは `apps/` からの相対。行番号は 2026-10-23 (776388b6) の時点のもの。
 

@@ -1,6 +1,6 @@
 # ファイルを書いている途中の表示 (段 B1・B2)
 
-方針は [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の B。
+方針は [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の B。
 
 ## B1: バックエンド
 

@@ -1,6 +1,6 @@
 # FFmpeg 変換の詳細モードの前に測ったこと (2026-10-23、段 Q0)
 
-方針は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の Q。ここには dev で測った事実だけを置く。
+方針は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の Q。ここには dev で測った事実だけを置く。
 修正は [ffmpeg-advanced-conversion-mode-2026-10-23.md](../../prs/ffmpeg-advanced-conversion-mode-2026-10-23.md) (段 Q1・Q2) で入った。
 
 ## どの ffmpeg か

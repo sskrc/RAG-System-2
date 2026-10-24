@@ -1,6 +1,6 @@
 # AI バックエンドの設定画面 (段 W0・W2、2026-10-24)
 
-方針は [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の W。案と決定は [ai-backends-settings-ui-2026-10-23.md](../plan/open/ai-backends-settings-ui-2026-10-23.md)。バックエンドの側 (系統の表・`ai_assignments`・`GET /api/fs/config/ai-backends`) は段 W1。
+方針は [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の W。案と決定は [ai-backends-settings-ui-2026-10-23.md](../plan/open/ai-backends-settings-ui-2026-10-23.md)。バックエンドの側 (系統の表・`ai_assignments`・`GET /api/fs/config/ai-backends`) は段 W1。
 
 ## 何を変えたか
 

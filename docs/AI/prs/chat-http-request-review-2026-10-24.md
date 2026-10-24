@@ -1,6 +1,6 @@
 # `http_request` のセキュリティの見直し (2026-10-24、段 O2)
 
-方針: [chat-features-2026-10-22.md](../plan/open/chat-features-2026-10-22.md) の O2。見直した対象は [chat-http-request-2026-10-24.md](chat-http-request-2026-10-24.md) (O1) の実装 (`ai_chat/http_request.rs`・`core/src/http.rs` の `EgressClient`・URL の検査の分け方・カードと画面への出し方・設定)。
+方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の O2。見直した対象は [chat-http-request-2026-10-24.md](chat-http-request-2026-10-24.md) (O1) の実装 (`ai_chat/http_request.rs`・`core/src/http.rs` の `EgressClient`・URL の検査の分け方・カードと画面への出し方・設定)。
 
 書いた本人の目を離して、「モデルが書く引数」「プロンプトインジェクションで動かされたモデル」「応答を返す側のサイト」の 3 つを攻撃者として、入口から出口までを読み直した。
 

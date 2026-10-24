@@ -1,6 +1,6 @@
 # AI チャットで思考 (Thinking) を切り替えるための現状 (2026-10-16)
 
-直し方は [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の T に書く (2026-10-22 に、新機能の方針と 1 つにまとめた)。ここは事実だけを置く。
+直し方は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の T に書く (2026-10-22 に、新機能の方針と 1 つにまとめた)。ここは事実だけを置く。
 
 2 節の経路 (`backend_for`・`OllamaConfig`/`OpenAiConfig`) は、その後に `core/src/llm.rs` の `LlmClient` 1 つへ変わった。今の形は [chat-features-current-state-2026-10-22.md](chat-features-current-state-2026-10-22.md) の T。
 
@@ -48,7 +48,7 @@ dev の Ollama 0.30.7 で `POST /api/show` を叩いた。
 
 ## 5. 実測 (2026-10-23、段 T0)
 
-方針 [chat-features-2026-10-22.md](../../plan/open/chat-features-2026-10-22.md) の段 T0。dev (`rag-system-dev`) で測った。
+方針 [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の段 T0。dev (`rag-system-dev`) で測った。
 問いは同じ 1 つ (「バットとボールで 1.10、バットはボールより 1.00 高い。ボールはいくら」) を `stream: false` で送った。
 
 ### (a) Ollama 0.34.2 と gemma4:e4b
