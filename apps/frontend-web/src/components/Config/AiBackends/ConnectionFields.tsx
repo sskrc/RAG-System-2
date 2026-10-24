@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyRound } from 'lucide-react';
+import { KeyRound, TriangleAlert } from 'lucide-react';
 import SelectMenu from '../../common/SelectMenu';
 import type { SelectMenuOption } from '../../common/SelectMenu';
 import GroupPicker from './GroupPicker';
@@ -14,12 +14,14 @@ import styles from './ConnectionFields.module.css';
  * model, display name. The service list comes from the kinds table, with what
  * each one does as its second line.
  */
+const GENERATOR_FAMILIES = ['image-gen', 'music-gen'];
+
 const ConnectionFields: React.FC<RowEditorProps & {
     serviceOptions: SelectMenuOption[];
     groups: { name: string; members: number[] }[];
     describeGroup: (name: string) => string;
     onServiceChange: (service: string) => void;
-}> = ({ row, kind, disabled, idPrefix, onPatch, serviceOptions, groups, describeGroup, onServiceChange }) => {
+}> = ({ row, kind, status, disabled, idPrefix, onPatch, serviceOptions, groups, describeGroup, onServiceChange }) => {
     const { t } = useTranslation();
     const id = (field: string) => `${idPrefix}-${field}`;
     return (
@@ -36,6 +38,12 @@ const ConnectionFields: React.FC<RowEditorProps & {
                     value={row.url} placeholder={kind?.url_example}
                     onChange={(e) => onPatch({ url: e.target.value })} />
             </RowField>
+            {kind && GENERATOR_FAMILIES.includes(kind.family) && status?.reach === 'hosted_api' && (
+                <div className={styles.publicUrl} role="note">
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    {t('settings.aiBackends.url.publicWarning')}
+                </div>
+            )}
             {kind?.takes_key && (
                 <RowField wide label={<span className={styles.keyLabel}><KeyRound size={12} aria-hidden="true" /> {t('settings.aiBackends.fields.apiKey')}</span>}
                     htmlFor={id('key')} hint={t('settings.aiBackends.apiKey.hint')}>

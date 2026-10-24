@@ -2748,7 +2748,8 @@
                 "connection": "接続",
                 "model": "モデルの振る舞い",
                 "benchmark": "ベンチマーク",
-                "limits": "上限と出どころ"
+                "limits": "上限と出どころ",
+                "credits": "クレジット"
             },
             "fields": {
                 "service": "サービス",
@@ -2778,7 +2779,8 @@
                     "openai": "SDK の base_url と同じく、/v1 まで含めます (llama-server・OpenAI・Gemini)。",
                     "anthropic": "https://api.anthropic.com か、同じ API を話すサーバーです。",
                     "service": "サービスのアドレスです。別の機械なら、その機械のゲートウェイの URL を入れます。"
-                }
+                },
+                "publicWarning": "この URL は公開のアドレスです。内部トークンが送られます。自分の管理下にあるエンジンだけを指してください。"
             },
             "apiKey": {
                 "hint": "このサービスの鍵です。内部のトークンは、この行には送りません。",
@@ -2976,6 +2978,10 @@
                 "maxDuration": "1 曲の長さの上限です。空なら 120 秒。",
                 "licenseNote": "この行のエンジンと版・ライセンスを、自分の言葉で書きます (例: FLUX.2 [klein] 4B, Apache-2.0)。エンジンによって、出力をどう使えるかが違います。",
                 "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0"
+            },
+            "credits": {
+                "unavailable": "読み上げのエンジンが答えていません。",
+                "none": "このエンジンが表示を求めるクレジットはありません。"
             }
         },
         "retry_connection": "再接続",

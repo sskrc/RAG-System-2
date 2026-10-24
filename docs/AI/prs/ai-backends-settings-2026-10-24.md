@@ -19,6 +19,14 @@
 - 使われなくなった古い表の文言と CSS、`ToggleRow` の `indent` と `Settings.tsx` のインラインの style (写真のルールのチェックの色・字下げの深さ) を消し、CSS Modules とカスタムプロパティにした。
 - 入力欄の思考の切り替えは [chat-thinking-switch-composer-2026-10-24.md](chat-thinking-switch-composer-2026-10-24.md)。
 
+## 続き (2026-10-24、生成の行・クレジット・警告)
+
+- 行の「上限と出どころ」に、`AI_SERVICE_TRAITS` の `fields` にある項目だけを出す (`LimitFields`): 画像生成の `max_images`・`max_image_side`・`license_note`、音楽生成の `max_duration`・`license_note`。空の欄には、バックエンドの既定の値 (4・1024・120) を薄く出す。
+- ベンチマークの項目が無い行 (画像生成・音楽生成・CLIP) の見出しは、切り替えが OFF なら「測らない」、ON なら「測っていません」と出す。
+- 読み上げの行に「クレジット」を出す (`SpeechCredits`)。エンジンの `GET /ai/speech/engine` の `about` と `credits` をそのまま読むので、エンジンを替えると表示も替わる。
+- 画像生成・音楽生成の行の URL が公開のアドレス (`reach: hosted_api`) のとき、「内部トークンが送られます」と警告する。セキュリティの見直しの判断 3 は決定待ちなので、警告だけを足した。
+- 分離 (`separation`) の行の欄 (許すモデルなど) は、U1 のバックエンドが main に入っていないので足していない。`LimitFields` と同じく表の `fields` から出す形なので、項目と表の行が入れば足すだけで済む。
+
 ## 試験
 
 - `endpointRows.test.ts` (サービスを変えたときの書き換えと外れる用途・グループ・用途に出せる行・割り当て)、`BackendRowCard.test.tsx` (SR-25 の読み取りの確認・鍵・anthropic に温度が無い・サーバーの答え・課金の注意・全行のベンチマーク・思考しない行に深さが無い)、`UsageAssignments.test.tsx`。

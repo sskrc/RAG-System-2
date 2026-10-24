@@ -73,6 +73,7 @@ const aiEndpoints = [
   { service: 'yomitoku', url: 'http://127.0.0.1:8601', group: 'gpu1', id: 'svc-yomitoku' },
   { service: 'face', url: 'http://127.0.0.1:8602', group: 'gpu2', id: 'svc-face' },
   { service: 'clip', url: 'http://127.0.0.1:8603', group: 'gpu2', id: 'svc-clip' },
+  { service: 'kokoro', url: 'http://127.0.0.1:8605', group: 'gpu1', id: 'svc-kokoro' },
   { service: 'image-gen', url: 'http://192.168.5.4:9001/image-gen', group: 'remote1', id: 'svc-imagegen', max_images: 4, max_image_side: 1024, license_note: 'FLUX.2 [klein] 4B, Apache-2.0' },
   { service: 'music-gen', url: 'http://192.168.5.4:9001/music-gen', group: 'remote1', id: 'svc-musicgen', max_duration: 180 },
 ];
@@ -84,6 +85,13 @@ const aiEndpoints = [
 const rowState = (id, service, reach, liveness, loaded, auto, benchmark_default = true, benchmark = undefined) =>
   ({ id, service, reach, liveness, ...(loaded === null ? {} : { loaded }), benchmark_default, ...(auto ? { auto } : {}), ...(benchmark ? { benchmark } : {}) });
 const item = (key, patch) => ({ key, enabled: true, status: 'complete', ...patch });
+// GET /api/fs/ai/speech/engine (api/speech.rs): the engine's own account of itself.
+const speechEngine = {
+  available: true,
+  about: { engine: 'kokoro', version: '1.0', model: 'Kokoro-82M', license: 'Apache-2.0',
+    credits: [{ text: 'Training data includes Koniwa (CC BY 3.0)', url: 'https://huggingface.co/hexgrad/Kokoro-82M' }] },
+  voices: [],
+};
 const aiBackendsStatus = {
   rows: [
     rowState('llm-gemma4', 'ollama', 'this_machine', 'up', true, { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null }, true,
@@ -96,6 +104,7 @@ const aiBackendsStatus = {
     rowState('svc-yomitoku', 'yomitoku', 'this_machine', 'up', false),
     rowState('svc-face', 'face', 'this_machine', 'up', false),
     rowState('svc-clip', 'clip', 'this_machine', 'down', false),
+    rowState('svc-kokoro', 'kokoro', 'this_machine', 'up', false),
     rowState('svc-imagegen', 'image-gen', 'other_node', 'up', false, undefined, false),
     rowState('svc-musicgen', 'music-gen', 'other_node', 'unknown', null, undefined, false),
   ],
@@ -197,6 +206,7 @@ const settingsRoutes = async (url) => {
   const p = url.pathname;
   if (p === '/api/fs/config') return json(runtimeConfig);
   if (p === '/api/fs/config/ai-backends') return json(aiBackendsStatus);
+  if (p === '/api/fs/ai/speech/engine') return json(speechEngine);
   if (p === '/api/fs/smb/status') return json(smbStatus);
   if (p === '/api/fs/photos/index-settings') return json(photoIndexSettings);
   if (p === '/api/fs/system/speed-test') {
@@ -336,7 +346,7 @@ export const adminScenarios = {
   'settings-ai-backends': {
     path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
     act: async (cdp) => {
-      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet', '画像生成', '音楽生成']) {
+      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet', '読み上げ (Kokoro)', '画像生成', '音楽生成']) {
         const toggle = `[...document.querySelectorAll('section')].find((s) => s.querySelector('[id$=-name]')?.textContent.trim() === ${JSON.stringify(name)})?.querySelector('button[aria-expanded]')`;
         await evaluate(cdp, `(${toggle})?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
         await sleep(500);

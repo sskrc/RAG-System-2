@@ -90,4 +90,13 @@ describe('BackendRowCard', () => {
         expect(music).not.toContain('settings.aiBackends.fields.maxImages');
         expect(render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' })).not.toContain('settings.aiBackends.blocks.limits');
     });
+
+    // Judgement 3 of the security review: a generator row's url that is a public address gets the internal token.
+    it('warns when a generator row points at a public address, and not otherwise', () => {
+        const row: BackendRow = { service: 'image-gen', url: 'https://gen.example.org', group: 'remote1', id: 'g' };
+        expect(render(row, status({ reach: 'hosted_api', service: 'image-gen' }))).toContain('settings.aiBackends.url.publicWarning');
+        expect(render(row, status({ reach: 'other_node', service: 'image-gen' }))).not.toContain('settings.aiBackends.url.publicWarning');
+        const llm: BackendRow = { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c' };
+        expect(render(llm, status({ reach: 'hosted_api' }))).not.toContain('settings.aiBackends.url.publicWarning');
+    });
 });

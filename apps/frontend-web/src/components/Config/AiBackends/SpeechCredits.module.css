@@ -1,0 +1,20 @@
+.credits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-2);
+  color: var(--text-secondary);
+}
+
+.identity {
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-6);
+}

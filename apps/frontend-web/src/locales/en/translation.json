@@ -2748,7 +2748,8 @@
                 "connection": "Connection",
                 "model": "Model behaviour",
                 "benchmark": "Benchmark",
-                "limits": "Limits and origin"
+                "limits": "Limits and origin",
+                "credits": "Credits"
             },
             "fields": {
                 "service": "Service",
@@ -2778,7 +2779,8 @@
                     "openai": "Like an SDK's base_url, up to /v1 (llama-server, OpenAI, Gemini).",
                     "anthropic": "https://api.anthropic.com, or a server speaking the same API.",
                     "service": "The service's address. On another machine, that machine's gateway URL."
-                }
+                },
+                "publicWarning": "This URL is a public address, and the internal token is sent to it. Point it only at an engine you control."
             },
             "apiKey": {
                 "hint": "This service's key. The internal token is never sent to this row.",
@@ -2976,6 +2978,10 @@
                 "maxDuration": "The longest piece, in seconds. Empty: 120.",
                 "licenseNote": "The engine, version and licence of this row, in your own words (e.g. FLUX.2 [klein] 4B, Apache-2.0). What may be done with the output differs between engines.",
                 "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0"
+            },
+            "credits": {
+                "unavailable": "The speech engine is not answering.",
+                "none": "This engine asks for no credits to be shown."
             }
         },
         "retry_connection": "Retry Connection",

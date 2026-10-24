@@ -7,6 +7,7 @@ import ConnectionFields from './ConnectionFields';
 import LimitFields from './LimitFields';
 import LlmFields from './LlmFields';
 import RowStatusChips from './RowStatusChips';
+import SpeechCredits from './SpeechCredits';
 import { hostOf, rowName } from './endpointRows';
 import type { ServiceChangeNotice } from './endpointRows';
 import { hasField, hasLimitFields } from './kinds';
@@ -98,6 +99,12 @@ const BackendRowCard: React.FC<RowEditorProps & {
                         <div className={styles.block}>
                             <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.model')}</h4>
                             <LlmFields {...props} />
+                        </div>
+                    )}
+                    {live && kind?.family === 'tts' && (
+                        <div className={styles.block}>
+                            <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.credits')}</h4>
+                            <SpeechCredits />
                         </div>
                     )}
                     {hasLimitFields(kind) && (
