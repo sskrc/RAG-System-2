@@ -18,6 +18,20 @@ use crate::common::config::AiEndpoint;
 pub const PROMPT_MAX_CHARS: usize = 4_000;
 pub const TAGS_MAX_CHARS: usize = 1_000;
 pub const LYRICS_MAX_CHARS: usize = 10_000;
+/// The most bytes a picture of `width` x `height` may be: its pixels at 16
+/// bits of four channels, which no PNG of that size is larger than but for
+/// its headers, and a megabyte over. A bound of what was asked for, not the
+/// protocol's 64 MiB, so the disk floor is asked for what could be written.
+fn picture_bytes_limit(width: u32, height: u32) -> u64 {
+    (u64::from(width) * u64::from(height) * 8 + (1 << 20)).min(IMAGE_OUTPUT_MAX_BYTES)
+}
+
+/// The most bytes a piece of `seconds` may be: 192 kHz, stereo, 32 bit,
+/// two seconds over, and a megabyte; never past the protocol's limit.
+fn music_bytes_limit(seconds: u32) -> u64 {
+    ((u64::from(seconds) + 2) * 192_000 * 2 * 4 + (1 << 20)).min(MUSIC_OUTPUT_MAX_BYTES)
+}
+
 /// The longest stem a file name gets from the user's words.
 const NAME_STEM_MAX_CHARS: usize = 40;
 
@@ -204,7 +218,7 @@ pub async fn start_generation(
             let expect = (0..fit.count)
                 .map(|_| ExpectedOutput {
                     check: OutputCheck::Picture { max_side: row.image_side_limit() },
-                    ..ExpectedOutput::new(None, OutputShape::Png, IMAGE_OUTPUT_MAX_BYTES)
+                    ..ExpectedOutput::new(None, OutputShape::Png, picture_bytes_limit(fit.width, fit.height))
                 })
                 .collect();
             let fitted = Fitted::Image { width: fit.width, height: fit.height, count: fit.count, changed };
@@ -238,7 +252,7 @@ pub async fn start_generation(
             let expect = vec![ExpectedOutput {
                 check: OutputCheck::Sound { max_seconds: row.music_seconds_limit() },
                 name_by_kind: true,
-                ..ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, MUSIC_OUTPUT_MAX_BYTES)
+                ..ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, music_bytes_limit(fit.duration))
             }];
             let wire = MusicRequest {
                 tags: fit.tags.trim().to_string(),
@@ -285,6 +299,16 @@ mod tests {
         let tiny = fit_image(&ask(10, 5000, 0), &row);
         assert_eq!((tiny.width, tiny.height, tiny.count), (64, 1024, 1));
         assert_eq!(tiny.seed, Some(7), "what is not a limit is kept");
+    }
+
+    /// What the disk floor is asked for is what could be written for what
+    /// was asked, never more than the protocol's limit.
+    #[test]
+    fn the_bytes_a_generation_may_write_follow_what_was_asked() {
+        assert_eq!(picture_bytes_limit(1024, 1024), 1024 * 1024 * 8 + (1 << 20));
+        assert_eq!(picture_bytes_limit(4096, 4096), IMAGE_OUTPUT_MAX_BYTES);
+        assert!(music_bytes_limit(30) < music_bytes_limit(120));
+        assert_eq!(music_bytes_limit(600), MUSIC_OUTPUT_MAX_BYTES);
     }
 
     #[test]

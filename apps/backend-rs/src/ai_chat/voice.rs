@@ -99,7 +99,16 @@ pub(crate) async fn transcribe_voice(state: &ChatContext, uid: u32, recording: V
     let id = Uuid::new_v4().simple().to_string();
     let raw = crate::common::scratch::ScratchPath::new(std::env::temp_dir().join(format!("rag-voice-{id}.in")));
     let flac = crate::common::scratch::ScratchPath::new(std::env::temp_dir().join(format!("rag-voice-{id}.flac")));
-    tokio::fs::write(raw.path(), &recording).await.map_err(|error| VoiceRefusal::Failed(error.to_string()))?;
+    // The user's voice, in a directory every account of the machine may
+    // list: for its owner alone, and never over a file or a link already
+    // there.
+    let written = async {
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(raw.path()).await?;
+        file.write_all(&recording).await?;
+        file.flush().await
+    };
+    written.await.map_err(|error| VoiceRefusal::Failed(error.to_string()))?;
     drop(recording);
     extract_audio_for_transcription(raw.path(), flac.path(), Some((0.0, EXTRACT_SECONDS)), MediaJobClass::ConvertMedia)
         .await

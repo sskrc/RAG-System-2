@@ -162,6 +162,9 @@ export const frameAsIco = (frame: Uint8Array): Uint8Array => {
         if (size === 0 || offset < directoryEnd || offset + size > frame.byteLength) {
             throw new AniFormatError('an icon image lies outside the frame');
         }
+        // The directory's byte for a side says 256 at the most; the image's
+        // own header can say more, and a decoder believes it.
+        assertWithinCursorSize(frame.subarray(offset, offset + size));
         if (kind === 2) {
             out.setUint16(at + 4, 1, true);
             out.setUint16(at + 6, 0, true);
@@ -169,4 +172,28 @@ export const frameAsIco = (frame: Uint8Array): Uint8Array => {
     }
     out.setUint16(2, 1, true);
     return ico;
+};
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/**
+ * An icon image's own sides, read from its header before the browser is
+ * asked to decode it: a PNG's IHDR, or a bitmap's header (whose height
+ * counts the mask too, so twice).
+ */
+const assertWithinCursorSize = (image: Uint8Array) => {
+    const side = ANI_LIMITS.maxFrameSide;
+    const view = new DataView(image.buffer, image.byteOffset, image.byteLength);
+    const tooBig = () => new AniFormatError('an icon image is larger than a cursor');
+    if (image.byteLength >= 8 && PNG_SIGNATURE.every((byte, i) => image[i] === byte)) {
+        if (image.byteLength < 24) throw new AniFormatError('a truncated PNG frame');
+        const width = view.getUint32(16, false);
+        const height = view.getUint32(20, false);
+        if (width === 0 || height === 0 || width > side || height > side) throw tooBig();
+        return;
+    }
+    if (image.byteLength < 12 || view.getUint32(0, true) < 12) throw new AniFormatError('a bitmap frame without its header');
+    const width = view.getInt32(4, true);
+    const height = view.getInt32(8, true);
+    if (width <= 0 || width > side || height === 0 || Math.abs(height) > 2 * side) throw tooBig();
 };

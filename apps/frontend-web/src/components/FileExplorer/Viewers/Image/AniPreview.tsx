@@ -50,6 +50,35 @@ const decodeAni = async (bytes: Uint8Array): Promise<Decoded> => {
     };
 };
 
+/**
+ * The body, read until it passes `max` (a response with no length, or one
+ * that says less than it sends, is not read to its end).
+ */
+const readCapped = async (response: Response, max: number): Promise<Uint8Array> => {
+    if (Number(response.headers.get('content-length') ?? 0) > max) throw new AniFormatError('too large');
+    const reader = response.body?.getReader();
+    if (!reader) return new Uint8Array(await response.arrayBuffer());
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > max) {
+            void reader.cancel();
+            throw new AniFormatError('too large');
+        }
+        parts.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+        bytes.set(part, at);
+        at += part.byteLength;
+    }
+    return bytes;
+};
+
 const AniStage: React.FC<{ decoded: Decoded; alt: string }> = ({ decoded, alt }) => {
     const durations = useMemo(() => decoded.steps.map((s) => s.durationMs), [decoded]);
     const playback = useFramePlayback(durations);
@@ -86,10 +115,7 @@ const AniPreview: React.FC<AniPreviewProps> = ({ fileUuid, filename, shareToken 
         let decoded: Decoded | undefined;
         void (async () => {
             try {
-                const response = await apiFetch(url);
-                const length = Number(response.headers.get('content-length') ?? 0);
-                if (length > ANI_LIMITS.maxFileBytes) throw new AniFormatError('too large');
-                decoded = await decodeAni(new Uint8Array(await response.arrayBuffer()));
+                decoded = await decodeAni(await readCapped(await apiFetch(url), ANI_LIMITS.maxFileBytes));
                 if (alive) setResult({ url, decoded });
                 else decoded.frames.forEach((frame) => frame.close());
             } catch (error) {

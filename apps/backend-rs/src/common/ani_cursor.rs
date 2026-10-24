@@ -212,12 +212,41 @@ pub fn frame_as_ico(frame: &[u8]) -> Result<Vec<u8>, &'static str> {
         if size == 0 || offset < directory_end || offset.checked_add(size).is_none_or(|e| e > frame.len()) {
             return Err("an icon image lies outside the frame");
         }
+        // The directory's one byte for a side says 256 at the most; the
+        // image's own header can say more, and a decoder believes it.
+        entry_within_cursor_size(&frame[offset..offset + size])?;
         if kind == 2 {
             ico[at + 4..at + 8].copy_from_slice(&[1, 0, 0, 0]);
         }
     }
     ico[2] = 1;
     Ok(ico)
+}
+
+/// An icon image's own sides, read from its header before any decoder is
+/// asked: a PNG's IHDR, or a bitmap's header (whose height counts the mask
+/// too, so twice).
+fn entry_within_cursor_size(image: &[u8]) -> Result<(), &'static str> {
+    const PNG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    let side = MAX_FRAME_SIDE;
+    if image.starts_with(PNG) {
+        let be = |at: usize| image.get(at..at + 4).map(|bytes| u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+        let (width, height) = (be(16).ok_or("a truncated PNG frame")?, be(20).ok_or("a truncated PNG frame")?);
+        if width == 0 || height == 0 || width > side || height > side {
+            return Err("an icon image is larger than a cursor");
+        }
+        return Ok(());
+    }
+    let header = u32_at(image, 0).ok_or("a truncated bitmap frame")?;
+    if header < 12 {
+        return Err("a bitmap frame without its header");
+    }
+    let signed = |at: usize| u32_at(image, at).map(|value| i64::from(value as i32));
+    let (width, height) = (signed(4).ok_or("a truncated bitmap frame")?, signed(8).ok_or("a truncated bitmap frame")?);
+    if width <= 0 || width > i64::from(side) || height == 0 || height.abs() > 2 * i64::from(side) {
+        return Err("an icon image is larger than a cursor");
+    }
+    Ok(())
 }
 
 /// Decodes the frame shown first, refusing one larger than a cursor can be.
@@ -420,6 +449,28 @@ mod tests {
         outer.extend(inner);
         let file = riff(&[chunk(b"anih", &anih(1, 1)), chunk(b"LIST", &outer), frames(&[icon(16, false)])]);
         assert_eq!(parse(&file).unwrap_err(), "nested too deep");
+    }
+
+    /// The image inside an icon says its own sides; one beyond a cursor's is
+    /// refused before a decoder allocates for it.
+    #[test]
+    fn refuses_an_icon_image_whose_own_header_claims_more_than_a_cursor() {
+        let mut bitmap = icon(16, false);
+        bitmap[22 + 4..22 + 8].copy_from_slice(&60_000i32.to_le_bytes());
+        assert_eq!(frame_as_ico(&bitmap).unwrap_err(), "an icon image is larger than a cursor");
+        let mut tall = icon(16, false);
+        tall[22 + 8..22 + 12].copy_from_slice(&(-1_000_000i32).to_le_bytes());
+        assert!(frame_as_ico(&tall).is_err());
+        // A PNG whose IHDR says 70000 x 70000 (nothing after it is read).
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend_from_slice(&70_000u32.to_be_bytes());
+        png.extend_from_slice(&70_000u32.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut frame = vec![0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0];
+        frame.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        frame.extend_from_slice(&22u32.to_le_bytes());
+        frame.extend_from_slice(&png);
+        assert_eq!(frame_as_ico(&frame).unwrap_err(), "an icon image is larger than a cursor");
     }
 
     #[test]

@@ -116,16 +116,13 @@ impl RemoteAiWork {
         self.start.kind()
     }
 
-    /// About what its outputs take on the data disk: a WAV's bytes for each
-    /// stem, the raw pixels of each image, a CD-quality WAV of the music.
+    /// What its outputs may take on the data disk at the most: the sum of
+    /// their limits. The engine is a machine on the network and writes up to
+    /// each output's limit, so the disk floor is asked for that much, not for
+    /// what an honest engine would send (the callers set each limit from what
+    /// they asked for: an image's pixels, a piece's seconds).
     pub(super) fn expected_bytes(&self) -> u64 {
-        match &self.start {
-            RemoteStart::Separate { wav, .. } => {
-                std::fs::metadata(wav).map_or(0, |meta| meta.len()).saturating_mul(self.expect.len() as u64)
-            }
-            RemoteStart::Image(request) => u64::from(request.width) * u64::from(request.height) * 3 * u64::from(request.count),
-            RemoteStart::Music(request) => u64::from(request.duration) * 44_100 * 4,
-        }
+        self.expect.iter().fold(0u64, |total, output| total.saturating_add(output.max_bytes))
     }
 
     /// What its start row says of it (not the prompt, which is the user's).
@@ -176,7 +173,7 @@ impl RemoteAiWork {
         };
         run.stage(working);
         let done = service
-            .await_job(&job.id, run.cancel(), |job| {
+            .await_job(&job.id, run.cancel(), crate::common::ai_service_client::heavy::JOB_MAX_WAIT, |job| {
                 if let Some(progress) = job.progress {
                     // The last part is the fetch of the outputs.
                     run.progress(progress * 95.0);

@@ -460,7 +460,14 @@ impl AdvancedPlan {
         let output = crate::common::converter::create_output(&dir.path().join("out"))
             .map_err(|error| format!("the combination could not be checked: {error}"))?;
         command.ffmpeg_output(&output, &self.format_args());
-        let ran = command.run(CHECK_LIMIT).await.map_err(|error| format!("the combination could not be checked: {error}"))?;
+        // At the media gate, where every ffmpeg of a user's asking waits its
+        // turn: the answers are kept by combination, but a user who varies a
+        // bitrate asks a new one each time, and without the gate that is as
+        // many ffmpegs at once as they send requests.
+        let ran = command
+            .run_media(CHECK_LIMIT, crate::common::arbiter::media::MediaJobClass::ConvertMedia)
+            .await
+            .map_err(|error| format!("the combination could not be checked: {error}"))?;
         if ran.status.success() {
             return Ok(Ok(()));
         }

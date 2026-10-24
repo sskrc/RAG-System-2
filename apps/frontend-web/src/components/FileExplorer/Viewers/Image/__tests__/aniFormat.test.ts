@@ -9,7 +9,8 @@ const ascii = (s: string) => Array.from(s, (c) => c.charCodeAt(0));
 const icon = (cur = false, payload = 40) => [
     ...u16(0), ...u16(cur ? 2 : 1), ...u16(1),
     16, 16, 0, 0, ...u16(cur ? 3 : 1), ...u16(cur ? 300 : 32), ...u32(payload), ...u32(22),
-    ...new Array<number>(payload).fill(7),
+    // A bitmap header of 16 x 16 (its height counts the mask: 32), then filler.
+    ...u32(40), ...u32(16), ...u32(32), ...new Array<number>(Math.max(0, payload - 12)).fill(7),
 ];
 
 const chunk = (id: string, data: number[]) => [...ascii(id), ...u32(data.length), ...data, ...(data.length % 2 ? [0] : [])];
@@ -116,6 +117,15 @@ describe('frameAsIco', () => {
         const bad = new Uint8Array(icon());
         bad.set(u32(10_000), 18);
         expect(() => frameAsIco(bad)).toThrow('an icon image lies outside the frame');
+    });
+
+    it('refuses an image whose own header claims more than a cursor', () => {
+        const bitmap = new Uint8Array(icon());
+        new DataView(bitmap.buffer).setInt32(22 + 4, 60000, true);
+        expect(() => frameAsIco(bitmap)).toThrow('larger than a cursor');
+        const png = [...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0, 0, 0, 13, ...ascii('IHDR'), 0, 1, 17, 112, 0, 1, 17, 112, 8, 6, 0, 0, 0];
+        const frame = new Uint8Array([0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0, ...u32(png.length), ...u32(22), ...png]);
+        expect(() => frameAsIco(frame)).toThrow('larger than a cursor');
     });
 
     it('refuses too many entries', () => {
