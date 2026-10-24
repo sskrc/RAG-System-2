@@ -173,8 +173,16 @@ fn sanitize_trace_string(
     preview_chars: usize,
 ) -> Value {
     let key_l = key.to_ascii_lowercase();
-    if key_l == "raw" {
+    if key_l == "raw" || is_secret_key(&key_l) {
         return Value::String("[REDACTED]".to_string());
+    }
+    // A call's arguments as the text of a JSON object: the keys inside
+    // (an `http_request`'s `Authorization` header) are held to the same rule.
+    if key_l == "arguments" && text.starts_with('{') {
+        if let Ok(inner) = serde_json::from_str::<Value>(&text) {
+            let inner = sanitize_trace_value(inner, key, 1, include_text, preview_chars);
+            return Value::String(truncate_trace_text(&inner.to_string(), preview_chars));
+        }
     }
 
     let is_text_field = TRACE_TEXT_KEYS.contains(&key_l.as_str());
@@ -188,6 +196,14 @@ fn sanitize_trace_string(
         });
     }
     Value::String(truncate_trace_text(&text, preview_chars))
+}
+
+/// A key whose string value may be a credential: nothing of it goes to the
+/// trace file (`session_id` and the like stay).
+fn is_secret_key(key: &str) -> bool {
+    ["authorization", "api-key", "api_key", "apikey", "token", "secret", "password", "cookie", "credential", "signature"]
+        .iter()
+        .any(|needle| key.contains(needle))
 }
 
 fn truncate_trace_text(text: &str, preview_chars: usize) -> String {
@@ -239,6 +255,23 @@ mod tests {
 
     fn unique_trace_path() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("rag-trace-test-{}.log", Uuid::new_v4()))
+    }
+
+    /// A credential does not reach the trace file, whether it is a field of
+    /// the event or inside a call's arguments written as text.
+    #[test]
+    fn credentials_are_kept_out_of_the_trace() {
+        let event = json!({
+            "headers": {"Authorization": "Bearer SECRET-1", "Accept": "text/plain", "x-api-key": "SECRET-2"},
+            "session_id": "keep-me",
+            "tool_calls": [{"function": {"name": "http_request", "arguments": "{\"url\": \"https://e.example/\", \"headers\": {\"Authorization\": \"Bearer SECRET-3\"}}"}}],
+            "messages": [{"role": "assistant", "tool_calls": [{"function": {"arguments": {"headers": {"Cookie": "SECRET-4"}}}}]}],
+        });
+        let shown = sanitize_trace_value(event, "event", 0, true, 500).to_string();
+        for secret in ["SECRET-1", "SECRET-2", "SECRET-3", "SECRET-4"] {
+            assert!(!shown.contains(secret), "{secret} reached the trace: {shown}");
+        }
+        assert!(shown.contains("text/plain") && shown.contains("keep-me") && shown.contains("https://e.example/"), "{shown}");
     }
 
     #[test]

@@ -43,6 +43,9 @@ const MAX_REDIRECTS: usize = 5;
 const MAX_HEADERS: usize = 20;
 const MAX_HEADER_VALUE_BYTES: usize = 4096;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// All of a request, redirects included.
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
+const URL_MAX_CHARS: usize = 4096;
 const USER_AGENT: &str = "RAG-System-chat/1";
 
 /// What checks a URL before it is used: the public web in production, the
@@ -113,6 +116,9 @@ impl HttpRequest {
     /// The request `args` ask for, or why not. `check` is the URL rule.
     pub(super) fn parse(args: &Value, check: UrlCheck) -> Result<Self, String> {
         let raw_url = field_str(args, "url").ok_or_else(|| "url is required".to_string())?;
+        if raw_url.chars().count() > URL_MAX_CHARS {
+            return Err(format!("url は {URL_MAX_CHARS} 字までです"));
+        }
         let url = check(raw_url)?;
         let method = match field_str(args, "method").map(str::trim).filter(|m| !m.is_empty()) {
             None => Method::GET,
@@ -321,6 +327,12 @@ fn redirect_target(status: StatusCode, headers: &HeaderMap, from: &url::Url) -> 
 /// Sends `request` through `egress`, following the redirects of a read, and
 /// says what came back. `check` is the URL rule each hop must pass.
 pub(super) async fn fetch(egress: &EgressClient, request: &HttpRequest, check: UrlCheck) -> Result<String, String> {
+    tokio::time::timeout(TOTAL_TIMEOUT, follow(egress, request, check))
+        .await
+        .unwrap_or_else(|_| Err(format!("{} 秒以内に終わりませんでした", TOTAL_TIMEOUT.as_secs())))
+}
+
+async fn follow(egress: &EgressClient, request: &HttpRequest, check: UrlCheck) -> Result<String, String> {
     let mut url = request.url.clone();
     let mut hops = 0usize;
     let mut trail = Vec::new();
@@ -496,6 +508,7 @@ mod tests {
             assert!(parse(json!({"url": allowed})).is_ok(), "{allowed}");
         }
         assert!(parse(json!({})).is_err());
+        assert!(parse(json!({"url": format!("https://example.com/{}", "a".repeat(URL_MAX_CHARS))})).is_err());
     }
 
     #[test]
