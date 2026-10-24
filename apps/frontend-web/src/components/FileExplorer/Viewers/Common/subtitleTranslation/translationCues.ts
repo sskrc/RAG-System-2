@@ -5,13 +5,21 @@
  * `useSubtitleTranslation`.
  */
 
-/** One translated cue, as `POST files/:uuid/subtitle-translate` streams it. */
+/**
+ * One translated unit, as `POST files/:uuid/subtitle-translate` streams it:
+ * a sentence, which joins the cues `index` to `last` and covers their time
+ * (a cue alone is a fragment, and another language's fragments do not fall
+ * where the source's do). Named a cue for the numbers it is told by.
+ */
 export interface TranslatedCue {
+    /** The number of its first cue. */
     index: number;
+    /** The number of its last cue (`index` for a unit of one). */
+    last: number;
     start: number;
     end: number;
     text: string;
-    /** The server could not translate this batch to the right count: this is the source text. */
+    /** The server could not translate this unit: this is the source text. */
     fallback: boolean;
     /** A dub's cue: the seconds it has to be spoken in. */
     room?: number;
@@ -26,7 +34,7 @@ export type StreamLine =
 /** What to ask for: by cue number, or by playback time. */
 export type TranslationRequest = { from: number; count: number } | { at: number; count: number };
 
-/** Cues asked for in one request (the server answers in batches of 20). */
+/** Cues asked for in one request (the server answers in batches of six units). */
 export const REQUEST_CUES = 20;
 /** How many cues past the one on screen are kept translated. */
 export const LOOKAHEAD_CUES = 30;
@@ -43,6 +51,7 @@ const asCue = (value: unknown): TranslatedCue | null => {
     if (!finite(cue.index) || !finite(cue.start) || !finite(cue.end) || typeof cue.text !== 'string') return null;
     return {
         index: cue.index,
+        last: finite(cue.last) && cue.last >= cue.index ? cue.last : cue.index,
         start: cue.start,
         end: cue.end,
         text: cue.text,
@@ -117,7 +126,8 @@ const lastStartedAt = (cues: readonly TranslatedCue[], time: number): number => 
 export const planRequest = (cues: readonly TranslatedCue[], total: number | null, time: number): TranslationRequest | null => {
     const current = cues[lastStartedAt(cues, time)];
     if (!current || time - current.end > STALE_SECONDS) return { at: Math.max(0, time), count: REQUEST_CUES };
-    const known = new Set(cues.map((cue) => cue.index));
+    const known = new Set<number>();
+    for (const cue of cues) for (let index = cue.index; index <= cue.last; index += 1) known.add(index);
     const last = total === null ? current.index + LOOKAHEAD_CUES : Math.min(total, current.index + LOOKAHEAD_CUES);
     for (let index = current.index; index < last; index += 1) {
         if (!known.has(index)) return { from: index, count: REQUEST_CUES };
@@ -125,7 +135,7 @@ export const planRequest = (cues: readonly TranslatedCue[], total: number | null
     return null;
 };
 
-/** Cues join the known ones by their number (a later answer replaces an earlier), sorted. */
+/** Units join the known ones by the number of their first cue (a later answer replaces an earlier), sorted. */
 export const mergeCues = (known: readonly TranslatedCue[], more: readonly TranslatedCue[]): TranslatedCue[] => {
     const byIndex = new Map(known.map((cue) => [cue.index, cue]));
     for (const cue of more) byIndex.set(cue.index, cue);
@@ -143,7 +153,7 @@ export const captionAt = (cues: readonly TranslatedCue[], time: number): Transla
     if (at < 0) return null;
     const started = cues[at];
     const next = cues[at + 1];
-    // A neighbour only bounds the tail when it is the very next cue.
-    const limit = next && next.index === started.index + 1 ? Math.min(started.end + TAIL_SECONDS, next.start) : started.end + TAIL_SECONDS;
+    // A neighbour only bounds the tail when it is the very next unit.
+    const limit = next && next.index === started.last + 1 ? Math.min(started.end + TAIL_SECONDS, next.start) : started.end + TAIL_SECONDS;
     return time <= Math.max(limit, started.start) ? started : null;
 };

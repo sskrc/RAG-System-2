@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { streamTranslation } from './streamTranslation';
 import { mergeCues, planRequest, type TranslatedCue, type TranslationRequest } from './translationCues';
 
+/** How long a failure is left alone before the same request is tried again. */
+export const RETRY_AFTER_MS = 15_000;
+
 export type TranslationStatus = 'idle' | 'working' | 'failed';
 
 /**
@@ -9,8 +12,8 @@ export type TranslationStatus = 'idle' | 'working' | 'failed';
  * (chat-features-2026-10-22.md I2): off while `lang` is `null`; otherwise
  * asks the server for the cues at the playhead and a little ahead, one
  * request at a time, so a rewind uses what is already here and a seek asks
- * where the playhead went. Nothing is stored. A failure stops asking until
- * the language or the file changes.
+ * where the playhead went. Nothing is stored. A failure stops asking for
+ * [`RETRY_AFTER_MS`] (the model may be back by then) and until then says so.
  */
 export const useSubtitleTranslation = (fileUuid: string, lang: string | null, currentTime: number) => {
     const key = `${fileUuid}|${lang ?? ''}`;
@@ -36,6 +39,16 @@ export const useSubtitleTranslation = (fileUuid: string, lang: string | null, cu
         },
         [key],
     );
+
+    // A failure is not for good.
+    useEffect(() => {
+        if (status !== 'failed') return;
+        const timer = setTimeout(() => {
+            asked.current = '';
+            setStatus('idle');
+        }, RETRY_AFTER_MS);
+        return () => clearTimeout(timer);
+    }, [status, key]);
 
     // What is missing at the playhead, looked at on every render (it is a
     // few hundred cues at most) and acted on when it changes.

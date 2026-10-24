@@ -10,16 +10,23 @@ import {
     type TranslatedCue,
 } from '../translationCues';
 
-const cue = (index: number, text = `t${index}`): TranslatedCue => ({ index, start: index * 2, end: index * 2 + 1.5, text, fallback: false });
+const cue = (index: number, text = `t${index}`): TranslatedCue => ({ index, last: index, start: index * 2, end: index * 2 + 1.5, text, fallback: false });
 const run = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => cue(from + at));
 
 describe('the stream lines', () => {
     it('reads the three kinds of line and drops what is none', () => {
         const batch = { total: 9, from: 0, cues: [{ index: 0, start: 0, end: 1, text: 'a', fallback: true }, { index: 'x' }, null] };
+        const unit = { index: 3, last: 5, start: 6, end: 11, text: 'u', fallback: false };
         expect(parseStreamLine(JSON.stringify(batch))).toEqual({
             kind: 'cues',
             total: 9,
-            cues: [{ index: 0, start: 0, end: 1, text: 'a', fallback: true }],
+            cues: [{ index: 0, last: 0, start: 0, end: 1, text: 'a', fallback: true }],
+        });
+        // A unit tells its last cue; one that does not (or says one before its first) is a unit of one.
+        expect(parseStreamLine(JSON.stringify({ total: 9, cues: [unit, { ...unit, last: 1 }] }))).toEqual({
+            kind: 'cues',
+            total: 9,
+            cues: [unit, { ...unit, last: 3 }],
         });
         expect(parseStreamLine('{"done":true,"total":9}')).toEqual({ kind: 'done', total: 9 });
         expect(parseStreamLine('{"error":"translation_failed"}')).toEqual({ kind: 'error' });
@@ -51,6 +58,14 @@ describe('what to ask for next', () => {
         expect(planRequest([...run(0, 5), ...run(6, 40)], 100, 3)).toEqual({ from: 5, count: 20 });
     });
 
+    it('counts the cues a unit joins as known', () => {
+        // Units 0..2, 3..5, 6..8: nothing inside them is asked for; the cue after them is.
+        const units = [0, 3, 6].map((index) => ({ ...cue(index), last: index + 2 }));
+        expect(planRequest(units, 100, 1)).toEqual({ from: 9, count: 20 });
+        expect(planRequest([...units, ...[9, 12, 15, 18, 21, 24, 27].map((index) => ({ ...cue(index), last: index + 2 }))], 100, 1)).toBeNull();
+        expect(planRequest([units[0], units[2]], 100, 1)).toEqual({ from: 3, count: 20 });
+    });
+
     it('stops at the end of the cues', () => {
         expect(planRequest(run(0, 20), 20, 38)).toBeNull();
         expect(planRequest(run(0, 20), 22, 38)).toEqual({ from: 20, count: 20 });
@@ -77,6 +92,15 @@ describe('the cues known', () => {
         expect(captionAt(cues, -3)).toBeNull();
         expect(captionAt([], 1)).toBeNull();
         expect(captionAt(cues, Number.NaN)).toBeNull();
+    });
+
+    it('keep a unit on screen for the whole of its time, and the next unit is the one after its last cue', () => {
+        const unit = { ...cue(0), last: 2, start: 0, end: 6 };
+        const after = { ...cue(3), start: 6.2, end: 8 };
+        expect(captionAt([unit, after], 5.9)?.index).toBe(0);
+        expect(captionAt([unit, after], 6.3)?.index).toBe(3);
+        // A unit that is not the next one (cue 4, not 3) does not cut its tail short.
+        expect(captionAt([unit, { ...cue(4), start: 7, end: 8 }], 6.5)?.index).toBe(0);
     });
 
     it('do not borrow a neighbour that is not the next cue', () => {

@@ -105,7 +105,7 @@ const vwaRoutes = (opts = {}) => async (url, request) => {
   // of the server's stream (`services::subtitle_translate`), as `EN: <source>`.
   if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/subtitle-translate$/)) && request.method === 'POST') {
     const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))] || [];
-    const cues = lines.map(([text, start, end], index) => ({ index, start, end, text: `EN: ${text}`, fallback: false }));
+    const cues = lines.map(([text, start, end], index) => ({ index, last: index, start, end, text: `EN: ${text}`, fallback: false }));
     const stream = [{ total: cues.length, from: 0, cues }, { done: true, total: cues.length }].map((line) => JSON.stringify(line)).join('\n');
     return { body: `${stream}\n`, contentType: 'application/x-ndjson' };
   }

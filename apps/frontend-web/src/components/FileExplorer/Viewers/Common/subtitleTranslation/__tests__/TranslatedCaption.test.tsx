@@ -3,12 +3,13 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TranslatedCaption from '../TranslatedCaption';
+import { RETRY_AFTER_MS } from '../useSubtitleTranslation';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const cue = (index: number) => ({ index, start: index * 2, end: index * 2 + 1.5, text: `T${index}`, fallback: false });
+const cue = (index: number) => ({ index, last: index, start: index * 2, end: index * 2 + 1.5, text: `T${index}`, fallback: false });
 /** The server's answer to one request: a batch line and then `done`. */
 const streamOf = (from: number, to: number, total: number) =>
     new Response(
@@ -81,5 +82,23 @@ describe('TranslatedCaption', () => {
         const asked = fetchMock.mock.calls.length;
         await render('en', 30);
         expect(fetchMock.mock.calls.length).toBe(asked);
+    });
+
+    it('tries the same request again a while after a failure, and shows the cues when it works', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            fetchMock.mockResolvedValueOnce(new Response(`${JSON.stringify({ error: 'translation_failed' })}\n`, { status: 200 }));
+            fetchMock.mockImplementation(() => Promise.resolve(streamOf(0, 20, 60)));
+            await render('en', 0.5);
+            await vi.waitFor(() => expect(host.textContent).toBe('preview.subtitleTranslateFailed'));
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            await act(async () => {
+                vi.advanceTimersByTime(RETRY_AFTER_MS + 1);
+            });
+            await vi.waitFor(() => expect(host.textContent).toBe('T0'));
+            expect(bodies()[1]).toEqual({ lang: 'en', at: 0.5, count: 20 });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

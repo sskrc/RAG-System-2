@@ -1,6 +1,6 @@
 # 字幕の翻訳が小さいモデルで落ちる (2026-10-24)
 
-直し方は [subtitle-translation-sentence-units-2026-10-24.md](../../plan/open/subtitle-translation-sentence-units-2026-10-24.md)。実装済みの翻訳は [subtitle-translation-2026-10-24.md](../../prs/subtitle-translation-2026-10-24.md)。
+直し方は [subtitle-translation-sentence-units-2026-10-24.md](../../plan/done/subtitle-translation-sentence-units-2026-10-24.md)。実装済みの翻訳は [subtitle-translation-2026-10-24.md](../../prs/subtitle-translation-2026-10-24.md)。**この調査から出た修正は [subtitle-translation-sentence-units-2026-10-24.md](../../prs/subtitle-translation-sentence-units-2026-10-24.md) で全部入った。**
 
 ## 起きたこと
 
@@ -39,9 +39,9 @@ dev (モデルは `gemma4:e4b`、Ollama、思考なし) で、英語の約 10 �
 
 ## 分からないこと
 
-- 画面の「字幕の翻訳に失敗しました」の出どころ。`fallback` は画面で失敗として扱われない (`streamTranslation` は `{error}` の行か例外だけを失敗にする)。この 1 まとまりの再現では出なかった。`from:0` から最後まで流して、`{error}` が出る箇所があるかは見ていない。
+- 画面の「字幕の翻訳に失敗しました」の出どころ (**修正後も再現せず、特定できていない**。枠の握りっぱなしと呼び出しの失敗は塞いだ)。`fallback` は画面で失敗として扱われない (`streamTranslation` は `{error}` の行か例外だけを失敗にする)。この 1 まとまりの再現では出なかった。`from:0` から最後まで流して、`{error}` が出る箇所があるかは見ていない。
 - 1 つの動画・1 つのモデルだけの測定。言語は日本語のみ (中国語は A20 の件数だけ見た)。
-- 吹き替え (`Style::Dub`) が同じ翻訳器を使う。文単位にしたとき cue ごとの `room` をどうするかは未検討。
+- 吹き替え (`Style::Dub`) が同じ翻訳器を使う。文単位にしたとき `room` をどうするか (→ 塊ごと。修正で対応済み)。
 
 ## ついでに見つかったこと
 

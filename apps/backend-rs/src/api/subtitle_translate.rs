@@ -1,19 +1,22 @@
 //! `POST files/:uuid/subtitle-translate`: a video's subtitles in another
-//! language, a batch of cues at a time (`services::subtitle_translate`,
+//! language, a batch of sentences at a time (`services::subtitle_translate`,
 //! chat-features-2026-10-22.md I).
 //!
 //! The file is the route's and read through `FileAccess`; the body names a
 //! language and a range of cues, and the cues themselves are the file's own
-//! stored transcription, read here. The answer is a stream of JSON lines, one
-//! per batch of 20 cues as soon as it is translated, then `{"done": true}`;
-//! an error ends it with `{"error": "..."}` (the status was sent already).
+//! stored transcription, read here and joined into sentences (units). The
+//! answer is a stream of JSON lines, one per batch of units as soon as it is
+//! translated (each unit is told by the number of its first cue, `index`, and
+//! its last, `last`, and covers their time), then `{"done": true}`; an error
+//! ends it with `{"error": "..."}` (the status was sent already).
 //! A dub asks for the same with `purpose: "dub"`: the lines are made to be
-//! spoken in the room each cue has (the cue carries it as `room`), and only
+//! spoken in the room each unit has (the unit carries it as `room`), and only
 //! into a language the speech engine has a voice for. A subtitle's
 //! translation is as it was.
 //! Nothing is stored. A translation spends the server's model, so it is the
 //! signed-in user's: a share's visitor is refused, and each user has one
-//! running at a time.
+//! running at a time. A caller that goes away ends it at once: the model is
+//! not waited on and the user's place is free for the next request.
 
 use crate::api::error::{AppError, ErrorCode};
 use crate::api::file_access::FileAccess;
@@ -28,7 +31,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The most cues one request asks for (five batches).
+/// The most cues one request asks for.
 const MAX_REQUEST_CUES: usize = 100;
 /// How long the group's batches are waited on before the first call.
 const BATCH_WAIT: Duration = Duration::from_secs(60);
@@ -49,15 +52,17 @@ pub struct TranslateRequest {
     pub purpose: Purpose,
     /// A tag of `translate::language_name`.
     pub lang: String,
-    /// The first cue (the cues in time order).
+    /// The first cue (the cues in time order): the answer starts at the unit
+    /// that has it, or the first after it.
     #[serde(default)]
     pub from: usize,
-    /// Instead of `from`: the playback time in seconds. The first cue is
+    /// Instead of `from`: the playback time in seconds. The first unit is
     /// the first one that has not ended by then, so a player that seeked
     /// needs no cue numbers.
     #[serde(default)]
     pub at: Option<f64>,
-    /// How many cues, at most [`MAX_REQUEST_CUES`].
+    /// How many cues, at most [`MAX_REQUEST_CUES`]: whole units are taken
+    /// until the count is reached.
     pub count: usize,
 }
 
@@ -99,6 +104,7 @@ pub async fn translate_subtitles(
     if cues.is_empty() {
         return AppError::not_found("The file has no transcript to translate").into_response();
     }
+    let units = translate::units_of(&cues);
     let Some(running) = state.subtitle_translations.begin(uid) else {
         return AppError::coded(StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyRequests, "A translation is already running").into_response();
     };
@@ -115,16 +121,27 @@ pub async fn translate_subtitles(
         let http = crate::common::llm::LlmHttp::of(&app.clients);
         let translator = translate::Translator::new(&row, &http, &app.llm_models, &app.llm_slots, &app.subtitle_translations);
         let first = match request.at.filter(|seconds| seconds.is_finite()) {
-            Some(seconds) => cues.partition_point(|cue| cue.end <= seconds),
-            None => request.from,
+            Some(seconds) => units.partition_point(|unit| unit.end <= seconds),
+            None => units.partition_point(|unit| unit.last < request.from),
         };
-        let end = first.saturating_add(request.count).min(cues.len());
+        let mut end = first;
+        let mut covered = 0;
+        while end < units.len() && covered < request.count {
+            covered += units[end].cue_count();
+            end += 1;
+        }
+        let style = if request.purpose == Purpose::Dub { translate::Style::Dub } else { translate::Style::Subtitle };
         let mut at = first;
         while at < end {
-            let style = if request.purpose == Purpose::Dub { translate::Style::Dub } else { translate::Style::Subtitle };
-            match translator.batch_for(style, &cues, at, end - at, language, &tag).await {
+            // A caller that went away is not waited for: the call is dropped
+            // (and the user's place and the group's lease with it).
+            let batch = tokio::select! {
+                batch = translator.batch_for(style, &units, at, end - at, language, &tag) => batch,
+                () = tx.closed() => return,
+            };
+            match batch {
                 Ok(batch) => {
-                    let sent = line(&json!({"total": cues.len(), "from": at, "cues": batch}));
+                    let sent = line(&json!({"total": cues.len(), "from": batch.first().map_or(0, |unit| unit.index), "cues": batch}));
                     at += batch.len().max(1);
                     if tx.send(sent).await.is_err() {
                         return;
@@ -156,10 +173,16 @@ mod tests {
     use crate::common::inode::FileKind;
     use crate::common::metadata::ROOT_INODE;
 
-    /// A user's file with a transcript of `chunks` cues, in a folder only
-    /// the owner (1000) sees, and a model that answers every request with
-    /// the cues' text upper-cased. Returns the state and the file's uuid.
+    /// A user's file with a transcript of `chunks` cues (each a sentence), in
+    /// a folder only the owner (1000) sees, and a model that answers every
+    /// request with the sentences' text upper-cased. Returns the state and
+    /// the file's uuid.
     async fn state_with_talk(chunks: usize) -> (Arc<crate::api::ApiState>, String) {
+        state_with_slow_talk(chunks, 0).await
+    }
+
+    /// [`state_with_talk`], the model taking `delay_ms` to answer.
+    async fn state_with_slow_talk(chunks: usize, delay_ms: u64) -> (Arc<crate::api::ApiState>, String) {
         let state = test_state();
         let mut dir = make_inode(2, ROOT_INODE, "private", FileKind::Directory, 1000);
         dir.mode = 0o700;
@@ -170,7 +193,7 @@ mod tests {
             state.metadata.save_inode(Arc::new(inode)).unwrap();
             state.metadata.link_child(parent, &name, id).unwrap();
         }
-        let cues: Vec<Value> = (0..chunks).map(|at| json!({"start": at as f64, "end": at as f64 + 1.0, "text": format!("line {at}")})).collect();
+        let cues: Vec<Value> = (0..chunks).map(|at| json!({"start": at as f64, "end": at as f64 + 1.0, "text": format!("line {at}.")})).collect();
         state
             .media_metadata_store
             .upsert_transcription("uuid-3", 3, &json!({"transcription": {"chunks": cues}}), crate::stores::media_metadata::ContentFingerprint { version: 0 })
@@ -179,10 +202,12 @@ mod tests {
         use axum::routing::post;
         let app = axum::Router::new().route(
             "/v1/chat/completions",
-            post(|axum::Json(body): axum::Json<Value>| async move {
-                let asked: Value = serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
-                let answer: Vec<String> = asked["cues"].as_array().unwrap().iter().map(|cue| cue.as_str().unwrap().to_uppercase()).collect();
-                axum::Json(json!({"choices": [{"message": {"content": json!(answer).to_string()}}]}))
+            post(move |axum::Json(body): axum::Json<Value>| async move {
+                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                // The numbered lines after "Translate into", upper-cased.
+                let asked = body["messages"][1]["content"].as_str().unwrap();
+                let answer: Vec<String> = asked.split("Translate into").nth(1).unwrap().lines().skip(1).filter(|line| !line.is_empty()).map(str::to_uppercase).collect();
+                axum::Json(json!({"choices": [{"message": {"content": answer.join("\n")}}]}))
             }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -209,26 +234,67 @@ mod tests {
         Ok((status, lines))
     }
 
-    /// The batches of 20 stream one line each, in order, then `done`; the
-    /// cues are the file's own (the request carries no text).
+    /// The batches of six units stream one line each, in order, then `done`;
+    /// the units are the file's own (the request carries no text); a request
+    /// by time starts at the first unit not ended by then.
     #[tokio::test]
     async fn a_range_streams_a_batch_at_a_time() {
-        let (state, uuid) = state_with_talk(45).await;
-        let (status, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "from": 0, "count": 45})).await.unwrap();
+        let (state, uuid) = state_with_talk(15).await;
+        let (status, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "from": 0, "count": 15})).await.unwrap();
         assert_eq!(status, StatusCode::OK);
         let from: Vec<u64> = lines.iter().filter_map(|line| line["from"].as_u64()).collect();
-        assert_eq!(from, [0, 20, 40]);
-        assert_eq!(lines[2]["cues"].as_array().unwrap().len(), 5);
-        assert_eq!(lines[0]["cues"][0]["text"], "LINE 0");
-        assert_eq!(lines[0]["total"], 45);
-        assert_eq!(lines.last().unwrap(), &json!({"done": true, "total": 45}));
+        assert_eq!(from, [0, 6, 12]);
+        assert_eq!(lines[2]["cues"].as_array().unwrap().len(), 3);
+        assert_eq!(lines[0]["cues"][0]["text"], "LINE 0.");
+        assert_eq!((lines[0]["cues"][0]["index"].as_u64(), lines[0]["cues"][0]["last"].as_u64()), (Some(0), Some(0)));
+        assert_eq!(lines[0]["total"], 15);
+        assert_eq!(lines.last().unwrap(), &json!({"done": true, "total": 15}));
 
-        // By time: from the first cue not ended by then; past the end, none.
-        let (_, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "at": 21.5, "count": 2})).await.unwrap();
-        assert_eq!(lines[0]["from"], 21);
-        assert_eq!(lines[0]["cues"][0]["text"], "LINE 21");
+        // By time: from the first unit not ended by then; past the end, none.
+        let (_, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "at": 10.5, "count": 2})).await.unwrap();
+        assert_eq!(lines[0]["from"], 10);
+        assert_eq!(lines[0]["cues"][0]["text"], "LINE 10.");
+        assert_eq!(lines[0]["cues"].as_array().unwrap().len(), 2, "the count of cues");
         let (_, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "at": 500.0, "count": 5})).await.unwrap();
-        assert_eq!(lines, [json!({"done": true, "total": 45})]);
+        assert_eq!(lines, [json!({"done": true, "total": 15})]);
+    }
+
+    /// A request for the middle of a sentence gets the whole sentence, and
+    /// the units are as many as the cues asked for.
+    #[tokio::test]
+    async fn a_range_starts_at_the_unit_that_has_the_cue() {
+        let (state, _) = state_with_talk(1).await;
+        let cues: Vec<Value> = ["one", "two.", "three", "four."].iter().enumerate().map(|(at, text)| json!({"start": at as f64, "end": at as f64 + 1.0, "text": text})).collect();
+        state
+            .media_metadata_store
+            .upsert_transcription("uuid-3", 3, &json!({"transcription": {"chunks": cues}}), crate::stores::media_metadata::ContentFingerprint { version: 1 })
+            .unwrap();
+        let (_, lines) = call(&state, 1000, "uuid-3", json!({"lang": "en", "from": 1, "count": 1})).await.unwrap();
+        let unit = &lines[0]["cues"][0];
+        assert_eq!((unit["index"].as_u64(), unit["last"].as_u64(), unit["text"].as_str()), (Some(0), Some(1), Some("ONE TWO.")));
+        assert_eq!((unit["start"].as_f64(), unit["end"].as_f64()), (Some(0.0), Some(2.0)));
+        assert_eq!(lines[0]["cues"].as_array().unwrap().len(), 1, "the cue count is met by the one unit");
+    }
+
+    /// A caller that goes away is let go of: the model's slow answer is not
+    /// waited on, and the user can ask again at once (not a 429).
+    #[tokio::test]
+    async fn a_caller_that_leaves_frees_the_users_place() {
+        let (state, uuid) = state_with_slow_talk(3, 30_000).await;
+        let access = FileAccess::for_owner(&state, 1000, &uuid).unwrap();
+        let response = translate_subtitles(State(state.clone()), access, Json(serde_json::from_value(json!({"lang": "en", "count": 3})).unwrap())).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(state.subtitle_translations.begin(1000).is_none(), "held while the model is asked");
+        drop(response);
+        for _ in 0..50 {
+            if let Some(free) = state.subtitle_translations.begin(1000) {
+                drop(free);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the user's place was not freed after the caller left");
     }
 
     /// Another user's file is a 404, a language not offered or a count out
@@ -277,7 +343,7 @@ mod tests {
         let (status, lines) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "ja", "count": 3})).await.unwrap();
         assert_eq!(status, StatusCode::OK);
         let rooms: Vec<f64> = lines[0]["cues"].as_array().unwrap().iter().map(|cue| cue["room"].as_f64().unwrap()).collect();
-        assert_eq!(rooms, [0.85, 0.85, 2.0], "the room until the next cue; the last, its length and a second");
+        assert_eq!(rooms, [0.85, 0.85, 2.0], "the room until the next unit; the last, its length and a second");
         let (status, _) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "fr", "count": 3})).await.unwrap();
         assert_eq!(status, StatusCode::BAD_REQUEST, "no voice speaks French");
         let (status, lines) = call(&state, 1000, &uuid, json!({"lang": "fr", "count": 3})).await.unwrap();

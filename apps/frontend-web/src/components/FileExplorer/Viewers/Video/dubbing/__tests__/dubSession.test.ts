@@ -27,6 +27,7 @@ class FakeFilm extends EventTarget implements FilmElement {
 
 const cue = (index: number, start: number, room: number, extra: Partial<TranslatedCue> = {}): TranslatedCue => ({
     index,
+    last: index,
     start,
     end: start + 2,
     text: `line ${index}`,
