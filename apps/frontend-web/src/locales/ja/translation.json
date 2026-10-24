@@ -2396,11 +2396,9 @@
         "thinking": {
             "label": "思考",
             "hint": "深く考えるほど答えは丁寧になりますが、時間がかかります。次の送信から変わります。",
-            "defaultBadge": "既定",
             "offChip": "思考なし",
             "efforts": {
                 "off": "無し",
-                "default": "既定",
                 "on": "有り",
                 "low": "低",
                 "medium": "中",

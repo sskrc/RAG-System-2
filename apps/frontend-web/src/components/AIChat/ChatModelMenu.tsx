@@ -26,11 +26,7 @@ const describe = (model: ChatModelOption | undefined, unreachable: string) => (
         : undefined
 );
 
-/** A step's name. The row's own reads "default" among depths, "on" beside "off" alone. */
-const effortLabel = (t: TFunction, effort: ThinkingEffort, efforts: ThinkingEffort[]) => {
-    if (effort !== 'default') return t(`chat.thinking.efforts.${effort}`);
-    return t(efforts.some((step) => step !== 'off' && step !== 'default') ? 'chat.thinking.efforts.default' : 'chat.thinking.efforts.on');
-};
+const effortLabel = (t: TFunction, effort: ThinkingEffort) => t(`chat.thinking.efforts.${effort}`);
 
 const items = (menu: HTMLElement | null) => Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? []);
 
@@ -68,9 +64,9 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
     const effortsRef = useRef<HTMLDivElement>(null);
     const hintId = useId();
     const choosable = thinking.efforts.length > 1;
-    const currentEffort = effortLabel(t, thinking.effort, thinking.efforts);
-    // The chip names a depth or "no thinking"; the row's own needs no word.
-    const chipEffort = !choosable || thinking.effort === 'default'
+    const currentEffort = thinking.effort ? effortLabel(t, thinking.effort) : null;
+    // The chip names a depth or "no thinking"; plain "on" needs no word.
+    const chipEffort = !choosable || thinking.effort === 'on'
         ? null
         : thinking.effort === 'off' ? t('chat.thinking.offChip') : currentEffort;
 
@@ -169,7 +165,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                 aria-haspopup="menu"
                 aria-expanded={open}
                 aria-label={t('chat.modelSwitcher')}
-                title={[describe(active, t('chat.modelUnreachable')), choosable ? `${t('chat.thinking.label')}: ${currentEffort}` : undefined].filter(Boolean).join(' · ') || undefined}
+                title={[describe(active, t('chat.modelUnreachable')), choosable && currentEffort ? `${t('chat.thinking.label')}: ${currentEffort}` : undefined].filter(Boolean).join(' · ') || undefined}
             >
                 {active?.reachable === false && <CircleAlert size={14} className="chat-model-unreachable-icon" aria-hidden="true" />}
                 <span className="ui-text-ellipsis">{active?.label}</span>
@@ -231,7 +227,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                                 >
                                     <Brain size={14} aria-hidden="true" />
                                     <span className="chat-model-effort-name">{t('chat.thinking.label')}</span>
-                                    <span className="chat-model-effort-value">{currentEffort}</span>
+                                    {currentEffort && <span className="chat-model-effort-value">{currentEffort}</span>}
                                     <ChevronRight size={14} className="chat-model-effort-chevron" aria-hidden="true" />
                                 </button>
                             </>
@@ -255,12 +251,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                                                 close();
                                             }}
                                         >
-                                            <span className="chat-model-option-label">
-                                                {effortLabel(t, effort, thinking.efforts)}
-                                                {effort === thinking.defaultLevel && (
-                                                    <span className="chat-model-badge">{t('chat.thinking.defaultBadge')}</span>
-                                                )}
-                                            </span>
+                                            <span className="chat-model-option-label">{effortLabel(t, effort)}</span>
                                             {selected && <Check size={14} className="chat-model-option-check" />}
                                         </button>
                                     );

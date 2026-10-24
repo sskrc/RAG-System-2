@@ -130,30 +130,29 @@ export const useChatAgentSettings = (
 
     // The model menu's thinking steps (chat-features-2026-10-22.md T 2):
     // "off" only for a row that can be switched (`thinking: toggle`), then the
-    // depths the admin offered, the row's own marked. Where the row's own is
-    // not among them (unset, or no depths at all) it is a step of its own.
+    // depths the admin offered, or "on" where it offered none.
     const thinkingSwitchable = activeModel?.thinking === 'toggle';
     const thinkingLevels = activeModel?.thinking_levels ?? [];
-    const rowLevel = activeModel?.thinking_level ?? null;
-    const defaultLevel = rowLevel && thinkingLevels.includes(rowLevel) ? rowLevel : null;
     // A saved depth this row does not offer (another row, an admin who took
     // it away) is the row's own again.
     const chosenLevel = thinkingLevel && thinkingLevels.includes(thinkingLevel) ? thinkingLevel : null;
+    // Before a pick, the row's own depth is the one checked, when it is a step.
+    const rowLevel = activeModel?.thinking_level ?? null;
+    const rowStep = rowLevel && thinkingLevels.includes(rowLevel) ? rowLevel : null;
     const thinkingEfforts: ThinkingEffort[] = [
         ...(thinkingSwitchable ? ['off' as const] : []),
-        ...(defaultLevel ? [] : ['default' as const]),
-        ...thinkingLevels,
+        ...(thinkingLevels.length > 0 ? thinkingLevels : ['on' as const]),
     ];
-    const thinkingEffort: ThinkingEffort = thinkingSwitchable && !thinking ? 'off' : chosenLevel ?? defaultLevel ?? 'default';
+    const thinkingEffort: ThinkingEffort | null = thinkingSwitchable && !thinking
+        ? 'off'
+        : thinkingLevels.length > 0 ? chosenLevel ?? rowStep : 'on';
     const selectThinkingEffort = useEventCallback((effort: ThinkingEffort) => {
         const on = effort !== 'off';
         setThinking(on);
         writeChatPreference('thinking', uid, on ? null : 'off');
-        if (!on) return;
-        // The row's own, picked by name, follows the admin when they change it.
-        const level = effort === 'default' || effort === defaultLevel ? null : effort;
-        setThinkingLevel(level);
-        writeChatPreference('thinkingLevel', uid, level);
+        if (effort === 'off' || effort === 'on') return;
+        setThinkingLevel(effort);
+        writeChatPreference('thinkingLevel', uid, effort);
     });
 
     const allowKindAlways = useEventCallback((kind: string) => {
@@ -186,7 +185,6 @@ export const useChatAgentSettings = (
         thinking: {
             efforts: thinkingEfforts,
             effort: thinkingEffort,
-            defaultLevel,
             select: selectThinkingEffort,
         } satisfies ThinkingChoice,
         allowKindAlways,

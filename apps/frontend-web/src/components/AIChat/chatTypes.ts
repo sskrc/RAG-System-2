@@ -150,18 +150,17 @@ export type PermissionMode = 'ask' | 'full';
 export type ChatModelOption = ChatModelRow;
 
 /**
- * One step of the model menu's thinking list: off, the row's own depth
- * (where it is not one of the steps), or a depth the admin offered.
+ * One step of the model menu's thinking list: off, a depth the admin
+ * offered, or on (at the row's own depth) for a row that offers none.
  */
-export type ThinkingEffort = 'off' | 'default' | ThinkingLevel;
+export type ThinkingEffort = 'off' | 'on' | ThinkingLevel;
 
 /** What the model menu needs of the thinking steps (`useChatAgentSettings`). */
 export interface ThinkingChoice {
     /** The steps this row offers, shallow to deep; fewer than two = nothing to choose. */
     efforts: ThinkingEffort[];
-    effort: ThinkingEffort;
-    /** The row's own depth among the steps, marked as the default. */
-    defaultLevel: ThinkingLevel | null;
+    /** Null: no depth picked, and the row's own is not one of the steps. */
+    effort: ThinkingEffort | null;
     select: (effort: ThinkingEffort) => void;
 }
 

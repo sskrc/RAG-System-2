@@ -69,8 +69,8 @@ describe('useChatAgentSettings', () => {
     it('offers "off" on a toggle row only, and sends the switch only there', async () => {
         get.mockResolvedValue(thinkingStatus);
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
-        expect(settings.thinking.efforts).toEqual(['off', 'default']);
-        expect(settings.thinking.effort).toBe('default');
+        expect(settings.thinking.efforts).toEqual(['off', 'on']);
+        expect(settings.thinking.effort).toBe('on');
         expect(settings.current().thinking).toBe(true);
         act(() => settings.thinking.select('off'));
         expect(settings.thinking.effort).toBe('off');
@@ -78,8 +78,8 @@ describe('useChatAgentSettings', () => {
         expect(window.localStorage.getItem('aiChat.thinking.1000')).toBe('off');
         // A row that always thinks and offers no depth has nothing to choose, and the request leaves the field out.
         act(() => settings.selectModel('b'));
-        expect(settings.thinking.efforts).toEqual(['default']);
-        expect(settings.thinking.effort).toBe('default');
+        expect(settings.thinking.efforts).toEqual(['on']);
+        expect(settings.thinking.effort).toBe('on');
         expect(settings.current().thinking).toBeNull();
     });
 
@@ -88,48 +88,46 @@ describe('useChatAgentSettings', () => {
         window.localStorage.setItem('aiChat.thinking.1000', 'off');
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
         expect(settings.thinking.effort).toBe('off');
-        act(() => settings.thinking.select('default'));
+        act(() => settings.thinking.select('on'));
         expect(window.localStorage.getItem('aiChat.thinking.1000')).toBeNull();
     });
 
     it('sends no thinking for a row the server has not answered for', async () => {
         get.mockResolvedValue(status);
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
-        expect(settings.thinking.efforts).toEqual(['default']);
+        expect(settings.thinking.efforts).toEqual(['on']);
         expect(settings.current().thinking).toBeNull();
     });
 
     // chat-features-2026-10-22.md T (10-24): off, then the depths the row
-    // offers with its own marked; the pick is kept per user, and a pick the
-    // row does not offer is not sent.
+    // offers, its own checked until a pick; the pick is kept per user, and a
+    // pick the row does not offer is not sent.
     it('lists off and the offered depths, keeps the pick, and sends only an offered one', async () => {
         get.mockResolvedValue(levelStatus);
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
-        // The row's own depth is one of the steps: no separate "default".
         expect(settings.thinking.efforts).toEqual(['off', 'low', 'medium', 'high']);
-        expect(settings.thinking.defaultLevel).toBe('medium');
         expect(settings.thinking.effort).toBe('medium');
         expect(settings.current().thinkingLevel).toBeNull();
         act(() => settings.thinking.select('high'));
         expect(settings.thinking.effort).toBe('high');
         expect(settings.current().thinkingLevel).toBe('high');
         expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBe('high');
-        // 'high' is not offered by the row that always thinks (it lists medium, has no own): back to the row's own.
+        // 'high' is not offered by the row that always thinks (it lists medium, has no own): back to the row's own, nothing checked.
         act(() => settings.selectModel('b'));
-        expect(settings.thinking.efforts).toEqual(['default', 'medium']);
-        expect(settings.thinking.effort).toBe('default');
+        expect(settings.thinking.efforts).toEqual(['medium']);
+        expect(settings.thinking.effort).toBeNull();
         expect(settings.current().thinkingLevel).toBeNull();
         // A row that offers none: off or on.
         act(() => settings.selectModel('c'));
-        expect(settings.thinking.efforts).toEqual(['off', 'default']);
+        expect(settings.thinking.efforts).toEqual(['off', 'on']);
         expect(settings.current().thinkingLevel).toBeNull();
         // Back on the first row the saved pick is still there.
         act(() => settings.selectModel('a'));
         expect(settings.current().thinkingLevel).toBe('high');
-        // Picking the row's own by name saves no depth: it follows the admin.
+        // The row's own, picked, is kept like any other depth.
         act(() => settings.thinking.select('medium'));
         expect(settings.thinking.effort).toBe('medium');
-        expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBeNull();
+        expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBe('medium');
         // Off keeps the depth for when thinking comes back.
         act(() => settings.thinking.select('high'));
         act(() => settings.thinking.select('off'));

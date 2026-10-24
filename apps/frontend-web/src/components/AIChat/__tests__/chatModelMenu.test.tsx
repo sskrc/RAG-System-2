@@ -11,7 +11,7 @@ const row = (id: string, reachable: boolean | null): ChatModelOption => ({
     id, label: id, provider: 'ollama', model: id, group: 'gpu1', caption: false, chat_default: false, reachable, thinking: null, thinking_levels: [], thinking_level: null, images: null,
 });
 
-const noThinking: ThinkingChoice = { efforts: ['default'], effort: 'default', defaultLevel: null, select: () => undefined };
+const noThinking: ThinkingChoice = { efforts: ['on'], effort: 'on', select: () => undefined };
 
 let host: HTMLElement;
 let root: Root;
@@ -68,10 +68,11 @@ describe('ChatModelMenu', () => {
     });
 
     // chat-features-2026-10-22.md T 2: the thinking steps open from one row
-    // under the models; the chip names the step in use, and a pick closes the menu.
+    // under the models (off, then the depths); the chip names the step in
+    // use, and a pick closes the menu.
     it('opens the thinking steps from the row under the models', () => {
         const select = vi.fn();
-        const thinking: ThinkingChoice = { efforts: ['off', 'low', 'medium', 'high'], effort: 'high', defaultLevel: 'medium', select };
+        const thinking: ThinkingChoice = { efforts: ['off', 'low', 'medium', 'high'], effort: 'high', select };
         const models = [row('up', true)];
         act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={thinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
@@ -83,9 +84,8 @@ describe('ChatModelMenu', () => {
         act(() => effortRow.click());
         expect(effortRow.getAttribute('aria-expanded')).toBe('true');
         const steps = Array.from(host.querySelectorAll<HTMLButtonElement>('.chat-model-submenu [role="menuitemradio"]'));
+        expect(steps.map((step) => step.textContent)).toEqual(['chat.thinking.efforts.off', 'chat.thinking.efforts.low', 'chat.thinking.efforts.medium', 'chat.thinking.efforts.high']);
         expect(steps.map((step) => step.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'true']);
-        expect(steps[2].querySelector('.chat-model-badge')).not.toBeNull();
-        expect(steps.filter((step) => step.querySelector('.chat-model-badge')).length).toBe(1);
 
         act(() => steps[0].click());
         expect(select).toHaveBeenCalledWith('off');

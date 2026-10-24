@@ -492,8 +492,8 @@ const TESTS = {
   },
 
   // T (10-24): a row that thinks and offers depths has a thinking row in the
-  // model menu (off, then the depths, the row's own marked); the pick rides
-  // in the request and names itself on the chip.
+  // model menu (off, then the depths); the pick rides in the request and
+  // names itself on the chip.
   'thinking-depth-is-sent': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
       index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: false, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };
@@ -516,7 +516,7 @@ const TESTS = {
       const kept = await evaluate(cdp, `localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('aiChat.thinkingLevel')) || '')`);
       await send(cdp, '深く考えて');
       const body = await evaluate(cdp, `(window.__chatBodies || [])[0] || null`);
-      const ok = shown && listed && names.join(',') === '無し,低,中既定,高' && chipText.includes('高') && kept === 'high' && body?.thinking_level === 'high' && body?.thinking === true;
+      const ok = shown && listed && names.join(',') === '無し,低,中,高' && chipText.includes('高') && kept === 'high' && body?.thinking_level === 'high' && body?.thinking === true;
       return { ok, detail: { shown, listed, names, chipText, kept, thinking: body?.thinking, level: body?.thinking_level } };
     } finally { cdp.close(); }
   },

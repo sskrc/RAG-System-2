@@ -4907,16 +4907,6 @@ input:checked+.slider:before {
   color: var(--text-muted);
 }
 
-.chat-model-badge {
-  margin-left: var(--space-3);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-1);
-  background: var(--surface-hover);
-  color: var(--text-secondary);
-  font-size: var(--text-1);
-  font-weight: var(--weight-normal);
-}
-
 .chat-model-option {
   justify-content: space-between;
 }

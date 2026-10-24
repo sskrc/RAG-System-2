@@ -2396,11 +2396,9 @@
         "thinking": {
             "label": "Thinking",
             "hint": "Deeper thinking gives more careful answers but takes longer. Applies from the next message.",
-            "defaultBadge": "Default",
             "offChip": "No thinking",
             "efforts": {
                 "off": "Off",
-                "default": "Default",
                 "on": "On",
                 "low": "Low",
                 "medium": "Medium",

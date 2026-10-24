@@ -316,8 +316,8 @@ pub struct ChatModelRow {
     /// where a depth is sent at all); empty = the user does not choose.
     pub thinking_levels: Vec<ThinkingLevel>,
     /// The row's own depth, where the user chooses among `thinking_levels`:
-    /// the chat marks it as the default. Null: the server's default, or no
-    /// choice to mark it in.
+    /// the chat checks it until the user picks one. Null: the server's
+    /// default, or no choice to check it in.
     pub thinking_level: Option<ThinkingLevel>,
     /// Whether the model takes images (its server, else the row); null is
     /// not asked yet.
