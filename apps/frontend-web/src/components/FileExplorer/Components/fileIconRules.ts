@@ -125,7 +125,7 @@ export const ICON_RULES: readonly IconRule[] = [
     { icon: FileVideo, tint: 'mkvVideo', extensions: ['mkv'] },
     { icon: FileVideo, tint: 'aviVideo', extensions: ['avi'] },
     { icon: FileVideo, tint: 'video', kinds: ['video', 'mpegTsVideo', 'swf'] },
-    { icon: Music, tint: 'music', kinds: ['musicXml', 'vocaloid', 'midi', 'osu'] },
+    { icon: Music, tint: 'music', kinds: ['musicXml', 'vocaloid', 'voiceProject', 'midi', 'osu'] },
     { icon: ListMusic, tint: 'playlist', kinds: ['playlist'] },
     { icon: FileAudio, tint: 'audio', kinds: ['audio', 'trackerAudio'] },
     // Games and emulators: the ROM table is outside the kind table.

@@ -112,6 +112,10 @@ export const FILE_KIND_EXTENSIONS = {
         'vsqx', 'vpr', 'vsq', 'ust', 'ustx', 'ccs', 'svp', 's5p', 'dv', 'ppsf', 'tssln',
         'ufdata',
     ],
+    // Voice-synthesis projects: A.I.VOICE, A.I.VOICE 2, VOICEVOX, AivisSpeech.
+    // (CeVIO's `.ccs`/`.ccst` are in `vocaloid` and `cevioTalk`, told apart by
+    // their content.) None of these is shared with another format.
+    voiceProject: ['aieproj', 'aieprojx', 'vvproj', 'aisp'],
     potentiallyRom: ['bin', 'iso', 'img'],
     psd: ['psd', 'psb'],
     xcf: ['xcf'],

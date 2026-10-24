@@ -351,6 +351,11 @@ export const viewerScenariosA = {
       await must(cdp, `!(${cardText('Order ')})`, 'no position after stop', 2000);
     } }),
 
+  // VoiceProjectPreview: an A.I.VOICE 2 project (talk.aieprojx), the sentences
+  // and their characters in a table.
+  'vwa-voice-project': single({ name: 'talk.aieprojx', path: V('talk.aieprojx'), mime: 'application/json' }, {
+    act: (cdp) => openPreview(cdp, 'talk.aieprojx', `${cardText('今日はいい天気ですね。')} && ${cardText('ナレーション')} && ${cardText('3 文')}`) }),
+
   // VocaloidPreview: UTAU .ust (Shift_JIS), synthesis voice /voice/rei.
   'vwa-vocaloid': single({ name: 'song.ust', path: V('song.ust'), mime: 'text/plain' }, {
     act: async (cdp) => {

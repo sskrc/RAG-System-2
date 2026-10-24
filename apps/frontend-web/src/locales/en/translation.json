@@ -1703,7 +1703,33 @@
             "noFeatures": "This record has no features"
         },
         "previousFile": "Previous file",
-        "nextFile": "Next file"
+        "nextFile": "Next file",
+        "voiceProject": {
+            "unsupported": "This kind of voice project cannot be read.",
+            "invalid": "This voice project cannot be read ({{reason}}).",
+            "errors": {
+                "tooLarge": "the file is too large",
+                "tooDeep": "it nests too deeply",
+                "notJson": "it is not JSON",
+                "notXml": "it is not XML",
+                "unexpectedShape": "it is not in the expected shape",
+                "unreadable": "it could not be loaded"
+            },
+            "apps": {
+                "aivoice": "A.I.VOICE",
+                "aivoice2": "A.I.VOICE 2",
+                "cevio": "CeVIO",
+                "voicevox": "VOICEVOX",
+                "aivisspeech": "AivisSpeech"
+            },
+            "lineCount": "{{count}} sentences",
+            "note": "Only the sentences are shown. The original voice, tuning and accents are not reproduced.",
+            "truncated": "There are many sentences; only the first are shown.",
+            "empty": "There are no sentences.",
+            "number": "#",
+            "speaker": "Speaker",
+            "text": "Sentence"
+        }
     },
     "photos": {
         "summary": "{{assetCount}} media · {{peopleCount}} people · {{groupCount}} similar groups",

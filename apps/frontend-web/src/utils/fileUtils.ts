@@ -98,6 +98,8 @@ export const isUtaformatixSupported = (name: string) => utaformatixInputFormat(n
 
 export const isVocaloidFile = (name: string) => hasKind(name, 'vocaloid');
 
+export const isVoiceProjectFile = (name: string) => hasKind(name, 'voiceProject');
+
 export const formatSize = (bytes: number) => {
     if (bytes === 0 || !bytes) return '0 B';
     const k = 1024;

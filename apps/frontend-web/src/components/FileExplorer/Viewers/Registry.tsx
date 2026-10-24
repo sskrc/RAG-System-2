@@ -161,6 +161,7 @@ const MMDPreview = React.lazy(() => import('./Specialized/MMDPreview'));
 const ScratchPreview = React.lazy(() => import('./Specialized/ScratchPreview'));
 const IpynbPreview = React.lazy(() => import('./Code/IpynbPreview'));
 const VocaloidPreview = React.lazy(() => import('./Audio/VocaloidPreview'));
+const VoiceProjectPreview = React.lazy(() => import('./Audio/VoiceProjectPreview'));
 const UrlPreview = React.lazy(() => import('./Specialized/UrlPreview'));
 const X3dPreview = React.lazy(() => import('./Specialized/X3dPreview'));
 const StepPreview = React.lazy(() => import('./Specialized/StepPreview'));
@@ -607,6 +608,12 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('vocaloid'),
         test: (name) => utils.isVocaloidFile(name),
         component: VocaloidPreview,
+    }),
+    defineViewer({
+        id: 'voiceProject',
+        extensions: fromKinds('voiceProject'),
+        test: (name) => utils.isVoiceProjectFile(name),
+        component: VoiceProjectPreview,
     }),
     defineViewer({
         id: 'pdf',

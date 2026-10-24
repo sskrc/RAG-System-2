@@ -1703,7 +1703,33 @@
             "noFeatures": "このレコードには特徴 (FEATURES) がありません"
         },
         "previousFile": "前のファイル",
-        "nextFile": "次のファイル"
+        "nextFile": "次のファイル",
+        "voiceProject": {
+            "unsupported": "この形式の音声プロジェクトは読めません。",
+            "invalid": "この音声プロジェクトは読めません ({{reason}})。",
+            "errors": {
+                "tooLarge": "ファイルが大きすぎます",
+                "tooDeep": "入れ子が深すぎます",
+                "notJson": "JSON ではありません",
+                "notXml": "XML ではありません",
+                "unexpectedShape": "想定した形ではありません",
+                "unreadable": "読み込めません"
+            },
+            "apps": {
+                "aivoice": "A.I.VOICE",
+                "aivoice2": "A.I.VOICE 2",
+                "cevio": "CeVIO",
+                "voicevox": "VOICEVOX",
+                "aivisspeech": "AivisSpeech"
+            },
+            "lineCount": "{{count}} 文",
+            "note": "文だけを表示します。元の声・調声・アクセントは再現しません。",
+            "truncated": "文が多いので、先頭だけを表示しています。",
+            "empty": "文がありません。",
+            "number": "#",
+            "speaker": "話者",
+            "text": "文"
+        }
     },
     "photos": {
         "summary": "メディア {{assetCount}} 件 · 人物 {{peopleCount}} 人 · 類似グループ {{groupCount}} 件",
