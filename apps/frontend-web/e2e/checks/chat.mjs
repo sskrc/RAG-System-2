@@ -490,6 +490,28 @@ const TESTS = {
       return { ok: note && gone && full, detail: { note, gone, full } };
     } finally { cdp.close(); }
   },
+
+  // T (10-24): a row that thinks and offers depths shows the depth control;
+  // the pick rides in the request, and a row without depths has none.
+  'thinking-depth-is-sent': async () => {
+    const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
+      index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'high'], images: false, reachable: true } : { ...row, thinking: null, thinking_levels: [], images: null, reachable: true })) } } };
+    const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : undefined);
+    const cdp = await openChat(routesFor([runCodeConv], extra));
+    try {
+      await evaluate(cdp, CONTROLLED_STREAM);
+      const trigger = `document.querySelector('[role="combobox"][aria-label="思考の深さ"]')`;
+      const shown = await waitFor(cdp, `!!(${trigger})`, 8000);
+      await jsClick(cdp, trigger);
+      const option = `[...document.querySelectorAll('[role="option"]')].find((o) => o.textContent.includes('high'))`;
+      const listed = await waitFor(cdp, `!!(${option})`, 4000);
+      await jsClick(cdp, option);
+      const kept = await evaluate(cdp, `localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('aiChat.thinkingLevel')) || '')`);
+      await send(cdp, '深く考えて');
+      const body = await evaluate(cdp, `(window.__chatBodies || [])[0] || null`);
+      return { ok: shown && listed && kept === 'high' && body?.thinking_level === 'high' && body?.thinking === true, detail: { shown, listed, kept, thinking: body?.thinking, level: body?.thinking_level } };
+    } finally { cdp.close(); }
+  },
 };
 
 const results = {};

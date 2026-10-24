@@ -18,6 +18,11 @@ const { useChatAgentSettings } = await import('../useChatAgentSettings');
 type Settings = ReturnType<typeof useChatAgentSettings>;
 const row = (id: string, chatDefault = false, thinking: string | null = null) => ({ id, label: id, provider: 'ollama', model: id, chat_default: chatDefault, thinking });
 const status = { data: { models: { chat: { provider: 'ollama', model: 'a', available: [row('a', true), row('b')] } } } };
+const levelStatus = { data: { models: { chat: { provider: 'ollama', model: 'a', available: [
+    { ...row('a', true, 'toggle'), thinking_levels: ['low', 'high'] },
+    { ...row('b', false, 'always'), thinking_levels: ['medium'] },
+    row('c', false, 'toggle'),
+] } } } };
 const thinkingStatus = { data: { models: { chat: { provider: 'ollama', model: 'a', available: [row('a', true, 'toggle'), row('b', false, 'always')] } } } };
 
 let host: HTMLElement;
@@ -91,5 +96,39 @@ describe('useChatAgentSettings', () => {
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
         expect(settings.thinking.switchable).toBe(false);
         expect(settings.current().thinking).toBeNull();
+    });
+
+    // chat-features-2026-10-22.md T (10-24): the depth is chosen among what the
+    // row offers, kept per user, and a pick the row does not offer is not sent.
+    it('offers the depths the row lists, keeps the pick, and sends only an offered one', async () => {
+        get.mockResolvedValue(levelStatus);
+        await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
+        expect(settings.thinking.levels).toEqual(['low', 'high']);
+        expect(settings.thinking.level).toBeNull();
+        expect(settings.current().thinkingLevel).toBeNull();
+        act(() => settings.thinking.selectLevel('high'));
+        expect(settings.current().thinkingLevel).toBe('high');
+        expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBe('high');
+        // 'high' is not offered by the row that always thinks (it lists medium): back to the row's own.
+        act(() => settings.selectModel('b'));
+        expect(settings.thinking.levels).toEqual(['medium']);
+        expect(settings.thinking.level).toBeNull();
+        expect(settings.current().thinkingLevel).toBeNull();
+        // A row that offers none has no choice to make.
+        act(() => settings.selectModel('c'));
+        expect(settings.thinking.levels).toEqual([]);
+        expect(settings.current().thinkingLevel).toBeNull();
+        // Back on the first row the saved pick is still there.
+        act(() => settings.selectModel('a'));
+        expect(settings.current().thinkingLevel).toBe('high');
+        act(() => settings.thinking.selectLevel(null));
+        expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBeNull();
+    });
+
+    it('ignores a saved depth that means nothing', async () => {
+        get.mockResolvedValue(levelStatus);
+        window.localStorage.setItem('aiChat.thinkingLevel.1000', 'xhigh');
+        await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
+        expect(settings.thinking.level).toBeNull();
     });
 });

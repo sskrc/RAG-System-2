@@ -3,7 +3,7 @@
 // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
 import type { ArbiterSnapshot } from './arbiter.generated';
-import type { Purpose, ThinkingSupport, ThinkingWire } from './settings.generated';
+import type { Purpose, ThinkingLevel, ThinkingSupport, ThinkingWire } from './settings.generated';
 
 export type PhotoAsset = { id: number, file_uuid: string, ino: number, virtual_path: string, filename: string, media_type: string, mime: string | null, extension: string, size: number, width: number | null, height: number | null, duration_ms: number | null, captured_at: string | null, modified_at: number | null, gps_lat: number | null, gps_lon: number | null, gps_alt: number | null, place_label: string | null, full_address: string | null, postal_code: string | null, camera_make: string | null, camera_model: string | null, lens_model: string | null, iso: string | null, f_number: string | null, exposure_time: string | null, focal_length: string | null, orientation: string | null, face_count: number, photo_index_status: string, last_indexed_at: number | null, last_error: string | null, derivative_status: string, derivative_error: string | null, derivative_updated_at: number | null, };
 
@@ -265,10 +265,15 @@ reachable: boolean | null,
 /**
  * How the model thinks (chat-features-2026-10-22.md T): the row's own
  * setting, else what its server said. The chat shows its switch for a
- * `toggle` row only; null is not asked yet. The depth is the admin's
- * and is not here.
+ * `toggle` row only; null is not asked yet. The admin's default depth
+ * is not here: `thinking_levels` is what the user chooses from.
  */
 thinking: ThinkingSupport | null, 
+/**
+ * The depths the user may choose from on this row (the admin's list,
+ * where a depth is sent at all); empty = the user does not choose.
+ */
+thinking_levels: Array<ThinkingLevel>, 
 /**
  * Whether the model takes images (its server, else the row); null is
  * not asked yet.

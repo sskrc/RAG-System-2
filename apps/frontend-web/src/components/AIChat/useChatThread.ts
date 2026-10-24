@@ -407,6 +407,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             auto_approve_kinds: settings.autoApproveKinds,
             // The approval's follow-up goes through here too, so it carries the same value.
             thinking: settings.thinking,
+            thinking_level: settings.thinkingLevel,
         });
     };
 

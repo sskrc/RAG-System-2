@@ -757,7 +757,7 @@ pub(super) async fn chat_stream_inner(
     // The rows of the turn, once: every step, tool and card of it asks these
     // (architecture-review-turn-context-2026-10-18.md).
     let models = match TurnModels::resolve(&state, request.model_id.as_deref()) {
-        Ok(models) => models.with_thinking(request.thinking),
+        Ok(models) => models.with_thinking(request.thinking).with_thinking_level(request.thinking_level),
         Err(error) => {
             let _ = tx
                 .send(json_event(

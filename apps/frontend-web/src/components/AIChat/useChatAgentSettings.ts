@@ -8,6 +8,7 @@ import { cameraOffered as chatCameraOffered } from './chatImagePolicy';
 import { dropRowScopedKeys } from './operationFollowUp';
 import type { PermissionMode } from './chatTypes';
 import type { AiStatus } from '../../types/api.generated';
+import type { ThinkingLevel } from '../../types/settings.generated';
 
 /** How long a read of `/ai/status` may take. */
 const STATUS_TIMEOUT_MS = 3000;
@@ -18,6 +19,14 @@ const savedPermissionMode = (uid: number | undefined): PermissionMode => (
 
 /** Thinking is on unless the user turned it off: the model's own default is to think. */
 const savedThinking = (uid: number | undefined): boolean => readChatPreference('thinking', uid) !== 'off';
+
+const LEVELS: readonly ThinkingLevel[] = ['low', 'medium', 'high'];
+
+/** The depth saved on this browser, or null (the row's own). */
+const savedThinkingLevel = (uid: number | undefined): ThinkingLevel | null => {
+    const saved = readChatPreference('thinkingLevel', uid);
+    return LEVELS.find((level) => level === saved) ?? null;
+};
 
 /**
  * What a turn runs with: the model row, the permission mode and the
@@ -42,6 +51,7 @@ export const useChatAgentSettings = (
     const [modelId, setModelId] = useState<string>(() => readChatPreference('modelId', uid) || '');
     const [permissionMode, setPermissionMode] = useState<PermissionMode>(() => savedPermissionMode(uid));
     const [thinking, setThinking] = useState<boolean>(() => savedThinking(uid));
+    const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel | null>(() => savedThinkingLevel(uid));
     // Another user (or the user arriving after the first render): their own
     // choices, not the ones on screen. Adjusted while rendering, before
     // anything is sent with the old ones.
@@ -51,6 +61,7 @@ export const useChatAgentSettings = (
         setModelId(readChatPreference('modelId', uid) || '');
         setPermissionMode(savedPermissionMode(uid));
         setThinking(savedThinking(uid));
+        setThinkingLevel(savedThinkingLevel(uid));
     }
     // "Always allow" answers, per operation kind, for this page session only.
     const autoApproveKindsRef = useRef<Set<string>>(new Set());
@@ -126,6 +137,15 @@ export const useChatAgentSettings = (
         writeChatPreference('thinking', uid, next ? null : 'off');
     });
 
+    // The depths this row lets the user choose from; a saved one it does not
+    // offer (another row, an admin who took it away) is the row's own again.
+    const thinkingLevels = activeModel?.thinking_levels ?? [];
+    const chosenLevel = thinkingLevel && thinkingLevels.includes(thinkingLevel) ? thinkingLevel : null;
+    const selectThinkingLevel = useEventCallback((level: ThinkingLevel | null) => {
+        setThinkingLevel(level);
+        writeChatPreference('thinkingLevel', uid, level);
+    });
+
     const allowKindAlways = useEventCallback((kind: string) => {
         const trimmed = kind.trim();
         if (trimmed) autoApproveKindsRef.current.add(trimmed);
@@ -138,6 +158,8 @@ export const useChatAgentSettings = (
         autoApproveKinds: Array.from(autoApproveKindsRef.current),
         // Left out (the server's `None`, thinking on) unless this row can be switched.
         thinking: thinkingSwitchable ? thinking : null,
+        // Only a depth the row offers; the server checks it again.
+        thinkingLevel: chosenLevel,
     }));
 
     return {
@@ -151,7 +173,14 @@ export const useChatAgentSettings = (
         permissionMode: effectivePermissionMode,
         fullAccessAllowed,
         togglePermissionMode,
-        thinking: { switchable: thinkingSwitchable, on: thinking, toggle: toggleThinking },
+        thinking: {
+            switchable: thinkingSwitchable,
+            on: thinking,
+            toggle: toggleThinking,
+            levels: thinkingLevels,
+            level: chosenLevel,
+            selectLevel: selectThinkingLevel,
+        },
         allowKindAlways,
         current,
     };

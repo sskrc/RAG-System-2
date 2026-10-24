@@ -2396,7 +2396,15 @@
         "thinking": {
             "label": "思考",
             "onHint": "思考は ON です。クリックで OFF にします (次の送信から)",
-            "offHint": "思考は OFF です。クリックで ON にします (次の送信から)"
+            "offHint": "思考は OFF です。クリックで ON にします (次の送信から)",
+            "level": "思考の深さ",
+            "levelDefault": "既定の深さ",
+            "levelHint": "思考の深さ。管理者が許した深さから選びます (次の送信から)",
+            "levels": {
+                "low": "浅い (low)",
+                "medium": "ふつう (medium)",
+                "high": "深い (high)"
+            }
         },
         "thinkingPanel": {
             "showAll": "前の {{count}} 行も表示",
@@ -2846,7 +2854,8 @@
                 "model": "モデル",
                 "label": "表示名",
                 "thinking": "思考",
-                "thinkingLevel": "思考の深さ",
+                "thinkingLevel": "既定の深さ",
+                "thinkingLevels": "利用者が選べる深さ",
                 "thinkingWire": "思考の送り方",
                 "images": "画像入力",
                 "contextLength": "コンテキスト長",
@@ -2910,7 +2919,10 @@
             },
             "thinkingLevel": {
                 "default": "サーバーの既定",
-                "hint": "思考の深さは管理者が決めます。利用者は ON/OFF だけを選べます。"
+                "hint": "利用者が選ばなかったときの深さです。"
+            },
+            "thinkingLevels": {
+                "hint": "チェックした深さを、利用者が入力欄で選べます。何も選ばなければ利用者は選べず、「既定の深さ」が使われます。深さを送れない送り方 (llama-server・vLLM) の行には効きません。"
             },
             "thinkingWire": {
                 "reasoning_effort": "OpenAI などのクラウド",

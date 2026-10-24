@@ -2396,7 +2396,15 @@
         "thinking": {
             "label": "Thinking",
             "onHint": "Thinking is on. Click to turn it off (from the next message)",
-            "offHint": "Thinking is off. Click to turn it on (from the next message)"
+            "offHint": "Thinking is off. Click to turn it on (from the next message)",
+            "level": "Thinking depth",
+            "levelDefault": "Default depth",
+            "levelHint": "Thinking depth: pick among the depths the admin allowed (from the next message)",
+            "levels": {
+                "low": "Shallow (low)",
+                "medium": "Normal (medium)",
+                "high": "Deep (high)"
+            }
         },
         "thinkingPanel": {
             "showAll": "Show the {{count}} lines before",
@@ -2846,7 +2854,8 @@
                 "model": "Model",
                 "label": "Display name",
                 "thinking": "Thinking",
-                "thinkingLevel": "Thinking depth",
+                "thinkingLevel": "Default depth",
+                "thinkingLevels": "Depths users may choose",
                 "thinkingWire": "How thinking is sent",
                 "images": "Image input",
                 "contextLength": "Context length",
@@ -2910,7 +2919,10 @@
             },
             "thinkingLevel": {
                 "default": "Server default",
-                "hint": "Administrators set the depth; users only turn thinking on or off."
+                "hint": "The depth used when the user has not chosen one."
+            },
+            "thinkingLevels": {
+                "hint": "Users can pick any depth checked here in the chat input. With none checked they cannot choose and the default depth is used. It has no effect on a row whose way of sending has no depth (llama-server, vLLM)."
             },
             "thinkingWire": {
                 "reasoning_effort": "OpenAI and other clouds",

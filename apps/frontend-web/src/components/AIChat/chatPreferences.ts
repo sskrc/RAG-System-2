@@ -1,7 +1,8 @@
 /**
  * The chat choices the browser keeps: the model row a new conversation
  * starts on, the permission mode ("ask" or "full access") and whether the
- * model thinks ("off"; none saved is on).
+ * model thinks ("off"; none saved is on) and how deeply, among the depths the
+ * admin offered (none saved is the row's own).
  *
  * Kept per user. They used to sit under one key for everyone who used this
  * browser, and a logout left them: on a family or shared computer the next
@@ -9,7 +10,7 @@
  * API row they had not picked (security-review-2026-10-07.md SC-70).
  */
 
-export type ChatPreference = 'modelId' | 'permissionMode' | 'thinking';
+export type ChatPreference = 'modelId' | 'permissionMode' | 'thinking' | 'thinkingLevel';
 
 const key = (name: ChatPreference, uid: number) => `aiChat.${name}.${uid}`;
 

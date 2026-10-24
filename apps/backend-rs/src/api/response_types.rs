@@ -48,7 +48,7 @@ mod tests {
              // by its test `the_frontend_types_are_generated_from_the_answers`. Not to be\n\
              // edited: run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
              import type { ArbiterSnapshot } from './arbiter.generated';\n\
-             import type { Purpose, ThinkingSupport, ThinkingWire } from './settings.generated';\n\n",
+             import type { Purpose, ThinkingLevel, ThinkingSupport, ThinkingWire } from './settings.generated';\n\n",
         );
         for declaration in [
             // The gallery.

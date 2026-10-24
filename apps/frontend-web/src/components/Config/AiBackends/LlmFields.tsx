@@ -12,6 +12,8 @@ import styles from './LlmFields.module.css';
 /** `auto` is the field left out: the server's answer decides. */
 type Thinking = ThinkingSupport | 'auto';
 type Level = ThinkingLevel;
+/** The depths a row can offer, in the order the backend keeps them. */
+const THINKING_LEVELS: readonly Level[] = ['low', 'medium', 'high'];
 
 /**
  * The fields of a model row (T, L, and today's per-row values). An automatic
@@ -53,6 +55,7 @@ const LlmFields: React.FC<RowEditorProps> = ({ row, kind, status, disabled, idPr
     // The server's answer wins on these rows: a manual choice would be ignored.
     const imagesAnswered = auto?.images !== null && auto?.images !== undefined && status?.reach !== 'hosted_api';
     const id = (field: string) => `${idPrefix}-${field}`;
+    const offered: readonly Level[] = row.thinking_levels ?? [];
 
     return (
         <div className={styles.grid}>
@@ -66,6 +69,22 @@ const LlmFields: React.FC<RowEditorProps> = ({ row, kind, status, disabled, idPr
                 <RowField label={t('settings.aiBackends.fields.thinkingLevel')} htmlFor={id('level')} hint={t('settings.aiBackends.thinkingLevel.hint')}>
                     <SelectMenu<Level | 'default'> id={id('level')} value={row.thinking_level ?? 'default'} options={levelOptions} disabled={disabled}
                         onChange={(value) => onPatch(value === 'default' ? {} : { thinking_level: value }, value === 'default' ? ['thinking_level'] : [])} />
+                </RowField>
+            )}
+            {hasField(kind, 'thinking_levels') && effectiveThinking !== 'none' && (
+                <RowField label={t('settings.aiBackends.fields.thinkingLevels')} hint={t('settings.aiBackends.thinkingLevels.hint')}>
+                    <div className={styles.choices} role="group" aria-label={t('settings.aiBackends.fields.thinkingLevels')}>
+                        {THINKING_LEVELS.map((level) => (
+                            <label key={level} className={styles.choice}>
+                                <input type="checkbox" checked={offered.includes(level)} disabled={disabled}
+                                    onChange={() => {
+                                        const next = THINKING_LEVELS.filter((other) => (other === level ? !offered.includes(level) : offered.includes(other)));
+                                        onPatch(next.length ? { thinking_levels: next } : {}, next.length ? [] : ['thinking_levels']);
+                                    }} />
+                                <span>{level}</span>
+                            </label>
+                        ))}
+                    </div>
                 </RowField>
             )}
             {hasField(kind, 'thinking_wire') && wireOptions.length > 0 && effectiveThinking !== 'none' && (

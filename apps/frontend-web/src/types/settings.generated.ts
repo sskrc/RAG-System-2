@@ -133,10 +133,17 @@ confirm_reads?: boolean,
  */
 thinking?: ThinkingSupport, 
 /**
- * LLM rows: how deeply a thinking model thinks. Absent = the server's
- * default. The admin's, never the user's.
+ * LLM rows: how deeply a thinking model thinks when the user has not
+ * chosen. Absent = the server's default.
  */
 thinking_level?: ThinkingLevel, 
+/**
+ * LLM rows: the depths the admin lets the user choose from
+ * (chat-features-2026-10-22.md T, 10-24). Absent or empty = the user
+ * does not choose and `thinking_level` is used. Kept in the order low,
+ * medium, high without repeats (`thinking::offered_levels`).
+ */
+thinking_levels?: Array<ThinkingLevel>, 
 /**
  * LLM rows of a family with more than one way to say it
  * (`LlmProvider::thinking_wires`); one of another family is dropped.
@@ -202,7 +209,7 @@ caption?: Array<string>, subtitle_translation?: string, speech?: string, separat
 
 export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen";
 
-export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
+export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_levels" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
 
 export type Purpose = "chat" | "caption" | "subtitle_translation" | "speech" | "separation" | "image_generation" | "music_generation";
 
@@ -416,6 +423,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "confirm_reads",
       "thinking",
       "thinking_level",
+      "thinking_levels",
       "max_parallel",
       "benchmark"
     ],
@@ -446,6 +454,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "confirm_reads",
       "thinking",
       "thinking_level",
+      "thinking_levels",
       "thinking_wire",
       "max_parallel",
       "benchmark"
@@ -479,6 +488,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "confirm_reads",
       "thinking",
       "thinking_level",
+      "thinking_levels",
       "thinking_wire",
       "max_parallel",
       "benchmark"

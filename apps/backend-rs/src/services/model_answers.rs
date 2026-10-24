@@ -68,6 +68,15 @@ impl ModelAnswers {
         })
     }
 
+    /// The depths the user may choose from on the row: the admin's list
+    /// where the model thinks and its way of saying it has a depth
+    /// (`thinking::choosable_levels`); empty before the server was asked.
+    pub fn choosable_levels(&self, row: &LlmModel, refused: bool) -> Vec<crate::common::thinking::ThinkingLevel> {
+        let facts = self.of(row);
+        let wire = row.thinking_wire.or(facts.and_then(|facts| facts.thinking.wire)).or_else(|| row.provider.thinking_wires().first().copied());
+        crate::common::thinking::choosable_levels(self.thinking(row, refused), wire, &row.thinking_levels)
+    }
+
     /// Whether the row's model takes images (`LlmClient::image_capability`
     /// on the kept answer); `None` before its server was asked.
     pub fn images(&self, row: &LlmModel) -> Option<bool> {
@@ -134,6 +143,32 @@ mod tests {
 
     fn rows(spec: serde_json::Value) -> Vec<LlmModel> {
         crate::common::config::llm_models(&crate::common::config::parse_ai_endpoints(&spec.to_string()), &Default::default())
+    }
+
+    /// The depths the user may choose from are the admin's list, where the
+    /// model thinks and its way of saying it has a depth: none before the
+    /// server was asked, none for a model that does not think or a llama-server
+    /// (`chat_template_kwargs`), none when the field was refused.
+    #[test]
+    fn the_depths_offered_follow_what_the_row_can_carry() {
+        use crate::common::thinking::{ThinkingLevel::{High, Low}, ThinkingWire};
+        let rows = rows(json!([
+            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "a", "thinking_levels": ["low", "high"]},
+            {"service": "openai", "url": "http://127.0.0.1:8080/v1", "group": "gpu1", "model": "b", "thinking": "toggle", "thinking_levels": ["low", "high"]},
+            {"service": "openai", "url": "https://api.example.com/v1", "group": "cloud", "model": "c", "thinking": "toggle", "thinking_wire": "reasoning_effort", "thinking_levels": ["low"]},
+            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "d", "thinking": "toggle"},
+        ]));
+        let answers = ModelAnswers::default();
+        assert!(answers.choosable_levels(&rows[0], false).is_empty(), "not asked yet");
+        let now = Instant::now();
+        let toggle = |wire| ModelFacts { images: None, context_length: None, thinking: ThinkingFacts { support: Some(ThinkingSupport::Toggle), wire } };
+        answers.put(&rows[0], toggle(None), now);
+        assert_eq!(answers.choosable_levels(&rows[0], false), vec![Low, High]);
+        assert!(answers.choosable_levels(&rows[0], true).is_empty(), "the field was refused");
+        answers.put(&rows[1], toggle(Some(ThinkingWire::ChatTemplateKwargs)), now);
+        assert!(answers.choosable_levels(&rows[1], false).is_empty(), "no depth on that wire");
+        assert_eq!(answers.choosable_levels(&rows[2], false), vec![Low], "the row's own setting needs no answer");
+        assert!(answers.choosable_levels(&rows[3], false).is_empty(), "nothing offered");
     }
 
     /// The row's own setting wins; otherwise the kept answer, and nothing

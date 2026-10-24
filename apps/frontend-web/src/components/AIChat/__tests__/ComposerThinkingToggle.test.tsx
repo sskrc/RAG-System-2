@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ComposerThinkingToggle from '../ComposerThinkingToggle';
+import type { ThinkingLevel } from '../../../types/settings.generated';
 
-const render = (switchable: boolean, on: boolean, disabled = false) =>
-    renderToStaticMarkup(<ComposerThinkingToggle thinking={{ switchable, on, toggle: () => undefined }} disabled={disabled} />);
+const render = (switchable: boolean, on: boolean, disabled = false, levels: ThinkingLevel[] = []) =>
+    renderToStaticMarkup(
+        <ComposerThinkingToggle
+            thinking={{ switchable, on, toggle: () => undefined, levels, level: null, selectLevel: () => undefined }}
+            disabled={disabled}
+        />,
+    );
 
 describe('ComposerThinkingToggle', () => {
     it('draws nothing for a row that cannot be switched', () => {
@@ -19,5 +25,14 @@ describe('ComposerThinkingToggle', () => {
         expect(off).toContain('aria-pressed="false"');
         expect(off).toContain('title="chat.thinking.offHint"');
         expect(render(true, true, true)).toContain('disabled');
+    });
+
+    // T (10-24): the depth the admin offered, beside the switch or alone.
+    it('draws the depth control only where the admin offered a depth', () => {
+        expect(render(true, true, false, ['low', 'high'])).toContain('aria-label="chat.thinking.level"');
+        expect(render(false, true, false, ['medium'])).toContain('aria-label="chat.thinking.level"');
+        expect(render(false, true, false, ['medium'])).not.toContain('aria-pressed');
+        expect(render(true, true)).not.toContain('chat.thinking.level"');
+        expect(render(true, false, false, ['low'])).not.toContain('chat.thinking.level"');
     });
 });

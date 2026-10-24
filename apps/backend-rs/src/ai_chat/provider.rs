@@ -12,7 +12,7 @@ use crate::common::config::{
     LlmModel, DEFAULT_AI_ENDPOINT_GROUP,
 };
 use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
-use crate::common::thinking::ThinkingAsk;
+use crate::common::thinking::{ThinkingAsk, ThinkingLevel};
 
 /// Every LLM row with a model, in table order (what the chat switcher lists).
 pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
@@ -54,6 +54,9 @@ pub(super) struct TurnModels {
     client: LlmClient,
     /// The user's thinking switch for the turn; a task's child follows it.
     thinking: Option<bool>,
+    /// The depth the user chose; a task's child follows it where its row
+    /// offers it.
+    thinking_level: Option<ThinkingLevel>,
 }
 
 impl TurnModels {
@@ -67,7 +70,7 @@ impl TurnModels {
             .or_else(|| default_chat_model(&rows))
             .cloned()
             .ok_or_else(no_chat_model_error)?;
-        Ok(Self { client: client_for(state, &row), rows: Arc::new(rows), thinking: None })
+        Ok(Self { client: client_for(state, &row), rows: Arc::new(rows), thinking: None, thinking_level: None })
     }
 
     /// The turn as the user's thinking switch says (`ChatRequest::thinking`).
@@ -75,6 +78,19 @@ impl TurnModels {
         self.client = self.client.with_thinking(ThinkingAsk::from_switch(thinking));
         self.thinking = thinking;
         self
+    }
+
+    /// The turn at the depth the user chose (`ChatRequest::thinking_level`);
+    /// the row decides whether it is offered (`thinking::pick_level`).
+    pub(super) fn with_thinking_level(mut self, level: Option<ThinkingLevel>) -> Self {
+        self.client = self.client.with_thinking_level(level);
+        self.thinking_level = level;
+        self
+    }
+
+    /// The depth the user chose, for a card that runs the turn's tasks.
+    pub(super) fn thinking_level_chosen(&self) -> Option<ThinkingLevel> {
+        self.thinking_level
     }
 
     /// The user's thinking switch, for a card that runs the turn's tasks
@@ -86,7 +102,10 @@ impl TurnModels {
     /// Another row of the same table: a task's child, which thinks as the
     /// turn does, at its own row's depth.
     pub(super) fn on(&self, state: &ChatContext, row: &LlmModel) -> Self {
-        Self { rows: self.rows.clone(), client: client_for(state, row).with_thinking(self.client.thinking_ask()), thinking: self.thinking }
+        Self { rows: self.rows.clone(), client: client_for(state, row).with_thinking(self.client.thinking_ask()).with_thinking_level(self.thinking_level),
+            thinking: self.thinking,
+            thinking_level: self.thinking_level,
+        }
     }
 
     /// The row the turn runs on.
@@ -110,7 +129,7 @@ impl TurnModels {
         let rows = crate::common::config::llm_models(&crate::common::config::parse_ai_endpoints(
             &json!([{"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "m", "id": "test-row"}]).to_string(),
         ), &Default::default());
-        Self { client: client_for(state, &rows[0]), rows: Arc::new(rows), thinking: None }
+        Self { client: client_for(state, &rows[0]), rows: Arc::new(rows), thinking: None, thinking_level: None }
     }
 }
 
@@ -291,9 +310,12 @@ pub struct ChatModelRow {
     pub reachable: Option<bool>,
     /// How the model thinks (chat-features-2026-10-22.md T): the row's own
     /// setting, else what its server said. The chat shows its switch for a
-    /// `toggle` row only; null is not asked yet. The depth is the admin's
-    /// and is not here.
+    /// `toggle` row only; null is not asked yet. The admin's default depth
+    /// is not here: `thinking_levels` is what the user chooses from.
     pub thinking: Option<crate::common::thinking::ThinkingSupport>,
+    /// The depths the user may choose from on this row (the admin's list,
+    /// where a depth is sent at all); empty = the user does not choose.
+    pub thinking_levels: Vec<ThinkingLevel>,
     /// Whether the model takes images (its server, else the row); null is
     /// not asked yet.
     pub images: Option<bool>,
@@ -327,6 +349,7 @@ pub(super) fn chat_model_rows(
                 Reach::Unknown => None,
             },
             thinking: liveness.models.thinking(row, catalog.refuses_thinking(&row.id)),
+            thinking_levels: liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id)),
             images: liveness.models.images(row),
             url: with_urls.then(|| row.url.clone()),
         })
@@ -534,8 +557,8 @@ mod chat_once_tests {
         let mut config = state.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([
-                {"service": "openai", "url": url, "group": "cloud", "model": "a", "id": "a", "thinking": "toggle", "thinking_level": "high", "chat_default": true},
-                {"service": "openai", "url": url, "group": "cloud", "model": "b", "id": "b", "thinking": "toggle", "thinking_level": "low"},
+                {"service": "openai", "url": url, "group": "cloud", "model": "a", "id": "a", "thinking": "toggle", "thinking_level": "high", "thinking_levels": ["low", "high"], "chat_default": true},
+                {"service": "openai", "url": url, "group": "cloud", "model": "b", "id": "b", "thinking": "toggle", "thinking_level": "low", "thinking_levels": ["medium", "high"]},
             ])
             .to_string(),
         ));
@@ -554,6 +577,15 @@ mod chat_once_tests {
         let child = off.on(&state, &off.rows()[1]);
         chat_once(&state, child.client(), vec![], None, false, None, None).await.unwrap();
         assert_eq!(efforts(), [json!("none"), json!("none")]);
+
+        // The depth the user chose: a row uses it where it offers it, and a
+        // task's child follows it by the same rule.
+        let medium = TurnModels::resolve(&state, None).unwrap().with_thinking_level(Some(ThinkingLevel::Medium));
+        assert_eq!(medium.thinking_level_chosen(), Some(ThinkingLevel::Medium));
+        chat_once(&state, medium.client(), vec![], None, false, None, None).await.unwrap();
+        let child = medium.on(&state, &medium.rows()[1]);
+        chat_once(&state, child.client(), vec![], None, false, None, None).await.unwrap();
+        assert_eq!(efforts(), [json!("high"), json!("medium")], "the first row does not offer medium; the second does");
     }
 }
 

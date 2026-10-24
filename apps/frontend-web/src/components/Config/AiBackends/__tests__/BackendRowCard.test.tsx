@@ -110,4 +110,17 @@ describe('BackendRowCard', () => {
         const llm: BackendRow = { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c' };
         expect(render(llm, status({ reach: 'hosted_api' }))).not.toContain('settings.aiBackends.url.publicWarning');
     });
+
+    // T (10-24): the admin ticks the depths users may choose, on a model row that thinks.
+    it('offers the depths users may choose on a model row, not on a row that never thinks', () => {
+        const model = render({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', thinking_levels: ['low', 'high'] });
+        expect(model).toContain('settings.aiBackends.fields.thinkingLevels');
+        const group = /aria-label="settings.aiBackends.fields.thinkingLevels">(.*?)<\/div>/.exec(model)?.[1] ?? '';
+        expect(group.match(/checked=""/g)).toHaveLength(2);
+        expect(group).toContain('low');
+        const none = render({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a', thinking: 'none' });
+        expect(none).not.toContain('settings.aiBackends.fields.thinkingLevels');
+        const whisper = render({ service: 'whisper', url: 'http://127.0.0.1:8604', group: 'gpu1', id: 'w' });
+        expect(whisper).not.toContain('settings.aiBackends.fields.thinkingLevels');
+    });
 });

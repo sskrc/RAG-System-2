@@ -107,6 +107,10 @@ pub struct ChatRequest {
     /// the row's.
     #[serde(default)]
     pub thinking: Option<bool>,
+    /// The depth the user chose among those the row offers
+    /// (`ChatModelRow::thinking_levels`); anything else is the row's own.
+    #[serde(default)]
+    pub thinking_level: Option<crate::common::thinking::ThinkingLevel>,
     /// `ask` (default): tools that change files stop for the user's click.
     /// `full`: they run at once and the loop continues, while the admin
     /// leaves `ai_chat_full_access_enabled` on (chat-agent-upgrade-2026-09-20.md).

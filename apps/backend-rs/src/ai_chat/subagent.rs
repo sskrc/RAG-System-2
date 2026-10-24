@@ -536,7 +536,8 @@ pub(super) async fn execute_task_delegate_operation(
         auto_kinds: HashSet::from([TASK_DELEGATE_APPROVED.to_string()]),
     };
     let models = TurnModels::resolve(state, field_str(args, "parent_model_id"))?
-        .with_thinking(args.get("parent_thinking").and_then(Value::as_bool));
+        .with_thinking(args.get("parent_thinking").and_then(Value::as_bool))
+        .with_thinking_level(args.get("parent_thinking_level").and_then(|value| serde_json::from_value(value.clone()).ok()));
     let result = run_task_tool(
         state,
         uid,
@@ -602,6 +603,7 @@ pub(super) async fn run_task_tool(
         // The children that run after the click think as this turn does.
         if let Some(arguments) = card.pending_operation.as_mut().and_then(|pending| pending.get_mut("arguments")).and_then(Value::as_object_mut) {
             arguments.insert("parent_thinking".to_string(), json!(models.thinking_switch()));
+            arguments.insert("parent_thinking_level".to_string(), json!(models.thinking_level_chosen()));
         }
         return Ok(card);
     }
@@ -717,6 +719,7 @@ mod tests {
             confirm_reads: false,
             thinking: None,
             thinking_level: None,
+            thinking_levels: Vec::new(),
             thinking_wire: None,
             max_parallel: 1,
             benchmark: true,
