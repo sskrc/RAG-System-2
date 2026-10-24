@@ -375,6 +375,27 @@
         "transcriptSubtitleShow": "字幕を表示",
         "transcriptSubtitleHide": "字幕を非表示",
         "subtitleLanguage": "字幕の言語",
+        "dub": {
+            "title": "吹き替え",
+            "language": "吹き替えの言語",
+            "note": "動画の元の音は消え、声を抜いた伴奏の上で、訳した台詞が読み上げられます。訳と読み上げは保存されません。",
+            "unavailable": "吹き替えは使えません (読み上げのエンジンが無いか、答えていません)",
+            "progress": "伴奏の用意",
+            "stop": "吹き替えをやめる",
+            "preparing": "用意しています (伴奏 {{ready}}/{{segments}} 分・読み上げ {{lines}} 行)",
+            "waiting": "この先の伴奏ができるのを待っています",
+            "on": "吹き替え中 (伴奏 {{ready}}/{{segments}} 分ができています)",
+            "failure": {
+                "busy": "いま別の吹き替えか分離が走っています。終わってからもう一度試してください。",
+                "unavailable": "吹き替えは使えません。音源の分離か読み上げのエンジンが設定にありません。",
+                "unsupported": "この動画の音は吹き替えにできません。",
+                "too_long": "長すぎる動画は吹き替えにできません (30 分まで)。",
+                "speech": "読み上げに失敗しました。",
+                "translation": "台詞を訳せませんでした。",
+                "separation": "伴奏を作れませんでした。",
+                "failed": "吹き替えが止まりました。"
+            }
+        },
         "subtitleLanguageOriginal": "元の字幕",
         "subtitleLanguageOriginalMeta": "訳さずに、文字起こしのまま出します。",
         "subtitleTranslateFailed": "字幕を訳せませんでした。",

@@ -85,6 +85,8 @@ export const routes = {
     fileOcr: shared('files/:uuid/metadata/ocr', 'GET'),
     fileTranscript: shared('files/:uuid/transcript', 'GET'),
     fileSubtitleTranslate: shared('files/:uuid/subtitle-translate', 'POST'),
+    /** The instrumental of a video's sound for a dub: a job, followed through `jobs`. */
+    fileDub: shared('files/:uuid/dub', 'POST'),
     fileArchiveContents: shared('files/:uuid/archive/contents', 'GET'),
     /** One entry of an archive (`?path=`). */
     fileArchiveExtract: shared('files/:uuid/archive/extract', 'GET'),

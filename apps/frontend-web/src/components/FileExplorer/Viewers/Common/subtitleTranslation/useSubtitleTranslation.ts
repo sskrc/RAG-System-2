@@ -1,48 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { apiFetch } from '../../../../../lib/api';
-import { apiUrl, routes } from '../../../../../lib/api/routes';
-import {
-    lineSplitter,
-    mergeCues,
-    parseStreamLine,
-    planRequest,
-    type TranslatedCue,
-    type TranslationRequest,
-} from './translationCues';
+import { streamTranslation } from './streamTranslation';
+import { mergeCues, planRequest, type TranslatedCue, type TranslationRequest } from './translationCues';
 
 export type TranslationStatus = 'idle' | 'working' | 'failed';
-
-/** Reads one request's stream, handing each batch to `onCues`; `false` when the server said it failed. */
-const readStream = async (
-    fileUuid: string,
-    lang: string,
-    request: TranslationRequest,
-    signal: AbortSignal,
-    onCues: (cues: TranslatedCue[], total: number) => void,
-): Promise<boolean> => {
-    const response = await apiFetch(apiUrl(routes.fileSubtitleTranslate, { uuid: fileUuid }), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        signal,
-        body: JSON.stringify({ lang, ...request }),
-    });
-    const reader = response.body?.getReader();
-    if (!reader) return false;
-    const decoder = new TextDecoder();
-    const lines = lineSplitter();
-    let ok = true;
-    for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        for (const line of lines.push(decoder.decode(value, { stream: true }))) {
-            const parsed = parseStreamLine(line);
-            if (parsed?.kind === 'cues') onCues(parsed.cues, parsed.total);
-            else if (parsed?.kind === 'error') ok = false;
-        }
-    }
-    return ok;
-};
 
 /**
  * The translated cues of a video's subtitles while it plays
@@ -94,7 +54,7 @@ export const useSubtitleTranslation = (fileUuid: string, lang: string | null, cu
         void (async () => {
             let failed = false;
             try {
-                failed = !(await readStream(fileUuid, lang, JSON.parse(requestKey) as TranslationRequest, controller.signal, (more, size) => {
+                failed = !(await streamTranslation(fileUuid, lang, JSON.parse(requestKey) as TranslationRequest, controller.signal, (more, size) => {
                     setTotal(size);
                     setCues((known) => mergeCues(known, more));
                 }));

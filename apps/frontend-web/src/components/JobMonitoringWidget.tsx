@@ -120,7 +120,7 @@ const JobMonitoringWidget: React.FC<JobMonitoringWidgetProps> = ({ rows: allJobs
                                                     <Trash2 size={12} color="var(--danger)" />
                                                 ) : job.type === 'upscale' ? (
                                                     <Sparkles size={12} color="var(--accent-secondary)" />
-                                                ) : job.type === 'separation' ? (
+                                                ) : job.type === 'separation' || job.type === 'dubbing' ? (
                                                     <AudioLines size={12} color="var(--accent-primary)" />
                                                 ) : job.type === 'image-generation' ? (
                                                     <ImageIcon size={12} color="var(--accent-secondary)" />

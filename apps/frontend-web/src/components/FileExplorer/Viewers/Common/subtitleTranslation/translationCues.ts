@@ -13,6 +13,8 @@ export interface TranslatedCue {
     text: string;
     /** The server could not translate this batch to the right count: this is the source text. */
     fallback: boolean;
+    /** A dub's cue: the seconds it has to be spoken in. */
+    room?: number;
 }
 
 /** A line of the stream. */
@@ -39,7 +41,14 @@ const asCue = (value: unknown): TranslatedCue | null => {
     if (!value || typeof value !== 'object') return null;
     const cue = value as Record<string, unknown>;
     if (!finite(cue.index) || !finite(cue.start) || !finite(cue.end) || typeof cue.text !== 'string') return null;
-    return { index: cue.index, start: cue.start, end: cue.end, text: cue.text, fallback: cue.fallback === true };
+    return {
+        index: cue.index,
+        start: cue.start,
+        end: cue.end,
+        text: cue.text,
+        fallback: cue.fallback === true,
+        ...(finite(cue.room) && cue.room > 0 ? { room: cue.room } : {}),
+    };
 };
 
 /** One line of the stream; `null` for a line that is not one of the three. */

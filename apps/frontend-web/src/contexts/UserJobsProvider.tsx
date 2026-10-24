@@ -82,7 +82,8 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
     // A finished download-only job is downloaded once; a saved one tells the
     // folder views to read their listings again.
     useEffect(() => {
-        const ready = jobs.filter((job) => job.state === 'completed' && !job.save_to_storage && !job.downloaded && !downloadedRef.current.has(job.id));
+        // A dub's instrumentals are played by the player, never saved as downloads.
+        const ready = jobs.filter((job) => job.state === 'completed' && job.kind !== 'dubbing' && !job.save_to_storage && !job.downloaded && !downloadedRef.current.has(job.id));
         ready.forEach((job) => {
             downloadedRef.current.add(job.id);
             // A job of several files (a separation's stems) downloads each.

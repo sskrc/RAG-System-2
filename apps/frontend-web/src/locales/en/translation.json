@@ -375,6 +375,27 @@
         "transcriptSubtitleShow": "Show subtitles",
         "transcriptSubtitleHide": "Hide subtitles",
         "subtitleLanguage": "Subtitle language",
+        "dub": {
+            "title": "Dub",
+            "language": "Language of the dub",
+            "note": "The film's own sound goes; the translated lines are read in a voice over its instrumental, the voices taken out. The translation and the voice are not saved.",
+            "unavailable": "A dub is not available (no speech engine, or it does not answer)",
+            "progress": "Instrumental made",
+            "stop": "Stop the dub",
+            "preparing": "Getting ready (instrumental {{ready}}/{{segments}} min, {{lines}} lines read)",
+            "waiting": "Waiting for the instrumental ahead",
+            "on": "Dubbing ({{ready}}/{{segments}} min of instrumental made)",
+            "failure": {
+                "busy": "A dub or a separation is already running. Try again when it is over.",
+                "unavailable": "A dub is not available: the settings have no separation or speech engine.",
+                "unsupported": "The sound of this video cannot be dubbed.",
+                "too_long": "A video that long cannot be dubbed (30 minutes at most).",
+                "speech": "Reading aloud failed.",
+                "translation": "The lines could not be translated.",
+                "separation": "The instrumental could not be made.",
+                "failed": "The dub stopped."
+            }
+        },
         "subtitleLanguageOriginal": "Original",
         "subtitleLanguageOriginalMeta": "Show the transcript as it is, untranslated.",
         "subtitleTranslateFailed": "The subtitles could not be translated.",

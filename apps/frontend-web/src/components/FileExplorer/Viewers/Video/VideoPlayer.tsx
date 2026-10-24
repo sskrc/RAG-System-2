@@ -6,6 +6,7 @@ import PreviewSourceMenu from '../Common/PreviewSourceMenu';
 import { ShortcutModalScope } from '../../../../shortcuts';
 import TranscriptPanel from '../Common/TranscriptPanel';
 import TranslatedCaption from '../Common/subtitleTranslation/TranslatedCaption';
+import DubControl from './dubbing/DubControl';
 import {
     FRAME_STEP_SECONDS,
     MEDIA_SHORTCUT_ROOT_PROPS,
@@ -994,6 +995,8 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     >
                         <FileText size={18} />
                     </button>
+
+                    <DubControl fileUuid={fileUuid} shareToken={shareToken} getFilm={() => videoRef.current} />
 
                     {/* Playback speed */}
                     <div ref={speedMenuRef} className={styles.speedControl}>

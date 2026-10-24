@@ -1,0 +1,52 @@
+.control {
+  position: relative;
+}
+
+/* The same plate as the speed menu: above the button, to its right edge. */
+.menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 220px;
+  max-width: min(320px, 80vw);
+  padding: var(--space-3);
+  z-index: 30;
+}
+
+.title {
+  padding: var(--space-2) var(--space-3);
+}
+
+.subtitle {
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+
+.status {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-2);
+}
+
+.failure {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-2);
+  color: var(--danger);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-2);
+  opacity: 0.75;
+}
+
+.progress {
+  width: calc(100% - var(--space-6));
+  margin: var(--space-2) var(--space-3);
+  height: 6px;
+  accent-color: var(--accent-primary);
+}

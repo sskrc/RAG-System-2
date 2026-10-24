@@ -12,6 +12,9 @@ vi.mock('react-i18next', () => {
     return { useTranslation: () => ({ t }) };
 });
 
+// The dub needs the user and the jobs of the page; it is not the subject here.
+vi.mock('../dubbing/DubControl', () => ({ default: () => null }));
+
 // An attached source (MPEG-TS, HLS) plays in the app's own player
 // (architecture-review-video-source-2026-10-18.md).
 
