@@ -101,6 +101,14 @@ const vwaRoutes = (opts = {}) => async (url, request) => {
     const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))];
     return lines ? json(transcriptReport(m[1], lines)) : json({ units: [] });
   }
+  // The subtitles in another language: the whole batch at once, the lines
+  // of the server's stream (`services::subtitle_translate`), as `EN: <source>`.
+  if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/subtitle-translate$/)) && request.method === 'POST') {
+    const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))] || [];
+    const cues = lines.map(([text, start, end], index) => ({ index, start, end, text: `EN: ${text}`, fallback: false }));
+    const stream = [{ total: cues.length, from: 0, cues }, { done: true, total: cues.length }].map((line) => JSON.stringify(line)).join('\n');
+    return { body: `${stream}\n`, contentType: 'application/x-ndjson' };
+  }
   if ((m = p.match(/^\/api\/fs\/photos\/assets\/by-file\/([^/]+)$/))) {
     const d = (opts.photo || {})[idOfUuid(decodeURIComponent(m[1]))];
     return d ? json(d) : json({ error: 'not_found' }, 404);
@@ -386,6 +394,21 @@ export const viewerScenariosA = {
       await must(cdp, cardText('これで終わりです。'), 'transcript lines');
       await press(cdp, buttonLabel('字幕を表示'));
       await must(cdp, `!!document.querySelector('${CARD} [aria-live=polite]') && [...document.querySelectorAll('${CARD} [aria-live=polite]')].some((e) => e.innerText.includes('こんにちは、テスト動画です。'))`, 'caption overlay');
+      await sleep(600);
+    } }),
+  // ... the transcript panel with the subtitle language set to English: the
+  // caption over the frame is the translated line (TranslatedCaption).
+  'vwa-video-subtitle-translate': single({ name: 'clip.mp4', path: S('video-a.mp4'), mime: 'video/mp4', rich: videoRich }, {
+    routeOpts: { transcript: { 100: videoLines } },
+    act: async (cdp) => {
+      await openVideo(cdp, 'clip.mp4');
+      await press(cdp, buttonLabel('文字起こしを表示'));
+      await must(cdp, cardText('これで終わりです。'), 'transcript lines');
+      await press(cdp, buttonLabel('字幕を表示'));
+      await press(cdp, buttonLabel('字幕の言語'));
+      await must(cdp, `!!${cardButton(`b.getAttribute('role') === 'option' && b.textContent.includes('English')`)}`, 'language list');
+      await press(cdp, cardButton(`b.getAttribute('role') === 'option' && b.textContent.includes('English')`));
+      await must(cdp, `[...document.querySelectorAll('${CARD} [aria-live=polite]')].some((e) => e.innerText.includes('EN: こんにちは、テスト動画です。'))`, 'translated caption');
       await sleep(600);
     } }),
   // ... a ready preview derivative: the "プレビュー" badge (PreviewSourceMenu), opened.

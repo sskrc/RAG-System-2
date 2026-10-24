@@ -113,11 +113,13 @@ pub fn cues_of(payload: &Value) -> Vec<Cue> {
     cues
 }
 
-/// The row that translates. One place, so the setting that names a row for
-/// this use (the assignment of uses to rows) is read here when it exists:
-/// until then, the chat's default row.
-pub fn translation_row(rows: &[LlmModel]) -> Option<&LlmModel> {
-    crate::common::config::default_chat_model(rows)
+/// The row that translates: the one the assignments give the use (the
+/// chat's row when none is assigned, `AiAssignments::rows_for`). The one
+/// place that asks.
+pub fn translation_row(settings: &crate::common::settings::Settings) -> Option<LlmModel> {
+    use crate::common::ai_backends::Purpose;
+    let id = settings.ai_assignments.rows_for(Purpose::SubtitleTranslation, &settings.ai_endpoints).into_iter().next()?;
+    crate::common::config::find_llm_model(&settings.llm_models(), &id).cloned()
 }
 
 /// What was translated lately: a cue's text into a language, by the source
@@ -346,7 +348,7 @@ mod tests {
         let rows = crate::common::config::parse_ai_endpoints(
             &json!([{"service": "openai", "url": url, "group": "cloud", "model": "m", "id": "m", "thinking": "toggle"}]).to_string(),
         );
-        (crate::common::config::llm_models(&rows).remove(0), bodies)
+        (crate::common::config::llm_models(&rows, &Default::default()).remove(0), bodies)
     }
 
     fn cues(texts: &[&str]) -> Vec<Cue> {
@@ -420,5 +422,26 @@ mod tests {
         let asked: Value = serde_json::from_str(last["messages"][1]["content"].as_str().unwrap()).unwrap();
         assert_eq!(asked["cues"], json!(["c"]));
         assert!(translator.batch(&all, 3, 5, "English", "en").await.unwrap().is_empty());
+    }
+
+    /// The row is the one assigned to the use, the chat's row until one is.
+    #[test]
+    fn the_row_that_translates_is_the_assigned_one() {
+        use crate::common::ai_backends::AiAssignments;
+        let endpoints = crate::common::config::parse_ai_endpoints(
+            &json!([
+                {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "a", "id": "a"},
+                {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "b", "id": "b"},
+            ])
+            .to_string(),
+        );
+        let mut settings = crate::common::settings::Settings { ai_endpoints: endpoints, ..Default::default() };
+        assert_eq!(translation_row(&settings).map(|row| row.id), Some("a".to_string()));
+        settings.ai_assignments = AiAssignments { subtitle_translation: Some("b".into()), ..Default::default() };
+        assert_eq!(translation_row(&settings).map(|row| row.id), Some("b".to_string()));
+        settings.ai_assignments = AiAssignments { subtitle_translation: Some("gone".into()), chat: Some("b".into()), ..Default::default() };
+        assert_eq!(translation_row(&settings).map(|row| row.id), Some("b".to_string()), "a vanished row falls back to the chat's");
+        settings.ai_endpoints = Vec::new();
+        assert!(translation_row(&settings).is_none());
     }
 }

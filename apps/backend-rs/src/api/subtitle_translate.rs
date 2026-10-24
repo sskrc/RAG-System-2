@@ -64,8 +64,7 @@ pub async fn translate_subtitles(
         return AppError::bad_request(format!("count is 1..={MAX_REQUEST_CUES}")).into_response();
     }
     let uid = access.uid();
-    let rows = crate::common::config::llm_models(&state.settings.current().ai_endpoints);
-    let Some(row) = translate::translation_row(&rows).cloned() else {
+    let Some(row) = translate::translation_row(&state.settings.current()) else {
         return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with").into_response();
     };
     let uuid = access.inode().file_uuid.clone();
