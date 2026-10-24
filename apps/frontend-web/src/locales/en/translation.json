@@ -2455,6 +2455,20 @@
             "userRequest": "User request: {{text}}",
             "attachmentFallbackRequest": "Please review the contents of the attachments."
         },
+        "voice": {
+            "hold": "Hold to record your voice",
+            "recording": "Recording",
+            "releaseToStop": "Release to turn it into text",
+            "transcribing": "Turning it into text",
+            "serverOff": "Voice input is unavailable (the transcription service is not running)",
+            "failures": {
+                "denied": "The microphone could not be used. Check the browser's microphone permission",
+                "failed": "The recording could not be turned into text",
+                "busy": "The last recording is still being transcribed. Wait a moment",
+                "tooLong": "A recording is at most 60 seconds",
+                "unavailable": "Voice input is not available now"
+            }
+        },
         "attach": "Attach files",
         "context": {
             "tooltip": "Context {{percent}}% used — {{used}} / {{total}} tokens (latest turn)"

@@ -65,6 +65,7 @@ const USER_JOBS = {
     source_name: 'broken.avi', outputs: [{ name: 'broken.mp4', uuid: null }], save_to_storage: true },
 };
 const AI_STATUS = {
+  voice_input: true,
   models: {
     chat: {
       provider: 'ollama', model: 'qwen3:14b',

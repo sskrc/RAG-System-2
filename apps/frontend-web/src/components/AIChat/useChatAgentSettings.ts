@@ -91,6 +91,7 @@ export const useChatAgentSettings = (
     // The header's line when the table has no rows: the service's own model.
     const statusModelLabel = chat?.model && chat.model !== 'none' ? `${chat.provider}/${chat.model}` : null;
 
+    const voiceInput = status?.voice_input === true;
     const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
     const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
 
@@ -142,6 +143,7 @@ export const useChatAgentSettings = (
         activeModel,
         statusModelLabel,
         selectModel,
+        voiceInput,
         adoptConversationModel,
         permissionMode: effectivePermissionMode,
         fullAccessAllowed,

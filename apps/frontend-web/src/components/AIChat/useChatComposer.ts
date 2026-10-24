@@ -7,6 +7,7 @@ import useTimedNotice from '../../hooks/useTimedNotice';
 import type { ChatAttachment } from './chatTypes';
 import { attachmentsBackInComposer, readAttachmentFiles, revokeAttachmentPreviewUrl } from './chatAttachments';
 import { fetchChatUploadStatus, uploadChatMedia } from './chatSessionsApi';
+import { appendDictation } from './voiceRecording';
 
 /**
  * The message being written: its text and attachments, the recordings
@@ -178,6 +179,12 @@ export const useChatComposer = (activityModelId: () => string | null) => {
         });
     });
 
+    /** Words heard by the microphone, added to the box (and not sent). */
+    const insertDictation = useEventCallback((words: string) => {
+        setInput((current) => appendDictation(current, words));
+        window.requestAnimationFrame(focus);
+    });
+
     const onChange = useEventCallback((event: React.ChangeEvent<HTMLTextAreaElement>) => {
         setInput(event.target.value);
         const now = Date.now();
@@ -238,6 +245,7 @@ export const useChatComposer = (activityModelId: () => string | null) => {
         focus,
         editText,
         clearText: useEventCallback(() => setInput('')),
+        insertDictation,
         onChange,
         onPaste,
         onFileInput,

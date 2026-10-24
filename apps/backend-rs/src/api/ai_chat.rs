@@ -412,6 +412,56 @@ pub async fn upload_media(
     }
 }
 
+/// `POST /ai/chat/transcribe`: one multipart `audio` (a few seconds of the
+/// composer's microphone) in, its words out. The recording is read up to a
+/// limit, cut to FLAC by ffmpeg, and kept nowhere (chat-media-input-2026-10-24.md G1).
+pub async fn transcribe_voice(
+    AuthUid(uid): AuthUid,
+    State(state): State<Arc<ApiState>>,
+    mut multipart: axum::extract::Multipart,
+) -> impl IntoResponse {
+    let mut recording = None;
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(error) => return AppError::bad_request(error.to_string()).into_response(),
+        };
+        if field.name() != Some("audio") {
+            continue;
+        }
+        recording = match read_voice_field(field).await {
+            Ok(bytes) => Some(bytes),
+            Err(response) => return response,
+        };
+        break;
+    }
+    let Some(recording) = recording else {
+        return AppError::bad_request("an `audio` part is required").into_response();
+    };
+    match crate::ai_chat::transcribe_voice(&state.chat_context(), uid, recording).await {
+        Ok(words) => (StatusCode::OK, Json(words)).into_response(),
+        Err(refusal) => AppError::from(refusal).into_response(),
+    }
+}
+
+/// The recording's bytes, read chunk by chunk and stopped at the limit.
+async fn read_voice_field(mut field: axum::extract::multipart::Field<'_>) -> Result<Vec<u8>, axum::response::Response> {
+    let mut bytes = Vec::new();
+    loop {
+        match field.chunk().await {
+            Ok(Some(chunk)) => {
+                if bytes.len() + chunk.len() > crate::ai_chat::MAX_VOICE_BYTES {
+                    return Err(AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "the recording is too large").into_response());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok(None) => return Ok(bytes),
+            Err(error) => return Err(AppError::bad_request(error.to_string()).into_response()),
+        }
+    }
+}
+
 /// `GET /ai/chat/uploads/:id`: whether the transcription the upload started
 /// is done, for the chip in the composer.
 pub async fn upload_media_status(

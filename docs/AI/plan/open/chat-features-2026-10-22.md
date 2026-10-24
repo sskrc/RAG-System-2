@@ -717,7 +717,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **F3** | `VoiceProjectPreview` (話者・文の表と読み上げ) と、A.I.VOICE (`.aieproj`)・A.I.VOICE 2 (`.aieprojx`)・VOICEVOX (`.vvproj`)・AivisSpeech (`.aisp`) のパーサ (上限付き・パスをたどらない・符号化された値を解読しない)。`sample/` のサンプルで試験を作る (サンプルは git の外なので、試験には同じ形の最小のファイルを作って入れる) | |
 | **F4** | CeVIO のトーク (`.ccs`・`.ccst`): 文を読むパーサ、`.ccs` のソングとトークの見分け (実物で印を測る・フロントの `sniff` とバックエンドの `SharedExt`)、F3 の部品で表示・読み上げ。音声のデータが入っている形式なら、それを鳴らす | |
 | **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) |✅ [voice-input-whisper-group-2026-10-24.md](../../research/open/voice-input-whisper-group-2026-10-24.md) |
-| **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 | |
+| **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) | |
 | **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | |
 | **H1** | 静止画のカメラ入力 → 画像の添付 (縮小) | |

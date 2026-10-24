@@ -9,6 +9,7 @@
 
 import { apiClient, apiFetch, errorStatus, isApiError, apiUrl, routes } from '../../lib/api';
 import { readChatEvents } from './chatStream';
+import type { VoiceTranscript } from '../../types/api.generated';
 import type { ChatAttachment, Message, PresentedFileItem, SourceItem, TodoItem, ToolTraceItem } from './chatTypes';
 
 export type StoredMessageRole = 'user' | 'assistant' | 'system';
@@ -323,6 +324,18 @@ export const uploadChatMedia = async (
             if (event.total) onProgress(Math.min(1, event.loaded / event.total));
         },
     });
+    return response.data;
+};
+
+/** The words of a voice recording: what the composer's microphone hears (chat-media-input-2026-10-24.md). */
+export const transcribeVoice = async (
+    recording: Blob,
+    filename: string,
+    signal?: AbortSignal,
+): Promise<{ text: string; language: string }> => {
+    const form = new FormData();
+    form.append('audio', recording, filename);
+    const response = await apiClient.post<VoiceTranscript>(apiUrl(routes.aiChatTranscribe), form, { signal, timeout: 120_000 });
     return response.data;
 };
 

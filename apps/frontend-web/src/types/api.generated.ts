@@ -297,7 +297,19 @@ status: string, models: AiModels,
 /**
  * The MCP host's own report (security-review-2026-10-06.md SR-24).
  */
-mcp: unknown, photo: FeatureState, benchmarks?: StartupBenchmarksSnapshot, web_search?: WebSearchState, resource_policy?: ResourcePolicy, };
+mcp: unknown, photo: FeatureState, 
+/**
+ * Whether the composer's microphone can be used: voice input is on and
+ * the whisper service was not found down (chat-media-input-2026-10-24.md).
+ * Whether the page is a secure context is the browser's to say.
+ */
+voice_input: boolean, benchmarks?: StartupBenchmarksSnapshot, web_search?: WebSearchState, resource_policy?: ResourcePolicy, };
+
+export type VoiceTranscript = { text: string, 
+/**
+ * The language whisper heard, as it names it (`ja`, `en`); empty when it did not say.
+ */
+language: string, };
 
 export type ChatPreferences = { 
 /**

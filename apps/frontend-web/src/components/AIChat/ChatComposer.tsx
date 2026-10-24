@@ -10,6 +10,7 @@ import ContextGauge from './ContextGauge';
 import ChatModelMenu from './ChatModelMenu';
 import ComposerThinkingToggle from './ComposerThinkingToggle';
 import type { ThinkingSwitch } from './ComposerThinkingToggle';
+import ComposerMicButton from './ComposerMicButton';
 import styles from './ChatComposer.module.css';
 
 const ACCEPT = 'image/*,text/*,audio/*,video/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.heic,.heif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.ods,.odp,.rtf,.txt,.md,.json,.jsonl,.csv,.tsv,.yaml,.yml,.toml,.ini,.cfg,.conf,.log,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.rb,.php,.sh,.sql,.diff,.patch,.tex,.svg';
@@ -31,6 +32,10 @@ interface ChatComposerProps {
     onSelectModel: (id: string) => void;
     /** Why the last action did nothing (a refused full access, a turn still running). */
     notice: string | null;
+    /** The server can turn a recording into words (`/ai/status` `voice_input`). */
+    voiceInput: boolean;
+    /** A line for the notice under the box. */
+    onNotice: (message: string) => void;
     autoFocus?: boolean;
 }
 
@@ -51,6 +56,8 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     activeModel,
     onSelectModel,
     notice,
+    voiceInput,
+    onNotice,
     autoFocus,
 }) => {
     const { t } = useTranslation();
@@ -129,6 +136,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     >
                         <Plus size={20} />
                     </button>
+                    <ComposerMicButton serverReady={voiceInput} onWords={composer.insertDictation} onFailure={onNotice} />
                     <button
                         type="button"
                         className={`chat-mode-chip${full ? ' is-full' : ''}`}

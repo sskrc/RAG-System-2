@@ -242,6 +242,23 @@ impl From<crate::ai_chat::UploadRefusal> for AppError {
     }
 }
 
+/// A voice recording not turned into words: no whisper 503, bad audio 400,
+/// too large 413, too long 422, the user's last one still running 429, the
+/// group held by the index 503, the service failing 502.
+impl From<crate::ai_chat::VoiceRefusal> for AppError {
+    fn from(refusal: crate::ai_chat::VoiceRefusal) -> Self {
+        use crate::ai_chat::VoiceRefusal;
+        match refusal {
+            VoiceRefusal::Unavailable(why) | VoiceRefusal::GroupBusy(why) => Self::new(StatusCode::SERVICE_UNAVAILABLE, why),
+            VoiceRefusal::BadRequest(why) => Self::bad_request(why),
+            VoiceRefusal::TooLarge(why) => Self::new(StatusCode::PAYLOAD_TOO_LARGE, why),
+            VoiceRefusal::TooLong(why) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, why),
+            VoiceRefusal::Busy(why) => Self::new(StatusCode::TOO_MANY_REQUESTS, why),
+            VoiceRefusal::Failed(why) => Self::new(StatusCode::BAD_GATEWAY, why),
+        }
+    }
+}
+
 /// A selection not taken as one ZIP: too many files or bytes 413.
 impl From<crate::services::zip::ZipRefusal> for AppError {
     fn from(refusal: crate::services::zip::ZipRefusal) -> Self {

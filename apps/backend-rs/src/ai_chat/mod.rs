@@ -457,6 +457,7 @@ mod tools;
 mod trace;
 mod uploads;
 mod util;
+mod voice;
 mod ytdlp_post;
 
 use agent_step::*;
@@ -506,6 +507,9 @@ use tools::*;
 use trace::*;
 use uploads::*;
 pub(crate) use uploads::{receive_upload, run_staged_upload_sweeper, upload_status, UploadRefusal};
+pub(crate) use voice::{transcribe_voice, VoiceRefusal, MAX_VOICE_BYTES};
+#[cfg(test)]
+pub(crate) use voice::VoiceTranscript;
 use util::*;
 use crate::common::text::{normalize_virtual_path, normalize_whitespace, trim_text};
 

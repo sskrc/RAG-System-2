@@ -22,6 +22,10 @@ pub struct AiStatus {
     #[cfg_attr(test, ts(type = "unknown"))]
     pub mcp: Value,
     pub photo: FeatureState,
+    /// Whether the composer's microphone can be used: voice input is on and
+    /// the whisper service was not found down (chat-media-input-2026-10-24.md).
+    /// Whether the page is a secure context is the browser's to say.
+    pub voice_input: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub benchmarks: Option<crate::benchmarks::StartupBenchmarksSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -164,6 +168,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
     let models = app.llm_models();
     let photo = FeatureState { status: if app.photo_explorer_enabled { "enabled" } else { "disabled" } };
     let mcp = mcp_host_status(&state.chat.mcp, admin).await;
+    let voice_input = super::voice::voice_input_available(state);
     if !admin {
         return AiStatus {
             status: "online",
@@ -176,6 +181,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
             },
             mcp,
             photo,
+            voice_input,
             benchmarks: None,
             web_search: None,
             resource_policy: None,
@@ -264,6 +270,7 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
         },
         mcp,
         photo,
+        voice_input,
         benchmarks: Some(state.chat.startup_benchmarks.snapshot().unwrap_or_default()),
         web_search: Some(web_search_status()),
         resource_policy: Some(ResourcePolicy {

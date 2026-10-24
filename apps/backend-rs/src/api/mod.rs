@@ -626,6 +626,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/uploads",
             post(ai_chat::upload_media).layer(DefaultBodyLimit::disable()),
         )
+        // A few seconds of voice for the box: read up to a limit, so the
+        // body limit is the recording's own plus the form's framing.
+        .route(
+            "/api/fs/ai/chat/transcribe",
+            post(ai_chat::transcribe_voice).layer(DefaultBodyLimit::max(crate::ai_chat::MAX_VOICE_BYTES + 64 * 1024)),
+        )
         .route(
             "/api/fs/ai/chat/uploads/:upload_id",
             get(ai_chat::upload_media_status),

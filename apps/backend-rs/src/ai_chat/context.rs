@@ -32,6 +32,8 @@ pub struct ChatState {
     pub(super) mcp: Arc<McpHost>,
     /// The media tools' transcriptions running, and the sections kept.
     pub(super) transcriptions: Transcriptions,
+    /// The recordings of voice input being transcribed, one per user.
+    pub(super) voice_inputs: super::voice::VoiceInputs,
 }
 
 impl ChatState {

@@ -232,6 +232,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                     activeModel={agent.activeModel}
                     onSelectModel={agent.selectModel}
                     notice={composerNotice.notice}
+                    voiceInput={agent.voiceInput}
+                    onNotice={composerNotice.show}
                     autoFocus={autoFocus}
                 />
             </div>

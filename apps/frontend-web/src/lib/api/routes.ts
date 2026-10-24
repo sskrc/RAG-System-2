@@ -164,6 +164,7 @@ export const routes = {
     aiChatAttachment: fs('ai/chat/attachments/:attachment_id', 'GET'),
     /** Audio / video for the next message, streamed ahead of it. */
     aiChatUploads: fs('ai/chat/uploads', 'POST'),
+    aiChatTranscribe: fs('ai/chat/transcribe', 'POST'),
     aiChatUpload: fs('ai/chat/uploads/:upload_id', 'GET'),
     aiOperationsExecute: fs('ai/operations/execute', 'POST'),
     aiStatus: fs('ai/status', 'GET'),

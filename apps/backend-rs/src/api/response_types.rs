@@ -6,7 +6,7 @@
 #[cfg(test)]
 mod tests {
     use crate::ai_chat::{
-        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelRow, ChatModelState, FeatureState, NativeModelState,
+        AiModels, AiStatus, CaptionModelRow, CaptionModelState, ChatModelRow, ChatModelState, FeatureState, NativeModelState, VoiceTranscript,
         ResourcePolicy, WebSearchState,
     };
     use crate::api::ai_backends::{AiBackendRow, AiBackendsReport, AutoAnswers, PinnedSetting, PurposeRows};
@@ -107,6 +107,7 @@ mod tests {
             StartupBenchmarkItem::decl(&cfg),
             StartupBenchmarksSnapshot::decl(&cfg),
             AiStatus::decl(&cfg),
+            VoiceTranscript::decl(&cfg),
             // The user's instructions to the chat (settings).
             ChatPreferences::decl(&cfg),
             ChatPreferencesUpdate::decl(&cfg),
