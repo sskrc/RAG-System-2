@@ -17,7 +17,8 @@
 //   GET  /api/fs/files/<id>/link-status          FileDetailsSidebar ({ inherited_shared, inherited_published })
 //   POST /api/fs/files/<id>/rename               useFileOperations — 409 → RenameModal conflict
 //   POST /api/fs/fs/directories                  useFileOperations — 409 → ConflictModal
-//   GET  /api/fs/jobs/capabilities               ConversionModal, ImageUpscaleModal
+//   GET  /api/fs/jobs/capabilities               ConversionModal, ImageUpscaleModal, SeparationModal
+//   GET  /api/fs/jobs/separation/models          SeparationModal (opts.separation)
 //   GET  /api/fs/photos/assets/by-file/<uuid>    FullPreviewOverlay → MediaInfoSheet (PreviewPhotoDetail)
 //   GET  /api/fs/photos/assets/<id>/preview      the photo's ready preview derivative
 //   GET  /api/fs/photos/faces/<id>/thumbnail     MediaInfoSheet people chips
@@ -216,6 +217,12 @@ const upscaleCaps = {
   ],
 };
 
+const separationCaps = { extensions: ['mp3', 'wav', 'flac', 'mp4', 'mov'], formats: ['flac', 'wav', 'mp3'], max_minutes: 30 };
+const separationModels = [
+  { id: 'UVR-MDX-NET-Inst_HQ_3', label: 'UVR-MDX-NET Inst HQ 3', stems: ['vocals', 'instrumental'] },
+  { id: 'htdemucs', label: 'Demucs htdemucs', stems: ['vocals', 'drums', 'bass', 'other'] },
+];
+
 const THUMBS = { 105: 'photo-c.jpg', 106: 'art.png', 108: 'photo-a.png', 111: 'photo-a.png', 112: 'photo-b.png' };
 const idOfUuid = (u) => Number(u.slice(-12));
 
@@ -248,7 +255,8 @@ const exRoutes = (opts = {}) => async (url, request) => {
   if ((m = p.match(/^\/api\/fs\/files\/(\d+)\/link-status$/))) return json(linkStatus[m[1]] || { inherited_shared: false, inherited_published: false });
   if (/^\/api\/fs\/files\/\d+\/rename$/.test(p) && method === 'POST') return json({ error: 'name_conflict', message: 'already exists' }, 409);
   if (p === '/api/fs/fs/directories' && method === 'POST') return json({ error: 'already_exists' }, 409);
-  if (p === '/api/fs/jobs/capabilities') return json({ conversion: conversionCaps, upscale: upscaleCaps });
+  if (p === '/api/fs/jobs/capabilities') return json({ conversion: conversionCaps, upscale: upscaleCaps, separation: opts.separation ? separationCaps : null });
+  if (p === '/api/fs/jobs/separation/models' && opts.separation) return json(separationModels);
   if ((m = p.match(/^\/api\/fs\/photos\/assets\/by-file\/([^/]+)$/))) return idOfUuid(m[1]) === 105 ? json(photoDetail) : json({ error: 'not_found' }, 404);
   if (/^\/api\/fs\/photos\/assets\/\d+\/(preview|thumbnail)$/.test(p)) return { body: readFileSync(S('photo-c.jpg')), contentType: 'image/jpeg' };
   if ((m = p.match(/^\/api\/fs\/photos\/faces\/(\d+)\/thumbnail$/))) return { body: readFileSync(S(`face${(Number(m[1]) % 3) + 1}.png`)), contentType: 'image/png' };
@@ -602,6 +610,14 @@ export const explorerScenarios = {
     await openOptions(cdp);
     await click(cdp, button('高解像度化', SIDEBAR));
     await must(cdp, `!!(${byText('Real-ESRGAN x2plus')})`, 'upscale modal');
+  } }),
+
+  // Separation modal for a recording (two models, the stems each makes, the formats).
+  'ex-separation': base({ routes: exRoutes({ separation: true }), act: async (cdp) => {
+    await selectRow(cdp, 'tone.mp3');
+    await openOptions(cdp);
+    await click(cdp, button('音を分ける', SIDEBAR));
+    await must(cdp, `!!(${byText('Demucs htdemucs')}) && !!(${byText('ボーカル / ドラム / ベース / その他 に分けます')})`, 'separation modal');
   } }),
 
   // AI index modal: full report, first point expanded.

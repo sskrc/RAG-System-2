@@ -67,7 +67,7 @@ impl Target {
 /// half an hour, and twenty times the length (a software encoder is slower
 /// than the sound it writes), a day at most. Past it ffmpeg is stopped, and
 /// the slot is free for the next (SD-19).
-fn conversion_time_limit(duration: f64) -> std::time::Duration {
+pub(super) fn conversion_time_limit(duration: f64) -> std::time::Duration {
     let seconds = if duration.is_finite() && duration > 0.0 { duration } else { 0.0 };
     std::time::Duration::from_secs_f64((1800.0 + 20.0 * seconds).min(24.0 * 3600.0))
 }
@@ -176,7 +176,7 @@ impl Conversion {
     }
 }
 
-async fn get_duration(source: &Path) -> Option<f64> {
+pub(super) async fn get_duration(source: &Path) -> Option<f64> {
     let mut command = crate::common::ffmpeg::ffprobe(source);
     command.args(["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"]);
     // A header read; a probe that hangs is killed, not waited on forever.
@@ -302,7 +302,7 @@ fn build_advanced_command(source: &Path, target: &std::fs::File, plan: &Advanced
 
 /// Run one ffmpeg attempt, reporting progress. On the job's cancel ffmpeg is
 /// killed and waited for, and this returns `Interrupted`.
-async fn execute_ffmpeg(
+pub(super) async fn execute_ffmpeg(
     run: &JobRun,
     cmd: Converter,
     duration: f64,

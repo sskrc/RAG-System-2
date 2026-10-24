@@ -54,6 +54,7 @@ const FileDetailsSidebar = React.lazy(() => import('./FileDetailsSidebar'));
 const FullPreviewOverlay = React.lazy(() => import('./FullPreviewOverlay'));
 const ConversionModal = React.lazy(() => import('./Modals/ConversionModal'));
 const ImageUpscaleModal = React.lazy(() => import('./Modals/ImageUpscaleModal'));
+const SeparationModal = React.lazy(() => import('./Modals/SeparationModal'));
 
 interface FileExplorerProps {
     onMenuClick?: () => void;
@@ -562,6 +563,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                 onOpenImageUpscale={() => {
                                     if (imageUpscaleEnabled) dialogs.open({ kind: 'upscale' });
                                 }}
+                                onOpenSeparation={() => dialogs.open({ kind: 'separation' })}
                                 onOpenEmulator={(file) => openPreview(file, true)}
                                 metadataLoading={sidebarDetails.metadataLoading}
                                 richMetadata={sidebarDetails.richMetadata}
@@ -689,6 +691,9 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                             onClose={dialogs.close}
                             file={singleSelected}
                         />
+                    )}
+                    {dialog?.kind === 'separation' && (
+                        <SeparationModal isOpen onClose={dialogs.close} file={singleSelected} />
                     )}
                 </React.Suspense>
                 <React.Suspense fallback={null}>

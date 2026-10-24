@@ -736,7 +736,7 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **H2** | 会話の中のカメラのフレーム (縮小・間隔・保存しない・履歴は印だけ) | ✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **U0** | dev の GPU と CPU で、モデルごと (MDX-Net 2 stem・htdemucs 4 stem・6 stem) に 3 分の曲を分ける時間と VRAM を測り、research に書く。許すモデルの既定と長さの上限を決める | ✅ 範囲を絞った: CPU の 1 モデル (MDX-Net 2 stem) の 30 秒だけを測った (実時間の 2.5 倍、読み込み 36 秒)。dev の GPU・htdemucs・6 stem・3 分の曲は測っていない (理由と続きは [separation-cpu-measure-2026-10-24.md](../../research/open/separation-cpu-measure-2026-10-24.md)、dev での確認は device-verification-pending) |
 | **U1** | `separator` の ai-worker のモード (locks・重みを上流から取って sha256 で固定・セットアップ・ユニット)、`/api/ai/separate`・`models`、行の「許したモデル」、ベンチマーク (X)。試験 | バックエンド済み (`separator` のモード・子のプロセス・取得と固定・locks・セットアップ・ユニット・`allowed_models` の項目・ベンチマーク)。設定画面の「許したモデル」の欄も済み (`AiBackends/LimitFields.tsx`)。prs は separation-separator-2026-10-24.md |
-| **U2** | `user_jobs` の `Separation` (動画は ffmpeg で音を抜く・WAV だけを渡す・stem ごとの出力・長さの上限)、ファイルブラウザの「音を分ける」と `SeparationModal`、チャットの `separate_audio`。試験 | |
+| **U2** | `user_jobs` の `Separation` (動画は ffmpeg で音を抜く・WAV だけを渡す・stem ごとの出力・長さの上限)、ファイルブラウザの「音を分ける」と `SeparationModal`、チャットの `separate_audio`。試験 | ✅ (2026-10-24、separation-job-2026-10-24.md。実物のエンジンでは未確認) |
 | **I0** | 翻訳の優先度 (`InteractiveLease` を保持者の名前付きで) と、L のセマフォの通し方を決める。用途の割り当て (W) に「字幕の翻訳」を足す | ✅ (2026-10-24、上の「I0 で決めたこと」) |
 | **I1** | 字幕の翻訳の API (サーバーが cue を読む・まとまりごとのストリーム・数の検査・保存しない・対話の優先度) | ✅ (2026-10-24、subtitle-translation-2026-10-24.md) |
 | **I2** | `TranscriptPanel` の翻訳の切り替え、動画に重ねる字幕 (別の部品)、先読み | ✅ (2026-10-24、同上。実画面は e2e の場面 vwa-video-subtitle-translate で確かめた) |

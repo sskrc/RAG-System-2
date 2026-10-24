@@ -13,6 +13,7 @@ export type ExplorerDialog =
     | { kind: 'share'; file: Inode }
     | { kind: 'conversion' }
     | { kind: 'upscale' }
+    | { kind: 'separation' }
     | { kind: 'utaformatix' }
     | { kind: 'delete'; items: Inode[] }
     | { kind: 'move'; items: Inode[] }

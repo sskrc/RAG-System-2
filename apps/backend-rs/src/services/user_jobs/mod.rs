@@ -22,6 +22,7 @@ pub mod conversion_advanced;
 pub mod generation;
 mod output_check;
 mod remote_ai;
+pub mod separation;
 pub mod upscale;
 
 use parking_lot::Mutex;
@@ -196,6 +197,8 @@ pub enum Work {
     /// A job of a heavy AI service's engine (separation, image or music
     /// generation).
     RemoteAi(Box<remote_ai::RemoteAiWork>),
+    /// A recording's stems, in the user's format (`separation`).
+    Separation(Box<separation::Separation>),
 }
 
 impl Work {
@@ -204,6 +207,7 @@ impl Work {
             Work::Conversion(_) => JobKind::Conversion,
             Work::Upscale(_) => JobKind::Upscale,
             Work::RemoteAi(work) => work.kind(),
+            Work::Separation(_) => JobKind::Separation,
         }
     }
 
@@ -216,6 +220,7 @@ impl Work {
             Work::Conversion(work) => source_bytes(work.source.path()),
             Work::Upscale(work) => source_bytes(work.source.path()),
             Work::RemoteAi(work) => work.expected_bytes(),
+            Work::Separation(work) => work.expected_bytes(),
         }
     }
 
@@ -225,6 +230,7 @@ impl Work {
             Work::Conversion(work) => work.target.describe(),
             Work::Upscale(work) => format!("Model: {}", work.model_id),
             Work::RemoteAi(work) => work.describe(),
+            Work::Separation(work) => work.describe(),
         }
     }
 
@@ -233,6 +239,7 @@ impl Work {
             Work::Conversion(work) => work.run(run).await,
             Work::Upscale(work) => work.run(run).await,
             Work::RemoteAi(work) => work.run(run).await,
+            Work::Separation(work) => work.run(run).await,
         }
     }
 }
@@ -738,6 +745,9 @@ pub struct StartRequest {
 pub enum WorkRequest {
     Conversion(ConversionRequest),
     Upscale { model_id: Option<String> },
+    /// The stems of a recording: a model its row allows (the first the
+    /// engine lists when none is named), in a format.
+    Separation { model: Option<String>, format: separation::StemFormat },
 }
 
 /// A conversion to one of the targets of the source's kind, or the advanced
@@ -761,6 +771,10 @@ pub async fn start_job(
     let enabled = match &request.work {
         WorkRequest::Conversion(_) => settings.media_conversion_enabled,
         WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
+        WorkRequest::Separation { .. } => !settings
+            .ai_assignments
+            .rows_for(crate::common::ai_backends::Purpose::Separation, &settings.ai_endpoints)
+            .is_empty(),
     };
     if !enabled {
         return Err(StartError::Disabled);
@@ -777,6 +791,25 @@ pub async fn start_job(
     let source_read = app.files.read(&source).map_err(|_| StartError::NotFound("Physical file not found"))?;
     let extension = crate::common::media_types::extension_lower(&source.name)
         .ok_or_else(|| StartError::Unsupported("The source has no extension".to_string()))?;
+    if let WorkRequest::Separation { model, format } = request.work {
+        // Sound or a video's sound; the stems go beside the source (or into
+        // the folder the caller chose), one file each.
+        let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path()).await;
+        if !matches!(media_type, Some("audio" | "video")) {
+            return Err(StartError::Unsupported(format!("Not a recording to separate: .{extension}")));
+        }
+        let plan = separation::plan(app, &source.name, source_read, model.as_deref(), format).await?;
+        let parent_ino = request.into.map_or(source.parent_id, |(folder, _)| folder);
+        if request.save_to_storage {
+            require_output_folder(app, uid, parent_ino)?;
+        }
+        return app.user_jobs.start(
+            uid,
+            Some(source.name.clone()),
+            Work::Separation(Box::new(plan.work)),
+            Output { names: plan.names, parent_ino, save: request.save_to_storage },
+        );
+    }
     let (work, default_name) = match request.work {
         WorkRequest::Conversion(request) => {
             let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path())
@@ -803,6 +836,7 @@ pub async fn start_job(
             let name = format!("{}.{}", stem_of(&source.name, "converted"), target.extension());
             (Work::Conversion(conversion::Conversion { source: source_read, media_type, target }), name)
         }
+        WorkRequest::Separation { .. } => unreachable!("started above"),
         WorkRequest::Upscale { model_id } => {
             let model_id = model_id
                 .map(|model| model.trim().to_string())
@@ -821,17 +855,22 @@ pub async fn start_job(
     };
     let (parent_ino, name) = request.into.unwrap_or((source.parent_id, default_name));
     if request.save_to_storage {
-        let parent = app
-            .metadata
-            .get_inode(parent_ino)
-            .map_err(|error| StartError::Failed(error.to_string()))?
-            .ok_or(StartError::NotFound("Output folder not found"))?;
-        if parent.kind != crate::common::inode::FileKind::Directory {
-            return Err(StartError::BadRequest("The destination is not a folder".to_string()));
-        }
-        app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)?;
+        require_output_folder(app, uid, parent_ino)?;
     }
     app.user_jobs.start(uid, Some(source.name.clone()), work, Output::one(name, parent_ino, request.save_to_storage))
+}
+
+/// The folder `parent_ino` exists, is a folder, and `uid` may write in it.
+fn require_output_folder(app: &crate::services::context::AppContext, uid: u32, parent_ino: u64) -> Result<(), StartError> {
+    let parent = app
+        .metadata
+        .get_inode(parent_ino)
+        .map_err(|error| StartError::Failed(error.to_string()))?
+        .ok_or(StartError::NotFound("Output folder not found"))?;
+    if parent.kind != crate::common::inode::FileKind::Directory {
+        return Err(StartError::BadRequest("The destination is not a folder".to_string()));
+    }
+    app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)
 }
 
 /// A file name's stem as a piece of another name: what is not a letter, a

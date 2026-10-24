@@ -561,6 +561,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route("/api/fs/jobs", get(jobs::list).post(jobs::start))
         .route("/api/fs/jobs/events", get(jobs::events))
         .route("/api/fs/jobs/capabilities", get(jobs::capabilities))
+        .route("/api/fs/jobs/separation/models", get(jobs::separation_models))
         .route("/api/fs/jobs/:job_id", get(jobs::get).delete(jobs::cancel))
         .route("/api/fs/jobs/:job_id/download", get(jobs::download))
         .route(

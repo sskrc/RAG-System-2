@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Trash2, X, Download, Clock, Hash, MoreVertical, Music, Film, Gamepad2, User, Camera, Calendar, RotateCcw, Edit2, Move, Box, Share2, Globe, Copy, ExternalLink, Lock as LockIcon, Link2, Sparkles } from 'lucide-react';
+import { Trash2, X, Download, Clock, Hash, MoreVertical, Music, Film, AudioLines, Gamepad2, User, Camera, Calendar, RotateCcw, Edit2, Move, Box, Share2, Globe, Copy, ExternalLink, Lock as LockIcon, Link2, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Thumbnail } from './Components/Thumbnail';
 import MetadataItem from './Components/MetadataItem';
@@ -10,7 +10,7 @@ import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isPotentiallyRom, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
-import { canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
+import { canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import PublishModal from './Modals/PublishModal';
@@ -29,6 +29,7 @@ interface FileDetailsSidebarProps {
     onOpenUtaformatix: () => void;
     onOpenConversion: () => void;
     onOpenImageUpscale: () => void;
+    onOpenSeparation: () => void;
     onOpenEmulator: (file: Inode) => void;
     metadataLoading: boolean;
     richMetadata: RichMetadata | null;
@@ -56,7 +57,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
     const imageUpscaleEnabled = config?.image_upscale_enabled !== false;
     const {
         selectedFiles, setSelectedFiles, onDelete, onDownload, downloadLoading,
-        onOpenUtaformatix, onOpenConversion, onOpenImageUpscale, onOpenEmulator,
+        onOpenUtaformatix, onOpenConversion, onOpenImageUpscale, onOpenSeparation, onOpenEmulator,
         metadataLoading, richMetadata, user, onEditAcl,
         summaryStatus, aiIndexReport, summaryLoading, showAiSummary,
         onOpenAiIndex,
@@ -243,8 +244,9 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                     {(() => {
                                         const canOpenImageUpscale = imageUpscaleEnabled && canUpscale(jobCapabilities, selectedFile.name);
                                         const canOpenConversion = mediaConversionEnabled && isConvertible(selectedFile.name);
+                                        const canOpenSeparation = canSeparate(jobCapabilities, selectedFile.name);
                                         const canOpenEmulator = isPotentiallyRom(selectedFile.name) || selectedFile.name.toLowerCase().endsWith('.zip');
-                                        const hasMenuItems = isMidiFile(selectedFile.name) || isUtaformatixSupported(selectedFile.name) || canOpenConversion || canOpenImageUpscale || canOpenEmulator || (allowPublishing && isWebPublishable(selectedFile));
+                                        const hasMenuItems = isMidiFile(selectedFile.name) || isUtaformatixSupported(selectedFile.name) || canOpenConversion || canOpenImageUpscale || canOpenSeparation || canOpenEmulator || (allowPublishing && isWebPublishable(selectedFile));
                                         return hasMenuItems ? (
                                             <div className={styles.moreMenuAnchor}>
                                                 <button
@@ -301,6 +303,19 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                                     {t('sidebar.convertMedia')}
                                                                 </button>
                                                             )}
+
+                                                        {canOpenSeparation && (
+                                                            <button
+                                                                className="ui-menu-row"
+                                                                onClick={() => {
+                                                                    closeMoreMenu();
+                                                                    onOpenSeparation();
+                                                                }}
+                                                            >
+                                                                <AudioLines size={14} />
+                                                                {t('sidebar.separateAudio')}
+                                                            </button>
+                                                        )}
 
                                                         {canOpenImageUpscale && (
                                                             <button

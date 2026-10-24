@@ -184,6 +184,7 @@ export const routes = {
     job: fs('jobs/:job_id', 'GET', 'DELETE'),
     jobDownload: fs('jobs/:job_id/download', 'GET'),
     jobCapabilities: fs('jobs/capabilities', 'GET'),
+    jobSeparationModels: fs('jobs/separation/models', 'GET'),
     jobEvents: fs('jobs/events', 'GET'),
 
     // ── Administration and the system ───────────────────────────────────────

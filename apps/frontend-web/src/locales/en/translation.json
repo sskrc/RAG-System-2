@@ -84,6 +84,37 @@
             "clear": "Clear Completed"
         }
     },
+    "separation": {
+        "title": "Separate audio",
+        "subtitle": "Split a recording into vocals, accompaniment and so on, saved in the same folder as the file.",
+        "model": "Method",
+        "format": "Output format",
+        "stems": "Splits into {{stems}}",
+        "limit": "Recordings up to {{minutes}} minutes can be separated.",
+        "loading": "Loading the models...",
+        "buttons": {
+            "cancel": "Cancel",
+            "start": "Separate"
+        },
+        "stem": {
+            "vocals": "Vocals",
+            "instrumental": "Instrumental",
+            "no_vocals": "Instrumental",
+            "accompaniment": "Instrumental",
+            "drums": "Drums",
+            "bass": "Bass",
+            "other": "Other",
+            "piano": "Piano",
+            "guitar": "Guitar"
+        },
+        "errors": {
+            "unsupported": "Choose a sound or video file.",
+            "noFile": "No file is selected.",
+            "modelsFailed": "The methods could not be loaded.",
+            "noModels": "No model can be used.",
+            "startFailed": "Separating could not be started."
+        }
+    },
     "upscale": {
         "title": "High Resolution",
         "subtitle": "Upscale the selected image with models running on the server.",
@@ -177,6 +208,7 @@
         "convertMedia": "Convert Media",
         "playEmulator": "Play in Emulator",
         "highResolution": "High Resolution",
+        "separateAudio": "Separate audio",
         "menu": {
             "dashboard": "Dashboard",
             "explorer": "Explorer",

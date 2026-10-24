@@ -91,6 +91,10 @@ pub struct RemoteAiWork {
     /// The table, for the other services of the row's group.
     endpoints: Vec<AiEndpoint>,
     clients: crate::common::http::Clients,
+    /// Where the outputs are fetched to instead of the job's own, when the
+    /// caller makes them into the job's outputs itself (a separation writes
+    /// each stem in the user's format).
+    destinations: Option<Vec<PathBuf>>,
 }
 
 impl RemoteAiWork {
@@ -109,7 +113,14 @@ impl RemoteAiWork {
         if expect.is_empty() || expect.len() > crate::common::ai_service_client::heavy::JOB_OUTPUTS_MAX {
             return Err("a job takes 1 to 16 outputs".to_string());
         }
-        Ok(Self { start, expect, row, endpoints, clients })
+        Ok(Self { start, expect, row, endpoints, clients, destinations: None })
+    }
+
+    /// Fetch the outputs to `paths`, one per expected output, in place of the
+    /// job's.
+    pub fn with_destinations(mut self, paths: Vec<PathBuf>) -> Self {
+        self.destinations = Some(paths);
+        self
     }
 
     pub(super) fn kind(&self) -> JobKind {
@@ -189,7 +200,8 @@ impl RemoteAiWork {
 
     /// Each expected output to its file, in order.
     async fn fetch_outputs(&self, service: &AiService, done: &RemoteJob, run: &JobRun) -> Result<(), String> {
-        for (place, (expected, path)) in self.expect.iter().zip(run.outputs()).enumerate() {
+        let paths = self.destinations.as_deref().unwrap_or(run.outputs());
+        for (place, (expected, path)) in self.expect.iter().zip(paths).enumerate() {
             let found = match &expected.remote_name {
                 Some(name) => done.outputs.iter().position(|output| &output.name == name),
                 None => (place < done.outputs.len()).then_some(place),

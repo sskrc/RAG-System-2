@@ -118,7 +118,7 @@ pub async fn translate_subtitles(
         .header("Content-Type", "application/x-ndjson")
         .header("Cache-Control", "no-store")
         .body(Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx)))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        .unwrap_or_else(|_| AppError::internal("The answer could not be made").into_response())
 }
 
 #[cfg(test)]

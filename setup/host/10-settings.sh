@@ -264,6 +264,7 @@ AI_INDEX_MAX_IMAGE_PIXELS|cb|1572864|インデックス対象画像の最大ピ�
 AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS|cb|60|動画インデックスのフレーム間隔秒 (シーン情報が無いときの既定。写真索引が済んでいればシーンから選ぶ)
 AI_INDEX_VIDEO_MAX_CAPTION_FRAMES|cbi|12|1本の動画でビジョンモデルに説明させる最大フレーム数
 AI_INDEX_BATCH_SIZE|cb|128|インデックスバッチのサイズ
+SEPARATION_MAX_MINUTES|cb|30|音を分ける録音の長さの上限 (分)。これより長いものは断る
 AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS|cbi|30|インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
 AI_DOCUMENT_PDFTOTEXT_TIMEOUT_SECONDS|cbi|60|pdftotext のタイムアウト秒
 AI_DOCUMENT_SOFFICE_TIMEOUT_SECONDS|cbi|60|soffice (Office→PDF 変換) のタイムアウト秒

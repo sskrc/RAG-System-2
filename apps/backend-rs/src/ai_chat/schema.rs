@@ -351,6 +351,31 @@ pub(super) mod defs {
         )
     }
 
+    /// The models are the row's allowed ones when its admin listed them.
+    pub(in crate::ai_chat) fn separate_audio(offer: &Offer) -> ToolDef {
+        let models = offer
+            .settings
+            .assigned_row(crate::common::ai_backends::Purpose::Separation)
+            .and_then(|row| row.allowed_models)
+            .map(|ids| format!("使える model: {}。", ids.join(", ")))
+            .unwrap_or_default();
+        tool_def(
+            "separate_audio",
+            &format!(
+                "音源分離の確認待ち操作を作成します。source (/ から始まる音声か動画のファイルの path) の音を、声・伴奏などのファイルに分け、元と同じフォルダに保存します。{models}model を省くと既定のモデルです。\
+                 長い録音は断られます。ユーザーの承認後に実行されます。"
+            ),
+            object_schema(
+                json!({
+                    "source": {"type": "string"},
+                    "model": {"type": "string", "description": "分け方のモデル。省くと既定"},
+                    "format": {"type": "string", "enum": ["flac", "wav", "mp3"], "description": "出力の形式。省くと flac"},
+                }),
+                &["source"],
+            ),
+        )
+    }
+
     pub(in crate::ai_chat) fn generate_music(offer: &Offer) -> ToolDef {
         let row = offer.settings.assigned_row(crate::common::ai_backends::Purpose::MusicGeneration);
         let seconds = row.as_ref().map_or(120, |row| row.music_seconds_limit());

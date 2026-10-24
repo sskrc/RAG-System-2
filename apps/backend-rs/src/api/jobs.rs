@@ -46,6 +46,21 @@ pub enum StartJobRequest {
         #[serde(default = "yes")]
         save_to_storage: bool,
     },
+    /// The stems of a recording (or of a video's sound): a model its row
+    /// allows (the default when none is named), as flac, wav or mp3.
+    Separation {
+        source_uuid: String,
+        #[serde(default)]
+        model_id: Option<String>,
+        #[serde(default = "default_stem_format")]
+        format: String,
+        #[serde(default = "yes")]
+        save_to_storage: bool,
+    },
+}
+
+fn default_stem_format() -> String {
+    "flac".to_string()
 }
 
 pub(crate) fn start_error(error: StartError) -> Response {
@@ -81,6 +96,12 @@ pub async fn start(
         }
         StartJobRequest::Upscale { source_uuid, model_id, save_to_storage } => {
             (source_uuid, WorkRequest::Upscale { model_id }, save_to_storage)
+        }
+        StartJobRequest::Separation { source_uuid, model_id, format, save_to_storage } => {
+            let Some(format) = crate::services::user_jobs::separation::StemFormat::parse(&format) else {
+                return AppError::bad_request("format is flac, wav or mp3").into_response();
+            };
+            (source_uuid, WorkRequest::Separation { model: model_id, format }, save_to_storage)
         }
     };
     let source = match state.metadata.get_inode_by_uuid(source_uuid.trim()) {
@@ -227,11 +248,25 @@ pub struct UpscaleCapabilities {
     pub models: Vec<UpscaleModel>,
 }
 
+/// What a separation takes. The models are asked for on their own
+/// (`GET /jobs/separation/models`): they are the engine's to say.
+#[derive(Debug, Serialize)]
+pub struct SeparationCapabilities {
+    /// The extensions of the sound and video files it reads.
+    pub extensions: Vec<String>,
+    /// What the stems can be written as.
+    pub formats: Vec<&'static str>,
+    /// The longest recording it takes.
+    pub max_minutes: u64,
+}
+
 /// What each kind takes; `null` for a kind switched off.
 #[derive(Debug, Serialize)]
 pub struct Capabilities {
     pub conversion: Option<ConversionCapabilities>,
     pub upscale: Option<UpscaleCapabilities>,
+    /// `null` while no row of the endpoint table serves the use.
+    pub separation: Option<SeparationCapabilities>,
 }
 
 /// `GET /jobs/capabilities`.
@@ -254,7 +289,33 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             .map(|spec| UpscaleModel { id: spec.id, scale: spec.scale, label: spec.label, description: spec.description })
             .collect(),
     });
-    Json(Capabilities { conversion, upscale })
+    let separation = (!settings.ai_assignments.rows_for(crate::common::ai_backends::Purpose::Separation, &settings.ai_endpoints).is_empty()).then(|| {
+        let mut extensions: Vec<String> = crate::common::media_types::conversion_extensions_map()
+            .into_iter()
+            .filter(|(_, kind)| kind == "audio" || kind == "video")
+            .map(|(extension, _)| extension)
+            .collect();
+        extensions.sort();
+        SeparationCapabilities {
+            extensions,
+            formats: crate::services::user_jobs::separation::StemFormat::ALL.iter().map(|format| format.extension()).collect(),
+            max_minutes: settings.separation_max_minutes,
+        }
+    });
+    Json(Capabilities { conversion, upscale, separation })
+}
+
+/// `GET /jobs/separation/models`: the models of the separation engine that
+/// users may pick, as the engine says them (asked here: the engine's, not a
+/// list kept).
+pub async fn separation_models(
+    crate::api::util::AuthUid(_uid): crate::api::util::AuthUid,
+    State(state): State<Arc<ApiState>>,
+) -> Response {
+    match crate::services::user_jobs::separation::allowed_models(&state).await {
+        Ok((_, models)) => Json(models).into_response(),
+        Err(error) => start_error(error),
+    }
 }
 
 #[cfg(test)]
@@ -332,5 +393,39 @@ mod tests {
             let value = crate::api::util::attachment_disposition(name);
             assert!(axum::http::HeaderValue::from_str(&value).is_ok(), "{value}");
         }
+    }
+
+    /// A separation is offered while a row serves it: the capabilities say
+    /// the extensions it reads, the formats and the length, and the models
+    /// are the engine's, the allowed ones only; its request is read, and a
+    /// format it does not write is a 400.
+    #[tokio::test]
+    async fn a_separation_is_offered_while_a_row_serves_it() {
+        let state = crate::api::test_support::test_state();
+        let mut layer = state.settings.stored();
+        layer.ai_endpoints = Some(Vec::new());
+        state.settings.save(&layer).unwrap();
+        assert!(capabilities(State(state.clone())).await.0.separation.is_none(), "no row, no separation");
+
+        let engine = crate::common::ai_service_client::mock::MockEngine::start().await;
+        let mut row = crate::common::config::AiEndpoint::new("separator", &engine.url, "remote-test");
+        row.allowed_models = Some(vec!["four-stems".to_string()]);
+        layer.ai_endpoints = Some(vec![row]);
+        state.settings.save(&layer).unwrap();
+        let separation = capabilities(State(state.clone())).await.0.separation.expect("a row serves it");
+        assert_eq!(separation.formats, ["flac", "wav", "mp3"]);
+        assert_eq!(separation.max_minutes, 30);
+        assert!(separation.extensions.iter().any(|extension| extension == "mp3") && separation.extensions.iter().any(|extension| extension == "mp4"));
+        assert!(!separation.extensions.iter().any(|extension| extension == "png"), "only sound and video");
+
+        let response = separation_models(crate::api::util::AuthUid(1000), State(state.clone())).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(body.as_array().unwrap().iter().map(|model| model["id"].as_str().unwrap()).collect::<Vec<_>>(), ["four-stems"]);
+
+        let request: StartJobRequest = serde_json::from_value(serde_json::json!({"kind": "separation", "source_uuid": "u", "format": "ogg"})).unwrap();
+        assert_eq!(start(crate::api::util::AuthUid(1000), State(state.clone()), Json(request)).await.status(), StatusCode::BAD_REQUEST);
+        let default: StartJobRequest = serde_json::from_value(serde_json::json!({"kind": "separation", "source_uuid": "u"})).unwrap();
+        assert!(matches!(default, StartJobRequest::Separation { save_to_storage: true, ref format, model_id: None, .. } if format == "flac"));
     }
 }

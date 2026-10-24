@@ -54,6 +54,7 @@ tools! {
     ImageUpscale,
     GenerateImage,
     GenerateMusic,
+    SeparateAudio,
     RunCode,
     MediaTranscript,
     VideoFrames,
@@ -113,6 +114,8 @@ pub(super) enum Switch {
     /// that does): no row, no tool (chat-features-2026-10-22.md N, R).
     ImageGeneration,
     MusicGeneration,
+    /// A row of the endpoint table serves the separation use.
+    Separation,
     CodeSandbox,
     /// The yt-dlp tools, which each send a request to a site the model
     /// picked (SR-4).
@@ -140,6 +143,7 @@ impl Switch {
             Self::ImageUpscale => offer.settings.image_upscale_offered(),
             Self::ImageGeneration => offer.settings.assigned_row(crate::common::ai_backends::Purpose::ImageGeneration).is_some(),
             Self::MusicGeneration => offer.settings.assigned_row(crate::common::ai_backends::Purpose::MusicGeneration).is_some(),
+            Self::Separation => offer.settings.assigned_row(crate::common::ai_backends::Purpose::Separation).is_some(),
             Self::CodeSandbox => offer.settings.code_sandbox_enabled,
             Self::YtDlp => offer.settings.ai_chat_ytdlp_enabled,
             Self::WebSearch => web_search_enabled(),
@@ -164,6 +168,8 @@ pub(super) enum ToolJob {
     Upscale,
     /// Images or music made by an engine of the endpoint table.
     Generation,
+    /// The stems of a recording, made by an engine of the endpoint table.
+    Separation,
 }
 
 /// What becomes of the sources a result carries.
@@ -353,6 +359,12 @@ impl Tool {
                 body: &["tags", "lyrics"],
                 guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。確認待ちのあと、生成は数分かかることがあります。終わったファイルは present_files で見せます。"],
                 ..row("generate_music", Outbound, Switch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "duration", "title", "parent_path"]), Dropped)
+            },
+            Tool::SeparateAudio => ToolSpec {
+                job: Some(ToolJob::Separation),
+                defer: true,
+                guide: &["音声や動画のファイルから、声と伴奏 (モデルによってはドラム・ベースなど) を別々のファイルに分けたいときは separate_audio を使ってください。分けたファイルは元と同じフォルダに保存されます。確認待ちのあと、数分かかることがあります。終わったファイルは present_files で見せます。"],
+                ..row("separate_audio", Outbound, Switch::Separation, defs::separate_audio, Detail::Args(&["source", "model", "format"]), Dropped)
             },
             Tool::RunCode => ToolSpec {
                 defer: true,
@@ -554,7 +566,8 @@ mod tests {
         // The generators are offered where a row serves them.
         let image = json!({"service": "image-gen", "url": "http://127.0.0.1:9", "group": "remote1"});
         let music = json!({"service": "music-gen", "url": "http://127.0.0.1:9", "group": "remote2"});
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, image, music]).to_string()));
+        let separation = json!({"service": "separator", "url": "http://127.0.0.1:9", "group": "remote3"});
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, image, music, separation]).to_string()));
         state.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, None).unwrap();
         let offered = build_tool_definitions(&state, Some(&models)).await;
@@ -595,13 +608,14 @@ mod tests {
             ToolJob::Conversion => "conversion",
             ToolJob::Upscale => "upscale",
             ToolJob::Generation => "generation",
+            ToolJob::Separation => "separation",
         };
         let mut out = String::from(
             "// Made from apps/backend-rs/src/ai_chat/tool_spec.rs by its test\n\
              // `the_frontend_types_are_generated_from_the_tools`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
              export type ToolClass = 'read' | 'edit_text' | 'change_files' | 'outbound' | 'web_search' | 'http_request' | 'code' | 'delegate' | 'bookkeeping';\n\n\
-             export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale' | 'generation';\n\n\
+             export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale' | 'generation' | 'separation';\n\n\
              export interface ChatToolInfo {\n    class: ToolClass;\n    job?: ToolJob;\n}\n\n\
              /** The chat's built-in tools: what each does, and the job its card starts. */\n\
              export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {\n",
@@ -655,7 +669,7 @@ mod tests {
         );
         assert_eq!(
             tools_that_ask_first(),
-            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music"]
+            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "separate_audio"]
         );
     }
 }

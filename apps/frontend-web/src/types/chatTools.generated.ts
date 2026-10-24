@@ -4,7 +4,7 @@
 
 export type ToolClass = 'read' | 'edit_text' | 'change_files' | 'outbound' | 'web_search' | 'http_request' | 'code' | 'delegate' | 'bookkeeping';
 
-export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale' | 'generation';
+export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale' | 'generation' | 'separation';
 
 export interface ChatToolInfo {
     class: ToolClass;
@@ -35,6 +35,7 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     image_upscale: { class: 'outbound', job: 'upscale' },
     generate_image: { class: 'outbound', job: 'generation' },
     generate_music: { class: 'outbound', job: 'generation' },
+    separate_audio: { class: 'outbound', job: 'separation' },
     run_code: { class: 'code' },
     media_transcript: { class: 'read' },
     video_frames: { class: 'read' },

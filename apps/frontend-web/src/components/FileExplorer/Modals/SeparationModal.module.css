@@ -1,0 +1,155 @@
+/* The conversion dialog's frame (ConversionModal.module.css), with the model
+   list of the upscale dialog's rows. */
+.overlay {
+  z-index: var(--z-overlay);
+}
+
+.dialog {
+  width: 520px;
+  max-width: 100%;
+  max-height: 90vh;
+  pointer-events: auto;
+}
+
+.header {
+  padding: var(--space-7) var(--space-8);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-6);
+}
+
+.headerLead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  color: var(--accent-primary);
+}
+
+.title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-4);
+}
+
+.subtitle {
+  margin: var(--space-2) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+.closeButton {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.body {
+  padding: var(--space-8);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.fileSummary {
+  margin-bottom: var(--space-7);
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fileName {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+  word-break: break-all;
+}
+
+.errorBanner {
+  padding: var(--space-5);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-2);
+  display: flex;
+  gap: var(--space-4);
+  font-size: var(--text-3);
+}
+
+.startError {
+  margin-top: var(--space-6);
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-3);
+}
+
+.field {
+  margin-bottom: var(--space-6);
+}
+
+.modelList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.modelOption {
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.modelLabel {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-3);
+}
+
+.modelStems {
+  color: var(--text-secondary);
+  font-size: var(--text-2);
+}
+
+.formatOptions {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
+
+.formatButton {
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: var(--text-3);
+  border-radius: var(--radius-2);
+}
+
+.formatButtonSelected {
+  background: var(--accent-soft);
+  border-color: var(--accent-primary);
+}
+
+.formatButtonIdle {
+  background: var(--surface-hover);
+}
+
+.footer {
+  padding: var(--space-7) var(--space-8);
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-5);
+}

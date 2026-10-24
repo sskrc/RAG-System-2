@@ -14,7 +14,18 @@ export type { JobKind, JobOutput, JobState, UserJob };
 export type StartJobRequest =
     | { kind: 'conversion'; source_uuid: string; target_format: string; save_to_storage: boolean; options?: Record<string, string> }
     | { kind: 'conversion'; source_uuid: string; advanced: AdvancedConversion; save_to_storage: boolean }
-    | { kind: 'upscale'; source_uuid: string; model_id?: string; save_to_storage: boolean };
+    | { kind: 'upscale'; source_uuid: string; model_id?: string; save_to_storage: boolean }
+    | { kind: 'separation'; source_uuid: string; model_id?: string; format: StemFormat; save_to_storage: boolean };
+
+/** What a separation's stems can be written as. */
+export type StemFormat = 'flac' | 'wav' | 'mp3';
+
+/** One model of the separation engine that users may pick (`GET jobs/separation/models`). */
+export interface SeparationModel {
+    id: string;
+    label?: string;
+    stems: string[];
+}
 
 export interface UpscaleModel {
     id: string;
@@ -32,6 +43,8 @@ export interface JobCapabilities {
         advanced: AdvancedCapabilities | null;
     } | null;
     upscale: { default_model_id: string; output_format: string; supported_input_extensions: string[]; models: UpscaleModel[] } | null;
+    /** `null` while no engine serves the use; the models are asked for on their own. */
+    separation: { extensions: string[]; formats: StemFormat[]; max_minutes: number } | null;
 }
 
 export const isActiveState = (state: JobState): boolean => state === 'pending' || state === 'running';
@@ -45,6 +58,9 @@ export const getJob = async (id: string): Promise<UserJob> =>
 export const cancelJob = async (id: string): Promise<void> => {
     await apiClient.delete(apiUrl(routes.job, { job_id: id }));
 };
+
+export const getSeparationModels = async (): Promise<SeparationModel[]> =>
+    (await apiClient.get<SeparationModel[]>(apiUrl(routes.jobSeparationModels))).data;
 
 export const getJobCapabilities = async (): Promise<JobCapabilities> =>
     (await apiClient.get<JobCapabilities>(apiUrl(routes.jobCapabilities))).data;
@@ -88,6 +104,10 @@ export const conversionMediaType = (capabilities: JobCapabilities | null, name: 
 /** Whether the upscaler takes `name`. */
 export const canUpscale = (capabilities: JobCapabilities | null, name: string): boolean =>
     capabilities?.upscale?.supported_input_extensions.includes(extensionOf(name)) ?? false;
+
+/** Whether a separation takes `name` (a sound or a video the server reads). */
+export const canSeparate = (capabilities: JobCapabilities | null, name: string): boolean =>
+    capabilities?.separation?.extensions.includes(extensionOf(name)) ?? false;
 
 /** `loadJobCapabilities` for a component: null until the answer is in, `failed` when it could not be read. */
 export const useJobCapabilities = (): { capabilities: JobCapabilities | null; failed: boolean } => {

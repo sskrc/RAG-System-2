@@ -893,6 +893,7 @@ pub(super) async fn dispatch_tool(
             });
             Ok(result)
         }
+        Tool::SeparateAudio => Ok(super::separation::separation_pending(state, uid, call, step).await?),
         Tool::GenerateImage | Tool::GenerateMusic => {
             Ok(super::generation::generation_pending(state, uid, tool, call, step, selected_parent_path).await?)
         }

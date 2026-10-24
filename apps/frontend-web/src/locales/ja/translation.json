@@ -84,6 +84,37 @@
         },
         "convertingCount_plural": "{{count}} 個のファイルを変換中"
     },
+    "separation": {
+        "title": "音を分ける",
+        "subtitle": "録音を、声と伴奏などに分けて、元のファイルと同じフォルダに保存します。",
+        "model": "分け方",
+        "format": "出力の形式",
+        "stems": "{{stems}} に分けます",
+        "limit": "{{minutes}} 分までの録音を分けられます。",
+        "loading": "モデルを読み込み中...",
+        "buttons": {
+            "cancel": "キャンセル",
+            "start": "分ける"
+        },
+        "stem": {
+            "vocals": "ボーカル",
+            "instrumental": "伴奏",
+            "no_vocals": "伴奏",
+            "accompaniment": "伴奏",
+            "drums": "ドラム",
+            "bass": "ベース",
+            "other": "その他",
+            "piano": "ピアノ",
+            "guitar": "ギター"
+        },
+        "errors": {
+            "unsupported": "音声か動画のファイルを選んでください。",
+            "noFile": "ファイルが選ばれていません。",
+            "modelsFailed": "分け方の一覧を読み込めませんでした。",
+            "noModels": "使えるモデルがありません。",
+            "startFailed": "音を分ける処理を始められませんでした。"
+        }
+    },
     "upscale": {
         "title": "高解像度化",
         "subtitle": "選択した画像を、サーバー上のモデルで高解像度化します。",
@@ -177,6 +208,7 @@
         "convertMedia": "メディア変換",
         "playEmulator": "エミュレーターで遊ぶ",
         "highResolution": "高解像度化",
+        "separateAudio": "音を分ける",
         "menu": {
             "dashboard": "ダッシュボード",
             "explorer": "エクスプローラー",

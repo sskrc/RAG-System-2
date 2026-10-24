@@ -717,6 +717,9 @@
 ## インデックスバッチのサイズ
 #AI_INDEX_BATCH_SIZE = "128"
 
+## 音を分ける録音の長さの上限 (分)。これより長いものは断る
+#SEPARATION_MAX_MINUTES = "30"
+
 ## インデックスワーカーがバックエンドから設定を取り直す間隔 (秒)
 #AI_INDEX_REMOTE_CONFIG_REFRESH_SECONDS = "30"
 

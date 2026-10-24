@@ -348,6 +348,11 @@ audit_level: AuditLevel,
  */
 ai_ocr_device: string, ai_index_max_image_pixels: number, ai_index_video_frame_interval_seconds: number, ai_index_batch_size: number, 
 /**
+ * The longest recording (minutes) that is split into stems: a longer one
+ * is refused when the job is asked for (chat-features-2026-10-22.md U).
+ */
+separation_max_minutes: number, 
+/**
  * The AI services: where each listens and which resource (group) it
  * occupies; a model row per model of the chat and the captions.
  * An AI service is there to take work when the table has a row for it
@@ -717,6 +722,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_index_max_image_pixels": 1572864,
   "ai_index_video_frame_interval_seconds": 60,
   "ai_index_batch_size": 128,
+  "separation_max_minutes": 30,
   "ai_endpoints": [
     {
       "service": "ollama",

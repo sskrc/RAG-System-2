@@ -1125,6 +1125,7 @@ pub(super) async fn execute_pending_operation(
             | Tool::CreateDirectory => execute_edit_operation(state, uid, operation).await,
             Tool::FfmpegConvert => execute_ffmpeg_operation(state, uid, operation).await,
             Tool::ImageUpscale => execute_image_upscale_operation(state, uid, operation).await,
+            Tool::SeparateAudio => super::separation::execute_separation_operation(state, uid, operation).await,
             Tool::GenerateImage | Tool::GenerateMusic => super::generation::execute_generation_operation(state, uid, tool, operation).await,
             Tool::YtDlpInfo => Ok(execute_yt_dlp_info_operation(operation).await?),
             Tool::YtDlpSearch => Ok(execute_yt_dlp_search_operation(operation).await?),
