@@ -68,6 +68,9 @@ pub struct GenerationRequest {
     /// What the file names are made of (a title the user or the model
     /// gave); the prompt's first words when none.
     pub stem: Option<String>,
+    /// A chat tool waits for the job inside its turn (see
+    /// `RemoteAiWork::beside_turn`).
+    pub beside_turn: bool,
 }
 
 /// What was asked, as it was cut to the row: the caller tells the user when
@@ -80,10 +83,6 @@ pub enum Fitted {
 
 pub struct Started {
     pub job: UserJob,
-    /// The names the files are meant to have in the folder (the first free
-    /// ones when the job began; an output that finds its name taken by then
-    /// takes the next, as every job's does).
-    pub names: Vec<String>,
     pub fitted: Fitted,
 }
 
@@ -263,9 +262,12 @@ pub async fn start_generation(
             (RemoteStart::Music(wire), expect, names, Fitted::Music { seconds: fit.duration, changed })
         }
     };
-    let work = RemoteAiWork::new(start, expect, row, settings.ai_endpoints.clone(), app.clients.clone()).map_err(StartError::Failed)?;
-    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), Output { names: names.clone(), parent_ino: request.parent_ino, save: true })?;
-    Ok(Started { job, names, fitted })
+    let mut work = RemoteAiWork::new(start, expect, row, settings.ai_endpoints.clone(), app.clients.clone()).map_err(StartError::Failed)?;
+    if request.beside_turn {
+        work = work.beside_turn();
+    }
+    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), Output { names, parent_ino: request.parent_ino, save: true })?;
+    Ok(Started { job, fitted })
 }
 
 #[cfg(test)]

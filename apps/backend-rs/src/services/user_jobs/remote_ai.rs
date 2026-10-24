@@ -83,6 +83,13 @@ pub enum OutputCheck {
     Sound { max_seconds: u32 },
 }
 
+/// What keeps the device for the job while it runs.
+#[allow(dead_code)]
+enum GroupHold {
+    Own(crate::common::arbiter::gpu::GpuHold<'static>),
+    Turn(crate::common::arbiter::gpu::InteractiveLease),
+}
+
 pub struct RemoteAiWork {
     start: RemoteStart,
     /// One per output of the job, in the order of its names.
@@ -95,7 +102,17 @@ pub struct RemoteAiWork {
     /// caller makes them into the job's outputs itself (a separation writes
     /// each stem in the user's format).
     destinations: Option<Vec<PathBuf>>,
+    /// A chat tool waits for this job inside its turn: the turn claims the
+    /// group itself and nothing else is granted it meanwhile, so the work
+    /// runs beside that claim instead of asking for a hold of its own,
+    /// which the claim would keep from it until the turn ended
+    /// (chat-generation-waits-2026-10-25.md).
+    beside_turn: bool,
 }
+
+/// How long a job run beside a chat turn waits for the batches to step
+/// aside.
+const TURN_GROUP_WAIT: Duration = Duration::from_secs(120);
 
 impl RemoteAiWork {
     /// The work of `start` on the engine of `row`, taking the outputs
@@ -113,13 +130,19 @@ impl RemoteAiWork {
         if expect.is_empty() || expect.len() > crate::common::ai_service_client::heavy::JOB_OUTPUTS_MAX {
             return Err("a job takes 1 to 16 outputs".to_string());
         }
-        Ok(Self { start, expect, row, endpoints, clients, destinations: None })
+        Ok(Self { start, expect, row, endpoints, clients, destinations: None, beside_turn: false })
     }
 
     /// Fetch the outputs to `paths`, one per expected output, in place of the
     /// job's.
     pub fn with_destinations(mut self, paths: Vec<PathBuf>) -> Self {
         self.destinations = Some(paths);
+        self
+    }
+
+    /// Run beside the claim of the chat turn that waits for this job.
+    pub fn beside_turn(mut self) -> Self {
+        self.beside_turn = true;
         self
     }
 
@@ -147,8 +170,25 @@ impl RemoteAiWork {
     }
 
     pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
-        let Some(_hold) = run.hold_group(&self.row.group).await else {
-            return Err("cancelled".to_string());
+        // Held until the job ends, either way: the group's other work (the
+        // chat's model among it) is not granted the device meanwhile.
+        let _hold = if self.beside_turn {
+            let waiting = || run.stage(format!("waiting for the GPU (group {})", self.row.group));
+            let holder = format!("generate-{}", run.id());
+            let Some(lease) =
+                crate::common::arbiter::gpu::InteractiveLease::for_tool(&self.row.group, &holder, TURN_GROUP_WAIT, waiting).await
+            else {
+                return Err("the GPU is busy; try again in a moment".to_string());
+            };
+            if run.cancel().is_cancelled() {
+                return Err("cancelled".to_string());
+            }
+            GroupHold::Turn(lease)
+        } else {
+            let Some(hold) = run.hold_group(&self.row.group).await else {
+                return Err("cancelled".to_string());
+            };
+            GroupHold::Own(hold)
         };
         run.running("starting");
         // Two services of a group are never resident at once: the others go

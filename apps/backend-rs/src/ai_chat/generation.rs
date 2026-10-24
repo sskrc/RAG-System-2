@@ -10,6 +10,7 @@
 
 use super::operations::chat_job;
 use super::*;
+use crate::services::user_jobs::JobState;
 use crate::services::user_jobs::generation::{
     fit_image, fit_music, name_stem, start_generation, Ask, Fitted, GenerationRequest, ImageAsk, MusicAsk,
 };
@@ -150,6 +151,33 @@ pub(super) async fn generation_pending(
     Ok(ToolResult::pending(&call.name, &call.id, step, summary, pending))
 }
 
+/// How often the call looks at its job.
+const JOB_POLL: Duration = Duration::from_millis(500);
+
+/// The job as it is once it is over. The user stopping the turn cancels the
+/// job (the engine is told, and stops its work on the device); a job that
+/// failed or was cancelled is the call's error.
+async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::services::user_jobs::UserJob, ToolError> {
+    let stopped = super::persistence::until_turn_stopped();
+    tokio::pin!(stopped);
+    loop {
+        let job = state.user_jobs.get(id, uid, false).ok_or_else(|| ToolError::from("the job is gone".to_string()))?;
+        match job.state {
+            JobState::Completed => return Ok(job),
+            JobState::Failed => return Err(format!("生成に失敗しました: {}", job.error.unwrap_or_default()).into()),
+            JobState::Cancelled => return Err("生成は取り消されました".to_string().into()),
+            JobState::Pending | JobState::Running => {}
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(JOB_POLL) => {}
+            _ = &mut stopped => {
+                state.user_jobs.cancel(id);
+                return Err("生成は取り消されました".to_string().into());
+            }
+        }
+    }
+}
+
 /// The click: the job starts, with the limits as they are now.
 pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, tool: Tool, operation: &Value) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
@@ -159,8 +187,11 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
         Tool::GenerateMusic => Ask::Music(music_ask(args, &row)?),
         _ => Ask::Image(image_ask(args, &row)?),
     };
-    let request = GenerationRequest { ask, parent_ino: folder.id, stem: field_str(args, "title").map(str::to_string) };
+    let request = GenerationRequest { ask, parent_ino: folder.id, stem: field_str(args, "title").map(str::to_string), beside_turn: true };
     let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
+    // The call ends when the files are made, as a download's does: the turn
+    // (the chat's model) does not go on while the engine has the device.
+    let job = wait_for_job(state, uid, &started.job.id).await?;
     let (what, fitted) = match started.fitted {
         Fitted::Image { width, height, count, changed } => (
             format!("画像 {count} 枚 ({width}x{height})"),
@@ -171,16 +202,17 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
             changed.then(|| "行の上限に合わせて長さを変えています。".to_string()),
         ),
     };
+    let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
     let mut lines = vec![format!(
-        "生成を開始しました ({what})。終わると {parent_path} に保存されます: {}。数分かかることがあります。終わったあとに present_files で見せられます。",
-        started.names.join(", ")
+        "生成が終わりました ({what})。{parent_path} に保存しました: {}。present_files で見せられます。",
+        saved.join(", ")
     )];
     lines.extend(fitted);
     Ok(json!({
         "status": "executed",
         "action": tool.name(),
         "context": lines.join("\n"),
-        "jobs": [chat_job(&started.job, &parent_path)],
+        "jobs": [chat_job(&job, &parent_path)],
     }))
 }
 
@@ -271,6 +303,8 @@ mod tests {
 
         let started = execute_pending_operation(&state, USER, &card).await.unwrap();
         assert_eq!(started["action"], "generate_image");
+        let id = started["jobs"][0]["job_id"].as_str().unwrap();
+        assert!(state.user_jobs.get(id, USER, false).unwrap().state.is_over(), "the call ends when the files are made, not when the job starts");
         assert!(started["context"].as_str().unwrap().contains("a-lighthouse-at-dawn-1.png"), "{started}");
         let job = finished(&state, &started).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
@@ -302,6 +336,43 @@ mod tests {
         rows(&state, Vec::new());
         let gone = execute_pending_operation(&state, USER, &card).await.unwrap_err();
         assert_eq!(gone, Switch::ImageGeneration.off_error("generate_image"));
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// The user stopping the turn ends the call and cancels the job: the
+    /// engine's job is deleted and the group is let go.
+    #[tokio::test]
+    async fn stopping_the_turn_cancels_the_generation() {
+        use crate::common::ai_service_client::mock::Behavior;
+        let (state, _folder, pool) = chat_with_folder();
+        let engine = MockEngine::start().await;
+        engine.set(Behavior { polls_to_finish: 10_000, ..Behavior::default() });
+        let image_row = row("image-gen", &engine);
+        let group = image_row.group.clone();
+        rows(&state, vec![image_row]);
+        let card = dispatch(&state, USER, "generate_image", json!({"prompt": "a lighthouse", "parent_path": "/art"}))
+            .await
+            .unwrap()
+            .pending_operation
+            .unwrap();
+        let stop = tokio_util::sync::CancellationToken::new();
+        let call = {
+            let (state, stop) = (state.clone(), stop.clone());
+            tokio::spawn(async move {
+                crate::ai_chat::persistence::run_turn_bound(stop, None, async move { execute_pending_operation(&state, USER, &card).await }).await
+            })
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while engine.requests("generate") == 0 {
+            assert!(std::time::Instant::now() < deadline, "the engine never got the job");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!call.is_finished(), "the call waits while the engine works");
+        stop.cancel();
+        let error = call.await.unwrap().unwrap_err();
+        assert!(error.message.contains("取り消"), "{}", error.message);
+        let gpu = &crate::common::arbiter::arbiter().gpu;
+        assert!(gpu.wait_yielded(&group, Duration::from_secs(10)).await, "the group is free again");
         let _ = std::fs::remove_dir_all(pool);
     }
 
