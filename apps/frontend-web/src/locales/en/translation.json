@@ -2395,15 +2395,16 @@
         "empty": "How can I help you today?",
         "thinking": {
             "label": "Thinking",
-            "onHint": "Thinking is on. Click to turn it off (from the next message)",
-            "offHint": "Thinking is off. Click to turn it on (from the next message)",
-            "level": "Thinking depth",
-            "levelDefault": "Default depth",
-            "levelHint": "Thinking depth: pick among the depths the admin allowed (from the next message)",
-            "levels": {
-                "low": "Shallow (low)",
-                "medium": "Normal (medium)",
-                "high": "Deep (high)"
+            "hint": "Deeper thinking gives more careful answers but takes longer. Applies from the next message.",
+            "defaultBadge": "Default",
+            "offChip": "No thinking",
+            "efforts": {
+                "off": "Off",
+                "default": "Default",
+                "on": "On",
+                "low": "Low",
+                "medium": "Medium",
+                "high": "High"
             }
         },
         "thinkingPanel": {

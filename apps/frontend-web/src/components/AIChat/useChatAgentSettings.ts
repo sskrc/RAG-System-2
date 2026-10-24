@@ -6,7 +6,7 @@ import { useUser } from '../UserContext';
 import { readChatPreference, writeChatPreference } from './chatPreferences';
 import { cameraOffered as chatCameraOffered } from './chatImagePolicy';
 import { dropRowScopedKeys } from './operationFollowUp';
-import type { PermissionMode } from './chatTypes';
+import type { PermissionMode, ThinkingChoice, ThinkingEffort } from './chatTypes';
 import type { AiStatus } from '../../types/api.generated';
 import type { ThinkingLevel } from '../../types/settings.generated';
 
@@ -128,20 +128,30 @@ export const useChatAgentSettings = (
         return true;
     });
 
-    // A switch only for a row that can be switched (`thinking: toggle`): one
-    // that always thinks or never does has nothing to turn, and gets no field.
+    // The model menu's thinking steps (chat-features-2026-10-22.md T 2):
+    // "off" only for a row that can be switched (`thinking: toggle`), then the
+    // depths the admin offered, the row's own marked. Where the row's own is
+    // not among them (unset, or no depths at all) it is a step of its own.
     const thinkingSwitchable = activeModel?.thinking === 'toggle';
-    const toggleThinking = useEventCallback(() => {
-        const next = !thinking;
-        setThinking(next);
-        writeChatPreference('thinking', uid, next ? null : 'off');
-    });
-
-    // The depths this row lets the user choose from; a saved one it does not
-    // offer (another row, an admin who took it away) is the row's own again.
     const thinkingLevels = activeModel?.thinking_levels ?? [];
+    const rowLevel = activeModel?.thinking_level ?? null;
+    const defaultLevel = rowLevel && thinkingLevels.includes(rowLevel) ? rowLevel : null;
+    // A saved depth this row does not offer (another row, an admin who took
+    // it away) is the row's own again.
     const chosenLevel = thinkingLevel && thinkingLevels.includes(thinkingLevel) ? thinkingLevel : null;
-    const selectThinkingLevel = useEventCallback((level: ThinkingLevel | null) => {
+    const thinkingEfforts: ThinkingEffort[] = [
+        ...(thinkingSwitchable ? ['off' as const] : []),
+        ...(defaultLevel ? [] : ['default' as const]),
+        ...thinkingLevels,
+    ];
+    const thinkingEffort: ThinkingEffort = thinkingSwitchable && !thinking ? 'off' : chosenLevel ?? defaultLevel ?? 'default';
+    const selectThinkingEffort = useEventCallback((effort: ThinkingEffort) => {
+        const on = effort !== 'off';
+        setThinking(on);
+        writeChatPreference('thinking', uid, on ? null : 'off');
+        if (!on) return;
+        // The row's own, picked by name, follows the admin when they change it.
+        const level = effort === 'default' || effort === defaultLevel ? null : effort;
         setThinkingLevel(level);
         writeChatPreference('thinkingLevel', uid, level);
     });
@@ -174,13 +184,11 @@ export const useChatAgentSettings = (
         fullAccessAllowed,
         togglePermissionMode,
         thinking: {
-            switchable: thinkingSwitchable,
-            on: thinking,
-            toggle: toggleThinking,
-            levels: thinkingLevels,
-            level: chosenLevel,
-            selectLevel: selectThinkingLevel,
-        },
+            efforts: thinkingEfforts,
+            effort: thinkingEffort,
+            defaultLevel,
+            select: selectThinkingEffort,
+        } satisfies ThinkingChoice,
         allowKindAlways,
         current,
     };

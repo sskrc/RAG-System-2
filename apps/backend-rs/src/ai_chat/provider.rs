@@ -309,13 +309,16 @@ pub struct ChatModelRow {
     /// not asked yet.
     pub reachable: Option<bool>,
     /// How the model thinks (chat-features-2026-10-22.md T): the row's own
-    /// setting, else what its server said. The chat shows its switch for a
-    /// `toggle` row only; null is not asked yet. The admin's default depth
-    /// is not here: `thinking_levels` is what the user chooses from.
+    /// setting, else what its server said. The chat offers "off" for a
+    /// `toggle` row only; null is not asked yet.
     pub thinking: Option<crate::common::thinking::ThinkingSupport>,
     /// The depths the user may choose from on this row (the admin's list,
     /// where a depth is sent at all); empty = the user does not choose.
     pub thinking_levels: Vec<ThinkingLevel>,
+    /// The row's own depth, where the user chooses among `thinking_levels`:
+    /// the chat marks it as the default. Null: the server's default, or no
+    /// choice to mark it in.
+    pub thinking_level: Option<ThinkingLevel>,
     /// Whether the model takes images (its server, else the row); null is
     /// not asked yet.
     pub images: Option<bool>,
@@ -335,23 +338,27 @@ pub(super) fn chat_model_rows(
     let default_id = default_chat_model(models).map(|row| row.id.clone());
     models
         .iter()
-        .map(|row| ChatModelRow {
-            id: row.id.clone(),
-            label: row.label.clone(),
-            provider: row.provider.as_str(),
-            model: row.model.clone(),
-            group: row.group.clone(),
-            caption: row.caption,
-            chat_default: default_id.as_deref() == Some(row.id.as_str()),
-            reachable: match liveness.reach_of(row.provider.as_str(), &row.url) {
-                Reach::Up => Some(true),
-                Reach::Down | Reach::Disabled => Some(false),
-                Reach::Unknown => None,
-            },
-            thinking: liveness.models.thinking(row, catalog.refuses_thinking(&row.id)),
-            thinking_levels: liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id)),
-            images: liveness.models.images(row),
-            url: with_urls.then(|| row.url.clone()),
+        .map(|row| {
+            let thinking_levels = liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id));
+            ChatModelRow {
+                id: row.id.clone(),
+                label: row.label.clone(),
+                provider: row.provider.as_str(),
+                model: row.model.clone(),
+                group: row.group.clone(),
+                caption: row.caption,
+                chat_default: default_id.as_deref() == Some(row.id.as_str()),
+                reachable: match liveness.reach_of(row.provider.as_str(), &row.url) {
+                    Reach::Up => Some(true),
+                    Reach::Down | Reach::Disabled => Some(false),
+                    Reach::Unknown => None,
+                },
+                thinking: liveness.models.thinking(row, catalog.refuses_thinking(&row.id)),
+                thinking_level: row.thinking_level.filter(|_| !thinking_levels.is_empty()),
+                thinking_levels,
+                images: liveness.models.images(row),
+                url: with_urls.then(|| row.url.clone()),
+            }
         })
         .collect()
 }

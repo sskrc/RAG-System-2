@@ -2395,15 +2395,16 @@
         "empty": "今日はどのようなお手伝いができますか？",
         "thinking": {
             "label": "思考",
-            "onHint": "思考は ON です。クリックで OFF にします (次の送信から)",
-            "offHint": "思考は OFF です。クリックで ON にします (次の送信から)",
-            "level": "思考の深さ",
-            "levelDefault": "既定の深さ",
-            "levelHint": "思考の深さ。管理者が許した深さから選びます (次の送信から)",
-            "levels": {
-                "low": "浅い (low)",
-                "medium": "ふつう (medium)",
-                "high": "深い (high)"
+            "hint": "深く考えるほど答えは丁寧になりますが、時間がかかります。次の送信から変わります。",
+            "defaultBadge": "既定",
+            "offChip": "思考なし",
+            "efforts": {
+                "off": "無し",
+                "default": "既定",
+                "on": "有り",
+                "low": "低",
+                "medium": "中",
+                "high": "高"
             }
         },
         "thinkingPanel": {

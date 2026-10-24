@@ -1,4 +1,5 @@
 import type { ChatModelRow } from '../../types/api.generated';
+import type { ThinkingLevel } from '../../types/settings.generated';
 
 
 /**
@@ -147,6 +148,22 @@ export type PermissionMode = 'ask' | 'full';
 
 /** One row of `/ai/status` `models.chat.available` (an endpoint-table LLM row; api.generated.ts). */
 export type ChatModelOption = ChatModelRow;
+
+/**
+ * One step of the model menu's thinking list: off, the row's own depth
+ * (where it is not one of the steps), or a depth the admin offered.
+ */
+export type ThinkingEffort = 'off' | 'default' | ThinkingLevel;
+
+/** What the model menu needs of the thinking steps (`useChatAgentSettings`). */
+export interface ThinkingChoice {
+    /** The steps this row offers, shallow to deep; fewer than two = nothing to choose. */
+    efforts: ThinkingEffort[];
+    effort: ThinkingEffort;
+    /** The row's own depth among the steps, marked as the default. */
+    defaultLevel: ThinkingLevel | null;
+    select: (effort: ThinkingEffort) => void;
+}
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 

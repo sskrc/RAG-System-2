@@ -3,14 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUp, Plus, ShieldAlert, ShieldCheck, Square } from 'lucide-react';
 import { isImeComposing } from '../../utils/ime';
-import type { ChatModelOption, ContextUsage, PermissionMode } from './chatTypes';
+import type { ChatModelOption, ContextUsage, PermissionMode, ThinkingChoice } from './chatTypes';
 import type { ChatComposerState } from './useChatComposer';
 import ComposerAttachments from './ComposerAttachments';
 import ContextGauge from './ContextGauge';
 import ChatModelMenu from './ChatModelMenu';
 import ComposerSpeechControls from './ComposerSpeechControls';
-import ComposerThinkingToggle from './ComposerThinkingToggle';
-import type { ThinkingSwitch } from './ComposerThinkingToggle';
 import ComposerMicButton from './ComposerMicButton';
 import ComposerVoiceConversationButton from './ComposerVoiceConversationButton';
 import ComposerCameraShare, { CameraShareIndicator } from './ComposerCameraShare';
@@ -31,7 +29,8 @@ interface ChatComposerProps {
     permissionMode: PermissionMode;
     fullAccessAllowed: boolean;
     onTogglePermission: () => void;
-    thinking: ThinkingSwitch;
+    /** The thinking steps, chosen in the model menu. */
+    thinking: ThinkingChoice;
     contextUsage: ContextUsage | null;
     models: ChatModelOption[];
     activeModel: ChatModelOption | undefined;
@@ -168,7 +167,6 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         {full ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
                         <span>{full ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                     </button>
-                    <ComposerThinkingToggle thinking={thinking} disabled={loading} />
                     <ComposerSpeechControls />
                     <ComposerVoiceConversationButton conversation={voiceConversation} serverReady={voiceInput} />
                     <ComposerCameraShare share={cameraShare} conversationOpen={voiceConversation.phase !== 'off'} />
@@ -179,6 +177,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         active={activeModel}
                         disabled={loading}
                         onSelect={onSelectModel}
+                        thinking={thinking}
                     />
                     <button
                         type="button"

@@ -264,9 +264,8 @@ caption: boolean, chat_default: boolean,
 reachable: boolean | null, 
 /**
  * How the model thinks (chat-features-2026-10-22.md T): the row's own
- * setting, else what its server said. The chat shows its switch for a
- * `toggle` row only; null is not asked yet. The admin's default depth
- * is not here: `thinking_levels` is what the user chooses from.
+ * setting, else what its server said. The chat offers "off" for a
+ * `toggle` row only; null is not asked yet.
  */
 thinking: ThinkingSupport | null, 
 /**
@@ -274,6 +273,12 @@ thinking: ThinkingSupport | null,
  * where a depth is sent at all); empty = the user does not choose.
  */
 thinking_levels: Array<ThinkingLevel>, 
+/**
+ * The row's own depth, where the user chooses among `thinking_levels`:
+ * the chat marks it as the default. Null: the server's default, or no
+ * choice to mark it in.
+ */
+thinking_level: ThinkingLevel | null, 
 /**
  * Whether the model takes images (its server, else the row); null is
  * not asked yet.
