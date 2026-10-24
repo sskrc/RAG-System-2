@@ -61,7 +61,7 @@
   - dev の gemma4:e4b で入力欄の切り替えを ON/OFF し、思考の表示が出る・出ないこと。思考に対応しない行で切り替えが出ないこと。llama-server の行。
   - 管理者が行の深さを変えて保存すると、送る本体が変わること。
   - 実物は dev に無い: gpt-oss (`always`)、Anthropic (`display: summarized`・署名の往復・`between_tools`)。承認の後の続きのターンは保存した履歴から組むので、ツール呼び出しの前の思考のブロックが無く、Anthropic が断れば、その行の思考がプロセスの間外れる。
-- [ ] **長い会話を開く軽さ (A、2026-10-23)** ([chat-history-light-2026-10-23.md](../../prs/chat-history-light-2026-10-23.md)・測定は [chat-history-weight-2026-10-23.md](../../research/done/chat-history-weight-2026-10-23.md))。Android の WebView で、長い会話 (思考と大きなツール結果) を開いても OOM にならないこと、上へスクロールで前の 50 件が読み足されること、展開で全文が出ること。画面の台本 `long-opens-and-follows-at-the-bottom` は、負荷の下で 3 回に 1 回ほど落ちる (単独では通る)。
+- [ ] **長い会話を開く軽さ (A、2026-10-23)** ([chat-history-light-2026-10-23.md](../../prs/chat-history-light-2026-10-23.md)・測定は [chat-history-weight-2026-10-23.md](../../research/done/chat-history-weight-2026-10-23.md))。Android の WebView で、長い会話 (思考と大きなツール結果) を開いても OOM にならないこと、上へスクロールで前の 50 件が読み足されること、展開で全文が出ること。追従が外れる不具合 (台本 `long-opens-and-follows-at-the-bottom` が負荷の下で 3 回に 1 回落ちた) は a0b996d2 で直し、4 回続けて通った。
 - [ ] **書いている途中のカード (B、2026-10-24)** ([chat-file-draft-2026-10-24.md](../../prs/chat-file-draft-2026-10-24.md))。OpenAI 互換と Anthropic の実物のサーバーで、`write_file` の引数が流れている間「<path> に書いています… N 行」が出て、`tool_start` で本物のカードに替わること。Ollama の行ではカードは `tool_start` から出る。
 - [ ] **`present_files` のサムネイル (C、2026-10-23)** ([present-files-thumbnail-2026-10-23.md](../../prs/present-files-thumbnail-2026-10-23.md))。チャットで画像を `write_file`/`run_code` で作らせ、カードのサムネイルが数秒後に出ること。
 
