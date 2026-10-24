@@ -197,6 +197,42 @@ export const withToolProgress = (message: Message, callId: string, line: string)
     )),
 });
 
+/**
+ * A file the model is writing (`tool_draft`): its card grows with the lines
+ * so far, one card per call of the step.
+ */
+export const withToolDraft = (message: Message, event: ChatStreamPayload): Message => {
+    const index = num(event.index);
+    const tool = str(event.tool);
+    if (index === undefined || !tool) return message;
+    const step = num(event.step);
+    const draft = { index, lines: num(event.lines) ?? 0, bytes: num(event.bytes) ?? 0, target: nonEmpty(event.target) };
+    const toolTrace = [...(message.toolTrace || [])];
+    const at = toolTrace.findIndex((trace) => trace.type === 'tool_draft' && trace.step === step && trace.draft?.index === index);
+    const next: ToolTraceItem = { type: 'tool_draft', tool, label: tool, step, draft };
+    if (at >= 0) toolTrace[at] = next;
+    else toolTrace.push(next);
+    return { ...message, toolTrace };
+};
+
+/**
+ * The call's own card has come (`tool_start`): the draft of it goes. The
+ * calls of a step start in the order the model wrote them, so it is the
+ * first draft of that step for that tool.
+ */
+export const withoutDraftOf = (message: Message, tool: string, step: number | undefined): Message => {
+    const trace = message.toolTrace || [];
+    const at = trace.findIndex((item) => item.type === 'tool_draft' && item.tool === tool && item.step === step);
+    return at < 0 ? message : { ...message, toolTrace: trace.filter((_, index) => index !== at) };
+};
+
+/** Drafts whose call never started (its arguments did not parse) go when the turn ends. */
+export const withoutDrafts = (message: Message): Message => (
+    (message.toolTrace || []).some((item) => item.type === 'tool_draft')
+        ? { ...message, toolTrace: (message.toolTrace || []).filter((item) => item.type !== 'tool_draft') }
+        : message
+);
+
 /** What the turn is waiting on before its first word (a queue, a model loading or downloading). */
 export const withStatus = (message: Message, event: ChatStreamPayload): Message => {
     const total = typeof event.total === 'number' && event.total > 0 ? event.total : null;

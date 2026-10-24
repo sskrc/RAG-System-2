@@ -655,6 +655,9 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 if (trace.type === 'assistant_text') {
                     return renderAssistantText(trace, traceIndex);
                 }
+                if (trace.type === 'tool_draft') {
+                    return <ToolDraftCard key={`draft-${trace.step ?? 'x'}-${trace.draft?.index ?? traceIndex}`} trace={trace} />;
+                }
                 if (trace.type === 'subagent') {
                     return renderSubagent(trace, traceIndex);
                 }
@@ -745,6 +748,27 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     {trace.abridged && onLoadWhole && <AbridgedNote chars={trace.abridged_chars} onLoad={onLoadWhole} />}
                 </React.Fragment>
             ))}
+        </div>
+    );
+};
+
+/** A file the model is still writing: where, and how many lines so far. */
+const ToolDraftCard: React.FC<{ trace: ToolTraceItem }> = ({ trace }) => {
+    const { t } = useTranslation();
+    const draft = trace.draft;
+    if (!draft) return null;
+    return (
+        <div className={`${styles.toolCard} ${styles.toolCardStart}`} role="status">
+            <div className={styles.toolCardHeader}>
+                <div className={styles.toolCardHeading}>
+                    <span className={styles.toolLabel}>{trace.label || trace.tool}</span>
+                    <span className={styles.toolDetail}>
+                        {draft.target ? t('chat.toolDraft.writingTo', { path: draft.target }) : t('chat.toolDraft.preparing')}
+                    </span>
+                </div>
+                <Loader2 size={12} className="animate-spin" />
+            </div>
+            <div className={styles.toolSummary}>{t('chat.toolDraft.lines', { count: draft.lines })}</div>
         </div>
     );
 };

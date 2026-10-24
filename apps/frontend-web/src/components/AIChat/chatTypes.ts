@@ -224,8 +224,16 @@ export interface ConversionJobFields {
     [key: string]: unknown;
 }
 
+/** Where a file being written stands: its slot in the model's reply, and how far it got. */
+export interface ToolDraftInfo {
+    index: number;
+    lines: number;
+    bytes: number;
+    target?: string;
+}
+
 export interface ToolTraceItem {
-    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error' | 'subagent';
+    type: 'thinking' | 'assistant_text' | 'tool_start' | 'tool_result' | 'tool_error' | 'subagent' | 'tool_draft';
     tool: string;
     call_id?: string;
     step?: number;
@@ -275,6 +283,12 @@ export interface ToolTraceItem {
     figures?: RunCodeFigure[];
     /** The latest `tool_progress` line of a call still running. */
     progress?: string;
+    /**
+     * A `tool_draft`: a file the model is still writing the arguments of. The
+     * card is replaced by the call's own when it starts
+     * (chat-features-2026-10-22.md B).
+     */
+    draft?: ToolDraftInfo;
     /**
      * A stored item whose long strings the server cut when the conversation
      * opened, and how many characters it left out; the whole item comes from

@@ -2355,6 +2355,12 @@
         "abridged": {
             "load": "Load all of it"
         },
+        "toolDraft": {
+            "writingTo": "Writing to {{path}}…",
+            "preparing": "Preparing to write…",
+            "lines": "{{count}} line",
+            "lines_plural": "{{count}} lines"
+        },
         "olderMessages": "Load earlier messages",
         "stageQueueWait": "Waiting for the GPU queue...",
         "stageModelLoading": "Loading the model...",

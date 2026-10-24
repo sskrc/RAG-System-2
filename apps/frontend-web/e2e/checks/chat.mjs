@@ -386,6 +386,29 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // chat-features-2026-10-22.md B: a file being written shows its file and the
+  // lines so far, and the call's own card takes its place when it starts.
+  'file-draft-card': async () => {
+    const cdp = await openChat(routesFor([runCodeConv]));
+    try {
+      await evaluate(cdp, CONTROLLED_STREAM);
+      await send(cdp, 'メモを書いて');
+      await evaluate(cdp, `(window.__chatPush([
+        { type: 'tool_draft', index: 0, tool: 'write_file', step: 1, lines: 0, bytes: 12 },
+        { type: 'tool_draft', index: 0, tool: 'write_file', step: 1, lines: 40, bytes: 900, target: '/メモ/議事録.md' },
+      ]), true)`);
+      const text = `document.querySelector('.chat-thread').innerText`;
+      const growing = await waitFor(cdp, `${text}.includes('/メモ/議事録.md に書いています') && ${text}.includes('40 行')`, 5000);
+      const cards = await evaluate(cdp, `[...document.querySelectorAll('[role=status]')].length`);
+      await evaluate(cdp, `(window.__chatPush([
+        { type: 'tool_start', tool: 'write_file', call_id: 'w1', step: 1, label: 'write_file', detail: 'target=/メモ/議事録.md' },
+      ]), true)`);
+      const replaced = await waitFor(cdp, `!${text}.includes('に書いています') && ${text}.includes('write_file')`, 5000);
+      await evaluate(cdp, `(window.__chatPush([{ type: 'token', content: '済み' }, { type: 'done' }]), window.__chatClose(), true)`);
+      return { ok: growing && cards === 1 && replaced, detail: { growing, cards, replaced } };
+    } finally { cdp.close(); }
+  },
+
   // The page above is read when the reader scrolls to the top, with the
   // message that was first kept where it was on screen.
   'older-page-above': async () => {

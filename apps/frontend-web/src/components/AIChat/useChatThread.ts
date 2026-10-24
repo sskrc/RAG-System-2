@@ -24,6 +24,9 @@ import {
     traceItemFromEvent,
     upsertSubagent,
     withEventFilesAndSources,
+    withoutDraftOf,
+    withoutDrafts,
+    withToolDraft,
     withStatus,
     withToolProgress,
     type ChatStreamPayload,
@@ -196,6 +199,9 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             case 'status':
                 updateLastAssistantMessage((message) => withStatus(message, event));
                 return;
+            case 'tool_draft':
+                updateLastAssistantMessage((message) => withToolDraft(message, event));
+                return;
             case 'tool_progress': {
                 // A long tool (a transcription) saying what it is waiting on;
                 // the running card shows the latest line.
@@ -207,7 +213,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             case 'metadata': {
                 const finalUsage = contextUsageFromPayload(event.context_usage);
                 if (finalUsage) setContextUsage(finalUsage);
-                updateLastAssistantMessage((message) => applyMetadata(message, event));
+                updateLastAssistantMessage((message) => applyMetadata(withoutDrafts(message), event));
                 return;
             }
             case 'assistant_text': {
@@ -245,7 +251,13 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 const agentId = trace.agent_id;
                 updateLastAssistantMessage((message) => (agentId
                     ? appendChildTrace(message, agentId, String(event.agent_label || ''), trace)
-                    : { ...message, toolTrace: [...(message.toolTrace || []), trace] }));
+                    : {
+                        ...message,
+                        toolTrace: [
+                            ...(event.type === 'tool_start' ? withoutDraftOf(message, trace.tool, trace.step).toolTrace || [] : message.toolTrace || []),
+                            trace,
+                        ],
+                    }));
                 if (event.type === 'tool_result') jobs.registerJobs(records(event.jobs));
                 updateLastAssistantMessage((message) => withEventFilesAndSources(message, event));
                 return;

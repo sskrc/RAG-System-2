@@ -2355,6 +2355,12 @@
         "abridged": {
             "load": "全文を読み込む"
         },
+        "toolDraft": {
+            "writingTo": "{{path}} に書いています…",
+            "preparing": "書き込みを準備しています…",
+            "lines": "{{count}} 行",
+            "lines_plural": "{{count}} 行"
+        },
         "olderMessages": "前のメッセージを読み込む",
         "stageQueueWait": "キューで待機中...",
         "stageModelLoading": "モデル読み込み中...",

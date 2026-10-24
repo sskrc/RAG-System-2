@@ -10,7 +10,10 @@ import {
     traceItemFromEvent,
     upsertSubagent,
     withEventFilesAndSources,
+    withoutDraftOf,
+    withoutDrafts,
     withStatus,
+    withToolDraft,
     withToolProgress,
 } from '../chatStreamEvents';
 
@@ -130,5 +133,33 @@ describe('markStopped', () => {
         expect(markStopped(answering(), '停止')).toMatchObject({ content: '停止', isStreaming: false, rawDetails: { stopped: true } });
         // A turn that did work but wrote no answer: the trace says it.
         expect(markStopped(answering({ toolTrace: [{ type: 'tool_start', tool: 'x' }] }), '停止').content).toBe('');
+    });
+});
+
+describe('a file being written (tool_draft)', () => {
+    const draft = (over: Record<string, unknown> = {}) => ({ type: 'tool_draft', index: 1, tool: 'write_file', step: 1, lines: 3, bytes: 40, target: '/a.md', ...over });
+
+    it('keeps one card per call of the step, growing', () => {
+        let message = withToolDraft(answering(), draft());
+        message = withToolDraft(message, draft({ lines: 9 }));
+        message = withToolDraft(message, draft({ index: 2, tool: 'edit_file_lines', target: undefined }));
+        expect(message.toolTrace?.map((trace) => [trace.tool, trace.draft?.lines])).toEqual([['write_file', 9], ['edit_file_lines', 3]]);
+        expect(message.toolTrace?.[0].draft?.target).toBe('/a.md');
+    });
+
+    it('is replaced by the call when it starts, first draft of that tool and step first', () => {
+        let message = withToolDraft(answering(), draft());
+        message = withToolDraft(message, draft({ index: 2, target: '/b.md' }));
+        const started = withoutDraftOf(message, 'write_file', 1);
+        expect(started.toolTrace?.map((trace) => trace.draft?.target)).toEqual(['/b.md']);
+        // Another step's, or another tool's, draft is left alone.
+        expect(withoutDraftOf(message, 'write_file', 2)).toBe(message);
+        expect(withoutDraftOf(message, 'edit_file_lines', 1)).toBe(message);
+    });
+
+    it('goes when the turn ends without its call having started', () => {
+        const message = withToolDraft(answering({ toolTrace: [{ type: 'tool_start', tool: 'read_file' }] }), draft());
+        expect(withoutDrafts(message).toolTrace?.map((trace) => trace.type)).toEqual(['tool_start']);
+        expect(withoutDrafts(answering())).toEqual(answering());
     });
 });
