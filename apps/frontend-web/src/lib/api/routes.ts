@@ -169,6 +169,10 @@ export const routes = {
     /** Audio / video for the next message, streamed ahead of it. */
     aiChatUploads: fs('ai/chat/uploads', 'POST'),
     aiChatTranscribe: fs('ai/chat/transcribe', 'POST'),
+    /** `{text, voice, speed}` → one WAV, kept nowhere (chat-features-2026-10-22.md F). */
+    aiSpeech: fs('ai/speech', 'POST'),
+    /** Whether there is a speech engine, its voices and its credits. */
+    aiSpeechEngine: fs('ai/speech/engine', 'GET'),
     aiChatUpload: fs('ai/chat/uploads/:upload_id', 'GET'),
     aiOperationsExecute: fs('ai/operations/execute', 'POST'),
     aiStatus: fs('ai/status', 'GET'),

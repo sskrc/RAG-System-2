@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import SpeakButton from '../../../common/SpeakButton';
 import StatusPane from '../../../common/StatusPane';
 import { useVoiceProject } from './useVoiceProject';
 import styles from './VoiceProjectPreview.module.css';
@@ -7,8 +8,9 @@ import styles from './VoiceProjectPreview.module.css';
 // The sentences of a voice-synthesis project (A.I.VOICE, A.I.VOICE 2,
 // VOICEVOX, AivisSpeech) and who says them. The project's own voice, tuning
 // and accent are not reproduced: the sentences are read aloud by the app's
-// speech engine (chat-features-2026-10-22.md F). The formats are in
-// `voiceProject/`; this is the table.
+// speech engine (chat-features-2026-10-22.md F), a line at a time or all of
+// them, through the app's one player. The formats are in `voiceProject/`;
+// this is the table.
 
 interface VoiceProjectPreviewProps {
     fileUuid: string;
@@ -33,6 +35,7 @@ const VoiceProjectPreview: React.FC<VoiceProjectPreviewProps> = ({ fileUuid, fil
             <div className={styles.header}>
                 <span className={styles.app}>{t(`preview.voiceProject.apps.${project.app}`)}</span>
                 <span className={styles.count}>{t('preview.voiceProject.lineCount', { count: project.lines.length })}</span>
+                <SpeakButton owner={`${fileUuid}:all`} text={project.lines.map((line) => line.text).join('\n')} label={t('preview.voiceProject.readAll')} />
             </div>
             <p className={styles.note}>{t('preview.voiceProject.note')}</p>
             {project.truncated && <p className={styles.note}>{t('preview.voiceProject.truncated')}</p>}
@@ -43,17 +46,21 @@ const VoiceProjectPreview: React.FC<VoiceProjectPreviewProps> = ({ fileUuid, fil
                     <table className={styles.table}>
                         <thead>
                             <tr>
-                                <th className={styles.number} scope="col">{t('preview.voiceProject.number')}</th>
-                                {showSpeaker && <th scope="col">{t('preview.voiceProject.speaker')}</th>}
-                                <th scope="col">{t('preview.voiceProject.text')}</th>
+                                <th className={`${styles.headCell} ${styles.number}`} scope="col">{t('preview.voiceProject.number')}</th>
+                                {showSpeaker && <th className={styles.headCell} scope="col">{t('preview.voiceProject.speaker')}</th>}
+                                <th className={styles.headCell} scope="col">{t('preview.voiceProject.text')}</th>
+                                <th className={`${styles.headCell} ${styles.speakCell}`} scope="col" aria-label={t('speech.read')} />
                             </tr>
                         </thead>
                         <tbody>
                             {project.lines.map((line, index) => (
                                 <tr key={index}>
-                                    <td className={styles.number}>{index + 1}</td>
-                                    {showSpeaker && <td className={styles.speaker}>{line.speaker}</td>}
-                                    <td className={styles.text}>{line.text}</td>
+                                    <td className={`${styles.cell} ${styles.number}`}>{index + 1}</td>
+                                    {showSpeaker && <td className={`${styles.cell} ${styles.speaker}`}>{line.speaker}</td>}
+                                    <td className={`${styles.cell} ${styles.text}`}>{line.text}</td>
+                                    <td className={`${styles.cell} ${styles.speakCell}`}>
+                                        <SpeakButton owner={`${fileUuid}:${index}`} text={line.text} />
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>

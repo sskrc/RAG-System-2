@@ -1728,7 +1728,8 @@
             "empty": "There are no sentences.",
             "number": "#",
             "speaker": "Speaker",
-            "text": "Sentence"
+            "text": "Sentence",
+            "readAll": "Read all aloud"
         }
     },
     "photos": {
@@ -3468,5 +3469,21 @@
         "unavailableTitle": "Cannot reach {{service}}",
         "disabledBody": "This feature needs a host outside this system, and your administrator has turned external service access off.",
         "unconfiguredBody": "No URL is configured for the external service this feature uses. Set one under \"External services\" in Settings."
+    },
+    "speech": {
+        "read": "Read aloud",
+        "stop": "Stop reading",
+        "voice": "Voice for reading aloud",
+        "auto": {
+            "label": "Read answers",
+            "onHint": "Answers are read aloud when they are done. Click to turn off",
+            "offHint": "Answers are not read aloud by themselves. Click to turn on"
+        },
+        "failures": {
+            "busy": "The last reading is still going. Wait a moment.",
+            "unavailable": "Reading aloud is not available.",
+            "voice": "This voice cannot be used. Choose another.",
+            "failed": "Reading aloud failed."
+        }
     }
 }

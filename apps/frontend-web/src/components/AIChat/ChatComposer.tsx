@@ -8,6 +8,7 @@ import type { ChatComposerState } from './useChatComposer';
 import ComposerAttachments from './ComposerAttachments';
 import ContextGauge from './ContextGauge';
 import ChatModelMenu from './ChatModelMenu';
+import ComposerSpeechControls from './ComposerSpeechControls';
 import ComposerThinkingToggle from './ComposerThinkingToggle';
 import type { ThinkingSwitch } from './ComposerThinkingToggle';
 import ComposerMicButton from './ComposerMicButton';
@@ -156,6 +157,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         <span>{full ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                     </button>
                     <ComposerThinkingToggle thinking={thinking} disabled={loading} />
+                    <ComposerSpeechControls />
                     <div className="chat-composer-spacer" />
                     <ContextGauge usage={contextUsage} />
                     <ChatModelMenu
