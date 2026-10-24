@@ -36,6 +36,8 @@ export type TranslationRequest = { from: number; count: number } | { at: number;
 
 /** Cues asked for in one request (the server answers in batches of six units). */
 export const REQUEST_CUES = 20;
+/** Cues asked for in one request while the whole transcript is being filled (the server's most). */
+export const FILL_REQUEST_CUES = 100;
 /** How many cues past the one on screen are kept translated. */
 export const LOOKAHEAD_CUES = 30;
 /** A known cue this far (seconds) behind the playhead no longer says where it is. */
@@ -122,15 +124,27 @@ const lastStartedAt = (cues: readonly TranslatedCue[], time: number): number => 
     return found;
 };
 
-/** What to ask for next while the video is at `time`, or `null` when what is ahead is translated. `cues` are sorted by index. */
-export const planRequest = (cues: readonly TranslatedCue[], total: number | null, time: number): TranslationRequest | null => {
+/**
+ * What to ask for next while the video is at `time`, or `null` when what is
+ * wanted is translated. `cues` are sorted by index. By default what is wanted
+ * is the lookahead past the one on screen; with `whole` (the transcript list
+ * is open, and it shows all of it) it is every cue, from the playhead on and
+ * then the ones before it.
+ */
+export const planRequest = (cues: readonly TranslatedCue[], total: number | null, time: number, whole = false): TranslationRequest | null => {
+    const count = whole ? FILL_REQUEST_CUES : REQUEST_CUES;
     const current = cues[lastStartedAt(cues, time)];
-    if (!current || time - current.end > STALE_SECONDS) return { at: Math.max(0, time), count: REQUEST_CUES };
+    if (!current || time - current.end > STALE_SECONDS) return { at: Math.max(0, time), count };
     const known = new Set<number>();
     for (const cue of cues) for (let index = cue.index; index <= cue.last; index += 1) known.add(index);
-    const last = total === null ? current.index + LOOKAHEAD_CUES : Math.min(total, current.index + LOOKAHEAD_CUES);
-    for (let index = current.index; index < last; index += 1) {
-        if (!known.has(index)) return { from: index, count: REQUEST_CUES };
+    const end = total === null ? current.index + LOOKAHEAD_CUES : Math.min(total, whole ? total : current.index + LOOKAHEAD_CUES);
+    for (let index = current.index; index < end; index += 1) {
+        if (!known.has(index)) return { from: index, count };
+    }
+    if (whole && total !== null) {
+        for (let index = 0; index < current.index; index += 1) {
+            if (!known.has(index)) return { from: index, count };
+        }
     }
     return null;
 };
@@ -156,4 +170,54 @@ export const captionAt = (cues: readonly TranslatedCue[], time: number): Transla
     // A neighbour only bounds the tail when it is the very next unit.
     const limit = next && next.index === started.last + 1 ? Math.min(started.end + TAIL_SECONDS, next.start) : started.end + TAIL_SECONDS;
     return time <= Math.max(limit, started.start) ? started : null;
+};
+
+/** A line of the transcript list: a sentence translated, or a line of the original not yet. */
+export interface TranscriptRow {
+    id: string;
+    start: number;
+    end: number;
+    text: string;
+    /** What the row says in the original (the lines it stands for, joined). */
+    source: string;
+    /** The original is shown, the translation not being there (yet). */
+    pending: boolean;
+}
+
+/** Times this close (seconds) are the same time: a line begins where a cue does. */
+const SAME_TIME = 0.05;
+/** A line that begins this long (seconds) after a unit ended is not in it. */
+const ROW_TAIL = 0.3;
+
+/**
+ * The transcript list in the language chosen: each translated unit stands
+ * for the lines of the original that begin while it is the latest unit
+ * begun (a unit is a sentence, a line of the list is about one), once; a
+ * line no unit covers (not translated yet, or the unit fell back to its
+ * source) stays as it was, flagged `pending`. `lines` and `units` are in time
+ * order.
+ */
+export const translatedRows = (
+    lines: readonly { id: string; start: number; end: number; text: string }[],
+    units: readonly TranslatedCue[],
+): TranscriptRow[] => {
+    const rows: TranscriptRow[] = [];
+    const rowOfUnit = new Map<number, TranscriptRow>();
+    let at = -1;
+    for (const line of lines) {
+        while (at + 1 < units.length && units[at + 1].start <= line.start + SAME_TIME) at += 1;
+        const unit = at >= 0 ? units[at] : undefined;
+        if (unit && !unit.fallback && line.start <= unit.end + ROW_TAIL) {
+            const row = rowOfUnit.get(unit.index);
+            if (row) row.source = `${row.source} ${line.text}`;
+            else {
+                const made = { id: `unit-${unit.index}`, start: unit.start, end: unit.end, text: unit.text, source: line.text, pending: false };
+                rowOfUnit.set(unit.index, made);
+                rows.push(made);
+            }
+        } else {
+            rows.push({ id: line.id, start: line.start, end: line.end, text: line.text, source: line.text, pending: true });
+        }
+    }
+    return rows;
 };

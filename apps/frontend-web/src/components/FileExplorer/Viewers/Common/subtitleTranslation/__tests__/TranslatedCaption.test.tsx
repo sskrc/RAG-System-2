@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TranslatedCaption from '../TranslatedCaption';
-import { RETRY_AFTER_MS } from '../useSubtitleTranslation';
+import { RETRY_AFTER_MS, useSubtitleTranslation } from '../useSubtitleTranslation';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -21,9 +21,15 @@ let host: HTMLDivElement;
 let root: Root;
 let fetchMock: ReturnType<typeof vi.fn>;
 
+/** The player's part: it asks (`useSubtitleTranslation`) and the caption draws what is known. */
+const Player: React.FC<{ lang: string | null; currentTime: number }> = ({ lang, currentTime }) => {
+    const { cues, status } = useSubtitleTranslation('f1', lang, currentTime);
+    return <TranslatedCaption lang={lang} cues={cues} status={status} currentTime={currentTime} />;
+};
+
 const render = async (lang: string | null, currentTime: number) => {
     await act(async () => {
-        root.render(<TranslatedCaption fileUuid="f1" lang={lang} currentTime={currentTime} />);
+        root.render(<Player lang={lang} currentTime={currentTime} />);
     });
 };
 

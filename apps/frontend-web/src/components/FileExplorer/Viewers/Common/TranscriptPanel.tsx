@@ -6,6 +6,8 @@ import { buildTranscriptUrl } from './fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import SubtitleLanguageMenu from './subtitleTranslation/SubtitleLanguageMenu';
+import { translatedRows, type TranslatedCue } from './subtitleTranslation/translationCues';
+import type { TranslationStatus } from './subtitleTranslation/useSubtitleTranslation';
 import styles from './TranscriptPanel.module.css';
 
 type TranscriptChunk = {
@@ -52,6 +54,12 @@ interface TranscriptPanelProps {
      * player places; while one is set the original caption is not drawn.
      */
     translateLang?: string | null;
+    /**
+     * The translated units of the language chosen (the player asks for them:
+     * the caption reads the same ones). While given, the list says the text
+     * in that language; a line not translated yet is the original, dimmed.
+     */
+    translation?: { cues: readonly TranslatedCue[]; status: TranslationStatus };
     /** When provided (and not on a share), the header offers the language. */
     onTranslateLangChange?: (lang: string | null) => void;
 }
@@ -176,7 +184,7 @@ const isTranscriptEdgeSegment = (index: number, total: number) => {
     return index < transcriptEdgeSegmentWindow || index >= total - transcriptEdgeSegmentWindow;
 };
 
-const getTranscriptActiveIndex = (segments: TranscriptSegment[], currentTime: number) => {
+const getTranscriptActiveIndex = (segments: readonly { start: number; end: number }[], currentTime: number) => {
     if (segments.length === 0) return -1;
     if (!Number.isFinite(currentTime)) return 0;
 
@@ -353,6 +361,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     subtitleClassName,
     subtitleStyle,
     translateLang = null,
+    translation,
     onTranslateLangChange,
 }) => {
     const { t } = useTranslation();
@@ -421,13 +430,20 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         };
     }, [cacheKey, fileUuid, needsTranscript, shareToken, t]);
 
+    // The list: the original lines, or the sentences of the translation where
+    // there is one (`translatedRows`), each line with what it says in the original.
+    const rows = useMemo(
+        () => (translation ? translatedRows(segments, translation.cues) : segments.map((segment) => ({ id: segment.id, start: segment.start, end: segment.end, text: segment.text, source: segment.text, pending: false }))),
+        [segments, translation],
+    );
+
     useEffect(() => {
-        if (!open || segments.length === 0) return;
+        if (!open || rows.length === 0) return;
         const activeElement = activeSegmentRef.current;
         const scrollContainer = transcriptScrollRef.current;
         if (!activeElement || !scrollContainer) return;
 
-        const resolvedIndex = getTranscriptActiveIndex(segments, currentTime);
+        const resolvedIndex = getTranscriptActiveIndex(rows, currentTime);
         if (resolvedIndex < 0) return;
         if (previousActiveIndexRef.current === resolvedIndex) return;
         previousActiveIndexRef.current = resolvedIndex;
@@ -435,7 +451,7 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         const isVisible = isElementVisibleWithinContainer(activeElement, scrollContainer);
         if (!isVisible) return;
 
-        if (isTranscriptEdgeSegment(resolvedIndex, segments.length)) {
+        if (isTranscriptEdgeSegment(resolvedIndex, rows.length)) {
             if (Math.abs(activeElement.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top) > transcriptScrollTolerancePx) {
                 activeElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }
@@ -443,11 +459,11 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
         }
 
         scrollTranscriptSegmentToUpperThird(scrollContainer, activeElement);
-    }, [currentTime, open, segments]);
+    }, [currentTime, open, rows]);
 
     const activeIndex = useMemo(() => {
-        return getTranscriptActiveIndex(segments, currentTime);
-    }, [currentTime, segments]);
+        return getTranscriptActiveIndex(rows, currentTime);
+    }, [currentTime, rows]);
 
     const subtitleSegment = useMemo(() => {
         if (!subtitles || translateLang) return null;
@@ -545,7 +561,11 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     </div>
                 )}
 
-                {!loading && !error && segments.map((segment, index) => {
+                {!loading && !error && translation?.status === 'failed' && (
+                    <div className={styles.translateNotice} role="status">{t('preview.subtitleTranslateFailed')}</div>
+                )}
+
+                {!loading && !error && rows.map((segment, index) => {
                     const isActive = index === activeIndex;
                     return (
                         <button
@@ -564,12 +584,12 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                             // `is-inert` covers the no-seek case, where a
                             // hover would promise something that cannot happen.
                             className={`ui-state-row${onSeek ? '' : ' is-inert'} ${styles.segmentRow} ${isActive ? styles.segmentRowActive : styles.segmentRowInactive} ${onSeek ? styles.segmentRowSeekable : styles.segmentRowInert}`}
-                            title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}` : ''}
+                            title={onSeek ? `${formatTime(segment.start)} - ${formatTime(segment.end)}${segment.text !== segment.source ? `\n${segment.source}` : ''}` : (segment.text !== segment.source ? segment.source : '')}
                         >
                             <div className={`${styles.segmentTime} ${isActive ? styles.segmentTimeActive : styles.segmentTimeInactive}`}>
                                 {formatTime(segment.start)}
                             </div>
-                            <div className={`${styles.segmentText} ${isActive ? styles.segmentTextActive : styles.segmentTextInactive}`}>
+                            <div className={`${styles.segmentText} ${isActive ? styles.segmentTextActive : styles.segmentTextInactive}${segment.pending && translation ? ` ${styles.segmentTextPending}` : ''}`}>
                                 {segment.text}
                             </div>
                         </button>

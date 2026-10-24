@@ -65,9 +65,11 @@ export interface DubState {
     /** The cues translated, and the lines voiced. */
     cues: number;
     lines: number;
+    /** The translated lines themselves (what is spoken), for the player's caption to show. */
+    spoken: readonly TranslatedCue[];
 }
 
-const IDLE: DubState = { phase: 'idle', failure: null, segments: 0, ready: 0, cues: 0, lines: 0 };
+const IDLE: DubState = { phase: 'idle', failure: null, segments: 0, ready: 0, cues: 0, lines: 0, spoken: [] };
 
 /** What the film's events mean for the sound. */
 const FILM_EVENTS = ['play', 'pause', 'seeked', 'seeking', 'ratechange', 'waiting', 'playing', 'volumechange', 'ended'] as const;
@@ -264,7 +266,7 @@ export class DubSession {
             const ok = await this.deps.translate(request, signal, (more, total) => {
                 this.total = total;
                 this.cues = mergeCues(this.cues, more);
-                this.set({ cues: this.cues.length });
+                this.set({ cues: this.cues.length, spoken: this.cues });
             });
             if (!ok && this.active) this.fail('translation');
         } catch (error) {

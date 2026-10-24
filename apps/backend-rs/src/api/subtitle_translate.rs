@@ -15,8 +15,9 @@
 //! translation is as it was.
 //! Nothing is stored. A translation spends the server's model, so it is the
 //! signed-in user's: a share's visitor is refused, and each user has one
-//! running at a time. A caller that goes away ends it at once: the model is
-//! not waited on and the user's place is free for the next request.
+//! running at a time of a kind (a dub's and the subtitles' at once). A
+//! caller that goes away ends it at once: the model is not waited on and the
+//! user's place is free for the next request.
 
 use crate::api::error::{AppError, ErrorCode};
 use crate::api::file_access::FileAccess;
@@ -105,7 +106,7 @@ pub async fn translate_subtitles(
         return AppError::not_found("The file has no transcript to translate").into_response();
     }
     let units = translate::units_of(&cues);
-    let Some(running) = state.subtitle_translations.begin(uid) else {
+    let Some(running) = state.subtitle_translations.begin(uid, request.purpose == Purpose::Dub) else {
         return AppError::coded(StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyRequests, "A translation is already running").into_response();
     };
 
@@ -285,10 +286,10 @@ mod tests {
         let response = translate_subtitles(State(state.clone()), access, Json(serde_json::from_value(json!({"lang": "en", "count": 3})).unwrap())).await;
         assert_eq!(response.status(), StatusCode::OK);
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert!(state.subtitle_translations.begin(1000).is_none(), "held while the model is asked");
+        assert!(state.subtitle_translations.begin(1000, false).is_none(), "held while the model is asked");
         drop(response);
         for _ in 0..50 {
-            if let Some(free) = state.subtitle_translations.begin(1000) {
+            if let Some(free) = state.subtitle_translations.begin(1000, false) {
                 drop(free);
                 return;
             }
@@ -310,9 +311,11 @@ mod tests {
             let (status, _) = call(&state, 1000, &uuid, bad).await.unwrap();
             assert_eq!(status, StatusCode::BAD_REQUEST);
         }
-        let held = state.subtitle_translations.begin(1000).unwrap();
+        let held = state.subtitle_translations.begin(1000, false).unwrap();
         let (status, _) = call(&state, 1000, &uuid, json!({"lang": "en", "count": 3})).await.unwrap();
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        let (status, _) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "ja", "count": 3})).await.unwrap();
+        assert_ne!(status, StatusCode::TOO_MANY_REQUESTS, "a dub is of another kind: it is not held up by the subtitles");
         drop(held);
         let (status, _) = call(&state, 1000, &uuid, json!({"lang": "en", "count": 3})).await.unwrap();
         assert_eq!(status, StatusCode::OK, "let go when the stream ended");

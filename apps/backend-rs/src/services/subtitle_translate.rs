@@ -256,26 +256,29 @@ pub fn translation_row(settings: &crate::common::settings::Settings) -> Option<L
 #[derive(Default)]
 pub struct TranslationCache {
     entries: Mutex<HashMap<String, (Instant, String)>>,
-    /// The users with a translation running: one at a time each.
-    running: Mutex<std::collections::HashSet<u32>>,
+    /// The users with a translation running, a subtitle and a dub each: one
+    /// at a time of a kind (a dub and the subtitles are read at once).
+    running: Mutex<std::collections::HashSet<(u32, bool)>>,
 }
 
 /// A user's one running translation; let go when dropped.
 pub struct Running {
     cache: std::sync::Arc<TranslationCache>,
     uid: u32,
+    dub: bool,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.cache.running.lock().remove(&self.uid);
+        self.cache.running.lock().remove(&(self.uid, self.dub));
     }
 }
 
 impl TranslationCache {
-    /// `uid`'s translation starts; `None` while another of theirs runs.
-    pub fn begin(self: &std::sync::Arc<Self>, uid: u32) -> Option<Running> {
-        self.running.lock().insert(uid).then(|| Running { cache: self.clone(), uid })
+    /// `uid`'s translation (a dub's, or a subtitle's) starts; `None` while
+    /// another of theirs of the same kind runs.
+    pub fn begin(self: &std::sync::Arc<Self>, uid: u32, dub: bool) -> Option<Running> {
+        self.running.lock().insert((uid, dub)).then(|| Running { cache: self.clone(), uid, dub })
     }
 }
 

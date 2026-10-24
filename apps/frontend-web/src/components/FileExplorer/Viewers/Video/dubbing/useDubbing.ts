@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useUserJobs } from '../../../../../contexts/UserJobsContext';
 import { synthesizeSpeech } from '../../../../../lib/speech/speechApi';
 import { streamTranslation } from '../../Common/subtitleTranslation/streamTranslation';
@@ -48,12 +48,16 @@ export const useDubbing = (fileUuid: string, getFilm: () => FilmElement | null) 
     }, [job, session]);
 
     const state: DubState = useSyncExternalStore(session.subscribe, session.getState);
+    // The language of the dub going: what the player compares its subtitles' with.
+    const [chosen, setChosen] = useState<string | null>(null);
     const start = useCallback(
         (lang: string, voice: string) => {
             choice.current = { lang, voice };
+            setChosen(lang);
             void session.start();
         },
         [session],
     );
-    return { state, start, stop: useCallback(() => session.stop(), [session]) };
+    const speaking = state.phase === 'on' || state.phase === 'waiting';
+    return { state, lang: speaking ? chosen : null, start, stop: useCallback(() => session.stop(), [session]) };
 };

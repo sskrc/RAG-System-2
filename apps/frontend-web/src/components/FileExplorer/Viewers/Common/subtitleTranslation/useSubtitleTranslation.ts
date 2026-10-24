@@ -14,8 +14,10 @@ export type TranslationStatus = 'idle' | 'working' | 'failed';
  * request at a time, so a rewind uses what is already here and a seek asks
  * where the playhead went. Nothing is stored. A failure stops asking for
  * [`RETRY_AFTER_MS`] (the model may be back by then) and until then says so.
+ * With `whole` it goes on past the lookahead until all the cues are there (the
+ * transcript list is open and shows all of them), and stops when it is off.
  */
-export const useSubtitleTranslation = (fileUuid: string, lang: string | null, currentTime: number) => {
+export const useSubtitleTranslation = (fileUuid: string, lang: string | null, currentTime: number, whole = false) => {
     const key = `${fileUuid}|${lang ?? ''}`;
     const [owner, setOwner] = useState(key);
     const [cues, setCues] = useState<TranslatedCue[]>([]);
@@ -52,7 +54,7 @@ export const useSubtitleTranslation = (fileUuid: string, lang: string | null, cu
 
     // What is missing at the playhead, looked at on every render (it is a
     // few hundred cues at most) and acted on when it changes.
-    const request = lang && fileUuid && owner === key && status !== 'failed' ? planRequest(cues, total, currentTime) : null;
+    const request = lang && fileUuid && owner === key && status !== 'failed' ? planRequest(cues, total, currentTime, whole) : null;
     const requestKey = request ? JSON.stringify(request) : '';
 
     useEffect(() => {

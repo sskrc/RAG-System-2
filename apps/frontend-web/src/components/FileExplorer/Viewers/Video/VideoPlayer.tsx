@@ -6,7 +6,9 @@ import PreviewSourceMenu from '../Common/PreviewSourceMenu';
 import { ShortcutModalScope } from '../../../../shortcuts';
 import TranscriptPanel from '../Common/TranscriptPanel';
 import TranslatedCaption from '../Common/subtitleTranslation/TranslatedCaption';
+import { usePlayerTranslation } from '../Common/subtitleTranslation/usePlayerTranslation';
 import DubControl from './dubbing/DubControl';
+import { useDubbing } from './dubbing/useDubbing';
 import {
     FRAME_STEP_SECONDS,
     MEDIA_SHORTCUT_ROOT_PROPS,
@@ -135,6 +137,19 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [showSubtitles, setShowSubtitles] = useState(false);
     const [translateLang, setTranslateLang] = useState<string | null>(null);
     const [currentTime, setCurrentTime] = useState(0);
+    // The dub and the translation of the text are the player's, since the
+    // caption and the transcript list show them and the caption follows the dub.
+    const dub = useDubbing(fileUuid, () => videoRef.current);
+    const translation = usePlayerTranslation({
+        fileUuid,
+        shareToken,
+        lang: translateLang,
+        captionOn: showSubtitles,
+        listOpen: showTranscript,
+        currentTime,
+        dubLang: dub.lang,
+        dubLines: dub.state.spoken,
+    });
     const [duration, setDuration] = useState(0);
     const [isNarrowLayout, setIsNarrowLayout] = useState(false);
     // Measured height of the controls overlay so the transcript panel can keep
@@ -996,7 +1011,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         <FileText size={18} />
                     </button>
 
-                    <DubControl fileUuid={fileUuid} shareToken={shareToken} getFilm={() => videoRef.current} />
+                    <DubControl dub={dub} shareToken={shareToken} />
 
                     {/* Playback speed */}
                     <div ref={speedMenuRef} className={styles.speedControl}>
@@ -1124,12 +1139,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 </div>
             </div>
 
-            <TranslatedCaption fileUuid={fileUuid} lang={showSubtitles && !shareToken ? translateLang : null} currentTime={currentTime} compact={isSlimTransport} className={styles.subtitles} style={{ bottom: controlsVisible ? controlsHeight + 8 : 28 }} />
+            <TranslatedCaption lang={showSubtitles ? translation.lang : null} cues={translation.cues} status={translation.status} currentTime={currentTime} compact={isSlimTransport} className={styles.subtitles} style={{ bottom: controlsVisible ? controlsHeight + 8 : 28 }} />
             <TranscriptPanel
                 open={showTranscript}
                 subtitles={showSubtitles}
                 onSubtitlesChange={setShowSubtitles}
                 translateLang={translateLang}
+                translation={translation.list}
                 onTranslateLangChange={setTranslateLang}
                 fileUuid={fileUuid}
                 filename={filename}

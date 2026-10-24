@@ -402,7 +402,7 @@ export const viewerScenariosA = {
       await sleep(600);
     } }),
   // ... the transcript panel with the subtitle language set to English: the
-  // caption over the frame is the translated line (TranslatedCaption).
+  // caption over the frame and the transcript list are the translated lines.
   'vwa-video-subtitle-translate': single({ name: 'clip.mp4', path: S('video-a.mp4'), mime: 'video/mp4', rich: videoRich }, {
     routeOpts: { transcript: { 100: videoLines } },
     act: async (cdp) => {
@@ -414,6 +414,8 @@ export const viewerScenariosA = {
       await must(cdp, `!!${cardButton(`b.getAttribute('role') === 'option' && b.textContent.includes('English')`)}`, 'language list');
       await press(cdp, cardButton(`b.getAttribute('role') === 'option' && b.textContent.includes('English')`));
       await must(cdp, `[...document.querySelectorAll('${CARD} [aria-live=polite]')].some((e) => e.innerText.includes('EN: こんにちは、テスト動画です。'))`, 'translated caption');
+      // ... and the transcript list says the text in that language too (the whole of it: the last line is far from the playhead).
+      await must(cdp, cardText('EN: これで終わりです。'), 'translated transcript list');
       await sleep(600);
     } }),
   // ... a ready preview derivative: the "プレビュー" badge (PreviewSourceMenu), opened.

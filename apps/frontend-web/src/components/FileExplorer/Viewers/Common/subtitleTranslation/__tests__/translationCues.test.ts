@@ -5,6 +5,8 @@ import {
     mergeCues,
     parseStreamLine,
     planRequest,
+    translatedRows,
+    FILL_REQUEST_CUES,
     LOOKAHEAD_CUES,
     MAX_LINE_CHARS,
     type TranslatedCue,
@@ -108,5 +110,47 @@ describe('the cues known', () => {
         const cues = [cue(0), cue(5)];
         expect(captionAt(cues, 1.9)?.index).toBe(0);
         expect(captionAt(cues, 2.05)?.index).toBe(0);
+    });
+});
+
+describe('the whole transcript', () => {
+    it('is asked for past the lookahead, from the playhead on and then what is before it', () => {
+        // Cues 20..59 known, the playhead at cue 30: the lookahead is there, so the default asks for nothing...
+        const known = run(20, 60);
+        expect(planRequest(known, 100, 61)).toBeNull();
+        // ...but the whole list asks for 60 onwards, in the larger size, and then for 0.
+        expect(planRequest(known, 100, 61, true)).toEqual({ from: 60, count: FILL_REQUEST_CUES });
+        expect(planRequest([...known, ...run(60, 100)], 100, 61, true)).toEqual({ from: 0, count: FILL_REQUEST_CUES });
+        expect(planRequest(run(0, 100), 100, 61, true)).toBeNull();
+    });
+});
+
+describe('the transcript list in another language', () => {
+    const line = (id: string, start: number, end: number, text: string) => ({ id, start, end, text });
+    const unit = (index: number, last: number, start: number, end: number, text: string, fallback = false): TranslatedCue => ({ index, last, start, end, text, fallback });
+
+    it('says each sentence once, with the lines of the original it stands for', () => {
+        const lines = [line('a', 0, 2, 'If you tap'), line('b', 2, 4, 'any fish.'), line('c', 4.5, 6, 'Next.')];
+        const rows = translatedRows(lines, [unit(0, 3, 0, 4, 'どの魚でも。'), unit(4, 4, 4.5, 6, '次。')]);
+        expect(rows.map((row) => [row.text, row.source, row.pending])).toEqual([
+            ['どの魚でも。', 'If you tap any fish.', false],
+            ['次。', 'Next.', false],
+        ]);
+        expect([rows[0].start, rows[0].end]).toEqual([0, 4]);
+    });
+
+    it('gives a line to the unit begun last, so the next sentence is its own line', () => {
+        // The unit 0 ends at 1.3, after the next line begins (1.0): that line is the unit 1's.
+        const lines = [line('a', 0, 1.3, 'こんにちは'), line('b', 1.0, 2.5, '四角'), line('c', 3, 4, '終わり')];
+        const rows = translatedRows(lines, [unit(0, 0, 0, 1.3, 'A'), unit(1, 1, 1.0, 2.5, 'B'), unit(2, 2, 3, 4, 'C')]);
+        expect(rows.map((row) => [row.text, row.source])).toEqual([['A', 'こんにちは'], ['B', '四角'], ['C', '終わり']]);
+    });
+
+    it('keeps a line the translation has not reached as the original, flagged, and one that fell back', () => {
+        const lines = [line('a', 0, 2, 'one.'), line('b', 3, 4, 'two.'), line('c', 5, 6, 'three.')];
+        const rows = translatedRows(lines, [unit(0, 0, 0, 2, '一。'), unit(1, 1, 3, 4, 'two.', true)]);
+        expect(rows.map((row) => [row.text, row.pending])).toEqual([['一。', false], ['two.', true], ['three.', true]]);
+        expect(translatedRows(lines, []).every((row) => row.pending)).toBe(true);
+        expect(translatedRows([], [unit(0, 0, 0, 2, 'x')])).toEqual([]);
     });
 });

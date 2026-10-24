@@ -1,13 +1,15 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSubtitleTranslation } from './useSubtitleTranslation';
-import { captionAt } from './translationCues';
+import type { TranslationStatus } from './useSubtitleTranslation';
+import { captionAt, type TranslatedCue } from './translationCues';
 import styles from './TranslatedCaption.module.css';
 
 interface TranslatedCaptionProps {
-    fileUuid: string;
-    /** The language to translate into; `null` shows nothing and asks nothing. */
+    /** The language shown; `null` shows nothing. */
     lang: string | null;
+    /** The translated units known (`useSubtitleTranslation`, which the player owns: the transcript list reads the same ones). */
+    cues: readonly TranslatedCue[];
+    status: TranslationStatus;
     currentTime: number;
     /** The video's own caption plate is the model: same plate, same sizes. */
     compact?: boolean;
@@ -19,12 +21,11 @@ interface TranslatedCaptionProps {
 
 /**
  * The video's subtitles in another language, drawn over the frame
- * (chat-features-2026-10-22.md I2). It owns its fetching
- * (`useSubtitleTranslation`), so the player only says which language.
+ * (chat-features-2026-10-22.md I2). What it draws is given: the player asks
+ * for the translation once and the caption and the transcript list share it.
  */
-const TranslatedCaption: React.FC<TranslatedCaptionProps> = ({ fileUuid, lang, currentTime, compact = false, className, style }) => {
+const TranslatedCaption: React.FC<TranslatedCaptionProps> = ({ lang, cues, status, currentTime, compact = false, className, style }) => {
     const { t } = useTranslation();
-    const { cues, status } = useSubtitleTranslation(fileUuid, lang, currentTime);
     const cue = useMemo(() => captionAt(cues, currentTime), [cues, currentTime]);
     if (!lang) return null;
     return (

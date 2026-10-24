@@ -4,15 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { ShortcutModalScope } from '../../../../../shortcuts';
 import { useSpeech, pickVoice } from '../../../../../hooks/useSpeech';
 import { dubLanguages } from './dubLanguages';
-import type { FilmElement, DubState } from './dubSession';
-import { useDubbing } from './useDubbing';
+import type { DubState } from './dubSession';
+import type { useDubbing } from './useDubbing';
 import styles from './DubControl.module.css';
 
 interface DubControlProps {
-    fileUuid: string;
+    /** The page's dub (`useDubbing`, which the player owns: its caption follows what is spoken). */
+    dub: ReturnType<typeof useDubbing>;
     /** A share's visitor has no dub: it spends the server's engines. */
     shareToken?: string;
-    getFilm: () => FilmElement | null;
 }
 
 /** Whether a dub is going, or being made ready. */
@@ -25,10 +25,9 @@ const isOn = (state: DubState) => state.phase === 'preparing' || state.phase ===
  * (chat-features-2026-10-22.md I4). The languages offered are those the
  * speech engine has a voice for.
  */
-const DubControl: React.FC<DubControlProps> = ({ fileUuid, shareToken, getFilm }) => {
+const DubControl: React.FC<DubControlProps> = ({ dub, shareToken }) => {
     const { t, i18n } = useTranslation();
     const speech = useSpeech();
-    const dub = useDubbing(fileUuid, getFilm);
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const languages = dubLanguages(speech.voices);
