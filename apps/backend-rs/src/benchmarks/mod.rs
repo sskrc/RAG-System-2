@@ -61,6 +61,14 @@ pub struct StartupBenchmarkItem {
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why the row has no figure when that is not a failure: `off` (the
+    /// admin switched its benchmark off, `AiEndpoint::benchmark`) or
+    /// `no_speed` (it answered and said no speed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The row is on a hosted API and measured: each run is billed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,9 +93,9 @@ impl Default for StartupBenchmarksSnapshot {
 /// it is any faster (llm-rows-in-benchmarks-2026-09-21.md). It is measured
 /// through the row's own client (`LlmClient::measure`), whichever family.
 ///
-/// Rows on a hosted API are deliberately absent: they are monitored
-/// (`api/service_health.rs`) but not benchmarked — the API would bill for
-/// it, and its timings say more about the network than about this machine.
+/// Whether a row is measured is the row's own switch (`AiEndpoint::benchmark`,
+/// chat-features-2026-10-22.md X); its default is off for a row on a hosted
+/// API, which bills each run. A row switched off is still an item, saying so.
 #[derive(Clone)]
 struct LlmBenchmarkConfig {
     /// `llm:<row id>`; the row id is stable, so a persisted result still
@@ -96,6 +104,10 @@ struct LlmBenchmarkConfig {
     /// `<model> @ <group>`, or the row's own label when it has one.
     label: String,
     enabled: bool,
+    /// The admin switched the row's benchmark off.
+    off: bool,
+    /// Measured on a hosted API: billed.
+    billed: bool,
     row: crate::common::config::LlmModel,
     detail: String,
 }
@@ -238,16 +250,13 @@ fn sample_path(relative: &str) -> PathBuf {
     workspace_root().join(relative)
 }
 
-/// One benchmark per model row that is not on a hosted API, the chat
-/// default first so the model people actually talk to is measured before
-/// the rest of the table (llm-model-rows-2026-09-20.md).
+/// One benchmark item per model row, the chat default first so the model
+/// people actually talk to is measured before the rest of the table
+/// (llm-model-rows-2026-09-20.md).
 fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
     use crate::common::config::RowReach;
     let models = app.llm_models();
-    let mut rows: Vec<&crate::common::config::LlmModel> = models
-        .iter()
-        .filter(|row| row.reach() != RowReach::HostedApi)
-        .collect();
+    let mut rows: Vec<&crate::common::config::LlmModel> = models.iter().collect();
     // Stable sort: the chat default moves to the front, the table order
     // holds for everything else.
     rows.sort_by_key(|row| !row.chat_default);
@@ -261,7 +270,9 @@ fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
             LlmBenchmarkConfig {
                 key: format!("llm:{}", row.id),
                 label,
-                enabled: !row.url.trim().is_empty() && !row.model.trim().is_empty(),
+                enabled: row.benchmark && !row.url.trim().is_empty() && !row.model.trim().is_empty(),
+                off: !row.benchmark,
+                billed: row.benchmark && row.reach() == RowReach::HostedApi,
                 row: row.clone(),
                 detail: format!("{} · prompt \"Hi\"", row.url),
             }
@@ -270,14 +281,17 @@ fn resolve_llm_configs(app: &Settings) -> Vec<LlmBenchmarkConfig> {
 }
 
 /// Why the LLM slot is empty, for the placeholder item.
-fn llm_placeholder_detail(app: &Settings) -> String {
-    use crate::common::config::RowReach;
-    let models = app.llm_models();
-    if models.iter().any(|row| row.reach() == RowReach::HostedApi) {
-        "rows on a hosted API are monitored but not benchmarked".to_string()
-    } else {
-        "no chat model row is configured".to_string()
-    }
+fn llm_placeholder_detail() -> String {
+    "no chat model row is configured".to_string()
+}
+
+/// Whether the admin switched the benchmark off on the endpoint row of
+/// `service` (a service with no row has nothing to switch).
+fn switched_off(app: &Settings, service: &str) -> bool {
+    app.ai_endpoints
+        .iter()
+        .find(|row| row.service == service)
+        .is_some_and(|row| !crate::common::ai_backends::benchmarks(row))
 }
 
 fn resolve_embedding_config(app: &Settings) -> EmbeddingBenchmarkConfig {
@@ -339,7 +353,7 @@ fn resolve_ocr_config(state: &AppContext, app: &Settings) -> OcrBenchmarkConfig 
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some();
-    let enabled = app.yomitoku_ocr_enabled && internal_token_ok;
+    let enabled = app.yomitoku_ocr_enabled && internal_token_ok && !switched_off(app, "yomitoku");
     let detail = if internal_token_ok {
         "benchmarks/OCR.jpg".to_string()
     } else {
@@ -365,7 +379,7 @@ fn resolve_face_config(state: &AppContext, app: &Settings) -> FaceBenchmarkConfi
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .is_some();
-    let enabled = app.photo_face_detection_enabled && internal_token_ok;
+    let enabled = app.photo_face_detection_enabled && internal_token_ok && !switched_off(app, "face");
     let detail = if internal_token_ok {
         "benchmarks/Face.jpg".to_string()
     } else {
@@ -395,7 +409,7 @@ fn resolve_photo_embedding_config(state: &AppContext) -> PhotoEmbeddingBenchmark
         format!("model {}", crate::common::photo_embedding::model_id())
     };
     PhotoEmbeddingBenchmarkConfig {
-        enabled: wanted && internal_token_ok && !base_url.trim().is_empty(),
+        enabled: wanted && internal_token_ok && !base_url.trim().is_empty() && !switched_off(&app, "clip"),
         base_url,
         detail,
     }
@@ -418,7 +432,7 @@ fn resolve_image_upscale_config(app: &Settings) -> ImageUpscaleBenchmarkConfig {
 fn resolve_whisper_config(app: &Settings) -> WhisperBenchmarkConfig {
     let row = crate::common::config::endpoints_for_service(&app.ai_endpoints, "whisper").into_iter().next();
     WhisperBenchmarkConfig {
-        enabled: app.whisper_transcription_enabled && row.is_some(),
+        enabled: app.whisper_transcription_enabled && row.as_ref().is_some_and(crate::common::ai_backends::benchmarks),
         base_url: row.map(|row| row.url).unwrap_or_default(),
         detail: "benchmarks/transcript.mp3".to_string(),
         sample_path: sample_path("benchmarks/transcript.mp3"),
@@ -453,6 +467,8 @@ fn seed_snapshot(
             metric_value: None,
             detail: Some(llm.detail.clone()),
             error: None,
+            reason: llm.off.then(|| "off".to_string()),
+            billed: llm.billed.then_some(true),
         });
     }
     if llms.is_empty() {
@@ -468,6 +484,8 @@ fn seed_snapshot(
             metric_value: None,
             detail: Some(llm_placeholder_detail.to_string()),
             error: None,
+            reason: None,
+            billed: None,
         });
     }
     items.push(StartupBenchmarkItem {
@@ -489,6 +507,8 @@ fn seed_snapshot(
         metric_value: None,
         detail: Some(embedding.detail.clone()),
         error: None,
+        reason: None,
+        billed: None,
     });
     items.push(StartupBenchmarkItem {
         key: "yomitoku".to_string(),
@@ -506,6 +526,8 @@ fn seed_snapshot(
         metric_value: None,
         detail: Some(ocr.detail.clone()),
         error: None,
+        reason: None,
+        billed: None,
     });
     items.push(StartupBenchmarkItem {
         key: "face_detection".to_string(),
@@ -523,6 +545,8 @@ fn seed_snapshot(
         metric_value: None,
         detail: Some(face.detail.clone()),
         error: None,
+        reason: None,
+        billed: None,
     });
     items.push(StartupBenchmarkItem {
         key: PHOTO_EMBEDDING_BENCHMARK_KEY.to_string(),
@@ -540,6 +564,8 @@ fn seed_snapshot(
         metric_value: None,
         detail: Some(photo_embedding.detail.clone()),
         error: None,
+        reason: None,
+        billed: None,
     });
     items.push(StartupBenchmarkItem {
         key: "image_upscale".to_string(),
@@ -557,6 +583,8 @@ fn seed_snapshot(
         metric_value: None,
         detail: Some(image_upscale.detail.clone()),
         error: None,
+        reason: None,
+        billed: None,
     });
     items.push(StartupBenchmarkItem {
         key: "whisper".to_string(),
@@ -574,6 +602,8 @@ fn seed_snapshot(
         metric_value: None,
         detail: Some(whisper.detail.clone()),
         error: None,
+        reason: None,
+        billed: None,
     });
 
     StartupBenchmarksSnapshot {
@@ -1369,6 +1399,8 @@ fn set_item_success(snapshot: &mut StartupBenchmarksSnapshot, key: &str, result:
     update_item(snapshot, key, |item| {
         item.status = "operational".to_string();
         item.duration_ms = Some(result.duration_ms);
+        // A run that answered and gave no speed is not a failure; it says so.
+        item.reason = (result.metric_label.is_some() && result.metric_value.is_none()).then(|| "no_speed".to_string());
         item.metric_label = result.metric_label;
         item.metric_value = result.metric_value;
         if item.detail.is_none() {
@@ -1401,14 +1433,14 @@ fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
     // A service with no row in the table is not there to measure (AR-40).
     let app = state.settings.current().in_effect();
     let llms = resolve_llm_configs(&app);
-    let placeholder_detail = llm_placeholder_detail(&app);
+    let placeholder_detail = llm_placeholder_detail();
     let embedding = resolve_embedding_config(&app);
     let ocr = resolve_ocr_config(state, &app);
     let face = resolve_face_config(state, &app);
     let photo_embedding = resolve_photo_embedding_config(state);
     let image_upscale = resolve_image_upscale_config(&app);
     let whisper = resolve_whisper_config(&app);
-    let snapshot = seed_snapshot(
+    let mut snapshot = seed_snapshot(
         &llms,
         &placeholder_detail,
         &embedding,
@@ -1418,6 +1450,12 @@ fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
         &image_upscale,
         &whisper,
     );
+    // A row the admin switched off says so, where it has an item.
+    for (key, service) in [("yomitoku", "yomitoku"), ("face_detection", "face"), (PHOTO_EMBEDDING_BENCHMARK_KEY, "clip"), ("whisper", "whisper")] {
+        if switched_off(&app, service) {
+            update_item(&mut snapshot, key, |item| item.reason = Some("off".to_string()));
+        }
+    }
     ResolvedBenchmarks {
         snapshot,
         llms,
@@ -1856,3 +1894,51 @@ mod se60_tests {
     }
 }
 
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+    use crate::common::config::parse_ai_endpoints;
+
+    fn settings(rows: serde_json::Value) -> Settings {
+        Settings { ai_endpoints: parse_ai_endpoints(&rows.to_string()), ..Settings::default() }
+    }
+
+    /// chat-features-2026-10-22.md X: every row is measured by its own
+    /// switch. A row on a hosted API is off unless switched on, and then it
+    /// says it is billed; a local row is on unless switched off, and says so.
+    #[test]
+    fn a_row_is_measured_by_its_switch_and_says_why_not() {
+        let app = settings(serde_json::json!([
+            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "local", "id": "local"},
+            {"service": "ollama", "url": "http://127.0.0.1:11434", "group": "gpu1", "model": "quiet", "id": "quiet", "benchmark": false},
+            {"service": "openai", "url": "https://api.openai.com/v1", "group": "cloud", "model": "gpt", "id": "paid"},
+            {"service": "anthropic", "url": "https://api.anthropic.com", "group": "cloud", "model": "claude", "id": "billed", "benchmark": true},
+        ]));
+        let configs = resolve_llm_configs(&app);
+        let by = |id: &str| configs.iter().find(|config| config.key == format!("llm:{id}")).unwrap();
+        let flags = |id: &str| (by(id).enabled, by(id).off, by(id).billed);
+        assert_eq!(flags("local"), (true, false, false));
+        assert_eq!(flags("quiet"), (false, true, false));
+        assert_eq!(flags("paid"), (false, true, false), "a hosted API is off by default");
+        assert_eq!(flags("billed"), (true, false, true), "switched on, it is measured and billed");
+        assert_eq!(configs.len(), 4, "a row switched off is still an item");
+    }
+
+    /// A run that answered and gave no speed says `no_speed`, not an error;
+    /// one that gave a speed has no reason.
+    #[test]
+    fn a_run_without_a_speed_says_so() {
+        let mut snapshot = StartupBenchmarksSnapshot {
+            status: "running".into(),
+            items: ["a", "b"]
+                .iter()
+                .map(|key| serde_json::from_value(serde_json::json!({"key": key, "enabled": true, "status": "running"})).unwrap())
+                .collect(),
+        };
+        set_item_success(&mut snapshot, "a", result_with_metric(900, "tokens/sec", None, None));
+        set_item_success(&mut snapshot, "b", result_with_metric(900, "tokens/sec", Some(31.0), None));
+        assert_eq!((snapshot.items[0].status.as_str(), snapshot.items[0].reason.as_deref()), ("operational", Some("no_speed")));
+        assert_eq!(snapshot.items[1].reason, None);
+    }
+}

@@ -305,7 +305,17 @@ export type StartupBenchmarkItem = { key: string,
  * items are one per model row, so the row names itself here rather
  * than the frontend keeping a table of ids.
  */
-label?: string, enabled: boolean, status: string, binary?: string, backend?: string, duration_ms?: number, metric_label?: string, metric_value?: number, detail?: string, error?: string, };
+label?: string, enabled: boolean, status: string, binary?: string, backend?: string, duration_ms?: number, metric_label?: string, metric_value?: number, detail?: string, error?: string, 
+/**
+ * Why the row has no figure when that is not a failure: `off` (the
+ * admin switched its benchmark off, `AiEndpoint::benchmark`) or
+ * `no_speed` (it answered and said no speed).
+ */
+reason?: string, 
+/**
+ * The row is on a hosted API and measured: each run is billed.
+ */
+billed?: boolean, };
 
 export type StartupBenchmarksSnapshot = { status: string, items: Array<StartupBenchmarkItem>, };
 

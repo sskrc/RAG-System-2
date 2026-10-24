@@ -11,39 +11,20 @@ import type { StartupBenchmarkItem } from '../../types/api.generated';
 /** One startup benchmark as `/ai/status` reports it (api.generated.ts). */
 export type BenchmarkItem = StartupBenchmarkItem;
 
-const getServicePalette = (state: ServiceState) => {
+/** The tone class of a state (the colours are in the CSS module). */
+const toneClass = (state: ServiceState): string => {
     switch (state) {
         case 'operational':
-            return {
-                accent: 'var(--success)',
-                background: 'var(--success-soft)',
-                border: 'var(--success-border)',
-            };
+            return styles.toneOperational;
         case 'warning':
-            return {
-                accent: 'var(--warning)',
-                background: 'var(--warning-soft)',
-                border: 'var(--warning-border)',
-            };
+            return styles.toneWarning;
         case 'not_monitored':
-            return {
-                accent: 'var(--text-secondary)',
-                background: 'var(--surface-hover)',
-                border: 'var(--border-strong)',
-            };
+            return styles.toneMuted;
         case 'not_configured':
-            return {
-                accent: 'var(--text-secondary)',
-                background: 'var(--surface-active)',
-                border: 'var(--border-strong)',
-            };
+            return styles.toneNone;
         case 'down':
         default:
-            return {
-                accent: 'var(--danger)',
-                background: 'var(--danger-soft)',
-                border: 'var(--danger-border)',
-            };
+            return styles.toneDown;
     }
 };
 
@@ -84,21 +65,10 @@ const formatBenchmarkDeviceLabel = (value: string) => {
     }
 };
 
-const getBenchmarkDevicePalette = (value: string) => {
-    if (isAcceleratedBackend(value)) {
-        return {
-            accent: 'var(--success)',
-            background: 'var(--success-soft)',
-            border: 'var(--success-border)',
-        };
-    }
+const deviceToneClass = (value: string): string => (isAcceleratedBackend(value) ? styles.toneOperational : styles.toneInfo);
 
-    return {
-        accent: 'var(--info)',
-        background: 'var(--info-soft)',
-        border: 'var(--info-border)',
-    };
-};
+/** One class per step of the performance meter (the ramp's colour is in the CSS module). */
+const TIER_CLASSES = [styles.tier0, styles.tier1, styles.tier2, styles.tier3] as const;
 
 const formatBinaryLabel = (value: string) => {
     const normalized = value.split('\\').join('/');
@@ -134,7 +104,8 @@ const BenchmarkCard: React.FC<{
             case 'pending':
                 return t('dashboard.benchmarks.pending');
             case 'disabled':
-                return t('dashboard.benchmarks.disabled');
+                // The admin switched the row's benchmark off, or the feature is off.
+                return entry.reason === 'off' ? t('dashboard.benchmarks.off') : t('dashboard.benchmarks.disabled');
             case 'error':
             case 'failed':
                 return t('dashboard.benchmarks.error');
@@ -201,9 +172,8 @@ const BenchmarkCard: React.FC<{
             </p>
             <div className={styles.itemList}>
                 {items.length > 0 ? items.map((item, idx) => {
-                    const palette = getServicePalette(getBenchmarkState(item));
+                    const tone = toneClass(getBenchmarkState(item));
                     const shouldShowDevice = item.key !== 'image_upscale' && !!item.backend;
-                    const devicePalette = shouldShowDevice && item.backend ? getBenchmarkDevicePalette(item.backend) : null;
                     const benchmarkPerformance = describeBenchmarkPerformance(item);
                     return (
                         <motion.div
@@ -211,10 +181,7 @@ const BenchmarkCard: React.FC<{
                             initial={{ opacity: 0, y: 8 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: 0.22, delay: idx * 0.03 }}
-                            className={styles.itemCard}
-                            style={{
-                                border: `1px solid ${palette.border}`,
-                            }}
+                            className={`${styles.itemCard} ${tone}`}
                         >
                             <div className={styles.itemHeader}>
                                 <div className={styles.itemLabelColumn}>
@@ -222,14 +189,8 @@ const BenchmarkCard: React.FC<{
                                         {describeBenchmarkLabel(item)}
                                     </span>
                                 </div>
-                                <span className={styles.statusPill} style={{
-                                    background: palette.background,
-                                    border: `1px solid ${palette.border}`,
-                                    color: palette.accent,
-                                }}>
-                                    <span className={styles.statusDot} style={{
-                                        background: palette.accent,
-                                    }} />
+                                <span className={styles.statusPill}>
+                                    <span className={styles.statusDot} />
                                     {describeBenchmarkStatus(item)}
                                 </span>
                             </div>
@@ -238,12 +199,7 @@ const BenchmarkCard: React.FC<{
                                     <span
                                         title={item.backend}
                                         aria-label={item.backend}
-                                        className={`ui-text-ellipsis bench-name ${styles.deviceBadge}`}
-                                        style={{
-                                            background: devicePalette?.background,
-                                            border: `1px solid ${devicePalette?.border}`,
-                                            color: devicePalette?.accent,
-                                        }}
+                                        className={`ui-text-ellipsis bench-name ${styles.deviceBadge} ${deviceToneClass(item.backend)}`}
                                     >
                                         {isAcceleratedBackend(item.backend) ? <Zap size={10} /> : <Cpu size={10} />}
                                         <span className={styles.deviceLabel}>
@@ -260,6 +216,16 @@ const BenchmarkCard: React.FC<{
                             {item.error && (
                                 <div className={styles.itemError}>
                                     {item.error}
+                                </div>
+                            )}
+                            {item.billed && (
+                                <div className={styles.billedNote}>
+                                    {t('dashboard.benchmarks.billed')}
+                                </div>
+                            )}
+                            {item.reason === 'no_speed' && (
+                                <div className={styles.itemDetail}>
+                                    {t('dashboard.benchmarks.noSpeed')}
                                 </div>
                             )}
                             <div
@@ -289,7 +255,7 @@ const BenchmarkCard: React.FC<{
                                     <div
                                         className={styles.performanceTiers}
                                     >
-                                        {BENCHMARK_PERFORMANCE_COLORS.map((color, tierIdx) => {
+                                        {BENCHMARK_PERFORMANCE_COLORS.map((_, tierIdx) => {
                                             const active = benchmarkPerformance.score === tierIdx;
                                             return (
                                                 <span
@@ -297,8 +263,7 @@ const BenchmarkCard: React.FC<{
                                                     aria-hidden="true"
                                                     title={benchmarkPerformanceLabels[tierIdx]}
                                                     aria-label={benchmarkPerformanceLabels[tierIdx]}
-                                                    className={`${styles.performanceTier} ${tierIdx === 0 ? styles.performanceTierFirst : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1 ? styles.performanceTierLast : styles.performanceTierMiddle} ${active ? styles.performanceTierActive : styles.performanceTierIdle}`}
-                                                    style={{ '--tier-color': color } as React.CSSProperties}
+                                                    className={`${styles.performanceTier} ${TIER_CLASSES[tierIdx]} ${tierIdx === 0 ? styles.performanceTierFirst : tierIdx === BENCHMARK_PERFORMANCE_COLORS.length - 1 ? styles.performanceTierLast : styles.performanceTierMiddle} ${active ? styles.performanceTierActive : styles.performanceTierIdle}`}
                                                 />
                                             );
                                         })}

@@ -59,7 +59,45 @@
   gap: var(--space-4);
 }
 
+/* A state's colours, handed to the card, its pill and its dot. */
+.toneOperational {
+  --tone-accent: var(--success);
+  --tone-bg: var(--success-soft);
+  --tone-border: var(--success-border);
+}
+
+.toneWarning {
+  --tone-accent: var(--warning);
+  --tone-bg: var(--warning-soft);
+  --tone-border: var(--warning-border);
+}
+
+.toneMuted {
+  --tone-accent: var(--text-secondary);
+  --tone-bg: var(--surface-hover);
+  --tone-border: var(--border-strong);
+}
+
+.toneNone {
+  --tone-accent: var(--text-secondary);
+  --tone-bg: var(--surface-active);
+  --tone-border: var(--border-strong);
+}
+
+.toneDown {
+  --tone-accent: var(--danger);
+  --tone-bg: var(--danger-soft);
+  --tone-border: var(--danger-border);
+}
+
+.toneInfo {
+  --tone-accent: var(--info);
+  --tone-bg: var(--info-soft);
+  --tone-border: var(--info-border);
+}
+
 .itemCard {
+  border: 1px solid var(--tone-border);
   padding: var(--space-5);
   background: var(--surface-color);
   display: flex;
@@ -89,6 +127,9 @@
 }
 
 .statusPill {
+  background: var(--tone-bg);
+  border: 1px solid var(--tone-border);
+  color: var(--tone-accent);
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
@@ -101,6 +142,7 @@
 }
 
 .statusDot {
+  background: var(--tone-accent);
   width: 7px;
   height: 7px;
   border-radius: var(--radius-pill);
@@ -112,6 +154,9 @@
 }
 
 .deviceBadge {
+  background: var(--tone-bg);
+  border: 1px solid var(--tone-border);
+  color: var(--tone-accent);
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
@@ -131,6 +176,13 @@
 .itemDetail {
   font-size: var(--text-2);
   color: var(--text-muted);
+  line-height: var(--leading-normal);
+  word-break: break-word;
+}
+
+.billedNote {
+  font-size: var(--text-2);
+  color: var(--warning);
   line-height: var(--leading-normal);
   word-break: break-word;
 }
@@ -192,6 +244,19 @@
 /* One step of the performance meter. The step's colour is a token from the
    ramp, handed in as --tier-color; color-mix rather than a hex suffix, because
    a suffix on `var(--perf-n)` is not a colour. */
+.tier0 {
+  --tier-color: var(--perf-1);
+}
+.tier1 {
+  --tier-color: var(--perf-2);
+}
+.tier2 {
+  --tier-color: var(--perf-3);
+}
+.tier3 {
+  --tier-color: var(--perf-4);
+}
+
 .performanceTierFirst {
   border-radius: var(--radius-pill) 0 0 var(--radius-pill);
 }

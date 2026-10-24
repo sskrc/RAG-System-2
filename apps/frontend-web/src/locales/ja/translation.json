@@ -2234,6 +2234,9 @@
             "complete": "完了",
             "completed": "完了",
             "disabled": "無効",
+            "off": "測らない",
+            "billed": "公開の API の行です。測るたびに課金されます。",
+            "noSpeed": "応答しましたが、速さは返りませんでした。",
             "error": "エラー",
             "items": {
                 "ollama": "Ollama",

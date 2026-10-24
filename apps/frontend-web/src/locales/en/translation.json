@@ -2234,6 +2234,9 @@
             "complete": "Complete",
             "completed": "Completed",
             "disabled": "Disabled",
+            "off": "Not measured",
+            "billed": "This row is on a hosted API. Each measurement is billed.",
+            "noSpeed": "It answered, but returned no speed.",
             "error": "Error",
             "items": {
                 "ollama": "Ollama",
