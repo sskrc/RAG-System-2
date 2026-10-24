@@ -13,6 +13,8 @@
 //! whisper service of the endpoint table, after the audio is cut out the way
 //! the index cuts it.
 
+mod heavy;
+
 use crate::services::context::AppContext;
 use crate::common::backend_runtime;
 use crate::common::settings::Settings;
@@ -194,6 +196,8 @@ struct ResolvedBenchmarks {
     photo_embedding: PhotoEmbeddingBenchmarkConfig,
     image_upscale: ImageUpscaleBenchmarkConfig,
     whisper: WhisperBenchmarkConfig,
+    /// The rows of the heavy services (speech, separation, generation).
+    heavy: Vec<heavy::HeavyBenchmark>,
 }
 
 struct BenchmarkResult {
@@ -1450,6 +1454,8 @@ fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
         &image_upscale,
         &whisper,
     );
+    let heavy = heavy::resolve(&app);
+    snapshot.items.extend(heavy.iter().map(heavy::seed_item));
     // A row the admin switched off says so, where it has an item.
     for (key, service) in [("yomitoku", "yomitoku"), ("face_detection", "face"), (PHOTO_EMBEDDING_BENCHMARK_KEY, "clip"), ("whisper", "whisper")] {
         if switched_off(&app, service) {
@@ -1465,6 +1471,7 @@ fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
         photo_embedding,
         image_upscale,
         whisper,
+        heavy,
     }
 }
 
@@ -1562,6 +1569,7 @@ pub fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchm
         &resolved.face.base_url,
         &resolved.photo_embedding.base_url,
         &resolved.whisper.base_url,
+        resolved.heavy.iter().map(|item| item.base_url.as_str()).collect::<Vec<_>>(),
     ))
     .unwrap_or_default();
 
@@ -1722,6 +1730,19 @@ pub fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchm
                 Err(error) => {
                     set_item_error(&mut snapshot, "whisper", error);
                 }
+            }
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
+        }
+
+        for item in resolved.heavy.iter().filter(|item| item.enabled) {
+            if !benchmark_run_is_current(&benchmarks, run_id) {
+                return;
+            }
+            set_item_running(&mut snapshot, &item.key);
+            let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
+            match heavy::run(&state, item).await {
+                Ok(result) => set_item_success(&mut snapshot, &item.key, result),
+                Err(error) => set_item_error(&mut snapshot, &item.key, error),
             }
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
         }

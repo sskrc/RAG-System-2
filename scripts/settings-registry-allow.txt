@@ -37,6 +37,9 @@ RAG_WRITE_GENERATED         # common/settings.rs のテストが、フロント�
 
 # --- systemd ユニットがサービスごとに値を変えて渡す (1 設定 = 1 値にならず表に書けない)
 AI_WORKER_MODE              # async-setup.sh: rag-yomitoku / rag-face / rag-clip の各ユニットが Environment= で渡す
+AI_MODEL_DIR               # ai-worker: setup/container/40-env-files.sh (write_ai_env) が ai-worker.env に書く、fetch_models.py が取ったモデルの置き場 (運用者が決める設定ではなく、セットアップの置き場所)
+AI_WORKER_JOBS_DIR          # ai-worker/separator_worker.py: 分離のジョブの作業場所。既定はユニットの /tmp (PrivateTmp)。試験が替える以外に触らない
+HF_HUB_OFFLINE              # ai-worker/tts_worker.py: 読むのでなく、Kokoro を読み込む前に 1 を書き、ハブにファイルを取りに行かせない (取得はセットアップの fetch_models.py だけ)
 
 # --- 表にある設定の後方互換エイリアス (表側が常に非空で書かれるため実際には読まれない)
 AI_MCP_SERVERS_JSON         # ai_chat/mcp.rs: AI_MCP_CONFIG_JSON の別名。表が {} を必ず書くのでこちらまで来ない

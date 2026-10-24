@@ -46,6 +46,12 @@
   - `systemctl status rag-kokoro`、`/etc/rag-system/ai-worker.env` に `AI_MODEL_DIR`、`$AI_MODEL_DIR` に重み・声・UniDic (約 1.1GB) が揃うこと。`fetch_models.py` をもう一度流して何も取らないこと。
   - GPU のグループで、`POST /api/fs/ai/speech` が同じグループのインデックスを止めて読み、終わると再開すること。CUDA で合成できること (Pascal の cu126 でも)。
   - 日本語の読み (「キョ」など、misaki #106)。
+  - 英語の声は出していない (espeakng-loader 0.2.4 の espeak-ng が起動でプロセスごと終わる)。足すときは dev で確かめる。
+- [ ] **音源の分離 separator (2026-10-24)** サービス・取得・依存は、模擬の子の試験と、手元の venv の CPU での 30 秒の分離でだけ確かめた ([separation-separator-2026-10-24.md](../../prs/separation-separator-2026-10-24.md)・[separation-cpu-measure-2026-10-24.md](../../research/open/separation-cpu-measure-2026-10-24.md))。dev にインストールしたあとに見る。
+  - `systemctl status rag-separator`、`$AI_MODEL_DIR/separator/` に onnx と表 3 つ (約 70MB)。
+  - GPU で分離できること (onnxruntime-gpu の `CUDAExecutionProvider`、Pascal の cu126)、3 分の曲の時間と VRAM。htdemucs などを許したときの時間。
+  - 取り消し (ジョブの `DELETE`) で子が死に、VRAM が戻ること。同じグループのインデックスが、分離のジョブで止まって、終わると再開すること。
+  - ベンチマーク (読み上げと分離は既定で ON): ダッシュボードに 2 行出て、実時間の倍率が出ること。
 - [ ] **マイクとカメラ (2026-10-24、V0・G1・H1)** 試験と模擬の画面でだけ確かめた。dev が平文の HTTP で、`getUserMedia` が使えない。HTTPS の前に立つものがある環境と、スマホ (iOS・Android のアプリの WebView も) で、次を見る ([chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md))。
   - Caddy の `Permissions-Policy: camera=(self), microphone=(self)` が届き、ブラウザがマイクとカメラの許可を聞くこと。平文の HTTP ではボタンが無効で、理由が `title` に出ること。
   - 入力欄のマイクを押している間だけ録音の印と秒数が出て、離すと入力欄に文字が入ること (送られないこと)。60 秒で自動で止まること。許可を断ったときの案内。

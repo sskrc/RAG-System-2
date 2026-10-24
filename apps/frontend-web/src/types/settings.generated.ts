@@ -179,7 +179,15 @@ max_duration?: number,
  * the licences of these engines differ in what may be done with their
  * output, and the backend cannot ask the server.
  */
-license_note?: string, };
+license_note?: string, 
+/**
+ * `separation` rows: the models of the engine a user may ask for, by
+ * their ids (`GET /api/ai/models`). Absent = the engine's first-listed
+ * (its default) only. The admin's: the models differ much in what they
+ * take of the GPU and the time, and the engine lists what it has, not
+ * what it is meant to be asked for.
+ */
+allowed_models?: Array<string>, };
 
 export type AiAssignments = { 
 /**
@@ -194,7 +202,7 @@ caption?: Array<string>, subtitle_translation?: string, speech?: string, separat
 
 export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen";
 
-export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note";
+export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
 
 export type Purpose = "chat" | "caption" | "subtitle_translation" | "speech" | "separation" | "image_generation" | "music_generation";
 
@@ -378,7 +386,7 @@ export type Invalid = { "code": "at_least", min: number, } | { "code": "between"
 export type SettingError = { field: string, } & ({ "code": "at_least", min: number, } | { "code": "between", min: number, max: number, } | { "code": "required" } | { "code": "not_absolute" } | { "code": "malformed" } | { "code": "one_root_mount" } | { "code": "not_a_uid" } | { "code": "set_at_setup" });
 
 /** The services an endpoint row may name (`deploy/ai-services.json`). */
-export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'anthropic', 'whisper', 'yomitoku', 'face', 'clip', 'kokoro', 'image-gen', 'music-gen'] as const;
+export const AI_ENDPOINT_SERVICES = ['ollama', 'openai', 'anthropic', 'whisper', 'yomitoku', 'face', 'clip', 'kokoro', 'separator', 'image-gen', 'music-gen'] as const;
 
 export type AiServiceName = (typeof AI_ENDPOINT_SERVICES)[number];
 
@@ -557,6 +565,24 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "url_example": "http://127.0.0.1:8605"
   },
   {
+    "service": "separator",
+    "family": "separation",
+    "fields": [
+      "benchmark",
+      "allowed_models"
+    ],
+    "takes_key": false,
+    "can_pull": false,
+    "can_unload": true,
+    "benchmark_by_default": true,
+    "purposes": [
+      "separation"
+    ],
+    "default_group": "gpu1",
+    "thinking_wires": [],
+    "url_example": "http://127.0.0.1:8606"
+  },
+  {
     "service": "image-gen",
     "family": "image-gen",
     "fields": [
@@ -728,6 +754,12 @@ export const EXAMPLE_SETTINGS: Settings = {
       "url": "http://127.0.0.1:8605",
       "group": "gpu1",
       "id": "9d99f3eb0dff"
+    },
+    {
+      "service": "separator",
+      "url": "http://127.0.0.1:8606",
+      "group": "gpu1",
+      "id": "9371ce514788"
     }
   ],
   "ai_assignments": {},

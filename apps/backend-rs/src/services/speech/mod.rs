@@ -14,6 +14,11 @@
 mod split;
 mod wav;
 
+/// Seconds of sound in a PCM WAV (for the benchmark's figure).
+pub fn seconds_of(wav: &[u8]) -> Option<f64> {
+    wav::seconds(wav)
+}
+
 use crate::common::ai_service_client::{AiService, EngineAbout, SpeechRequest, Voice};
 use crate::common::ai_services::Family;
 use crate::common::config::{endpoints_for_family, AiEndpoint};
