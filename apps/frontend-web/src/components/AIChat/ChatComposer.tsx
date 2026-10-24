@@ -1,18 +1,15 @@
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, Plus, ShieldAlert, ShieldCheck, Square } from 'lucide-react';
+import { Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { isImeComposing } from '../../utils/ime';
 import type { ChatModelOption, ContextUsage, PermissionMode, ThinkingChoice } from './chatTypes';
 import type { ChatComposerState } from './useChatComposer';
 import ComposerAttachments from './ComposerAttachments';
 import ContextGauge from './ContextGauge';
 import ChatModelMenu from './ChatModelMenu';
-import ComposerSpeechControls from './ComposerSpeechControls';
 import ComposerMicButton from './ComposerMicButton';
-import ComposerVoiceConversationButton from './ComposerVoiceConversationButton';
-import ComposerCameraShare, { CameraShareIndicator } from './ComposerCameraShare';
-import type { CameraShare } from './useCameraShare';
+import ComposerSendButton from './ComposerSendButton';
 import type { VoiceConversation } from './useVoiceConversation';
 import ComposerCameraButton from './ComposerCameraButton';
 import styles from './ChatComposer.module.css';
@@ -43,10 +40,8 @@ interface ChatComposerProps {
     cameraOffered: boolean;
     /** A line for the notice under the box. */
     onNotice: (message: string) => void;
-    /** The spoken conversation (the microphone open turn after turn). */
+    /** The spoken conversation, opened by the send button of an empty box. */
     voiceConversation: VoiceConversation;
-    /** The camera shown to the model during the spoken conversation. */
-    cameraShare: CameraShare;
     autoFocus?: boolean;
 }
 
@@ -71,7 +66,6 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     cameraOffered,
     onNotice,
     voiceConversation,
-    cameraShare,
     autoFocus,
 }) => {
     const { t } = useTranslation();
@@ -114,8 +108,6 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     </motion.div>
                 )}
             </AnimatePresence>
-
-            <CameraShareIndicator share={cameraShare} />
 
             <div className={`chat-composer-shell${full ? ' is-full' : ''}`}>
                 <input
@@ -167,9 +159,6 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         {full ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
                         <span>{full ? t('chat.permission.full') : t('chat.permission.ask')}</span>
                     </button>
-                    <ComposerSpeechControls />
-                    <ComposerVoiceConversationButton conversation={voiceConversation} serverReady={voiceInput} />
-                    <ComposerCameraShare share={cameraShare} conversationOpen={voiceConversation.phase !== 'off'} />
                     <div className="chat-composer-spacer" />
                     <ContextGauge usage={contextUsage} />
                     <ChatModelMenu
@@ -179,15 +168,13 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         onSelect={onSelectModel}
                         thinking={thinking}
                     />
-                    <button
-                        type="button"
-                        className={`chat-send-button${loading ? ' is-stop' : ''}`}
-                        onClick={onSend}
-                        disabled={!loading && (!input.trim() && attachments.length === 0)}
-                        aria-label={loading ? t('chat.stop') : t('chat.send')}
-                    >
-                        {loading ? <Square size={16} fill="currentColor" /> : <ArrowUp size={18} />}
-                    </button>
+                    <ComposerSendButton
+                        loading={loading}
+                        hasContent={input.trim() !== '' || attachments.length > 0}
+                        onSend={onSend}
+                        conversation={voiceConversation}
+                        serverReady={voiceInput}
+                    />
                 </div>
             </div>
             {notice && (

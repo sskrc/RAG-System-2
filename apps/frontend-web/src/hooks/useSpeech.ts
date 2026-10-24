@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useUser } from '../components/UserContext';
 import { speechPlayer } from '../lib/speech/audioPlayer';
 import type { PlayerState } from '../lib/speech/audioPlayer';
 import { fetchSpeechEngine } from '../lib/speech/speechApi';
-import { speechSettings } from '../lib/speech/speechSettings';
 import { speechSegments } from '../lib/speech/speechText';
 import type { SpeechEngine, Voice } from '../types/api.generated';
 
@@ -21,26 +19,22 @@ const askEngine = (): Promise<SpeechEngine | null> => {
     return engineAsked.answer;
 };
 
-/** The voice to read with: the one chosen if the engine has it, else the first of the page's language. */
-export const pickVoice = (voices: readonly Voice[], chosen: string | null, language: string): string | null => {
-    if (chosen && voices.some((voice) => voice.id === chosen)) return chosen;
+/** The voice to read with: the first of the language's, else the first (there is no choosing one). */
+export const pickVoice = (voices: readonly Voice[], language: string): string | null => {
     const primary = language.toLowerCase().split('-')[0];
     return (voices.find((voice) => voice.lang === primary) ?? voices[0])?.id ?? null;
 };
 
 /**
  * Reading aloud, for the screens that offer it: whether there is an engine,
- * its voices, the choices kept (voice, reading each answer by itself), the one
- * player's state and what starts and stops a reading. `speak` takes Markdown
- * or plain text: what is not spoken (code, addresses, the marks Markdown
- * draws with) is left out, and the rest is read piece by piece.
+ * its voices, the voice of the page's language, the one player's state and
+ * what starts and stops a reading. `speak` takes Markdown or plain text: what
+ * is not spoken (code, addresses, the marks Markdown draws with) is left out,
+ * and the rest is read piece by piece.
  */
 export const useSpeech = () => {
     const { i18n } = useTranslation();
-    const { user } = useUser();
-    const uid = user?.uid;
     const [engine, setEngine] = useState<SpeechEngine | null>(null);
-    const settings = useSyncExternalStore(speechSettings.subscribe, () => speechSettings.get(uid));
     const state: PlayerState = useSyncExternalStore(speechPlayer.subscribe, speechPlayer.getState);
 
     useEffect(() => {
@@ -54,7 +48,7 @@ export const useSpeech = () => {
     }, []);
 
     const voices = engine?.voices ?? [];
-    const voice = pickVoice(voices, settings.voice, i18n.language);
+    const voice = pickVoice(voices, i18n.language);
     const available = Boolean(engine?.available && voice);
 
     const speak = useCallback((owner: string, text: string) => {
@@ -67,9 +61,6 @@ export const useSpeech = () => {
         available,
         voices,
         voice,
-        setVoice: (id: string) => speechSettings.setVoice(uid, id),
-        autoRead: settings.autoRead,
-        setAutoRead: (on: boolean) => speechSettings.setAutoRead(uid, on),
         state,
         speak,
         stop: () => speechPlayer.stop(),

@@ -14,6 +14,7 @@ import ChatHeader from './ChatHeader';
 import ChatMessage from './ChatMessage';
 import ChatThreadView from './ChatThreadView';
 import ChatComposer from './ChatComposer';
+import VoiceCallView from './VoiceCallView';
 import { useChatSessions } from './useChatSessions';
 import { useJobRows } from './useJobRows';
 import { useChatJobs } from './useChatJobs';
@@ -21,7 +22,6 @@ import { useChatFilePreview } from './useChatFilePreview';
 import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
 import { useChatThread } from './useChatThread';
-import { useAutoSpeak } from './useAutoSpeak';
 import { useCameraShare } from './useCameraShare';
 import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
@@ -79,10 +79,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
         stopTurn: thread.stop,
         onFailure: (reason) => composerNotice.show(t(`chat.voice.failures.${reason}`)),
     });
+    const inCall = voiceConversation.phase !== 'off';
     // The camera is shown only during the conversation.
-    if (voiceConversation.phase === 'off' && cameraShare.on) cameraShare.setOn(false);
-    // The spoken conversation reads its own answers.
-    useAutoSpeak(thread.messages, voiceConversation.phase !== 'off');
+    if (!inCall && cameraShare.on) cameraShare.setOn(false);
+    // The conversation thinks as it was told to during it ("off" when it opens).
+    if (inCall !== agent.spokenConversation) agent.setSpokenConversation(inCall);
 
     const togglePermissionMode = () => {
         if (agent.togglePermissionMode()) composerNotice.clear();
@@ -219,47 +220,58 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                         {t('chat.attachments.dropHint')}
                     </div>
                 )}
-                <ChatThreadView messages={thread.messages} older={{ has: thread.hasOlder, load: thread.loadOlder }}>
-                    {thread.messages.map((msg, i) => (
-                        <ChatMessage
-                            key={msg.rowKey ?? i}
-                            message={msg}
-                            index={i}
-                            isMobile={isMobile}
-                            jobRows={jobRows}
-                            onExecuteOperation={approvals.execute}
-                            onRejectOperation={approvals.reject}
-                            onAllowKindAlways={agent.allowKindAlways}
-                            onOpenVideoAt={filePreview.openVideoAt}
-                            onOpenPreview={filePreview.open}
-                            onOpenInExplorer={filePreview.openInExplorer}
-                            onCopy={copyMessage}
-                            onEdit={editMessage}
-                            onLoadDetails={thread.loadMessageDetails}
-                        />
-                    ))}
-                </ChatThreadView>
+                {inCall ? (
+                    <VoiceCallView
+                        conversation={voiceConversation}
+                        cameraShare={cameraShare}
+                        thinking={agent.thinking}
+                        messages={thread.messages}
+                        notice={composerNotice.notice}
+                    />
+                ) : (
+                    <>
+                        <ChatThreadView messages={thread.messages} older={{ has: thread.hasOlder, load: thread.loadOlder }}>
+                            {thread.messages.map((msg, i) => (
+                                <ChatMessage
+                                    key={msg.rowKey ?? i}
+                                    message={msg}
+                                    index={i}
+                                    isMobile={isMobile}
+                                    jobRows={jobRows}
+                                    onExecuteOperation={approvals.execute}
+                                    onRejectOperation={approvals.reject}
+                                    onAllowKindAlways={agent.allowKindAlways}
+                                    onOpenVideoAt={filePreview.openVideoAt}
+                                    onOpenPreview={filePreview.open}
+                                    onOpenInExplorer={filePreview.openInExplorer}
+                                    onCopy={copyMessage}
+                                    onEdit={editMessage}
+                                    onLoadDetails={thread.loadMessageDetails}
+                                />
+                            ))}
+                        </ChatThreadView>
 
-                <ChatComposer
-                    composer={composer}
-                    loading={thread.loading}
-                    onSend={sendFromComposer}
-                    permissionMode={agent.permissionMode}
-                    fullAccessAllowed={agent.fullAccessAllowed}
-                    onTogglePermission={togglePermissionMode}
-                    thinking={agent.thinking}
-                    contextUsage={thread.contextUsage}
-                    models={agent.models}
-                    activeModel={agent.activeModel}
-                    onSelectModel={agent.selectModel}
-                    notice={composerNotice.notice}
-                    voiceInput={agent.voiceInput}
-                    cameraOffered={agent.cameraOffered}
-                    onNotice={composerNotice.show}
-                    voiceConversation={voiceConversation}
-                    cameraShare={cameraShare}
-                    autoFocus={autoFocus}
-                />
+                        <ChatComposer
+                            composer={composer}
+                            loading={thread.loading}
+                            onSend={sendFromComposer}
+                            permissionMode={agent.permissionMode}
+                            fullAccessAllowed={agent.fullAccessAllowed}
+                            onTogglePermission={togglePermissionMode}
+                            thinking={agent.thinking}
+                            contextUsage={thread.contextUsage}
+                            models={agent.models}
+                            activeModel={agent.activeModel}
+                            onSelectModel={agent.selectModel}
+                            notice={composerNotice.notice}
+                            voiceInput={agent.voiceInput}
+                            cameraOffered={agent.cameraOffered}
+                            onNotice={composerNotice.show}
+                            voiceConversation={voiceConversation}
+                            autoFocus={autoFocus}
+                        />
+                    </>
+                )}
             </div>
             </div>
             {filePreview.target && (

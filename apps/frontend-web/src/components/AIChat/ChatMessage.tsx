@@ -9,13 +9,11 @@ import type { Message, PresentedFileItem, ToolTraceItem } from './chatTypes';
 import {
     attachmentsToShow,
     buildMessageRawDetails,
-    chatReadingOwner,
     messageHasTimelineActivity,
     messageHasTimelineThinking,
 } from './chatMessages';
 import { downloadStageLabel } from './chatStreamEvents';
 import type { JobRow } from './useJobRows';
-import SpeakButton from '../common/SpeakButton';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
 import ToolTraceView, { TodoList } from './ToolTraceView';
@@ -149,7 +147,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         </button>
                     </div>
                 )}
-                {assistant && !message.isStreaming && <SpeakButton owner={chatReadingOwner(message, index)} text={message.content} />}
                 {assistant && (
                     <div className={styles.messageDetails}>
                         <button

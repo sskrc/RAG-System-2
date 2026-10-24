@@ -2590,9 +2590,12 @@
             "live": "Sending the camera image"
         },
         "voiceChat": {
-            "toggle": "Voice chat",
-            "onHint": "Start a voice chat: the microphone stays open and the answer is read aloud after you speak",
-            "offHint": "End the voice chat (closes the microphone)",
+            "title": "Voice conversation",
+            "start": "Start a voice conversation",
+            "onHint": "Start a voice conversation. The microphone stays open, and each answer is read aloud when you finish speaking",
+            "offHint": "End the voice conversation (closes the microphone)",
+            "end": "End",
+            "thinking": "Thinking: {{effort}}",
             "needsSpeech": "Voice chat needs reading aloud (the speech service is not running)",
             "phases": {
                 "listening": "Listening",
@@ -3057,7 +3060,7 @@
                 },
                 "speech": {
                     "title": "Speech",
-                    "hint": "Reading chat replies and voice projects aloud.",
+                    "hint": "Reading answers in the voice conversation, voice projects and dubbing aloud.",
                     "needs": "speech "
                 },
                 "separation": {
@@ -3597,16 +3600,10 @@
     "speech": {
         "read": "Read aloud",
         "stop": "Stop reading",
-        "voice": "Voice for reading aloud",
-        "auto": {
-            "label": "Read answers",
-            "onHint": "Answers are read aloud when they are done. Click to turn off",
-            "offHint": "Answers are not read aloud by themselves. Click to turn on"
-        },
         "failures": {
             "busy": "The last reading is still going. Wait a moment.",
             "unavailable": "Reading aloud is not available.",
-            "voice": "This voice cannot be used. Choose another.",
+            "voice": "This voice cannot be used.",
             "failed": "Reading aloud failed."
         }
     }

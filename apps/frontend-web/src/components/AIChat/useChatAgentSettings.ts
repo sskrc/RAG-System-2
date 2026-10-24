@@ -63,6 +63,10 @@ export const useChatAgentSettings = (
         setThinking(savedThinking(uid));
         setThinkingLevel(savedThinkingLevel(uid));
     }
+    // The spoken conversation's own thinking: it opens with "off" each time,
+    // and what is picked during it is for it only and kept nowhere
+    // (chat-voice-call-2026-10-24.md). Null while there is no conversation.
+    const [spoken, setSpoken] = useState<{ thinking: boolean; level: ThinkingLevel | null } | null>(null);
     // "Always allow" answers, per operation kind, for this page session only.
     const autoApproveKindsRef = useRef<Set<string>>(new Set());
 
@@ -131,11 +135,14 @@ export const useChatAgentSettings = (
     // The model menu's thinking steps (chat-features-2026-10-22.md T 2):
     // "off" only for a row that can be switched (`thinking: toggle`), then the
     // depths the admin offered, or "on" where it offered none.
+    // During the spoken conversation the steps are its own.
+    const thinkingOn = spoken ? spoken.thinking : thinking;
+    const pickedLevel = spoken ? spoken.level : thinkingLevel;
     const thinkingSwitchable = activeModel?.thinking === 'toggle';
     const thinkingLevels = activeModel?.thinking_levels ?? [];
     // A saved depth this row does not offer (another row, an admin who took
     // it away) is the row's own again.
-    const chosenLevel = thinkingLevel && thinkingLevels.includes(thinkingLevel) ? thinkingLevel : null;
+    const chosenLevel = pickedLevel && thinkingLevels.includes(pickedLevel) ? pickedLevel : null;
     // Before a pick, the row's own depth is the one checked, when it is a step.
     const rowLevel = activeModel?.thinking_level ?? null;
     const rowStep = rowLevel && thinkingLevels.includes(rowLevel) ? rowLevel : null;
@@ -143,11 +150,15 @@ export const useChatAgentSettings = (
         ...(thinkingSwitchable ? ['off' as const] : []),
         ...(thinkingLevels.length > 0 ? thinkingLevels : ['on' as const]),
     ];
-    const thinkingEffort: ThinkingEffort | null = thinkingSwitchable && !thinking
+    const thinkingEffort: ThinkingEffort | null = thinkingSwitchable && !thinkingOn
         ? 'off'
         : thinkingLevels.length > 0 ? chosenLevel ?? rowStep : 'on';
     const selectThinkingEffort = useEventCallback((effort: ThinkingEffort) => {
         const on = effort !== 'off';
+        if (spoken) {
+            setSpoken({ thinking: on, level: effort === 'off' || effort === 'on' ? spoken.level : effort });
+            return;
+        }
         setThinking(on);
         writeChatPreference('thinking', uid, on ? null : 'off');
         if (effort === 'off' || effort === 'on') return;
@@ -155,11 +166,21 @@ export const useChatAgentSettings = (
         writeChatPreference('thinkingLevel', uid, effort);
     });
     const resetThinking = useEventCallback(() => {
+        if (spoken) {
+            setSpoken({ thinking: true, level: null });
+            return;
+        }
         setThinking(true);
         writeChatPreference('thinking', uid, null);
         setThinkingLevel(null);
         writeChatPreference('thinkingLevel', uid, null);
     });
+
+    /** The spoken conversation opened or closed. Called while rendering, as its phase changes. */
+    const setSpokenConversation = (open: boolean) => {
+        if (open && !spoken) setSpoken({ thinking: false, level: null });
+        else if (!open && spoken) setSpoken(null);
+    };
 
     const allowKindAlways = useEventCallback((kind: string) => {
         const trimmed = kind.trim();
@@ -172,7 +193,7 @@ export const useChatAgentSettings = (
         permissionMode: effectivePermissionMode,
         autoApproveKinds: Array.from(autoApproveKindsRef.current),
         // Left out (the server's `None`, thinking on) unless this row can be switched.
-        thinking: thinkingSwitchable ? thinking : null,
+        thinking: thinkingSwitchable ? thinkingOn : null,
         // Only a depth the row offers; the server checks it again.
         thinkingLevel: chosenLevel,
     }));
@@ -191,10 +212,12 @@ export const useChatAgentSettings = (
         thinking: {
             efforts: thinkingEfforts,
             effort: thinkingEffort,
-            picked: (thinkingSwitchable && !thinking) || chosenLevel !== null,
+            picked: (thinkingSwitchable && !thinkingOn) || chosenLevel !== null,
             select: selectThinkingEffort,
             reset: resetThinking,
         } satisfies ThinkingChoice,
+        spokenConversation: spoken !== null,
+        setSpokenConversation,
         allowKindAlways,
         current,
     };

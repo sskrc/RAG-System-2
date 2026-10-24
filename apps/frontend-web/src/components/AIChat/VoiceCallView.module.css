@@ -1,0 +1,243 @@
+/* The call fills the conversation's panel on the media ground, the way a
+   video call does, in either theme. */
+.call {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--media-ground);
+  color: var(--on-media-text);
+}
+
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-6);
+}
+
+/* The mark of the open microphone: it breathes while listening, swells while
+   it hears you, turns while the words are written and the answer comes, and
+   rings while the answer is read. */
+.orb {
+  width: 128px;
+  height: 128px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--accent-solid);
+  color: var(--text-on-accent);
+  animation: orbBreathe 2.4s ease-in-out infinite;
+}
+
+.orb[data-phase='hearing'] {
+  animation: orbHear 0.9s ease-in-out infinite;
+}
+
+.orb[data-phase='transcribing'],
+.orb[data-phase='thinking'] {
+  background: var(--on-media-plate-strong);
+  color: var(--on-media-accent);
+  box-shadow: inset 0 0 0 3px var(--on-media-accent);
+  animation: orbThink 1.2s ease-in-out infinite;
+}
+
+.orb[data-phase='speaking'] {
+  animation: orbSpeak 1.2s ease-out infinite;
+}
+
+.phase {
+  margin: 0;
+  font-size: var(--text-4);
+  font-weight: var(--weight-medium);
+}
+
+/* The last line, as the call's subtitle: a few lines, the newest at the end. */
+.caption {
+  max-width: 640px;
+  max-height: 7.5em;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--on-media-text);
+  font-size: var(--text-4);
+  line-height: var(--leading-normal);
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.captionMine {
+  color: var(--on-media-text-muted);
+}
+
+/* The camera, small in the corner as one's own picture in a call. */
+.self {
+  position: absolute;
+  top: var(--space-6);
+  right: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-3);
+  background: var(--on-media-plate);
+}
+
+.selfVideo {
+  width: 160px;
+  height: 120px;
+  object-fit: cover;
+  border-radius: var(--radius-2);
+  background: var(--on-media-dim);
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--on-media-danger);
+  font-size: var(--text-2);
+  font-weight: var(--weight-medium);
+}
+
+/* A recording light: the camera is open while it shows. */
+.liveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--danger-solid);
+  animation: liveBlink 1.4s ease-in-out infinite;
+}
+
+.notice {
+  align-self: center;
+  max-width: 640px;
+  margin: 0 var(--space-6) var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-2);
+  background: var(--on-media-plate);
+  color: var(--on-media-warning);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+/* The thinking of this call, on a card of the chrome so its slider reads as it does in the model menu. */
+.thinking {
+  align-self: center;
+  width: min(360px, calc(100% - var(--space-9)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-3);
+  background: var(--surface-color);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.thinkingHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--text-3);
+}
+
+.thinkingValue {
+  color: var(--text-secondary);
+}
+
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-6) var(--space-8);
+}
+
+/* A round button with its name under it. */
+.control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--on-media-text);
+  cursor: pointer;
+}
+
+.control:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.controlIcon {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--on-media-border);
+  border-radius: var(--radius-pill);
+  background: var(--on-media-plate);
+}
+
+.controlOn .controlIcon {
+  background: var(--on-media-text);
+  color: var(--media-ground);
+}
+
+.end .controlIcon {
+  border-color: transparent;
+  background: var(--danger-solid);
+  color: var(--text-on-accent);
+}
+
+.controlLabel {
+  font-size: var(--text-2);
+  white-space: nowrap;
+}
+
+@keyframes orbBreathe {
+  50% {
+    transform: scale(0.94);
+    opacity: 0.85;
+  }
+}
+
+@keyframes orbHear {
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes orbThink {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes orbSpeak {
+  0% {
+    box-shadow: 0 0 0 0 var(--on-media-track);
+  }
+
+  100% {
+    box-shadow: 0 0 0 28px transparent;
+  }
+}
+
+@keyframes liveBlink {
+  50% {
+    opacity: 0.35;
+  }
+}

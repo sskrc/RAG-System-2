@@ -48,7 +48,7 @@ const DubControl: React.FC<DubControlProps> = ({ fileUuid, shareToken, getFilm }
     if (shareToken) return null;
 
     const begin = (tag: string) => {
-        const voice = pickVoice(speech.voices.filter((candidate) => candidate.lang === tag.split('-')[0]), speech.voice, tag);
+        const voice = pickVoice(speech.voices.filter((candidate) => candidate.lang === tag.split('-')[0]), tag);
         if (!voice) return;
         dub.start(tag, voice);
         setOpen(false);

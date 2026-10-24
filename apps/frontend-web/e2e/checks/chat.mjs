@@ -82,8 +82,8 @@ const FAKE_FS_EVENTS = `(() => {
   window.EventSource.CONNECTING = 0; window.EventSource.OPEN = 1; window.EventSource.CLOSED = 2;
 })();`;
 
-const openChat = async (routes, { height = 1000, inodes = [], init = '' } = {}) => {
-  const cdp = await launch({ dir: OUT, width: 1440, height });
+const openChat = async (routes, { height = 1000, inodes = [], init = '', args = [] } = {}) => {
+  const cdp = await launch({ dir: OUT, width: 1440, height, extraArgs: args });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
   if (init) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: init });
   await mockApi(cdp, { inodesByParent: { 1: inodes }, shell: SHELL, routes });
@@ -519,6 +519,47 @@ const TESTS = {
       const body = await evaluate(cdp, `(window.__chatBodies || [])[0] || null`);
       const ok = shown && range.join(',') === '5,2,中' && label === '最大' && chipText.includes('最大') && kept === 'max' && body?.thinking_level === 'max' && body?.thinking === true;
       return { ok, detail: { shown, range, label, chipText, kept, thinking: body?.thinking, level: body?.thinking_level } };
+    } finally { cdp.close(); }
+  },
+
+  // chat-voice-call-2026-10-24.md: the empty box's send button opens the
+  // spoken conversation, which takes the place of the thread and the box as
+  // a call; it thinks "off" until told otherwise, for the call only.
+  'voice-call': async () => {
+    const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
+      index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: true, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };
+    const engine = { available: true, about: null, voices: [{ id: 'jf_alpha', name: 'alpha', lang: 'ja' }] };
+    const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : url.pathname === '/api/fs/ai/speech/engine' ? json(engine) : undefined);
+    const cdp = await openChat(routesFor([runCodeConv], extra), { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+    const SHOT = process.env.SHOT ? (await import('../lib.mjs')).shot : async () => undefined;
+    try {
+      if (process.env.NARROW) { await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800); }
+      const sendButton = `document.querySelector('.chat-send-button')`;
+      const offered = await waitFor(cdp, `${sendButton}.getAttribute('aria-label') === '音声会話を始める' && !${sendButton}.disabled`, 8000);
+      await jsClick(cdp, sendButton);
+      const call = `document.querySelector('section[aria-label="音声会話"]')`;
+      const opened = await waitFor(cdp, `!!(${call}) && !document.querySelector('.chat-composer') && !document.querySelector('.chat-thread')`, 8000);
+      const listening = await waitFor(cdp, `${call}.textContent.includes('聞いています')`, 8000);
+      const thinkingButton = `[...${call}.querySelectorAll('button')].find((b) => b.textContent.startsWith('思考'))`;
+      const thinkingOff = await evaluate(cdp, `${thinkingButton}?.textContent`);
+      await SHOT(cdp, 'voice-call');
+      await jsClick(cdp, thinkingButton);
+      const slider = `${call}.querySelector('input[type="range"]')`;
+      const sliderShown = await waitFor(cdp, `!!(${slider})`, 4000);
+      await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '3'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const thinkingHigh = await evaluate(cdp, `${thinkingButton}?.textContent`);
+      const cameraButton = `[...${call}.querySelectorAll('button')].find((b) => b.textContent === '画面を見せる')`;
+      await jsClick(cdp, cameraButton);
+      const camera = await waitFor(cdp, `!!${call}.querySelector('video') && ${call}.querySelector('video').readyState >= 2`, 8000);
+      await SHOT(cdp, 'voice-call-thinking-camera');
+      await jsClick(cdp, `[...${call}.querySelectorAll('button')].find((b) => b.textContent === '終了')`);
+      const closed = await waitFor(cdp, `!(${call}) && !!document.querySelector('.chat-composer')`, 8000);
+      // The box's own thinking is as it was: nothing of the call was kept.
+      const kept = await evaluate(cdp, `[localStorage.getItem('aiChat.thinking.1000'), localStorage.getItem('aiChat.thinkingLevel.1000')]`);
+      const noReadButtons = await evaluate(cdp, `![...document.querySelectorAll('.chat-message button')].some((b) => b.getAttribute('aria-label') === '読み上げ')`);
+      const ok = offered && opened && listening && thinkingOff === '思考: 無し' && sliderShown && thinkingHigh === '思考: 高' && camera && closed
+        && kept.every((v) => v === null) && noReadButtons;
+      return { ok, detail: { offered, opened, listening, thinkingOff, sliderShown, thinkingHigh, camera, closed, kept, noReadButtons } };
     } finally { cdp.close(); }
   },
 };

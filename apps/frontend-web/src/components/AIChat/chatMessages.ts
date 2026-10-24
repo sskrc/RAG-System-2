@@ -367,8 +367,5 @@ export const buildMessageRawDetails = (message: Message): Raw => {
     };
 };
 
-/** What the player's readings of a chat message are owned by (`speechPlayer`). */
-export const CHAT_OWNER_PREFIX = 'chat:';
-
-/** The player's owner of a reading of a chat message. */
-export const chatReadingOwner = (message: Message, index: number): string => `${CHAT_OWNER_PREFIX}${message.rowKey ?? index}`;
+/** The player's owner (`speechPlayer`) of the spoken conversation's reading of an answer. */
+export const chatReadingOwner = (message: Message, index: number): string => `chat:${message.rowKey ?? index}`;

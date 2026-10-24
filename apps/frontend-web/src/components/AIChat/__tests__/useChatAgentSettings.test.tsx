@@ -155,6 +155,34 @@ describe('useChatAgentSettings', () => {
         expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBe('minimal');
     });
 
+    // chat-voice-call-2026-10-24.md: the spoken conversation opens without
+    // thinking, its picks are its own and kept nowhere, and the box's choice
+    // is back when it ends.
+    it('gives the spoken conversation its own thinking, off when it opens', async () => {
+        get.mockResolvedValue(levelStatus);
+        window.localStorage.setItem('aiChat.thinkingLevel.1000', 'high');
+        await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
+        expect(settings.current()).toMatchObject({ thinking: true, thinkingLevel: 'high' });
+        act(() => settings.setSpokenConversation(true));
+        expect(settings.spokenConversation).toBe(true);
+        expect(settings.thinking.effort).toBe('off');
+        expect(settings.current()).toMatchObject({ thinking: false, thinkingLevel: null });
+        act(() => settings.thinking.select('low'));
+        expect(settings.current()).toMatchObject({ thinking: true, thinkingLevel: 'low' });
+        expect(window.localStorage.getItem('aiChat.thinkingLevel.1000')).toBe('high');
+        expect(window.localStorage.getItem('aiChat.thinking.1000')).toBeNull();
+        act(() => settings.thinking.reset());
+        expect(settings.thinking.effort).toBe('medium');
+        act(() => settings.setSpokenConversation(false));
+        expect(settings.current()).toMatchObject({ thinking: true, thinkingLevel: 'high' });
+        // Each conversation opens off again.
+        act(() => settings.setSpokenConversation(true));
+        expect(settings.thinking.effort).toBe('off');
+        // A row that cannot be switched thinks as it does.
+        act(() => settings.selectModel('b'));
+        expect(settings.current().thinking).toBeNull();
+    });
+
     it('ignores a saved depth that means nothing', async () => {
         get.mockResolvedValue(levelStatus);
         window.localStorage.setItem('aiChat.thinkingLevel.1000', 'ultra');
