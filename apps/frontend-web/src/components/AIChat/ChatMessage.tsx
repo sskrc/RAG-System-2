@@ -16,7 +16,8 @@ import { downloadStageLabel } from './chatStreamEvents';
 import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
-import ToolTraceView, { ThinkingStream, TodoList } from './ToolTraceView';
+import ToolTraceView, { TodoList } from './ToolTraceView';
+import { StoredThinking } from './ThinkingPanel';
 import styles from './ChatMessage.module.css';
 
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
@@ -35,6 +36,8 @@ interface ChatMessageProps {
     onOpenInExplorer: (file: PresentedFileItem) => void;
     onCopy: (message: Message) => void;
     onEdit: (index: number, message: Message) => void;
+    /** A stored message's folded part, fetched when it is opened (its row key). */
+    onLoadDetails: (rowKey: string, part: 'thinking' | 'trace') => Promise<void>;
 }
 
 /** What an answer that has drawn nothing yet is waiting on. */
@@ -48,7 +51,7 @@ const StreamingStatus: React.FC<{ message: Message }> = ({ message }) => {
                 ? downloadStageLabel(message.statusProgress, t('chat.stageModelDownloading'), formatSize)
                 : message.statusStage === 'model_loading'
                     ? t('chat.stageModelLoading')
-                    : t('chat.thinking');
+                    : t('chat.thinking.label');
     return <div className={styles.streamingStatus}>{label}</div>;
 };
 
@@ -74,6 +77,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     onOpenInExplorer,
     onCopy,
     onEdit,
+    onLoadDetails,
 }) => {
     const { t } = useTranslation();
     const [detailsOpen, setDetailsOpen] = useState(false);
@@ -82,6 +86,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     return (
         <motion.div
             className={`chat-message ${styles.messageRow} ${assistant ? styles.messageRowAssistant : styles.messageRowUser}`}
+            data-row-key={message.rowKey}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
         >
@@ -93,7 +98,9 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
             <div className={`chat-bubble-wrap ${styles.bubbleColumn} ${assistant ? styles.bubbleColumnAssistant : styles.bubbleColumnUser}`}>
                 <div className={`markdown-content chat-bubble ${styles.messageBubble} ${assistant ? styles.messageBubbleAssistant : styles.messageBubbleUser}`}>
                     {attachments && <MessageAttachments items={attachments} />}
-                    {assistant && !messageHasTimelineThinking(message) && <ThinkingStream message={message} />}
+                    {assistant && !messageHasTimelineThinking(message) && (
+                        <StoredThinking message={message} onLoad={() => onLoadDetails(message.rowKey ?? '', 'thinking')} />
+                    )}
                     {assistant && <TodoList message={message} />}
                     {assistant && message.toolTrace && message.toolTrace.length > 0 && (
                         <ToolTraceView
@@ -104,6 +111,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             onRejectOperation={onRejectOperation}
                             onAllowKindAlways={onAllowKindAlways}
                             onOpenVideoAt={onOpenVideoAt}
+                            onLoadWhole={message.storedId ? () => onLoadDetails(message.rowKey ?? '', 'trace') : undefined}
                         />
                     )}
                     <GrowiMarkdownPreview content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />

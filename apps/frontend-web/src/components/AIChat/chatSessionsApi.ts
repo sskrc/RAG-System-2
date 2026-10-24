@@ -8,12 +8,12 @@
  */
 
 import { apiClient, apiFetch, errorStatus, isApiError, apiUrl, routes } from '../../lib/api';
+import type { MessageDetails, MessageView, SessionDetailResponse } from '../../types/api.generated';
 import { readChatEvents } from './chatStream';
 import type { VoiceTranscript } from '../../types/api.generated';
 import type { ChatAttachment, Message, PresentedFileItem, SourceItem, TodoItem, ToolTraceItem } from './chatTypes';
 
 export type StoredMessageRole = 'user' | 'assistant' | 'system';
-export type StoredMessageStatus = 'complete' | 'streaming' | 'stopped' | 'error';
 
 export interface ChatSessionSummary {
     id: string;
@@ -29,37 +29,15 @@ export interface ChatSessionSummary {
     preview: string | null;
 }
 
-export interface StoredAttachment {
-    id: string;
-    position: number;
-    kind: ChatAttachment['kind'];
-    name: string;
-    mime: string;
-    size: number;
-    truncated: boolean;
-    preview: string | null;
-}
+/**
+ * A message as a conversation opens (api.generated.ts): the thinking is its
+ * length and last line, and the trace's long strings are cut
+ * (chat-history-light-2026-10-23.md). Only what the thread shows comes back.
+ */
+export type StoredMessage = MessageView;
 
-export interface StoredMessage {
-    id: string;
-    seq: number;
-    role: StoredMessageRole;
-    content: string;
-    thinking: string | null;
-    tool_trace: ToolTraceItem[] | null;
-    sources: SourceItem[] | null;
-    presented_files: PresentedFileItem[] | null;
-    todos: TodoItem[] | null;
-    hidden: boolean;
-    status: StoredMessageStatus;
-    created_at: number;
-    updated_at: number;
-    attachments: StoredAttachment[];
-}
-
-export interface ChatSessionDetail extends ChatSessionSummary {
-    messages: StoredMessage[];
-}
+/** The conversation and one page of its messages, oldest first. */
+export type ChatSessionDetail = SessionDetailResponse;
 
 export interface ChatSessionPatch {
     title?: string;
@@ -81,8 +59,23 @@ export const createChatSession = async (modelId?: string | null): Promise<ChatSe
     return response.data;
 };
 
-export const fetchChatSession = async (id: string): Promise<ChatSessionDetail> => {
-    const response = await apiClient.get(apiUrl(routes.aiChatSession, { session_id: id }));
+/** The conversation and its newest page of messages, or the page before the message `before`. */
+export const fetchChatSession = async (id: string, before?: string): Promise<ChatSessionDetail> => {
+    const response = await apiClient.get(apiUrl(routes.aiChatSession, { session_id: id }, before ? { query: { before } } : undefined));
+    return response.data;
+};
+
+/** What a stored message's folded parts hold: the kept thinking, or the trace uncut. */
+export const fetchMessageDetails = async (
+    sessionId: string,
+    messageId: string,
+    part: 'thinking' | 'trace',
+): Promise<MessageDetails> => {
+    const response = await apiClient.get(apiUrl(
+        routes.aiChatMessageDetails,
+        { session_id: sessionId, message_id: messageId },
+        { query: { part } },
+    ));
     return response.data;
 };
 
@@ -173,13 +166,15 @@ export const isTurnInProgress = (error: unknown): boolean =>
     isApiError(error) && error.status === 409 && error.code === 'turn_in_progress';
 
 /**
- * The number (seq) the server gave the visible message at `index`, if it is
- * a user message. For an edit made before the turn's `session` event told
- * the screen the number.
+ * The number (seq) the server gave the visible message `fromEnd` places
+ * from the end (1 = the last), if it is a user message. For an edit made
+ * before the turn's `session` event told the screen the number: that message
+ * is on the newest page, while the screen may hold older pages too.
  */
-export const fetchUserMessageSeq = async (sessionId: string, index: number): Promise<number | undefined> => {
+export const fetchUserMessageSeq = async (sessionId: string, fromEnd: number): Promise<number | undefined> => {
     const detail = await fetchChatSession(sessionId);
-    const message = hydrateStoredMessages(detail.messages, '')[index];
+    const thread = hydrateStoredMessages(detail.messages, '');
+    const message = thread[thread.length - fromEnd];
     return message?.role === 'user' ? message.seq : undefined;
 };
 
@@ -193,7 +188,7 @@ export const fetchUserMessageSeq = async (sessionId: string, index: number): Pro
 export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string): Message => {
     const attachments: ChatAttachment[] = message.attachments.map((attachment) => ({
         id: attachment.id,
-        kind: attachment.kind,
+        kind: attachment.kind as ChatAttachment['kind'],
         name: attachment.name,
         mime: attachment.mime,
         size: attachment.size,
@@ -214,17 +209,20 @@ export const hydrateStoredMessage = (message: StoredMessage, stoppedText: string
         // than rendering as an empty bubble.
         content: message.content
             || (interrupted && !hasTimelineActivity(message) ? stoppedText : ''),
-        thinking: message.thinking ?? undefined,
+        // The text comes when the card is opened (fetchMessageDetails).
+        thinkingChars: message.thinking_chars > 0 ? message.thinking_chars : undefined,
+        thinkingTail: message.thinking_tail ?? undefined,
         attachments: attachments.length > 0 ? attachments : undefined,
-        presentedFiles: message.presented_files ?? undefined,
-        sources: message.sources ?? undefined,
-        toolTrace: message.tool_trace ?? undefined,
-        todos: message.todos ?? undefined,
+        presentedFiles: (message.presented_files as unknown as PresentedFileItem[] | null) ?? undefined,
+        sources: (message.sources as unknown as SourceItem[] | null) ?? undefined,
+        toolTrace: (message.tool_trace as unknown as ToolTraceItem[] | null) ?? undefined,
+        todos: (message.todos as unknown as TodoItem[] | null) ?? undefined,
         // Nothing is streaming into a conversation we have just loaded: a row
         // still marked that way belongs to a turn this tab is not watching.
         isStreaming: false,
         seq: message.seq,
         rowKey: message.id,
+        storedId: message.id,
     };
 };
 
@@ -232,23 +230,34 @@ const hasTimelineActivity = (message: StoredMessage) =>
     (message.tool_trace?.length ?? 0) > 0 || (message.todos?.length ?? 0) > 0;
 
 /**
+ * The items of a stored message's trace that the server cut, put back from
+ * its whole trace. Only those: an approval card answered on this screen
+ * keeps what the click made of it. A trace of another length (the message
+ * grew since) is taken whole.
+ */
+export const restoreAbridgedTrace = (shown: ToolTraceItem[], whole: ToolTraceItem[]): ToolTraceItem[] => (
+    shown.length === whole.length
+        ? shown.map((item, index) => (item.abridged ? whole[index] : item))
+        : whole
+);
+
+/**
  * Whether the conversation's last visible message is an answer still being
  * written. A continuation after an approval appends to a finished row, so
  * only a turn that opened its own bubble shows up here.
  */
 export const hasRunningTurn = (detail: Pick<ChatSessionDetail, 'messages'>): boolean => {
-    const visible = detail.messages.filter((message) => !message.hidden && message.role !== 'system');
-    const last = visible[visible.length - 1];
+    const last = detail.messages[detail.messages.length - 1];
     return last?.role === 'assistant' && last.status === 'streaming';
 };
 
-/** The visible thread of a conversation; hidden rows are prompt-only. */
+/** The thread of a conversation. The server sends only what it shows (no hidden or `system` rows). */
 export const hydrateStoredMessages = (
     messages: StoredMessage[],
     stoppedText: string,
 ): Message[] =>
     messages
-        .filter((message) => !message.hidden && message.role !== 'system')
+        .filter((message) => message.role !== 'system')
         .map((message) => hydrateStoredMessage(message, stoppedText));
 
 /**

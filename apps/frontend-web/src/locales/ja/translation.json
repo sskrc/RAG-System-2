@@ -2344,6 +2344,17 @@
             "onHint": "思考は ON です。クリックで OFF にします (次の送信から)",
             "offHint": "思考は OFF です。クリックで ON にします (次の送信から)"
         },
+        "thinkingPanel": {
+            "showAll": "前の {{count}} 行も表示",
+            "showTail": "最後の {{count}} 行だけ表示",
+            "omitted": "以下略 ({{count}} 字)",
+            "loading": "読み込み中",
+            "loadFailed": "読み込めませんでした"
+        },
+        "abridged": {
+            "load": "全文を読み込む"
+        },
+        "olderMessages": "前のメッセージを読み込む",
         "stageQueueWait": "キューで待機中...",
         "stageModelLoading": "モデル読み込み中...",
         "stageModelDownloading": "モデルをダウンロード中...",

@@ -20,19 +20,11 @@ import type { Message, ToolTraceItem } from './chatTypes';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
 import { CHAT_TOOLS } from '../../types/chatTools.generated';
+import { StreamedThinking } from './ThinkingPanel';
 import styles from './ToolTraceView.module.css';
 
 /** An approval card's operation, as the server sent it. */
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
-
-const latestThinkingLine = (text = '') => {
-    const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const lines = normalized.split('\n');
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
-        if (lines[index].trim()) return lines[index];
-    }
-    return lines[lines.length - 1] || '';
-};
 
 /** Which of a message's panels are open, by key; the toggle opens a closed one and closes an open one. */
 const useOpenPanels = () => {
@@ -43,32 +35,6 @@ const useOpenPanels = () => {
         return next;
     });
     return { isOpen: (key: string) => open.has(key), toggle };
-};
-
-/** The message's thinking, one line until opened. Drawn when the trace has no thinking of its own. */
-export const ThinkingStream: React.FC<{ message: Message }> = ({ message }) => {
-    const { t } = useTranslation();
-    const [expanded, setExpanded] = useState(false);
-    const text = message.thinking || '';
-    if (!text.trim()) return null;
-    const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
-    return (
-        <div className={`chat-panel ${styles.thinkingStream} ${expanded ? styles.thinkingStreamExpanded : styles.thinkingStreamCollapsed}`}
-            role="button"
-            tabIndex={0}
-            aria-expanded={expanded}
-            aria-label={t('chat.thinking')}
-            onClick={() => setExpanded((value) => !value)}
-            onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    setExpanded((value) => !value);
-                }
-            }}
-        >
-            {displayText}
-        </div>
-    );
 };
 
 // The model's checklist (`todo_write`), above the tool trace.
@@ -108,6 +74,8 @@ interface ToolTraceViewProps {
     /** "Always allow": the operation kind runs without a click for the rest of the page session. */
     onAllowKindAlways: (kind: string) => void;
     onOpenVideoAt: (uuid: string, seconds: number) => void;
+    /** A stored message's cut items, put back whole (absent while a turn streams). */
+    onLoadWhole?: () => Promise<void>;
 }
 
 const ToolTraceView: React.FC<ToolTraceViewProps> = ({
@@ -118,6 +86,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     onRejectOperation,
     onAllowKindAlways,
     onOpenVideoAt,
+    onLoadWhole,
 }) => {
     const { t } = useTranslation();
     // Thinking, diffs and arguments, `run_code` sources (collapsed until
@@ -131,31 +100,14 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     );
 
     const renderTraceThinking = (trace: ToolTraceItem, traceIndex: number) => {
-        const text = trace.content || '';
-        if (!text.trim()) return null;
         const key = `${traceIndex}:thinking`;
-        const expanded = panels.isOpen(key);
-        const displayText = expanded ? text.trimEnd() : latestThinkingLine(text);
         return (
-            <div className={`chat-panel ${styles.traceThinking} ${expanded ? styles.traceThinkingExpanded : styles.traceThinkingCollapsed}`}
+            <StreamedThinking
                 key={`thinking-${trace.step ?? 'x'}-${traceIndex}`}
-                role="button"
-                tabIndex={0}
-                aria-expanded={expanded}
-                aria-label={t('chat.thinking')}
-                onClick={() => panels.toggle(key)}
-                onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        panels.toggle(key);
-                    }
-                }}
-            >
-                <span className={styles.traceThinkingLabel}>
-                    {t('chat.thinking')}
-                </span>
-                {displayText}
-            </div>
+                text={trace.content || ''}
+                expanded={panels.isOpen(key)}
+                onToggle={() => panels.toggle(key)}
+            />
         );
     };
 
@@ -165,10 +117,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         return (
             <div
                 key={`assistant-text-${trace.step ?? 'x'}-${traceIndex}`}
-                className={styles.assistantText}
-                style={{
-                    border: `1px ${trace.discarded ? 'dashed' : 'solid'} var(--border-color)`,
-                }}
+                className={`${styles.assistantText} ${trace.discarded ? styles.assistantTextDiscarded : ''}`}
             >
                 {trace.discarded && (
                     <div className={styles.discardedNote}>
@@ -710,32 +659,13 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     return renderSubagent(trace, traceIndex);
                 }
                 const tone = trace.type === 'tool_error'
-                    ? {
-                        border: 'var(--danger-border)',
-                        background: 'var(--danger-soft)',
-                        color: 'var(--danger)',
-                    }
-                    : trace.type === 'tool_result'
-                        ? {
-                            border: 'var(--success-border)',
-                            background: 'var(--success-soft)',
-                            color: 'var(--success)',
-                        }
-                        : {
-                            border: 'var(--info-border)',
-                            background: 'var(--info-soft)',
-                            color: 'var(--info)',
-                        };
+                    ? styles.toolCardError
+                    : trace.type === 'tool_result' ? styles.toolCardResult : styles.toolCardStart;
 
                 return (
                     <div
                         key={`${trace.tool}-${trace.type}-${traceIndex}`}
-                        className={styles.toolCard}
-                        style={{
-                            border: `1px solid ${tone.border}`,
-                            background: tone.background,
-                            color: tone.color,
-                        }}
+                        className={`${styles.toolCard} ${tone}`}
                     >
                         <div className={styles.toolCardHeader}>
                             <div className={styles.toolCardHeading}>
@@ -809,7 +739,35 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
 
     return (
         <div className={styles.traceList}>
-            {traces.map((trace, traceIndex) => renderTraceItem(trace, traceIndex, false))}
+            {traces.map((trace, traceIndex) => (
+                <React.Fragment key={`item-${traceIndex}`}>
+                    {renderTraceItem(trace, traceIndex, false)}
+                    {trace.abridged && onLoadWhole && <AbridgedNote chars={trace.abridged_chars} onLoad={onLoadWhole} />}
+                </React.Fragment>
+            ))}
+        </div>
+    );
+};
+
+/**
+ * Under a stored card the server cut on the way out: how much it left out,
+ * and the button that fetches the message's whole trace
+ * (chat-history-light-2026-10-23.md).
+ */
+const AbridgedNote: React.FC<{ chars?: number; onLoad: () => Promise<void> }> = ({ chars, onLoad }) => {
+    const { t } = useTranslation();
+    const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
+    const load = () => {
+        setState('loading');
+        onLoad().then(() => setState('idle'), () => setState('failed'));
+    };
+    return (
+        <div className={styles.abridgedNote}>
+            <span>{t('chat.thinkingPanel.omitted', { count: chars ?? 0 })}</span>
+            <button type="button" className={styles.abridgedLoad} onClick={load} disabled={state === 'loading'}>
+                {state === 'loading' ? <Loader2 size={12} className="animate-spin" /> : null}
+                {state === 'failed' ? t('chat.thinkingPanel.loadFailed') : t('chat.abridged.load')}
+            </button>
         </div>
     );
 };

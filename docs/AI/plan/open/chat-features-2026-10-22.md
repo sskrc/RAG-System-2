@@ -708,8 +708,8 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **T4** | フロント: W の行に「思考」(自動・切り替えられる・常に思考・対応しない)、「思考の深さ」(既定・low・medium・high)、OpenAI 互換の行だけ「送り方」。入力欄の ON/OFF の切り替え (`aria-pressed`・`aria-label`+`title`、`localStorage` の `aiChat.thinking`、`toggle` の行だけ出す)。要求と承認の続きの要求に値を付ける。日本語・英語の文言。`controlNames` の試験 | ✅ (2026-10-24、入力欄は chat-thinking-switch-composer-2026-10-24.md、行の欄は ai-backends-settings-2026-10-24.md) |
 | **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に書く | |
 | **A0** | 実測: dev で長い会話 (思考と大きなツール結果、`write_file` の確認待ちを含む) を作り、開く応答の大きさ・フロントのヒープ・スマホ相当 (CPU/メモリを絞った headless) を測り、research に書く | ✅ |
-| **A1** | バックエンド: `thinking_chars`・`thinking_tail` の列、開く応答の切り詰め、ページ分け (`before`)、`details` の API。確認待ちが本文を持たないフロントで承認できる試験 | |
-| **A2** | フロント: ストリームの思考を 1 か所に・rAF のまとめ・末尾 N 行・展開で全文取得・上への読み足し・窓掛け。vitest と CDP での実画面。A0 と同じ測り方で前後を比べる | |
+| **A1** | バックエンド: `thinking_chars`・`thinking_tail` の列、開く応答の切り詰め、ページ分け (`before`)、`details` の API。確認待ちが本文を持たないフロントで承認できる試験 | ✅ |
+| **A2** | フロント: ストリームの思考を 1 か所に・rAF のまとめ・末尾 N 行・展開で全文取得・上への読み足し・窓掛け。vitest と CDP での実画面。A0 と同じ測り方で前後を比べる | ✅ |
 | **B1** | バックエンド: OpenAI 互換と Anthropic の蓄積器から `ToolDraft`、Anthropic の `eager_input_streaming`、`ReplySink::tool_draft`、`tool_draft` のイベントと間引き。試験 | |
 | **B2** | フロント: 下書きのカードと「書いています N 行」、`tool_start` での置き換え。日本語・英語の文言 | |
 | **C0** | `present_files` のサムネイルの再現を research に書く (見立ての確認、yt-dlp と ffmpeg の出力の経路) | ✅ [present-files-thumbnail-2026-10-23.md](../../research/done/present-files-thumbnail-2026-10-23.md) |

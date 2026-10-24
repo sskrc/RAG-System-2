@@ -595,9 +595,14 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         .route(
             "/api/fs/ai/chat/sessions/:session_id",
-            get(ai_chat::get_session)
+            get(ai_chat_view::get_session)
                 .patch(ai_chat::update_session)
                 .delete(ai_chat::delete_session),
+        )
+        // What a message's folded parts hold (chat-history-light-2026-10-23.md).
+        .route(
+            "/api/fs/ai/chat/sessions/:session_id/messages/:message_id/details",
+            get(ai_chat_view::message_details),
         )
         .route(
             "/api/fs/ai/chat/sessions/:session_id/truncate",

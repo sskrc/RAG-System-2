@@ -280,6 +280,7 @@ export const messageHasTimelineThinking = (message: Message) => (
 export const messageHasTimelineActivity = (message: Message) => (
     Boolean(message.content.trim())
     || Boolean((message.thinking || '').trim())
+    || (message.thinkingChars ?? 0) > 0
     || Boolean(message.toolTrace && message.toolTrace.length > 0)
 );
 

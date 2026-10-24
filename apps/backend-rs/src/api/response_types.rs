@@ -16,7 +16,9 @@ mod tests {
         MovePeopleToPersonGroupRequest, PatchPersonGroupRequest, PatchPersonRequest, PhotoAssetDetailResponse, PhotoAssetResponse,
     };
     use crate::api::ai_chat_preferences::{ChatPreferences, ChatPreferencesUpdate};
+    use crate::api::ai_chat_view::{MessageDetails, MessageView, SessionDetailResponse};
     use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
+    use crate::stores::ai_chat_store::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
     use crate::api::service_health::{CoreVersion, ServiceHealthReply};
     use crate::api::shares::{ShareListing, ShareListingTarget};
     use crate::services::speech::SpeechEngine;
@@ -126,6 +128,14 @@ mod tests {
             PurposeRows::decl(&cfg),
             PinnedSetting::decl(&cfg),
             AiBackendsReport::decl(&cfg),
+            // A conversation as it opens, and a message's folded parts.
+            ChatSession::decl(&cfg),
+            MessageRole::decl(&cfg),
+            MessageStatus::decl(&cfg),
+            ChatAttachmentRow::decl(&cfg),
+            MessageView::decl(&cfg),
+            SessionDetailResponse::decl(&cfg),
+            MessageDetails::decl(&cfg),
         ] {
             out.push_str(&exported(declaration));
         }

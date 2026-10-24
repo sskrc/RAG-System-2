@@ -10,7 +10,7 @@
 use crate::api::error::AppError;
 use crate::api::util::AuthUid;
 use crate::api::ApiState;
-use crate::stores::ai_chat_store::{ChatMessage, ChatSearchHit, ChatSession, SessionPatch};
+use crate::stores::ai_chat_store::{ChatSearchHit, ChatSession, SessionPatch};
 use crate::api::error::ErrorCode;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -163,13 +163,6 @@ pub struct CreateSessionRequest {
     pub model_id: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-pub struct SessionDetailResponse {
-    #[serde(flatten)]
-    pub session: ChatSession,
-    pub messages: Vec<ChatMessage>,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct TruncateRequest {
     pub from_seq: i64,
@@ -251,27 +244,6 @@ pub async fn create_session(
     };
     prune_sessions(&state, uid);
     (StatusCode::CREATED, Json(session)).into_response()
-}
-
-pub async fn get_session(
-    AuthUid(uid): AuthUid,
-    Path(session_id): Path<String>,
-    State(state): State<Arc<ApiState>>,
-) -> impl IntoResponse {
-    let session = match state.ai_chat_store.get_session(&session_id, uid) {
-        Ok(Some(session)) => session,
-        Ok(None) => return not_found(),
-        Err(error) => return internal_error(error),
-    };
-    let messages = match state.ai_chat_store.list_messages(&session_id) {
-        Ok(messages) => messages,
-        Err(error) => return internal_error(error),
-    };
-    (
-        StatusCode::OK,
-        Json(SessionDetailResponse { session, messages }),
-    )
-        .into_response()
 }
 
 pub async fn update_session(
@@ -598,10 +570,11 @@ mod tests {
             .create_session(1000, Some("mine"), None)
             .unwrap();
 
-        let response = get_session(
+        let response = crate::api::ai_chat_view::get_session(
             AuthUid(2000),
             Path(session.id.clone()),
             State(state.clone()),
+            Query(Default::default()),
         )
         .await
         .into_response();
@@ -617,7 +590,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
         // Still there for its owner.
-        let response = get_session(AuthUid(1000), Path(session.id), State(state))
+        let response = crate::api::ai_chat_view::get_session(AuthUid(1000), Path(session.id), State(state), Query(Default::default()))
             .await
             .into_response();
         assert_eq!(response.status(), StatusCode::OK);

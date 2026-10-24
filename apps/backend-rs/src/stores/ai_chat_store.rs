@@ -33,6 +33,8 @@ pub const MAX_TITLE_CHARS: usize = 200;
 /// server remembered.
 pub const MAX_CONTENT_CHARS: usize = 64_000;
 pub const MAX_THINKING_CHARS: usize = 32_000;
+/// The longest last line of a thinking kept for the collapsed card.
+pub const MAX_THINKING_TAIL_CHARS: usize = 400;
 /// The JSON columns (`tool_trace`, `sources`, ...) together make up most of a
 /// row; a single one past this is dropped rather than truncated, because half
 /// a JSON document is not parseable on the way out.
@@ -41,6 +43,7 @@ pub const MAX_JSON_CHARS: usize = 512 * 1024;
 pub const MAX_ATTACHMENT_PREVIEW_CHARS: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum MessageRole {
     User,
@@ -67,6 +70,7 @@ impl MessageRole {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum MessageStatus {
     Complete,
@@ -96,6 +100,7 @@ impl MessageStatus {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ChatSession {
     pub id: String,
     pub title: String,
@@ -112,6 +117,7 @@ pub struct ChatSession {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ChatAttachmentRow {
     pub id: String,
     pub position: i64,
@@ -130,7 +136,11 @@ pub struct ChatMessage {
     pub seq: i64,
     pub role: MessageRole,
     pub content: String,
+    /// The first [`MAX_THINKING_CHARS`]; `thinking_chars` is how long it was.
     pub thinking: Option<String>,
+    pub thinking_chars: i64,
+    /// Its last line that was not blank, for the collapsed card.
+    pub thinking_tail: Option<String>,
     pub tool_trace: Option<Value>,
     pub sources: Option<Value>,
     pub presented_files: Option<Value>,
@@ -153,12 +163,23 @@ pub struct PromptEntry {
 #[derive(Debug, Clone, Default)]
 pub struct MessageCompletion {
     pub content: String,
+    /// The whole thinking: the row keeps its start, its length and its last line.
     pub thinking: Option<String>,
+    /// Its length and last line, when `thinking` is not all of it (a
+    /// continuation joins the stored start of the earlier one to its own).
+    pub thinking_summary: Option<ThinkingSummary>,
     pub tool_trace: Option<Value>,
     pub sources: Option<Value>,
     pub presented_files: Option<Value>,
     pub todos: Option<Value>,
     pub status: Option<MessageStatus>,
+}
+
+/// How long a thinking was and how it ended.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThinkingSummary {
+    pub chars: i64,
+    pub tail: Option<String>,
 }
 
 /// What a caller wants changed on a session row. `None` = leave alone.
@@ -339,7 +360,8 @@ fn map_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatSession> {
 }
 
 const MESSAGE_COLUMNS: &str = "id, seq, role, content, thinking, tool_trace, \
-     sources, presented_files, todos, hidden, status, created_at, updated_at";
+     sources, presented_files, todos, hidden, status, created_at, updated_at, \
+     thinking_chars, thinking_tail";
 
 fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
     Ok(ChatMessage {
@@ -356,8 +378,17 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
         status: MessageStatus::from_str(&row.get::<_, String>(10)?),
         created_at: row.get(11)?,
         updated_at: row.get(12)?,
+        thinking_chars: row.get(13)?,
+        thinking_tail: row.get(14)?,
         attachments: Vec::new(),
     })
+}
+
+/// The last line of `text` that is not blank, its end kept when it is long.
+pub fn thinking_tail(text: &str) -> Option<String> {
+    let line = text.lines().rev().map(str::trim_end).find(|line| !line.trim().is_empty())?;
+    let chars = line.chars().count();
+    Some(line.chars().skip(chars.saturating_sub(MAX_THINKING_TAIL_CHARS)).collect())
 }
 
 impl AiChatStore {
@@ -613,16 +644,87 @@ impl AiChatStore {
         let mut messages = stmt
             .query_map(params![session_id], map_message)?
             .collect::<Result<Vec<_>, _>>()?;
+        Self::attach(&conn, session_id, (0, i64::MAX), &mut messages)?;
+        Ok(messages)
+    }
 
+    /// One page of the messages a conversation shows (not the hidden ones
+    /// nor `system`): the newest `limit` before the message `before` (from
+    /// the end when `None`), oldest first, and whether older ones remain.
+    /// `None` when `before` is not a message of the session.
+    pub fn list_visible_page(
+        &self,
+        session_id: &str,
+        before: Option<&str>,
+        limit: i64,
+    ) -> StoreResult<Option<(Vec<ChatMessage>, bool)>> {
+        let conn = self.reader();
+        let before_seq = match before {
+            None => i64::MAX,
+            Some(message_id) => match conn
+                .query_row(
+                    "SELECT seq FROM ai_chat_messages WHERE id = ?1 AND session_id = ?2",
+                    params![message_id, session_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?
+            {
+                Some(seq) => seq,
+                None => return Ok(None),
+            },
+        };
+        let limit = limit.clamp(1, 500);
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM ai_chat_messages \
+             WHERE session_id = ?1 AND seq < ?2 AND hidden = 0 AND role <> 'system' \
+             ORDER BY seq DESC LIMIT ?3"
+        ))?;
+        // One more than asked answers "is there an older page?".
+        let mut messages = stmt
+            .query_map(params![session_id, before_seq, limit + 1], map_message)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let has_more = messages.len() as i64 > limit;
+        messages.truncate(limit as usize);
+        messages.reverse();
+        let from_seq = messages.first().map_or(0, |message| message.seq);
+        Self::attach(&conn, session_id, (from_seq, before_seq), &mut messages)?;
+        Ok(Some((messages, has_more)))
+    }
+
+    /// One message of a session the caller owns, without its attachments.
+    pub fn get_owned_message(
+        &self,
+        session_id: &str,
+        owner_uid: u32,
+        message_id: &str,
+    ) -> StoreResult<Option<ChatMessage>> {
+        let conn = self.reader();
+        let message = conn
+            .query_row(
+                &format!(
+                    "SELECT {MESSAGE_COLUMNS} FROM ai_chat_messages \
+                     WHERE id = ?1 AND session_id = ?2 \
+                       AND session_id IN (SELECT id FROM ai_chat_sessions WHERE owner_uid = ?3)"
+                ),
+                params![message_id, session_id, owner_uid as i64],
+                map_message,
+            )
+            .optional()?;
+        Ok(message)
+    }
+
+    /// Hang the attachments of `messages` (rows of `session_id` with a seq
+    /// in `seqs`, end excluded) off them.
+    fn attach(conn: &Connection, session_id: &str, seqs: (i64, i64), messages: &mut [ChatMessage]) -> StoreResult<()> {
         let mut attachments = conn.prepare(
             "SELECT a.message_id, a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated, \
                     a.preview \
              FROM ai_chat_attachments a \
              JOIN ai_chat_messages m ON m.id = a.message_id \
-             WHERE m.session_id = ?1 ORDER BY a.position ASC",
+             WHERE m.session_id = ?1 AND m.seq >= ?2 AND m.seq < ?3 ORDER BY a.position ASC",
         )?;
         let rows = attachments
-            .query_map(params![session_id], |row| {
+            .query_map(params![session_id, seqs.0, seqs.1], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     ChatAttachmentRow {
@@ -638,12 +740,14 @@ impl AiChatStore {
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
+        let index: std::collections::HashMap<String, usize> =
+            messages.iter().enumerate().map(|(at, message)| (message.id.clone(), at)).collect();
         for (message_id, attachment) in rows {
-            if let Some(message) = messages.iter_mut().find(|m| m.id == message_id) {
-                message.attachments.push(attachment);
+            if let Some(&at) = index.get(&message_id) {
+                messages[at].attachments.push(attachment);
             }
         }
-        Ok(messages)
+        Ok(())
     }
 
     /// The prompt history for the next turn: the newest `limit` messages
@@ -776,27 +880,32 @@ impl AiChatStore {
         completion: &MessageCompletion,
     ) -> StoreResult<()> {
         let now = crate::common::util::unix_now_secs_i64();
+        let thinking = completion.thinking.as_deref().filter(|text| !text.trim().is_empty());
+        let summary = match (thinking, &completion.thinking_summary) {
+            (None, _) => ThinkingSummary::default(),
+            (Some(_), Some(summary)) => summary.clone(),
+            (Some(text), None) => ThinkingSummary { chars: text.chars().count() as i64, tail: thinking_tail(text) },
+        };
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
         tx.execute(
             "UPDATE ai_chat_messages SET \
                 content = ?2, thinking = ?3, tool_trace = ?4, sources = ?5, \
-                presented_files = ?6, todos = ?7, status = ?8, updated_at = ?9 \
+                presented_files = ?6, todos = ?7, status = ?8, updated_at = ?9, \
+                thinking_chars = ?10, thinking_tail = ?11 \
              WHERE id = ?1",
             params![
                 message_id,
                 clamp_chars(&completion.content, MAX_CONTENT_CHARS),
-                completion
-                    .thinking
-                    .as_deref()
-                    .filter(|text| !text.trim().is_empty())
-                    .map(|text| clamp_chars(text, MAX_THINKING_CHARS)),
+                thinking.map(|text| clamp_chars(text, MAX_THINKING_CHARS)),
                 json_column(completion.tool_trace.as_ref()),
                 json_column(completion.sources.as_ref()),
                 json_column(completion.presented_files.as_ref()),
                 json_column(completion.todos.as_ref()),
                 completion.status.unwrap_or(MessageStatus::Complete).as_str(),
                 now,
+                summary.chars,
+                summary.tail,
             ],
         )?;
         tx.execute(
@@ -1569,6 +1678,7 @@ mod tests {
                 &MessageCompletion {
                     content: "写真はアルバムにまとめると整理しやすいです".to_string(),
                     thinking: None,
+                    thinking_summary: None,
                     tool_trace: None,
                     sources: None,
                     presented_files: None,

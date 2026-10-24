@@ -199,7 +199,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                         {t('chat.attachments.dropHint')}
                     </div>
                 )}
-                <ChatThreadView messages={thread.messages}>
+                <ChatThreadView messages={thread.messages} older={{ has: thread.hasOlder, load: thread.loadOlder }}>
                     {thread.messages.map((msg, i) => (
                         <ChatMessage
                             key={msg.rowKey ?? i}
@@ -215,6 +215,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                             onOpenInExplorer={filePreview.openInExplorer}
                             onCopy={copyMessage}
                             onEdit={editMessage}
+                            onLoadDetails={thread.loadMessageDetails}
                         />
                     ))}
                 </ChatThreadView>

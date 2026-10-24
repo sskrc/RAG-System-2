@@ -874,8 +874,14 @@ CREATE TABLE ai_chat_messages (
     content         TEXT    NOT NULL DEFAULT '',
     -- What the next turn hands the model. NULL = use `content`.
     model_content   TEXT,
-    -- UI-only, JSON.
+    -- UI-only. The first MAX_THINKING_CHARS of the thinking; how long it
+    -- was in all and its last line are kept beside it, because opening a
+    -- conversation shows the last line and sends none of the text
+    -- (chat-history-light-2026-10-23.md).
     thinking        TEXT,
+    thinking_chars  INTEGER NOT NULL DEFAULT 0,
+    thinking_tail   TEXT,
+    -- UI-only, JSON.
     tool_trace      TEXT,
     sources         TEXT,
     presented_files TEXT,

@@ -14,10 +14,19 @@ const NEAR_BOTTOM_PX = 96;
 export const useStickToBottom = (scrollRef: React.RefObject<HTMLDivElement | null>, messages: Message[]) => {
     const stickRef = useRef(true);
     const lastStreamingRef = useRef(false);
+    const lastTopRef = useRef(0);
 
+    // Only the reader scrolling up lets go of the bottom. The answer growing
+    // between the jump and the scroll event also leaves the list far from
+    // its bottom, and that used to read as the reader scrolling away: a fast
+    // stream stopped being followed half way (chat-history-light-2026-10-23.md).
     const onScroll = useEventCallback(() => {
         const element = scrollRef.current;
-        if (element) stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+        if (!element) return;
+        const top = element.scrollTop;
+        if (element.scrollHeight - top - element.clientHeight < NEAR_BOTTOM_PX) stickRef.current = true;
+        else if (top < lastTopRef.current) stickRef.current = false;
+        lastTopRef.current = top;
     });
 
     useEffect(() => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch, isAbortLike, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
+import useFrameBatchedState from '../../hooks/useFrameBatchedState';
 import { randomUUID } from '../../utils/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
 import { attachmentPayloads, requestTextWithAttachments, sentAttachments } from './chatAttachments';
@@ -30,10 +31,12 @@ import {
 import { readChatEvents } from './chatStream';
 import {
     fetchChatSession,
+    fetchMessageDetails,
     fetchUserMessageSeq,
     hasRunningTurn,
     hydrateStoredMessages,
     isTurnInProgress,
+    restoreAbridgedTrace,
     stopChatTurn,
     truncateChatSession,
     waitForTurnToEnd,
@@ -109,7 +112,10 @@ const records = (value: unknown): Record<string, unknown>[] => (
  */
 export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid, notify }: ChatThreadDeps) => {
     const { t, i18n } = useTranslation();
-    const [messages, setMessages] = useState<Message[]>([]);
+    const [messages, setMessages] = useFrameBatchedState<Message[]>([]);
+    // Older messages the server still has above the first one shown (pages of 50).
+    const [hasOlder, setHasOlder] = useState(false);
+    const loadingOlderRef = useRef(false);
     const [loading, setLoading] = useState(false);
     // How full the model's window was on the latest agent step, for the
     // composer's gauge (chat-context-gauge-2026-09-22.md). It outlives the
@@ -146,6 +152,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
             }));
         jobRows.lookUp(jobIdsIn(restored));
         setMessages(restored);
+        setHasOlder(detail.has_more);
         // The gauge starts from where this conversation left off rather than
         // from nothing (chat-context-gauge-2026-09-22.md).
         setContextUsage(
@@ -247,7 +254,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 const chunk = String(event.content || '');
                 if (!chunk) return;
                 const step = num(event.step);
-                const label = t('chat.thinking');
+                const label = t('chat.thinking.label');
                 updateLastAssistantMessage((message) => appendThinkingChunk(message, chunk, step, label));
                 return;
             }
@@ -341,6 +348,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         const stamp = turns.show(sessionId);
         if (!sessionId) {
             setMessages([]);
+            setHasOlder(false);
             setContextUsage(null);
             return;
         }
@@ -543,6 +551,8 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         setMessages((prev) => prev.slice(0, messageIndex));
         const sessionId = view.sessionId;
         if (!sessionId) return;
+        // Counted from the end: the newest page has it, older pages may be above.
+        const fromEnd = messagesRef.current.length - messageIndex;
         turns.settle(sessionId, (async () => {
             await restoring;
             let seq = message.seq;
@@ -551,7 +561,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                 // the stopped turn still writes them as it winds down, so wait
                 // for that and find the message there.
                 if (runningEnded) await runningEnded;
-                seq = await fetchUserMessageSeq(sessionId, messageIndex).catch(() => undefined);
+                seq = await fetchUserMessageSeq(sessionId, fromEnd).catch(() => undefined);
             }
             if (seq === undefined) return;
             await truncateChatSession(sessionId, seq).catch((error) => {
@@ -631,12 +641,63 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         turns.show(null);
         jobs.reset();
         setMessages([]);
+        setHasOlder(false);
         setLoading(false);
         setContextUsage(null);
     });
 
+    /**
+     * The page of messages above the first one shown, put in front of it
+     * (the reader scrolled up to it). Only while the same conversation is on
+     * screen; one page at a time.
+     */
+    const loadOlder = useEventCallback(async () => {
+        const stamp = turns.view();
+        const first = messagesRef.current[0]?.storedId;
+        if (!hasOlder || !stamp.sessionId || !first || loadingOlderRef.current) return;
+        loadingOlderRef.current = true;
+        try {
+            const detail = await fetchChatSession(stamp.sessionId, first);
+            if (!turns.isShowing(stamp)) return;
+            const older = hydrateStoredMessages(detail.messages, t('chat.stopped'))
+                .map((message) => ({
+                    ...message,
+                    presentedFiles: message.presentedFiles ? mergePresentedFiles([], message.presentedFiles) : undefined,
+                }));
+            jobRows.lookUp(jobIdsIn(older));
+            setMessages((prev) => (prev[0]?.storedId === first ? [...older, ...prev] : prev));
+            setHasOlder(detail.has_more);
+        } catch (error) {
+            console.warn('Failed to load older messages:', error);
+        } finally {
+            loadingOlderRef.current = false;
+        }
+    });
+
+    /**
+     * What a stored message's folded part holds, fetched when it is opened:
+     * the thinking the server kept, or the trace items it cut
+     * (chat-history-light-2026-10-23.md).
+     */
+    const loadMessageDetails = useEventCallback(async (rowKey: string, part: 'thinking' | 'trace') => {
+        const stamp = turns.view();
+        const message = messagesRef.current.find((candidate) => candidate.rowKey === rowKey);
+        if (!stamp.sessionId || !message?.storedId) return;
+        const details = await fetchMessageDetails(stamp.sessionId, message.storedId, part);
+        if (!turns.isShowing(stamp)) return;
+        setMessages((prev) => prev.map((candidate) => {
+            if (candidate.rowKey !== rowKey) return candidate;
+            if (part === 'thinking') return { ...candidate, thinking: details.thinking ?? '' };
+            const whole = (details.tool_trace ?? []) as unknown as ToolTraceItem[];
+            return { ...candidate, toolTrace: restoreAbridgedTrace(candidate.toolTrace ?? [], whole) };
+        }));
+    });
+
     return {
         messages,
+        hasOlder,
+        loadOlder,
+        loadMessageDetails,
         loading,
         contextUsage,
         /** A turn of this mount is being read (sent here, or joined). */

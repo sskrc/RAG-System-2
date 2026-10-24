@@ -365,6 +365,78 @@ const TESTS = {
       return { ok: panel && menu && menuGone && previewOpen && panelOpen, detail: { panel, menu, menuGone, previewOpen, panelOpen } };
     } finally { cdp.close(); }
   },
+
+  // chat-history-light-2026-10-23.md: a long conversation opens on its newest
+  // page at the bottom, and stays there while an answer streams in, though the
+  // rows off screen are not drawn (their heights are guesses until they are).
+  'long-opens-and-follows-at-the-bottom': async () => {
+    const tall = (i) => Array.from({ length: 12 }, (_, line) => `${i}-${line}: 行が続く答え。`).join('\n\n');
+    const msgs = Array.from({ length: 50 }, (_, i) => (i % 2 ? A(tall(i), { thinking: `考え ${i}\n最後の行 ${i}` }) : U(`質問 ${i}`)));
+    const long = conversation('c-long', '長い会話', msgs);
+    const cdp = await openChat(routesFor([long]));
+    try {
+      const openedAtBottom = await waitFor(cdp, atBottom, 8000);
+      const tail = await evaluate(cdp, `[...document.querySelectorAll('.chat-message')].at(-1).textContent.includes('最後の行 49')`);
+      await evaluate(cdp, CONTROLLED_STREAM);
+      await send(cdp, '続けて');
+      await evaluate(cdp, `(async () => { for (let i = 0; i < 400; i += 1) { window.__chatPush([{ type: 'token', content: i % 10 === 9 ? '\\n\\n' : '答えの続き。' }]); if (i % 20 === 19) await new Promise((r) => setTimeout(r, 16)); } return true; })()`);
+      const followed = await waitFor(cdp, atBottom, 8000);
+      await evaluate(cdp, `(window.__chatPush([{ type: 'done' }]), window.__chatClose(), true)`);
+      return { ok: openedAtBottom && tail && followed, detail: { openedAtBottom, tail, followed } };
+    } finally { cdp.close(); }
+  },
+
+  // The page above is read when the reader scrolls to the top, with the
+  // message that was first kept where it was on screen.
+  'older-page-above': async () => {
+    const newest = conversation('c-paged', '続きのある会話', Array.from({ length: 20 }, (_, i) => (i % 2 ? A(`答え ${i + 41}`) : U(`質問 ${i + 41}`))));
+    newest.detail.has_more = true;
+    const older = conversation('c-paged', '続きのある会話', Array.from({ length: 10 }, (_, i) => (i % 2 ? A(`古い答え ${i}`) : U(`古い質問 ${i}`))));
+    older.detail.messages.forEach((m, i) => { m.id = `old-${i}`; m.seq = i + 1; });
+    let asked = null;
+    const pages = async (url) => {
+      if (url.pathname === '/api/fs/ai/chat/sessions/c-paged' && url.searchParams.get('before')) {
+        asked = url.searchParams.get('before');
+        return json(older.detail);
+      }
+      return undefined;
+    };
+    const cdp = await openChat(routesFor([newest], pages));
+    try {
+      const first = `[...document.querySelectorAll('.chat-message')].find((m) => m.textContent.includes('質問 41'))`;
+      const button = await waitFor(cdp, `!!${byButtonText('前のメッセージを読み込む')}`, 5000);
+      // Scrolling to the top reads the page by itself (the button is for a reader who does not scroll).
+      const topBefore = await evaluate(cdp, `(() => { document.querySelector('.chat-thread').scrollTop = 0; return ${first}.getBoundingClientRect().top; })()`);
+      const loaded = await waitFor(cdp, `[...document.querySelectorAll('.chat-message')][0].textContent.includes('古い質問 0')`, 5000);
+      await sleep(300);
+      const topAfter = await evaluate(cdp, `${first}.getBoundingClientRect().top`);
+      const buttonGone = await evaluate(cdp, `!${byButtonText('前のメッセージを読み込む')}`);
+      const kept = Math.abs(topAfter - topBefore) < 60;
+      return { ok: button && loaded && asked === 'c-paged-m1' && kept && buttonGone, detail: { button, loaded, asked, topBefore, topAfter, buttonGone } };
+    } finally { cdp.close(); }
+  },
+
+  // A stored card the server cut says so, and its button puts the whole item back.
+  'abridged-card-loads-whole': async () => {
+    const cut = conversation('c-cut', '長い出力', [
+      U('計算して'),
+      A('出力は長いです。', { tool_trace: [{ type: 'tool_result', tool: 'run_code', call_id: 'r1', step: 1, label: 'run_code', code: 'print(1)', content: '先頭だけ', abridged: true, abridged_chars: 5000 }] }),
+    ]);
+    const whole = async (url) => {
+      if (/\/messages\/c-cut-m2\/details$/.test(url.pathname) && url.searchParams.get('part') === 'trace') {
+        return json({ tool_trace: [{ type: 'tool_result', tool: 'run_code', call_id: 'r1', step: 1, label: 'run_code', code: 'print(1)', content: '先頭だけではない全文の出力' }] });
+      }
+      return undefined;
+    };
+    const cdp = await openChat(routesFor([cut], whole));
+    try {
+      const note = await waitFor(cdp, `document.querySelector('.chat-thread').innerText.includes('以下略 (5000 字)')`, 5000);
+      await jsClick(cdp, byButtonText('全文を読み込む'));
+      const gone = await waitFor(cdp, `!document.querySelector('.chat-thread').innerText.includes('以下略')`, 5000);
+      const full = await waitFor(cdp, `document.querySelector('.chat-thread').innerText.includes('先頭だけではない全文の出力')`, 5000);
+      return { ok: note && gone && full, detail: { note, gone, full } };
+    } finally { cdp.close(); }
+  },
 };
 
 const results = {};

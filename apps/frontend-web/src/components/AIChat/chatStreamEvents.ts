@@ -147,7 +147,13 @@ export const appendChildTrace = (message: Message, agentId: string, agentLabel: 
     return { ...message, toolTrace };
 };
 
-/** A thinking chunk: it grows the step's thinking card, or starts one for a new step. */
+/**
+ * A thinking chunk: it grows the step's thinking card, or starts one for a
+ * new step. The card is the one place the streamed thinking is kept (the
+ * details panel reads it from there): it used to be joined into
+ * `rawDetails.thinking` as well, twice the text for every chunk
+ * (chat-history-light-2026-10-23.md).
+ */
 export const appendThinkingChunk = (message: Message, chunk: string, step: number | undefined, label: string): Message => {
     const toolTrace = [...(message.toolTrace || [])];
     const lastIndex = toolTrace.length - 1;
@@ -157,12 +163,7 @@ export const appendThinkingChunk = (message: Message, chunk: string, step: numbe
     } else {
         toolTrace.push({ type: 'thinking', tool: 'thinking', label, step, content: chunk });
     }
-    const raw = message.rawDetails as JsonRecord | undefined;
-    return {
-        ...message,
-        toolTrace,
-        rawDetails: { ...(raw || {}), thinking: `${String(raw?.thinking || '')}${chunk}` },
-    };
+    return { ...message, toolTrace };
 };
 
 /** The turn's closing `metadata`: sources, files and the raw details the "details" panel shows. */

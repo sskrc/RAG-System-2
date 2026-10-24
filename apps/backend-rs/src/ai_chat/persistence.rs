@@ -13,7 +13,7 @@
 use super::*;
 use crate::common::disk_floor::DiskFloor;
 use crate::stores::ai_chat_store::{
-    ChatMessage, MessageCompletion, MessageRole, PromptEntry, MAX_ATTACHMENT_PREVIEW_CHARS,
+    thinking_tail, ChatMessage, MessageCompletion, MessageRole, PromptEntry, ThinkingSummary, MAX_ATTACHMENT_PREVIEW_CHARS,
 };
 // Re-exported so the loop can name the state it is closing a turn in.
 pub(super) use crate::stores::ai_chat_store::MessageStatus;
@@ -717,6 +717,7 @@ pub(super) fn finish_turn(
     let mut completion = MessageCompletion {
         content: final_reply.to_string(),
         thinking: Some(final_thinking.to_string()),
+        thinking_summary: None,
         tool_trace: array_column(&ctx.tool_trace),
         sources: array_column(&ctx.sources),
         presented_files: array_column(&ctx.presented_files),
@@ -768,6 +769,18 @@ fn merge_with_existing(
             format!("{}\n{}", existing.content.trim_end(), completion.content)
         };
     }
+    // The row has only the start of the earlier thinking; its length is
+    // what it was in all.
+    let earlier = existing.thinking.as_deref().is_some_and(|text| !text.trim().is_empty());
+    let next = completion.thinking.as_deref().filter(|text| !text.trim().is_empty());
+    completion.thinking_summary = match (earlier, next) {
+        (true, Some(next)) => Some(ThinkingSummary {
+            chars: existing.thinking_chars + 1 + next.chars().count() as i64,
+            tail: thinking_tail(next),
+        }),
+        (true, None) => Some(ThinkingSummary { chars: existing.thinking_chars, tail: existing.thinking_tail.clone() }),
+        (false, _) => None,
+    };
     completion.thinking = join_text(existing.thinking, completion.thinking);
     completion.tool_trace = concat_arrays(existing.tool_trace, completion.tool_trace);
     completion.sources = concat_arrays(existing.sources, completion.sources);

@@ -98,17 +98,30 @@ const summaryOf = (id, title, extra = {}) => ({
   created_at: T, updated_at: T + 600, message_count: 2, preview: null, ...extra,
 });
 
-/** A stored conversation: `msgs` are { role, content, ...StoredMessage fields }. */
+/**
+ * The thinking of every stored message, by message id: a conversation opens
+ * with its length and last line only, and `.../messages/:id/details` answers
+ * with the text (chat-history-light-2026-10-23.md).
+ */
+const THINKING_BY_MESSAGE = new Map();
+const lastLine = (text) => text.split('\n').map((line) => line.trimEnd()).filter((line) => line.trim()).pop() ?? null;
+
+/** A stored conversation: `msgs` are { role, content, thinking?, ...MessageView fields }. */
 const conversation = (id, title, msgs, extra = {}) => {
   const summary = summaryOf(id, title, { message_count: msgs.length, preview: (msgs[msgs.length - 1]?.content || '').replace(/[#*`>|$\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || null, ...extra });
-  const messages = msgs.map((m, i) => ({
-    id: `${id}-m${i + 1}`, seq: i + 1, role: m.role, content: m.content ?? '',
-    thinking: m.thinking ?? null, tool_trace: m.tool_trace ?? null, sources: m.sources ?? null,
-    presented_files: m.presented_files ?? null, todos: m.todos ?? null, hidden: false,
-    status: m.status ?? 'complete', created_at: T + i * 10, updated_at: T + i * 10,
-    attachments: (m.attachments ?? []).map((a, j) => ({ position: j, truncated: false, preview: null, ...a })),
-  }));
-  return { summary, detail: { ...summary, messages } };
+  const messages = msgs.map((m, i) => {
+    const messageId = `${id}-m${i + 1}`;
+    if (m.thinking) THINKING_BY_MESSAGE.set(messageId, m.thinking);
+    return {
+      id: messageId, seq: i + 1, role: m.role, content: m.content ?? '',
+      thinking_chars: m.thinking ? [...m.thinking].length : 0, thinking_tail: m.thinking ? lastLine(m.thinking) : null,
+      tool_trace: m.tool_trace ?? null, sources: m.sources ?? null,
+      presented_files: m.presented_files ?? null, todos: m.todos ?? null,
+      status: m.status ?? 'complete', created_at: T + i * 10, updated_at: T + i * 10,
+      attachments: (m.attachments ?? []).map((a, j) => ({ position: j, truncated: false, preview: null, ...a })),
+    };
+  });
+  return { summary, detail: { ...summary, messages, has_more: false } };
 };
 const U = (content, extra = {}) => ({ role: 'user', content, ...extra });
 const A = (content, extra = {}) => ({ role: 'assistant', content, ...extra });
@@ -360,6 +373,11 @@ const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
     return decodeURIComponent(m[1]) === active.summary.id ? json(active.detail) : json({ error: 'not_found' }, 404);
   }
   if (/^\/api\/fs\/ai\/chat\/sessions\/[^/]+\/stream$/.test(p)) return { status: 204, body: '' };
+  if ((m = p.match(/^\/api\/fs\/ai\/chat\/sessions\/[^/]+\/messages\/([^/]+)\/details$/))) {
+    const text = THINKING_BY_MESSAGE.get(decodeURIComponent(m[1]));
+    if (url.searchParams.get('part') === 'thinking') return json({ thinking: text ?? '', thinking_chars: text ? [...text].length : 0 });
+    return json({ error: 'not_found' }, 404);
+  }
   if (p === '/api/fs/ai/status') return json(AI_STATUS);
   if (p === '/api/fs/ai/chat/activity') return json({ ok: true });
   if (p === '/api/fs/ai/chat/search') return json({ hits: (url.searchParams.get('q') || '').trim() ? hits : [] });
@@ -511,7 +529,8 @@ export const chatScenarios = {
     act: async (cdp) => {
       await must(cdp, `!!document.querySelector('.katex')`, 'katex');
       await jsClick(cdp, `[...document.querySelectorAll('.chat-panel[role=button]')][1]`);
-      await must(cdp, `document.querySelectorAll('.chat-panel[aria-expanded=true]').length === 1`, 'thinking opened');
+      // The text comes from the message's details when the card opens.
+      await must(cdp, `document.querySelectorAll('.chat-panel[aria-expanded=true]').length === 1 && !document.querySelector('.chat-panel[aria-expanded=true] .animate-spin')`, 'thinking opened');
       await jsClick(cdp, `[...document.querySelectorAll('.chat-message')][3].querySelector('button[aria-expanded]')`);
       await must(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`, 'details opened');
       await evaluate(cdp, DRAG_OVER);

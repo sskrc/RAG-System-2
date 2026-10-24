@@ -69,7 +69,8 @@ describe('thinking', () => {
         message = appendThinkingChunk(message, 'cd', 1, '考え中');
         message = appendThinkingChunk(message, 'ef', 2, '考え中');
         expect(message.toolTrace?.map((trace) => trace.content)).toEqual(['abcd', 'ef']);
-        expect((message.rawDetails as Record<string, unknown>).thinking).toBe('abcdef');
+        // The cards are the one copy: the details panel reads them.
+        expect(message.rawDetails).toBeUndefined();
     });
 });
 

@@ -1,20 +1,3 @@
-.thinkingStream {
-  max-width: 100%;
-  box-sizing: border-box;
-  color: var(--text-primary);
-  background: var(--surface-hover);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-1);
-  padding: var(--space-3) var(--space-4);
-  font-size: var(--text-2);
-  line-height: var(--leading-normal);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  cursor: pointer;
-  min-height: calc(1.45em + 12px);
-  word-break: break-word;
-  transition: opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
-}
-
 .todoCount {
   color: var(--text-muted);
   font-weight: var(--weight-normal);
@@ -36,29 +19,10 @@
   color: var(--text-muted);
 }
 
-.traceThinking {
-  max-width: 100%;
-  box-sizing: border-box;
-  color: var(--text-primary);
-  background: var(--surface-hover);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-2);
-  padding: var(--space-3) var(--space-4);
-  font-size: var(--text-2);
-  line-height: var(--leading-normal);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  cursor: pointer;
-  word-break: break-word;
-  transition: opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
-}
 
-.traceThinkingLabel {
-  color: var(--text-secondary);
-  font-weight: var(--weight-bold);
-  margin-right: var(--space-4);
-}
 
 .assistantText {
+  border: 1px solid var(--border-color);
   background: var(--surface-color);
   padding: var(--space-4);
   color: var(--text-primary);
@@ -378,6 +342,7 @@
 }
 
 .toolCard {
+  border: 1px solid;
   width: 100%;
   min-width: 0;
   padding: var(--space-4);
@@ -463,36 +428,9 @@
   min-width: 0;
 }
 
-.thinkingStreamExpanded {
-  max-height: 180px;
-  overflow: auto;
-  white-space: pre-wrap;
-  opacity: 0.94;
-}
 
-.thinkingStreamCollapsed {
-  height: calc(1.45em + 12px);
-  max-height: calc(1.45em + 12px);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: 0.72;
-}
 
-.traceThinkingExpanded {
-  max-height: 180px;
-  overflow: auto;
-  white-space: pre-wrap;
-  opacity: 0.94;
-}
 
-.traceThinkingCollapsed {
-  max-height: calc(1.45em + 12px);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: 0.72;
-}
 
 /* The fill of a progress bar: failed, finished, the job no longer known to
    the server, still running. */
@@ -510,4 +448,49 @@
 
 .progressRunning {
   background: var(--info-solid);
+}
+
+/* A reply the loop sent back to the model instead of answering with it. */
+.assistantTextDiscarded {
+  border-style: dashed;
+}
+
+/* The card of a tool call: started, answered, failed. */
+.toolCardStart {
+  border-color: var(--info-border);
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.toolCardResult {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.toolCardError {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Under a stored card the server cut (chat-history-light-2026-10-23.md). */
+.abridgedNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-1);
+}
+
+.abridgedLoad {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-primary);
+  font-size: var(--text-1);
+  cursor: pointer;
 }

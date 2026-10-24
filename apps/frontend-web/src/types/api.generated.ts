@@ -427,3 +427,59 @@ purposes: Array<PurposeRows>,
  * replaced by the environment's value at the next start.
  */
 pinned: Array<PinnedSetting>, };
+
+export type ChatSession = { id: string, title: string, title_overridden: boolean, model_id: string | null, pinned: boolean, last_prompt_tokens: number | null, last_context_length: number | null, created_at: number, updated_at: number, message_count: number, 
+/**
+ * First line of the newest visible message, for the list's subtitle.
+ */
+preview: string | null, };
+
+export type MessageRole = "user" | "assistant" | "system";
+
+export type MessageStatus = "complete" | "streaming" | "stopped" | "error";
+
+export type ChatAttachmentRow = { id: string, position: number, kind: string, name: string, mime: string, size: number, truncated: boolean, 
+/**
+ * The opening of a text attachment, for the chip in the bubble.
+ */
+preview: string | null, };
+
+export type MessageView = { id: string, seq: number, role: MessageRole, content: string, 
+/**
+ * How long the thinking was (0 when there was none). Its text comes
+ * from `details?part=thinking`.
+ */
+thinking_chars: number, 
+/**
+ * The thinking's last line, for the folded card.
+ */
+thinking_tail: string | null, 
+/**
+ * The trace, its long strings cut (see [`abridge_trace`]).
+ */
+tool_trace: Array<Record<string, unknown>> | null, sources: Array<Record<string, unknown>> | null, presented_files: Array<Record<string, unknown>> | null, todos: Array<Record<string, unknown>> | null, status: MessageStatus, created_at: number, updated_at: number, attachments: Array<ChatAttachmentRow>, };
+
+export type SessionDetailResponse = { 
+/**
+ * Oldest first. The newest page, or the page before `before`.
+ */
+messages: Array<MessageView>, 
+/**
+ * Older messages remain: ask again with `before` = the first one's id.
+ */
+has_more: boolean, id: string, title: string, title_overridden: boolean, model_id: string | null, pinned: boolean, last_prompt_tokens: number | null, last_context_length: number | null, created_at: number, updated_at: number, message_count: number, 
+/**
+ * First line of the newest visible message, for the list's subtitle.
+ */
+preview: string | null, };
+
+export type MessageDetails = { 
+/**
+ * `part=thinking`: the first `MAX_THINKING_CHARS` the server kept;
+ * `thinking_chars` says how long it was in all.
+ */
+thinking?: string, thinking_chars?: number, 
+/**
+ * `part=trace`.
+ */
+tool_trace: Array<Record<string, unknown>>, };

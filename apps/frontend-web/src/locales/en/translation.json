@@ -2344,6 +2344,17 @@
             "onHint": "Thinking is on. Click to turn it off (from the next message)",
             "offHint": "Thinking is off. Click to turn it on (from the next message)"
         },
+        "thinkingPanel": {
+            "showAll": "Show the {{count}} lines before",
+            "showTail": "Show only the last {{count}} lines",
+            "omitted": "{{count}} more characters not shown",
+            "loading": "Loading",
+            "loadFailed": "Could not load it"
+        },
+        "abridged": {
+            "load": "Load all of it"
+        },
+        "olderMessages": "Load earlier messages",
         "stageQueueWait": "Waiting for the GPU queue...",
         "stageModelLoading": "Loading the model...",
         "stageModelDownloading": "Downloading the model...",

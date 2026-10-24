@@ -844,6 +844,7 @@ mod web_search_card_tests {
                 &MessageCompletion {
                     content: "a".into(),
                     thinking: None,
+                    thinking_summary: None,
                     // Too big to keep: the column is dropped whole.
                     tool_trace: Some(json!([{"type": "tool_start", "tool": "read_file", "pad": "x".repeat(600 * 1024)}])),
                     sources: None,

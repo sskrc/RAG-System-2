@@ -4,6 +4,7 @@ import {
     hydrateStoredMessage,
     hydrateStoredMessages,
     isTurnInProgress,
+    restoreAbridgedTrace,
     stopChatTurn,
 } from '../chatSessionsApi';
 import type { StoredMessage } from '../chatSessionsApi';
@@ -13,12 +14,12 @@ const row = (overrides: Partial<StoredMessage>): StoredMessage => ({
     seq: 1,
     role: 'assistant',
     content: '',
-    thinking: null,
+    thinking_chars: 0,
+    thinking_tail: null,
     tool_trace: null,
     sources: null,
     presented_files: null,
     todos: null,
-    hidden: false,
     status: 'complete',
     created_at: 0,
     updated_at: 0,
@@ -110,22 +111,44 @@ describe('hydrateStoredMessage', () => {
     it('carries the row number an edit truncates from', () => {
         expect(hydrateStoredMessage(row({ seq: 7 }), 'stopped').seq).toBe(7);
     });
+
+    // chat-history-light-2026-10-23.md: the thinking is its length and last
+    // line until its card is opened; the id is what the details are fetched by.
+    it('keeps the thinking folded, by its length and last line', () => {
+        const message = hydrateStoredMessage(row({ id: 'm9', thinking_chars: 60_000, thinking_tail: '最後の行' }), 'stopped');
+        expect(message).toMatchObject({ thinkingChars: 60_000, thinkingTail: '最後の行', storedId: 'm9', rowKey: 'm9' });
+        expect(message.thinking).toBeUndefined();
+        expect(hydrateStoredMessage(row({}), 'stopped').thinkingChars).toBeUndefined();
+    });
 });
 
 describe('hydrateStoredMessages', () => {
-    it('drops the rows that are prompt-only', () => {
+    it('drops a system row should one come', () => {
         const thread = hydrateStoredMessages(
             [
                 row({ id: 'a', seq: 1, role: 'user', content: 'hi' }),
-                // The follow-up written after an approved operation.
-                row({ id: 'b', seq: 2, role: 'system', content: '操作は成功しました', hidden: true }),
-                // The instruction that resumed the turn.
-                row({ id: 'c', seq: 3, role: 'user', content: '続けて', hidden: true }),
+                row({ id: 'b', seq: 2, role: 'system', content: '操作は成功しました' }),
                 row({ id: 'd', seq: 4, role: 'assistant', content: 'done' }),
             ],
             'stopped',
         );
         expect(thread.map((message) => message.content)).toEqual(['hi', 'done']);
+    });
+});
+
+describe('restoreAbridgedTrace', () => {
+    it('puts back only the cut items, and takes a trace of another length whole', () => {
+        const shown = [
+            { type: 'tool_result' as const, tool: 'run_code', content: '短', abridged: true, abridged_chars: 5 },
+            { type: 'tool_result' as const, tool: 'write_file', operation_status: 'executed' as const },
+        ];
+        const whole = [
+            { type: 'tool_result' as const, tool: 'run_code', content: '短くない' },
+            { type: 'tool_result' as const, tool: 'write_file' },
+        ];
+        // The card answered on this screen keeps what the click made of it.
+        expect(restoreAbridgedTrace(shown, whole)).toEqual([whole[0], shown[1]]);
+        expect(restoreAbridgedTrace(shown.slice(0, 1), whole)).toBe(whole);
     });
 });
 

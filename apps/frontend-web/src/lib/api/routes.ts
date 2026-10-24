@@ -154,7 +154,10 @@ export const routes = {
     aiChatActivity: fs('ai/chat/activity', 'POST'),
     /** `?limit=&offset=` */
     aiChatSessions: fs('ai/chat/sessions', 'GET', 'POST'),
+    /** GET `?before=<message id>&limit=`: one page of the messages, newest first page. */
     aiChatSession: fs('ai/chat/sessions/:session_id', 'GET', 'PATCH', 'DELETE'),
+    /** `?part=thinking|trace`: what a message's folded parts hold. */
+    aiChatMessageDetails: fs('ai/chat/sessions/:session_id/messages/:message_id/details', 'GET'),
     aiChatSessionTruncate: fs('ai/chat/sessions/:session_id/truncate', 'POST'),
     /** Join a turn that is still running, from its first event. 204 when none is. */
     aiChatSessionStream: fs('ai/chat/sessions/:session_id/stream', 'GET'),

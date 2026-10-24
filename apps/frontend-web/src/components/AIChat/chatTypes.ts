@@ -88,7 +88,17 @@ export interface PresentedFileItem {
 export interface Message {
     role: 'user' | 'assistant';
     content: string;
+    /**
+     * A stored message's thinking, once its card was opened (the server
+     * keeps the first 32,000 characters). A turn streaming here keeps its
+     * thinking on the trace's `thinking` items instead.
+     */
     thinking?: string;
+    /** A stored message's thinking: how long it was, and its last line. */
+    thinkingChars?: number;
+    thinkingTail?: string;
+    /** The server's id of a stored message: what its details are fetched by. */
+    storedId?: string;
     attachments?: ChatAttachment[];
     presentedFiles?: PresentedFileItem[];
     sources?: SourceItem[];
@@ -265,6 +275,13 @@ export interface ToolTraceItem {
     figures?: RunCodeFigure[];
     /** The latest `tool_progress` line of a call still running. */
     progress?: string;
+    /**
+     * A stored item whose long strings the server cut when the conversation
+     * opened, and how many characters it left out; the whole item comes from
+     * the message's details (chat-history-light-2026-10-23.md).
+     */
+    abridged?: boolean;
+    abridged_chars?: number;
 }
 
 /**
