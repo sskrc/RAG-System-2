@@ -70,6 +70,7 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("it", "Italian"),
     ("pt", "Portuguese"),
     ("ru", "Russian"),
+    ("hi", "Hindi"),
 ];
 
 /// The model's name of a language tag; `None` for one not offered.

@@ -11,6 +11,7 @@ export const SUBTITLE_LANGUAGES = [
     { tag: 'it', name: 'Italiano' },
     { tag: 'pt', name: 'Português' },
     { tag: 'ru', name: 'Русский' },
+    { tag: 'hi', name: 'हिन्दी' },
 ] as const;
 
 export type SubtitleLanguage = (typeof SUBTITLE_LANGUAGES)[number]['tag'];

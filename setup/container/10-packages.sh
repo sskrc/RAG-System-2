@@ -159,6 +159,7 @@ install_base_packages() {
     nodejs npm \
     build-essential pkg-config cmake ninja-build libssl-dev libxml2-dev libxslt1-dev zlib1g-dev git \
     ffmpeg exiftool imagemagick librsvg2-bin heif-thumbnailer libjxr-tools libheif-plugin-libde265 poppler-utils libreoffice unoconv \
+    libespeak-ng1 \
     va-driver-all vainfo \
     fuse3 sssd sssd-ldap ldap-utils caddy tmux samba acl zstd nftables \
     libgl1 libglib2.0-0 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc spirv-headers libgomp1 tzdata
