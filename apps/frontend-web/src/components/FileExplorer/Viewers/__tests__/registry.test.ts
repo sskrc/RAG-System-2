@@ -133,6 +133,7 @@ describe('viewer registry index', () => {
         expect(shared).toMatchInlineSnapshot(`
           [
             "brd: eda-ecad > eda-xschem",
+            "ccs: cevioTalk > vocaloid",
             "lbr: eda-ecad > eda-xschem",
             "lib: eda-ecad > eda-xschem",
             "net: eda-ecad > eda-xschem",
@@ -181,6 +182,17 @@ describe('a .xml file', () => {
         expect(chosen('pom.xml', text(pom))).toBeNull();
         // Only an element counts, not the word in a comment or attribute.
         expect(chosen('config.xml', text('<config note="score-partwise"/>'))).toBeNull();
+    });
+});
+
+// chat-features-2026-10-22.md F4: `.ccs` is a CeVIO song or a CeVIO talk;
+// the head tells. `.ccst` is a talk track and is taken without looking.
+describe('a .ccs file', () => {
+    it('opens a talk project as the talk, and a song (or anything else) as the song', () => {
+        expect(chosen('talk.ccs', text('<Scenario><Units><Unit Category="TextVocal" Text="あ"/></Units></Scenario>'))).toBe('cevioTalk');
+        expect(chosen('song.ccs', text('<Scenario><Units><Unit Category="SingerSong"/></Units></Scenario>'))).toBe('vocaloid');
+        expect(chosen('both.ccs', text('<Scenario><Unit Category="SingerSong"/><Unit Category="TextVocal" Text="あ"/></Scenario>'))).toBe('vocaloid');
+        expect(chosen('track.ccst', text('<Tracks/>'))).toBe('cevioTalk');
     });
 });
 

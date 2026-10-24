@@ -7,6 +7,7 @@ import type { RichMetadata } from '../richMetadata';
 import type { PreviewViewerContext } from '../Preview/previewTypes';
 import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';
 import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from './Specialized/ic/ecadSniff';
+import { looksLikeCevioTalk } from './Audio/voiceProject';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -602,6 +603,15 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         extensions: fromKinds('dicom'),
         test: (name) => utils.isDicomFile(name),
         component: DicomPreview,
+    }),
+    // CeVIO's talk, before the song below: a `.ccs` is either, and the head
+    // tells (a talk unit and no singing one). `.ccst` is always a talk track.
+    defineViewer({
+        id: 'cevioTalk',
+        extensions: fromKinds('cevioTalk'),
+        test: (name) => utils.isCevioTalkFile(name),
+        sniff: { extensions: ['ccs'], test: (head) => looksLikeCevioTalk(headText(head)) },
+        component: VoiceProjectPreview,
     }),
     defineViewer({
         id: 'vocaloid',

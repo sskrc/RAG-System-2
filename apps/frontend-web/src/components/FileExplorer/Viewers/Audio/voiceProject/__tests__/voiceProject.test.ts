@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseVoiceProject, VOICE_PROJECT_LIMITS, VoiceProjectError } from '..';
+import { looksLikeCevioTalk, parseVoiceProject, VOICE_PROJECT_LIMITS, VoiceProjectError } from '..';
 
 // The files below have the shape of real ones (an A.I.VOICE project and an
 // A.I.VOICE 2 project, saved by the editors), cut to what the parsers read.
@@ -104,6 +104,36 @@ describe('VOICEVOX (.vvproj) and AivisSpeech (.aisp)', () => {
 
     it('refuses a project with no talk', () => {
         expect(() => parseVoiceProject('a.vvproj', '{"song":{}}')).toThrow(VoiceProjectError);
+    });
+});
+
+// The shape LibSasara describes for CeVIO's XML (a talk unit is a `Unit` of
+// `Category="TextVocal"`, an audio track names an outside file); no real
+// project was at hand.
+const CCS_TALK = `<?xml version="1.0" encoding="utf-8"?><Scenario Version="1.0"><Generation><Sequence><Units><Unit Version="1.0" Id="a" Category="TextVocal" CastId="IA" Language="Japanese" Text="こんにちは" Metadata="AAAA"/><Unit Id="b" Category="OuterAudio" FilePath="C:\\secret\\voice.wav"/><Unit Id="c" Category="TextVocal" CastId="IA" Text="二つ目&amp;三つ目"/></Units></Sequence></Generation></Scenario>`;
+const CCS_SONG = `<Scenario><Units><Unit Category="SingerSong" CastId="x"><Song><Score/></Song></Unit><Unit Category="TextVocal" Text="talk too"/></Units></Scenario>`;
+
+describe('CeVIO talk (.ccs, .ccst)', () => {
+    it('reads the talk units in order, with their casts, and follows no audio track', () => {
+        for (const name of ['a.ccs', 'a.ccst']) {
+            const project = parseVoiceProject(name, CCS_TALK)!;
+            expect(project.app).toBe('cevio');
+            expect(project.lines).toEqual([{ speaker: 'IA', text: 'こんにちは' }, { speaker: 'IA', text: '二つ目&三つ目' }]);
+        }
+        const text = JSON.stringify(parseVoiceProject('a.ccs', CCS_TALK));
+        expect(text).not.toContain('secret');
+        expect(text).not.toContain('AAAA');
+    });
+
+    it('tells a talk project from a song one by its head', () => {
+        expect(looksLikeCevioTalk(CCS_TALK)).toBe(true);
+        expect(looksLikeCevioTalk(CCS_SONG)).toBe(false);
+        expect(looksLikeCevioTalk('<Scenario><Units><Unit Category="SingerSong"/></Units></Scenario>')).toBe(false);
+        expect(looksLikeCevioTalk('')).toBe(false);
+    });
+
+    it('refuses what is not XML', () => {
+        expect(() => parseVoiceProject('a.ccst', 'plain text')).toThrow(VoiceProjectError);
     });
 });
 

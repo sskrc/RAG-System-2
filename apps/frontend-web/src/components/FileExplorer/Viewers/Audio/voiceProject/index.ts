@@ -1,8 +1,10 @@
 import { parseAiVoice2Project } from './aiVoice2Project';
 import { parseAiVoiceProject } from './aiVoiceProject';
+import { parseCevioProject } from './cevioProject';
 import { parseVoicevoxProject } from './voicevoxProject';
 import type { VoiceProject } from './types';
 
+export { looksLikeCevioTalk } from './cevioProject';
 export { VOICE_PROJECT_LIMITS, VoiceProjectError } from './types';
 export type { VoiceLine, VoiceProject, VoiceProjectApp, VoiceProjectErrorCode } from './types';
 
@@ -22,6 +24,9 @@ export function parseVoiceProject(filename: string, text: string): VoiceProject 
             return parseVoicevoxProject(text, 'voicevox');
         case 'aisp':
             return parseVoicevoxProject(text, 'aivisspeech');
+        case 'ccs':
+        case 'ccst':
+            return parseCevioProject(text);
         default:
             return null;
     }
