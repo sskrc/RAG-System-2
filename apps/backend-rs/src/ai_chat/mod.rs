@@ -43,7 +43,7 @@ const DEFAULT_MAX_ATTACHMENT_BYTES: usize = 12 * 1024 * 1024;
 const DEFAULT_MAX_ATTACHMENT_TEXT_CHARS: usize = 12_000;
 const DEFAULT_MAX_ATTACHMENT_TOTAL_TEXT_CHARS: usize = 32_000;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatAttachment {
     pub kind: String,
     pub name: String,
@@ -58,7 +58,19 @@ pub struct ChatAttachment {
     /// the bytes are not in the request (chat-media-input-2026-09-25.md 3-A).
     #[serde(default)]
     pub upload_id: Option<String>,
+    /// A frame of the camera the user is sharing in a spoken conversation
+    /// (chat-media-input-2026-10-24.md, H2): looked at for this turn and kept
+    /// nowhere. The model gets what is in it, the conversation records only
+    /// that a frame was shown ([`CAMERA_FRAME_MIME`]), and at most one frame
+    /// of a request is taken.
+    #[serde(default)]
+    pub live: bool,
 }
+
+/// The MIME type of the marker a shared camera frame leaves in a
+/// conversation's row in place of the picture. The frontend says the same
+/// (`cameraCapture.ts`).
+pub(crate) const CAMERA_FRAME_MIME: &str = "application/x-camera-frame";
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct ChatRequest {

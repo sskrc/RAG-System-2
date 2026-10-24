@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import type { ChatAttachment, ChatAttachmentPayload } from './chatTypes';
 import { apiUrl, routes } from '../../lib/api';
 import { randomUUID } from '../../utils/randomId';
+import { CAMERA_FRAME_MIME, CAMERA_FRAME_NAME } from './cameraCapture';
 
 /**
  * Turning a dropped or pasted file into something the chat can send.
@@ -183,7 +184,21 @@ export const readAsDataUrl = async (file: File, mime: string) => {
     return `data:${mime || 'application/octet-stream'};base64,${arrayBufferToBase64(buffer)}`;
 };
 
+/** The marker a shared camera frame leaves in the conversation (what the server records too). */
+export const cameraFrameMarker = (id: string): ChatAttachment => ({
+    id,
+    kind: 'text',
+    name: CAMERA_FRAME_NAME,
+    mime: CAMERA_FRAME_MIME,
+    size: 0,
+});
+
+/** Whether `attachment` is that marker. */
+export const isCameraFrameMarker = (attachment: Pick<ChatAttachment, 'mime'>): boolean => attachment.mime === CAMERA_FRAME_MIME;
+
 export const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAttachment | null => {
+    // A camera frame was never kept: editing the message does not bring it back.
+    if (isCameraFrameMarker(attachment)) return null;
     // A recording is not put back: editing drops the message it belongs to,
     // and its file with it, and re-sending would mean fetching a video back
     // as a data URL. The composer says to attach it again.
@@ -400,7 +415,14 @@ export const attachmentPayloads = (attachments: ChatAttachment[]): ChatAttachmen
         }
         if (attachment.kind === 'image' || attachment.kind === 'document') {
             if (!attachment.dataUrl) return [];
-            return [{ kind: attachment.kind, name: attachment.name, mime: attachment.mime, size: attachment.size, data: attachment.dataUrl }];
+            return [{
+                kind: attachment.kind,
+                name: attachment.name,
+                mime: attachment.mime,
+                size: attachment.size,
+                data: attachment.dataUrl,
+                ...(attachment.live ? { live: true as const } : {}),
+            }];
         }
         return [{
             kind: 'text',
@@ -419,6 +441,9 @@ export const attachmentPayloads = (attachments: ChatAttachment[]): ChatAttachmen
  * from there; a picture shows its bytes.
  */
 export const sentAttachments = (attachments: ChatAttachment[]): ChatAttachment[] => attachments.map((attachment) => {
+    // A shared camera frame is not shown back: the bubble gets the marker the
+    // server records, whose bytes are nowhere.
+    if (attachment.live) return cameraFrameMarker(attachment.id);
     if (mediaKindOfAttachment(attachment) && attachment.uploadId) {
         return { ...attachment, id: attachment.uploadId, previewUrl: apiUrl(routes.aiChatAttachment, { attachment_id: attachment.uploadId }) };
     }

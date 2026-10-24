@@ -13,6 +13,8 @@ import ComposerThinkingToggle from './ComposerThinkingToggle';
 import type { ThinkingSwitch } from './ComposerThinkingToggle';
 import ComposerMicButton from './ComposerMicButton';
 import ComposerVoiceConversationButton from './ComposerVoiceConversationButton';
+import ComposerCameraShare, { CameraShareIndicator } from './ComposerCameraShare';
+import type { CameraShare } from './useCameraShare';
 import type { VoiceConversation } from './useVoiceConversation';
 import ComposerCameraButton from './ComposerCameraButton';
 import styles from './ChatComposer.module.css';
@@ -44,6 +46,8 @@ interface ChatComposerProps {
     onNotice: (message: string) => void;
     /** The spoken conversation (the microphone open turn after turn). */
     voiceConversation: VoiceConversation;
+    /** The camera shown to the model during the spoken conversation. */
+    cameraShare: CameraShare;
     autoFocus?: boolean;
 }
 
@@ -68,6 +72,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     cameraOffered,
     onNotice,
     voiceConversation,
+    cameraShare,
     autoFocus,
 }) => {
     const { t } = useTranslation();
@@ -110,6 +115,8 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     </motion.div>
                 )}
             </AnimatePresence>
+
+            <CameraShareIndicator share={cameraShare} />
 
             <div className={`chat-composer-shell${full ? ' is-full' : ''}`}>
                 <input
@@ -164,6 +171,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     <ComposerThinkingToggle thinking={thinking} disabled={loading} />
                     <ComposerSpeechControls />
                     <ComposerVoiceConversationButton conversation={voiceConversation} serverReady={voiceInput} />
+                    <ComposerCameraShare share={cameraShare} conversationOpen={voiceConversation.phase !== 'off'} />
                     <div className="chat-composer-spacer" />
                     <ContextGauge usage={contextUsage} />
                     <ChatModelMenu

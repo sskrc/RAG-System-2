@@ -7,10 +7,10 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
+import { Camera, FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
 import ZoomableImage from '../common/ZoomableImage';
 import type { ChatAttachment } from './chatTypes';
-import { formatBytes, formatDuration, mediaKindOfAttachment } from './chatAttachments';
+import { formatBytes, formatDuration, isCameraFrameMarker, mediaKindOfAttachment } from './chatAttachments';
 import styles from './MessageAttachments.module.css';
 
 interface MessageAttachmentsProps {
@@ -85,6 +85,17 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, compact 
                                     {attachment.name} · {formatBytes(attachment.size)}
                                 </div>
                             )}
+                        </div>
+                    );
+                }
+
+                if (isCameraFrameMarker(attachment)) {
+                    return (
+                        <div key={attachment.id} className={styles.fileCard}>
+                            <Camera size={14} className={styles.fileIcon} />
+                            <div className={styles.fileText}>
+                                <div className={styles.fileName}>{t('chat.camera.unsaved')}</div>
+                            </div>
                         </div>
                     );
                 }

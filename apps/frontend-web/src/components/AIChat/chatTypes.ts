@@ -37,6 +37,12 @@ export interface ChatAttachment {
      * with, and the id the conversation files it under.
      */
     uploadId?: string;
+    /**
+     * A frame of the camera shared in a spoken conversation: sent with the
+     * request, shown in the bubble as a marker, and kept nowhere
+     * (chat-media-input-2026-10-24.md, H2).
+     */
+    live?: boolean;
     /** 0..1 while the bytes are on their way. */
     uploadProgress?: number;
     uploadState?: 'uploading' | 'uploaded';
@@ -54,6 +60,8 @@ export type ChatAttachmentPayload =
         mime: string;
         size: number;
         data: string;
+        /** A shared camera frame: looked at this turn, kept nowhere. */
+        live?: true;
     }
     | {
         kind: 'text';

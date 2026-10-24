@@ -1,0 +1,44 @@
+.on {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.indicator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.preview {
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: var(--radius-2);
+  background: var(--bar-sunken);
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--danger);
+  font-size: var(--text-3);
+  font-weight: var(--weight-medium);
+}
+
+/* A recording light: the camera is open while it shows. */
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: shareBlink 1.4s ease-in-out infinite;
+}
+
+@keyframes shareBlink {
+  50% {
+    opacity: 0.35;
+  }
+}

@@ -22,6 +22,7 @@ import { useChatAgentSettings } from './useChatAgentSettings';
 import { useChatComposer } from './useChatComposer';
 import { useChatThread } from './useChatThread';
 import { useAutoSpeak } from './useAutoSpeak';
+import { useCameraShare } from './useCameraShare';
 import { useVoiceConversation } from './useVoiceConversation';
 import { useOperationApprovals } from './useOperationApprovals';
 import { usePresentedThumbnails } from './usePresentedThumbnails';
@@ -65,15 +66,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
     const thread = useChatThread({ sessions, agent, jobs, jobRows, selectedFileUuid, notify: composerNotice.show });
     const approvals = useOperationApprovals(thread, jobs);
     usePresentedThumbnails(thread.messages);
+    // The camera shown during the spoken conversation: its latest frame rides
+    // with the next spoken message, and nowhere else.
+    const cameraShare = useCameraShare((reason) => composerNotice.show(t(`chat.camera.failures.${reason}`)));
     const voiceConversation = useVoiceConversation({
         messages: thread.messages,
         loading: thread.loading,
         sendText: (text) => {
-            void thread.send({ text, attachments: [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
+            const frame = cameraShare.takeFrame();
+            void thread.send({ text, attachments: frame ? [frame] : [], onRefused: () => composerNotice.show(t('chat.errors.turnInProgress')) });
         },
         stopTurn: thread.stop,
         onFailure: (reason) => composerNotice.show(t(`chat.voice.failures.${reason}`)),
     });
+    // The camera is shown only during the conversation.
+    if (voiceConversation.phase === 'off' && cameraShare.on) cameraShare.setOn(false);
     // The spoken conversation reads its own answers.
     useAutoSpeak(thread.messages, voiceConversation.phase !== 'off');
 
@@ -250,6 +257,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                     cameraOffered={agent.cameraOffered}
                     onNotice={composerNotice.show}
                     voiceConversation={voiceConversation}
+                    cameraShare={cameraShare}
                     autoFocus={autoFocus}
                 />
             </div>

@@ -297,7 +297,28 @@ async fn record_attachments(
     message_id: &str,
     request: &ChatRequest,
 ) {
+    // At most one shared camera frame is taken (as the model reads it), and
+    // its row is the marker only: no bytes, no file, no preview.
+    let mut live_marked = false;
     for (position, att) in request.attachments.iter().enumerate() {
+        if att.live {
+            if !live_marked && is_image_attachment(att) {
+                live_marked = true;
+                if let Err(error) = state.ai_chat_store.add_attachment(
+                    message_id,
+                    position as i64,
+                    "text",
+                    "camera-frame",
+                    CAMERA_FRAME_MIME,
+                    0,
+                    false,
+                    None,
+                ) {
+                    tracing::warn!(%error, "AI chat: recording the camera frame's marker failed");
+                }
+            }
+            continue;
+        }
         if let Some(upload_id) = att.upload_id.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
             if !file_staged_upload(state, uid, session_id, message_id, position as i64, upload_id)
                 .await
@@ -989,6 +1010,88 @@ mod turn_guard_tests {
         // No session to look at: only the stop flag counts.
         let plain = tokio_util::sync::CancellationToken::new();
         assert!(!run_turn_bound(plain, None, async { turn_stopped() }).await);
+    }
+}
+
+#[cfg(test)]
+mod camera_frame_tests {
+    use super::*;
+
+    fn picture(name: &str, bytes: &[u8], live: bool) -> ChatAttachment {
+        ChatAttachment {
+            kind: "image".to_string(),
+            name: name.to_string(),
+            mime: "image/jpeg".to_string(),
+            size: bytes.len(),
+            data: Some(format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(bytes))),
+            live,
+            ..Default::default()
+        }
+    }
+
+    /// chat-media-input-2026-10-24.md H2: a frame of the shared camera is
+    /// never kept. The conversation gets a marker row with no bytes (and no
+    /// file under the session's directory), only one frame of a request is
+    /// marked, and a picture the user attached beside it is kept as usual.
+    #[tokio::test]
+    async fn a_shared_camera_frame_leaves_a_marker_and_no_bytes() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let (message_id, _) = state
+            .ai_chat_store
+            .append_message(&session.id, 1000, MessageRole::User, "what is this?", None, MessageStatus::Complete, false)
+            .unwrap();
+        let request = ChatRequest {
+            text: "what is this?".to_string(),
+            attachments: vec![
+                picture("camera-live.jpg", b"FRAME-ONE-BYTES", true),
+                picture("photo.jpg", b"CHOSEN-PHOTO-BYTES", false),
+                picture("camera-live.jpg", b"FRAME-TWO-BYTES", true),
+            ],
+            ..Default::default()
+        };
+        record_attachments(&state, 1000, &session.id, &message_id, &request).await;
+
+        let rows = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
+        assert_eq!(rows.len(), 2, "the marker and the photo: {rows:?}");
+        let marker = rows.iter().find(|row| row.mime == CAMERA_FRAME_MIME).unwrap();
+        assert_eq!((marker.size, marker.preview.as_deref()), (0, None));
+        let photo = rows.iter().find(|row| row.name == "photo.jpg").unwrap();
+        assert_eq!(photo.size, b"CHOSEN-PHOTO-BYTES".len() as i64);
+
+        // On disk: the photo's file, and nothing that holds a frame's bytes.
+        let dir = pool.join("ai-chat-attachments").join(&session.id);
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().path()).collect();
+        assert_eq!(files.len(), 1, "{files:?}");
+        for file in files {
+            let bytes = std::fs::read(file).unwrap();
+            assert!(!String::from_utf8_lossy(&bytes).contains("FRAME"));
+        }
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// A frame that is not a picture is not taken at all.
+    #[tokio::test]
+    async fn a_shared_frame_that_is_not_a_picture_is_ignored() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let (message_id, _) = state
+            .ai_chat_store
+            .append_message(&session.id, 1000, MessageRole::User, "hi", None, MessageStatus::Complete, false)
+            .unwrap();
+        let not_a_picture = ChatAttachment {
+            kind: "document".to_string(),
+            name: "notes.txt".to_string(),
+            mime: "text/plain".to_string(),
+            content: Some("secret".to_string()),
+            live: true,
+            ..Default::default()
+        };
+        let request = ChatRequest { text: "hi".to_string(), attachments: vec![not_a_picture], ..Default::default() };
+        record_attachments(&state, 1000, &session.id, &message_id, &request).await;
+        assert!(state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.is_empty());
+        let _ = std::fs::remove_dir_all(&pool);
     }
 }
 

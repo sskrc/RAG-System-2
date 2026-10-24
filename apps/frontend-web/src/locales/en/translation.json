@@ -2509,6 +2509,7 @@
         "camera": {
             "open": "Take a photo and attach it",
             "title": "Camera",
+            "unsaved": "Camera image (not saved)",
             "preview": "Camera preview",
             "opening": "Opening the camera",
             "shoot": "Take photo",
@@ -2517,6 +2518,11 @@
                 "denied": "The camera could not be used. Check the browser's camera permission",
                 "failed": "The photo could not be taken"
             }
+        },
+        "cameraShare": {
+            "toggle": "Show camera",
+            "hint": "Send the camera image, one frame every {{seconds}} seconds, with each thing you say (not saved)",
+            "live": "Sending the camera image"
         },
         "voiceChat": {
             "toggle": "Voice chat",

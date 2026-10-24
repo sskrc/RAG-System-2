@@ -731,9 +731,9 @@ HyperFlame の項目は、ユーザーの指示で消した (10-23)。
 | **G0** | 音声入力 1 回の時間と、LLM の載せ直しが起きるかを dev で測る (Kokoro を同じグループに置いた場合も) |✅ [voice-input-whisper-group-2026-10-24.md](../../research/open/voice-input-whisper-group-2026-10-24.md) |
 | **G1** | 同期の文字起こし API と、音声入力 (押している間) → 入力欄 |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **G2** | ターン制の音声会話 (VAD・割り込みで再生停止) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) (答えは書き終わってから読む。書きながら読むのはプレイヤーに続きを足す口を足してから) |
-| **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | |
+| **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める |**実機の測定待ち・ユーザーの判断。** G2 を実機 (HTTPS・スマホ・実際の話し声) で測り、ターン制で足りない (間が長い・割り込みが遅い) と分かったときに、ユーザーが着手するかを決める。それまでは着手しない |
 | **H1** | 静止画のカメラ入力 → 画像の添付 (縮小) |✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
-| **H2** | 会話の中のカメラのフレーム (縮小・間隔・保存しない・履歴は印だけ) |(G2 のあとに回す。G2 は F の読み上げ (Kokoro) のあと。[chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) の H2) |
+| **H2** | 会話の中のカメラのフレーム (縮小・間隔・保存しない・履歴は印だけ) | ✅ [chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) |
 | **U0** | dev の GPU と CPU で、モデルごと (MDX-Net 2 stem・htdemucs 4 stem・6 stem) に 3 分の曲を分ける時間と VRAM を測り、research に書く。許すモデルの既定と長さの上限を決める | |
 | **U1** | `separator` の ai-worker のモード (locks・重みを上流から取って sha256 で固定・セットアップ・ユニット)、`/api/ai/separate`・`models`、行の「許したモデル」、ベンチマーク (X)。試験 | |
 | **U2** | `user_jobs` の `Separation` (動画は ffmpeg で音を抜く・WAV だけを渡す・stem ごとの出力・長さの上限)、ファイルブラウザの「音を分ける」と `SeparationModal`、チャットの `separate_audio`。試験 | |

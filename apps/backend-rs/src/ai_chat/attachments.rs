@@ -1,5 +1,11 @@
 use super::*;
 
+/// The most bytes of a shared camera frame (the composer sends one at most
+/// 1536 pixels on a side, a few hundred KB as a JPEG).
+const LIVE_FRAME_MAX_BYTES: usize = 3 * 1024 * 1024;
+/// How much of what the frame showed is kept in the words of the turn.
+const LIVE_FRAME_CAPTION_CHARS: usize = 600;
+
 pub(super) fn is_image_attachment(att: &ChatAttachment) -> bool {
     let ext = file_ext_lower(&att.name);
     let mime = att.mime.to_ascii_lowercase();
@@ -64,7 +70,16 @@ pub(super) async fn prepare_attachment_context(
         None
     };
 
+    // A shared camera frame is one picture of the moment: the first, as an
+    // image no larger than a still from the composer's camera.
+    let mut live_taken = false;
     for att in &request.attachments {
+        if att.live {
+            if live_taken || !is_image_attachment(att) {
+                continue;
+            }
+            live_taken = true;
+        }
         // Audio / video went ahead of the request; its block is the words,
         // waiting for the transcription its upload started
         // (chat-media-input-2026-09-25.md 3-D).
@@ -104,6 +119,9 @@ pub(super) async fn prepare_attachment_context(
             } else {
                 decoded_mime.to_ascii_lowercase()
             };
+            if att.live && bytes.len() > LIVE_FRAME_MAX_BYTES {
+                continue;
+            }
             if is_image_attachment(att) {
                 if let Some(model) = caption_model.as_ref() {
                     // A converted copy, not the bytes sent (SC-25).
@@ -132,6 +150,14 @@ pub(super) async fn prepare_attachment_context(
         }
 
         if extracted.is_empty() {
+            continue;
+        }
+        if att.live {
+            // What the camera showed, as words: the model reads it this turn,
+            // and the words (not the picture) are all the history keeps.
+            let words = trim_text(&extracted, LIVE_FRAME_CAPTION_CHARS);
+            total_text_chars += words.chars().count();
+            text_blocks.push(format!("カメラの映像 (いま共有されている 1 枚。保存されません):\n{words}"));
             continue;
         }
         total_text_chars += extracted.chars().count();
