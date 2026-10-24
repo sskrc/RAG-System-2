@@ -831,6 +831,16 @@ pub async fn generate_photo_preview_file(
                             .ok_or_else(|| "Failed to encode JXR preview as WebP".to_string())
                     })
                     .and_then(|webp| write_derivative(&temp_path, &webp))
+            } else if ext == "ani" {
+                // ImageMagick has no ANI reader, so the preview is the first
+                // frame, as the thumbnail is (ani-preview-derivative-2026-10-24.md).
+                crate::common::ani_cursor::first_frame(&read_path)
+                    .ok_or_else(|| "Could not read the first frame of the ANI cursor".to_string())
+                    .and_then(|image| {
+                        crate::common::thumbnail::encode_webp_lossy(&image, quality)
+                            .ok_or_else(|| "Failed to encode ANI preview as WebP".to_string())
+                    })
+                    .and_then(|webp| write_derivative(&temp_path, &webp))
             } else if ext == "svg" {
                 // Not ImageMagick, which draws SVG through MVG (PA-154).
                 let edge = max_edge.unwrap_or(SVG_UNLIMITED_PREVIEW_EDGE);
