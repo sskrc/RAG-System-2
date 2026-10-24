@@ -31,3 +31,17 @@ export const isChatImageSrc = (src: string, origin: string = window.location.ori
     const id = url.pathname.startsWith(attachments) ? url.pathname.slice(attachments.length) : '';
     return id !== '' && !id.includes('/');
 };
+
+/**
+ * Whether the camera button is shown (chat-media-input-2026-10-24.md, H1).
+ *
+ * A model that takes no images still gets a picture: the backend has a
+ * caption row turn it into words first (`model_supports_images`). So the
+ * button is off only when the active model takes no images (`images: false`,
+ * which is the server's answer, not a guess from the name) and no row is
+ * checked for captions. A model not asked yet (`null`) is no reason to hide it.
+ */
+export const cameraOffered = (
+    active: { images: boolean | null } | undefined,
+    rows: ReadonlyArray<{ caption: boolean }>,
+): boolean => active?.images !== false || rows.some((row) => row.caption);

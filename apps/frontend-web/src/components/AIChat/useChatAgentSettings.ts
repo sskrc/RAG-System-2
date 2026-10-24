@@ -4,6 +4,7 @@ import useEventCallback from '../../hooks/useEventCallback';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
 import { readChatPreference, writeChatPreference } from './chatPreferences';
+import { cameraOffered as chatCameraOffered } from './chatImagePolicy';
 import { dropRowScopedKeys } from './operationFollowUp';
 import type { PermissionMode } from './chatTypes';
 import type { AiStatus } from '../../types/api.generated';
@@ -92,6 +93,7 @@ export const useChatAgentSettings = (
     const statusModelLabel = chat?.model && chat.model !== 'none' ? `${chat.provider}/${chat.model}` : null;
 
     const voiceInput = status?.voice_input === true;
+    const cameraOffered = chatCameraOffered(activeModel, models);
     const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
     const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
 
@@ -144,6 +146,7 @@ export const useChatAgentSettings = (
         statusModelLabel,
         selectModel,
         voiceInput,
+        cameraOffered,
         adoptConversationModel,
         permissionMode: effectivePermissionMode,
         fullAccessAllowed,

@@ -2458,6 +2458,18 @@
             "userRequest": "ユーザー依頼: {{text}}",
             "attachmentFallbackRequest": "添付ファイルの内容を確認してください。"
         },
+        "camera": {
+            "open": "カメラで撮影して添付",
+            "title": "カメラ",
+            "preview": "カメラの映像",
+            "opening": "カメラを開いています",
+            "shoot": "撮影",
+            "switch": "前面・背面のカメラを切り替える",
+            "failures": {
+                "denied": "カメラを使えませんでした。ブラウザのカメラの許可を確かめてください",
+                "failed": "写真を撮れませんでした"
+            }
+        },
         "voice": {
             "hold": "押している間、声を録音",
             "recording": "録音中",

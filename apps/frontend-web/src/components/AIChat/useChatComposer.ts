@@ -246,6 +246,8 @@ export const useChatComposer = (activityModelId: () => string | null) => {
         editText,
         clearText: useEventCallback(() => setInput('')),
         insertDictation,
+        /** Files taken in the page (the camera's picture), attached as if chosen. */
+        attachFiles: addFiles,
         onChange,
         onPaste,
         onFileInput,

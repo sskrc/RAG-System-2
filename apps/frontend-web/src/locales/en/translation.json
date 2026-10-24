@@ -2458,6 +2458,18 @@
             "userRequest": "User request: {{text}}",
             "attachmentFallbackRequest": "Please review the contents of the attachments."
         },
+        "camera": {
+            "open": "Take a photo and attach it",
+            "title": "Camera",
+            "preview": "Camera preview",
+            "opening": "Opening the camera",
+            "shoot": "Take photo",
+            "switch": "Switch between the front and back camera",
+            "failures": {
+                "denied": "The camera could not be used. Check the browser's camera permission",
+                "failed": "The photo could not be taken"
+            }
+        },
         "voice": {
             "hold": "Hold to record your voice",
             "recording": "Recording",

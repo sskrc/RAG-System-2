@@ -233,6 +233,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                     onSelectModel={agent.selectModel}
                     notice={composerNotice.notice}
                     voiceInput={agent.voiceInput}
+                    cameraOffered={agent.cameraOffered}
                     onNotice={composerNotice.show}
                     autoFocus={autoFocus}
                 />

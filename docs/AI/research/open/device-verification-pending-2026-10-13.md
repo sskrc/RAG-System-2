@@ -46,6 +46,12 @@
   - `systemctl status rag-kokoro`、`/etc/rag-system/ai-worker.env` に `AI_MODEL_DIR`、`$AI_MODEL_DIR` に重み・声・UniDic (約 1.1GB) が揃うこと。`fetch_models.py` をもう一度流して何も取らないこと。
   - GPU のグループで、`POST /api/fs/ai/speech` が同じグループのインデックスを止めて読み、終わると再開すること。CUDA で合成できること (Pascal の cu126 でも)。
   - 日本語の読み (「キョ」など、misaki #106)。
+- [ ] **マイクとカメラ (2026-10-24、V0・G1・H1)** 試験と模擬の画面でだけ確かめた。dev が平文の HTTP で、`getUserMedia` が使えない。HTTPS の前に立つものがある環境と、スマホ (iOS・Android のアプリの WebView も) で、次を見る ([chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md))。
+  - Caddy の `Permissions-Policy: camera=(self), microphone=(self)` が届き、ブラウザがマイクとカメラの許可を聞くこと。平文の HTTP ではボタンが無効で、理由が `title` に出ること。
+  - 入力欄のマイクを押している間だけ録音の印と秒数が出て、離すと入力欄に文字が入ること (送られないこと)。60 秒で自動で止まること。許可を断ったときの案内。
+  - 録音のあとの LLM の答えが遅れないこと (Whisper が載ったまま)。Whisper と LLM が同時に載らない GPU (Pascal の機械など) での振る舞い。
+  - カメラのボタンで撮った 1 枚が、長辺 1536 px の JPEG の添付になり、画像を受けないモデルでもキャプションの行を通して答えること。ダイアログを閉じるとカメラの灯りが消えること。
+  - モバイルのアプリ: iOS のマイクの許可の文言、Android の実行時の許可、サーバー以外のオリジンの要求が断られること、カメラの映像がページの中に出ること。
 - 運用メモ (2026-10-19): dev は 127.0.0.1 で待ち受けている。確認のセットアップを、待ち受けだけをループバックにした写し (`rag-dev-verify.toml`) で流したためである。
   - 手元の `rag-dev.toml` は、認証なしのまま Tailscale のアドレスに出す設定で、セットアップの検査 (`ALLOW_NO_AUTH_REMOTE`) が止める。
   - Tailscale から使うには、認証を有効にするか、`ALLOW_NO_AUTH_REMOTE = true` を書く。どちらにするかは運用者が決める。
