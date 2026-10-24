@@ -2,7 +2,7 @@
 // `the_frontend_types_are_generated_from_the_jobs`. Not to be edited:
 // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.
 
-export type JobKind = "conversion" | "upscale" | "separation" | "image-generation" | "music-generation";
+export type JobKind = "conversion" | "upscale" | "separation" | "image-generation" | "music-generation" | "dubbing";
 
 export type JobState = "pending" | "running" | "completed" | "failed" | "cancelled";
 
@@ -43,7 +43,14 @@ name: string,
 /**
  * The file it made, once taken in.
  */
-uuid: string | null, };
+uuid: string | null, 
+/**
+ * The file is whole and may be fetched now (`UserJobManager::download`),
+ * before the job ends: a job that makes its outputs one after another
+ * (a dub's minutes of instrumental) says so as each is done. A kind that
+ * makes them at the end leaves it false until the job completes.
+ */
+ready: boolean, };
 
 export type StreamPlan = { "mode": "keep" } | { "mode": "copy" } | { "mode": "drop" } | { "mode": "encode", encoder: string, };
 

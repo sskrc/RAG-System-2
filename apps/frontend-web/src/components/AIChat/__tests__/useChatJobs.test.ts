@@ -13,7 +13,7 @@ describe('chat jobs', () => {
             id: 'u1',
             kind: 'upscale',
             source_name: 'a.png',
-            outputs: [{ name: 'a__upscaled-x4.png', uuid: null }],
+            outputs: [{ name: 'a__upscaled-x4.png', uuid: null, ready: false }],
             save_to_storage: false,
         });
         expect(chatJobSeed({ job_id: 'c1', kind: 'conversion', source: '/v.mov', output_name: 'v.mp4' })).toMatchObject({

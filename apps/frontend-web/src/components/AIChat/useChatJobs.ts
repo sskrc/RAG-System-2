@@ -20,7 +20,7 @@ export const chatJobSeed = (job: JobFields): JobSeed => ({
     id: chatJobId(job),
     kind: kindOf(job.kind),
     source_name: text(job.source).split('/').pop() || null,
-    outputs: text(job.output_name) ? [{ name: text(job.output_name), uuid: null }] : [],
+    outputs: text(job.output_name) ? [{ name: text(job.output_name), uuid: null, ready: false }] : [],
     save_to_storage: typeof job.save_to_storage === 'boolean' ? job.save_to_storage : true,
 });
 

@@ -24,6 +24,7 @@ pub mod collabora;
 pub mod config;
 pub mod db;
 pub mod download;
+pub mod dub;
 pub mod editor_collab;
 pub mod error;
 pub mod file_access;
@@ -306,6 +307,8 @@ pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
         // The subtitles in another language; a share's visitor is refused
         // in the handler (it spends the server's model).
         .route(&path("/subtitle-translate"), post(subtitle_translate::translate_subtitles))
+        // The instrumental of the sound for a dub; a share's visitor is refused.
+        .route(&path("/dub"), post(dub::start_dub))
         .route(&path("/archive/contents"), get(files::list_archive_contents))
         .route(&path("/archive/extract"), get(files::get_archive_file_content))
         .route(&path("/rom/detect"), get(files::detect_rom_type))

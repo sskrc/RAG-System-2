@@ -162,7 +162,12 @@ pub async fn download(
     Query(query): Query<DownloadQuery>,
     State(state): State<Arc<ApiState>>,
 ) -> Response {
-    if state.user_jobs.get(&id, uid, state.is_admin_uid(uid)).is_none() {
+    let Some(job) = state.user_jobs.get(&id, uid, state.is_admin_uid(uid)) else {
+        return AppError::not_found("Job not found").into_response();
+    };
+    // A dub's instrumental is the owner's alone, an admin's reading of other
+    // jobs aside.
+    if job.kind == crate::services::user_jobs::JobKind::Dubbing && state.user_jobs.get(&id, uid, false).is_none() {
         return AppError::not_found("Job not found").into_response();
     }
     let Some((path, name)) = state.user_jobs.download(&id, query.output) else {
@@ -383,6 +388,47 @@ mod tests {
         }
         let unknown = serde_json::json!({"kind": "conversion", "source_uuid": "u", "advanced": {"container": "mkv", "filter": "movie=/etc/passwd"}});
         assert!(serde_json::from_value::<StartJobRequest>(unknown).is_err());
+    }
+
+    /// A dub's instrumental is its owner's alone: not another user's, and
+    /// not an admin's (whose reading of other jobs stands for the rest).
+    #[tokio::test]
+    async fn a_dubs_instrumental_is_only_its_owners() {
+        use crate::services::user_jobs::{JobKind, JobOutput, JobState};
+        let state = crate::api::test_support::test_state();
+        state.set_oidc_admin_uid(3000, true, u64::MAX);
+        let dir = std::env::temp_dir().join(format!("rag-dub-api-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("instrumental-0000.wav"), b"RIFF....WAVE").unwrap();
+        for (id, kind) in [("dub", JobKind::Dubbing), ("conversion", JobKind::Conversion)] {
+            state.user_jobs.adopt_for_test(
+                UserJob {
+                    id: id.to_string(),
+                    kind,
+                    state: JobState::Running,
+                    error: None,
+                    progress: 0.0,
+                    stage: None,
+                    created_at: 0,
+                    source_name: None,
+                    outputs: vec![JobOutput { name: "instrumental-0000.wav".to_string(), uuid: None, ready: true }],
+                    save_to_storage: false,
+                },
+                1000,
+                dir.clone(),
+            );
+        }
+        let fetch = |uid: u32, id: &str| {
+            let state = state.clone();
+            let id = id.to_string();
+            async move { download(crate::api::util::AuthUid(uid), Path(id), Query(DownloadQuery { output: 0 }), State(state)).await.status() }
+        };
+        assert_eq!(fetch(1000, "dub").await, StatusCode::OK, "the owner reads the minute that is done");
+        assert_eq!(fetch(2000, "dub").await, StatusCode::NOT_FOUND, "another user does not");
+        assert_eq!(fetch(3000, "dub").await, StatusCode::NOT_FOUND, "nor an admin");
+        assert_eq!(fetch(3000, "conversion").await, StatusCode::OK, "an admin still reads the other kinds");
+        assert_eq!(fetch(2000, "conversion").await, StatusCode::NOT_FOUND);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// SR-55: a result named after a source with a quote, a control

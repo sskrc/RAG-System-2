@@ -7,6 +7,10 @@
 //! stored transcription, read here. The answer is a stream of JSON lines, one
 //! per batch of 20 cues as soon as it is translated, then `{"done": true}`;
 //! an error ends it with `{"error": "..."}` (the status was sent already).
+//! A dub asks for the same with `purpose: "dub"`: the lines are made to be
+//! spoken in the room each cue has (the cue carries it as `room`), and only
+//! into a language the speech engine has a voice for. A subtitle's
+//! translation is as it was.
 //! Nothing is stored. A translation spends the server's model, so it is the
 //! signed-in user's: a share's visitor is refused, and each user has one
 //! running at a time.
@@ -29,8 +33,20 @@ const MAX_REQUEST_CUES: usize = 100;
 /// How long the group's batches are waited on before the first call.
 const BATCH_WAIT: Duration = Duration::from_secs(60);
 
+/// What the translation is for.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Purpose {
+    #[default]
+    Subtitle,
+    Dub,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct TranslateRequest {
+    /// A subtitle (the default) or a dub.
+    #[serde(default)]
+    pub purpose: Purpose,
     /// A tag of `translate::language_name`.
     pub lang: String,
     /// The first cue (the cues in time order).
@@ -63,6 +79,17 @@ pub async fn translate_subtitles(
     if request.count == 0 || request.count > MAX_REQUEST_CUES {
         return AppError::bad_request(format!("count is 1..={MAX_REQUEST_CUES}")).into_response();
     }
+    if request.purpose == Purpose::Dub {
+        // Only into a language a voice speaks (the primary tag of both).
+        let engine = state.speech.engine(&state).await;
+        if !engine.available {
+            return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "Reading aloud is not available").into_response();
+        }
+        let primary = request.lang.split('-').next().unwrap_or_default();
+        if !engine.voices.iter().any(|voice| voice.lang == primary) {
+            return AppError::bad_request("No voice speaks that language").into_response();
+        }
+    }
     let uid = access.uid();
     let Some(row) = translate::translation_row(&state.settings.current()) else {
         return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with").into_response();
@@ -94,7 +121,8 @@ pub async fn translate_subtitles(
         let end = first.saturating_add(request.count).min(cues.len());
         let mut at = first;
         while at < end {
-            match translator.batch(&cues, at, end - at, language, &tag).await {
+            let style = if request.purpose == Purpose::Dub { translate::Style::Dub } else { translate::Style::Subtitle };
+            match translator.batch_for(style, &cues, at, end - at, language, &tag).await {
                 Ok(batch) => {
                     let sent = line(&json!({"total": cues.len(), "from": at, "cues": batch}));
                     at += batch.len().max(1);
@@ -226,5 +254,34 @@ mod tests {
         let (empty, uuid) = state_with_talk(0).await;
         let (status, _) = call(&empty, 1000, &uuid, json!({"lang": "en", "count": 3})).await.unwrap();
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    /// A dub's translation is asked for with `purpose: "dub"`, only into a
+    /// language the speech engine has a voice for (503 where it is not
+    /// there, 400 for another language), and its cues carry the room; a
+    /// subtitle's carry none.
+    #[tokio::test]
+    async fn a_dub_is_translated_only_into_a_language_a_voice_speaks() {
+        let (state, uuid) = state_with_talk(3).await;
+        let (status, _) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "ja", "count": 3})).await.unwrap();
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "no speech engine in the table");
+
+        let engine = crate::common::ai_service_client::mock::MockEngine::start().await;
+        let mut config = state.settings.stored();
+        let mut rows = config.ai_endpoints.take().unwrap();
+        rows.extend(crate::common::config::parse_ai_endpoints(&json!([{"service": "kokoro", "url": engine.url, "group": "dub-api-test"}]).to_string()));
+        config.ai_endpoints = Some(rows);
+        state.settings.save(&config).unwrap();
+
+        tokio::time::sleep(std::time::Duration::from_millis(3100)).await;
+        let (status, lines) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "ja", "count": 3})).await.unwrap();
+        assert_eq!(status, StatusCode::OK);
+        let rooms: Vec<f64> = lines[0]["cues"].as_array().unwrap().iter().map(|cue| cue["room"].as_f64().unwrap()).collect();
+        assert_eq!(rooms, [0.85, 0.85, 2.0], "the room until the next cue; the last, its length and a second");
+        let (status, _) = call(&state, 1000, &uuid, json!({"purpose": "dub", "lang": "fr", "count": 3})).await.unwrap();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "no voice speaks French");
+        let (status, lines) = call(&state, 1000, &uuid, json!({"lang": "fr", "count": 3})).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "a subtitle is as it was");
+        assert!(lines[0]["cues"][0].get("room").is_none());
     }
 }

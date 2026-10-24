@@ -40,6 +40,9 @@ const PIECE_TIMEOUT: Duration = Duration::from_secs(120);
 const GROUP_WAIT: Duration = Duration::from_secs(60);
 /// How long what the engine said of itself is kept.
 const ENGINE_TTL: Duration = Duration::from_secs(30);
+/// An engine that did not answer is asked again sooner: a table saved a moment
+/// ago, or an engine just started, should not wait out the half minute.
+const ENGINE_DOWN_TTL: Duration = Duration::from_secs(3);
 const INFO_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the engine of the speech row says of itself, for the screens: the
@@ -99,7 +102,7 @@ impl Speech {
     /// The speech engine of the table, as it answered lately.
     pub async fn engine(&self, app: &AppContext) -> SpeechEngine {
         if let Some((at, engine)) = self.engine.lock().as_ref() {
-            if at.elapsed() < ENGINE_TTL {
+            if at.elapsed() < if engine.available { ENGINE_TTL } else { ENGINE_DOWN_TTL } {
                 return engine.clone();
             }
         }

@@ -82,6 +82,7 @@ pub enum Source {
     Separation,
     ImageGeneration,
     MusicGeneration,
+    Dubbing,
     Mount,
 }
 
@@ -99,6 +100,7 @@ impl Source {
             Source::Separation => "separation",
             Source::ImageGeneration => "image-generation",
             Source::MusicGeneration => "music-generation",
+            Source::Dubbing => "dubbing",
             Source::Mount => "mount",
         }
     }

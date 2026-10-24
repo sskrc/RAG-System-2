@@ -26,7 +26,7 @@ const job = (id: string, state: JobState, progress = 0): TrackedJob => ({
     stage: null,
     created_at: 0,
     source_name: 'a.mov',
-    outputs: [{ name: 'a.mp4', uuid: null }],
+    outputs: [{ name: 'a.mp4', uuid: null, ready: false }],
     save_to_storage: true,
 });
 

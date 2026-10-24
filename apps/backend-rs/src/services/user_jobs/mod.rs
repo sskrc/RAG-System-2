@@ -18,6 +18,7 @@
 //! `FileOps::create_unique`; nothing is zipped.
 
 pub mod conversion;
+pub mod dubbing;
 pub mod conversion_advanced;
 pub mod generation;
 mod output_check;
@@ -62,6 +63,8 @@ pub enum JobKind {
     ImageGeneration,
     /// Music from tags and lyrics (a `music-gen` engine).
     MusicGeneration,
+    /// The instrumental of a video's sound, for a dub (`dubbing`).
+    Dubbing,
 }
 
 impl JobKind {
@@ -73,6 +76,7 @@ impl JobKind {
             JobKind::Separation => "separation",
             JobKind::ImageGeneration => "image-generation",
             JobKind::MusicGeneration => "music-generation",
+            JobKind::Dubbing => "dubbing",
         }
     }
 
@@ -83,6 +87,7 @@ impl JobKind {
             JobKind::Separation => crate::fsops::Source::Separation,
             JobKind::ImageGeneration => crate::fsops::Source::ImageGeneration,
             JobKind::MusicGeneration => crate::fsops::Source::MusicGeneration,
+            JobKind::Dubbing => crate::fsops::Source::Dubbing,
         }
     }
 }
@@ -145,6 +150,11 @@ pub struct JobOutput {
     pub name: String,
     /// The file it made, once taken in.
     pub uuid: Option<String>,
+    /// The file is whole and may be fetched now (`UserJobManager::download`),
+    /// before the job ends: a job that makes its outputs one after another
+    /// (a dub's minutes of instrumental) says so as each is done. A kind that
+    /// makes them at the end leaves it false until the job completes.
+    pub ready: bool,
 }
 
 /// Why a job was not started.
@@ -199,6 +209,8 @@ pub enum Work {
     RemoteAi(Box<remote_ai::RemoteAiWork>),
     /// A recording's stems, in the user's format (`separation`).
     Separation(Box<separation::Separation>),
+    /// The instrumental of a video's sound, a minute at a time.
+    Dubbing(Box<dubbing::Dubbing>),
 }
 
 impl Work {
@@ -208,6 +220,7 @@ impl Work {
             Work::Upscale(_) => JobKind::Upscale,
             Work::RemoteAi(work) => work.kind(),
             Work::Separation(_) => JobKind::Separation,
+            Work::Dubbing(_) => JobKind::Dubbing,
         }
     }
 
@@ -221,6 +234,7 @@ impl Work {
             Work::Upscale(work) => source_bytes(work.source.path()),
             Work::RemoteAi(work) => work.expected_bytes(),
             Work::Separation(work) => work.expected_bytes(),
+            Work::Dubbing(work) => work.expected_bytes(),
         }
     }
 
@@ -231,6 +245,7 @@ impl Work {
             Work::Upscale(work) => format!("Model: {}", work.model_id),
             Work::RemoteAi(work) => work.describe(),
             Work::Separation(work) => work.describe(),
+            Work::Dubbing(work) => work.describe(),
         }
     }
 
@@ -240,6 +255,7 @@ impl Work {
             Work::Upscale(work) => work.run(run).await,
             Work::RemoteAi(work) => work.run(run).await,
             Work::Separation(work) => work.run(run).await,
+            Work::Dubbing(work) => work.run(run).await,
         }
     }
 }
@@ -400,6 +416,15 @@ impl JobRun {
         });
     }
 
+    /// The output `index` is whole: it may be fetched before the job ends.
+    pub fn output_ready(&self, index: usize) {
+        self.table.update(&self.id, |job| {
+            if let Some(output) = job.outputs.get_mut(index) {
+                output.ready = true;
+            }
+        });
+    }
+
     pub fn progress(&self, percent: f32) {
         self.table.update(&self.id, |job| job.progress = percent.clamp(0.0, 100.0));
     }
@@ -477,7 +502,7 @@ impl UserJobManager {
             stage: Some("queued".to_string()),
             created_at: now_seconds(),
             source_name,
-            outputs: output.names.iter().map(|name| JobOutput { name: name.clone(), uuid: None }).collect(),
+            outputs: output.names.iter().map(|name| JobOutput { name: name.clone(), uuid: None, ready: false }).collect(),
             save_to_storage: output.save,
         };
         {
@@ -668,8 +693,14 @@ impl UserJobManager {
         let entries = self.table.entries.lock();
         let entry = entries.get(id)?;
         let output = entry.job.outputs.get(index)?;
-        (entry.job.state == JobState::Completed && !entry.job.save_to_storage)
-            .then(|| (entry.dir.join(&output.name), output.name.clone()))
+        // A finished job's, or one of a running job's outputs that says it is
+        // whole (and, a cancelled job's, none).
+        let served = match entry.job.state {
+            JobState::Completed => true,
+            JobState::Running => output.ready,
+            _ => false,
+        };
+        (served && !entry.job.save_to_storage).then(|| (entry.dir.join(&output.name), output.name.clone()))
     }
 
     /// Every hour, the jobs finished more than a day ago and what is left of
@@ -713,6 +744,14 @@ impl UserJobManager {
         }
     }
 
+    /// A job in the table as it is, owned by `owner_uid`, its files in `dir`
+    /// (the tests of what is served of a job).
+    #[cfg(test)]
+    pub(crate) fn adopt_for_test(&self, job: UserJob, owner_uid: u32, dir: PathBuf) {
+        let id = job.id.clone();
+        self.table.entries.lock().insert(id, Entry { job, owner_uid, cancel: CancellationToken::new(), dir });
+    }
+
     #[cfg(test)]
     fn hold_turns(&self, uid: u32) -> tokio::sync::OwnedSemaphorePermit {
         let turns = self
@@ -748,6 +787,8 @@ pub enum WorkRequest {
     /// The stems of a recording: a model its row allows (the first the
     /// engine lists when none is named), in a format.
     Separation { model: Option<String>, format: separation::StemFormat },
+    /// The instrumental of the source's sound, for a dub.
+    Dubbing,
 }
 
 /// A conversion to one of the targets of the source's kind, or the advanced
@@ -756,6 +797,13 @@ pub enum WorkRequest {
 pub enum ConversionRequest {
     Preset { target_format: String, options: Option<HashMap<String, String>> },
     Advanced(conversion_advanced::AdvancedConversion),
+}
+
+/// The separation row a dub uses: the one the assignments give the use
+/// (`Purpose::Separation`). `None` where the table has none.
+fn dubbing_rows(settings: &crate::common::settings::Settings) -> Option<crate::common::config::AiEndpoint> {
+    let id = settings.ai_assignments.rows_for(crate::common::ai_backends::Purpose::Separation, &settings.ai_endpoints).into_iter().next()?;
+    settings.ai_endpoints.iter().find(|row| row.id.as_deref() == Some(id.as_str())).cloned()
 }
 
 /// Start a job for `uid`: what the API and the chat both call. The source
@@ -775,6 +823,7 @@ pub async fn start_job(
             .ai_assignments
             .rows_for(crate::common::ai_backends::Purpose::Separation, &settings.ai_endpoints)
             .is_empty(),
+        WorkRequest::Dubbing => dubbing_rows(&settings).is_some() && !crate::common::config::endpoints_for_family(&settings.ai_endpoints, crate::common::ai_services::Family::Tts).is_empty(),
     };
     if !enabled {
         return Err(StartError::Disabled);
@@ -810,6 +859,33 @@ pub async fn start_job(
             Output { names: plan.names, parent_ino, save: request.save_to_storage },
         );
     }
+    if matches!(request.work, WorkRequest::Dubbing) {
+        // Not taken into a folder: kept in the job's directory for a day.
+        let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path())
+            .await
+            .filter(|kind| matches!(*kind, "video" | "audio"))
+            .ok_or_else(|| StartError::Unsupported(format!("A dub is made of a video or a sound, not .{extension}")))?;
+        let _ = media_type;
+        let duration = crate::common::media_probe::probe_media(source_read.path())
+            .await
+            .and_then(|probe| probe.duration)
+            .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+            .ok_or_else(|| StartError::Unsupported("The length of the sound could not be read".to_string()))?;
+        if duration > dubbing::MAX_SECONDS {
+            return Err(StartError::BadRequest(format!("A dub is made for up to {} minutes of sound", (dubbing::MAX_SECONDS / 60.0) as u32)));
+        }
+        let row = dubbing_rows(&settings).ok_or(StartError::Disabled)?;
+        let work = dubbing::Dubbing {
+            source: source_read,
+            duration,
+            segment_seconds: dubbing::SEGMENT_SECONDS,
+            row,
+            endpoints: settings.ai_endpoints.clone(),
+            clients: app.clients.clone(),
+        };
+        let names = dubbing::segment_names(work.segments());
+        return app.user_jobs.start(uid, Some(source.name.clone()), Work::Dubbing(Box::new(work)), Output { names, parent_ino: source.parent_id, save: false });
+    }
     let (work, default_name) = match request.work {
         WorkRequest::Conversion(request) => {
             let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path())
@@ -837,6 +913,7 @@ pub async fn start_job(
             (Work::Conversion(conversion::Conversion { source: source_read, media_type, target }), name)
         }
         WorkRequest::Separation { .. } => unreachable!("started above"),
+        WorkRequest::Dubbing => unreachable!("a dub returned above"),
         WorkRequest::Upscale { model_id } => {
             let model_id = model_id
                 .map(|model| model.trim().to_string())
@@ -1079,7 +1156,7 @@ mod tests {
                     stage: None,
                     created_at: now_seconds(),
                     source_name: Some("talk.m4a".to_string()),
-                    outputs: vec![JobOutput { name: "out.wav".to_string(), uuid: None }],
+                    outputs: vec![JobOutput { name: "out.wav".to_string(), uuid: None, ready: false }],
                     save_to_storage: true,
                 };
                 manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone() });
@@ -1109,6 +1186,44 @@ mod tests {
         assert!(manager.get(&taken.id, 2001, false).is_none(), "another user's job is not found");
         assert!(manager.get(&taken.id, 2001, true).is_some(), "an admin finds it");
         let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// What a job serves for download: a finished job's outputs, and of a
+    /// running job only those that say they are whole; never a cancelled or
+    /// failed job's, nor one that was taken into a folder.
+    #[test]
+    fn a_running_job_serves_only_its_whole_outputs() {
+        let state = crate::api::test_support::test_state();
+        let manager = UserJobManager::new(state.files.clone());
+        let dir = std::env::temp_dir().join(format!("rag-serve-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let job = |state: JobState, save: bool| UserJob {
+            id: format!("{state:?}-{save}"),
+            kind: JobKind::Dubbing,
+            state,
+            error: None,
+            progress: 0.0,
+            stage: None,
+            created_at: now_seconds(),
+            source_name: None,
+            outputs: vec![JobOutput { name: "a.wav".into(), uuid: None, ready: true }, JobOutput { name: "b.wav".into(), uuid: None, ready: false }],
+            save_to_storage: save,
+        };
+        for (job_state, save, first, second) in [
+            (JobState::Running, false, true, false),
+            (JobState::Completed, false, true, true),
+            (JobState::Failed, false, false, false),
+            (JobState::Cancelled, false, false, false),
+            (JobState::Pending, false, false, false),
+            (JobState::Completed, true, false, false),
+        ] {
+            let entry = job(job_state, save);
+            let id = entry.id.clone();
+            manager.adopt_for_test(entry, 1, dir.clone());
+            assert_eq!((manager.download(&id, 0).is_some(), manager.download(&id, 1).is_some()), (first, second), "{job_state:?} saved={save}");
+            assert!(manager.download(&id, 2).is_none(), "no such output");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The news of a job's changes goes out with its owner, once per change.
