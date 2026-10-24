@@ -1,0 +1,6 @@
+/* The header has room for a short field: the language's own name, not the
+   whole width a form field takes. */
+.menu {
+  width: 8.5rem;
+  flex-shrink: 0;
+}

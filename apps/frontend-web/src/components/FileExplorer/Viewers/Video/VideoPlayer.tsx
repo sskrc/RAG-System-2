@@ -5,6 +5,7 @@ import { AlertCircle, Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileTe
 import PreviewSourceMenu from '../Common/PreviewSourceMenu';
 import { ShortcutModalScope } from '../../../../shortcuts';
 import TranscriptPanel from '../Common/TranscriptPanel';
+import TranslatedCaption from '../Common/subtitleTranslation/TranslatedCaption';
 import {
     FRAME_STEP_SECONDS,
     MEDIA_SHORTCUT_ROOT_PROPS,
@@ -131,6 +132,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // of the panel and lets the controls auto-hide.
     const [showTranscript, setShowTranscript] = useState(false);
     const [showSubtitles, setShowSubtitles] = useState(false);
+    const [translateLang, setTranslateLang] = useState<string | null>(null);
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [isNarrowLayout, setIsNarrowLayout] = useState(false);
@@ -1119,10 +1121,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 </div>
             </div>
 
+            <TranslatedCaption fileUuid={fileUuid} lang={showSubtitles && !shareToken ? translateLang : null} currentTime={currentTime} compact={isSlimTransport} className={styles.subtitles} style={{ bottom: controlsVisible ? controlsHeight + 8 : 28 }} />
             <TranscriptPanel
                 open={showTranscript}
                 subtitles={showSubtitles}
                 onSubtitlesChange={setShowSubtitles}
+                translateLang={translateLang}
+                onTranslateLangChange={setTranslateLang}
                 fileUuid={fileUuid}
                 filename={filename}
                 currentTime={currentTime}

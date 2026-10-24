@@ -84,6 +84,9 @@ pub struct AppContext {
     /// Reading a text aloud: the user's one request at a time, and what the
     /// engine said of itself lately (`services::speech`).
     pub speech: Arc<crate::services::speech::Speech>,
+    /// What was translated for the subtitles lately, and who is translating
+    /// (`services::subtitle_translate`).
+    pub subtitle_translations: Arc<crate::services::subtitle_translate::TranslationCache>,
     /// The vector store (`common::qdrant::Qdrant`): where it is, its key and
     /// its collections, read once.
     pub qdrant: crate::common::qdrant::Qdrant,

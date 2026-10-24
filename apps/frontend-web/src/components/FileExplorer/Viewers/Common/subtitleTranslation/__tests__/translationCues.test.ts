@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import {
+    captionAt,
+    lineSplitter,
+    mergeCues,
+    parseStreamLine,
+    planRequest,
+    LOOKAHEAD_CUES,
+    MAX_LINE_CHARS,
+    type TranslatedCue,
+} from '../translationCues';
+
+const cue = (index: number, text = `t${index}`): TranslatedCue => ({ index, start: index * 2, end: index * 2 + 1.5, text, fallback: false });
+const run = (from: number, to: number) => Array.from({ length: to - from }, (_, at) => cue(from + at));
+
+describe('the stream lines', () => {
+    it('reads the three kinds of line and drops what is none', () => {
+        const batch = { total: 9, from: 0, cues: [{ index: 0, start: 0, end: 1, text: 'a', fallback: true }, { index: 'x' }, null] };
+        expect(parseStreamLine(JSON.stringify(batch))).toEqual({
+            kind: 'cues',
+            total: 9,
+            cues: [{ index: 0, start: 0, end: 1, text: 'a', fallback: true }],
+        });
+        expect(parseStreamLine('{"done":true,"total":9}')).toEqual({ kind: 'done', total: 9 });
+        expect(parseStreamLine('{"error":"translation_failed"}')).toEqual({ kind: 'error' });
+        expect(parseStreamLine('{"cues":[]}')).toBeNull();
+        expect(parseStreamLine('not json')).toBeNull();
+        expect(parseStreamLine('3')).toBeNull();
+    });
+
+    it('splits what arrives in pieces into whole lines, and drops a line that never ends', () => {
+        const lines = lineSplitter();
+        expect(lines.push('{"a":1}\n{"b"')).toEqual(['{"a":1}']);
+        expect(lines.push(':2}\n\n')).toEqual(['{"b":2}']);
+        expect(lines.push('x'.repeat(MAX_LINE_CHARS + 1))).toEqual([]);
+        expect(lines.push('still the same line\n{"c":3}\n')).toEqual(['{"c":3}']);
+    });
+});
+
+describe('what to ask for next', () => {
+    it('asks by time where nothing is known, and where the known cues are far behind', () => {
+        expect(planRequest([], null, 12.5)).toEqual({ at: 12.5, count: 20 });
+        expect(planRequest(run(0, 20), 100, 300)).toEqual({ at: 300, count: 20 });
+        expect(planRequest(run(5, 25), 100, 1)).toEqual({ at: 1, count: 20 });
+    });
+
+    it('asks for the first cue missing ahead of the one on screen, and for nothing once the lookahead is there', () => {
+        expect(planRequest(run(0, 20), 100, 3)).toEqual({ from: 20, count: 20 });
+        expect(planRequest(run(0, LOOKAHEAD_CUES + 5), 100, 3)).toBeNull();
+        // A hole is filled first.
+        expect(planRequest([...run(0, 5), ...run(6, 40)], 100, 3)).toEqual({ from: 5, count: 20 });
+    });
+
+    it('stops at the end of the cues', () => {
+        expect(planRequest(run(0, 20), 20, 38)).toBeNull();
+        expect(planRequest(run(0, 20), 22, 38)).toEqual({ from: 20, count: 20 });
+    });
+});
+
+describe('the cues known', () => {
+    it('are merged by their number, the later answer winning', () => {
+        const merged = mergeCues([cue(2), cue(0)], [cue(1), cue(2, 'new')]);
+        expect(merged.map((item) => [item.index, item.text])).toEqual([[0, 't0'], [1, 't1'], [2, 'new']]);
+    });
+
+    it('show the one on screen, a little after it ends, and none between lines', () => {
+        const cues = [cue(0), cue(1), cue(2)];
+        expect(captionAt(cues, 0.5)?.index).toBe(0);
+        expect(captionAt(cues, 1.7)?.index).toBe(0);
+        // Cue 0 ends at 1.5; its tail runs on to where the next begins (2, less the lead).
+        expect(captionAt(cues, 1.8)?.index).toBe(0);
+        expect(captionAt(cues, 2.1)?.index).toBe(1);
+        expect(captionAt(cues, 5.0)?.index).toBe(2);
+        // Cue 2 ends at 5.5; its tail is 0.6.
+        expect(captionAt(cues, 6.0)?.index).toBe(2);
+        expect(captionAt(cues, 6.3)).toBeNull();
+        expect(captionAt(cues, -3)).toBeNull();
+        expect(captionAt([], 1)).toBeNull();
+        expect(captionAt(cues, Number.NaN)).toBeNull();
+    });
+
+    it('do not borrow a neighbour that is not the next cue', () => {
+        // Cues 0 and 5 are known, 1..4 are not: cue 0 keeps its whole tail.
+        const cues = [cue(0), cue(5)];
+        expect(captionAt(cues, 1.9)?.index).toBe(0);
+        expect(captionAt(cues, 2.05)?.index).toBe(0);
+    });
+});

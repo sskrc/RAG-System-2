@@ -84,6 +84,7 @@ export const routes = {
     fileRichMetadata: shared('files/:uuid/metadata/rich', 'GET'),
     fileOcr: shared('files/:uuid/metadata/ocr', 'GET'),
     fileTranscript: shared('files/:uuid/transcript', 'GET'),
+    fileSubtitleTranslate: shared('files/:uuid/subtitle-translate', 'POST'),
     fileArchiveContents: shared('files/:uuid/archive/contents', 'GET'),
     /** One entry of an archive (`?path=`). */
     fileArchiveExtract: shared('files/:uuid/archive/extract', 'GET'),

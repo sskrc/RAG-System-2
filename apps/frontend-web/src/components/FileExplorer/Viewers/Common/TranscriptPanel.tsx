@@ -5,6 +5,7 @@ import type { AiIndexReport, AiIndexUnit } from '../../Sidebar/aiIndexTypes';
 import { buildTranscriptUrl } from './fileUrls';
 import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
+import SubtitleLanguageMenu from './subtitleTranslation/SubtitleLanguageMenu';
 import styles from './TranscriptPanel.module.css';
 
 type TranscriptChunk = {
@@ -45,6 +46,14 @@ interface TranscriptPanelProps {
     /** Placement of the caption overlay, fixed and computed parts as for the panel. */
     subtitleClassName?: string;
     subtitleStyle?: React.CSSProperties;
+    /**
+     * The language the subtitles are translated into, `null` for the
+     * original. The translation is drawn by `TranslatedCaption`, which the
+     * player places; while one is set the original caption is not drawn.
+     */
+    translateLang?: string | null;
+    /** When provided (and not on a share), the header offers the language. */
+    onTranslateLangChange?: (lang: string | null) => void;
 }
 
 const formatTime = (seconds: number) => {
@@ -343,6 +352,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     onSubtitlesChange,
     subtitleClassName,
     subtitleStyle,
+    translateLang = null,
+    onTranslateLangChange,
 }) => {
     const { t } = useTranslation();
     const [loading, setLoading] = useState(false);
@@ -439,10 +450,10 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
     }, [currentTime, segments]);
 
     const subtitleSegment = useMemo(() => {
-        if (!subtitles) return null;
+        if (!subtitles || translateLang) return null;
         const index = getSubtitleActiveIndex(segments, currentTime);
         return index >= 0 ? segments[index] : null;
-    }, [currentTime, subtitles, segments]);
+    }, [currentTime, subtitles, segments, translateLang]);
 
     if (!open && !subtitles) return null;
 
@@ -480,6 +491,9 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     <div className={styles.lineCount}>
                         {t('preview.transcriptLineCount', { count: segments.length })}
                     </div>
+                    {onTranslateLangChange && !shareToken && (
+                        <SubtitleLanguageMenu lang={translateLang} onChange={onTranslateLangChange} />
+                    )}
                     {onSubtitlesChange && (
                         <button
                             type="button"

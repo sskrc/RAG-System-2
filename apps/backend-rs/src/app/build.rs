@@ -189,6 +189,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         llm_models: Default::default(),
         llm_slots: Default::default(),
         speech: Default::default(),
+        subtitle_translations: Default::default(),
         qdrant,
         liveness: Default::default(),
     });

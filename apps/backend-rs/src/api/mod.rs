@@ -47,6 +47,7 @@ pub mod shares;
 pub mod smb;
 pub mod speech;
 pub mod storyboards;
+pub mod subtitle_translate;
 pub mod system;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -302,6 +303,9 @@ pub(crate) fn file_routes(prefix: &str, owner: bool) -> Router<Arc<ApiState>> {
         .route(&path("/metadata/rich"), get(media_meta::get_rich_metadata))
         .route(&path("/metadata/ocr"), get(media_meta::get_ocr_metadata))
         .route(&path("/transcript"), get(ai::get_transcript))
+        // The subtitles in another language; a share's visitor is refused
+        // in the handler (it spends the server's model).
+        .route(&path("/subtitle-translate"), post(subtitle_translate::translate_subtitles))
         .route(&path("/archive/contents"), get(files::list_archive_contents))
         .route(&path("/archive/extract"), get(files::get_archive_file_content))
         .route(&path("/rom/detect"), get(files::detect_rom_type))

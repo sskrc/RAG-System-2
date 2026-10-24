@@ -1,0 +1,231 @@
+//! `POST files/:uuid/subtitle-translate`: a video's subtitles in another
+//! language, a batch of cues at a time (`services::subtitle_translate`,
+//! chat-features-2026-10-22.md I).
+//!
+//! The file is the route's and read through `FileAccess`; the body names a
+//! language and a range of cues, and the cues themselves are the file's own
+//! stored transcription, read here. The answer is a stream of JSON lines, one
+//! per batch of 20 cues as soon as it is translated, then `{"done": true}`;
+//! an error ends it with `{"error": "..."}` (the status was sent already).
+//! Nothing is stored. A translation spends the server's model, so it is the
+//! signed-in user's: a share's visitor is refused, and each user has one
+//! running at a time.
+
+use crate::api::error::{AppError, ErrorCode};
+use crate::api::file_access::FileAccess;
+use crate::services::subtitle_translate as translate;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The most cues one request asks for (five batches).
+const MAX_REQUEST_CUES: usize = 100;
+/// How long the group's batches are waited on before the first call.
+const BATCH_WAIT: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Deserialize)]
+pub struct TranslateRequest {
+    /// A tag of `translate::language_name`.
+    pub lang: String,
+    /// The first cue (the cues in time order).
+    #[serde(default)]
+    pub from: usize,
+    /// Instead of `from`: the playback time in seconds. The first cue is
+    /// the first one that has not ended by then, so a player that seeked
+    /// needs no cue numbers.
+    #[serde(default)]
+    pub at: Option<f64>,
+    /// How many cues, at most [`MAX_REQUEST_CUES`].
+    pub count: usize,
+}
+
+fn line(value: &Value) -> Result<axum::body::Bytes, std::io::Error> {
+    Ok(axum::body::Bytes::from(format!("{value}\n")))
+}
+
+pub async fn translate_subtitles(
+    State(state): State<Arc<super::ApiState>>,
+    access: FileAccess,
+    Json(request): Json<TranslateRequest>,
+) -> Response {
+    if access.shared().is_some() {
+        return AppError::forbidden("Subtitles are translated for signed-in users only").into_response();
+    }
+    let Some(language) = translate::language_name(&request.lang) else {
+        return AppError::bad_request("lang is not one of the offered languages").into_response();
+    };
+    if request.count == 0 || request.count > MAX_REQUEST_CUES {
+        return AppError::bad_request(format!("count is 1..={MAX_REQUEST_CUES}")).into_response();
+    }
+    let uid = access.uid();
+    let rows = crate::common::config::llm_models(&state.settings.current().ai_endpoints);
+    let Some(row) = translate::translation_row(&rows).cloned() else {
+        return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with").into_response();
+    };
+    let uuid = access.inode().file_uuid.clone();
+    let cues = crate::api::media_meta::load_transcription_payload(&state, &uuid).map(|payload| translate::cues_of(&payload)).unwrap_or_default();
+    if cues.is_empty() {
+        return AppError::not_found("The file has no transcript to translate").into_response();
+    }
+    let Some(running) = state.subtitle_translations.begin(uid) else {
+        return AppError::coded(StatusCode::TOO_MANY_REQUESTS, ErrorCode::TooManyRequests, "A translation is already running").into_response();
+    };
+
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(4);
+    let tag = request.lang.clone();
+    let app = state.app.clone();
+    tokio::spawn(async move {
+        let running = running;
+        // The group is claimed as a chat turn does, so the index's batches
+        // step aside while the viewer waits.
+        let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group, &format!("subtitle-translate-{uid}"));
+        lease.wait_for_batches(BATCH_WAIT, || {}).await;
+        let http = crate::common::llm::LlmHttp::of(&app.clients);
+        let translator = translate::Translator::new(&row, &http, &app.llm_models, &app.llm_slots, &app.subtitle_translations);
+        let first = match request.at.filter(|seconds| seconds.is_finite()) {
+            Some(seconds) => cues.partition_point(|cue| cue.end <= seconds),
+            None => request.from,
+        };
+        let end = first.saturating_add(request.count).min(cues.len());
+        let mut at = first;
+        while at < end {
+            match translator.batch(&cues, at, end - at, language, &tag).await {
+                Ok(batch) => {
+                    let sent = line(&json!({"total": cues.len(), "from": at, "cues": batch}));
+                    at += batch.len().max(1);
+                    if tx.send(sent).await.is_err() {
+                        return;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "subtitle translation failed");
+                    let _ = tx.send(line(&json!({"error": "translation_failed"}))).await;
+                    return;
+                }
+            }
+        }
+        // Let go before the stream ends, so the next request is not refused.
+        drop(running);
+        drop(lease);
+        let _ = tx.send(line(&json!({"done": true, "total": cues.len()}))).await;
+    });
+    Response::builder()
+        .header("Content-Type", "application/x-ndjson")
+        .header("Cache-Control", "no-store")
+        .body(Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx)))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_support::{make_inode, test_state};
+    use crate::common::inode::FileKind;
+    use crate::common::metadata::ROOT_INODE;
+
+    /// A user's file with a transcript of `chunks` cues, in a folder only
+    /// the owner (1000) sees, and a model that answers every request with
+    /// the cues' text upper-cased. Returns the state and the file's uuid.
+    async fn state_with_talk(chunks: usize) -> (Arc<crate::api::ApiState>, String) {
+        let state = test_state();
+        let mut dir = make_inode(2, ROOT_INODE, "private", FileKind::Directory, 1000);
+        dir.mode = 0o700;
+        let mut file = make_inode(3, 2, "talk.mp4", FileKind::File, 1000);
+        file.mode = 0o600;
+        for inode in [dir, file] {
+            let (id, parent, name) = (inode.id, inode.parent_id, inode.name.clone());
+            state.metadata.save_inode(Arc::new(inode)).unwrap();
+            state.metadata.link_child(parent, &name, id).unwrap();
+        }
+        let cues: Vec<Value> = (0..chunks).map(|at| json!({"start": at as f64, "end": at as f64 + 1.0, "text": format!("line {at}")})).collect();
+        state
+            .media_metadata_store
+            .upsert_transcription("uuid-3", 3, &json!({"transcription": {"chunks": cues}}), crate::stores::media_metadata::ContentFingerprint { version: 0 })
+            .unwrap();
+
+        use axum::routing::post;
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            post(|axum::Json(body): axum::Json<Value>| async move {
+                let asked: Value = serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+                let answer: Vec<String> = asked["cues"].as_array().unwrap().iter().map(|cue| cue.as_str().unwrap().to_uppercase()).collect();
+                axum::Json(json!({"choices": [{"message": {"content": json!(answer).to_string()}}]}))
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
+                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
+                    &json!([{"service": "openai", "url": url, "group": "cloud", "model": "m", "id": "m"}]).to_string(),
+                )),
+                ..Default::default()
+            })
+            .unwrap();
+        (state, "uuid-3".to_string())
+    }
+
+    async fn call(state: &Arc<crate::api::ApiState>, uid: u32, uuid: &str, request: Value) -> Result<(StatusCode, Vec<Value>), AppError> {
+        let access = FileAccess::for_owner(state, uid, uuid)?;
+        let response = translate_subtitles(State(state.clone()), access, Json(serde_json::from_value(request).unwrap())).await;
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let lines = String::from_utf8_lossy(&body).lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+        Ok((status, lines))
+    }
+
+    /// The batches of 20 stream one line each, in order, then `done`; the
+    /// cues are the file's own (the request carries no text).
+    #[tokio::test]
+    async fn a_range_streams_a_batch_at_a_time() {
+        let (state, uuid) = state_with_talk(45).await;
+        let (status, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "from": 0, "count": 45})).await.unwrap();
+        assert_eq!(status, StatusCode::OK);
+        let from: Vec<u64> = lines.iter().filter_map(|line| line["from"].as_u64()).collect();
+        assert_eq!(from, [0, 20, 40]);
+        assert_eq!(lines[2]["cues"].as_array().unwrap().len(), 5);
+        assert_eq!(lines[0]["cues"][0]["text"], "LINE 0");
+        assert_eq!(lines[0]["total"], 45);
+        assert_eq!(lines.last().unwrap(), &json!({"done": true, "total": 45}));
+
+        // By time: from the first cue not ended by then; past the end, none.
+        let (_, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "at": 21.5, "count": 2})).await.unwrap();
+        assert_eq!(lines[0]["from"], 21);
+        assert_eq!(lines[0]["cues"][0]["text"], "LINE 21");
+        let (_, lines) = call(&state, 1000, &uuid, json!({"lang": "en", "at": 500.0, "count": 5})).await.unwrap();
+        assert_eq!(lines, [json!({"done": true, "total": 45})]);
+    }
+
+    /// Another user's file is a 404, a language not offered or a count out
+    /// of bounds a 400, a second translation of the same user while one
+    /// runs a 429 (and free again once it ended), a file with no transcript
+    /// a 404.
+    #[tokio::test]
+    async fn a_request_is_refused_before_anything_is_asked() {
+        let (state, uuid) = state_with_talk(3).await;
+        let other = call(&state, 2000, &uuid, json!({"lang": "en", "count": 3})).await;
+        assert_eq!(other.err().map(|error| error.into_response().status()), Some(StatusCode::NOT_FOUND));
+        for bad in [json!({"lang": "tlh", "count": 3}), json!({"lang": "en", "count": 0}), json!({"lang": "en", "count": 101})] {
+            let (status, _) = call(&state, 1000, &uuid, bad).await.unwrap();
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        let held = state.subtitle_translations.begin(1000).unwrap();
+        let (status, _) = call(&state, 1000, &uuid, json!({"lang": "en", "count": 3})).await.unwrap();
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        drop(held);
+        let (status, _) = call(&state, 1000, &uuid, json!({"lang": "en", "count": 3})).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "let go when the stream ended");
+
+        let (empty, uuid) = state_with_talk(0).await;
+        let (status, _) = call(&empty, 1000, &uuid, json!({"lang": "en", "count": 3})).await.unwrap();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+}
