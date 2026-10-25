@@ -99,7 +99,14 @@
 }
 
 .messageAvatarUser {
-  background: var(--accent-primary);
+  background: linear-gradient(135deg, var(--accent-solid), var(--info-solid));
+  color: var(--text-on-accent);
+}
+
+/* The same gold as the account's avatar in the sidebar. */
+.messageAvatarAdmin {
+  background: linear-gradient(135deg, #FFD700, #FFA500);
+  color: var(--text-on-accent);
 }
 
 .bubbleColumnUser {

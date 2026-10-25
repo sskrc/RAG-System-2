@@ -119,6 +119,7 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     // theme, because the hue is how it is recognised.
     'components/FileExplorer/Components/FileIcon.tsx': 'the language colors of each file type (Rust tan, Go cyan, ...)',
     'components/Sidebar.tsx': "the administrator badge's gold, which marks the role",
+    'components/AIChat/ChatMessage.tsx': "the administrator's avatar gold, the same as the sidebar's account badge",
 
     // A JS palette for a renderer CSS cannot reach, written per color scheme
     // rather than per theme -- the same shape as `Common/viewerPalette.ts`.

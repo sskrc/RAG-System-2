@@ -1,7 +1,8 @@
 import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { Bot, ChevronDown, ChevronUp, Code2, Copy, Loader2, Pencil, User } from 'lucide-react';
+import { useUser } from '../UserContext';
+import { Bot, ChevronDown, ChevronUp, Code2, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { formatSize } from '../../utils/fileUtils';
 import { isChatImageSrc } from './chatImagePolicy';
@@ -81,6 +82,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
 }) => {
     const { t } = useTranslation();
     const [detailsOpen, setDetailsOpen] = useState(false);
+    const { user } = useUser();
     const assistant = message.role === 'assistant';
     const attachments = attachmentsToShow(message);
     return (
@@ -90,10 +92,10 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
         >
-            <div className={`chat-avatar ${styles.messageAvatar} ${assistant ? styles.messageAvatarAssistant : styles.messageAvatarUser}`}>
+            <div className={`chat-avatar ${styles.messageAvatar} ${assistant ? styles.messageAvatarAssistant : (user?.is_admin ? styles.messageAvatarAdmin : styles.messageAvatarUser)}`}>
                 {assistant
                     ? (message.isStreaming ? <Loader2 size={16} className="animate-spin" /> : <Bot size={16} />)
-                    : <User size={isMobile ? 14 : 16} />}
+                    : (user?.is_admin ? <Crown size={isMobile ? 14 : 16} /> : <User size={isMobile ? 14 : 16} />)}
             </div>
             <div className={`chat-bubble-wrap ${styles.bubbleColumn} ${assistant ? styles.bubbleColumnAssistant : styles.bubbleColumnUser}`}>
                 <div className={`markdown-content chat-bubble ${styles.messageBubble} ${assistant ? styles.messageBubbleAssistant : styles.messageBubbleUser}`}>
