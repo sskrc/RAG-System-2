@@ -407,7 +407,6 @@ EOF
   local security_headers
   security_headers='        X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
-        X-Frame-Options SAMEORIGIN
         Permissions-Policy "camera=(self), microphone=(self), geolocation=()"'
   if [[ "$app_scheme" == "https" ]]; then
     security_headers+='
@@ -429,6 +428,17 @@ http://:${APP_SERVICE_PORT}, http://:${CADDY_PROXY_PORT_APP} {
     # a frame-ancestors policy the backend already set).
     header {
 ${security_headers}
+        defer
+    }
+
+    # X-Frame-Options SAMEORIGIN everywhere except the chat simulation's
+    # frame: it is framed by simulation-host.html, a sandbox whose origin is
+    # opaque, and the browser refuses a SAMEORIGIN page under such a parent
+    # (simulation-frame-xfo-2026-10-25.md). That page holds nothing and takes
+    # only what its parent hands it.
+    @frame_guarded not path /simulation-frame.html
+    header @frame_guarded {
+        X-Frame-Options SAMEORIGIN
         defer
     }
 
