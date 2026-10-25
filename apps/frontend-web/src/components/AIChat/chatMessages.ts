@@ -1,7 +1,7 @@
 import type { Inode } from '../../types';
 import { apiClient, apiUrl, routes } from '../../lib/api';
 import { isImageFile, isVideoFile } from '../../utils/fileUtils';
-import type { ContextUsage, Message, PresentedFileItem, SourceItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
+import type { ContextUsage, Message, PresentedFileItem, RunCodeFigure, SourceItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
 
 /**
  * Merging the pieces that arrive across a streamed answer.
@@ -53,6 +53,19 @@ export const updateOperationCard = (
 };
 
 /**
+ * The files a generation call kept in the conversation (`output=chat`): the
+ * server's answer lists them as attachments, and the trace's card plays or
+ * shows them where the call is.
+ */
+export const generatedFilesOf = (trace: ToolTraceItem): RunCodeFigure[] => {
+    const list = trace.operation_result?.generated;
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+        (file): file is RunCodeFigure => typeof file === 'object' && file !== null && typeof (file as { id?: unknown }).id === 'string',
+    );
+};
+
+/**
  * The attachment cards to draw on a message.
  *
  * `run_code` files the pictures it produced as attachments so they survive a
@@ -69,6 +82,8 @@ export const attachmentsToShow = (message: Message) => {
         (message.toolTrace || []).flatMap((trace) => [
             ...(trace.figures || []).map((figure) => figure.id),
             ...(trace.simulation ? [trace.simulation.id] : []),
+            // A generation's files are drawn by the call's own card.
+            ...generatedFilesOf(trace).map((file) => file.id),
         ]),
     );
     if (figureIds.size === 0) return attachments;

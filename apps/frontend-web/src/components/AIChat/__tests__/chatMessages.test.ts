@@ -6,6 +6,7 @@ import {
     contextUsageFromPayload,
     contextUsageLevel,
     contextUsagePercent,
+    generatedFilesOf,
     presentedFileFolder,
     presentedFileLayout,
     presentedFilesFromUploaded,
@@ -118,6 +119,18 @@ describe('attachmentsToShow', () => {
         });
         // Nothing left to draw: no empty card row either.
         expect(shown).toBeUndefined();
+    });
+
+    it('drops a generated file the generation call already plays, and lists it from the result', () => {
+        const song = { id: 'att-song', kind: 'document' as const, name: 'jazz.wav', mime: 'audio/wav', size: 30 };
+        const trace = [{
+            type: 'tool_result',
+            tool: 'generate_music',
+            operation_result: { generated: [{ id: 'att-song', name: 'jazz.wav', mime: 'audio/wav', size: 30 }, 'junk'] },
+        }] as never as ToolTraceItem[];
+        expect(generatedFilesOf(trace[0]).map((file) => file.id)).toEqual(['att-song']);
+        expect(generatedFilesOf({ type: 'tool_result', tool: 'generate_music' })).toEqual([]);
+        expect(attachmentsToShow({ role: 'assistant', content: '', attachments: [song, upload], toolTrace: trace })).toEqual([upload]);
     });
 
     it('keeps what the user attached alongside a chart', () => {

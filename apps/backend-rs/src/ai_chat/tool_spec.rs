@@ -54,6 +54,7 @@ tools! {
     ImageUpscale,
     GenerateImage,
     GenerateMusic,
+    SaveChatFiles,
     SeparateAudio,
     RunCode,
     MediaTranscript,
@@ -350,15 +351,20 @@ impl Tool {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["prompt", "negative_prompt", "negative"],
-                guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。確認待ちのあと、生成は数分かかることがあります。終わったファイルは present_files で見せます。"],
+                guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。確認待ちのあと、生成は数分かかることがあります。output=file (既定) なら終わったファイルを present_files で見せます。聴かせる・見せるだけで保存を頼まれていないときは output=chat にすると、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
                 ..row("generate_image", Outbound, Switch::ImageGeneration, defs::generate_image, Detail::Args(&["prompt", "width", "height", "count", "title", "parent_path"]), Dropped)
             },
             Tool::GenerateMusic => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["tags", "lyrics"],
-                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。確認待ちのあと、生成は数分かかることがあります。終わったファイルは present_files で見せます。"],
+                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。確認待ちのあと、生成は数分かかることがあります。output=file (既定) なら終わったファイルを present_files で見せます。聴かせるだけで保存を頼まれていないときは output=chat にすると、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
                 ..row("generate_music", Outbound, Switch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "duration", "title", "parent_path"]), Dropped)
+            },
+            Tool::SaveChatFiles => ToolSpec {
+                defer: true,
+                guide: &["generate_image / generate_music を output=chat で作ったファイルは、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、結果に書かれたファイルの id と保存先の parent_path を渡します。"],
+                ..row("save_chat_files", ChangeFiles, Switch::Always, defs::save_chat_files, Detail::Args(&["parent_path"]), Dropped)
             },
             Tool::SeparateAudio => ToolSpec {
                 job: Some(ToolJob::Separation),
@@ -669,7 +675,7 @@ mod tests {
         );
         assert_eq!(
             tools_that_ask_first(),
-            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "separate_audio"]
+            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "save_chat_files", "separate_audio"]
         );
     }
 }

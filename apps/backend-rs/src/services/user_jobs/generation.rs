@@ -61,10 +61,20 @@ pub enum Ask {
     Music(MusicAsk),
 }
 
+/// Where the made files go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    /// Into the folder with this inode, one by one when they are made.
+    Folder(u64),
+    /// Kept as the job's own files, for the caller to take (the chat files
+    /// them under the conversation, chat-generation-output-2026-10-25.md):
+    /// nothing is written to the user's storage.
+    Kept,
+}
+
 pub struct GenerationRequest {
     pub ask: Ask,
-    /// The folder the files go into.
-    pub parent_ino: u64,
+    pub destination: Destination,
     /// What the file names are made of (a title the user or the model
     /// gave); the prompt's first words when none.
     pub stem: Option<String>,
@@ -170,6 +180,20 @@ fn free_names(
     Err(StartError::BadRequest("The folder already has many files of that name; give another title".to_string()))
 }
 
+/// The names the files take at `destination`: free ones in a folder, the
+/// plain ones when the job keeps them (they are in its own directory).
+fn names_in(
+    app: &crate::services::context::AppContext,
+    destination: Destination,
+    stem: &str,
+    names_of: impl Fn(&str) -> Vec<String>,
+) -> Result<Vec<String>, StartError> {
+    match destination {
+        Destination::Folder(parent_ino) => free_names(app, parent_ino, stem, names_of),
+        Destination::Kept => Ok(names_of(stem)),
+    }
+}
+
 fn too_long(what: &str, max: usize) -> StartError {
     StartError::BadRequest(format!("{what} is at most {max} characters"))
 }
@@ -189,15 +213,17 @@ pub async fn start_generation(
     };
     let row = settings.assigned_row(purpose).ok_or(StartError::Disabled)?;
 
-    let parent = app
-        .metadata
-        .get_inode(request.parent_ino)
-        .map_err(|error| StartError::Failed(error.to_string()))?
-        .ok_or(StartError::NotFound("Output folder not found"))?;
-    if parent.kind != crate::common::inode::FileKind::Directory {
-        return Err(StartError::BadRequest("The destination is not a folder".to_string()));
+    if let Destination::Folder(parent_ino) = request.destination {
+        let parent = app
+            .metadata
+            .get_inode(parent_ino)
+            .map_err(|error| StartError::Failed(error.to_string()))?
+            .ok_or(StartError::NotFound("Output folder not found"))?;
+        if parent.kind != crate::common::inode::FileKind::Directory {
+            return Err(StartError::BadRequest("The destination is not a folder".to_string()));
+        }
+        app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)?;
     }
-    app.files.policy().require_write(&parent, uid).map_err(|_| StartError::Denied)?;
 
     let (start, expect, names, fitted) = match &request.ask {
         Ask::Image(ask) => {
@@ -213,7 +239,7 @@ pub async fn start_generation(
             let fit = fit_image(ask, &row);
             let changed = (fit.width, fit.height, fit.count) != (ask.width, ask.height, ask.count);
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.prompt), "image");
-            let names = free_names(app, request.parent_ino, &stem, |stem| image_names(stem, fit.count))?;
+            let names = names_in(app, request.destination, &stem, |stem| image_names(stem, fit.count))?;
             let expect = (0..fit.count)
                 .map(|_| ExpectedOutput {
                     check: OutputCheck::Picture { max_side: row.image_side_limit() },
@@ -247,7 +273,7 @@ pub async fn start_generation(
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
             // The extension is what the engine makes; `.flac` stands for it
             // until then, and the file is named by its kind when it is in.
-            let names = free_names(app, request.parent_ino, &stem, |stem| vec![format!("{stem}.flac")])?;
+            let names = names_in(app, request.destination, &stem, |stem| vec![format!("{stem}.flac")])?;
             let expect = vec![ExpectedOutput {
                 check: OutputCheck::Sound { max_seconds: row.music_seconds_limit() },
                 name_by_kind: true,
@@ -266,7 +292,11 @@ pub async fn start_generation(
     if request.beside_turn {
         work = work.beside_turn();
     }
-    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), Output { names, parent_ino: request.parent_ino, save: true })?;
+    let output = match request.destination {
+        Destination::Folder(parent_ino) => Output { names, parent_ino, save: true },
+        Destination::Kept => Output { names, parent_ino: 0, save: false },
+    };
+    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), output)?;
     Ok(Started { job, fitted })
 }
 

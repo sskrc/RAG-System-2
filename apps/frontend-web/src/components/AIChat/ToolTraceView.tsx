@@ -18,6 +18,7 @@ import { isChatImageSrc } from './chatImagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
 import SimulationCard from './SimulationCard';
 import type { Message, ToolTraceItem } from './chatTypes';
+import { generatedFilesOf } from './chatMessages';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
 import { CHAT_TOOLS } from '../../types/chatTools.generated';
@@ -472,6 +473,33 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
+    // `generate_image` / `generate_music` with `output=chat`: the files kept in
+    // the conversation, shown here (the model files them in a folder when
+    // asked, `save_chat_files`).
+    const renderGeneratedFiles = (trace: ToolTraceItem) => {
+        const files = generatedFilesOf(trace);
+        if (files.length === 0) return null;
+        return (
+            <div className="chat-code-figures">
+                {files.map((file) => {
+                    const source = apiUrl(routes.aiChatAttachment, { attachment_id: file.id });
+                    return file.mime.startsWith('audio/') ? (
+                        <div key={file.id} className="chat-media-attachment">
+                            <div className="chat-media-attachment-head">
+                                <span className="chat-media-attachment-name">{file.name}</span>
+                            </div>
+                            <audio className="chat-media-player chat-media-player--audio" src={source} controls preload="metadata" />
+                        </div>
+                    ) : (
+                        <ZoomableImage key={file.id} className="chat-code-figure" href={source} src={source} alt={file.name} loading="lazy">
+                            <div className="chat-code-figure-caption">{file.name}</div>
+                        </ZoomableImage>
+                    );
+                })}
+            </div>
+        );
+    };
+
     // `video_frames`: the stills the model looked at, each labelled with
     // its moment. A still from a stored video opens the video there.
     const renderVideoFrames = (trace: ToolTraceItem) => {
@@ -696,6 +724,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         )}
                         {renderRunCode(trace, traceIndex)}
                         {trace.simulation && <SimulationCard simulation={trace.simulation} />}
+                        {renderGeneratedFiles(trace)}
                         {renderVideoFrames(trace)}
                         {renderSearchImages(trace)}
                         {!nested && renderInlineProgress(trace)}

@@ -895,8 +895,9 @@ pub(super) async fn dispatch_tool(
         }
         Tool::SeparateAudio => Ok(super::separation::separation_pending(state, uid, call, step).await?),
         Tool::GenerateImage | Tool::GenerateMusic => {
-            Ok(super::generation::generation_pending(state, uid, tool, call, step, selected_parent_path).await?)
+            Ok(super::generation::generation_pending(state, uid, tool, call, step, selected_parent_path, turn).await?)
         }
+        Tool::SaveChatFiles => Ok(super::generation::save_chat_files_pending(state, uid, call, step, selected_parent_path).await?),
         Tool::PresentFiles => {
             let mut paths = Vec::new();
             for value in [

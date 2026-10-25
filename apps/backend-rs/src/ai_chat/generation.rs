@@ -12,8 +12,29 @@ use super::operations::chat_job;
 use super::*;
 use crate::services::user_jobs::JobState;
 use crate::services::user_jobs::generation::{
-    fit_image, fit_music, name_stem, start_generation, Ask, Fitted, GenerationRequest, ImageAsk, MusicAsk,
+    fit_image, fit_music, name_stem, start_generation, Ask, Destination, Fitted, GenerationRequest, ImageAsk, MusicAsk,
 };
+
+/// The most bytes of one file the chat keeps for a conversation: the file is
+/// read whole to be filed, so a longer piece is made into a folder instead.
+const CHAT_FILE_MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Where the call asks for the made files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Output {
+    /// Into a folder of the user's.
+    File,
+    /// Kept with the conversation and shown in it; `save_chat_files` files
+    /// them in a folder afterwards.
+    Chat,
+}
+
+fn output_of(args: &Value) -> Output {
+    match field_str(args, "output").map(str::trim) {
+        Some("chat") => Output::Chat,
+        _ => Output::File,
+    }
+}
 
 /// How much of the prompt the card shows.
 const CARD_PROMPT_CHARS: usize = 500;
@@ -98,9 +119,21 @@ pub(super) async fn generation_pending(
     call: &ToolCall,
     step: usize,
     selected_parent_path: &str,
+    turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, ToolError> {
     let row = row_of(state, tool)?;
-    let (_, parent_path) = output_folder(state, uid, &call.arguments, selected_parent_path).await?;
+    let output = output_of(&call.arguments);
+    // The folder, or the message the files will be kept under: the click
+    // runs outside the turn, so the card carries where (the operation is the
+    // server's copy, which the client cannot change).
+    let (parent_path, kept_under) = match output {
+        Output::File => (output_folder(state, uid, &call.arguments, selected_parent_path).await?.1, None),
+        Output::Chat => {
+            let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません。output を省いてフォルダに保存してください".to_string()))?;
+            (String::new(), Some((turn.session_id.clone(), turn.assistant_message_id.clone())))
+        }
+    };
+    let place = if output == Output::Chat { "チャット欄".to_string() } else { format!("保存先={parent_path}") };
     let title = field_str(&call.arguments, "title").map(str::to_string);
     let (args, summary, first_name, shown) = match tool {
         Tool::GenerateMusic => {
@@ -108,7 +141,7 @@ pub(super) async fn generation_pending(
             let fit = fit_music(&ask, &row);
             let stem = name_stem(title.as_deref().unwrap_or(&ask.tags), "music");
             let summary = format!(
-                "音楽を生成します: {} 秒{} / 保存先={parent_path}",
+                "音楽を生成します: {} 秒{} / {place}",
                 fit.duration,
                 if fit.duration != ask.duration { format!(" (行の上限に合わせて {} 秒から変更)", ask.duration) } else { String::new() },
             );
@@ -124,7 +157,7 @@ pub(super) async fn generation_pending(
             let stem = name_stem(title.as_deref().unwrap_or(&ask.prompt), "image");
             let changed = (fit.width, fit.height, fit.count) != (ask.width, ask.height, ask.count);
             let summary = format!(
-                "画像を生成します: {} 枚 {}x{}{} / 保存先={parent_path}",
+                "画像を生成します: {} 枚 {}x{}{} / {place}",
                 fit.count,
                 fit.width,
                 fit.height,
@@ -137,13 +170,23 @@ pub(super) async fn generation_pending(
             (args, summary, format!("{stem}.png"), fit.prompt)
         }
     };
+    let mut args = args;
+    if let (Some((session_id, message_id)), Some(object)) = (kept_under, args.as_object_mut()) {
+        object.insert("output".to_string(), json!("chat"));
+        object.insert("session_id".to_string(), json!(session_id));
+        object.insert("message_id".to_string(), json!(message_id));
+    }
     let mut pending = pending_operation(
         tool.name(),
         args,
         parent_path,
         first_name,
         summary.clone(),
-        "生成は確認待ち操作です。入力した文は、設定した生成サーバーに送られます。GPU を使い、数分かかることがあります。",
+        if output == Output::Chat {
+            "生成は確認待ち操作です。入力した文は、設定した生成サーバーに送られます。GPU を使い、数分かかることがあります。できたものはこの会話に置かれ、会話を消すと消えます (保存はあとで頼めます)。"
+        } else {
+            "生成は確認待ち操作です。入力した文は、設定した生成サーバーに送られます。GPU を使い、数分かかることがあります。"
+        },
     );
     if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         preview.insert("arguments".to_string(), Value::String(clipped(&shown, CARD_PROMPT_CHARS)));
@@ -178,16 +221,62 @@ async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::
     }
 }
 
+/// The type of a generated file, from the name the engine's kind gave it.
+fn mime_of(name: &str) -> &'static str {
+    match name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+        Some("png") => "image/png",
+        Some("flac") => "audio/flac",
+        Some("wav") => "audio/wav",
+        Some("mp3") => "audio/mpeg",
+        Some("ogg") => "audio/ogg",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The files of the finished job, filed as attachments of the message the
+/// card was made under, and what the card shows of them.
+async fn keep_in_chat(state: &ChatContext, args: &Value, job: &crate::services::user_jobs::UserJob) -> Result<Vec<Value>, ToolError> {
+    let session_id = field_str(args, "session_id").ok_or_else(|| ToolError::from("the card names no conversation".to_string()))?;
+    let message_id = field_str(args, "message_id").ok_or_else(|| ToolError::from("the card names no message".to_string()))?;
+    let mut kept = Vec::new();
+    for index in 0..job.outputs.len() {
+        let (path, name) = state.user_jobs.download(&job.id, index).ok_or_else(|| ToolError::from("the file is gone".to_string()))?;
+        let size = tokio::fs::metadata(&path).await.map_err(|error| error.to_string())?.len();
+        if size > CHAT_FILE_MAX_BYTES {
+            return Err(ToolError::final_error("できたファイルが大きすぎてチャット欄に置けません。output を省いてフォルダに保存してください"));
+        }
+        let bytes = tokio::fs::read(&path).await.map_err(|error| error.to_string())?;
+        let mime = mime_of(&name);
+        let kind = if mime.starts_with("image/") { "image" } else { "document" };
+        let id = state
+            .ai_chat_store
+            .append_attachment(message_id, kind, &name, mime, bytes.len() as i64)
+            .map_err(|error| error.to_string())?;
+        if !super::persistence::write_attachment_bytes(state, session_id, &id, &bytes).await {
+            return Err("できたファイルを会話に置けませんでした (空き容量を確かめてください)".to_string().into());
+        }
+        kept.push(json!({ "id": id, "name": name, "mime": mime, "size": bytes.len(), "kind": kind }));
+    }
+    Ok(kept)
+}
+
 /// The click: the job starts, with the limits as they are now.
 pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, tool: Tool, operation: &Value) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let row = row_of(state, tool)?;
-    let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
+    let output = output_of(args);
+    let (destination, parent_path) = match output {
+        Output::File => {
+            let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
+            (Destination::Folder(folder.id), parent_path)
+        }
+        Output::Chat => (Destination::Kept, String::new()),
+    };
     let ask = match tool {
         Tool::GenerateMusic => Ask::Music(music_ask(args, &row)?),
         _ => Ask::Image(image_ask(args, &row)?),
     };
-    let request = GenerationRequest { ask, parent_ino: folder.id, stem: field_str(args, "title").map(str::to_string), beside_turn: true };
+    let request = GenerationRequest { ask, destination, stem: field_str(args, "title").map(str::to_string), beside_turn: true };
     let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
     // The call ends when the files are made, as a download's does: the turn
     // (the chat's model) does not go on while the engine has the device.
@@ -202,17 +291,120 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
             changed.then(|| "行の上限に合わせて長さを変えています。".to_string()),
         ),
     };
-    let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
-    let mut lines = vec![format!(
-        "生成が終わりました ({what})。{parent_path} に保存しました: {}。present_files で見せられます。",
-        saved.join(", ")
-    )];
+    let mut lines = Vec::new();
+    let mut generated = Vec::new();
+    match output {
+        Output::File => {
+            let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
+            lines.push(format!(
+                "生成が終わりました ({what})。{parent_path} に保存しました: {}。present_files で見せられます。",
+                saved.join(", ")
+            ));
+        }
+        Output::Chat => {
+            generated = keep_in_chat(state, args, &job).await?;
+            let names: Vec<String> = generated.iter().map(|file| format!("{} (id={})", file["name"].as_str().unwrap_or(""), file["id"].as_str().unwrap_or(""))).collect();
+            lines.push(format!(
+                "生成が終わりました ({what})。チャット欄に出しました: {}。フォルダに保存するよう頼まれたら、この id で save_chat_files を使います。",
+                names.join(", ")
+            ));
+        }
+    }
     lines.extend(fitted);
     Ok(json!({
         "status": "executed",
         "action": tool.name(),
         "context": lines.join("\n"),
         "jobs": [chat_job(&job, &parent_path)],
+        "generated": generated,
+    }))
+}
+
+/// The attachment ids a `save_chat_files` call names: `ids` (a list), or
+/// `id`.
+fn attachment_ids(args: &Value) -> Vec<String> {
+    let mut ids: Vec<String> = args
+        .get("ids")
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).map(|id| id.trim().to_string()).collect())
+        .unwrap_or_default();
+    ids.extend(field_str(args, "id").map(str::to_string));
+    ids.retain(|id| !id.is_empty());
+    ids.dedup();
+    ids
+}
+
+/// The card that files what the chat kept (`generate_*` with
+/// `output=chat`) in a folder. The bytes are in the attachment store, so
+/// the card carries ids; the copy is made at the click.
+pub(super) async fn save_chat_files_pending(
+    state: &ChatContext,
+    uid: u32,
+    call: &ToolCall,
+    step: usize,
+    selected_parent_path: &str,
+) -> Result<ToolResult, ToolError> {
+    let ids = attachment_ids(&call.arguments);
+    if ids.is_empty() {
+        return Err("ids is required (the ids of the files in the chat)".to_string().into());
+    }
+    let (_, parent_path) = output_folder(state, uid, &call.arguments, selected_parent_path).await?;
+    let mut files = Vec::new();
+    for id in &ids {
+        // Only the user's own conversations' attachments are found.
+        let Some((_, row)) = state.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())? else {
+            return Err(format!("チャット欄にそのファイルはありません: {id}").into());
+        };
+        files.push(json!({ "id": row.id, "name": row.name }));
+    }
+    let names = files.iter().filter_map(|file| file["name"].as_str()).collect::<Vec<_>>().join(", ");
+    let summary = format!("{parent_path} に {} 件保存します: {names}", files.len());
+    let pending = pending_operation(
+        Tool::SaveChatFiles.name(),
+        json!({ "parent_path": parent_path, "files": files }),
+        parent_path,
+        names,
+        summary.clone(),
+        "チャット欄のファイルをストレージへ書き込みます。同じ名前があれば、番号を付けた別の名前で保存します。",
+    );
+    Ok(ToolResult::pending(&call.name, &call.id, step, summary, pending))
+}
+
+/// The click: each file copied (the conversation keeps its own) into the
+/// folder, under the first free name.
+pub(super) async fn execute_save_chat_files(state: &ChatContext, uid: u32, operation: &Value) -> Result<Value, ToolError> {
+    let args = operation.get("arguments").unwrap_or(&Value::Null);
+    let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
+    let files = args.get("files").and_then(Value::as_array).ok_or_else(|| ToolError::from("files is required".to_string()))?;
+    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
+    let mut uploaded = Vec::new();
+    for file in files {
+        let id = field_str(file, "id").unwrap_or("");
+        // Looked up again, as the owner's: a card carrying another user's id
+        // finds nothing.
+        let Some((session_id, row)) = state.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())? else {
+            return Err("ファイルが見つかりません (会話が消えたか、期限切れです)".to_string().into());
+        };
+        let source = state
+            .storage
+            .ai_chat_attachment_paths(&session_id, &row.id)
+            .into_iter()
+            .find(|path| path.exists())
+            .ok_or_else(|| ToolError::from("ファイルの実体が見つかりません".to_string()))?;
+        let written = state
+            .files
+            .create_unique(&ctx, folder.id, &row.name, crate::fsops::Origin::Kept(&source))
+            .await
+            .map_err(|error| error.to_string())?;
+        let inode = written.inode;
+        let path = state.metadata.full_path(inode.id).unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), inode.name));
+        uploaded.push(json!({ "path": path, "filename": inode.name, "uuid": inode.file_uuid, "size": inode.size, "is_dir": false }));
+    }
+    Ok(json!({
+        "status": "ok",
+        "context": format!("{parent_path} に {} 件保存しました", uploaded.len()),
+        "uploaded_count": uploaded.len(),
+        "uploaded": uploaded,
     }))
 }
 
@@ -405,5 +597,64 @@ mod tests {
         assert_eq!((default.width, default.height, default.count), (128, 128, 1), "a side within the row's limit");
         assert!(image_ask(&json!({"prompt": "  "}), &row).is_err());
         assert!(music_ask(&json!({"lyrics": "la"}), &row).is_err());
+    }
+
+    /// `output=chat`: nothing goes to a folder. The files are kept under the
+    /// message the card was made under, and the card is the server's copy
+    /// of where. `save_chat_files` files them in a folder afterwards, as
+    /// often as asked, under free names, and only for their owner.
+    #[tokio::test]
+    async fn music_kept_in_the_chat_is_saved_to_a_folder_when_asked() {
+        let (state, folder, pool) = chat_with_folder();
+        let engine = MockEngine::start().await;
+        rows(&state, vec![row("music-gen", &engine)]);
+        let session = state.ai_chat_store.create_session(USER, None, None).unwrap();
+        let (assistant, _) = state
+            .ai_chat_store
+            .append_message(&session.id, USER, crate::stores::ai_chat_store::MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        let turn = TurnRecord { session_id: session.id.clone(), assistant_message_id: assistant, user_seq: 1, appending: false, auto_title: None };
+        let models = TurnModels::for_test(&state);
+
+        let args = json!({"tags": "jazz, piano", "duration": 10, "output": "chat"});
+        let without_turn = dispatch(&state, USER, "generate_music", args.clone()).await.unwrap_err();
+        assert!(without_turn.message.contains("チャット欄に出せません"), "{}", without_turn.message);
+        let card = dispatch_tool(&state, USER, &call("generate_music", args), 1, "/", &models, Some(&turn), language::Language::Ja)
+            .await
+            .unwrap()
+            .pending_operation
+            .expect("a card");
+        assert_eq!(card["arguments"]["output"], "chat");
+        assert!(card["preview"]["summary"].as_str().unwrap().contains("チャット欄"), "{card}");
+
+        let made = execute_pending_operation(&state, USER, &card).await.unwrap();
+        assert!(state.metadata.lookup(folder, "jazz-piano.wav").unwrap().is_none(), "nothing is written to a folder");
+        let generated = made["generated"].as_array().unwrap();
+        assert_eq!(generated.len(), 1);
+        let (id, mime) = (generated[0]["id"].as_str().unwrap().to_string(), generated[0]["mime"].as_str().unwrap());
+        assert_eq!((mime, generated[0]["name"].as_str().unwrap()), ("audio/wav", "jazz-piano.wav"));
+        assert!(made["context"].as_str().unwrap().contains(&id), "the model is told the id: {made}");
+        let (found_session, row) = state.ai_chat_store.get_attachment(&id, USER).unwrap().expect("filed under the conversation");
+        assert_eq!((found_session.as_str(), row.mime.as_str()), (session.id.as_str(), "audio/wav"));
+        assert!(state.ai_chat_store.get_attachment(&id, 3000).unwrap().is_none(), "another user cannot reach it");
+
+        // Saved twice: the second takes a free name.
+        let ask = |ids: Value| json!({"ids": ids, "parent_path": "/art"});
+        for _ in 0..2 {
+            let card = dispatch(&state, USER, "save_chat_files", ask(json!([id]))).await.unwrap().pending_operation.expect("a card");
+            assert_eq!(card["kind"], "save_chat_files");
+            let saved = execute_pending_operation(&state, USER, &card).await.unwrap();
+            assert_eq!(saved["uploaded_count"], 1);
+        }
+        let first = state.metadata.lookup(folder, "jazz-piano.wav").unwrap().expect("the file is in the folder");
+        assert!(state.metadata.get_inode(first).unwrap().unwrap().size > 0);
+        assert!(state.metadata.lookup(folder, "jazz-piano_1.wav").unwrap().is_some(), "the second copy has its own name");
+        assert!(state.ai_chat_store.get_attachment(&id, USER).unwrap().is_some(), "the conversation keeps its own");
+
+        // Not someone else's file, and not a file that is not there.
+        assert!(dispatch(&state, 3000, "save_chat_files", ask(json!([id]))).await.is_err());
+        assert!(dispatch(&state, USER, "save_chat_files", ask(json!(["nope"]))).await.is_err());
+        assert!(dispatch(&state, USER, "save_chat_files", ask(json!([]))).await.is_err());
+        let _ = std::fs::remove_dir_all(pool);
     }
 }

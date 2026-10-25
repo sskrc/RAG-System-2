@@ -332,7 +332,7 @@ pub(super) mod defs {
         tool_def(
             "generate_image",
             &format!(
-                "画像生成の確認待ち操作を作成します。prompt の描写から画像を作り、保存先のフォルダに PNG で保存します (生成は数分かかることがあります。終わったら present_files で見せます)。\
+                "画像生成の確認待ち操作を作成します。prompt の描写から画像を作り、既定では保存先のフォルダに PNG で保存します (生成は数分かかることがあります。終わったら present_files で見せます)。output=chat なら保存せずチャット欄に出します。\
                  大きさは長辺 {side} px まで、枚数は {count} 枚までで、超えた分は上限に切られます。"
             ),
             object_schema(
@@ -344,7 +344,8 @@ pub(super) mod defs {
                     "count": {"type": "integer", "minimum": 1, "maximum": count},
                     "seed": {"type": "integer", "minimum": 0},
                     "title": {"type": "string", "description": "ファイル名のもとになる題。省くと prompt の最初の語"},
-                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ"},
+                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ (output=file のとき)"},
+                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = フォルダに保存する。chat = 保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
                 }),
                 &["prompt"],
             ),
@@ -376,13 +377,27 @@ pub(super) mod defs {
         )
     }
 
+    pub(in crate::ai_chat) fn save_chat_files(_: &Offer) -> ToolDef {
+        tool_def(
+            "save_chat_files",
+            "チャット欄に出したファイル (generate_image / generate_music を output=chat で作ったもの) を、フォルダに保存する確認待ち操作を作成します。ids に、生成の結果に書かれたファイルの id を入れます。同じ名前があれば番号を付けた別の名前で保存します。ユーザーの承認後に実行されます。",
+            object_schema(
+                json!({
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "保存するファイルの id (生成の結果に書かれている)"},
+                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ"},
+                }),
+                &["ids"],
+            ),
+        )
+    }
+
     pub(in crate::ai_chat) fn generate_music(offer: &Offer) -> ToolDef {
         let row = offer.settings.assigned_row(crate::common::ai_backends::Purpose::MusicGeneration);
         let seconds = row.as_ref().map_or(120, |row| row.music_seconds_limit());
         tool_def(
             "generate_music",
             &format!(
-                "音楽生成の確認待ち操作を作成します。tags と lyrics から曲を作り、保存先のフォルダに保存します (生成は数分かかることがあります。終わったら present_files で見せます)。\
+                "音楽生成の確認待ち操作を作成します。tags と lyrics から曲を作り、既定では保存先のフォルダに保存します (生成は数分かかることがあります。終わったら present_files で見せます)。output=chat なら保存せずチャット欄に出します。\
                  長さは {seconds} 秒までで、超えた分は上限に切られます。"
             ),
             object_schema(
@@ -392,7 +407,8 @@ pub(super) mod defs {
                     "duration": {"type": "integer", "minimum": 5, "maximum": seconds, "description": "秒"},
                     "seed": {"type": "integer", "minimum": 0},
                     "title": {"type": "string", "description": "ファイル名のもとになる題。省くと tags の最初の語"},
-                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ"},
+                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ (output=file のとき)"},
+                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = フォルダに保存する。chat = 保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
                 }),
                 &["tags"],
             ),
