@@ -2981,22 +2981,23 @@
                 "defaultOff": "(not measured by default)",
                 "billing": "This row is a public API: every measurement is billed.",
                 "title": "Benchmark",
-                "off": "Not measured",
-                "noSpeed": "Cannot measure: no speed in the reply",
-                "failed": "Failed: {{error}}",
-                "pending": "Waiting to be measured",
-                "unused": "Not measured yet"
+                "noSpeed": "No speed",
+                "failed": "Failed",
+                "pending": "Queued",
+                "unused": "Not measured",
+                "noSpeedDetail": "The reply has no speed"
             },
             "status": {
                 "unsaved": "Save to see its state",
                 "liveness": {
-                    "up": "Reachable",
-                    "down": "Unreachable",
+                    "up": "Online",
+                    "down": "Offline",
                     "unknown": "Not checked",
-                    "disabled": "Switched off"
+                    "disabled": "Disabled"
                 },
                 "loaded": "Loaded",
-                "unloaded": "Unloaded"
+                "unloaded": "Not loaded",
+                "loadedHint": "Whether the model is loaded in memory"
             },
             "notice": {
                 "groupMoved": "Moved from group {{from}} to {{to}} (a cloud API uses no local GPU).",

@@ -41,11 +41,18 @@ const RowStatusChips: React.FC<{ status: AiBackendRowStatus | undefined; canUnlo
                 {t(`settings.aiBackends.status.liveness.${status.liveness}`)}
             </Chip>
             {canUnload && status.loaded !== undefined && (
-                <Chip tone={status.loaded ? 'good' : 'quiet'}>
+                <Chip tone={status.loaded ? 'good' : 'quiet'} title={t('settings.aiBackends.status.loadedHint')}>
                     {t(status.loaded ? 'settings.aiBackends.status.loaded' : 'settings.aiBackends.status.unloaded')}
                 </Chip>
             )}
-            {benchmark && <Chip tone={benchmark.tone} title={t('settings.aiBackends.benchmark.title')}>{benchmark.text}</Chip>}
+            {benchmark && (
+                <Chip
+                    tone={benchmark.tone}
+                    title={[t('settings.aiBackends.benchmark.title'), benchmark.detail].filter(Boolean).join(': ')}
+                >
+                    {benchmark.text}
+                </Chip>
+            )}
         </div>
     );
 };

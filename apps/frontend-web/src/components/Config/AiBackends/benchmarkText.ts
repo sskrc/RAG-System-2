@@ -4,20 +4,25 @@ import type { StartupBenchmarkItem } from '../../../types/api.generated';
 export type Tone = 'good' | 'bad' | 'quiet';
 
 /**
- * One line for what the benchmark found of a row: the figure, or why there
- * is none (switched off, the server's reply had no speed, it failed, it is
- * waiting). A row the benchmark has no item for (the generators, CLIP) is
- * "not measured" when its switch is off, and "nothing yet" when it is on:
+ * One short chip for what the benchmark found of a row: the figure, or a
+ * word for why there is none. The longer reason (the error, the reply with
+ * no speed) goes to `detail`, shown on hover. A row whose switch is off has
+ * no chip: the switch in the card already says so. A row the benchmark has
+ * no item for (the generators, CLIP) is "not measured" while its switch is on.
  * `measured` is the row's switch as the admin has it.
  */
-export function benchmarkChip(t: TFunction, item: StartupBenchmarkItem | undefined, measured: boolean): { tone: Tone; text: string } | null {
-    if (!item) {
-        return { tone: 'quiet', text: t(measured ? 'settings.aiBackends.benchmark.unused' : 'settings.aiBackends.benchmark.off') };
+export function benchmarkChip(
+    t: TFunction,
+    item: StartupBenchmarkItem | undefined,
+    measured: boolean,
+): { tone: Tone; text: string; detail?: string } | null {
+    if (!item) return measured ? { tone: 'quiet', text: t('settings.aiBackends.benchmark.unused') } : null;
+    if (item.reason === 'off') return null;
+    if (item.reason === 'no_speed') {
+        return { tone: 'quiet', text: t('settings.aiBackends.benchmark.noSpeed'), detail: t('settings.aiBackends.benchmark.noSpeedDetail') };
     }
-    if (item.reason === 'off') return { tone: 'quiet', text: t('settings.aiBackends.benchmark.off') };
-    if (item.reason === 'no_speed') return { tone: 'quiet', text: t('settings.aiBackends.benchmark.noSpeed') };
     if (item.error || item.status === 'error' || item.status === 'failed') {
-        return { tone: 'bad', text: t('settings.aiBackends.benchmark.failed', { error: item.error ?? item.status }) };
+        return { tone: 'bad', text: t('settings.aiBackends.benchmark.failed'), detail: item.error ?? item.status };
     }
     if (typeof item.metric_value === 'number') {
         return { tone: 'good', text: `${item.metric_value.toFixed(1)} ${item.metric_label ?? ''}`.trim() };

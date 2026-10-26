@@ -2981,22 +2981,23 @@
                 "defaultOff": "(既定で測らない行です)",
                 "billing": "この行は公開の API です。測るたびに課金されます。",
                 "title": "ベンチマーク",
-                "off": "測らない",
-                "noSpeed": "測れない: 応答が速さを返さない",
-                "failed": "失敗: {{error}}",
-                "pending": "測る順番を待っています",
-                "unused": "測っていません"
+                "noSpeed": "速度不明",
+                "failed": "計測失敗",
+                "pending": "計測待ち",
+                "unused": "未計測",
+                "noSpeedDetail": "応答に速度が含まれていません"
             },
             "status": {
                 "unsaved": "保存すると状態が出ます",
                 "liveness": {
-                    "up": "つながる",
-                    "down": "つながらない",
+                    "up": "オンライン",
+                    "down": "オフライン",
                     "unknown": "未確認",
-                    "disabled": "使わない設定"
+                    "disabled": "無効"
                 },
-                "loaded": "載っている",
-                "unloaded": "下ろしている"
+                "loaded": "読み込み済み",
+                "unloaded": "未読み込み",
+                "loadedHint": "モデルがメモリに読み込まれているか"
             },
             "notice": {
                 "groupMoved": "グループを {{from}} から {{to}} に変えました (クラウドの API はローカルの GPU を使わないため)。",
