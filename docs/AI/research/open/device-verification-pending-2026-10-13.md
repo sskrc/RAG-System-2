@@ -71,7 +71,7 @@ dev に新しいバージョンを入れたあと、`rag-kokoro`・`rag-separato
   - セットアップを流し直した dev で、backend.env に `AI_INSTALLED_SERVICES` と `OLLAMA_HOST` が出て、`AI_ENDPOINTS` を書いていない環境の既定の表が今と同じ行になること。
   - 保存済みの DB の `caption`・`chat_default` は読むときに捨てる。割り当ては空から始まるので、キャプションが前と同じ行に付くこと。
 - [ ] **ベンチマークの行ごとの切り替え (X、2026-10-24)** ([benchmark-switch-2026-10-24.md](../../prs/benchmark-switch-2026-10-24.md))。Anthropic か OpenAI 互換の行を `benchmark: true` にして保存し、ダッシュボードに速さと「呼ぶたびに課金される」の注意が出ること。読み上げと分離の行は既定で ON、生成の行は OFF。
-- [ ] **思考の ON/OFF (T5、2026-10-23〜24)** ([chat-thinking-backend-2026-10-23.md](../../prs/chat-thinking-backend-2026-10-23.md)・[chat-thinking-switch-composer-2026-10-24.md](../../prs/chat-thinking-switch-composer-2026-10-24.md))。
+- [x] **思考の ON/OFF (T5、2026-10-23〜24)** 2026-10-26 にユーザーが問題なしとした。 ([chat-thinking-backend-2026-10-23.md](../../prs/chat-thinking-backend-2026-10-23.md)・[chat-thinking-switch-composer-2026-10-24.md](../../prs/chat-thinking-switch-composer-2026-10-24.md))。
   - dev の gemma4:e4b で入力欄の切り替えを ON/OFF し、思考の表示が出る・出ないこと。思考に対応しない行で切り替えが出ないこと。llama-server の行。
   - 管理者が行の深さを変えて保存すると、送る本体が変わること。
   - 実物は dev に無い: gpt-oss (`always`)、Anthropic (`display: summarized`・署名の往復・`between_tools`)。承認の後の続きのターンは保存した履歴から組むので、ツール呼び出しの前の思考のブロックが無く、Anthropic が断れば、その行の思考がプロセスの間外れる。

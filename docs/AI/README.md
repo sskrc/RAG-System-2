@@ -40,7 +40,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
-| [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加 ([済んだ設計](plan/done/chat-features-2026-10-22.md)) の残り: 実機の確認 (T5・Z)、リアルタイムの会話 (G3、実機の測定しだい)、ユーザーの判断待ちの 6 件 |
+| [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加 ([済んだ設計](plan/done/chat-features-2026-10-22.md)) の残り: 実機の確認 (Z)、ユーザーの判断待ちの 5 件 (T5 と G3 は 10-26 に済んだ) |
 
 ## remaining.md の廃止 (2026-10-13)
 

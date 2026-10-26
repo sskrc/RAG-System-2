@@ -1,6 +1,6 @@
 # 生成の出力先を、呼び出しごとに選ぶ (2026-10-25)
 
-方針: [chat-generation-output-2026-10-25.md](../plan/open/chat-generation-output-2026-10-25.md)。段 1〜6 が済み、段 7 (実機) が残る。
+方針: [chat-generation-output-2026-10-25.md](../plan/done/chat-generation-output-2026-10-25.md)。段 1〜6 が済み、段 7 (実機) は 2026-10-26 にユーザーが済んだものとした。
 
 ## 変えたもの
 
