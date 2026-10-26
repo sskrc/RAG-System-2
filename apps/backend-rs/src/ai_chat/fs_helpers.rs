@@ -385,11 +385,22 @@ pub(super) struct EditReplaceOutcome {
     pub strategies: Vec<&'static str>,
 }
 
+/// How many SEARCH/REPLACE blocks one edit may hold (SE-67): the work is
+/// budgeted as a whole, and the text is rebuilt once for each block.
+pub(super) const EDIT_BLOCKS_MAX: usize = 64;
+
 pub(super) fn apply_edit_replace_blocks(
     text: &str,
     blocks: &[(String, String)],
     replace_all: bool,
 ) -> Result<EditReplaceOutcome, EditError> {
+    if blocks.len() > EDIT_BLOCKS_MAX {
+        return Err(format!("1 回の編集に入れられる SEARCH/REPLACE ブロックは {EDIT_BLOCKS_MAX} 個までです ({} 個)。分けて編集してください。", blocks.len()).into());
+    }
+    // The file may not grow past what a file may be to be edited: a short
+    // SEARCH with `replace_all` and a long REPLACE would make a text of
+    // hits x REPLACE (SE-67).
+    let text_max = usize::try_from(edit_tool_max_file_bytes()).unwrap_or(usize::MAX);
     let mut updated = text.to_string();
     let mut replacements = 0usize;
     let mut strategies = Vec::new();
@@ -440,6 +451,9 @@ pub(super) fn apply_edit_replace_blocks(
             rebuilt.push_str(&updated[copied..located.start]);
             rebuilt.push_str(located.replacement.as_deref().unwrap_or(replace));
             copied = located.end;
+            if rebuilt.len() > text_max {
+                return Err(EditError::of_file(format!("置換後のファイルが上限 ({text_max} bytes) を超えます。replace_all の対象か REPLACE を小さくしてください。")));
+            }
         }
         rebuilt.push_str(&updated[copied..]);
         updated = rebuilt;
@@ -1804,14 +1818,29 @@ beta = 20
     /// full budget for every block.
     #[test]
     fn the_blocks_of_one_edit_share_one_budget() {
-        let text = format!("{}  b0\n  c0\n", "x\n".repeat(30_000));
+        let text = format!("{}  b0\n  c0\n", "x\n".repeat(300_000));
         let block = |n: usize| (format!("b{n}\nc{n}"), format!("b{}\nc{}", n + 1, n + 1));
         let few = (0..3).map(block).collect::<Vec<_>>();
         let done = apply_edit_replace_blocks(&text, &few, false).unwrap();
         assert!(done.text.ends_with("  b3\n  c3\n"), "{}", &done.text[done.text.len() - 20..]);
-        let many = (0..400).map(block).collect::<Vec<_>>();
+        let many = (0..EDIT_BLOCKS_MAX).map(block).collect::<Vec<_>>();
         let error = apply_edit_replace_blocks(&text, &many, false).unwrap_err();
         assert!(error.message.contains("作業量"), "{}", error.message);
+        assert_eq!(error.without_file(), EDIT_NOT_APPLIED);
+    }
+
+    /// SE-67: an edit holds so many blocks, and does not grow the text past
+    /// what a file may be to be edited.
+    #[test]
+    fn an_edit_has_a_number_of_blocks_and_a_size_to_grow_to() {
+        let text = "a\n".repeat(10);
+        let blocks = (0..=EDIT_BLOCKS_MAX).map(|n| (format!("a{n}"), "b".to_string())).collect::<Vec<_>>();
+        let error = apply_edit_replace_blocks(&text, &blocks, false).unwrap_err();
+        assert!(error.message.contains(&EDIT_BLOCKS_MAX.to_string()), "{}", error.message);
+        // One character in a million places, each made a kilobyte.
+        let text = "a".repeat(1_000_000);
+        let error = apply_edit_replace_blocks(&text, &[("a".to_string(), "b".repeat(1_024))], true).unwrap_err();
+        assert!(error.message.contains("上限"), "{}", error.message);
         assert_eq!(error.without_file(), EDIT_NOT_APPLIED);
     }
 
@@ -1820,13 +1849,13 @@ beta = 20
     /// of it every time: hits x file size for a one-character SEARCH.
     #[test]
     fn replacing_every_hit_does_not_move_the_text_once_per_hit() {
-        let text = "a\n".repeat(1_000_000);
+        let text = "a\n".repeat(600_000);
         let blocks = [("a".to_string(), "bb".to_string())];
         let started = std::time::Instant::now();
         let done = apply_edit_replace_blocks(&text, &blocks, true).unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(3), "took {:?}", started.elapsed());
-        assert_eq!(done.replacements, 1_000_000);
-        assert_eq!(done.text, "bb\n".repeat(1_000_000));
+        assert_eq!(done.replacements, 600_000);
+        assert_eq!(done.text, "bb\n".repeat(600_000));
         // Loose hits keep their own replacement, and the text between them.
         let text = "  x\n  y\nkeep\n  x\n  y\nkeep\n";
         let done = apply_edit_replace_blocks(text, &[("x\ny".to_string(), "p\nq".to_string())], true).unwrap();

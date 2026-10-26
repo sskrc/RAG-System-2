@@ -109,6 +109,7 @@ fn enrich_queue_status(mut status: QueueStatus) -> QueueStatus {
                 failed: 0,
                 waiting: 0,
                 oldest_pending_seconds: None,
+                internal: QueueCounts::is_internal(kind.queue()),
             },
         };
         ordered.push(entry);

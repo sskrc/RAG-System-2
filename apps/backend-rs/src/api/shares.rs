@@ -1286,28 +1286,105 @@ fn ensure_under_share_root(
         }
     };
 
-    let mut current_inode = candidate.clone();
-    loop {
-        if !crate::services::access::check_visible(state, &current_inode, uid) {
-            return Err(missing());
-        }
+    let by_parents = (|| {
+        let mut current_inode = candidate.clone();
+        loop {
+            if !crate::services::access::check_visible(state, &current_inode, uid) {
+                return Err(missing());
+            }
 
-        if current_inode.id == root_inode.id {
-            return Ok(());
-        }
+            if current_inode.id == root_inode.id {
+                return Ok(());
+            }
 
-        if current_inode.parent_id == 0 || current_inode.parent_id == current_inode.id {
-            break;
-        }
+            if current_inode.parent_id == 0 || current_inode.parent_id == current_inode.id {
+                return Err(missing());
+            }
 
-        current_inode = state
-            .metadata
-            .get_inode(current_inode.parent_id)
-            .map_err(|e| AppError::internal(e.to_string()))?
-            .ok_or_else(missing)?;
+            current_inode = state
+                .metadata
+                .get_inode(current_inode.parent_id)
+                .map_err(|e| AppError::internal(e.to_string()))?
+                .ok_or_else(missing)?;
+        }
+    })();
+    // A hard-linked file has a parent for its first name only: with that one
+    // outside the share, the walk up never meets the root. Its other names
+    // are looked at too, and the file is in the share when one of them is
+    // below the root and each folder down to it is visible to the creator.
+    if by_parents.is_err() && candidate.kind == crate::common::inode::FileKind::File {
+        if let Some(path) = state.metadata.get_path_below(candidate.id, root_inode.id).map_err(|e| AppError::internal(e.to_string()))? {
+            if name_below_is_visible(state, root_inode, &path, candidate.id, uid)? {
+                return Ok(());
+            }
+        }
     }
+    by_parents
+}
 
-    Err(missing())
+/// Whether the first name of `inode` (the parent the store keeps for it) is
+/// below the share's `root`: the walk up its parents meets the root.
+fn first_name_is_below(
+    state: &Arc<ApiState>,
+    root: &Arc<crate::common::inode::Inode>,
+    inode: &Arc<crate::common::inode::Inode>,
+) -> Result<bool, AppError> {
+    let mut current = inode.clone();
+    for _ in 0..=crate::common::names::MAX_PATH_BYTES {
+        if current.id == root.id {
+            return Ok(true);
+        }
+        if current.parent_id == 0 || current.parent_id == current.id {
+            return Ok(false);
+        }
+        current = match state.metadata.get_inode(current.parent_id).map_err(|e| AppError::internal(e.to_string()))? {
+            Some(parent) => parent,
+            None => return Ok(false),
+        };
+    }
+    Ok(false)
+}
+
+/// Whether `path` (a name below `root`, `a/b/file`) leads to the file `ino`
+/// through folders the creator `uid` may see, root and file included.
+fn name_below_is_visible(
+    state: &Arc<ApiState>,
+    root: &Arc<crate::common::inode::Inode>,
+    path: &str,
+    ino: u64,
+    uid: u32,
+) -> Result<bool, AppError> {
+    let internal = |e: Box<dyn std::error::Error + Send + Sync>| AppError::internal(e.to_string());
+    let mut current = root.clone();
+    if !crate::services::access::check_visible(state, &current, uid) {
+        return Ok(false);
+    }
+    for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+        let Some(child) = state.metadata.lookup(current.id, segment).map_err(internal)? else {
+            return Ok(false);
+        };
+        let Some(inode) = state.metadata.get_inode(child).map_err(internal)? else {
+            return Ok(false);
+        };
+        if !crate::services::access::check_visible(state, &inode, uid) {
+            return Ok(false);
+        }
+        current = inode;
+    }
+    Ok(current.id == ino)
+}
+
+/// The name a file is shown by through a share: its last name below the
+/// share's root, not the first name the store keeps, which a hard link may
+/// have in a folder outside the share (open-research-priority-fixes-2026-10-26.md).
+/// The root itself is shown by its own name.
+pub(crate) fn share_shown_name(
+    state: &Arc<ApiState>,
+    root: &ShareNode,
+    inode: &Arc<crate::common::inode::Inode>,
+) -> Result<String, AppError> {
+    let relative = share_relative_path(state, root, inode)?;
+    Ok(relative.rsplit('/').next().unwrap_or(&relative).to_string())
 }
 
 pub(crate) fn resolve_shared_inode_by_uuid(
@@ -1513,9 +1590,9 @@ mod share_scope {
     ///
     /// `path` is walked from the share root as `parent / name`, and the entry
     /// is returned under that pair (see `named_by_the_walk`). A `uuid` names
-    /// the file and not a name, so it must have its first name inside the
-    /// share (`ensure_under_share_root`, which `resolve_inode` already holds
-    /// it to), and that is the name returned.
+    /// the file and not a name: it is the name it has below the share root
+    /// that is returned (its first name when that is inside, else the name
+    /// `get_path_below` finds, as the request by that path would).
     ///
     /// Used by the delete and the rename. The share's path display (SE-6) asks
     /// for the same thing, a name below the share root; the resolution of
@@ -1529,9 +1606,46 @@ mod share_scope {
         query_path: Option<&String>,
     ) -> Result<(NamedEntry, ScopedShare), Failure> {
         let by_uuid = query_uuid.filter(|uuid| !uuid.trim().is_empty()).is_some();
-        let entry = if by_uuid {
-            let (target, _) = resolve_inode(state, root, owner_uid, query_uuid, query_path)?;
+        let by_path = |path: Option<&String>| -> Result<NamedEntry, Failure> {
+            let path = path.filter(|path| !path.trim().is_empty());
+            let (walked, target) = super::walk_shared_path(state, root, path, owner_uid)?;
             let target = target.into_inode()?;
+            Ok(match walked {
+                Some(walked) => NamedEntry {
+                    target: Arc::new(super::named_by_the_walk(&walked, &target)),
+                    parent: Some(walked.0),
+                },
+                None => NamedEntry { parent: None, target },
+            })
+        };
+        // A uuid's target, and for a file whose first name is outside the share
+        // the name it has below the root: it is acted on by that name, as a
+        // request by that path is. The first name's parent is a folder of the
+        // creator's, and an entry made of it would delete or rename the name
+        // outside.
+        let resolved = if by_uuid {
+            let (target, _) = resolve_inode(state, root, owner_uid, query_uuid, query_path)?;
+            Some(target.into_inode()?)
+        } else {
+            None
+        };
+        let below = match (&resolved, root) {
+            (Some(target), ShareNode::Inode(root_inode))
+                if target.id != root_inode.id && !super::first_name_is_below(state, root_inode, target)? =>
+            {
+                Some(
+                    state
+                        .metadata
+                        .get_path_below(target.id, root_inode.id)
+                        .map_err(|e| AppError::internal(e.to_string()))?
+                        .ok_or(AppError::not_found("File not found".to_string()))?,
+                )
+            }
+            _ => None,
+        };
+        let entry = if let Some(below) = below {
+            by_path(Some(&below))?
+        } else if let Some(target) = resolved {
             let parent = match root {
                 ShareNode::Inode(root_inode) if target.id == root_inode.id => None,
                 ShareNode::Inode(_) => Some(ShareNode::Inode(
@@ -1546,16 +1660,7 @@ mod share_scope {
             };
             NamedEntry { parent, target }
         } else {
-            let query_path = query_path.filter(|path| !path.trim().is_empty());
-            let (walked, target) = super::walk_shared_path(state, root, query_path, owner_uid)?;
-            let target = target.into_inode()?;
-            match walked {
-                Some(walked) => NamedEntry {
-                    target: Arc::new(super::named_by_the_walk(&walked, &target)),
-                    parent: Some(walked.0),
-                },
-                None => NamedEntry { parent: None, target },
-            }
+            by_path(query_path)?
         };
         Ok((entry, ScopedShare::mint(owner_uid)))
     }
@@ -1926,9 +2031,10 @@ pub fn public_router() -> Router<Arc<ApiState>> {
 /// info or a redacted one, the body or a 401, a WOPI token or a 401 (SE-25).
 /// The URL names no cookie, so a cache in front that keys on it could keep the
 /// unlocked answer for a visitor who holds the link only. Every answer for such
-/// a share says `private, no-store` and `Vary: Cookie`; one for a share
-/// without a password keeps what the handler set, or the router's default
-/// (SE-26). The share is found by the path as the handler decodes it, so a
+/// a share says `private, no-store` and `Vary: Cookie`; so does one with an
+/// expiry, which a copy kept by a cache in front would outlive (as
+/// `published_file_builder` does for a page). One for a share with neither
+/// keeps what the handler set, or the router's default (SE-26). The share is found by the path as the handler decodes it, so a
 /// token spelled with `%` signs is the same share here.
 pub(crate) async fn keep_password_share_out_of_caches(
     State(state): State<Arc<ApiState>>,
@@ -1947,7 +2053,7 @@ pub(crate) async fn keep_password_share_out_of_caches(
     let mut response = next.run(request).await;
     let locked = token
         .and_then(|token| state.system.get_share(&token).ok().flatten())
-        .is_some_and(|share| share.password_hash.is_some());
+        .is_some_and(|share| share.password_hash.is_some() || share.expires_at.is_some());
     if locked {
         let headers = response.headers_mut();
         headers.insert(
@@ -2441,11 +2547,13 @@ pub(crate) fn share_relative_photo_path(root: &SharePhotoScope, asset: &PhotoAss
     if asset_path == root_path {
         return asset.filename.clone();
     }
+    // An asset whose path is not below the root (a hard link's first name)
+    // is shown by its file name, never by the path that names the creator's
+    // folders.
     asset_path
         .strip_prefix(&format!("{root_path}/"))
-        .unwrap_or(asset_path)
-        .trim_start_matches('/')
-        .to_string()
+        .map(|inside| inside.trim_start_matches('/').to_string())
+        .unwrap_or_else(|| asset.filename.clone())
 }
 
 /// A shared file's photo preview: the file's own route from the share's root.
@@ -2946,7 +3054,7 @@ pub async fn get_public_share_children(
                         None
                     } else {
                         Some(crate::common::media_types::content_type_for_name(
-                            &child.name,
+                            &name,
                         ))
                     };
 
@@ -3766,6 +3874,18 @@ mod public_disclosure_tests {
         assert_eq!(response.asset.virtual_path, "/2026/a.jpg");
         let json = serde_json::to_string(&response).unwrap();
         assert!(!json.contains("/home/alice"), "{json}");
+    }
+
+    /// A photo whose path is not below the share's root (a hard link whose
+    /// first name is elsewhere) is shown by its file name, not by the path
+    /// that names the creator's folders.
+    #[test]
+    fn a_photo_outside_the_root_is_shown_by_its_file_name() {
+        let root = SharePhotoScope::Directory { virtual_path: "/home/alice/trips".to_string() };
+        let response = gallery("tok", root).asset_response(asset_at("/home/bob/secret-project/a.jpg"));
+        assert_eq!(response.asset.virtual_path, "/a.jpg");
+        let json = serde_json::to_string(&response).unwrap();
+        assert!(!json.contains("bob") && !json.contains("secret-project"), "{json}");
     }
 
     /// PA-256: a shared gallery's search hands on the moment a video
@@ -5866,15 +5986,19 @@ mod share_hardlink_name_tests {
     }
 
     /// A `uuid` names the file and not a name: with its first name outside
-    /// the share it is refused, with it inside it is that name that goes.
+    /// the share the name it has inside is the one acted on (the name
+    /// outside stays), and with the first name inside it is that name.
     #[tokio::test]
-    async fn a_uuid_acts_only_on_a_first_name_inside_the_share() {
+    async fn a_uuid_acts_on_the_name_inside_the_share() {
         let state = seed(10);
-        assert_eq!(delete(&state, "uuid=uuid-60").await, StatusCode::NOT_FOUND);
         let status = rename(&state, serde_json::json!({ "uuid": "uuid-60", "new_name": "x.txt" })).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(lookup(&state, 10, "b.txt"), Some(A));
-        assert_eq!(lookup(&state, CLONE, "a.txt"), Some(A));
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(lookup(&state, 10, "b.txt"), Some(A), "the name outside is left as it was");
+        assert_eq!(lookup(&state, CLONE, "a.txt"), None);
+        assert_eq!(lookup(&state, CLONE, "x.txt"), Some(A));
+        assert_eq!(delete(&state, "uuid=uuid-60").await, StatusCode::OK);
+        assert_eq!(lookup(&state, 10, "b.txt"), Some(A), "the file stays, by its name outside");
+        assert_eq!(lookup(&state, CLONE, "x.txt"), None);
 
         let state = seed(100);
         assert_eq!(delete(&state, "uuid=uuid-60").await, StatusCode::OK);
@@ -6093,6 +6217,46 @@ mod share_shown_path_tests {
         assert_eq!(got.err().map(|e| e.status()), Some(StatusCode::NOT_FOUND));
         let got = resolve_shared_relative(&state, &sub, "uuid-61", "deep.txt", 1000).unwrap();
         assert_eq!(got.id, DEEP);
+    }
+
+    const OUTSIDE_FIRST: u64 = 64;
+
+    /// A file whose first name (the inode's own name and parent) is in a
+    /// folder outside the share, with another name inside it.
+    fn seed_outside_first() -> Arc<ApiState> {
+        let state = seed(SHARED);
+        // The store keeps the first name in the lower-numbered folder.
+        state.metadata.save_inode(Arc::new(make_inode(30, ROOT_INODE, "elsewhere", FileKind::Directory, 1000))).unwrap();
+        state.metadata.link_child(ROOT_INODE, "elsewhere", 30).unwrap();
+        state
+            .metadata
+            .save_inode(Arc::new(make_inode(OUTSIDE_FIRST, 30, "secret-original.txt", FileKind::File, 1000)))
+            .unwrap();
+        state.metadata.link_child(30, "secret-original.txt", OUTSIDE_FIRST).unwrap();
+        state.metadata.link_child(SHARED, "copy.txt", OUTSIDE_FIRST).unwrap();
+        state
+    }
+
+    /// A uuid is found in the share by the name it has below the root, not
+    /// only by its first name; the visitor is shown that name, in a download
+    /// and in the ZIP of a selection, and not the one outside.
+    #[test]
+    fn a_file_with_its_first_name_outside_is_found_and_shown_by_its_name_inside() {
+        let state = seed_outside_first();
+        let root = ShareNode::Inode(inode(&state, SHARED));
+        let found = resolve_shared_inode_by_uuid(&state, &root, &format!("uuid-{OUTSIDE_FIRST}"), 1000).unwrap();
+        assert_eq!(found.id, OUTSIDE_FIRST);
+        assert_eq!(found.name, "secret-original.txt", "the store's own name is the outside one");
+        assert_eq!(share_shown_name(&state, &root, &found).unwrap(), "copy.txt");
+        let entries = crate::services::zip::collect_zip_entries(&state, &[(found.id, Some(share_shown_name(&state, &root, &found).unwrap()))], 1000).unwrap();
+        assert_eq!(entries, vec![("copy.txt".to_string(), format!("uuid-{OUTSIDE_FIRST}"))]);
+        // A file that has no name inside is still 404, and a folder of the
+        // way that the creator cannot see closes the second name too.
+        let outside_only = resolve_shared_inode_by_uuid(&state, &root, &format!("uuid-{OUTSIDE_ONLY}"), 1000);
+        assert_eq!(outside_only.err().map(|e| e.status()), Some(StatusCode::NOT_FOUND));
+        let sub = ShareNode::Inode(inode(&state, SUB));
+        let not_below = resolve_shared_inode_by_uuid(&state, &sub, &format!("uuid-{OUTSIDE_FIRST}"), 1000);
+        assert_eq!(not_below.err().map(|e| e.status()), Some(StatusCode::NOT_FOUND));
     }
 
     #[test]
@@ -6679,5 +6843,14 @@ mod password_share_cache_tests {
         assert_eq!(plain.status(), StatusCode::OK);
         assert_eq!(values(&plain, cache.clone()), vec!["private".to_string(), "no-cache".to_string()]);
         assert!(!values(&plain, vary).contains(&"cookie".to_string()));
+
+        // An expiry is the same: a copy kept past it would be served after it.
+        let expiring = "0123456789abcdef0123456789abcd12";
+        let mut share_with_expiry = share(expiring, None);
+        share_with_expiry.expires_at = Some(4_102_444_800);
+        state.system.create_share(share_with_expiry).unwrap();
+        let timed = get(&state, &format!("/api/v1/public/shares/{expiring}/info"), None).await;
+        assert_eq!(timed.status(), StatusCode::OK);
+        assert_eq!(values(&timed, cache), vec!["private".to_string(), "no-store".to_string()]);
     }
 }

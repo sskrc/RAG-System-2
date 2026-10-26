@@ -2,19 +2,18 @@
 //! (chat-features-2026-10-22.md N, R; docs/ai-service-protocols.md "形の確かめ").
 //!
 //! The fetch has checked the first bytes and the size. The engine is still a
-//! machine on the network, so a picture is decoded here, with its own limits
-//! and no larger than the row allows, and music is read to its end by ffmpeg
-//! (the converter user, the media gate) and measured by ffprobe, before
-//! either goes into anyone's folder.
+//! machine on the network, so a picture is made again by ImageMagick (the
+//! converter user, the media gate), no larger than the row allows, and only
+//! that new PNG is kept; music is read to its end by ffmpeg and measured by
+//! ffprobe. Either is checked before it goes into anyone's folder.
 
 use super::remote_ai::OutputCheck;
 use crate::common::arbiter::media::MediaJobClass;
 use std::path::Path;
 use std::time::Duration;
 
-/// The most memory decoding one picture may take: a 4096 x 4096 RGBA is
-/// 64 MiB, and the decoder may hold a few copies.
-const DECODE_MEMORY_MAX: u64 = 512 * 1024 * 1024;
+/// How long ImageMagick may take to make one picture again.
+const REBUILD_LIMIT: Duration = Duration::from_secs(120);
 /// How long ffmpeg may take to read a piece of music to its end (decoding
 /// runs many times faster than real time).
 const SOUND_DECODE_LIMIT: Duration = Duration::from_secs(300);
@@ -27,7 +26,7 @@ pub(super) async fn look(check: OutputCheck, path: &Path) -> Result<(), String> 
         OutputCheck::None => Ok(()),
         OutputCheck::Picture { max_side } => {
             let path = path.to_path_buf();
-            tokio::task::spawn_blocking(move || look_at_picture(&path, max_side))
+            tokio::task::spawn_blocking(move || rebuild_picture(&path, max_side))
                 .await
                 .map_err(|error| format!("the picture's check failed: {error}"))?
         }
@@ -35,26 +34,57 @@ pub(super) async fn look(check: OutputCheck, path: &Path) -> Result<(), String> 
     }
 }
 
-/// A PNG that decodes, nonempty and within `max_side` each way. The header
-/// is read first, so a picture that claims too much is refused before any
-/// of it is decoded.
-fn look_at_picture(path: &Path, max_side: u32) -> Result<(), String> {
-    let open = || -> Result<_, String> {
-        let file = std::fs::File::open(path).map_err(|error| format!("failed to read the picture: {error}"))?;
-        let mut reader = image::ImageReader::with_format(std::io::BufReader::new(file), image::ImageFormat::Png);
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(max_side);
-        limits.max_image_height = Some(max_side);
-        limits.max_alloc = Some(DECODE_MEMORY_MAX);
-        reader.limits(limits);
-        Ok(reader)
-    };
-    let (width, height) = open()?.into_dimensions().map_err(|error| format!("the engine's picture is not a PNG within the limit: {error}"))?;
-    if width == 0 || height == 0 || width > max_side || height > max_side {
-        return Err(format!("the engine's picture is {width}x{height}, outside the {max_side} px the row allows"));
+/// The width and height a PNG says in its header, read from the first 24
+/// bytes and nothing else of it (nothing is decoded in this process).
+fn png_dimensions(path: &Path) -> Result<(u32, u32), String> {
+    use std::io::Read;
+    let mut head = [0u8; 24];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .map_err(|error| format!("failed to read the picture's header: {error}"))?;
+    if head[..8] != *b"\x89PNG\r\n\x1a\n" || head[12..16] != *b"IHDR" {
+        return Err("the engine's picture is not a PNG".to_string());
     }
-    open()?.decode().map_err(|error| format!("the engine's picture does not decode: {error}"))?;
-    Ok(())
+    let word = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    Ok((word(16), word(20)))
+}
+
+/// A PNG made again by ImageMagick, as the converter user: the picture the
+/// engine sent is never decoded by this process, which handles every user's
+/// files, and only what the converter wrote goes on
+/// (open-research-priority-fixes-2026-10-26.md). The header's size is held to
+/// `max_side` first, so a picture that claims
+/// too much is refused before ImageMagick reads it; the new file's header is
+/// looked at again, and `-strip` leaves no metadata or odd chunk of the
+/// engine's. The new file takes the old one's place.
+fn rebuild_picture(path: &Path, max_side: u32) -> Result<(), String> {
+    let within = |(width, height): (u32, u32)| width > 0 && height > 0 && width <= max_side && height <= max_side;
+    let claimed = png_dimensions(path)?;
+    if !within(claimed) {
+        return Err(format!("the engine's picture is {}x{}, outside the {max_side} px limit the row allows", claimed.0, claimed.1));
+    }
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let rebuilt = path.with_file_name(format!("{name}.rebuilt"));
+    let result = (|| {
+        let output = crate::common::converter::create_output(&rebuilt).map_err(|error| format!("the picture could not be made again: {error}"))?;
+        crate::common::imagemagick::run(
+            &crate::common::imagemagick::Source::File { path, extension: "png", first_frame: true },
+            &["-strip".to_string()],
+            &crate::common::imagemagick::Sink::File(&output, "png"),
+            REBUILD_LIMIT,
+            Some(MediaJobClass::ConvertImage),
+        )
+        .map_err(|error| format!("the engine's picture does not decode: {error}"))?;
+        let made = png_dimensions(&rebuilt)?;
+        if !within(made) {
+            return Err(format!("the engine's picture came out {}x{}, outside the {max_side} px limit the row allows", made.0, made.1));
+        }
+        std::fs::rename(&rebuilt, path).map_err(|error| format!("the new picture could not take the old one's place: {error}"))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&rebuilt);
+    }
+    result
 }
 
 async fn look_at_sound(path: &Path, max_seconds: u32) -> Result<(), String> {
@@ -99,10 +129,42 @@ mod tests {
         bytes.into_inner()
     }
 
-    /// A picture is let through when it decodes and is within the row's
-    /// side; one too large, cut short or not a PNG is not.
+    /// `png` with a `tEXt` chunk of `text` before its data (a chunk's CRC is
+    /// over its type and data).
+    fn with_text_chunk(png: &[u8], text: &[u8]) -> Vec<u8> {
+        fn crc32(bytes: &[u8]) -> u32 {
+            let mut crc = 0xFFFF_FFFFu32;
+            for byte in bytes {
+                crc ^= u32::from(*byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                }
+            }
+            !crc
+        }
+        let mut chunk = Vec::new();
+        chunk.extend_from_slice(&(text.len() as u32).to_be_bytes());
+        let mut body = b"tEXt".to_vec();
+        body.extend_from_slice(text);
+        chunk.extend_from_slice(&body);
+        chunk.extend_from_slice(&crc32(&body).to_be_bytes());
+        // After the signature (8) and the IHDR chunk (4 + 4 + 13 + 4).
+        let mut out = png[..33].to_vec();
+        out.extend_from_slice(&chunk);
+        out.extend_from_slice(&png[33..]);
+        out
+    }
+
+    fn imagemagick_installed() -> bool {
+        crate::common::converter::installed("magick") || crate::common::converter::installed("convert")
+    }
+
+    /// A picture is made again when it is a PNG within the row's side, and
+    /// what is kept is the converter's new file, without the engine's
+    /// metadata; one too large, cut short or not a PNG is refused, and what
+    /// the engine sent is not left in its place half done.
     #[tokio::test]
-    async fn a_picture_must_decode_and_be_within_the_limit() {
+    async fn a_picture_is_made_again_within_the_limit() {
         let dir = scratch();
         let check = OutputCheck::Picture { max_side: 64 };
         let file = |name: &str, bytes: &[u8]| {
@@ -110,13 +172,31 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             path
         };
-        assert!(look(check, &file("fine.png", &png(64, 32))).await.is_ok());
+        // Refused from the header alone, with no converter.
         let too_big = look(check, &file("big.png", &png(80, 16))).await.unwrap_err();
-        assert!(too_big.contains("limit") || too_big.contains("outside"), "{too_big}");
-        let whole = png(64, 64);
-        assert!(look(check, &file("cut.png", &whole[..whole.len() / 2])).await.is_err());
+        assert!(too_big.contains("outside") && too_big.contains("limit"), "{too_big}");
         assert!(look(check, &file("text.png", b"\x89PNG\r\n\x1a\nnot really")).await.is_err());
+        assert!(look(check, &file("jpeg.png", b"\xff\xd8\xff\xe0 not a png at all, but longer than a header is")).await.is_err());
         assert!(look(check, &dir.path().join("missing.png")).await.is_err());
+        if !imagemagick_installed() || !crate::common::converter::can_start() {
+            crate::common::converter::skipped("ImageMagick or the converter user is not there");
+            return;
+        }
+        let secret = b"Comment\0an engine's metadata";
+        let sent = with_text_chunk(&png(64, 32), secret);
+        assert!(sent.windows(secret.len()).any(|window| window == secret));
+        let path = file("fine.png", &sent);
+        look(check, &path).await.unwrap();
+        let kept = std::fs::read(&path).unwrap();
+        assert_eq!(png_dimensions(&path).unwrap(), (64, 32));
+        assert!(!kept.windows(secret.len()).any(|window| window == secret), "the engine's chunk is not kept");
+        assert!(!dir.path().join("fine.png.rebuilt").exists());
+        // A header that is right over data that is not: the converter refuses it.
+        let whole = png(64, 64);
+        let cut = file("cut.png", &whole[..whole.len() / 2]);
+        let cut_error = look(check, &cut).await;
+        assert!(cut_error.is_err(), "a PNG cut short does not come out as a picture");
+        assert!(!dir.path().join("cut.png.rebuilt").exists());
     }
 
     fn ffmpeg_makes(dir: &Path, name: &str, args: &[&str]) -> std::path::PathBuf {

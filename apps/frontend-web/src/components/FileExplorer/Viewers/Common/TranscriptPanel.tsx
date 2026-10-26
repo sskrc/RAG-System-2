@@ -561,8 +561,8 @@ const TranscriptPanel: React.FC<TranscriptPanelProps> = ({
                     </div>
                 )}
 
-                {!loading && !error && translation?.status === 'failed' && (
-                    <div className={styles.translateNotice} role="status">{t('preview.subtitleTranslateFailed')}</div>
+                {!loading && !error && (translation?.status === 'failed' || translation?.status === 'no-model') && (
+                    <div className={styles.translateNotice} role="status">{t(translation.status === 'no-model' ? 'preview.subtitleTranslateNoModel' : 'preview.subtitleTranslateFailed')}</div>
                 )}
 
                 {!loading && !error && rows.map((segment, index) => {

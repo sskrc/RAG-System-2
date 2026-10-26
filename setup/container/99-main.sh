@@ -99,6 +99,7 @@ config_reader() {
     /etc/rag-system/loopback-guard/static.nft) printf 'unit rag-loopback-guard\n' ;;
     /etc/rag-system/loopback-guard/ollama.nft) printf 'unit ollama\n' ;;
     /etc/rag-system/loopback-guard/whisper.nft) printf 'unit rag-whisper\n' ;;
+    /etc/rag-system/loopback-guard/owner-*.nft) printf 'unit %s\n' "$(guard_owner_unit "${file##*/owner-}")" ;;
     /etc/rag-system/support-services/*) printf 'compose\n' ;;
     /etc/rag-system/searxng/*) printf 'searxng\n' ;;
     /etc/caddy/Caddyfile) printf 'caddy\n' ;;

@@ -100,6 +100,8 @@ Type=simple
 ${ai_user_lines}
 WorkingDirectory=/opt/rag-system/apps/backend-rs
 EnvironmentFile=/etc/rag-system/embedding.env
+# Loaded at every start: only this unit's own listener may take its port (41).
+ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-embedding.nft
 ExecStart=${llama_embedding_exec} --host ${LLAMA_CPP_EMBEDDING_SERVER_HOST} --port ${LLAMA_CPP_EMBEDDING_SERVER_PORT} --embedding --pooling cls --no-ui --parallel 1 -m ${AI_EMBEDDING_NATIVE_MODEL} -c ${AI_EMBEDDING_NATIVE_CONTEXT} -b ${AI_EMBEDDING_NATIVE_BATCH} -ub ${AI_EMBEDDING_NATIVE_UBATCH} -t ${AI_EMBEDDING_NATIVE_THREADS} --threads-batch ${AI_EMBEDDING_NATIVE_THREADS} -ngl ${AI_EMBEDDING_NATIVE_GPU_LAYERS}
 ExecStartPost=/bin/sh -lc 'i=0; while [ \$i -lt 300 ]; do if curl -fsS http://127.0.0.1:${LLAMA_CPP_EMBEDDING_SERVER_PORT}/v1/models >/dev/null; then exit 0; fi; i=\$((i + 1)); sleep 1; done; echo "llama embedding server did not become ready" >&2; exit 1'
 Restart=always
@@ -107,8 +109,8 @@ RestartSec=5
 # Hardening: no key in its environment but its own (LLAMA_API_KEY), nothing
 # of the data directory, and it writes only the launcher's record
 # (security-review-2026-10-06.md SR-16 / SR-37 / SR-74). A PID namespace of
-# its own, so the parsers that share its user cannot signal it (SE-38; the port
-# is still open to whoever binds it while the unit is down, security-leftovers-remaining-2026-10-19.md).
+# its own, so the parsers that share its user cannot signal it (SE-38), and the
+# port is turned away from any other listener (owner-embedding.nft, 41).
 $(ai_unit_sandbox_lines "$RAG_AI_HOME" "" "-/run/rag-system/native-backends/llama")
 
 [Install]
@@ -205,6 +207,8 @@ ${ai_user_lines}
 WorkingDirectory=${ai_workdir}
 EnvironmentFile=/etc/rag-system/ai-worker.env
 Environment=AI_WORKER_MODE=${ai_service}
+# Only this unit's own listener may take its port (41); loaded at every start.
+ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-${ai_service}.nft
 ExecStart=${ai_exec}
 Restart=always
 RestartSec=5
@@ -233,6 +237,8 @@ EnvironmentFile=/etc/rag-system/whisper.env
 # The table that keeps whisper-server's port (SD-17) to this service's own
 # user: loaded at every start, as the cgroup it names is new each time.
 ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/whisper.nft
+# And the one that keeps the port itself to this unit's own listener (41).
+ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-whisper.nft
 ExecStart=${whisper_service_exec}
 Restart=always
 RestartSec=5

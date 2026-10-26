@@ -50,6 +50,59 @@ $(guard_cgroup_rules "$mark" "$path" "$served")
 EOF
 }
 
+# Who may LISTEN on an AI service's port (open-research-priority-fixes-2026-10-26.md).
+# The tables above say who may connect; the units that share the rag-ai
+# user could still bind a port while its unit is down (before it starts, after
+# an OOM, in RestartSec) and be sent every user's chunks and queries. A new
+# connection to the port whose listening socket is not in the owner unit's
+# cgroup is turned away. The cgroup is matched at the levels the other tables
+# use, and the mark is set where it is the owner's: a wrong level never
+# matches, and must not turn the owner away either. Loaded at every start of
+# the unit, as its cgroup is new each time: until then the last one's is
+# named, which no listener is in.
+# Arguments: <table> <cgroup path from /sys/fs/cgroup> <port>
+guard_owner_table() {
+  local table="$1" path="$2" port="$3" depth level
+  depth="$(awk -F/ '{ print NF }' <<<"$path")"
+  printf 'add table inet %s\ndelete table inet %s\ntable inet %s {\n  chain input {\n' "$table" "$table" "$table"
+  printf '    type filter hook input priority filter; policy accept;\n'
+  for level in $(seq "$depth" "$((depth + 3))"); do
+    printf '    iifname "lo" tcp flags & (syn | ack) == syn tcp dport %s socket cgroupv2 level %s "%s" meta mark set meta mark | %s\n' \
+      "$port" "$level" "$path" "$LOOPBACK_GUARD_MARK_OWNER"
+  done
+  printf '    iifname "lo" tcp flags & (syn | ack) == syn tcp dport %s meta mark & %s == 0 reject with tcp reset\n' \
+    "$port" "$LOOPBACK_GUARD_MARK_OWNER"
+  printf '  }\n}\n'
+}
+
+# The unit of an owner table's service, from the file's tail ("<name>.nft").
+guard_owner_unit() {  # <name>.nft
+  local name="${1%.nft}"
+  if [[ "$name" == "embedding" ]]; then
+    printf 'rag-llama-embedding'
+  else
+    ai_services | awk -v name="$name" '$1 == name { print $3 }'
+  fi
+}
+
+# The owner tables of the AI services this node's units serve: <dir>/owner-<name>.nft
+# for each of the list's services that has a unit of ours (the ai-worker and
+# whisper runtimes), and the embedding server on a node with the backend.
+write_owner_guards() {  # <dir>
+  local dir="$1" name unit port runtime
+  while read -r name _ unit _ port _ runtime; do
+    [[ "$runtime" == "ai-worker" || "$runtime" == "whisper" ]] || continue
+    guard_owner_table "rag_own_${name//-/_}" "system.slice/${unit}.service" "$port" |
+      emit_file "$dir/owner-${name}.nft" 0644
+  done < <(ai_services)
+  if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    drop_file "$dir/owner-embedding.nft"
+  else
+    guard_owner_table rag_own_embedding system.slice/rag-llama-embedding.service "$LLAMA_CPP_EMBEDDING_SERVER_PORT" |
+      emit_file "$dir/owner-embedding.nft" 0644
+  fi
+}
+
 # The Docker network of Authentik's subnet, or nothing.
 identity_network_subnet() {
   local subnet
@@ -261,8 +314,15 @@ write_loopback_guard() {
   local app_rules
   app_rules="$(guard_app_output_rules)"
   [[ -z "$app_rules" ]] || rules+="${app_rules}"$'\n'
+  write_owner_guards "$dir"
   # In a variable, not in the file's heredoc: a failure in it stops the setup.
   office_table="$(guard_office_table_for_setup "${1:-}")" || die "Collabora のネットワークの規則を作れません"
+  # An AI node has no Collabora: the table an earlier setup loaded there guards
+  # nothing, and the file drops it. (Elsewhere an empty answer only means the
+  # network is not made yet, and what is loaded stays.)
+  if [[ -z "$office_table" && "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
+    office_table=$'add table inet rag_office_guard\ndelete table inet rag_office_guard'
+  fi
   emit_file "$dir/static.nft" 0644 <<EOF
 add table inet rag_loopback_guard
 delete table inet rag_loopback_guard
@@ -360,5 +420,13 @@ start_loopback_guard() {
       die "$file が読み込めません。核が socket cgroupv2 (Linux 5.13 以降) に対応していないと、$unit のポートを守れないので止めます"
     guard_table_has "$table" 'socket cgroupv2' ||
       die "nft list table inet $table に規則がありません"
+  done
+  # The owner tables of the units that run now (a unit loads its own at each
+  # start; this puts the new cgroup in for the ones this run did not restart).
+  for file in "$dir"/owner-*.nft; do
+    [[ -f "$file" ]] || continue
+    unit="$(guard_owner_unit "${file##*/owner-}")"
+    [[ -n "$unit" ]] && systemctl is-active --quiet "$unit" || continue
+    nft -f "$file" || die "$file が読み込めません。$unit のポートを、ほかのユニットが待ち受けられないようにできないので止めます"
   done
 }

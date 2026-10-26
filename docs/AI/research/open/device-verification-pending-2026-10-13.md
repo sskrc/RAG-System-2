@@ -9,7 +9,7 @@
 09-06 で修正したが動作を実機で見ていないもの。コードの問題ではなく**確認作業**。
 
 - [ ] **5-8** WOPI ハンドラの共有 (`share_`) 経路 — パスワード付き共有を Collabora で開く / 長時間編集の保存
-- [x] **8-4** systemd ハードニング — 次回 `async-setup.sh` 実行後にサービス起動を確認。2026-10-19 に dev で `./async-setup.sh --dev` を流し、今のユニット (`ProtectSystem=strict`・`PrivatePIDs=yes` など) でサービスが全部起動した ([architecture-review-setup-verify-2026-10-19.md](../../prs/architecture-review-setup-verify-2026-10-19.md))。止めるときに、インデックスワーカーと whisper が SIGTERM を受けずに 90 秒待つことが分かった ([pid-namespace-sigterm-2026-10-19.md](pid-namespace-sigterm-2026-10-19.md))。
+- [x] **8-4** systemd ハードニング — 次回 `async-setup.sh` 実行後にサービス起動を確認。2026-10-19 に dev で `./async-setup.sh --dev` を流し、今のユニット (`ProtectSystem=strict`・`PrivatePIDs=yes` など) でサービスが全部起動した ([architecture-review-setup-verify-2026-10-19.md](../../prs/architecture-review-setup-verify-2026-10-19.md))。止めるときに、インデックスワーカーと whisper が SIGTERM を受けずに 90 秒待つことが分かった ([pid-namespace-sigterm-2026-10-19.md](../done/pid-namespace-sigterm-2026-10-19.md))。
 - [ ] **5-5** セッション Cookie の期限・世代 — デプロイ直後の全員再ログインを確認
 - [ ] **ミラー同期** — 2 プール 1 グループの構成で FUSE 越しに `cp` し、両プールに同じ実体が
       できること / 片方を消しても読めること。ユニットテスト (`rebuild_worker`) は実ファイルで

@@ -545,7 +545,14 @@ pub async fn verify_public_page(
     }
 
     match page_gate(&page).unlock(&state.link_passwords, &headers, payload.password).await {
-        Ok(response) => response,
+        // The answer that sets the unlock cookie is the visitor's alone.
+        Ok(mut response) => {
+            response.headers_mut().insert(
+                axum::http::header::CACHE_CONTROL,
+                axum::http::HeaderValue::from_static("private, no-store"),
+            );
+            response
+        }
         Err(error) => error.into_response(),
     }
 }

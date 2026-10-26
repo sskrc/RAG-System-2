@@ -1,0 +1,276 @@
+//! The backend's way to the parser helper (`rag_parse`,
+//! `common::parse_run`): the parsers of an uploaded file that are C code
+//! (libunrar, SQLite, zstd and the other decompressors of a ZIP) or an
+//! archive's header to dig through (a 7z) run there, as the converter user in
+//! a mount namespace of its own, the file handed over as a descriptor, the
+//! answer read from stdout up to a limit and within a time
+//! (open-research-priority-fixes-2026-10-26.md).
+//!
+//! The helper is the program next to the backend's own in the build's
+//! directory. A host that does not have it does not parse those files: there
+//! is no falling back to doing it in the backend's process. (A test of this
+//! crate, whose binary is elsewhere, parses in its own process when no helper
+//! has been built next to it: what it checks is the answer.)
+
+use super::archive::HelperListing;
+use super::parse_run::{command, Asked};
+use super::sqlite_preview::{PreviewError, TableContent, TableList};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long one run of the helper may take: a listing reads a header, an
+/// entry of a solid archive may decode a great deal before it, and an
+/// uploader's SQL has its own budget inside.
+const RUN_LIMIT: Duration = Duration::from_secs(120);
+/// The most address space a run may map. A 7z or an LZMA ZIP entry asks for a
+/// dictionary of its own, which the readers check before it is allocated.
+const RUN_ADDRESS_SPACE: u64 = 6 * 1024 * 1024 * 1024;
+/// The most the helper may print of a listing: names are bounded by
+/// `archive::ARCHIVE_LIST_MAX_NAME_BYTES` and the count by
+/// `ARCHIVE_LIST_MAX_ENTRIES`, plus what the JSON adds to each.
+const LISTING_STDOUT_MAX: usize = 32 * 1024 * 1024;
+/// The most the helper may print of a table preview (the text of
+/// `PREVIEW_MAX_BYTES`, quoted, and the rows' own markup).
+const PREVIEW_STDOUT_MAX: usize = 32 * 1024 * 1024;
+/// What an entry's bytes may be past the limit it is read to.
+const ENTRY_STDOUT_SLACK: usize = 1024 * 1024;
+
+/// How many runs went to the real helper (a test says whether it did).
+#[cfg(test)]
+static HELPER_RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The helper, next to this program.
+fn helper_path() -> Result<PathBuf, String> {
+    let current = std::env::current_exe().map_err(|error| format!("the parser helper cannot be found: {error}"))?;
+    let helper = current.with_file_name("rag_parse");
+    // A test binary is in `deps/`, a level below the binaries cargo builds.
+    #[cfg(test)]
+    let helper = match current.parent().and_then(Path::parent) {
+        Some(built) if !helper.is_file() => built.join("rag_parse"),
+        _ => helper,
+    };
+    if helper.is_file() {
+        Ok(helper)
+    } else {
+        Err(format!("the parser helper is not installed: {}", helper.display()))
+    }
+}
+
+/// How a run gets its input file: as a descriptor, or (for a library that
+/// opens a path of its own) as a copy in the run's workspace, which the
+/// converter's mount namespace shows where the file's own place is hidden.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Handover {
+    Descriptor,
+    Copy,
+}
+
+/// The name of the copy in the workspace.
+const COPY_NAME: &str = "input";
+
+/// One run: `args` (the command and what it names), `input` handed over,
+/// stdout up to `stdout_max`. The failure is the helper's own words.
+fn run(args: &[String], input: &Path, handover: Handover, stdout_max: usize) -> Result<Vec<u8>, String> {
+    let helper = match helper_path() {
+        Ok(helper) if super::converter::can_start() => helper,
+        // A test binary has no helper next to it: its parse is its own.
+        #[cfg(test)]
+        _ => return in_process(args, input),
+        #[cfg(not(test))]
+        Ok(_) => return Err("converters cannot start here, and the parser helper runs as one".to_string()),
+        #[cfg(not(test))]
+        Err(error) => return Err(error),
+    };
+    #[cfg(test)]
+    HELPER_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut converter = super::converter::Converter::new(&helper);
+    converter.args(args);
+    match handover {
+        Handover::Descriptor => {
+            let fd = converter.input(input);
+            converter.arg("--fd").arg(fd.to_string());
+        }
+        Handover::Copy => {
+            converter.copy_in(input, COPY_NAME);
+            converter.arg("--file").arg(COPY_NAME);
+        }
+    }
+    converter.limit_stdout(stdout_max);
+    converter.limit_address_space(RUN_ADDRESS_SPACE);
+    let output = converter.run_blocking(RUN_LIMIT).map_err(|error| format!("the parser helper {error}"))?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    // Its last line says why (an error's words, or a preview's JSON).
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let why = stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("the parser helper failed");
+    Err(why.chars().take(2000).collect())
+}
+
+#[cfg(test)]
+fn in_process(args: &[String], input: &Path) -> Result<Vec<u8>, String> {
+    let (asked, _) = super::parse_run::parse_arguments(&[args, &["--fd".to_string(), "0".to_string()]].concat())?;
+    let file = std::fs::File::open(input).map_err(|error| error.to_string())?;
+    super::parse_run::dispatch(&asked, super::parse_run::Input::Fd(file))
+}
+
+fn arguments(asked: &Asked) -> Vec<String> {
+    let mut args = vec![asked.command.clone()];
+    if !asked.subject.is_empty() {
+        args.push(asked.subject.clone());
+    }
+    if asked.limit > 0 {
+        args.extend(["--limit".to_string(), asked.limit.to_string()]);
+    }
+    if asked.skip_max > 0 {
+        args.extend(["--skip-max".to_string(), asked.skip_max.to_string()]);
+    }
+    args
+}
+
+/// The entries of the RAR or 7z at `path` (`command::RAR_LIST` or `command::SEVENZ_LIST`).
+pub fn list(which: &str, path: &Path) -> Result<HelperListing, String> {
+    let asked = Asked { command: which.to_string(), ..Asked::default() };
+    // libunrar opens a path; a 7z's header is read from a descriptor.
+    let handover = if which == command::RAR_LIST { Handover::Copy } else { Handover::Descriptor };
+    let answer = run(&arguments(&asked), path, handover, LISTING_STDOUT_MAX)?;
+    serde_json::from_slice(&answer).map_err(|error| format!("the parser helper's listing is not readable: {error}"))
+}
+
+/// The bytes of `entry` of the RAR at `path`, within `limit`, not digging
+/// through more than `skip_max` bytes of a solid archive to reach it.
+pub fn rar_entry(path: &Path, entry: &str, limit: u64, skip_max: u64) -> Result<Vec<u8>, String> {
+    let asked = Asked { command: command::RAR_EXTRACT.to_string(), subject: entry.to_string(), limit, skip_max };
+    run(&arguments(&asked), path, Handover::Copy, (limit as usize).saturating_add(ENTRY_STDOUT_SLACK))
+}
+
+/// The bytes of `entry` of the ZIP at `path`, decompressed, within `limit`.
+pub fn zip_entry(path: &Path, entry: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let asked = Asked { command: command::ZIP_ENTRY.to_string(), subject: entry.to_string(), limit, skip_max: 0 };
+    run(&arguments(&asked), path, Handover::Descriptor, (limit as usize).saturating_add(ENTRY_STDOUT_SLACK))
+}
+
+/// The preview's own failure, from what the helper said on stderr.
+fn preview_failure(words: &str) -> PreviewError {
+    serde_json::from_str(words).unwrap_or_else(|_| PreviewError::Other(words.to_string()))
+}
+
+/// The ordinary tables of the SQLite file at `path`.
+pub fn sqlite_tables(path: &Path) -> Result<TableList, PreviewError> {
+    let asked = Asked { command: command::SQLITE_TABLES.to_string(), ..Asked::default() };
+    let answer = run(&arguments(&asked), path, Handover::Copy, PREVIEW_STDOUT_MAX).map_err(|words| preview_failure(&words))?;
+    serde_json::from_slice(&answer).map_err(|error| PreviewError::Other(error.to_string()))
+}
+
+/// The first rows of `table` of the SQLite file at `path`.
+pub fn sqlite_table(path: &Path, table: &str) -> Result<TableContent, PreviewError> {
+    let asked = Asked { command: command::SQLITE_TABLE.to_string(), subject: table.to_string(), ..Asked::default() };
+    let answer = run(&arguments(&asked), path, Handover::Copy, PREVIEW_STDOUT_MAX).map_err(|words| preview_failure(&words))?;
+    serde_json::from_slice(&answer).map_err(|error| PreviewError::Other(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::sqlite_preview;
+    use std::io::Write;
+
+    fn scratch() -> crate::common::scratch::ScratchPath {
+        crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-parse-helper").unwrap()
+    }
+
+    fn zip_with(method: zip::CompressionMethod, name: &str, bytes: &[u8]) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(&mut out);
+        writer.start_file(name, zip::write::SimpleFileOptions::default().compression_method(method)).unwrap();
+        writer.write_all(bytes).unwrap();
+        writer.finish().unwrap();
+        out.into_inner()
+    }
+
+    /// The helper answers what the preview in this process would: the same
+    /// tables, the same rows, and the same refusals.
+    #[test]
+    fn a_sqlite_file_is_previewed_as_it_is_in_process() {
+        let dir = scratch();
+        let path = dir.path().join("a.sqlite");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE t(x, y TEXT); INSERT INTO t VALUES (1, 'a'), (2, 'b'); CREATE VIEW v AS SELECT 1;").unwrap();
+        drop(conn);
+        assert_eq!(sqlite_tables(&path).unwrap(), sqlite_preview::list_tables(&path).unwrap());
+        assert_eq!(sqlite_table(&path, "t").unwrap(), sqlite_preview::read_table(&path, "t").unwrap());
+        assert_eq!(sqlite_table(&path, "v").unwrap_err(), PreviewError::NoSuchTable);
+        let not_a_database = dir.path().join("b.sqlite");
+        std::fs::write(&not_a_database, b"this is not a database at all, only text").unwrap();
+        assert!(matches!(sqlite_tables(&not_a_database).unwrap_err(), PreviewError::Open(_) | PreviewError::Other(_)));
+    }
+
+    /// An entry of a ZIP that a C library decompresses (zstd) comes out of
+    /// the helper as it went in; one past the limit, or missing, is refused
+    /// with the words the routes answer.
+    #[test]
+    fn a_zstd_entry_is_decompressed_by_the_helper() {
+        let dir = scratch();
+        let path = dir.path().join("a.zip");
+        let text = "hello zstd ".repeat(1000);
+        std::fs::write(&path, zip_with(zip::CompressionMethod::Zstd, "a.txt", text.as_bytes())).unwrap();
+        let before = HELPER_RUNS.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(zip_entry(&path, "a.txt", 1 << 20).unwrap(), text.as_bytes());
+        // Where the helper is built (`cargo build --bins`) and converters can
+        // start, the entry went through it.
+        if helper_path().is_ok() && crate::common::converter::can_start() {
+            assert!(HELPER_RUNS.load(std::sync::atomic::Ordering::Relaxed) > before, "the zstd entry was decompressed in this process");
+        } else {
+            crate::common::converter::skipped("no helper built next to the tests, or converters cannot start");
+        }
+        assert_eq!(zip_entry(&path, "a.txt", 100).unwrap_err(), crate::common::archive::ARCHIVE_ENTRY_TOO_LARGE);
+        assert!(zip_entry(&path, "missing.txt", 1 << 20).unwrap_err().starts_with("FILE_NOT_FOUND"));
+    }
+
+    /// A listing of a 7z comes through the helper with its limits.
+    #[test]
+    fn a_7z_is_listed_by_the_helper() {
+        let dir = scratch();
+        let path = dir.path().join("two.7z");
+        std::fs::write(&path, include_bytes!("../common/sevenz_fixtures/two_files_with_content_lzma.7z")).unwrap();
+        let listing = list(command::SEVENZ_LIST, &path).unwrap();
+        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["file1.txt", "file2.txt"]);
+        assert!(!listing.truncated);
+        // A real (solid) RAR: listed, and each entry unpacked as it was listed.
+        let rar = dir.path().join("solid.rar");
+        std::fs::write(&rar, include_bytes!("../common/rar_fixtures/solid.rar")).unwrap();
+        let listing = list(command::RAR_LIST, &rar).unwrap();
+        assert!(!listing.entries.is_empty());
+        for entry in listing.entries.iter().filter(|entry| !entry.is_dir) {
+            let bytes = rar_entry(&rar, &entry.name, 1 << 20, u64::MAX).unwrap();
+            assert_eq!(bytes.len() as u64, entry.size, "{}", entry.name);
+            assert_eq!(rar_entry(&rar, &entry.name, 0, u64::MAX).unwrap_err(), crate::common::archive::ARCHIVE_ENTRY_TOO_LARGE);
+        }
+        assert!(rar_entry(&rar, "no/such/entry", 1 << 20, u64::MAX).unwrap_err().starts_with("FILE_NOT_FOUND"));
+        // A file that is no RAR is refused in words, not by a crash.
+        let not_rar = dir.path().join("x.rar");
+        std::fs::write(&not_rar, b"Rar! no, not really").unwrap();
+        assert!(list(command::RAR_LIST, &not_rar).is_err());
+    }
+
+    /// C parsers of a user's file are read in the helper and nowhere else
+    /// (open-research-priority-fixes-2026-10-26.md): libunrar, and the
+    /// SQLite of the previews (the stores' own databases are the backend's).
+    #[test]
+    fn libunrar_and_the_preview_are_named_in_the_helpers_files_only() {
+        let allowed = ["src/common/parse_run.rs", "src/common/sqlite_preview.rs", "src/common/parse_helper.rs"];
+        for (relative, path) in crate::common::source_scan::rust_sources() {
+            if allowed.contains(&relative.as_str()) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (number, line) in crate::common::source_scan::production_lines(&text) {
+                let code = line.split("//").next().unwrap_or_default();
+                for needle in ["unrar::", "sqlite_preview::read_table", "sqlite_preview::list_tables", "sqlite_preview::with_database"] {
+                    assert!(!code.contains(needle), "{relative}:{number} reads a user's file with {needle}, which only the parser helper does: {code}");
+                }
+            }
+        }
+    }
+}

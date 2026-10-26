@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { isApiError } from '../../../../../lib/api/errors';
 import { streamTranslation } from './streamTranslation';
 import { mergeCues, planRequest, type TranslatedCue, type TranslationRequest } from './translationCues';
 
 /** How long a failure is left alone before the same request is tried again. */
 export const RETRY_AFTER_MS = 15_000;
 
-export type TranslationStatus = 'idle' | 'working' | 'failed';
+/** `no-model`: the server has no model to translate with (the chat's row is not on this machine and none is assigned). */
+export type TranslationStatus = 'idle' | 'working' | 'failed' | 'no-model';
 
 /**
  * The translated cues of a video's subtitles while it plays
@@ -44,7 +46,7 @@ export const useSubtitleTranslation = (fileUuid: string, lang: string | null, cu
 
     // A failure is not for good.
     useEffect(() => {
-        if (status !== 'failed') return;
+        if (status !== 'failed' && status !== 'no-model') return;
         const timer = setTimeout(() => {
             asked.current = '';
             setStatus('idle');
@@ -54,7 +56,7 @@ export const useSubtitleTranslation = (fileUuid: string, lang: string | null, cu
 
     // What is missing at the playhead, looked at on every render (it is a
     // few hundred cues at most) and acted on when it changes.
-    const request = lang && fileUuid && owner === key && status !== 'failed' ? planRequest(cues, total, currentTime, whole) : null;
+    const request = lang && fileUuid && owner === key && status !== 'failed' && status !== 'no-model' ? planRequest(cues, total, currentTime, whole) : null;
     const requestKey = request ? JSON.stringify(request) : '';
 
     useEffect(() => {
@@ -68,6 +70,7 @@ export const useSubtitleTranslation = (fileUuid: string, lang: string | null, cu
         setStatus('working');
         void (async () => {
             let failed = false;
+            let noModel = false;
             try {
                 failed = !(await streamTranslation(fileUuid, lang, JSON.parse(requestKey) as TranslationRequest, controller.signal, (more, size) => {
                     setTotal(size);
@@ -76,11 +79,12 @@ export const useSubtitleTranslation = (fileUuid: string, lang: string | null, cu
             } catch (error) {
                 if (controller.signal.aborted) return;
                 failed = true;
+                noModel = isApiError(error) && error.code === 'unavailable';
                 console.error('Failed to translate the subtitles:', error);
             } finally {
                 if (inFlight.current === controller) inFlight.current = null;
             }
-            if (!controller.signal.aborted) setStatus(failed ? 'failed' : 'idle');
+            if (!controller.signal.aborted) setStatus(failed ? (noModel ? 'no-model' : 'failed') : 'idle');
         })();
     }, [fileUuid, lang, requestKey, status]);
 

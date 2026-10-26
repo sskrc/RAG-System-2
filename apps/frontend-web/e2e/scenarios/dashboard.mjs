@@ -111,11 +111,11 @@ const officeStatus = { status: 'operational', error: null };
 const task = (id, queue, task_type, path, extra = {}) => ({ id, queue, task_type, payload: { path }, ...extra });
 const tasksStatus = {
   queues: [
-    { queue: 'ollama', pending: 37, deferred: 2, running: 1, failed: 0, waiting: 0, oldest_pending_seconds: 1520 },
-    { queue: 'yomitoku', pending: 12, deferred: 0, running: 1, failed: 1, waiting: 0, oldest_pending_seconds: 610 },
-    { queue: 'rag_index', pending: 148, deferred: 0, running: 2, failed: 0, waiting: 6, oldest_pending_seconds: 3725 },
-    { queue: 'photo_index', pending: 9, deferred: 0, running: 0, failed: 2, waiting: 0, oldest_pending_seconds: 95 },
-    { queue: 'whisper', pending: 0, deferred: 0, running: 0, failed: 0, waiting: 0, oldest_pending_seconds: null },
+    { queue: 'ollama', pending: 37, deferred: 2, running: 1, failed: 0, waiting: 0, oldest_pending_seconds: 1520, internal: false },
+    { queue: 'yomitoku', pending: 12, deferred: 0, running: 1, failed: 1, waiting: 0, oldest_pending_seconds: 610, internal: false },
+    { queue: 'rag_index', pending: 148, deferred: 0, running: 2, failed: 0, waiting: 6, oldest_pending_seconds: 3725, internal: true },
+    { queue: 'photo_index', pending: 9, deferred: 0, running: 0, failed: 2, waiting: 0, oldest_pending_seconds: 95, internal: true },
+    { queue: 'whisper', pending: 0, deferred: 0, running: 0, failed: 0, waiting: 0, oldest_pending_seconds: null, internal: false },
   ],
   running: [
     task('t-0101', 'ollama', 'caption', '/写真/2026/09/IMG_4821.HEIC', { claimed_by: 'worker-gpu1-a', attempts: 1, running_seconds: 48, lease_remaining_seconds: 252 }),

@@ -102,11 +102,16 @@ describe('BackendRowCard', () => {
         expect(parseModelIds(' a, b  c,,a、d ')).toEqual(['a', 'b', 'c', 'd']);
     });
 
-    // Judgement 3 of the security review: a generator row's url that is a public address gets the internal token.
-    it('warns when a generator row points at a public address, and not otherwise', () => {
+    // Judgement 3 of the security review: a row's url that is a public address gets the internal token
+    // (every family but the LLMs, open-research-priority-fixes-2026-10-26.md).
+    it('warns when a row that carries the internal token points at a public address, and not otherwise', () => {
         const row: BackendRow = { service: 'image-gen', url: 'https://gen.example.org', group: 'remote1', id: 'g' };
         expect(render(row, status({ reach: 'hosted_api', service: 'image-gen' }))).toContain('settings.aiBackends.url.publicWarning');
         expect(render(row, status({ reach: 'other_node', service: 'image-gen' }))).not.toContain('settings.aiBackends.url.publicWarning');
+        for (const service of ['kokoro', 'separator', 'clip', 'whisper', 'music-gen']) {
+            const other: BackendRow = { service, url: 'https://engine.example.org', group: 'remote1', id: 'o' };
+            expect(render(other, status({ reach: 'hosted_api', service }))).toContain('settings.aiBackends.url.publicWarning');
+        }
         const llm: BackendRow = { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c' };
         expect(render(llm, status({ reach: 'hosted_api' }))).not.toContain('settings.aiBackends.url.publicWarning');
     });

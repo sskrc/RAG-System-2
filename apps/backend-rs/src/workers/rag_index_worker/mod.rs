@@ -606,6 +606,30 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
         }
     }
+    // On a stop request: give back what this worker holds, then end. The
+    // unit's body is PID 1 of its namespace, so ending it ends the converters
+    // under it too (open-research-priority-fixes-2026-10-26.md).
+    {
+        let backend = backend.clone();
+        let worker_id = worker_id.clone();
+        tokio::spawn(async move {
+            crate::common::process::stop_requested().await;
+            tracing::info!("RAG index worker: stop requested; returning its tasks");
+            let returned = tokio::time::timeout(Duration::from_secs(10), async {
+                let tasks = backend.reset_worker(&worker_id).await;
+                let groups = backend.release_holder(&worker_id).await;
+                tasks.and(groups)
+            })
+            .await;
+            match returned {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::warn!(%error, "RAG index worker could not return its tasks; its lease will expire"),
+                Err(_) => tracing::warn!("RAG index worker timed out returning its tasks; its lease will expire"),
+            }
+            crate::common::scratch::clear_work_dir(WORK_KIND);
+            std::process::exit(0);
+        });
+    }
     // Long enough to cover a whole stage-major batch (video transcription
     // included); a background heartbeat renews it, and it expires on crash
     // so tasks are redelivered.
@@ -842,6 +866,18 @@ mod tests {
         let client = &run[run.find("BackendClient::new(config.internal_api_url").unwrap()..];
         let client = &client[..client.find(";").unwrap()];
         assert!(client.contains(".requiring_listener_owner(crate::common::loopback_owner::BACKEND_UID)"), "{client}");
+    }
+
+    /// A unit with `PrivatePIDs=yes` runs its body as PID 1 of a namespace,
+    /// where a SIGTERM without a handler is dropped
+    /// (open-research-priority-fixes-2026-10-26.md). The Rust bodies of those units
+    /// wait for `stop_requested`; Python and llama-server already catch it.
+    #[test]
+    fn the_rust_bodies_of_private_pid_units_catch_sigterm() {
+        let worker = include_str!("mod.rs");
+        let whisper = include_str!("../../../core/src/whisper_service/mod.rs");
+        assert!(worker.contains("process::stop_requested()"), "rag_index_worker");
+        assert!(whisper.contains("process::stop_requested()"), "whisper_service");
     }
 
     use super::{build_media_transcript_units_from_text, chunk_text, interval_frame_timestamps};

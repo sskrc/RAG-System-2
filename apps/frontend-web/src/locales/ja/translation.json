@@ -399,6 +399,7 @@
         "subtitleLanguageOriginal": "元の字幕",
         "subtitleLanguageOriginalMeta": "訳さずに、文字起こしのまま出します。",
         "subtitleTranslateFailed": "字幕を訳せませんでした。",
+        "subtitleTranslateNoModel": "字幕の翻訳に使うモデルがありません。管理者が、設定の AI バックエンドで割り当てると使えます。",
         "playbackSpeed": "再生速度",
         "playbackPosition": "再生位置",
         "play": "再生",

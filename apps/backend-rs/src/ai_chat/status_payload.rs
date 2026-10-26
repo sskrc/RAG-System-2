@@ -224,15 +224,9 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
             .as_ref()
             .map(|selection| selection.backend.clone())
     });
-    // The model the index and the search embed with (Z12b).
-    let embedding_model = {
-        let local_model = native_binaries::llama_model_path();
-        if local_model.exists() {
-            local_model.display().to_string()
-        } else {
-            crate::common::embedding_native::EmbeddingSettings::from_env().model
-        }
-    };
+    // The model the index and the search embed with: what they decide by,
+    // `EmbeddingSettings::from_env`, and no second way of choosing one (AR-55).
+    let embedding_model = crate::common::embedding_native::EmbeddingSettings::from_env().model;
     let caption = CaptionModelState {
         provider: caption_rows.first().map_or("disabled", |row| row.provider.as_str()),
         model: caption_rows.first().map_or_else(|| "none".to_string(), |row| row.model.clone()),

@@ -14,6 +14,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use url::Url;
 
+/// The most of Google's token answer that is read (it is a few hundred bytes).
+const GOOGLE_TOKEN_RESPONSE_MAX_BYTES: usize = 256 * 1024;
+
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
@@ -249,7 +252,7 @@ async fn oauth_callback(
     };
 
     let status = resp.status();
-    let body = match resp.text().await {
+    let body = match crate::common::http::read_text_capped(resp, GOOGLE_TOKEN_RESPONSE_MAX_BYTES).await {
         Ok(body) => body,
         Err(e) => {
             return popup_response(

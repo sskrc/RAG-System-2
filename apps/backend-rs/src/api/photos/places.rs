@@ -6,6 +6,10 @@ use crate::api::error::AppError;
 use crate::stores::photo_store::AssetGate;
 use super::*;
 
+/// The most of Nominatim's answer to one reverse lookup that is read
+/// (a place with its address is a few kilobytes).
+const NOMINATIM_RESPONSE_MAX_BYTES: usize = 512 * 1024;
+
 pub(crate) const NOMINATIM_USER_AGENT: &str = "RAG-System photo places reverse geocoder";
 
 /// The geocoder for this moment's settings, or `None` when photo places may
@@ -60,6 +64,12 @@ pub async fn list_camera_options(
 ) -> impl IntoResponse {
     if let Err(error) = access.require_gallery() {
         return error.into_response();
+    }
+    // A search word is as long as a search's may be, and no longer
+    // (open-research-priority-fixes-2026-10-26.md).
+    let longest = crate::search::photos::QUERY_CHARS_MAX;
+    if query.q.as_deref().is_some_and(|q| q.chars().take(longest + 1).count() > longest) {
+        return AppError::bad_request(format!("q is at most {longest} characters")).into_response();
     }
     let uid = access.uid();
     let needle = query
@@ -454,7 +464,9 @@ pub(crate) async fn reverse_geocode_metadata(
         return None;
     }
 
-    let parsed = response.json::<NominatimReverseResponse>().await.ok()?;
+    let parsed = crate::common::http::read_json_as_capped::<NominatimReverseResponse>(response, NOMINATIM_RESPONSE_MAX_BYTES)
+        .await
+        .ok()?;
     Some(PhotoGeocodeMetadata {
         cache_key,
         place_label: build_reverse_geocoded_place_label(&parsed),

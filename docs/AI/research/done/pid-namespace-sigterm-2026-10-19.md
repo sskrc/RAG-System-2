@@ -1,5 +1,9 @@
 # インデックスワーカーと whisper のユニットが SIGTERM で止まらない (2026-10-19)
 
+> **2026-10-26: 直したので `done/` に移した。** 2 つの本体 (`rag_index_worker`・`whisper_service`) が SIGTERM のハンドラを置いた (`core/src/process.rs` の `stop_requested`)。`PrivatePIDs=yes` は外していない。
+> dev で、新しい本体を入れて止めた時間を測った: インデックスワーカー 3 回 0.03〜0.04 秒、whisper 3 回 0.01〜0.96 秒。どれも `Result=success`・`ExecMainStatus=0` で、journal に `Killing`・`timed out` は出なかった。古い本体の 1 回目の再起動は、調査のとおり 90 秒かかった。
+> 方針は [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 1、直した内容は [prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md)。
+
 `rag-index-worker` と `rag-whisper` は、`systemctl stop` (`restart` の前半も同じ) で止まらない。systemd は `TimeoutStopSec` の 90 秒を待ち、そのあと SIGKILL で止める。
 
 2026-10-19 の dev のセットアップ (`architecture-review-setup-verify-2026-10-19.md`) で、インデックスワーカーの停止が SIGKILL になったことから見つけた。この文書は調査なので、直し方は書かない。

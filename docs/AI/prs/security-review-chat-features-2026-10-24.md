@@ -33,7 +33,7 @@
 
 ## 判断が要るもの
 
-[security-review-chat-features-remaining-2026-10-24.md](../research/open/security-review-chat-features-remaining-2026-10-24.md) に書いた。
+[security-review-chat-features-remaining-2026-10-24.md](../research/done/security-review-chat-features-remaining-2026-10-24.md) に書いた。
 
 ## 検証
 

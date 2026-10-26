@@ -13,7 +13,7 @@
 | **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | |
 
 - T5 と、Z の実機確認の追記は、どちらも [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) の項目を、実機で 1 つずつ確かめて ✅ にしていく仕事になる。実機は HTTPS の前に立つものがある環境 (マイク・カメラ) と、実物の OpenAI 互換・Anthropic のサーバー・gpt-oss・llama-server が要る。
-- Z のセキュリティの見直し (声と音・翻訳と生成の束) は、[security-review-chat-features-remaining-2026-10-24.md](../../research/open/security-review-chat-features-remaining-2026-10-24.md) に済んだ分と、直さずに残した 3 件がある。
+- Z のセキュリティの見直し (声と音・翻訳と生成の束) は、[security-review-chat-features-remaining-2026-10-24.md](../../research/done/security-review-chat-features-remaining-2026-10-24.md) に済んだ分と、直さずに残した 3 件がある。
 
 ## 未確定 (ユーザーの判断待ち)
 
@@ -24,13 +24,15 @@
    - (a) 今のまま 403。(b) 訪問者にも許し、枠は共有の作成者のものにして、共有のトークンごとに同時 1 本と時間あたりの数を制限する。(c) 共有ごとに、作成者が「翻訳を許す」を選ぶ。
    - **推奨: (a)。** 共有の訪問者は、見るだけの立場で、サーバーの GPU を使わせる理由が薄い。使わせるなら、(c) の明示の許しが先で、(b) の制限はその上に要る。
 2. **字幕の翻訳が、別のノード・ホスト型 API の行へ、確認なしで本文を送ること。**
-   - 事実: [security-review-chat-features-remaining-2026-10-24.md](../../research/open/security-review-chat-features-remaining-2026-10-24.md) の 1。チャットのファイルを読むツールは、別のノードの行では `confirm_reads` (SR-25) で利用者の確認を挟む。字幕の翻訳にはその確認が無い。
+   - 事実: [security-review-chat-features-remaining-2026-10-24.md](../../research/done/security-review-chat-features-remaining-2026-10-24.md) の 1。チャットのファイルを読むツールは、別のノードの行では `confirm_reads` (SR-25) で利用者の確認を挟む。字幕の翻訳にはその確認が無い。
    - (a) 翻訳の行が `OtherNode`・`HostedApi` のときは、割り当てが無い既定にしない (キャプションと同じ)。(b) 最初に翻訳を切り替えるときに送り先を見せて確認する (利用者ごと・行ごとに 1 回)。(c) 今のまま (管理者が割り当てた行を信じる)。
    - **推奨: (a) と、管理者が明示で割り当てた行は信じる (c) の組み合わせ。** 割り当ては管理者の同意で、毎回の確認は要らない。ただし、割り当てが無いときに、チャットの既定の行が外へ出る行なら翻訳は出さない。
+   - **決まった (2026-10-26): 推奨のとおり進め、実装した** ([prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md))。
 3. **生成のエンジンの PNG を、バックエンドのプロセスでデコードすること。**
    - 事実: 同じ文書の 2。`output_check.rs` が `image` クレートで、バックエンド本体のプロセスの中で、寸法を先に読み、メモリを 512 MiB までにしてデコードする。全体で決めたこと 12 は、利用者のファイルの話で、エンジンの出力は含めていない。
    - (a) 今のまま (制限が頼り)。(b) 変換用のユーザー (ImageMagick) にデコードさせ、検査と同時に PNG を作り直して保存する。
    - **推奨: (b)。** 乗っ取られたエンジンの入力を、利用者全員のファイルを扱うプロセスで読まずに済み、PNG に付くメタデータや規格外の部分も残らない。変換用のユーザーの仕事が 1 つ増える。
+   - **決まった (2026-10-26): 推奨のとおり進め、実装した** ([prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md))。
 4. **カメラの「見えたものの文」を、会話の履歴に残すか。**
    - 今: そのターンの文の一部として履歴に残る (`model_content`、1 枚 600 字まで。画像のバイトは書かない)。方針の H2 の「履歴に残すのは印だけ」とは違う ([chat-media-input-2026-10-24.md](../../prs/chat-media-input-2026-10-24.md) の「決めたこと (H2)」)。
    - (a) 今のまま残す (次のターンも「さっきカメラに見えていたもの」を知っている)。(b) 方針どおり、印だけにする。(c) 残すが、吹き出しに見えた文を出し、利用者が消せるようにする。
@@ -43,3 +45,4 @@
    - 事実: 同じ文書の 3。`Clients::ai` は、行の URL がどこでも AI の内部トークンを付ける (リダイレクトはたどらない)。AI ノードを公開の名前で動かす設計と同じ前提で、生成だけの話ではない。
    - (a) 今のまま。(b) 設定画面で、これらの行の URL が公開のアドレス (`RowReach::HostedApi`) のとき警告を出す。(c) 公開のアドレスの行には、内部トークンを付けない。
    - **推奨: (b)。** 公開の名前で動かす AI ノードは、設計として認めているので (c) は使えない。警告で、管理者が気づけるようにする。
+   - **決まった (2026-10-26): 推奨のとおり進め、実装した** ([prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md))。

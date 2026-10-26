@@ -491,3 +491,6 @@ install_storage_hide_tool() {
 LOOPBACK_GUARD_DIR=/etc/rag-system/loopback-guard
 LOOPBACK_GUARD_MARK_OLLAMA=0x10000000
 LOOPBACK_GUARD_MARK_WHISPER=0x20000000
+# Set on a packet to an AI port whose listener is the unit that owns the port
+# (guard_owner_table); every port's rule uses it, as each is bound to its port.
+LOOPBACK_GUARD_MARK_OWNER=0x40000000

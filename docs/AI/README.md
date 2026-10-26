@@ -22,16 +22,14 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
-| [architecture-review-remaining-2026-10-19.md](research/open/architecture-review-remaining-2026-10-19.md) | 設計の監査 (AR-1〜119) の方針が全段済んだ後に残った 17 項目。済んだ部分は [元の文書](research/done/architecture-review-2026-10-10.md) |
-| [security-leftovers-remaining-2026-10-19.md](research/open/security-leftovers-remaining-2026-10-19.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47。済んだ 40 と 44 の一部は [元の文書](research/done/security-leftovers-2026-10-13.md)) |
-| [pid-namespace-sigterm-2026-10-19.md](research/open/pid-namespace-sigterm-2026-10-19.md) | インデックスワーカーと whisper のユニットが SIGTERM で止まらず、90 秒後に SIGKILL になる (PID 名前空間の init) |
+| [architecture-review-remaining-2026-10-26.md](research/open/architecture-review-remaining-2026-10-26.md) | 設計の監査 (AR-1〜119) の方針が全段済んだ後に残った 14 項目。済んだ AR-39・AR-48・AR-55 は [architecture-review-remaining-2026-10-19.md](research/done/architecture-review-remaining-2026-10-19.md)、そのほかの済んだ部分は [元の文書](research/done/architecture-review-2026-10-10.md) |
+| [security-leftovers-remaining-2026-10-26.md](research/open/security-leftovers-remaining-2026-10-26.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47 の残り。済んだ 39・41・43・44 と 45・46 の一部は [security-leftovers-remaining-2026-10-19.md](research/done/security-leftovers-remaining-2026-10-19.md)) |
 | [device-verification-pending-2026-10-13.md](research/open/device-verification-pending-2026-10-13.md) | 修正は入っているが、実機で見ていないもの |
 | [frontend-large-files-2026-10-18.md](research/open/frontend-large-files-2026-10-18.md) | 大きいフロントのファイル 7 つの、状態の持ち主の問題 (分割のあとの段 F1 の調査。方針はまだ無い) |
 | [sqlite-writer-hold-leftovers-remaining-2026-10-13.md](research/open/sqlite-writer-hold-leftovers-remaining-2026-10-13.md) | 共有 writer を長く握る書き込みの残り: ディスクの待ち (顔のクラスタの照合は外へ出した。旧 4。VFS の回帰確認の手順は [元の文書](research/done/sqlite-writer-hold-leftovers-2026-10-13.md)) |
 | [chat-features-current-state-2026-10-22.md](research/open/chat-features-current-state-2026-10-22.md) | AI チャットの機能追加 (思考の切り替えと新機能) の前に確かめた各項目の現状 |
 | [ai-media-services-and-settings-2026-10-23.md](research/open/ai-media-services-and-settings-2026-10-23.md) | 重い AI サービス (Kokoro TTS・UVR の分離・画像/音楽生成) の置き場所と順番待ち、AI の設定画面、ベンチマークの対象、.ani、音声のプロジェクトの形式の現状 |
 | [voice-input-whisper-group-2026-10-24.md](research/open/voice-input-whisper-group-2026-10-24.md) | 音声入力 1 回の時間と、チャットの LLM の載せ直し (段 G0)。リアルタイム (G3) を決める材料 |
-| [security-review-chat-features-remaining-2026-10-24.md](research/open/security-review-chat-features-remaining-2026-10-24.md) | 機能追加の見直しで、直さずに残した 3 件 (字幕の翻訳の送り先・生成の PNG のデコード・公開の URL への内部トークン)。判断は plan の「未確定」 |
 | [embeddinggemma2-vs-bge-m3-2026-10-08.md](research/open/embeddinggemma2-vs-bge-m3-2026-10-08.md) | 埋め込みモデルを bge-m3 から EmbeddingGemma 2 に替えられるか |
 
 ### plan/open
@@ -39,7 +37,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加 ([済んだ設計](plan/done/chat-features-2026-10-22.md)) の残り: 実機の確認 (Z)、ユーザーの判断待ちの 5 件 (T5 と G3 は 10-26 に済んだ) |
-| [open-research-priority-fixes-2026-10-26.md](plan/open/open-research-priority-fixes-2026-10-26.md) | research/open から選んだ優先する修正 (SIGTERM・rag-ai のポートの持ち主・字幕の翻訳の送り先ほか 13 段) |
+| [open-research-priority-fixes-remaining-2026-10-26.md](plan/open/open-research-priority-fixes-remaining-2026-10-26.md) | research/open から選んだ優先する修正の残り: Collabora を別のオリジンで配る (段 10、運用者が決めるまで着手しない)。ほかの 12 段は [済んだ方針](plan/done/open-research-priority-fixes-2026-10-26.md) |
 
 ## remaining.md の廃止 (2026-10-13)
 

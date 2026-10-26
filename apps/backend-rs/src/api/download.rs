@@ -75,17 +75,23 @@ pub(crate) async fn download_one(
         }
         ShareNode::Inode(inode) => inode,
     };
+    // Through a share, the name below the share's root: a hard link's first
+    // name may be a folder of the creator's outside it.
+    let name = match &reader {
+        Reader::Share { root, .. } => crate::api::shares::share_shown_name(&state, root, &inode)?,
+        Reader::Owner { .. } => inode.name.clone(),
+    };
     if inode.kind == crate::common::inode::FileKind::File {
         let mut response = crate::api::files::serve_file_content(&state, &inode, &headers).await;
-        let disposition = crate::api::util::attachment_disposition(&inode.name);
+        let disposition = crate::api::util::attachment_disposition(&name);
         response.headers_mut().insert(
             axum::http::header::CONTENT_DISPOSITION,
             axum::http::HeaderValue::from_str(&disposition).map_err(|e| AppError::internal(e.to_string()))?,
         );
         return Ok(response);
     }
-    let entries = collect(&state, vec![(inode.id, Some(inode.name.clone()))], uid).await?;
-    zip_response(state, entries, format!("{}.zip", inode.name)).await
+    let entries = collect(&state, vec![(inode.id, Some(name.clone()))], uid).await?;
+    zip_response(state, entries, format!("{name}.zip")).await
 }
 
 /// The selected files and folders, as one ZIP. Each is named by its own
@@ -126,7 +132,15 @@ pub(crate) async fn download_selection(
             .iter()
             .map(|uuid| {
                 let inode = reader.resolve(&state, uuid)?;
-                Ok((inode.id, name_of.get(&inode.id).cloned()))
+                let name = match &reader {
+                    // The name below the share's root, for a folder's tree as
+                    // for a file (an album's are its own listing's).
+                    Reader::Share { root: root @ ShareNode::Inode(_), .. } => {
+                        Some(crate::api::shares::share_shown_name(&state, root, &inode)?)
+                    }
+                    _ => name_of.get(&inode.id).cloned(),
+                };
+                Ok((inode.id, name))
             })
             .collect::<Result<Vec<_>, AppError>>()
     })

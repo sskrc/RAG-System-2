@@ -262,11 +262,7 @@ async fn searxng_search_payload(
 
     let status = response.status();
     if !status.is_success() {
-        let message = response
-            .text()
-            .await
-            .map(|text| clean_text(&text, 240))
-            .unwrap_or_default();
+        let message = clean_text(&crate::common::http::read_error_body(response).await, 240);
         if status.as_u16() == 403 && message.to_ascii_lowercase().contains("format") {
             return Err(
                 "SearXNG rejected JSON output. Enable json in search.formats inside settings.yml."
@@ -276,8 +272,7 @@ async fn searxng_search_payload(
         return Err(format!("SearXNG search failed: HTTP {status}: {message}"));
     }
 
-    let payload = response
-        .json::<Value>()
+    let payload = crate::common::http::read_json_capped(response, SEARXNG_RESPONSE_MAX_BYTES)
         .await
         .map_err(|error| format!("SearXNG returned non-JSON output: {error}"))?;
     if !payload.is_object() {
@@ -285,6 +280,11 @@ async fn searxng_search_payload(
     }
     Ok(payload)
 }
+
+/// The most of SearXNG's answer that is read: a page of results is some tens
+/// of kilobytes, and a service that does not end its body cannot fill the
+/// backend's memory (open-research-priority-fixes-2026-10-26.md).
+const SEARXNG_RESPONSE_MAX_BYTES: usize = 4 * 1024 * 1024;
 
 fn searxng_base_url() -> String {
     env_url("SEARXNG_URL", "http://127.0.0.1:8080")

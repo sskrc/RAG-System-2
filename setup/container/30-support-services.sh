@@ -304,10 +304,39 @@ warn_unpinned_images() {
   done
 }
 
+# The number of <host> entries in the image's net.post_allow, from the
+# coolwsd.xml inside it (nothing when it cannot be read).
+collabora_default_post_allow_count() {
+  docker run --rm --entrypoint cat "$COLLABORA_IMAGE" /etc/coolwsd/coolwsd.xml 2>/dev/null | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+block = re.search(r"<post_allow\b.*?</post_allow>", xml, re.S)
+if block:
+    print(len(re.findall(r"<host\b", block.group(0))))
+' 2>/dev/null || true
+}
+
+# collabora_extra_params overrides net.post_allow by index, 0 to 7: an image
+# whose default has more hosts leaves the ninth on, and with it the REST the
+# list was written to close (security-review-2026-10-12.md SE-52, SE-53). The
+# count is read from the image; one that cannot be read only warns, as the
+# image may not be there to run (open-research-priority-fixes-2026-10-26.md).
+check_collabora_post_allow_count() {
+  local count
+  count="$(collabora_default_post_allow_count)"
+  if [[ ! "$count" =~ ^[0-9]+$ ]]; then
+    log "WARNING: ${COLLABORA_IMAGE} の net.post_allow の host の数が読めません。8 件を超えていないか、手で確かめてください"
+    return 0
+  fi
+  ((count <= 8)) ||
+    die "${COLLABORA_IMAGE} の net.post_allow の既定が ${count} 件あります。collabora_extra_params は 8 件 (0〜7) までしか上書きせず、9 件目からは REST が開いたままになります。上書きの添字を増やしてから進めてください"
+}
+
 start_support_services() {
   log "Starting Qdrant, SearXNG, Collabora, and Authentik"
   warn_unpinned_images
   docker compose -p ragstack -f "$SUPPORT_COMPOSE" pull
+  check_collabora_post_allow_count
   docker compose -p ragstack -f "$SUPPORT_COMPOSE" up -d
 }
 

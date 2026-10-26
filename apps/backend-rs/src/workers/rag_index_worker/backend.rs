@@ -68,6 +68,14 @@ fn refuse_if_too_large(length: Option<u64>, free: Option<u64>) -> Result<(), Str
     }
 }
 
+/// Whether `written` bytes of a download are past what it may hold: the size
+/// the response declared, else (a body with no Content-Length, which stops
+/// only when the sender does) the bytes that were free when it began. Unknown
+/// on both sides is let through.
+fn past_budget(written: u64, declared: Option<u64>, free: Option<u64>) -> bool {
+    declared.or(free).is_some_and(|limit| written > limit)
+}
+
 /// A body read whole by [`BackendClient::get_bytes`], or word that it was
 /// past the limit and was not read.
 pub(super) enum Fetched {
@@ -268,8 +276,10 @@ impl BackendClient {
         }
 
         let dir = crate::common::scratch::work_dir(super::WORK_KIND);
-        refuse_if_too_large(response.content_length(), crate::common::scratch::free_bytes(&dir))
-            .map_err(|error| format!("GET {path}: {error} at {}", dir.display()))?;
+        let declared = response.content_length();
+        let free = crate::common::scratch::free_bytes(&dir);
+        refuse_if_too_large(declared, free).map_err(|error| format!("GET {path}: {error} at {}", dir.display()))?;
+        let mut written = 0u64;
         let scratch = crate::common::scratch::ScratchPath::new(
             dir.join(format!("rag-index-{}{}", Uuid::new_v4(), suffix)),
         );
@@ -283,6 +293,10 @@ impl BackendClient {
                 Ok(None) => break,
                 Err(_) => return Err(format!("GET {path}: no data for {}s", idle.as_secs())),
             };
+            written += chunk.len() as u64;
+            if past_budget(written, declared, free) {
+                return Err(format!("GET {path}: the body is past {} bytes, what it declared or the room there was", declared.or(free).unwrap_or(0)));
+            }
             file.write_all(&chunk)
                 .await
                 .map_err(|error| error.to_string())?;
@@ -696,6 +710,17 @@ mod tests {
         assert!(super::refuse_if_too_large(Some(10), Some(5)).is_err());
         assert!(super::refuse_if_too_large(Some(5), Some(10)).is_ok());
         assert!(super::refuse_if_too_large(None, Some(0)).is_ok());
+    }
+
+    /// A body with no Content-Length is held to the room that was free; one
+    /// that declared a size is held to it.
+    #[test]
+    fn a_download_is_held_to_its_declared_size_or_the_free_room() {
+        assert!(!super::past_budget(10, Some(10), Some(5)), "the declared size wins over the room");
+        assert!(super::past_budget(11, Some(10), Some(100)));
+        assert!(!super::past_budget(5, None, Some(5)));
+        assert!(super::past_budget(6, None, Some(5)));
+        assert!(!super::past_budget(u64::MAX, None, None), "nothing is known: the write fails on its own");
     }
 
     /// SE-80: the full token and the body go to the backend's port only when

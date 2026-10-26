@@ -399,6 +399,7 @@
         "subtitleLanguageOriginal": "Original",
         "subtitleLanguageOriginalMeta": "Show the transcript as it is, untranslated.",
         "subtitleTranslateFailed": "The subtitles could not be translated.",
+        "subtitleTranslateNoModel": "No model on this server is set up to translate subtitles. An administrator can assign one in Settings, under the AI backends.",
         "playbackSpeed": "Playback speed",
         "playbackPosition": "Playback position",
         "play": "Play",

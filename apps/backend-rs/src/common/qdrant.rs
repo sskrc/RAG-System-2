@@ -239,6 +239,16 @@ impl Qdrant {
         .await
     }
 
+    /// The points with these ids, gone (ids that are not there are not an error).
+    pub async fn delete_by_ids(&self, collection: &str, ids: &[String]) -> Result<(), String> {
+        self.send(
+            self.request(reqwest::Method::POST, &format!("collections/{collection}/points/delete?wait=true"), WRITE_TIMEOUT)
+                .json(&json!({ "points": ids })),
+            "delete",
+        )
+        .await
+    }
+
     /// Overwrite these payload keys on every point the filter selects,
     /// leaving vectors and the rest of the payload alone.
     pub async fn set_payload_by_filter(&self, collection: &str, payload: &Value, filter: Value) -> Result<(), String> {
@@ -342,7 +352,23 @@ impl Qdrant {
     pub async fn replace_file_points(&self, file_uuid: &str, points: &[Value]) -> Result<(), String> {
         self.upsert_points(self.rag_collection(), points).await?;
         let keep: Vec<Value> = points.iter().filter_map(|point| point.get("id").cloned()).collect();
-        self.delete_by_filter(self.rag_collection(), stale_points_filter(file_uuid, keep)).await
+        self.delete_by_filter(self.rag_collection(), stale_points_filter(file_uuid, keep.clone())).await?;
+        // A video's frame captions were written by its owner, and before
+        // SE-16 their metadata could set the payload's `uuid` to another
+        // file's: a point with this file's id and that file's uuid, which the
+        // filter above does not select. Its id is still a function of this
+        // file, so it is found by that (SE-16, open-research-priority-fixes-2026-10-26.md).
+        let has_frames = points.iter().any(|point| point.pointer("/payload/unit_type").and_then(Value::as_str) == Some(FRAME_CAPTION_UNIT_TYPE));
+        if has_frames {
+            let own: Vec<String> = (0..FRAME_CAPTION_UNITS_MAX as i64)
+                .map(|index| rag_point_id(file_uuid, index, FRAME_CAPTION_UNIT_TYPE))
+                .filter(|id| !keep.iter().any(|kept| kept.as_str() == Some(id.as_str())))
+                .collect();
+            for ids in own.chunks(2_000) {
+                self.delete_by_ids(self.rag_collection(), ids).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Every point the RAG collection holds for `file_uuid`.
@@ -392,6 +418,11 @@ impl Qdrant {
         crate::common::http::read_json_capped(response, crate::common::http::AI_RESPONSE_MAX_BYTES).await
     }
 }
+
+/// The unit type of a video's frame captions, and the most of them one video
+/// holds (`POST .../metadata/frame-captions` takes no more).
+pub const FRAME_CAPTION_UNIT_TYPE: &str = "video_frame_caption";
+pub const FRAME_CAPTION_UNITS_MAX: usize = 4_000;
 
 /// The id of one unit's point in the RAG collection: a function of the file
 /// uuid, the unit's position and its type, so re-indexing the same file
@@ -553,6 +584,39 @@ mod tests {
         let kept = filter["must_not"][0]["has_id"].as_array().unwrap();
         assert_eq!(kept.len(), points.len());
         assert_eq!(kept[0], points[0]["id"]);
+    }
+
+    /// SE-16: a video's frame captions could once be written with another
+    /// file's uuid in their payload. Replacing the points of a video also
+    /// deletes, by id, the ones the file's own frame-caption ids name past
+    /// what it keeps; a file with no frame captions does not make the calls.
+    #[tokio::test]
+    async fn a_videos_points_with_its_ids_and_another_files_uuid_are_deleted_by_id() {
+        use std::sync::Mutex;
+        let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let recorder = seen.clone();
+        let url = serve(axum::Router::new().fallback(move |uri: axum::http::Uri, axum::Json(body): axum::Json<Value>| {
+            let recorder = recorder.clone();
+            async move {
+                recorder.lock().unwrap().push((uri.path().to_string(), body));
+                axum::Json(json!({"status": "ok", "result": {}}))
+            }
+        }))
+        .await;
+        let qdrant = qdrant_at(url, None);
+        let frame = |index: i64| json!({"id": rag_point_id("v1", index, FRAME_CAPTION_UNIT_TYPE), "vector": [0.0], "payload": {"unit_type": FRAME_CAPTION_UNIT_TYPE}});
+        qdrant.replace_file_points("v1", &[frame(0), frame(1)]).await.unwrap();
+        let by_id: Vec<Value> = seen.lock().unwrap().iter().filter(|(_, body)| body.get("points").is_some_and(|ids| ids[0].is_string()) && body.get("filter").is_none()).map(|(_, body)| body.clone()).collect();
+        let ids: Vec<&Value> = by_id.iter().flat_map(|body| body["points"].as_array().unwrap()).collect();
+        assert_eq!(ids.len(), FRAME_CAPTION_UNITS_MAX - 2, "every id but the two kept");
+        assert!(!ids.contains(&&frame(0)["id"]) && !ids.contains(&&frame(1)["id"]));
+        assert!(ids.contains(&&json!(rag_point_id("v1", 2, FRAME_CAPTION_UNIT_TYPE))));
+
+        seen.lock().unwrap().clear();
+        let text = json!({"id": rag_point_id("t1", 0, "text"), "vector": [0.0], "payload": {"unit_type": "text"}});
+        qdrant.replace_file_points("t1", &[text]).await.unwrap();
+        let paths: Vec<String> = seen.lock().unwrap().iter().map(|(path, _)| path.clone()).collect();
+        assert_eq!(paths, ["/collections/units/points", "/collections/units/points/delete"]);
     }
 
     /// The scroll follows its pages to the end.

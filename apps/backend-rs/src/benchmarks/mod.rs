@@ -1839,10 +1839,12 @@ mod se60_tests {
         state.app.clone()
     }
 
-    fn sample_file(name: &str) -> PathBuf {
+    /// A sample file in the temp directory, removed when the test is done
+    /// (it was left there, one for each run).
+    fn sample_file(name: &str) -> crate::common::scratch::ScratchPath {
         let path = std::env::temp_dir().join(format!("se60-{}-{name}", std::process::id()));
         std::fs::write(&path, b"x").unwrap();
-        path
+        crate::common::scratch::ScratchPath::new(path)
     }
 
     /// SE-60: the wait for the AI worker reads its status up to a limit and
@@ -1875,12 +1877,13 @@ mod se60_tests {
             r#"{"status":"ok","ocr":{"status":"ready","loaded":true}}"#,
         )
         .await;
+        let ocr_sample = sample_file("ocr.jpg");
         let config = OcrBenchmarkConfig {
             enabled: true,
             base_url: server.url.clone(),
             device: "auto".to_string(),
             detail: String::new(),
-            sample_path: sample_file("ocr.jpg"),
+            sample_path: ocr_sample.path().to_path_buf(),
         };
         let result = endless_server::within(run_ocr_benchmark(&state, &config)).await;
         assert!(matches!(&result, Err(error) if error.contains("larger than")));
@@ -1890,11 +1893,12 @@ mod se60_tests {
             r#"{"status":"ok","face":{"provider":"cpu","loaded":true}}"#,
         )
         .await;
+        let face_sample = sample_file("face.jpg");
         let config = FaceBenchmarkConfig {
             enabled: true,
             base_url: server.url.clone(),
             detail: String::new(),
-            sample_path: sample_file("face.jpg"),
+            sample_path: face_sample.path().to_path_buf(),
         };
         let result = endless_server::within(run_face_benchmark(&state, &config)).await;
         assert!(matches!(&result, Err(error) if error.contains("larger than")));

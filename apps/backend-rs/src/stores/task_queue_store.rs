@@ -75,6 +75,20 @@ pub struct QueueCounts {
     /// Waiting for its children.
     pub waiting: i64,
     pub oldest_pending_seconds: Option<i64>,
+    /// An internal pipeline's queue (the index, its re-pathing and deletion,
+    /// the photo index): its tasks are not a model's work, whatever the
+    /// monitor shows of the GPU. Every queue of a kind but a model stage
+    /// (`TaskKind`); one this build does not know is a model's.
+    pub internal: bool,
+}
+
+impl QueueCounts {
+    /// Whether `queue` is an internal pipeline's, by the kinds that go to it.
+    pub fn is_internal(queue: &str) -> bool {
+        crate::stores::task_kind::TaskKind::ALL
+            .into_iter()
+            .any(|kind| kind.queue() == queue && !matches!(kind, crate::stores::task_kind::TaskKind::Stage(_)))
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -972,8 +986,10 @@ impl TaskQueueStore {
             )?;
             let rows = statement.query_map(params![now], |row| {
                 let oldest: Option<i64> = row.get(5)?;
+                let queue: String = row.get(0)?;
                 Ok(QueueCounts {
-                    queue: row.get(0)?,
+                    internal: QueueCounts::is_internal(&queue),
+                    queue,
                     pending: row.get(1)?,
                     deferred: row.get(2)?,
                     running: row.get(3)?,

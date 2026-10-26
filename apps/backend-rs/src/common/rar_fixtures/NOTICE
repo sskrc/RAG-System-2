@@ -1,0 +1,3 @@
+solid.rar: a 100-byte solid RAR archive from the test data of the `unrar` crate
+(https://github.com/muja/unrar.rs, data/solid.rar), used to check that RAR
+archives are listed and unpacked by the parser helper (common/parse_helper.rs).

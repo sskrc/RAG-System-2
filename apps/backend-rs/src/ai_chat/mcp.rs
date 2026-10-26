@@ -486,6 +486,18 @@ mkdir -m 1777 "$holder/shm"
 mount -t tmpfs -o mode=1777,nosuid,nodev,noexec,size=128m tmpfs "$holder/shm"
 mount --move "$holder" /dev
 rmdir "$holder"
+# Nothing of the backend's but the three it is given: the descriptors from 3
+# up are closed here, as root, before the server is anyone's (a library that
+# makes one without close-on-exec would hand it on to a server taken over,
+# open-research-priority-fixes-2026-10-26.md). Python closes the range at
+# once and starts what follows; a host with no Python goes on without it.
+closer='import os, sys, resource
+top = min(resource.getrlimit(resource.RLIMIT_NOFILE)[0], 1 << 20)
+os.closerange(3, top)
+os.execvp(sys.argv[1], sys.argv[1:])'
+if [ -x /usr/bin/python3 ]; then
+    exec /usr/bin/python3 -I -c "$closer" "$@"
+fi
 exec "$@""#;
 
 /// The command line that starts a stdio MCP server with only
@@ -2036,7 +2048,14 @@ mod stdio_env_tests {
         }
         let env_position = args.iter().position(|arg| arg == "--").unwrap();
         assert!(args[env_position + 1..].iter().any(|arg| arg.ends_with("setpriv")), "{args:?}");
+        // A descriptor that this process has open without close-on-exec, as a
+        // library's might be: the server does not get it.
+        // SAFETY: dup of stdin, closed after the run.
+        let leaked = unsafe { libc::dup(0) };
+        assert!(leaked > 2);
         let output = std::process::Command::new(&command).args(&args).output().unwrap();
+        // SAFETY: the descriptor made above.
+        unsafe { libc::close(leaked) };
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let printed = String::from_utf8_lossy(&output.stdout).to_string();
         let lines: Vec<&str> = printed.lines().collect();

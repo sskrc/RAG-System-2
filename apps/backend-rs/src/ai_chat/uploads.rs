@@ -388,10 +388,16 @@ pub(super) async fn file_staged_upload(
 }
 
 /// `rename`, or copy and delete when the two paths are on different devices.
+/// The copy writes bytes to the other disk, so it is held to that disk's
+/// free-space floor first, as an upload is (open-research-priority-fixes-2026-10-26.md).
 async fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     match fs::rename(from, to).await {
         Ok(()) => Ok(()),
         Err(_) => {
+            let size = fs::metadata(from).await?.len();
+            let dir = to.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+            let _room = crate::common::disk_floor::admit_server_write(dir, size)
+                .map_err(|full| std::io::Error::new(std::io::ErrorKind::StorageFull, full.to_string()))?;
             fs::copy(from, to).await?;
             fs::remove_file(from).await
         }

@@ -40,6 +40,12 @@ const DEVICE_PROBE_LIMIT: std::time::Duration = std::time::Duration::from_secs(3
 /// probe answers whether the converter user reaches the device, which is
 /// what the conversion needs (security-review-2026-10-06.md SR-44).
 fn device_works(init_args: &[&str]) -> bool {
+    device_probe(init_args).is_ok()
+}
+
+/// One device probe: what it said when it did not work (ffmpeg's last words,
+/// or why it did not run).
+fn device_probe(init_args: &[&str]) -> Result<(), String> {
     let mut command = crate::common::ffmpeg::ffmpeg();
     // The one thing here that has to reach the GPU (security-review-2026-10-12.md SE-40).
     command.with_gpu();
@@ -48,7 +54,12 @@ fn device_works(init_args: &[&str]) -> bool {
         .args(init_args)
         .args(crate::common::ffmpeg::generated_input_args("color=black:s=64x64:d=0.05"))
         .args(["-frames:v", "1", "-f", "null", "-"]);
-    command.run_blocking(DEVICE_PROBE_LIMIT).is_ok_and(|output| output.status.success())
+    let output = command.run_blocking(DEVICE_PROBE_LIMIT).map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()))
+    }
 }
 
 /// The working ffmpeg hardware accelerator for this process, if any.
@@ -117,9 +128,9 @@ mod tests {
                 .args(args)
                 .args(crate::common::ffmpeg::generated_input_args("color=black:s=64x64:d=0.05"))
                 .args(["-frames:v", "1", "-f", "null", "-"]);
-            (device_works(&args), plain.run_blocking(DEVICE_PROBE_LIMIT).is_ok_and(|output| output.status.success()))
+            (device_probe(&args), plain.run_blocking(DEVICE_PROBE_LIMIT).is_ok_and(|output| output.status.success()))
         });
-        assert!(probe, "the probe does not reach the GPU");
+        assert!(probe.is_ok(), "the probe does not reach the GPU: {}", probe.unwrap_err());
         assert!(!without, "a converter that does not ask for the GPU reached it");
     }
 }

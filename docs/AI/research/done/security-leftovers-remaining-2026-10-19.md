@@ -1,38 +1,22 @@
-# セキュリティの精査で残ったもの (38〜47) の残り
+# セキュリティの精査で残ったもの (38〜47) の残り (2026-10-19)
 
-[security-leftovers-2026-10-13.md](../done/security-leftovers-2026-10-13.md) の残り。2026-10-19 に、40 の全部と 44 の一部が設計の監査の修正 (2026-10-16〜19) で済んでいたので、済んだ部分を元の名前の文書に残して `done/` に移し、残りをここに分けた。番号 (38〜47) は元のまま (40 は無い)。
+[security-leftovers-2026-10-13.md](../done/security-leftovers-2026-10-13.md) の残り。2026-10-19 に、済んだ部分を元の名前の文書に残して `done/` に移し、残りをこの文書に分けた。
 
-見送ると決めたもの・範囲の外に置いたもの・見ていない範囲・直した後に残った別の問題。
+**2026-10-26 に、この文書のうち方針 [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 2・5・7・8・9・11 で直したものを、元の名前のまま `done/` に残し、残り (38・42・47 と、39・45・46 の直していない分) を [security-leftovers-remaining-2026-10-26.md](../open/security-leftovers-remaining-2026-10-26.md) に分けた。**
+直した内容は [prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md)。番号 (38〜47) は元のまま。
 
-2026-10-13 に、常設の残課題表 remaining.md を廃止してこの文書に移した (本文は移しただけで、書き換えていない)。remaining.md の項目番号は、それまでのコードのコメントと過去の文書が指していた番号で、[docs/AI/README.md](../../README.md) の「remaining.md の廃止」に対応を書いた。
+| 項目 | 直したこと |
+| --- | --- |
+| 39 | RAR の一覧と展開・SQLite のプレビュー・zip の zstd など Rust でない圧縮の項目・7z の一覧を、変換用の利用者の子 `rag_parse` に出した (段 9) |
+| 41 | AI サービスと埋め込みサーバーのポートを、持ち主のユニットの待ち受けだけが受けるようにした (段 2) |
+| 43 | 公開共有の名前・パス・uuid の要求を、共有の根の下の名前から取るようにした (段 7) |
+| 44 | 外のサービスの応答の読みを `read_capped` に揃えた。pull とモデルの事実集めを、チャットの停止の下に置いた (段 5) |
+| 45 | `rag_office_guard` の古い表を消す。coolwsd の `net.post_allow` の件数の検査 (段 2)。7z の一覧と zip の C の圧縮を子に出した (段 9) |
+| 46 | キャッシュ指示・容量の下限の抜け道・本文の受信の時間・`q` の長さ・`edit_file_replace` の上限・frame-captions の検証・Qdrant の古い点・試験の揺れ (段 8・11) |
+
+下の本文は、直す前に書いた事実と根拠である (直し方は書かない)。各項目の最後の「2026-10-26 に確かめたこと」は、直す前に調べ直して分かった事実を足したもの。
 
 ---
-
-17 までは 2026-10-05 に閉じた (フロントの `pnpm audit --prod --audit-level high` は 0 件で、CI で失敗扱い)。
-2026-10-06 の精査 (security-review-2026-10-06.md) は 2026-10-07 にすべて直した。ここには、その方針で見送ると決めたもの (38) と、範囲の外に置いたもの (39) を置く。
-2026-10-12 の 4 回目の精査 ([security-review-2026-10-12.md](../done/security-review-2026-10-12.md)、SE-1〜SE-80) の修正は、SE-23 を除いて 2026-10-13 に全部入った。直しで残ったもの (SE-38 の 41。SE-15 の 40 は 2026-10-17 に無くなった)、見ていない範囲 (42)、別の問題 (43〜47) は、ここに置く。
-同じ日の 2 回目の精査 ([security-review-2026-10-07.md](../done/security-review-2026-10-07.md)、SC-1〜SC-80) は、その文書で扱う。
-2026-10-10 の 3 回目の精査 ([security-review-2026-10-10.md](../done/security-review-2026-10-10.md)、SD-1〜SD-95) も、その文書で扱う。
-
-## 38. Collabora のクライアントがアプリと同じオリジンで動く
-
-Collabora の Web クライアント (`/browser/*`、cool.html) は、アプリと同じオリジンで配っている (単一エントリポイントの設計)。
-フロントの iframe も sandbox なしで、セッションは `rag_session` の Cookie。
-Collabora のクライアントに XSS の欠陥があれば、細工した文書を開いた人の Cookie 付きで、そのスクリプトがアプリの API を同じオリジンから呼べる。
-
-2026-10-06 に、cool.html の中継で上流の CSP を残し、`frame-ancestors` だけを `'self'` に書き換えた (SR-14、[security-review-fixes-2026-10-06.md](../../prs/security-review-fixes-2026-10-06.md))。
-それまでは上流の CSP を丸ごと落としていた。
-今は `default-src 'none'` と `script-src 'self' 'unsafe-eval'` が効くので、注入されたスクリプトが外から読み込む経路と外へ送る経路は狭い。
-ただし、同じオリジンの API は呼べる。
-
-**残り**: Collabora を別のオリジン (別のホスト名かポート) で配り、アプリの Cookie が届かないようにする。
-Caddy のサイト、coolwsd の `server_name` と WOPI の許可ホスト、cool.html の data-host、フロントの `collaboraUrl` が変わる。
-構成の変更が大きいので、精査の修正では見送った (方針の「着手前に決めたこと」2)。
-
-**関連 (2026-10-10、SD-46)**: ログアウト・強制ログアウトの後も、それより前に開いた Collabora の編集画面 (coolwsd の WebSocket) は切られない。
-WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 で確かめた結果、効かなかった (CheckFileInfo は開くときだけで、coolwsd は期限を強制せず、401 になった参加者の WebSocket も切らない)。
-切るには `/cool` の WebSocket をバックエンド越しにして、セッションの終わりで切る必要がある。
-上の「別のオリジンで配る」と同じく構成の変更が大きいので、精査の修正では行わなかった ([security-review-2026-10-10.md](../done/security-review-2026-10-10.md) の SD-46)。
 
 ## 39. バックエンド (root) のプロセスの中で、アップロードされたファイルを解析するライブラリ
 
@@ -47,6 +31,8 @@ WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 �
 Rust で書かれたもの (7z の `sevenz-rust2`、`image` の各形式、`zip` のほかの圧縮、`delharc`・`cab`・`icns`、PE のアイコン) も同じプロセスで読む。メモリの安全は言語が持つが、論理の欠陥と資源の食い潰しは残る (量の上限は SR-28・SR-30・SR-31・SR-33 で付けた)。
 
 **残り**: これらの解析を、変換器と同じく別の利用者の子プロセスに出す。一覧やプレビューの結果だけを返す小さな bin を同じ crate に作り、`common::converter` で起動する形が、今の部品で組める。
+
+**2026-10-26 に確かめたこと**: `documents.rs` の zip の読みは索引ワーカー (利用者 rag-index) のプロセスで、root のバックエンドではない。root のバックエンドが zip の項目を展開するのは `common/archive.rs` の 1 か所 (`extract_archive_entry`) だけだった。7z の項目の展開 (`extract_sevenz_entry`) と yrs の復号は、Rust で書かれ作業量の予算があるので、子に出さず root のプロセスに残した。
 
 ## 41. 埋め込みサーバーの 127.0.0.1:6900 は、ユニットが止まっている間に取れる (SE-38 の残り)
 
@@ -63,18 +49,7 @@ rag-ai の 5 つのユニットは、互いを `/proc` で見られず、シグ�
 
 コードのコメントが指す SR-74 は、API キーの件の番号で、この残りの記録先ではない。この節を指す。
 
-## 42. 4 回目の精査で見ていない範囲
-
-[security-review-2026-10-12.md](../done/security-review-2026-10-12.md) (SE-1〜SE-80) の実行は、網羅の点検役が 6 回とも新しい範囲を挙げた後、利用者の求めで 6 回目 (c6) の後に打ち切った。閉じる前の最後の点検も回していないので、網羅が尽くされたとは言えない。見つかった 80 件のうち、行わないと決めた SE-23 を除く 79 件は直した。次の範囲は、まだ誰も読んでいない。
-
-- 動画のキーフレームを、1 回の AI 解析にまとめて送るときの大きさ。
-- 可視性の再計算が、SQLite の書き込み接続 (`Database::writer()` の 1 本) を占める時間 (4 と同じ型)。
-- アプリと同じオリジンで配る外部のスクリプト (EmulatorJS・Ruffle・Scratch の GUI・Collabora のクライアント) が、DOM から設定を読む道具にならないか。38 と同じ根。
-- アップロードの後に作る派生物 (HEIC の PNG・プレビュー・サムネイルなど) が、容量の下限と共有の割り当てに数えられているか。
-- DXF と 3MF の展開の予算が、点や三角形の数を数えているか。
-- 3D ビューアが `Object.prototype` に書かれた値を読んで害になる箇所の捜索。SE-46 は書く側 (USD(A) は Worker に移し、FBX は予約名の事前検査) を塞いだだけで、読む側の捜索は根拠不足のまま開き直した単位である。
-- 結論を出さずに閉じた 2 つ: WebDAV の Basic ログインで、LDAP が確かめた名前と uid を決める NSS の名前が同じアカウントを指すか (SSSD と Authentik の名前の正規化がソースの外にある)。ブラウザで動く第三者のパーサのうち、fit-file-parser が書いた値を読む箇所。
-- 精査自体の限界: 稼働中の環境と配備の設定 (前段のプロキシ・LXD・IdP)・Rust の実行・ブラウザ・上流のソフトウェア (Samba・coolwsd・yrs・sevenz-rust2 など) の実行時の挙動は、静的な読みの外にあった。直した 79 件の実機での確かめは、[security-review-fixes-2026-10-12.md](../../prs/security-review-fixes-2026-10-12.md) の各段の「次のセットアップで確かめること」に残した ([device-verification-pending-2026-10-13.md](device-verification-pending-2026-10-13.md) から指す)。
+**2026-10-26 に確かめたこと**: rag-ai の利用者を共有するユニットは、埋め込みサーバー (6900) のほかに、whisper (8604)・yomitoku (8601)・face (8602)・clip (8603)・kokoro (8605)・separator (8606) で、どれも同じ穴を持っていた。待ち受けの持ち主を調べる規則は、どのポートにも無かった (whisper の `whisper.nft` は「誰が繋げるか」だけを縛る)。
 
 ## 43. 公開共有のハードリンクの名前が、共有の外の名前を出しうる (SE-2 の残り)
 
@@ -86,6 +61,8 @@ SE-2・SE-6・SE-5・SE-24 は、共有の外にもう 1 本の名前を持つ�
 - `util::get_full_path` は「リンクの無い inode」を `/` で返す設計で、`ai_chat/grep_tool.rs` の `root_path`・`fs_helpers.rs` の `dir_path` など範囲の絞り込みに使う呼び手が、SE-24 と同じ型の欠陥でないかは点検していない。
 - GoogleDrive・LocalFS のバックエンドは `get_path_below` の既定 (1 名) を使う。複数の名前を持たない構造なので問題は無いが、ハードリンクを持たせるなら override が要る。
 
+**2026-10-26 に確かめたこと**: `util::get_full_path` は今は無い (名前だけが `shares.rs` のコメントに残る)。範囲の絞り込みに使う `grep_tool.rs` の `root_path` と `fs_helpers.rs` の `dir_path` は、`metadata.full_path(<フォルダの inode>)` で、フォルダはハードリンクを持てないので、名前は 1 つに決まる。呼び手は利用者本人のチャットのツールだけで、共有の訪問者は届かない。SE-24 と同じ型の欠陥は見つからなかった。ハードリンクの名前を出す所は、公開共有のダウンロード名・選択 ZIP・uuid の解決・写真の `virtual_path` の 4 つで、4 つとも直した。
+
 ## 44. 上限なしの応答の読みが、AI サービス以外に残る (SE-60 の残り)
 
 redirect の方針と、自前の reqwest で AI サービスを呼ぶファイル、同じモデルの pull の重なりは済んだ (元の文書 [security-leftovers-2026-10-13.md](../done/security-leftovers-2026-10-13.md) の 44)。
@@ -95,6 +72,8 @@ SE-60〜62 で、AI サービス・Ollama・Whisper・埋め込みサーバー�
 - SearXNG (`ai_chat/searxng.rs`)・Collabora の HTML の中継 (`api/collabora.rs`)・Nominatim (`api/photos/places.rs`)・Google の OAuth (`api/google_oauth.rs`)。2026-10-19 に数え直した。元の一覧の `api/pages.rs` には上限なしの読みが無く、`workers/media_jobs.rs` の `LeaseGrant` は `common::arbiter` に移った (その読みは確かめていない)。
 - `BackendClient::download_to_temp` は、`Content-Length` の無い (chunked の) 応答では空き容量の事前検査が効かず、idle タイムアウトの間は書き続けられる。
 - Ollama の pull はチャットの停止 (`until_turn_stopped`) を見ない。`LlmClient::chat` は、モデルの事実を集める段 (無いモデルの pull を含む) と、消えたモデルの取り直しを、停止を見る前に待つ。
+
+**2026-10-26 に確かめたこと**: 上の一覧のほかに、`core/src/arbiter/media.rs` の `LeaseGrant` の読み (バックエンド自身の門の応答) も上限なしの `.json()` だった。`api/pages.rs` に上限なしの読みは無い。全部の reqwest の応答の直読みを禁じる番人を、AI サービスだけでなく全部のファイルに広げた (`core/src/http.rs`)。
 
 ## 45. root を通す所と、同じ uid で同居するサービスの残り (SE-29 の残り)
 
@@ -124,13 +103,7 @@ SE-60〜62 で、AI サービス・Ollama・Whisper・埋め込みサーバー�
   - photo_ をまとめて流したときだけ落ちた `a_page_of_a_clusters_faces_counts_only_the_faces_the_gate_shows` は、その試験がもう無い (2026-10-19 に確かめた)。
   - `benchmarks/mod.rs` (旧 `startup_benchmarks.rs`) の `se60_tests` の `sample_file` は、`/tmp` に 1 バイトのファイルを残す。
 
-## 47. 精査の修正で残った、クライアント側の小さな欠陥
-
-どれも [security-review-fixes-2026-10-12.md](../../prs/security-review-fixes-2026-10-12.md) の段 11・段 12 の「気づいた別の問題」に詳細がある。
-
-- **モバイルの自動削除** (SE-50): 記録の側の根が残る。月のフォルダに書ける別の主体が、初回同期の前に同名・同サイズのファイルを置くと、その時点の mtime・ctime が基準になる。サーバーに内容のハッシュが無い限り見分けられない。同期後にサーバー側で改名・移動した写真は、自動削除の対象から外れ続ける (安全側)。
-- **3D・fit** (SE-45・SE-46): FBX は Worker に移せず、ローダーに渡す前の予約名の事前検査にした。three を上げたら `FBXLoader` の二段書き込みを見直す。`usdParse.ts` は `USDLoader.parse` の読む側の写しなので、three を上げると古くなる。`USDComposer` は USDZ 内に無い外部のテクスチャ参照をそのまま取りに行く。
-- **Netron・電子書籍** (SE-44・SE-47・SE-48): DocumentationSidebar の `entry.title` は `innerHTML` に入るので、モデル由来の文字列を渡す呼び手を足すと SE-47 と同じ形になる。`files.rs` の `guard_user_content_with` は `Sec-Fetch-Dest: xslt` の同一オリジン取得を拒まない (多層防御の提案)。接頭辞付きの根の XHTML の章では `sanitizeBookSection` が例外になり、本の表示が壊れる (前からの挙動)。
-- **Mermaid** (SE-3): 枠から返った SVG にアプリ側の追加の無害化は入れていない。同じオリジンの相対パスの画像を使う図は、エラー表示になった (振る舞いの変更)。
-- **ドラッグ** (SE-49): dragend が届かないと、記録は次の dragstart・drop 後・blur まで残る (その間も、番号が記録と一致する drop しか通らない)。
-- **ビューアの負荷** (段 12): EAGLE の回路図の予算はファイル全体で共有され、シート 1 で尽きると後のシートにも一部のみ描画の印が付く (安全側)。KiCad PCB のフットプリントの polygon・poly の点は、SE-70 の予算 (`MAX_PACKAGE_SHAPES`) の外にある。VoxPreview は遠い並びで three の `Box3` とカメラ中心の精度が荒れうる。XYZI チャンクの数の上限は無い。GenBank の `readExpr` は operator ごとに `c.s.slice(c.i)` で残りを切る (V8 では安い)。location の継続行の連結と feature の数にも上限が無い。VcdPreview の値の列は、読み込んだ変数の数だけ全行を書式化する。ブラウザの主スレッドでの実測は、vitest (node) だけで、実機では未実施。
+**2026-10-26 に確かめたこと**:
+- 「`GET /assets` の q」: その経路は今は無い。長さの上限が無かった `q` は `GET /photos/cameras` のものだった (上限は検索語と同じ 512 文字にした)。
+- 「Google Drive の `import_file`」: 取り込みは Drive へ上げるだけで、ローカルのディスクへは何も書かない (上げる元の一時ファイルは、アップロードの受信のときに下限を通っている)。下限を足す所は無かった。
+- 「試験の揺れ」: `hwaccel` の試験の原因は、変換用の uid の割り当て表がプロセスごとで、同じホストの別のプロセス (他のセッションの試験) が同じ uid を借り、その片付け (`kill -9 -1`) が相手の変換器を SIGKILL で止めることだった。12 プロセスを並べると 75% で再現した。

@@ -10,6 +10,10 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::{extract::State, response::IntoResponse};
 use std::sync::Arc;
 
+/// The most of cool.html the proxy reads before it rewrites the host in it
+/// (the page is a few kilobytes).
+const COOL_HTML_MAX_BYTES: usize = 2 * 1024 * 1024;
+
 
 pub async fn proxy_collabora_cool_html(
     State(state): State<Arc<ApiState>>,
@@ -106,8 +110,11 @@ pub async fn proxy_collabora_cool_html(
     let status = response.status();
     let mut out_headers = cool_html_response_headers(response.headers());
 
-    let mut bytes = match response.bytes().await {
-        Ok(bytes) => bytes,
+    let mut bytes = match crate::common::http::read_capped(response, COOL_HTML_MAX_BYTES).await {
+        Ok(body) if !body.truncated => Bytes::from(body.bytes),
+        Ok(_) => {
+            return AppError::new(StatusCode::BAD_GATEWAY, "Collabora HTML is larger than the proxy reads").into_response();
+        }
         Err(error) => {
             return AppError::new(StatusCode::BAD_GATEWAY, format!("Failed to read Collabora HTML: {}", error))
                 .into_response();

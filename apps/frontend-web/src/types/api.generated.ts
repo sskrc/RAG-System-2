@@ -185,7 +185,14 @@ deferred: number, running: number, failed: number,
 /**
  * Waiting for its children.
  */
-waiting: number, oldest_pending_seconds: number | null, };
+waiting: number, oldest_pending_seconds: number | null, 
+/**
+ * An internal pipeline's queue (the index, its re-pathing and deletion,
+ * the photo index): its tasks are not a model's work, whatever the
+ * monitor shows of the GPU. Every queue of a kind but a model stage
+ * (`TaskKind`); one this build does not know is a model's.
+ */
+internal: boolean, };
 
 export type RunningTaskView = { id: string, queue: string, task_type: string, payload: unknown, claimed_by: string | null, attempts: number, running_seconds: number | null, lease_remaining_seconds: number | null, };
 

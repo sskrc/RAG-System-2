@@ -13,7 +13,8 @@ import styles from './ConnectionFields.module.css';
  * the kinds table, with what each one does as its second line. The fields go
  * into the block's grid (RowBlock), so this draws no box of its own.
  */
-const GENERATOR_FAMILIES = ['image-gen', 'music-gen'];
+/** The families whose calls carry the AI's internal token (`Clients::ai`): every one but the LLMs, which carry the row's own key. */
+const INTERNAL_TOKEN_FAMILIES = ['ai-worker', 'whisper', 'tts', 'separation', 'image-gen', 'music-gen'];
 
 const ConnectionFields: React.FC<RowEditorProps & {
     serviceOptions: SelectMenuOption[];
@@ -37,7 +38,7 @@ const ConnectionFields: React.FC<RowEditorProps & {
                     value={row.url} placeholder={kind?.url_example}
                     onChange={(e) => onPatch({ url: e.target.value })} />
             </RowField>
-            {kind && GENERATOR_FAMILIES.includes(kind.family) && status?.reach === 'hosted_api' && (
+            {kind && INTERNAL_TOKEN_FAMILIES.includes(kind.family) && status?.reach === 'hosted_api' && (
                 <div className={styles.publicUrl} role="note">
                     <TriangleAlert size={14} aria-hidden="true" />
                     {t('settings.aiBackends.url.publicWarning')}

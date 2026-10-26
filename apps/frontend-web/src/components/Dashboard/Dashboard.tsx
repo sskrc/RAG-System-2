@@ -27,12 +27,6 @@ import PublishDeleteConfirmModal from '../FileExplorer/Modals/PublishDeleteConfi
 import BenchmarkCard from './BenchmarkCard';
 import FusePerformancePanel, { type FuseMeasure } from './FusePerformancePanel';
 
-// Queues that belong to internal pipelines rather than model services; any
-// other queue (including one for a newly added AI service) is treated as a
-// model queue without editing this list.
-const INTERNAL_QUEUES = ['rag_index', 'photo_index', 'rag_delete'];
-
-
 /** A GPU group's holder, with the group it holds. */
 type GpuHold = HolderSnapshot & { group: string };
 
@@ -856,7 +850,8 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                                         const pausedSlot = mySlots.find((hold) => hold.yielded);
                                         const otherHoldsGpu = holds.some((hold) => !workers.has(hold.holder));
                                         const chatClaimed = (queueStatus?.resources?.gpu || []).some((group) => group.chat_claimed);
-                                        const isModelQueue = !INTERNAL_QUEUES.includes(key);
+                                        // Which queues are an internal pipeline's is the server's (`QueueCounts.internal`, from the task kinds).
+                                        const isModelQueue = !q.internal;
                                         let state: QueueRunState;
                                         if (running.length > 0) {
                                             if (activeSlot || !isModelQueue) state = 'running';

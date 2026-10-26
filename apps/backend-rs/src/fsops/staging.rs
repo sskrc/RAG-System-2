@@ -149,9 +149,27 @@ impl Drop for Staged {
     }
 }
 
+/// How long a body may stay silent between two pieces before it is taken for
+/// one that will never end.
+const RECEIVE_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+/// A body that has gone on past this is held to [`RECEIVE_MIN_BYTES_PER_SECOND`]
+/// (what it has received over the time it has taken): a sender that writes a
+/// byte now and then keeps the disk's staging area and a slot of the share
+/// for as long as the server lets it.
+const RECEIVE_RATE_GRACE: std::time::Duration = std::time::Duration::from_secs(120);
+const RECEIVE_MIN_BYTES_PER_SECOND: u64 = 8 * 1024;
+
+/// Whether a body that has taken `elapsed` to bring `received` bytes is too
+/// slow to keep waiting for.
+fn is_too_slow(elapsed: std::time::Duration, received: u64) -> bool {
+    elapsed > RECEIVE_RATE_GRACE && received < elapsed.as_secs().saturating_mul(RECEIVE_MIN_BYTES_PER_SECOND)
+}
+
 /// Write `body` to `path` as it arrives: the receive loop. Returns the
 /// length; on an error what was written is the caller's to remove (a
-/// [`Staged`] removes its own).
+/// [`Staged`] removes its own). A body that goes silent, or comes too slowly
+/// for as long as it takes, is broken off
+/// (open-research-priority-fixes-2026-10-26.md).
 pub(crate) async fn write_stream<S, E>(
     mut body: S,
     path: &Path,
@@ -164,9 +182,19 @@ where
 {
     let mut file = tokio::fs::File::create(path).await.map_err(io)?;
     let mut received: u64 = 0;
-    while let Some(piece) = body.next().await {
+    let started = tokio::time::Instant::now();
+    loop {
+        let next = tokio::time::timeout(RECEIVE_IDLE, body.next())
+            .await
+            .map_err(|_| ReceiveError::Broken("the body stopped coming".to_string()))?;
+        let Some(piece) = next else {
+            break;
+        };
         let piece = piece.map_err(|e| ReceiveError::Broken(e.to_string()))?;
         received += piece.len() as u64;
+        if is_too_slow(started.elapsed(), received) {
+            return Err(ReceiveError::Broken("the body is coming too slowly".to_string()));
+        }
         if cap.max_bytes.is_some_and(|max| received > max) {
             return Err(ReceiveError::TooLarge);
         }
@@ -191,6 +219,28 @@ mod tests {
 
     fn body(pieces: Vec<Result<&'static [u8], &'static str>>) -> impl futures::Stream<Item = Result<Bytes, String>> + Unpin {
         futures::stream::iter(pieces.into_iter().map(|piece| piece.map(Bytes::from_static).map_err(str::to_string)))
+    }
+
+    /// A body is broken off when it goes silent, or when it has gone on for
+    /// long at a trickle; one that is fast, or slow only at first, is taken.
+    #[tokio::test(start_paused = true)]
+    async fn a_body_that_stalls_or_trickles_is_broken_off() {
+        use futures::StreamExt;
+        let stalled = futures::stream::iter([Ok::<_, String>(Bytes::from_static(b"1"))]).chain(futures::stream::pending());
+        let error = Staged::receive(Box::pin(stalled), Cap::default()).await.unwrap_err();
+        assert!(matches!(&error, ReceiveError::Broken(why) if why.contains("stopped")), "{error:?}");
+
+        // A byte every 20 s: never silent for a minute, but a rate of 0.05 B/s.
+        let trickle = futures::stream::unfold(0u32, |n| async move {
+            tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+            Some((Ok::<_, String>(Bytes::from_static(b"x")), n + 1))
+        });
+        let error = Staged::receive(Box::pin(trickle), Cap::default()).await.unwrap_err();
+        assert!(matches!(&error, ReceiveError::Broken(why) if why.contains("slowly")), "{error:?}");
+
+        assert!(!super::is_too_slow(std::time::Duration::from_secs(100), 0), "the grace of a start");
+        assert!(!super::is_too_slow(std::time::Duration::from_secs(600), 600 * 8 * 1024));
+        assert!(super::is_too_slow(std::time::Duration::from_secs(600), 600 * 8 * 1024 - 1));
     }
 
     #[tokio::test]

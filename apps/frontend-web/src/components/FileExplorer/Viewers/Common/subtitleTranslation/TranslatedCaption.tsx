@@ -33,7 +33,9 @@ const TranslatedCaption: React.FC<TranslatedCaptionProps> = ({ lang, cues, statu
             {cue ? (
                 <div className={`${styles.caption} ${compact ? styles.captionCompact : styles.captionRegular}`}>{cue.text}</div>
             ) : (
-                status === 'failed' && <div className={`${styles.caption} ${styles.captionNotice}`}>{t('preview.subtitleTranslateFailed')}</div>
+                (status === 'failed' || status === 'no-model') && (
+                    <div className={`${styles.caption} ${styles.captionNotice}`}>{t(status === 'no-model' ? 'preview.subtitleTranslateNoModel' : 'preview.subtitleTranslateFailed')}</div>
+                )
             )}
         </div>
     );

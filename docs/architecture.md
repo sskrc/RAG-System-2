@@ -125,9 +125,12 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 
 同じノードの中でも、全権のトークンを持つのはバックエンド (root) と索引ワーカー (利用者 rag-index) だけです。
 細工したファイルを解析する AI サービス・whisper・埋め込みサーバーは利用者 rag-ai で動き、env ファイルには AI 用のトークンしか入れません。
+これらは同じ利用者を分け合うので、ユニットが止まっている間に別のユニットがそのポートを先に取らないよう、ループバックの守りが各ポート (`deploy/ai-services.json` の `port` と埋め込みサーバーのポート) に「受ける socket が持ち主のユニットの cgroup にあること」を求めます (`owner-<名前>.nft`。ユニットが始まるたびに `ExecStartPre` で読み直す)。
 索引ワーカーの利用者を分けるのは、同じ利用者のプロセスどうしでは環境変数 (`/proc/<pid>/environ`) を読めるからです。
 rag-ai と rag-index のユニットには、データディレクトリが空に見えます (作業場所だけを結び付ける)。ストレージ・metadata.db・設定 DB は、HTTP を通さずには届きません。
 バックエンドがアップロードされたファイルに対して起動する変換器 (ffmpeg・ImageMagick・exiftool など) は、`common/converter.rs` の 1 か所から、利用者 rag-convert・空の環境・バックエンドが開いた記述子の入力で起動します。変換器が細工したファイルで乗っ取られても、届くのは渡されたファイルと自分の作業場所だけです。
+
+バックエンドの中のライブラリでアップロードされた中身を読むもののうち、C で書かれたもの (RAR の一覧と展開の libunrar・SQLite のプレビュー・zip の zstd など Rust でない圧縮の項目) と 7z の見出しの一覧は、`rag_parse` (`apps/backend-rs/src/bin/rag_parse.rs`、中身は `common/parse_run.rs`) が読みます。バックエンドは `common/parse_helper.rs` から、変換器と同じ形 (利用者 rag-convert・空の環境・記述子で渡す入力・標準出力の上限・時間の上限) でこれを起動し、答え (JSON か、項目のバイト列) だけを受け取ります。`rag_parse` が無い機械では、これらは読まれず、バックエンドの中で代わりに読むことはしません。
 ユニットと env ファイルの対応は [setup.md](setup.md#サービスの利用者と-env-ファイル)。
 
 このシステムは、利用者が置いたファイルをそのままブラウザで開きます。ファイルの中身にスクリプトが仕込まれていても (XSS) アプリのページでは動かないように、本番の構成ではアプリのページ (共有の `/share` も) に `Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'` を付け、このサーバーから配るスクリプトしか動かしません。

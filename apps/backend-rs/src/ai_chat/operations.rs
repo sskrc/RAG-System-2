@@ -825,6 +825,13 @@ pub(super) async fn execute_yt_dlp_operation(
         // a yt-dlp option flag (config-location/exec/output injection).
         ytdlp_args.push("--".to_string());
         ytdlp_args.push(target.clone());
+        // What a download may write into the workspace is held to the floor of
+        // the disk the workspace is on: a file is at most `--max-filesize`.
+        let _workspace_room = crate::common::disk_floor::admit_server_write(
+            download.path().to_path_buf(),
+            (ytdlp_max_file_mb() as u64).saturating_mul(1024 * 1024),
+        )
+        .map_err(|_| "ディスクの空きが足りないため、yt-dlp のダウンロードを続けられませんでした".to_string())?;
         let output = run_ytdlp_download(&ytdlp_args, &download).await?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string().into());

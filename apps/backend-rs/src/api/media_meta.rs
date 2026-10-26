@@ -141,6 +141,66 @@ pub async fn get_fresh_frame_captions(
     }
 }
 
+use crate::common::qdrant::{FRAME_CAPTION_UNITS_MAX, FRAME_CAPTION_UNIT_TYPE};
+/// The longest text of one unit's fields.
+const FRAME_CAPTION_TEXT_MAX_CHARS: usize = 20_000;
+/// What the index worker's frame-caption unit is (`IndexUnit`, `video.rs`):
+/// its fields, and the keys of its metadata. A unit with another field or
+/// key is not one the worker made.
+const FRAME_CAPTION_UNIT_FIELDS: [&str; 8] =
+    ["unit_type", "modality", "source_text", "display_text", "summary", "search_text", "search_role", "metadata"];
+const FRAME_CAPTION_METADATA_KEYS: [&str; 10] = [
+    "caption_text",
+    "caption_provider",
+    "caption_model",
+    "caption_device",
+    "caption_warnings",
+    "frame_index",
+    "frame_ms",
+    "frame_seconds",
+    "frame_source",
+    "video_duration_seconds",
+];
+
+/// Whether `units` is a list of frame-caption units of the shape the index
+/// worker writes (AR-26): the type and modality it gives, the fields it has,
+/// the keys of its metadata, and a size to each. What is stored is read by
+/// the worker and the search, which take the fields as they are.
+fn check_frame_caption_units(units: &Value) -> Result<(), String> {
+    let Some(units) = units.as_array() else {
+        return Err("Frame captions must be a JSON array of units".to_string());
+    };
+    if units.len() > FRAME_CAPTION_UNITS_MAX {
+        return Err(format!("Frame captions hold at most {FRAME_CAPTION_UNITS_MAX} units"));
+    }
+    for unit in units {
+        let Some(unit) = unit.as_object() else {
+            return Err("A frame caption unit must be an object".to_string());
+        };
+        if let Some(extra) = unit.keys().find(|key| !FRAME_CAPTION_UNIT_FIELDS.contains(&key.as_str())) {
+            return Err(format!("A frame caption unit has no field {extra}"));
+        }
+        for (field, wanted) in [("unit_type", FRAME_CAPTION_UNIT_TYPE), ("modality", "video")] {
+            if unit.get(field).and_then(Value::as_str) != Some(wanted) {
+                return Err(format!("A frame caption unit's {field} is {wanted}"));
+            }
+        }
+        for field in ["source_text", "display_text", "summary", "search_text", "search_role"] {
+            match unit.get(field).and_then(Value::as_str) {
+                Some(text) if text.chars().take(FRAME_CAPTION_TEXT_MAX_CHARS + 1).count() <= FRAME_CAPTION_TEXT_MAX_CHARS => {}
+                _ => return Err(format!("A frame caption unit's {field} is text of at most {FRAME_CAPTION_TEXT_MAX_CHARS} characters")),
+            }
+        }
+        let Some(metadata) = unit.get("metadata").and_then(Value::as_object) else {
+            return Err("A frame caption unit has its metadata as an object".to_string());
+        };
+        if let Some(extra) = metadata.keys().find(|key| !FRAME_CAPTION_METADATA_KEYS.contains(&key.as_str())) {
+            return Err(format!("A frame caption unit's metadata has no key {extra}"));
+        }
+    }
+    Ok(())
+}
+
 /// POST .../metadata/frame-captions — store the captions the vision model
 /// produced, stamped with the content they describe, and where their
 /// moments came from (`{frame_source, units}`).
@@ -150,9 +210,8 @@ pub async fn post_frame_captions(
     State(state): State<Arc<super::ApiState>>,
     Json(payload): Json<crate::stores::media_metadata::FrameCaptionsRecord>,
 ) -> impl IntoResponse {
-    if !payload.units.is_array() {
-        return AppError::bad_request("Frame captions must be a JSON array of units")
-            .into_response();
+    if let Err(why) = check_frame_caption_units(&payload.units) {
+        return AppError::bad_request(why).into_response();
     }
     let inode = match state.metadata.get_inode_by_uuid(&uuid) {
         Ok(Some(i)) => (*i).clone(),
@@ -469,6 +528,45 @@ mod tests {
         let extracted = extract_ocr_payload(Some(&payload)).unwrap();
         assert_eq!(extracted["text"], "hello");
         assert!(extracted.get("ocr").is_none());
+    }
+}
+
+#[cfg(test)]
+mod frame_caption_unit_tests {
+    use super::check_frame_caption_units;
+    use serde_json::{json, Value};
+
+    fn unit() -> Value {
+        json!({
+            "unit_type": "video_frame_caption", "modality": "video",
+            "source_text": "a cat", "display_text": "## Video Frame Caption (0:01)\na cat",
+            "summary": "a cat", "search_text": "frame: 0:01\na cat", "search_role": "caption",
+            "metadata": { "caption_text": "a cat", "frame_index": 0, "frame_ms": 1000, "frame_source": "interval", "caption_warnings": [] },
+        })
+    }
+
+    /// Only what the index worker writes is stored (AR-26): its type, fields
+    /// and metadata keys, each of a size.
+    #[test]
+    fn a_frame_caption_unit_is_what_the_index_worker_writes() {
+        assert!(check_frame_caption_units(&json!([unit(), unit()])).is_ok());
+        assert!(check_frame_caption_units(&json!([])).is_ok());
+        assert!(check_frame_caption_units(&json!({})).is_err(), "not an array");
+        let with = |change: &dyn Fn(&mut Value)| {
+            let mut unit = unit();
+            change(&mut unit);
+            check_frame_caption_units(&json!([unit]))
+        };
+        assert!(with(&|u| u["unit_type"] = json!("document_chunk")).is_err());
+        assert!(with(&|u| u["modality"] = json!("text")).is_err());
+        assert!(with(&|u| u["owner"] = json!(1)).is_err(), "a field the worker has not");
+        assert!(with(&|u| u["metadata"]["acl"] = json!("everyone")).is_err(), "a metadata key the worker has not");
+        assert!(with(&|u| u["metadata"] = json!("text")).is_err());
+        assert!(with(&|u| u["source_text"] = json!(1)).is_err());
+        assert!(with(&|u| u["display_text"] = json!("x".repeat(20_001))).is_err());
+        assert!(with(&|u| u["display_text"] = json!("x".repeat(20_000))).is_ok());
+        assert!(check_frame_caption_units(&json!(["text"])).is_err());
+        assert!(check_frame_caption_units(&Value::Array(vec![unit(); 4_001])).is_err());
     }
 }
 

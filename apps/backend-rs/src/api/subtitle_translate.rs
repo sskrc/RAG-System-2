@@ -99,7 +99,7 @@ pub async fn translate_subtitles(
     let uid = access.uid();
     let rows = translate::translation_rows(&state.settings.current());
     let Some((row, row_use)) = state.row_choice.pick(&state.liveness, &rows).map(|(row, used)| (row.clone(), used)) else {
-        return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with").into_response();
+        return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with (an administrator assigns one in the settings of the AI backends)").into_response();
     };
     let uuid = access.inode().file_uuid.clone();
     let cues = crate::api::media_meta::load_transcription_payload(&state, &uuid).map(|payload| translate::cues_of(&payload)).unwrap_or_default();

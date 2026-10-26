@@ -5,7 +5,7 @@
 
 use std::io::Read;
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ArchiveEntry {
     pub name: String,
     pub size: u64,
@@ -14,7 +14,7 @@ pub struct ArchiveEntry {
     /// The entry's content needs a password. Only ZIP sets it: its name, size
     /// and date are still listed from the central directory, but extracting
     /// it is refused.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not", default)]
     pub encrypted: bool,
 }
 
@@ -47,7 +47,7 @@ pub struct ArchiveListing {
 impl ArchiveListing {
     /// Add an entry named `name` (raw bytes, cut at [`ARCHIVE_LIST_MAX_NAME`]);
     /// `false` once the listing is full, which marks it truncated.
-    fn push(&mut self, name: &[u8], size: u64, is_dir: bool, last_modified: Option<String>, encrypted: bool) -> bool {
+    pub(in crate::common) fn push(&mut self, name: &[u8], size: u64, is_dir: bool, last_modified: Option<String>, encrypted: bool) -> bool {
         let name = &name[..name.len().min(ARCHIVE_LIST_MAX_NAME)];
         if self.cancel.is_cancelled()
             || self.entries.len() >= ARCHIVE_LIST_MAX_ENTRIES
@@ -65,6 +65,35 @@ impl ArchiveListing {
             encrypted,
         });
         true
+    }
+}
+
+/// A listing as the parser helper prints it (`common::parse_run`) and the
+/// backend reads it back: the entries, and whether a limit cut them short.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct HelperListing {
+    pub entries: Vec<ArchiveEntry>,
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+impl ArchiveListing {
+    /// What the helper prints of this listing.
+    pub(in crate::common) fn into_answer(self) -> HelperListing {
+        HelperListing { entries: self.entries, truncated: self.truncated }
+    }
+
+    /// The entries a helper listed, added as the backend's own limits allow
+    /// (a listing that stops when the request goes away stops here too).
+    fn take_answer(&mut self, answer: HelperListing) {
+        for entry in answer.entries {
+            if !self.push(entry.name.as_bytes(), entry.size, entry.is_dir, entry.last_modified, entry.encrypted) {
+                return;
+            }
+        }
+        if answer.truncated {
+            self.truncated = true;
+        }
     }
 }
 
@@ -191,27 +220,15 @@ pub fn list_archive(
             }
         }
     } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
-        // unrar::Archive::new expects a reference
-        let archive = unrar::Archive::new(path)
-            .open_for_listing()
-            .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-        for entry in archive {
-            let entry = entry.map_err(|e: unrar::error::UnrarError| e.to_string())?;
-            let name = entry.filename.to_string_lossy();
-            if !listing.push(name.as_bytes(), entry.unpacked_size, entry.is_directory(), None, false) {
-                break;
-            }
-        }
+        // libunrar is C: it reads the file in the parser helper, as the
+        // converter user (open-research-priority-fixes-2026-10-26.md).
+        let answer = crate::common::parse_helper::list(crate::common::parse_run::command::RAR_LIST, path)?;
+        listing.take_answer(answer);
     } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
         // The header is read (never decoded past its limits) by one function
-        // for every 7z (SD-2).
-        let mut file = file;
-        let archive = crate::common::sevenz_open::read(&mut file)?;
-        for entry in &archive.files {
-            if !listing.push(entry.name().as_bytes(), entry.size(), entry.is_directory(), None, false) {
-                break;
-            }
-        }
+        // for every 7z (SD-2), in the parser helper too.
+        let answer = crate::common::parse_helper::list(crate::common::parse_run::command::SEVENZ_LIST, path)?;
+        listing.take_answer(answer);
     } else if filename.ends_with(".tar.bz2")
         || filename.ends_with(".tbz2")
         || filename.ends_with(".bz2")
@@ -482,6 +499,12 @@ impl ArchiveEntrySink {
     }
 }
 
+/// Whether the entry of a ZIP with this method is decompressed by Rust code
+/// (so by the backend's own process); the others go to the parser helper.
+fn read_in_process(method: zip::CompressionMethod) -> bool {
+    matches!(method, zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated | zip::CompressionMethod::Deflate64)
+}
+
 /// Send the entry `target_path` of the 7z in `file` to `sink`.
 ///
 /// The header is read by [`crate::common::sevenz_open::read`] and the block of
@@ -564,6 +587,15 @@ pub fn extract_archive_entry(
 
     if is_zip_container(filename) {
         let mut archive = crate::common::zip_open::open(file)?;
+        // An entry that a C library decompresses (zstd, bzip2, xz...) is
+        // decompressed in the parser helper; the stored, deflate and deflate64
+        // entries are read here, by Rust code (open-research-priority-fixes-2026-10-26.md).
+        let method = archive.index_for_name(target_path).and_then(|index| archive.by_index_raw(index).ok().map(|entry| entry.compression()));
+        if method.is_some_and(|method| !read_in_process(method)) {
+            let bytes = crate::common::parse_helper::zip_entry(physical_path, target_path, sink.limit)?;
+            let declared = bytes.len() as u64;
+            return sink.send(std::io::Cursor::new(bytes), Some(declared));
+        }
         let entry = match archive.by_name(target_path) {
             Ok(e) => e,
             Err(zip::result::ZipError::FileNotFound) => {
@@ -581,47 +613,12 @@ pub fn extract_archive_entry(
     } else if filename.ends_with(".7z") || filename.ends_with(".cb7") {
         extract_sevenz_entry(file, target_path, sink, ARCHIVE_SOLID_SKIP_MAX_BYTES)
     } else if filename.ends_with(".rar") || filename.ends_with(".cbr") {
-        let mut archive = unrar::Archive::new(physical_path)
-            .open_for_processing()
-            .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-        // In a solid archive unrar does not skip an entry, it decompresses
-        // it to go on, so the work to reach the one asked for is the size of
-        // everything before it (SD-6).
-        let solid = archive.is_solid();
-        let mut skipped = 0u64;
-        loop {
-            let header = match archive
-                .read_header()
-                .map_err(|e: unrar::error::UnrarError| e.to_string())?
-            {
-                Some(h) => h,
-                None => return Err(format!("FILE_NOT_FOUND: {}", target_path)),
-            };
-            if header.entry().filename.to_string_lossy() == target_path {
-                if header.entry().unpacked_size > sink.limit {
-                    return Err(ARCHIVE_ENTRY_TOO_LARGE.to_string());
-                }
-                // unrar hands the entry over whole; it stays within the limit
-                // and the caller's heavy-read slot.
-                let (data, _rest) = header
-                    .read()
-                    .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-                let declared = data.len() as u64;
-                return sink.send(std::io::Cursor::new(data), Some(declared));
-            }
-            if solid {
-                skipped = skipped.saturating_add(header.entry().unpacked_size);
-                if skipped > ARCHIVE_SOLID_SKIP_MAX_BYTES {
-                    return Err(ARCHIVE_SKIP_TOO_LARGE.to_string());
-                }
-            }
-            if sink.client_is_gone() {
-                return Err("the client went away".to_string());
-            }
-            archive = header
-                .skip()
-                .map_err(|e: unrar::error::UnrarError| e.to_string())?;
-        }
+        // libunrar is C: the entry is unpacked in the parser helper, whole,
+        // within the limit (a solid archive is not dug through past the
+        // skip budget, SD-6).
+        let data = crate::common::parse_helper::rar_entry(physical_path, target_path, sink.limit, ARCHIVE_SOLID_SKIP_MAX_BYTES)?;
+        let declared = data.len() as u64;
+        sink.send(std::io::Cursor::new(data), Some(declared))
     } else {
         Err("Archive extraction not supported for this format".to_string())
     }
