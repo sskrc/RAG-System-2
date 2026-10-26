@@ -64,7 +64,6 @@ const AiBackendsSection: React.FC<{
     return (
         <div className={styles.section}>
             <h3 className={styles.title}><BrainCircuit size={22} aria-hidden="true" /> {t('settings.aiBackends.title')}</h3>
-            <p className={styles.lead}>{t('settings.aiBackends.lead')}</p>
             {locked && (
                 <div className={styles.locked} role="note">
                     <Lock size={16} aria-hidden="true" />
@@ -75,7 +74,6 @@ const AiBackendsSection: React.FC<{
             <div className={styles.part}>
                 <div className={styles.partHead}>
                     <h4 className={styles.partTitle}>{t('settings.aiBackends.rowsTitle')}</h4>
-                    <div className="ui-field-hint">{t('settings.aiBackends.rowsLead')}</div>
                 </div>
                 <GroupOverview groups={groups} nameOf={nameOf} />
                 <div className={`glass ${styles.rows}`}>

@@ -16,12 +16,6 @@
   color: var(--info);
 }
 
-.lead {
-  margin: 0;
-  font-size: var(--text-2);
-  color: var(--text-secondary);
-}
-
 .locked {
   display: flex;
   align-items: center;

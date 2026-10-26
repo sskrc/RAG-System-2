@@ -2838,10 +2838,8 @@
         },
         "aiBackends": {
             "title": "AI backends",
-            "lead": "Where each AI service runs, and what each one is used for. The chat uses these rows even while file indexing is off.",
             "envLocked": "The environment variable {{name}} overrides this list, so changes here have no effect. Edit the setup's configuration file instead.",
             "rowsTitle": "Where things run",
-            "rowsLead": "One row is one service. An LLM row is one model.",
             "usesTitle": "What each is used for",
             "usesLead": "Pick the LLM rows for each use. Speech, audio separation, image and music generation are not picked: every row of theirs is used, and work goes to a free one.",
             "row": {
@@ -2854,8 +2852,7 @@
                 "new": "New group…",
                 "newPlaceholder": "remote1",
                 "add": "Set",
-                "hint": "Rows on the same GPU of the same machine share a group.",
-                "rule": "Rows in one group never run at the same time: switching unloads the previous model before loading the next. Put cloud APIs in a group of their own (cloud)."
+                "hint": "Rows on the same GPU of the same machine share a group."
             },
             "blocks": {
                 "connection": "Connection",
