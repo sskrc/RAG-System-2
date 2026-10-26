@@ -2852,7 +2852,6 @@
                 "newPlaceholder": "remote1",
                 "add": "Set",
                 "hint": "Rows on the same GPU of the same machine share a group.",
-                "inline": "group {{group}}",
                 "rule": "Rows in one group never run at the same time: switching unloads the previous model before loading the next. Put cloud APIs in a group of their own (cloud)."
             },
             "blocks": {
@@ -2996,8 +2995,7 @@
                     "disabled": "Disabled"
                 },
                 "loaded": "Loaded",
-                "unloaded": "Not loaded",
-                "loadedHint": "Whether the model is loaded in memory"
+                "unloaded": "Not loaded"
             },
             "notice": {
                 "groupMoved": "Moved from group {{from}} to {{to}} (a cloud API uses no local GPU).",
@@ -3101,6 +3099,19 @@
             "credits": {
                 "unavailable": "The speech engine is not answering.",
                 "none": "This engine asks for no credits to be shown."
+            },
+            "columns": {
+                "group": "Group",
+                "liveness": "Connection",
+                "loaded": "Model",
+                "benchmark": "Benchmark",
+                "name": "Service"
+            },
+            "sort": {
+                "by": "Sort by {{column}} (now: {{order}})",
+                "asc": "ascending",
+                "desc": "descending",
+                "none": "table order"
             }
         },
         "retry_connection": "Retry Connection",

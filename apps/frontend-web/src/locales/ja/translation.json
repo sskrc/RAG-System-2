@@ -2852,7 +2852,6 @@
                 "newPlaceholder": "remote1",
                 "add": "決める",
                 "hint": "同じ機械の同じ GPU で動く行を、同じグループにします。",
-                "inline": "グループ {{group}}",
                 "rule": "同じグループの行は同時に動きません。切り替えるときは、前のモデルを下ろしてから次を載せます。クラウドの API は、ローカルと別のグループ (cloud) にします。"
             },
             "blocks": {
@@ -2996,8 +2995,7 @@
                     "disabled": "無効"
                 },
                 "loaded": "読み込み済み",
-                "unloaded": "未読み込み",
-                "loadedHint": "モデルがメモリに読み込まれているか"
+                "unloaded": "未読み込み"
             },
             "notice": {
                 "groupMoved": "グループを {{from}} から {{to}} に変えました (クラウドの API はローカルの GPU を使わないため)。",
@@ -3101,6 +3099,19 @@
             "credits": {
                 "unavailable": "読み上げのエンジンが答えていません。",
                 "none": "このエンジンが表示を求めるクレジットはありません。"
+            },
+            "columns": {
+                "group": "グループ",
+                "liveness": "接続",
+                "loaded": "モデル",
+                "benchmark": "ベンチマーク",
+                "name": "サービス"
+            },
+            "sort": {
+                "by": "{{column}}で並べ替え (今: {{order}})",
+                "asc": "昇順",
+                "desc": "降順",
+                "none": "表の順"
             }
         },
         "retry_connection": "再接続",

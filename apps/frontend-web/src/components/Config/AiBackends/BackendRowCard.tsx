@@ -1,23 +1,63 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Info, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Info, Trash2, Undo2 } from 'lucide-react';
 import type { SelectMenuOption } from '../../common/SelectMenu';
 import BenchmarkField from './BenchmarkField';
 import ConnectionFields from './ConnectionFields';
 import LimitFields from './LimitFields';
 import LlmFields from './LlmFields';
-import RowStatusChips from './RowStatusChips';
+import RowStatusCells, { Cell } from './RowStatusCells';
 import SpeechCredits from './SpeechCredits';
 import { hostOf, rowName } from './endpointRows';
 import type { ServiceChangeNotice } from './endpointRows';
 import { hasField, hasLimitFields } from './kinds';
 import { serviceIcon } from './serviceIcons';
+import type { RowSort, SortColumn } from './rowOrder';
 import type { RowEditorProps } from './rowEditor';
 import styles from './BackendRowCard.module.css';
 
 /**
- * One backend row: a header that answers "what is this and is it working"
- * without opening it, and the fields grouped by question underneath.
+ * The head of the rows' table: the columns each row's line fills. The name,
+ * the group and the connection sort the table. The other headings are hidden
+ * from screen readers (each cell reads out its own label) and on a narrow
+ * screen (where each cell shows its label), where only the sort buttons stay.
+ */
+export const BackendRowsHead: React.FC<{ live: boolean; sort: RowSort; onSort: (column: SortColumn) => void }> = ({ live, sort, onSort }) => {
+    const { t } = useTranslation();
+    const sortButton = (column: SortColumn) => {
+        const label = t(`settings.aiBackends.columns.${column}`);
+        const active = sort?.column === column;
+        const Icon = !active ? ArrowUpDown : sort.descending ? ArrowDown : ArrowUp;
+        const order = !active ? 'none' : sort.descending ? 'desc' : 'asc';
+        return (
+            <button type="button" className={`ui-plain-button ${styles.sortButton} ${active ? styles.sortActive : ''}`}
+                aria-pressed={active} title={t('settings.aiBackends.sort.by', { column: label, order: t(`settings.aiBackends.sort.${order}`) })}
+                onClick={() => onSort(column)}>
+                {label}
+                <Icon size={12} aria-hidden="true" />
+            </button>
+        );
+    };
+    const heading = (column: string) => <span className={styles.headStatic} aria-hidden="true">{t(`settings.aiBackends.columns.${column}`)}</span>;
+    return (
+        <div className={`${styles.line} ${live ? styles.lineLive : ''} ${styles.head}`}>
+            {sortButton('name')}
+            {sortButton('group')}
+            {live && (
+                <>
+                    {sortButton('liveness')}
+                    {heading('loaded')}
+                    {heading('benchmark')}
+                </>
+            )}
+            <span className={styles.headStatic} />
+        </div>
+    );
+};
+
+/**
+ * One backend row: a line of the table that answers "what is this and is it
+ * working" without opening it, and the fields grouped by question underneath.
  */
 const BackendRowCard: React.FC<RowEditorProps & {
     open: boolean;
@@ -52,21 +92,25 @@ const BackendRowCard: React.FC<RowEditorProps & {
     };
 
     return (
-        <section className={`glass ${styles.card}`} aria-labelledby={`${idPrefix}-name`}>
-            <div className={styles.header}>
-                <span className={styles.icon} aria-hidden="true">{serviceIcon(row.service, kind?.family, 18)}</span>
-                <div className={styles.title}>
-                    <div id={`${idPrefix}-name`} className={`ui-text-ellipsis ${styles.name}`}>{name}</div>
-                    <div className={`ui-text-ellipsis ${styles.summary}`}>
-                        {[
-                            // A row named after its service does not say the service twice.
-                            ...(name === serviceLabel ? [] : [serviceLabel]),
-                            hostOf(row.url) || t('settings.aiBackends.url.empty'),
-                            t('settings.aiBackends.group.inline', { group: row.group || '—' }),
-                        ].join(' · ')}
+        <section className={styles.card} aria-labelledby={`${idPrefix}-name`}>
+            <div className={`${styles.line} ${live ? styles.lineLive : ''}`}>
+                <div className={styles.nameCell}>
+                    <span className={styles.icon} aria-hidden="true">{serviceIcon(row.service, kind?.family, 18)}</span>
+                    <div className={styles.title}>
+                        <div id={`${idPrefix}-name`} className={`ui-text-ellipsis ${styles.name}`}>{name}</div>
+                        <div className={`ui-text-ellipsis ${styles.summary}`}>
+                            {[
+                                // A row named after its service does not say the service twice.
+                                ...(name === serviceLabel ? [] : [serviceLabel]),
+                                hostOf(row.url) || t('settings.aiBackends.url.empty'),
+                            ].join(' · ')}
+                        </div>
                     </div>
                 </div>
-                {live && <RowStatusChips status={status} canUnload={Boolean(kind?.can_unload)} measured={row.benchmark ?? status?.benchmark_default ?? kind?.benchmark_by_default ?? true} />}
+                <Cell label={t('settings.aiBackends.columns.group')}>
+                    <span className="ui-text-ellipsis">{row.group || '—'}</span>
+                </Cell>
+                {live && <RowStatusCells status={status} canUnload={Boolean(kind?.can_unload)} measured={row.benchmark ?? status?.benchmark_default ?? kind?.benchmark_by_default ?? true} />}
                 <div className={styles.actions}>
                     <button type="button" className="ui-icon-button" aria-expanded={open} aria-controls={bodyId}
                         aria-label={t(open ? 'settings.aiBackends.row.collapse' : 'settings.aiBackends.row.expand')}

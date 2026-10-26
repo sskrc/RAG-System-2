@@ -8,7 +8,7 @@
 //! (ai-liveness-polling-2026-10-16.md).
 
 use crate::api::ApiState;
-use crate::benchmarks::StartupBenchmarkItem;
+use crate::benchmarks::{row_item_key, StartupBenchmarkItem};
 use crate::common::ai_backends::{self, AiAssignments, Purpose};
 use crate::common::config::{row_reach, AiEndpoint, RowReach};
 use crate::common::llm::ModelFacts;
@@ -124,21 +124,6 @@ pub async fn get_ai_backends(State(state): State<Arc<ApiState>>) -> Json<AiBacke
     Json(report(&settings.ai_endpoints, &settings.ai_assignments, &liveness, &answers, &benchmarks, &state.settings.environment().explicit))
 }
 
-/// The key of the benchmark item that measures `row`: an LLM row has its own
-/// (`llm:<id>`), the other services one each by what they do. None for a
-/// service the benchmark has no item for.
-fn benchmark_key(row: &AiEndpoint) -> Option<String> {
-    if row.model.is_some() {
-        return row.id.as_ref().map(|id| format!("llm:{id}"));
-    }
-    match row.service.as_str() {
-        "whisper" => Some("whisper".into()),
-        "yomitoku" => Some("yomitoku".into()),
-        "face" => Some("face_detection".into()),
-        _ => None,
-    }
-}
-
 fn report(
     rows: &[AiEndpoint],
     assignments: &AiAssignments,
@@ -150,8 +135,9 @@ fn report(
     AiBackendsReport {
         rows: rows
             .iter()
-            .map(|row| {
-                let item = benchmark_key(row).and_then(|key| benchmarks.iter().find(|item| item.key == key));
+            .enumerate()
+            .map(|(index, row)| {
+                let item = row_item_key(row, index).and_then(|key| benchmarks.iter().find(|item| item.key == key));
                 row_state(row, liveness, answers(row), item.cloned())
             })
             .collect(),
@@ -239,6 +225,42 @@ mod tests {
             changed_at: None,
             detail: None,
         }
+    }
+
+    /// Every service the benchmark measures finds its item: the AI worker's
+    /// services and Whisper by what they do, a heavy service's row by its id.
+    #[test]
+    fn each_measured_service_finds_its_benchmark_item() {
+        let rows = parse_ai_endpoints(
+            &serde_json::json!([
+                {"service": "yomitoku", "url": "http://127.0.0.1:8601", "group": "gpu1", "id": "y"},
+                {"service": "face", "url": "http://127.0.0.1:8602", "group": "gpu2", "id": "f"},
+                {"service": "clip", "url": "http://127.0.0.1:8603", "group": "gpu2", "id": "p"},
+                {"service": "kokoro", "url": "http://127.0.0.1:8605", "group": "gpu1", "id": "k"},
+                {"service": "image-gen", "url": "http://192.168.5.4:9001/image-gen", "group": "remote1", "id": "i"},
+            ])
+            .to_string(),
+        );
+        let item = |key: &str| StartupBenchmarkItem {
+            key: key.into(),
+            label: None,
+            enabled: true,
+            status: "operational".into(),
+            binary: None,
+            backend: None,
+            duration_ms: None,
+            metric_label: None,
+            metric_value: Some(1.0),
+            detail: None,
+            error: None,
+            reason: None,
+            billed: None,
+        };
+        let benchmarks = ["yomitoku", "face_detection", "photo_embedding", "kokoro:k", "image-gen:i"].map(item);
+        let liveness = Snapshot { checked_at: None, services: vec![] };
+        let report = report(&rows, &AiAssignments::default(), &liveness, &|_| None, &benchmarks, &SettingsLayer::default());
+        let found: Vec<Option<String>> = report.rows.iter().map(|row| row.benchmark.as_ref().map(|item| item.key.clone())).collect();
+        assert_eq!(found, benchmarks.iter().map(|item| Some(item.key.clone())).collect::<Vec<_>>());
     }
 
     /// Each row says where it is, whether its server answered, whether its

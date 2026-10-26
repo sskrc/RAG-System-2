@@ -19,6 +19,7 @@ use crate::services::context::AppContext;
 use crate::common::backend_runtime;
 use crate::common::settings::Settings;
 use crate::common::embedding_native;
+use crate::common::config::AiEndpoint;
 use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
 use crate::services::user_jobs::upscale::benchmark_image_upscale;
@@ -252,6 +253,25 @@ fn workspace_root() -> PathBuf {
 
 fn sample_path(relative: &str) -> PathBuf {
     workspace_root().join(relative)
+}
+
+/// The services measured by one item each, by what they do: the service of
+/// the endpoint table, and the key of its item.
+const SERVICE_ITEMS: [(&str, &str); 4] =
+    [("yomitoku", "yomitoku"), ("face", "face_detection"), ("clip", PHOTO_EMBEDDING_BENCHMARK_KEY), ("whisper", "whisper")];
+
+/// The key of the item that measures a row of the endpoint table: an LLM row
+/// has its own (`llm:<id>`), a heavy service's row its own (heavy.rs), the
+/// other services one each (`SERVICE_ITEMS`). `index` is the row's place in
+/// the table. None for a row nothing measures.
+pub fn row_item_key(row: &AiEndpoint, index: usize) -> Option<String> {
+    if row.model.is_some() {
+        return row.id.as_ref().map(|id| format!("llm:{id}"));
+    }
+    if heavy::measures(row) {
+        return Some(heavy::item_key(row, index));
+    }
+    SERVICE_ITEMS.iter().find(|(service, _)| *service == row.service).map(|(_, key)| key.to_string())
 }
 
 /// One benchmark item per model row, the chat default first so the model
@@ -1457,7 +1477,7 @@ fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
     let heavy = heavy::resolve(&app);
     snapshot.items.extend(heavy.iter().map(heavy::seed_item));
     // A row the admin switched off says so, where it has an item.
-    for (key, service) in [("yomitoku", "yomitoku"), ("face_detection", "face"), (PHOTO_EMBEDDING_BENCHMARK_KEY, "clip"), ("whisper", "whisper")] {
+    for (service, key) in SERVICE_ITEMS {
         if switched_off(&app, service) {
             update_item(&mut snapshot, key, |item| item.reason = Some("off".to_string()));
         }

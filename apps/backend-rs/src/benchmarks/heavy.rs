@@ -74,6 +74,17 @@ pub(super) struct HeavyBenchmark {
     pub base_url: String,
 }
 
+/// Whether a row is of a heavy service, measured by its own item.
+pub(super) fn measures(row: &AiEndpoint) -> bool {
+    ai_services::family_of(&row.service).and_then(Kind::of).is_some()
+}
+
+/// The key of a heavy row's item: the service and the row's id, or its place
+/// in the table for a row with none.
+pub(super) fn item_key(row: &AiEndpoint, index: usize) -> String {
+    format!("{}:{}", row.service, row.id.clone().unwrap_or_else(|| index.to_string()))
+}
+
 /// Every row of a heavy service in the table, in table order.
 pub(super) fn resolve(app: &Settings) -> Vec<HeavyBenchmark> {
     app.ai_endpoints
@@ -82,7 +93,7 @@ pub(super) fn resolve(app: &Settings) -> Vec<HeavyBenchmark> {
         .filter_map(|(index, row): (usize, &AiEndpoint)| {
             let kind = Kind::of(ai_services::family_of(&row.service)?)?;
             Some(HeavyBenchmark {
-                key: format!("{}:{}", row.service, row.id.clone().unwrap_or_else(|| index.to_string())),
+                key: item_key(row, index),
                 kind,
                 label: format!("{} ({})", kind.what(), row.service),
                 enabled: crate::common::ai_backends::benchmarks(row),

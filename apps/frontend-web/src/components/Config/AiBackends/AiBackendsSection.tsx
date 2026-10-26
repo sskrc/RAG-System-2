@@ -5,10 +5,12 @@ import type { UnifiedConfig } from '../../../types/config';
 import SelectMenu from '../../common/SelectMenu';
 import type { SelectMenuOption } from '../../common/SelectMenu';
 import { withoutRow } from '../aiAssignments';
-import BackendRowCard from './BackendRowCard';
+import BackendRowCard, { BackendRowsHead } from './BackendRowCard';
 import GroupOverview from './GroupOverview';
 import UsageAssignments from './UsageAssignments';
 import { changeService, groupsOf, newRow, rowName } from './endpointRows';
+import { nextSort, sortedIndices } from './rowOrder';
+import type { RowSort } from './rowOrder';
 import type { ServiceChangeNotice } from './endpointRows';
 import { SERVICE_KINDS, kindOf } from './kinds';
 import type { BackendRow } from './kinds';
@@ -36,6 +38,7 @@ const AiBackendsSection: React.FC<{
     const locked = pinnedBy !== null;
     const rows = config.ai_endpoints;
     const [open, setOpen] = useState<Set<string>>(() => new Set());
+    const [sort, setSort] = useState<RowSort>(null);
     const [notices, setNotices] = useState<Record<string, { notices: ServiceChangeNotice[]; before: BackendRow }>>({});
     const defaultCaptionRows = report?.purposes.find((purpose) => purpose.purpose === 'caption' && !purpose.assigned)?.rows;
 
@@ -50,6 +53,7 @@ const AiBackendsSection: React.FC<{
         label: serviceLabel(kind.service),
         meta: t(`settings.aiBackends.services.${kind.service}.meta`, ''),
     }));
+    const statusOf = (row: BackendRow) => (row.id ? byId.get(row.id) : undefined);
     const toggle = (key: string) => setOpen((prev) => {
         const next = new Set(prev);
         if (next.has(key)) next.delete(key);
@@ -74,8 +78,10 @@ const AiBackendsSection: React.FC<{
                     <div className="ui-field-hint">{t('settings.aiBackends.rowsLead')}</div>
                 </div>
                 <GroupOverview groups={groups} nameOf={nameOf} />
-                <div className={styles.rows}>
-                    {rows.map((row, index) => {
+                <div className={`glass ${styles.rows}`}>
+                    <BackendRowsHead live={live} sort={sort} onSort={(column) => setSort((prev) => nextSort(prev, column))} />
+                    {sortedIndices(rows, sort, nameOf, statusOf).map((index) => {
+                        const row = rows[index];
                         const key = row.id ?? `${row.service}|${row.url}|${index}`;
                         const onPatch = (patch: Partial<BackendRow>, drop: (keyof BackendRow)[] = []) => {
                             const merged: BackendRow = { ...row, ...patch };
@@ -88,7 +94,7 @@ const AiBackendsSection: React.FC<{
                                 idPrefix={`ai-row-${index}`}
                                 row={row}
                                 kind={kindOf(kinds, row.service)}
-                                status={row.id ? byId.get(row.id) : undefined}
+                                status={statusOf(row)}
                                 live={live}
                                 disabled={locked}
                                 open={open.has(key)}
@@ -152,7 +158,7 @@ const AiBackendsSection: React.FC<{
                     assignments={config.ai_assignments}
                     kinds={kinds}
                     defaultCaptionRows={defaultCaptionRows}
-                    statusOf={(row) => (row.id ? byId.get(row.id) : undefined)}
+                    statusOf={statusOf}
                     disabled={isPinned(report, 'ai_assignments') !== null}
                     onAssignments={(ai_assignments) => setConfig((prev) => ({ ...prev, ai_assignments }))}
                 />

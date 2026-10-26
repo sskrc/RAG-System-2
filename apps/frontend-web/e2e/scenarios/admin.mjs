@@ -101,11 +101,11 @@ const aiBackendsStatus = {
     rowState('llm-claude', 'anthropic', 'hosted_api', 'up', null, { images: null, context_length: null, thinking: 'always', thinking_wire: null }, false,
       item('llm:llm-claude', { reason: 'off' })),
     rowState('svc-whisper', 'whisper', 'this_machine', 'up', false, undefined, true, item('whisper', { metric_value: 18.5, metric_label: '× realtime' })),
-    rowState('svc-yomitoku', 'yomitoku', 'this_machine', 'up', false),
-    rowState('svc-face', 'face', 'this_machine', 'up', false),
-    rowState('svc-clip', 'clip', 'this_machine', 'down', false),
-    rowState('svc-kokoro', 'kokoro', 'this_machine', 'up', false),
-    rowState('svc-imagegen', 'image-gen', 'other_node', 'up', false, undefined, false),
+    rowState('svc-yomitoku', 'yomitoku', 'this_machine', 'up', false, undefined, true, item('yomitoku', { metric_value: 2.4, metric_label: 'pages/s' })),
+    rowState('svc-face', 'face', 'this_machine', 'up', false, undefined, true, item('face_detection', { metric_value: 31.2, metric_label: 'images/s' })),
+    rowState('svc-clip', 'clip', 'this_machine', 'down', false, undefined, true, item('photo_embedding', { status: 'error', error: 'connection refused' })),
+    rowState('svc-kokoro', 'kokoro', 'this_machine', 'up', false, undefined, true, item('kokoro:svc-kokoro', { status: 'running' })),
+    rowState('svc-imagegen', 'image-gen', 'other_node', 'up', false, undefined, false, item('image-gen:svc-imagegen', { reason: 'off' })),
     rowState('svc-musicgen', 'music-gen', 'other_node', 'unknown', null, undefined, false),
   ],
   purposes: [
@@ -353,6 +353,33 @@ export const adminScenarios = {
         await click(cdp, toggle);
         if (!(await waitFor(cdp, `(${toggle})?.getAttribute('aria-expanded') === 'true'`, 10000))) throw new Error(`row ${name} did not open`);
       }
+    },
+  },
+  // The AI backends rows closed: the list read as a table (name, connection, model, benchmark).
+  'settings-ai-backends-rows': {
+    path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
+    act: async (cdp) => {
+      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await sleep(500);
+    },
+  },
+  // The rows sorted by connection: reachable first, the heading marked.
+  'settings-ai-backends-sorted': {
+    path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
+    act: async (cdp) => {
+      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      const sortBy = `[...document.querySelectorAll('button[aria-pressed]')].find((b) => b.textContent.trim() === '接続' || b.textContent.trim() === 'Connection')`;
+      await click(cdp, sortBy);
+      if (!(await waitFor(cdp, `(${sortBy})?.getAttribute('aria-pressed') === 'true'`, 10000))) throw new Error('did not sort');
+      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await sleep(500);
+    },
+  },
+  'settings-ai-backends-rows-mobile': {
+    path: '/settings', mobile: true, user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
+    act: async (cdp) => {
+      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await sleep(500);
     },
   },
   setup: { path: '/', routes: setupRoutes, ready: setupReady },
