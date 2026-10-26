@@ -1,7 +1,7 @@
 # 思考の ON/OFF と深さ: バックエンド (段 T0〜T3、2026-10-23)
 
 方針は [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の T。
-測った結果は [chat-thinking-control-2026-10-16.md](../research/open/chat-thinking-control-2026-10-16.md) の 5 節。
+測った結果は [chat-thinking-control-2026-10-16.md](../research/done/chat-thinking-control-2026-10-16.md) の 5 節。
 画面 (段 T4) と実機 (段 T5) はまだ。
 
 ## 何を変えたか

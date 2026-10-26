@@ -1,8 +1,10 @@
 # AI チャットで思考 (Thinking) を切り替えるための現状 (2026-10-16)
 
+**済み (2026-10-26)**: 方針の段 T0〜T6 で実装し、T5 の実機確認も 2026-10-26 に済んだ。記録は prs の `chat-thinking-*-2026-10-2x.md` と `thinking-levels-all-2026-10-24.md`。
+
 直し方は [chat-features-2026-10-22.md](../../plan/done/chat-features-2026-10-22.md) の T に書く (2026-10-22 に、新機能の方針と 1 つにまとめた)。ここは事実だけを置く。
 
-2 節の経路 (`backend_for`・`OllamaConfig`/`OpenAiConfig`) は、その後に `core/src/llm.rs` の `LlmClient` 1 つへ変わった。今の形は [chat-features-current-state-2026-10-22.md](chat-features-current-state-2026-10-22.md) の T。
+2 節の経路 (`backend_for`・`OllamaConfig`/`OpenAiConfig`) は、その後に `core/src/llm.rs` の `LlmClient` 1 つへ変わった。今の形は [chat-features-current-state-2026-10-22.md](../open/chat-features-current-state-2026-10-22.md) の T。
 
 ## 1. 受け取る側はあり、送る側が無い
 

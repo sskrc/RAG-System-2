@@ -118,7 +118,7 @@ dev に新しいバージョンを入れたあと、`rag-kokoro`・`rag-separato
 ### 翻訳と生成 (I・M・N・R)
 
 - [ ] **動画の字幕の翻訳 (I、2026-10-24)** ([subtitle-translation-2026-10-24.md](../../prs/subtitle-translation-2026-10-24.md))。実物のモデルで、訳の質・数の合う割合 (合わなければ原文の `fallback`)・遅さ。再生位置の先読みとシーク、チャットのターンと同じ行のときの待ち。共有リンクでは言語の選択が出ないこと。
-- [ ] **吹き替えの試作 (2026-10-24)** CPU の手元での測定だけ ([dubbing-prototype-2026-10-24.md](dubbing-prototype-2026-10-24.md))。dev にインストールしたあとに、`apps/ai-worker/prototypes/dub_prototype.py` を GPU で流し、分離と合成の時間を測る。出力の `dub.wav` を人が聞いて、速さ (1.3 倍)・声の間・伴奏の下げ方を決める。
+- [ ] **吹き替えの試作 (2026-10-24)** CPU の手元での測定だけ ([dubbing-prototype-2026-10-24.md](../done/dubbing-prototype-2026-10-24.md))。dev にインストールしたあとに、`apps/ai-worker/prototypes/dub_prototype.py` を GPU で流し、分離と合成の時間を測る。出力の `dub.wav` を人が聞いて、速さ (1.3 倍)・声の間・伴奏の下げ方を決める。
 - [ ] **シミュレーション (M、2026-10-24)** ([chat-simulation-2026-10-24.md](../../prs/chat-simulation-2026-10-24.md))。Caddy を通した本物のヘッダー (CSP・`X-DNS-Prefetch-Control`・`Referrer-Policy`) での動き。Firefox・Safari。モデルが実際に書いたシミュレーションが、この枠で動くこと (CDN に頼る書き方は動かない)。
 - [ ] **画像生成・音楽生成のツール (2026-10-23)** 約束で話す模擬のエンジンでだけ確かめた (エンジンの側はこのリポジトリに無い)。約束で話す層に FLUX.2・YuE2 などを載せたあと、行の URL に入れて、チャットで 1 枚・1 曲を作る。確かめること: 承認のあと保存先に PNG・音声ができる、同じ GPU のグループのインデックスが止まり終わると再開する、取り消しでエンジンの仕事が止まる、行の上限より大きい画像・長い曲を返すエンジンのときジョブが失敗する ([chat-generate-image-music-2026-10-23.md](../../prs/chat-generate-image-music-2026-10-23.md))。
 
