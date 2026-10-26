@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::panic::Location;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 /// The DDL of one database file.
@@ -139,6 +139,11 @@ impl From<std::io::Error> for DatabaseError {
 pub struct Database {
     path: PathBuf,
     writer: Mutex<Connection>,
+    /// What the writer's WAL hook writes into. Declared after `writer`, so it
+    /// outlives the connection that holds a pointer to it. Only held, outside
+    /// the tests.
+    #[cfg_attr(not(test), allow(dead_code))]
+    wal_frames: Arc<AtomicU64>,
     readers: Vec<Mutex<Connection>>,
     next_reader: AtomicUsize,
     /// Set by [`Database::open_temp`]: the directory to remove on drop.
@@ -185,13 +190,19 @@ fn checkpoints() -> &'static Log2Histogram {
 }
 
 /// Snapshot of how long the background checkpoints take, for `/system/stats`.
-/// `acquisitions` counts the checkpoints that had frames to move.
+/// `acquisitions` counts the checkpoints run (the WAL had reached
+/// [`CHECKPOINT_FRAMES`]).
 pub fn checkpoint_stats() -> HistogramSnapshot {
     checkpoints().snapshot()
 }
 
-/// How often the checkpointer folds the WAL back into the database file.
+/// How often the checkpointer looks at the WAL.
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The WAL is folded back once it holds this many frames: as many as the
+/// first hash table of the WAL index covers (4,062). Up to there a reader's
+/// lookup costs what it does at SQLite's own default of 1,000.
+const CHECKPOINT_FRAMES: u64 = 4000;
 
 /// The WAL is cut back to this size when it is reset. Without a limit it keeps
 /// its high-water mark: after one stretch in which checkpoints could not keep
@@ -208,14 +219,28 @@ const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 /// synced. Under a busy disk that is 100-250 ms on dev, scattered over the
 /// cheapest writes (sqlite-writer-hold-leftovers-2026-10-13.md). A PASSIVE checkpoint takes no write lock
 /// and runs alongside the writer, so the writer connection turns the automatic
-/// one off and this thread does it once a second instead.
+/// one off and this thread does it instead.
+///
+/// Only once the WAL holds [`CHECKPOINT_FRAMES`]. The first commit after a
+/// checkpoint that emptied the WAL starts it over and syncs its header — with
+/// `synchronous = NORMAL` too, and under the writer. Checkpointing every
+/// second made that nearly every commit that came a second after the last
+/// one: on a busy disk a one-row FUSE `mkdir` held the writer for up to 1.9 s
+/// (sqlite-wal-restart-sync-2026-10-26.md).
+///
+/// Nothing syncs the WAL between checkpoints, as with SQLite's own: a commit
+/// since the last one is on disk once the kernel writes it back (ext4: within
+/// about 30 s). Syncing the WAL from here every second kept that to a second
+/// but, on a busy disk, held the writer's next writes to it for up to 0.66 s.
 struct Checkpointer {
     stop: Option<mpsc::Sender<()>>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Checkpointer {
-    fn start(path: &Path) -> Result<Self, DatabaseError> {
+    /// `wal_frames`: the frames in the WAL after the writer's last commit
+    /// ([`watch_wal`]).
+    fn start(path: &Path, wal_frames: Arc<AtomicU64>) -> Result<Self, DatabaseError> {
         let conn = Connection::open(path)?;
         Database::configure(&conn)?;
         // Another checkpoint in progress (an operator's shell) is not worth
@@ -226,10 +251,23 @@ impl Checkpointer {
             .name("sqlite-checkpoint".into())
             .spawn(move || {
                 while let Err(mpsc::RecvTimeoutError::Timeout) = ticks.recv_timeout(CHECKPOINT_INTERVAL) {
+                    let seen = wal_frames.load(Ordering::Relaxed);
+                    if seen < CHECKPOINT_FRAMES {
+                        continue;
+                    }
                     let started = Instant::now();
-                    match conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| row.get::<_, i64>(1)) {
-                        Ok(frames) if frames > 0 => checkpoints().record(started.elapsed()),
-                        Ok(_) => {}
+                    match conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
+                        Ok((row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
+                    }) {
+                        Ok((log, moved)) => {
+                            checkpoints().record(started.elapsed());
+                            // All of it is in the database file: wait for the
+                            // writer to fill a new WAL. A commit since `seen`
+                            // reports its own count, which stays.
+                            if moved == log {
+                                let _ = wal_frames.compare_exchange(seen, 0, Ordering::Relaxed, Ordering::Relaxed);
+                            }
+                        }
                         Err(error) => {
                             tracing::debug!(source = "DB", %error, "WAL checkpoint failed; the next tick retries")
                         }
@@ -237,6 +275,31 @@ impl Checkpointer {
                 }
             })?;
         Ok(Self { stop: Some(stop), handle: Some(handle) })
+    }
+}
+
+/// Have the writer's every commit store the frames now in the WAL into
+/// `frames`, for the [`Checkpointer`]. Replaces SQLite's automatic
+/// checkpoint, which is itself this hook (already off: `wal_autocheckpoint = 0`).
+///
+/// The connection keeps a pointer to `frames`: it must not outlive it.
+fn watch_wal(conn: &Connection, frames: &Arc<AtomicU64>) {
+    unsafe extern "C" fn note_frames(
+        frames: *mut std::ffi::c_void,
+        _db: *mut rusqlite::ffi::sqlite3,
+        _schema: *const std::ffi::c_char,
+        count: std::ffi::c_int,
+    ) -> std::ffi::c_int {
+        // SAFETY: `frames` is the `AtomicU64` behind the `Arc` passed to
+        // `watch_wal`, which the caller keeps alive past the connection.
+        let frames = unsafe { &*(frames as *const AtomicU64) };
+        frames.store(count.max(0) as u64, Ordering::Relaxed);
+        rusqlite::ffi::SQLITE_OK
+    }
+    // SAFETY: the handle is a live connection, used on this thread only for
+    // the call; the hook's argument outlives it (see above).
+    unsafe {
+        rusqlite::ffi::sqlite3_wal_hook(conn.handle(), Some(note_frames), Arc::as_ptr(frames) as *mut std::ffi::c_void);
     }
 }
 
@@ -507,7 +570,10 @@ impl Database {
         conn.execute_batch(&format!(
             "PRAGMA wal_autocheckpoint = 0; PRAGMA journal_size_limit = {WAL_SIZE_LIMIT_BYTES};"
         ))?;
-        let checkpointer = Checkpointer::start(&path)?;
+        // After that PRAGMA: setting `wal_autocheckpoint` replaces the hook.
+        let wal_frames = Arc::new(AtomicU64::new(0));
+        watch_wal(&conn, &wal_frames);
+        let checkpointer = Checkpointer::start(&path, wal_frames.clone())?;
         let mut readers = Vec::with_capacity(reader_pool_size());
         for _ in 0..reader_pool_size() {
             readers.push(Mutex::new(Self::open_reader_at(&path)?));
@@ -515,6 +581,7 @@ impl Database {
         Ok(Self {
             path,
             writer: Mutex::new(conn),
+            wal_frames,
             readers,
             next_reader: AtomicUsize::new(0),
             temp_dir: None,
@@ -1010,10 +1077,10 @@ mod tests {
         assert!(site.max_ms >= 20, "{site:?}");
     }
 
-    /// The writer never checkpoints in a commit; the background thread folds
-    /// the WAL back within a tick or two.
+    /// The writer never checkpoints in a commit; once the WAL is full, the
+    /// background thread folds it back within a tick or two.
     #[test]
-    fn the_wal_is_checkpointed_off_the_writer() {
+    fn a_full_wal_is_checkpointed_off_the_writer() {
         let db = Database::open_temp().unwrap();
         let auto: i64 = db
             .writer()
@@ -1021,15 +1088,19 @@ mod tests {
             .unwrap();
         assert_eq!(auto, 0);
         {
-            let conn = db.writer();
+            let mut conn = db.writer();
             conn.execute_batch("CREATE TABLE IF NOT EXISTS t (x BLOB)").unwrap();
-            for _ in 0..200 {
-                conn.execute("INSERT INTO t VALUES (zeroblob(4096))", []).unwrap();
+            // One commit, so no checkpoint starts the WAL over halfway. Four
+            // overflow pages a row: past CHECKPOINT_FRAMES.
+            let tx = begin_write(&mut conn).unwrap();
+            for _ in 0..1100 {
+                tx.execute("INSERT INTO t VALUES (zeroblob(16384))", []).unwrap();
             }
+            tx.commit().unwrap();
         }
-        let before = checkpoint_stats().acquisitions;
+        assert!(db.wal_frames.load(Ordering::Relaxed) >= CHECKPOINT_FRAMES);
         let deadline = Instant::now() + Duration::from_secs(5);
-        while checkpoint_stats().acquisitions == before {
+        while db.wal_frames.load(Ordering::Relaxed) != 0 {
             assert!(Instant::now() < deadline, "no checkpoint within 5 s");
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -1040,6 +1111,22 @@ mod tests {
             .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| Ok((row.get(1)?, row.get(2)?)))
             .unwrap();
         assert_eq!(log, done);
+    }
+
+    /// A commit that starts the WAL over syncs its header under the writer,
+    /// so a few frames are not checkpointed: the next commit appends to the
+    /// same WAL (sqlite-wal-restart-sync-2026-10-26.md).
+    #[test]
+    fn a_small_wal_is_not_started_over() {
+        let db = Database::open_temp().unwrap();
+        let wal = db.path().with_extension("db-wal");
+        // Salt-1 and salt-2 of the WAL header: new each time it starts over.
+        let salts = || std::fs::read(&wal).unwrap()[16..24].to_vec();
+        db.writer().execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+        let before = salts();
+        std::thread::sleep(CHECKPOINT_INTERVAL * 2 + Duration::from_millis(500));
+        db.writer().execute("INSERT INTO t VALUES (1)", []).unwrap();
+        assert_eq!(salts(), before);
     }
 
     #[test]

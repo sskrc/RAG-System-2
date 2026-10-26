@@ -1,6 +1,6 @@
 # 顔のクラスタの照合を書き込み接続の外へ出した (2026-10-13)
 
-調査: [sqlite-writer-hold-leftovers-2026-10-13.md](../research/done/sqlite-writer-hold-leftovers-2026-10-13.md)。方針: [face-cluster-match-outside-writer-2026-10-13.md](../plan/done/face-cluster-match-outside-writer-2026-10-13.md)。調査の残り (ディスクの待ち) は [sqlite-writer-hold-leftovers-remaining-2026-10-13.md](../research/open/sqlite-writer-hold-leftovers-remaining-2026-10-13.md)。
+調査: [sqlite-writer-hold-leftovers-2026-10-13.md](../research/done/sqlite-writer-hold-leftovers-2026-10-13.md)。方針: [face-cluster-match-outside-writer-2026-10-13.md](../plan/done/face-cluster-match-outside-writer-2026-10-13.md)。調査の残り (ディスクの待ち) は [sqlite-writer-hold-leftovers-remaining-2026-10-13.md](../research/done/sqlite-writer-hold-leftovers-remaining-2026-10-13.md)。
 
 ## 直したこと
 
