@@ -81,6 +81,9 @@ pub struct AppContext {
     /// Each model row's slots: how many calls it takes at once
     /// (`services::llm_slots`).
     pub llm_slots: Arc<crate::services::llm_slots::LlmSlots>,
+    /// Which of several rows takes a piece of work, and the work running
+    /// on each group (`services::row_choice`).
+    pub row_choice: Arc<crate::services::row_choice::RowChoice>,
     /// Reading a text aloud: the user's one request at a time, and what the
     /// engine said of itself lately (`services::speech`).
     pub speech: Arc<crate::services::speech::Speech>,

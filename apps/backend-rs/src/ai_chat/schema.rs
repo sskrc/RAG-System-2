@@ -324,10 +324,11 @@ pub(super) mod defs {
         )
     }
 
-    /// What the row of the endpoint table allows, said in the definition so
-    /// the model asks for what can be made (the call is cut to it anyway).
+    /// What the rows of the endpoint table allow (the most any of them
+    /// does), said in the definition so the model asks for what can be made
+    /// (the call is cut to it anyway).
     pub(in crate::ai_chat) fn generate_image(offer: &Offer) -> ToolDef {
-        let row = offer.settings.assigned_row(crate::common::ai_backends::Purpose::ImageGeneration);
+        let row = crate::common::config::widest_row(&offer.settings.family_rows(crate::common::ai_services::Family::ImageGen));
         let (side, count) = row.as_ref().map_or((1024, 4), |row| (row.image_side_limit(), row.image_count_limit()));
         tool_def(
             "generate_image",
@@ -352,14 +353,15 @@ pub(super) mod defs {
         )
     }
 
-    /// The models are the row's allowed ones when its admin listed them.
+    /// The models are the rows' allowed ones when their admin listed them.
     pub(in crate::ai_chat) fn separate_audio(offer: &Offer) -> ToolDef {
-        let models = offer
-            .settings
-            .assigned_row(crate::common::ai_backends::Purpose::Separation)
-            .and_then(|row| row.allowed_models)
-            .map(|ids| format!("使える model: {}。", ids.join(", ")))
-            .unwrap_or_default();
+        let mut ids: Vec<String> = Vec::new();
+        for id in offer.settings.family_rows(crate::common::ai_services::Family::Separation).into_iter().filter_map(|row| row.allowed_models).flatten() {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let models = if ids.is_empty() { String::new() } else { format!("使える model: {}。", ids.join(", ")) };
         tool_def(
             "separate_audio",
             &format!(
@@ -392,7 +394,7 @@ pub(super) mod defs {
     }
 
     pub(in crate::ai_chat) fn generate_music(offer: &Offer) -> ToolDef {
-        let row = offer.settings.assigned_row(crate::common::ai_backends::Purpose::MusicGeneration);
+        let row = crate::common::config::widest_row(&offer.settings.family_rows(crate::common::ai_services::Family::MusicGen));
         let seconds = row.as_ref().map_or(120, |row| row.music_seconds_limit());
         tool_def(
             "generate_music",

@@ -108,6 +108,9 @@ pub struct RemoteAiWork {
     /// which the claim would keep from it until the turn ended
     /// (chat-generation-waits-2026-10-25.md).
     beside_turn: bool,
+    /// The job counts on the row's group from its start to its end
+    /// (`services::row_choice`).
+    row_use: Option<crate::services::row_choice::RowUse>,
 }
 
 /// How long a job run beside a chat turn waits for the batches to step
@@ -130,13 +133,19 @@ impl RemoteAiWork {
         if expect.is_empty() || expect.len() > crate::common::ai_service_client::heavy::JOB_OUTPUTS_MAX {
             return Err("a job takes 1 to 16 outputs".to_string());
         }
-        Ok(Self { start, expect, row, endpoints, clients, destinations: None, beside_turn: false })
+        Ok(Self { start, expect, row, endpoints, clients, destinations: None, beside_turn: false, row_use: None })
     }
 
     /// Fetch the outputs to `paths`, one per expected output, in place of the
     /// job's.
     pub fn with_destinations(mut self, paths: Vec<PathBuf>) -> Self {
         self.destinations = Some(paths);
+        self
+    }
+
+    /// Count on the row's group until the job ends.
+    pub fn counting(mut self, row_use: crate::services::row_choice::RowUse) -> Self {
+        self.row_use = Some(row_use);
         self
     }
 

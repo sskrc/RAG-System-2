@@ -97,7 +97,8 @@ pub async fn translate_subtitles(
         }
     }
     let uid = access.uid();
-    let Some(row) = translate::translation_row(&state.settings.current()) else {
+    let rows = translate::translation_rows(&state.settings.current());
+    let Some((row, row_use)) = state.row_choice.pick(&state.liveness, &rows).map(|(row, used)| (row.clone(), used)) else {
         return AppError::coded(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, "No model is set up to translate with").into_response();
     };
     let uuid = access.inode().file_uuid.clone();
@@ -115,6 +116,7 @@ pub async fn translate_subtitles(
     let app = state.app.clone();
     tokio::spawn(async move {
         let running = running;
+        let _row_use = row_use;
         // The group is claimed as a chat turn does, so the index's batches
         // step aside while the viewer waits.
         let lease = crate::common::arbiter::gpu::InteractiveLease::for_turn(&row.group, &format!("subtitle-translate-{uid}"));

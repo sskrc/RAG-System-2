@@ -100,15 +100,12 @@ async fn output_folder(state: &ChatContext, uid: u32, args: &Value, selected_par
 }
 
 fn row_of(state: &ChatContext, tool: Tool) -> Result<crate::common::config::AiEndpoint, ToolError> {
-    let purpose = match tool {
-        Tool::GenerateMusic => crate::common::ai_backends::Purpose::MusicGeneration,
-        _ => crate::common::ai_backends::Purpose::ImageGeneration,
+    let family = match tool {
+        Tool::GenerateMusic => crate::common::ai_services::Family::MusicGen,
+        _ => crate::common::ai_services::Family::ImageGen,
     };
-    state
-        .settings
-        .current()
-        .assigned_row(purpose)
-        .ok_or_else(|| tool.spec().switch.off_error(tool.name()))
+    // The card is cut to what some row makes; the job goes to that row.
+    crate::common::config::widest_row(&state.settings.current().family_rows(family)).ok_or_else(|| tool.spec().switch.off_error(tool.name()))
 }
 
 /// The card of a generation call. Nothing is made here.

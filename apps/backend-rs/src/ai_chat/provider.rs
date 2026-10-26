@@ -1,16 +1,18 @@
 //! Which LLM serves this chat turn (llm-model-rows-2026-09-20.md).
 //!
 //! The endpoint table holds one row per (endpoint, model). The chat turn
-//! names a row by `model_id`, or falls back to the `chat_default` row; the
+//! names a row by `model_id`, or runs on one of the `chat_default` rows
+//! (`services::row_choice` picks); the
 //! row is called through `common::llm::LlmClient`, which alone knows its API
 //! family (architecture-review-llm-client-2026-10-18.md), so the agent loop
 //! never asks which.
 
 use super::*;
 use crate::common::config::{
-    caption_models, default_chat_model, find_llm_model,
+    caption_models, default_chat_models, find_llm_model,
     LlmModel, DEFAULT_AI_ENDPOINT_GROUP,
 };
+use crate::services::row_choice::RowUse;
 use crate::common::llm::{LlmClient, LlmHttp, ReplySink};
 use crate::common::thinking::{ThinkingAsk, ThinkingLevel};
 
@@ -21,13 +23,21 @@ pub(super) fn chat_models(state: &ChatContext) -> Vec<LlmModel> {
 }
 
 /// The row a turn runs on: the one named by `model_id` when it still exists,
-/// else the `chat_default` row (else the first row). `None` only when the
-/// table has no LLM row with a model.
+/// else one of the `chat_default` rows (`services::row_choice` picks), and
+/// the turn's use of it. `None` only when the table has no LLM row with a
+/// model.
+fn turn_row(state: &ChatContext, rows: &[LlmModel], model_id: Option<&str>) -> Option<(LlmModel, RowUse)> {
+    if let Some(row) = model_id.and_then(|id| find_llm_model(rows, id)) {
+        return Some((row.clone(), state.row_choice.use_row(row)));
+    }
+    let defaults: Vec<LlmModel> = default_chat_models(rows).into_iter().cloned().collect();
+    state.row_choice.pick(&state.liveness, &defaults).map(|(row, used)| (row.clone(), used))
+}
+
+/// The row a turn would run on now ([`turn_row`]), for what asks before
+/// the turn (the typing standby's group).
 pub(super) fn selected_chat_model(state: &ChatContext, model_id: Option<&str>) -> Option<LlmModel> {
-    let models = chat_models(state);
-    model_id
-        .and_then(|id| find_llm_model(&models, id).cloned())
-        .or_else(|| default_chat_model(&models).cloned())
+    turn_row(state, &chat_models(state), model_id).map(|(row, _)| row)
 }
 
 /// `row`, ready to call.
@@ -60,17 +70,20 @@ pub(super) struct TurnModels {
 }
 
 impl TurnModels {
-    /// The row named by `model_id` when the table still has it, else the
-    /// `chat_default` row (else the first). `Err` when the table has no LLM
-    /// row with a model.
+    /// The row named by `model_id` when the table still has it, else one of
+    /// the `chat_default` rows. `Err` when the table has no LLM row with a
+    /// model.
     pub(super) fn resolve(state: &ChatContext, model_id: Option<&str>) -> Result<Self, String> {
+        Self::resolve_for_turn(state, model_id).map(|(models, _)| models)
+    }
+
+    /// [`Self::resolve`], with the use of the row the turn holds while it
+    /// runs: the next turn that may go elsewhere does
+    /// (ai-purpose-assignments-2026-10-26.md).
+    pub(super) fn resolve_for_turn(state: &ChatContext, model_id: Option<&str>) -> Result<(Self, RowUse), String> {
         let rows = chat_models(state);
-        let row = model_id
-            .and_then(|id| find_llm_model(&rows, id))
-            .or_else(|| default_chat_model(&rows))
-            .cloned()
-            .ok_or_else(no_chat_model_error)?;
-        Ok(Self { client: client_for(state, &row), rows: Arc::new(rows), thinking: None, thinking_level: None })
+        let (row, used) = turn_row(state, &rows, model_id).ok_or_else(no_chat_model_error)?;
+        Ok((Self { client: client_for(state, &row), rows: Arc::new(rows), thinking: None, thinking_level: None }, used))
     }
 
     /// The turn as the user's thinking switch says (`ChatRequest::thinking`).
@@ -303,6 +316,8 @@ pub struct ChatModelRow {
     pub group: String,
     /// Checked for the RAG index's captions.
     pub caption: bool,
+    /// One of the chat's default rows: a turn the user did not point at a
+    /// row runs on one of them.
     pub chat_default: bool,
     /// Whether the row's server answered the last round: false is marked in
     /// the menu, still selectable (the state is up to a round old); null is
@@ -335,7 +350,7 @@ pub(super) fn chat_model_rows(
     catalog: &crate::common::llm::ModelCatalog<crate::common::ollama::Pulls>,
 ) -> Vec<ChatModelRow> {
     use crate::services::liveness::Reach;
-    let default_id = default_chat_model(models).map(|row| row.id.clone());
+    let default_ids: Vec<&str> = default_chat_models(models).into_iter().map(|row| row.id.as_str()).collect();
     models
         .iter()
         .map(|row| {
@@ -347,7 +362,7 @@ pub(super) fn chat_model_rows(
                 model: row.model.clone(),
                 group: row.group.clone(),
                 caption: row.caption,
-                chat_default: default_id.as_deref() == Some(row.id.as_str()),
+                chat_default: default_ids.contains(&row.id.as_str()),
                 reachable: match liveness.reach_of(row.provider.as_str(), &row.url) {
                     Reach::Up => Some(true),
                     Reach::Down | Reach::Disabled => Some(false),

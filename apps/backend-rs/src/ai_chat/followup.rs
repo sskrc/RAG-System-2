@@ -82,6 +82,17 @@ impl OperationRuns {
         runs.insert(key, (Instant::now(), run));
     }
 
+    /// The row the run's card named, left in place for the turn to take.
+    fn named_row_of(&self, uid: u32, operation_id: &str) -> Option<String> {
+        let runs = self.0.lock().ok()?;
+        let (at, run) = runs.get(&(uid, operation_id.to_string()))?;
+        if at.elapsed() >= RUN_TTL {
+            return None;
+        }
+        let (OperationRun::Executed { operation, .. } | OperationRun::Failed { operation, .. }) = run;
+        named_row(operation).flatten().map(str::to_string)
+    }
+
     fn take(&self, uid: u32, operation_id: &str) -> Option<OperationRun> {
         let mut runs = self.0.lock().ok()?;
         runs.remove(&(uid, operation_id.to_string()))
@@ -183,6 +194,15 @@ fn named_row(operation: &Value) -> Option<Option<&str>> {
         TASK_DELEGATE_KIND => Some(field_str(args, "parent_model_id")),
         _ => None,
     }
+}
+
+/// The row a turn that answers a card runs on when the user named none:
+/// the one the card named. With several default rows, the turn would
+/// otherwise be picked a row of its own, and the result withheld from it
+/// (ai-purpose-assignments-2026-10-26.md).
+pub(super) fn followup_row(state: &ChatContext, uid: u32, request: &ChatRequest) -> Option<String> {
+    let followup = request.operation_followup.as_ref()?;
+    state.chat.operation_runs.named_row_of(uid, followup.operation_id.trim())
 }
 
 /// Whether the turn that tells the model runs on the row the card named.

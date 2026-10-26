@@ -10,6 +10,10 @@
 //! steps aside, as for a chat turn) and joined into one WAV (`wav`). A user
 //! has one request at a time; the sound is sent and kept nowhere, and the
 //! text is not logged.
+//!
+//! Every `tts` row of the table reads: the voices offered are those of all
+//! of them, and a request goes to one whose engine has its voice
+//! (`services::row_choice` picks; ai-purpose-assignments-2026-10-26.md).
 
 mod split;
 mod wav;
@@ -21,7 +25,7 @@ pub fn seconds_of(wav: &[u8]) -> Option<f64> {
 
 use crate::common::ai_service_client::{AiService, EngineAbout, SpeechRequest, Voice};
 use crate::common::ai_services::Family;
-use crate::common::config::{endpoints_for_family, AiEndpoint};
+use crate::common::config::AiEndpoint;
 use crate::services::context::AppContext;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -45,9 +49,10 @@ const ENGINE_TTL: Duration = Duration::from_secs(30);
 const ENGINE_DOWN_TTL: Duration = Duration::from_secs(3);
 const INFO_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What the engine of the speech row says of itself, for the screens: the
-/// voices to choose from and the credits to show. `available` is false
-/// where no row is set or the engine does not answer.
+/// What the engines of the speech rows say of themselves, for the screens:
+/// the voices to choose from (every engine's) and the credits to show (the
+/// first engine's that answers). `available` is false where no row is set
+/// or no engine answers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SpeechEngine {
@@ -91,36 +96,63 @@ pub enum SpeechError {
 pub struct Speech {
     /// A user's one request at a time.
     turns: Mutex<HashMap<u32, Arc<Semaphore>>>,
-    engine: Mutex<Option<(Instant, SpeechEngine)>>,
+    /// What each row's engine said of itself lately, by its URL.
+    engines: Mutex<HashMap<String, (Instant, SpeechEngine)>>,
 }
 
-fn speech_row(app: &AppContext) -> Option<AiEndpoint> {
-    endpoints_for_family(&app.settings.current().ai_endpoints, Family::Tts).into_iter().next()
+fn speech_rows(app: &AppContext) -> Vec<AiEndpoint> {
+    app.settings.current().family_rows(Family::Tts)
 }
 
 impl Speech {
-    /// The speech engine of the table, as it answered lately.
-    pub async fn engine(&self, app: &AppContext) -> SpeechEngine {
-        if let Some((at, engine)) = self.engine.lock().as_ref() {
+    /// What `row`'s engine said of itself lately; asked again when that is
+    /// old. A row the liveness round found down is not asked.
+    async fn row_engine(&self, app: &AppContext, row: &AiEndpoint) -> SpeechEngine {
+        if let Some((at, engine)) = self.engines.lock().get(&row.url) {
             if at.elapsed() < if engine.available { ENGINE_TTL } else { ENGINE_DOWN_TTL } {
                 return engine.clone();
             }
         }
-        let engine = match speech_row(app) {
-            None => SpeechEngine::unavailable(),
-            Some(row) => {
-                let service = AiService::new(app.clients.ai.clone(), &row.url);
-                match (service.about(INFO_TIMEOUT).await, service.voices(INFO_TIMEOUT).await) {
-                    (Ok(about), Ok(voices)) => SpeechEngine { available: true, about: Some(about), voices },
-                    (about, voices) => {
-                        tracing::warn!(about = ?about.err(), voices = ?voices.err(), "the speech engine did not say what it is");
-                        SpeechEngine::unavailable()
-                    }
+        use crate::services::liveness::Reach;
+        let engine = if matches!(app.liveness.reach_of(&row.service, &row.url), Reach::Down | Reach::Disabled) {
+            SpeechEngine::unavailable()
+        } else {
+            let service = AiService::new(app.clients.ai.clone(), &row.url);
+            match (service.about(INFO_TIMEOUT).await, service.voices(INFO_TIMEOUT).await) {
+                (Ok(about), Ok(voices)) => SpeechEngine { available: true, about: Some(about), voices },
+                (about, voices) => {
+                    tracing::warn!(about = ?about.err(), voices = ?voices.err(), "the speech engine did not say what it is");
+                    SpeechEngine::unavailable()
                 }
             }
         };
-        *self.engine.lock() = Some((Instant::now(), engine.clone()));
+        self.engines.lock().insert(row.url.clone(), (Instant::now(), engine.clone()));
         engine
+    }
+
+    /// Each row with what its engine said of itself, asked side by side.
+    async fn row_engines(&self, app: &AppContext) -> Vec<(AiEndpoint, SpeechEngine)> {
+        let rows = speech_rows(app);
+        let engines = futures::future::join_all(rows.iter().map(|row| self.row_engine(app, row))).await;
+        rows.into_iter().zip(engines).collect()
+    }
+
+    /// The speech engines of the table, as they answered lately: every
+    /// voice of those that answer, the first one's credits.
+    pub async fn engine(&self, app: &AppContext) -> SpeechEngine {
+        let mut said = SpeechEngine::unavailable();
+        for (_, engine) in self.row_engines(app).await.into_iter().filter(|(_, engine)| engine.available) {
+            if !said.available {
+                said = engine;
+                continue;
+            }
+            for voice in engine.voices {
+                if !said.voices.iter().any(|known| known.id == voice.id) {
+                    said.voices.push(voice);
+                }
+            }
+        }
+        said
     }
 
     /// The WAV of `input` read for `uid`.
@@ -139,12 +171,20 @@ impl Speech {
         let Ok(_turn) = turn.try_acquire_owned() else {
             return Err(SpeechError::Busy);
         };
-        let row = speech_row(app).ok_or(SpeechError::Unavailable)?;
-        let engine = self.engine(app).await;
-        if !engine.available {
+        let answering: Vec<(AiEndpoint, SpeechEngine)> =
+            self.row_engines(app).await.into_iter().filter(|(_, engine)| engine.available).collect();
+        if answering.is_empty() {
             return Err(SpeechError::Unavailable);
         }
-        let lang = engine.voices.iter().find(|voice| voice.id == input.voice).map(|voice| voice.lang.clone()).ok_or(SpeechError::UnknownVoice)?;
+        // The rows whose engine has the voice, each with the voice's language.
+        let (rows, langs): (Vec<AiEndpoint>, Vec<String>) = answering
+            .into_iter()
+            .filter_map(|(row, engine)| engine.voices.into_iter().find(|voice| voice.id == input.voice).map(|voice| (row, voice.lang)))
+            .unzip();
+        let Some((at, _row_use)) = app.row_choice.pick_index(&app.liveness, &rows) else {
+            return Err(SpeechError::UnknownVoice);
+        };
+        let (row, lang) = (&rows[at], langs[at].clone());
 
         // The user waits in front of the screen: the group's batches step
         // aside, and what else is resident on it goes (as for whisper in the
@@ -276,6 +316,26 @@ mod tests {
         assert!(said.voices.iter().all(|voice| !voice.id.contains('/')), "a voice outside the protocol is dropped");
         speech.engine(&app).await;
         assert_eq!(engine.requests("about"), 1);
+    }
+
+    /// Two rows: one whose engine does not answer is passed over, the other
+    /// reads; the voices offered are the answering engine's.
+    #[tokio::test]
+    async fn a_row_whose_engine_does_not_answer_is_passed_over() {
+        let engine = MockEngine::start().await;
+        let state = crate::api::test_support::test_state();
+        let rows = serde_json::json!([
+            {"service": "kokoro", "url": "http://127.0.0.1:9", "group": "speech-test-7a"},
+            {"service": "kokoro", "url": engine.url, "group": "speech-test-7b"},
+        ]);
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
+        state.settings.save(&config).unwrap();
+        let speech = Speech::default();
+        assert!(speech.engine(&state.app).await.voices.iter().any(|voice| voice.id == "jf_alpha"));
+        assert!(speech.speak(&state.app, 7, &input("あ", "jf_alpha")).await.is_ok());
+        assert_eq!(engine.requests("speech"), 1);
+        assert_eq!(speech.speak(&state.app, 7, &input("あ", "nobody")).await, Err(SpeechError::UnknownVoice));
     }
 
     #[tokio::test]

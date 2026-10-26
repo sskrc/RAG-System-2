@@ -9,7 +9,7 @@
 
 use super::remote_ai::{ExpectedOutput, OutputCheck, RemoteAiWork, RemoteStart};
 use super::{Output, StartError, UserJob, Work};
-use crate::common::ai_backends::Purpose;
+use crate::common::ai_services::Family;
 use crate::common::ai_service_client::heavy::{IMAGE_OUTPUT_MAX_BYTES, MUSIC_OUTPUT_MAX_BYTES};
 use crate::common::ai_service_client::{ImageRequest, MusicRequest, OutputShape};
 use crate::common::config::AiEndpoint;
@@ -112,6 +112,14 @@ pub fn fit_image(ask: &ImageAsk, row: &AiEndpoint) -> ImageAsk {
     ImageAsk { width, height, count: ask.count.clamp(1, row.image_count_limit()), ..ask.clone() }
 }
 
+/// Whether `row` makes what `ask` asks for without cutting it.
+fn takes_whole(ask: &Ask, row: &AiEndpoint) -> bool {
+    match ask {
+        Ask::Image(ask) => ask.count <= row.image_count_limit() && ask.width.max(ask.height) <= row.image_side_limit(),
+        Ask::Music(ask) => ask.duration <= row.music_seconds_limit(),
+    }
+}
+
 /// `ask` with its length at most the row's, and at least the protocol's.
 pub fn fit_music(ask: &MusicAsk, row: &AiEndpoint) -> MusicAsk {
     MusicAsk { duration: ask.duration.clamp(crate::common::config::MIN_MUSIC_SECONDS, row.music_seconds_limit()), ..ask.clone() }
@@ -198,8 +206,8 @@ fn too_long(what: &str, max: usize) -> StartError {
     StartError::BadRequest(format!("{what} is at most {max} characters"))
 }
 
-/// Start the generation `request` asks for, for `uid`, on the engine of the
-/// row its use goes to. The files go into the folder one by one when they
+/// Start the generation `request` asks for, for `uid`, on the engine of one
+/// of the rows of its family (`services::row_choice`). The files go into the folder one by one when they
 /// are made (`UserJobManager::finish`).
 pub async fn start_generation(
     app: &crate::services::context::AppContext,
@@ -207,11 +215,18 @@ pub async fn start_generation(
     request: GenerationRequest,
 ) -> Result<Started, StartError> {
     let settings = app.settings.current();
-    let purpose = match request.ask {
-        Ask::Image(_) => Purpose::ImageGeneration,
-        Ask::Music(_) => Purpose::MusicGeneration,
-    };
-    let row = settings.assigned_row(purpose).ok_or(StartError::Disabled)?;
+    let rows = settings.family_rows(match request.ask {
+        Ask::Image(_) => Family::ImageGen,
+        Ask::Music(_) => Family::MusicGen,
+    });
+    if rows.is_empty() {
+        return Err(StartError::Disabled);
+    }
+    // A row that takes the request whole first; else any, and it is cut to
+    // the row's limits.
+    let whole: Vec<AiEndpoint> = rows.iter().filter(|row| takes_whole(&request.ask, row)).cloned().collect();
+    let candidates = if whole.is_empty() { rows } else { whole };
+    let (row, row_use) = app.row_choice.pick(&app.liveness, &candidates).map(|(row, used)| (row.clone(), used)).ok_or(StartError::Disabled)?;
 
     if let Destination::Folder(parent_ino) = request.destination {
         let parent = app
@@ -288,7 +303,7 @@ pub async fn start_generation(
             (RemoteStart::Music(wire), expect, names, Fitted::Music { seconds: fit.duration, changed })
         }
     };
-    let mut work = RemoteAiWork::new(start, expect, row, settings.ai_endpoints.clone(), app.clients.clone()).map_err(StartError::Failed)?;
+    let mut work = RemoteAiWork::new(start, expect, row, settings.ai_endpoints.clone(), app.clients.clone()).map_err(StartError::Failed)?.counting(row_use);
     if request.beside_turn {
         work = work.beside_turn();
     }

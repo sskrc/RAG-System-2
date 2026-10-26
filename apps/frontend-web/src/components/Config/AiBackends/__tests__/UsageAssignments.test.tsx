@@ -11,26 +11,41 @@ const rows: BackendRow[] = [
     { service: 'image-gen', url: 'http://192.168.5.4:9001', group: 'remote1', id: 'g' },
 ];
 
-const render = (assignments: AiAssignments) =>
+const render = (assignments: AiAssignments, table: BackendRow[] = rows) =>
     renderToStaticMarkup(
-        <UsageAssignments rows={rows} assignments={assignments} kinds={SERVICE_KINDS} defaultCaptionRows={undefined}
+        <UsageAssignments rows={table} assignments={assignments} kinds={SERVICE_KINDS} defaultCaptionRows={undefined}
             statusOf={() => undefined} disabled={false} onAssignments={() => undefined} />,
     );
 
+/** The closed field of a use: what it shows as chosen. */
+const shown = (html: string, purpose: string): string | undefined =>
+    html.match(new RegExp(`id="ai-usage-${purpose}"[\\s\\S]*?ui-text-ellipsis">([^<]*)<`))?.[1];
+
 describe('UsageAssignments', () => {
-    // chat-features-2026-10-22.md W1: the chat's default and the captions are
-    // the assignments, not flags on the rows.
-    it('shows the assigned chat row and caption rows', () => {
-        const html = render({ chat: 'b', caption: ['a'] });
-        const boxes = html.match(/<input type="checkbox"[^>]*>(?=[^<]*(?:<span|a|b))/g) ?? [];
-        expect(boxes.map((box) => box.includes('checked'))).toEqual([true, false]);
-        expect(html).toMatch(/ai-usage-chat[\s\S]*?>b</);
+    // ai-purpose-assignments-2026-10-26.md: the three uses, one control each,
+    // several rows each; the rest is not assigned.
+    it('lists the three uses, each a dropdown of several rows', () => {
+        const html = render({});
+        expect(html.match(/role="combobox"/g)).toHaveLength(3);
+        expect(html).not.toContain('<input type="checkbox"');
+        for (const gone of ['speech', 'separation', 'image_generation', 'music_generation']) {
+            expect(html).not.toContain(`ai-usage-${gone}`);
+        }
     });
 
-    it('offers each use only the rows that can do it', () => {
-        const html = render({});
-        // The generator is the only row for image generation; nothing can speak or separate.
-        expect(html).toContain('settings.aiBackends.purposes.noRows');
+    it('shows one row by default and every assigned row', () => {
+        const defaults = render({});
+        expect(shown(defaults, 'chat')).toBe('a');
+        expect(shown(defaults, 'caption')).toBe('a');
+        expect(shown(defaults, 'subtitle_translation')).toBe('settings.aiBackends.purposes.subtitle_translation.sameAsChat');
+        const several = render({ chat: ['b', 'a'], caption: [], subtitle_translation: ['b'] });
+        expect(shown(several, 'chat')).toBe('a、b');
+        expect(shown(several, 'caption')).toBe('settings.aiBackends.purposes.unused');
+        expect(shown(several, 'subtitle_translation')).toBe('b');
+    });
+
+    it('says so when no LLM row can serve', () => {
+        const html = render({}, [rows[2]]);
         expect(html.match(/settings\.aiBackends\.purposes\.noRows/g)).toHaveLength(3);
     });
 });

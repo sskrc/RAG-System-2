@@ -121,6 +121,7 @@ fn state_over_with_storage(
         catch_ups: Default::default(),
         llm_models: Default::default(),
         llm_slots: Default::default(),
+        row_choice: Default::default(),
         speech: Default::default(),
         subtitle_translations: Default::default(),
         liveness: Default::default(),

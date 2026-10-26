@@ -1,6 +1,7 @@
 import { randomUUID } from '../../../utils/randomId';
 import type { AiAssignments } from '../../../types/settings.generated';
-import { hasField, kindOf, takesModel } from './kinds';
+import { withoutRow } from '../aiAssignments';
+import { PURPOSES, hasField, kindOf, takesModel } from './kinds';
 import type { AiServiceKind, BackendRow, Purpose, RowField } from './kinds';
 
 /**
@@ -20,35 +21,9 @@ export type ServiceChangeNotice =
     | { kind: 'fields_dropped'; fields: RowField[] }
     | { kind: 'purposes_dropped'; purposes: Purpose[] };
 
-/** The single-row uses: `chat` and the rest, but not `caption`, which takes several. */
-type SingleUse = Exclude<Purpose, 'caption'>;
-const SINGLE_USES: readonly SingleUse[] = ['chat', 'subtitle_translation', 'speech', 'separation', 'image_generation', 'music_generation'];
-
 /** The uses `id` is assigned to explicitly. */
-const assignedUses = (assignments: AiAssignments, id: string | undefined): Purpose[] => {
-    if (!id) return [];
-    const uses: Purpose[] = SINGLE_USES.filter((use) => assignments[use] === id);
-    if (assignments.caption?.includes(id)) uses.push('caption');
-    return uses;
-};
-
-/**
- * The assignments without `purposes` of row `id`: a use left with no row goes
- * back to its default, as the backend reads an id that names no row.
- */
-export function dropAssigned(assignments: AiAssignments, id: string | undefined, purposes: readonly Purpose[]): AiAssignments {
-    if (!id) return assignments;
-    const next: AiAssignments = { ...assignments };
-    for (const use of SINGLE_USES) {
-        if (purposes.includes(use) && next[use] === id) delete next[use];
-    }
-    if (purposes.includes('caption') && next.caption?.includes(id)) {
-        const rest = next.caption.filter((other) => other !== id);
-        if (rest.length > 0) next.caption = rest;
-        else delete next.caption;
-    }
-    return next;
-}
+const assignedUses = (assignments: AiAssignments, id: string | undefined): Purpose[] =>
+    id ? PURPOSES.filter((use) => assignments[use]?.includes(id)) : [];
 
 /**
  * The row after its service changes, the assignments it can no longer
@@ -78,7 +53,7 @@ export function changeService(
     if (dropped.length) notices.push({ kind: 'fields_dropped', fields: dropped });
     const lost = assignedUses(assignments, row.id).filter((use) => !after?.purposes.includes(use));
     if (lost.length) notices.push({ kind: 'purposes_dropped', purposes: lost });
-    return { row: next, assignments: dropAssigned(assignments, row.id, lost), notices };
+    return { row: next, assignments: withoutRow(assignments, row.id, lost), notices };
 }
 
 /** A new row of the service, in the group its kind suggests. */
@@ -108,14 +83,6 @@ export function eligibleRows(rows: readonly BackendRow[], kinds: readonly AiServ
         if (takesModel(kind) && !row.model) return [];
         return [index];
     });
-}
-
-/** `purpose` assigned to row `id` (`null` goes back to the default). Not for the captions: see `aiAssignments.ts`. */
-export function assignUse(assignments: AiAssignments, purpose: SingleUse, id: string | null): AiAssignments {
-    const next: AiAssignments = { ...assignments };
-    if (id) next[purpose] = id;
-    else delete next[purpose];
-    return next;
 }
 
 /** The label the screen calls a row by: its own, its model, or its service. */

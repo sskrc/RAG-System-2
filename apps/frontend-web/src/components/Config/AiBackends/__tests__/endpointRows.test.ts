@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignUse, changeService, dropAssigned, eligibleRows, groupsOf } from '../endpointRows';
+import { changeService, eligibleRows, groupsOf } from '../endpointRows';
 import { SERVICE_KINDS } from '../kinds';
 import type { BackendRow } from '../kinds';
 
@@ -20,15 +20,15 @@ describe('changeService', () => {
     });
 
     it('takes the uses away from a row that can no longer serve them', () => {
-        const { row, assignments, notices } = changeService(ollama, 'whisper', SERVICE_KINDS, { chat: 'a', caption: ['a', 'b'] });
+        const { row, assignments, notices } = changeService(ollama, 'whisper', SERVICE_KINDS, { chat: ['a'], caption: ['a', 'b'] });
         expect(row.model).toBeUndefined();
         expect(assignments).toEqual({ caption: ['b'] });
         expect(notices).toContainEqual({ kind: 'purposes_dropped', purposes: ['chat', 'caption'] });
     });
 
     it('keeps the uses a row still serves', () => {
-        const { assignments, notices } = changeService(ollama, 'openai', SERVICE_KINDS, { chat: 'a' });
-        expect(assignments).toEqual({ chat: 'a' });
+        const { assignments, notices } = changeService(ollama, 'openai', SERVICE_KINDS, { chat: ['a'] });
+        expect(assignments).toEqual({ chat: ['a'] });
         expect(notices.some((n) => n.kind === 'purposes_dropped')).toBe(false);
     });
 
@@ -51,18 +51,9 @@ describe('groups and purposes', () => {
         expect(groupsOf(rows).map((g) => [g.name, g.members])).toEqual([['gpu1', [0, 1]], ['cloud', [2]], ['remote1', [3]]]);
     });
 
-    it('offers an LLM row for chat only when it names a model, and a generator for its own use', () => {
+    it('offers an LLM row only when it names a model, and no other service', () => {
         expect(eligibleRows(rows, SERVICE_KINDS, 'chat')).toEqual([0]);
-        expect(eligibleRows(rows, SERVICE_KINDS, 'image_generation')).toEqual([3]);
-        expect(eligibleRows(rows, SERVICE_KINDS, 'speech')).toEqual([]);
-    });
-
-    it('writes a use as the row id, and the default back as nothing', () => {
-        expect(assignUse({}, 'speech', 'x')).toEqual({ speech: 'x' });
-        expect(assignUse({ speech: 'x', chat: 'a' }, 'speech', null)).toEqual({ chat: 'a' });
-    });
-
-    it('drops only the named uses of a row', () => {
-        expect(dropAssigned({ chat: 'a', subtitle_translation: 'a', caption: ['a'] }, 'a', ['chat', 'caption'])).toEqual({ subtitle_translation: 'a' });
+        expect(eligibleRows(rows, SERVICE_KINDS, 'caption')).toEqual([0]);
+        expect(eligibleRows([...rows, { ...ollama, id: 'n', model: undefined }], SERVICE_KINDS, 'subtitle_translation')).toEqual([0]);
     });
 });

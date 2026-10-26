@@ -262,13 +262,19 @@ pub fn cues_of(payload: &Value) -> Vec<Cue> {
     cues
 }
 
-/// The row that translates: the one the assignments give the use (the
-/// chat's row when none is assigned, `AiAssignments::rows_for`). The one
-/// place that asks.
-pub fn translation_row(settings: &crate::common::settings::Settings) -> Option<LlmModel> {
+/// The rows that may translate: the ones the assignments give the use (the
+/// chat's rows when none is assigned, `AiAssignments::rows_for`), in the
+/// table's order; each translation runs on one of them
+/// (`services::row_choice`). The one place that asks.
+pub fn translation_rows(settings: &crate::common::settings::Settings) -> Vec<LlmModel> {
     use crate::common::ai_backends::Purpose;
-    let id = settings.ai_assignments.rows_for(Purpose::SubtitleTranslation, &settings.ai_endpoints).into_iter().next()?;
-    crate::common::config::find_llm_model(&settings.llm_models(), &id).cloned()
+    let models = settings.llm_models();
+    settings
+        .ai_assignments
+        .rows_for(Purpose::SubtitleTranslation, &settings.ai_endpoints)
+        .iter()
+        .filter_map(|id| crate::common::config::find_llm_model(&models, id).cloned())
+        .collect()
 }
 
 /// What was translated lately: a cue's text into a language, by the source
@@ -877,9 +883,9 @@ mod tests {
         assert_eq!(texts(&out), [long.as_str()]);
     }
 
-    /// The row is the one assigned to the use, the chat's row until one is.
+    /// The rows are the ones assigned to the use, the chat's until one is.
     #[test]
-    fn the_row_that_translates_is_the_assigned_one() {
+    fn the_rows_that_translate_are_the_assigned_ones() {
         use crate::common::ai_backends::AiAssignments;
         let endpoints = crate::common::config::parse_ai_endpoints(
             &json!([
@@ -889,12 +895,15 @@ mod tests {
             .to_string(),
         );
         let mut settings = crate::common::settings::Settings { ai_endpoints: endpoints, ..Default::default() };
-        assert_eq!(translation_row(&settings).map(|row| row.id), Some("a".to_string()));
-        settings.ai_assignments = AiAssignments { subtitle_translation: Some("b".into()), ..Default::default() };
-        assert_eq!(translation_row(&settings).map(|row| row.id), Some("b".to_string()));
-        settings.ai_assignments = AiAssignments { subtitle_translation: Some("gone".into()), chat: Some("b".into()), ..Default::default() };
-        assert_eq!(translation_row(&settings).map(|row| row.id), Some("b".to_string()), "a vanished row falls back to the chat's");
+        let ids = |settings: &crate::common::settings::Settings| translation_rows(settings).into_iter().map(|row| row.id).collect::<Vec<_>>();
+        assert_eq!(ids(&settings), ["a"]);
+        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["b".into()]), ..Default::default() };
+        assert_eq!(ids(&settings), ["b"]);
+        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["gone".into()]), chat: Some(vec!["b".into()]), ..Default::default() };
+        assert_eq!(ids(&settings), ["b"], "a vanished row falls back to the chat's");
+        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["b".into(), "a".into()]), ..Default::default() };
+        assert_eq!(ids(&settings), ["a", "b"], "several, in the table's order");
         settings.ai_endpoints = Vec::new();
-        assert!(translation_row(&settings).is_none());
+        assert!(ids(&settings).is_empty());
     }
 }

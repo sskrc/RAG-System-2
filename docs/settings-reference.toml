@@ -522,7 +522,7 @@
 ## 設定画面で表から外した、入れたサービスの名前 (空白かカンマ区切り)。保存した表には、あとから入れたサービスの行が無いので、ここに名前が無ければ既定の行を足す。AI_ENDPOINTS を環境に書いたときは、その表がそのまま使われる
 #AI_SERVICES_DECLINED = ""
 
-## AI の用途の割り当て (JSON オブジェクト: chat・caption (配列)・subtitle_translation・speech・separation・image_generation・music_generation に AI_ENDPOINTS の行の id)。書かない用途は既定の行 (その用途を受けられる最初の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない
+## AI の用途の割り当て (JSON オブジェクト: chat・caption・subtitle_translation に AI_ENDPOINTS の LLM の行の id の配列)。複数書くと、空いている行に振り分ける。書かない用途は既定の行 (chat は最初の LLM の行。caption と subtitle_translation はチャットの行) を使う。caption を [] にするとキャプションを付けない。読み上げ・音の分離・画像生成・音楽生成は割り当てず、表にある行を全部使う
 #AI_ASSIGNMENTS = ""
 
 ## 埋め込みベクトルの次元数

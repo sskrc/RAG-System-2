@@ -799,11 +799,11 @@ pub enum ConversionRequest {
     Advanced(conversion_advanced::AdvancedConversion),
 }
 
-/// The separation row a dub uses: the one the assignments give the use
-/// (`Purpose::Separation`). `None` where the table has none.
-fn dubbing_rows(settings: &crate::common::settings::Settings) -> Option<crate::common::config::AiEndpoint> {
-    let id = settings.ai_assignments.rows_for(crate::common::ai_backends::Purpose::Separation, &settings.ai_endpoints).into_iter().next()?;
-    settings.ai_endpoints.iter().find(|row| row.id.as_deref() == Some(id.as_str())).cloned()
+/// Whether the table can make a dub: a separation row for the instrumental,
+/// a speech row for the voice.
+fn dubbing_offered(settings: &crate::common::settings::Settings) -> bool {
+    use crate::common::ai_services::Family;
+    !settings.family_rows(Family::Separation).is_empty() && !settings.family_rows(Family::Tts).is_empty()
 }
 
 /// Start a job for `uid`: what the API and the chat both call. The source
@@ -819,11 +819,8 @@ pub async fn start_job(
     let enabled = match &request.work {
         WorkRequest::Conversion(_) => settings.media_conversion_enabled,
         WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
-        WorkRequest::Separation { .. } => !settings
-            .ai_assignments
-            .rows_for(crate::common::ai_backends::Purpose::Separation, &settings.ai_endpoints)
-            .is_empty(),
-        WorkRequest::Dubbing => dubbing_rows(&settings).is_some() && !crate::common::config::endpoints_for_family(&settings.ai_endpoints, crate::common::ai_services::Family::Tts).is_empty(),
+        WorkRequest::Separation { .. } => !settings.family_rows(crate::common::ai_services::Family::Separation).is_empty(),
+        WorkRequest::Dubbing => dubbing_offered(&settings),
     };
     if !enabled {
         return Err(StartError::Disabled);
@@ -874,12 +871,14 @@ pub async fn start_job(
         if duration > dubbing::MAX_SECONDS {
             return Err(StartError::BadRequest(format!("A dub is made for up to {} minutes of sound", (dubbing::MAX_SECONDS / 60.0) as u32)));
         }
-        let row = dubbing_rows(&settings).ok_or(StartError::Disabled)?;
+        let rows = settings.family_rows(crate::common::ai_services::Family::Separation);
+        let (row, row_use) = app.row_choice.pick(&app.liveness, &rows).map(|(row, used)| (row.clone(), used)).ok_or(StartError::Disabled)?;
         let work = dubbing::Dubbing {
             source: source_read,
             duration,
             segment_seconds: dubbing::SEGMENT_SECONDS,
             row,
+            row_use: Some(row_use),
             endpoints: settings.ai_endpoints.clone(),
             clients: app.clients.clone(),
         };

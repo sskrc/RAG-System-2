@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Check, ChevronDown, Lock } from 'lucide-react';
+import { Check, ChevronDown, Lock, Square, SquareCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ShortcutModalScope } from '../../shortcuts';
 
@@ -24,6 +24,11 @@ import { ShortcutModalScope } from '../../shortcuts';
  * Rows reuse `.file-context-menu-item` -- the same row the explorer's context
  * menu and the chat model switcher use -- so a dropdown row looks like a menu
  * row everywhere. See the `.ui-select-*` block in index.css.
+ *
+ * `multiple` is the same control choosing several (the AI uses that run on
+ * more than one row, ai-purpose-assignments-2026-10-26.md): a pick turns a
+ * row on or off and the list stays open, each row shows a box, and the
+ * closed field names the chosen ones.
  */
 
 /** One choice; `T` narrows the values to a setting's own (a language, a level). */
@@ -37,10 +42,13 @@ export type SelectMenuOption<T extends string = string> = {
     disabled?: boolean;
 };
 
-type SelectMenuProps<T extends string> = {
-    value: T;
+/** One value, or (`multiple`) several; `toggled` is the row just picked. */
+type SelectMenuValue<T extends string> =
+    | { multiple?: false; value: T; onChange: (value: T) => void }
+    | { multiple: true; value: readonly T[]; onChange: (value: T[], toggled: T) => void };
+
+type SelectMenuProps<T extends string> = SelectMenuValue<T> & {
     options: SelectMenuOption<T>[];
-    onChange: (value: T) => void;
     /** Icon for the closed control when the picked option carries none. */
     icon?: LucideIcon;
     disabled?: boolean;
@@ -58,17 +66,17 @@ const MENU_MAX_HEIGHT = 400;
 /** One row of the list, for deciding which way there is room to open. */
 const ROW_HEIGHT = 44;
 
-const SelectMenu = <T extends string = string>({
-    value,
-    options,
-    onChange,
-    icon: FieldIcon,
-    disabled = false,
-    compact = false,
-    id,
-    ariaLabel,
-    placeholder,
-}: SelectMenuProps<T>) => {
+const SelectMenu = <T extends string = string>(props: SelectMenuProps<T>) => {
+    const {
+        options,
+        icon: FieldIcon,
+        disabled = false,
+        compact = false,
+        id,
+        ariaLabel,
+        placeholder,
+    } = props;
+    const chosen: readonly T[] = props.multiple ? props.value : [props.value];
     const [open, setOpen] = useState(false);
     const [above, setAbove] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -90,7 +98,7 @@ const SelectMenu = <T extends string = string>({
         };
     }, [open]);
 
-    const selected = options.find((option) => option.value === value);
+    const selected = options.filter((option) => chosen.includes(option.value));
     const optionElements = () =>
         Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? []);
 
@@ -118,7 +126,12 @@ const SelectMenu = <T extends string = string>({
 
     const pick = (option: SelectMenuOption<T>) => {
         if (option.disabled) return;
-        onChange(option.value);
+        if (props.multiple) {
+            const on = !chosen.includes(option.value);
+            props.onChange(options.map((other) => other.value).filter((other) => (other === option.value ? on : chosen.includes(other))), option.value);
+            return;
+        }
+        props.onChange(option.value);
         closeMenu();
     };
 
@@ -155,7 +168,8 @@ const SelectMenu = <T extends string = string>({
         items[next].focus();
     };
 
-    const TriggerIcon = selected?.icon ?? FieldIcon;
+    const TriggerIcon = (selected.length === 1 ? selected[0].icon : undefined) ?? FieldIcon;
+    const shown = selected.length > 0 ? selected.map((option) => option.label).join('、') : (placeholder ?? chosen.join('、'));
     const iconSize = compact ? 14 : 18;
 
     return (
@@ -179,7 +193,7 @@ const SelectMenu = <T extends string = string>({
             >
                 <span className="ui-select-value">
                     {TriggerIcon && <TriggerIcon size={iconSize} className="ui-select-icon" />}
-                    <span className="ui-text-ellipsis">{selected?.label ?? placeholder ?? value}</span>
+                    <span className="ui-text-ellipsis">{shown}</span>
                 </span>
                 <ChevronDown size={iconSize} className="ui-select-chevron" />
             </button>
@@ -189,11 +203,12 @@ const SelectMenu = <T extends string = string>({
                 <div
                     id={menuId}
                     role="listbox"
+                    aria-multiselectable={props.multiple || undefined}
                     className={`ui-select-menu${above ? ' ui-select-menu--above' : ''}`}
                 >
                     {options.map((option) => {
                         const OptionIcon = option.icon;
-                        const isSelected = option.value === value;
+                        const isSelected = chosen.includes(option.value);
                         return (
                             <button
                                 key={option.value}
@@ -211,6 +226,8 @@ const SelectMenu = <T extends string = string>({
                                 </span>
                                 {option.disabled ? (
                                     <Lock size={12} className="ui-select-option-mark" />
+                                ) : props.multiple ? (
+                                    isSelected ? <SquareCheck size={16} className="ui-select-option-mark" /> : <Square size={16} className="ui-select-option-mark" />
                                 ) : isSelected ? (
                                     <Check size={16} className="ui-select-option-mark" />
                                 ) : null}

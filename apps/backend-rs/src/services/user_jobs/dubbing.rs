@@ -42,6 +42,9 @@ pub struct Dubbing {
     pub duration: f64,
     pub segment_seconds: f64,
     pub row: AiEndpoint,
+    /// The job counts on the row's group from its start to its end
+    /// (`services::row_choice`).
+    pub row_use: Option<crate::services::row_choice::RowUse>,
     /// The table, for the other services of the row's group.
     pub endpoints: Vec<AiEndpoint>,
     pub clients: crate::common::http::Clients,
@@ -199,6 +202,7 @@ mod tests {
             segment_seconds: 2.0,
             endpoints: vec![row.clone()],
             row,
+            row_use: None,
             clients: crate::common::http::Clients::new(None, None).unwrap(),
         }
     }

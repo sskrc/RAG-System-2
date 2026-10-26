@@ -4,19 +4,23 @@ import { TriangleAlert } from 'lucide-react';
 import SelectMenu from '../../common/SelectMenu';
 import type { SelectMenuOption } from '../../common/SelectMenu';
 import type { AiAssignments } from '../../../types/settings.generated';
-import { effectiveCaptionRowIds, effectiveChatRowId, withCaption } from '../aiAssignments';
-import { assignUse, eligibleRows, rowName } from './endpointRows';
+import { assignRows, assignedTranslationRowIds, effectiveCaptionRowIds, effectiveChatRowIds } from '../aiAssignments';
+import { eligibleRows, rowName } from './endpointRows';
 import { PURPOSES } from './kinds';
 import type { AiServiceKind, BackendRow, Purpose } from './kinds';
 import type { AiBackendRowStatus } from './rowStatus';
 import styles from './UsageAssignments.module.css';
 
+/** The choice that is not a row: "使わない" for the captions, "チャットの既定と同じ" for the subtitles. */
 const NONE = '';
 
 /**
- * "何に使うか": for each use, the rows that do it. Today's per-row caption
- * check and chat-default radio live here, beside the uses S adds; all of them
- * are written to `ai_assignments`, by row id.
+ * "何に使うか": the LLM rows each use may run on, written to
+ * `ai_assignments` by row id. The three uses have one control, a dropdown
+ * that takes several rows (the backend picks one for each piece of work);
+ * the default is one row. Speech, separation and the generators are not
+ * here: every row of their service is used
+ * (ai-purpose-assignments-2026-10-26.md).
  */
 const UsageAssignments: React.FC<{
     rows: BackendRow[];
@@ -30,49 +34,62 @@ const UsageAssignments: React.FC<{
 }> = ({ rows, assignments, kinds, defaultCaptionRows, statusOf, disabled, onAssignments }) => {
     const { t } = useTranslation();
     const nameOf = (index: number) => rowName(rows[index], t(`settings.aiBackends.services.${rows[index].service}.label`, rows[index].service));
-    const optionsFor = (indexes: number[], noneLabel?: string): SelectMenuOption[] => [
-        ...(noneLabel !== undefined ? [{ value: NONE, label: noneLabel }] : []),
-        ...indexes.map((index) => ({ value: rows[index].id ?? '', label: nameOf(index), meta: rows[index].group })),
-    ];
+
+    /** The rows in effect for `purpose`, or `[NONE]` for its choice that is not a row. */
+    const chosenFor = (purpose: Purpose): string[] => {
+        switch (purpose) {
+            case 'chat':
+                return effectiveChatRowIds(rows, assignments);
+            case 'caption': {
+                const ids = effectiveCaptionRowIds(rows, assignments, defaultCaptionRows);
+                return ids.length > 0 ? ids : [NONE];
+            }
+            case 'subtitle_translation':
+                return assignedTranslationRowIds(rows, assignments) ?? [NONE];
+        }
+    };
+
+    /** The setting after a pick: picking the choice that is not a row clears the rows, and the last row taken off falls back to it (the chat keeps its last row). */
+    const pickedFor = (purpose: Purpose, next: string[], toggled: string): AiAssignments => {
+        const ids = toggled === NONE ? [] : next.filter((id) => id !== NONE);
+        switch (purpose) {
+            case 'chat':
+                return ids.length > 0 ? assignRows(assignments, 'chat', ids) : assignments;
+            case 'caption':
+                return assignRows(assignments, 'caption', ids);
+            case 'subtitle_translation':
+                return assignRows(assignments, 'subtitle_translation', ids.length > 0 ? ids : null);
+        }
+    };
+
+    const noneLabel: Partial<Record<Purpose, string>> = {
+        caption: t('settings.aiBackends.purposes.unused'),
+        subtitle_translation: t('settings.aiBackends.purposes.subtitle_translation.sameAsChat'),
+    };
 
     const renderControl = (purpose: Purpose, indexes: number[]) => {
         const id = `ai-usage-${purpose}`;
         if (!indexes.length) {
-            return <div className={styles.empty}>{t('settings.aiBackends.purposes.noRows', { service: t(`settings.aiBackends.purposes.${purpose}.needs`) })}</div>;
+            return <div className={styles.empty}>{t('settings.aiBackends.purposes.noRows')}</div>;
         }
-        if (purpose === 'caption') {
-            const checked = effectiveCaptionRowIds(rows, assignments, defaultCaptionRows);
-            return (
-                <div className={styles.checks} id={id}>
-                    {indexes.map((index) => {
-                        const rowId = rows[index].id;
-                        const hosted = statusOf(rows[index])?.reach === 'hosted_api';
-                        const on = !!rowId && checked.includes(rowId);
-                        return (
-                            <label key={rowId ?? index} className={styles.check}>
-                                <input type="checkbox" checked={on} disabled={disabled || !rowId}
-                                    onChange={(e) => rowId && onAssignments(withCaption(rows, assignments, rowId, e.target.checked, defaultCaptionRows))} />
-                                {nameOf(index)}
-                                {hosted && on && (
-                                    <span className={styles.warn}><TriangleAlert size={12} aria-hidden="true" /> {t('settings.aiBackends.purposes.caption.hosted')}</span>
-                                )}
-                            </label>
-                        );
-                    })}
-                </div>
-            );
-        }
-        if (purpose === 'chat') {
-            return (
-                <SelectMenu id={id} value={effectiveChatRowId(rows, assignments) ?? NONE} options={optionsFor(indexes)} disabled={disabled}
-                    placeholder={t('settings.aiBackends.purposes.chat.unset')}
-                    onChange={(value) => onAssignments(assignUse(assignments, 'chat', value || null))} />
-            );
-        }
-        const noneLabel = t(purpose === 'subtitle_translation' ? 'settings.aiBackends.purposes.subtitle_translation.sameAsChat' : 'settings.aiBackends.purposes.unused');
+        const none = noneLabel[purpose];
+        const options: SelectMenuOption[] = [
+            ...(none !== undefined ? [{ value: NONE, label: none }] : []),
+            ...indexes.map((index) => ({ value: rows[index].id ?? '', label: nameOf(index), meta: rows[index].group })),
+        ];
+        const chosen = chosenFor(purpose);
+        // The index sends every image and video frame: a hosted API bills each.
+        const billed = purpose === 'caption'
+            && indexes.some((index) => chosen.includes(rows[index].id ?? NONE) && statusOf(rows[index])?.reach === 'hosted_api');
         return (
-            <SelectMenu id={id} value={assignments[purpose] ?? NONE} options={optionsFor(indexes, noneLabel)} disabled={disabled}
-                onChange={(value) => onAssignments(assignUse(assignments, purpose, value || null))} />
+            <>
+                <SelectMenu multiple id={id} value={chosen} options={options} disabled={disabled}
+                    placeholder={t('settings.aiBackends.purposes.chat.unset')}
+                    onChange={(next, toggled) => onAssignments(pickedFor(purpose, next, toggled))} />
+                {billed && (
+                    <div className={styles.warn}><TriangleAlert size={12} aria-hidden="true" /> {t('settings.aiBackends.purposes.caption.hosted')}</div>
+                )}
+            </>
         );
     };
 

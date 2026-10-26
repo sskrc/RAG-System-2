@@ -756,8 +756,12 @@ pub(super) async fn chat_stream_inner(
 ) {
     // The rows of the turn, once: every step, tool and card of it asks these
     // (architecture-review-turn-context-2026-10-18.md).
-    let models = match TurnModels::resolve(&state, request.model_id.as_deref()) {
-        Ok(models) => models.with_thinking(request.thinking).with_thinking_level(request.thinking_level),
+    // The row's use is held until the turn ends: a turn that comes while
+    // this one runs may go to another default row (`services::row_choice`).
+    // A turn that answers a card, with no row named, runs on the card's.
+    let model_id = request.model_id.clone().or_else(|| super::followup::followup_row(&state, uid, &request));
+    let (models, _row_use) = match TurnModels::resolve_for_turn(&state, model_id.as_deref()) {
+        Ok((models, used)) => (models.with_thinking(request.thinking).with_thinking_level(request.thinking_level), used),
         Err(error) => {
             let _ = tx
                 .send(json_event(

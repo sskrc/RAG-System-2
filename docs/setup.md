@@ -298,7 +298,7 @@ AI_ENDPOINTS = '[
   {"service":"face","url":"http://127.0.0.1:8602","group":"gpu1"},
   {"service":"clip","url":"http://127.0.0.1:8603","group":"gpu1"}
 ]'
-AI_ASSIGNMENTS = '{"chat":"chat","caption":["chat","vl"]}'
+AI_ASSIGNMENTS = '{"chat":["chat"],"caption":["chat","vl"]}'
 ```
 
 `AI_ENDPOINTS` が空なら、全部のサービスが同じ機械にある表になり、Ollama の行は `gemma4:e4b` をチャット既定と RAG index に使います (初めて使うときに Ollama が取りに行きます)。ほかのモデルを使うときは、行の `model` に書きます。

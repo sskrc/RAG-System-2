@@ -102,6 +102,9 @@ pub struct Separation {
     /// Held until the work is over (SR-93), as a conversion's.
     pub source: crate::storage::local_read::LocalRead,
     row: AiEndpoint,
+    /// The job counts on the row's group from its start to its end, waiting
+    /// included (`services::row_choice`).
+    _row_use: crate::services::row_choice::RowUse,
     endpoints: Vec<AiEndpoint>,
     clients: crate::common::http::Clients,
     model: String,
@@ -117,27 +120,63 @@ pub struct Plan {
     pub names: Vec<String>,
 }
 
-/// The row of the separation use and the models of its engine that users may
-/// pick: the ones its admin listed (`allowed_models`) that the engine has, or
-/// the first the engine lists when none were listed. The engine is asked.
-pub async fn allowed_models(
-    app: &crate::services::context::AppContext,
-) -> Result<(AiEndpoint, Vec<SeparationModel>), StartError> {
-    use crate::common::ai_backends::Purpose;
-    let settings = app.settings.current();
-    let none = || StartError::Failed("No separation engine is set up".to_string());
-    let row_id = settings.ai_assignments.rows_for(Purpose::Separation, &settings.ai_endpoints).into_iter().next().ok_or_else(none)?;
-    let row = settings.ai_endpoints.iter().find(|row| row.id.as_deref() == Some(row_id.as_str())).cloned().ok_or_else(none)?;
-    let listed = AiService::new(app.clients.ai.clone(), &row.url)
-        .separation_models(MODELS_TIMEOUT)
-        .await
-        .map_err(|error| StartError::Failed(format!("The separation engine's models could not be read: {error}")))?;
-    let allowed: Vec<SeparationModel> = match row.allowed_models.as_deref() {
-        Some(ids) => listed.into_iter().filter(|model| ids.contains(&model.id)).collect(),
-        None => listed.into_iter().take(1).collect(),
-    };
+/// The separation rows, each with the models of its engine users may pick.
+pub struct SeparationOffer {
+    rows: Vec<(AiEndpoint, Vec<SeparationModel>)>,
+}
+
+impl SeparationOffer {
+    /// Every model some row offers, once, in the table's order: what users
+    /// pick from.
+    pub fn models(&self) -> Vec<SeparationModel> {
+        let mut models: Vec<SeparationModel> = Vec::new();
+        for model in self.rows.iter().flat_map(|(_, offered)| offered) {
+            if !models.iter().any(|known| known.id == model.id) {
+                models.push(model.clone());
+            }
+        }
+        models
+    }
+
+    /// The rows that offer the model `id`, to pick one from.
+    pub fn rows_with(&self, id: &str) -> Vec<AiEndpoint> {
+        self.rows.iter().filter(|(_, offered)| offered.iter().any(|model| model.id == id)).map(|(row, _)| row.clone()).collect()
+    }
+}
+
+/// What the separation rows offer: for each, the models its admin listed
+/// (`allowed_models`) that the engine has, or the first the engine lists
+/// when none were listed. The engines are asked, side by side; a row whose
+/// engine does not answer is left out.
+pub async fn allowed_models(app: &crate::services::context::AppContext) -> Result<SeparationOffer, StartError> {
+    let rows = app.settings.current().family_rows(crate::common::ai_services::Family::Separation);
+    if rows.is_empty() {
+        return Err(StartError::Failed("No separation engine is set up".to_string()));
+    }
+    let listed = futures::future::join_all(rows.iter().map(|row| {
+        let service = AiService::new(app.clients.ai.clone(), &row.url);
+        async move { service.separation_models(MODELS_TIMEOUT).await }
+    }))
+    .await;
     let usable = |model: &SeparationModel| !model.stems.is_empty() && model.stems.len() <= crate::common::ai_service_client::heavy::JOB_OUTPUTS_MAX;
-    Ok((row, allowed.into_iter().filter(usable).collect()))
+    let mut offered = Vec::new();
+    let mut failure = None;
+    for (row, listed) in rows.into_iter().zip(listed) {
+        match listed {
+            Ok(listed) => {
+                let allowed: Vec<SeparationModel> = match row.allowed_models.as_deref() {
+                    Some(ids) => listed.into_iter().filter(|model| ids.contains(&model.id)).collect(),
+                    None => listed.into_iter().take(1).collect(),
+                };
+                offered.push((row, allowed.into_iter().filter(usable).collect()));
+            }
+            Err(error) => failure = failure.or(Some(error)),
+        }
+    }
+    match failure {
+        Some(error) if offered.is_empty() => Err(StartError::Failed(format!("The separation engine's models could not be read: {error}"))),
+        _ => Ok(SeparationOffer { rows: offered }),
+    }
 }
 
 /// The model of a request among `allowed`: the one named, or the first.
@@ -170,12 +209,20 @@ pub async fn plan(
     if duration > limit_minutes as f64 * 60.0 {
         return Err(StartError::BadRequest(format!("The recording is longer than {limit_minutes} minutes, the most that is separated")));
     }
-    let (row, allowed) = allowed_models(app).await?;
+    let offer = allowed_models(app).await?;
+    let allowed = offer.models();
     let chosen = choose_model(&allowed, model)?;
+    let rows = offer.rows_with(&chosen.id);
+    let (row, row_use) = app
+        .row_choice
+        .pick(&app.liveness, &rows)
+        .map(|(row, used)| (row.clone(), used))
+        .ok_or_else(|| StartError::Failed("No separation engine offers the model".to_string()))?;
     let names = chosen.stems.iter().map(|stem| stem_file_name(source_name, stem, format)).collect();
     let work = Separation {
         source,
         row,
+        _row_use: row_use,
         endpoints: settings.ai_endpoints.clone(),
         clients: app.clients.clone(),
         model: chosen.id.clone(),
@@ -414,7 +461,7 @@ mod tests {
         let (state, engine, source, _, pool) = setup(Some(vec!["four-stems", "gone"]), 1).await;
         let refused = crate::services::user_jobs::start_job(&state, USER, request(source.clone(), Some("two-stems"), StemFormat::Flac)).await.unwrap_err();
         assert!(matches!(refused, StartError::BadRequest(_)), "{refused}");
-        let (_, allowed) = allowed_models(&state).await.unwrap();
+        let allowed = allowed_models(&state).await.unwrap().models();
         assert_eq!(allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["four-stems"], "a listed model the engine lacks is not offered");
         assert_eq!(choose_model(&allowed, None).unwrap().stems.len(), 4);
         assert!(engine.last_body("separate").is_none(), "a refused request sent nothing");
@@ -424,8 +471,34 @@ mod tests {
         row.allowed_models = None;
         layer.ai_endpoints = Some(vec![row]);
         state.settings.save(&layer).unwrap();
-        let (_, allowed) = allowed_models(&state).await.unwrap();
+        let allowed = allowed_models(&state).await.unwrap().models();
         assert_eq!(allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["two-stems"], "the engine's first, until the admin lists more");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// Every separation row offers its models: users pick from all of them,
+    /// and a model goes to a row that offers it. A row whose engine does not
+    /// answer is left out, and the others still offer theirs.
+    #[tokio::test]
+    async fn every_row_offers_its_models() {
+        let (state, _engine, _source, _, pool) = setup(Some(vec!["four-stems"]), 1).await;
+        let mut layer = state.settings.stored();
+        let mut rows = layer.ai_endpoints.clone().unwrap();
+        let mut second = rows[0].clone();
+        second.allowed_models = Some(vec!["two-stems".to_string()]);
+        second.group = "separation-second".to_string();
+        second.id = Some("second".to_string());
+        let gone = AiEndpoint::new("separator", "http://127.0.0.1:9", "separation-gone");
+        rows.extend([second, gone]);
+        layer.ai_endpoints = Some(rows);
+        state.settings.save(&layer).unwrap();
+
+        let offer = allowed_models(&state).await.unwrap();
+        assert_eq!(offer.models().iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), ["four-stems", "two-stems"]);
+        let groups = |id: &str| offer.rows_with(id).into_iter().map(|row| row.group).collect::<Vec<_>>();
+        assert_eq!(groups("two-stems"), ["separation-second"]);
+        assert_eq!(groups("four-stems").len(), 1);
+        assert!(groups("nothing").is_empty());
         let _ = std::fs::remove_dir_all(pool);
     }
 

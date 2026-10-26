@@ -159,15 +159,7 @@ fn report(
 }
 
 fn assigned(assignments: &AiAssignments, purpose: Purpose) -> bool {
-    match purpose {
-        Purpose::Chat => assignments.chat.is_some(),
-        Purpose::Caption => assignments.caption.is_some(),
-        Purpose::SubtitleTranslation => assignments.subtitle_translation.is_some(),
-        Purpose::Speech => assignments.speech.is_some(),
-        Purpose::Separation => assignments.separation.is_some(),
-        Purpose::ImageGeneration => assignments.image_generation.is_some(),
-        Purpose::MusicGeneration => assignments.music_generation.is_some(),
-    }
+    assignments.assigned(purpose).is_some()
 }
 
 /// The row's server as the last round found it: an LLM server once for all
@@ -284,7 +276,7 @@ mod tests {
         whisper.loaded = Some(false);
         let liveness = Snapshot { checked_at: Some(1), services: vec![ollama, whisper] };
         let explicit = SettingsLayer { ai_endpoints: Some(rows.clone()), ..Default::default() };
-        let assignments = AiAssignments { chat: Some("b".into()), ..Default::default() };
+        let assignments = AiAssignments { chat: Some(vec!["b".into()]), ..Default::default() };
         let gemma = rows[0].id.clone();
         let answers = |row: &AiEndpoint| {
             (row.id == gemma).then(|| ModelFacts { images: Some(true), context_length: Some(32768), ..Default::default() })

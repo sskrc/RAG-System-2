@@ -199,20 +199,25 @@ allowed_models?: Array<string>, };
 
 export type AiAssignments = { 
 /**
- * The chat's model unless the user switches.
+ * The chat's model unless the user switches. Never empty: an empty
+ * list reads as unset.
  */
-chat?: string, 
+chat?: Array<string>, 
 /**
  * The rows the index captions with (the batch picks one whose group is
  * free). Empty: no captions.
  */
-caption?: Array<string>, subtitle_translation?: string, speech?: string, separation?: string, image_generation?: string, music_generation?: string, };
+caption?: Array<string>, 
+/**
+ * Empty reads as unset: the chat's rows.
+ */
+subtitle_translation?: Array<string>, };
 
 export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen";
 
 export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_levels" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
 
-export type Purpose = "chat" | "caption" | "subtitle_translation" | "speech" | "separation" | "image_generation" | "music_generation";
+export type Purpose = "chat" | "caption" | "subtitle_translation";
 
 export type ServiceTraits = { service: string, family: Family, 
 /**
@@ -381,10 +386,9 @@ ai_endpoints: Array<AiEndpoint>,
  */
 ai_services_declined: Array<string>, 
 /**
- * What each row of `ai_endpoints` is used for, by row id: the chat's
- * default, the captions, the subtitles' translation, the speech, the
- * separation, the image and the music generation. Unset uses take
- * their default row (`ai_backends::AiAssignments`).
+ * Which LLM rows of `ai_endpoints` each use may run on, by row id: the
+ * chat's default, the captions, the subtitles' translation. Unset uses
+ * take their default row (`ai_backends::AiAssignments`).
  */
 ai_assignments: AiAssignments, 
 /**
@@ -609,9 +613,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
-    "purposes": [
-      "speech"
-    ],
+    "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
     "thinking_levels": [],
@@ -628,9 +630,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
-    "purposes": [
-      "separation"
-    ],
+    "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
     "thinking_levels": [],
@@ -649,9 +649,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": false,
-    "purposes": [
-      "image_generation"
-    ],
+    "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
     "thinking_levels": [],
@@ -669,9 +667,7 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": false,
-    "purposes": [
-      "music_generation"
-    ],
+    "purposes": [],
     "default_group": "gpu1",
     "thinking_wires": [],
     "thinking_levels": [],

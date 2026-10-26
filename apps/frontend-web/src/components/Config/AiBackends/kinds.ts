@@ -13,16 +13,12 @@ export type AiServiceKind = ServiceTraits;
 /** The row as the settings hold it. */
 export type BackendRow = AiEndpoint;
 
-/** Every use the "何に使うか" panel assigns rows to, in the order it lists them. */
-export const PURPOSES: readonly Purpose[] = [
-    'chat',
-    'caption',
-    'subtitle_translation',
-    'speech',
-    'separation',
-    'image_generation',
-    'music_generation',
-];
+/**
+ * Every use the "何に使うか" panel assigns rows to, in the order it lists
+ * them. Speech, separation and the generators are not assigned: every row
+ * of their service is used (ai-purpose-assignments-2026-10-26.md).
+ */
+export const PURPOSES: readonly Purpose[] = ['chat', 'caption', 'subtitle_translation'];
 
 export const SERVICE_KINDS: readonly AiServiceKind[] = AI_SERVICE_TRAITS;
 

@@ -49,7 +49,7 @@ async fn source_of(state: &ChatContext, uid: u32, args: &Value) -> Result<(Arc<I
 pub(super) async fn separation_pending(state: &ChatContext, uid: u32, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
     let (inode, path) = source_of(state, uid, &call.arguments).await?;
     let format = format_of(&call.arguments)?;
-    let (_, allowed) = allowed_models(state).await.map_err(|error| ToolError::final_error(error.to_string()))?;
+    let allowed = allowed_models(state).await.map_err(|error| ToolError::final_error(error.to_string()))?.models();
     let chosen = choose_model(&allowed, field_str_any(&call.arguments, &["model", "model_id"])).map_err(|error| {
         let usable = allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>().join(", ");
         ToolError::final_error(format!("{error}。使える model: {usable}"))

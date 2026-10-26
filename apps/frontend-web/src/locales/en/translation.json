@@ -2840,7 +2840,7 @@
             "rowsTitle": "Where things run",
             "rowsLead": "One row is one service. An LLM row is one model.",
             "usesTitle": "What each is used for",
-            "usesLead": "Pick the rows for each use. Only rows that can do that use are offered.",
+            "usesLead": "Pick the LLM rows for each use. Speech, audio separation, image and music generation are not picked: every row of theirs is used, and work goes to a free one.",
             "row": {
                 "add": "Add a service",
                 "expand": "Show details",
@@ -3046,45 +3046,22 @@
                 }
             },
             "purposes": {
-                "noRows": "No row can do this. Add a {{service}}row to pick one.",
+                "noRows": "No row can do this. Add an LLM row with a model to pick one.",
                 "unused": "Not used",
                 "chat": {
                     "title": "Chat default",
-                    "hint": "The model when users do not switch. Users can switch to any LLM row in the chat.",
-                    "needs": "LLM ",
+                    "hint": "The model when users do not switch. With several, each message goes to a free row. Users can switch to any LLM row in the chat.",
                     "unset": "Not chosen"
                 },
                 "caption": {
                     "title": "Image descriptions (indexing)",
                     "hint": "Rows that turn images into text while indexing. With several, a row in a free group is used.",
-                    "needs": "LLM ",
                     "hosted": "Sends images out; billed per image"
                 },
                 "subtitle_translation": {
                     "title": "Subtitle translation",
-                    "hint": "The model that translates a video's subtitles. Thinking is turned off.",
-                    "needs": "LLM ",
+                    "hint": "The model that translates a video's subtitles. Thinking is turned off. With several, a free row is used.",
                     "sameAsChat": "Same as the chat default"
-                },
-                "speech": {
-                    "title": "Speech",
-                    "hint": "Reading answers in the voice conversation, voice projects and dubbing aloud.",
-                    "needs": "speech "
-                },
-                "separation": {
-                    "title": "Audio separation",
-                    "hint": "A file's \"Separate audio\" and dubbing.",
-                    "needs": "audio separation "
-                },
-                "image_generation": {
-                    "title": "Image generation",
-                    "hint": "The chat's generate_image.",
-                    "needs": "image generation "
-                },
-                "music_generation": {
-                    "title": "Music generation",
-                    "hint": "The chat's generate_music.",
-                    "needs": "music generation "
                 }
             },
             "limits": {

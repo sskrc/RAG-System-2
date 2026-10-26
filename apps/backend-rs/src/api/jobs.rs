@@ -294,7 +294,7 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             .map(|spec| UpscaleModel { id: spec.id, scale: spec.scale, label: spec.label, description: spec.description })
             .collect(),
     });
-    let separation = (!settings.ai_assignments.rows_for(crate::common::ai_backends::Purpose::Separation, &settings.ai_endpoints).is_empty()).then(|| {
+    let separation = (!settings.family_rows(crate::common::ai_services::Family::Separation).is_empty()).then(|| {
         let mut extensions: Vec<String> = crate::common::media_types::conversion_extensions_map()
             .into_iter()
             .filter(|(_, kind)| kind == "audio" || kind == "video")
@@ -310,15 +310,15 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
     Json(Capabilities { conversion, upscale, separation })
 }
 
-/// `GET /jobs/separation/models`: the models of the separation engine that
-/// users may pick, as the engine says them (asked here: the engine's, not a
+/// `GET /jobs/separation/models`: the models of the separation engines that
+/// users may pick, as the engines say them (asked here: the engines', not a
 /// list kept).
 pub async fn separation_models(
     crate::api::util::AuthUid(_uid): crate::api::util::AuthUid,
     State(state): State<Arc<ApiState>>,
 ) -> Response {
     match crate::services::user_jobs::separation::allowed_models(&state).await {
-        Ok((_, models)) => Json(models).into_response(),
+        Ok(offer) => Json(offer.models()).into_response(),
         Err(error) => start_error(error),
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveCaptionRowIds, effectiveChatRowId, withCaption, withoutRow } from '../aiAssignments';
+import { assignRows, assignedTranslationRowIds, effectiveCaptionRowIds, effectiveChatRowIds, withoutRow } from '../aiAssignments';
 import type { AiEndpoint } from '../../../types/settings.generated';
 
 const rows: AiEndpoint[] = [
@@ -12,26 +12,36 @@ const rows: AiEndpoint[] = [
 // The backend's reading (common/ai_backends.rs `AiAssignments::rows_for`).
 describe('aiAssignments', () => {
     it('reads unset uses as their defaults and passes over rows that cannot serve', () => {
-        expect(effectiveChatRowId(rows, {})).toBe('a');
+        expect(effectiveChatRowIds(rows, {})).toEqual(['a']);
         expect(effectiveCaptionRowIds(rows, {})).toEqual(['a']);
-        expect(effectiveChatRowId(rows, { chat: 'b' })).toBe('b');
-        expect(effectiveChatRowId(rows, { chat: 'w' })).toBe('a');
-        expect(effectiveCaptionRowIds(rows, { chat: 'b' })).toEqual(['b']);
+        expect(effectiveChatRowIds(rows, { chat: ['b'] })).toEqual(['b']);
+        expect(effectiveChatRowIds(rows, { chat: ['w'] })).toEqual(['a']);
+        expect(effectiveCaptionRowIds(rows, { chat: ['b'] })).toEqual(['b']);
         expect(effectiveCaptionRowIds(rows, { caption: ['gone', 'no-model'] })).toEqual(['a']);
         expect(effectiveCaptionRowIds(rows, { caption: [] })).toEqual([]);
         // The server's default wins where it was asked (a chat on a hosted API takes no captions).
         expect(effectiveCaptionRowIds(rows, {}, [])).toEqual([]);
         expect(effectiveCaptionRowIds(rows, {}, ['b', 'gone'])).toEqual(['b']);
+        expect(assignedTranslationRowIds(rows, {})).toBeNull();
+        expect(assignedTranslationRowIds(rows, { subtitle_translation: ['gone'] })).toBeNull();
     });
 
-    it('turns a caption row on and off from the rows in effect', () => {
-        expect(withCaption(rows, {}, 'b', true).caption).toEqual(['a', 'b']);
-        expect(withCaption(rows, {}, 'a', false).caption).toEqual([]);
+    it('takes several rows, in the table order', () => {
+        expect(effectiveChatRowIds(rows, { chat: ['b', 'a'] })).toEqual(['a', 'b']);
+        expect(effectiveCaptionRowIds(rows, { chat: ['b', 'a'] })).toEqual(['a', 'b']);
+        expect(assignedTranslationRowIds(rows, { subtitle_translation: ['b', 'w', 'a'] })).toEqual(['a', 'b']);
+    });
+
+    it('writes the rows of a use, and the default back as nothing', () => {
+        expect(assignRows({}, 'chat', ['a', 'b'])).toEqual({ chat: ['a', 'b'] });
+        expect(assignRows({ chat: ['a'], caption: ['a'] }, 'caption', [])).toEqual({ chat: ['a'], caption: [] });
+        expect(assignRows({ chat: ['a'], subtitle_translation: ['b'] }, 'subtitle_translation', null)).toEqual({ chat: ['a'] });
     });
 
     it('takes a removed row out, leaving a use with none to its default', () => {
-        expect(withoutRow({ chat: 'a', caption: ['a', 'b'] }, 'a')).toEqual({ caption: ['b'] });
+        expect(withoutRow({ chat: ['a', 'b'], caption: ['a'] }, 'a')).toEqual({ chat: ['b'] });
         expect(withoutRow({ caption: ['a'] }, 'a')).toEqual({});
-        expect(withoutRow({ chat: 'a' }, undefined)).toEqual({ chat: 'a' });
+        expect(withoutRow({ chat: ['a'] }, undefined)).toEqual({ chat: ['a'] });
+        expect(withoutRow({ chat: ['a'], subtitle_translation: ['a'] }, 'a', ['chat'])).toEqual({ subtitle_translation: ['a'] });
     });
 });
