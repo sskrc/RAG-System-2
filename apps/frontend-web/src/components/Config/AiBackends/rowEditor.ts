@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next';
+import type { SelectMenuOption } from '../../common/SelectMenu';
 import type { AiServiceKind, BackendRow } from './kinds';
 import type { AiBackendRowStatus } from './rowStatus';
 
@@ -16,3 +18,10 @@ export interface RowEditorProps {
 
 /** A tri-state select's value for an optional boolean field. */
 export const triState = (value: boolean | undefined): 'auto' | 'on' | 'off' => (value === undefined ? 'auto' : value ? 'on' : 'off');
+
+/** The select of an optional boolean field: automatic, on, off. */
+export const triOptions = (t: TFunction, key: 'images' | 'confirmReads', autoLabel: string): SelectMenuOption<'auto' | 'on' | 'off'>[] => [
+    { value: 'auto', label: autoLabel },
+    { value: 'on', label: t(`settings.aiBackends.${key}.on`) },
+    { value: 'off', label: t(`settings.aiBackends.${key}.off`) },
+];

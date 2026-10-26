@@ -140,22 +140,5 @@
 }
 
 .body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-7);
-  padding-top: var(--space-5);
   border-top: 1px solid var(--border-color);
-}
-
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
-.blockTitle {
-  margin: 0;
-  font-size: var(--text-2);
-  font-weight: var(--weight-semibold);
-  color: var(--text-label);
 }

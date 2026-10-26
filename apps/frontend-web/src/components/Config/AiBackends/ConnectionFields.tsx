@@ -5,14 +5,13 @@ import SelectMenu from '../../common/SelectMenu';
 import type { SelectMenuOption } from '../../common/SelectMenu';
 import GroupPicker from './GroupPicker';
 import RowField from './RowField';
-import { hasField } from './kinds';
 import type { RowEditorProps } from './rowEditor';
 import styles from './ConnectionFields.module.css';
 
 /**
- * Where the row runs and which model it serves: service, url, group, key,
- * model, display name. The service list comes from the kinds table, with what
- * each one does as its second line.
+ * Where the row runs: service, group, url, key. The service list comes from
+ * the kinds table, with what each one does as its second line. The fields go
+ * into the block's grid (RowBlock), so this draws no box of its own.
  */
 const GENERATOR_FAMILIES = ['image-gen', 'music-gen'];
 
@@ -25,7 +24,7 @@ const ConnectionFields: React.FC<RowEditorProps & {
     const { t } = useTranslation();
     const id = (field: string) => `${idPrefix}-${field}`;
     return (
-        <div className={styles.grid}>
+        <>
             <RowField label={t('settings.aiBackends.fields.service')} htmlFor={id('service')}>
                 <SelectMenu id={id('service')} value={row.service} options={serviceOptions} disabled={disabled} onChange={onServiceChange} />
             </RowField>
@@ -54,22 +53,7 @@ const ConnectionFields: React.FC<RowEditorProps & {
                         onChange={(e) => onPatch(e.target.value ? { api_key: e.target.value } : {}, e.target.value ? [] : ['api_key'])} />
                 </RowField>
             )}
-            {hasField(kind, 'model') && (
-                <RowField label={t('settings.aiBackends.fields.model')} htmlFor={id('model')} hint={t(kind?.can_pull ? 'settings.aiBackends.model.hintPull' : 'settings.aiBackends.model.hint')}>
-                    <input id={id('model')} type="text" className="glass-input" disabled={disabled}
-                        value={row.model || ''} placeholder={kind?.model_example}
-                        onChange={(e) => onPatch(e.target.value ? { model: e.target.value } : {}, e.target.value ? [] : ['model'])} />
-                </RowField>
-            )}
-            {hasField(kind, 'label') && (
-                <RowField label={t('settings.aiBackends.fields.label')} htmlFor={id('label')} hint={t('settings.aiBackends.label.hint')}>
-                    <input id={id('label')} type="text" className="glass-input" disabled={disabled}
-                        value={row.label || ''}
-                        placeholder={row.model ? `${row.model} @ ${row.group || 'gpu1'}` : ''}
-                        onChange={(e) => onPatch(e.target.value ? { label: e.target.value } : {}, e.target.value ? [] : ['label'])} />
-                </RowField>
-            )}
-        </div>
+        </>
     );
 };
 

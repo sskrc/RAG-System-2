@@ -2,10 +2,11 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Info, Trash2, Undo2 } from 'lucide-react';
 import type { SelectMenuOption } from '../../common/SelectMenu';
-import BenchmarkField from './BenchmarkField';
 import ConnectionFields from './ConnectionFields';
 import LimitFields from './LimitFields';
-import LlmFields from './LlmFields';
+import { ModelFields, ThinkingFields } from './LlmFields';
+import OperationFields from './OperationFields';
+import RowBlock from './RowBlock';
 import RowStatusCells, { Cell } from './RowStatusCells';
 import SpeechCredits from './SpeechCredits';
 import { hostOf, rowName } from './endpointRows';
@@ -57,7 +58,9 @@ export const BackendRowsHead: React.FC<{ live: boolean; sort: RowSort; onSort: (
 
 /**
  * One backend row: a line of the table that answers "what is this and is it
- * working" without opening it, and the fields grouped by question underneath.
+ * working" without opening it, and the fields grouped by question underneath:
+ * where it runs, which model, how it thinks, its limits, how it is used
+ * (ai-backends-row-layout-2026-10-26.md).
  */
 const BackendRowCard: React.FC<RowEditorProps & {
     open: boolean;
@@ -77,7 +80,6 @@ const BackendRowCard: React.FC<RowEditorProps & {
     const serviceLabel = t(`settings.aiBackends.services.${row.service}.label`, row.service);
     const name = rowName(row, serviceLabel);
     const bodyId = `${idPrefix}-body`;
-    const isLlm = kind?.family === 'llm';
     const noticeText = (notice: ServiceChangeNotice) => {
         switch (notice.kind) {
             case 'group_moved':
@@ -135,34 +137,32 @@ const BackendRowCard: React.FC<RowEditorProps & {
             )}
             {open && (
                 <div id={bodyId} className={styles.body}>
-                    <div className={styles.block}>
-                        <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.connection')}</h4>
+                    <RowBlock title={t('settings.aiBackends.blocks.connection')}>
                         <ConnectionFields {...props} />
-                    </div>
-                    {isLlm && (
-                        <div className={styles.block}>
-                            <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.model')}</h4>
-                            <LlmFields {...props} />
-                        </div>
+                    </RowBlock>
+                    {hasField(kind, 'model') && (
+                        <RowBlock title={t('settings.aiBackends.blocks.model')}>
+                            <ModelFields {...props} />
+                        </RowBlock>
                     )}
-                    {live && kind?.family === 'tts' && (
-                        <div className={styles.block}>
-                            <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.credits')}</h4>
-                            <SpeechCredits />
-                        </div>
+                    {hasField(kind, 'thinking') && (
+                        <RowBlock title={t('settings.aiBackends.blocks.thinking')}>
+                            <ThinkingFields {...props} />
+                        </RowBlock>
                     )}
                     {hasLimitFields(kind) && (
-                        <div className={styles.block}>
-                            <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.limits')}</h4>
+                        <RowBlock title={t('settings.aiBackends.blocks.limits')}>
                             <LimitFields {...props} />
-                        </div>
+                        </RowBlock>
                     )}
-                    {hasField(kind, 'benchmark') && (
-                    <div className={styles.block}>
-                        <h4 className={styles.blockTitle}>{t('settings.aiBackends.blocks.benchmark')}</h4>
-                        <BenchmarkField {...props} />
-                    </div>
+                    {live && kind?.family === 'tts' && (
+                        <RowBlock title={t('settings.aiBackends.blocks.credits')} layout="stack">
+                            <SpeechCredits />
+                        </RowBlock>
                     )}
+                    <RowBlock title={t('settings.aiBackends.blocks.operation')}>
+                        <OperationFields {...props} />
+                    </RowBlock>
                 </div>
             )}
         </section>

@@ -5,7 +5,6 @@ import { hasField } from './kinds';
 import { parseModelIds } from './modelIds';
 import type { RowField as Field } from './kinds';
 import type { RowEditorProps } from './rowEditor';
-import styles from './LimitFields.module.css';
 
 type NumberField = Extract<Field, 'max_images' | 'max_image_side' | 'max_duration'>;
 
@@ -55,7 +54,7 @@ const LimitFields: React.FC<RowEditorProps> = (props) => {
     const { t } = useTranslation();
     const id = (name: string) => `${idPrefix}-${name}`;
     return (
-        <div className={styles.grid}>
+        <>
             {NUMBER_FIELDS.filter(({ field }) => hasField(kind, field)).map(({ field, key, min, empty }) => (
                 <RowField key={field} label={t(`settings.aiBackends.fields.${key}`)} htmlFor={id(key)} hint={t(`settings.aiBackends.limits.${key}`)}>
                     <input id={id(key)} type="number" min={min} step={1} className="glass-input" disabled={disabled}
@@ -75,7 +74,7 @@ const LimitFields: React.FC<RowEditorProps> = (props) => {
                 </RowField>
             )}
             {hasField(kind, 'allowed_models') && <AllowedModelsField {...props} />}
-        </div>
+        </>
     );
 };
 

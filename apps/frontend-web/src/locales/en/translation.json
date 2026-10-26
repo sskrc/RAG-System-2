@@ -2856,10 +2856,11 @@
             },
             "blocks": {
                 "connection": "Connection",
-                "model": "Model behaviour",
-                "benchmark": "Benchmark",
+                "model": "Model",
+                "thinking": "Thinking",
                 "limits": "Limits and origin",
-                "credits": "Credits"
+                "credits": "Credits",
+                "operation": "Operation"
             },
             "fields": {
                 "service": "Service",
@@ -2927,7 +2928,7 @@
                 "noneMeta": "Nothing about thinking is sent",
                 "hint": {
                     "toggle": "The composer shows a thinking switch.",
-                    "always": "This model cannot stop thinking. No switch is shown; only the depth is sent.",
+                    "always": "This model cannot stop thinking; only the depth is sent.",
                     "none": "Nothing about thinking is sent.",
                     "unknown": "Decided from the server's answer, which has not come yet."
                 }
@@ -2937,7 +2938,7 @@
                 "hint": "The depth used when the user has not chosen one."
             },
             "thinkingLevels": {
-                "hint": "Users can pick any depth checked here in the chat's model menu. With none checked they cannot choose and the default depth is used. The list is what this service's API takes; a model may take only some of them. A depth the model refuses is taken off the row's choices (until the backend restarts)."
+                "hint": "The depths users can pick in the chat. With none checked, the default depth is used."
             },
             "thinkingWire": {
                 "reasoning_effort": "OpenAI and other clouds",
@@ -2960,10 +2961,10 @@
                 "auto": "Automatic (confirm on another node)",
                 "on": "Confirm",
                 "off": "Do not confirm",
-                "hint": "Whether users confirm before what a read returns goes to the model."
+                "hint": "Whether users confirm what a read returns before it goes to the model."
             },
             "contextLength": {
-                "hint": "Empty is automatic. For a hosted API, the chat's usage gauge counts against this value.",
+                "hint": "Empty is automatic. For a hosted API, usage is counted against this value.",
                 "auto": "Automatic ({{tokens}})",
                 "unknown": "Automatic (unknown)"
             },
@@ -2971,7 +2972,7 @@
                 "hint": "Empty: not sent (for models that reject it)."
             },
             "maxParallel": {
-                "hint": "1 by default. Raise it only when the backend is known to take more at once. Chat, subagents and translation share it."
+                "hint": "Raise it above 1 only for a backend that takes several requests at once."
             },
             "benchmark": {
                 "onHint": "Measured at start-up and when settings are saved.",
@@ -3066,11 +3067,11 @@
             },
             "limits": {
                 "maxImages": "The most images one request may ask for. Empty: 4.",
-                "maxImageSide": "The longest side of an image, for what a request asks and for what the engine sends back. Empty: 1024.",
+                "maxImageSide": "The longest side of an image. Empty: 1024.",
                 "maxDuration": "The longest piece, in seconds. Empty: 120.",
-                "licenseNote": "The engine, version and licence of this row, in your own words (e.g. FLUX.2 [klein] 4B, Apache-2.0). What may be done with the output differs between engines.",
+                "licenseNote": "The engine, version and licence. What may be done with the output differs between engines.",
                 "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0",
-                "allowedModels": "The ids of the models of the separation engine that users may choose, separated by commas or spaces. Empty: only the engine's first-listed (default) model. A heavy model is used only when it is written here.",
+                "allowedModels": "The ids of the models users may choose, separated by commas or spaces. Empty: only the engine's default model.",
                 "allowedModelsPlaceholder": "UVR-MDX-NET-Inst_HQ_3"
             },
             "credits": {
