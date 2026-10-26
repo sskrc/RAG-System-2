@@ -1,11 +1,13 @@
 //! Which of several rows takes a piece of work
 //! (ai-purpose-assignments-2026-10-26.md).
 //!
-//! A use may run on more than one row: the chat's default and the
-//! subtitles' translation on the rows assigned to them, speech, separation
-//! and the generators on every row of their family. Each piece of work (a
-//! chat turn, a translation, a reading, a job) asks here once and holds the
-//! [`RowUse`] it is given until it ends. The order:
+//! A use may run on more than one row: the subtitles' translation on the
+//! rows assigned to it, speech, separation and the generators on every row
+//! of their family. Each piece of work (a translation, a reading, a job)
+//! asks here once and holds the [`RowUse`] it is given until it ends. A chat
+//! turn runs on its one row (the user's, else the default,
+//! ai-chat-default-single-2026-10-26.md) and holds a use of it too, so the
+//! others count it. The order:
 //!
 //! 1. a row whose server the last liveness round found down goes last (one
 //!    not asked yet counts as up);
@@ -109,7 +111,7 @@ impl RowChoice {
     }
 
     /// A use of `row`'s group, for work whose row was decided elsewhere (the
-    /// row the user pointed the chat at).
+    /// chat's row).
     pub fn use_row<T: Row>(self: &Arc<Self>, row: &T) -> RowUse {
         self.use_group(row.group())
     }

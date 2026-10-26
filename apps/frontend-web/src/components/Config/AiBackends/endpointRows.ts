@@ -23,7 +23,7 @@ export type ServiceChangeNotice =
 
 /** The uses `id` is assigned to explicitly. */
 const assignedUses = (assignments: AiAssignments, id: string | undefined): Purpose[] =>
-    id ? PURPOSES.filter((use) => assignments[use]?.includes(id)) : [];
+    id ? PURPOSES.filter((use) => (use === 'chat' ? assignments.chat === id : assignments[use]?.includes(id))) : [];
 
 /**
  * The row after its service changes, the assignments it can no longer

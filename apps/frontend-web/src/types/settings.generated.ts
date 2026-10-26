@@ -199,17 +199,17 @@ allowed_models?: Array<string>, };
 
 export type AiAssignments = { 
 /**
- * The chat's model unless the user switches. Never empty: an empty
- * list reads as unset.
+ * The chat's model unless the user switches: one row, the model the
+ * chat opens on (ai-chat-default-single-2026-10-26.md).
  */
-chat?: Array<string>, 
+chat?: string, 
 /**
  * The rows the index captions with (the batch picks one whose group is
  * free). Empty: no captions.
  */
 caption?: Array<string>, 
 /**
- * Empty reads as unset: the chat's rows.
+ * Empty reads as unset: the chat's row.
  */
 subtitle_translation?: Array<string>, };
 

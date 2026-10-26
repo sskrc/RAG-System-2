@@ -2841,7 +2841,7 @@
             "envLocked": "The environment variable {{name}} overrides this list, so changes here have no effect. Edit the setup's configuration file instead.",
             "rowsTitle": "Where things run",
             "usesTitle": "What each is used for",
-            "usesLead": "Pick the LLM rows for each use. Speech, audio separation, image and music generation are not picked: every row of theirs is used, and work goes to a free one.",
+            "usesLead": "Pick the LLM rows for each use; image descriptions and subtitle translation take several. Speech, audio separation, image and music generation are not picked: every row of theirs is used, and work goes to a free one.",
             "row": {
                 "add": "Add a service",
                 "expand": "Show details",
@@ -3050,7 +3050,7 @@
                 "unused": "Not used",
                 "chat": {
                     "title": "Chat default",
-                    "hint": "The model when users do not switch. With several, each message goes to a free row. Users can switch to any LLM row in the chat.",
+                    "hint": "The model when users do not switch. Users can switch to any LLM row in the chat.",
                     "unset": "Not chosen"
                 },
                 "caption": {

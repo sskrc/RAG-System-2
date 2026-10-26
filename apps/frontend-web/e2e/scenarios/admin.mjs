@@ -159,7 +159,7 @@ const runtimeConfig = {
   ai_index_video_frame_interval_seconds: 60,
   ai_index_batch_size: 128,
   ai_endpoints: aiEndpoints,
-  ai_assignments: { chat: ['llm-gemma4'], caption: ['llm-gemma4'] },
+  ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
   external_services: externalServices,
   ai_chat_provider: 'ollama',
   ai_caption_provider: 'ollama',
@@ -279,7 +279,7 @@ const setupDefaults = {
     { name: 'home', backend_type: 'fs', path: '/home/shared', owner_uid: 1000, owner_gid: 1000, acl: { '*': ['Read'] } },
   ],
   ai_endpoints: aiEndpoints.map((row) => (row.api_key ? { ...row, api_key: '' } : row)),
-  ai_assignments: { chat: ['llm-gemma4'], caption: ['llm-gemma4'] },
+  ai_assignments: { chat: 'llm-gemma4', caption: ['llm-gemma4'] },
   external_services: externalServices,
   configured_secrets: ['ai_endpoints', 'oidc_client_secret'],
 };
@@ -375,8 +375,9 @@ export const adminScenarios = {
       await sleep(500);
     },
   },
-  // "何に使うか": the three uses, each a dropdown of several rows. A second
-  // row is added to the chat's default, and the captions' list is left open
+  // "何に使うか": the three uses, one dropdown each. The chat takes one row
+  // (ai-chat-default-single-2026-10-26.md); a second row is added to the
+  // subtitles', and the captions' list is left open
   // (ai-purpose-assignments-2026-10-26.md).
   'settings-ai-usage': {
     path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
@@ -384,13 +385,14 @@ export const adminScenarios = {
       const option = (label) => `[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.trim().startsWith(${JSON.stringify(label)}))`;
       await evaluate(cdp, `document.getElementById('ai-usage-chat')?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
       await sleep(300);
-      await click(cdp, `document.getElementById('ai-usage-chat')`);
-      if (!(await waitFor(cdp, `!!(${option('Claude Sonnet')})`, 10000))) throw new Error('the chat list did not open');
+      await click(cdp, `document.getElementById('ai-usage-subtitle_translation')`);
+      if (!(await waitFor(cdp, `!!(${option('Claude Sonnet')})`, 10000))) throw new Error('the subtitles list did not open');
+      await click(cdp, option('gemma4:e4b'));
       await click(cdp, option('Claude Sonnet'));
-      if (!(await waitFor(cdp, `document.getElementById('ai-usage-chat')?.textContent.includes('、')`, 10000))) throw new Error('the second row was not added');
+      if (!(await waitFor(cdp, `document.getElementById('ai-usage-subtitle_translation')?.textContent.includes('、')`, 10000))) throw new Error('the second row was not added');
       // A list of several stays open after a pick; Escape closes it.
       await key(cdp, 'Escape', { code: 'Escape', keyCode: 27 });
-      if (!(await waitFor(cdp, `!document.querySelector('[role=listbox]')`, 10000))) throw new Error('the chat list did not close');
+      if (!(await waitFor(cdp, `!document.querySelector('[role=listbox]')`, 10000))) throw new Error('the subtitles list did not close');
       await click(cdp, `document.getElementById('ai-usage-caption')`);
       if (!(await waitFor(cdp, `document.querySelectorAll('[role=listbox][aria-multiselectable=true]').length === 1`, 10000))) throw new Error('the captions list did not open');
       await evaluate(cdp, `document.getElementById('ai-usage-chat')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);

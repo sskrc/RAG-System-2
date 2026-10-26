@@ -276,7 +276,7 @@ mod tests {
         whisper.loaded = Some(false);
         let liveness = Snapshot { checked_at: Some(1), services: vec![ollama, whisper] };
         let explicit = SettingsLayer { ai_endpoints: Some(rows.clone()), ..Default::default() };
-        let assignments = AiAssignments { chat: Some(vec!["b".into()]), ..Default::default() };
+        let assignments = AiAssignments { chat: Some("b".into()), ..Default::default() };
         let gemma = rows[0].id.clone();
         let answers = |row: &AiEndpoint| {
             (row.id == gemma).then(|| ModelFacts { images: Some(true), context_length: Some(32768), ..Default::default() })

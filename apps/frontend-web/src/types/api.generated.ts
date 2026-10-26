@@ -255,12 +255,7 @@ export type ChatModelRow = { id: string, label: string, provider: string, model:
 /**
  * Checked for the RAG index's captions.
  */
-caption: boolean, 
-/**
- * One of the chat's default rows: a turn the user did not point at a
- * row runs on one of them.
- */
-chat_default: boolean, 
+caption: boolean, chat_default: boolean, 
 /**
  * Whether the row's server answered the last round: false is marked in
  * the menu, still selectable (the state is up to a round old); null is

@@ -22,9 +22,10 @@ const shown = (html: string, purpose: string): string | undefined =>
     html.match(new RegExp(`id="ai-usage-${purpose}"[\\s\\S]*?ui-text-ellipsis">([^<]*)<`))?.[1];
 
 describe('UsageAssignments', () => {
-    // ai-purpose-assignments-2026-10-26.md: the three uses, one control each,
-    // several rows each; the rest is not assigned.
-    it('lists the three uses, each a dropdown of several rows', () => {
+    // ai-purpose-assignments-2026-10-26.md: the three uses, one dropdown
+    // each; the rest is not assigned. The chat takes one row
+    // (ai-chat-default-single-2026-10-26.md), the others several.
+    it('lists the three uses, the chat one row and the others several', () => {
         const html = render({});
         expect(html.match(/role="combobox"/g)).toHaveLength(3);
         expect(html).not.toContain('<input type="checkbox"');
@@ -38,10 +39,10 @@ describe('UsageAssignments', () => {
         expect(shown(defaults, 'chat')).toBe('a');
         expect(shown(defaults, 'caption')).toBe('a');
         expect(shown(defaults, 'subtitle_translation')).toBe('settings.aiBackends.purposes.subtitle_translation.sameAsChat');
-        const several = render({ chat: ['b', 'a'], caption: [], subtitle_translation: ['b'] });
-        expect(shown(several, 'chat')).toBe('a、b');
+        const several = render({ chat: 'b', caption: [], subtitle_translation: ['b', 'a'] });
+        expect(shown(several, 'chat')).toBe('b');
         expect(shown(several, 'caption')).toBe('settings.aiBackends.purposes.unused');
-        expect(shown(several, 'subtitle_translation')).toBe('b');
+        expect(shown(several, 'subtitle_translation')).toBe('a、b');
     });
 
     it('says so when no LLM row can serve', () => {

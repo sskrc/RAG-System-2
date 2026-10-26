@@ -899,7 +899,7 @@ mod tests {
         assert_eq!(ids(&settings), ["a"]);
         settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["b".into()]), ..Default::default() };
         assert_eq!(ids(&settings), ["b"]);
-        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["gone".into()]), chat: Some(vec!["b".into()]), ..Default::default() };
+        settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["gone".into()]), chat: Some("b".into()), ..Default::default() };
         assert_eq!(ids(&settings), ["b"], "a vanished row falls back to the chat's");
         settings.ai_assignments = AiAssignments { subtitle_translation: Some(vec!["b".into(), "a".into()]), ..Default::default() };
         assert_eq!(ids(&settings), ["a", "b"], "several, in the table's order");

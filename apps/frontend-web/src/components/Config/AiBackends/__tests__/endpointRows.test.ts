@@ -20,15 +20,15 @@ describe('changeService', () => {
     });
 
     it('takes the uses away from a row that can no longer serve them', () => {
-        const { row, assignments, notices } = changeService(ollama, 'whisper', SERVICE_KINDS, { chat: ['a'], caption: ['a', 'b'] });
+        const { row, assignments, notices } = changeService(ollama, 'whisper', SERVICE_KINDS, { chat: 'a', caption: ['a', 'b'] });
         expect(row.model).toBeUndefined();
         expect(assignments).toEqual({ caption: ['b'] });
         expect(notices).toContainEqual({ kind: 'purposes_dropped', purposes: ['chat', 'caption'] });
     });
 
     it('keeps the uses a row still serves', () => {
-        const { assignments, notices } = changeService(ollama, 'openai', SERVICE_KINDS, { chat: ['a'] });
-        expect(assignments).toEqual({ chat: ['a'] });
+        const { assignments, notices } = changeService(ollama, 'openai', SERVICE_KINDS, { chat: 'a' });
+        expect(assignments).toEqual({ chat: 'a' });
         expect(notices.some((n) => n.kind === 'purposes_dropped')).toBe(false);
     });
 
