@@ -40,4 +40,4 @@ dev に新しいバージョンを入れたとき、`rag-kokoro`・`rag-separato
 管理者用の `GET /api/fs/config` は `ai_endpoints` の `api_key` を伏せずに返す (`Settings` をそのまま返している。
 伏せるのはセットアップの画面 `redacted()` だけ)。管理者の画面の保存は伏せた値では往復できない (空は「変えない」ではなく空) ので、
 伏せるなら `or_configured` を保存の側に通す必要がある。判断は別に要る。dev の確認結果は
-[device-verification-pending-2026-10-13.md](../research/open/device-verification-pending-2026-10-13.md) に書く。
+[device-verification-pending-2026-10-13.md](../research/done/device-verification-pending-2026-10-13.md) に書く。

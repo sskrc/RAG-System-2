@@ -31,4 +31,4 @@
 
 ## 実機で確かめていないこと
 
-- 共有 dev のバックエンドを差し替えていないので、dev でワーカーがストーリーボードを作ることと、前からある動画が起動時の走査で埋まることは見ていない ([device-verification-pending-2026-10-13.md](../research/open/device-verification-pending-2026-10-13.md))。
+- 共有 dev のバックエンドを差し替えていないので、dev でワーカーがストーリーボードを作ることと、前からある動画が起動時の走査で埋まることは見ていない ([device-verification-pending-2026-10-13.md](../research/done/device-verification-pending-2026-10-13.md))。

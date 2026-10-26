@@ -1,7 +1,7 @@
 # ベンチマークを行ごとの切り替え 1 つにした (段 X1、2026-10-24)
 
 方針: [chat-features-2026-10-22.md](../plan/done/chat-features-2026-10-22.md) の X と段 X1。
-現状: [ai-media-services-and-settings-2026-10-23.md](../research/open/ai-media-services-and-settings-2026-10-23.md) の 4。
+現状: [ai-media-services-and-settings-2026-10-23.md](../research/done/ai-media-services-and-settings-2026-10-23.md) の 4。
 行の表と割り当ては [ai-backends-table-2026-10-23.md](ai-backends-table-2026-10-23.md)。
 
 ## 変えたこと

@@ -27,5 +27,5 @@
 ## 確かめていないこと
 
 - 実物のブラウザの画面の選択 (タブ・ウィンドウ・画面全体) と「共有を停止」、画面のフレームにモデルが答えること。
-  [device-verification-pending-2026-10-13.md](../research/open/device-verification-pending-2026-10-13.md) の H2 に足した。
+  [device-verification-pending-2026-10-13.md](../research/done/device-verification-pending-2026-10-13.md) の H2 に足した。
 - Kokoro の実物の声の一覧で、声を変えた次の答えからその声で読むこと。

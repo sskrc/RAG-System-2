@@ -41,6 +41,6 @@
 
 ## 実機で確かめていないこと
 
-- dev のセットアップ: `rag-separator` のユニット・約 70MB の取得・GPU での分離 (onnxruntime-gpu が `CUDAExecutionProvider` で動くこと、Pascal の cu126)。([device-verification-pending-2026-10-13.md](../research/open/device-verification-pending-2026-10-13.md))
+- dev のセットアップ: `rag-separator` のユニット・約 70MB の取得・GPU での分離 (onnxruntime-gpu が `CUDAExecutionProvider` で動くこと、Pascal の cu126)。([device-verification-pending-2026-10-13.md](../research/done/device-verification-pending-2026-10-13.md))
 - バックエンドから実物のサービスへの通し (`AiService::separate` → 子の分離 → `fetch_job_output`)。バックエンドの試験は約束で話す模擬のエンジンで、サービスの試験は偽の子で、つないだものは実機で。
 - 取り消しの GPU の側: 子を殺すと VRAM が戻ること。

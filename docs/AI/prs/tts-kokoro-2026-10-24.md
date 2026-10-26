@@ -38,5 +38,5 @@ F1 のうち、設定画面のクレジットの欄 (W2 の後) は入れてい�
 ## 実機で確かめていないこと
 
 - dev のセットアップを流していない: `rag-kokoro` のユニット・env の `AI_MODEL_DIR`・約 1.1GB の取得・GPU での合成 (CUDA の torch で `cuda` に載ること、`pick_cuda_device`)。
-- `/api/ai/speech` の本物のエンジンへの HTTP は、ai-worker の試験の TestClient (エンジンは偽) と、バックエンドの試験 (エンジンは約束で話す偽) でだけ確かめた。2 つをつないだ実機の通しは次のデプロイのあと ([device-verification-pending-2026-10-13.md](../research/open/device-verification-pending-2026-10-13.md))。
+- `/api/ai/speech` の本物のエンジンへの HTTP は、ai-worker の試験の TestClient (エンジンは偽) と、バックエンドの試験 (エンジンは約束で話す偽) でだけ確かめた。2 つをつないだ実機の通しは次のデプロイのあと ([device-verification-pending-2026-10-13.md](../research/done/device-verification-pending-2026-10-13.md))。
 - misaki #106 (「キョ」などの音素が落ちる) が直ったか: 手元の 1 文 (「キョウ」を含む) では `kʲoɯ` と読めた。ほかの文は見ていない。

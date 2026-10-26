@@ -8,11 +8,11 @@
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に書く | ✅ 2026-10-26 にユーザーが問題なしとした |
+| **T5** | dev の実機: gemma4:e4b で ON/OFF を切り替え、思考の表示が出る・出ないこと。対応しない行で切り替えが出ないこと。llama-server の行。管理者が深さを変えて、送った本体が変わること。[device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に書く | ✅ 2026-10-26 にユーザーが問題なしとした |
 | **G3** | リアルタイム (WebSocket のストリーム)。段 G2 のあとに測って決める | ✅ 行わない。2026-10-26 にユーザーが問題なし (ターン制の G2 で足りる) とした |
-| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | |
+| **Z** | 各束の終わりに、dev の実機確認を [device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) に追記し、`docs/ai-features.md` を更新し、記録を `prs/` に残す。声と音・翻訳と生成の束の終わりには、新しい AI サービスとファイルのパーサのセキュリティの見直しを 1 回行う | |
 
-- T5 と、Z の実機確認の追記は、どちらも [device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) の項目を、実機で 1 つずつ確かめて ✅ にしていく仕事になる。実機は HTTPS の前に立つものがある環境 (マイク・カメラ) と、実物の OpenAI 互換・Anthropic のサーバー・gpt-oss・llama-server が要る。
+- T5 と、Z の実機確認の追記は、どちらも [device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) の項目を、実機で 1 つずつ確かめて ✅ にしていく仕事になる。実機は HTTPS の前に立つものがある環境 (マイク・カメラ) と、実物の OpenAI 互換・Anthropic のサーバー・gpt-oss・llama-server が要る。
 - Z のセキュリティの見直し (声と音・翻訳と生成の束) は、[security-review-chat-features-remaining-2026-10-24.md](../../research/done/security-review-chat-features-remaining-2026-10-24.md) に済んだ分と、直さずに残した 3 件がある。
 
 ## 未確定 (ユーザーの判断待ち)
@@ -40,7 +40,7 @@
 5. **リアルタイムの会話 (G3、WebSocket のストリーム)に着手するか。** — **決まった (2026-10-26): 着手しない。** ユーザーが問題なしとした (段 G3)。
    - ターン制 (G2) を実機 (HTTPS・スマホ・実際の話し声) で測り、間が長い・割り込みが遅いと分かったときの話。それまでは着手しない。
    - (a) 測ってから決める。(b) 測らずに作る。
-   - **推奨: (a)。** G2 の実機の確認 ([device-verification-pending-2026-10-13.md](../../research/open/device-verification-pending-2026-10-13.md) の「マイクとカメラ」) が先。
+   - **推奨: (a)。** G2 の実機の確認 ([device-verification-pending-2026-10-13.md](../../research/done/device-verification-pending-2026-10-13.md) の「マイクとカメラ」) が先。
 6. **AI サービスの行の URL が公開のアドレスのとき、内部トークンが付くこと (`tts`・`separation`・`image-gen`・`music-gen`)。**
    - 事実: 同じ文書の 3。`Clients::ai` は、行の URL がどこでも AI の内部トークンを付ける (リダイレクトはたどらない)。AI ノードを公開の名前で動かす設計と同じ前提で、生成だけの話ではない。
    - (a) 今のまま。(b) 設定画面で、これらの行の URL が公開のアドレス (`RowReach::HostedApi`) のとき警告を出す。(c) 公開のアドレスの行には、内部トークンを付けない。
