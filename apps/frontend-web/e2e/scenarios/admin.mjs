@@ -375,6 +375,28 @@ export const adminScenarios = {
       await sleep(500);
     },
   },
+  // Saved from the middle of the form: the bar with the button stays at the
+  // bottom of the screen, and says the settings were saved beside it.
+  'settings-saved': {
+    path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
+    act: async (cdp) => {
+      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await sleep(300);
+      await evaluate(cdp, `document.querySelector('form button[type=submit]').click()`);
+      if (!(await waitFor(cdp, `!!document.querySelector('form [role=status]')`, 10000))) throw new Error('no save result');
+      await sleep(300);
+    },
+  },
+  'settings-saved-mobile': {
+    path: '/settings', mobile: true, user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
+    act: async (cdp) => {
+      await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await sleep(300);
+      await evaluate(cdp, `document.querySelector('form button[type=submit]').click()`);
+      if (!(await waitFor(cdp, `!!document.querySelector('form [role=status]')`, 10000))) throw new Error('no save result');
+      await sleep(300);
+    },
+  },
   'settings-ai-backends-rows-mobile': {
     path: '/settings', mobile: true, user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
     act: async (cdp) => {

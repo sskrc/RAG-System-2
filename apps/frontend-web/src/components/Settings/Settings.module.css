@@ -281,15 +281,6 @@
   color: var(--danger);
 }
 
-.statusSuccess {
-  margin-top: var(--space-6);
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--text-3);
-  color: var(--success);
-}
-
 .photoModalBackdrop {
   padding: var(--pad-section);
 }

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Save,
   AlertCircle,
+  CheckCircle,
   Cpu,
   HardDrive,
   Shield,
@@ -77,12 +78,14 @@ interface UnifiedConfigFormProps {
   setConfig: React.Dispatch<React.SetStateAction<UnifiedConfig>>;
   saving: boolean;
   error?: string | null;
+  /** What the last save did, when it went well; shown beside the button. */
+  notice?: string | null;
   onSubmit: (e: React.FormEvent) => void;
   submitLabel: string;
   beforeBackendsSection?: React.ReactNode;
 }
 
-const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, error, onSubmit, submitLabel, beforeBackendsSection }) => {
+const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, error, notice, onSubmit, submitLabel, beforeBackendsSection }) => {
   const { t } = useTranslation();
   // Whether the chat's run_code can run here (the settings screen only).
   const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
@@ -307,13 +310,6 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
   return (
     <form onSubmit={onSubmit} className={styles.form}>
-      {error && (
-        <div className={styles.errorBanner}>
-          <AlertCircle size={20} />
-          {error}
-        </div>
-      )}
-
       <div>
         <h3 className={styles.sectionTitle}>
           <Globe size={22} /> {t('setup.sections.language')}
@@ -936,7 +932,21 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
         )}
       </div>
 
+      {/* The save's result sits beside the button, which stays in view on the
+          settings page: at either end of a long form it went unseen. */}
       <div className={`${styles.submitRow} ${(mode === 'bootstrap') ? styles.submitRowBootstrap : styles.submitRowRuntime}`}>
+        {error && (
+          <div className={`${styles.submitResult} ${styles.submitError}`} role="alert">
+            <AlertCircle size={18} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+        {!error && notice && (
+          <div className={`${styles.submitResult} ${styles.submitNotice}`} role="status">
+            <CheckCircle size={18} aria-hidden="true" />
+            <span>{notice}</span>
+          </div>
+        )}
         <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${styles.submitButton} ${(mode === 'bootstrap') ? styles.submitButtonBootstrap : styles.submitButtonRuntime}`}>
           <Save size={mode === 'bootstrap' ? 26 : 18} />
           {submitLabel}

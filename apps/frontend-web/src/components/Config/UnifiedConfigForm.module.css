@@ -19,17 +19,6 @@
   gap: var(--space-10);
 }
 
-.errorBanner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-6);
-  border-radius: var(--radius-2);
-  background: var(--danger-soft);
-  color: var(--danger);
-  border: 1px solid var(--danger-border);
-}
-
 .sectionTitle {
   font-size: var(--text-5);
   font-weight: var(--weight-semibold);
@@ -492,6 +481,25 @@
 .submitRow {
   margin-top: var(--space-4);
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.submitResult {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-3);
+}
+
+.submitError {
+  color: var(--danger);
+}
+
+.submitNotice {
+  color: var(--success);
 }
 
 .submitButton {
@@ -574,11 +582,19 @@
 }
 
 .submitRowBootstrap {
+  flex-direction: column;
   justify-content: center;
 }
 
+/* Stays at the bottom of the screen while the long form scrolls under it. */
 .submitRowRuntime {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   justify-content: flex-end;
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-elevated);
 }
 
 .submitButtonBootstrap {

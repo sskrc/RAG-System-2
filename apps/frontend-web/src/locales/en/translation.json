@@ -2842,10 +2842,10 @@
             "usesTitle": "What each is used for",
             "usesLead": "Pick the rows for each use. Only rows that can do that use are offered.",
             "row": {
-                "add": "Add a row",
+                "add": "Add a service",
                 "expand": "Show details",
                 "collapse": "Hide details",
-                "remove": "Remove this row"
+                "remove": "Remove this service"
             },
             "group": {
                 "new": "New group…",

@@ -1,6 +1,6 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { apiClient, isApiError, apiUrl, routes } from '../../lib/api';
-import { AlertCircle, ArrowLeft, Check, CheckCircle, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, Copy, FileType, FolderTree, HardDrive, Image as ImageIcon, Keyboard, Languages, Link2, Loader2, Monitor, Moon, Palette, Save, SlidersHorizontal, RefreshCw, Sun, Wifi, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUser } from '../UserContext';
 import { useShowHidden } from '../../hooks/useShowHidden';
@@ -115,7 +115,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   const [config, setConfig] = useState<UnifiedConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  // A success names the settings it saved (`at`): edited since, it no longer says so.
+  const [status, setStatus] = useState<{ type: 'success' | 'error'; message: string; at?: UnifiedConfig | null } | null>(null);
   const [rootAclDialogOpen, setRootAclDialogOpen] = useState(false);
   const [rootAcl, setRootAcl] = useState<{ entries: Record<string, string[]>; inherit: boolean; inherit_owner: boolean } | null>(null);
   const [rootAclLoading, setRootAclLoading] = useState(false);
@@ -294,7 +295,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
         directories: Array.isArray(data?.directories) ? data.directories : [],
         extensions: Array.isArray(data?.extensions) ? data.extensions : [],
       });
-      setStatus({ type: 'success', message: t('settings.photo_index.save_success') });
+      setStatus({ type: 'success', message: t('settings.photo_index.save_success'), at: config });
       setPhotoSettingsOpen(false);
     } catch (error) {
       setPhotoSettingsError(readApiError(error, t('settings.photo_index.save_error')));
@@ -325,16 +326,18 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
     setSaving(true);
     setStatus(null);
     try {
+      let saved = config;
       if (user?.is_admin) {
         await saveRuntimeConfig(config);
         try {
-          setConfig(await getRuntimeConfig());
+          saved = await getRuntimeConfig();
+          setConfig(saved);
         } catch (refreshError) {
           console.error('Failed to refresh runtime config after save:', refreshError);
         }
       }
       if (onConfigChange) await onConfigChange();
-      setStatus({ type: 'success', message: t('settings.save_success') });
+      setStatus({ type: 'success', message: t('settings.save_success'), at: saved });
     } catch (error) {
       console.error('Failed to update config:', error);
       // The server checks the settings and names each value it refused.
@@ -586,17 +589,11 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
               setConfig={setConfig as React.Dispatch<React.SetStateAction<UnifiedConfig>>}
               saving={saving}
               error={status?.type === 'error' ? status.message : null}
+              notice={status?.type === 'success' && status.at === config ? status.message : null}
               onSubmit={handleSubmit}
               submitLabel={saving ? t('settings.saving') : t('settings.save')}
               beforeBackendsSection={rootAclSection}
             />
-
-            {status?.type === 'success' && (
-              <div className={styles.statusSuccess}>
-                <CheckCircle size={16} />
-                {status.message}
-              </div>
-            )}
           </section>
         )}
       </div>
