@@ -10,7 +10,7 @@ vi.mock('../../../lib/api', async (importOriginal) => ({
     apiClient: api,
 }));
 
-import ChatInstructionsCard from '../ChatInstructionsCard';
+import ChatInstructionsDialog from '../ChatInstructionsDialog';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,23 +35,23 @@ afterEach(() => {
 });
 
 const render = async () => {
-    await act(async () => root.render(<ChatInstructionsCard />));
+    await act(async () => root.render(<ChatInstructionsDialog onClose={() => undefined} />));
 };
 const type = async (text: string) => {
-    const box = host.querySelector('textarea')!;
+    const box = document.querySelector('textarea')!;
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
     await act(async () => {
         setter.call(box, text);
         box.dispatchEvent(new Event('input', { bubbles: true }));
     });
 };
-const button = (label: string) => Array.from(host.querySelectorAll('button')).find((b) => b.textContent === label)!;
+const button = (label: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === label)!;
 
-describe('ChatInstructionsCard', () => {
-    it('is not shown while the admin has the feature off', async () => {
+describe('ChatInstructionsDialog', () => {
+    it('says so while the admin has the feature off', async () => {
         api.get.mockResolvedValue({ data: prefs({ enabled: false }) });
         await render();
-        expect(host.querySelector('textarea')).toBeNull();
+        expect(document.querySelector('[role=note]')?.textContent).toBe('chat.instructions.off');
     });
 
     it('saves the text and shows what the model is given', async () => {
@@ -61,7 +61,7 @@ describe('ChatInstructionsCard', () => {
         await type('短く');
         await act(async () => button('common.save').click());
         expect(api.put).toHaveBeenCalledWith(expect.stringContaining('ai/chat/preferences'), { custom_instructions: '短く' });
-        expect(host.querySelector('pre')?.textContent).toContain('短く');
+        expect(document.querySelector('pre')?.textContent).toContain('短く');
     });
 
     it('does not send past the limit', async () => {

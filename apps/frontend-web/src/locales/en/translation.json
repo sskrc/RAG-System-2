@@ -2683,6 +2683,22 @@
                 "screen": "The shared screen"
             },
             "screenFailed": "The screen could not be shared"
+        },
+        "instructions": {
+            "title": "Instructions to the AI chat",
+            "description": "What the AI should know in every conversation: tone, the shape of answers, what to assume. The same instructions apply on every device.",
+            "label": "Instructions",
+            "placeholder": "e.g. Answer briefly and put the conclusion first. Write code in Python.",
+            "count": "{{count}} / {{max}} characters",
+            "clear": "Clear",
+            "hint": "The AI ranks these below the system's rules, approvals and security instructions. They cannot skip the approval of file writes and other operations.",
+            "saved": "Saved. They apply from your next message.",
+            "saveFailed": "Could not save.",
+            "tooLong": "At most {{max}} characters.",
+            "preview": "What the AI is given",
+            "open": "Instructions for the AI",
+            "off": "The administrator has turned this off. Instructions are not used for now.",
+            "loadFailed": "Could not load the instructions."
         }
     },
     "settings": {
@@ -2694,19 +2710,6 @@
         "system_lang_desc": "Default language for the system and AI-generated content.",
         "show_hidden": "Show Hidden Files",
         "show_hidden_desc": "Show files and folders starting with a dot.",
-        "chatInstructions": {
-            "title": "Instructions to the AI chat",
-            "description": "What the AI should know in every conversation: tone, the shape of answers, what to assume. The same instructions apply on every device.",
-            "label": "Instructions",
-            "placeholder": "e.g. Answer briefly and put the conclusion first. Write code in Python.",
-            "count": "{{count}} / {{max}} characters",
-            "clear": "Clear",
-            "hint": "The AI ranks these below the system's rules, approvals and security instructions. They cannot skip the approval of file writes and other operations.",
-            "saved": "Saved. They apply from your next message.",
-            "saveFailed": "Could not save.",
-            "tooLong": "At most {{max}} characters.",
-            "preview": "What the AI is given"
-        },
         "webdav": {
             "title": "WebDAV / DAV",
             "description": "Use the same account as the web frontend in any DAV-compatible app to sync and edit files.",

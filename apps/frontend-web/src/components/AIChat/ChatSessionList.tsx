@@ -9,12 +9,14 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, X } from 'lucide-react';
 import ConfirmDialog from '../common/ConfirmDialog';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import ChatInstructionsDialog from './ChatInstructionsDialog';
 import { searchChatSessions } from './chatSessionsApi';
 import type { ChatSearchHit, ChatSessionSummary } from './chatSessionsApi';
+import styles from './ChatSessionList.module.css';
 
 /** How long typing has to pause before the search asks the server. */
 const SEARCH_DEBOUNCE_MS = 250;
@@ -62,6 +64,7 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
     const [draftTitle, setDraftTitle] = useState('');
     const renameInputRef = useRef<HTMLInputElement | null>(null);
     const [pendingDelete, setPendingDelete] = useState<ChatSessionSummary | null>(null);
+    const [instructionsOpen, setInstructionsOpen] = useState(false);
     // What is in the box, and what was last settled on: a Japanese word is
     // still being composed while the box already holds its kana, and asking
     // the server about half a word is noise.
@@ -300,7 +303,16 @@ const ChatSessionList: React.FC<ChatSessionListProps> = ({
                     })}
                 </ul>
                 )}
+
+                {/* The user's own settings for every conversation, at the foot of the list. */}
+                <div className={styles.footer}>
+                    <button type="button" className={`ui-plain-button ${styles.settingsButton}`} onClick={() => setInstructionsOpen(true)}>
+                        <Settings size={16} aria-hidden="true" />
+                        <span>{t('chat.instructions.open')}</span>
+                    </button>
+                </div>
             </aside>
+            {instructionsOpen && <ChatInstructionsDialog onClose={() => setInstructionsOpen(false)} />}
             <ConfirmDialog
                 isOpen={pendingDelete !== null}
                 onClose={() => setPendingDelete(null)}

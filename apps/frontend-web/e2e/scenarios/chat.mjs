@@ -366,6 +366,15 @@ const SEARCH_HITS = [
  * `active` is the conversation that opens (first in the list). `hits` answers
  * the session search. Upload POSTs answer by file name (multipart body).
  */
+// GET /api/fs/ai/chat/preferences (api/ai_chat_preferences.rs): the user's own
+// instructions, and the text the model is given for them.
+const CHAT_PREFERENCES = {
+  custom_instructions: 'です・ます調で、結論を先に書いてください。',
+  enabled: true,
+  max_chars: 2000,
+  prompt_section: '<user_instructions>\nです・ます調で、結論を先に書いてください。\n</user_instructions>',
+};
+
 const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
   const p = url.pathname; let m;
   // The chat opens on the first empty conversation of the list (a new one
@@ -382,6 +391,7 @@ const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
     return json({ error: 'not_found' }, 404);
   }
   if (p === '/api/fs/ai/status') return json(AI_STATUS);
+  if (p === '/api/fs/ai/chat/preferences' && request.method === 'GET') return json(CHAT_PREFERENCES);
   if (p === '/api/fs/ai/chat/activity') return json({ ok: true });
   if (p === '/api/fs/ai/chat/search') return json({ hits: (url.searchParams.get('q') || '').trim() ? hits : [] });
   if ((m = p.match(/^\/api\/fs\/ai\/chat\/attachments\/([^/]+)$/))) {
@@ -522,6 +532,24 @@ export const chatScenarios = {
       await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')][1].querySelector('button[aria-label="名前を変える"]')`);
       await must(cdp, `!!document.querySelector('.chat-session-rename input')`, 'rename form');
       await imagesSettled(cdp);
+    },
+  },
+  // The user's instructions, opened from the gear at the foot of the session column.
+  'ch-instructions': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: guideConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await jsClick(cdp, byButtonText('AI への指示'));
+      await must(cdp, `document.querySelector('[role=dialog] textarea')?.value.includes('結論を先に')`, 'instructions dialog');
+      await evaluate(cdp, `document.activeElement && document.activeElement.blur()`);
+    },
+  },
+  // On a phone the column is a drawer; the gear is at its foot.
+  'ch-instructions-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: guideConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await jsClick(cdp, `document.querySelector('button[aria-label="会話の一覧"]')`);
+      await must(cdp, `!!document.querySelector('.chat-sessions.is-open')`, 'drawer open');
+      await sleep(600);
     },
   },
   // Thinking on the message (one collapsed, one opened), KaTeX, the raw-details

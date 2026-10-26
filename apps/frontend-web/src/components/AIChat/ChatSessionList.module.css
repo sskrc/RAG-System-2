@@ -1,0 +1,19 @@
+/* The foot of the list: the user's own settings for every conversation.
+   The list above takes the height left (index.css, .chat-sessions-list),
+   so this stays at the bottom however few conversations there are. */
+.footer {
+  margin-top: auto;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-color);
+}
+
+.settingsButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  font-size: var(--text-3);
+  color: var(--text-secondary);
+}
