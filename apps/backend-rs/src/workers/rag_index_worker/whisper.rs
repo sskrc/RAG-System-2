@@ -172,7 +172,7 @@ pub(super) async fn process_whisper_batch(
                 ..Default::default()
             },
         };
-        report_stage(backend, task, StageOutput::Transcription(result)).await;
+        report_stage_unless_down(backend, task, StageOutput::Transcription(result), service_reachable(ollama_client, service_url)).await;
     }
 }
 

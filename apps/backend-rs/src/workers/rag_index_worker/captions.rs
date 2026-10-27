@@ -473,7 +473,13 @@ pub(super) async fn process_caption_batch(
         } else {
             StageOutput::ImageCaption(ImageCaption { selection_warnings: caption_selection.warnings.clone(), ..Default::default() })
         };
-        report_stage(backend, task, result).await;
+        let answers = async {
+            match captioner.as_ref() {
+                Some(captioner) => captioner.server().reachable(Duration::from_secs(5)).await,
+                None => true,
+            }
+        };
+        report_stage_unless_down(backend, task, result, answers).await;
     }
 
     if let (Some(_), Some(captioner)) = (caption_selection.model.as_ref(), captioner.as_ref()) {

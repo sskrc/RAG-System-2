@@ -63,6 +63,29 @@ impl EmbeddingRuntime {
         self.settings.model.as_str()
     }
 
+    /// Whether a text can be embedded now: a local binary is there (the
+    /// server's fallback), or the embedding server answers its `/health`.
+    pub(super) async fn answers(&self) -> bool {
+        self.answers_with(native_binaries::llama_embedding_server_url()).await
+    }
+
+    /// [`Self::answers`], with the embedding server at `server`.
+    async fn answers_with(&self, server: Option<String>) -> bool {
+        if !self.selections.is_empty() {
+            return true;
+        }
+        let Some(url) = server.filter(|url| !url.trim().is_empty()) else {
+            return false;
+        };
+        let health = format!("{}/health", url.trim().trim_end_matches('/'));
+        self.client
+            .get(health)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .is_ok_and(|response| response.status().is_success())
+    }
+
     /// Embed in requests of `EMBEDDING_REQUEST_INPUTS`, never the whole file
     /// at once. llama-server runs one slot and queues a request's inputs
     /// FIFO, so a 9,525-chunk file sent in one request held it for longer than
@@ -116,5 +139,19 @@ mod tests {
             embedded.contains("quarterly-report.txt"),
             "the metadata unit is the one that carries the name: {embedded}"
         );
+    }
+
+    /// ai-feature-availability-2026-10-27.md: with no local binary, the
+    /// embedding answers while its server's `/health` does.
+    #[tokio::test]
+    async fn the_embedding_answers_while_its_server_does() {
+        let app = axum::Router::new().route("/health", axum::routing::get(|| async { "{}" }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let runtime = EmbeddingRuntime { client: reqwest::Client::new(), selections: Vec::new(), settings: embedding_native::EmbeddingSettings::from_env() };
+        assert!(runtime.answers_with(Some(url)).await);
+        assert!(!runtime.answers_with(Some("http://127.0.0.1:9".to_string())).await);
+        assert!(!runtime.answers_with(None).await, "nothing to embed with");
     }
 }

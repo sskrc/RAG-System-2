@@ -77,6 +77,43 @@ pub(super) async fn report_stage(backend: &BackendClient, task: &Task, output: S
     }
 }
 
+impl StageOutput {
+    /// The stage's own failure.
+    fn failure(&self) -> Option<&str> {
+        match self {
+            Self::ImageCaption(caption) => caption.failure.as_deref(),
+            Self::FrameCaptions(frames) => frames.failure.as_deref(),
+            Self::Ocr(ocr) => ocr.failure.as_deref(),
+            Self::Transcription(words) => words.failure.as_deref(),
+        }
+    }
+}
+
+/// [`report_stage`], unless the output is a failure and the stage's service
+/// no longer answers (`answers`, asked only then): that failure is the
+/// service's, not the file's. The task goes back to the queue's retries
+/// instead of leaving the file `partial` while the service is down
+/// (ai-feature-availability-2026-10-27.md). The retry is counted, as OCR's
+/// is: a file that takes the service down must not go round for ever
+/// (SE-56). The batch's next item finds the service down and hands the rest
+/// back uncounted.
+pub(super) async fn report_stage_unless_down(
+    backend: &BackendClient,
+    task: &Task,
+    output: StageOutput,
+    answers: impl std::future::Future<Output = bool>,
+) {
+    if let Some(failure) = output.failure() {
+        if !answers.await {
+            if let Err(error) = backend.fail(&task.id, &StageFailure::processing(failure), true).await {
+                tracing::error!(task_id = task.id, %error, "RAG index worker failed to requeue a stage task");
+            }
+            return;
+        }
+    }
+    report_stage(backend, task, output).await;
+}
+
 /// Phase 2's inputs, from the children's reports. A stage that failed (its
 /// own failure, or the queue's when it gave up) is named in `failures`, and
 /// leaves its part unset: nothing runs it again here (AR-44).
@@ -176,5 +213,39 @@ mod tests {
         assert!(pre.image.unwrap().caption.reused);
         let pre = stage_results(vec![done(Stage::Caption, StageOutput::FrameCaptions(FrameCaptions { reused: true, ..Default::default() }))]);
         assert!(pre.video.unwrap().reused);
+    }
+
+    /// ai-feature-availability-2026-10-27.md: a failure after which the
+    /// service no longer answers goes back to the queue's retries; one while
+    /// it answers is the file's, reported; a result that did not fail is
+    /// reported without asking the service.
+    #[tokio::test]
+    async fn a_failure_while_the_service_is_down_is_retried() {
+        use crate::stores::task_kind::{RagFilePayload, RagStagePayload, StageMedia};
+        let posted = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let record = posted.clone();
+        let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+            let record = record.clone();
+            async move {
+                record.lock().unwrap().push(uri.path().to_string());
+                "{}"
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None, None).unwrap().support);
+        let file = RagFilePayload { uuid: "a1".to_string(), filename: "talk.m4a".to_string(), path: "/talk.m4a".to_string(), force: false };
+        let task = Task::new(TaskKind::Stage(Stage::Transcription), "p-transcription", &RagStagePayload { file, media: StageMedia::Audio, analyzed_version: 1 });
+        let failed = || StageOutput::Transcription(TranscriptionOutput { failure: Some("connection reset".to_string()), ..Default::default() });
+        let last = || posted.lock().unwrap().last().cloned().unwrap_or_default();
+
+        report_stage_unless_down(&backend, &task, failed(), async { false }).await;
+        assert!(last().ends_with("tasks/fail"), "{:?}", posted.lock().unwrap());
+        report_stage_unless_down(&backend, &task, failed(), async { true }).await;
+        assert!(last().ends_with("tasks/complete-child"), "{:?}", posted.lock().unwrap());
+        let unasked = async { panic!("the service is asked only after a failure") };
+        report_stage_unless_down(&backend, &task, StageOutput::Transcription(TranscriptionOutput::default()), unasked).await;
+        assert!(last().ends_with("tasks/complete-child"));
     }
 }

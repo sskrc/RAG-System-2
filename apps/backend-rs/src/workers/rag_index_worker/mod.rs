@@ -657,6 +657,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // cheap queues and to start more batches on groups that are still free
     // (`workers::stage_batch`).
     let mut stages = StageRunner::new(queue.clone(), gpu, crate::common::llm::LlmHttp::of(&config.clients), &worker_id, TASK_LEASE_SECONDS);
+    let mut gate = IngestionGate::default();
 
     loop {
         if last_remote_refresh.elapsed()
@@ -666,23 +667,29 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             last_remote_refresh = Instant::now();
         }
 
+        // The parents' queues are taken from only while the embedding and
+        // Qdrant answer.
+        let ingesting = gate.open(&config.embedding, &qdrant).await;
+
         // Deletions first: cheap, no GPU involved, highest priority.
-        loop {
-            let tasks = match claim_now(&backend, DELETE_QUEUE_NAME, &worker_id, DELETE_LEASE_SECONDS, DELETE_BATCH).await {
-                Ok(tasks) => tasks,
-                Err(error) => {
-                    tracing::error!(queue = DELETE_QUEUE_NAME, %error, "RAG index worker claim error");
-                    tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+        if ingesting {
+            loop {
+                let tasks = match claim_now(&backend, DELETE_QUEUE_NAME, &worker_id, DELETE_LEASE_SECONDS, DELETE_BATCH).await {
+                    Ok(tasks) => tasks,
+                    Err(error) => {
+                        tracing::error!(queue = DELETE_QUEUE_NAME, %error, "RAG index worker claim error");
+                        tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
+                        break;
+                    }
+                };
+                let drained = tasks.len() < DELETE_BATCH;
+                for task in tasks {
+                    let success = process_deletion(&backend, &qdrant, &task).await;
+                    settle(&backend, &task, success.then_some(Ack::OK), "rag_delete failed").await;
+                }
+                if drained {
                     break;
                 }
-            };
-            let drained = tasks.len() < DELETE_BATCH;
-            for task in tasks {
-                let success = process_deletion(&backend, &qdrant, &task).await;
-                settle(&backend, &task, success.then_some(Ack::OK), "rag_delete failed").await;
-            }
-            if drained {
-                break;
             }
         }
 
@@ -691,7 +698,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // queue wait behind them: a turn takes at most REPATH_PER_TURN, and
         // the rest waits for the next round (security-review-2026-10-06.md
         // SR-36).
-        let repaths_left =
+        let repaths_left = if !ingesting {
+            false
+        } else {
             match claim_now(&backend, REPATH_QUEUE_NAME, &worker_id, DELETE_LEASE_SECONDS, REPATH_PER_TURN).await {
                 Ok(tasks) => {
                     let full = tasks.len() == REPATH_PER_TURN;
@@ -705,7 +714,8 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     tracing::error!(queue = REPATH_QUEUE_NAME, %error, "RAG index worker repath claim error");
                     false
                 }
-            };
+            }
+        };
 
         let batch_limit = remote_flags.settings.ai_index_batch_size.max(1) as usize;
         // Repaths left over are work: the round goes again instead of
@@ -717,11 +727,15 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // loads a heavy model (embedding runs on the resident llama-server),
         // so no GPU slot is required here. One claim for the batch; their
         // leases are kept while it is worked through.
-        let coordinated = match claim_now(&backend, INDEX_QUEUE_NAME, &worker_id, TASK_LEASE_SECONDS, batch_limit).await {
-            Ok(tasks) => tasks,
-            Err(error) => {
-                tracing::error!(queue = INDEX_QUEUE_NAME, %error, "RAG index worker claim error");
-                Vec::new()
+        let coordinated = if !ingesting {
+            Vec::new()
+        } else {
+            match claim_now(&backend, INDEX_QUEUE_NAME, &worker_id, TASK_LEASE_SECONDS, batch_limit).await {
+                Ok(tasks) => tasks,
+                Err(error) => {
+                    tracing::error!(queue = INDEX_QUEUE_NAME, %error, "RAG index worker claim error");
+                    Vec::new()
+                }
             }
         };
         if !coordinated.is_empty() {
@@ -782,11 +796,22 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 queues: [DELETE_QUEUE_NAME, REPATH_QUEUE_NAME, INDEX_QUEUE_NAME].map(str::to_string).to_vec(),
                 wait_seconds: IDLE_WAIT_SECONDS,
             };
+            // While the parents wait for the embedding or Qdrant, their
+            // queues' work does not end the wait: it runs its length, and the
+            // next round asks the gate again.
+            let queued = async {
+                if ingesting {
+                    backend.wait(&request).await.map(|_| ())
+                } else {
+                    tokio::time::sleep(Duration::from_secs(IDLE_WAIT_SECONDS)).await;
+                    Ok(())
+                }
+            };
             let waited = if blocked.is_empty() {
-                backend.wait(&request).await.map(|_| ())
+                queued.await
             } else {
                 tokio::select! {
-                    queued = backend.wait(&request) => queued.map(|_| ()),
+                    queued = queued => queued,
                     free = backend.wait_free(&blocked, IDLE_WAIT_SECONDS) => free.map(|_| ()),
                 }
             };
@@ -795,6 +820,49 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 tokio::time::sleep(Duration::from_secs(IDLE_POLL_SECONDS)).await;
             }
         }
+    }
+}
+
+/// How long what [`IngestionGate`] found is reused.
+const INGESTION_CHECK_TTL: Duration = Duration::from_secs(30);
+
+/// Whether what every parent task (index, delete, repath) needs answers: the
+/// embedding and Qdrant. While either does not, the parents wait in the
+/// queue, their attempts unspent, instead of failing five times to `failed`,
+/// which no later run undid until the file was written again
+/// (ai-feature-availability-2026-10-27.md). The stages' children need
+/// neither, and run.
+#[derive(Default)]
+struct IngestionGate {
+    checked: Option<(Instant, bool)>,
+}
+
+impl IngestionGate {
+    async fn open(&mut self, embedding: &EmbeddingRuntime, qdrant: &Qdrant) -> bool {
+        self.open_when(embedding.answers(), qdrant).await
+    }
+
+    /// [`Self::open`], with what the embedding answered as `embedding`.
+    async fn open_when(&mut self, embedding: impl std::future::Future<Output = bool>, qdrant: &Qdrant) -> bool {
+        if let Some((at, open)) = self.checked {
+            if at.elapsed() < INGESTION_CHECK_TTL {
+                return open;
+            }
+        }
+        let store = async {
+            qdrant.health_request(Duration::from_secs(5)).send().await.is_ok_and(|response| response.status().is_success())
+        };
+        let (embedding, store) = tokio::join!(embedding, store);
+        let open = embedding && store;
+        match self.checked {
+            Some((_, true)) | None if !open => {
+                tracing::warn!(embedding, qdrant = store, "RAG index worker: the embedding or Qdrant does not answer; the files wait in the queue");
+            }
+            Some((_, false)) if open => tracing::info!("RAG index worker: the embedding and Qdrant answer again"),
+            _ => {}
+        }
+        self.checked = Some((Instant::now(), open));
+        open
     }
 }
 
@@ -813,6 +881,32 @@ async fn settle(queue: &impl QueueClient, task: &Task, ack: Option<Ack>, failure
 
 #[cfg(test)]
 mod tests {
+    /// ai-feature-availability-2026-10-27.md: the parents are taken while
+    /// the embedding and Qdrant both answer; what the gate found is kept a
+    /// while, then asked again.
+    #[tokio::test]
+    async fn the_parents_wait_while_the_embedding_or_qdrant_does_not_answer() {
+        use super::*;
+        let app = axum::Router::new().route("/healthz", axum::routing::get(|| async { "ok" }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let qdrant = |url: &str| {
+            Qdrant::new(reqwest::Client::new(), crate::common::qdrant::QdrantConfig { url: url.to_string(), ..crate::common::qdrant::QdrantConfig::from_env() })
+        };
+        let (up, down) = (qdrant(&url), qdrant("http://127.0.0.1:9"));
+
+        let mut gate = IngestionGate::default();
+        assert!(gate.open_when(async { true }, &up).await);
+        assert!(gate.open_when(async { false }, &down).await, "kept for a while");
+        gate.checked = None;
+        assert!(!gate.open_when(async { false }, &up).await, "the embedding does not answer");
+        gate.checked = None;
+        assert!(!gate.open_when(async { true }, &down).await, "Qdrant does not answer");
+        gate.checked = None;
+        assert!(gate.open_when(async { true }, &up).await);
+    }
+
     /// PA-257: every summary event the worker pushes has to parse as the
     /// backend's `SummaryEvent`, or the push is a 422.
     #[test]
