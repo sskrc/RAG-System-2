@@ -113,8 +113,7 @@ impl Speech {
                 return engine.clone();
             }
         }
-        use crate::services::liveness::Reach;
-        let engine = if matches!(app.liveness.reach_of(&row.service, &row.url), Reach::Down | Reach::Disabled) {
+        let engine = if !app.liveness.answers(&row.service, &row.url) {
             SpeechEngine::unavailable()
         } else {
             let service = AiService::new(app.clients.ai.clone(), &row.url);

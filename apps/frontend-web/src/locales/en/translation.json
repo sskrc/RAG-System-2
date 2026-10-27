@@ -2442,40 +2442,52 @@
         "copyCode": "Copy code",
         "capabilities": {
             "button": "What it can do",
-            "sections": [
-                {
+            "sections": {
+                "rag": {
                     "title": "RAG Search",
                     "body": "Find answers from indexed documents, image OCR, and photo metadata."
                 },
-                {
+                "webSearch": {
                     "title": "Web Search",
                     "body": "Search the public web through SearXNG to check news, prices, specs, image results, and other up-to-date information."
                 },
-                {
+                "files": {
                     "title": "File Tools",
                     "body": "Search by name or path, grep file bodies, read line ranges, and make partial edits, line edits, creations, moves and deletions with a diff preview. Choose in the composer whether each operation is confirmed or runs under full access."
                 },
-                {
+                "video": {
                     "title": "Video Fetching",
                     "body": "Search video candidates with yt-dlp and save selected video or audio to storage."
                 },
-                {
+                "conversion": {
                     "title": "Media Conversion",
                     "body": "Convert saved audio, video, and image files with ffmpeg while progress is shown in the UI."
                 },
-                {
+                "upscale": {
                     "title": "Image Upscaling",
                     "body": "Upscale images while showing progress in the UI."
                 },
-                {
+                "imageGeneration": {
+                    "title": "Image Generation",
+                    "body": "Make images from a description, saved to a folder or shown in the chat."
+                },
+                "musicGeneration": {
+                    "title": "Music Generation",
+                    "body": "Make a song from words for its genre, instruments and mood, and lyrics, saved to a folder or shown in the chat."
+                },
+                "separation": {
+                    "title": "Stem Separation",
+                    "body": "Split the sound of a saved song or video into parts such as vocals and accompaniment (UVR models)."
+                },
+                "attachments": {
                     "title": "Attachments",
                     "body": "Images, PDFs, Office documents, and text files can be sent with your message."
                 },
-                {
+                "subagents": {
                     "title": "Sub-agents",
                     "body": "With two or more LLM rows, wide explorations and independent jobs can be delegated to another model, up to four at once. Long requests show their progress as a task list."
                 }
-            ]
+            }
         },
         "attachments": {
             "dropHint": "Drop images, PDFs, documents, text, audio or video files",
@@ -2593,7 +2605,6 @@
             "onHint": "Start a voice conversation. The microphone stays open, and each answer is read aloud when you finish speaking",
             "offHint": "End the voice conversation (closes the microphone)",
             "end": "End",
-            "needsSpeech": "Voice chat needs reading aloud (the speech service is not running)",
             "phases": {
                 "listening": "Listening",
                 "hearing": "Hearing you",
@@ -2608,7 +2619,6 @@
             "recording": "Recording",
             "releaseToStop": "Release to turn it into text",
             "transcribing": "Turning it into text",
-            "serverOff": "Voice input is unavailable (the transcription service is not running)",
             "failures": {
                 "denied": "The microphone could not be used. Check the browser's microphone permission",
                 "failed": "The recording could not be turned into text",

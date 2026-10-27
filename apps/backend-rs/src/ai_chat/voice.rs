@@ -63,22 +63,21 @@ pub(crate) enum VoiceRefusal {
     Failed(String),
 }
 
-/// Whether voice input is on and a whisper row is there: the fact
-/// `/ai/status` reports, and the first thing a recording is asked.
+/// The whisper row a recording goes to, while voice input is on: the first
+/// the last round of `services::liveness` did not find down, else the first.
 pub(super) fn whisper_row(state: &ChatContext) -> Option<crate::common::config::AiEndpoint> {
     let app = state.settings.current();
     if !app.whisper_transcription_enabled {
         return None;
     }
-    crate::common::config::endpoints_for_service(&app.ai_endpoints, "whisper").into_iter().next()
+    let rows = crate::common::config::endpoints_for_service(&app.ai_endpoints, "whisper");
+    rows.iter().find(|row| state.liveness.answers(&row.service, &row.url)).cloned().or_else(|| rows.into_iter().next())
 }
 
-/// Whether the composer's microphone button may be on: the row is there and
-/// the last round of `services::liveness` did not find it down.
+/// Whether the composer shows its microphone: voice input is on and a
+/// whisper row answers (ai-feature-availability-2026-10-27.md).
 pub(super) fn voice_input_available(state: &ChatContext) -> bool {
-    use crate::services::liveness::Reach;
-    whisper_row(state)
-        .is_some_and(|row| matches!(state.liveness.reach_of(&row.service, &row.url), Reach::Up | Reach::Unknown))
+    whisper_row(state).is_some_and(|row| state.liveness.answers(&row.service, &row.url))
 }
 
 /// The words of one recording of `uid`.
@@ -272,6 +271,10 @@ mod tests {
         assert!(matches!(transcribe_voice(&state, 1000, vec![1; 10]).await, Err(VoiceRefusal::Unavailable(_))));
         let state = chat_with_whisper("http://127.0.0.1:9");
         assert!(voice_input_available(&state), "not asked yet counts as there");
+        state.liveness.found("whisper", "http://127.0.0.1:9", crate::services::liveness::Reach::Down);
+        assert!(!voice_input_available(&state), "a whisper found down hides the microphone");
+        state.liveness.found("whisper", "http://127.0.0.1:9", crate::services::liveness::Reach::Up);
+        assert!(voice_input_available(&state));
         state
             .settings
             .save(&crate::common::settings::SettingsLayer { whisper_transcription_enabled: Some(false), ..Default::default() })

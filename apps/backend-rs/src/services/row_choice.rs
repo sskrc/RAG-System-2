@@ -23,7 +23,7 @@
 //! through the stage runner (`workers::stage_batch`).
 
 use crate::common::config::{AiEndpoint, LlmModel};
-use crate::services::liveness::{Liveness, Reach};
+use crate::services::liveness::Liveness;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -103,7 +103,7 @@ impl RowChoice {
             let running = self.running.lock();
             best(
                 rows,
-                |row| matches!(liveness.reach_of(row.service(), row.url()), Reach::Down | Reach::Disabled),
+                |row| !liveness.answers(row.service(), row.url()),
                 |group| running.get(group).copied().unwrap_or(0) + usize::from(held.iter().any(|name| name == group)),
             )?
         };

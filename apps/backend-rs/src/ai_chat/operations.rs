@@ -1120,7 +1120,7 @@ pub(super) async fn execute_pending_operation(
         // card.
         let spec = tool.spec();
         let settings = state.settings.current();
-        if !spec.switch.on(&Offer { settings: &settings, delegable: &[] }) {
+        if !spec.switch.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &[] }) {
             return Err(spec.switch.off_error(spec.name));
         }
         return match tool {

@@ -34,8 +34,10 @@ interface ChatComposerProps {
     onSelectModel: (id: string) => void;
     /** Why the last action did nothing (a refused full access, a turn still running). */
     notice: string | null;
-    /** The server can turn a recording into words (`/ai/status` `voice_input`). */
+    /** The server can turn a recording into words (`/ai/status` `voice_input`): the microphone is shown. */
     voiceInput: boolean;
+    /** The server can read answers aloud (`/ai/status` `speech_output`): with `voiceInput`, the spoken conversation is offered. */
+    speechOutput: boolean;
     /** The camera button is shown (`cameraOffered`: the picture can reach a model). */
     cameraOffered: boolean;
     /** A line for the notice under the box. */
@@ -63,6 +65,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
     onSelectModel,
     notice,
     voiceInput,
+    speechOutput,
     cameraOffered,
     onNotice,
     voiceConversation,
@@ -144,7 +147,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     >
                         <Plus size={20} />
                     </button>
-                    <ComposerMicButton serverReady={voiceInput} onWords={composer.insertDictation} onFailure={onNotice} />
+                    {voiceInput && <ComposerMicButton onWords={composer.insertDictation} onFailure={onNotice} />}
                     {cameraOffered && <ComposerCameraButton onPicture={(file) => void composer.attachFiles([file])} onNotice={onNotice} />}
                     <button
                         type="button"
@@ -173,7 +176,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                         hasContent={input.trim() !== '' || attachments.length > 0}
                         onSend={onSend}
                         conversation={voiceConversation}
-                        serverReady={voiceInput}
+                        serverReady={voiceInput && speechOutput}
                     />
                 </div>
             </div>

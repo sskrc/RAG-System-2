@@ -335,7 +335,7 @@ mod tests {
         let rows = TurnModels::for_test(&state);
         let mut two = rows.rows().to_vec();
         two.push(crate::common::config::LlmModel { id: "second".to_string(), group: "gpu2".to_string(), ..rows.row().clone() });
-        let offer = Offer { settings: &settings, delegable: &two };
+        let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &two };
         let mut offered = Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect::<Vec<_>>();
         for n in 0..10 {
             offered.push(ToolDef {

@@ -66,6 +66,9 @@ const USER_JOBS = {
 };
 const AI_STATUS = {
   voice_input: true,
+  speech_output: true,
+  // Every tool the guide tells of, so it shows all its sections.
+  tools: ['search_rag', 'web_search', 'yt_dlp_search', 'ffmpeg_convert', 'image_upscale', 'generate_image', 'generate_music', 'separate_audio'],
   models: {
     chat: {
       provider: 'ollama', model: 'qwen3:14b',
@@ -522,7 +525,7 @@ const STREAM_BASE = basicConversation('c-stream', '議事録の要約 (続き)',
 
 export const chatScenarios = {
   // Session column (active, pinned, untitled, long title; one row being renamed),
-  // the capabilities guide with all eight sections, a markdown answer, gauge at 76%.
+  // the capabilities guide with every section, a markdown answer, gauge at 76%.
   'ch-guide': {
     path: '/chat', shell: { ...SHELL, media_conversion_enabled: true, image_upscale_enabled: true },
     routes: chatRoutes({ active: guideConversation }), ready: threadReady(2),

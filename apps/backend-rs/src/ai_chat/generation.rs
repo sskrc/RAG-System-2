@@ -470,7 +470,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let offer = |state: &ChatContext| {
             let settings = state.settings.current();
-            let offered = Offer { settings: &settings, delegable: &[] };
+            let offered = Offer { settings: &settings, liveness: &state.liveness, delegable: &[] };
             (Switch::ImageGeneration.on(&offered), (Tool::GenerateImage.spec().definition)(&offered))
         };
         assert!(!offer(&state).0, "no row, no tool");
@@ -525,6 +525,35 @@ mod tests {
         rows(&state, Vec::new());
         let gone = execute_pending_operation(&state, USER, &card).await.unwrap_err();
         assert_eq!(gone, Switch::ImageGeneration.off_error("generate_image"));
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A row whose engine the liveness round found down is as no row: the
+    /// tool is not offered, and a card made while it answered does not run
+    /// (ai-feature-availability-2026-10-27.md).
+    #[tokio::test]
+    async fn an_engine_found_down_takes_the_tool_away() {
+        use crate::services::liveness::Reach;
+        let (state, _, pool) = chat_with_folder();
+        let engine = MockEngine::start().await;
+        let offered = |state: &ChatContext| {
+            let settings = state.settings.current();
+            Switch::MusicGeneration.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &[] })
+        };
+        rows(&state, vec![row("music-gen", &engine)]);
+        assert!(offered(&state), "not asked yet counts as up");
+        let card = dispatch(&state, USER, "generate_music", json!({"tags": "piano", "parent_path": "/art"})).await.unwrap().pending_operation.expect("a card");
+
+        state.liveness.found("music-gen", &engine.url, Reach::Down);
+        assert!(!offered(&state));
+        let refused = dispatch(&state, USER, "generate_music", json!({"tags": "piano", "parent_path": "/art"})).await.unwrap_err();
+        assert_eq!(refused, Switch::MusicGeneration.off_error("generate_music"));
+        let stale = execute_pending_operation(&state, USER, &card).await.unwrap_err();
+        assert_eq!(stale, Switch::MusicGeneration.off_error("generate_music"));
+        assert!(engine.last_body("generate").is_none(), "the engine was asked nothing");
+
+        state.liveness.found("music-gen", &engine.url, Reach::Up);
+        assert!(offered(&state));
         let _ = std::fs::remove_dir_all(pool);
     }
 

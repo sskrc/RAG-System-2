@@ -213,7 +213,7 @@ pub(super) async fn dispatch_tool(
     let spec = tool.spec();
     let settings = state.settings.current();
     let delegable = delegable_rows(models.rows(), Some(models.row()));
-    if !spec.switch.on(&Offer { settings: &settings, delegable: &delegable }) {
+    if !spec.switch.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &delegable }) {
         return Err(spec.switch.off_error(spec.name));
     }
     match tool {
@@ -2280,7 +2280,7 @@ mod yt_dlp_card_tests {
         let state = crate::api::test_support::test_chat();
         let names = |state: &ChatContext| {
             let settings = state.settings.current();
-            offered_tools(&Offer { settings: &settings, delegable: &[] })
+            offered_tools(&Offer { settings: &settings, liveness: &state.liveness, delegable: &[] })
                 .into_iter()
                 .map(Tool::name)
                 .filter(|name| name.starts_with("yt_dlp_"))

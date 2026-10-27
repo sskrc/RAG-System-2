@@ -14,8 +14,10 @@
 //! argument shown is in the tool's schema.
 
 use super::*;
+use crate::common::ai_services::Family;
 use crate::common::config::LlmModel;
 use crate::common::settings::Settings;
+use crate::services::liveness::Liveness;
 
 macro_rules! tools {
     ($($tool:ident),* $(,)?) => {
@@ -111,11 +113,13 @@ pub(super) enum Switch {
     PhotoExplorer,
     MediaConversion,
     ImageUpscale,
-    /// A row of the endpoint table serves the use (assigned, or the first
-    /// that does): no row, no tool (chat-features-2026-10-22.md N, R).
+    /// A row of the endpoint table serves the use and the last liveness
+    /// round did not find every such row down: no row, or none that
+    /// answers, no tool (chat-features-2026-10-22.md N, R;
+    /// ai-feature-availability-2026-10-27.md).
     ImageGeneration,
     MusicGeneration,
-    /// A row of the endpoint table serves the separation use.
+    /// The same, for the separation engine (UVR's models).
     Separation,
     CodeSandbox,
     /// The yt-dlp tools, which each send a request to a site the model
@@ -129,10 +133,19 @@ pub(super) enum Switch {
 }
 
 /// What decides whether a tool is offered and how it is described: the
-/// settings, and the rows a task may go to.
+/// settings, whether the engines of the table answer, and the rows a task
+/// may go to.
 pub(super) struct Offer<'a> {
     pub(super) settings: &'a Settings,
+    pub(super) liveness: &'a Liveness,
     pub(super) delegable: &'a [LlmModel],
+}
+
+impl Offer<'_> {
+    /// Whether a row of `family` may be given work now.
+    fn serves(&self, family: Family) -> bool {
+        self.liveness.serves(&self.settings.family_rows(family))
+    }
 }
 
 impl Switch {
@@ -142,9 +155,9 @@ impl Switch {
             Self::PhotoExplorer => offer.settings.photo_explorer_enabled,
             Self::MediaConversion => offer.settings.media_conversion_enabled,
             Self::ImageUpscale => offer.settings.image_upscale_offered(),
-            Self::ImageGeneration => !offer.settings.family_rows(crate::common::ai_services::Family::ImageGen).is_empty(),
-            Self::MusicGeneration => !offer.settings.family_rows(crate::common::ai_services::Family::MusicGen).is_empty(),
-            Self::Separation => !offer.settings.family_rows(crate::common::ai_services::Family::Separation).is_empty(),
+            Self::ImageGeneration => offer.serves(Family::ImageGen),
+            Self::MusicGeneration => offer.serves(Family::MusicGen),
+            Self::Separation => offer.serves(Family::Separation),
             Self::CodeSandbox => offer.settings.code_sandbox_enabled,
             Self::YtDlp => offer.settings.ai_chat_ytdlp_enabled,
             Self::WebSearch => web_search_enabled(),
@@ -156,7 +169,12 @@ impl Switch {
     /// The model's error for a call of a tool that is switched off: a
     /// card made before the admin took the tool out does not run after.
     pub(super) fn off_error(self, tool: &str) -> ToolError {
-        ToolError::final_error(format!("{tool} は管理者が無効にしています"))
+        match self {
+            Self::ImageGeneration | Self::MusicGeneration | Self::Separation => {
+                ToolError::final_error(format!("{tool} のエンジンが設定されていないか、応答していません"))
+            }
+            _ => ToolError::final_error(format!("{tool} は管理者が無効にしています")),
+        }
     }
 }
 
@@ -515,7 +533,7 @@ mod tests {
         let rows = TurnModels::for_test(state);
         let mut two = rows.rows().to_vec();
         two.push(LlmModel { id: "second".to_string(), group: "gpu2".to_string(), ..rows.row().clone() });
-        let offer = Offer { settings: &settings, delegable: &two };
+        let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &two };
         Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect()
     }
 

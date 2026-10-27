@@ -62,9 +62,22 @@ describe('ComposerSendButton', () => {
         expect(answering.button.getAttribute('aria-label')).toBe('chat.stop');
     });
 
-    it('is off, saying why, where the conversation cannot be held', () => {
-        expect(draw({ serverReady: false }).button.title).toBe('chat.voice.serverOff');
-        expect(draw({ speechReady: false }).button.title).toBe('chat.voiceChat.needsSpeech');
+    // ai-feature-availability-2026-10-27.md: without a whisper or a speech
+    // engine that answers, the empty box shows the send button, off.
+    it('is the send button, off, where the server cannot hold the conversation', () => {
+        for (const props of [{ serverReady: false }, { speechReady: false }]) {
+            const { button, onSend, toggle } = draw(props);
+            expect(button.getAttribute('aria-label')).toBe('chat.send');
+            expect(button.disabled).toBe(true);
+            act(() => button.click());
+            expect(onSend).not.toHaveBeenCalled();
+            expect(toggle).not.toHaveBeenCalled();
+        }
+        const typed = draw({ serverReady: false, hasContent: true });
+        expect(typed.button.disabled).toBe(false);
+    });
+
+    it('is off, saying why, where the browser cannot record', () => {
         blocked = 'no microphone here';
         const { button } = draw({});
         expect(button.disabled).toBe(true);

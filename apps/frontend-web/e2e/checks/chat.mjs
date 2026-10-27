@@ -522,6 +522,36 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // ai-feature-availability-2026-10-27.md: without a whisper that answers
+  // the microphone is not there; without it or the speech engine the empty
+  // box's button is the send button, off. The guide tells only of the tools
+  // the chat is given.
+  'voice-unavailable': async () => {
+    const engine = { available: true, about: null, voices: [{ id: 'jf_alpha', name: 'alpha', lang: 'ja' }] };
+    const mic = `!!document.querySelector('button[aria-label="押している間、声を録音"]')`;
+    const sendButton = `document.querySelector('.chat-send-button')`;
+    const greySend = `${sendButton}.getAttribute('aria-label') === '送信' && ${sendButton}.disabled`;
+    const look = async (status) => {
+      const extra = (url) => (url.pathname === '/api/fs/ai/status' ? json(status) : url.pathname === '/api/fs/ai/speech/engine' ? json(engine) : undefined);
+      const cdp = await openChat(routesFor([runCodeConv], extra));
+      try {
+        await waitFor(cdp, `!!(${sendButton})`, 8000);
+        await sleep(600);
+        await jsClick(cdp, byButtonText('できること'));
+        await waitFor(cdp, `!!document.querySelector('.chat-result-grid')`, 4000);
+        const guide = await evaluate(cdp, `document.querySelector('.chat-result-grid').textContent`);
+        return { mic: await evaluate(cdp, mic), greySend: await evaluate(cdp, greySend), imageGuide: guide.includes('画像生成'), musicGuide: guide.includes('音楽生成') };
+      } finally { cdp.close(); }
+    };
+    const noWhisper = await look({ ...AI_STATUS, voice_input: false, tools: ['search_rag', 'generate_music'] });
+    const noSpeech = await look({ ...AI_STATUS, speech_output: false });
+    const both = await look(AI_STATUS);
+    const ok = !noWhisper.mic && noWhisper.greySend && !noWhisper.imageGuide && noWhisper.musicGuide
+      && noSpeech.mic && noSpeech.greySend
+      && both.mic && !both.greySend && both.imageGuide && both.musicGuide;
+    return { ok, detail: { noWhisper, noSpeech, both } };
+  },
+
   // chat-voice-call-2026-10-24.md: the empty box's send button opens the
   // spoken conversation, which takes the place of the thread and the box as
   // a call; it thinks "off" until told otherwise, for the call only.

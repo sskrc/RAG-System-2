@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { useIsCompact } from '../../hooks/useIsCompact';
 import useTimedNotice from '../../hooks/useTimedNotice';
 import useEventCallback from '../../hooks/useEventCallback';
-import { useConfig } from '../../contexts/ConfigContext';
 import FullPreviewOverlay from '../FileExplorer/FullPreviewOverlay';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { Message } from './chatTypes';
@@ -43,7 +42,6 @@ interface ChatInterfaceProps {
  */
 const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFileUuid, autoFocus, embedded }) => {
     const { t } = useTranslation();
-    const { config: shellConfig } = useConfig();
     // Icon sizes and the labels that drop off the session buttons. Same
     // condition the stylesheet uses, so a short screen gets the compact
     // answer too.
@@ -194,11 +192,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                 onOpenSessions={() => setSessionsDrawerOpen(true)}
                 onNewConversation={handleNewConversation}
                 compact={compactHeader}
-                guide={{
-                    mediaConversion: shellConfig?.media_conversion_enabled !== false,
-                    imageUpscale: shellConfig?.image_upscale_enabled !== false,
-                    modelChoice: agent.models.length >= 2,
-                }}
+                guide={{ tools: agent.tools, modelChoice: agent.models.length >= 2 }}
             />
 
             <div className="chat-with-sessions">
@@ -271,6 +265,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                             onSelectModel={agent.selectModel}
                             notice={composerNotice.notice}
                             voiceInput={agent.voiceInput}
+                            speechOutput={agent.speechOutput}
                             cameraOffered={agent.cameraOffered}
                             onNotice={composerNotice.show}
                             voiceConversation={voiceConversation}

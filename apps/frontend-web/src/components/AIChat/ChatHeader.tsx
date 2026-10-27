@@ -12,9 +12,31 @@ interface ChatHeaderProps {
     onNewConversation: () => void;
     /** Below COMPACT the new-conversation button drops its label. */
     compact: boolean;
-    /** Which parts of the capability guide apply (the features this server has on). */
-    guide: { mediaConversion: boolean; imageUpscale: boolean; modelChoice: boolean };
+    /** Which parts of the capability guide apply: the tools the chat is given now (`/ai/status` `tools`), and whether a model can be chosen. */
+    guide: { tools: readonly string[]; modelChoice: boolean };
 }
+
+type GuideSection = 'rag' | 'webSearch' | 'files' | 'video' | 'conversion' | 'upscale'
+    | 'imageGeneration' | 'musicGeneration' | 'separation' | 'attachments' | 'subagents';
+
+/**
+ * The guide's sections in order, each with the tool it tells of: shown only
+ * while the chat is given that tool, so an engine that is not set up or does
+ * not answer is told of nowhere (ai-feature-availability-2026-10-27.md).
+ */
+const GUIDE: ReadonlyArray<{ section: GuideSection; tool?: string }> = [
+    { section: 'rag' },
+    { section: 'webSearch', tool: 'web_search' },
+    { section: 'files' },
+    { section: 'video', tool: 'yt_dlp_search' },
+    { section: 'conversion', tool: 'ffmpeg_convert' },
+    { section: 'upscale', tool: 'image_upscale' },
+    { section: 'imageGeneration', tool: 'generate_image' },
+    { section: 'musicGeneration', tool: 'generate_music' },
+    { section: 'separation', tool: 'separate_audio' },
+    { section: 'attachments' },
+    { section: 'subagents' },
+];
 
 /** The chat's header: the conversation, the model, what the chat can do, and a new conversation. */
 const ChatHeader: React.FC<ChatHeaderProps> = ({
@@ -27,11 +49,13 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
 }) => {
     const { t } = useTranslation();
     const [guideOpen, setGuideOpen] = useState(false);
-    const sections = guideOpen ? t('chat.capabilities.sections', { returnObjects: true }) as Array<{ title: string; body: string }> : [];
-    // The fifth and sixth sections are media conversion and image upscale,
-    // the last is choosing a model: each only where this server has it.
-    const visibility = [true, true, true, true, guide.mediaConversion, guide.imageUpscale, true, guide.modelChoice];
-    const visibleSections = Array.isArray(sections) ? sections.filter((_, index) => visibility[index] ?? true) : [];
+    const visibleSections = guideOpen
+        ? GUIDE.filter(({ section, tool }) => (tool ? guide.tools.includes(tool) : section !== 'subagents' || guide.modelChoice))
+            .map(({ section }) => ({
+                title: t(`chat.capabilities.sections.${section}.title`),
+                body: t(`chat.capabilities.sections.${section}.body`),
+            }))
+        : [];
 
     return (
         <>

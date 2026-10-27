@@ -350,7 +350,19 @@ mcp: unknown, photo: FeatureState,
  * the whisper service was not found down (chat-media-input-2026-10-24.md).
  * Whether the page is a secure context is the browser's to say.
  */
-voice_input: boolean, benchmarks?: StartupBenchmarksSnapshot, web_search?: WebSearchState, resource_policy?: ResourcePolicy, };
+voice_input: boolean, 
+/**
+ * Whether answers can be read aloud: a `tts` row answers. With
+ * `voice_input`, what opens the spoken conversation
+ * (ai-feature-availability-2026-10-27.md).
+ */
+speech_output: boolean, 
+/**
+ * The built-in tools the chat is given now, in the table's order: the
+ * sections of "what the chat can do" (an engine that does not answer
+ * takes its tool off both).
+ */
+tools: Array<string>, benchmarks?: StartupBenchmarksSnapshot, web_search?: WebSearchState, resource_policy?: ResourcePolicy, };
 
 export type VoiceTranscript = { text: string, 
 /**

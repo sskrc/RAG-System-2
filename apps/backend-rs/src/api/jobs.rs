@@ -270,7 +270,8 @@ pub struct SeparationCapabilities {
 pub struct Capabilities {
     pub conversion: Option<ConversionCapabilities>,
     pub upscale: Option<UpscaleCapabilities>,
-    /// `null` while no row of the endpoint table serves the use.
+    /// `null` while no row of the endpoint table serves the use, or none
+    /// of them answers (ai-feature-availability-2026-10-27.md).
     pub separation: Option<SeparationCapabilities>,
 }
 
@@ -294,7 +295,7 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             .map(|spec| UpscaleModel { id: spec.id, scale: spec.scale, label: spec.label, description: spec.description })
             .collect(),
     });
-    let separation = (!settings.family_rows(crate::common::ai_services::Family::Separation).is_empty()).then(|| {
+    let separation = state.liveness.serves(&settings.family_rows(crate::common::ai_services::Family::Separation)).then(|| {
         let mut extensions: Vec<String> = crate::common::media_types::conversion_extensions_map()
             .into_iter()
             .filter(|(_, kind)| kind == "audio" || kind == "video")

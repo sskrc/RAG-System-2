@@ -7,8 +7,6 @@ import { useVoiceInput, type VoiceFailure } from './useVoiceInput';
 import styles from './ComposerMicButton.module.css';
 
 interface ComposerMicButtonProps {
-    /** The server can transcribe (`/ai/status` `voice_input`). */
-    serverReady: boolean;
     /** The words heard, for the box (never sent). */
     onWords: (words: string) => void;
     /** Why nothing came of it, for the composer's notice. */
@@ -20,14 +18,15 @@ interface ComposerMicButtonProps {
  * (chat-media-input-2026-10-24.md, G1). Held with the pointer or with Space
  * or Enter on the focused button. While it records, the button says so and
  * counts the seconds; it is the always-visible mark of an open microphone.
- * Off, with the reason as its `title`, over plain HTTP, without a recorder,
- * or when the server has no whisper.
+ * Off, with the reason as its `title`, over plain HTTP or without a
+ * recorder. Where the server has no whisper that answers, the composer does
+ * not show it (ai-feature-availability-2026-10-27.md).
  */
-const ComposerMicButton: React.FC<ComposerMicButtonProps> = ({ serverReady, onWords, onFailure }) => {
+const ComposerMicButton: React.FC<ComposerMicButtonProps> = ({ onWords, onFailure }) => {
     const { t } = useTranslation();
     const media = useMediaAvailability('microphone');
     const voice = useVoiceInput(onWords, (reason: VoiceFailure) => onFailure(t(`chat.voice.failures.${reason}`)));
-    const blocked = media.reason ?? (serverReady ? null : t('chat.voice.serverOff'));
+    const blocked = media.reason;
     const recording = voice.state === 'recording';
     const transcribing = voice.state === 'transcribing';
     const label = recording ? t('chat.voice.recording') : transcribing ? t('chat.voice.transcribing') : t('chat.voice.hold');

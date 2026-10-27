@@ -640,7 +640,7 @@ pub(super) async fn build_tool_definitions(
 ) -> Vec<ToolDef> {
     let settings = state.settings.current();
     let delegable = models.map(|models| delegable_rows(models.rows(), Some(models.row()))).unwrap_or_default();
-    let offer = Offer { settings: &settings, delegable: &delegable };
+    let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &delegable };
     let mut tools = offered_tools(&offer)
         .into_iter()
         .map(|tool| (tool.spec().definition)(&offer))
@@ -667,7 +667,7 @@ pub(super) async fn build_tool_definitions(
 #[cfg(test)]
 pub(super) fn all_definitions(state: &ChatContext) -> Vec<ToolDef> {
     let settings = state.settings.current();
-    let offer = Offer { settings: &settings, delegable: &[] };
+    let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &[] };
     Tool::ALL.iter().map(|tool| (tool.spec().definition)(&offer)).collect()
 }
 

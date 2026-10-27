@@ -26,6 +26,14 @@ pub struct AiStatus {
     /// the whisper service was not found down (chat-media-input-2026-10-24.md).
     /// Whether the page is a secure context is the browser's to say.
     pub voice_input: bool,
+    /// Whether answers can be read aloud: a `tts` row answers. With
+    /// `voice_input`, what opens the spoken conversation
+    /// (ai-feature-availability-2026-10-27.md).
+    pub speech_output: bool,
+    /// The built-in tools the chat is given now, in the table's order: the
+    /// sections of "what the chat can do" (an engine that does not answer
+    /// takes its tool off both).
+    pub tools: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub benchmarks: Option<crate::benchmarks::StartupBenchmarksSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -155,6 +163,13 @@ fn chat_model_state(models: &[crate::common::config::LlmModel], admin: bool, sta
     }
 }
 
+/// The names of the built-in tools a turn on the default row is given.
+fn offered_tool_names(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], state: &ChatContext) -> Vec<&'static str> {
+    use super::tool_spec::{offered_tools, Offer};
+    let delegable = super::subagent::delegable_rows(models, crate::common::config::default_chat_model(models));
+    offered_tools(&Offer { settings, liveness: &state.liveness, delegable: &delegable }).into_iter().map(|tool| tool.name()).collect()
+}
+
 /// `admin`: whether the caller may see the MCP servers' definitions
 /// (security-review-2026-10-06.md SR-24) and the services' addresses and
 /// probe results (SR-51). An ordinary user's chat reads the model switcher's
@@ -169,6 +184,8 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
     let photo = FeatureState { status: if app.photo_explorer_enabled { "enabled" } else { "disabled" } };
     let mcp = mcp_host_status(&state.chat.mcp, admin).await;
     let voice_input = super::voice::voice_input_available(state);
+    let speech_output = state.liveness.serves(&app.family_rows(crate::common::ai_services::Family::Tts));
+    let tools = offered_tool_names(&app, &models, state);
     if !admin {
         return AiStatus {
             status: "online",
@@ -182,6 +199,8 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
             mcp,
             photo,
             voice_input,
+            speech_output,
+            tools,
             benchmarks: None,
             web_search: None,
             resource_policy: None,
@@ -265,6 +284,8 @@ pub(crate) async fn status_payload(state: &ChatContext, admin: bool) -> AiStatus
         mcp,
         photo,
         voice_input,
+        speech_output,
+        tools,
         benchmarks: Some(state.chat.startup_benchmarks.snapshot().unwrap_or_default()),
         web_search: Some(web_search_status()),
         resource_policy: Some(ResourcePolicy {
@@ -357,5 +378,55 @@ mod tests {
             let payload = serde_json::to_value(payload).unwrap();
             assert!(payload["models"]["chat"]["available"][0]["reachable"].is_null(), "{payload}");
         }
+    }
+
+    /// ai-feature-availability-2026-10-27.md: what the chat can do is what
+    /// answers. A generator's or the speech engine's row is there while its
+    /// engine is not found down; found down, the tool and the reading go,
+    /// for everyone, without a row being taken out.
+    #[tokio::test]
+    async fn an_engine_found_down_is_not_offered() {
+        use crate::services::liveness::Reach;
+        let state = crate::api::test_support::test_chat();
+        let status = |state: &ChatContext| {
+            let state = state.clone();
+            async move { serde_json::to_value(status_payload(&state, false).await).unwrap() }
+        };
+        let tools = |payload: &Value| payload["tools"].as_array().unwrap().iter().map(|tool| tool.as_str().unwrap().to_string()).collect::<Vec<_>>();
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer { ai_endpoints: Some(crate::common::config::parse_ai_endpoints("[]")), ..Default::default() })
+            .unwrap();
+        let none = status(&state).await;
+        assert!(!tools(&none).contains(&"generate_image".to_string()), "{none}");
+        assert_eq!(none["speech_output"], false);
+        assert!(tools(&none).contains(&"search_rag".to_string()), "{none}");
+
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
+                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
+                    &json!([
+                        {"service": "image-gen", "url": "http://127.0.0.1:9", "group": "remote1"},
+                        {"service": "music-gen", "url": "http://127.0.0.1:10", "group": "remote2"},
+                        {"service": "kokoro", "url": "http://127.0.0.1:11", "group": "remote3"},
+                    ])
+                    .to_string(),
+                )),
+                ..Default::default()
+            })
+            .unwrap();
+        let unasked = status(&state).await;
+        for tool in ["generate_image", "generate_music"] {
+            assert!(tools(&unasked).contains(&tool.to_string()), "{tool}: {unasked}");
+        }
+        assert_eq!(unasked["speech_output"], true);
+
+        state.liveness.found("image-gen", "http://127.0.0.1:9", Reach::Down);
+        state.liveness.found("kokoro", "http://127.0.0.1:11", Reach::Disabled);
+        let down = status(&state).await;
+        assert!(!tools(&down).contains(&"generate_image".to_string()), "{down}");
+        assert!(tools(&down).contains(&"generate_music".to_string()), "{down}");
+        assert_eq!(down["speech_output"], false);
     }
 }

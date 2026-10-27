@@ -137,6 +137,33 @@ impl Liveness {
             .map_or(Reach::Unknown, |health| health.state)
     }
 
+    /// Whether the server `service` at `url` may be given work: the last
+    /// round did not find it down. One not asked yet counts as up, as it
+    /// does when a row is picked (`services::row_choice`).
+    pub fn answers(&self, service: &str, url: &str) -> bool {
+        matches!(self.reach_of(service, url), Reach::Up | Reach::Unknown)
+    }
+
+    /// Whether one of `rows` may be given work: what offers a feature that
+    /// runs on an engine of the table (ai-feature-availability-2026-10-27.md).
+    /// No row, or every row down, is the same answer: the feature is not
+    /// shown, and the chat is not given its tool.
+    pub fn serves(&self, rows: &[AiEndpoint]) -> bool {
+        rows.iter().any(|row| self.answers(&row.service, &row.url))
+    }
+
+    /// The tests' round: the server `service` at `url` was found `state`.
+    #[cfg(test)]
+    pub fn found(&self, service: &str, url: &str, state: Reach) {
+        let mut target = Target::new(service, service, "ai", url.to_string(), Probe::AiService);
+        target.health.state = state;
+        target.health.checked_at = Some(now_ms());
+        let mut services = self.snapshot().services.clone();
+        services.retain(|health| !(health.service == service && health.url == url));
+        services.push(target.health);
+        self.publish(services, now_ms());
+    }
+
     /// Take a round's results. A target whose state did not change keeps
     /// the time it changed.
     fn publish(&self, mut services: Vec<ServiceHealth>, now: u64) {
@@ -370,6 +397,19 @@ mod tests {
         assert_eq!(liveness.snapshot().services[0].changed_at, Some(40));
         assert_eq!(liveness.reach_of("a", "http://a/"), Reach::Down);
         assert_eq!(liveness.reach_of("a", "http://b"), Reach::Unknown);
+    }
+
+    /// A feature is served while one of its rows is up or not asked yet;
+    /// none, or all down or without the token, serve nothing.
+    #[test]
+    fn rows_serve_while_one_is_not_down() {
+        let liveness = Liveness::default();
+        let row = |id: &str| AiEndpoint::new(id, &format!("http://{id}"), "gpu1");
+        liveness.publish(vec![health("a", Reach::Down), health("b", Reach::Disabled), health("c", Reach::Up)], 10);
+        assert!(!liveness.serves(&[]));
+        assert!(!liveness.serves(&[row("a"), row("b")]));
+        assert!(liveness.serves(&[row("a"), row("c")]));
+        assert!(liveness.serves(&[row("d")]), "a row not asked yet counts as up");
     }
 
     /// One round asks every target and fills the register: an AI service

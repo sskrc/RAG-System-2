@@ -13,6 +13,9 @@ import type { ThinkingLevel } from '../../types/settings.generated';
 /** How long a read of `/ai/status` may take. */
 const STATUS_TIMEOUT_MS = 3000;
 
+/** The tools before `/ai/status` answers: none told of. */
+const NO_TOOLS: readonly string[] = [];
+
 const savedPermissionMode = (uid: number | undefined): PermissionMode => (
     readChatPreference('permissionMode', uid) === 'full' ? 'full' : 'ask'
 );
@@ -108,6 +111,8 @@ export const useChatAgentSettings = (
     const statusModelLabel = chat?.model && chat.model !== 'none' ? `${chat.provider}/${chat.model}` : null;
 
     const voiceInput = status?.voice_input === true;
+    const speechOutput = status?.speech_output === true;
+    const tools = status?.tools ?? NO_TOOLS;
     const cameraOffered = chatCameraOffered(activeModel, models);
     const fullAccessAllowed = shellConfig?.ai_chat_full_access_enabled !== false;
     const effectivePermissionMode: PermissionMode = fullAccessAllowed ? permissionMode : 'ask';
@@ -204,6 +209,8 @@ export const useChatAgentSettings = (
         statusModelLabel,
         selectModel,
         voiceInput,
+        speechOutput,
+        tools,
         cameraOffered,
         adoptConversationModel,
         permissionMode: effectivePermissionMode,
