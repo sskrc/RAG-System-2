@@ -376,7 +376,7 @@
   overflow: hidden;
 }
 
-.growi-md-code-block pre {
+.growi-markdown .growi-md-code-block pre {
   margin: 0;
   border: none;
   border-radius: 0;
@@ -446,7 +446,7 @@
   position: relative;
 }
 
-.growi-md-code-block--single-line pre {
+.growi-markdown .growi-md-code-block--single-line pre {
   padding: var(--space-4) var(--space-10) var(--space-4) var(--space-5);
 }
 
