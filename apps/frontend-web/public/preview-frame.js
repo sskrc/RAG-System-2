@@ -15,8 +15,47 @@
  *
  * A plain script, not a module: an import map in the written document (the
  * .tsx preview has one) is refused once a module has loaded.
+ *
+ * The sandbox leaves out allow-same-origin, so the frame has no storage:
+ * reading localStorage, sessionStorage or document.cookie throws a
+ * SecurityError, and a document that keeps a high score there stops at that
+ * line, before the rest of its script is defined. The frame gives it storage
+ * that lives as long as the frame and reaches nothing else. document.open()
+ * keeps this window and this document, so what is set here stays. The chat's
+ * simulation frame does the same (simulation-frame.html).
  */
 (function () {
+  function memoryStorage() {
+    var items = new Map();
+    var api = {
+      get length() { return items.size; },
+      key: function (i) { var k = Array.from(items.keys())[i]; return k === undefined ? null : k; },
+      getItem: function (k) { k = String(k); return items.has(k) ? items.get(k) : null; },
+      setItem: function (k, v) { items.set(String(k), String(v)); },
+      removeItem: function (k) { items.delete(String(k)); },
+      clear: function () { items.clear(); },
+    };
+    // `storage.name` and `storage[name] = v` reach the items, as on a Storage.
+    return new Proxy(api, {
+      get: function (t, p) { return p in t || typeof p !== 'string' ? t[p] : items.has(p) ? items.get(p) : undefined; },
+      set: function (t, p, v) { if (typeof p === 'string' && !(p in t)) items.set(p, String(v)); return true; },
+      has: function (t, p) { return p in t || items.has(p); },
+      deleteProperty: function (t, p) { items.delete(p); return true; },
+      ownKeys: function () { return Array.from(items.keys()); },
+      getOwnPropertyDescriptor: function (t, p) {
+        return items.has(p) ? { value: items.get(p), writable: true, enumerable: true, configurable: true } : undefined;
+      },
+    });
+  }
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { void window[name]; } catch (e) {
+      Object.defineProperty(window, name, { value: memoryStorage(), configurable: true });
+    }
+  });
+  try { void document.cookie; } catch (e) {
+    Object.defineProperty(document, 'cookie', { get: function () { return ''; }, set: function () {}, configurable: true });
+  }
+
   window.addEventListener('message', function (event) {
     if (event.source !== window.parent || event.origin !== window.location.origin) return;
     var data = event.data;
