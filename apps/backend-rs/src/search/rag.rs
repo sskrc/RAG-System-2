@@ -2048,7 +2048,7 @@ mod index_freshness_tests {
         };
 
         assert!(search().is_empty(), "nothing recorded");
-        state.system.record_rag_index_state("u-plan", "ok", inode.content_version, None)
+        state.system.record_rag_index_state("u-plan", "ok", inode.content_version, None, &[])
             .unwrap();
         let found = search();
         assert_eq!(found.len(), 1);
@@ -2058,7 +2058,7 @@ mod index_freshness_tests {
         state.metadata.update_inode(10, &written).unwrap();
         let inode = state.metadata.get_inode(10).unwrap().unwrap();
         assert!(search().is_empty(), "overwritten");
-        state.system.record_rag_index_state("u-plan", "failed", inode.content_version, None)
+        state.system.record_rag_index_state("u-plan", "failed", inode.content_version, None, &[])
             .unwrap();
         assert!(search().is_empty(), "the new bytes' run failed");
     }
@@ -2084,7 +2084,7 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        state.system.record_rag_index_state("u-target", "ok", target.content_version, None)
+        state.system.record_rag_index_state("u-target", "ok", target.content_version, None, &[])
             .unwrap();
         let hit = |id: String| {
             json!({
@@ -2148,7 +2148,7 @@ mod index_freshness_tests {
             .metadata
             .link_child(crate::common::metadata::ROOT_INODE, "plan.txt", 10)
             .unwrap();
-        state.system.record_rag_index_state("u-plan", "ok", inode.content_version, None)
+        state.system.record_rag_index_state("u-plan", "ok", inode.content_version, None, &[])
             .unwrap();
         let hit = json!({
             "id": crate::common::qdrant::rag_point_id("u-plan", 0, "text_chunk"),

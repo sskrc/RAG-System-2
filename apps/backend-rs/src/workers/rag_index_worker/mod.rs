@@ -95,9 +95,18 @@ impl CoordinationOutcome {
         Self::Finalized { success: false, ack: Ack::OK }
     }
 
-    fn finished(success: bool, status: AckStatus, indexed_version: Option<u64>, frames: Option<FrameSource>) -> Self {
-        Self::Finalized { success, ack: Ack { status, indexed_version, frames } }
+    fn finished(success: bool, status: AckStatus, indexed: Indexed, frames: Option<FrameSource>) -> Self {
+        Self::Finalized { success, ack: Ack { status, indexed_version: indexed.version, frames, unserved: indexed.unserved } }
     }
+}
+
+/// What a run of `process_ingestion` read and left out, for its ack.
+#[derive(Default)]
+pub(super) struct Indexed {
+    /// The file's content version as it was read.
+    pub(super) version: Option<u64>,
+    /// The stages the file was asked for that no row served.
+    pub(super) unserved: Vec<Stage>,
 }
 
 fn child_task(parent: &Task, stage: Stage, payload: &RagStagePayload) -> Task {
@@ -138,7 +147,7 @@ async fn coordinate_or_finalize(
             Some("ai_processing_enabled=false; not recorded as indexed"),
         )
         .await;
-        return CoordinationOutcome::finished(true, AckStatus::Skipped, None, None);
+        return CoordinationOutcome::finished(true, AckStatus::Skipped, Indexed::default(), None);
     }
 
     let results = backend.child_results(&task.id).await.unwrap_or_default();
@@ -169,7 +178,7 @@ async fn coordinate_or_finalize(
         // What the index now holds of a video's frames, for
         // `rag_index_state.frames`: the captions this run made or replayed.
         let frames = pre.video.as_ref().and_then(|video| video.frame_source);
-        let mut indexed_fingerprint = None;
+        let mut indexed = Indexed::default();
         let success = process_ingestion(
             config,
             backend,
@@ -177,11 +186,11 @@ async fn coordinate_or_finalize(
             task,
             remote_flags,
             Some(pre),
-            &mut indexed_fingerprint,
+            &mut indexed,
         )
         .await;
         let status = if partial { AckStatus::Partial } else { AckStatus::Ok };
-        return CoordinationOutcome::finished(success, status, indexed_fingerprint, frames);
+        return CoordinationOutcome::finished(success, status, indexed, frames);
     }
 
     // Phase 1: decide which models this file needs.
@@ -194,10 +203,10 @@ async fn coordinate_or_finalize(
                 // spawn nothing, and let process_ingestion's own freshness
                 // check SKIP it (PA-93). Spawning here ran the vision model
                 // and OCR only for phase 2 to throw the result away.
-                if resolved.is_indexed_and_current() && !file.force {
+                if resolved.is_indexed_and_current(&remote_flags.stages) && !file.force {
                     return finalize_without_children(config, backend, qdrant, task, remote_flags).await;
                 }
-                let plan = IndexPlan::for_file(backend, file_uuid, &resolved.filename, &remote_flags.settings).await;
+                let plan = IndexPlan::for_file(backend, file_uuid, &resolved.filename, &remote_flags.stages).await;
                 if let Some(media) = plan.class.stage_media() {
                     // The bytes the children will read are the ones this
                     // fingerprint describes; phase 2 checks it (PA-35).
@@ -247,7 +256,7 @@ async fn finalize_without_children(
     task: &Task,
     remote_flags: &RemoteFlags,
 ) -> CoordinationOutcome {
-    let mut indexed_fingerprint = None;
+    let mut indexed = Indexed::default();
     let success = process_ingestion(
         config,
         backend,
@@ -255,10 +264,10 @@ async fn finalize_without_children(
         task,
         remote_flags,
         None,
-        &mut indexed_fingerprint,
+        &mut indexed,
     )
     .await;
-    CoordinationOutcome::finished(success, AckStatus::Ok, indexed_fingerprint, None)
+    CoordinationOutcome::finished(success, AckStatus::Ok, indexed, None)
 }
 
 /// The payload of a stage child, or `None` once the task has been failed for

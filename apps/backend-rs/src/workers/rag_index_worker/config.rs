@@ -53,8 +53,12 @@ pub(super) struct RuntimeConfig {
 #[derive(Debug, Clone, Default)]
 pub(super) struct RemoteFlags {
     /// The backend's settings, as `GET /config` answers (refreshed every
-    /// `remote_config_refresh_seconds`).
+    /// `remote_config_refresh_seconds`), with the switches of the services
+    /// the table has no row for off (`in_effect`).
     pub(super) settings: crate::common::settings::Settings,
+    /// The model stages the switches ask for, each with whether a row serves
+    /// it (`rag_index_state::rag_stages`, read before `in_effect`).
+    pub(super) stages: Vec<crate::workers::rag_index_state::RagStage>,
     /// Model rows checked for RAG index captions (`caption: true`), in table
     /// order. The batch picks one whose group is free and that takes images
     /// (llm-model-rows-2026-09-20.md). Empty = index without captions.
@@ -105,7 +109,10 @@ pub(super) async fn fetch_remote_flags(backend: &BackendClient, current: &Remote
         Ok(Some(value)) => match serde_json::from_value::<crate::common::settings::Settings>(value) {
             // The switches of the services the table has no row for are off
             // here: their work would go nowhere (AR-40).
-            Ok(settings) => flags.settings = settings.in_effect(),
+            Ok(settings) => {
+                flags.stages = crate::workers::rag_index_state::rag_stages(&settings);
+                flags.settings = settings.in_effect();
+            }
             Err(error) => tracing::warn!(%error, "the backend's settings do not read; the last ones stay"),
         },
         Ok(None) => {}

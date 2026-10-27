@@ -79,7 +79,8 @@ pub async fn start_rag_reconcile_worker(
             }
             last_sweep = Some(Instant::now());
         }
-        let outcome = reconcile_pass(metadata.as_ref(), system.as_ref(), &task_queue, &qdrant).await;
+        let served = crate::workers::rag_index_state::served_rag_stages(&settings_store.current());
+        let outcome = reconcile_pass(metadata.as_ref(), system.as_ref(), &task_queue, &qdrant, &served).await;
         if outcome.queued > 0 || outcome.adopted > 0 || outcome.in_flight > 0 {
             tracing::info!(
                 queued = outcome.queued,
@@ -112,6 +113,7 @@ async fn reconcile_pass(
     system: &SystemStore,
     task_queue: &TaskQueue,
     qdrant: &crate::common::qdrant::Qdrant,
+    served: &[crate::stores::task_kind::Stage],
 ) -> PassOutcome {
     let cutoff_ns = match SystemTime::now()
         .checked_sub(SETTLE_PERIOD)
@@ -120,7 +122,7 @@ async fn reconcile_pass(
         Some(duration) => duration.as_nanos() as i64,
         None => return PassOutcome::default(),
     };
-    let stale = match system.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS) {
+    let stale = match system.list_rag_stale_inos(cutoff_ns, MAX_PER_PASS, served) {
         Ok(stale) => stale,
         Err(error) => {
             tracing::error!(%error, "RAG reconcile could not list stale files");
@@ -174,7 +176,7 @@ async fn adopt_if_already_indexed(
     let file_uuid = &inode.file_uuid;
     match qdrant.has_vectors_for(file_uuid).await {
         Ok(true) => {
-            if let Err(error) = system.record_rag_index_state(file_uuid, "ok", inode.content_version, None) {
+            if let Err(error) = system.record_rag_index_state(file_uuid, "ok", inode.content_version, None, &[]) {
                 tracing::warn!(uuid = file_uuid, %error, "RAG reconcile could not record adopted index state");
                 return false;
             }
@@ -373,17 +375,17 @@ mod tests {
         add_file(&store, 12, "rewritten.txt", 5, long_ago);
         add_file(&store, 13, "permanently-broken.txt", 5, long_ago);
 
-        system.record_rag_index_state("blob-11", "ok", 0, None).unwrap();
+        system.record_rag_index_state("blob-11", "ok", 0, None, &[]).unwrap();
         // Indexed, then written again.
-        system.record_rag_index_state("blob-12", "ok", 0, None).unwrap();
+        system.record_rag_index_state("blob-12", "ok", 0, None, &[]).unwrap();
         store
             .update_inode(12, &crate::common::metadata::InodeUpdate::content_written(Some(5), long_ago))
             .unwrap();
         // Failed for good against exactly this content.
-        system.record_rag_index_state("blob-13", "failed", 0, None).unwrap();
+        system.record_rag_index_state("blob-13", "failed", 0, None, &[]).unwrap();
 
         let cutoff = ns(SystemTime::now());
-        let stale = system.list_rag_stale_inos(cutoff, 100).unwrap();
+        let stale = system.list_rag_stale_inos(cutoff, 100, &[]).unwrap();
         assert_eq!(
             stale,
             vec![(10, false), (12, true)],
@@ -391,13 +393,13 @@ mod tests {
         );
 
         // Once it is recorded as current, the rewritten file drops out.
-        system.record_rag_index_state("blob-12", "ok", 1, None).unwrap();
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(10, false)]);
+        system.record_rag_index_state("blob-12", "ok", 1, None, &[]).unwrap();
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![(10, false)]);
 
         // Deleting the state makes it eligible again (what rag_delete does).
         system.clear_rag_index_state("blob-11").unwrap();
         assert_eq!(
-            system.list_rag_stale_inos(cutoff, 100).unwrap(),
+            system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(),
             vec![(10, false), (11, false)]
         );
     }
@@ -409,7 +411,7 @@ mod tests {
         add_file(&store, 20, "just-written.txt", 3, now);
         add_file(&store, 21, "settled.txt", 3, now - Duration::from_secs(3600));
         let cutoff = ns(now - Duration::from_secs(600));
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(21, false)]);
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![(21, false)]);
     }
 
     #[test]
@@ -441,6 +443,6 @@ mod tests {
         store.save_inode(Arc::new(dir)).unwrap();
         store.link_child(ROOT_INODE, "a-dir", 31).unwrap();
         let cutoff = ns(SystemTime::now());
-        assert_eq!(system.list_rag_stale_inos(cutoff, 100).unwrap(), vec![(30, false)]);
+        assert_eq!(system.list_rag_stale_inos(cutoff, 100, &[]).unwrap(), vec![(30, false)]);
     }
 }

@@ -8,11 +8,46 @@
 
 use std::sync::Arc;
 
+use crate::common::settings::Settings;
 use crate::services::task_queue::protocol::{Ack, AckStatus};
 use crate::services::task_queue::TaskOutcomes;
 use crate::stores::system_store::SystemStore;
-use crate::stores::task_kind::TaskKind;
+use crate::stores::task_kind::{Stage, TaskKind};
 use crate::stores::task_queue_store::{FailedTask, FinishedTask};
+
+/// A model stage of the RAG index the admin's switches ask for, and whether
+/// the endpoint table has a row to run it on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RagStage {
+    pub stage: Stage,
+    pub served: bool,
+}
+
+/// The RAG index's model stages the switches of `settings` ask for, from
+/// the settings as saved (not `in_effect`): the index worker plans a file's
+/// stages from it, and the reconcile pass asks it what to run again
+/// (ai-feature-availability-2026-10-27.md). A stage asked for without a row
+/// is not queued (its work would only wait for a server nobody set up); it
+/// is recorded against the file (`rag_index_state.unserved`) and run once a
+/// row is added. Captions run on the model rows checked for them, OCR and
+/// transcription on their service's rows.
+pub fn rag_stages(settings: &Settings) -> Vec<RagStage> {
+    let caption_rows = !crate::common::config::caption_models(&settings.llm_models()).is_empty();
+    [
+        (Stage::Caption, settings.image_ai_processing_enabled, caption_rows),
+        (Stage::Ocr, settings.yomitoku_ocr_enabled, settings.has_service("yomitoku")),
+        (Stage::Transcription, settings.whisper_transcription_enabled, settings.has_service("whisper")),
+    ]
+    .into_iter()
+    .filter(|(_, asked, _)| *asked)
+    .map(|(stage, _, served)| RagStage { stage, served })
+    .collect()
+}
+
+/// The stages of [`rag_stages`] a row serves.
+pub fn served_rag_stages(settings: &Settings) -> Vec<Stage> {
+    rag_stages(settings).into_iter().filter(|rag| rag.served).map(|rag| rag.stage).collect()
+}
 
 /// What an index ack records: `skipped` (AI processing was off and nothing
 /// was indexed) records nothing, so the file is found again once it is on
@@ -21,8 +56,8 @@ use crate::stores::task_queue_store::{FailedTask, FinishedTask};
 pub fn record_index_ack(system: &SystemStore, uuid: &str, ack: Ack) {
     match ack.status {
         AckStatus::Skipped => {}
-        AckStatus::Partial => record(system, uuid, "partial", ack.indexed_version, ack.frames),
-        AckStatus::Ok => record(system, uuid, "ok", ack.indexed_version, ack.frames),
+        AckStatus::Partial => record(system, uuid, "partial", ack.indexed_version, ack.frames, &ack.unserved),
+        AckStatus::Ok => record(system, uuid, "ok", ack.indexed_version, ack.frames, &ack.unserved),
     }
 }
 
@@ -30,16 +65,18 @@ pub fn record_index_ack(system: &SystemStore, uuid: &str, ack: Ack) {
 /// worker can tell "indexed, and still current" from "indexed, then written
 /// again". `indexed` is the version the worker read; without one, the
 /// file's current one is used. `frames` is where the moments of a video's
-/// frame captions came from, as the run that read `indexed` made them.
+/// frame captions came from, as the run that read `indexed` made them;
+/// `unserved` the stages it was asked for but had no row to run on.
 pub fn record(
     system: &SystemStore,
     uuid: &str,
     status: &str,
     indexed: Option<u64>,
     frames: Option<crate::common::video_frames::FrameSource>,
+    unserved: &[Stage],
 ) {
     let recorded = match indexed {
-        Some(version) => system.record_rag_index_state(uuid, status, version, frames),
+        Some(version) => system.record_rag_index_state(uuid, status, version, frames, unserved),
         None => system.record_rag_index_state_current(uuid, status),
     };
     if let Err(error) = recorded {
@@ -103,7 +140,7 @@ impl TaskOutcomes for RagIndexOutcomes {
             return;
         };
         if task.kind == Some(TaskKind::RagIndex) {
-            record(self.system.as_ref(), &uuid, "failed", None, None);
+            record(self.system.as_ref(), &uuid, "failed", None, None, &[]);
         }
         let error = task.last_error.as_deref().unwrap_or("the task failed");
         self.ops.content_failure(job, Some(&uuid), "queue", &uuid, error);

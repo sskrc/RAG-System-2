@@ -6,7 +6,7 @@
 //! and phase 2 ran the models itself when it found no result.
 
 use super::*;
-use crate::common::settings::Settings;
+use crate::workers::rag_index_state::RagStage;
 
 /// What a file is to the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,12 +70,15 @@ impl FileClass {
 pub(super) struct IndexPlan {
     pub(super) class: FileClass,
     pub(super) stages: Vec<Stage>,
+    /// The stages the switches ask for that no row serves: left out, and
+    /// recorded so that a row added later brings the file back.
+    pub(super) unserved: Vec<Stage>,
     /// The media metadata read to classify the file, when it was.
     pub(super) media_metadata: Option<Value>,
 }
 
 impl IndexPlan {
-    pub(super) async fn for_file(backend: &BackendClient, file_uuid: &str, filename: &str, settings: &Settings) -> Self {
+    pub(super) async fn for_file(backend: &BackendClient, file_uuid: &str, filename: &str, stages: &[RagStage]) -> Self {
         let row = file_row(backend, file_uuid, filename).await;
         let (class, media_metadata) = match FileClass::by_row(row) {
             Some(class) => (class, None),
@@ -90,7 +93,7 @@ impl IndexPlan {
                 (FileClass::by_media(filename, row, media_metadata.as_ref()), media_metadata)
             }
         };
-        Self { class, stages: stages_for(class, settings), media_metadata }
+        Self { class, stages: stages_for(class, stages), unserved: unserved_for(class, stages), media_metadata }
     }
 }
 
@@ -113,34 +116,35 @@ async fn file_row(backend: &BackendClient, file_uuid: &str, filename: &str) -> O
     media_types::classify(&ext, &head)
 }
 
-/// The model stages a file of `class` takes under `settings`.
-pub(super) fn stages_for(class: FileClass, settings: &Settings) -> Vec<Stage> {
-    let mut stages = Vec::new();
+/// The model stages a file of `class` may take.
+fn takes(class: FileClass) -> &'static [Stage] {
     match class {
-        FileClass::Image => {
-            if settings.image_ai_processing_enabled {
-                stages.push(Stage::Caption);
-            }
-            if settings.yomitoku_ocr_enabled {
-                stages.push(Stage::Ocr);
-            }
-        }
-        FileClass::Video => {
-            if settings.image_ai_processing_enabled {
-                stages.push(Stage::Caption);
-            }
-            // Even with whisper off: the child still reads a subtitle track,
-            // which needs no model (PA-92).
-            stages.push(Stage::Transcription);
-        }
-        FileClass::Audio => {
-            if settings.whisper_transcription_enabled {
-                stages.push(Stage::Transcription);
-            }
-        }
-        FileClass::Text | FileClass::Document | FileClass::Other => {}
+        FileClass::Image => &[Stage::Caption, Stage::Ocr],
+        FileClass::Video => &[Stage::Caption, Stage::Transcription],
+        FileClass::Audio => &[Stage::Transcription],
+        FileClass::Text | FileClass::Document | FileClass::Other => &[],
     }
-    stages
+}
+
+/// The model stages a file of `class` takes: those the switches ask for and
+/// a row serves (ai-feature-availability-2026-10-27.md). A stage with no row
+/// is not queued: its work would wait for a server nobody set up.
+pub(super) fn stages_for(class: FileClass, stages: &[RagStage]) -> Vec<Stage> {
+    takes(class)
+        .iter()
+        .copied()
+        .filter(|&stage| {
+            stages.iter().any(|rag| rag.stage == stage && rag.served)
+                // Even with whisper off or without a row: the child still
+                // reads a subtitle track, which needs no model (PA-92).
+                || (class == FileClass::Video && stage == Stage::Transcription)
+        })
+        .collect()
+}
+
+/// The model stages a file of `class` is asked for that no row serves.
+pub(super) fn unserved_for(class: FileClass, stages: &[RagStage]) -> Vec<Stage> {
+    takes(class).iter().copied().filter(|&stage| stages.iter().any(|rag| rag.stage == stage && !rag.served)).collect()
 }
 
 #[cfg(test)]
@@ -169,18 +173,23 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_decide_the_stages() {
-        let mut settings = Settings {
-            image_ai_processing_enabled: true,
-            yomitoku_ocr_enabled: true,
-            whisper_transcription_enabled: false,
-            ..Settings::default()
-        };
-        assert_eq!(stages_for(FileClass::Image, &settings), [Stage::Caption, Stage::Ocr]);
-        assert_eq!(stages_for(FileClass::Video, &settings), [Stage::Caption, Stage::Transcription], "subtitles need no model");
-        assert!(stages_for(FileClass::Audio, &settings).is_empty());
-        assert!(stages_for(FileClass::Text, &settings).is_empty());
-        settings.image_ai_processing_enabled = false;
-        assert_eq!(stages_for(FileClass::Image, &settings), [Stage::Ocr]);
+    fn the_switches_and_the_rows_decide_the_stages() {
+        let rag = |stage, served| RagStage { stage, served };
+        let all = [rag(Stage::Caption, true), rag(Stage::Ocr, true)];
+        assert_eq!(stages_for(FileClass::Image, &all), [Stage::Caption, Stage::Ocr]);
+        assert_eq!(stages_for(FileClass::Video, &all), [Stage::Caption, Stage::Transcription], "subtitles need no model");
+        assert!(stages_for(FileClass::Audio, &all).is_empty(), "whisper is not asked for");
+        assert!(stages_for(FileClass::Text, &all).is_empty());
+        assert!(unserved_for(FileClass::Image, &all).is_empty());
+        assert_eq!(stages_for(FileClass::Image, &all[1..]), [Stage::Ocr], "captions are not asked for");
+
+        // Asked for, with no row: not queued, and recorded.
+        let rowless = [rag(Stage::Caption, false), rag(Stage::Ocr, true), rag(Stage::Transcription, false)];
+        assert_eq!(stages_for(FileClass::Image, &rowless), [Stage::Ocr]);
+        assert_eq!(unserved_for(FileClass::Image, &rowless), [Stage::Caption]);
+        assert!(stages_for(FileClass::Audio, &rowless).is_empty());
+        assert_eq!(unserved_for(FileClass::Audio, &rowless), [Stage::Transcription]);
+        assert_eq!(stages_for(FileClass::Video, &rowless), [Stage::Transcription], "its subtitles are still read");
+        assert_eq!(unserved_for(FileClass::Video, &rowless), [Stage::Caption, Stage::Transcription]);
     }
 }

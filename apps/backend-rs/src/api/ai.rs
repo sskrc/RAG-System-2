@@ -907,7 +907,7 @@ mod report_audience_tests {
         };
 
         assert!(hides(report()), "nothing recorded");
-        state.system.record_rag_index_state("u-76", "ok", inode.content_version, None)
+        state.system.record_rag_index_state("u-76", "ok", inode.content_version, None, &[])
             .unwrap();
         let shown = report();
         assert!(shown.to_string().contains("the old secret"), "{shown}");
@@ -918,10 +918,10 @@ mod report_audience_tests {
         let inode = state.metadata.get_inode(10).unwrap().unwrap();
         assert!(hides(report()), "overwritten");
 
-        state.system.record_rag_index_state("u-76", "failed", inode.content_version, None)
+        state.system.record_rag_index_state("u-76", "failed", inode.content_version, None, &[])
             .unwrap();
         assert!(hides(report()), "the new bytes' run failed");
-        state.system.record_rag_index_state("u-76", "partial", inode.content_version, None)
+        state.system.record_rag_index_state("u-76", "partial", inode.content_version, None, &[])
             .unwrap();
         assert!(!hides(report()), "the new bytes' run wrote its points");
     }

@@ -432,6 +432,11 @@ impl BackendClient {
                 status: state.get("status")?.as_str()?.to_string(),
                 indexed_version: state.get("indexed_version")?.as_u64()?,
                 frames_superseded: state.get("frames_superseded").and_then(Value::as_bool).unwrap_or(false),
+                unserved: state
+                    .get("unserved")
+                    .and_then(Value::as_array)
+                    .map(|names| names.iter().filter_map(Value::as_str).filter_map(Stage::parse).collect())
+                    .unwrap_or_default(),
             })
         });
 
@@ -475,16 +480,29 @@ pub(super) struct RecordedIndexState {
     /// Its video frame captions came from an even spacing, and the photo
     /// index has the scenes now.
     pub(super) frames_superseded: bool,
+    /// The stages it was asked for that no row served.
+    pub(super) unserved: Vec<Stage>,
 }
 
 impl ResolvedMetadata {
     /// The file's bytes are the ones the last successful run indexed, and
-    /// what it indexed is not superseded (a video described from an even
-    /// spacing whose scenes have come since).
-    pub(super) fn is_indexed_and_current(&self) -> bool {
+    /// what it indexed is not superseded: a video described from an even
+    /// spacing whose scenes have come since, or a stage it was indexed
+    /// without, for want of a row, that a row of `stages` serves now
+    /// (ai-feature-availability-2026-10-27.md). The reconcile pass asks the
+    /// same of the record (`list_rag_stale_inos`).
+    pub(super) fn is_indexed_and_current(&self, stages: &[crate::workers::rag_index_state::RagStage]) -> bool {
         self.index_state.as_ref().is_some_and(|state| {
-            state.status == "ok" && state.indexed_version == self.content_version && !state.frames_superseded
+            state.status == "ok"
+                && state.indexed_version == self.content_version
+                && !state.frames_superseded
+                && !state.unserved.iter().any(|left| stages.iter().any(|rag| rag.stage == *left && rag.served))
         })
+    }
+
+    /// The stages the last run was indexed without.
+    pub(super) fn recorded_unserved(&self) -> Vec<Stage> {
+        self.index_state.as_ref().map(|state| state.unserved.clone()).unwrap_or_default()
     }
 }
 

@@ -6,7 +6,7 @@
 //! operation is one request type, one route and one method of each side,
 //! not five hand copies that drifted apart (AR-45).
 
-use crate::stores::task_kind::{StageFailure, Task};
+use crate::stores::task_kind::{Stage, StageFailure, Task};
 use serde::{Deserialize, Serialize};
 
 pub use crate::stores::task_kind::ChildResult;
@@ -85,7 +85,7 @@ pub enum AckStatus {
 }
 
 /// What the worker says with a task's end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Ack {
     #[serde(default)]
     pub status: AckStatus,
@@ -97,10 +97,14 @@ pub struct Ack {
     /// from (`None`: it made none).
     #[serde(default)]
     pub frames: Option<crate::common::video_frames::FrameSource>,
+    /// The model stages the file was asked for but no row served, so the
+    /// run left them out (ai-feature-availability-2026-10-27.md).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unserved: Vec<Stage>,
 }
 
 impl Ack {
-    pub const OK: Ack = Ack { status: AckStatus::Ok, indexed_version: None, frames: None };
+    pub const OK: Ack = Ack { status: AckStatus::Ok, indexed_version: None, frames: None, unserved: Vec::new() };
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

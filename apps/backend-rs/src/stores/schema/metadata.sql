@@ -809,7 +809,12 @@ CREATE TABLE rag_index_state (
     -- has the video's scenes, and the run that describes them records
     -- 'scenes'; a run that makes no captions records NULL and ends it
     -- (architecture-review-video-frames-2026-10-18.md).
-    frames           TEXT    CHECK (frames IN ('scenes', 'interval'))
+    frames           TEXT    CHECK (frames IN ('scenes', 'interval')),
+    -- The model stages ('caption', 'ocr', 'transcription', comma-separated)
+    -- the switches asked for but no row of the endpoint table served, so the
+    -- run left them out (NULL: none). Stale once a row serves one of them
+    -- (ai-feature-availability-2026-10-27.md).
+    unserved         TEXT
 );
 
 ------------------------------------------------------------------------

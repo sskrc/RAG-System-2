@@ -143,16 +143,24 @@ impl StageProcessor for RagStages {
     }
 
     /// No row checked for captions is indexing without them, a setting and
-    /// not a failure (llm-model-rows-2026-09-20.md). Another stage with no
-    /// row has no service: its tasks end here (AR-40).
+    /// not a failure (llm-model-rows-2026-09-20.md). A video's words without
+    /// a whisper row are what whisper switched off gives: its subtitle track,
+    /// read with no model (PA-92); the switch is off in `in_effect`, so the
+    /// batch asks no service (ai-feature-availability-2026-10-27.md). OCR
+    /// with no row has no service: its tasks are left from before the row
+    /// went, and end here (AR-40).
     async fn without_endpoint(&self, stage: Stage, batch: Vec<Task>) {
-        if stage == Stage::Caption {
-            let mut flags = self.flags.clone();
-            flags.active_caption = None;
-            process_caption_batch(&self.backend, &self.ai, &batch, &flags).await;
-        } else {
-            tracing::error!(%stage, "the endpoint table has no row for the stage; failing the batch");
-            fail_batch(&self.backend, &batch, &format!("the endpoint table has no row for {stage}")).await;
+        match stage {
+            Stage::Caption => {
+                let mut flags = self.flags.clone();
+                flags.active_caption = None;
+                process_caption_batch(&self.backend, &self.ai, &batch, &flags).await;
+            }
+            Stage::Transcription => process_whisper_batch(&self.backend, &self.ai, "", &batch, &self.flags).await,
+            Stage::Ocr | Stage::Face | Stage::Clip => {
+                tracing::error!(%stage, "the endpoint table has no row for the stage; failing the batch");
+                fail_batch(&self.backend, &batch, &format!("the endpoint table has no row for {stage}")).await;
+            }
         }
     }
 
@@ -193,5 +201,53 @@ mod tests {
         let ai = AiServices::new(&crate::common::http::Clients::new(None, None).unwrap());
         let fresh = endpoint("yomitoku", "http://never-probed:8601", "gpu9");
         assert!(!known_unreachable(&ai, &fresh));
+    }
+
+    /// ai-feature-availability-2026-10-27.md: without a whisper row, a
+    /// video's words are what whisper switched off gives (its subtitle
+    /// track, or none), not a failure that leaves the file partial. OCR left
+    /// from before its row went still ends as a failure.
+    #[tokio::test]
+    async fn a_video_without_a_whisper_row_is_not_failed() {
+        use crate::stores::task_kind::{RagFilePayload, RagStagePayload, StageMedia};
+        let posted = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let record = posted.clone();
+        let app = axum::Router::new().fallback(move |method: axum::http::Method, uri: axum::http::Uri| {
+            let record = record.clone();
+            async move {
+                if method == axum::http::Method::GET {
+                    return (axum::http::StatusCode::NOT_FOUND, "{}");
+                }
+                record.lock().unwrap().push(uri.path().to_string());
+                (axum::http::StatusCode::OK, "{}")
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let clients = crate::common::http::Clients::new(None, None).unwrap();
+        let settings = crate::common::settings::Settings {
+            whisper_transcription_enabled: true,
+            yomitoku_ocr_enabled: true,
+            ai_endpoints: Vec::new(),
+            ..Default::default()
+        };
+        let stages = RagStages {
+            backend: BackendClient::new(format!("http://{addr}"), clients.support.clone()),
+            ai: std::sync::Arc::new(AiServices::new(&clients)),
+            flags: RemoteFlags { settings: settings.in_effect(), ..Default::default() },
+        };
+        let child = |stage: Stage, media: StageMedia| {
+            let file = RagFilePayload { uuid: "v1".to_string(), filename: "clip.mp4".to_string(), path: "/clip.mp4".to_string(), force: false };
+            Task::new(TaskKind::Stage(stage), format!("parent-{stage}"), &RagStagePayload { file, media, analyzed_version: 1 })
+        };
+        let sent = |path: &str| posted.lock().unwrap().iter().any(|posted| posted.ends_with(path));
+
+        stages.without_endpoint(Stage::Transcription, vec![child(Stage::Transcription, StageMedia::Video)]).await;
+        assert!(sent("tasks/complete-child"), "{:?}", posted.lock().unwrap());
+        assert!(!sent("tasks/fail"), "{:?}", posted.lock().unwrap());
+
+        stages.without_endpoint(Stage::Ocr, vec![child(Stage::Ocr, StageMedia::Image)]).await;
+        assert!(sent("tasks/fail"), "{:?}", posted.lock().unwrap());
     }
 }

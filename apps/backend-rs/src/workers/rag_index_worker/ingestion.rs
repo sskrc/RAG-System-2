@@ -11,7 +11,7 @@ pub(super) async fn process_ingestion(
     task: &Task,
     remote_flags: &RemoteFlags,
     precomputed: Option<PrecomputedMedia>,
-    indexed_fingerprint: &mut Option<u64>,
+    indexed: &mut Indexed,
 ) -> bool {
     let mut precomputed = precomputed.unwrap_or_default();
     let task_id = task.id.as_str();
@@ -64,9 +64,10 @@ pub(super) async fn process_ingestion(
         }
     };
 
-    *indexed_fingerprint = Some(resolved.content_version);
+    indexed.version = Some(resolved.content_version);
     let force = file.force;
-    let already_current = resolved.is_indexed_and_current();
+    let already_current = resolved.is_indexed_and_current(&remote_flags.stages);
+    let recorded_unserved = resolved.recorded_unserved();
     let filename = resolved.filename;
     let path = resolved.path;
     let owner_uid = resolved.owner_uid;
@@ -89,6 +90,8 @@ pub(super) async fn process_ingestion(
     // file whose bytes are exactly what the last run indexed. That is a
     // no-op, not a re-run of the vision model (efficiency-fixes-2026-09-19.md 段 1).
     if already_current && !force {
+        // What the last run left out is still left out: no row serves it.
+        indexed.unserved = recorded_unserved;
         log_index_event(
             backend,
             "SKIP",
@@ -131,7 +134,8 @@ pub(super) async fn process_ingestion(
 
     let ext = file_ext_lower(&filename);
     // The same classing phase 1 spawned the children by (AR-44).
-    let plan = IndexPlan::for_file(backend, &file_uuid, &filename, &remote_flags.settings).await;
+    let plan = IndexPlan::for_file(backend, &file_uuid, &filename, &remote_flags.stages).await;
+    indexed.unserved = plan.unserved.clone();
     let ctx = IngestionContext {
         config,
         backend,

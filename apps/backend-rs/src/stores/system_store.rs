@@ -12,6 +12,7 @@
 
 use crate::common::video_frames::FrameSource;
 use crate::stores::db::Database;
+use crate::stores::task_kind::Stage;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -229,8 +230,9 @@ impl SystemStore {
         tx.send(AuditMessage::Flush(done_tx)).expect("the audit thread is alive");
         done_rx.recv().expect("the audit thread answers a flush");
     }
-    /// Record how the file `blob_id` was indexed, and where the moments of
-    /// its frame captions came from (`None`: it has none). Nothing is
+    /// Record how the file `blob_id` was indexed, where the moments of its
+    /// frame captions came from (`None`: it has none), and the stages it was
+    /// asked for but had no row to run on (`unserved`). Nothing is
     /// recorded for a file deleted while it was being indexed: the state goes
     /// with its inode, and an ack that arrives later must not bring a row
     /// back.
@@ -240,23 +242,27 @@ impl SystemStore {
         status: &str,
         version: u64,
         frames: Option<FrameSource>,
+        unserved: &[Stage],
     ) -> Result<(), BoxError> {
+        let unserved = (!unserved.is_empty()).then(|| unserved.iter().map(|stage| stage.as_str()).collect::<Vec<_>>().join(","));
         let conn = self.writer();
         conn.execute(
-            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version, frames)
-             SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
+            "INSERT INTO rag_index_state (blob_id, status, indexed_at, indexed_version, frames, unserved)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM inodes WHERE uuid = ?1)
              ON CONFLICT(blob_id) DO UPDATE SET
                  status = excluded.status,
                  indexed_at = excluded.indexed_at,
                  indexed_version = excluded.indexed_version,
-                 frames = excluded.frames",
-            params![blob_id, status, crate::common::util::unix_now_secs_i64(), version as i64, frames],
+                 frames = excluded.frames,
+                 unserved = excluded.unserved",
+            params![blob_id, status, crate::common::util::unix_now_secs_i64(), version as i64, frames, unserved],
         )?;
         Ok(())
     }
     /// [`Self::record_rag_index_state`] against the content version the
     /// file has now (a task that ended without saying what it read). What
-    /// the index holds of its frames is left as it was.
+    /// the index holds of its frames, and the stages it lacked, are left as
+    /// they were.
     pub fn record_rag_index_state_current(&self, blob_id: &str, status: &str) -> Result<(), BoxError> {
         let conn = self.writer();
         conn.execute(
@@ -301,7 +307,7 @@ impl SystemStore {
         let row = conn
             .query_row(
                 &format!(
-                    "SELECT r.status, r.indexed_version, {FRAMES_SUPERSEDED}
+                    "SELECT r.status, r.indexed_version, {FRAMES_SUPERSEDED}, r.unserved
                      FROM rag_index_state r WHERE r.blob_id = ?1"
                 ),
                 params![blob_id],
@@ -310,6 +316,10 @@ impl SystemStore {
                         status: row.get(0)?,
                         indexed_version: row.get::<_, i64>(1)?.max(0) as u64,
                         frames_superseded: row.get(2)?,
+                        unserved: row
+                            .get::<_, Option<String>>(3)?
+                            .map(|names| names.split(',').map(str::to_string).collect())
+                            .unwrap_or_default(),
                     })
                 },
             )
@@ -320,6 +330,7 @@ impl SystemStore {
         &self,
         modified_before_ns: i64,
         limit: usize,
+        served: &[Stage],
     ) -> Result<Vec<(u64, bool)>, BoxError> {
         let conn = self.reader();
         // kind 0 = FileKind::File (see kind_to_int). A row whose recorded
@@ -328,7 +339,13 @@ impl SystemStore {
         // 'partial' one once it has rested `PARTIAL_RETRY_AFTER_SECS`: a stage
         // of it failed, and the service may be back (PA-95). And so does a
         // video whose frame captions were spaced evenly, once the photo index
-        // has its scenes (`FRAMES_SUPERSEDED`).
+        // has its scenes (`FRAMES_SUPERSEDED`). And so does a file indexed
+        // without a stage it was asked for, for want of a row, once a row
+        // serves that stage (`served`; ai-feature-availability-2026-10-27.md).
+        let now_served = served
+            .iter()
+            .map(|stage| format!(" OR instr(',' || r.unserved || ',', ',{},') > 0", stage.as_str()))
+            .collect::<String>();
         let retry_partial_before = crate::common::util::unix_now_secs_i64() - PARTIAL_RETRY_AFTER_SECS;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT i.ino, r.blob_id IS NOT NULL AS had_state
@@ -339,7 +356,7 @@ impl SystemStore {
                 AND (r.blob_id IS NULL
                      OR r.indexed_version <> i.content_version
                      OR (r.status = 'partial' AND r.indexed_at < ?3)
-                     OR {FRAMES_SUPERSEDED})
+                     OR {FRAMES_SUPERSEDED}{now_served})
               ORDER BY i.ino
               LIMIT ?2"
         ))?;
@@ -611,12 +628,12 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
         let stale = |system: &SystemStore| {
-            system.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
         };
 
-        system.record_rag_index_state("blob-10", "ok", 0, None).unwrap();
+        system.record_rag_index_state("blob-10", "ok", 0, None, &[]).unwrap();
         assert!(stale(&system).is_empty(), "ok and current");
-        system.record_rag_index_state("blob-10", "partial", 0, None).unwrap();
+        system.record_rag_index_state("blob-10", "partial", 0, None, &[]).unwrap();
         assert!(stale(&system).is_empty(), "partial, but resting");
         system
             .writer()
@@ -639,11 +656,11 @@ mod tests {
         inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
         tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "v.mp4").unwrap();
         let stale = |system: &SystemStore| {
-            system.list_rag_stale_inos(i64::MAX, 10).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+            system.list_rag_stale_inos(i64::MAX, 10, &[]).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
         };
         let superseded = |system: &SystemStore| system.get_rag_index_state("blob-10").unwrap().unwrap().frames_superseded;
 
-        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Interval)).unwrap();
+        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Interval), &[]).unwrap();
         assert!(stale(&system).is_empty() && !superseded(&system), "no scenes yet");
         system
             .writer()
@@ -654,18 +671,43 @@ mod tests {
             .unwrap();
         assert_eq!(stale(&system), vec![10]);
         assert!(superseded(&system));
-        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Scenes)).unwrap();
+        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Scenes), &[]).unwrap();
         assert!(stale(&system).is_empty() && !superseded(&system), "described from the scenes");
-        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Interval)).unwrap();
-        system.record_rag_index_state("blob-10", "ok", 0, None).unwrap();
+        system.record_rag_index_state("blob-10", "ok", 0, Some(FrameSource::Interval), &[]).unwrap();
+        system.record_rag_index_state("blob-10", "ok", 0, None, &[]).unwrap();
         assert!(stale(&system).is_empty(), "a run with no captions does not come back");
+    }
+
+    /// ai-feature-availability-2026-10-27.md: a file indexed without a stage
+    /// it was asked for, for want of a row, is stale once a row serves that
+    /// stage, and not while none does; the run that has the row ends it.
+    #[test]
+    fn a_stage_left_out_for_want_of_a_row_comes_back_with_the_row() {
+        let (tree, system) = stores();
+        let mut inode = file(10, "blob-10");
+        inode.mtime = UNIX_EPOCH + std::time::Duration::from_secs(1);
+        tree.create_linked_inode(Arc::new(inode), ROOT_INODE, "a.jpg").unwrap();
+        let stale = |system: &SystemStore, served: &[Stage]| {
+            system.list_rag_stale_inos(i64::MAX, 10, served).unwrap().into_iter().map(|(ino, _)| ino).collect::<Vec<_>>()
+        };
+
+        system.record_rag_index_state("blob-10", "ok", 0, None, &[Stage::Caption, Stage::Ocr]).unwrap();
+        assert_eq!(system.get_rag_index_state("blob-10").unwrap().unwrap().unserved, ["caption", "ocr"]);
+        assert!(stale(&system, &[]).is_empty(), "no row yet");
+        assert!(stale(&system, &[Stage::Transcription]).is_empty(), "a row for another stage");
+        assert_eq!(stale(&system, &[Stage::Ocr]), vec![10]);
+        system.record_rag_index_state("blob-10", "ok", 0, None, &[Stage::Caption]).unwrap();
+        assert!(stale(&system, &[Stage::Ocr]).is_empty(), "indexed with the OCR row");
+        system.record_rag_index_state("blob-10", "ok", 0, None, &[]).unwrap();
+        assert!(system.get_rag_index_state("blob-10").unwrap().unwrap().unserved.is_empty());
+        assert!(stale(&system, &[Stage::Caption, Stage::Ocr]).is_empty());
     }
 
     /// The state of a file deleted while it was indexed is not recorded.
     #[test]
     fn no_index_state_is_recorded_for_a_file_that_is_gone() {
         let (_tree, system) = stores();
-        system.record_rag_index_state("never-there", "ok", 1, None).unwrap();
+        system.record_rag_index_state("never-there", "ok", 1, None, &[]).unwrap();
         assert_eq!(system.get_rag_index_state("never-there").unwrap(), None);
     }
 

@@ -132,6 +132,17 @@ async fn apply_changes(state: &Arc<ApiState>, uid: u32, before: &Settings, after
         state.liveness.wake();
     }
 
+    // A RAG stage a row serves now that none did: the files indexed without
+    // it are found by the reconcile pass, now rather than at its next round
+    // (ai-feature-availability-2026-10-27.md).
+    {
+        use crate::workers::rag_index_state::served_rag_stages;
+        let before = served_rag_stages(before);
+        if served_rag_stages(after).iter().any(|stage| !before.contains(stage)) {
+            state.catch_ups.rag.request();
+        }
+    }
+
     // The mount reads the shared handle, so the new level applies without a
     // remount.
     state.audit_level.set(after.audit_level);
@@ -247,6 +258,23 @@ mod tests {
             body["fields"],
             serde_json::json!([{"field": "mount_point", "code": "set_at_setup"}, {"field": "api_port", "code": "set_at_setup"}])
         );
+    }
+
+    /// ai-feature-availability-2026-10-27.md: a row that serves a RAG stage
+    /// none served asks the reconcile pass for the files indexed without it;
+    /// a row for a stage the switches do not ask for does not.
+    #[tokio::test]
+    async fn a_row_for_a_stage_none_served_brings_the_files_back() {
+        let state = crate::api::test_support::test_state();
+        let (status, _) = patch(&state, serde_json::json!({"ai_endpoints": [], "whisper_transcription_enabled": false, "yomitoku_ocr_enabled": true})).await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        state.catch_ups.rag.take_pending();
+        let whisper = serde_json::json!({"service": "whisper", "url": "http://127.0.0.1:9", "group": "gpu1"});
+        patch(&state, serde_json::json!({"ai_endpoints": [whisper]})).await;
+        assert!(!state.catch_ups.rag.is_pending(), "whisper is switched off");
+        let ocr = serde_json::json!({"service": "yomitoku", "url": "http://127.0.0.1:10", "group": "gpu1"});
+        patch(&state, serde_json::json!({"ai_endpoints": [whisper, ocr]})).await;
+        assert!(state.catch_ups.rag.is_pending());
     }
 
     /// The public shell configuration is the public rows, and the backend's
