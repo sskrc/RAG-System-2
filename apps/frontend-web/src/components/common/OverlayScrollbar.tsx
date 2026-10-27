@@ -17,7 +17,9 @@ import { createPortal } from 'react-dom';
  *
  *   - invisible while nothing is happening,
  *   - fading in while you scroll and for a moment after,
- *   - staying while the pointer is over the container, and
+ *   - staying while the pointer is over the container -- but not popping in
+ *     there when the content alone grows past it (a panel still loading),
+ *     only once the pointer moves again, and
  *   - draggable, which is the part a platform overlay bar on a phone does
  *     not give you.
  *
@@ -46,26 +48,40 @@ interface Metrics {
 interface Props {
     /** The element that scrolls. It needs the `ui-oscroll` class. */
     targetRef: RefObject<HTMLElement | null>;
+    /** Added to the thumb: for a scroller in a layer above `--z-scrollbar`,
+     *  whose thumb would otherwise be painted under it. */
+    className?: string;
 }
 
-const OverlayScrollbar = ({ targetRef }: Props) => {
+const OverlayScrollbar = ({ targetRef, className }: Props) => {
     const [metrics, setMetrics] = useState<Metrics | null>(null);
     const [visible, setVisible] = useState(false);
     const [dragging, setDragging] = useState(false);
     const hoveringRef = useRef(false);
+    // Whether the last measure found anything to scroll; see `measure`.
+    const scrollableRef = useRef(false);
     const fadeTimer = useRef<number | undefined>(undefined);
     // Read by the pointermove handler, which is registered once per drag.
     const dragStart = useRef({ pointerY: 0, scrollTop: 0, metrics: null as Metrics | null });
 
     const measure = useCallback(() => {
         const el = targetRef.current;
-        if (!el) return setMetrics(null);
-        const { scrollHeight, clientHeight, scrollTop } = el;
+        const rect = el?.getBoundingClientRect();
         // A container that fits its content has nothing to point at.
-        if (scrollHeight - clientHeight < 1) return setMetrics(null);
+        if (!el || !rect || rect.height < 1 || el.scrollHeight - el.clientHeight < 1) {
+            scrollableRef.current = false;
+            return setMetrics(null);
+        }
+        const { scrollHeight, clientHeight, scrollTop } = el;
 
-        const rect = el.getBoundingClientRect();
-        if (rect.height < 1) return setMetrics(null);
+        // Content that has only just outgrown the container -- a panel
+        // mid-load, as often as not about to shrink back -- does not bring
+        // the thumb up by itself, even under a resting pointer. A scroll or
+        // the pointer moving does (both set `visible` after this).
+        if (!scrollableRef.current) {
+            scrollableRef.current = true;
+            setVisible(false);
+        }
 
         const trackTop = rect.top + INSET;
         const trackHeight = rect.height - INSET * 2;
@@ -95,12 +111,21 @@ const OverlayScrollbar = ({ targetRef }: Props) => {
         if (!el) return;
 
         const onScroll = () => { measure(); wake(); };
-        const onEnter = () => { hoveringRef.current = true; measure(); setVisible(true); };
+        const onEnter = () => {
+            // Chrome fires pointerenter again, with no pointerleave before it,
+            // when the element under a resting pointer is replaced -- the
+            // details panel swapping one file's thumbnail for the next. That
+            // is not the pointer arriving, so it does not bring the thumb up.
+            if (hoveringRef.current) return;
+            hoveringRef.current = true; measure(); setVisible(true);
+        };
         const onLeave = () => { hoveringRef.current = false; wake(); };
+        const onMove = () => { if (hoveringRef.current) setVisible(true); };
 
         el.addEventListener('scroll', onScroll, { passive: true });
         el.addEventListener('pointerenter', onEnter);
         el.addEventListener('pointerleave', onLeave);
+        el.addEventListener('pointermove', onMove, { passive: true });
 
         // The thumb's length depends on the content, which grows as pages
         // load and as rows are filtered. Watching the scroll element alone
@@ -120,6 +145,7 @@ const OverlayScrollbar = ({ targetRef }: Props) => {
             el.removeEventListener('scroll', onScroll);
             el.removeEventListener('pointerenter', onEnter);
             el.removeEventListener('pointerleave', onLeave);
+            el.removeEventListener('pointermove', onMove);
             observer.disconnect();
             mutations.disconnect();
             window.removeEventListener('resize', measure);
@@ -163,7 +189,7 @@ const OverlayScrollbar = ({ targetRef }: Props) => {
 
     return createPortal(
         <div
-            className={`ui-oscroll-thumb${visible || dragging ? ' is-visible' : ''}${dragging ? ' is-dragging' : ''}`}
+            className={`ui-oscroll-thumb${visible || dragging ? ' is-visible' : ''}${dragging ? ' is-dragging' : ''}${className ? ` ${className}` : ''}`}
             style={{ top: `${metrics.top}px`, left: `${metrics.left}px`, height: `${metrics.height}px` }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

@@ -19,6 +19,7 @@ import { useConfig } from '../../contexts/ConfigContext';
 import { useApiResource } from '../../hooks/useApiResource';
 import styles from './FileDetailsSidebar.module.css';
 import { describeRichMetadata, type RichMetadata } from './richMetadata';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 
 interface FileDetailsSidebarProps {
     selectedFiles: Inode[];
@@ -66,6 +67,10 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
         isMobile, mobileOpen, onCloseMobile
     } = props;
 
+    // The body's scrollbar is drawn over it rather than beside it: while the
+    // next file's sections load, the body overflows for a frame or two, and
+    // a classic 6px bar coming and going shifted the centred hero sideways.
+    const bodyRef = React.useRef<HTMLDivElement | null>(null);
     const singleFile = selectedFiles.length === 1 ? selectedFiles[0] : null;
     const singleFileId = singleFile ? singleFile.id : null;
     // The "other options" menu, open for one file: selecting another closes it.
@@ -209,7 +214,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                 </div>
             </div>
 
-            <div className={`sidebar-info-body ${styles.detailsBody}`}>
+            <div ref={bodyRef} className={`sidebar-info-body ui-oscroll ${styles.detailsBody}`}>
                 {selectedFiles.length === 1 ? (() => {
                     const selectedFile = selectedFiles[0];
                     return (
@@ -596,6 +601,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                     </div>
                 )}
             </div >
+            <OverlayScrollbar targetRef={bodyRef} className={isMobile ? styles.sheetScrollThumb : undefined} />
             <PublishDeleteConfirmModal
                 isOpen={publishDeleteOpen}
                 onClose={() => {

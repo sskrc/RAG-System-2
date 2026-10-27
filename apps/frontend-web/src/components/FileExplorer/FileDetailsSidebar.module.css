@@ -35,6 +35,13 @@
   -webkit-overflow-scrolling: touch;
 }
 
+/* The body's overlay thumb while the panel is the full-screen sheet: the sheet
+   is z-index 2000 in #root's one stacking context (`.mobile-full-sidebar` in
+   index.css), and the thumb's own band, --z-scrollbar, is under it. */
+.sheetScrollThumb {
+  z-index: 2001;
+}
+
 .fileHero {
   text-align: center;
 }

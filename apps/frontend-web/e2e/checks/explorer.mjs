@@ -170,6 +170,71 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // Switching between a file whose details overflow the panel and one whose details fit: the panel's body never gives
+  // width to a scrollbar (the centred name stays put on every frame), and the overlay thumb stays down -- even under a
+  // resting pointer -- until the pointer moves or the body is scrolled.
+  'sidebar-scrollbar': async () => {
+    const inodes = { 1: makeInodes([
+      { id: 101, name: 'alpha.txt', body: 'alpha\n', mime: 'text/plain' },
+      { id: 102, name: 'photo.png', path: S('photo-a.png'), mime: 'image/png', rich: {
+        ImageWidth: 1024, ImageHeight: 768, Make: 'FUJIFILM', Model: 'X-T5', LensModel: 'XF16-55mmF2.8 R LM WR',
+        ExposureTime: '1/250', FNumber: '5.6', ISO: '200', FocalLength: '23.0 mm', GPSLatitude: '35.6812', GPSLongitude: '139.7671',
+        Software: 'Digital Camera X-T5 Ver2.10', DateTimeOriginal: '2026:09:21 17:42:10',
+      } },
+    ]) };
+    const cdp = await open(harness(), { inodes }); try {
+      await ready(cdp);
+      const body = `document.querySelector('.sidebar-info-body')`;
+      const shows = (name) => waitFor(cdp, `${body}?.textContent.includes('${name}') && !${body}.textContent.includes('メタデータを読み込み中')`, 5000);
+      await click(cdp, rowOf(102));
+      await shows('photo.png'); await sleep(800);
+      const tall = await evaluate(cdp, `${body}.scrollHeight`);
+      await click(cdp, rowOf(101));
+      await shows('alpha.txt'); await sleep(800);
+      const short = await evaluate(cdp, `${body}.scrollHeight`);
+      // A viewport in which the photo's details overflow and the text file's fit.
+      const { inner, client } = await evaluate(cdp, `({ inner: innerHeight, client: ${body}.clientHeight })`);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: Math.round(inner + (tall + short) / 2 - client), deviceScaleFactor: 1, mobile: false });
+      await sleep(500);
+      const fits = await evaluate(cdp, `({ short: ${body}.scrollHeight <= ${body}.clientHeight })`);
+      await evaluate(cdp, `(() => {
+        window.__lefts = new Set(); window.__gutters = new Set(); window.__thumbSeen = false;
+        const sample = () => {
+          const b = document.querySelector('.sidebar-info-body');
+          const name = document.querySelector('.sidebar-info h4');
+          if (b && name) {
+            // The text itself, which is centred: the h4 is as wide as the body whatever the body's width.
+            const range = document.createRange(); range.selectNodeContents(name);
+            window.__lefts.add(Math.round((range.getBoundingClientRect().left + range.getBoundingClientRect().right) / 2 - b.getBoundingClientRect().left));
+            window.__gutters.add(b.offsetWidth - b.clientWidth);
+          }
+          if (document.querySelector('.ui-oscroll-thumb.is-visible') && !window.__thumbSeen) window.__thumbSeen = window.__phase || true;
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        return true;
+      })()`);
+      // With the pointer on the list.
+      await click(cdp, rowOf(102)); await shows('photo.png'); await sleep(500);
+      await click(cdp, rowOf(101)); await shows('alpha.txt'); await sleep(500);
+      // With the pointer resting on the panel, switching from the keyboard.
+      await evaluate(cdp, `(window.__phase = 'hover', true)`);
+      const panel = await evaluate(cdp, `(() => { const r = ${body}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 40 }; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: panel.x, y: panel.y });
+      await sleep(300);
+      await focusList(cdp);
+      await K.down(cdp); await shows('photo.png'); await sleep(500);
+      await K.up(cdp); await shows('alpha.txt'); await sleep(500);
+      await K.down(cdp); await shows('photo.png'); await sleep(500);
+      const sampled = await evaluate(cdp, `({ lefts: [...window.__lefts], gutters: [...window.__gutters], thumbSeen: window.__thumbSeen })`);
+      // The pointer moving over the overflowing panel brings the thumb up.
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: panel.x + 5, y: panel.y + 5 });
+      const thumbOnMove = await waitFor(cdp, `!!document.querySelector('.ui-oscroll-thumb.is-visible')`, 1000);
+      const ok = fits.short && tall > short && sampled.lefts.length === 1 && sampled.gutters.join() === '0' && !sampled.thumbSeen && thumbOnMove;
+      return { ok, detail: { tall, short, fits, sampled, thumbOnMove } };
+    } finally { cdp.close(); }
+  },
+
   // Ctrl-click adds and removes, Shift-click takes the range, the sidebar summarises several.
   'multi-select': async () => {
     const cdp = await open(harness()); try {
