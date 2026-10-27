@@ -194,7 +194,9 @@ export const useChatAgentSettings = (
 
     /** What a request sent now carries. */
     const current = useEventCallback(() => ({
-        modelId: modelId || null,
+        // The row the menu shows: the one picked, unless its server was found
+        // down and the menu no longer lists it (ai-feature-availability-2026-10-27.md).
+        modelId: activeModel?.id ?? (modelId || null),
         permissionMode: effectivePermissionMode,
         autoApproveKinds: Array.from(autoApproveKindsRef.current),
         // Left out (the server's `None`, thinking on) unless this row can be switched.

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { motion } from 'framer-motion';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { ShortcutModalScope } from '../../shortcuts';
 import ThinkingEffortSlider from './ThinkingEffortSlider';
 import type { ChatModelOption, ThinkingChoice, ThinkingEffort } from './chatTypes';
@@ -19,13 +19,6 @@ interface ChatModelMenuProps {
 }
 
 type View = 'effort' | 'models';
-
-/** The chip's title: the display name, and that the server did not answer. */
-const describe = (model: ChatModelOption | undefined, unreachable: string) => (
-    model
-        ? [model.label, model.reachable === false ? unreachable : undefined].filter(Boolean).join(' · ')
-        : undefined
-);
 
 const effortLabel = (t: TFunction, effort: ThinkingEffort) => t(`chat.thinking.efforts.${effort}`);
 
@@ -44,9 +37,8 @@ const items = (menu: HTMLElement | null) => Array.from(menu?.querySelectorAll<HT
  * shallow to deep; thinking-levels-all-2026-10-24.md). Elsewhere it opens on
  * the list. The chip names the step in use.
  *
- * A row whose server did not answer the backend's last check is marked, here
- * and on the chip when it is the one in use, but stays selectable: the check
- * is up to 15 s old (ai-liveness-polling-2026-10-16.md).
+ * A row whose server did not answer the backend's last check is not in
+ * `models` at all: the server leaves it out (ai-feature-availability-2026-10-27.md).
  */
 const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled, onSelect, thinking }) => {
     const { t } = useTranslation();
@@ -143,9 +135,8 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                 aria-haspopup="menu"
                 aria-expanded={open}
                 aria-label={t('chat.modelSwitcher')}
-                title={[describe(active, t('chat.modelUnreachable')), choosable && currentEffort ? `${t('chat.thinking.label')}: ${currentEffort}` : undefined].filter(Boolean).join(' · ') || undefined}
+                title={[active?.label, choosable && currentEffort ? `${t('chat.thinking.label')}: ${currentEffort}` : undefined].filter(Boolean).join(' · ') || undefined}
             >
-                {active?.reachable === false && <CircleAlert size={14} className="chat-model-unreachable-icon" aria-hidden="true" />}
                 <span className="ui-text-ellipsis">{active?.label}</span>
                 {chipEffort && <span className="chat-model-chip-effort">{chipEffort}</span>}
                 <ChevronDown size={14} className="chat-model-chevron" />
@@ -170,10 +161,9 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                                     className={`ui-plain-button ${styles.model}`}
                                     aria-haspopup="menu"
                                     aria-label={`${t('chat.modelSwitcher')}: ${active?.label ?? ''}`}
-                                    title={describe(active, t('chat.modelUnreachable'))}
+                                    title={active?.label}
                                     onClick={() => show('models')}
                                 >
-                                    {active?.reachable === false && <CircleAlert size={12} className="chat-model-unreachable-icon" aria-hidden="true" />}
                                     <span className="ui-text-ellipsis">{active?.label}</span>
                                     <ChevronRight size={14} aria-hidden="true" />
                                 </button>
@@ -219,11 +209,6 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                                     >
                                         <span className="chat-model-option-text">
                                             <span className="chat-model-option-label">{model.label}</span>
-                                            {model.reachable === false && (
-                                                <span className="chat-model-option-meta">
-                                                    <span className="chat-model-option-unreachable">{t('chat.modelUnreachable')}</span>
-                                                </span>
-                                            )}
                                         </span>
                                         {selected && <Check size={14} className="chat-model-option-check" />}
                                     </button>

@@ -83,7 +83,14 @@ UVR のツールを新しく足す必要はない。
   - ボタンは常に出ていた。読み上げが無いときは、押すと「使えません」と出るだけだった。
 - 画面が読む `/jobs/capabilities` は、ページを開いてから 1 回しか聞いておらず、エンジンが止まっても戻っても画面は変わらなかった。
 
-## 5. 関係する過去の文書
+## 5. チャットのモデルの選択 (2026-10-27 の追加の調査)
+
+- `/ai/status` の `models.chat.available` (`provider.rs` `chat_model_rows`) は、表の LLM の行を全部返していた。死活の巡回で落ちていた行には `reachable: false` を付けていた。
+- メニュー (`ChatModelMenu`) は、その行に印と「応答なし」を付けて、選べるまま出していた (ai-liveness-polling-2026-10-16.md で決めたこと: 巡回の結果は最大 15 秒古いため)。
+- 送るモデルの ID は、利用者が選んだ ID そのもの (`useChatAgentSettings` の `current`) だった。
+- サブエージェントの委任先 (`delegable_rows`) は、SR-45 の外部の API の制限だけを見ていた。届くかどうかは見ておらず、落ちている行も `task` の `model_id` の一覧に出て、自動でも選ばれた。チャットの画像の説明の候補 (`resolve_image_model`) も同じ一覧を使う。
+
+## 6. 関係する過去の文書
 
 - `prs/architecture-review-install-switches-2026-10-17.md` (AR-40): `in_effect` を入れ、「行の無いサービスの段に残ったタスクは、試し直さない失敗で終わる」とした。
 - `prs/project-audit-workers-2026-09-29.md`: PA-92 (動画の字幕)、PA-95 (一時的な失敗を `ok` で固めず `partial` にする)、PA-36・PA-140 (AI を切っている間は記録しない・切ってあれば空で済ませる)。

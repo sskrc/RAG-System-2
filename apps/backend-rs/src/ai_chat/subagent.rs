@@ -45,18 +45,26 @@ pub(super) fn subagents_available(models: &[LlmModel]) -> bool {
 /// that same API. A child reads the user's files and sends what it read to
 /// its row, so a task must not carry them to a provider the user did not
 /// pick for the conversation. Picking that row as the chat's model is how
-/// the user says yes.
-pub(super) fn delegable_rows(models: &[LlmModel], parent: Option<&LlmModel>) -> Vec<LlmModel> {
+/// the user says yes. Of those, the rows whose server the last liveness
+/// round did not find down: one that does not answer is neither offered to
+/// the model nor picked for it, as it is not shown in the menu
+/// (ai-feature-availability-2026-10-27.md).
+pub(super) fn delegable_rows(
+    models: &[LlmModel],
+    parent: Option<&LlmModel>,
+    liveness: &crate::services::liveness::Liveness,
+) -> Vec<LlmModel> {
     models
         .iter()
-        .filter(|row| {
-            row.reach() != RowReach::HostedApi
-                || parent.is_some_and(|parent| {
-                    parent.reach() == RowReach::HostedApi && parent.same_origin(row)
-                })
-        })
+        .filter(|row| permitted(row, parent) && liveness.answers(row.provider.as_str(), &row.url))
         .cloned()
         .collect()
+}
+
+/// Whether a child of `parent` may send what it reads to `row` (SR-45).
+fn permitted(row: &LlmModel, parent: Option<&LlmModel>) -> bool {
+    row.reach() != RowReach::HostedApi
+        || parent.is_some_and(|parent| parent.reach() == RowReach::HostedApi && parent.same_origin(row))
 }
 
 pub(super) fn task_tool_definition(models: &[LlmModel]) -> ToolDef {
@@ -150,8 +158,9 @@ pub(super) fn pick_subagent_row(
     parent: Option<&LlmModel>,
     requested: Option<&str>,
     index: usize,
+    liveness: &crate::services::liveness::Liveness,
 ) -> Result<LlmModel, String> {
-    let models = &delegable_rows(all_models, parent)[..];
+    let models = &delegable_rows(all_models, parent, liveness)[..];
     let usable = || {
         models
             .iter()
@@ -162,6 +171,9 @@ pub(super) fn pick_subagent_row(
     if let Some(id) = requested {
         if let Some(row) = find_llm_model(models, id) {
             return Ok(row.clone());
+        }
+        if find_llm_model(all_models, id).is_some_and(|row| permitted(row, parent)) {
+            return Err(format!("model_id '{id}' の行のサーバーが応答していません。使える id: {}", usable()));
         }
         if find_llm_model(all_models, id).is_some() {
             return Err(format!(
@@ -590,13 +602,13 @@ pub(super) async fn run_task_tool(
     // id the table no longer has runs on the default row, and a card that
     // pinned the vanished one would never match the row its report is for
     // (SE-33).
-    if !subagents_available(&delegable_rows(models.rows(), Some(parent))) {
+    if !subagents_available(&delegable_rows(models.rows(), Some(parent), &state.liveness)) {
         return Err("サブエージェントに委任できる LLM 行がありません。".to_string());
     }
     let specs = specs_from_args(&call.arguments)?;
     let mut assignments = Vec::with_capacity(specs.len());
     for (index, spec) in specs.into_iter().enumerate() {
-        let row = pick_subagent_row(models.rows(), Some(parent), spec.model_id.as_deref(), index)?;
+        let row = pick_subagent_row(models.rows(), Some(parent), spec.model_id.as_deref(), index, &state.liveness)?;
         assignments.push((spec, row));
     }
     if let Some(mut card) = delegation_card(call, step, &assignments, selected_parent_path, Some(parent.id.as_str()), language, parent_has_read, approval) {
@@ -701,6 +713,7 @@ pub(super) async fn run_task_tool(
 mod tests {
     use super::*;
     use crate::common::config::LlmProvider;
+    use crate::services::liveness::{Liveness, Reach};
 
     fn row(id: &str, group: &str) -> LlmModel {
         LlmModel {
@@ -787,18 +800,39 @@ mod tests {
         assert!(specs_from_args(&json!({"description": "no prompt"})).is_err());
     }
 
+    /// ai-feature-availability-2026-10-27.md: a row whose server was found
+    /// down is not offered to the model for a task, nor picked for one, and
+    /// asking for it by name says why.
+    #[test]
+    fn a_row_found_down_is_not_delegated_to() {
+        let up = LlmModel { url: "http://127.0.0.1:7".to_string(), ..row("b", "gpu2") };
+        let down = LlmModel { url: "http://127.0.0.1:8".to_string(), ..row("c", "gpu3") };
+        let models = vec![row("a", "gpu1"), up, down];
+        let liveness = Liveness::default();
+        liveness.found("ollama", "http://127.0.0.1:8", Reach::Down);
+        let ids = |rows: Vec<LlmModel>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
+        assert_eq!(ids(delegable_rows(&models, Some(&models[0]), &liveness)), ["a", "b"]);
+        for index in 0..3 {
+            assert_eq!(pick_subagent_row(&models, Some(&models[0]), None, index, &liveness).unwrap().id, "b");
+        }
+        let error = pick_subagent_row(&models, Some(&models[0]), Some("c"), 0, &liveness).unwrap_err();
+        assert!(error.contains("応答していません"), "{error}");
+        liveness.found("ollama", "http://127.0.0.1:8", Reach::Up);
+        assert_eq!(pick_subagent_row(&models, Some(&models[0]), Some("c"), 0, &liveness).unwrap().id, "c");
+    }
+
     #[test]
     fn row_selection_prefers_another_group_then_another_row() {
         let models = vec![row("a", "gpu1"), row("b", "gpu1"), row("c", "cloud")];
         let parent = &models[0];
-        assert_eq!(pick_subagent_row(&models, Some(parent), None, 0).unwrap().id, "c");
-        assert_eq!(pick_subagent_row(&models, Some(parent), None, 1).unwrap().id, "b");
-        assert_eq!(pick_subagent_row(&models, Some(parent), None, 2).unwrap().id, "c");
-        assert_eq!(pick_subagent_row(&models, Some(parent), Some("b"), 0).unwrap().id, "b");
-        assert!(pick_subagent_row(&models, Some(parent), Some("zz"), 0).is_err());
+        assert_eq!(pick_subagent_row(&models, Some(parent), None, 0, &Liveness::default()).unwrap().id, "c");
+        assert_eq!(pick_subagent_row(&models, Some(parent), None, 1, &Liveness::default()).unwrap().id, "b");
+        assert_eq!(pick_subagent_row(&models, Some(parent), None, 2, &Liveness::default()).unwrap().id, "c");
+        assert_eq!(pick_subagent_row(&models, Some(parent), Some("b"), 0, &Liveness::default()).unwrap().id, "b");
+        assert!(pick_subagent_row(&models, Some(parent), Some("zz"), 0, &Liveness::default()).is_err());
         // Only one row: the parent itself, which is offered too.
         let single = vec![row("a", "gpu1")];
-        assert_eq!(pick_subagent_row(&single, Some(&single[0]), None, 0).unwrap().id, "a");
+        assert_eq!(pick_subagent_row(&single, Some(&single[0]), None, 0, &Liveness::default()).unwrap().id, "a");
         assert!(subagents_available(&single));
         assert!(subagents_available(&models));
         assert!(!subagents_available(&[]));
@@ -828,29 +862,29 @@ mod tests {
         ];
         let local = &models[0];
         for index in 0..6 {
-            let picked = pick_subagent_row(&models, Some(local), None, index).unwrap();
+            let picked = pick_subagent_row(&models, Some(local), None, index, &Liveness::default()).unwrap();
             assert!(matches!(picked.id.as_str(), "local" | "node"), "{index}: {}", picked.id);
         }
-        let error = pick_subagent_row(&models, Some(local), Some("cloud"), 0).unwrap_err();
+        let error = pick_subagent_row(&models, Some(local), Some("cloud"), 0, &Liveness::default()).unwrap_err();
         assert!(error.contains("外部の API"), "{error}");
-        assert_eq!(pick_subagent_row(&models, Some(local), Some("node"), 0).unwrap().id, "node");
+        assert_eq!(pick_subagent_row(&models, Some(local), Some("node"), 0, &Liveness::default()).unwrap().id, "node");
         let ids = |rows: Vec<LlmModel>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
-        assert_eq!(ids(delegable_rows(&models, Some(local))), ["local", "node"]);
+        assert_eq!(ids(delegable_rows(&models, Some(local), &Liveness::default())), ["local", "node"]);
 
         let cloud = &models[2];
         assert_eq!(
-            pick_subagent_row(&models, Some(cloud), Some("cloud-mini"), 0).unwrap().id,
+            pick_subagent_row(&models, Some(cloud), Some("cloud-mini"), 0, &Liveness::default()).unwrap().id,
             "cloud-mini"
         );
-        assert!(pick_subagent_row(&models, Some(cloud), Some("other-cloud"), 0).is_err());
-        assert_eq!(ids(delegable_rows(&models, Some(cloud))), ["local", "node", "cloud", "cloud-mini"]);
+        assert!(pick_subagent_row(&models, Some(cloud), Some("other-cloud"), 0, &Liveness::default()).is_err());
+        assert_eq!(ids(delegable_rows(&models, Some(cloud), &Liveness::default())), ["local", "node", "cloud", "cloud-mini"]);
 
         // A local row and a hosted API's row: a child of the local row runs
         // on the local row, never on the API.
         let pair = vec![row("local", "gpu1"), row_at("cloud", "cloud", "https://api.openai.com/v1")];
-        assert_eq!(ids(delegable_rows(&pair, Some(&pair[0]))), ["local"]);
-        assert!(subagents_available(&delegable_rows(&pair, Some(&pair[0]))));
-        assert!(subagents_available(&delegable_rows(&pair, Some(&pair[1]))));
+        assert_eq!(ids(delegable_rows(&pair, Some(&pair[0]), &Liveness::default())), ["local"]);
+        assert!(subagents_available(&delegable_rows(&pair, Some(&pair[0]), &Liveness::default())));
+        assert!(subagents_available(&delegable_rows(&pair, Some(&pair[1]), &Liveness::default())));
     }
 
     #[test]

@@ -212,7 +212,7 @@ pub(super) async fn dispatch_tool(
     // turn ran does not run (the dispatch used to look again in some arms).
     let spec = tool.spec();
     let settings = state.settings.current();
-    let delegable = delegable_rows(models.rows(), Some(models.row()));
+    let delegable = delegable_rows(models.rows(), Some(models.row()), &state.liveness);
     if !spec.switch.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &delegable }) {
         return Err(spec.switch.off_error(spec.name));
     }

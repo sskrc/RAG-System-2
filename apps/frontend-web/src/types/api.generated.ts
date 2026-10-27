@@ -264,9 +264,9 @@ export type ChatModelRow = { id: string, label: string, provider: string, model:
  */
 caption: boolean, chat_default: boolean, 
 /**
- * Whether the row's server answered the last round: false is marked in
- * the menu, still selectable (the state is up to a round old); null is
- * not asked yet.
+ * Whether the row's server answered the last round; null is not asked
+ * yet. A row whose server was found down is not listed at all
+ * (`chat_model_rows`).
  */
 reachable: boolean | null, 
 /**

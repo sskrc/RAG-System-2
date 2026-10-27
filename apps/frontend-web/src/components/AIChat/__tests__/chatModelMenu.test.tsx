@@ -27,28 +27,28 @@ afterEach(() => {
     host.remove();
 });
 
-// ai-liveness-polling-2026-10-16.md: a row whose server did not answer the
-// backend's last check is marked, and stays selectable.
+// ai-feature-availability-2026-10-27.md: the server leaves out the rows whose
+// server was found down; the menu lists the rows it is given, each to be
+// picked, with no mark.
 describe('ChatModelMenu', () => {
-    it('marks the rows whose server does not answer and still lets them be picked', () => {
+    it('lists the rows it is given, each to be picked', () => {
         const onSelect = vi.fn();
-        const models = [row('up', true), row('down', false), row('unasked', null)];
+        const models = [row('up', true), row('unasked', null)];
         act(() => root.render(<ChatModelMenu models={models} active={models[1]} disabled={false} onSelect={onSelect} thinking={noThinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
-        expect(chip.querySelector('.chat-model-unreachable-icon')).not.toBeNull();
+        expect(chip.title).toBe('unasked');
 
         act(() => chip.click());
         const options = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
-        const marked = options.map((option) => option.querySelector('.chat-model-option-unreachable') !== null);
-        expect(marked).toEqual([false, true, false]);
+        expect(options.map((option) => option.textContent)).toEqual(['up', 'unasked']);
         expect(options.every((option) => !option.disabled)).toBe(true);
 
-        act(() => options[1].click());
-        expect(onSelect).toHaveBeenCalledWith('down');
+        act(() => options[0].click());
+        expect(onSelect).toHaveBeenCalledWith('up');
     });
 
-    // chat-features-2026-10-22.md W3: the list shows the display name and the
-    // mark, not the provider, model and group under it; the chip's title the
+    // chat-features-2026-10-22.md W3: the list shows the display name, not
+    // the provider, model and group under it; the chip's title the
     // name, not the address.
     it('shows the display name only', () => {
         const models = [{ ...row('up', true), url: 'http://10.0.0.5:11434' }];
@@ -59,12 +59,6 @@ describe('ChatModelMenu', () => {
         const option = host.querySelector('[role="menuitemradio"]')!;
         expect(option.textContent).toBe('up');
         expect(option.textContent).not.toContain('gpu1');
-    });
-
-    it('puts no mark on the chip while its row answers', () => {
-        const models = [row('up', true)];
-        act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={noThinking} />));
-        expect(host.querySelector('.chat-model-unreachable-icon')).toBeNull();
     });
 
     // thinking-levels-all-2026-10-24.md: with steps to choose, the chip opens on

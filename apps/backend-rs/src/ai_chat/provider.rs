@@ -263,9 +263,9 @@ pub(super) async fn resolve_image_model(state: &ChatContext, models: &TurnModels
     let selected = models.row();
     let mut candidates: Vec<LlmModel> = vec![selected.clone()];
     let captions = caption_models(models.rows()).into_iter().cloned().collect::<Vec<_>>();
-    for row in delegable_rows(&captions, Some(selected))
+    for row in delegable_rows(&captions, Some(selected), &state.liveness)
         .into_iter()
-        .chain(delegable_rows(models.rows(), Some(selected)))
+        .chain(delegable_rows(models.rows(), Some(selected), &state.liveness))
     {
         if !row.confirm_reads && !candidates.iter().any(|seen| seen.id == row.id) {
             candidates.push(row);
@@ -313,9 +313,9 @@ pub struct ChatModelRow {
     /// Checked for the RAG index's captions.
     pub caption: bool,
     pub chat_default: bool,
-    /// Whether the row's server answered the last round: false is marked in
-    /// the menu, still selectable (the state is up to a round old); null is
-    /// not asked yet.
+    /// Whether the row's server answered the last round; null is not asked
+    /// yet. A row whose server was found down is not listed at all
+    /// (`chat_model_rows`).
     pub reachable: Option<bool>,
     /// How the model thinks (chat-features-2026-10-22.md T): the row's own
     /// setting, else what its server said. The chat offers "off" for a
@@ -337,6 +337,11 @@ pub struct ChatModelRow {
     pub url: Option<String>,
 }
 
+/// The rows the chat's model menu offers: those whose server was not found
+/// down by the last liveness round (one not asked yet is offered). A row
+/// that does not answer is not shown, as a feature whose engine does not
+/// answer is not (ai-feature-availability-2026-10-27.md); it comes back with
+/// its server.
 pub(super) fn chat_model_rows(
     models: &[LlmModel],
     with_urls: bool,
@@ -347,6 +352,7 @@ pub(super) fn chat_model_rows(
     let default_id = default_chat_model(models).map(|row| row.id.clone());
     models
         .iter()
+        .filter(|row| liveness.answers(row.provider.as_str(), &row.url))
         .map(|row| {
             let thinking_levels = liveness.models.choosable_levels(row, catalog.refuses_thinking(&row.id), &catalog.refused_levels(&row.id));
             ChatModelRow {
@@ -357,11 +363,7 @@ pub(super) fn chat_model_rows(
                 group: row.group.clone(),
                 caption: row.caption,
                 chat_default: default_id.as_deref() == Some(row.id.as_str()),
-                reachable: match liveness.reach_of(row.provider.as_str(), &row.url) {
-                    Reach::Up => Some(true),
-                    Reach::Down | Reach::Disabled => Some(false),
-                    Reach::Unknown => None,
-                },
+                reachable: (liveness.reach_of(row.provider.as_str(), &row.url) == Reach::Up).then_some(true),
                 thinking: liveness.models.thinking(row, catalog.refuses_thinking(&row.id)),
                 thinking_level: row.thinking_level.filter(|level| thinking_levels.contains(level)),
                 thinking_levels,

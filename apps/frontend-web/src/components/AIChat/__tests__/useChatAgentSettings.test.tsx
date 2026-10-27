@@ -56,6 +56,23 @@ describe('useChatAgentSettings', () => {
         expect(settings.activeModel?.id).toBe('a');
     });
 
+    // ai-feature-availability-2026-10-27.md: a row whose server goes down
+    // leaves the list; the request goes on the row the menu shows, and the
+    // pick comes back with its server.
+    it('sends the row the menu shows when the one picked is not listed', async () => {
+        get.mockResolvedValue(status);
+        await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));
+        act(() => settings.selectModel('b'));
+        expect(settings.current().modelId).toBe('b');
+        get.mockResolvedValue({ data: { models: { chat: { provider: 'ollama', model: 'a', available: [row('a', true)] } } } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+        expect(settings.activeModel?.id).toBe('a');
+        expect(settings.current().modelId).toBe('a');
+        get.mockResolvedValue(status);
+        await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+        expect(settings.current().modelId).toBe('b');
+    });
+
     it('keeps the rows it read when a later read fails', async () => {
         get.mockResolvedValueOnce(status).mockRejectedValue(new Error('timeout of 3000ms exceeded'));
         await act(async () => root.render(<Probe out={(value) => { settings = value; }} />));

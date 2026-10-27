@@ -2390,7 +2390,6 @@
         "title": "AI アシスタント",
         "subtitle": "AI ランタイム",
         "modelSwitcher": "モデル",
-        "modelUnreachable": "応答なし",
         "placeholder": "何でもどうぞ",
         "placeholderImage": "この画像について質問してください...",
         "placeholderAttachment": "添付ファイルについて質問してください...",

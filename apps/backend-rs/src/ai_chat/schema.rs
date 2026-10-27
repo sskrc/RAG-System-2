@@ -639,7 +639,7 @@ pub(super) async fn build_tool_definitions(
     models: Option<&TurnModels>,
 ) -> Vec<ToolDef> {
     let settings = state.settings.current();
-    let delegable = models.map(|models| delegable_rows(models.rows(), Some(models.row()))).unwrap_or_default();
+    let delegable = models.map(|models| delegable_rows(models.rows(), Some(models.row()), &state.liveness)).unwrap_or_default();
     let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &delegable };
     let mut tools = offered_tools(&offer)
         .into_iter()

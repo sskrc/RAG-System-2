@@ -166,7 +166,7 @@ fn chat_model_state(models: &[crate::common::config::LlmModel], admin: bool, sta
 /// The names of the built-in tools a turn on the default row is given.
 fn offered_tool_names(settings: &crate::common::settings::Settings, models: &[crate::common::config::LlmModel], state: &ChatContext) -> Vec<&'static str> {
     use super::tool_spec::{offered_tools, Offer};
-    let delegable = super::subagent::delegable_rows(models, crate::common::config::default_chat_model(models));
+    let delegable = super::subagent::delegable_rows(models, crate::common::config::default_chat_model(models), &state.liveness);
     offered_tools(&Offer { settings, liveness: &state.liveness, delegable: &delegable }).into_iter().map(|tool| tool.name()).collect()
 }
 
@@ -428,5 +428,40 @@ mod tests {
         assert!(!tools(&down).contains(&"generate_image".to_string()), "{down}");
         assert!(tools(&down).contains(&"generate_music".to_string()), "{down}");
         assert_eq!(down["speech_output"], false);
+    }
+
+    /// ai-feature-availability-2026-10-27.md: the model menu lists the rows
+    /// whose server answers or was not asked yet; a row found down is not
+    /// listed, and comes back with its server.
+    #[tokio::test]
+    async fn a_model_row_found_down_is_not_offered() {
+        use crate::services::liveness::Reach;
+        let state = crate::api::test_support::test_chat();
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
+                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(
+                    &json!([
+                        {"service": "ollama", "url": "http://127.0.0.1:7", "group": "gpu1", "model": "a", "label": "A"},
+                        {"service": "ollama", "url": "http://127.0.0.1:8", "group": "gpu2", "model": "b", "label": "B"},
+                    ])
+                    .to_string(),
+                )),
+                ..Default::default()
+            })
+            .unwrap();
+        let labels = |state: &ChatContext| {
+            let state = state.clone();
+            async move {
+                let payload = serde_json::to_value(status_payload(&state, false).await).unwrap();
+                payload["models"]["chat"]["available"].as_array().unwrap().iter().map(|row| row["label"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+            }
+        };
+        assert_eq!(labels(&state).await, ["A", "B"], "not asked yet");
+        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Down);
+        state.liveness.found("ollama", "http://127.0.0.1:8", Reach::Up);
+        assert_eq!(labels(&state).await, ["B"]);
+        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Up);
+        assert_eq!(labels(&state).await, ["A", "B"], "back with its server");
     }
 }

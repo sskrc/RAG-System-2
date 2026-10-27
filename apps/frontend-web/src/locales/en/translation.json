@@ -2390,7 +2390,6 @@
         "title": "AI Assistant",
         "subtitle": "AI Runtime",
         "modelSwitcher": "Model",
-        "modelUnreachable": "Not responding",
         "placeholder": "Ask anything",
         "placeholderImage": "Ask about this image...",
         "placeholderAttachment": "Ask about the attached file...",

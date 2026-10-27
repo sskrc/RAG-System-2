@@ -4874,28 +4874,8 @@ input:checked+.slider:before {
   white-space: nowrap;
 }
 
-.chat-model-option-meta {
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--text-2);
-  font-weight: var(--weight-normal);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .chat-model-option-check {
   flex-shrink: 0;
-}
-
-.chat-model-option-unreachable {
-  margin-right: var(--space-2);
-  color: var(--warning);
-  font-weight: var(--weight-medium);
-}
-
-.chat-model-unreachable-icon {
-  flex-shrink: 0;
-  color: var(--warning);
 }
 
 .chat-send-button {
