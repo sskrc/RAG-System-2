@@ -16,6 +16,10 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'" />
   <style>
     html, body, iframe { margin: 0; padding: 0; border: 0; width: 100%; height: 100%; }
+    /* An inline iframe leaves a line gap under it, which made this page scroll
+       beside the simulation's own scrollbar. */
+    iframe { display: block; }
+    html, body { overflow: hidden; }
   </style>
   <script src="/simulation-host.js"></script>
 </head>

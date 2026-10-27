@@ -37,7 +37,7 @@ const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
             <div className={styles.actions}>
                 <button
                     type="button"
-                    className="ui-secondary-action"
+                    className={`ui-secondary-action ${styles.action}`}
                     aria-pressed={running}
                     onClick={() => setRunning((on) => !on)}
                 >
@@ -46,7 +46,7 @@ const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
                 </button>
                 <button
                     type="button"
-                    className="ui-quiet-action"
+                    className={`ui-secondary-action ${styles.action}`}
                     aria-expanded={showSource}
                     onClick={() => setShowSource((on) => !on)}
                 >
