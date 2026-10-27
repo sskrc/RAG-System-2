@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Code2, Play, Square } from 'lucide-react';
+import { Code2, Maximize2, Play, Square, X } from 'lucide-react';
 import ScriptedPreviewFrame from '../FileExplorer/Viewers/Common/ScriptedPreviewFrame';
 import type { SimulationRef } from './chatTypes';
 import { useSimulationHtml } from './useSimulationHtml';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import styles from './SimulationCard.module.css';
 
 interface SimulationCardProps {
@@ -24,6 +26,9 @@ interface SimulationCardProps {
  */
 const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
     const { t } = useTranslation();
+    const [expanded, setExpanded] = useState(false);
+    const titleId = useId();
+    const layerRef = useModalLayer<HTMLDivElement>('all', { onEscape: () => setExpanded(false) });
     const [running, setRunning] = useState(false);
     const [showSource, setShowSource] = useState(false);
     const page = useSimulationHtml(simulation.id, running || showSource);
@@ -53,9 +58,15 @@ const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
                     <Code2 size={13} />
                     {showSource ? t('chat.simulation.hideSource') : t('chat.simulation.showSource')}
                 </button>
+                {running && (
+                    <button type="button" className={`ui-secondary-action ${styles.action}`} onClick={() => setExpanded(true)}>
+                        <Maximize2 size={13} />
+                        {t('chat.simulation.expand')}
+                    </button>
+                )}
             </div>
             {page.status === 'error' && <p className={styles.error} role="status">{t('chat.simulation.unreadable')}</p>}
-            {running && page.status === 'ready' && (
+            {running && page.status === 'ready' && !expanded && (
                 <ScriptedPreviewFrame
                     src="/simulation-host.html"
                     sandbox="allow-scripts"
@@ -65,6 +76,26 @@ const SimulationCard: React.FC<SimulationCardProps> = ({ simulation }) => {
                 />
             )}
             {showSource && page.status === 'ready' && <pre className={`chat-code-source ${styles.source}`}>{page.html}</pre>}
+            {running && expanded && page.status === 'ready' && createPortal(
+                <div className={`modal-backdrop ${styles.overlay}`}>
+                    <div ref={layerRef} role="dialog" aria-modal="true" aria-labelledby={titleId} className={styles.expanded}>
+                        <div className={styles.expandedHeader}>
+                            <h3 id={titleId} className={styles.expandedTitle}>{simulation.title}</h3>
+                            <button type="button" className="ui-icon-button" onClick={() => setExpanded(false)} aria-label={t('chat.simulation.collapse')} title={t('chat.simulation.collapse')}>
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <ScriptedPreviewFrame
+                            src="/simulation-host.html"
+                            sandbox="allow-scripts"
+                            html={page.html}
+                            title={simulation.title}
+                            className={styles.expandedFrame}
+                        />
+                    </div>
+                </div>,
+                document.body,
+            )}
         </div>
     );
 };

@@ -53,6 +53,20 @@ describe('SimulationCard', () => {
         expect(host.querySelector('iframe')).toBeNull();
     });
 
+    it('enlarges the running page into a dialog and puts it back', async () => {
+        api.fetchAttachmentText.mockResolvedValue('<canvas></canvas>');
+        await act(async () => root.render(<SimulationCard simulation={simulation} />));
+        expect(button('chat.simulation.expand')).toBeUndefined();
+        await act(async () => button('chat.simulation.run').click());
+        await act(async () => button('chat.simulation.expand').click());
+        const dialog = document.body.querySelector('[role="dialog"]')!;
+        expect(dialog.querySelector('iframe')).not.toBeNull();
+        expect(host.querySelector('iframe')).toBeNull();
+        await act(async () => (dialog.querySelector('button[aria-label="chat.simulation.collapse"]') as HTMLElement).click());
+        expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+        expect(host.querySelector('iframe')).not.toBeNull();
+    });
+
     it('shows the source without running it', async () => {
         api.fetchAttachmentText.mockResolvedValue('<p id="src">x</p>');
         await act(async () => root.render(<SimulationCard simulation={simulation} />));
