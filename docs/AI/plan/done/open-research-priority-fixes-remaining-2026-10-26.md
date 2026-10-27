@@ -1,6 +1,10 @@
 # research/open の優先する修正の残り: Collabora を別のオリジンで配る (2026-10-26)
 
-[open-research-priority-fixes-2026-10-26.md](../done/open-research-priority-fixes-2026-10-26.md) の段 10。ほかの 12 段は済んだ。
+> **行わない (2026-10-27、運用者の判断)。** Collabora のクライアントがアプリと同じオリジンで動くことは、問題ないものとして受け入れる。単一エントリポイントの設計のまま、別のホスト名にも別のポートにもしない。
+> 足場の狭さは、cool.html の中継で上流の CSP を残していること (SR-14) で抑えている。段 10 に含めていた SD-46 (ログアウトしても編集の接続が残る) も、[security-review-2026-10-10.md](../../research/done/security-review-2026-10-10.md) で行わないと決めたときのままにする。
+> 元の調査の 38 にも同じことを書いた。下は判断の前の記録として残す。
+
+[open-research-priority-fixes-2026-10-26.md](open-research-priority-fixes-2026-10-26.md) の段 10。ほかの 12 段は済んだ。
 運用者が 2026-10-26 に「今回は見送る」と答えたので、別のホスト名にするか別のポートにするかが決まるまで、着手しない。
 元の調査は [security-leftovers-remaining-2026-10-26.md](../../research/open/security-leftovers-remaining-2026-10-26.md) の 38。
 
@@ -14,7 +18,7 @@
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| 10 | Collabora を別のオリジンで配る | |
+| 10 | Collabora を別のオリジンで配る | 行わない (2026-10-27) |
 
 ### 段 10 Collabora を別のオリジンで配る (38・SD-46)
 

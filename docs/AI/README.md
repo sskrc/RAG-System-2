@@ -31,7 +31,6 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加 ([済んだ設計](plan/done/chat-features-2026-10-22.md)) の残り: 実機の確認 (Z)、ユーザーの判断待ちの 5 件 (T5 と G3 は 10-26 に済んだ) |
-| [open-research-priority-fixes-remaining-2026-10-26.md](plan/open/open-research-priority-fixes-remaining-2026-10-26.md) | research/open から選んだ優先する修正の残り: Collabora を別のオリジンで配る (段 10、運用者が決めるまで着手しない)。ほかの 12 段は [済んだ方針](plan/done/open-research-priority-fixes-2026-10-26.md) |
 
 ## remaining.md の廃止 (2026-10-13)
 
