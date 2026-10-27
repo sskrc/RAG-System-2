@@ -200,7 +200,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                   />
                   <div className={styles.nameColumn}>
                     <div className={styles.nameLabel}>
-                      {t('photos.personView.name')}
+                      {isClusterView ? t('photos.personView.clusterName') : t('photos.personView.name')}
                     </div>
                     {canEdit ? (
                       <div className={styles.nameEditor}>
@@ -234,9 +234,12 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                             className={`ui-primary-action ${styles.nameActionButton}`}
                           >
                             {nameSaving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                            {t('common.save')}
+                            {isClusterView ? t('photos.personView.addAsPerson') : t('common.save')}
                           </button>
                         </div>
+                        {isClusterView && (
+                          <p className={styles.nameHint}>{t('photos.personView.clusterHint')}</p>
+                        )}
                       </div>
                     ) : (
                       <div className={`glass ${styles.nameReadonly}`} title={accessibleName}>
@@ -247,20 +250,6 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                 </div>
               </div>
 
-              <div className={styles.personStats}>
-                <div className={`glass ${styles.statChip}`}>
-                  <span className={styles.statLabel}>{t('photos.personView.photos')}</span>
-                  <strong className={styles.statValue}>{person.asset_count}</strong>
-                </div>
-                <div className={`glass ${styles.statChip}`}>
-                  <span className={styles.statLabel}>{t('photos.personView.clusters')}</span>
-                  <strong className={styles.statValue}>{person.cluster_ids.length}</strong>
-                </div>
-                <div className={`glass ${styles.statChip}`}>
-                  <span className={styles.statLabel}>ID</span>
-                  <strong className={styles.statValue}>{subject.id}</strong>
-                </div>
-              </div>
             </section>
           ) : (
             <section className={`glass ${styles.personCard}`}>

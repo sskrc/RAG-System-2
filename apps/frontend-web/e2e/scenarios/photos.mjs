@@ -491,7 +491,7 @@ export const photoScenarios = {
     routes,
     ready: `${tiles(6)} && document.querySelector('.photo-view-scroll input')?.value === 'Alice'`,
     act: async (cdp) => {
-      await click(cdp, btn('別の人物に合流'));
+      await click(cdp, btn('別の人物とまとめる'));
       await must(cdp, `document.querySelectorAll('.merge-card-grid > button').length === 6`, 'merge modal');
       await click(cdp, sel('.merge-card-grid > button[aria-label="Bob"]'));
       await must(cdp, `!!document.querySelector('.merge-card-grid > button[aria-label="Bob"] .animate-spin')`, 'merge busy');
@@ -505,7 +505,7 @@ export const photoScenarios = {
     routes,
     ready: `${tiles(2)} && !!document.querySelector('.photo-view-scroll input[placeholder]')`,
     act: async (cdp) => {
-      await click(cdp, btn('既存の人物に割り当て'));
+      await click(cdp, btn('登録済みの人物から選ぶ'));
       await must(cdp, `document.querySelectorAll('.merge-card-grid > button').length === 7`, 'assign modal');
       await typeInto(cdp, `document.querySelector('input[placeholder="人物を検索"]')`, 'zzz');
       await must(cdp, `${byText('一致する人物がいません', 'div')} != null`, 'empty candidates');

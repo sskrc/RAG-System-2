@@ -86,9 +86,9 @@ const PersonMergeModal: React.FC<{
                       {t('photos.personView.mergeWindowTitle')}
                     </h3>
                     <div className={`ui-text-ellipsis ${styles.subtitle}`}>
-                      {t('photos.personView.mergeWindowSubtitle', {
-                        name: currentPersonName || t('photos.unknown.face'),
-                      })}
+                      {currentPersonName
+                        ? t('photos.personView.mergeWindowSubtitle', { name: currentPersonName })
+                        : t('photos.personView.mergeWindowSubtitleFace')}
                     </div>
                   </div>
                 </div>
