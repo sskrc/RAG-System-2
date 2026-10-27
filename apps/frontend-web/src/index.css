@@ -2159,14 +2159,16 @@ input[type='range']:focus-visible::-moz-range-thumb {
 /* The thumb is `position: fixed`, placed by the component from the
    container's rect. The box is 14px so it can be grabbed; the bar inside it
    is the 6px the old scrollbar drew. `translateX(-100%)` hangs it inside the
-   container's right edge, which is the `left` the component passes. */
+   container's right edge, which is the `left` the component passes. The bar
+   sits at the box's right edge, not its middle: centred, it hung 6px in from
+   the list's edge and read as a bar drawn inside the list. */
 .ui-oscroll-thumb {
   position: fixed;
   z-index: var(--z-scrollbar);
   width: 14px;
   transform: translateX(-100%);
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   opacity: 0;
   /* No pointer events while invisible: an idle scrollbar must not swallow a
      click meant for the row underneath it. */

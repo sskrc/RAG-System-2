@@ -235,6 +235,19 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // The list's overlay bar, once a scroll brings it up, sits flush against the list's right edge as the native bar did.
+  'list-scrollbar-edge': async () => {
+    const many = makeInodes(Array.from({ length: 60 }, (_, i) => ({ id: 300 + i, name: `file-${String(i).padStart(2, '0')}.txt`, body: 'x\n', mime: 'text/plain' })));
+    const cdp = await open(harness(), { inodes: { 1: many } }); try {
+      await ready(cdp, 'file-00.txt');
+      const list = `document.querySelector('.ui-list-scroll')`;
+      await evaluate(cdp, `(${list}.scrollTop = 200, true)`);
+      const shown = await waitFor(cdp, `!!document.querySelector('.ui-oscroll-thumb.is-visible')`, 2000);
+      const edges = await evaluate(cdp, `({ list: ${list}.getBoundingClientRect().right, bar: document.querySelector('.ui-oscroll-thumb-bar').getBoundingClientRect().right })`);
+      return { ok: shown && Math.abs(edges.list - edges.bar) < 0.5, detail: { shown, edges } };
+    } finally { cdp.close(); }
+  },
+
   // Ctrl-click adds and removes, Shift-click takes the range, the sidebar summarises several.
   'multi-select': async () => {
     const cdp = await open(harness()); try {

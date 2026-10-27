@@ -34,7 +34,8 @@ import { createPortal } from 'react-dom';
 const FADE_AFTER_MS = 900;
 /** Never draw a thumb shorter than this, however long the content is. */
 const MIN_THUMB = 28;
-/** Inset from the container's top/bottom/right edges. */
+/** Inset from the container's top and bottom edges. The right edge has none:
+ *  the bar sits flush against it, where the native scrollbar was. */
 const INSET = 2;
 
 interface Metrics {
@@ -89,7 +90,7 @@ const OverlayScrollbar = ({ targetRef, className }: Props) => {
         const progress = scrollTop / (scrollHeight - clientHeight);
         setMetrics({
             top: trackTop + (trackHeight - height) * Math.min(1, Math.max(0, progress)),
-            left: rect.right - INSET,
+            left: rect.right,
             height,
             trackTop,
             trackHeight,
