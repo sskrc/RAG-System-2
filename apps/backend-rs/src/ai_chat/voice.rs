@@ -63,21 +63,19 @@ pub(crate) enum VoiceRefusal {
     Failed(String),
 }
 
-/// The whisper row a recording goes to, while voice input is on: the first
-/// the last round of `services::liveness` did not find down, else the first.
-pub(super) fn whisper_row(state: &ChatContext) -> Option<crate::common::config::AiEndpoint> {
+/// The whisper rows a recording may go to, while voice input is on.
+fn whisper_rows(state: &ChatContext) -> Vec<crate::common::config::AiEndpoint> {
     let app = state.settings.current();
     if !app.whisper_transcription_enabled {
-        return None;
+        return Vec::new();
     }
-    let rows = crate::common::config::endpoints_for_service(&app.ai_endpoints, "whisper");
-    rows.iter().find(|row| state.liveness.answers(&row.service, &row.url)).cloned().or_else(|| rows.into_iter().next())
+    crate::common::config::endpoints_for_service(&app.ai_endpoints, "whisper")
 }
 
 /// Whether the composer shows its microphone: voice input is on and a
 /// whisper row answers (ai-feature-availability-2026-10-27.md).
 pub(super) fn voice_input_available(state: &ChatContext) -> bool {
-    whisper_row(state).is_some_and(|row| state.liveness.answers(&row.service, &row.url))
+    state.liveness.serves(&whisper_rows(state))
 }
 
 /// The words of one recording of `uid`.
@@ -88,7 +86,10 @@ pub(crate) async fn transcribe_voice(state: &ChatContext, uid: u32, recording: V
     if recording.len() > MAX_VOICE_BYTES {
         return Err(VoiceRefusal::TooLarge(format!("a recording is at most {MAX_VOICE_BYTES} bytes")));
     }
-    let whisper = whisper_row(state).ok_or_else(|| VoiceRefusal::Unavailable("voice input is not available".to_string()))?;
+    let rows = whisper_rows(state);
+    if rows.is_empty() {
+        return Err(VoiceRefusal::Unavailable("voice input is not available".to_string()));
+    }
     let Some(_one_at_a_time) = state.chat.voice_inputs.running.try_lock(uid) else {
         return Err(VoiceRefusal::Busy("the last recording is still being transcribed".to_string()));
     };
@@ -122,6 +123,13 @@ pub(crate) async fn transcribe_voice(state: &ChatContext, uid: u32, recording: V
     let audio = tokio::fs::read(flac.path()).await.map_err(|error| VoiceRefusal::Failed(error.to_string()))?;
     drop(flac);
 
+    // The row, picked now as every use picks among rows: one found down
+    // goes last, and recordings that come together go to the rows of
+    // different groups (ai-row-parallelism-2026-10-27.md). Its use is held
+    // for the request, so the next recording counts it.
+    let Some((whisper, _row_use)) = state.row_choice.pick(&state.liveness, &rows) else {
+        return Err(VoiceRefusal::Unavailable("voice input is not available".to_string()));
+    };
     // Priority over the index on the group, under this user's name; held for
     // the request, and the models are left where they are.
     let holder = format!("voice-input-{uid}");
@@ -196,8 +204,48 @@ mod tests {
         state
     }
 
-    /// The two tests that make recordings, one after the other: one counts
-    /// the scratch files the other would be making.
+    /// ai-row-parallelism-2026-10-27.md: a recording goes to a whisper row
+    /// picked as every use picks: a row found down is passed over, and so is
+    /// the row whose group another recording is using.
+    #[tokio::test]
+    async fn a_recording_goes_to_a_whisper_that_answers_and_is_not_busy() {
+        let _alone = SERIAL.lock().await;
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let (to_a, to_b) = (Arc::new(parking_lot::Mutex::new(Vec::new())), Arc::new(parking_lot::Mutex::new(Vec::new())));
+        let (a, b) = (whisper(to_a.clone()).await, whisper(to_b.clone()).await);
+        let state = crate::api::test_support::test_chat();
+        let run = Uuid::new_v4().simple().to_string();
+        state
+            .settings
+            .save(&crate::common::settings::SettingsLayer {
+                ai_endpoints: Some(crate::common::config::parse_ai_endpoints(&format!(
+                    r#"[{{"service":"whisper","url":"{a}","group":"voice-a-{run}"}},{{"service":"whisper","url":"{b}","group":"voice-b-{run}"}}]"#
+                ))),
+                whisper_transcription_enabled: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        let rows = whisper_rows(&state);
+
+        state.liveness.found("whisper", &a, crate::services::liveness::Reach::Down);
+        transcribe_voice(&state, 1000, webm(1.0)).await.unwrap();
+        assert_eq!((to_a.lock().len(), to_b.lock().len()), (0, 1), "the row found down is passed over");
+
+        state.liveness.found("whisper", &a, crate::services::liveness::Reach::Up);
+        transcribe_voice(&state, 1000, webm(1.0)).await.unwrap();
+        assert_eq!((to_a.lock().len(), to_b.lock().len()), (1, 1), "both idle: the table's first");
+
+        let busy = state.row_choice.use_row(&rows[0]);
+        transcribe_voice(&state, 1001, webm(1.0)).await.unwrap();
+        assert_eq!((to_a.lock().len(), to_b.lock().len()), (1, 2), "the busy group's row is passed over");
+        drop(busy);
+    }
+
+    /// The tests that make recordings, one after the other: one counts
+    /// the scratch files the others would be making.
     static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[tokio::test]

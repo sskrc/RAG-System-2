@@ -4,6 +4,8 @@
 
 この文書は事実だけを書く。直し方は書かない。
 
+「しない」とした 3 か所 (マイク・`media_transcript`・検索語のベクトル) は、2026-10-27 に直した。方針は [ai-row-parallelism-2026-10-27.md](../../plan/done/ai-row-parallelism-2026-10-27.md)、記録は [prs](../../prs/ai-row-parallelism-2026-10-27.md) にある。下の表は直す前の事実。
+
 ## 前提: グループは 1 つのデバイス
 
 - `core/src/arbiter/gpu.rs` は、グループ 1 つを物理デバイス 1 つとして扱う。

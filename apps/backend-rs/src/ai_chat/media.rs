@@ -663,9 +663,15 @@ async fn run_whisper(
     audio_seconds: Option<f64>,
     progress: &Progress,
 ) -> Result<(TranscriptionResult, Option<f64>), String> {
-    let whisper = endpoints_for_service(endpoints, "whisper")
-        .into_iter()
-        .next()
+    // The row, picked as every use picks among rows: one found down goes
+    // last, and transcriptions that come together go to the rows of
+    // different groups. Its use is held to the end, so the next one counts
+    // it (ai-row-parallelism-2026-10-27.md).
+    let rows = endpoints_for_service(endpoints, "whisper");
+    let (whisper, _row_use) = state
+        .row_choice
+        .pick(&state.liveness, &rows)
+        .map(|(row, used)| (row.clone(), used))
         .ok_or_else(|| "whisper サービスが AI エンドポイント表にありません".to_string())?;
 
     progress.say(if section.is_some() {
@@ -1131,7 +1137,7 @@ async fn moments_matching_query(
         .embedding_model_for(ino)
         .map_err(|error| error.to_string())?;
     let (model, vectors) =
-        crate::services::clip::encode_texts(&state.settings, &state.clients.ai, &[query.to_string()]).await?;
+        crate::services::clip::encode_texts(state, &[query.to_string()]).await?;
     if stored_model.as_deref().is_some_and(|stored| stored != model) {
         return Err(format!(
             "この動画の索引は別のモデル ({}) で作られているため query で照合できません。{fallback}",
@@ -1734,6 +1740,53 @@ mod media_overview_tests {
             command.arg("-y").arg(path);
             assert!(command.status().unwrap().success());
         }
+    }
+
+    /// ai-row-parallelism-2026-10-27.md: a transcription goes to a whisper
+    /// row picked as every use picks: a row found down is passed over, and so
+    /// is the row whose group other work is using.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_transcription_goes_to_a_whisper_that_answers_and_is_not_busy() {
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (to_a, to_b) = (std::sync::Arc::new(AtomicUsize::new(0)), std::sync::Arc::new(AtomicUsize::new(0)));
+        let (a, b) = (fake_whisper(to_a.clone()).await, fake_whisper(to_b.clone()).await);
+        let state = crate::api::test_support::test_chat();
+        let run = Uuid::new_v4().simple().to_string();
+        let endpoints = crate::common::config::parse_ai_endpoints(
+            &json!([
+                {"service": "whisper", "url": a, "group": format!("media-a-{run}")},
+                {"service": "whisper", "url": b, "group": format!("media-b-{run}")},
+            ])
+            .to_string(),
+        );
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "media-rows").unwrap();
+        let path = dir.path().join("talk.wav");
+        sine(&path, 1, false);
+        let source = MediaSource {
+            target: "attachment:talk".to_string(),
+            name: "talk".to_string(),
+            local_path: path,
+            kind: MediaKind::Audio,
+            origin: MediaOrigin::Attachment { id: "talk".to_string() },
+        };
+        let sent = || (to_a.load(Ordering::SeqCst), to_b.load(Ordering::SeqCst));
+
+        state.liveness.found("whisper", &a, crate::services::liveness::Reach::Down);
+        run_whisper(&state, &endpoints, &source, None, Some(1.0), &Progress::Silent).await.unwrap();
+        assert_eq!(sent(), (0, 1), "the row found down is passed over");
+
+        state.liveness.found("whisper", &a, crate::services::liveness::Reach::Up);
+        run_whisper(&state, &endpoints, &source, None, Some(1.0), &Progress::Silent).await.unwrap();
+        assert_eq!(sent(), (1, 1), "both idle: the table's first");
+
+        let busy = state.row_choice.use_row(&endpoints[0]);
+        run_whisper(&state, &endpoints, &source, None, Some(1.0), &Progress::Silent).await.unwrap();
+        assert_eq!(sent(), (1, 2), "the busy group's row is passed over");
+        drop(busy);
     }
 
     /// PA-200 / PA-250: a file longer than the cap is transcribed a fixed
