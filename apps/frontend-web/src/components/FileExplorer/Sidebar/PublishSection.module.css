@@ -90,11 +90,14 @@
   gap: var(--space-5);
 }
 
-.modalSlugRow {
+.modalActions {
   display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
+  justify-content: flex-end;
+}
+
+.modalPublishButton {
+  min-width: 160px;
+  padding: var(--space-4) var(--space-5);
 }
 
 .slugInput {

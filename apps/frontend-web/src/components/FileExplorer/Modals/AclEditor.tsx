@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { X, Plus, Trash2, Save } from 'lucide-react';
+import { X, Trash2, Save } from 'lucide-react';
 import { apiClient, errorMessage, apiUrl, routes } from '../../../lib/api';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,14 @@ interface AclEntry {
     uid: string;
     permissions: string[];
 }
+
+const ALL_PERMISSIONS = ['Read', 'Write', 'Execute', 'Delete', 'Admin'];
+
+const togglePermission = (permissions: string[], perm: string) =>
+    permissions.includes(perm) ? permissions.filter(p => p !== perm) : [...permissions, perm];
+
+/** A new user's row starts with Read, the access an entry is usually added for. */
+const emptyDraft = (): AclEntry => ({ uid: '', permissions: ['Read'] });
 
 interface AclEditorProps {
     fileId: number;
@@ -47,15 +55,20 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
     const ownerUidChanged = isAdmin && Number.isFinite(nextOwnerUid) && nextOwnerUid !== ownerUid;
     const ownerGidChanged = isAdmin && Number.isFinite(nextOwnerGid) && nextOwnerGid !== ownerGid;
     const [loading, setLoading] = useState(false);
-    const [newUid, setNewUid] = useState('');
-
-    const ALL_PERMISSIONS = ['Read', 'Write', 'Execute', 'Delete', 'Admin'];
+    // The new user's row is edited in place: its permissions are chosen as the
+    // name is typed, and Save takes it with the rest. There is no Add step
+    // between typing a name and choosing what it may do.
+    const [draft, setDraft] = useState<AclEntry>(emptyDraft);
+    const draftUid = draft.uid.trim();
+    const draftDuplicate = draftUid !== '' && entries.some(e => e.uid === draftUid);
 
     const handleSave = async () => {
+        if (draftDuplicate) return;
         setLoading(true);
         try {
             const payloadEntries: Record<string, string[]> = {};
             entries.forEach(e => payloadEntries[e.uid] = e.permissions);
+            if (draftUid) payloadEntries[draftUid] = draft.permissions;
 
             await apiClient.put(apiUrl(routes.fileAcl, { ino: fileId }), {
                 entries: payloadEntries,
@@ -75,30 +88,41 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
         }
     };
 
-    const addEntry = () => {
-        if (!newUid) return;
-        if (entries.find(e => e.uid === newUid)) {
-            alert(t('acl.errors.uidExists'));
-            return;
-        }
-        setEntries([...entries, { uid: newUid, permissions: ['Read'] }]);
-        setNewUid('');
+    /** Enter moves the typed user into the list and opens a fresh row for the next one. */
+    const commitDraft = () => {
+        if (!draftUid || draftDuplicate) return;
+        setEntries([...entries, { uid: draftUid, permissions: draft.permissions }]);
+        setDraft(emptyDraft());
     };
 
     const removeEntry = (uid: string) => {
         setEntries(entries.filter(e => e.uid !== uid));
     };
 
-    const togglePermission = (uid: string, perm: string) => {
-        setEntries(entries.map(e => {
-            if (e.uid !== uid) return e;
-            if (e.permissions.includes(perm)) {
-                return { ...e, permissions: e.permissions.filter(p => p !== perm) };
-            } else {
-                return { ...e, permissions: [...e.permissions, perm] };
-            }
-        }));
+    const toggleEntryPermission = (uid: string, perm: string) => {
+        setEntries(entries.map(e => e.uid === uid ? { ...e, permissions: togglePermission(e.permissions, perm) } : e));
     };
+
+    const entryLabel = (uid: string) => {
+        if (uid === '*') return t('acl.everyone');
+        return /^\d+$/.test(uid) ? t('acl.uid', { uid }) : uid;
+    };
+
+    const permissionToggles = (permissions: string[], onToggle: (perm: string) => void) => (
+        <div className={styles.permissionList}>
+            {ALL_PERMISSIONS.map(perm => (
+                <label key={perm} className={`${styles.permissionToggle} ${permissions.includes(perm) ? styles.permissionToggleChecked : styles.permissionToggleUnchecked}`}>
+                    <input
+                        type="checkbox"
+                        checked={permissions.includes(perm)}
+                        onChange={() => onToggle(perm)}
+                        className={styles.permissionCheckbox}
+                    />
+                    {t(`acl.permissions.${perm}`)}
+                </label>
+            ))}
+        </div>
+    );
 
     return (
         <div className="modal-backdrop modal-backdrop--center">
@@ -215,7 +239,7 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                         <div key={entry.uid} className={styles.entryCard}>
                             <div className={styles.entryHeader}>
                                 <span className={styles.entryUid}>
-                                    {entry.uid === '*' ? t('acl.everyone') : t('acl.uid', { uid: entry.uid })}
+                                    {entryLabel(entry.uid)}
                                 </span>
                                 <button
                                     onClick={() => removeEntry(entry.uid)}
@@ -225,45 +249,35 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                                     <Trash2 size={16} />
                                 </button>
                             </div>
-                            <div className={styles.permissionList}>
-                                {ALL_PERMISSIONS.map(perm => (
-                                    <label key={perm} className={`${styles.permissionToggle} ${entry.permissions.includes(perm) ? styles.permissionToggleChecked : styles.permissionToggleUnchecked}`}>
-                                        <input
-                                            type="checkbox"
-                                            checked={entry.permissions.includes(perm)}
-                                            onChange={() => togglePermission(entry.uid, perm)}
-                                            className={styles.permissionCheckbox}
-                                        />
-                                        {t(`acl.permissions.${perm}`)}
-                                    </label>
-                                ))}
-                            </div>
+                            {permissionToggles(entry.permissions, perm => toggleEntryPermission(entry.uid, perm))}
                         </div>
                     ))}
-                    {entries.length === 0 && (
+                    {entries.length === 0 && !draftUid && (
                         <div className={styles.emptyNote}>
                             {t('acl.noEntries')}
                         </div>
                     )}
                 </div>
 
-                <div className={styles.addEntryRow}>
+                <div className={`${styles.entryCard} ${styles.draftCard}`}>
                     <div className={styles.newUidField}>
                         <input
                             type="text"
                             placeholder={t('acl.placeholder')}
-                            value={newUid}
-                            onChange={e => setNewUid(e.target.value)}
+                            aria-label={t('acl.newUser')}
+                            aria-invalid={draftDuplicate}
+                            value={draft.uid}
+                            onChange={e => setDraft({ ...draft, uid: e.target.value })}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') { e.preventDefault(); commitDraft(); }
+                            }}
                             className={`glass-input ${styles.newUidInput}`}
                         />
-                        <span className={styles.newUidHelp}>{t('acl.helpText')}</span>
+                        {draftDuplicate
+                            ? <span role="alert" className={styles.newUidError}>{t('acl.errors.uidExists')}</span>
+                            : <span className={styles.newUidHelp}>{t('acl.helpText')}</span>}
                     </div>
-                    <button
-                        onClick={addEntry}
-                        className={`ui-secondary-action ${styles.addEntryButton}`}
-                    >
-                        <Plus size={18} /> {t('acl.add')}
-                    </button>
+                    {permissionToggles(draft.permissions, perm => setDraft({ ...draft, permissions: togglePermission(draft.permissions, perm) }))}
                 </div>
 
                 <div className={styles.footerActions}>
@@ -275,8 +289,8 @@ const AclEditor: React.FC<AclEditorProps> = ({ fileId, initialAcl, ownerUid, own
                     </button>
                     <button
                         onClick={handleSave}
-                        disabled={loading}
-                        className={`${styles.saveButton} ${loading ? styles.saveButtonBusy : styles.saveButtonIdle}`}
+                        disabled={loading || draftDuplicate}
+                        className={`${styles.saveButton} ${(loading || draftDuplicate) ? styles.saveButtonBusy : styles.saveButtonIdle}`}
                     >
                         {loading ? t('common.processing') : <><Save size={18} /> {t('acl.saveChanges')}</>}
                     </button>

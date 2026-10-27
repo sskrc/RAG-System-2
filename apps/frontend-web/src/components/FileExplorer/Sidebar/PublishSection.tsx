@@ -198,21 +198,15 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                             exit={{ opacity: 0, y: 4 }}
                             className={styles.modalForm}
                         >
-                            <div className={styles.modalSlugRow}>
-                                <input
-                                    value={slug}
-                                    onChange={(e) => setSlug(e.target.value)}
-                                    placeholder="slug"
-                                    className={`glass-input ${styles.slugInput}`}
-                                />
-                                <button
-                                    onClick={handlePublish}
-                                    disabled={creating}
-                                    className={`ui-primary-action ${styles.publishButton}`}
-                                >
-                                    {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
-                                </button>
-                            </div>
+                            <input
+                                value={slug}
+                                onChange={(e) => setSlug(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !creating) { e.preventDefault(); void handlePublish(); }
+                                }}
+                                placeholder="slug"
+                                className={`glass-input ${styles.slugInput}`}
+                            />
 
                             <div className={styles.optionHeader}>
                                 <LockIcon size={14} className={styles.optionIcon} />
@@ -255,6 +249,17 @@ const PublishSection: React.FC<PublishSectionProps> = ({ file, initialShowCreate
                                         {opt.label}
                                     </button>
                                 ))}
+                            </div>
+
+                            {/* The action closes the form, as in the share dialog. */}
+                            <div className={styles.modalActions}>
+                                <button
+                                    onClick={handlePublish}
+                                    disabled={creating}
+                                    className={`ui-primary-action ${styles.modalPublishButton}`}
+                                >
+                                    {creating ? (t('common.processing') || 'Processing...') : t('publish.publishAction')}
+                                </button>
                             </div>
                         </motion.div>
                     )}

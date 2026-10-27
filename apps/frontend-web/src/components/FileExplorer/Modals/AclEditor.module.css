@@ -137,17 +137,17 @@
   font-size: var(--text-3);
 }
 
-.addEntryRow {
+.draftCard {
   display: flex;
-  gap: var(--space-5);
-  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--space-4);
+  border-style: dashed;
 }
 
 .newUidField {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  flex: 1;
 }
 
 .newUidInput {
@@ -159,11 +159,9 @@
   color: var(--text-muted);
 }
 
-.addEntryButton {
-  white-space: nowrap;
-  align-self: flex-start;
-  height: 38px;
-  flex-shrink: 0;
+.newUidError {
+  font-size: var(--text-1);
+  color: var(--danger);
 }
 
 .footerActions {

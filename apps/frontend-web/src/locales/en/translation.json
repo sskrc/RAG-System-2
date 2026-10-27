@@ -2106,8 +2106,8 @@
         "removeUser": "Remove User",
         "noEntries": "No ACL entries. Only Owner and Root have access unless inherited.",
         "placeholder": "UID or Username (e.g. 1001, user1, or *)",
-        "helpText": "* Enter numeric UID or valid system Username.",
-        "add": "Add",
+        "helpText": "Pick its permissions and press Save Changes to add it. A numeric UID or a system user name. Enter starts the next user.",
+        "newUser": "New user",
         "saveChanges": "Save Changes",
         "permissions": {
             "Read": "Read",

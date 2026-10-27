@@ -572,6 +572,16 @@ export const explorerScenarios = {
     await must(cdp, `!!document.getElementById('recursive-owner')`, 'recursive owner row');
   } }),
 
+  // ACL editor's new-user row: a name typed, Write picked on the same row (no Add step).
+  'ex-acl-new-user': base({ routes: exRoutes(), act: async (cdp) => {
+    await selectRow(cdp, 'Documents');
+    await click(cdp, byLabel('ACLを編集'));
+    await modalUp(cdp, `!!(${byLabel('新しいユーザー')})`, 'acl editor');
+    await typeInto(cdp, byLabel('新しいユーザー'), 'alice');
+    const write = `[...document.querySelectorAll('.modal-content label')].filter((l) => l.textContent.trim() === '書込').at(-1)`;
+    await clickUntil(cdp, write, `${write}.querySelector('input').checked`, 'write on');
+  } }),
+
   // Conflict modal: creating a folder whose name exists (409).
   'ex-conflict': base({ routes: exRoutes(), act: async (cdp) => {
     await click(cdp, byLabel('新規作成'));
