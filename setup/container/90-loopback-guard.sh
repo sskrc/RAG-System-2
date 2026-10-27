@@ -240,14 +240,20 @@ guard_caddy_proxy_ports() {
 # there) and the Docker bridges are let in: not eth0 on the LXD bridge, where
 # any local user of the host and any container on the bridge can connect
 # (security-review-fixes-2026-10-10.md SD-40). The Docker bridges are docker0 and the
-# br-* of the compose networks. Where no-auth cannot be (RAG_NO_AUTH_ALLOWED),
-# the sign-in is what keeps others out and nothing is added.
+# br-* of the compose networks, and Collabora's, which the setup names itself
+# (rag-office, not a br-*): without it the WOPI calls back to the app were
+# reset, and coolwsd showed "unauthorized WOPI host" for every document.
+# Where no-auth cannot be (RAG_NO_AUTH_ALLOWED), the sign-in is what keeps
+# others out and nothing is added.
 guard_app_input_chain() {
   [[ "${RAG_NO_AUTH_ALLOWED:-false}" == "true" && "${RAG_NODE_ROLE:-full}" != "ai" ]] || return 0
+  local interfaces='"lo", "docker0", "br-*"' office
+  office="$(office_network_bridge)"
+  [[ -z "$office" || "$office" == br-* ]] || interfaces+=", \"${office}\""
   cat <<EOF
   chain input {
     type filter hook input priority filter; policy accept;
-    tcp dport { ${APP_SERVICE_PORT}, ${CADDY_PROXY_PORT_APP} } iifname != { "lo", "docker0", "br-*" } reject with tcp reset
+    tcp dport { ${APP_SERVICE_PORT}, ${CADDY_PROXY_PORT_APP} } iifname != { ${interfaces} } reject with tcp reset
   }
 EOF
 }
