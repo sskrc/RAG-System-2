@@ -15,5 +15,5 @@
 
 ## 試験
 
-- e2e: `checks/explorer.mjs` に `list-scrollbar-edge` を足した。60 行の一覧をスクロールしてつまみを出し、棒の右端と一覧の右端を比べる。この版では両方とも 1416px で通る。前の版では棒が 6px 内側にあるので落ちる。
+- e2e: `checks/explorer.mjs` に `list-scrollbar-edge` を足した。60 行の一覧をスクロールしてつまみを出し、棒の右端と一覧の右端を比べる。この版では両方とも 1416px で通る。前の版は棒が 6px 内側に来る計算なので落ちるはずだが、前の版では流していない。
 - エクスプローラの台本の全件 (`checks.mjs explorer`、23 件) が通る。`sidebar-scrollbar` (詳細サイドバー) を含む。
