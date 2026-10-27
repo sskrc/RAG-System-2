@@ -29,12 +29,8 @@ const GroupPicker: React.FC<{
         { value: NEW_GROUP, icon: Plus, label: t('settings.aiBackends.group.new') },
     ];
     if (typing) {
-        const commit = () => {
-            const name = draft.trim();
-            if (name) onChange(name);
-            setTyping(false);
-            setDraft('');
-        };
+        // The name applies as it is typed; no confirm button to press.
+        const finish = () => { setTyping(false); setDraft(''); };
         return (
             <div className={styles.newGroup}>
                 <input
@@ -44,15 +40,16 @@ const GroupPicker: React.FC<{
                     value={draft}
                     placeholder={t('settings.aiBackends.group.newPlaceholder')}
                     autoFocus
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => {
+                        setDraft(e.target.value);
+                        const name = e.target.value.trim();
+                        if (name) onChange(name);
+                    }}
+                    onBlur={finish}
                     onKeyDown={(e) => {
-                        if (e.key === 'Enter') { e.preventDefault(); commit(); }
-                        if (e.key === 'Escape') { e.preventDefault(); setTyping(false); }
+                        if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(); }
                     }}
                 />
-                <button type="button" className="ui-secondary-action" onClick={commit}>
-                    {t('settings.aiBackends.group.add')}
-                </button>
             </div>
         );
     }

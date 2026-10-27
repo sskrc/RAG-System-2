@@ -77,6 +77,8 @@ interface UnifiedConfigFormProps {
   config: UnifiedConfig;
   setConfig: React.Dispatch<React.SetStateAction<UnifiedConfig>>;
   saving: boolean;
+  /** The settings page shows the save button only once something changed; the setup wizard always does. */
+  dirty?: boolean;
   error?: string | null;
   /** What the last save did, when it went well; shown beside the button. */
   notice?: string | null;
@@ -85,7 +87,7 @@ interface UnifiedConfigFormProps {
   beforeBackendsSection?: React.ReactNode;
 }
 
-const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, error, notice, onSubmit, submitLabel, beforeBackendsSection }) => {
+const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, setConfig, saving, dirty = true, error, notice, onSubmit, submitLabel, beforeBackendsSection }) => {
   const { t } = useTranslation();
   // Whether the chat's run_code can run here (the settings screen only).
   const sandboxReadiness = useApiResource<{ readiness: 'ready' | 'no_docker' | 'no_image' }>(
@@ -934,7 +936,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
 
       {/* The save's result sits beside the button, which stays in view on the
           settings page: at either end of a long form it went unseen. */}
-      <div className={`${styles.submitRow} ${(mode === 'bootstrap') ? styles.submitRowBootstrap : styles.submitRowRuntime}`}>
+      {(dirty || error || notice) && <div className={`${styles.submitRow} ${(mode === 'bootstrap') ? styles.submitRowBootstrap : styles.submitRowRuntime}`}>
         {error && (
           <div className={`${styles.submitResult} ${styles.submitError}`} role="alert">
             <AlertCircle size={18} aria-hidden="true" />
@@ -951,7 +953,7 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
           <Save size={mode === 'bootstrap' ? 26 : 18} />
           {submitLabel}
         </button>
-      </div>
+      </div>}
     </form>
   );
 };

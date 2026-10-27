@@ -112,6 +112,8 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
   // player's ←/→ seek 5 seconds after they became file navigation (PA-289).
   const shortcutHelp = useShortcutHelp();
   const [config, setConfig] = useState<UnifiedConfig | null>(null);
+  // The config as last loaded or saved: the save button shows only once `config` differs from it.
+  const [savedConfig, setSavedConfig] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // A success names the settings it saved (`at`): edited since, it no longer says so.
@@ -150,6 +152,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
         const runtimeConfig = await getRuntimeConfig();
         if (cancelled) return;
         setConfig(runtimeConfig);
+        setSavedConfig(JSON.stringify(runtimeConfig));
       } catch (error) {
         console.error('Failed to fetch runtime config:', error);
         if (!cancelled) {
@@ -335,6 +338,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
           console.error('Failed to refresh runtime config after save:', refreshError);
         }
       }
+      setSavedConfig(JSON.stringify(saved));
       if (onConfigChange) await onConfigChange();
       setStatus({ type: 'success', message: t('settings.save_success'), at: saved });
     } catch (error) {
@@ -586,6 +590,7 @@ const Settings: React.FC<SettingsProps> = ({ onConfigChange, onMenuClick }) => {
               config={config}
               setConfig={setConfig as React.Dispatch<React.SetStateAction<UnifiedConfig>>}
               saving={saving}
+              dirty={savedConfig !== JSON.stringify(config)}
               error={status?.type === 'error' ? status.message : null}
               notice={status?.type === 'success' && status.at === config ? status.message : null}
               onSubmit={handleSubmit}

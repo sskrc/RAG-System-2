@@ -2856,7 +2856,6 @@
             "group": {
                 "new": "新しいグループ…",
                 "newPlaceholder": "remote1",
-                "add": "決める",
                 "hint": "同じ機械の同じ GPU で動く行を、同じグループにします。"
             },
             "blocks": {

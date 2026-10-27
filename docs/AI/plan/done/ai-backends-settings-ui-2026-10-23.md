@@ -1,3 +1,5 @@
+> **済み (2026-10-27)。** W2 は 2026-10-24 に実装済み ([ai-backends-settings-2026-10-24.md](../../prs/ai-backends-settings-2026-10-24.md))。「W2 に残すこと」は 2026-10-27 に確かめ、インライン style・文言キーは済み、行の開閉の保存は行わない ([settings-dirty-save-group-typing-2026-10-27.md](../../prs/settings-dirty-save-group-typing-2026-10-27.md))。e2e の台本は `scenarios/admin.mjs` に `settings-ai-backends*` がある。
+
 # AI バックエンドの設定画面の案 (W0、2026-10-23)
 
 [chat-features-2026-10-22.md](../done/chat-features-2026-10-22.md) の段 W0。W の方針 (2 つの問いに分ける・系統ごとの項目の表・自動の答え・行の状態・env の固定・グループの選択) に、T (思考)・L (同時に送る数)・X (ベンチマーク) の欄を足した画面を、動く部品の試作として作った。

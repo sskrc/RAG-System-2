@@ -2856,7 +2856,6 @@
             "group": {
                 "new": "New group…",
                 "newPlaceholder": "remote1",
-                "add": "Set",
                 "hint": "Rows on the same GPU of the same machine share a group."
             },
             "blocks": {
