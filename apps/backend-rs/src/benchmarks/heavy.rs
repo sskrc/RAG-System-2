@@ -229,8 +229,8 @@ async fn timed_job(
 }
 
 /// How many times faster than the sound the work was done; no figure for a
-/// sound of no length.
-fn real_time(elapsed: Duration, sound_seconds: Option<f64>) -> BenchmarkResult {
+/// sound of no length. Whisper's benchmark says it the same way.
+pub(super) fn real_time(elapsed: Duration, sound_seconds: Option<f64>) -> BenchmarkResult {
     let figure = sound_seconds.filter(|seconds| *seconds > 0.0).map(|seconds| (seconds / elapsed.as_secs_f64().max(0.001) * 10.0).round() / 10.0);
     result_with_metric(elapsed.as_millis() as u64, "x real time", figure, None)
 }

@@ -17,6 +17,13 @@ describe('benchmarkChip', () => {
         expect(benchmarkChip(t, item({ metric_value: 41.84, metric_label: 'tok/s' }), true)).toEqual({ tone: 'good', text: '41.8 tok/s' });
     });
 
+    // A run measured with a time only (an image generated) was measured: it
+    // shows the time, not "not measured".
+    it('shows the time of a run measured without a figure', () => {
+        expect(benchmarkChip(t, item({ status: 'operational', duration_ms: 12_340 }), true)).toEqual({ tone: 'good', text: '12.3 s' });
+        expect(benchmarkChip(t, item({ status: 'operational' }), true)?.text).toBe('settings.aiBackends.benchmark.unused');
+    });
+
     it('says in a word why there is no figure, the reason on hover', () => {
         expect(benchmarkChip(t, item({ reason: 'off' }), true)).toBeNull();
         expect(benchmarkChip(t, item({ reason: 'no_speed' }), true)?.text).toBe('settings.aiBackends.benchmark.noSpeed');

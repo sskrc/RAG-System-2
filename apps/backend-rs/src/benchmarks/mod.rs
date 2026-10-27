@@ -693,6 +693,13 @@ fn result_from_duration(duration_ms: u64, detail: Option<String>) -> BenchmarkRe
     }
 }
 
+/// One image done in `duration_ms`, as images a second: what the settings'
+/// table shows for a service that reads images (OCR, faces). A result with
+/// only a time read there as not measured.
+fn images_per_second(duration_ms: u64, detail: Option<String>) -> BenchmarkResult {
+    result_with_metric(duration_ms, "images/s", (duration_ms > 0).then(|| 1000.0 / duration_ms as f64), detail)
+}
+
 fn result_with_metric(
     duration_ms: u64,
     metric_label: &str,
@@ -929,10 +936,7 @@ async fn run_ocr_benchmark(
     let started = Instant::now();
     let body = ocr().await?;
     let duration_ms = started.elapsed().as_millis() as u64;
-    let mut result = result_from_duration(
-        duration_ms,
-        Some("benchmarks/OCR.jpg (2nd request)".to_string()),
-    );
+    let mut result = images_per_second(duration_ms, Some("benchmarks/OCR.jpg (2nd request)".to_string()));
     // The OCR response reports which device actually served the request.
     result.backend = body
         .get("device")
@@ -985,10 +989,7 @@ async fn run_face_benchmark(
     if let Some(error) = reply.first().and_then(|result| result.get("error")).and_then(Value::as_str) {
         return Err(error.to_string());
     }
-    let mut result = result_from_duration(
-        duration_ms,
-        Some("benchmarks/Face.jpg (2nd request)".to_string()),
-    );
+    let mut result = images_per_second(duration_ms, Some("benchmarks/Face.jpg (2nd request)".to_string()));
     // The analyze response carries no device info; the worker status reports
     // which execution provider the face models actually loaded on.
     result.backend = fetch_ai_worker_face_device(state, &config.base_url).await;
@@ -1143,14 +1144,15 @@ async fn run_whisper_benchmark(state: &AppContext, config: &WhisperBenchmarkConf
         crate::common::arbiter::media::MediaJobClass::Index,
     )
     .await?;
+    let sound_seconds = crate::common::media_probe::probe_media(audio.path()).await.and_then(|probe| probe.duration);
     service.load(None, Duration::from_secs(600)).await?;
     let started = Instant::now();
     let transcription =
         crate::common::transcription::transcribe_via_whisper_service(&state.clients.ai, &config.base_url, audio.path(), "transcript.flac").await;
-    let duration_ms = started.elapsed().as_millis() as u64;
+    let elapsed = started.elapsed();
     let _ = service.unload(Duration::from_secs(120)).await;
     let transcription = transcription?;
-    let mut result = result_from_duration(duration_ms, None);
+    let mut result = heavy::real_time(elapsed, sound_seconds);
     // The service names the binary its whisper-server runs (a label with a
     // path in it), or, after its fallback to the CLI, the device the run used.
     if transcription.device.contains('/') {
@@ -1166,6 +1168,15 @@ async fn run_whisper_benchmark(state: &AppContext, config: &WhisperBenchmarkConf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A service that reads one image says how many a second it reads, so the
+    /// settings' table shows a figure and not "not measured".
+    #[test]
+    fn an_image_reader_is_measured_in_images_a_second() {
+        let result = images_per_second(250, None);
+        assert_eq!((result.metric_label.as_deref(), result.metric_value), (Some("images/s"), Some(4.0)));
+        assert_eq!(images_per_second(0, None).metric_value, None);
+    }
 
     #[test]
     fn the_worker_status_names_the_model_its_width_and_whether_it_encodes_text() {
