@@ -101,6 +101,11 @@ const vwaRoutes = (opts = {}) => async (url, request) => {
     const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))];
     return lines ? json(transcriptReport(m[1], lines)) : json({ units: [] });
   }
+  // What the server can do now (`api/jobs.rs`): the subtitles translate,
+  // and no dub (the speech and the separation are not set up).
+  if (p === '/api/fs/jobs/capabilities') {
+    return json({ conversion: null, upscale: null, separation: null, dubbing: false, subtitle_translation: true });
+  }
   // The subtitles in another language: the whole batch at once, the lines
   // of the server's stream (`services::subtitle_translate`), as `EN: <source>`.
   if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/subtitle-translate$/)) && request.method === 'POST') {

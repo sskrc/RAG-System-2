@@ -20,6 +20,7 @@
 | --- | --- | --- |
 | **C1** | 生成・分離のツールと「できること」を、届く行があるときだけ出す: `Offer` が死活を持ち、`Switch::ImageGeneration`・`MusicGeneration`・`Separation` は `Liveness::serves`。カードを押したときも同じ判断。`/jobs/capabilities` の `separation` も同じ。`/ai/status` に `tools` (チャットに渡すツールの名前) を足し、「できること」の節はそれで出す (画像生成・音楽生成・音の分離の 3 節を足し、ウェブ検索と動画取得もツールに従う) | ✅ 2026-10-27 (単体テストと e2e。dev の実機は Z) |
 | **C2** | Whisper が届かなければマイクを出さない。Whisper か読み上げのどちらかが届かなければ、空の入力欄のボタンを無効の送信ボタンにする。`/ai/status` に `speech_output` を足す。whisper の行は最初の 1 つでなく、届く行を選ぶ | ✅ 2026-10-27 (単体テストと e2e。dev の実機は Z) |
+| **C3** | 字幕の翻訳と吹き替え: 翻訳は「翻訳の行が 1 つでも届くか」(`subtitle_translate::translation_available`)、吹き替えは「分離・読み上げ・翻訳の LLM が全部届くか」(`user_jobs::dubbing_offered`) で判断し、`/jobs/capabilities` の `subtitle_translation`・`dubbing` で画面に渡す。使えないときは言語メニューと吹き替えのボタンを出さない (進んでいる吹き替えは止められるよう残す)。画面は capabilities を 30 秒ごとに聞き直す | ✅ 2026-10-27 (単体テストと e2e の画面) |
 | **Q1** | 動画の文字起こし: whisper の行が無いとき、段の子を失敗にせず、スイッチを切ったときと同じ道 (字幕だけを読む・無ければ空) で済ませる | ✅ 2026-10-27 (単体テスト) |
 | **Q2** | キャプション: キャプションの行が無いときは段を作らない | ✅ 2026-10-27 (単体テスト) |
 | **Q3** | 行が無くて飛ばした段を `rag_index_state` に記録し (`unserved`)、その行が足されたら reconcile が拾い直す。設定の保存で行が増えたら `catch_ups.rag` を起こす | ✅ 2026-10-27 (単体テスト。列を足したので dev の DB は作り直しが要る) |

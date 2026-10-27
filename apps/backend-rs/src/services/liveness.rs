@@ -144,12 +144,13 @@ impl Liveness {
         matches!(self.reach_of(service, url), Reach::Up | Reach::Unknown)
     }
 
-    /// Whether one of `rows` may be given work: what offers a feature that
-    /// runs on an engine of the table (ai-feature-availability-2026-10-27.md).
+    /// Whether one of `rows` (AI service rows, or LLM model rows) may be
+    /// given work: what offers a feature that runs on an engine of the table
+    /// (ai-feature-availability-2026-10-27.md).
     /// No row, or every row down, is the same answer: the feature is not
     /// shown, and the chat is not given its tool.
-    pub fn serves(&self, rows: &[AiEndpoint]) -> bool {
-        rows.iter().any(|row| self.answers(&row.service, &row.url))
+    pub fn serves<T: crate::services::row_choice::Row>(&self, rows: &[T]) -> bool {
+        rows.iter().any(|row| self.answers(row.service(), row.url()))
     }
 
     /// The tests' round: the server `service` at `url` was found `state`.
@@ -406,7 +407,7 @@ mod tests {
         let liveness = Liveness::default();
         let row = |id: &str| AiEndpoint::new(id, &format!("http://{id}"), "gpu1");
         liveness.publish(vec![health("a", Reach::Down), health("b", Reach::Disabled), health("c", Reach::Up)], 10);
-        assert!(!liveness.serves(&[]));
+        assert!(!liveness.serves::<AiEndpoint>(&[]));
         assert!(!liveness.serves(&[row("a"), row("b")]));
         assert!(liveness.serves(&[row("a"), row("c")]));
         assert!(liveness.serves(&[row("d")]), "a row not asked yet counts as up");

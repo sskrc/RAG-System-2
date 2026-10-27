@@ -255,7 +255,7 @@ const exRoutes = (opts = {}) => async (url, request) => {
   if ((m = p.match(/^\/api\/fs\/files\/(\d+)\/link-status$/))) return json(linkStatus[m[1]] || { inherited_shared: false, inherited_published: false });
   if (/^\/api\/fs\/files\/\d+\/rename$/.test(p) && method === 'POST') return json({ error: 'name_conflict', message: 'already exists' }, 409);
   if (p === '/api/fs/fs/directories' && method === 'POST') return json({ error: 'already_exists' }, 409);
-  if (p === '/api/fs/jobs/capabilities') return json({ conversion: conversionCaps, upscale: upscaleCaps, separation: opts.separation ? separationCaps : null });
+  if (p === '/api/fs/jobs/capabilities') return json({ conversion: conversionCaps, upscale: upscaleCaps, separation: opts.separation ? separationCaps : null, dubbing: false, subtitle_translation: false });
   if (p === '/api/fs/jobs/separation/models' && opts.separation) return json(separationModels);
   if ((m = p.match(/^\/api\/fs\/photos\/assets\/by-file\/([^/]+)$/))) return idOfUuid(m[1]) === 105 ? json(photoDetail) : json({ error: 'not_found' }, 404);
   if (/^\/api\/fs\/photos\/assets\/\d+\/(preview|thumbnail)$/.test(p)) return { body: readFileSync(S('photo-c.jpg')), contentType: 'image/jpeg' };

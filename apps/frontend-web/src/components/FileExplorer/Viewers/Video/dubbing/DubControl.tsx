@@ -13,6 +13,8 @@ interface DubControlProps {
     dub: ReturnType<typeof useDubbing>;
     /** A share's visitor has no dub: it spends the server's engines. */
     shareToken?: string;
+    /** The server can make a dub now: the separation, the speech and the translation all answer (`/jobs/capabilities` `dubbing`). */
+    offered: boolean;
 }
 
 /** Whether a dub is going, or being made ready. */
@@ -23,9 +25,12 @@ const isOn = (state: DubState) => state.phase === 'preparing' || state.phase ===
  * language and the film's own sound goes, its instrumental is made a minute
  * at a time, and the translated lines are read in a voice over it
  * (chat-features-2026-10-22.md I4). The languages offered are those the
- * speech engine has a voice for.
+ * speech engine has a voice for. Where the dub cannot be made (an engine it
+ * takes is not set up or does not answer, or no voice), there is no button:
+ * nothing tells of a dub there is not (ai-feature-availability-2026-10-27.md).
+ * One already going keeps its button, to be stopped.
  */
-const DubControl: React.FC<DubControlProps> = ({ dub, shareToken }) => {
+const DubControl: React.FC<DubControlProps> = ({ dub, shareToken, offered }) => {
     const { t, i18n } = useTranslation();
     const speech = useSpeech();
     const [open, setOpen] = useState(false);
@@ -45,6 +50,7 @@ const DubControl: React.FC<DubControlProps> = ({ dub, shareToken }) => {
     }, [open]);
 
     if (shareToken) return null;
+    if (!on && (!offered || !speech.available || languages.length === 0)) return null;
 
     const begin = (tag: string) => {
         const voice = pickVoice(speech.voices.filter((candidate) => candidate.lang === tag.split('-')[0]), tag);
@@ -53,7 +59,6 @@ const DubControl: React.FC<DubControlProps> = ({ dub, shareToken }) => {
         setOpen(false);
     };
     const label = t('preview.dub.title');
-    const unavailable = !speech.available || languages.length === 0;
     const status = dub.state.phase === 'failed' ? t(`preview.dub.failure.${dub.state.failure ?? 'failed'}`) : statusText(t, dub.state);
 
     return (
@@ -65,7 +70,7 @@ const DubControl: React.FC<DubControlProps> = ({ dub, shareToken }) => {
                 aria-expanded={open}
                 aria-pressed={on}
                 aria-label={label}
-                title={unavailable ? t('preview.dub.unavailable') : label}
+                title={label}
                 className={`vw-media-btn${on ? ' is-active' : ''}`}
             >
                 {dub.state.phase === 'preparing' || dub.state.phase === 'waiting' ? <Loader2 size={18} className="animate-spin" /> : <AudioLines size={18} />}
@@ -85,28 +90,22 @@ const DubControl: React.FC<DubControlProps> = ({ dub, shareToken }) => {
                     ) : (
                         <>
                             {dub.state.phase === 'failed' && <p className={styles.failure} role="alert">{status}</p>}
-                            {unavailable ? (
-                                <p className={styles.status}>{t('preview.dub.unavailable')}</p>
-                            ) : (
-                                <>
-                                    <div className={`vw-plate-dim ${styles.subtitle}`}>{t('preview.dub.language')}</div>
-                                    {languages.map(({ tag, name }) => (
-                                        <button
-                                            key={tag}
-                                            type="button"
-                                            role="menuitemradio"
-                                            aria-checked={false}
-                                            className="vw-media-menu-row"
-                                            lang={tag}
-                                            onClick={() => begin(tag)}
-                                        >
-                                            <span>{name}</span>
-                                            {tag === i18n.language.split('-')[0] && <Check size={16} aria-hidden />}
-                                        </button>
-                                    ))}
-                                    <p className={styles.note}>{t('preview.dub.note')}</p>
-                                </>
-                            )}
+                            <div className={`vw-plate-dim ${styles.subtitle}`}>{t('preview.dub.language')}</div>
+                            {languages.map(({ tag, name }) => (
+                                <button
+                                    key={tag}
+                                    type="button"
+                                    role="menuitemradio"
+                                    aria-checked={false}
+                                    className="vw-media-menu-row"
+                                    lang={tag}
+                                    onClick={() => begin(tag)}
+                                >
+                                    <span>{name}</span>
+                                    {tag === i18n.language.split('-')[0] && <Check size={16} aria-hidden />}
+                                </button>
+                            ))}
+                            <p className={styles.note}>{t('preview.dub.note')}</p>
                         </>
                     )}
                 </div>

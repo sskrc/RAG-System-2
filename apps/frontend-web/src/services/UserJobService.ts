@@ -45,6 +45,10 @@ export interface JobCapabilities {
     upscale: { default_model_id: string; output_format: string; supported_input_extensions: string[]; models: UpscaleModel[] } | null;
     /** `null` while no engine serves the use; the models are asked for on their own. */
     separation: { extensions: string[]; formats: StemFormat[]; max_minutes: number } | null;
+    /** The video player's dub: the separation, the speech and the translation all answer. */
+    dubbing: boolean;
+    /** The transcript's translation of the subtitles: a translation row answers. */
+    subtitle_translation: boolean;
 }
 
 export const isActiveState = (state: JobState): boolean => state === 'pending' || state === 'running';
@@ -72,29 +76,43 @@ export const jobDownloadUrl = (id: string, output = 0): string =>
 /** The caller's jobs as they change: a `snapshot` event, then one per change. */
 export const jobEventsUrl = (): string => apiUrl(routes.jobEvents);
 
-let capabilitiesRequest: Promise<JobCapabilities> | null = null;
+/**
+ * How long an answer is used before it is asked again: the engines it tells
+ * of (separation, speech, translation) come and go with the services
+ * (ai-feature-availability-2026-10-27.md).
+ */
+const CAPABILITIES_TTL_MS = 30_000;
+
+let capabilitiesRequest: { at: number; answer: Promise<JobCapabilities> } | null = null;
 let loadedCapabilities: JobCapabilities | null = null;
 
 /**
- * What the job kinds take, asked once per page
- * (architecture-review-file-icons-2026-10-18.md): the details panel's menu
- * and the conversion and upscale dialogs read the same answer, the server's.
- * The menu used to decide by the file kinds (any video, audio or image) while
- * the dialog asked the server, so it offered a conversion the dialog then
- * refused. A failed ask is asked again next time.
+ * What the job kinds take, asked once for every reader of it in
+ * `CAPABILITIES_TTL_MS` (architecture-review-file-icons-2026-10-18.md): the
+ * details panel's menu, the conversion and upscale dialogs and the player
+ * read the same answer, the server's. The menu used to decide by the file
+ * kinds (any video, audio or image) while the dialog asked the server, so it
+ * offered a conversion the dialog then refused. A failed ask is asked again
+ * next time.
  */
 export const loadJobCapabilities = (): Promise<JobCapabilities> => {
-    capabilitiesRequest ??= getJobCapabilities().then(
-        (capabilities) => {
-            loadedCapabilities = capabilities;
-            return capabilities;
-        },
-        (error: unknown) => {
-            capabilitiesRequest = null;
-            throw error;
-        },
-    );
-    return capabilitiesRequest;
+    if (!capabilitiesRequest || Date.now() - capabilitiesRequest.at > CAPABILITIES_TTL_MS) {
+        const request = {
+            at: Date.now(),
+            answer: getJobCapabilities().then(
+                (capabilities) => {
+                    loadedCapabilities = capabilities;
+                    return capabilities;
+                },
+                (error: unknown) => {
+                    if (capabilitiesRequest === request) capabilitiesRequest = null;
+                    throw error;
+                },
+            ),
+        };
+        capabilitiesRequest = request;
+    }
+    return capabilitiesRequest.answer;
 };
 
 /** What a conversion makes of `name` (`video`, `audio`, `image`), or null when it takes none. */
@@ -109,21 +127,32 @@ export const canUpscale = (capabilities: JobCapabilities | null, name: string): 
 export const canSeparate = (capabilities: JobCapabilities | null, name: string): boolean =>
     capabilities?.separation?.extensions.includes(extensionOf(name)) ?? false;
 
-/** `loadJobCapabilities` for a component: null until the answer is in, `failed` when it could not be read. */
+/**
+ * `loadJobCapabilities` for a component, asked again every
+ * `CAPABILITIES_TTL_MS` while it is shown: null until the answer is in,
+ * `failed` when none could be read. A failed ask keeps the last answer.
+ */
 export const useJobCapabilities = (): { capabilities: JobCapabilities | null; failed: boolean } => {
     const [state, setState] = useState<{ capabilities: JobCapabilities | null; failed: boolean }>(() => ({
         capabilities: loadedCapabilities,
         failed: false,
     }));
-    const known = state.capabilities !== null;
     useEffect(() => {
-        if (known) return undefined;
         let live = true;
-        loadJobCapabilities().then(
-            (capabilities) => { if (live) setState({ capabilities, failed: false }); },
-            () => { if (live) setState({ capabilities: null, failed: true }); },
+        const ask = () => loadJobCapabilities().then(
+            (capabilities) => {
+                if (live) setState((was) => (was.capabilities === capabilities && !was.failed ? was : { capabilities, failed: false }));
+            },
+            () => {
+                if (live) setState((was) => (was.capabilities ? was : { capabilities: null, failed: true }));
+            },
         );
-        return () => { live = false; };
-    }, [known]);
+        void ask();
+        const timer = window.setInterval(() => void ask(), CAPABILITIES_TTL_MS);
+        return () => {
+            live = false;
+            window.clearInterval(timer);
+        };
+    }, []);
     return state;
 };

@@ -799,11 +799,19 @@ pub enum ConversionRequest {
     Advanced(conversion_advanced::AdvancedConversion),
 }
 
-/// Whether the table can make a dub: a separation row for the instrumental,
-/// a speech row for the voice.
-fn dubbing_offered(settings: &crate::common::settings::Settings) -> bool {
-    use crate::common::ai_services::Family;
-    !settings.family_rows(Family::Separation).is_empty() && !settings.family_rows(Family::Tts).is_empty()
+/// Whether a separation can be made now: a separation row answers.
+pub fn separation_offered(app: &crate::services::context::AppContext) -> bool {
+    app.liveness.serves(&app.settings.current().family_rows(crate::common::ai_services::Family::Separation))
+}
+
+/// Whether a dub can be made now: every engine it takes answers — a
+/// separation row for the instrumental, a speech row for the voice and a
+/// translation row for the words. One missing, and there is no dub to offer
+/// (ai-feature-availability-2026-10-27.md).
+pub fn dubbing_offered(app: &crate::services::context::AppContext) -> bool {
+    separation_offered(app)
+        && app.liveness.serves(&app.settings.current().family_rows(crate::common::ai_services::Family::Tts))
+        && crate::services::subtitle_translate::translation_available(app)
 }
 
 /// Start a job for `uid`: what the API and the chat both call. The source
@@ -819,8 +827,8 @@ pub async fn start_job(
     let enabled = match &request.work {
         WorkRequest::Conversion(_) => settings.media_conversion_enabled,
         WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
-        WorkRequest::Separation { .. } => !settings.family_rows(crate::common::ai_services::Family::Separation).is_empty(),
-        WorkRequest::Dubbing => dubbing_offered(&settings),
+        WorkRequest::Separation { .. } => separation_offered(app),
+        WorkRequest::Dubbing => dubbing_offered(app),
     };
     if !enabled {
         return Err(StartError::Disabled);

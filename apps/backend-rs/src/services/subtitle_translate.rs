@@ -277,6 +277,13 @@ pub fn translation_rows(settings: &crate::common::settings::Settings) -> Vec<Llm
         .collect()
 }
 
+/// Whether subtitles can be translated now: a row of [`translation_rows`]
+/// answers. What the player's language menu, and with the speech and the
+/// separation the dub, is shown by (ai-feature-availability-2026-10-27.md).
+pub fn translation_available(app: &crate::services::context::AppContext) -> bool {
+    app.liveness.serves(&translation_rows(&app.settings.current()))
+}
+
 /// What was translated lately: a cue's text into a language, by the source
 /// text itself (a transcript written again does not serve an old line).
 #[derive(Default)]

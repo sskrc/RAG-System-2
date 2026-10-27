@@ -273,6 +273,12 @@ pub struct Capabilities {
     /// `null` while no row of the endpoint table serves the use, or none
     /// of them answers (ai-feature-availability-2026-10-27.md).
     pub separation: Option<SeparationCapabilities>,
+    /// Whether the video player offers the dub: separation, speech and
+    /// translation all answer (`user_jobs::dubbing_offered`).
+    pub dubbing: bool,
+    /// Whether the player's transcript offers to translate the subtitles: a
+    /// translation row answers. Not a job, but shown by the same screens.
+    pub subtitle_translation: bool,
 }
 
 /// `GET /jobs/capabilities`.
@@ -295,7 +301,7 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             .map(|spec| UpscaleModel { id: spec.id, scale: spec.scale, label: spec.label, description: spec.description })
             .collect(),
     });
-    let separation = state.liveness.serves(&settings.family_rows(crate::common::ai_services::Family::Separation)).then(|| {
+    let separation = crate::services::user_jobs::separation_offered(&state).then(|| {
         let mut extensions: Vec<String> = crate::common::media_types::conversion_extensions_map()
             .into_iter()
             .filter(|(_, kind)| kind == "audio" || kind == "video")
@@ -308,7 +314,9 @@ pub async fn capabilities(State(state): State<Arc<ApiState>>) -> Json<Capabiliti
             max_minutes: settings.separation_max_minutes,
         }
     });
-    Json(Capabilities { conversion, upscale, separation })
+    let dubbing = crate::services::user_jobs::dubbing_offered(&state);
+    let subtitle_translation = crate::services::subtitle_translate::translation_available(&state);
+    Json(Capabilities { conversion, upscale, separation, dubbing, subtitle_translation })
 }
 
 /// `GET /jobs/separation/models`: the models of the separation engines that
@@ -474,5 +482,51 @@ mod tests {
         assert_eq!(start(crate::api::util::AuthUid(1000), State(state.clone()), Json(request)).await.status(), StatusCode::BAD_REQUEST);
         let default: StartJobRequest = serde_json::from_value(serde_json::json!({"kind": "separation", "source_uuid": "u"})).unwrap();
         assert!(matches!(default, StartJobRequest::Separation { save_to_storage: true, ref format, model_id: None, .. } if format == "flac"));
+    }
+
+    /// ai-feature-availability-2026-10-27.md: the translation is offered
+    /// while a translation row answers, and the dub only while the
+    /// separation, the speech and the translation all do: one missing, or
+    /// found down, and there is no dub.
+    #[tokio::test]
+    async fn the_dub_is_offered_only_while_every_engine_it_takes_answers() {
+        use crate::services::liveness::Reach;
+        let state = crate::api::test_support::test_state();
+        let offered = |state: &std::sync::Arc<crate::api::ApiState>| {
+            let state = state.clone();
+            async move {
+                let answer = capabilities(State(state)).await.0;
+                (answer.subtitle_translation, answer.dubbing)
+            }
+        };
+        let table = |rows: serde_json::Value| {
+            let mut layer = state.settings.stored();
+            layer.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&rows.to_string()));
+            state.settings.save(&layer).unwrap();
+        };
+        let llm = serde_json::json!({"service": "ollama", "url": "http://127.0.0.1:7", "group": "gpu1", "model": "m"});
+        let separator = serde_json::json!({"service": "separator", "url": "http://127.0.0.1:8", "group": "gpu1"});
+        let speech = serde_json::json!({"service": "kokoro", "url": "http://127.0.0.1:9", "group": "gpu1"});
+
+        table(serde_json::json!([]));
+        assert_eq!(offered(&state).await, (false, false), "nothing to translate with");
+        table(serde_json::json!([llm]));
+        assert_eq!(offered(&state).await, (true, false), "a translation, but no separation or speech");
+        table(serde_json::json!([llm, separator]));
+        assert_eq!(offered(&state).await, (true, false), "no speech");
+        table(serde_json::json!([separator, speech]));
+        assert_eq!(offered(&state).await, (false, false), "no translation");
+        table(serde_json::json!([llm, separator, speech]));
+        assert_eq!(offered(&state).await, (true, true));
+
+        for (service, url) in [("kokoro", "http://127.0.0.1:9"), ("separator", "http://127.0.0.1:8"), ("ollama", "http://127.0.0.1:7")] {
+            state.liveness.found(service, url, Reach::Down);
+            assert!(!offered(&state).await.1, "{service} found down");
+            state.liveness.found(service, url, Reach::Up);
+        }
+        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Down);
+        assert_eq!(offered(&state).await, (false, false), "the translation row found down");
+        state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Up);
+        assert_eq!(offered(&state).await, (true, true));
     }
 }

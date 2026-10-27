@@ -379,7 +379,6 @@
             "title": "Dub",
             "language": "Language of the dub",
             "note": "The film's own sound goes; the translated lines are read in a voice over its instrumental, the voices taken out. The translation and the voice are not saved.",
-            "unavailable": "A dub is not available (no speech engine, or it does not answer)",
             "progress": "Instrumental made",
             "stop": "Stop the dub",
             "preparing": "Getting ready (instrumental {{ready}}/{{segments}} min, {{lines}} lines read)",

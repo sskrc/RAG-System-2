@@ -7,6 +7,7 @@ import { ShortcutModalScope } from '../../../../shortcuts';
 import TranscriptPanel from '../Common/TranscriptPanel';
 import TranslatedCaption from '../Common/subtitleTranslation/TranslatedCaption';
 import { usePlayerTranslation } from '../Common/subtitleTranslation/usePlayerTranslation';
+import { useJobCapabilities } from '../../../../services/UserJobService';
 import DubControl from './dubbing/DubControl';
 import { useDubbing } from './dubbing/useDubbing';
 import {
@@ -135,7 +136,13 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     // of the panel and lets the controls auto-hide.
     const [showTranscript, setShowTranscript] = useState(false);
     const [showSubtitles, setShowSubtitles] = useState(false);
-    const [translateLang, setTranslateLang] = useState<string | null>(null);
+    const [pickedLang, setTranslateLang] = useState<string | null>(null);
+    // The translation and the dub are offered only while every engine they
+    // take answers (ai-feature-availability-2026-10-27.md); a language
+    // picked before the translation went is dropped with it.
+    const { capabilities: jobCapabilities } = useJobCapabilities();
+    const translatable = jobCapabilities?.subtitle_translation === true;
+    const translateLang = translatable ? pickedLang : null;
     const [currentTime, setCurrentTime] = useState(0);
     // The dub and the translation of the text are the player's, since the
     // caption and the transcript list show them and the caption follows the dub.
@@ -1011,7 +1018,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                         <FileText size={18} />
                     </button>
 
-                    <DubControl dub={dub} shareToken={shareToken} />
+                    <DubControl dub={dub} shareToken={shareToken} offered={jobCapabilities?.dubbing === true} />
 
                     {/* Playback speed */}
                     <div ref={speedMenuRef} className={styles.speedControl}>
@@ -1146,7 +1153,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 onSubtitlesChange={setShowSubtitles}
                 translateLang={translateLang}
                 translation={translation.list}
-                onTranslateLangChange={setTranslateLang}
+                onTranslateLangChange={translatable ? setTranslateLang : undefined}
                 fileUuid={fileUuid}
                 filename={filename}
                 currentTime={currentTime}
