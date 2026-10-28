@@ -306,11 +306,11 @@ install_realesrgan_native() {
 # groups, the unit, and the ROCm runners on a machine with an AMD GPU. Its
 # NVIDIA driver install is left out: in the container the driver comes from
 # the host. To move to another version: docs/setup.md (固定した版とハッシュの更新).
-PINNED_OLLAMA_VERSION=0.34.2
+PINNED_OLLAMA_VERSION=0.40.12
 declare -A PINNED_OLLAMA_SHA256=(
-  [amd64]=e155b83589986d2c581fdbf1381ea3ebdb16549883679cd5a0627f7cdc05b12b
-  [arm64]=8edcfe99eb7546d9422cfa8297d341dcd50e090e192ce1a8092a6ab6d182867b
-  [amd64-rocm]=0bcad4a1908e4beba8de87bdc7af6476ea3ff8f57d10d218dadaf2b5ab0ebde9
+  [amd64]=f8adcb7e08d272283a4bd3abc18cf581afe37e64b2aee04fda4f407f215485ba
+  [arm64]=eab411c311611fe0fcddf5ba73c68ea94a9571007b520d8708112348b87c0bd6
+  [amd64-rocm]=5862ce3425b73947675659a026cf5b237bbd1774ff4f738c406ddeec517dc475
 )
 
 # Whether the container has a GPU of <kind> (nvidia, amd, intel), from the
