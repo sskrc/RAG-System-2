@@ -2,6 +2,9 @@
 
 dev のチャットで、`claude-opus-5-5 @ cloud` の行が次のエラーで止まった。原因を調べた。
 
+方針は [anthropic-thinking-signature-tool-search-2026-10-28.md](../../plan/done/anthropic-thinking-signature-tool-search-2026-10-28.md)、
+修正の記録は [prs/anthropic-thinking-signature-tool-search-2026-10-28.md](../../prs/anthropic-thinking-signature-tool-search-2026-10-28.md) (10-28 に全部入った)。
+
 ```
 anthropic chat failed for claude-opus-5-5: HTTP 400 Bad Request: messages.1.content.0:
 Invalid signature in thinking block. The block is bound to a different conversation.

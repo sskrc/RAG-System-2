@@ -7,9 +7,12 @@
 //! named with one line in the system prompt, and its definition is loaded
 //! when the model asks for it with `tool_search`, or calls it by name. A
 //! loaded definition goes at the end of the list, so the definitions sent
-//! before it keep their order and the servers' prompt caches (llama-server,
-//! Anthropic), which match from the front, still hold. The set lives for the
-//! turn: the next turn starts from the core again.
+//! before it keep their order, and a server's prompt cache, which matches from
+//! the front, still holds up to them (llama-server). The set only grows: on
+//! Anthropic a thinking block's signature holds only under the tools it was
+//! made with, and the turn's replies from before a load go back without their
+//! thoughts (`anthropic_compat::bind_blocks`). The set lives for the turn: the
+//! next turn starts from the core again.
 //!
 //! The conversation, a task's child and the tests take the same set (the
 //! conversation's and a child's are built once each, `for_turn`).
