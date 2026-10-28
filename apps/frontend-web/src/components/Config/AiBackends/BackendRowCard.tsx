@@ -8,7 +8,6 @@ import { ModelFields, ThinkingFields } from './LlmFields';
 import OperationFields from './OperationFields';
 import RowBlock from './RowBlock';
 import RowStatusCells, { Cell } from './RowStatusCells';
-import SpeechCredits from './SpeechCredits';
 import { hostOf, rowName } from './endpointRows';
 import type { ServiceChangeNotice } from './endpointRows';
 import { hasField, hasLimitFields } from './kinds';
@@ -153,11 +152,6 @@ const BackendRowCard: React.FC<RowEditorProps & {
                     {hasLimitFields(kind) && (
                         <RowBlock title={t('settings.aiBackends.blocks.limits')}>
                             <LimitFields {...props} />
-                        </RowBlock>
-                    )}
-                    {live && kind?.family === 'tts' && (
-                        <RowBlock title={t('settings.aiBackends.blocks.credits')} layout="stack">
-                            <SpeechCredits />
                         </RowBlock>
                     )}
                     <RowBlock title={t('settings.aiBackends.blocks.operation')}>

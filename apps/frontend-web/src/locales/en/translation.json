@@ -2854,7 +2854,6 @@
             "envLocked": "The environment variable {{name}} overrides this list, so changes here have no effect. Edit the setup's configuration file instead.",
             "rowsTitle": "Where things run",
             "usesTitle": "What each is used for",
-            "usesLead": "Pick the LLM rows for each use; image descriptions and subtitle translation take several. Speech, audio separation, image and music generation are not picked: every row of theirs is used, and work goes to a free one.",
             "row": {
                 "add": "Add a service",
                 "expand": "Show details",
@@ -2871,7 +2870,6 @@
                 "model": "Model",
                 "thinking": "Thinking",
                 "limits": "Limits and origin",
-                "credits": "Credits",
                 "operation": "Operation"
             },
             "fields": {
@@ -2882,15 +2880,15 @@
                 "model": "Model",
                 "label": "Display name",
                 "thinking": "Thinking",
-                "thinkingLevel": "Default depth",
-                "thinkingLevels": "Depths users may choose",
+                "thinkingLevel": "Effort",
+                "thinkingLevels": "Efforts users may choose",
                 "thinkingWire": "How thinking is sent",
                 "images": "Image input",
                 "contextLength": "Context length",
                 "temperature": "Temperature",
-                "maxParallel": "Requests at once",
+                "maxParallel": "Parallel requests",
                 "confirmReads": "Confirm reads",
-                "benchmark": "Measure in benchmarks",
+                "benchmark": "Benchmark",
                 "maxImages": "Images per request",
                 "maxImageSide": "Longest side (px)",
                 "maxDuration": "Longest piece (s)",
@@ -2899,12 +2897,6 @@
             },
             "url": {
                 "empty": "no URL",
-                "hint": {
-                    "ollama": "The Ollama address (e.g. http://127.0.0.1:11434).",
-                    "openai": "Like an SDK's base_url, up to /v1 (llama-server, OpenAI, Gemini).",
-                    "anthropic": "https://api.anthropic.com, or a server speaking the same API.",
-                    "service": "The service's address. On another machine, that machine's gateway URL."
-                },
                 "publicWarning": "This URL is a public address, and the internal token is sent to it. Point it only at an engine you control."
             },
             "apiKey": {
@@ -2914,9 +2906,6 @@
             "model": {
                 "hint": "The model id the server lists.",
                 "hintPull": "The Ollama model name. A missing model is pulled automatically."
-            },
-            "label": {
-                "hint": "The name in the chat's model menu. Empty: \"model @ group\"."
             },
             "auto": {
                 "notAsked": "not asked yet",
@@ -2935,26 +2924,26 @@
                 "toggle": "Can be switched",
                 "toggleMeta": "Users turn it on and off in the composer",
                 "always": "Always thinks",
-                "alwaysMeta": "Cannot be turned off; only the depth is sent",
+                "alwaysMeta": "Cannot be turned off; only the effort is sent",
                 "none": "Not supported",
                 "noneMeta": "Nothing about thinking is sent",
                 "hint": {
                     "toggle": "The composer shows a thinking switch.",
-                    "always": "This model cannot stop thinking; only the depth is sent.",
+                    "always": "This model cannot stop thinking; only the effort is sent.",
                     "none": "Nothing about thinking is sent.",
                     "unknown": "Decided from the server's answer, which has not come yet."
                 }
             },
             "thinkingLevel": {
                 "default": "Server default",
-                "hint": "The depth used when the user has not chosen one."
+                "hint": "The effort used when the user has not chosen one."
             },
             "thinkingLevels": {
-                "hint": "The depths users can pick in the chat. With none checked, the default depth is used."
+                "hint": "The efforts users can pick in the chat. With none checked, the effort above is used."
             },
             "thinkingWire": {
                 "reasoning_effort": "OpenAI and other clouds",
-                "chat_template_kwargs": "llama-server, vLLM (no depth)",
+                "chat_template_kwargs": "llama-server, vLLM (no effort)",
                 "disabled": "Send disabled to turn it off",
                 "between_tools": "Send between_tools to turn it off",
                 "hint": {
@@ -2976,12 +2965,8 @@
                 "hint": "Whether users confirm what a read returns before it goes to the model."
             },
             "contextLength": {
-                "hint": "Empty is automatic. For a hosted API, usage is counted against this value.",
                 "auto": "Automatic ({{tokens}})",
                 "unknown": "Automatic (unknown)"
-            },
-            "temperature": {
-                "hint": "Empty: not sent (for models that reject it)."
             },
             "maxParallel": {
                 "hint": "Raise it above 1 only for a backend that takes several requests at once."
@@ -3046,7 +3031,7 @@
                     "meta": "Image vectors for semantic search"
                 },
                 "kokoro": {
-                    "label": "Speech (Kokoro)",
+                    "label": "Speech",
                     "meta": "Reads text aloud (an engine speaking the tts contract)"
                 },
                 "image-gen": {
@@ -3067,13 +3052,11 @@
                     "unset": "Not chosen"
                 },
                 "caption": {
-                    "title": "Image descriptions (indexing)",
-                    "hint": "Rows that turn images into text while indexing. With several, a row in a free group is used.",
+                    "title": "Image indexing",
                     "hosted": "Sends images out; billed per image"
                 },
                 "subtitle_translation": {
                     "title": "Subtitle translation",
-                    "hint": "The model that translates a video's subtitles. Thinking is turned off. With several, a free row is used.",
                     "sameAsChat": "Same as the chat default"
                 }
             },
@@ -3085,10 +3068,6 @@
                 "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0",
                 "allowedModels": "The ids of the models users may choose, separated by commas or spaces. Empty: only the engine's default model.",
                 "allowedModelsPlaceholder": "UVR-MDX-NET-Inst_HQ_3"
-            },
-            "credits": {
-                "unavailable": "The speech engine is not answering.",
-                "none": "This engine asks for no credits to be shown."
             },
             "columns": {
                 "group": "Group",
@@ -3132,11 +3111,13 @@
         "connection_type": "Connection Type",
         "mediaTools": {
             "title": "Media Tools",
-            "description": "Control whether the UI exposes media conversion and image upscaling actions.",
+            "description": "Controls whether media conversion, image upscaling and audio separation appear in the UI.",
             "mediaConversionEnabled": "Media Conversion",
             "mediaConversionEnabledDesc": "Show the media conversion menu item and enable the conversion endpoints.",
             "imageUpscaleEnabled": "Image Upscaling",
-            "imageUpscaleEnabledDesc": "Show the image upscaling menu item and enable the high-resolution tools."
+            "imageUpscaleEnabledDesc": "Show the image upscaling menu item and enable the high-resolution tools.",
+            "audioSeparationEnabled": "Audio separation (UVR)",
+            "audioSeparationEnabledDesc": "Enables splitting the sound of songs and videos into vocals, accompaniment and other stems. Off, the dub, which takes its accompaniment from it, is not offered either."
         },
         "shortcuts": {
             "button": "Keyboard shortcuts"
@@ -3155,25 +3136,22 @@
             "description": "A few viewers reach hosts outside this system. Turn this off on a closed network: the viewers then say so instead of waiting on a host they cannot reach.",
             "enabled": "Allow viewers to contact external hosts",
             "enabledDesc": "Applies to every host below, including ones on your own network and the reverse geocoder the server asks for photo place names.",
-            "drawioUrl": "draw.io embed editor",
-            "drawioUrlDesc": "Used to open .drawio diagrams. Point this at a self-hosted draw.io to keep editing offline.",
-            "plantumlUrl": "PlantUML server",
-            "plantumlUrlDesc": "Renders PlantUML blocks in Markdown. The encoded diagram is appended to this URL.",
-            "mapTileUrl": "Map tile template",
-            "mapTileUrlDesc": "Raster tiles for the photo map and GPX/GeoJSON previews. Supports {z}, {x} and {y}.",
-            "mapTileAttribution": "Map attribution",
+            "drawioUrl": "Embed editor URL",
+            "drawioUrlDesc": "Point this at a self-hosted draw.io to keep editing offline.",
+            "plantumlUrl": "PlantUML server URL",
+            "plantumlUrlDesc": "The encoded diagram is appended to this URL.",
+            "mapTileUrl": "Tile URL template",
+            "mapTileUrlDesc": "Raster tiles. Supports {z}, {x} and {y}.",
+            "mapTileAttribution": "Attribution",
             "mapTileAttributionDesc": "Credit line the tile provider requires. HTML is allowed.",
-            "soundfontUrl": "Instrument data (WebAudioFont)",
-            "soundfontUrlDesc": "Soundfont files for MIDI playback. Without it, MIDI plays on built-in synth voices.",
-            "geocodingUrl": "Reverse geocoder (Nominatim reverse)",
-            "geocodingUrlDesc": "Turns photo GPS coordinates into place names and addresses. The server connects to it, not the browser. Point this at a self-hosted Nominatim.",
-            "blankNote": "Leave a field blank to turn just that one off. The TSX preview runtime and the UI fonts are served from this system and are unaffected.",
+            "soundfontUrl": "Instrument data URL (WebAudioFont)",
+            "soundfontUrlDesc": "Without it, MIDI plays on built-in synth voices.",
+            "geocodingUrl": "Nominatim reverse URL",
+            "geocodingUrlDesc": "The server connects to it, not the browser. A self-hosted Nominatim works too.",
+            "blankNote": "The TSX preview runtime and the UI fonts are served from this system and are unaffected by these settings.",
             "dataSent": {
-                "title": "Features that send data to external services",
                 "description": "Each feature below sends data to a host outside this system when it runs. Turn off the ones you do not want; the URL is kept, so turning a feature back on is one switch.",
                 "destination": "Destination",
-                "defaultDestination": "default",
-                "noDestination": "none (URL blank)",
                 "fileDestination": "the trackers the file names",
                 "sends": "What is sent",
                 "features": {

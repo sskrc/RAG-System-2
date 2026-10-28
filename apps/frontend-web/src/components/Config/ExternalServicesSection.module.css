@@ -36,57 +36,72 @@
 
 .dataSentPanel {
   margin-top: var(--space-6);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-3);
   border: 1px solid var(--warning-border);
   background: var(--warning-soft);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
 }
 
-.dataSentTitle {
-  font-size: var(--text-3);
-  font-weight: var(--weight-bold);
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
+.dataSentIcon {
+  flex-shrink: 0;
+  margin-top: var(--space-1);
 }
 
 .dataSentDescription {
   font-size: var(--text-2);
   color: var(--text-secondary);
   line-height: var(--leading-normal);
-  margin: var(--space-3) 0 var(--space-2);
+  margin: 0;
 }
 
-.featureRow {
-  display: flex;
-  align-items: flex-start;
+.services {
+  margin-top: var(--space-6);
+  display: grid;
   gap: var(--space-5);
-  padding: var(--space-4) 0;
-  border-top: 1px solid var(--border-color);
 }
 
-.featureInfo {
-  flex: 1;
-  min-width: 0;
+/* Every service while the switch above them is off. */
+.servicesOff {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* One service: its name and switch, what it sends, where it goes. */
+.service {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-3);
 }
 
-.featureName {
+.serviceHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+
+.serviceName {
+  margin: 0;
+  min-width: 0;
   font-weight: var(--weight-semibold);
   font-size: var(--text-3);
 }
 
-.featureDestination {
+.serviceSends {
   font-size: var(--text-2);
   color: var(--text-secondary);
+  line-height: var(--leading-normal);
 }
 
-.featureSends {
-  font-size: var(--text-2);
-  line-height: var(--leading-normal);
+.serviceTerm {
+  font-weight: var(--weight-semibold);
+  margin-right: var(--space-3);
 }
 
 .urlField {
@@ -114,14 +129,7 @@
   line-height: var(--leading-normal);
 }
 
-.servicesGrid {
-  margin-top: var(--space-6);
-  display: grid;
-  gap: var(--space-5);
-}
-
-/* The service URLs while the switch above them is off. */
-.servicesGridOff {
-  opacity: 0.45;
-  pointer-events: none;
+/* A service switched off keeps its URL: still editable, shown as not in use. */
+.urlFieldOff {
+  opacity: 0.6;
 }

@@ -157,7 +157,7 @@ impl Switch {
             Self::ImageUpscale => offer.settings.image_upscale_offered(),
             Self::ImageGeneration => offer.serves(Family::ImageGen),
             Self::MusicGeneration => offer.serves(Family::MusicGen),
-            Self::Separation => offer.serves(Family::Separation),
+            Self::Separation => crate::services::user_jobs::separation_served(offer.settings, offer.liveness),
             Self::CodeSandbox => offer.settings.code_sandbox_enabled,
             Self::YtDlp => offer.settings.ai_chat_ytdlp_enabled,
             Self::WebSearch => web_search_enabled(),
@@ -170,8 +170,11 @@ impl Switch {
     /// card made before the admin took the tool out does not run after.
     pub(super) fn off_error(self, tool: &str) -> ToolError {
         match self {
-            Self::ImageGeneration | Self::MusicGeneration | Self::Separation => {
+            Self::ImageGeneration | Self::MusicGeneration => {
                 ToolError::final_error(format!("{tool} のエンジンが設定されていないか、応答していません"))
+            }
+            Self::Separation => {
+                ToolError::final_error(format!("{tool} は管理者が無効にしているか、エンジンが設定されていないか、応答していません"))
             }
             _ => ToolError::final_error(format!("{tool} は管理者が無効にしています")),
         }

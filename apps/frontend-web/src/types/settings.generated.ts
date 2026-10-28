@@ -325,6 +325,12 @@ api_port: number,
  */
 auth_enabled: boolean, allow_sharing: boolean, allow_publishing: boolean, photo_explorer_enabled: boolean, photo_face_detection_enabled: boolean, photo_derivative_generation_enabled: boolean, photo_heic_high_quality_enabled: boolean, photo_similarity_detection_enabled: boolean, photo_semantic_search_enabled: boolean, photo_video_analysis_enabled: boolean, media_conversion_enabled: boolean, image_upscale_enabled: boolean, 
 /**
+ * The separation into stems (UVR's models), and so the dub, which
+ * takes its instrumental from it. Off, neither is offered while a
+ * separation row answers (`user_jobs::separation_offered`).
+ */
+audio_separation_enabled: boolean, 
+/**
  * Whether users may switch the chat composer to "full access"
  * (chat-agent-upgrade-2026-09-20.md).
  */
@@ -754,6 +760,7 @@ export const EXAMPLE_SETTINGS: Settings = {
   "photo_video_analysis_enabled": true,
   "media_conversion_enabled": true,
   "image_upscale_enabled": true,
+  "audio_separation_enabled": true,
   "ai_chat_full_access_enabled": true,
   "code_sandbox_enabled": false,
   "ai_chat_ytdlp_enabled": true,

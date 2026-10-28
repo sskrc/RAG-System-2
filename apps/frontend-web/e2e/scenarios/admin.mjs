@@ -85,13 +85,6 @@ const aiEndpoints = [
 const rowState = (id, service, reach, liveness, loaded, auto, benchmark_default = true, benchmark = undefined) =>
   ({ id, service, reach, liveness, ...(loaded === null ? {} : { loaded }), benchmark_default, ...(auto ? { auto } : {}), ...(benchmark ? { benchmark } : {}) });
 const item = (key, patch) => ({ key, enabled: true, status: 'complete', ...patch });
-// GET /api/fs/ai/speech/engine (api/speech.rs): the engine's own account of itself.
-const speechEngine = {
-  available: true,
-  about: { engine: 'kokoro', version: '1.0', model: 'Kokoro-82M', license: 'Apache-2.0',
-    credits: [{ text: 'Training data includes Koniwa (CC BY 3.0)', url: 'https://huggingface.co/hexgrad/Kokoro-82M' }] },
-  voices: [],
-};
 const aiBackendsStatus = {
   rows: [
     rowState('llm-gemma4', 'ollama', 'this_machine', 'up', true, { images: true, context_length: 32768, thinking: 'toggle', thinking_wire: null }, true,
@@ -142,6 +135,7 @@ const runtimeConfig = {
   photo_video_analysis_enabled: false,
   media_conversion_enabled: true,
   image_upscale_enabled: false,
+  audio_separation_enabled: true,
   ai_chat_full_access_enabled: true,
   code_sandbox_enabled: false,
   ai_chat_ytdlp_enabled: true,
@@ -206,7 +200,6 @@ const settingsRoutes = async (url) => {
   const p = url.pathname;
   if (p === '/api/fs/config') return json(runtimeConfig);
   if (p === '/api/fs/config/ai-backends') return json(aiBackendsStatus);
-  if (p === '/api/fs/ai/speech/engine') return json(speechEngine);
   if (p === '/api/fs/smb/status') return json(smbStatus);
   if (p === '/api/fs/photos/index-settings') return json(photoIndexSettings);
   if (p === '/api/fs/system/speed-test') {
@@ -219,7 +212,7 @@ const settingsRoutes = async (url) => {
 
 // Ready once the admin form has drawn its last section (the submit button),
 // the gdrive backend's fields, the SMB card, and the speed test has answered.
-const settingsReady = `/\\d Mbps/.test(document.body.innerText) && !!document.querySelector('form button[type=submit]') && document.querySelectorAll('input[placeholder="/var/cache/rag-system/gdrive"]').length === 1 && [...document.querySelectorAll('button')].some((b) => b.textContent.includes('SMB'))`;
+const settingsReady = `/\\d Mbps/.test(document.body.innerText) && !!document.querySelector('form') && document.querySelectorAll('input[placeholder="/var/cache/rag-system/gdrive"]').length === 1 && [...document.querySelectorAll('button')].some((b) => b.textContent.includes('SMB'))`;
 
 // --- setup wizard ---------------------------------------------------------
 
@@ -240,6 +233,7 @@ const setupDefaults = {
   photo_video_analysis_enabled: true,
   media_conversion_enabled: true,
   image_upscale_enabled: true,
+  audio_separation_enabled: true,
   ai_chat_full_access_enabled: true,
   code_sandbox_enabled: false,
   ai_chat_ytdlp_enabled: true,
@@ -346,7 +340,7 @@ export const adminScenarios = {
   'settings-ai-backends': {
     path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
     act: async (cdp) => {
-      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet', '読み上げ (Kokoro)', '画像生成', '音楽生成']) {
+      for (const name of ['gemma4:e4b', 'OpenAI (cloud)', 'Claude Sonnet', '読み上げ', '画像生成', '音楽生成']) {
         const toggle = `[...document.querySelectorAll('section')].find((s) => s.querySelector('[id$=-name]')?.textContent.trim() === ${JSON.stringify(name)})?.querySelector('button[aria-expanded]')`;
         await evaluate(cdp, `(${toggle})?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
         await sleep(500);

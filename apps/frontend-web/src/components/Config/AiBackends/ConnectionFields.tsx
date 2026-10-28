@@ -33,7 +33,7 @@ const ConnectionFields: React.FC<RowEditorProps & {
                 <GroupPicker id={id('group')} value={row.group} groups={groups} describe={describeGroup} disabled={disabled}
                     onChange={(group) => onPatch({ group })} />
             </RowField>
-            <RowField wide label={t('settings.aiBackends.fields.url')} htmlFor={id('url')} hint={t(`settings.aiBackends.url.hint.${kind?.family === 'llm' ? kind.service : 'service'}`)}>
+            <RowField wide label={t('settings.aiBackends.fields.url')} htmlFor={id('url')}>
                 <input id={id('url')} type="text" className="glass-input" disabled={disabled}
                     value={row.url} placeholder={kind?.url_example}
                     onChange={(e) => onPatch({ url: e.target.value })} />

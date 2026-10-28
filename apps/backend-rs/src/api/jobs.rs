@@ -528,5 +528,13 @@ mod tests {
         assert_eq!(offered(&state).await, (false, false), "the translation row found down");
         state.liveness.found("ollama", "http://127.0.0.1:7", Reach::Up);
         assert_eq!(offered(&state).await, (true, true));
+
+        // The admin's switch for the separation takes it and the dub away,
+        // the rows answering or not.
+        let mut layer = state.settings.stored();
+        layer.audio_separation_enabled = Some(false);
+        state.settings.save(&layer).unwrap();
+        assert_eq!(offered(&state).await, (true, false), "the separation switched off");
+        assert!(capabilities(State(state.clone())).await.0.separation.is_none());
     }
 }

@@ -43,7 +43,7 @@ export const ModelFields: React.FC<RowEditorProps> = ({ row, kind, status, disab
                 </RowField>
             )}
             {hasField(kind, 'label') && (
-                <RowField label={t('settings.aiBackends.fields.label')} htmlFor={id('label')} hint={t('settings.aiBackends.label.hint')}>
+                <RowField label={t('settings.aiBackends.fields.label')} htmlFor={id('label')}>
                     <input id={id('label')} type="text" className="glass-input" disabled={disabled}
                         value={row.label || ''}
                         placeholder={row.model ? `${row.model} @ ${row.group || 'gpu1'}` : ''}
@@ -62,7 +62,7 @@ export const ModelFields: React.FC<RowEditorProps> = ({ row, kind, status, disab
                 </RowField>
             )}
             {hasField(kind, 'context_length') && (
-                <RowField label={t('settings.aiBackends.fields.contextLength')} htmlFor={id('ctx')} hint={t('settings.aiBackends.contextLength.hint')}>
+                <RowField label={t('settings.aiBackends.fields.contextLength')} htmlFor={id('ctx')}>
                     <input id={id('ctx')} type="text" inputMode="numeric" className="glass-input" disabled={disabled}
                         value={row.context_length ?? ''}
                         placeholder={auto?.context_length
@@ -76,7 +76,7 @@ export const ModelFields: React.FC<RowEditorProps> = ({ row, kind, status, disab
                 </RowField>
             )}
             {hasField(kind, 'temperature') && (
-                <RowField label={t('settings.aiBackends.fields.temperature')} htmlFor={id('temp')} hint={t('settings.aiBackends.temperature.hint')}>
+                <RowField label={t('settings.aiBackends.fields.temperature')} htmlFor={id('temp')}>
                     <input id={id('temp')} type="text" inputMode="decimal" className="glass-input" disabled={disabled}
                         value={row.temperature ?? '0.2'} placeholder="0.2"
                         onChange={(e) => onPatch({ temperature: e.target.value })} />

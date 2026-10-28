@@ -9,13 +9,11 @@ import styles from './RowBlock.module.css';
  */
 const RowBlock: React.FC<{
     title: string;
-    /** `stack` for a block that is not fields (the credits). */
-    layout?: 'fields' | 'stack';
     children: React.ReactNode;
-}> = ({ title, layout = 'fields', children }) => (
+}> = ({ title, children }) => (
     <div className={styles.block}>
         <h4 className={styles.title}>{title}</h4>
-        <div className={layout === 'fields' ? styles.fields : styles.stack}>{children}</div>
+        <div className={styles.fields}>{children}</div>
     </div>
 );
 

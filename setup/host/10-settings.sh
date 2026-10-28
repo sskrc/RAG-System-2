@@ -94,6 +94,7 @@ FS_AI_PROCESSING_ENABLED|cb|true|AI処理 (インデックス等) の全体ス�
 FS_IMAGE_AI_PROCESSING_ENABLED|cb|true|画像のAI処理を有効にするか
 FS_MEDIA_CONVERSION_ENABLED|cb|true|メディア変換 (動画/音声トランスコード) を有効にするか
 FS_IMAGE_UPSCALE_ENABLED|cb|true|画像アップスケール機能を有効にするか
+FS_AUDIO_SEPARATION_ENABLED|cb|true|音の分離 (UVR のモデルでボーカルと伴奏などに分ける) を有効にするか。false なら分離の行があっても分離と、伴奏を分離で作る吹き替えを出さない
 FS_AI_CHAT_FULL_ACCESS_ENABLED|cb|true|AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 FS_AI_CHAT_YTDLP_ENABLED|cb|true|AI チャットに yt-dlp のツール (動画の情報・検索・ダウンロード) を出すか。オンでも、外部サイトへの要求は 1 回ずつ確認待ちになる。false ならツールの一覧から外す
 FS_AI_CHAT_HTTP_REQUEST_ENABLED|cb|false|AI チャットに http_request (公開ウェブへ HTTP 要求を送る) を出すか。ポート 80/443 の公開アドレスだけに行け、変える要求と、会話が何かを読んだ後の GET は 1 回ずつ確認待ちになる。応答は 1 MB まで読み、テキストだけをモデルに渡す

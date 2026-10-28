@@ -3790,10 +3790,6 @@ input:checked+.slider:before {
   max-height: 360px;
 }
 
-.config-services-grid {
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-}
-
 .config-section-head {
   flex-direction: row;
   align-items: center;
@@ -3993,10 +3989,6 @@ input:checked+.slider:before {
 
   .settings-ext-list {
     max-height: 300px;
-  }
-
-  .config-services-grid {
-    grid-template-columns: 1fr;
   }
 
   .config-section-head {

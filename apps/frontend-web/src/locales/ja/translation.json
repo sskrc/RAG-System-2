@@ -2854,7 +2854,6 @@
             "envLocked": "この一覧は環境変数 {{name}} が上書きしています。ここで変えても効きません。変えるときは、セットアップの設定ファイルを直してください。",
             "rowsTitle": "どこで何が動いているか",
             "usesTitle": "何に使うか",
-            "usesLead": "用途ごとに、使う LLM の行を選びます。画像の説明と字幕の翻訳は複数選べます。読み上げ・音の分離・画像生成・音楽生成は選びません。表にある行を全部使い、複数あれば空いている行に振り分けます。",
             "row": {
                 "add": "サービスを追加",
                 "expand": "詳しく見る",
@@ -2869,9 +2868,8 @@
             "blocks": {
                 "connection": "接続",
                 "model": "モデル",
-                "thinking": "思考",
+                "thinking": "Thinking",
                 "limits": "上限と出どころ",
-                "credits": "クレジット",
                 "operation": "動かし方"
             },
             "fields": {
@@ -2881,16 +2879,16 @@
                 "apiKey": "API キー",
                 "model": "モデル",
                 "label": "表示名",
-                "thinking": "思考",
-                "thinkingLevel": "既定の深さ",
-                "thinkingLevels": "利用者が選べる深さ",
-                "thinkingWire": "思考の送り方",
+                "thinking": "Thinking",
+                "thinkingLevel": "Effort",
+                "thinkingLevels": "利用者が選べる Effort",
+                "thinkingWire": "Thinking の送り方",
                 "images": "画像入力",
                 "contextLength": "コンテキスト長",
                 "temperature": "Temperature",
-                "maxParallel": "同時に送る数",
+                "maxParallel": "並列実行数",
                 "confirmReads": "読み取りの確認",
-                "benchmark": "ベンチマークで測る",
+                "benchmark": "ベンチマーク",
                 "maxImages": "1 回の最大枚数",
                 "maxImageSide": "最大の辺 (px)",
                 "maxDuration": "最大の長さ (秒)",
@@ -2899,12 +2897,6 @@
             },
             "url": {
                 "empty": "URL なし",
-                "hint": {
-                    "ollama": "Ollama のアドレスです (例 http://127.0.0.1:11434)。",
-                    "openai": "SDK の base_url と同じく、/v1 まで含めます (llama-server・OpenAI・Gemini)。",
-                    "anthropic": "https://api.anthropic.com か、同じ API を話すサーバーです。",
-                    "service": "サービスのアドレスです。別の機械なら、その機械のゲートウェイの URL を入れます。"
-                },
                 "publicWarning": "この URL は公開のアドレスです。内部トークンが送られます。自分の管理下にあるエンジンだけを指してください。"
             },
             "apiKey": {
@@ -2915,14 +2907,11 @@
                 "hint": "サーバーが一覧に出すモデルの id です。",
                 "hintPull": "Ollama のモデル名です。無ければ自動で取り込みます。"
             },
-            "label": {
-                "hint": "チャットの選択欄に出る名前です。空なら「モデル @ グループ」。"
-            },
             "auto": {
                 "notAsked": "まだ調べていません",
                 "thinking": {
                     "toggle": "切り替えられる",
-                    "always": "常に思考",
+                    "always": "常に Thinking",
                     "none": "対応しない"
                 },
                 "images": {
@@ -2934,32 +2923,32 @@
                 "auto": "自動 (今の答え: {{answer}})",
                 "toggle": "切り替えられる",
                 "toggleMeta": "利用者が入力欄で ON/OFF できる",
-                "always": "常に思考",
-                "alwaysMeta": "切れないモデル。深さだけ送る",
+                "always": "常に Thinking",
+                "alwaysMeta": "切れないモデル。Effort だけ送る",
                 "none": "対応しない",
-                "noneMeta": "思考の指定を何も送らない",
+                "noneMeta": "Thinking の指定を何も送らない",
                 "hint": {
-                    "toggle": "入力欄に思考の切り替えが出ます。",
-                    "always": "思考を切れないモデルです。深さだけ送ります。",
-                    "none": "思考の指定を送りません。",
+                    "toggle": "入力欄に Thinking の切り替えが出ます。",
+                    "always": "Thinking を切れないモデルです。Effort だけ送ります。",
+                    "none": "Thinking の指定を送りません。",
                     "unknown": "サーバーの答えから決めます。まだ答えがありません。"
                 }
             },
             "thinkingLevel": {
                 "default": "サーバーの既定",
-                "hint": "利用者が選ばなかったときの深さです。"
+                "hint": "利用者が選ばなかったときの Effort です。"
             },
             "thinkingLevels": {
-                "hint": "チャットで利用者が選べる深さです。選ばなければ「既定の深さ」です。"
+                "hint": "チャットで利用者が選べる Effort です。選ばなければ上の Effort です。"
             },
             "thinkingWire": {
                 "reasoning_effort": "OpenAI などのクラウド",
-                "chat_template_kwargs": "llama-server・vLLM (深さは送れない)",
+                "chat_template_kwargs": "llama-server・vLLM (Effort は送れない)",
                 "disabled": "切るときに disabled を送る",
                 "between_tools": "切るときに between_tools を送る",
                 "hint": {
-                    "openai": "OpenAI 互換のサーバーへの思考の指定の形です。",
-                    "anthropic": "思考を切るときの送り方です。モデルによって受ける形が違います。"
+                    "openai": "OpenAI 互換のサーバーへの Thinking の指定の形です。",
+                    "anthropic": "Thinking を切るときの送り方です。モデルによって受ける形が違います。"
                 }
             },
             "images": {
@@ -2976,12 +2965,8 @@
                 "hint": "ファイルを読んだ結果を、モデルに渡す前に利用者に確かめるかどうかです。"
             },
             "contextLength": {
-                "hint": "空なら自動です。ホスト型の API では、この値で使用率を出します。",
                 "auto": "自動 ({{tokens}})",
                 "unknown": "自動 (不明)"
-            },
-            "temperature": {
-                "hint": "空にすると送りません (受けないモデル向け)。"
             },
             "maxParallel": {
                 "hint": "同時に受けられるバックエンドのときだけ、1 より上げます。"
@@ -3046,7 +3031,7 @@
                     "meta": "画像のベクトル (意味検索)"
                 },
                 "kokoro": {
-                    "label": "読み上げ (Kokoro)",
+                    "label": "読み上げ",
                     "meta": "文を声にする (tts の約束で話すエンジン)"
                 },
                 "image-gen": {
@@ -3067,13 +3052,11 @@
                     "unset": "選んでいません"
                 },
                 "caption": {
-                    "title": "画像の説明 (インデックス)",
-                    "hint": "インデックスで画像を文にする行です。複数選ぶと、空いているグループの行を使います。",
+                    "title": "画像のインデックス",
                     "hosted": "画像を外へ送り、1 枚ごとに課金されます"
                 },
                 "subtitle_translation": {
                     "title": "字幕の翻訳",
-                    "hint": "動画の字幕を訳すモデルです。思考は切って送ります。複数選ぶと、空いている行を使います。",
                     "sameAsChat": "チャットの既定と同じ"
                 }
             },
@@ -3085,10 +3068,6 @@
                 "licensePlaceholder": "FLUX.2 [klein] 4B, Apache-2.0",
                 "allowedModels": "利用者が選べるモデルの id を、カンマか空白で区切って書きます。空ならエンジンの既定のモデルだけです。",
                 "allowedModelsPlaceholder": "UVR-MDX-NET-Inst_HQ_3"
-            },
-            "credits": {
-                "unavailable": "読み上げのエンジンが答えていません。",
-                "none": "このエンジンが表示を求めるクレジットはありません。"
             },
             "columns": {
                 "group": "グループ",
@@ -3132,11 +3111,13 @@
         "connection_type": "接続種別",
         "mediaTools": {
             "title": "メディアツール",
-            "description": "メディア変換と画像高解像度化の操作を UI に表示するかを制御します。",
+            "description": "メディア変換・画像高解像度化・音の分離の操作を UI に表示するかを制御します。",
             "mediaConversionEnabled": "メディア変換",
             "mediaConversionEnabledDesc": "メディア変換メニューの表示と変換エンドポイントを有効にします。",
             "imageUpscaleEnabled": "画像高解像度化",
-            "imageUpscaleEnabledDesc": "画像高解像度化メニューの表示と高解像度化ツールを有効にします。"
+            "imageUpscaleEnabledDesc": "画像高解像度化メニューの表示と高解像度化ツールを有効にします。",
+            "audioSeparationEnabled": "音の分離 (UVR)",
+            "audioSeparationEnabledDesc": "曲や動画の音をボーカルと伴奏などに分ける操作を有効にします。オフにすると、伴奏を分けて作る吹き替えも出ません。"
         },
         "shortcuts": {
             "button": "キーボードショートカット"
@@ -3155,25 +3136,22 @@
             "description": "一部のビューアは、このシステムの外にあるホストへ接続します。閉域網ではオフにしてください。オフにすると、各ビューアは届かないホストを待ち続けず、外部サービスが無効になっていることを表示します。",
             "enabled": "ビューアが外部ホストへ接続することを許可する",
             "enabledDesc": "下のすべてのホストに適用されます (自組織のネットワーク内のホストと、サーバーが写真の場所の名前を引く逆ジオコーディングを含む)。",
-            "drawioUrl": "draw.io 埋め込みエディタ",
-            "drawioUrlDesc": ".drawio 図の編集に使います。自前ホストの draw.io を指定すればオフラインでも編集できます。",
-            "plantumlUrl": "PlantUML サーバー",
-            "plantumlUrlDesc": "Markdown 中の PlantUML ブロックを描画します。エンコード済みの図がこの URL の後ろに連結されます。",
-            "mapTileUrl": "地図タイルのテンプレート",
-            "mapTileUrlDesc": "写真の地図と GPX / GeoJSON プレビューのラスタタイル。{z} / {x} / {y} が使えます。",
-            "mapTileAttribution": "地図の帰属表示",
+            "drawioUrl": "埋め込みエディタの URL",
+            "drawioUrlDesc": "自前ホストの draw.io を指定すれば、オフラインでも編集できます。",
+            "plantumlUrl": "PlantUML サーバーの URL",
+            "plantumlUrlDesc": "エンコード済みの図がこの URL の後ろに連結されます。",
+            "mapTileUrl": "タイルの URL",
+            "mapTileUrlDesc": "ラスタタイルのテンプレートです。{z} / {x} / {y} が使えます。",
+            "mapTileAttribution": "帰属表示",
             "mapTileAttributionDesc": "タイル配信元が要求するクレジット表記。HTML を書けます。",
-            "soundfontUrl": "音色データ (WebAudioFont)",
-            "soundfontUrlDesc": "MIDI 再生用のサウンドフォント。無い場合は内蔵のシンセ音源で再生します。",
-            "geocodingUrl": "逆ジオコーディング (Nominatim の reverse)",
-            "geocodingUrlDesc": "写真の GPS 座標から場所の名前と住所を引きます。ブラウザではなくサーバーが接続します。自前ホストの Nominatim を指定できます。",
-            "blankNote": "空欄にするとその 1 つだけを無効にできます。TSX プレビューのランタイムと UI のフォントはこのシステムから配信しているため影響を受けません。",
+            "soundfontUrl": "音色データの URL (WebAudioFont)",
+            "soundfontUrlDesc": "無い場合は内蔵のシンセ音源で再生します。",
+            "geocodingUrl": "Nominatim (reverse) の URL",
+            "geocodingUrlDesc": "ブラウザではなくサーバーが接続します。自前ホストの Nominatim を指定できます。",
+            "blankNote": "TSX プレビューのランタイムと UI のフォントはこのシステムから配信しているため、ここの設定の影響を受けません。",
             "dataSent": {
-                "title": "外部送信が発生する機能",
                 "description": "以下の機能は、使うときにこのシステムの外のホストへデータを送ります。送りたくない機能はオフにしてください。オフにしても URL は残るので、スイッチを入れ直せば元の送信先に戻ります。",
                 "destination": "送信先",
-                "defaultDestination": "既定",
-                "noDestination": "なし (URL が空欄)",
                 "fileDestination": "ファイルが指定するトラッカー",
                 "sends": "送るもの",
                 "features": {

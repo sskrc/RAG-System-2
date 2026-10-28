@@ -887,6 +887,13 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
               label={t('settings.mediaTools.imageUpscaleEnabled')}
               description={t('settings.mediaTools.imageUpscaleEnabledDesc')}
             />
+            <ToggleRow
+              name="audio_separation_enabled"
+              checked={config.audio_separation_enabled}
+              onChange={handleChange}
+              label={t('settings.mediaTools.audioSeparationEnabled')}
+              description={t('settings.mediaTools.audioSeparationEnabledDesc')}
+            />
           </div>
         </div>
       </div>

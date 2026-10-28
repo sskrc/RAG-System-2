@@ -149,7 +149,6 @@ const AiBackendsSection: React.FC<{
             <div className={styles.part}>
                 <div className={styles.partHead}>
                     <h4 className={styles.partTitle}>{t('settings.aiBackends.usesTitle')}</h4>
-                    <div className="ui-field-hint">{t('settings.aiBackends.usesLead')}</div>
                 </div>
                 <UsageAssignments
                     rows={rows}

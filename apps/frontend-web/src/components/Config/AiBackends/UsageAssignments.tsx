@@ -105,7 +105,7 @@ const UsageAssignments: React.FC<{
                     <div key={purpose} className={styles.row}>
                         <div className={styles.what}>
                             <label className="ui-field-label" htmlFor={`ai-usage-${purpose}`}>{t(`settings.aiBackends.purposes.${purpose}.title`)}</label>
-                            <div className="ui-field-hint">{t(`settings.aiBackends.purposes.${purpose}.hint`)}</div>
+                            {purpose === 'chat' && <div className="ui-field-hint">{t('settings.aiBackends.purposes.chat.hint')}</div>}
                         </div>
                         <div className={styles.control}>{renderControl(purpose, indexes)}</div>
                     </div>

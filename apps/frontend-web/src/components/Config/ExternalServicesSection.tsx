@@ -4,8 +4,6 @@ import { Globe, ShieldAlert } from 'lucide-react';
 import {
     DEFAULT_EXTERNAL_SERVICES,
     EXTERNAL_SERVICE_IDS,
-    externalServiceHost,
-    externalServiceUrlKey,
     type ExternalServiceId,
     type ExternalServicesConfig,
 } from '../../config';
@@ -36,80 +34,81 @@ type UrlField = {
     fallbackDescription: string;
 };
 
-const FIELDS: UrlField[] = [
-    {
-        key: 'drawioUrl',
-        labelKey: 'settings.externalServices.drawioUrl',
-        fallbackLabel: 'draw.io embed editor',
-        descriptionKey: 'settings.externalServices.drawioUrlDesc',
-        fallbackDescription: 'Used to open .drawio diagrams. Point this at a self-hosted draw.io to keep editing offline.',
-    },
-    {
-        key: 'plantumlUrl',
-        labelKey: 'settings.externalServices.plantumlUrl',
-        fallbackLabel: 'PlantUML server',
-        descriptionKey: 'settings.externalServices.plantumlUrlDesc',
-        fallbackDescription: 'Renders PlantUML blocks in Markdown. The encoded diagram is appended to this URL.',
-    },
-    {
-        key: 'mapTileUrl',
-        labelKey: 'settings.externalServices.mapTileUrl',
-        fallbackLabel: 'Map tile template',
-        descriptionKey: 'settings.externalServices.mapTileUrlDesc',
-        fallbackDescription: 'Raster tiles for the photo map and GPX/GeoJSON previews. Supports {z}, {x} and {y}.',
-    },
-    {
-        key: 'mapTileAttribution',
-        labelKey: 'settings.externalServices.mapTileAttribution',
-        fallbackLabel: 'Map attribution',
-        descriptionKey: 'settings.externalServices.mapTileAttributionDesc',
-        fallbackDescription: 'Credit line the tile provider requires. HTML is allowed.',
-    },
-    {
-        key: 'soundfontUrl',
-        labelKey: 'settings.externalServices.soundfontUrl',
-        fallbackLabel: 'Instrument data (WebAudioFont)',
-        descriptionKey: 'settings.externalServices.soundfontUrlDesc',
-        fallbackDescription: 'Soundfont files for MIDI playback. Without it, MIDI plays on built-in synth voices.',
-    },
-    {
-        key: 'geocodingUrl',
-        labelKey: 'settings.externalServices.geocodingUrl',
-        fallbackLabel: 'Reverse geocoder (Nominatim reverse)',
-        descriptionKey: 'settings.externalServices.geocodingUrlDesc',
-        fallbackDescription: 'Turns photo GPS coordinates into place names and addresses. The server connects to it, not the browser.',
-    },
-];
-
 /**
- * What each feature sends off-site. Listed
- * next to a per-feature switch so the opt-out sits beside the disclosure.
- * The typed record keeps a new service from shipping without its row.
+ * One card per service: its name and switch, what it sends, and the fields
+ * that say where it goes, so a service is read and set in one place. The
+ * typed record keeps a new service from shipping without its card. A
+ * `.torrent` has no field: the file names its trackers.
  */
-const DATA_SENT: Record<ExternalServiceId, { fallbackName: string; fallbackSends: string }> = {
-    plantuml: {
-        fallbackName: 'PlantUML blocks in Markdown',
-        fallbackSends: 'The full source text of every PlantUML block, encoded into the image URL requested from the server.',
-    },
+const SERVICES: Record<ExternalServiceId, { fallbackName: string; fallbackSends: string; fields: UrlField[] }> = {
     drawio: {
         fallbackName: 'draw.io diagrams',
         fallbackSends: 'The complete XML of the diagram being opened, posted into the editor frame; saves come back the same way.',
+        fields: [{
+            key: 'drawioUrl',
+            labelKey: 'settings.externalServices.drawioUrl',
+            fallbackLabel: 'Embed editor URL',
+            descriptionKey: 'settings.externalServices.drawioUrlDesc',
+            fallbackDescription: 'Point this at a self-hosted draw.io to keep editing offline.',
+        }],
+    },
+    plantuml: {
+        fallbackName: 'PlantUML blocks in Markdown',
+        fallbackSends: 'The full source text of every PlantUML block, encoded into the image URL requested from the server.',
+        fields: [{
+            key: 'plantumlUrl',
+            labelKey: 'settings.externalServices.plantumlUrl',
+            fallbackLabel: 'PlantUML server URL',
+            descriptionKey: 'settings.externalServices.plantumlUrlDesc',
+            fallbackDescription: 'The encoded diagram is appended to this URL.',
+        }],
     },
     mapTiles: {
         fallbackName: 'Maps (photo map, GPX / GeoJSON previews, media info)',
         fallbackSends: 'The GPS coordinates of your photos and tracks — as tile requests to the tile host, and as an embedded openstreetmap.org map in the media info panel.',
+        fields: [
+            {
+                key: 'mapTileUrl',
+                labelKey: 'settings.externalServices.mapTileUrl',
+                fallbackLabel: 'Tile URL template',
+                descriptionKey: 'settings.externalServices.mapTileUrlDesc',
+                fallbackDescription: 'Raster tiles. Supports {z}, {x} and {y}.',
+            },
+            {
+                key: 'mapTileAttribution',
+                labelKey: 'settings.externalServices.mapTileAttribution',
+                fallbackLabel: 'Attribution',
+                descriptionKey: 'settings.externalServices.mapTileAttributionDesc',
+                fallbackDescription: 'Credit line the tile provider requires. HTML is allowed.',
+            },
+        ],
     },
     soundfont: {
         fallbackName: 'MIDI playback',
         fallbackSends: 'Nothing from your files. Only the names of the instrument presets a MIDI file uses are requested.',
+        fields: [{
+            key: 'soundfontUrl',
+            labelKey: 'settings.externalServices.soundfontUrl',
+            fallbackLabel: 'Instrument data URL (WebAudioFont)',
+            descriptionKey: 'settings.externalServices.soundfontUrlDesc',
+            fallbackDescription: 'Without it, MIDI plays on built-in synth voices.',
+        }],
     },
     geocoding: {
         fallbackName: 'Photo place names (reverse geocoding)',
         fallbackSends: "The GPS coordinates of everyone's photos, rounded to five decimals, sent by the server.",
+        fields: [{
+            key: 'geocodingUrl',
+            labelKey: 'settings.externalServices.geocodingUrl',
+            fallbackLabel: 'Nominatim reverse URL',
+            descriptionKey: 'settings.externalServices.geocodingUrlDesc',
+            fallbackDescription: 'The server connects to it, not the browser. A self-hosted Nominatim works too.',
+        }],
     },
     torrent: {
         fallbackName: 'Downloading a .torrent',
         fallbackSends: "The reader's IP address and the file's info hash, to the trackers and peers the .torrent names. Only after the reader presses start; opening the file does not connect.",
+        fields: [],
     },
 };
 
@@ -152,88 +151,74 @@ const ExternalServicesSection: React.FC<Props> = ({ value: parsed, onChange }) =
                 </label>
             </div>
 
-            <section
-                aria-labelledby="external-services-data-sent"
-                className={styles.dataSentPanel}
-            >
-                <h4
-                    id="external-services-data-sent"
-                    className={styles.dataSentTitle}
-                >
-                    <ShieldAlert size={16} />
-                    {t('settings.externalServices.dataSent.title')}
-                </h4>
-                {/* --text-secondary, not --text-muted: this panel's wash is
-                    load-bearing (it is a warning about data leaving the system),
-                    so it stays - and muted on it measures 3.97:1 in dark. Body
-                    text inside a tinted notice is not muted text. */}
+            {/* --text-secondary, not --text-muted: this panel's wash is
+                load-bearing (it is a warning about data leaving the system),
+                so it stays - and muted on it measures 3.97:1 in dark. Body
+                text inside a tinted notice is not muted text. */}
+            <div className={styles.dataSentPanel} role="note">
+                <ShieldAlert size={16} aria-hidden="true" className={styles.dataSentIcon} />
                 <p className={styles.dataSentDescription}>
                     {t('settings.externalServices.dataSent.description')}
                 </p>
+            </div>
+
+            <div className={`${styles.services} ${parsed.enabled ? '' : styles.servicesOff}`}>
                 {EXTERNAL_SERVICE_IDS.map((id) => {
-                    const urlKey = externalServiceUrlKey(id);
-                    const url = urlKey ? parsed[urlKey] : '';
-                    const host = url ? externalServiceHost(url) : null;
-                    const isDefault = urlKey !== null && url === DEFAULT_EXTERNAL_SERVICES[urlKey];
-                    const name = t(`settings.externalServices.dataSent.features.${id}.name`, DATA_SENT[id].fallbackName);
+                    const service = SERVICES[id];
+                    const name = t(`settings.externalServices.dataSent.features.${id}.name`, service.fallbackName);
+                    const on = parsed.enabled && parsed.services[id];
+                    const nameId = `external-service-${id}`;
                     return (
-                        <div
-                            key={id}
-                            className={styles.featureRow}
-                        >
-                            <div className={styles.featureInfo}>
-                                <div className={styles.featureName}>{name}</div>
-                                <div className={styles.featureDestination}>
-                                    {t('settings.externalServices.dataSent.destination')}:{' '}
-                                    {host ? (
-                                        <code>{host}</code>
-                                    ) : urlKey === null ? (
-                                        <em>{t('settings.externalServices.dataSent.fileDestination')}</em>
-                                    ) : (
-                                        <em>{t('settings.externalServices.dataSent.noDestination')}</em>
-                                    )}
-                                    {host && isDefault ? ` (${t('settings.externalServices.dataSent.defaultDestination')})` : ''}
-                                </div>
-                                <div className={styles.featureSends}>
-                                    {t('settings.externalServices.dataSent.sends')}:{' '}
-                                    {t(`settings.externalServices.dataSent.features.${id}.sends`, DATA_SENT[id].fallbackSends)}
-                                </div>
+                        <section key={id} className={styles.service} aria-labelledby={nameId}>
+                            <div className={styles.serviceHead}>
+                                <h4 id={nameId} className={styles.serviceName}>{name}</h4>
+                                <label className="switch" title={name}>
+                                    <input
+                                        type="checkbox"
+                                        aria-label={name}
+                                        checked={on}
+                                        disabled={!parsed.enabled}
+                                        onChange={(event) =>
+                                            update({ services: { ...parsed.services, [id]: event.target.checked } })
+                                        }
+                                    />
+                                    <span className="slider round" />
+                                </label>
                             </div>
-                            <label className="switch" title={name}>
-                                <input
-                                    type="checkbox"
-                                    aria-label={name}
-                                    checked={parsed.enabled && parsed.services[id]}
-                                    disabled={!parsed.enabled}
-                                    onChange={(event) =>
-                                        update({ services: { ...parsed.services, [id]: event.target.checked } })
-                                    }
-                                />
-                                <span className="slider round" />
-                            </label>
-                        </div>
+                            <div className={styles.serviceSends}>
+                                <span className={styles.serviceTerm}>{t('settings.externalServices.dataSent.sends')}</span>
+                                {t(`settings.externalServices.dataSent.features.${id}.sends`, service.fallbackSends)}
+                            </div>
+                            {service.fields.length === 0 && (
+                                <div className={styles.serviceSends}>
+                                    <span className={styles.serviceTerm}>{t('settings.externalServices.dataSent.destination')}</span>
+                                    {t('settings.externalServices.dataSent.fileDestination')}
+                                </div>
+                            )}
+                            {service.fields.map((field) => {
+                                const fieldId = `external-service-${field.key}`;
+                                return (
+                                    <div key={field.key} className={`${styles.urlField} ${on ? '' : styles.urlFieldOff}`}>
+                                        <label className={styles.urlLabel} htmlFor={fieldId}>
+                                            {t(field.labelKey, field.fallbackLabel)}
+                                        </label>
+                                        <input
+                                            id={fieldId}
+                                            type="text"
+                                            className="glass-input"
+                                            value={parsed[field.key]}
+                                            placeholder={DEFAULT_EXTERNAL_SERVICES[field.key]}
+                                            onChange={(event) => update({ [field.key]: event.target.value })}
+                                        />
+                                        <div className={styles.urlHint}>
+                                            {t(field.descriptionKey, field.fallbackDescription)}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </section>
                     );
                 })}
-            </section>
-
-            <div className={`config-services-grid ${styles.servicesGrid} ${parsed.enabled ? '' : styles.servicesGridOff}`}>
-                {FIELDS.map((field) => (
-                    <div key={field.key} className={styles.urlField}>
-                        <label className={styles.urlLabel}>
-                            {t(field.labelKey, field.fallbackLabel)}
-                        </label>
-                        <input
-                            type="text"
-                            className="glass-input"
-                            value={parsed[field.key]}
-                            placeholder={DEFAULT_EXTERNAL_SERVICES[field.key]}
-                            onChange={(event) => update({ [field.key]: event.target.value })}
-                        />
-                        <div className={styles.urlHint}>
-                            {t(field.descriptionKey, field.fallbackDescription)}
-                        </div>
-                    </div>
-                ))}
             </div>
 
             <div className={styles.blankNote}>
