@@ -97,7 +97,10 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
             </div>
             <div className={`chat-bubble-wrap ${styles.bubbleColumn} ${assistant ? styles.bubbleColumnAssistant : styles.bubbleColumnUser}`}>
                 <div className={`markdown-content chat-bubble ${styles.messageBubble} ${assistant ? styles.messageBubbleAssistant : styles.messageBubbleUser}`}>
-                    {attachments && <MessageAttachments items={attachments} />}
+                    {/* The user's files come before their words; what an answer
+                        carries that no tool line drew (a file a job filed on the
+                        message) comes after the work, before the answer. */}
+                    {attachments && !assistant && <MessageAttachments items={attachments} />}
                     {assistant && !messageHasTimelineThinking(message) && (
                         <StoredThinking message={message} onLoad={() => onLoadDetails(message.rowKey ?? '', 'thinking')} />
                     )}
@@ -115,6 +118,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             live={message.isStreaming}
                         />
                     )}
+                    {attachments && assistant && <MessageAttachments items={attachments} />}
                     <GrowiMarkdownPreview content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
                     {assistant && (
                         <PresentedFiles
