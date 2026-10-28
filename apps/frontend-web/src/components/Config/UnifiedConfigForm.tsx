@@ -942,7 +942,9 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
       </div>
 
       {/* The save's result sits beside the button, which stays in view on the
-          settings page: at either end of a long form it went unseen. */}
+          settings page: at either end of a long form it went unseen. The
+          button is there only while something is unsaved: after a save there
+          is nothing left for it to save, and the result stands alone. */}
       {(dirty || error || notice) && <div className={`${styles.submitRow} ${(mode === 'bootstrap') ? styles.submitRowBootstrap : styles.submitRowRuntime}`}>
         {error && (
           <div className={`${styles.submitResult} ${styles.submitError}`} role="alert">
@@ -956,10 +958,12 @@ const UnifiedConfigForm: React.FC<UnifiedConfigFormProps> = ({ mode, config, set
             <span>{notice}</span>
           </div>
         )}
-        <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${styles.submitButton} ${(mode === 'bootstrap') ? styles.submitButtonBootstrap : styles.submitButtonRuntime}`}>
-          <Save size={mode === 'bootstrap' ? 26 : 18} />
-          {submitLabel}
-        </button>
+        {dirty && (
+          <button type="submit" disabled={saving} className={`${mode === 'bootstrap' ? 'ui-primary-action' : 'ui-primary-action config-submit'} ${styles.submitButton} ${(mode === 'bootstrap') ? styles.submitButtonBootstrap : styles.submitButtonRuntime}`}>
+            <Save size={mode === 'bootstrap' ? 26 : 18} />
+            {submitLabel}
+          </button>
+        )}
       </div>}
     </form>
   );

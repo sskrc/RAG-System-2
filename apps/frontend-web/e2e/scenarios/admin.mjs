@@ -393,15 +393,19 @@ export const adminScenarios = {
       await sleep(500);
     },
   },
-  // Saved from the middle of the form: the bar with the button stays at the
-  // bottom of the screen, and says the settings were saved beside it.
+  // Saved from the middle of the form: the bar stays at the bottom of the
+  // screen and says the settings were saved, without the button.
   'settings-saved': {
     path: '/settings', user: { is_admin: true }, shell: settingsShell, routes: settingsRoutes, ready: settingsReady,
     act: async (cdp) => {
       await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
       await sleep(300);
+      // The button is there only while something is unsaved, and goes once it is saved.
+      await evaluate(cdp, `document.querySelector('input[name=media_conversion_enabled]').click()`);
+      if (!(await waitFor(cdp, `!!document.querySelector('form button[type=submit]')`, 5000))) throw new Error('no save button after a change');
       await evaluate(cdp, `document.querySelector('form button[type=submit]').click()`);
       if (!(await waitFor(cdp, `!!document.querySelector('form [role=status]')`, 10000))) throw new Error('no save result');
+      if (await evaluate(cdp, `!!document.querySelector('form button[type=submit]')`)) throw new Error('the save button stayed after the save');
       await sleep(300);
     },
   },
@@ -410,8 +414,12 @@ export const adminScenarios = {
     act: async (cdp) => {
       await evaluate(cdp, `[...document.querySelectorAll('h4')].find((h) => h.textContent.trim() === 'どこで何が動いているか' || h.textContent.trim() === 'Where things run')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
       await sleep(300);
+      // The button is there only while something is unsaved, and goes once it is saved.
+      await evaluate(cdp, `document.querySelector('input[name=media_conversion_enabled]').click()`);
+      if (!(await waitFor(cdp, `!!document.querySelector('form button[type=submit]')`, 5000))) throw new Error('no save button after a change');
       await evaluate(cdp, `document.querySelector('form button[type=submit]').click()`);
       if (!(await waitFor(cdp, `!!document.querySelector('form [role=status]')`, 10000))) throw new Error('no save result');
+      if (await evaluate(cdp, `!!document.querySelector('form button[type=submit]')`)) throw new Error('the save button stayed after the save');
       await sleep(300);
     },
   },
