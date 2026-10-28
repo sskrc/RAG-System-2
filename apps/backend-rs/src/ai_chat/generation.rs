@@ -1,12 +1,17 @@
 //! The chat's generation tools: `generate_image` and `generate_music`
 //! (chat-features-2026-10-22.md N, R).
 //!
-//! A call is a card (the prompt goes to the engine of a row the admin set
-//! up, on a GPU that others wait for), cut to the row's limits so the card
-//! says what will be made. The click starts a user's job
-//! (`services::user_jobs::generation`), the same one the API starts; the
-//! chat's transfer widget follows it, the files go into the folder one by
-//! one, and `present_files` shows them once they are there.
+//! A call that files the work in a folder (`output=file`) is a card, cut to
+//! the row's limits so the card says what will be written. The click starts
+//! a user's job (`services::user_jobs::generation`), the same one the API
+//! starts; the chat's transfer widget follows it, the files go into the
+//! folder one by one, and `present_files` shows them once they are there.
+//!
+//! A call that only shows the work in the conversation (`output=chat`)
+//! writes nothing of the user's, so it asks nothing: it is made there and
+//! then, inside the turn, which waits for the files. The conversation is
+//! busy meanwhile and stopping the turn cancels the job
+//! (chat-generation-blocking-and-display-2026-10-28.md).
 
 use super::operations::chat_job;
 use super::*;
@@ -22,10 +27,10 @@ const CHAT_FILE_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// Where the call asks for the made files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Output {
-    /// Into a folder of the user's.
+    /// Into a folder of the user's: a card.
     File,
-    /// Kept with the conversation and shown in it; `save_chat_files` files
-    /// them in a folder afterwards.
+    /// Kept with the conversation and shown in it, made without a card;
+    /// `save_chat_files` files them in a folder afterwards.
     Chat,
 }
 
@@ -34,6 +39,13 @@ fn output_of(args: &Value) -> Output {
         Some("chat") => Output::Chat,
         _ => Output::File,
     }
+}
+
+/// What the screen is told of the files an `output=chat` call filed in the
+/// conversation: the call's card shows them.
+#[derive(Debug, Clone, Default, Serialize)]
+pub(super) struct GeneratedPayload {
+    generated: Vec<Value>,
 }
 
 /// How much of the prompt the card shows.
@@ -108,8 +120,9 @@ fn row_of(state: &ChatContext, tool: Tool) -> Result<crate::common::config::AiEn
     crate::common::config::widest_row(&state.settings.current().family_rows(family)).ok_or_else(|| tool.spec().switch.off_error(tool.name()))
 }
 
-/// The card of a generation call. Nothing is made here.
-pub(super) async fn generation_pending(
+/// A generation call: made now into the conversation, or a card for a
+/// folder.
+pub(super) async fn generation_call(
     state: &ChatContext,
     uid: u32,
     tool: Tool,
@@ -118,19 +131,24 @@ pub(super) async fn generation_pending(
     selected_parent_path: &str,
     turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, ToolError> {
+    match output_of(&call.arguments) {
+        Output::Chat => generate_into_chat(state, uid, tool, call, step, turn).await,
+        Output::File => generation_pending(state, uid, tool, call, step, selected_parent_path).await,
+    }
+}
+
+/// The card of a generation call into a folder. Nothing is made here.
+async fn generation_pending(
+    state: &ChatContext,
+    uid: u32,
+    tool: Tool,
+    call: &ToolCall,
+    step: usize,
+    selected_parent_path: &str,
+) -> Result<ToolResult, ToolError> {
     let row = row_of(state, tool)?;
-    let output = output_of(&call.arguments);
-    // The folder, or the message the files will be kept under: the click
-    // runs outside the turn, so the card carries where (the operation is the
-    // server's copy, which the client cannot change).
-    let (parent_path, kept_under) = match output {
-        Output::File => (output_folder(state, uid, &call.arguments, selected_parent_path).await?.1, None),
-        Output::Chat => {
-            let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません。output を省いてフォルダに保存してください".to_string()))?;
-            (String::new(), Some((turn.session_id.clone(), turn.assistant_message_id.clone())))
-        }
-    };
-    let place = if output == Output::Chat { "チャット欄".to_string() } else { format!("保存先={parent_path}") };
+    let parent_path = output_folder(state, uid, &call.arguments, selected_parent_path).await?.1;
+    let place = format!("保存先={parent_path}");
     let title = field_str(&call.arguments, "title").map(str::to_string);
     let (args, summary, first_name, shown) = match tool {
         Tool::GenerateMusic => {
@@ -167,23 +185,13 @@ pub(super) async fn generation_pending(
             (args, summary, format!("{stem}.png"), fit.prompt)
         }
     };
-    let mut args = args;
-    if let (Some((session_id, message_id)), Some(object)) = (kept_under, args.as_object_mut()) {
-        object.insert("output".to_string(), json!("chat"));
-        object.insert("session_id".to_string(), json!(session_id));
-        object.insert("message_id".to_string(), json!(message_id));
-    }
     let mut pending = pending_operation(
         tool.name(),
         args,
         parent_path,
         first_name,
         summary.clone(),
-        if output == Output::Chat {
-            "生成は確認待ち操作です。入力した文は、設定した生成サーバーに送られます。GPU を使い、数分かかることがあります。できたものはこの会話に置かれ、会話を消すと消えます (保存はあとで頼めます)。"
-        } else {
-            "生成は確認待ち操作です。入力した文は、設定した生成サーバーに送られます。GPU を使い、数分かかることがあります。"
-        },
+        "生成は確認待ち操作です。入力した文は、設定した生成サーバーに送られます。GPU を使い、数分かかることがあります。",
     );
     if let Some(preview) = pending.get_mut("preview").and_then(Value::as_object_mut) {
         preview.insert("arguments".to_string(), Value::String(clipped(&shown, CARD_PROMPT_CHARS)));
@@ -194,10 +202,25 @@ pub(super) async fn generation_pending(
 /// How often the call looks at its job.
 const JOB_POLL: Duration = Duration::from_millis(500);
 
+/// Cancels the job when its wait goes away, however it ends (a job that is
+/// over is left as it is): the turn's own `select!` drops a call the user
+/// stopped, which may come before the wait sees the stop.
+struct CancelUnlessOver<'a> {
+    state: &'a ChatContext,
+    id: &'a str,
+}
+
+impl Drop for CancelUnlessOver<'_> {
+    fn drop(&mut self) {
+        self.state.user_jobs.cancel(self.id);
+    }
+}
+
 /// The job as it is once it is over. The user stopping the turn cancels the
 /// job (the engine is told, and stops its work on the device); a job that
 /// failed or was cancelled is the call's error.
 async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::services::user_jobs::UserJob, ToolError> {
+    let _cancel = CancelUnlessOver { state, id };
     let stopped = super::persistence::until_turn_stopped();
     tokio::pin!(stopped);
     loop {
@@ -210,11 +233,23 @@ async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::
         }
         tokio::select! {
             _ = tokio::time::sleep(JOB_POLL) => {}
-            _ = &mut stopped => {
-                state.user_jobs.cancel(id);
-                return Err("生成は取り消されました".to_string().into());
-            }
+            _ = &mut stopped => return Err("生成は取り消されました".to_string().into()),
         }
+    }
+}
+
+/// What was made, as the model is told it, and the note when it was cut to
+/// the row.
+fn made(fitted: Fitted) -> (String, Option<String>) {
+    match fitted {
+        Fitted::Image { width, height, count, changed } => (
+            format!("画像 {count} 枚 ({width}x{height})"),
+            changed.then(|| "行の上限に合わせて大きさと枚数を変えています。".to_string()),
+        ),
+        Fitted::Music { seconds, changed } => (
+            format!("音楽 {seconds} 秒"),
+            changed.then(|| "行の上限に合わせて長さを変えています。".to_string()),
+        ),
     }
 }
 
@@ -230,11 +265,10 @@ fn mime_of(name: &str) -> &'static str {
     }
 }
 
-/// The files of the finished job, filed as attachments of the message the
-/// card was made under, and what the card shows of them.
-async fn keep_in_chat(state: &ChatContext, args: &Value, job: &crate::services::user_jobs::UserJob) -> Result<Vec<Value>, ToolError> {
-    let session_id = field_str(args, "session_id").ok_or_else(|| ToolError::from("the card names no conversation".to_string()))?;
-    let message_id = field_str(args, "message_id").ok_or_else(|| ToolError::from("the card names no message".to_string()))?;
+/// The files of the finished job, filed as attachments of the turn's
+/// message, and what the call's card shows of them.
+async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::services::user_jobs::UserJob) -> Result<Vec<Value>, ToolError> {
+    let (session_id, message_id) = (turn.session_id.as_str(), turn.assistant_message_id.as_str());
     let mut kept = Vec::new();
     for index in 0..job.outputs.len() {
         let (path, name) = state.user_jobs.download(&job.id, index).ok_or_else(|| ToolError::from("the file is gone".to_string()))?;
@@ -257,64 +291,71 @@ async fn keep_in_chat(state: &ChatContext, args: &Value, job: &crate::services::
     Ok(kept)
 }
 
-/// The click: the job starts, with the limits as they are now.
+/// The ask of a call, cut to `row` when the job starts.
+fn ask_of(tool: Tool, args: &Value, row: &crate::common::config::AiEndpoint) -> Result<Ask, ToolError> {
+    Ok(match tool {
+        Tool::GenerateMusic => Ask::Music(music_ask(args, row)?),
+        _ => Ask::Image(image_ask(args, row)?),
+    })
+}
+
+/// The click: the job starts, with the limits as they are now, and the call
+/// ends when the files are in the folder.
 pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, tool: Tool, operation: &Value) -> Result<Value, ToolError> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let row = row_of(state, tool)?;
-    let output = output_of(args);
-    let (destination, parent_path) = match output {
-        Output::File => {
-            let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
-            (Destination::Folder(folder.id), parent_path)
-        }
-        Output::Chat => (Destination::Kept, String::new()),
+    let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
+    let request = GenerationRequest {
+        ask: ask_of(tool, args, &row)?,
+        destination: Destination::Folder(folder.id),
+        stem: field_str(args, "title").map(str::to_string),
+        beside_turn: true,
     };
-    let ask = match tool {
-        Tool::GenerateMusic => Ask::Music(music_ask(args, &row)?),
-        _ => Ask::Image(image_ask(args, &row)?),
-    };
-    let request = GenerationRequest { ask, destination, stem: field_str(args, "title").map(str::to_string), beside_turn: true };
     let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
-    // The call ends when the files are made, as a download's does: the turn
-    // (the chat's model) does not go on while the engine has the device.
+    // The call ends when the files are made, as a download's does: a turn
+    // that runs the card (full access) does not go on to the chat's model
+    // while the engine has the device.
     let job = wait_for_job(state, uid, &started.job.id).await?;
-    let (what, fitted) = match started.fitted {
-        Fitted::Image { width, height, count, changed } => (
-            format!("画像 {count} 枚 ({width}x{height})"),
-            changed.then(|| "行の上限に合わせて大きさと枚数を変えています。".to_string()),
-        ),
-        Fitted::Music { seconds, changed } => (
-            format!("音楽 {seconds} 秒"),
-            changed.then(|| "行の上限に合わせて長さを変えています。".to_string()),
-        ),
-    };
-    let mut lines = Vec::new();
-    let mut generated = Vec::new();
-    match output {
-        Output::File => {
-            let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
-            lines.push(format!(
-                "生成が終わりました ({what})。{parent_path} に保存しました: {}。present_files で見せられます。",
-                saved.join(", ")
-            ));
-        }
-        Output::Chat => {
-            generated = keep_in_chat(state, args, &job).await?;
-            let names: Vec<String> = generated.iter().map(|file| format!("{} (id={})", file["name"].as_str().unwrap_or(""), file["id"].as_str().unwrap_or(""))).collect();
-            lines.push(format!(
-                "生成が終わりました ({what})。チャット欄に出しました: {}。フォルダに保存するよう頼まれたら、この id で save_chat_files を使います。",
-                names.join(", ")
-            ));
-        }
-    }
+    let (what, fitted) = made(started.fitted);
+    let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
+    let mut lines = vec![format!("生成が終わりました ({what})。{parent_path} に保存しました: {}。present_files で見せられます。", saved.join(", "))];
     lines.extend(fitted);
     Ok(json!({
         "status": "executed",
         "action": tool.name(),
         "context": lines.join("\n"),
         "jobs": [chat_job(&job, &parent_path)],
-        "generated": generated,
     }))
+}
+
+/// A call with `output=chat`: the job runs now, beside the turn's claim on
+/// the device, and the files are filed under the turn's message. The result
+/// carries them (`generated`) and no job: the transfer widget is for what
+/// is saved or downloaded, and these are neither.
+async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+    let row = row_of(state, tool)?;
+    let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません。output を省いてフォルダに保存してください".to_string()))?;
+    let request = GenerationRequest {
+        ask: ask_of(tool, &call.arguments, &row)?,
+        destination: Destination::Kept,
+        stem: field_str(&call.arguments, "title").map(str::to_string),
+        beside_turn: true,
+    };
+    let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
+    let job = wait_for_job(state, uid, &started.job.id).await?;
+    let generated = keep_in_chat(state, turn, &job).await?;
+    let (what, fitted) = made(started.fitted);
+    let names: Vec<String> = generated.iter().map(|file| format!("{} (id={})", file["name"].as_str().unwrap_or(""), file["id"].as_str().unwrap_or(""))).collect();
+    let mut lines = vec![format!(
+        "生成が終わりました ({what})。チャット欄に出しました: {}。フォルダに保存するよう頼まれたら、この id で save_chat_files を使います。",
+        names.join(", ")
+    )];
+    lines.extend(fitted.clone());
+    let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
+    // The card says only what the user would not see in the files.
+    result.summary = fitted;
+    result.payload = ToolPayload::Generated(GeneratedPayload { generated });
+    Ok(result)
 }
 
 /// The attachment ids a `save_chat_files` call names: `ids` (a list), or
@@ -594,6 +635,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
+    /// An `output=chat` call runs inside the turn, which waits for it. The
+    /// loop races each call with the stop and drops the call when the stop
+    /// wins (`agent_step.rs`): the job is cancelled all the same.
+    #[tokio::test]
+    async fn stopping_the_turn_cancels_a_generation_into_the_chat() {
+        use crate::common::ai_service_client::mock::Behavior;
+        let (state, _folder, pool) = chat_with_folder();
+        let engine = MockEngine::start().await;
+        engine.set(Behavior { polls_to_finish: 10_000, ..Behavior::default() });
+        rows(&state, vec![row("music-gen", &engine)]);
+        let turn = turn_of(&state);
+        let stop = tokio_util::sync::CancellationToken::new();
+        let call = {
+            let (state, stop) = (state.clone(), stop.clone());
+            tokio::spawn(async move {
+                crate::ai_chat::persistence::run_turn_bound(stop, None, async move {
+                    let models = TurnModels::for_test(&state);
+                    let asked = call("generate_music", json!({"tags": "piano", "output": "chat"}));
+                    let made = dispatch_tool(&state, USER, &asked, 1, "/", &models, Some(&turn), language::Language::Ja);
+                    // The stop first, as the loop's `select!` may take it.
+                    tokio::select! {
+                        biased;
+                        _ = crate::ai_chat::persistence::until_turn_stopped() => None,
+                        made = made => Some(made),
+                    }
+                })
+                .await
+            })
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while engine.requests("generate") == 0 {
+            assert!(std::time::Instant::now() < deadline, "the engine never got the job");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!call.is_finished(), "the turn waits while the engine works");
+        stop.cancel();
+        assert!(call.await.unwrap().is_none(), "the loop dropped the call");
+        let jobs = state.user_jobs.list(USER);
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].state, JobState::Cancelled, "the dropped call's job is cancelled");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
     /// Music is cut to the row's length, and the file is named by what the
     /// engine made it as.
     #[tokio::test]
@@ -625,43 +709,47 @@ mod tests {
         assert!(music_ask(&json!({"lyrics": "la"}), &row).is_err());
     }
 
-    /// `output=chat`: nothing goes to a folder. The files are kept under the
-    /// message the card was made under, and the card is the server's copy
-    /// of where. `save_chat_files` files them in a folder afterwards, as
-    /// often as asked, under free names, and only for their owner.
-    #[tokio::test]
-    async fn music_kept_in_the_chat_is_saved_to_a_folder_when_asked() {
-        let (state, folder, pool) = chat_with_folder();
-        let engine = MockEngine::start().await;
-        rows(&state, vec![row("music-gen", &engine)]);
+    /// A turn of `USER`'s, as the loop has it: the conversation and its
+    /// assistant message.
+    fn turn_of(state: &ChatContext) -> TurnRecord {
         let session = state.ai_chat_store.create_session(USER, None, None).unwrap();
         let (assistant, _) = state
             .ai_chat_store
             .append_message(&session.id, USER, crate::stores::ai_chat_store::MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
             .unwrap();
-        let turn = TurnRecord { session_id: session.id.clone(), assistant_message_id: assistant, user_seq: 1, appending: false, auto_title: None };
+        TurnRecord { session_id: session.id, assistant_message_id: assistant, user_seq: 1, appending: false, auto_title: None }
+    }
+
+    /// `output=chat`: no card, nothing goes to a folder. The call makes the
+    /// files there and then and files them under the turn's message; the
+    /// result shows them and hands no job to the transfer widget (which
+    /// downloads a finished job it is not told was saved).
+    /// `save_chat_files` files them in a folder afterwards, as often as
+    /// asked, under free names, and only for their owner.
+    #[tokio::test]
+    async fn music_kept_in_the_chat_is_saved_to_a_folder_when_asked() {
+        let (state, folder, pool) = chat_with_folder();
+        let engine = MockEngine::start().await;
+        rows(&state, vec![row("music-gen", &engine)]);
+        let turn = turn_of(&state);
         let models = TurnModels::for_test(&state);
 
         let args = json!({"tags": "jazz, piano", "duration": 10, "output": "chat"});
         let without_turn = dispatch(&state, USER, "generate_music", args.clone()).await.unwrap_err();
         assert!(without_turn.message.contains("チャット欄に出せません"), "{}", without_turn.message);
-        let card = dispatch_tool(&state, USER, &call("generate_music", args), 1, "/", &models, Some(&turn), language::Language::Ja)
-            .await
-            .unwrap()
-            .pending_operation
-            .expect("a card");
-        assert_eq!(card["arguments"]["output"], "chat");
-        assert!(card["preview"]["summary"].as_str().unwrap().contains("チャット欄"), "{card}");
-
-        let made = execute_pending_operation(&state, USER, &card).await.unwrap();
+        assert!(engine.last_body("generate").is_none(), "nothing was asked of the engine");
+        let made = dispatch_tool(&state, USER, &call("generate_music", args), 1, "/", &models, Some(&turn), language::Language::Ja).await.unwrap();
+        assert!(made.pending_operation.is_none(), "no card");
+        let event = serde_json::to_value(&made).unwrap();
+        assert!(event.get("jobs").is_none() && event.get("job_id").is_none(), "no job for the transfer widget: {event}");
         assert!(state.metadata.lookup(folder, "jazz-piano.wav").unwrap().is_none(), "nothing is written to a folder");
-        let generated = made["generated"].as_array().unwrap();
+        let generated = event["generated"].as_array().unwrap();
         assert_eq!(generated.len(), 1);
         let (id, mime) = (generated[0]["id"].as_str().unwrap().to_string(), generated[0]["mime"].as_str().unwrap());
         assert_eq!((mime, generated[0]["name"].as_str().unwrap()), ("audio/wav", "jazz-piano.wav"));
-        assert!(made["context"].as_str().unwrap().contains(&id), "the model is told the id: {made}");
+        assert!(made.content.contains(&id), "the model is told the id: {}", made.content);
         let (found_session, row) = state.ai_chat_store.get_attachment(&id, USER).unwrap().expect("filed under the conversation");
-        assert_eq!((found_session.as_str(), row.mime.as_str()), (session.id.as_str(), "audio/wav"));
+        assert_eq!((found_session.as_str(), row.mime.as_str()), (turn.session_id.as_str(), "audio/wav"));
         assert!(state.ai_chat_store.get_attachment(&id, 3000).unwrap().is_none(), "another user cannot reach it");
 
         // Saved twice: the second takes a free name.

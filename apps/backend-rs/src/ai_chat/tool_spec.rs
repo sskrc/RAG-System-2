@@ -372,14 +372,14 @@ impl Tool {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["prompt", "negative_prompt", "negative"],
-                guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。確認待ちのあと、生成は数分かかることがあります。output=file (既定) なら終わったファイルを present_files で見せます。聴かせる・見せるだけで保存を頼まれていないときは output=chat にすると、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
+                guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後に保存したファイルを present_files で見せます。見せるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
                 ..row("generate_image", Outbound, Switch::ImageGeneration, defs::generate_image, Detail::Args(&["prompt", "width", "height", "count", "title", "parent_path"]), Dropped)
             },
             Tool::GenerateMusic => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["tags", "lyrics"],
-                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。確認待ちのあと、生成は数分かかることがあります。output=file (既定) なら終わったファイルを present_files で見せます。聴かせるだけで保存を頼まれていないときは output=chat にすると、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
+                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後に保存したファイルを present_files で見せます。聴かせるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
                 ..row("generate_music", Outbound, Switch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "duration", "title", "parent_path"]), Dropped)
             },
             Tool::SaveChatFiles => ToolSpec {

@@ -54,11 +54,11 @@ export const updateOperationCard = (
 
 /**
  * The files a generation call kept in the conversation (`output=chat`): the
- * server's answer lists them as attachments, and the trace's card plays or
+ * call's result lists them as attachments, and the trace's card plays or
  * shows them where the call is.
  */
 export const generatedFilesOf = (trace: ToolTraceItem): RunCodeFigure[] => {
-    const list = trace.operation_result?.generated;
+    const list: unknown = trace.generated;
     if (!Array.isArray(list)) return [];
     return list.filter(
         (file): file is RunCodeFigure => typeof file === 'object' && file !== null && typeof (file as { id?: unknown }).id === 'string',

@@ -2463,6 +2463,8 @@
         "progress": {
             "ytdlpRunning": "yt-dlpを実行中...",
             "ffmpegStarting": "ffmpegジョブを開始中...",
+            "generationRunning": "生成中...",
+            "separationStarting": "分離ジョブを開始中...",
             "imageUpscaleStarting": "画像高解像度化を開始中...",
             "imageUpscaleRunning": "画像高解像度化を実行中...",
             "imageUpscaleJob": "画像高解像度化ジョブ",

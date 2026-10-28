@@ -309,6 +309,8 @@ export interface ToolTraceItem {
     code?: string;
     /** `run_code` / `video_frames`: pictures it produced, filed in the attachment store. */
     figures?: RunCodeFigure[];
+    /** `generate_image` / `generate_music` with `output=chat`: what it filed in the conversation. */
+    generated?: RunCodeFigure[];
     /** `create_simulation`: the page it filed in the conversation. */
     simulation?: SimulationRef;
     /** The latest `tool_progress` line of a call still running. */

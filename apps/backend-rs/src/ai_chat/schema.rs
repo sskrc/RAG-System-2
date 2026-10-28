@@ -333,7 +333,7 @@ pub(super) mod defs {
         tool_def(
             "generate_image",
             &format!(
-                "画像生成の確認待ち操作を作成します。prompt の描写から画像を作り、既定では保存先のフォルダに PNG で保存します (生成は数分かかることがあります。終わったら present_files で見せます)。output=chat なら保存せずチャット欄に出します。\
+                "prompt の描写から画像を作ります。既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ PNG で保存します (終わったら present_files で見せます)。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。生成は数分かかることがあります。\
                  大きさは長辺 {side} px まで、枚数は {count} 枚までで、超えた分は上限に切られます。"
             ),
             object_schema(
@@ -346,7 +346,7 @@ pub(super) mod defs {
                     "seed": {"type": "integer", "minimum": 0},
                     "title": {"type": "string", "description": "ファイル名のもとになる題。省くと prompt の最初の語"},
                     "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ (output=file のとき)"},
-                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = フォルダに保存する。chat = 保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
+                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = 確認のあとフォルダに保存する。chat = 確認なしに作り、保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
                 }),
                 &["prompt"],
             ),
@@ -399,7 +399,7 @@ pub(super) mod defs {
         tool_def(
             "generate_music",
             &format!(
-                "音楽生成の確認待ち操作を作成します。tags と lyrics から曲を作り、既定では保存先のフォルダに保存します (生成は数分かかることがあります。終わったら present_files で見せます)。output=chat なら保存せずチャット欄に出します。\
+                "tags と lyrics から曲を作ります。既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ保存します (終わったら present_files で見せます)。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。生成は数分かかることがあります。\
                  長さは {seconds} 秒までで、超えた分は上限に切られます。"
             ),
             object_schema(
@@ -410,7 +410,7 @@ pub(super) mod defs {
                     "seed": {"type": "integer", "minimum": 0},
                     "title": {"type": "string", "description": "ファイル名のもとになる題。省くと tags の最初の語"},
                     "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ (output=file のとき)"},
-                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = フォルダに保存する。chat = 保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
+                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = 確認のあとフォルダに保存する。chat = 確認なしに作り、保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
                 }),
                 &["tags"],
             ),

@@ -2463,6 +2463,8 @@
         "progress": {
             "ytdlpRunning": "Running yt-dlp...",
             "ffmpegStarting": "Starting ffmpeg job...",
+            "generationRunning": "Generating...",
+            "separationStarting": "Starting separation job...",
             "imageUpscaleStarting": "Starting image upscaling...",
             "imageUpscaleRunning": "Running image upscaling...",
             "imageUpscaleJob": "Image upscaling job",

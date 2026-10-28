@@ -126,7 +126,7 @@ describe('attachmentsToShow', () => {
         const trace = [{
             type: 'tool_result',
             tool: 'generate_music',
-            operation_result: { generated: [{ id: 'att-song', name: 'jazz.wav', mime: 'audio/wav', size: 30 }, 'junk'] },
+            generated: [{ id: 'att-song', name: 'jazz.wav', mime: 'audio/wav', size: 30 }, 'junk'],
         }] as never as ToolTraceItem[];
         expect(generatedFilesOf(trace[0]).map((file) => file.id)).toEqual(['att-song']);
         expect(generatedFilesOf({ type: 'tool_result', tool: 'generate_music' })).toEqual([]);

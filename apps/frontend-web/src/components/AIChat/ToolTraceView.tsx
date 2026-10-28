@@ -17,16 +17,36 @@ import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
 import ZoomableImage from '../common/ZoomableImage';
 import SimulationCard from './SimulationCard';
-import type { Message, ToolTraceItem } from './chatTypes';
+import MessageAttachments from './MessageAttachments';
+import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './chatTypes';
 import { generatedFilesOf } from './chatMessages';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
-import { CHAT_TOOLS } from '../../types/chatTools.generated';
+import { CHAT_TOOLS, type ToolJob } from '../../types/chatTools.generated';
 import { StreamedThinking } from './ThinkingPanel';
 import styles from './ToolTraceView.module.css';
 
 /** An approval card's operation, as the server sent it. */
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
+
+/** What a call that starts a job says while it runs (an upscale has its own lines). */
+const RUNNING_LABELS: Record<ToolJob, string> = {
+    yt_dlp: 'chat.progress.ytdlpRunning',
+    conversion: 'chat.progress.ffmpegStarting',
+    upscale: 'chat.progress.imageUpscaleStarting',
+    generation: 'chat.progress.generationRunning',
+    separation: 'chat.progress.separationStarting',
+};
+
+/** A file a generation kept in the conversation, as a message's attachment. */
+const generatedAttachment = (file: RunCodeFigure): ChatAttachment => ({
+    id: file.id,
+    kind: file.mime.startsWith('image/') ? 'image' : 'document',
+    name: file.name,
+    mime: file.mime,
+    size: file.size,
+    previewUrl: apiUrl(routes.aiChatAttachment, { attachment_id: file.id }),
+});
 
 /** Which of a message's panels are open, by key; the toggle opens a closed one and closes an open one. */
 const useOpenPanels = () => {
@@ -138,6 +158,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         if (!job) return null;
         // 未承認の pending 操作は承認カード側で状態を表すため、進捗バーは出さない
         if (trace.pending_operation) return null;
+        // Files the call put in the conversation are its result: no bar under them.
+        if (generatedFilesOf(trace).length > 0) return null;
         const trackedRow = imageUpscaleTool && trace.job_id ? jobRows.rowFor(trace.job_id) : undefined;
         const trackedImageUpscaleJob = trackedRow?.kind === 'known' ? trackedRow : undefined;
         const trackedImageUpscaleStatus = trackedImageUpscaleJob?.state;
@@ -171,7 +193,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         ? t('chat.progress.completed')
                         : t('chat.progress.imageUpscaleRunning'))
             : (isRunning
-                ? t(job === 'yt_dlp' ? 'chat.progress.ytdlpRunning' : 'chat.progress.ffmpegStarting')
+                ? t(RUNNING_LABELS[job])
                 : isError
                     ? t('chat.progress.failed')
                     : t('chat.progress.completed'));
@@ -474,30 +496,12 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     };
 
     // `generate_image` / `generate_music` with `output=chat`: the files kept in
-    // the conversation, shown here (the model files them in a folder when
-    // asked, `save_chat_files`).
+    // the conversation, shown here as the message's attachments are (the
+    // model files them in a folder when asked, `save_chat_files`).
     const renderGeneratedFiles = (trace: ToolTraceItem) => {
         const files = generatedFilesOf(trace);
         if (files.length === 0) return null;
-        return (
-            <div className="chat-code-figures">
-                {files.map((file) => {
-                    const source = apiUrl(routes.aiChatAttachment, { attachment_id: file.id });
-                    return file.mime.startsWith('audio/') ? (
-                        <div key={file.id} className="chat-media-attachment">
-                            <div className="chat-media-attachment-head">
-                                <span className="chat-media-attachment-name">{file.name}</span>
-                            </div>
-                            <audio className="chat-media-player chat-media-player--audio" src={source} controls preload="metadata" />
-                        </div>
-                    ) : (
-                        <ZoomableImage key={file.id} className="chat-code-figure" href={source} src={source} alt={file.name} loading="lazy">
-                            <div className="chat-code-figure-caption">{file.name}</div>
-                        </ZoomableImage>
-                    );
-                })}
-            </div>
-        );
+        return <MessageAttachments items={files.map(generatedAttachment)} />;
     };
 
     // `video_frames`: the stills the model looked at, each labelled with

@@ -224,6 +224,8 @@ enum ToolPayload {
     Presented(PresentedPayload),
     /// The page `create_simulation` filed in the conversation.
     Simulation(SimulationPayload),
+    /// What a generation filed in the conversation (`output=chat`).
+    Generated(generation::GeneratedPayload),
 }
 
 #[derive(Debug, Clone, Default, Serialize)]

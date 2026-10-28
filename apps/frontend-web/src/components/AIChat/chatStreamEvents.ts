@@ -51,6 +51,11 @@ const simulationOf = (value: unknown): SimulationRef | undefined => {
     return { id, title: str(item.title) ?? '', size: num(item.size) ?? 0 };
 };
 
+/** Files a result filed in the conversation (a code run's figures, a generation's output). */
+const filesOf = (value: unknown): RunCodeFigure[] | undefined => (Array.isArray(value)
+    ? value.filter((file): file is RunCodeFigure => Boolean(record(file)) && typeof (file as JsonRecord).id === 'string')
+    : undefined);
+
 /** The trace card of a `tool_start` / `tool_result` / `tool_error` event. */
 export const traceItemFromEvent = (event: ChatStreamPayload): ToolTraceItem => {
     const pending = record(event.pending_operation);
@@ -89,9 +94,8 @@ export const traceItemFromEvent = (event: ChatStreamPayload): ToolTraceItem => {
         operation_status: pending ? 'pending' : (result ? 'executed' : undefined),
         code: str(event.code),
         simulation: simulationOf(event.simulation),
-        figures: Array.isArray(event.figures)
-            ? event.figures.filter((figure): figure is RunCodeFigure => Boolean(record(figure)) && typeof (figure as JsonRecord).id === 'string')
-            : undefined,
+        figures: filesOf(event.figures),
+        generated: filesOf(event.generated),
         images: Array.isArray(event.images)
             ? event.images.map(searchImageOf).filter((image): image is SearchImageItem => image !== null)
             : undefined,
