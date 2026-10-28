@@ -24,6 +24,8 @@ const POLICIES = [
     'STEP_WORKER_CONTENT_SECURITY_POLICY',
     'SWF_FRAME_CONTENT_SECURITY_POLICY',
     'NETRON_CONTENT_SECURITY_POLICY',
+    'WEBVENSIM_CONTENT_SECURITY_POLICY',
+    'WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY',
 ] as const;
 
 const lines = setup.split('\n');
@@ -70,6 +72,8 @@ describe('the frontend handles in the Caddyfile', () => {
             '/emulator.html',
             '/emulatorjs/*',
             '/libs/scratch/*',
+            '/libs/webvensim/assets/sim-worker-*',
+            '/libs/webvensim/*',
             '/netron/*',
         ]);
         for (const { path, body } of handles) {
@@ -88,6 +92,8 @@ describe('the frontend handles in the Caddyfile', () => {
         expect(header('/swf-frame.html')).toBe(`header Content-Security-Policy "${policyOf('SWF_FRAME_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/assets/stepImport.worker-*')).toBe(`header Content-Security-Policy "${policyOf('STEP_WORKER_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/netron/*')).toBe(`header Content-Security-Policy "${policyOf('NETRON_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/libs/webvensim/*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_CONTENT_SECURITY_POLICY')}"`);
+        expect(header('/libs/webvensim/assets/sim-worker-*')).toBe(`header Content-Security-Policy "${policyOf('WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY')}"`);
         expect(header('/emulatorjs/*')).toBeUndefined();
     });
 

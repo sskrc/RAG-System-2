@@ -1,6 +1,6 @@
 # WebVensim のエディタを `.mdl` のビューア兼エディタとして取り込む (2026-10-28)
 
-事実は [webvensim-integration-2026-10-28.md (research)](../../research/open/webvensim-integration-2026-10-28.md)。
+事実は [webvensim-integration-2026-10-28.md (research)](../../research/done/webvensim-integration-2026-10-28.md)。
 
 ## 前提 (利用者の指示)
 
@@ -67,17 +67,25 @@ WebVensim の編集の操作 (`applyOps` と自動配置) をチャットのツ�
 (上流で MCP の処理をモデルへの純粋な関数に分け、Node の 1 ファイルとツール定義の JSON を Release に足す形が候補。
 WebVensim の MCP をそのまま載せると、確認待ち・バックアップの層を通らずにファイルが書かれるので採らない)。
 
-## 決めること (利用者)
+## 決めたこと (利用者、2026-10-28)
 
-1. **`.mdl` に入らないもの** (ノートブック・スライダーの値・シナリオの一部) をどうするか。
-   案: `.mdl` に入るものだけを扱い、埋め込みではノートブックを出さない。
-2. **同時編集。** 案: 初めは 1 人で開く形。こちらの同時編集のサーバーは Y.Text 1 本の前提なので、Y.Map の文書を通すのは別の段にする。
-3. **上流の更新をどの単位で取るか。** 案: 上流でタグを打ったときだけ (main の push ごとではない)。
+1. **`.mdl` に入らないもの**: `.mdl` に入るものだけを扱い、埋め込みではノートブックを出さない。
+2. **同時編集**: 初めは 1 人で開く形。Y.Map の文書をこちらの同時編集のサーバーに通すのは別の段。
+3. **上流の更新の単位**: 上流でタグを打ったときだけ。
 
-## 段と進捗
+## 進捗
 
-| 段 | 項目 | 状態 |
+| # | 項目 | 状態 |
 | --- | --- | --- |
-| 1 | U1・U2・U3・U4・U5 (上流で埋め込みのビルドを出す) | |
-| 2 | R1・R2・R3・R5 (ビューアを置き換える) | |
-| 3 | R4 (外の変更を開いている図に反映) | |
+| U1 | セッションの裏の差し替え (`EditorSession`・`CollabSession`・`LocalSession`、`EditorShell`) | ✅ WebVensim の型検査・単体テスト・e2e 29 件 |
+| U2 | `embed.html` と `wv-embed/1`。外の変更は `alignIds` で対応づけて差分で当てる | ✅ `e2e/embed.spec.ts` (CSP をかけた契約テスト)・`embeddedFile.test.ts`・`align.test.ts` |
+| U3 | 機能の旗 (`EMBED_FEATURES`: サーバー・ノートブック・言語とテーマ・ツアー) | ✅ 同上 (埋め込みに共有ボタンが無いことを e2e で見る) |
+| U4 | タグで Release (`scripts/release-embed.sh`、workflow はそれを呼ぶ) | ✅ `v0.2.1` を手元で出した (Actions は課金の問題で動かない) |
+| U5 | シミュレーションの Worker を `assets/sim-worker-*.js` に | ✅ 契約テストで Worker だけに eval を許して動く |
+| R1 | `web-assets.manifest.json` に別リポジトリの束 (`repo`・`release_tag`) と `assets-dist.py pin` | ✅ `test_assets_dist.py` 16 件・`pin`/`ensure` を実際に流した |
+| R2 | `VensimPreview` を iframe のホストに。旧ビューアの 3 モジュールを消す。Simulink の `.mdl` は `sniff` でテキストへ | ✅ `vensimPreview.test.tsx`・`mdlSniff.test.ts`・e2e の台本 `vensim`/`vensim-mobile` |
+| R3 | CSP (`WEBVENSIM_*`) と Caddy の行 | ✅ `caddyFrontendPolicy.test.ts`・`webvensimEmbed.test.ts` |
+| R4 | `content_version` が進んだら `wv:external-change` | ✅ `vensimPreview.test.tsx` (ホスト側)・上流の契約テスト (エディタ側) |
+| R5 | 更新の手順 (`pin` → `ensure` → `webvensimEmbed.test.ts`) | ✅ `docs/native-stack-distribution.md` |
+
+記録は [webvensim-integration-2026-10-28.md (prs)](../../prs/webvensim-integration-2026-10-28.md)。

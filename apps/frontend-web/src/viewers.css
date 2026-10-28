@@ -642,11 +642,7 @@
   line-height: var(--leading-normal);
 }
 
-/** Status on a plate, in the two tints that survive a near-black ground. */
-.vw-plate-danger {
-  color: var(--on-media-danger);
-}
-
+/** Status on a plate, in a tint that survives a near-black ground. */
 .vw-plate-warning {
   color: var(--on-media-warning);
 }
@@ -826,7 +822,7 @@
 
 /**
  * A field dense enough to sit in a 250px panel row: the layer stack's Z and
- * thickness columns, Vensim's INITIAL TIME / FINAL TIME / TIME STEP boxes.
+ * thickness columns.
  *
  * `.glass-input` is the app's text field, and its `var(--space-5)` padding
  * leaves no room for digits at this width. Sunken because it is a well cut

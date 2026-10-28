@@ -8,6 +8,7 @@ import type { PreviewViewerContext } from '../Preview/previewTypes';
 import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';
 import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from './Specialized/ic/ecadSniff';
 import { looksLikeCevioTalk } from './Audio/voiceProject';
+import { looksLikeVensimMdl } from './Specialized/vensim/mdlSniff';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -339,7 +340,10 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         id: 'vensim',
         extensions: fromKinds('vensimModel'),
         test: (name) => utils.isVensimModelFile(name),
+        // `.mdl` is also an older Simulink model: that one opens as text.
+        sniff: { test: (head) => looksLikeVensimMdl(head) },
         component: VensimPreview,
+        props: (c) => ({ ...saving(c), contentVersion: c.file?.content_version }),
     }),
     defineViewer({
         id: 'gds',

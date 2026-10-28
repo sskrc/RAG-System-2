@@ -67,8 +67,6 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Specialized/UnityShaderGraphView.tsx']: 'shader-graph port and node type colors',
 
     // Plots and diagrams: the series and the shapes are the data.
-    [VIEWERS + 'Specialized/vensim/vensimDraw.ts']: 'stock-and-flow diagram colors',
-    [VIEWERS + 'Specialized/VensimPreview.tsx']: 'the role colors vensimDraw paints the diagram with',
     [VIEWERS + 'Specialized/VectorPlotPreview.tsx']: 'plot series colors',
     [VIEWERS + 'Specialized/TraceFlowPreview.tsx']: 'span and phase colors of the trace',
 

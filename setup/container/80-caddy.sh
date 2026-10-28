@@ -298,6 +298,8 @@ CONTENT_SECURITY_POLICIES="${RAG_TREE:-/opt/rag-system}/deploy/content-security-
 # EmulatorJS, Scratch, Netron) bring their own scripts and are left as they
 # are; the preview frames and the STEP worker have policies of their own. Each
 # is a handle of its own with no fallback, so a missing file there is a 404.
+# WebVensim's editor is vendored too but has a policy (no network, eval only in
+# its simulation worker); Caddy puts the longer path's handle first.
 # Under one handle with the app's try_files, a missing path was rewritten to
 # /index.html after its header had already been chosen by the original path,
 # and the app went out without its policy (SC-23).
@@ -312,6 +314,8 @@ FRONTEND_OWN_POLICY_FILES=(
   "/emulator.html -"
   "/emulatorjs/* -"
   "/libs/scratch/* -"
+  "/libs/webvensim/assets/sim-worker-* WEBVENSIM_WORKER_CONTENT_SECURITY_POLICY"
+  "/libs/webvensim/* WEBVENSIM_CONTENT_SECURITY_POLICY"
   "/netron/* NETRON_CONTENT_SECURITY_POLICY"
 )
 

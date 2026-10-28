@@ -1,6 +1,6 @@
 // node e2e/checks/preview.mjs <label> [test ...]
 // Behaviour checks for the full-screen file preview on the mocked API.
-import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, dblclick, byText, join, writeFileSync, mkdirSync } from '../lib.mjs';
+import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, clickAt, dblclick, byText, key as pressKey, shot, openTouch, join, writeFileSync, mkdirSync } from '../lib.mjs';
 
 const HERE = new URL('..', import.meta.url).pathname;
 const S = (f) => join(HERE, 'samples', f);
@@ -20,6 +20,9 @@ const mediaFiles = makeInodes([
   { name: 'clip.mp4', path: S('video-a.mp4'), mime: 'video/mp4' },
   { name: 'song.mid', path: join(HERE, 'samples', 'vwa', 'song.mid'), mime: 'audio/midi' },
 ]);
+
+// WebVensim's sample model (its packages/mdl/samples/population.mdl).
+const vensimFiles = makeInodes([{ name: 'population.mdl', path: S('population.mdl'), mime: 'text/plain' }]);
 
 const m3u = '#EXTM3U\n#EXTINF:3,Tone A\ntone-a.mp3\n#EXTINF:3,Tone B\ntone-b.mp3\n';
 const m3u8 = '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:1.0,\nseg0.ts\n#EXTINF:1.0,\nseg1.ts\n#EXT-X-ENDLIST\n';
@@ -76,6 +79,10 @@ const openFile = async (cdp, name) => {
   if (!(await waitFor(cdp, `!!document.querySelector('.full-preview-card')`, 15000))) throw new Error('preview did not open');
   await sleep(1200);
 };
+
+/** The point of `sel` inside the preview's frame, in the page's coordinates. */
+const inFrame = (cdp, sel) => evaluate(cdp, `(() => { const f = (${topCard})?.querySelector('iframe'); const e = f?.contentDocument?.querySelector(${JSON.stringify(sel)}); if (!e) return null; const a = f.getBoundingClientRect(), b = e.getBoundingClientRect(); return { x: a.x + b.x + b.width / 2, y: a.y + b.y + b.height / 2 }; })()`);
+const frameText = (cdp) => evaluate(cdp, `(${topCard})?.querySelector('iframe')?.contentDocument?.body?.innerText || ''`);
 
 const TESTS = {
   // After stepping to the next photo (and the slide finishing), `i` still scrolls the page to the info.
@@ -233,6 +240,65 @@ const TESTS = {
         ok: flvReady && !flvBare && flvToggled && hlsReady && !hlsBare && hlsTransport && listReady && !m3uBare && playing && pausedBySpace,
         detail: { flvReady, flvBare, flvToggled, hlsReady, hlsBare, hlsTransport, listReady, m3uBare, playing, pausedBySpace },
       };
+    } finally { cdp.close(); }
+  },
+
+  // A Vensim model opens in WebVensim's editor (public/libs/webvensim) and runs; an
+  // edit makes the file unsaved (the header's save button), and saving writes the
+  // .mdl the editor gives back (webvensim-integration-2026-10-28.md).
+  'vensim': async () => {
+    const h = harness();
+    const puts = [];
+    const routes = async (u, request, body) => {
+      if (request.method === 'PUT' && /\/api\/fs\/files\/[^/]+$/.test(u.pathname)) {
+        puts.push(body || '');
+        return { status: 204, body: '' };
+      }
+      return h.routes(u, request);
+    };
+    const cdp = await open({ ...h, routes }, { list: vensimFiles });
+    try {
+      await openFile(cdp, 'population.mdl');
+      const opened = await waitFor(cdp, `!!(${topCard})?.querySelector('iframe')?.contentDocument?.querySelector('[data-name="Population"]')`, 30000);
+      // SyntheSim is on: the model compiled and ran in the editor's worker
+      const ran = await waitFor(cdp, `((${topCard})?.querySelector('iframe')?.contentDocument?.body?.innerText || '').includes('モデル OK')`, 15000);
+      await shot(cdp, 'vensim-desktop');
+      const at = await inFrame(cdp, '[data-name="birth rate normal"]');
+      if (!at) return { ok: false, detail: { opened, ran, step: 'variable' } };
+      await clickAt(cdp, at.x, at.y);
+      await sleep(500);
+      const cm = await inFrame(cdp, '.cm-content');
+      if (!cm) return { ok: false, detail: { opened, ran, step: 'equation editor' } };
+      await clickAt(cdp, cm.x, cm.y);
+      await pressKey(cdp, 'a', { modifiers: 2 });
+      await cdp.send('Input.insertText', { text: '0.05' });
+      await pressKey(cdp, 'Enter', { modifiers: 2 });
+      const unsaved = await waitFor(cdp, `!!${byText('変更を保存', 'button')}`, 10000);
+      if (!unsaved) return { ok: false, detail: { opened, ran, unsaved } };
+      await click(cdp, byText('変更を保存', 'button'));
+      for (let i = 0; i < 50 && !puts.length; i++) await sleep(100);
+      const wrote = puts.length;
+      const savedState = await waitFor(cdp, `!${byText('変更を保存', 'button')} && ((${topCard})?.innerText || '').includes('保存しました')`, 10000);
+      const body = puts[0] || '';
+      return {
+        ok: opened && ran && unsaved && wrote === 1 && savedState && body.startsWith('{UTF-8}') && /birth rate normal\s*=\s*0\.05/.test(body),
+        detail: { opened, ran, unsaved, puts: puts.length, savedState, head: body.slice(0, 40) },
+      };
+    } finally { cdp.close(); }
+  },
+
+  // The same editor on a phone: it fills the preview and opens the model.
+  'vensim-mobile': async () => {
+    const h = harness();
+    const cdp = await open(h, { mobile: true, list: vensimFiles });
+    try {
+      if (!(await openTouch(cdp, 'population.mdl'))) return { ok: false, detail: 'preview did not open' };
+      const opened = await waitFor(cdp, `!!(${topCard})?.querySelector('iframe')?.contentDocument?.querySelector('[data-name="Population"]')`, 30000);
+      await sleep(1500);
+      await shot(cdp, 'vensim-mobile');
+      const fits = await evaluate(cdp, `(() => { const f = (${topCard}).querySelector('iframe'); const r = f.getBoundingClientRect(); return r.width > 300 && r.right <= innerWidth + 1 && r.height > 300; })()`);
+      const text = (await frameText(cdp)).slice(0, 80);
+      return { ok: opened && fits, detail: { opened, fits, text } };
     } finally { cdp.close(); }
   },
 

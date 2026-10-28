@@ -68,7 +68,7 @@ describe('iframe sandboxing', () => {
 
     it('keeps the list of justified exceptions deliberate', () => {
         // Adding a frame here is a decision, not a default: the PDF viewer
-        // cannot be sandboxed in Chrome, the two editors need the full frame.
+        // cannot be sandboxed in Chrome, the editors (Scratch, WebVensim) need the full frame.
         const justified = [...new Set(frames.filter((f) => !f.sandboxed && f.justified).map((f) => f.file))].sort();
         expect(justified).toEqual([
             'components/FileExplorer/Viewers/Image/EmbeddedImagePreview.tsx',
@@ -76,6 +76,7 @@ describe('iframe sandboxing', () => {
             'components/FileExplorer/Viewers/Specialized/DocumentPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/PdfPreview.tsx',
             'components/FileExplorer/Viewers/Specialized/ScratchPreview.tsx',
+            'components/FileExplorer/Viewers/Specialized/VensimPreview.tsx',
         ]);
     });
 

@@ -17,7 +17,7 @@
 | ディレクトリ | 中身 | 使うビューア |
 |---|---|---|
 | `ic/` | KiCad / EAGLE / GDSII / xschem のパーサと描画・中身の判定 (17 モジュール) | `EcadPreview` `IcLayoutPreview` `XschemPreview` と登録表の `sniff` |
-| `vensim/` | `.mdl` のモデル解析・シミュレーション・描画 (3 モジュール) | `VensimPreview` |
+| `vensim/` | WebVensim のエディタ (public/libs/webvensim) との取り決め・Vensim の `.mdl` かどうかの判定 | `VensimPreview` |
 | `vcd/` | VCD の解析・値の書式・波形描画 | `VcdPreview` |
 | `molecule/` | 分子構造 7 形式のパーサ・結合推定・three.js シーン | `MoleculePreview` |
 | `sequence/` | FASTA / FASTQ / GenBank のパーサ・配列演算・統計 | `SequencePreview` |

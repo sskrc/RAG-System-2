@@ -4,7 +4,7 @@ import { attachCanvasGestures, type CanvasPoint } from './canvasGestures';
 // Shared 2D canvas viewport, the transform layer over `canvasGestures`: pan
 // with drag / one finger, zoom with wheel or two-finger pinch, double click
 // or fit() to frame a bounding box. Every 2D viewer with a world view (DXF,
-// GDS, xschem, KiCad, Vensim, FITS) uses it, so they all feel the same
+// GDS, xschem, KiCad, FITS) uses it, so they all feel the same
 // (architecture-review-stage-hooks-2026-10-18.md).
 
 export type Bounds = [number, number, number, number]; // x0, y0, x1, y1 (world)

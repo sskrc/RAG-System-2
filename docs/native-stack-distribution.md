@@ -5,7 +5,7 @@
 | manifest | 中身 | 置き場所 |
 | --- | --- | --- |
 | [native-stack.manifest.json](../native-stack.manifest.json) | llama.cpp / whisper.cpp のプレビルドのバイナリ、ソース、モデル | コンテナの `/var/lib/rag-system/native-stack` (`RAG_NATIVE_STACK_ROOT`)。手元で使うときは `native-stack/` |
-| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター) | `apps/frontend-web/public/` の下 |
+| [web-assets.manifest.json](../web-assets.manifest.json) | フロントエンドの大きなランタイム (EmulatorJS・Ruffle・Scratch のエディター・WebVensim のエディタ) | `apps/frontend-web/public/` の下 |
 
 ## 束と選び方
 
@@ -51,4 +51,18 @@ scripts/assets-dist.py upload native-stack.manifest.json
 # 3. manifest をコミットする
 ```
 
-束を足すときは、manifest の `bundles` に 1 行 (`name`・`dir`・印) を足して pack します。2GiB (Release のアセットの上限) を超える束は、pack が `*.partNN` に分け、取るときに繋ぎます。モデルの sha256 は Hugging Face の上流の LFS oid と同じことを確かめてあります。
+束を足すときは、manifest の `bundles` に 1 行 (`name`・`dir`・印) を足して pack します。
+
+## 別のプロジェクトが出す束 (WebVensim)
+
+束の行に `repo` と `release_tag` があれば、その束は manifest の Release ではなく、そのリポジトリの Release から取ります。今は WebVensim のエディタ (`webvensim-embed.tar.gz`、`sskrc/WebVensim`) がそうです。WebVensim でタグを打つと、その Release に束が上がります (WebVensim の `docs/EMBEDDING.md`)。こちらで版を上げるのは次の 1 行です。
+
+```bash
+# 新しい Release の束を取り、manifest の tag・大きさ・sha256 を書き換える
+scripts/assets-dist.py pin web-assets.manifest.json webvensim-embed.tar.gz --tag vX.Y.Z
+scripts/assets-dist.py ensure web-assets.manifest.json
+# 取り決めの名 (wv-embed/1) が変わっていないか、Worker の名前が Caddy の規則に合うか
+(cd apps/frontend-web && npx vitest run --configLoader runner src/components/FileExplorer/Viewers/Specialized/__tests__/webvensimEmbed.test.ts)
+```
+
+取り決めの名が同じなら、コードは変えずに manifest だけをコミットします。名が変わったら、`VensimPreview` を新しい取り決めに合わせます。`pack` と `upload` はこの束に触りません。2GiB (Release のアセットの上限) を超える束は、pack が `*.partNN` に分け、取るときに繋ぎます。モデルの sha256 は Hugging Face の上流の LFS oid と同じことを確かめてあります。

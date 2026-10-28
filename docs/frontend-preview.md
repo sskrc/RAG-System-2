@@ -195,7 +195,7 @@ PDF (`pdf`) はブラウザ内蔵の PDF ビューアで表示します (編集�
 | Gerber | 基板データの zip | PCB のレイヤー合成表示、レイヤーごとの表示切替 |
 | KiCad / EAGLE / xschem | `kicad_pcb` `kicad_sch` `kicad_sym` `kicad_mod` `kicad_pro` `kicad_prl` / `sch` `sym` `lib` `net` `brd` `lbr` | 基板・回路図・シンボル・フットプリント・ネットリストの表示。`sch` などの複数のツールが使う拡張子は中身を見てツールを決め、決まらなければテキストとして表示 |
 | GDSII | `gds` `gds2` `gdsii` | IC レイアウトの 2D 表示と、層を押し出した 3D 表示 |
-| Vensim | `mdl` | システムダイナミクスのモデル図と、ブラウザ内のシミュレーション (スライダーで定数を変える) |
+| Vensim | `mdl` | [WebVensim](https://github.com/sskrc/WebVensim) のエディタで開く。モデル図の編集・式・シミュレーション (SyntheSim のスライダー)・グラフと表・ループ分析・感度分析をブラウザの中で行い、ヘッダの保存か Ctrl+S で `.mdl` に書き戻す。開いている間にファイルが書き換わると (チャットの編集など)、変わった所だけを図に反映する。共有リンクの訪問者は閲覧だけ。Simulink の `.mdl` (`Model {`) はテキストとして開く。エディタは WebVensim のリリースの束 (`web-assets.manifest.json`) で、通信は一切しない |
 | DICOM | `dcm` | 医用画像ビューア (dwv) で表示 (表示だけで、ウィンドウ調整などのツールは無い) |
 
 ![STL の 3D 表示](./assets/3D.png)

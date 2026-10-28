@@ -3,7 +3,7 @@
 `.mdl` は今、自前のビューア (`VensimPreview.tsx` と `vensim/` の 3 モジュール、計 2,591 行) で見ている。
 利用者が別に作った [sskrc/WebVensim](https://github.com/sskrc/WebVensim) のエディタをこちらで使い、
 上流の更新を取り込み続けたい (AI 機能の融合は主目的ではない)。そのための事実をまとめる。
-直し方は [webvensim-integration-2026-10-28.md (plan)](../../plan/open/webvensim-integration-2026-10-28.md) に書く。
+直し方は [webvensim-integration-2026-10-28.md (plan)](../../plan/done/webvensim-integration-2026-10-28.md) に書く。
 
 調べた上流の版は `4ec4ad9` (コミットは 2 つだけ。まだ形が動く時期)。
 
@@ -63,9 +63,14 @@ pnpm の monorepo で、全部 TypeScript。パッケージは TS のソース�
 - コンテナには Node.js 20 以上が入る (`setup/container/10-packages.sh`)。
 - チャットには Python のサンドボックス (`run_code`) と、HTML を枠で動かす `create_simulation` がある。
 
-## 未確認
+## 未確認 (と、その後)
+
+実装 (prs `webvensim-integration-2026-10-28.md`) で分かったことを各項目の後に書いた。
 
 - WebVensim の画面を `sandbox` 付き (同じオリジンでない) iframe に入れたとき、シミュレーションの Worker が起動できるか。
+  → 試さなかった。WebVensim の画面が HTML を差し込むのはノートブック (埋め込みでは出さない) だけで、`new Function` も Worker の中だけなので、Scratch と同じく同じオリジンの iframe にし、`connect-src 'none'` の方針で通信を止めた。
 - `.mdl` を読んで書き出したとき、Vensim で作ったファイルの見た目 (スケッチの細部・色・フォント) がどこまで残るか。互換テストは数値 (0.1% 以内) だけを見ている。
+  → 未確認のまま。保存すると WebVensim の書き出しの形になる。読めない部分 (マクロなど) は `wv:loaded` の警告としてビューアのバーに件数が出る。
 - WebVensim の画面の狭い幅 (スマホ) での動き。
+  → 右のパネルが全幅を取って図が見えなくなる。こちらでは 960×560 で組んで外から縮める (Scratch と同じ) ことにした。狭い幅に合わせた画面は上流の仕事。
 - 今の `.mdl` が RAG のインデックスにどう入っているか (生のテキストのままか)。

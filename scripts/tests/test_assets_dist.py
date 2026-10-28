@@ -66,6 +66,66 @@ class Selection(unittest.TestCase):
                 self.assertTrue(bundle["dir"] and not bundle["dir"].startswith("/"), bundle)
 
 
+class OtherRepository(unittest.TestCase):
+    """A bundle another project releases (its own `repo` and `release_tag`)."""
+
+    def setUp(self):
+        self.calls = []
+        self.real_download = assets_dist.download_release_asset
+
+    def tearDown(self):
+        assets_dist.download_release_asset = self.real_download
+
+    def fake_download(self, payload):
+        def download(repo, tag, name, out):
+            self.calls.append((repo, tag, name))
+            Path(out).write_bytes(payload)
+        assets_dist.download_release_asset = download
+
+    def test_it_is_fetched_from_its_own_release(self):
+        payload = b"bundle"
+        self.fake_download(payload)
+        data = {"repo": "me/app", "release_tag": "assets-1", "bundles": []}
+        bundle = {"name": "x.tar.gz", "dir": "pre/x", "repo": "other/lib", "release_tag": "v2",
+                  "sha256": hashlib.sha256(payload).hexdigest()}
+        plain = {"name": "y.tar.gz", "dir": "pre/y", "sha256": hashlib.sha256(payload).hexdigest()}
+        with tempfile.TemporaryDirectory() as cache:
+            assets_dist.fetch_bundle(data, bundle, cache)
+        with tempfile.TemporaryDirectory() as cache:
+            assets_dist.fetch_bundle(data, plain, cache)
+        self.assertEqual(self.calls, [("other/lib", "v2", "x.tar.gz"), ("me/app", "assets-1", "y.tar.gz")])
+
+    def test_pin_points_it_at_a_release_with_the_assets_digest(self):
+        payload = b"release two"
+        self.fake_download(payload)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            path.write_text(json.dumps({"version": 2, "repo": "me/app", "release_tag": "assets-1", "bundles": [
+                {"name": "x.tar.gz", "dir": "pre/x", "repo": "other/lib", "release_tag": "v1", "size": 1, "sha256": "0" * 64, "parts": []},
+            ]}))
+            assets_dist.cmd_pin(type("Args", (), {"manifest": str(path), "name": "x.tar.gz", "tag": "v2"})())
+            bundle = json.loads(path.read_text())["bundles"][0]
+        self.assertEqual(self.calls, [("other/lib", "v2", "x.tar.gz")])
+        self.assertEqual((bundle["release_tag"], bundle["size"], bundle["sha256"]),
+                         ("v2", len(payload), hashlib.sha256(payload).hexdigest()))
+
+    def test_pin_leaves_the_manifests_own_bundles_to_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            path.write_text(json.dumps({"version": 2, "repo": "me/app", "release_tag": "assets-1", "bundles": [
+                {"name": "y.tar.gz", "dir": "pre/y", "sha256": "0" * 64},
+            ]}))
+            with self.assertRaises(SystemExit):
+                assets_dist.cmd_pin(type("Args", (), {"manifest": str(path), "name": "y.tar.gz", "tag": "v2"})())
+
+    def test_webvensim_is_pinned_to_a_release_of_its_own(self):
+        manifest = json.loads((ROOT / "web-assets.manifest.json").read_text())
+        bundle = next(b for b in manifest["bundles"] if b["name"] == "webvensim-embed.tar.gz")
+        self.assertEqual(bundle["repo"], "sskrc/WebVensim")
+        self.assertRegex(bundle["release_tag"], r"^v\d+\.\d+\.\d+$")
+        self.assertEqual(bundle["dir"], "apps/frontend-web/public/libs/webvensim")
+
+
 class Unpack(unittest.TestCase):
     def test_a_bundle_is_unpacked_once_and_replaced_when_it_changes(self):
         with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as root:

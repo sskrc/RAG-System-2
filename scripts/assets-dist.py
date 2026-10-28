@@ -2,7 +2,8 @@
 """The assets that are not in git, from GitHub Releases (and Hugging Face for
 the models): the native stack (llama.cpp / whisper.cpp builds, their sources,
 the models) and the frontend's large vendored runtimes (EmulatorJS, Ruffle,
-Scratch). One tool and one manifest format for both
+Scratch, and WebVensim's editor from that project's own releases). One tool
+and one manifest format for both
 (architecture-review-assets-dist-2026-10-18.md).
 
 A manifest lists bundles (a directory, archived on its own, tagged with the
@@ -19,6 +20,14 @@ without a GPU takes the CPU builds, not the CUDA, ROCm and arm64 ones.
   assets-dist.py verify <manifest> [--select ...] [--into ROOT]
   assets-dist.py pack   <manifest> --tag TAG     archive the bundles' dirs
   assets-dist.py upload <manifest>               the packed archives, to the tag
+  assets-dist.py pin    <manifest> NAME --tag TAG
+      a bundle another repository releases (its own `repo`): point it at that
+      repository's release TAG, with the asset's size and sha256
+
+A bundle with its own `repo` and `release_tag` comes from that repository's
+release, not the manifest's: a component built and released by another
+project (WebVensim's embedded editor). `pack` and `upload` leave it alone;
+`pin` moves it to another of its releases.
 
 A private repository is read with `gh` when it is signed in, else with
 GITHUB_TOKEN / GH_TOKEN, which goes to curl in a 0600 header file, never on
@@ -141,8 +150,15 @@ def cached(cache, entry, suffix):
     return Path(cache) / f"{entry['sha256']}{suffix}"
 
 
+def release_of(data, bundle):
+    """The repository and tag a bundle is released under: its own, for one
+    another project releases, else the manifest's."""
+    return bundle.get("repo", data["repo"]), bundle.get("release_tag", data["release_tag"])
+
+
 def fetch_bundle(data, bundle, cache):
     target = cached(cache, bundle, ".tar.gz")
+    repo, tag = release_of(data, bundle)
     if target.exists():
         return target
     partial = target.with_name(target.name + ".partial")
@@ -151,14 +167,14 @@ def fetch_bundle(data, bundle, cache):
         with open(partial, "wb") as joined:
             for part in parts:
                 piece = partial.with_name(part["name"])
-                download_release_asset(data["repo"], data["release_tag"], part["name"], piece)
+                download_release_asset(repo, tag, part["name"], piece)
                 if sha256_of(piece) != part["sha256"]:
                     die(f"sha256 が合いません: {part['name']}")
                 with open(piece, "rb") as handle:
                     shutil.copyfileobj(handle, joined, 1 << 20)
                 piece.unlink()
     else:
-        download_release_asset(data["repo"], data["release_tag"], bundle["name"], partial)
+        download_release_asset(repo, tag, bundle["name"], partial)
     if sha256_of(partial) != bundle["sha256"]:
         partial.unlink()
         die(f"sha256 が合いません: {bundle['name']}")
@@ -298,6 +314,9 @@ def cmd_pack(args):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     for bundle in data["bundles"]:
+        if "repo" in bundle:
+            # released by its own project: pin moves it
+            continue
         source = root / bundle["dir"]
         if not source.is_dir():
             die(f"ありません: {source}")
@@ -357,11 +376,29 @@ def cmd_upload(args):
     log(f"https://github.com/{repo}/releases/tag/{tag}")
 
 
+def cmd_pin(args):
+    path, data = load(args.manifest)
+    bundle = next((b for b in data["bundles"] if b["name"] == args.name), None)
+    if bundle is None:
+        die(f"{path} に束 {args.name} がありません")
+    if "repo" not in bundle:
+        die(f"{args.name} はこの manifest のリリースの束です (pack で作る)。pin は別のリポジトリの束だけ")
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / bundle["name"]
+        download_release_asset(bundle["repo"], args.tag, bundle["name"], archive)
+        bundle["release_tag"] = args.tag
+        bundle["size"] = archive.stat().st_size
+        bundle["sha256"] = sha256_of(archive)
+        bundle["parts"] = []
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    log(f"{path}: {args.name} を {bundle['repo']} の {args.tag} にしました (sha256 {bundle['sha256']})")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, handler in [("fetch", cmd_fetch), ("unpack", cmd_unpack), ("ensure", cmd_ensure),
-                          ("verify", cmd_verify), ("pack", cmd_pack), ("upload", cmd_upload)]:
+                          ("verify", cmd_verify), ("pack", cmd_pack), ("upload", cmd_upload), ("pin", cmd_pin)]:
         command = commands.add_parser(name)
         command.add_argument("manifest")
         command.set_defaults(handler=handler)
@@ -371,7 +408,9 @@ def main():
             command.add_argument("--cache", required=name != "ensure")
         if name in ("unpack", "ensure", "verify"):
             command.add_argument("--into", required=name == "unpack")
-        if name == "pack":
+        if name == "pin":
+            command.add_argument("name")
+        if name in ("pack", "pin"):
             command.add_argument("--tag", required=True)
     args = parser.parse_args()
     args.handler(args)

@@ -24,6 +24,15 @@
       "size": 30460445,
       "sha256": "a236365b533bf8feb43c51ccf9c7611e5a02dc7bcc6bc6d5ad059e60e9e1d87e",
       "parts": []
+    },
+    {
+      "name": "webvensim-embed.tar.gz",
+      "dir": "apps/frontend-web/public/libs/webvensim",
+      "repo": "sskrc/WebVensim",
+      "release_tag": "v0.2.1",
+      "size": 870528,
+      "sha256": "84afb467451105743298f5695fe10f09f5485fc91fec596beef1cb2a81710743",
+      "parts": []
     }
   ],
   "files": []
