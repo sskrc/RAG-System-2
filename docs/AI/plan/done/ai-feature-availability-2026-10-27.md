@@ -1,6 +1,6 @@
 # AI のエンジンが「無い」「届かない」ときの扱いの方針 (2026-10-27)
 
-調査: [ai-feature-availability-2026-10-27.md](../../research/open/ai-feature-availability-2026-10-27.md)
+調査: [ai-feature-availability-2026-10-27.md](../../research/done/ai-feature-availability-2026-10-27.md)
 
 ## 決めたこと
 
@@ -27,4 +27,4 @@
 | **Q3** | 行が無くて飛ばした段を `rag_index_state` に記録し (`unserved`)、その行が足されたら reconcile が拾い直す。設定の保存で行が増えたら `catch_ups.rag` を起こす | ✅ 2026-10-27 (単体テスト。列を足したので dev の DB は作り直しが要る) |
 | **Q4** | whisper とキャプションで、送った 1 件の後にサービスが届かなくなっていたら、OCR と同じくキューで数えて試し直す (すぐ `partial` にしない) | ✅ 2026-10-27 (単体テスト) |
 | **Q5** | 埋め込みのサーバーか Qdrant が届かない間、RAG のワーカーは親タスク (index・delete・repath) を取らずに待つ | ✅ 2026-10-27 (単体テスト) |
-| **Z** | dev の実機で確かめ、`docs/ai-features.md` を直し、`prs/` に記録する | 文書と記録は済み ([prs](../../prs/ai-feature-availability-2026-10-27.md))。2026-10-27 23:55 に dev へ入れた (DB を作り直して行を写した。旧ファイルは `/srv/rag-data/metadata-bak-ai-feature-2026-10-27/`)。`/ai/status` で、落ちている Tesla V100 の 2 行がモデルの一覧から外れ、生成の行の無い構成で生成のツールが無いことを見た。2026-10-28 に画面を確かめた (分離・whisper を止めて戻す。結果は prs の「dev の実機で確かめたこと」)。RAG のキューの 2 件 (OCR の行を外す・埋め込みを止める) は、共有の dev の設定とファイルを変えるので auto mode に止められ、未 |
+| **Z** | dev の実機で確かめ、`docs/ai-features.md` を直し、`prs/` に記録する | 文書と記録は済み ([prs](../../prs/ai-feature-availability-2026-10-27.md))。2026-10-27 23:55 に dev へ入れた (DB を作り直して行を写した。旧ファイルは `/srv/rag-data/metadata-bak-ai-feature-2026-10-27/`)。`/ai/status` で、落ちている Tesla V100 の 2 行がモデルの一覧から外れ、生成の行の無い構成で生成のツールが無いことを見た。2026-10-28 に画面を確かめた (分離・whisper を止めて戻す。結果は prs の「dev の実機で確かめたこと」)。RAG のキューの 2 件 (OCR の行を外す・埋め込みを止める) は、共有の dev の設定とファイルを変えるので auto mode に止められた。Q3・Q5 の単体テストで押さえてあるので、この方針では行わず、prs の「次のセットアップで確かめること」に残した | ✅ 2026-10-28 |

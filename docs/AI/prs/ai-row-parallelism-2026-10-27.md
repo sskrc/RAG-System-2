@@ -30,4 +30,4 @@
   - `media::a_transcription_goes_to_a_whisper_that_answers_and_is_not_busy`
   - `clip::a_query_goes_to_a_clip_row_that_answers_and_is_not_busy`。別のモデルの答えを使わず、覚えないことも確かめる。
 - `cargo test -p fs --lib` は、変換用のサンドボックスを使う 2 件 (`child`・`documents`) を除いて通る。この 2 件は、このホストの環境で前から落ちる。
-- dev の実機では確かめていない。[ai-feature-availability-2026-10-27.md](../plan/open/ai-feature-availability-2026-10-27.md) の段 Z と一緒に確かめる。DB の作り直しが先に要る。
+- dev の実機では確かめていない。[ai-feature-availability-2026-10-27.md](../plan/done/ai-feature-availability-2026-10-27.md) の段 Z と一緒に確かめる。DB の作り直しが先に要る。

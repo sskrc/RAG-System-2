@@ -1,6 +1,6 @@
 # 字幕の翻訳と吹き替えは、要るエンジンが全部届くときだけ出す (2026-10-27)
 
-方針 [ai-feature-availability-2026-10-27.md](../plan/open/ai-feature-availability-2026-10-27.md) の C3。事実は調査 [ai-feature-availability-2026-10-27.md](../research/open/ai-feature-availability-2026-10-27.md) の 4。先の変更は [ai-feature-availability-2026-10-27.md](ai-feature-availability-2026-10-27.md)。
+方針 [ai-feature-availability-2026-10-27.md](../plan/done/ai-feature-availability-2026-10-27.md) の C3。事実は調査 [ai-feature-availability-2026-10-27.md](../research/done/ai-feature-availability-2026-10-27.md) の 4。先の変更は [ai-feature-availability-2026-10-27.md](ai-feature-availability-2026-10-27.md)。
 
 ## 決めたこと (ユーザーの指示)
 

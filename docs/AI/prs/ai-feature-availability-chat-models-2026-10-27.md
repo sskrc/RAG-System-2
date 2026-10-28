@@ -1,6 +1,6 @@
 # チャットのモデルの選択に、応答の無い行を出さない (2026-10-27)
 
-方針 [ai-feature-availability-2026-10-27.md](../plan/open/ai-feature-availability-2026-10-27.md) の C4。事実は調査 [ai-feature-availability-2026-10-27.md](../research/open/ai-feature-availability-2026-10-27.md) の 5。
+方針 [ai-feature-availability-2026-10-27.md](../plan/done/ai-feature-availability-2026-10-27.md) の C4。事実は調査 [ai-feature-availability-2026-10-27.md](../research/done/ai-feature-availability-2026-10-27.md) の 5。
 
 ## 決めたこと
 
