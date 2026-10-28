@@ -110,14 +110,14 @@ yt-dlp だけは apt ではなく pip で専用 venv (`/var/lib/rag-system/yt-dl
 
 ```
 ブラウザ → Caddy → backend-rs API → ストレージ抽象化 → 各バックエンド
-                     ├→ ai-worker (OCR・顔認識)          [内部トークン認証]
+                     ├→ ai-worker・whisper (OCR・顔認識・文字起こしなど)  [行の API キー。同じ機械では鍵なし・ループバック]
                      ├→ Ollama・OpenAI 互換 API・Anthropic Messages API (チャット・ビジョン。llama-server / OpenAI / Gemini / Anthropic)
                      ├→ Collabora (Office 編集、WOPI コールバックは backend へ)
                      └→ Qdrant / SearXNG
 ```
 
 バックエンドのルーターは呼び手の種類で分かれています。利用者の `/api/fs` (セッション、無認証なら運用者)、ワーカーの `/api/v1/worker` (内部トークン)、WebDAV の `/dav` (Basic)、公開の `/api/v1/public` などです。ワーカー用 (`/api/v1/worker*`) と AI サービス (`/api/ai*`) は Caddy が 404 にし、Caddy は `X-Internal-Token` を取り除きます。
-サービス間の呼び出しは `X-Internal-Token` で認証します。バックエンドは、プロキシを経由したリクエストや、ループバック・プライベートアドレス以外から来たトークンを受け付けません。
+ワーカーからバックエンドへの呼び出しは `X-Internal-Token` で認証します (AI サービスへの呼び出しは使いません。下の段落)。バックエンドは、プロキシを経由したリクエストや、ループバック・プライベートアドレス以外から来たトークンを受け付けません。
 
 ワーカー用の `FS_INTERNAL_API_TOKEN` はバックエンドに管理者 (uid 0) として通るので、持っていれば全ユーザーのファイルを読み書きできます (uid をヘッダで選ぶことはできません。身元はバックエンドが要求の内側に持ちます)。これは同じホストの外に出しません。
 

@@ -581,8 +581,9 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .ensure_collection(qdrant.rag_collection(), config.vector_size, crate::common::qdrant::RAG_PAYLOAD_INDEXES)
         .await?;
 
-    // Doubles as the Ollama client for caption batches; the default
-    // X-Internal-Token header lets it pass a remote node's AI gateway.
+    // Doubles as the Ollama client for caption batches; each row's server
+    // (`LlmServer::for_endpoint`) carries that row's key, which is what lets
+    // it pass a remote node's AI gateway.
     // It keeps what the AI services answered lately (`AiServices`).
     let embedding_client = std::sync::Arc::new(AiServices::new(&config.clients).pulling_through(backend.clone()));
 
