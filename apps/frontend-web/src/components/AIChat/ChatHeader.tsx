@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, Info, MessageSquarePlus, Sparkles } from 'lucide-react';
 import DrawerMenuButton from '../common/DrawerMenuButton';
+import OverlayScrollbar from '../common/OverlayScrollbar';
 import styles from './ChatHeader.module.css';
 
 interface ChatHeaderProps {
@@ -49,6 +50,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
 }) => {
     const { t } = useTranslation();
     const [guideOpen, setGuideOpen] = useState(false);
+    const guideRef = useRef<HTMLDivElement>(null);
     const visibleSections = guideOpen
         ? GUIDE.filter(({ section, tool }) => (tool ? guide.tools.includes(tool) : section !== 'subagents' || guide.modelChoice))
             .map(({ section }) => ({
@@ -104,8 +106,11 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                     </button>
                 </div>
             </header>
+            {/* At most part of the page, scrolling inside: on a phone the
+                sections are taller than the screen, and the conversation
+                under them was pushed off it (chat-ui-feedback-2026-10-29.md U5). */}
             {visibleSections.length > 0 && (
-                <div className={`chat-result-grid ${styles.capabilityGuide}`}>
+                <div ref={guideRef} className={`chat-result-grid ui-oscroll ${styles.capabilityGuide}`}>
                     {visibleSections.map((section) => (
                         <div key={section.title} className={styles.guideSection}>
                             <Sparkles size={14} className={styles.guideSectionIcon} />
@@ -117,6 +122,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
                     ))}
                 </div>
             )}
+            {visibleSections.length > 0 && <OverlayScrollbar targetRef={guideRef} />}
         </>
     );
 };

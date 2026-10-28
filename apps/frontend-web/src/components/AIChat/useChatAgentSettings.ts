@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiClient, apiUrl, routes } from '../../lib/api';
 import useEventCallback from '../../hooks/useEventCallback';
 import { useConfig } from '../../contexts/ConfigContext';
 import { useUser } from '../UserContext';
-import { readChatPreference, writeChatPreference } from './chatPreferences';
+import { readAlwaysAllow, readChatPreference, writeAlwaysAllow, writeChatPreference } from './chatPreferences';
 import { cameraOffered as chatCameraOffered } from './chatImagePolicy';
-import { dropRowScopedKeys } from './operationFollowUp';
+import { isRowScopedKey, keysInScope, type AlwaysAllowGrant } from './operationFollowUp';
 import type { PermissionMode, ThinkingChoice, ThinkingEffort } from './chatTypes';
 import type { AiStatus } from '../../types/api.generated';
 import type { ThinkingLevel } from '../../types/settings.generated';
@@ -58,6 +58,8 @@ export const useChatAgentSettings = (
     // Another user (or the user arriving after the first render): their own
     // choices, not the ones on screen. Adjusted while rendering, before
     // anything is sent with the old ones.
+    // "Always allow" clicks, kept for the tab (chat-ui-feedback-2026-10-29.md U3a).
+    const [alwaysAllow, setAlwaysAllow] = useState<AlwaysAllowGrant[]>(() => readAlwaysAllow(uid));
     const [preferencesUid, setPreferencesUid] = useState(uid);
     if (preferencesUid !== uid) {
         setPreferencesUid(uid);
@@ -65,13 +67,12 @@ export const useChatAgentSettings = (
         setPermissionMode(savedPermissionMode(uid));
         setThinking(savedThinking(uid));
         setThinkingLevel(savedThinkingLevel(uid));
+        setAlwaysAllow(readAlwaysAllow(uid));
     }
     // The spoken conversation's own thinking: it opens with "off" each time,
     // and what is picked during it is for it only and kept nowhere
     // (chat-voice-call-2026-10-24.md). Null while there is no conversation.
     const [spoken, setSpoken] = useState<{ thinking: boolean; level: ThinkingLevel | null } | null>(null);
-    // "Always allow" answers, per operation kind, for this page session only.
-    const autoApproveKindsRef = useRef<Set<string>>(new Set());
 
     useEffect(() => {
         let mounted = true;
@@ -94,13 +95,6 @@ export const useChatAgentSettings = (
             window.clearInterval(timer);
         };
     }, []);
-
-    // A read, a search or a delegation allowed for one model row is not
-    // allowed for the next: the keys that name a row go when the
-    // conversation or its model changes (SD-73).
-    useEffect(() => {
-        dropRowScopedKeys(autoApproveKindsRef.current);
-    }, [activeSessionId, modelId]);
 
     const chat = status?.models.chat;
     const models = chat?.available ?? [];
@@ -187,10 +181,22 @@ export const useChatAgentSettings = (
         else if (!open && spoken) setSpoken(null);
     };
 
+    // A read, a search or a delegation allowed for one model row is not
+    // allowed for the next: such a key counts only in the conversation and on
+    // the model it was given in (SD-73). It was dropped when either changed,
+    // which a reload did too, since the conversation is not known at first.
+    const grantScope = `${activeSessionId ?? ''}|${activeModel?.id ?? modelId}`;
     const allowKindAlways = useEventCallback((kind: string) => {
-        const trimmed = kind.trim();
-        if (trimmed) autoApproveKindsRef.current.add(trimmed);
+        const key = kind.trim();
+        if (!key) return;
+        const scope = isRowScopedKey(key) ? grantScope : null;
+        setAlwaysAllow((grants) => (
+            grants.some((grant) => grant.key === key && grant.scope === scope) ? grants : [...grants, { key, scope }]
+        ));
     });
+    useEffect(() => {
+        writeAlwaysAllow(preferencesUid, alwaysAllow);
+    }, [preferencesUid, alwaysAllow]);
 
     /** What a request sent now carries. */
     const current = useEventCallback(() => ({
@@ -198,7 +204,7 @@ export const useChatAgentSettings = (
         // down and the menu no longer lists it (ai-feature-availability-2026-10-27.md).
         modelId: activeModel?.id ?? (modelId || null),
         permissionMode: effectivePermissionMode,
-        autoApproveKinds: Array.from(autoApproveKindsRef.current),
+        autoApproveKinds: keysInScope(alwaysAllow, grantScope),
         // Left out (the server's `None`, thinking on) unless this row can be switched.
         thinking: thinkingSwitchable ? thinkingOn : null,
         // Only a depth the row offers; the server checks it again.

@@ -1,13 +1,12 @@
 .emptyState {
-  position: absolute;
-  inset: 0;
+  margin: auto;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   gap: var(--space-5);
+  text-align: center;
   opacity: 0.5;
-  pointer-events: none;
 }
 
 .emptyText {

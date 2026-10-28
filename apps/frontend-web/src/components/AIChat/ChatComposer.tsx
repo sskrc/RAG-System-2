@@ -167,7 +167,7 @@ const ChatComposer: React.FC<ChatComposerProps> = ({
                     <ChatModelMenu
                         models={models}
                         active={activeModel}
-                        disabled={loading}
+                        answering={loading}
                         onSelect={onSelectModel}
                         thinking={thinking}
                     />

@@ -46,6 +46,8 @@ const ATTACHMENTS = {
   'att-frame-3': ['face3.png', 'image/png'],
   'att-img-1': ['photo-a.png', 'image/png'],
   'att-img-2': ['photo-b.png', 'image/png'],
+  'att-thumb-1': ['photo-a.png', 'image/png'],
+  'att-thumb-2': ['photo-b.png', 'image/png'],
   'att-audio': ['tone-a.mp3', 'audio/mpeg'],
   'att-video': ['video-b.mp4', 'video/mp4'],
 };
@@ -336,10 +338,13 @@ const mediaConversation = conversation('c-media', '動画の変換と画像検�
       { type: 'tool_start', tool: 'media_transcript', call_id: 'm6', step: 5, label: 'media_transcript', detail: '/audio/定例-1013.m4a', progress: '文字起こし中 (経過 30 秒)' },
       { type: 'tool_start', tool: 'web_search', call_id: 'm7', step: 5, label: 'web_search', detail: '"会議室 レイアウト"' },
       { type: 'tool_result', tool: 'web_search', call_id: 'm7', step: 5, label: 'web_search', summary: '4 件', duration_ms: 1210,
+        // As the server sends them (chat-ui-feedback-2026-10-29.md U7): the
+        // thumbnails it fetched are filed in the conversation (`thumbnail_id`);
+        // the ones it could not fetch have none and are not drawn.
         images: [
-          { title: '会議室のレイアウト図', image_url: '/api/fs/ai/chat/attachments/att-img-1', thumbnail_url: '/api/fs/ai/chat/attachments/att-img-1', page_url: 'https://example.com/layout', engine: 'bing', category: 'images' },
-          { title: 'ホワイトボードの写真', image_url: '/api/fs/ai/chat/attachments/att-img-2', thumbnail_url: '/api/fs/ai/chat/attachments/att-img-2', engine: 'google' },
-          { title: '外部の画像 (チャットからは読み込まない)', image_url: 'https://example.com/photo.jpg', thumbnail_url: 'https://example.com/thumb.jpg', page_url: 'https://example.com/photo', engine: 'duckduckgo', category: 'images' },
+          { title: '会議室のレイアウト図', image_url: 'https://example.com/layout.png', thumbnail_url: 'https://example.com/layout_t.png', thumbnail_id: 'att-thumb-1', page_url: 'https://example.com/layout', engine: 'bing', category: 'images' },
+          { title: 'ホワイトボードの写真', image_url: 'https://example.com/board.jpg', thumbnail_url: 'https://example.com/board_t.jpg', thumbnail_id: 'att-thumb-2', engine: 'google' },
+          { title: '取れなかった画像 (描かない)', image_url: 'https://example.com/photo.jpg', thumbnail_url: 'https://example.com/thumb.jpg', page_url: 'https://example.com/photo', engine: 'duckduckgo', category: 'images' },
           { image_url: 'https://example.org/b.png', thumbnail_url: 'https://example.org/b.png', page_url: 'https://example.org/b' },
         ] },
     ],
@@ -697,7 +702,8 @@ export const chatScenarios = {
     },
   },
   // A turn waiting on the model download: italic stage line with percent,
-  // spinner avatar, stop button, model chip disabled.
+  // spinner avatar, stop button (the model chip stays usable; the pick goes
+  // with the next message).
   'ch-stream-status': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: STREAM_BASE }), ready: threadReady(2),
     act: async (cdp) => {
@@ -739,10 +745,30 @@ export const chatScenarios = {
   },
   // Phone width: the media trace (image results without titles, small badges)
   // with the session drawer open over it.
+  // An empty conversation on a phone: the greeting is centred in the space
+  // above the composer; laid over the whole panel it sat under the box
+  // (chat-ui-feedback-2026-10-29.md U5).
+  'ch-empty-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: conversation('c-empty', '', []) }),
+    ready: `document.body.innerText.includes('お手伝い') && !!document.querySelector('.chat-composer')`,
+    act: async (cdp) => {
+      await must(cdp, `(() => { const text = [...document.querySelectorAll('.chat-thread p')].find((p) => p.textContent.includes('お手伝い')); return text && text.getBoundingClientRect().bottom <= document.querySelector('.chat-composer').getBoundingClientRect().top; })()`, 'greeting above the composer');
+    },
+  },
+  // The capabilities guide on a phone: at most part of the screen and
+  // scrolling inside, with the conversation still under it (U5).
+  'ch-guide-mobile': {
+    path: '/chat', mobile: true, shell: { ...SHELL, media_conversion_enabled: true, image_upscale_enabled: true },
+    routes: chatRoutes({ active: guideConversation }), ready: `document.querySelectorAll('.chat-message').length >= 2`,
+    act: async (cdp) => {
+      await jsClick(cdp, `document.querySelector('button[aria-label="できること"]')`);
+      await must(cdp, `(() => { const g = document.querySelector('.chat-result-grid'); const c = document.querySelector('.chat-composer'); return g && g.scrollHeight > g.clientHeight && c.getBoundingClientRect().bottom <= window.innerHeight + 1 && document.querySelector('.chat-thread').clientHeight > 100; })()`, 'guide scrolls, conversation stays');
+    },
+  },
   'ch-mobile': {
     path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: `document.querySelectorAll('.chat-message').length >= 2`,
     act: async (cdp) => {
-      await must(cdp, `document.body.innerText.includes('completed · 100%')`, 'job rows');
+      await must(cdp, `document.body.innerText.includes('完了')`, 'job rows');
       await jsClick(cdp, `document.querySelector('.chat-header-session')`);
       await must(cdp, `!!document.querySelector('.chat-sessions.is-open')`, 'drawer open');
       await imagesSettled(cdp);

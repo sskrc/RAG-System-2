@@ -47,3 +47,31 @@
   justify-content: flex-start;
   color: var(--text-secondary);
 }
+
+/* Every step's word in one cell, only the one in use shown: the chip is as
+   wide as the widest word whichever is picked. */
+.chipEffort {
+  display: inline-grid;
+}
+
+.chipWord {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.chipWordSpare {
+  visibility: hidden;
+}
+
+/* While a turn answers: what is picked now goes with the next message. */
+.nextTurn {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-1);
+  line-height: var(--leading-normal);
+}
+
+.nextTurnInList {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  border-top: 1px solid var(--border-color);
+}

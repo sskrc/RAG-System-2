@@ -33,10 +33,12 @@ const searchImageOf = (value: unknown): SearchImageItem | null => {
     const imageUrl = str(image.image_url) ?? str(image.img_src) ?? '';
     const thumbnailUrl = str(image.thumbnail_url) ?? str(image.thumbnail) ?? imageUrl;
     if (!imageUrl && !thumbnailUrl) return null;
+    const thumbnailId = str(image.thumbnail_id);
     return {
         title: str(image.title) ?? str(image.label),
         image_url: imageUrl || thumbnailUrl,
         thumbnail_url: thumbnailUrl || imageUrl,
+        ...(thumbnailId && !thumbnailId.includes('/') ? { thumbnail_id: thumbnailId } : {}),
         page_url: str(image.page_url) ?? str(image.url),
         engine: str(image.engine),
         category: str(image.category),

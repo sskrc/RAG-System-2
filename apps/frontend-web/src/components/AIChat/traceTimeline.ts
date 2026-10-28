@@ -10,7 +10,8 @@
 
 import { CHAT_TOOLS } from '../../types/chatTools.generated';
 import type { ToolTraceItem } from './chatTypes';
-import { generatedFilesOf } from './chatMessages';
+import { drawnSearchImages, generatedFilesOf } from './chatMessages';
+import { isChatImageSrc } from './chatImagePolicy';
 
 /** What the trace draws: an item as it is, a call's line, or a run of lines folded into one. */
 export type TimelineEntry =
@@ -90,7 +91,7 @@ export const isPlainLine = (entry: TimelineEntry): boolean => {
     if (entry.kind === 'item') return trace.type === 'thinking' && Boolean(trace.content?.trim());
     if (trace.type === 'tool_start' || CHAT_TOOLS[trace.tool]?.job) return false;
     const operation = operationStatus(trace);
-    return !(trace.figures?.length || trace.images?.length || trace.jobs?.length || trace.simulation
+    return !(trace.figures?.length || drawnSearchImages(trace, isChatImageSrc).length > 0 || trace.jobs?.length || trace.simulation
         || generatedFilesOf(trace).length > 0
         || (operation && operation !== 'executed'));
 };

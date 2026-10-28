@@ -15,7 +15,7 @@ interface VoiceCallViewProps {
     conversation: VoiceConversation;
     /** The camera or the screen shown to the model while the conversation is on. */
     liveShare: LiveShare;
-    /** A turn is answering: the model menu waits, as it does in the box. */
+    /** A turn is answering: what the model menu picks goes with the next message, as in the box. */
     loading: boolean;
     models: ChatModelOption[];
     activeModel: ChatModelOption | undefined;
@@ -135,7 +135,7 @@ const VoiceCallView: React.FC<VoiceCallViewProps> = ({
                         <ChatModelMenu
                             models={models}
                             active={activeModel}
-                            disabled={loading}
+                            answering={loading}
                             onSelect={onSelectModel}
                             thinking={thinking}
                         />

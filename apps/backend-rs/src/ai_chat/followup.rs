@@ -234,9 +234,13 @@ pub(super) fn operation_followup(
             None => ("error", None, None),
         },
         "rejected" => {
-            // The card is still registered: rejecting it takes it away.
-            let operation = take_pending_operation(state, operation_id, uid).ok();
-            ("rejected", operation, None)
+            // The card is still registered: rejecting it takes it away, and
+            // the conversation's record says so.
+            let taken = take_pending_operation(state, operation_id, uid).ok();
+            if let Some(taken) = &taken {
+                record_card_outcome(state, taken.session_id.as_deref(), operation_id, CardOutcome::Rejected);
+            }
+            ("rejected", taken.map(|taken| taken.operation), None)
         }
         _ => match state.chat.operation_runs.take(uid, operation_id) {
             Some(OperationRun::Failed { operation, error }) => {

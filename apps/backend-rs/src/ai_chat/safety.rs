@@ -50,13 +50,20 @@ pub(super) fn register_pending_operation(
     }
 }
 
+/// 取り出した確認待ち操作と、それを出した会話 (会話に結び付かないものは None)。
+#[derive(Debug, Clone)]
+pub(super) struct TakenOperation {
+    pub operation: Value,
+    pub session_id: Option<String>,
+}
+
 /// 登録済みの pending operation を取り出す(取り出した時点でストアから消える)。
 /// 実行に失敗した場合は `restore_pending_operation` で戻せる。
 pub(super) fn take_pending_operation(
     state: &ChatContext,
     operation_id: &str,
     uid: u32,
-) -> Result<Value, String> {
+) -> Result<TakenOperation, String> {
     let operation_id = operation_id.trim();
     if operation_id.is_empty() {
         return Err("operation_id がありません。".to_string());
@@ -66,7 +73,7 @@ pub(super) fn take_pending_operation(
         .ai_chat_store
         .take_pending_operation(operation_id, uid, pending_operation_ttl_secs())
     {
-        Ok(PendingTake::Found(operation)) => Ok(operation),
+        Ok(PendingTake::Found { operation, session_id }) => Ok(TakenOperation { operation, session_id }),
         Ok(PendingTake::Missing) => Err(
             "この確認待ち操作はサーバーに存在しないか期限切れです。AI に再度依頼して新しい確認待ち操作を作成してください。"
                 .to_string(),
@@ -79,10 +86,10 @@ pub(super) fn take_pending_operation(
     }
 }
 
-/// 実行に失敗した操作を戻す。会話との結び付きは実行の時点では分からないので、
-/// 戻した行は会話に紐づかない (会話を消しても残り、寿命で消える)。
-pub(super) fn restore_pending_operation(state: &ChatContext, operation: Value, uid: u32) {
-    register_pending_operation(state, &operation, uid, None);
+/// 実行に失敗した操作を、取り出したときの会話に結び付けたまま戻す
+/// (会話を消せば一緒に消える。chat-ui-feedback-2026-10-29.md U3b)。
+pub(super) fn restore_pending_operation(state: &ChatContext, taken: TakenOperation, uid: u32) {
+    register_pending_operation(state, &taken.operation, uid, taken.session_id.as_deref());
 }
 
 // ---------------------------------------------------------------------------
@@ -500,7 +507,7 @@ mod tests {
 
         let stored = take_pending_operation(&state, "test-op-safety-1", 42).unwrap();
         assert_eq!(
-            stored.get("expected_sha256").and_then(Value::as_str),
+            stored.operation.get("expected_sha256").and_then(Value::as_str),
             Some("abc")
         );
         // 取り出し後は消えている(再実行不可)
@@ -535,7 +542,7 @@ mod tests {
         let second = crate::stores::ai_chat_store::AiChatStore::new(db).unwrap();
         assert_eq!(
             second.take_pending_operation("op-restart", 42, 3600).unwrap(),
-            crate::stores::ai_chat_store::PendingTake::Found(pending)
+            crate::stores::ai_chat_store::PendingTake::Found { operation: pending, session_id: Some(session.id) }
         );
     }
 

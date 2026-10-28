@@ -947,7 +947,7 @@ pub(crate) async fn run_operation(
     let outcome = tokio::spawn(async move {
         let stop = turn_guard.stop_token();
         let (watcher, session_alive) = bind_turn_to_session(&task_state, &stop, binding);
-        let result = run_turn_bound(stop, session_alive, execute_pending_operation(&task_state, uid, &stored)).await;
+        let result = run_turn_bound(stop, session_alive, execute_pending_operation(&task_state, uid, &stored.operation)).await;
         if let Some(watcher) = watcher {
             watcher.abort();
         }
@@ -956,7 +956,7 @@ pub(crate) async fn run_operation(
         // from what the client sends (SC-56).
         let run = match &result {
             Ok(outcome) => OperationRun::Executed {
-                operation: stored.clone(),
+                operation: stored.operation.clone(),
                 context: outcome
                     .get("context")
                     .and_then(Value::as_str)
@@ -966,9 +966,17 @@ pub(crate) async fn run_operation(
                         serde_json::to_string(&outcome_for_model(outcome)).unwrap_or_else(|_| "{}".to_string())
                     }),
             },
-            Err(error) => OperationRun::Failed { operation: stored.clone(), error: shown_error(&error.message) },
+            Err(error) => OperationRun::Failed { operation: stored.operation.clone(), error: shown_error(&error.message) },
         };
         task_state.chat.operation_runs.record(uid, &operation_id, run);
+        // The card in the conversation's record, for a reload or another
+        // tab: it waited there for a click that had already been made.
+        let error_text = result.as_ref().err().map(|error| shown_error(&error.message));
+        let outcome = match (&result, error_text.as_deref()) {
+            (Ok(outcome), _) => CardOutcome::Executed(outcome),
+            (Err(_), error) => CardOutcome::Failed(error.unwrap_or_default()),
+        };
+        record_card_outcome(&task_state, stored.session_id.as_deref(), &operation_id, outcome);
         if result.is_err() {
             // 実行失敗時は登録を戻し、ユーザーが原因解消後に再承認できるようにする
             restore_pending_operation(&task_state, stored, uid);

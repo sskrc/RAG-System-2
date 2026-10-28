@@ -42,7 +42,7 @@
 
 ## 残り
 
-[chat-generation-blocking-and-display-remaining-2026-10-28.md](../research/open/chat-generation-blocking-and-display-remaining-2026-10-28.md):
+[chat-generation-blocking-and-display-remaining-2026-10-28.md](../research/done/chat-generation-blocking-and-display-remaining-2026-10-28.md):
 
 - カードの「実行」の結果が記録に残らず、開き直すとカードが確認待ちに戻る (全部のカード)。
 - yt-dlp が停止を見ていない。

@@ -11,8 +11,11 @@ import styles from './ChatModelMenu.module.css';
 interface ChatModelMenuProps {
     models: ChatModelOption[];
     active: ChatModelOption | undefined;
-    /** A turn is answering: the model cannot change under it. */
-    disabled: boolean;
+    /**
+     * A turn is answering. The menu still opens: what is picked goes with the
+     * next message, and the menu says so (chat-ui-feedback-2026-10-29.md U1).
+     */
+    answering: boolean;
     onSelect: (id: string) => void;
     /** The thinking steps of the row in use (`useChatAgentSettings`). */
     thinking: ThinkingChoice;
@@ -35,12 +38,13 @@ const items = (menu: HTMLElement | null) => Array.from(menu?.querySelectorAll<HT
  * the step in use, the model's name (which turns the card into the list of
  * models), a reset to the row's own, and the steps as a slider (off, then
  * shallow to deep; thinking-levels-all-2026-10-24.md). Elsewhere it opens on
- * the list. The chip names the step in use.
+ * the list. The chip names the step in use, in a slot as wide as the widest
+ * step's word, so a change of step does not move the rest of the bar.
  *
  * A row whose server did not answer the backend's last check is not in
  * `models` at all: the server leaves it out (ai-feature-availability-2026-10-27.md).
  */
-const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled, onSelect, thinking }) => {
+const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, answering, onSelect, thinking }) => {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     const [view, setView] = useState<View>('models');
@@ -51,9 +55,13 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
     const currentEffort = thinking.effort ? effortLabel(t, thinking.effort) : null;
     const effortIndex = thinking.effort ? thinking.efforts.indexOf(thinking.effort) : -1;
     // The chip names a depth or "no thinking"; plain "on" needs no word.
-    const chipEffort = !choosable || thinking.effort === 'on'
+    const chipWord = (effort: ThinkingEffort | null) => (!effort || effort === 'on'
         ? null
-        : thinking.effort === 'off' ? t('chat.thinking.offChip') : currentEffort;
+        : effort === 'off' ? t('chat.thinking.offChip') : effortLabel(t, effort));
+    const chipEffort = choosable ? chipWord(thinking.effort) : null;
+    const chipWords = choosable
+        ? Array.from(new Set(thinking.efforts.map(chipWord).filter((word): word is string => word !== null)))
+        : [];
 
     useEffect(() => {
         if (!open) return undefined;
@@ -131,14 +139,21 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                 type="button"
                 className={`chat-model-chip${open ? ' is-open' : ''}`}
                 onClick={() => (open ? close() : openMenu())}
-                disabled={disabled}
                 aria-haspopup="menu"
                 aria-expanded={open}
                 aria-label={t('chat.modelSwitcher')}
                 title={[active?.label, choosable && currentEffort ? `${t('chat.thinking.label')}: ${currentEffort}` : undefined].filter(Boolean).join(' · ') || undefined}
             >
                 <span className="ui-text-ellipsis">{active?.label}</span>
-                {chipEffort && <span className="chat-model-chip-effort">{chipEffort}</span>}
+                {chipWords.length > 0 && (
+                    <span className={`chat-model-chip-effort ${styles.chipEffort}`}>
+                        {chipWords.map((word) => (
+                            <span key={word} className={`${styles.chipWord}${word === chipEffort ? '' : ` ${styles.chipWordSpare}`}`} aria-hidden={word === chipEffort ? undefined : true}>
+                                {word}
+                            </span>
+                        ))}
+                    </span>
+                )}
                 <ChevronDown size={14} className="chat-model-chevron" />
             </button>
             {open && (
@@ -184,6 +199,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                                 label={t('chat.thinking.label')}
                                 onChange={(index) => thinking.select(thinking.efforts[index])}
                             />
+                            {answering && <p className={styles.nextTurn}>{t('chat.thinking.nextTurn')}</p>}
                         </>
                     ) : (
                         <>
@@ -214,6 +230,7 @@ const ChatModelMenu: React.FC<ChatModelMenuProps> = ({ models, active, disabled,
                                     </button>
                                 );
                             })}
+                            {answering && <p className={`${styles.nextTurn} ${styles.nextTurnInList}`}>{t('chat.thinking.nextTurn')}</p>}
                         </>
                     )}
                 </motion.div>

@@ -362,6 +362,8 @@ export interface SearchImageItem {
     title?: string;
     image_url: string;
     thumbnail_url: string;
+    /** The thumbnail the server fetched and filed in the conversation (`web_search`). */
+    thumbnail_id?: string;
     page_url?: string;
     engine?: string;
     category?: string;
@@ -381,4 +383,6 @@ export interface ContextUsage {
     promptTokens: number;
     completionTokens: number;
     contextLength: number | null;
+    /** Guessed before the step from what is sent; the step's own count replaces it. */
+    estimated?: boolean;
 }

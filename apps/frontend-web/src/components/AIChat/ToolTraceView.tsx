@@ -22,7 +22,7 @@ import ZoomableImage from '../common/ZoomableImage';
 import SimulationCard from './SimulationCard';
 import MessageAttachments from './MessageAttachments';
 import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './chatTypes';
-import { generatedFilesOf } from './chatMessages';
+import { drawnSearchImages, generatedFilesOf } from './chatMessages';
 import { jobOutputAttachments } from './chatAttachments';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
@@ -587,56 +587,32 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
+    // A search's pictures: the thumbnails the server fetched and filed in
+    // the conversation, each opening the page it is from. One it could not
+    // fetch is not drawn (chat-ui-feedback-2026-10-29.md U7).
     const renderSearchImages = (trace: ToolTraceItem) => {
-        if (!trace.images || trace.images.length === 0) return null;
+        const drawn = drawnSearchImages(trace, isChatImageSrc);
+        if (drawn.length === 0) return null;
         return (
             <div className={`chat-image-results ${styles.searchImages}`}>
                 <div className={`chat-image-grid ${styles.searchImageGrid}`}>
-                    {trace.images.map((image, imageIndex) => {
-                        // Only a picture the chat may load by itself: a search's
-                        // or an MCP server's are elsewhere, and stay links
-                        // (security-review-2026-10-07.md SC-52).
-                        const fallbackSource = image.image_url && isChatImageSrc(image.image_url) ? image.image_url : undefined;
-                        const previewSource = (image.thumbnail_url && isChatImageSrc(image.thumbnail_url) ? image.thumbnail_url : undefined)
-                            || fallbackSource;
+                    {drawn.map(({ image, src }, imageIndex) => {
                         const targetUrl = image.page_url || image.image_url;
                         const title = image.title || image.page_url || image.image_url || t('chat.toolTrace.imageFallback');
                         return (
                             <a
-                                key={`${targetUrl || previewSource || 'image'}-${imageIndex}`}
+                                key={`${src}-${imageIndex}`}
                                 href={targetUrl}
                                 target="_blank"
                                 rel="noreferrer"
                                 aria-label={title}
+                                title={title}
                                 className={styles.searchImageCard}
                             >
                                 <div className={`chat-image-frame ${styles.searchImagePreview}`}>
-                                    {previewSource ? (
-                                        <img
-                                            src={previewSource}
-                                            alt={title}
-                                            loading="lazy"
-                                            onError={(event) => {
-                                                const imageElement = event.currentTarget;
-                                                if (imageElement.dataset.fallbackApplied === 'true') return;
-                                                if (fallbackSource && imageElement.src !== fallbackSource) {
-                                                    imageElement.dataset.fallbackApplied = 'true';
-                                                    imageElement.src = fallbackSource;
-                                                }
-                                            }}
-                                            className={styles.searchImageThumbnail}
-                                        />
-                                    ) : (
-                                        <div
-                                            className="status-pane"
-                                            >
-                                                <ImageIcon size={20} />
-                                            </div>
-                                        )}
+                                    <img src={src} alt={title} loading="lazy" className={styles.searchImageThumbnail} />
                                     {image.page_url && (
-                                        <div
-                                            className={styles.searchImageLinkBadge}
-                                            >
+                                        <div className={styles.searchImageLinkBadge}>
                                             <ExternalLink size={isMobile ? 10 : 11} />
                                         </div>
                                     )}

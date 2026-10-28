@@ -1,7 +1,7 @@
 import type { Inode } from '../../types';
 import { apiClient, apiUrl, routes } from '../../lib/api';
 import { isImageFile, isVideoFile } from '../../utils/fileUtils';
-import type { ContextUsage, Message, PresentedFileItem, RunCodeFigure, SourceItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
+import type { ContextUsage, Message, PresentedFileItem, RunCodeFigure, SearchImageItem, SourceItem, TodoItem, TodoStatus, ToolTraceItem } from './chatTypes';
 
 /**
  * Merging the pieces that arrive across a streamed answer.
@@ -66,6 +66,21 @@ export const generatedFilesOf = (trace: ToolTraceItem): RunCodeFigure[] => {
 };
 
 /**
+ * The search results a call's line draws, with the picture each is drawn
+ * from: the thumbnail the server filed in the conversation, or a picture the
+ * chat may load by itself (`isChatImageSrc`). A search's other pictures are
+ * elsewhere and are never loaded (security-review-2026-10-07.md SC-52); drawn
+ * as empty frames they said nothing (chat-ui-feedback-2026-10-29.md U7).
+ */
+export const drawnSearchImages = (trace: ToolTraceItem, mayLoad: (src: string) => boolean): Array<{ image: SearchImageItem; src: string }> => (
+    (trace.images ?? []).flatMap((image) => {
+        if (image.thumbnail_id) return [{ image, src: apiUrl(routes.aiChatAttachment, { attachment_id: image.thumbnail_id }) }];
+        const src = [image.thumbnail_url, image.image_url].find((url) => url && mayLoad(url));
+        return src ? [{ image, src }] : [];
+    })
+);
+
+/**
  * The attachment cards to draw on a message.
  *
  * `run_code` files the pictures it produced as attachments so they survive a
@@ -84,6 +99,8 @@ export const attachmentsToShow = (message: Message) => {
             ...(trace.simulation ? [trace.simulation.id] : []),
             // A generation's files are drawn by the call's own card.
             ...generatedFilesOf(trace).map((file) => file.id),
+            // A search's thumbnails, by its grid.
+            ...(trace.images || []).flatMap((image) => (image.thumbnail_id ? [image.thumbnail_id] : [])),
         ]),
     );
     if (figureIds.size === 0) return attachments;
@@ -320,6 +337,7 @@ export const contextUsageFromPayload = (payload: unknown): ContextUsage | null =
             ? typed.completion_tokens
             : 0,
         contextLength: typeof contextLength === 'number' && contextLength > 0 ? contextLength : null,
+        ...(typed.estimated === true ? { estimated: true } : {}),
     };
 };
 

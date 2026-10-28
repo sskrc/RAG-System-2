@@ -25,7 +25,7 @@
 
 ## 今回は行わないこと (調査で見つけた残り)
 
-残りは [chat-generation-blocking-and-display-remaining-2026-10-28.md](../../research/open/chat-generation-blocking-and-display-remaining-2026-10-28.md) に分けた。
+残りは [chat-generation-blocking-and-display-remaining-2026-10-28.md](../../research/done/chat-generation-blocking-and-display-remaining-2026-10-28.md) に分けた。
 
 - カードの「実行」の結果が記録に残らず、開き直すとカードが確認待ちに戻る (全部のカード)。
 - yt-dlp が停止を見ていない (フルアクセスで止めてもダウンロードが続く。カードの「実行」では止める手段が無い)。

@@ -774,6 +774,84 @@ pub(super) fn mark_conversation_read(state: &ChatContext, session_id: &str) {
     }
 }
 
+/// How an approval card was answered, for its line in the record.
+pub(super) enum CardOutcome<'a> {
+    /// Ran: what `POST /ai/operations/execute` answered.
+    Executed(&'a Value),
+    /// Failed to run; the card waits again.
+    Failed(&'a str),
+    Rejected,
+}
+
+/// The first of `values` that is a list.
+fn first_list<'a>(values: impl IntoIterator<Item = Option<&'a Value>>) -> Option<&'a Value> {
+    values.into_iter().flatten().find(|value| value.is_array())
+}
+
+/// Writes how a card was answered into its line in the conversation's
+/// record, the fields the screen that clicked puts on it
+/// (`useOperationApprovals`): a reload or another tab drew the card waiting
+/// again, and its button answered 409 (chat-ui-feedback-2026-10-29.md U3b).
+/// A card in no conversation, or no longer in it, is left alone.
+pub(super) fn record_card_outcome(state: &ChatContext, session_id: Option<&str>, operation_id: &str, outcome: CardOutcome<'_>) {
+    let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {
+        return;
+    };
+    let settled = state.ai_chat_store.settle_trace_card(session_id, operation_id, |card| match outcome {
+        CardOutcome::Executed(answer) => {
+            let meta_result = answer.get("meta").and_then(|meta| meta.get("operation_result")).filter(|value| value.is_object());
+            let result = meta_result
+                .or_else(|| answer.get("operation_result").filter(|value| value.is_object()))
+                .unwrap_or(answer);
+            let jobs = first_list([answer.get("jobs"), result.get("jobs")]).filter(|jobs| jobs.as_array().is_some_and(|list| !list.is_empty()));
+            let uploaded = first_list([answer.get("uploaded"), result.get("uploaded")]).filter(|list| list.as_array().is_some_and(|list| !list.is_empty()));
+            let uploaded_count = answer
+                .get("uploaded_count")
+                .or_else(|| result.get("uploaded_count"))
+                .and_then(Value::as_u64)
+                .or_else(|| uploaded.and_then(Value::as_array).map(|list| list.len() as u64));
+            // The first job is the one the line follows (an upscale's progress).
+            if let Some(job) = jobs.and_then(|jobs| jobs.get(0)) {
+                if let Some(id) = field_str(job, "job_id").or_else(|| field_str(job, "id")) {
+                    card.insert("job_id".into(), Value::from(id));
+                }
+                if let Some(name) = field_str(job, "output_name") {
+                    card.insert("output_filename".into(), Value::from(name));
+                }
+                if let Some(save) = job.get("save_to_storage").and_then(Value::as_bool) {
+                    card.insert("save_to_storage".into(), Value::from(save));
+                }
+            }
+            if let Some(jobs) = jobs {
+                card.insert("jobs".into(), jobs.clone());
+            }
+            if let Some(uploaded) = uploaded {
+                card.insert("uploaded".into(), uploaded.clone());
+            }
+            if let Some(count) = uploaded_count {
+                card.insert("uploaded_count".into(), Value::from(count));
+            }
+            if let Some(summary) = field_str(answer, "context") {
+                card.insert("operation_summary".into(), Value::from(summary));
+            }
+            card.insert("operation_result".into(), result.clone());
+            card.insert("operation_status".into(), Value::from("executed"));
+            card.remove("operation_error");
+            card.remove("pending_operation");
+        }
+        CardOutcome::Failed(error) => {
+            card.insert("operation_status".into(), Value::from("error"));
+            card.insert("operation_error".into(), Value::from(error));
+        }
+        CardOutcome::Rejected => {
+            card.insert("operation_status".into(), Value::from("rejected"));
+        }
+    });
+    if let Err(error) = settled {
+        tracing::warn!(%error, operation_id, "AI chat: writing a card's outcome into the conversation failed");
+    }
+}
+
 /// Fold this turn into the assistant row it is continuing.
 fn merge_with_existing(
     store: &crate::stores::ai_chat_store::AiChatStore,
@@ -846,6 +924,49 @@ fn concat_arrays(existing: Option<Value>, next: Option<Value>) -> Option<Value> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// chat-ui-feedback-2026-10-29.md U3b: a card run on a click is written
+    /// into the record as the clicking screen drew it, and a reload finds it
+    /// done; a rejected one says so and keeps what it asked.
+    #[test]
+    fn a_cards_outcome_reaches_the_record() {
+        use crate::stores::ai_chat_store::{MessageCompletion, MessageRole, MessageStatus};
+        let state = crate::api::test_support::test_chat();
+        let store = &state.ai_chat_store;
+        let session = store.create_session(1000, None, None).unwrap();
+        let (id, _) = store
+            .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        let card = |operation_id: &str| json!({"type": "tool_result", "tool": "image_upscale", "pending_operation": {"operation_id": operation_id}});
+        store
+            .finish_message(&id, &MessageCompletion { tool_trace: Some(json!([card("op-run"), card("op-no"), card("op-bad")])), ..Default::default() })
+            .unwrap();
+
+        let answer = json!({
+            "status": "executed",
+            "context": "高解像度化を始めました",
+            "jobs": [{"job_id": "j1", "output_name": "a_x4.png", "save_to_storage": true}],
+            "uploaded": [{"path": "/pics/a_x4.png", "filename": "a_x4.png"}],
+        });
+        record_card_outcome(&state, Some(&session.id), "op-run", CardOutcome::Executed(&answer));
+        record_card_outcome(&state, Some(&session.id), "op-no", CardOutcome::Rejected);
+        record_card_outcome(&state, Some(&session.id), "op-bad", CardOutcome::Failed("できませんでした"));
+        record_card_outcome(&state, None, "op-bad", CardOutcome::Rejected);
+
+        let trace = store.get_message(&id).unwrap().unwrap().tool_trace.unwrap();
+        let run = &trace[0];
+        assert_eq!(run["operation_status"], "executed");
+        assert!(run.get("pending_operation").is_none(), "{run}");
+        assert_eq!(run["operation_summary"], "高解像度化を始めました");
+        assert_eq!((run["job_id"].as_str(), run["output_filename"].as_str()), (Some("j1"), Some("a_x4.png")));
+        assert_eq!(run["save_to_storage"], true);
+        assert_eq!(run["uploaded_count"], 1);
+        assert_eq!(run["operation_result"]["status"], "executed");
+        assert_eq!(trace[1]["operation_status"], "rejected");
+        assert_eq!(trace[1]["pending_operation"]["operation_id"], "op-no");
+        assert_eq!((trace[2]["operation_status"].as_str(), trace[2]["operation_error"].as_str()), (Some("error"), Some("できませんでした")));
+        assert_eq!(trace[2]["pending_operation"]["operation_id"], "op-bad", "a failed card waits again");
+    }
 
     #[test]
     fn a_title_is_the_first_line_of_the_first_message() {

@@ -430,6 +430,8 @@
 
 .searchImagePreview {
   position: relative;
+  /* The frame's ratio holds whatever the picture's is. */
+  overflow: hidden;
   background: var(--surface-hover);
 }
 

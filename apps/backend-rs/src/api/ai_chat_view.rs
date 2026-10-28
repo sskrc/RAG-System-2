@@ -391,7 +391,7 @@ mod tests {
         let shown = &card[0]["pending_operation"];
         assert!(shown["arguments"]["content"].as_str().unwrap().len() < body.len());
         match store.take_pending_operation(shown["operation_id"].as_str().unwrap(), 1000, 3600).unwrap() {
-            PendingTake::Found(stored) => assert_eq!(stored["arguments"]["content"].as_str(), Some(body.as_str())),
+            PendingTake::Found { operation: stored, .. } => assert_eq!(stored["arguments"]["content"].as_str(), Some(body.as_str())),
             other => panic!("{other:?}"),
         }
     }

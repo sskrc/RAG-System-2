@@ -235,7 +235,7 @@ pub(super) async fn execute_web_search_operation(state: &ChatContext, operation:
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
     let id = field_str(operation, "operation_id").unwrap_or("approved-search");
-    let result = run_web_search(state, &arguments, id, 0).await?;
+    let result = run_web_search(state, &arguments, id, 0, None).await?;
     if let Some(error) = result.error.clone() {
         return Err(error);
     }

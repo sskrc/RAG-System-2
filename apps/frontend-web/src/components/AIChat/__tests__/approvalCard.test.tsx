@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ToolTraceView from '../ToolTraceView';
 import type { ToolTraceItem } from '../chatTypes';
-import { ARGUMENT_PREVIEW_CHARS, alwaysAllowKey, collapsedArguments, dropRowScopedKeys } from '../operationFollowUp';
+import { ARGUMENT_PREVIEW_CHARS, alwaysAllowKey, collapsedArguments, isRowScopedKey, keysInScope } from '../operationFollowUp';
 
 const noop = () => undefined;
 
@@ -89,22 +89,21 @@ describe('alwaysAllowKey', () => {
     });
 });
 
-describe('dropRowScopedKeys', () => {
+describe('row-scoped always-allow keys', () => {
     // security-review-fixes-2026-10-10.md SD-73: a read, a search and a delegation
     // allowed for one model row are not still allowed after the conversation
-    // or its model changes; the other kinds stay for the page session.
-    it('forgets the keys that name a row and keeps the rest', () => {
-        const keys = new Set([
-            'read_tool:parent+child:read_file',
-            'web_search:parent',
-            'task_delegate:a+b',
-            'mcp_call:mail/send',
-            'write_file',
-        ]);
-        dropRowScopedKeys(keys);
-        expect(Array.from(keys).sort()).toEqual(['mcp_call:mail/send', 'write_file']);
-        dropRowScopedKeys(keys);
-        expect(keys.size).toBe(2);
+    // or its model changes; the other kinds stay for the tab.
+    it('counts a row key only where it was given, and the rest everywhere', () => {
+        expect(['read_tool:parent+child:read_file', 'web_search:parent', 'task_delegate:a+b'].every(isRowScopedKey)).toBe(true);
+        expect(['mcp_call:mail/send', 'write_file'].some(isRowScopedKey)).toBe(false);
+        const grants = [
+            { key: 'read_tool:parent:read_file', scope: 's1|parent' },
+            { key: 'web_search:other', scope: 's2|other' },
+            { key: 'write_file', scope: null },
+        ];
+        expect(keysInScope(grants, 's1|parent')).toEqual(['read_tool:parent:read_file', 'write_file']);
+        expect(keysInScope(grants, 's1|other')).toEqual(['write_file']);
+        expect(keysInScope(grants, 's2|other')).toEqual(['web_search:other', 'write_file']);
     });
 
     it('takes the approval key a card carries, row and all', () => {

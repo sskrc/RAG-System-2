@@ -5,6 +5,7 @@ import {
     contextUsageFromPayload,
     contextUsageLevel,
     contextUsagePercent,
+    drawnSearchImages,
     generatedFilesOf,
     presentedFileFolder,
     presentedFileLayout,
@@ -72,6 +73,13 @@ describe('contextUsageFromPayload', () => {
             .toEqual({ promptTokens: 1200, completionTokens: 0, contextLength: null });
     });
 
+    // chat-ui-feedback-2026-10-29.md U2: the guess before a step says so.
+    it('keeps whether a reading is a guess', () => {
+        expect(contextUsageFromPayload({ prompt_tokens: 900, completion_tokens: 0, context_length: 8192, estimated: true }))
+            .toEqual({ promptTokens: 900, completionTokens: 0, contextLength: 8192, estimated: true });
+        expect(contextUsageFromPayload({ prompt_tokens: 900, context_length: 8192, estimated: false })?.estimated).toBeUndefined();
+    });
+
     it('drops a reading with no prompt count, which says nothing about the window', () => {
         expect(contextUsageFromPayload({ completion_tokens: 40, context_length: 8192 })).toBeNull();
         expect(contextUsageFromPayload({ prompt_tokens: -1 })).toBeNull();
@@ -97,6 +105,30 @@ describe('contextUsageLevel', () => {
         expect(contextUsageLevel(75)).toBe('warn');
         expect(contextUsageLevel(89)).toBe('warn');
         expect(contextUsageLevel(90)).toBe('danger');
+    });
+});
+
+// chat-ui-feedback-2026-10-29.md U7: a search's grid draws the thumbnails
+// the server filed, or a picture the chat may load; never an empty frame.
+describe('drawnSearchImages', () => {
+    it('draws a filed thumbnail or a loadable picture, and nothing else', () => {
+        const trace = {
+            type: 'tool_result',
+            tool: 'web_search',
+            images: [
+                { title: 'filed', image_url: 'https://x.example/a.jpg', thumbnail_url: 'https://x.example/a_t.jpg', thumbnail_id: 'att-1' },
+                { title: 'elsewhere', image_url: 'https://x.example/b.jpg', thumbnail_url: 'https://x.example/b_t.jpg' },
+                { title: 'inline', image_url: 'data:image/png;base64,AAAA', thumbnail_url: 'data:image/png;base64,AAAA' },
+            ],
+        } as ToolTraceItem;
+        const drawn = drawnSearchImages(trace, (src) => src.startsWith('data:'));
+        expect(drawn.map(({ image, src }) => [image.title, src])).toEqual([
+            ['filed', '/api/fs/ai/chat/attachments/att-1'],
+            ['inline', 'data:image/png;base64,AAAA'],
+        ]);
+        // Drawn by the grid, not again as the answer's attachment.
+        const thumb = { id: 'att-1', kind: 'image' as const, name: 'search-thumbnail-1.webp', mime: 'image/webp', size: 5 };
+        expect(attachmentsToShow({ role: 'assistant', content: '', attachments: [thumb], toolTrace: [trace] })).toBeUndefined();
     });
 });
 

@@ -968,7 +968,7 @@ pub(super) async fn dispatch_tool(
             result.payload = ToolPayload::Presented(PresentedPayload { presented_files });
             Ok(result)
         }
-        Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step).await?),
+        Tool::WebSearch => Ok(run_web_search(state, &call.arguments, &call.id, step, turn).await?),
         Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
         Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
         // The turn's own tools run in its loop (`AgentLoop`).

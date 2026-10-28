@@ -34,7 +34,7 @@ describe('ChatModelMenu', () => {
     it('lists the rows it is given, each to be picked', () => {
         const onSelect = vi.fn();
         const models = [row('up', true), row('unasked', null)];
-        act(() => root.render(<ChatModelMenu models={models} active={models[1]} disabled={false} onSelect={onSelect} thinking={noThinking} />));
+        act(() => root.render(<ChatModelMenu models={models} active={models[1]} answering={false} onSelect={onSelect} thinking={noThinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
         expect(chip.title).toBe('unasked');
 
@@ -52,7 +52,7 @@ describe('ChatModelMenu', () => {
     // name, not the address.
     it('shows the display name only', () => {
         const models = [{ ...row('up', true), url: 'http://10.0.0.5:11434' }];
-        act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={noThinking} />));
+        act(() => root.render(<ChatModelMenu models={models} active={models[0]} answering={false} onSelect={() => undefined} thinking={noThinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
         expect(chip.title).toBe('up');
         act(() => chip.click());
@@ -69,9 +69,15 @@ describe('ChatModelMenu', () => {
         const reset = vi.fn();
         const thinking: ThinkingChoice = { efforts: ['off', 'low', 'medium', 'high'], effort: 'high', picked: true, select, reset };
         const models = [row('up', true), row('other', true)];
-        act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={thinking} />));
+        act(() => root.render(<ChatModelMenu models={models} active={models[0]} answering={false} onSelect={() => undefined} thinking={thinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
-        expect(chip.querySelector('.chat-model-chip-effort')?.textContent).toBe('chat.thinking.efforts.high');
+        // Every step's word sits in the chip's slot, so a change of step keeps
+        // its width (chat-ui-feedback-2026-10-29.md U4); only the one in use is read.
+        const words = Array.from(chip.querySelectorAll('.chat-model-chip-effort > span'));
+        expect(words.map((word) => word.textContent)).toEqual([
+            'chat.thinking.offChip', 'chat.thinking.efforts.low', 'chat.thinking.efforts.medium', 'chat.thinking.efforts.high',
+        ]);
+        expect(words.filter((word) => !word.hasAttribute('aria-hidden')).map((word) => word.textContent)).toEqual(['chat.thinking.efforts.high']);
 
         act(() => chip.click());
         const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
@@ -98,7 +104,7 @@ describe('ChatModelMenu', () => {
     it('waits faded in the middle with no step in use, and cannot reset what was not picked', () => {
         const thinking: ThinkingChoice = { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], effort: null, picked: false, select: () => undefined, reset: () => undefined };
         const models = [row('up', true)];
-        act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={thinking} />));
+        act(() => root.render(<ChatModelMenu models={models} active={models[0]} answering={false} onSelect={() => undefined} thinking={thinking} />));
         act(() => host.querySelector<HTMLButtonElement>('.chat-model-chip')!.click());
         const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
         expect(slider.value).toBe('2');
@@ -107,9 +113,27 @@ describe('ChatModelMenu', () => {
         expect(host.querySelector<HTMLButtonElement>('button[aria-label="chat.thinking.reset"]')!.disabled).toBe(true);
     });
 
+    // chat-ui-feedback-2026-10-29.md U1: a turn answering does not lock the
+    // menu; it says the pick goes with the next message.
+    it('opens while a turn answers, and says the pick is for the next message', () => {
+        const select = vi.fn();
+        const thinking: ThinkingChoice = { efforts: ['low', 'high'], effort: 'low', picked: true, select, reset: () => undefined };
+        const models = [row('up', true), row('other', true)];
+        const onSelect = vi.fn();
+        act(() => root.render(<ChatModelMenu models={models} active={models[0]} answering onSelect={onSelect} thinking={thinking} />));
+        const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
+        expect(chip.disabled).toBe(false);
+        act(() => chip.click());
+        expect(host.textContent).toContain('chat.thinking.nextTurn');
+        act(() => host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"][aria-label^="chat.modelSwitcher:"]')!.click());
+        expect(host.textContent).toContain('chat.thinking.nextTurn');
+        act(() => host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[1].click());
+        expect(onSelect).toHaveBeenCalledWith('other');
+    });
+
     it('opens on the list where there is nothing to choose', () => {
         const models = [row('up', true)];
-        act(() => root.render(<ChatModelMenu models={models} active={models[0]} disabled={false} onSelect={() => undefined} thinking={noThinking} />));
+        act(() => root.render(<ChatModelMenu models={models} active={models[0]} answering={false} onSelect={() => undefined} thinking={noThinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
         expect(chip.querySelector('.chat-model-chip-effort')).toBeNull();
         act(() => chip.click());

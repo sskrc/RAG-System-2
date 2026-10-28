@@ -4711,6 +4711,12 @@ input:checked+.slider:before {
   color: var(--danger);
 }
 
+/* A guess made before the step, until the model's own count comes
+   (chat-ui-feedback-2026-10-29.md U2). */
+.chat-context-gauge.is-estimated {
+  opacity: 0.6;
+}
+
 /* The number is for the wide composer; on a phone the ring alone carries it
    and the model chip needs the room. */
 @media (max-width: 768px) {
@@ -4797,11 +4803,6 @@ input:checked+.slider:before {
 .chat-model-chip.is-open {
   background: var(--surface-hover);
   color: var(--text-primary);
-}
-
-.chat-model-chip:disabled {
-  cursor: default;
-  opacity: 0.7;
 }
 
 .chat-model-chevron {
@@ -5369,8 +5370,9 @@ input:checked+.slider:before {
   height: 32px;
 }
 
+/* auto-fill: two thumbnails stay tiles, not two halves of the row. */
 .chat-image-grid {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 }
 
 @media (max-width: 768px) {
@@ -5556,7 +5558,7 @@ input:checked+.slider:before {
   }
 
   .chat-image-grid {
-    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
   }
 }
 

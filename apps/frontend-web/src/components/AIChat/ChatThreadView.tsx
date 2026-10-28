@@ -91,15 +91,16 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({ messages, older, childr
 
     return (
         <>
-            {messages.length === 0 && (
-                // Decorative only: it spans the whole panel (composer
-                // included), so it must not take the pointer.
-                <div className={styles.emptyState}>
-                    <Bot size={48} strokeWidth={1} />
-                    <p className={styles.emptyText}>{t('chat.empty')}</p>
-                </div>
-            )}
             <div className={`chat-thread ui-oscroll ${styles.messageList}`} ref={scrollRef} onScroll={onScroll}>
+                {/* In the list, centred in what is above the composer: laid
+                    over the whole panel, a short one put it under the box
+                    (chat-ui-feedback-2026-10-29.md U5). */}
+                {messages.length === 0 && (
+                    <div className={styles.emptyState}>
+                        <Bot size={48} strokeWidth={1} />
+                        <p className={styles.emptyText}>{t('chat.empty')}</p>
+                    </div>
+                )}
                 {older.has && (
                     <button type="button" className={styles.olderButton} onClick={loadOlder}>
                         {t('chat.olderMessages')}

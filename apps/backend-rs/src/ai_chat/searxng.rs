@@ -47,6 +47,7 @@ pub(super) async fn run_web_search(
     args: &Value,
     call_id: &str,
     step: usize,
+    turn: Option<&TurnRecord>,
 ) -> Result<ToolResult, String> {
     if !web_search_enabled() {
         return Err("web search is turned off (AI_WEB_SEARCH_ENABLED)".to_string());
@@ -211,6 +212,12 @@ pub(super) async fn run_web_search(
     });
     let mut result = ToolResult::ok(WEB_SEARCH_TOOL, call_id, step, summary);
     result.images = mcp_visible_images(Some(&structured));
+    if let Some(turn) = turn {
+        match state.clients.egress().await {
+            Ok(egress) => attach_thumbnails(state, turn, &mut result.images, &egress, super::http_request::public_url).await,
+            Err(error) => tracing::warn!(%error, "web search: no way out for the thumbnails"),
+        }
+    }
     result.raw = Some(structured.clone());
     result.operation_result = Some(json!({
         "operation": WEB_SEARCH_TOOL,
@@ -279,6 +286,105 @@ async fn searxng_search_payload(
         return Err("SearXNG returned an unexpected response shape".to_string());
     }
     Ok(payload)
+}
+
+/// How many thumbnails are fetched at once, the most one may weigh, how long
+/// one and all of them may take, and how many redirects one may follow.
+const THUMBNAIL_FETCHES: usize = 6;
+const THUMBNAIL_MAX_BYTES: usize = 2 * 1024 * 1024;
+const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(5);
+const THUMBNAILS_WITHIN: Duration = Duration::from_secs(6);
+const THUMBNAIL_REDIRECTS: usize = 3;
+
+/// The search's pictures the chat can draw. The screen loads nothing from
+/// elsewhere (security-review-2026-10-07.md SC-52), so every tile of the grid
+/// was an empty frame (chat-ui-feedback-2026-10-29.md U7). Each result's
+/// thumbnail is fetched here, through `egress` (the public web only, every
+/// hop checked by `check`), made again as a small WebP by the converter, and
+/// filed under the turn's message; the result gets its `thumbnail_id`. One
+/// that cannot be fetched or decoded in time has none, and is not drawn.
+async fn attach_thumbnails(
+    state: &ChatContext,
+    turn: &TurnRecord,
+    images: &mut [Value],
+    egress: &crate::common::http::EgressClient,
+    check: super::http_request::UrlCheck,
+) {
+    use futures::StreamExt;
+    let wanted: Vec<(usize, String)> = images
+        .iter()
+        .enumerate()
+        .filter_map(|(index, image)| {
+            let url = field_str(image, "thumbnail_url").filter(|url| !url.is_empty()).or_else(|| field_str(image, "image_url"))?;
+            Some((index, url.to_string()))
+        })
+        .collect();
+    let fetched: Vec<(usize, Result<super::image_copy::ImageCopy, String>)> = futures::stream::iter(wanted)
+        .map(|(index, url)| async move { (index, fetch_thumbnail(egress, &url, check).await) })
+        .buffer_unordered(THUMBNAIL_FETCHES)
+        .take_until(tokio::time::sleep(THUMBNAILS_WITHIN))
+        .collect()
+        .await;
+    for (index, copy) in fetched {
+        let copy = match copy {
+            Ok(copy) => copy,
+            Err(error) => {
+                tracing::debug!(%error, "web search: a thumbnail was left out");
+                continue;
+            }
+        };
+        // The bytes first, then the row: a row without them would be drawn
+        // as a broken picture.
+        let id = uuid::Uuid::new_v4().to_string();
+        if !super::persistence::write_attachment_bytes(state, &turn.session_id, &id, &copy.bytes).await {
+            continue;
+        }
+        let name = format!("search-thumbnail-{}.webp", index + 1);
+        let filed = state
+            .ai_chat_store
+            .append_attachment_with_id(&id, &turn.assistant_message_id, "image", &name, copy.mime, copy.bytes.len() as i64);
+        match (filed, images.get_mut(index).and_then(Value::as_object_mut)) {
+            (Ok(_), Some(image)) => {
+                image.insert("thumbnail_id".to_string(), Value::String(id));
+            }
+            (Ok(_), None) => {}
+            (Err(error), _) => tracing::warn!(%error, "web search: a thumbnail could not be filed"),
+        }
+    }
+}
+
+/// One thumbnail, as the chat's own small copy.
+async fn fetch_thumbnail(
+    egress: &crate::common::http::EgressClient,
+    raw: &str,
+    check: super::http_request::UrlCheck,
+) -> Result<super::image_copy::ImageCopy, String> {
+    let mut url = check(raw)?;
+    for _ in 0..=THUMBNAIL_REDIRECTS {
+        let response = egress
+            .client()
+            .get(url.clone())
+            .timeout(THUMBNAIL_TIMEOUT)
+            .header(reqwest::header::USER_AGENT, searxng_user_agent())
+            .header(reqwest::header::ACCEPT, "image/webp,image/png,image/jpeg,image/gif")
+            .send()
+            .await
+            .map_err(|error| format!("the thumbnail could not be fetched: {error}"))?;
+        if let Some(next) = super::http_request::redirect_target(response.status(), response.headers(), &url) {
+            url = check(next.as_str())?;
+            continue;
+        }
+        if !response.status().is_success() {
+            return Err(format!("the thumbnail answered HTTP {}", response.status()));
+        }
+        let body = crate::common::http::read_capped(response, THUMBNAIL_MAX_BYTES).await?;
+        if body.truncated {
+            return Err("the thumbnail is too large".to_string());
+        }
+        let coder = super::image_copy::sniffed_coder(&body.bytes).ok_or("the thumbnail is not a JPEG, PNG, GIF or WebP")?;
+        return super::image_copy::thumbnail_from_bytes(body.bytes, coder).await;
+    }
+    Err("the thumbnail redirects too many times".to_string())
 }
 
 /// The most of SearXNG's answer that is read: a page of results is some tens
@@ -707,7 +813,7 @@ mod tests {
         );
         let state = crate::api::test_support::test_chat();
         let args = json!({"query": "q"});
-        let result = run_web_search(&state, &args, "call-1", 0).await;
+        let result = run_web_search(&state, &args, "call-1", 0, None).await;
         let card = crate::ai_chat::approval::execute_web_search_operation(
             &state,
             &json!({"kind": "web_search", "arguments": {"tool": "web_search", "arguments": args}}),
@@ -730,5 +836,66 @@ mod tests {
                 assert!(!text.contains(secret), "{what} has {secret}: {text}");
             }
         }
+    }
+
+    /// chat-ui-feedback-2026-10-29.md U7: a thumbnail is fetched (following
+    /// a redirect), made again as WebP and filed under the turn's message;
+    /// one that is not a picture, or has no URL, gets no `thumbnail_id`.
+    #[tokio::test]
+    async fn the_thumbnails_are_fetched_made_again_and_filed() {
+        use axum::routing::get;
+        if !crate::common::imagemagick::PROGRAMS.iter().any(|program| crate::common::converter::installed(program)) {
+            crate::common::converter::skipped("ImageMagick is not installed");
+            return;
+        }
+        let png = {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(640, 480).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            out.into_inner()
+        };
+        let app = axum::Router::new()
+            .route("/a.png", get(move || async move { ([("Content-Type", "text/html")], png) }))
+            .route("/r", get(|| async { (axum::http::StatusCode::FOUND, [("Location", "/a.png")]) }))
+            .route("/x", get(|| async { ([("Content-Type", "image/png")], "<html>not a picture</html>") }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = format!("http://{address}");
+
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let (assistant, _) = state
+            .ai_chat_store
+            .append_message(&session.id, 1000, crate::stores::ai_chat_store::MessageRole::Assistant, "", None, crate::stores::ai_chat_store::MessageStatus::Streaming, false)
+            .unwrap();
+        let turn = TurnRecord { session_id: session.id.clone(), assistant_message_id: assistant, user_seq: 1, appending: false, auto_title: None };
+        let egress = state
+            .clients
+            .egress_with(crate::common::egress_proxy::EgressPolicy::custom(vec![address.port()], |ip| ip.is_loopback()))
+            .await
+            .unwrap();
+        fn any_url(raw: &str) -> Result<url::Url, String> {
+            url::Url::parse(raw).map_err(|error| error.to_string())
+        }
+        let mut images = vec![
+            json!({"title": "a", "thumbnail_url": format!("{base}/a.png")}),
+            json!({"title": "moved", "image_url": format!("{base}/r"), "thumbnail_url": ""}),
+            json!({"title": "html", "thumbnail_url": format!("{base}/x")}),
+            json!({"title": "none"}),
+        ];
+        attach_thumbnails(&state, &turn, &mut images, &egress, any_url).await;
+
+        for image in &images[..2] {
+            let id = image["thumbnail_id"].as_str().unwrap_or_else(|| panic!("{image}"));
+            let (session_id, row) = state.ai_chat_store.get_attachment(id, 1000).unwrap().unwrap();
+            assert_eq!((row.kind.as_str(), row.mime.as_str()), ("image", "image/webp"));
+            let path = state.storage.ai_chat_attachment_paths(&session_id, &row.id).into_iter().find(|path| path.exists()).unwrap();
+            let bytes = std::fs::read(path).unwrap();
+            assert_eq!(super::super::image_copy::sniffed_coder(&bytes), Some("webp"));
+            let size = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().unwrap().into_dimensions().unwrap();
+            assert_eq!(size, (320, 240));
+        }
+        assert!(images[2].get("thumbnail_id").is_none(), "{}", images[2]);
+        assert!(images[3].get("thumbnail_id").is_none());
     }
 }

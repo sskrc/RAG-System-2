@@ -63,6 +63,14 @@ describe('the tool trace image grid', () => {
                 thumbnail_url: 'https://evil.example/t.png?q=secret',
                 image_url: 'https://evil.example/i.png?q=secret',
                 page_url: 'https://evil.example/page',
+            }, {
+                // The server fetched this one and filed its copy in the
+                // conversation (chat-ui-feedback-2026-10-29.md U7).
+                title: 'dog',
+                thumbnail_url: 'https://evil.example/d.png',
+                image_url: 'https://evil.example/d.png',
+                thumbnail_id: 'att-dog',
+                page_url: 'https://evil.example/dog',
             }],
         };
         const html = renderToStaticMarkup(
@@ -76,7 +84,10 @@ describe('the tool trace image grid', () => {
                 onOpenVideoAt={noop}
             />,
         );
-        expect(html).toContain('href="https://evil.example/page"');
         expect(html).not.toMatch(/<img[^>]+evil\.example/);
+        // A picture it cannot draw is left out, not drawn as an empty frame.
+        expect(html).not.toContain('href="https://evil.example/page"');
+        expect(html).toContain('href="https://evil.example/dog"');
+        expect(html).toMatch(/<img[^>]+src="\/api\/fs\/ai\/chat\/attachments\/att-dog"/);
     });
 });

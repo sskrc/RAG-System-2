@@ -4,7 +4,7 @@
 
 この文書は事実だけを書く。
 
-**済んだもの**: 1 (チャット欄に出す生成は確認なしでターンの中で作るようにした。カードの「実行」は yt-dlp と同じくターンの外のまま、というユーザーの判断)・2・3。直し方は [chat-generation-blocking-and-display-2026-10-28.md](../../plan/done/chat-generation-blocking-and-display-2026-10-28.md) (plan)、変えたものは [chat-generation-into-chat-2026-10-28.md](../../prs/chat-generation-into-chat-2026-10-28.md)。4 と yt-dlp の停止は [chat-generation-blocking-and-display-remaining-2026-10-28.md](../open/chat-generation-blocking-and-display-remaining-2026-10-28.md) に分けた。
+**済んだもの**: 1 (チャット欄に出す生成は確認なしでターンの中で作るようにした。カードの「実行」は yt-dlp と同じくターンの外のまま、というユーザーの判断)・2・3。直し方は [chat-generation-blocking-and-display-2026-10-28.md](../../plan/done/chat-generation-blocking-and-display-2026-10-28.md) (plan)、変えたものは [chat-generation-into-chat-2026-10-28.md](../../prs/chat-generation-into-chat-2026-10-28.md)。4 と yt-dlp の停止は [chat-generation-blocking-and-display-remaining-2026-10-28.md](chat-generation-blocking-and-display-remaining-2026-10-28.md) に分けた。
 
 ## 調べ方
 

@@ -11,6 +11,8 @@
  * API row they had not picked (security-review-2026-10-07.md SC-70).
  */
 
+import type { AlwaysAllowGrant } from './operationFollowUp';
+
 export type ChatPreference = 'modelId' | 'permissionMode' | 'thinking' | 'thinkingLevel' | 'voice';
 
 const key = (name: ChatPreference, uid: number) => `aiChat.${name}.${uid}`;
@@ -32,5 +34,38 @@ export const writeChatPreference = (name: ChatPreference, uid: number | null | u
         else window.localStorage.removeItem(key(name, uid));
     } catch {
         // Private windows and blocked storage: the choice just does not persist.
+    }
+};
+
+/**
+ * The "always allow" clicks, kept for the tab (`sessionStorage`), per user.
+ * They lived in the page's memory, and a dropped connection that reloaded
+ * the page (a phone putting the tab away and back) asked for every kind
+ * again (chat-ui-feedback-2026-10-29.md U3a). Closing the tab still forgets
+ * them, as it always did.
+ */
+const grantsKey = (uid: number) => `aiChat.alwaysAllow.${uid}`;
+
+export const readAlwaysAllow = (uid: number | null | undefined): AlwaysAllowGrant[] => {
+    if (uid == null) return [];
+    try {
+        const parsed: unknown = JSON.parse(window.sessionStorage.getItem(grantsKey(uid)) || '[]');
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter((item): item is AlwaysAllowGrant => (
+            Boolean(item) && typeof item === 'object'
+            && typeof (item as AlwaysAllowGrant).key === 'string' && (item as AlwaysAllowGrant).key !== ''
+            && ((item as AlwaysAllowGrant).scope === null || typeof (item as AlwaysAllowGrant).scope === 'string')
+        ));
+    } catch {
+        return [];
+    }
+};
+
+export const writeAlwaysAllow = (uid: number | null | undefined, grants: readonly AlwaysAllowGrant[]): void => {
+    if (uid == null) return;
+    try {
+        window.sessionStorage.setItem(grantsKey(uid), JSON.stringify(grants));
+    } catch {
+        // Blocked storage: the clicks last as long as the page.
     }
 };

@@ -65,10 +65,24 @@
 }
 
 .imageCaption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   max-width: 100%;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   font-size: var(--text-2);
   color: var(--text-muted);
+}
+
+.imageCaptionText {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The save button at the end of a caption or a player's head. */
+.download {
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .fileCard {

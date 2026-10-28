@@ -1,9 +1,14 @@
 .capabilityGuide {
+  flex-shrink: 0;
+  max-height: 45%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border-color);
   background: var(--surface-color);
   border-radius: var(--radius-2);
   padding: var(--space-5);
   display: grid;
+  align-content: start;
   gap: var(--space-5);
 }
 

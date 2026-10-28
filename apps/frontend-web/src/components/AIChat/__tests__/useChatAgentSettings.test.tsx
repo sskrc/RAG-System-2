@@ -34,8 +34,14 @@ const Probe = ({ out }: { out: (value: Settings) => void }) => {
     return null;
 };
 
+const ProbeIn = ({ sessionId, out }: { sessionId: string; out: (value: Settings) => void }) => {
+    out(useChatAgentSettings(sessionId, async () => undefined));
+    return null;
+};
+
 beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     vi.useFakeTimers();
     get.mockReset();
     host = document.createElement('div');
@@ -198,6 +204,33 @@ describe('useChatAgentSettings', () => {
         // A row that cannot be switched thinks as it does.
         act(() => settings.selectModel('b'));
         expect(settings.current().thinking).toBeNull();
+    });
+
+    // chat-ui-feedback-2026-10-29.md U3a: a reload (a dropped connection on a
+    // phone) keeps the clicks; a row's key counts only in the conversation and
+    // on the model it was given in (SD-73).
+    it('keeps "always allow" across a reload, a row key only where it was given', async () => {
+        get.mockResolvedValue(status);
+        const out = (value: Settings) => { settings = value; };
+        await act(async () => root.render(<ProbeIn sessionId="s1" out={out} />));
+        act(() => {
+            settings.allowKindAlways('write_file');
+            settings.allowKindAlways('read_tool:a:read_file');
+        });
+        expect(settings.current().autoApproveKinds).toEqual(['write_file', 'read_tool:a:read_file']);
+
+        act(() => root.unmount());
+        root = createRoot(host);
+        await act(async () => root.render(<ProbeIn sessionId="s1" out={out} />));
+        expect(settings.current().autoApproveKinds).toEqual(['write_file', 'read_tool:a:read_file']);
+
+        await act(async () => root.render(<ProbeIn sessionId="s2" out={out} />));
+        expect(settings.current().autoApproveKinds).toEqual(['write_file']);
+        await act(async () => root.render(<ProbeIn sessionId="s1" out={out} />));
+        expect(settings.current().autoApproveKinds).toEqual(['write_file', 'read_tool:a:read_file']);
+        act(() => settings.selectModel('b'));
+        expect(settings.current().autoApproveKinds).toEqual(['write_file']);
+        expect(window.localStorage.getItem('aiChat.alwaysAllow.1000')).toBeNull();
     });
 
     it('ignores a saved depth that means nothing', async () => {

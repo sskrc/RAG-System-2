@@ -26,3 +26,22 @@ pub(super) fn step_chunk_event(event_type: &str, content: &str, step: Option<usi
     }
     json_event(event_type, fields)
 }
+
+/// How full the model's window is for step `step`, for the composer's
+/// gauge (chat-context-gauge-2026-09-22.md). The latest step's prompt is the
+/// whole window as it stands, so the screen replaces its reading with this.
+/// `estimated`: guessed before the step from what is sent, until the server
+/// says (chat-ui-feedback-2026-10-29.md U2).
+pub(super) fn context_event(step: Option<usize>, usage: ContextUsage, estimated: bool) -> Value {
+    let mut fields: Vec<(String, Value)> = Vec::new();
+    if let Some(step) = step {
+        fields.push(("step".to_string(), Value::Number(step.into())));
+    }
+    if let Some(object) = usage.to_json().as_object() {
+        fields.extend(object.iter().map(|(key, value)| (key.clone(), value.clone())));
+    }
+    if estimated {
+        fields.push(("estimated".to_string(), Value::Bool(true)));
+    }
+    json_event("context", fields)
+}

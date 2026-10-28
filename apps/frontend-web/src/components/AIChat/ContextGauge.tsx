@@ -11,7 +11,10 @@ import { contextUsageLevel, contextUsagePercent } from './chatMessages';
  * It reads the *latest* agent step, not the conversation: the backend only
  * carries the last 8 history entries forward, so what fills the window is
  * the tool results inside one turn. The ring therefore grows during a turn
- * and then stays put, rather than counting down over the session.
+ * and then stays put, rather than counting down over the session. A step
+ * starts with a guess from what is sent (drawn faint), unless the server says
+ * what it read before answering; the step's own count replaces it
+ * (chat-ui-feedback-2026-10-29.md U2).
  *
  * Nothing is drawn when the backend published no window size (every hosted
  * API), because a ring needs an honest denominator and a guess from the
@@ -32,7 +35,7 @@ const ContextGauge: React.FC<ContextGaugeProps> = ({ usage }) => {
     if (usage === null || percent === null || usage.contextLength === null) return null;
 
     const level = contextUsageLevel(percent);
-    const title = t('chat.context.tooltip', {
+    const title = t(usage.estimated ? 'chat.context.tooltipEstimated' : 'chat.context.tooltip', {
         percent,
         used: usage.promptTokens.toLocaleString(),
         total: usage.contextLength.toLocaleString(),
@@ -40,7 +43,7 @@ const ContextGauge: React.FC<ContextGaugeProps> = ({ usage }) => {
 
     return (
         <span
-            className={`chat-context-gauge is-${level}`}
+            className={`chat-context-gauge is-${level}${usage.estimated ? ' is-estimated' : ''}`}
             role="img"
             aria-label={title}
             title={title}

@@ -73,6 +73,70 @@ pub(super) struct AgentLoop<'a> {
     retryable_reprompts: usize,
     generic_reprompts: usize,
     unfinished_reprompted: bool,
+    /// The last step the server counted, against what it was sent: the
+    /// gauge's guess before the next step starts from it.
+    measured: Option<MeasuredStep>,
+}
+
+/// What a step was sent, as the gauge's guess counts it: the text's bytes,
+/// and the pictures (a base64 picture's bytes say nothing of its tokens).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct PromptSize {
+    bytes: u64,
+    images: u64,
+}
+
+/// A step the server counted, and what it was sent.
+#[derive(Debug, Clone, Copy)]
+struct MeasuredStep {
+    usage: ContextUsage,
+    sent: PromptSize,
+}
+
+/// Tokens a picture is guessed at before the server says: a vision model
+/// takes some hundreds to a couple of thousand for one.
+const IMAGE_TOKENS_GUESS: u64 = 1_000;
+
+/// Whether a string is a picture's bytes: a `data:` URL, or a long run of
+/// base64 (Ollama's `images`, Anthropic's `source.data`).
+fn is_inline_picture(text: &str) -> bool {
+    text.starts_with("data:image/")
+        || (text.len() > 4096 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')))
+}
+
+/// What the messages and the tool definitions a step sends come to.
+fn prompt_size(messages: &[Value], tools: &[Value]) -> PromptSize {
+    fn walk(value: &Value, size: &mut PromptSize) {
+        match value {
+            Value::String(text) if is_inline_picture(text) => size.images += 1,
+            Value::String(text) => size.bytes += text.len() as u64,
+            Value::Array(items) => items.iter().for_each(|item| walk(item, size)),
+            Value::Object(map) => map.iter().for_each(|(key, item)| {
+                size.bytes += key.len() as u64;
+                walk(item, size);
+            }),
+            _ => size.bytes += 4,
+        }
+    }
+    let mut size = PromptSize::default();
+    messages.iter().chain(tools).for_each(|value| walk(value, &mut size));
+    size
+}
+
+/// The tokens a step about to run is guessed to read: the last counted step
+/// and what was added since, at that step's tokens per byte; with none
+/// counted yet, `estimate_tokens`'s three bytes a token.
+fn estimate_prompt(sent: PromptSize, measured: Option<MeasuredStep>) -> u64 {
+    let pictures = |count: u64| count * IMAGE_TOKENS_GUESS;
+    match measured {
+        Some(MeasuredStep { usage, sent: before }) if before.bytes > 0 && sent.bytes >= before.bytes => {
+            let text_tokens = usage.prompt_tokens.saturating_sub(pictures(before.images));
+            let per_byte = text_tokens as f64 / before.bytes as f64;
+            let added = ((sent.bytes - before.bytes) as f64 * per_byte).round() as u64;
+            usage.prompt_tokens + added + pictures(sent.images.saturating_sub(before.images))
+        }
+        _ => sent.bytes.div_ceil(3) + pictures(sent.images),
+    }
 }
 
 impl<'a> AgentLoop<'a> {
@@ -111,6 +175,7 @@ impl<'a> AgentLoop<'a> {
             retryable_reprompts: 0,
             generic_reprompts: 0,
             unfinished_reprompted: false,
+            measured: None,
         }
     }
 
@@ -153,6 +218,18 @@ impl<'a> AgentLoop<'a> {
             })
         })
         .await;
+        // What is sent, measured once: the gauge's guess before the step, and
+        // what the step's own count is taken against for the next guess. A
+        // server that says what it read only with the reply leaves the gauge
+        // on the last step until the answer is done, so the guess goes first
+        // (chat-ui-feedback-2026-10-29.md U2).
+        let sent_bytes = if self.streams() { prompt_size(&self.messages, self.tools.schema()) } else { PromptSize::default() };
+        if self.streams() && !self.models.client().says_prompt_first() {
+            if let Some(window) = self.models.client().window(&self.state.llm_models).await {
+                let guess = ContextUsage { prompt_tokens: estimate_prompt(sent_bytes, self.measured), completion_tokens: 0, context_length: Some(window) };
+                self.send(context_event(Some(step), guess, true)).await;
+            }
+        }
         let events = self.streams().then_some(self.tx);
         let reply = match chat_once(
             self.state,
@@ -174,11 +251,8 @@ impl<'a> AgentLoop<'a> {
         // adding to it (chat-context-gauge-2026-09-22.md).
         if let (Some(usage), true) = (reply.usage, self.streams()) {
             self.ctx.context_usage = Some(usage);
-            let mut fields = vec![("step".to_string(), Value::Number(step.into()))];
-            if let Some(object) = usage.to_json().as_object() {
-                fields.extend(object.iter().map(|(key, value)| (key.clone(), value.clone())));
-            }
-            self.send(json_event("context", fields)).await;
+            self.measured = Some(MeasuredStep { usage, sent: sent_bytes });
+            self.send(context_event(Some(step), usage, false)).await;
         }
         let calls = || {
             reply
@@ -450,6 +524,60 @@ mod tests {
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         format!("http://{address}/v1")
+    }
+
+    /// chat-ui-feedback-2026-10-29.md U2: a picture counts as a picture, not
+    /// as its base64; the guess follows the last counted step at its tokens
+    /// per byte, and starts from three bytes a token.
+    #[test]
+    fn the_gauge_guesses_from_what_is_sent() {
+        let picture = "A".repeat(8000);
+        let size = prompt_size(
+            &[json!({"role": "user", "content": "abc", "images": [picture]}), json!({"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]})],
+            &[json!({"name": "t"})],
+        );
+        assert_eq!(size.images, 2);
+        assert!(size.bytes < 100, "{size:?}");
+
+        let first = PromptSize { bytes: 3000, images: 1 };
+        assert_eq!(estimate_prompt(first, None), 1000 + IMAGE_TOKENS_GUESS);
+        let counted = MeasuredStep { usage: ContextUsage { prompt_tokens: 1600, completion_tokens: 20, context_length: Some(8000) }, sent: first };
+        // 600 text tokens over 3000 bytes: 0.2 a byte, so 1000 bytes more is 200.
+        assert_eq!(estimate_prompt(PromptSize { bytes: 4000, images: 1 }, Some(counted)), 1800);
+        assert_eq!(estimate_prompt(PromptSize { bytes: 4000, images: 2 }, Some(counted)), 1800 + IMAGE_TOKENS_GUESS);
+        assert_eq!(estimate_prompt(PromptSize { bytes: 2000, images: 0 }, Some(counted)), 667, "a shorter prompt starts over");
+    }
+
+    /// chat-ui-feedback-2026-10-29.md U2: a server that says what was read
+    /// only with the reply gets the gauge's guess before the step's first
+    /// piece, in the window the reply will name.
+    #[tokio::test]
+    async fn the_conversation_gets_the_guess_before_the_answer() {
+        let base = scripted_model(vec![json!({"content": "こんにちは"})]).await;
+        let state = crate::api::test_support::test_chat();
+        let mut config = state.settings.stored();
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
+            &json!([{"service": "openai", "url": base, "group": "gpu1", "model": "m", "id": "row", "chat_default": true, "context_length": 32000}]).to_string(),
+        ));
+        state.settings.save(&config).unwrap();
+        let models = TurnModels::resolve(&state, Some("row")).unwrap();
+        let (tx, mut rx) = mpsc::channel(256);
+        let policy = ApprovalPolicy::default();
+        let messages = vec![json!({"role": "system", "content": "s".repeat(300)}), json!({"role": "user", "content": "やあ"})];
+        let mut agent = AgentLoop::new(&state, 1000, &models, &policy, None, "/", ToolSet::default(), &tx, AgentRole::Conversation, 10, messages, ChatSessionState::default());
+        assert!(matches!(agent.step(1).await, StepEnd::Answer(_)));
+        drop(agent);
+        drop(tx);
+        let mut events = Vec::new();
+        while let Some(event) = rx.recv().await {
+            events.push(event);
+        }
+        let first_piece = events.iter().position(|event| event["type"] == "draft_token").expect("the answer streamed");
+        let guess = events.iter().position(|event| event["type"] == "context").expect("a guess");
+        assert!(guess < first_piece, "{events:?}");
+        assert_eq!(events[guess]["estimated"], true);
+        assert_eq!(events[guess]["context_length"], 32000);
+        assert!(events[guess]["prompt_tokens"].as_u64().unwrap() >= 100, "{}", events[guess]);
     }
 
     /// AR-61: a task's child gets the same step as the conversation. A write

@@ -13,7 +13,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::sync::Arc;
 
 use crate::common::text_tokens;
@@ -220,7 +220,9 @@ pub struct ChatSearchHit {
 /// What taking an approval card found.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PendingTake {
-    Found(Value),
+    /// The card, and the conversation it was asked for in (none for a card
+    /// not tied to one).
+    Found { operation: Value, session_id: Option<String> },
     /// Never registered, already run, or expired.
     Missing,
     /// Registered by another user.
@@ -1168,15 +1170,15 @@ impl AiChatStore {
         let now = crate::common::util::unix_now_secs_i64();
         let mut conn = self.writer();
         let tx = begin_write(&mut conn)?;
-        let row: Option<(i64, String)> = tx
+        let row: Option<(i64, String, Option<String>)> = tx
             .query_row(
-                "SELECT owner_uid, operation FROM ai_chat_pending_operations \
+                "SELECT owner_uid, operation, session_id FROM ai_chat_pending_operations \
                  WHERE operation_id = ?1 AND created_at >= ?2",
                 params![operation_id, now - ttl_secs.max(1)],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((owner, operation)) = row else {
+        let Some((owner, operation, session_id)) = row else {
             return Ok(PendingTake::Missing);
         };
         if owner != owner_uid as i64 {
@@ -1188,8 +1190,54 @@ impl AiChatStore {
         )?;
         tx.commit()?;
         Ok(serde_json::from_str(&operation)
-            .map(PendingTake::Found)
+            .map(|operation| PendingTake::Found { operation, session_id })
             .unwrap_or(PendingTake::Missing))
+    }
+
+    /// Rewrite the approval card `operation_id` in the stored trace: the
+    /// newest assistant row of `session_id` holding it, the card item whose
+    /// `pending_operation` names it. `settle` gets that item. The card's
+    /// outcome lived only on the screen that clicked, so a reload drew the
+    /// card waiting again and its button answered 409
+    /// (chat-ui-feedback-2026-10-29.md U3b). False when no row holds it.
+    pub fn settle_trace_card(
+        &self,
+        session_id: &str,
+        operation_id: &str,
+        settle: impl FnOnce(&mut Map<String, Value>),
+    ) -> StoreResult<bool> {
+        let needle = serde_json::to_string(operation_id)?;
+        let mut conn = self.writer();
+        let tx = begin_write(&mut conn)?;
+        let row: Option<(String, String)> = tx
+            .query_row(
+                "SELECT id, tool_trace FROM ai_chat_messages \
+                 WHERE session_id = ?1 AND role = 'assistant' AND instr(tool_trace, ?2) > 0 \
+                 ORDER BY seq DESC LIMIT 1",
+                params![session_id, needle],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((message_id, text)) = row else {
+            return Ok(false);
+        };
+        let mut trace: Value = serde_json::from_str(&text)?;
+        let card = trace.as_array_mut().and_then(|items| {
+            items.iter_mut().rev().filter_map(Value::as_object_mut).find(|item| {
+                item.get("pending_operation").and_then(|pending| pending.get("operation_id")).and_then(Value::as_str)
+                    == Some(operation_id)
+            })
+        });
+        let Some(card) = card else {
+            return Ok(false);
+        };
+        settle(card);
+        let Some(text) = json_column(Some(&trace)) else {
+            return Ok(false);
+        };
+        tx.execute("UPDATE ai_chat_messages SET tool_trace = ?2 WHERE id = ?1", params![message_id, text])?;
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Rows left `streaming` by a crash: nothing is going to finish them.
@@ -1245,6 +1293,21 @@ impl AiChatStore {
         size: i64,
     ) -> StoreResult<String> {
         self.insert_attachment(&new_id(), message_id, None, kind, name, mime, size, false, None)
+    }
+
+    /// [`Self::append_attachment`] under an id the caller made, for bytes
+    /// written before the row: a row whose bytes did not land would be drawn
+    /// as a broken picture.
+    pub fn append_attachment_with_id(
+        &self,
+        id: &str,
+        message_id: &str,
+        kind: &str,
+        name: &str,
+        mime: &str,
+        size: i64,
+    ) -> StoreResult<String> {
+        self.insert_attachment(id, message_id, None, kind, name, mime, size, false, None)
     }
 
     /// An attachment under an id the caller already handed out: a media
@@ -1753,7 +1816,7 @@ mod tests {
         assert_eq!(store.take_pending_operation("op-2", 2000, 3600).unwrap(), PendingTake::Forbidden);
         assert_eq!(
             store.take_pending_operation("op-2", 1000, 3600).unwrap(),
-            PendingTake::Found(json_value(2))
+            PendingTake::Found { operation: json_value(2), session_id: None }
         );
         // Deleting the session takes its cards with it.
         let session = store.create_session(1000, None, None).unwrap();
@@ -1762,6 +1825,48 @@ mod tests {
             .unwrap();
         store.delete_session(&session.id, 1000).unwrap();
         assert_eq!(store.take_pending_operation("op-s", 1000, 3600).unwrap(), PendingTake::Missing);
+    }
+
+    /// chat-ui-feedback-2026-10-29.md U3b: the card's outcome goes into the
+    /// stored trace, on the card that names the operation and nowhere else,
+    /// and the card is found through the conversation the take returns.
+    #[test]
+    fn a_settled_card_is_written_into_the_stored_trace() {
+        let store = store();
+        let session = store.create_session(1000, None, None).unwrap();
+        store.put_pending_operation("op-a", 1000, Some(&session.id), &json_value(1), 3600, 10).unwrap();
+        assert_eq!(
+            store.take_pending_operation("op-a", 1000, 3600).unwrap(),
+            PendingTake::Found { operation: json_value(1), session_id: Some(session.id.clone()) }
+        );
+        let (id, _) = store
+            .append_message(&session.id, 1000, MessageRole::Assistant, "", None, MessageStatus::Streaming, false)
+            .unwrap();
+        let trace = serde_json::json!([
+            {"type": "tool_start", "tool": "move_file"},
+            {"type": "tool_result", "tool": "move_file", "pending_operation": {"operation_id": "op-b"}},
+            {"type": "tool_result", "tool": "move_file", "pending_operation": {"operation_id": "op-a"}},
+        ]);
+        store
+            .finish_message(&id, &MessageCompletion { tool_trace: Some(trace), ..Default::default() })
+            .unwrap();
+
+        let settled = store
+            .settle_trace_card(&session.id, "op-a", |card| {
+                card.remove("pending_operation");
+                card.insert("operation_status".into(), Value::from("executed"));
+            })
+            .unwrap();
+        assert!(settled);
+        let stored = store.get_message(&id).unwrap().unwrap().tool_trace.unwrap();
+        assert_eq!(stored[2]["operation_status"], "executed");
+        assert!(stored[2].get("pending_operation").is_none());
+        assert_eq!(stored[1]["pending_operation"]["operation_id"], "op-b", "{stored}");
+        assert!(stored[1].get("operation_status").is_none());
+        // Settled once, the card no longer names it; another conversation never had it.
+        assert!(!store.settle_trace_card(&session.id, "op-a", |_| {}).unwrap());
+        let other = store.create_session(1000, None, None).unwrap();
+        assert!(!store.settle_trace_card(&other.id, "op-b", |_| {}).unwrap());
     }
 
     /// security-review-fixes-2026-10-06.md SR-65: the cap is counted per user. A
@@ -1781,7 +1886,7 @@ mod tests {
         }
         for index in 0..2 {
             assert!(
-                matches!(store.take_pending_operation(&format!("alice-{index}"), 1000, 3600).unwrap(), PendingTake::Found(_)),
+                matches!(store.take_pending_operation(&format!("alice-{index}"), 1000, 3600).unwrap(), PendingTake::Found { .. }),
                 "alice-{index}"
             );
         }
@@ -1790,7 +1895,7 @@ mod tests {
             assert_eq!(store.take_pending_operation(&format!("bob-{index}"), 2000, 3600).unwrap(), PendingTake::Missing, "bob-{index}");
         }
         for index in 7..10 {
-            assert!(matches!(store.take_pending_operation(&format!("bob-{index}"), 2000, 3600).unwrap(), PendingTake::Found(_)), "bob-{index}");
+            assert!(matches!(store.take_pending_operation(&format!("bob-{index}"), 2000, 3600).unwrap(), PendingTake::Found { .. }), "bob-{index}");
         }
     }
 

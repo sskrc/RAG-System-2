@@ -160,6 +160,14 @@ struct StepEvents<'a> {
 }
 
 impl ReplySink for StepEvents<'_> {
+    /// What the step read, as the server said it before answering: the
+    /// gauge moves now rather than when the answer is done.
+    async fn prompt_read(&mut self, usage: ContextUsage) {
+        if let Some(tx) = self.tx {
+            let _ = tx.send(context_event(self.step, usage, false)).await;
+        }
+    }
+
     async fn content(&mut self, text: &str) {
         if let Some(tx) = self.tx {
             let _ = tx.send(step_chunk_event("draft_token", text, self.step)).await;

@@ -2350,6 +2350,7 @@
             "label": "Thinking",
             "hint": "A higher effort gives more careful answers but takes longer. Applies from the next message.",
             "offChip": "No thinking",
+            "nextTurn": "The answer in progress keeps its settings; this applies from your next message.",
             "reset": "Reset",
             "unset": "Not set",
             "efforts": {
@@ -2454,6 +2455,7 @@
             "uploadPending": "Wait for the audio / video upload to finish before sending.",
             "mediaNotRestored": "Audio / video ({{name}}) cannot be restored when editing. Attach it again.",
             "remove": "Remove attachment",
+            "download": "Download \"{{name}}\"",
             "truncated": "partially sent",
             "unsupported": "\"{{name}}\" is an unsupported binary file.",
             "readFailed": "Could not read \"{{name}}\".",
@@ -2611,7 +2613,8 @@
         },
         "attach": "Attach files",
         "context": {
-            "tooltip": "Context {{percent}}% used — {{used}} / {{total}} tokens (latest turn)"
+            "tooltip": "Context {{percent}}% used — {{used}} / {{total}} tokens (latest turn)",
+            "tooltipEstimated": "Context about {{percent}}% used (estimate) — about {{used}} / {{total}} tokens. The model's own count replaces it once it answers"
         },
         "permission": {
             "ask": "Ask permission",

@@ -316,7 +316,7 @@ fn is_text_type(content_type: &str) -> bool {
 }
 
 /// A redirect's status and where it points, when it is one.
-fn redirect_target(status: StatusCode, headers: &HeaderMap, from: &url::Url) -> Option<url::Url> {
+pub(super) fn redirect_target(status: StatusCode, headers: &HeaderMap, from: &url::Url) -> Option<url::Url> {
     if !matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
         return None;
     }

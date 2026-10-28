@@ -69,9 +69,11 @@ interface MiniAudioPlayerProps {
     meta?: string;
     /** `none` for a file not filed yet (a recording just sent). */
     preload?: 'none' | 'metadata';
+    /** A control after the mute button (the chat's download). */
+    extra?: React.ReactNode;
 }
 
-const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, preload = 'metadata' }) => {
+const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, preload = 'metadata', extra }) => {
     const { t } = useTranslation();
     const audioRef = useRef<HTMLAudioElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -211,6 +213,7 @@ const MiniAudioPlayer: React.FC<MiniAudioPlayerProps> = ({ src, name, meta, prel
                     >
                         {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
                     </button>
+                    {extra}
                 </div>
             </div>
         </div>

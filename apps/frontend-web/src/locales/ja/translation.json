@@ -2350,6 +2350,7 @@
             "label": "Thinking",
             "hint": "Effort を上げるほど答えは丁寧になりますが、時間がかかります。次の送信から変わります。",
             "offChip": "Thinking なし",
+            "nextTurn": "いま答えている分はそのままで、次のメッセージから使います。",
             "reset": "リセット",
             "unset": "未選択",
             "efforts": {
@@ -2454,6 +2455,7 @@
             "uploadPending": "音声・動画のアップロードが終わるまで待ってから送信してください。",
             "mediaNotRestored": "メッセージを編集するときは、音声・動画の添付 ({{name}}) を元に戻せません。もう一度添付してください。",
             "remove": "添付を削除",
+            "download": "「{{name}}」をダウンロード",
             "truncated": "一部のみ送信",
             "unsupported": "「{{name}}」は対応していないバイナリファイルです。",
             "readFailed": "「{{name}}」を読み込めませんでした。",
@@ -2611,7 +2613,8 @@
         },
         "attach": "ファイルを添付",
         "context": {
-            "tooltip": "コンテキスト {{percent}}% 使用 — {{used}} / {{total}} トークン (直近のターン)"
+            "tooltip": "コンテキスト {{percent}}% 使用 — {{used}} / {{total}} トークン (直近のターン)",
+            "tooltipEstimated": "コンテキスト 約 {{percent}}% 使用 (推定) — 約 {{used}} / {{total}} トークン。モデルが答えると正しい値になります"
         },
         "permission": {
             "ask": "許可を求める",

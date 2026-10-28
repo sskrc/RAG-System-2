@@ -34,16 +34,20 @@ export const alwaysAllowKey = (operation: Record<string, unknown> | undefined): 
 const ROW_SCOPED_KEY_PREFIXES = ['read_tool:', 'web_search:', 'task_delegate:'];
 
 /**
- * Takes the keys that are for a row out of `keys`: the page forgets them
- * when the conversation or its model changes, so a click for one row is not
- * still there for the next. The keys of other kinds (a write, an MCP tool)
- * are the user's to keep for the page session, as before.
+ * Whether `key` is for a row: it counts only in the conversation and on the
+ * model it was given in, so a click for one row is not still there for the
+ * next. The keys of other kinds (a write, an MCP tool) are the user's to keep
+ * for the tab, as before.
  */
-export const dropRowScopedKeys = (keys: Set<string>): void => {
-    for (const key of Array.from(keys)) {
-        if (ROW_SCOPED_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) keys.delete(key);
-    }
-};
+export const isRowScopedKey = (key: string): boolean => ROW_SCOPED_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+
+/** One "always allow" click: its key, and for a row's key where it was given (`<conversation>|<model row>`). */
+export type AlwaysAllowGrant = { key: string; scope: string | null };
+
+/** The keys that count in `scope` (the conversation and model on screen). */
+export const keysInScope = (grants: readonly AlwaysAllowGrant[], scope: string): string[] => (
+    grants.filter((grant) => grant.scope === null || grant.scope === scope).map((grant) => grant.key)
+);
 
 /** Lines and characters a card's arguments show before "show all". */
 export const ARGUMENT_PREVIEW_LINES = 8;
