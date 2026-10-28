@@ -318,7 +318,7 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
     let job = wait_for_job(state, uid, &started.job.id).await?;
     let (what, fitted) = made(started.fitted);
     let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
-    let mut lines = vec![format!("生成が終わりました ({what})。{parent_path} に保存しました: {}。present_files で見せられます。", saved.join(", "))];
+    let mut lines = vec![format!("生成が終わりました ({what})。{parent_path} に保存しました: {}。チャット欄にも出ています。", saved.join(", "))];
     lines.extend(fitted);
     Ok(json!({
         "status": "executed",

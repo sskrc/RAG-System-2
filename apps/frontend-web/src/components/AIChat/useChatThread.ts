@@ -5,7 +5,7 @@ import useEventCallback from '../../hooks/useEventCallback';
 import useFrameBatchedState from '../../hooks/useFrameBatchedState';
 import { randomUUID } from '../../utils/randomId';
 import type { ChatAttachment, ChatAttachmentPayload, ContextUsage, Message, ToolTraceItem } from './chatTypes';
-import { attachmentPayloads, requestTextWithAttachments, sentAttachments } from './chatAttachments';
+import { attachmentPayloads, sentAttachments } from './chatAttachments';
 import {
     appendDraftToken,
     contextUsageFromPayload,
@@ -465,7 +465,9 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         }
         const sessionId = view.sessionId as string;
 
-        const requestText = request.requestText ?? requestTextWithAttachments(text, attachments, t);
+        // The user's words alone: the server tells the model of the files
+        // (chat-media-output-and-noise-2026-10-28.md), and records the words.
+        const requestText = request.requestText ?? text;
         const suppressUserBubble = request.suppressUserBubble ?? false;
         const userMsg: Message = {
             role: 'user',

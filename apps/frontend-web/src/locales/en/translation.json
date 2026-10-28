@@ -2466,24 +2466,18 @@
             "generationRunning": "Generating...",
             "separationStarting": "Starting separation job...",
             "imageUpscaleStarting": "Starting image upscaling...",
-            "imageUpscaleRunning": "Running image upscaling...",
+            "queued": "Queued",
+            "completed": "Completed",
             "failed": "Failed",
-            "ffmpegJob": "Conversion job",
             "jobGone": "No longer on the server",
             "jobChecking": "Checking…",
             "savedFiles": "Saved {{count}} file",
             "savedFiles_plural": "Saved {{count}} files"
         },
-        "details": {
-            "show": "Show details",
-            "hide": "Hide details"
-        },
         "operations": {
             "pending": "Confirmation required",
             "executing": "Executing...",
-            "executed": "Executed",
             "rejected": "Rejected",
-            "failed": "Could not run",
             "execute": "Execute",
             "reject": "Reject",
             "deleteWarning": "This is a delete operation. Directories are deleted recursively.",
@@ -2495,8 +2489,6 @@
             "arguments": "Arguments to send",
             "showArguments": "Show all ({{count}} lines)",
             "hideArguments": "Collapse the arguments",
-            "autoFull": "Ran automatically (full access)",
-            "autoAlways": "Ran automatically (always allowed)",
             "diff": "Changes",
             "lineCounts": "+{{added}} / −{{removed}} lines",
             "showDiff": "Show all {{count}} lines",
@@ -2524,7 +2516,6 @@
             "storage": "Storage",
             "temporaryDownload": "Temporary download only",
             "jobId": "job_id",
-            "jobDetails": "Job details",
             "model": "Model",
             "scale": "Scale",
             "outputFilename": "Output filename",
@@ -2575,10 +2566,7 @@
             "create_simulation": "Create a simulation"
         },
         "prompts": {
-            "resumeRequest": "Please continue.",
-            "attachmentsPreamble": "There are attachments. When the user says “this image”, “this file”, “this document”, “this PDF” or “this”, they mean the attachments listed below.",
-            "userRequest": "User request: {{text}}",
-            "attachmentFallbackRequest": "Please review the contents of the attachments."
+            "resumeRequest": "Please continue."
         },
         "camera": {
             "open": "Take a photo and attach it",

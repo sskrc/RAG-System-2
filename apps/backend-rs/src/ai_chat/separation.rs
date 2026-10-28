@@ -93,7 +93,7 @@ pub(super) async fn execute_separation_operation(state: &ChatContext, uid: u32, 
         "status": "executed",
         "action": "separate_audio",
         "context": format!(
-            "音を分け始めました。終わると元のファイルと同じフォルダに保存されます: {}。数分かかることがあります。終わったあとに present_files で見せられます。",
+            "音を分け始めました。終わると元のファイルと同じフォルダに保存されます: {}。数分かかることがあります。終わるとチャット欄で聴けます。",
             names.join(", ")
         ),
         "jobs": [chat_job(&job, &path)],

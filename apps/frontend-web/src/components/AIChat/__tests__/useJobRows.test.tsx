@@ -63,11 +63,11 @@ describe('useJobRows (PA-287)', () => {
     it('keeps a finished job after the widget lets it go', () => {
         const { seen, render } = mount();
         render([job('j1', 'running', 40)]);
-        expect(seen.rowFor('j1')).toEqual({ kind: 'known', state: 'running', progress: 40, stage: null });
+        expect(seen.rowFor('j1')).toMatchObject({ kind: 'known', state: 'running', progress: 40, stage: null, jobKind: 'conversion', sourceName: 'a.mov' });
         render([job('j1', 'completed', 100)]);
         // Three seconds later the widget clears the succeeded job.
         render([]);
-        expect(seen.rowFor('j1')).toEqual({ kind: 'known', state: 'completed', progress: 100, stage: null });
+        expect(seen.rowFor('j1')).toMatchObject({ kind: 'known', state: 'completed', progress: 100, stage: null });
     });
 
     it('asks the server once about the jobs of a conversation opened again', async () => {
@@ -85,8 +85,8 @@ describe('useJobRows (PA-287)', () => {
             seen.lookUp(['done', 'failed', 'running', 'gone', 'offline']);
             await Promise.resolve();
         });
-        expect(seen.rowFor('done')).toEqual({ kind: 'known', state: 'completed', progress: 100, stage: null });
-        expect(seen.rowFor('failed')).toEqual({ kind: 'known', state: 'failed', progress: 0, stage: null });
+        expect(seen.rowFor('done')).toMatchObject({ kind: 'known', state: 'completed', progress: 100, stage: null });
+        expect(seen.rowFor('failed')).toMatchObject({ kind: 'known', state: 'failed', progress: 0, stage: null, error: 'codec' });
         expect(seen.rowFor('gone')).toEqual({ kind: 'gone' });
         // Still running: handed to the widget, which follows it, and not
         // downloaded again here.
@@ -105,7 +105,7 @@ describe('useJobRows (PA-287)', () => {
         expect(jobIdsIn([
             { role: 'user', content: 'convert' },
             { role: 'assistant', content: '', toolTrace: [
-                { type: 'tool_result', tool: 'ffmpeg_convert', jobs: [{ job_id: 'a' }, { id: 'b' }, { job_id: '' }] },
+                { type: 'tool_result', tool: 'ffmpeg_convert', jobs: [{ job_id: 'a' }, { job_id: 'b' }, { job_id: '' }] },
                 { type: 'tool_result', tool: 'image_upscale', jobs: [{ job_id: 'u' }] },
                 { type: 'tool_result', tool: 'grep' },
             ] },

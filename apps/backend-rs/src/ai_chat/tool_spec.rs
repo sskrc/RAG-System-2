@@ -372,14 +372,14 @@ impl Tool {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["prompt", "negative_prompt", "negative"],
-                guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後に保存したファイルを present_files で見せます。見せるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
+                guide: &["画像を作りたい (絵・イラスト・写真風の画像を描いてほしい) ときは generate_image を使ってください。prompt は生成エンジン向けの描写で、被写体・構図・画風・光を具体的に書きます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後にフォルダへ保存します。見せるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。できた画像はどちらもチャット欄に出ます。"],
                 ..row("generate_image", Outbound, Switch::ImageGeneration, defs::generate_image, Detail::Args(&["prompt", "width", "height", "count", "title", "parent_path"]), Dropped)
             },
             Tool::GenerateMusic => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
                 body: &["tags", "lyrics"],
-                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後に保存したファイルを present_files で見せます。聴かせるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。"],
+                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後にフォルダへ保存します。聴かせるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。できた曲はどちらもチャット欄で聴けます。"],
                 ..row("generate_music", Outbound, Switch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "duration", "title", "parent_path"]), Dropped)
             },
             Tool::SaveChatFiles => ToolSpec {
@@ -390,7 +390,7 @@ impl Tool {
             Tool::SeparateAudio => ToolSpec {
                 job: Some(ToolJob::Separation),
                 defer: true,
-                guide: &["音声や動画のファイルから、声と伴奏 (モデルによってはドラム・ベースなど) を別々のファイルに分けたいときは separate_audio を使ってください。分けたファイルは元と同じフォルダに保存されます。確認待ちのあと、数分かかることがあります。終わったファイルは present_files で見せます。"],
+                guide: &["音声や動画のファイルから、声と伴奏 (モデルによってはドラム・ベースなど) を別々のファイルに分けたいときは separate_audio を使ってください。分けたファイルは元と同じフォルダに保存され、終わるとチャット欄で聴けます。確認待ちのあと、数分かかることがあります。"],
                 ..row("separate_audio", Outbound, Switch::Separation, defs::separate_audio, Detail::Args(&["source", "model", "format"]), Dropped)
             },
             Tool::RunCode => ToolSpec {

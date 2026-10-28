@@ -1,5 +1,5 @@
-import type { TFunction } from 'i18next';
 import type { ChatAttachment, ChatAttachmentPayload } from './chatTypes';
+import type { JobOutput } from '../../types/userJobs.generated';
 import { apiUrl, routes } from '../../lib/api';
 import { randomUUID } from '../../utils/randomId';
 import { CAMERA_FRAME_MIME, CAMERA_FRAME_NAME } from './cameraCapture';
@@ -453,18 +453,26 @@ export const sentAttachments = (attachments: ChatAttachment[]): ChatAttachment[]
     };
 });
 
-/** The message the model reads: the list of attachments, then the user's words (or a stand-in when there are none). */
-export const requestTextWithAttachments = (messageText: string, attachments: ChatAttachment[], t: TFunction): string => {
-    if (attachments.length === 0) return messageText;
-    const trimmed = messageText.trim();
-    const lines = attachments.map((attachment, index) => {
-        const kind = mediaKindOfAttachment(attachment) ?? attachment.kind;
-        return `${index + 1}. ${attachment.name} (${kind}, ${attachment.mime || 'unknown'}, ${formatBytes(attachment.size)})`;
-    });
-    return [
-        t('chat.prompts.attachmentsPreamble'),
-        lines.join('\n'),
-        '',
-        t('chat.prompts.userRequest', { text: trimmed || t('chat.prompts.attachmentFallbackRequest') }),
-    ].join('\n');
-};
+/** Pictures a browser draws: a HEIC or a TIFF a job made is left to the explorer. */
+const DRAWN_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
+
+/**
+ * The pictures and sounds a finished job made (filed, so with an id), as
+ * attachments the chat draws under the job's row (a separation's stems, a generation saved to a
+ * folder, an upscale). They are files of the user's storage, read by their
+ * id; the size is not known here, so none is shown.
+ */
+export const jobOutputAttachments = (outputs: JobOutput[]): ChatAttachment[] => outputs.flatMap((output) => {
+    if (!output.uuid) return [];
+    const ext = fileExtension(output.name);
+    const image = DRAWN_IMAGE_EXTENSIONS.has(ext);
+    if (!image && !AUDIO_ATTACHMENT_EXTENSIONS.has(ext)) return [];
+    return [{
+        id: output.uuid,
+        kind: image ? 'image' : 'audio',
+        name: output.name,
+        mime: MIME_BY_EXTENSION[ext] || '',
+        size: 0,
+        previewUrl: apiUrl(routes.file, { uuid: output.uuid }),
+    }];
+});

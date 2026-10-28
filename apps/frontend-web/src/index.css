@@ -5032,10 +5032,6 @@ input:checked+.slider:before {
   border-radius: var(--radius-1);
 }
 
-.chat-media-player--audio {
-  max-height: none;
-}
-
 .chat-media-upload-track {
   margin-top: var(--space-2);
 }

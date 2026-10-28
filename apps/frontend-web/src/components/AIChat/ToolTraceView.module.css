@@ -111,6 +111,13 @@
   overflow-wrap: anywhere;
 }
 
+/* What became of an operation the user refused, under its line. */
+.callNote {
+  margin-left: calc(14px + var(--space-4));
+  color: var(--text-muted);
+  font-size: var(--text-2);
+}
+
 .callShown {
   display: flex;
   flex-direction: column;
@@ -195,12 +202,13 @@
   color: var(--text-muted);
 }
 
-/* A job still running: a thin bar and what it is doing. */
+/* A call that starts a job, while it runs: a moving bar and what it does. */
 .inlineProgress {
   min-width: 0;
 }
 
 .inlineProgressBar {
+  width: 45%;
   height: 100%;
   border-radius: var(--radius-pill);
 }
@@ -211,46 +219,72 @@
   font-size: var(--text-2);
 }
 
-.ffmpegJobList {
+/* The jobs a call started, a row each: icon, what it makes, where it
+   stands; a bar while it runs, its pictures and sounds once done. */
+.jobList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  min-width: 0;
+}
+
+.job {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  width: 100%;
   min-width: 0;
 }
 
-.ffmpegJob {
+.jobLine {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-3);
   min-width: 0;
-}
-
-.ffmpegJobHeader {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
   color: var(--text-muted);
   font-size: var(--text-2);
-  width: 100%;
-  min-width: 0;
-  align-items: baseline;
 }
 
-.ffmpegJobSource {
-  flex: 1;
+.jobIcon {
+  flex-shrink: 0;
+}
+
+.jobName {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+}
+
+.jobFrom {
+  flex: 1 1 0;
   min-width: 0;
 }
 
-.ffmpegJobStatus {
+.jobStatus {
+  flex-shrink: 0;
+  margin-left: auto;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.ffmpegJobBar {
+.jobStatusFailed {
+  flex-shrink: 0;
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--danger);
+}
+
+.jobBar {
   height: 100%;
   border-radius: var(--radius-pill);
   transition: width var(--duration-base) var(--ease-standard);
+}
+
+.jobError {
+  color: var(--danger);
+  font-size: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
 .diffBlock {
@@ -283,11 +317,12 @@
   font-size: var(--text-2);
 }
 
-/* An operation's card. Settled, it is a plain frame; waiting for the click
-   it is yellow, and a failure keeps a red edge. */
+/* The card of an operation waiting for the click (or running after it).
+   Settled, an operation is its call's line (chat-media-output-and-noise-2026-10-28.md). */
 .operationCard {
   border-radius: var(--radius-2);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
   padding: var(--space-4) var(--space-5);
   color: var(--text-primary);
   font-size: var(--text-2);
@@ -297,25 +332,11 @@
   gap: var(--space-3);
 }
 
-.operationWaiting {
-  border-color: var(--warning-border);
-  background: var(--warning-soft);
-}
-
-.operationFailed {
-  border-color: var(--danger-border);
-}
-
 .operationHeader {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   font-weight: var(--weight-semibold);
-}
-
-.operationAutoLabel {
-  color: var(--text-muted);
-  font-weight: var(--weight-normal);
 }
 
 .operationSummary {
@@ -328,16 +349,6 @@
 }
 
 .operationTarget {
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-
-.operationError {
-  color: var(--danger);
-  overflow-wrap: anywhere;
-}
-
-.operationResultPath {
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -482,20 +493,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The fill of a progress bar: failed, finished, the job no longer known to
-   the server, still running. */
-.progressFailed {
-  background: var(--danger-solid);
-}
-
-.progressDone {
-  background: var(--success-solid);
-}
-
-.progressGone {
-  background: var(--border-strong);
-}
-
+/* The fill of a progress bar while the job runs. */
 .progressRunning {
   background: var(--info-solid);
 }

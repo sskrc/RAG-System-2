@@ -72,23 +72,18 @@ describe('thinking', () => {
         message = appendThinkingChunk(message, 'cd', 1, '考え中');
         message = appendThinkingChunk(message, 'ef', 2, '考え中');
         expect(message.toolTrace?.map((trace) => trace.content)).toEqual(['abcd', 'ef']);
-        // The cards are the one copy: the details panel reads them.
-        expect(message.rawDetails).toBeUndefined();
     });
 });
 
 describe('the closing metadata', () => {
-    it('merges sources and files and keeps the raw details', () => {
+    it('merges sources and files', () => {
         const message = applyMetadata(answering({ sources: [] }), {
             type: 'metadata',
             sources: [{ path: '/a.txt' }],
             presented_files: [{ uuid: 'u', filename: 'a.txt' }],
-            context: 'ctx',
-            mode: 'agent',
         });
-        expect(message.context).toBe('ctx');
+        expect(message.sources?.[0].path).toBe('/a.txt');
         expect(message.presentedFiles?.[0].uuid).toBe('u');
-        expect(message.rawDetails).toMatchObject({ context: 'ctx', mode: 'agent' });
     });
 });
 
@@ -130,7 +125,7 @@ describe('numberTurnRows', () => {
 describe('markStopped', () => {
     it('keeps what streamed, or says it stopped when nothing did', () => {
         expect(markStopped(answering({ content: 'half' }), '停止').content).toBe('half');
-        expect(markStopped(answering(), '停止')).toMatchObject({ content: '停止', isStreaming: false, rawDetails: { stopped: true } });
+        expect(markStopped(answering(), '停止')).toMatchObject({ content: '停止', isStreaming: false });
         // A turn that did work but wrote no answer: the trace says it.
         expect(markStopped(answering({ toolTrace: [{ type: 'tool_start', tool: 'x' }] }), '停止').content).toBe('');
     });

@@ -203,14 +203,14 @@ const TESTS = {
     try {
       await jsClick(cdp, traceLine('コードを実行'));
       const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-message')][1].querySelector(':scope .chat-bubble-wrap > div:last-child button[aria-expanded]')`);
-      const details = await waitFor(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`, 5000);
+      await jsClick(cdp, traceLine('ツールを 2 回使いました'));
+      const run = await waitFor(cdp, `${traceLine('ツールを 2 回使いました')}.getAttribute('aria-expanded') === 'true'`, 5000);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('(写し)')).querySelector('button')`);
       const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('.chat-message').length >= 2 && !!${traceLine('コードを実行')}`, 10000);
       await sleep(600);
       const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
-      const detailsAfter = await evaluate(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`);
-      return { ok: opened && details && switched && !codeAfter && !detailsAfter, detail: { opened, details, switched, codeAfter, detailsAfter } };
+      const runAfter = await evaluate(cdp, `${traceLine('ツールを 2 回使いました')}.getAttribute('aria-expanded') === 'true'`);
+      return { ok: opened && run && switched && !codeAfter && !runAfter, detail: { opened, run, switched, codeAfter, runAfter } };
     } finally { cdp.close(); }
   },
 
@@ -304,10 +304,12 @@ const TESTS = {
     try {
       await evaluate(cdp, CONTROLLED_STREAM);
       const count = (label) => `[...document.querySelectorAll('.chat-message span')].filter((e) => e.textContent.trim() === ${JSON.stringify(label)}).length`;
-      const executedBefore = await evaluate(cdp, count('実行しました'));
+      // A card that ran goes: its operation is its line (chat-media-output-and-noise-2026-10-28.md).
+      const cards = `[...document.querySelectorAll('.chat-message button')].filter((b) => b.textContent.trim() === '実行').length`;
+      const cardsBefore = await evaluate(cdp, cards);
       const rejectedBefore = await evaluate(cdp, count('却下しました'));
       await jsClick(cdp, `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.trim() === '実行')`);
-      const executed = await waitFor(cdp, `${count('実行しました')} === ${executedBefore + 1}`, 8000);
+      const executed = await waitFor(cdp, `${cards} === ${cardsBefore - 1}`, 8000);
       const followUp = await waitFor(cdp, `(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.operation_id === 'op-1' && b.operation_followup.outcome === 'approved' && b.hidden_user_message === true)`, 8000);
       const rowsWhileFollowing = await evaluate(cdp, `document.querySelectorAll('.chat-message').length`);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.trim() === '却下')`);
@@ -315,7 +317,7 @@ const TESTS = {
       const waited = await evaluate(cdp, `!(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.outcome === 'rejected')`);
       await evaluate(cdp, `(window.__chatPush([{ type: 'token', content: '直しました。' }]), window.__chatClose(), true)`);
       const rejectFollowUp = await waitFor(cdp, `(window.__chatBodies || []).some((b) => b.operation_followup && b.operation_followup.operation_id === 'op-2' && b.operation_followup.outcome === 'rejected')`, 8000);
-      return { ok: executed && followUp && rowsWhileFollowing === 2 && rejected && waited && rejectFollowUp, detail: { executedBefore, executed, followUp, rowsWhileFollowing, rejected, waited, rejectFollowUp } };
+      return { ok: executed && followUp && rowsWhileFollowing === 2 && rejected && waited && rejectFollowUp, detail: { cardsBefore, executed, followUp, rowsWhileFollowing, rejected, waited, rejectFollowUp } };
     } finally { cdp.close(); }
   },
 

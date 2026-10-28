@@ -333,7 +333,7 @@ pub(super) mod defs {
         tool_def(
             "generate_image",
             &format!(
-                "prompt の描写から画像を作ります。既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ PNG で保存します (終わったら present_files で見せます)。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。生成は数分かかることがあります。\
+                "prompt の描写から画像を作ります。既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ PNG で保存します。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。どちらも、できた画像はチャット欄に出ます。生成は数分かかることがあります。\
                  大きさは長辺 {side} px まで、枚数は {count} 枚までで、超えた分は上限に切られます。"
             ),
             object_schema(
@@ -399,7 +399,7 @@ pub(super) mod defs {
         tool_def(
             "generate_music",
             &format!(
-                "tags と lyrics から曲を作ります。既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ保存します (終わったら present_files で見せます)。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。生成は数分かかることがあります。\
+                "tags と lyrics から曲を作ります。既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ保存します。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。どちらも、できた曲はチャット欄で聴けます。生成は数分かかることがあります。\
                  長さは {seconds} 秒までで、超えた分は上限に切られます。"
             ),
             object_schema(

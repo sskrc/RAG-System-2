@@ -341,46 +341,5 @@ export const contextUsageLevel = (percent: number): 'ok' | 'warn' | 'danger' => 
     return 'ok';
 };
 
-type Raw = Record<string, unknown>;
-const asRecord = (value: unknown): Raw | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Raw : null);
-const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-
-/**
- * What a message's "details" panel shows: the model's raw outputs per step,
- * the tool calls and results, the plan, the thinking, the context and the
- * files, put together from the stored raw details and what streamed.
- */
-export const buildMessageRawDetails = (message: Message): Raw => {
-    const raw = asRecord(message.rawDetails);
-    const rawOutputs = asRecord(raw?.raw_outputs);
-    const transcript = asArray(rawOutputs?.transcript).map((step) => asRecord(step) ?? {});
-    const transcriptToolCalls = transcript.flatMap((step) => asArray(asRecord(step.parsed)?.tool_calls));
-    const transcriptToolResults = transcript.flatMap((step) => asArray(step.tool_results));
-    const timelineThinking = (message.toolTrace || [])
-        .filter((trace) => trace.type === 'thinking')
-        .map((trace) => trace.content || '')
-        .join('');
-    const storedAnswer = asRecord(rawOutputs?.answer);
-    const answer: Raw = storedAnswer
-        ? { ...storedAnswer, content: storedAnswer.content ?? message.content }
-        : { mode: message.isStreaming ? 'streaming' : 'streamed_tokens', content: rawOutputs?.final_answer ?? message.content };
-    return {
-        llm_raw_outputs: {
-            planner: asRecord(rawOutputs?.planner)?.raw_output ?? null,
-            steps: transcript.map((step) => ({ step: step.step, response: step.llm_raw_response })),
-            answer: answer.content,
-        },
-        tool_calls: rawOutputs?.tool_calls ?? transcriptToolCalls,
-        tool_results: rawOutputs?.tool_results ?? transcriptToolResults,
-        raw_outputs: rawOutputs ? { ...rawOutputs, answer } : null,
-        tool_trace: message.toolTrace || raw?.tool_trace || [],
-        thinking: message.thinking || timelineThinking || raw?.thinking || rawOutputs?.thinking || '',
-        context: message.context || raw?.context || '',
-        sources: message.sources || raw?.sources || [],
-        presented_files: message.presentedFiles || raw?.presented_files || [],
-        final_streamed_text: message.content,
-    };
-};
-
 /** The player's owner (`speechPlayer`) of the spoken conversation's reading of an answer. */
 export const chatReadingOwner = (message: Message, index: number): string => `chat:${message.rowKey ?? index}`;

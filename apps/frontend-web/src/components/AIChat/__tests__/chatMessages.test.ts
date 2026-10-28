@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
     appendDraftToken,
     attachmentsToShow,
-    buildMessageRawDetails,
     contextUsageFromPayload,
     contextUsageLevel,
     contextUsagePercent,
@@ -252,49 +251,5 @@ describe('updateOperationCard', () => {
         const updated = updateOperationCard(other, 'op-1', (trace) => ({ ...trace, operation_status: 'executed' }));
         expect(updated).toBe(other);
         expect(updateOperationCard(other, '', (trace) => trace)).toBe(other);
-    });
-});
-
-describe('buildMessageRawDetails', () => {
-    it('collects the steps, calls and results from a stored transcript', () => {
-        const message: Message = {
-            role: 'assistant',
-            content: 'answer',
-            rawDetails: {
-                raw_outputs: {
-                    planner: { raw_output: 'plan' },
-                    transcript: [
-                        { step: 1, llm_raw_response: 'r1', parsed: { tool_calls: [{ name: 'search_files' }] }, tool_results: [{ ok: true }] },
-                        { step: 2, llm_raw_response: 'r2' },
-                    ],
-                },
-            },
-        };
-        const details = buildMessageRawDetails(message);
-        expect(details.llm_raw_outputs).toEqual({
-            planner: 'plan',
-            steps: [{ step: 1, response: 'r1' }, { step: 2, response: 'r2' }],
-            answer: 'answer',
-        });
-        expect(details.tool_calls).toEqual([{ name: 'search_files' }]);
-        expect(details.tool_results).toEqual([{ ok: true }]);
-        expect((details.raw_outputs as Record<string, unknown>).answer).toEqual({ mode: 'streamed_tokens', content: 'answer' });
-    });
-
-    it('reads the thinking from the timeline when the message has none of its own', () => {
-        const message: Message = {
-            role: 'assistant',
-            content: '',
-            isStreaming: true,
-            toolTrace: [
-                { type: 'thinking', tool: 'thinking', step: 1, content: 'first ' },
-                { type: 'tool_start', tool: 'read_file' },
-                { type: 'thinking', tool: 'thinking', step: 2, content: 'second' },
-            ],
-        };
-        const details = buildMessageRawDetails(message);
-        expect(details.thinking).toBe('first second');
-        expect(details.raw_outputs).toBeNull();
-        expect(details.llm_raw_outputs).toEqual({ planner: null, steps: [], answer: '' });
     });
 });

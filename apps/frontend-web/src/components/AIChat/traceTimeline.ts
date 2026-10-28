@@ -62,18 +62,37 @@ export const callEntries = (traces: ToolTraceItem[]): TimelineEntry[] => {
     return entries;
 };
 
+/** Where an operation stands: waiting for the click or running after it, or settled. */
+export type OperationStatus = 'pending' | 'executing' | 'executed' | 'rejected' | 'error';
+
+/**
+ * The status of the operation a call carries, if it carries one. Only one
+ * waiting for the user (or running on their click) is drawn as a card; a
+ * settled one is its call's line (chat-media-output-and-noise-2026-10-28.md).
+ */
+export const operationStatus = (trace: ToolTraceItem): OperationStatus | undefined => {
+    if (!trace.pending_operation && !trace.operation_result && !trace.operation_error) return undefined;
+    return trace.operation_status
+        ?? (trace.operation_result ? 'executed' : trace.operation_error ? 'error' : 'pending');
+};
+
+export const awaitsUser = (status: OperationStatus | undefined): boolean => status === 'pending' || status === 'executing';
+
 /**
  * A line with nothing under it but what its toggle opens: a thinking line,
- * or a finished call that left no picture, file, job or card to show.
+ * or a finished call that left no picture, file, job or card to show. An
+ * operation that ran is one; one waiting, refused or failed says so under
+ * its line.
  */
 export const isPlainLine = (entry: TimelineEntry): boolean => {
     if (entry.kind === 'run') return false;
     const { trace } = entry;
     if (entry.kind === 'item') return trace.type === 'thinking' && Boolean(trace.content?.trim());
     if (trace.type === 'tool_start' || CHAT_TOOLS[trace.tool]?.job) return false;
+    const operation = operationStatus(trace);
     return !(trace.figures?.length || trace.images?.length || trace.jobs?.length || trace.simulation
         || generatedFilesOf(trace).length > 0
-        || trace.pending_operation || trace.operation_result || trace.operation_error);
+        || (operation && operation !== 'executed'));
 };
 
 /**
@@ -112,7 +131,7 @@ export const runSummary = (entries: TimelineEntry[]) => {
     const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.trace] : []));
     return {
         calls: calls.length,
-        failed: calls.filter((trace) => trace.type === 'tool_error').length,
+        failed: calls.filter((trace) => trace.type === 'tool_error' || operationStatus(trace) === 'error').length,
         tools: calls.filter((trace, index) => calls.findIndex((other) => other.tool === trace.tool) === index),
         durationMs: calls.reduce((sum, trace) => sum + (trace.duration_ms ?? 0), 0),
     };

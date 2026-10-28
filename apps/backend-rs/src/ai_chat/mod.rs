@@ -382,7 +382,6 @@ struct ChatSessionState {
     sources: Vec<Value>,
     presented_files: Vec<Value>,
     tool_trace: Vec<Value>,
-    transcript: Vec<Value>,
     pending_operations: Vec<Value>,
     /// The model's checklist for this turn (`todo_write`).
     todos: Vec<Value>,
@@ -393,9 +392,7 @@ struct ChatSessionState {
     /// answer is taken as final (ai-chat-write-file-args-2026-09-27.md).
     file_operations: FileOperationLedger,
     final_answer: String,
-    final_context: String,
     mode: String,
-    raw_outputs: Value,
     /// The last step's token accounting, for the composer's context gauge.
     context_usage: Option<ContextUsage>,
     /// Language the user is reading the UI in; tool feedback that tells the

@@ -10,6 +10,7 @@
 //   GET /api/fs/ai/status                 AIChat fetchAiStatus (models.chat.available = endpoint rows)
 //   GET /api/fs/ai/chat/attachments/:id   attachment / figure bytes (served from samples/)
 //   GET /api/fs/files/:uuid/thumbnail     Thumbnail of a presented file
+//   GET /api/fs/files/:uuid               A finished job's output (FILES; drawn under the job's row)
 //   GET /api/fs/jobs/:id                  useJobRows getJob (UserJob; finished jobs only, so nothing polls;
 //                                         404: the server has no record of it)
 //   GET /api/fs/ai/chat/search?q=         ChatSessionList search ({ hits })
@@ -58,11 +59,24 @@ const THUMBS = {
   [UUID(705)]: 'face1.png',
   [UUID(721)]: 'face2.png',
 };
+// The files finished jobs made, by uuid.
+const FILES = {
+  [UUID(811)]: ['photo-a.png', 'image/png'],
+  [UUID(812)]: ['tone-a.mp3', 'audio/mpeg'],
+  [UUID(813)]: ['tone-b.mp3', 'audio/mpeg'],
+  [UUID(814)]: ['art.png', 'image/png'],
+};
 const USER_JOBS = {
   'job-ok': { id: 'job-ok', kind: 'conversion', state: 'completed', error: null, progress: 100, stage: null, created_at: 1791900000,
     source_name: '会議-1013.mov', outputs: [{ name: '会議-1013.mp4', uuid: UUID(801), ready: true }], save_to_storage: true },
   'job-fail': { id: 'job-fail', kind: 'conversion', state: 'failed', error: 'codec not supported', progress: 40, stage: null, created_at: 1791900000,
     source_name: 'broken.avi', outputs: [{ name: 'broken.mp4', uuid: null, ready: false }], save_to_storage: true },
+  'job-up': { id: 'job-up', kind: 'upscale', state: 'completed', error: null, progress: 100, stage: null, created_at: 1791900000,
+    source_name: 'whiteboard.png', outputs: [{ name: 'whiteboard_x4.png', uuid: UUID(811), ready: true }], save_to_storage: true },
+  'job-sep': { id: 'job-sep', kind: 'separation', state: 'completed', error: null, progress: 100, stage: null, created_at: 1791900000,
+    source_name: '夕焼け.mp3', outputs: [{ name: '夕焼け_(Vocals).mp3', uuid: UUID(812), ready: true }, { name: '夕焼け_(Instrumental).mp3', uuid: UUID(813), ready: true }], save_to_storage: true },
+  'job-gen': { id: 'job-gen', kind: 'image-generation', state: 'completed', error: null, progress: 100, stage: null, created_at: 1791900000,
+    source_name: null, outputs: [{ name: '会議室のイメージ.png', uuid: UUID(814), ready: true }], save_to_storage: true },
 };
 const AI_STATUS = {
   voice_input: true,
@@ -289,25 +303,39 @@ const opsConversation = conversation('c-ops', 'ファイル操作の確認', [
 ]);
 
 const mediaConversation = conversation('c-media', '動画の変換と画像検索', [
-  U('会議の録画を mp4 にして、YouTube の解説動画も保存して。写真は高解像度化、会議室の画像も探して'),
+  U('会議の録画を mp4 にして、YouTube の解説動画も保存して。写真は高解像度化、曲は声と伴奏に分けて。会議室の画像を作って、探して、曲も作って'),
   A('変換と保存を始めました。画像の候補は下のとおりです。', {
     tool_trace: [
+      // The jobs as the server lists them (`chat_job`): kind, source, the first output.
       { type: 'tool_start', tool: 'ffmpeg_convert', call_id: 'm1', step: 1, label: 'ffmpeg_convert', detail: '/videos/定例-1020.mov → mp4' },
-      { type: 'tool_result', tool: 'ffmpeg_convert', call_id: 'm2', step: 1, label: 'ffmpeg_convert', summary: '3 件の変換ジョブを登録しました', duration_ms: 96,
+      { type: 'tool_result', tool: 'ffmpeg_convert', call_id: 'm1', step: 1, summary: '3 件の変換ジョブを登録しました', duration_ms: 96,
         jobs: [
-          { job_id: 'job-ok', source_path: '/videos/会議-1013.mov', target_format: 'mp4', save_to_storage: true },
-          { job_id: 'job-fail', source_path: '/videos/broken.avi', target_format: 'mp4', save_to_storage: true },
-          { job_id: 'job-gone', source_path: '/videos/とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mkv', target_format: 'mp4', save_to_storage: true },
-        ],
-        source_path: '/videos', target_format: 'mp4', save_to_storage: true },
+          { job_id: 'job-ok', kind: 'conversion', source: '/videos/会議-1013.mov', output_name: '会議-1013.mp4', save_to_storage: true },
+          { job_id: 'job-fail', kind: 'conversion', source: '/videos/broken.avi', output_name: 'broken.mp4', save_to_storage: true },
+          { job_id: 'job-gone', kind: 'conversion', source: '/videos/とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mkv', output_name: 'とても長い名前の会議の録画ファイル-2026-10-06-午後の部.mp4', save_to_storage: true },
+        ] },
       { type: 'tool_result', tool: 'yt_dlp_download', call_id: 'm3', step: 2, label: 'yt_dlp_download', detail: 'https://www.youtube.com/watch?v=example', summary: '2 件を一時ダウンロードにしました', duration_ms: 15400,
         uploaded_count: 2, save_to_storage: false, download_ready: true, download_url: '/api/fs/ai/downloads/dl-1' },
       { type: 'tool_error', tool: 'yt_dlp_download', call_id: 'm4', step: 2, label: 'yt_dlp_download', detail: 'https://example.com/private', error: 'HTTP Error 403: Forbidden', duration_ms: 820 },
-      { type: 'tool_result', tool: 'image_upscale', call_id: 'm5', step: 3, label: 'image_upscale', summary: '高解像度化ジョブを登録しました', duration_ms: 64,
-        job_id: 'up-job-1', model_id: 'realesrgan-x4plus', scale: 4, output_filename: 'whiteboard_x4.png', source_label: 'whiteboard.png', source_uuid: UUID(703), save_to_storage: true },
-      { type: 'tool_start', tool: 'transcribe_media', call_id: 'm6', step: 4, label: 'transcribe_media', detail: '/audio/定例-1013.m4a', progress: '文字起こし中 (経過 30 秒)' },
-      { type: 'tool_start', tool: 'web_image_search', call_id: 'm7', step: 5, label: 'web_image_search', detail: '"会議室 レイアウト"' },
-      { type: 'tool_result', tool: 'web_image_search', call_id: 'm7', step: 5, label: 'web_image_search', detail: '"会議室 レイアウト"', summary: '4 件', duration_ms: 1210,
+      { type: 'tool_result', tool: 'image_upscale', call_id: 'm5', step: 3, label: 'image_upscale', detail: '/photos/whiteboard.png', summary: '画像の高解像度化を開始しました。', duration_ms: 64,
+        auto_approved: 'full_access', operation_result: { target: { path: '/photos/whiteboard_x4.png' } },
+        jobs: [{ job_id: 'job-up', kind: 'upscale', source: '/photos/whiteboard.png', output_name: 'whiteboard_x4.png', save_to_storage: true }] },
+      { type: 'tool_result', tool: 'separate_audio', call_id: 'm8', step: 3, label: 'separate_audio', detail: '/music/夕焼け.mp3', summary: '音を分け始めました。', duration_ms: 51,
+        auto_approved: 'full_access', operation_result: { target: { path: '/music' } },
+        jobs: [{ job_id: 'job-sep', kind: 'separation', source: '/music/夕焼け.mp3', output_name: '夕焼け_(Vocals).mp3', save_to_storage: true }] },
+      { type: 'tool_result', tool: 'generate_image', call_id: 'm9', step: 4, label: 'generate_image', detail: '会議室, 朝の光', summary: '生成が終わりました (1 枚)。', duration_ms: 41200,
+        auto_approved: 'full_access', operation_result: { target: { path: '/生成' } },
+        jobs: [{ job_id: 'job-gen', kind: 'image-generation', source: '/生成', output_name: '会議室のイメージ.png', save_to_storage: true }] },
+      { type: 'tool_result', tool: 'generate_image', call_id: 'm10', step: 4, label: 'generate_image', detail: '会議室のレイアウト, 2 案', duration_ms: 38400,
+        generated: [
+          { id: 'att-img-1', name: 'レイアウト案-1.png', mime: 'image/png', size: 1280 },
+          { id: 'att-img-2', name: 'レイアウト案-2.png', mime: 'image/png', size: 1310 },
+        ] },
+      { type: 'tool_result', tool: 'generate_music', call_id: 'm11', step: 4, label: 'generate_music', detail: 'city pop, female vocal', duration_ms: 93500,
+        generated: [{ id: 'att-audio', name: '夕焼けの街.mp3', mime: 'audio/mpeg', size: 96801 }] },
+      { type: 'tool_start', tool: 'media_transcript', call_id: 'm6', step: 5, label: 'media_transcript', detail: '/audio/定例-1013.m4a', progress: '文字起こし中 (経過 30 秒)' },
+      { type: 'tool_start', tool: 'web_search', call_id: 'm7', step: 5, label: 'web_search', detail: '"会議室 レイアウト"' },
+      { type: 'tool_result', tool: 'web_search', call_id: 'm7', step: 5, label: 'web_search', summary: '4 件', duration_ms: 1210,
         images: [
           { title: '会議室のレイアウト図', image_url: '/api/fs/ai/chat/attachments/att-img-1', thumbnail_url: '/api/fs/ai/chat/attachments/att-img-1', page_url: 'https://example.com/layout', engine: 'bing', category: 'images' },
           { title: 'ホワイトボードの写真', image_url: '/api/fs/ai/chat/attachments/att-img-2', thumbnail_url: '/api/fs/ai/chat/attachments/att-img-2', engine: 'google' },
@@ -406,6 +434,10 @@ const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
   if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/thumbnail$/))) {
     const f = THUMBS[m[1]];
     return f ? { body: sample(f), contentType: f.endsWith('.jpg') ? 'image/jpeg' : 'image/png' } : json({ error: 'not_found' }, 404);
+  }
+  if ((m = p.match(/^\/api\/fs\/files\/([^/]+)$/)) && FILES[m[1]]) {
+    const [file, type] = FILES[m[1]];
+    return serveBytes(sample(file), type, request);
   }
   if ((m = p.match(/^\/api\/fs\/jobs\/([^/]+)$/))) {
     const job = USER_JOBS[decodeURIComponent(m[1])];
@@ -561,9 +593,9 @@ export const chatScenarios = {
       await sleep(600);
     },
   },
-  // Thinking on the message (one collapsed, one opened), KaTeX, the raw-details
-  // JSON opened, a stopped turn with nothing streamed, gauge at 96%, and the
-  // file drop overlay over the thread.
+  // Thinking on the message (one collapsed, one opened), KaTeX, a stopped
+  // turn with nothing streamed, gauge at 96%, and the file drop overlay over
+  // the thread.
   'ch-thread': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: threadConversation }), ready: threadReady(6),
     act: async (cdp) => {
@@ -571,8 +603,6 @@ export const chatScenarios = {
       await jsClick(cdp, `[...document.querySelectorAll(${JSON.stringify(THINKING_LINE)})][1]`);
       // The text comes from the message's details when the card opens.
       await must(cdp, `document.querySelectorAll('${THINKING_LINE}[aria-expanded=true]').length === 1 && !document.querySelector('${THINKING_LINE}[aria-expanded=true] .animate-spin')`, 'thinking opened');
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-message')][3].querySelector('button[aria-expanded]')`);
-      await must(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`, 'details opened');
       await evaluate(cdp, DRAG_OVER);
       await must(cdp, `document.body.innerText.includes('ドロップ')`, 'drop overlay');
       await imagesSettled(cdp);
@@ -595,27 +625,33 @@ export const chatScenarios = {
     },
   },
   // Approval cards: pending edit (diff opened), pending MCP call (arguments
-  // collapsed, always-allow), pending delete (warning), executed by full
-  // access / always, rejected, failed, executing; sub-agents done (opened,
-  // with a nested pending card and a report), running, failed (opened).
+  // collapsed, always-allow), pending delete (warning), executing. Settled
+  // operations are their lines: run by full access / always (one opened on
+  // its diff), refused, failed. Sub-agents done (opened, with a nested
+  // pending card and a report), running, failed (opened).
   'ch-ops': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: opsConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await jsClick(cdp, byButtonText('全 12 行を表示'));
+      await jsClick(cdp, traceLineOf('ファイルを書く'));
+      await must(cdp, `[...document.querySelectorAll('.chat-diff')].some((d) => d.textContent.includes('status: final'))`, 'settled diff opened');
       await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][0]`);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-subagent-toggle')][2]`);
       await must(cdp, `document.querySelectorAll('.chat-subagent-body').length === 2`, 'sub-agents opened');
       await imagesSettled(cdp);
     },
   },
-  // ffmpeg start (indeterminate bar) and result with three job rows
-  // (completed, failed, gone), yt-dlp saved files + download link and a
-  // failed one, image upscale job, a running call with its progress line,
-  // image search results (loaded thumbnails, placeholders, link badges).
+  // Job rows by kind as the server lists them: conversions (completed,
+  // failed, gone), an upscale, a separation and a generation saved to a
+  // folder, each finished one with its pictures and sounds under it; two
+  // images and a song kept in the chat; yt-dlp saved files and a failed
+  // one; a running call with its progress line; image search results.
   'ch-media': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: mediaConversation }), ready: threadReady(2),
     act: async (cdp) => {
-      await must(cdp, `document.body.innerText.includes('completed · 100%') && document.body.innerText.includes('サーバーに記録がありません')`, 'job rows');
+      await must(cdp, `document.body.innerText.includes('完了') && document.body.innerText.includes('サーバーに記録がありません')`, 'job rows');
+      // The finished jobs' pictures and sounds, and the generations kept in the chat.
+      await must(cdp, `document.querySelectorAll('.chat-message audio').length === 3 && document.querySelectorAll('.chat-message img[alt="whiteboard_x4.png"], .chat-message img[alt="会議室のイメージ.png"]').length === 2`, 'job outputs');
       await imagesSettled(cdp);
     },
   },

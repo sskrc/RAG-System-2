@@ -200,11 +200,6 @@ impl<'a> AgentLoop<'a> {
         if !reply.thinking.trim().is_empty() {
             self.thinking.push_str(&reply.thinking);
         }
-        self.ctx.transcript.push(json!({
-            "step": step,
-            "llm_raw_response_chunk_count": reply.raw_chunk_count,
-            "parsed": {"content": reply.content, "thinking": reply.thinking, "tool_calls": calls()},
-        }));
         self.messages.push(assistant_message_from_reply(&reply));
         let content = reply.content.clone();
 

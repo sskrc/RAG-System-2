@@ -114,8 +114,6 @@ export interface Message {
     toolTrace?: ToolTraceItem[];
     /** The model's checklist for this turn (`todo_write`). */
     todos?: TodoItem[];
-    context?: string;
-    rawDetails?: Record<string, unknown>;
     isStreaming?: boolean;
     statusStage?: string;
     /** What a `transcribing` stage is waiting on ("文字起こし中 (経過 30 秒)"). */
@@ -242,13 +240,16 @@ export interface OperationResult {
     [key: string]: unknown;
 }
 
-/** One job an `ffmpeg_convert` call started, as its card lists it. */
-export interface ConversionJobFields {
+/** One job a call started, as its event lists it (`chat_job` in operations.rs). */
+export interface ToolJobFields {
     job_id?: string;
-    id?: string;
-    source_path?: string;
-    source_label?: string;
-    target_format?: string;
+    /** `conversion`, `upscale`, `separation`, `image-generation`, `music-generation`. */
+    kind?: string;
+    /** The file it reads, or the folder a generation writes to. */
+    source?: string;
+    /** The first file it makes. */
+    output_name?: string;
+    save_to_storage?: boolean;
     [key: string]: unknown;
 }
 
@@ -296,7 +297,7 @@ export interface ToolTraceItem {
     output_filename?: string;
     target_format?: string;
     save_to_storage?: boolean;
-    jobs?: ConversionJobFields[];
+    jobs?: ToolJobFields[];
     uploaded?: Array<Record<string, unknown>>;
     uploaded_count?: number;
     pending_operation?: PendingOperation;

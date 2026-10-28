@@ -1,5 +1,7 @@
 /**
- * What a job's row in the chat shows: a conversion's or an upscale's card.
+ * What a job's row in the chat shows: what kind of job it is, how far it got
+ * and, once done, what it made (the outputs are drawn under the row,
+ * chat-media-output-and-noise-2026-10-28.md).
  *
  * The row used to look the job up only in the transfer widget's list and
  * draw "Pending · 0%" when it was not there. Since PA-196 the widget drops a
@@ -16,11 +18,21 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useUserJobs } from '../../contexts/UserJobsContext';
 import { pollFailureIsFinal } from '../../contexts/jobOutcome';
 import { getJob, isActiveState, type JobState, type UserJob } from '../../services/UserJobService';
+import type { JobKind, JobOutput } from '../../types/userJobs.generated';
 import type { Message } from './chatTypes';
 
 /** A job's row: `gone` when the server has no record of it, `unknown` while it is being asked. */
 export type JobRow =
-    | { kind: 'known'; state: JobState; progress: number; stage: string | null }
+    | {
+        kind: 'known';
+        state: JobState;
+        progress: number;
+        stage: string | null;
+        jobKind: JobKind;
+        sourceName: string | null;
+        outputs: JobOutput[];
+        error: string | null;
+    }
     | { kind: 'gone' }
     | { kind: 'unknown' };
 
@@ -30,7 +42,7 @@ export const jobIdsIn = (messages: Message[]): string[] => {
     messages.forEach((message) => {
         (message.toolTrace || []).forEach((trace) => {
             (trace.jobs || []).forEach((job) => {
-                const id = String(job.job_id || job.id || '').trim();
+                const id = String(job.job_id || '').trim();
                 if (id) ids.add(id);
             });
         });
@@ -43,7 +55,16 @@ export const jobRow = (job: UserJob | 'gone' | undefined): JobRow => {
     if (job === 'gone') return { kind: 'gone' };
     if (!job) return { kind: 'unknown' };
     const progress = job.state === 'completed' ? 100 : Math.max(0, Math.min(100, job.progress ?? 0));
-    return { kind: 'known', state: job.state, progress, stage: job.stage };
+    return {
+        kind: 'known',
+        state: job.state,
+        progress,
+        stage: job.stage,
+        jobKind: job.kind,
+        sourceName: job.source_name,
+        outputs: job.outputs ?? [],
+        error: job.error,
+    };
 };
 
 export const useJobRows = () => {

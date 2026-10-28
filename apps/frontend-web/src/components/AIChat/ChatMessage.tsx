@@ -1,15 +1,14 @@
-import React, { memo, useState } from 'react';
+import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import { useUser } from '../UserContext';
-import { Bot, ChevronDown, ChevronUp, Code2, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
+import { Bot, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { formatSize } from '../../utils/fileUtils';
 import { isChatImageSrc } from './chatImagePolicy';
 import type { Message, PresentedFileItem, ToolTraceItem } from './chatTypes';
 import {
     attachmentsToShow,
-    buildMessageRawDetails,
     messageHasTimelineActivity,
     messageHasTimelineThinking,
 } from './chatMessages';
@@ -58,8 +57,8 @@ const StreamingStatus: React.FC<{ message: Message }> = ({ message }) => {
 
 /**
  * One message of the thread: the avatar, the bubble (attachments, the
- * answer's thinking, checklist, tool trace, text and files) and, under it,
- * the user's copy and edit buttons or the answer's raw details.
+ * answer's thinking, checklist, tool trace, text and files) and, under a
+ * message of the user's, its copy and edit buttons.
  *
  * The thread keys each row by `message.rowKey`, so the panels opened in a
  * row stay with that message; only the message being answered changes while
@@ -81,7 +80,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     onLoadDetails,
 }) => {
     const { t } = useTranslation();
-    const [detailsOpen, setDetailsOpen] = useState(false);
     const { user } = useUser();
     const assistant = message.role === 'assistant';
     const attachments = attachmentsToShow(message);
@@ -148,25 +146,6 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         >
                             <Pencil size={14} />
                         </button>
-                    </div>
-                )}
-                {assistant && (
-                    <div className={styles.messageDetails}>
-                        <button
-                            type="button"
-                            onClick={() => setDetailsOpen((open) => !open)}
-                            aria-expanded={detailsOpen}
-                            className={styles.detailsToggle}
-                        >
-                            <Code2 size={14} />
-                            <span>{detailsOpen ? t('chat.details.hide') : t('chat.details.show')}</span>
-                            {detailsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                        </button>
-                        {detailsOpen && (
-                            <pre className={styles.detailsJson}>
-                                {JSON.stringify(buildMessageRawDetails(message), null, 2)}
-                            </pre>
-                        )}
                     </div>
                 )}
             </div>

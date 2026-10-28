@@ -53,6 +53,8 @@ const DRAWS_ITS_OWN_DATA: Readonly<Record<string, string>> = {
     [VIEWERS + 'Audio/VocaloidPreview.tsx']: 'note and phoneme colors of the sequence',
     [VIEWERS + 'Audio/AudioAnalysisPlayer.tsx']: 'waveform and spectrogram ramps',
     [VIEWERS + 'Audio/TrackerPlayer.tsx']: 'per-channel colors of the pattern grid',
+    // The chat's small player draws the same spectrum ramp as the explorer's.
+    ['components/AIChat/MiniAudioPlayer.tsx']: "the explorer spectrum's hue ramp, in small",
 
     // Boards, chips and schematics: a layer palette IS the drawing.
     [VIEWERS + 'Specialized/ic/kicadPcb.ts']: 'KiCad copper, mask and silkscreen layers',

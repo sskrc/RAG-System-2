@@ -162,10 +162,9 @@ export const appendChildTrace = (message: Message, agentId: string, agentLabel: 
 
 /**
  * A thinking chunk: it grows the step's thinking card, or starts one for a
- * new step. The card is the one place the streamed thinking is kept (the
- * details panel reads it from there): it used to be joined into
- * `rawDetails.thinking` as well, twice the text for every chunk
- * (chat-history-light-2026-10-23.md).
+ * new step. The card is the one place the streamed thinking is kept: it
+ * used to be joined into the raw details as well, twice the text for every
+ * chunk (chat-history-light-2026-10-23.md).
  */
 export const appendThinkingChunk = (message: Message, chunk: string, step: number | undefined, label: string): Message => {
     const toolTrace = [...(message.toolTrace || [])];
@@ -179,28 +178,12 @@ export const appendThinkingChunk = (message: Message, chunk: string, step: numbe
     return { ...message, toolTrace };
 };
 
-/** The turn's closing `metadata`: sources, files and the raw details the "details" panel shows. */
-export const applyMetadata = (message: Message, event: ChatStreamPayload): Message => {
-    const raw = message.rawDetails as JsonRecord | undefined;
-    const incomingFiles = Array.isArray(event.presented_files) ? event.presented_files : [];
-    const incomingSources = Array.isArray(event.sources) ? event.sources : [];
-    const context = str(event.context);
-    return {
-        ...message,
-        sources: mergeSources(message.sources, incomingSources),
-        presentedFiles: mergePresentedFiles(message.presentedFiles, incomingFiles),
-        context: context ?? message.context,
-        rawDetails: {
-            ...(raw || {}),
-            raw_outputs: event.raw_outputs ?? raw?.raw_outputs,
-            tool_trace: event.tool_trace ?? raw?.tool_trace,
-            context: context ?? message.context,
-            sources: Array.isArray(event.sources) ? event.sources : (message.sources || []),
-            presented_files: incomingFiles.length > 0 ? incomingFiles : message.presentedFiles || [],
-            mode: event.mode ?? raw?.mode,
-        },
-    };
-};
+/** The turn's closing `metadata`: the sources and files the answer shows. */
+export const applyMetadata = (message: Message, event: ChatStreamPayload): Message => ({
+    ...message,
+    sources: mergeSources(message.sources, Array.isArray(event.sources) ? event.sources : []),
+    presentedFiles: mergePresentedFiles(message.presentedFiles, Array.isArray(event.presented_files) ? event.presented_files : []),
+});
 
 /** The latest line a long tool (a transcription) reported, on its running card. */
 export const withToolProgress = (message: Message, callId: string, line: string): Message => ({
@@ -299,7 +282,6 @@ export const markStopped = (message: Message, stoppedText: string): Message => (
     ...message,
     content: message.content || (messageHasTimelineActivity(message) ? '' : stoppedText),
     isStreaming: false,
-    rawDetails: { ...(message.rawDetails || {}), stopped: true },
 });
 
 /** "Downloading the model... 42% (1.1 GB / 2.6 GB)"; bytes are per blob, as `ollama pull` shows them. */

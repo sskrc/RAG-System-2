@@ -14,7 +14,7 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, Plug, ShieldCheck, Wrench, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, AudioLines, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, Music, Plug, ShieldCheck, Sparkles, Wrench, X, type LucideIcon } from 'lucide-react';
 import { apiUrl, routes } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
@@ -23,11 +23,12 @@ import SimulationCard from './SimulationCard';
 import MessageAttachments from './MessageAttachments';
 import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './chatTypes';
 import { generatedFilesOf } from './chatMessages';
+import { jobOutputAttachments } from './chatAttachments';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
 import { CHAT_TOOLS, type ToolClass, type ToolJob } from '../../types/chatTools.generated';
 import { StreamedThinking } from './ThinkingPanel';
-import { callEntries, durationText, foldRuns, runSummary, toolNameKey, type TimelineEntry } from './traceTimeline';
+import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, toolNameKey, type TimelineEntry } from './traceTimeline';
 import styles from './ToolTraceView.module.css';
 
 /** An approval card's operation, as the server sent it. */
@@ -55,10 +56,25 @@ const CLASS_ICONS: Record<ToolClass, LucideIcon> = {
     bookkeeping: ListChecks,
 };
 
+/** A job's icon by its kind, as the transfer widget draws it (JobMonitoringWidget.tsx). */
+const JOB_ICONS: Record<string, LucideIcon> = {
+    conversion: FileVideo,
+    upscale: Sparkles,
+    separation: AudioLines,
+    dubbing: AudioLines,
+    'image-generation': ImageIcon,
+    'music-generation': Music,
+};
+
+/** The last part of a path. */
+const baseName = (path: string) => path.split('/').filter(Boolean).pop() || path;
+
 /** A call's icon: turning while it runs, a cross when it failed, else the kind of tool. */
 const CallIcon: React.FC<{ trace: ToolTraceItem }> = ({ trace }) => {
     if (trace.type === 'tool_start') return <Loader2 size={14} className={`animate-spin ${styles.lineIcon}`} />;
-    if (trace.type === 'tool_error') return <CircleX size={14} className={`${styles.lineIcon} ${styles.lineIconFailed}`} />;
+    if (trace.type === 'tool_error' || operationStatus(trace) === 'error') {
+        return <CircleX size={14} className={`${styles.lineIcon} ${styles.lineIconFailed}`} />;
+    }
     const toolClass = CHAT_TOOLS[trace.tool]?.class;
     const Icon = toolClass ? CLASS_ICONS[toolClass] : Plug;
     return <Icon size={14} className={styles.lineIcon} />;
@@ -184,94 +200,67 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
+    // While a call that starts a job runs (a generation kept in the chat
+    // waits for its job): a moving bar and what it is doing.
     const renderInlineProgress = (trace: ToolTraceItem) => {
-        // The job the tool's card starts, from the backend's table of tools.
         const job = CHAT_TOOLS[trace.tool]?.job;
-        const imageUpscaleTool = job === 'upscale';
-        if (!job) return null;
-        // 未承認の pending 操作は承認カード側で状態を表すため、進捗バーは出さない
-        if (trace.pending_operation) return null;
-        // Files the call put in the conversation are its result: no bar under them.
-        if (generatedFilesOf(trace).length > 0) return null;
-        const trackedRow = imageUpscaleTool && trace.job_id ? jobRows.rowFor(trace.job_id) : undefined;
-        const trackedImageUpscaleJob = trackedRow?.kind === 'known' ? trackedRow : undefined;
-        const trackedImageUpscaleStatus = trackedImageUpscaleJob?.state;
-        const trackedImageUpscaleDetail = trackedImageUpscaleJob?.stage || undefined;
-        const isImageUpscaleRunning = imageUpscaleTool
-            && (
-                trace.type === 'tool_start'
-                || trackedImageUpscaleStatus === 'pending'
-                || trackedImageUpscaleStatus === 'running'
-            );
-        const isRunning = trace.type === 'tool_start'
-            || (imageUpscaleTool && isImageUpscaleRunning);
-        // An upscale whose job failed after its call came back.
-        const jobFailed = imageUpscaleTool && trace.type === 'tool_result' && trackedImageUpscaleStatus === 'failed';
-        // A finished call says so with its icon, and a failed one under its
-        // line: the bar is for what is still running. (A tool_result whose
-        // job is no longer tracked, cleared from the panel or expired, is
-        // finished too.)
-        if (!isRunning && !jobFailed) return null;
-        const percent = Math.max(0, Math.min(100, trackedImageUpscaleJob?.progress ?? 35));
-        const progressLabel = jobFailed
-            ? t('chat.progress.failed')
-            : imageUpscaleTool
-                ? t(trace.type === 'tool_start' ? 'chat.progress.imageUpscaleStarting' : 'chat.progress.imageUpscaleRunning')
-                : t(RUNNING_LABELS[job]);
+        if (!job || trace.type !== 'tool_start') return null;
         return (
             <div className={styles.inlineProgress}>
                 <div className="ai-tool-progress-track">
-                    <div
-                        className={`${trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''} ${styles.inlineProgressBar} ${jobFailed ? styles.progressFailed : styles.progressRunning}`}
-                        style={{ width: imageUpscaleTool ? `${percent}%` : '45%' }}
-                    />
+                    <div className={`ai-tool-progress-bar is-indeterminate ${styles.inlineProgressBar} ${styles.progressRunning}`} />
                 </div>
-                <div className={styles.inlineProgressLabel}>
-                    {imageUpscaleTool && trackedImageUpscaleDetail
-                        ? trackedImageUpscaleDetail
-                        : progressLabel}
-                </div>
+                <div className={styles.inlineProgressLabel}>{t(RUNNING_LABELS[job])}</div>
             </div>
         );
     };
 
-    const renderFfmpegJobs = (trace: ToolTraceItem) => {
-        // An upscale's one job is its inline progress.
-        if (!trace.jobs || trace.jobs.length === 0 || CHAT_TOOLS[trace.tool]?.job === 'upscale') return null;
+    // The jobs a call started (`chat_job`), a row each: the kind's icon,
+    // what it makes, where it stands, a bar while it runs and, once it is
+    // done, the pictures and sounds it made
+    // (chat-media-output-and-noise-2026-10-28.md).
+    const renderJobs = (trace: ToolTraceItem) => {
+        if (!trace.jobs || trace.jobs.length === 0) return null;
         return (
-            <div className={styles.ffmpegJobList}>
-                {trace.jobs.map((job) => {
-                    const jobId = String(job.job_id || job.id || '');
+            <div className={styles.jobList}>
+                {trace.jobs.map((job, index) => {
+                    const jobId = String(job.job_id || '');
                     const row = jobRows.rowFor(jobId);
-                    const status = row.kind === 'known' ? row.state : '';
-                    const progress = row.kind === 'known' ? row.progress : 0;
-                    const failed = status === 'failed' || status === 'cancelled';
-                    const complete = status === 'completed';
+                    const known = row.kind === 'known' ? row : undefined;
+                    const kind = known?.jobKind ?? job.kind;
+                    const Icon = (kind && JOB_ICONS[kind]) || Wrench;
+                    const made = known?.outputs[0]?.name || job.output_name;
+                    const from = job.source ? baseName(job.source) : known?.sourceName;
+                    const active = known?.state === 'pending' || known?.state === 'running';
+                    const status = !known
+                        ? t(row.kind === 'gone' ? 'chat.progress.jobGone' : 'chat.progress.jobChecking')
+                        : known.state === 'pending'
+                            ? t('chat.progress.queued')
+                            : known.state === 'running'
+                                ? `${Math.round(known.progress)}%`
+                                : known.state === 'completed'
+                                    ? t('chat.progress.completed')
+                                    : known.state === 'failed'
+                                        ? t('chat.progress.failed')
+                                        : t('jobs.cancelled');
+                    const shown = known?.state === 'completed' ? jobOutputAttachments(known.outputs) : [];
                     return (
-                        <div
-                            key={jobId || `${job.source_path || job.source_label}-${job.target_format}`}
-                            className={styles.ffmpegJob}
-                        >
-                            <div
-                                className={styles.ffmpegJobHeader}
-                            >
-                                <span className={`ui-text-ellipsis ${styles.ffmpegJobSource}`}>
-                                    {job.source_path || job.source_label || t('chat.progress.ffmpegJob')}
-                                </span>
-                                <span className={styles.ffmpegJobStatus}>
-                                    {row.kind === 'known'
-                                        ? `${status} · ${Math.round(progress)}%`
-                                        : row.kind === 'gone'
-                                            ? t('chat.progress.jobGone')
-                                            : t('chat.progress.jobChecking')}
-                                </span>
+                        <div key={jobId || index} className={styles.job}>
+                            <div className={styles.jobLine}>
+                                <Icon size={13} className={styles.jobIcon} />
+                                <span className={`ui-text-ellipsis ${styles.jobName}`}>{made || from || toolName(trace)}</span>
+                                {made && from && <span className={`ui-text-ellipsis ${styles.jobFrom}`}>{from}</span>}
+                                <span className={known?.state === 'failed' ? styles.jobStatusFailed : styles.jobStatus}>{status}</span>
                             </div>
-                            <div className="ai-tool-progress-track">
-                                <div
-                                    className={`${styles.ffmpegJobBar} ${failed ? styles.progressFailed : complete ? styles.progressDone : row.kind === 'gone' ? styles.progressGone : styles.progressRunning}`}
-                                    style={{ width: `${complete || row.kind === 'gone' ? 100 : progress}%` }}
-                                />
-                            </div>
+                            {active && (
+                                <div className="ai-tool-progress-track">
+                                    <div className={`${styles.jobBar} ${styles.progressRunning}`} style={{ width: `${known.progress}%` }} />
+                                </div>
+                            )}
+                            {known?.state === 'failed' && known.error && (
+                                <div className={styles.jobError}>{known.error}</div>
+                            )}
+                            {shown.length > 0 && <MessageAttachments items={shown} flush />}
                         </div>
                     );
                 })}
@@ -350,56 +339,27 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
-    const renderPendingOperation = (trace: ToolTraceItem, traceIndex: number, nested = false) => {
+    // The card of an operation that waits for the user's click, or runs
+    // after it. Settled, it is its call's line: what it did opens from the
+    // line (renderOperationOutcome), a refusal or a failure is said under it.
+    const renderOperationCard = (trace: ToolTraceItem, traceIndex: number, nested = false) => {
+        const status = operationStatus(trace);
+        if (!awaitsUser(status)) return null;
         const operation = trace.pending_operation;
-        const result = trace.operation_result;
-        const status = trace.operation_status || (result ? 'executed' : operation ? 'pending' : undefined);
-        if (!operation && !result && !trace.operation_error) return null;
-
-        const preview = (operation?.preview || result?.preview || {}) as Record<string, unknown>;
+        const preview = (operation?.preview || {}) as Record<string, unknown>;
         const previewSummary = typeof preview.summary === 'string' ? preview.summary : '';
         const warning = typeof preview.warning === 'string' && preview.warning
             ? preview.warning
             : (operation?.kind === 'delete_file' ? t('chat.operations.deleteWarning') : '');
         const busy = status === 'executing';
-        const executed = status === 'executed';
-        const rejected = status === 'rejected';
-        const failed = status === 'error';
-        const autoLabel = trace.auto_approved === 'full_access'
-            ? t('chat.operations.autoFull')
-            : trace.auto_approved === 'always'
-                ? t('chat.operations.autoAlways')
-                : '';
         const diffKey = `${traceIndex}:${trace.agent_id || 'main'}:diff`;
         const argumentsKey = `${traceIndex}:${trace.agent_id || 'main'}:arguments`;
 
-        // Yellow while it waits for the click; what is settled is told in the
-        // card's words, not its colour (a failure keeps a red edge).
-        const tone = executed || rejected ? '' : failed ? styles.operationFailed : styles.operationWaiting;
         return (
-            <div
-                className={`${styles.operationCard} ${tone}`}
-            >
+            <div className={styles.operationCard}>
                 <div className={styles.operationHeader}>
-                    {busy ? <Loader2 size={13} className="animate-spin" />
-                        : executed ? <Check size={13} />
-                            : rejected ? <X size={13} />
-                                : failed ? <CircleX size={13} />
-                                    : <AlertTriangle size={13} />}
-                    <span>
-                        {executed
-                            ? t('chat.operations.executed')
-                            : rejected
-                                ? t('chat.operations.rejected')
-                                : busy
-                                    ? t('chat.operations.executing')
-                                    : failed
-                                        ? t('chat.operations.failed')
-                                        : t('chat.operations.pending')}
-                    </span>
-                    {autoLabel && (
-                        <span className={styles.operationAutoLabel}>· {autoLabel}</span>
-                    )}
+                    {busy ? <Loader2 size={13} className="animate-spin" /> : <AlertTriangle size={13} />}
+                    <span>{busy ? t('chat.operations.executing') : t('chat.operations.pending')}</span>
                 </div>
                 {(previewSummary || trace.operation_summary) && (
                     <div className={styles.operationSummary}>
@@ -413,7 +373,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     typeof preview.removed_lines === 'number' ? preview.removed_lines : undefined,
                 )}
                 {typeof preview.arguments === 'string' && preview.arguments.trim() && renderArguments(preview.arguments, argumentsKey)}
-                {warning && status !== 'executed' && (
+                {warning && (
                     <div className={styles.operationWarning}>{warning}</div>
                 )}
                 {operation?.target?.path && (
@@ -421,18 +381,10 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                         {t('chat.operations.target')}: {operation.target.path}
                     </div>
                 )}
-                {trace.operation_error && (
-                    <div className={styles.operationError}>{trace.operation_error}</div>
-                )}
-                {result?.target?.path && (
-                    <div className={styles.operationResultPath}>
-                        {t('chat.operations.resultPath')}: {result.target.path}
-                    </div>
-                )}
-                {operation && status === 'pending' && nested && (
+                {operation && !busy && nested && (
                     <div className={styles.nestedPendingNote}>{t('chat.operations.nestedPending')}</div>
                 )}
-                {operation && status === 'pending' && !nested && (
+                {operation && !busy && !nested && (
                     <div className={styles.operationActions}>
                         <button
                             type="button"
@@ -469,6 +421,34 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     </div>
                 )}
             </div>
+        );
+    };
+
+    // What a settled operation did (or would have done, when it failed), in
+    // its line's body: the summary, the change and where it went.
+    const renderOperationOutcome = (trace: ToolTraceItem, traceIndex: number) => {
+        const status = operationStatus(trace);
+        if (status !== 'executed' && status !== 'error') return null;
+        const preview = (trace.operation_result?.preview || trace.pending_operation?.preview || {}) as Record<string, unknown>;
+        const summary = (typeof preview.summary === 'string' && preview.summary) || trace.operation_summary;
+        const path = trace.operation_result?.target?.path || trace.pending_operation?.target?.path;
+        const diff = typeof preview.diff === 'string' && preview.diff.trim() ? preview.diff : '';
+        if (!summary && !path && !diff) return null;
+        return (
+            <>
+                {summary && <div>{summary}</div>}
+                {diff && renderDiff(
+                    diff,
+                    `${traceIndex}:${trace.agent_id || 'main'}:diff`,
+                    typeof preview.added_lines === 'number' ? preview.added_lines : undefined,
+                    typeof preview.removed_lines === 'number' ? preview.removed_lines : undefined,
+                )}
+                {path && (
+                    <div className={styles.operationTarget}>
+                        {t(status === 'executed' ? 'chat.operations.resultPath' : 'chat.operations.target')}: {path}
+                    </div>
+                )}
+            </>
         );
     };
 
@@ -562,7 +542,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     const renderGeneratedFiles = (trace: ToolTraceItem) => {
         const files = generatedFilesOf(trace);
         if (files.length === 0) return null;
-        return <MessageAttachments items={files.map(generatedAttachment)} />;
+        return <MessageAttachments items={files.map(generatedAttachment)} flush />;
     };
 
     // `video_frames`: the stills the model looked at, each labelled with
@@ -749,8 +729,11 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const jobDetails = renderJobDetails(trace);
         const savedFiles = trace.uploaded_count !== undefined && trace.type === 'tool_result';
         const abridged = Boolean(trace.abridged && onLoadWhole);
-        const hasBody = Boolean(output || codeRun || jobDetails || savedFiles || abridged);
-        const opens = hasBody || Boolean(trace.error);
+        const operation = operationStatus(trace);
+        const outcome = renderOperationOutcome(trace, index);
+        const error = trace.error || (operation === 'error' ? trace.operation_error : undefined);
+        const hasBody = Boolean(output || codeRun || jobDetails || savedFiles || abridged || outcome);
+        const opens = hasBody || Boolean(error);
         const head = (
             <>
                 <CallIcon trace={trace} />
@@ -771,11 +754,15 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                 ) : (
                     <div className={styles.line}>{head}</div>
                 )}
-                {trace.error && (
-                    <div className={open ? styles.callErrorWhole : styles.callError}>{trace.error}</div>
+                {error && (
+                    <div className={open ? styles.callErrorWhole : styles.callError}>{error}</div>
+                )}
+                {operation === 'rejected' && (
+                    <div className={styles.callNote}><span>{t('chat.operations.rejected')}</span></div>
                 )}
                 {open && hasBody && (
                     <div className={styles.callBody}>
+                        {outcome}
                         {output && <pre className={styles.callOutput}>{output}</pre>}
                         {codeRun}
                         {jobDetails}
@@ -795,8 +782,8 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     {renderVideoFrames(trace)}
                     {renderSearchImages(trace)}
                     {!nested && renderInlineProgress(trace)}
-                    {renderFfmpegJobs(trace)}
-                    {renderPendingOperation(trace, index, nested)}
+                    {renderJobs(trace)}
+                    {renderOperationCard(trace, index, nested)}
                 </div>
             </div>
         );

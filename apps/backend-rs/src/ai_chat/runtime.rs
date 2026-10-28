@@ -217,18 +217,6 @@ pub(super) async fn run_chat_request(
                 ctx.tool_trace.push(event.clone());
                 let _ = tx.send(event).await;
                 ctx.final_answer = final_reply.clone();
-                ctx.final_context = result.content.clone();
-                ctx.raw_outputs = json!({
-                    "architecture": "rust_tool_loop",
-                    "tool_mode": ctx.mode,
-                    "mcp": mcp_host_status(&state.chat.mcp, false).await,
-                    "transcript": ctx.transcript,
-                    "final_answer": final_reply,
-                    "workflow_state": {
-                        "pending_operations": ctx.pending_operations,
-                    },
-                    "available_tools": tool_schema,
-                });
                 name_first_turn(&state, uid, turn.as_ref(), models.client(), &request.text, &final_reply, &tx).await;
                 send_metadata_and_done(&tx, &agent.ctx).await;
                 // The turn is over even though the answer is not: the
@@ -256,19 +244,6 @@ pub(super) async fn run_chat_request(
     }
 
     ctx.final_answer = final_reply.clone();
-    ctx.final_context = effective_prompt.clone();
-    ctx.raw_outputs = json!({
-        "architecture": "rust_tool_loop",
-        "tool_mode": ctx.mode,
-        "mcp": mcp_host_status(&state.chat.mcp, false).await,
-        "transcript": ctx.transcript,
-        "final_answer": final_reply,
-        "final_thinking": final_thinking,
-        "workflow_state": {
-            "pending_operations": ctx.pending_operations,
-        },
-        "available_tools": tool_schema,
-    });
     name_first_turn(
         &state,
         uid,
@@ -327,16 +302,16 @@ pub(super) async fn take_back_draft(
     let _ = tx.send(event).await;
 }
 
+/// The turn's closing event: what the answer cites and shows, and how full
+/// the context is. The model's raw outputs and the whole trace went out
+/// here for a "details" panel, which is gone
+/// (chat-media-output-and-noise-2026-10-28.md).
 pub(super) async fn send_metadata_and_done(tx: &mpsc::Sender<Value>, ctx: &ChatSessionState) {
     let metadata = json!({
         "type": "metadata",
         "phase": "final",
         "sources": ctx.sources,
         "presented_files": ctx.presented_files,
-        "context": ctx.final_context,
-        "tool_trace": ctx.tool_trace,
-        "raw_outputs": ctx.raw_outputs,
-        "mode": ctx.mode,
         "context_usage": ctx.context_usage.map(ContextUsage::to_json),
     });
     let _ = tx.send(metadata).await;

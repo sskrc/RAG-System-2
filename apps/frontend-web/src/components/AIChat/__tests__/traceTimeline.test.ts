@@ -3,7 +3,7 @@ import en from '../../../locales/en/translation.json';
 import ja from '../../../locales/ja/translation.json';
 import { CHAT_TOOLS } from '../../../types/chatTools.generated';
 import type { ToolTraceItem } from '../chatTypes';
-import { callEntries, durationText, foldRuns, runSummary, toolNameKey, type TimelineEntry } from '../traceTimeline';
+import { awaitsUser, callEntries, durationText, foldRuns, isPlainLine, operationStatus, runSummary, toolNameKey, type TimelineEntry } from '../traceTimeline';
 
 const start = (tool: string, callId: string, extra: Partial<ToolTraceItem> = {}): ToolTraceItem => ({ type: 'tool_start', tool, call_id: callId, label: tool, ...extra });
 const result = (tool: string, callId: string, extra: Partial<ToolTraceItem> = {}): ToolTraceItem => ({ type: 'tool_result', tool, call_id: callId, ...extra });
@@ -94,6 +94,36 @@ describe('folding runs of plain lines', () => {
         if (run.kind !== 'run') throw new Error('not folded');
         const summary = runSummary(run.entries);
         expect({ ...summary, tools: summary.tools.map((trace) => trace.tool) }).toEqual({ calls: 2, failed: 1, tools: ['search_files', 'read_file'], durationMs: 400 });
+    });
+});
+
+describe('operations', () => {
+    const op = { operation_id: 'op', kind: 'write_file' };
+    const line = (trace: ToolTraceItem): TimelineEntry => ({ kind: 'call', trace, index: 0 });
+
+    it('reads where an operation stands, a card only while it waits for the user', () => {
+        expect(operationStatus(result('read_file', 'c'))).toBeUndefined();
+        expect(operationStatus(result('write_file', 'c', { pending_operation: op }))).toBe('pending');
+        expect(operationStatus(result('write_file', 'c', { operation_result: {} }))).toBe('executed');
+        expect(operationStatus(result('write_file', 'c', { operation_error: '403' }))).toBe('error');
+        expect(operationStatus(result('write_file', 'c', { pending_operation: op, operation_status: 'rejected' }))).toBe('rejected');
+        expect(['pending', 'executing', 'executed', 'rejected', 'error', undefined].map((status) => awaitsUser(status as never)))
+            .toEqual([true, true, false, false, false, false]);
+    });
+
+    it('folds an operation that ran, and keeps one waiting, refused or failed in sight', () => {
+        expect(isPlainLine(line(result('write_file', 'c', { auto_approved: 'full_access', operation_result: {} })))).toBe(true);
+        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op })))).toBe(false);
+        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op, operation_status: 'rejected' })))).toBe(false);
+        expect(isPlainLine(line(result('write_file', 'c', { pending_operation: op, operation_status: 'error', operation_error: '403' })))).toBe(false);
+    });
+
+    it('counts a failed operation among a run\'s failures', () => {
+        const entries = callEntries([
+            result('read_file', 'c1'),
+            result('write_file', 'c2', { operation_result: {}, operation_status: 'error', operation_error: '403' }),
+        ]);
+        expect(runSummary(entries).failed).toBe(1);
     });
 });
 
