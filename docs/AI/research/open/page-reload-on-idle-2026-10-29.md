@@ -56,6 +56,13 @@ Vite のログ (`journalctl -u rag-frontend-dev`、10-22〜10-29 の 7 日):
 - SSE (`useReconnectingEventSource`) のつなぎ直しは、401 を受けても `EventSource` から状態を見られず、移動を起こさない。移すのは `apiClient` の呼び出しだけで、隠れているタブでは、戻ったときの `reloadOnResume` の一覧の取り直しが最初の 401 になりやすい。dev の 2・3 と同じく「戻ったら読み直された」に見える。
 - 本番の束 (`vite build`) には Vite のクライアントが入らないので、2・3 は起きない。
 
-## 6. ブラウザの側 (ここからは確かめられない)
+## 6. Android でファイルを選ぶ短い間にも起きる (利用者の追加の報告)
+
+アップロードでファイルマネージャーのアプリに移り、戻るだけの短い間でも読み直される。この場面で考えられる筋は 2 つで、dev のログからはどちらか見分けられない (Caddy は要求のログを書いていない。`/var/log/caddy/` は空)。
+
+- **A. Vite の WebSocket が切れる (dev だけ)。** Android では、アプリを切り替えると数秒で WebSocket が切れる端末がある ([Mozilla の報告](https://bugzilla.mozilla.org/show_bug.cgi?id=1386317))。切れれば 3 の筋で、戻って見えた瞬間に Vite が読み直す。本番の束に Vite のクライアントは無いので、本番では起きない。
+- **B. Android がブラウザのページを殺す (本番でも起きる)。** ファイルマネージャーが前に出ている間に、OS がメモリを空けるため、裏に回ったブラウザのページのプロセスを終わらせる。戻るとブラウザがタブを読み込み直し、選んだファイルは渡らない ([Ubuntu Touch の報告](https://bugs.launchpad.net/webbrowser-app/+bug/1447375/+index)・[Chrome Mobile の報告](https://kiwix.lema.org/stackoverflow.com_en_all_2023-11/questions/19902541/chrome-mobile-browser-memory-error-when-upload-file))。起きやすさは端末の空きメモリとページの重さで決まる。dev のページは、まとめていない多数のモジュール・React の開発版・HMR を抱えていて本番の束より重いので、dev のほうが起きやすい。ただし本番で起きないとは言えない。
+
+## 7. ブラウザの側 (ここからは確かめられない)
 
 Chrome のメモリセーバーは、長く見ていないタブを捨て、戻ったときに読み直す。捨てられたタブでは `document.wasDiscarded` が `true` になる。dev では、Vite のログだけで 7 日に 61 回の読み直しがあるので、2・3 が主だと見ている。
