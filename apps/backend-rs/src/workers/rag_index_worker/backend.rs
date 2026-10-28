@@ -7,15 +7,12 @@ use super::*;
 #[derive(Debug, Clone)]
 pub(super) struct BackendClient {
     /// Which credential the requests carry is the client's
-    /// (`common::http::Clients`): `backend` (the full `FS_INTERNAL_API_TOKEN`,
-    /// which lets the caller pick a uid) for our own backend, `ai` (only
-    /// `FS_AI_INTERNAL_API_TOKEN`) for an AI service such as yomitoku.
+    /// (`common::http::Clients`): `backend`, with the full
+    /// `FS_INTERNAL_API_TOKEN` that lets the caller pick a uid.
     pub(super) client: reqwest::Client,
     pub(super) base_url: String,
     /// The uid the listener at `base_url` must belong to, on the loopback,
-    /// before a request leaves with the credential (SE-80). Only the client
-    /// of our own backend asks: the AI services are other uids' and carry
-    /// the AI token.
+    /// before a request leaves with the credential (SE-80).
     listener_owner: Option<u32>,
 }
 
@@ -123,10 +120,9 @@ async fn read_post_reply(path: &str, response: reqwest::Response) -> Result<Opti
 
 impl BackendClient {
     /// The service at `base_url`, asked through `client`. No client follows a
-    /// redirect (security-review-fixes-2026-10-12.md SE-43): the AI service
-    /// this client points at (yomitoku, on another node if so set) could
-    /// otherwise turn the worker's requests, with the AI token, at the
-    /// services on the main node's loopback.
+    /// redirect (security-review-fixes-2026-10-12.md SE-43): what answers at
+    /// `base_url` could otherwise turn the worker's requests, with the token,
+    /// at the services on the main node's loopback.
     pub(super) fn new(base_url: String, client: reqwest::Client) -> Self {
         Self {
             client,
@@ -708,7 +704,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None, None).unwrap().support);
+        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None).unwrap().support);
         let suffix = format!(".pa96-{}", Uuid::new_v4());
         let leftovers = || {
             std::fs::read_dir(crate::common::scratch::work_dir(super::super::WORK_KIND))
@@ -762,7 +758,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let me = users::get_effective_uid();
-        let client = || BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None, Some("the-full-token")).unwrap().backend);
+        let client = || BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(Some("the-full-token")).unwrap().backend);
 
         let squatted = client().requiring_listener_owner(me + 1);
         let error = squatted.get_json("files/x").await.unwrap_err();
@@ -774,10 +770,6 @@ mod tests {
         let backend = client().requiring_listener_owner(me);
         backend.get_json("files/x").await.unwrap();
         assert_eq!(seen.lock().unwrap().as_slice(), ["the-full-token"]);
-        // The AI client of the same struct (no owner asked) is as it was.
-        let ai = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(Some("ai-token"), None).unwrap().ai);
-        ai.get_json("api/ai/status").await.unwrap();
-        assert_eq!(seen.lock().unwrap().last().unwrap(), "ai-token");
     }
 
     /// SE-43: a 3xx from the service this client points at is handed back as
@@ -811,7 +803,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(Some("ai-token"), None).unwrap().ai);
+        let client = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(Some("the-full-token")).unwrap().backend);
 
         let error = client
             .post_json_value("api/ai/load", &serde_json::json!({}), Duration::from_secs(5))
@@ -836,7 +828,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None, None).unwrap().support);
+        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None).unwrap().support);
 
         let (bytes, _, truncated) = backend
             .get_bytes_prefix("files/big", Duration::from_secs(5), 4096)
@@ -871,7 +863,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None, None).unwrap().support);
+        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None).unwrap().support);
         for path in ["files/big", "files/big-streamed"] {
             let fetched = backend.get_bytes(path, Duration::from_secs(5), 4096).await.unwrap();
             assert!(matches!(fetched, Some(Fetched::TooLarge)), "{path}");
@@ -952,13 +944,13 @@ mod tests {
 
         // The OCR, through the AI services' client.
         let server = endless_server::serve().await;
-        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None, None).unwrap().ai, &server.url);
+        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None).unwrap().ai, &server.url, None);
         let result = endless_server::within(ocr.ocr(b"png", "a.png", "image/png", "auto", wait)).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
 
         let server = endless_server::serve().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let result =
             endless_server::within(client.post_json_value("api/ai/load", &json!({}), wait)).await;
         assert!(result.unwrap_err().contains("larger than"));
@@ -966,7 +958,7 @@ mod tests {
 
         // The configuration the worker fetches from the main node.
         let server = endless_server::serve().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let result = endless_server::within(client.get_json_with_timeout("config", wait)).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
@@ -980,13 +972,13 @@ mod tests {
         let failing = || endless_server::serve_with_status("500 Internal Server Error");
 
         let server = failing().await;
-        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None, None).unwrap().ai, &server.url);
+        let ocr = crate::common::ai_service_client::AiService::new(crate::common::http::Clients::new(None).unwrap().ai, &server.url, None);
         let error = endless_server::within(ocr.ocr(b"png", "a.png", "image/png", "auto", wait)).await.unwrap_err();
         assert!(error.starts_with("HTTP 500"), "{error}");
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let error = endless_server::within(client.post_json_value("api/ai/load", &json!({}), wait))
             .await
             .unwrap_err();
@@ -994,7 +986,7 @@ mod tests {
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let error = endless_server::within(client.post_json("tasks/complete", &json!({}), wait))
             .await
             .unwrap_err();
@@ -1002,7 +994,7 @@ mod tests {
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let error = endless_server::within(client.get_json_with_timeout("config", wait))
             .await
             .unwrap_err();
@@ -1013,7 +1005,7 @@ mod tests {
         // failure is not.
         let limit = 40 * 1024 * 1024;
         let server = failing().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let Err(error) = endless_server::within(client.get_bytes("files/x", wait, limit)).await else {
             panic!("a failed status is an error");
         };
@@ -1022,7 +1014,7 @@ mod tests {
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let error = endless_server::within(client.get_bytes_prefix("files/x", wait, limit))
             .await
             .expect_err("a failed status is an error");
@@ -1030,7 +1022,7 @@ mod tests {
         server.assert_read_at_most(ERROR_BODY_MAX_BYTES);
 
         let server = failing().await;
-        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(server.url.clone(), crate::common::http::Clients::new(None).unwrap().support);
         let error = endless_server::within(client.download_to_temp(
             "files/x/content",
             ".se62",
@@ -1056,7 +1048,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None, None).unwrap().support);
+        let client = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None).unwrap().support);
         let wait = Duration::from_secs(5);
 
         let value = client.post_json_value("any", &json!({}), wait).await.unwrap().unwrap();

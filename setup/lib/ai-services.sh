@@ -45,6 +45,20 @@ ai_service_port() {
   return 0
 }
 
+# このノードに入れる、このリポジトリが動かす AI サービス (ai-worker のモードと Whisper。
+# Ollama は別) のポートを 1 行に 1 つ出す。どれも鍵を確かめないので、つないでよい
+# 利用者はループバックの番が決める (write_loopback_guard)。
+ai_local_service_ports() {
+  local install port runtime
+  while read -r _ _ _ install port _ runtime; do
+    ai_service_installed "$install" || continue
+    if [[ "$runtime" == "ai-worker" || "$runtime" == "whisper" ]]; then
+      printf '%s\n' "$port"
+    fi
+  done < <(ai_services)
+  return 0
+}
+
 # セットアップが入れうる AI サービスのユニット (Ollama は除く: ai-worker のモードと
 # Whisper のサービス)。1 行に 1 つ。
 ai_service_units() {
@@ -75,11 +89,10 @@ app_units() {
 
 # AI ゲートウェイが公開するサービスを「service upstream(host:port)」で1行ずつ出す。
 # 入れたものだけ。パスは /<service>/ で、そのまま ai_endpoints の service 名と一致する。
-# 動かすプログラム (runtime) で待ち受けが決まる: Ollama は OLLAMA_HOST、ai-worker の
-# モードは AI_WORKER_HOST、Whisper はループバック。
+# Ollama は OLLAMA_HOST で待ち受ける。ai-worker のモードと Whisper はループバックだけで
+# 待ち受け、鍵を確かめない (確かめるのはゲートウェイ、ai-backend-api-keys-2026-10-28.md)。
 ai_gateway_services() {
-  local worker_host="${AI_WORKER_HOST:-127.0.0.1}" ollama_hostport name install port runtime
-  [[ "$worker_host" == "0.0.0.0" || -z "$worker_host" ]] && worker_host="127.0.0.1"
+  local ollama_hostport name install port runtime
   ollama_hostport="${OLLAMA_HOST:-127.0.0.1:11434}"
   ollama_hostport="${ollama_hostport#http://}"
   ollama_hostport="${ollama_hostport#https://}"
@@ -88,9 +101,29 @@ ai_gateway_services() {
     ai_service_installed "$install" || continue
     case "$runtime" in
       ollama) printf '%s %s\n' "$name" "$ollama_hostport" ;;
-      ai-worker) printf '%s %s:%s\n' "$name" "$worker_host" "$port" ;;
-      whisper) printf '%s 127.0.0.1:%s\n' "$name" "$port" ;;
+      ai-worker | whisper) printf '%s 127.0.0.1:%s\n' "$name" "$port" ;;
     esac
   done < <(ai_services)
+  return 0
+}
+
+# AI ゲートウェイが受ける鍵 (AI_GATEWAY_API_KEYS、カンマ区切り) を 1 行に 1 つ出す。
+# 鍵の文字は RFC 6750 の b64token (A-Z a-z 0-9 - . _ ~ + / と末尾の =) だけ。
+# Caddy の header の照合では * が「何でも」になり、" は Caddyfile を壊すので、
+# それ以外の文字を含む鍵や、鍵が 1 つも無いときは止める。
+ai_gateway_api_keys() {
+  local key count=0
+  local -a keys=()
+  IFS=',' read -r -a keys <<<"${AI_GATEWAY_API_KEYS:-}"
+  for key in "${keys[@]}"; do
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ -n "$key" ]] || continue
+    [[ "$key" =~ ^[A-Za-z0-9._~+/-]+=*$ ]] ||
+      die "AI_GATEWAY_API_KEYS に使えない文字を含む鍵があります (使えるのは A-Z a-z 0-9 - . _ ~ + / と末尾の =)"
+    printf '%s\n' "$key"
+    count=$((count + 1))
+  done
+  ((count > 0)) || die "AI_GATEWAY_API_KEYS が空です。AI ゲートウェイは鍵なしでは開きません"
   return 0
 }

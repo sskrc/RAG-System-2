@@ -4,9 +4,9 @@
 //! whisper.cpp reads WAVs made from files anyone can upload (pdftotext,
 //! soffice, ffprobe and ffmpeg read the files themselves, and start through
 //! `common::converter` as users of their own, security-review-2026-10-07.md
-//! SC-18). This process holds the full internal token, `QDRANT_API_KEY` and
-//! the AI token in its environment, and a child inherits all of it unless told
-//! otherwise: code run inside a parser had the keys for a getenv. Every child
+//! SC-18). This process holds the full internal token and `QDRANT_API_KEY` in
+//! its environment, and a child inherits all of it unless told otherwise:
+//! code run inside a parser had the keys for a getenv. Every child
 //! is made through [`crate::common::process::contained`], which empties its environment down to what
 //! `common::process::clear_environment` keeps.
 //!

@@ -774,8 +774,8 @@ pub fn paged_sql_search(
 
 // ------------------------------------------------------------- retrievers
 
-/// The query's vector in the image space, from the `clip` worker (through
-/// the AI client, which carries the AI token).
+/// The query's vector in the image space, from the `clip` worker (its row's
+/// service, `services::clip`).
 async fn encode_photo_query(state: &AppContext, query: &str) -> Result<Vec<f32>, String> {
     let (_model, vector) = crate::services::clip::encode_query(state, query).await?;
     Ok(vector)

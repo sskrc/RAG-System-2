@@ -103,7 +103,7 @@ pub async fn start_setup_server(config_dir: PathBuf, configured: SettingsLayer) 
         "the setup wizard asks for the token in this file (root only)"
     );
     // No tokens yet: the setup is what writes them.
-    let external = match crate::common::http::Clients::new(None, None) {
+    let external = match crate::common::http::Clients::new(None) {
         Ok(clients) => clients.external,
         Err(error) => {
             tracing::error!(%error, "could not build the HTTP clients");
@@ -306,7 +306,7 @@ mod tests {
             branding_assets: Arc::new(crate::api::branding::BrandingAssets::new(dir.join("branding"))),
             setup_token,
             setup_token_file,
-            external: crate::common::http::Clients::new(None, None).unwrap().external,
+            external: crate::common::http::Clients::new(None).unwrap().external,
         });
         (state, payload_rx)
     }

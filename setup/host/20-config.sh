@@ -126,15 +126,6 @@ source_config() {
     : "${FS_INSTANCE_NAME:=RAG System}"
   fi
 
-  # AI 専用ノードの FS_AI_INTERNAL_API_TOKEN は作ってはいけない: メインノードと
-  # 同じ値でなければゲートウェイもサービスも全リクエストを拒否する。コンテナが
-  # もうあれば、前回の写しから読み戻せるので resolve_setup_secrets で見る。
-  # 無いのに値も無ければ、コンテナを作る前にここで止める。
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" && -z "${FS_AI_INTERNAL_API_TOKEN:-}" ]] &&
-    ! lxc info "$LXD_CONTAINER_NAME" >/dev/null 2>&1; then
-    die "RAG_NODE_ROLE=ai では FS_AI_INTERNAL_API_TOKEN が必須です。メインノードの <設定名>.secrets.env の値をこのノードの設定へコピーしてください"
-  fi
-
   # 待ち受けのアドレスに既定値は無い。特定のホストのアドレスを既定にしていたので、
   # 書かずに流すと存在しないアドレスで proxy を立てようとし、公開の URL もそれを
   # 基にした (architecture-review-setup-basics-2026-10-18.md)。公開の URL の既定はこのアドレスから作る。

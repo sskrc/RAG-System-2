@@ -2848,12 +2848,13 @@
                 "allowedModels": "Allowed models"
             },
             "url": {
-                "empty": "no URL",
-                "publicWarning": "This URL is a public address, and the internal token is sent to it. Point it only at an engine you control."
+                "empty": "no URL"
             },
             "apiKey": {
-                "hint": "This service's key. The internal token is never sent to this row.",
-                "placeholder": "sk-… (empty for a local llama-server)"
+                "hint": "The API key the server at this row's URL asks for, sent to that URL only as Authorization: Bearer. Empty sends no key (no authentication). For an AI node's gateway, one of that node's AI_GATEWAY_API_KEYS.",
+                "hintOpenAi": "The API key the server at this row's URL asks for, sent to that URL only as Authorization: Bearer. Empty uses OPENAI_API_KEY, and without it sends no key.",
+                "hintAnthropic": "The API key the server at this row's URL asks for, sent to that URL only as x-api-key. Empty uses ANTHROPIC_API_KEY.",
+                "placeholder": "empty: no authentication"
             },
             "model": {
                 "hint": "The model id the server lists.",

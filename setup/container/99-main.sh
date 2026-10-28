@@ -93,8 +93,10 @@ config_reader() {
     /etc/rag-system/index-worker.env) printf 'unit rag-index-worker\n' ;;
     /etc/rag-system/whisper.env) printf 'unit rag-whisper\n' ;;
     /etc/rag-system/embedding.env) printf 'unit rag-llama-embedding\n' ;;
+    # Every mode of the ai-worker reads it, whatever protocol it speaks (the
+    # runtime, not the family: Kokoro and the separator are modes too).
     /etc/rag-system/ai-worker.env)
-      while read -r unit; do printf 'unit %s\n' "$unit"; done < <(ai_services | awk '$2 == "ai-worker" { print $3 }')
+      while read -r unit; do printf 'unit %s\n' "$unit"; done < <(ai_services | awk '$7 == "ai-worker" { print $3 }')
       ;;
     /etc/rag-system/loopback-guard/static.nft) printf 'unit rag-loopback-guard\n' ;;
     /etc/rag-system/loopback-guard/ollama.nft) printf 'unit ollama\n' ;;

@@ -72,12 +72,11 @@ export type ThinkingWire = "reasoning_effort" | "chat_template_kwargs" | "disabl
 
 export type AiEndpoint = { service: string, url: string, group: string, 
 /**
- * Credential for `openai` rows (cloud APIs, or a llama-server started
- * with `--api-key`) and `anthropic` rows (Anthropic's `x-api-key`). Never
- * attached to any other service, and the internal token is never
- * attached to those rows: the two
- * credentials must not cross (openai-compatible-chat-provider-2026-09-19.md §5,
- * `LlmProvider::takes_api_key`).
+ * The key the server at `url` asks for, on a row of any service:
+ * Anthropic's `x-api-key` on an `anthropic` row, `Authorization: Bearer`
+ * on every other (a cloud API, a llama-server started with `--api-key`,
+ * an AI node's gateway). None: the calls carry no key. It goes to this
+ * row's URL only ([`Self::api_key_to_send`], ai-backend-api-keys-2026-10-28.md).
  */
 api_key?: string, 
 /**
@@ -215,7 +214,7 @@ subtitle_translation?: Array<string>, };
 
 export type Family = "llm" | "ai-worker" | "whisper" | "tts" | "separation" | "image-gen" | "music-gen";
 
-export type RowField = "api_key" | "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_levels" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
+export type RowField = "model" | "label" | "temperature" | "context_length" | "images" | "confirm_reads" | "thinking" | "thinking_level" | "thinking_levels" | "thinking_wire" | "max_parallel" | "benchmark" | "max_images" | "max_image_side" | "max_duration" | "license_note" | "allowed_models";
 
 export type Purpose = "chat" | "caption" | "subtitle_translation";
 
@@ -225,10 +224,6 @@ export type ServiceTraits = { service: string, family: Family,
  * read.
  */
 fields: Array<RowField>, 
-/**
- * A row takes an API key (a server that may be a third party).
- */
-takes_key: boolean, 
 /**
  * The backend pulls a model the server does not have (Ollama).
  */
@@ -443,7 +438,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "max_parallel",
       "benchmark"
     ],
-    "takes_key": false,
     "can_pull": true,
     "can_unload": true,
     "benchmark_by_default": true,
@@ -466,7 +460,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "service": "openai",
     "family": "llm",
     "fields": [
-      "api_key",
       "model",
       "label",
       "temperature",
@@ -480,7 +473,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "max_parallel",
       "benchmark"
     ],
-    "takes_key": true,
     "can_pull": false,
     "can_unload": false,
     "benchmark_by_default": true,
@@ -508,7 +500,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "service": "anthropic",
     "family": "llm",
     "fields": [
-      "api_key",
       "model",
       "label",
       "context_length",
@@ -521,7 +512,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "max_parallel",
       "benchmark"
     ],
-    "takes_key": true,
     "can_pull": false,
     "can_unload": false,
     "benchmark_by_default": true,
@@ -551,7 +541,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "fields": [
       "benchmark"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
@@ -567,7 +556,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "fields": [
       "benchmark"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
@@ -583,7 +571,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "fields": [
       "benchmark"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
@@ -599,7 +586,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "fields": [
       "benchmark"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
@@ -615,7 +601,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
     "fields": [
       "benchmark"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
@@ -632,7 +617,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "benchmark",
       "allowed_models"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": true,
@@ -651,7 +635,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "max_image_side",
       "license_note"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": false,
@@ -669,7 +652,6 @@ export const AI_SERVICE_TRAITS: ServiceTraits[] = [
       "max_duration",
       "license_note"
     ],
-    "takes_key": false,
     "can_pull": false,
     "can_unload": true,
     "benchmark_by_default": false,

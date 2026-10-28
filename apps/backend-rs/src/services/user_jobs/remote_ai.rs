@@ -209,9 +209,9 @@ impl RemoteAiWork {
             &[self.row.service.as_str()],
         )
         .await;
-        let service = AiService::new(self.clients.ai.clone(), &self.row.url);
+        let service = AiService::for_row(self.clients.ai.clone(), &self.row);
         let result = self.on_engine(&service, run).await;
-        crate::common::gpu_group::unload_service(&self.clients.ai, &self.row.url).await;
+        crate::common::gpu_group::unload_service(&self.clients.ai, &self.row).await;
         result
     }
 
@@ -303,7 +303,7 @@ mod tests {
     }
 
     fn clients() -> crate::common::http::Clients {
-        crate::common::http::Clients::new(None, None).unwrap()
+        crate::common::http::Clients::new(None).unwrap()
     }
 
     fn image(count: u32) -> RemoteStart {

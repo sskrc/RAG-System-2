@@ -154,7 +154,7 @@ pub async fn allowed_models(app: &crate::services::context::AppContext) -> Resul
         return Err(StartError::Failed("No separation engine is set up".to_string()));
     }
     let listed = futures::future::join_all(rows.iter().map(|row| {
-        let service = AiService::new(app.clients.ai.clone(), &row.url);
+        let service = AiService::for_row(app.clients.ai.clone(), row);
         async move { service.separation_models(MODELS_TIMEOUT).await }
     }))
     .await;

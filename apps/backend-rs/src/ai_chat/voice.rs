@@ -138,7 +138,7 @@ pub(crate) async fn transcribe_voice(state: &ChatContext, uid: u32, recording: V
     };
     let started = Instant::now();
     let result: Result<TranscriptionResult, String> =
-        crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &whisper.url)
+        crate::common::ai_service_client::AiService::for_row(state.clients.ai.clone(), whisper)
             .transcribe_bytes(audio, "voice.flac", WHISPER_TIMEOUT)
             .await;
     tracing::info!(uid, audio_seconds = seconds, elapsed_ms = started.elapsed().as_millis() as u64, ok = result.is_ok(), "voice input transcribed");

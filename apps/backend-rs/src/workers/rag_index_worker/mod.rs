@@ -292,8 +292,8 @@ pub(super) const WORK_KIND: &str = "index";
 /// サービスプロセスが応答するかだけを確認する。HTTP ステータスは問わない
 /// (4xx/5xx でも応答があれば「生きている」)。接続拒否・タイムアウト・名前
 /// 解決失敗などトランスポートエラーのみ false。
-async fn service_reachable(ai: &AiServices, base_url: &str) -> bool {
-    crate::common::ai_service_client::AiService::new(ai.llm.ai.clone(), base_url).reachable(Duration::from_secs(5)).await
+async fn service_reachable(service: &crate::common::ai_service_client::AiService) -> bool {
+    service.reachable(Duration::from_secs(5)).await
 }
 
 /// Whether an endpoint row answers: an LLM server through `common::llm`
@@ -302,7 +302,7 @@ async fn service_reachable(ai: &AiServices, base_url: &str) -> bool {
 async fn endpoint_reachable(ai: &AiServices, endpoint: &crate::common::config::AiEndpoint) -> bool {
     match ai.llm_server(endpoint) {
         Some(server) => server.reachable(Duration::from_secs(5)).await,
-        None => service_reachable(ai, &endpoint.url).await,
+        None => service_reachable(&crate::common::ai_service_client::AiService::for_row(ai.llm.ai.clone(), endpoint)).await,
     }
 }
 
@@ -917,12 +917,12 @@ mod tests {
     }
 
 
-    /// This worker holds two credentials that are *not* interchangeable: the
-    /// full `FS_INTERNAL_API_TOKEN`, which our own backend requires and which
-    /// lets its bearer pick any uid, and `FS_AI_INTERNAL_API_TOKEN`, which is
-    /// all a (possibly remote, possibly compromised) AI node ever gets. Each
-    /// is a client's (`common::http::Clients`): `backend` carries the full
-    /// one, `ai` the AI one, and no request adds a token by hand.
+    /// This worker holds the full `FS_INTERNAL_API_TOKEN`, which our own
+    /// backend requires and which lets its bearer pick any uid. It is the
+    /// backend client's (`common::http::Clients`); an AI node, possibly
+    /// remote and possibly compromised, gets only its row's key
+    /// (ai-backend-api-keys-2026-10-28.md), and no request adds a token by
+    /// hand.
     ///
     /// The rule: the backend client is taken only by `run`, for what points
     /// at our own backend (its API client and its media-job gate). Every

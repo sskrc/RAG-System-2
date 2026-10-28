@@ -38,7 +38,8 @@ pub(super) fn elapsed_ms(started: &Instant) -> u128 {
 pub(super) struct RuntimeConfig {
     pub(super) internal_api_url: String,
     /// The clients: the full token to our own backend (`internal_api_url`),
-    /// the AI token to the AI services, which may be a separate node.
+    /// none to the AI services, which may be a separate node (a call there
+    /// carries its row's key).
     pub(super) clients: crate::common::http::Clients,
     /// The embedding's dimensions: the RAG collection is created with it.
     pub(super) vector_size: usize,
@@ -75,7 +76,7 @@ pub(super) use crate::common::env::{env_optional_string, env_positive_usize, env
 impl RuntimeConfig {
     pub(super) fn from_env() -> Result<Self, String> {
         // The full token: this one is for our own backend, which is the only
-        // caller allowed to pick a uid. AI endpoints get the AI token.
+        // caller allowed to pick a uid. An AI endpoint gets its row's key.
         let clients = crate::common::http::Clients::from_env()?;
         let embedding = EmbeddingRuntime::from_env(clients.support.clone());
 

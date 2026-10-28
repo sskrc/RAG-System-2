@@ -30,7 +30,7 @@ pub async fn encode_texts(app: &AppContext, texts: &[String]) -> Result<(String,
     }
     let rows = crate::common::config::endpoints_for_service(&app.settings.current().ai_endpoints, "clip");
     let (row, _row_use) = app.row_choice.pick(&app.liveness, &rows).ok_or_else(|| "clip service is not configured".to_string())?;
-    let payload = crate::common::ai_service_client::AiService::new(app.clients.ai.clone(), &row.url)
+    let payload = crate::common::ai_service_client::AiService::for_row(app.clients.ai.clone(), row)
         .encode_text(texts, ENCODE_TIMEOUT)
         .await
         .map_err(|error| format!("text encode failed: {error}"))?;

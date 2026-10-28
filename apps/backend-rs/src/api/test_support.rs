@@ -85,7 +85,7 @@ fn state_over_with_storage(
         Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone(), crate::fsops::ops_log::OpsLog::new(system.clone(), metadata.clone()))),
     ));
     let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone()));
-    let clients = crate::common::http::Clients::new(None, None).unwrap();
+    let clients = crate::common::http::Clients::new(None).unwrap();
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,
@@ -114,7 +114,6 @@ fn state_over_with_storage(
         photo_search_index_tx,
         task_queue,
         user_jobs,
-        ai_internal_token: None,
         session_news: Default::default(),
         derivative_runs: Default::default(),
         clip_queries: Default::default(),

@@ -32,6 +32,12 @@ describe('changeService', () => {
         expect(notices.some((n) => n.kind === 'purposes_dropped')).toBe(false);
     });
 
+    it('keeps the key, which is the URL\'s whatever the service', () => {
+        const { row, notices } = changeService({ ...ollama, api_key: 'node-key' }, 'whisper', SERVICE_KINDS, {});
+        expect(row.api_key).toBe('node-key');
+        expect(notices).not.toContainEqual(expect.objectContaining({ kind: 'fields_dropped', fields: expect.arrayContaining(['api_key']) }));
+    });
+
     it('leaves a group other than gpu1 alone', () => {
         const { row, notices } = changeService({ ...ollama, group: 'remote1' }, 'openai', SERVICE_KINDS, {});
         expect(row.group).toBe('remote1');

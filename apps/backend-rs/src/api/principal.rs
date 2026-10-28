@@ -82,8 +82,8 @@ mod tests {
 
     /// AR-25・AR-26: the internal token acts as the system on the workers'
     /// routes and cannot choose a user; a uid the caller writes in a header
-    /// is nobody's business. The AI node's token opens nothing on the
-    /// backend. Neither token opens a user's route.
+    /// is nobody's business. Another value opens nothing on the backend, and
+    /// no token opens a user's route.
     #[tokio::test]
     async fn a_token_cannot_choose_who_it_is() {
         let mut state = crate::api::test_support::test_state();
@@ -91,7 +91,6 @@ mod tests {
             .settings
             .save(&crate::common::settings::SettingsLayer { auth_enabled: Some(true), ..Default::default() })
             .unwrap();
-        crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("ai-token".to_string());
         std::sync::Arc::get_mut(&mut state).unwrap().internal_token = Some("worker-token".to_string());
         assert_eq!(as_worker(&state, "/api/v1/worker/tasks/claim", "worker-token").await, (StatusCode::OK, "0".to_string()));
         assert_eq!(as_worker(&state, "/api/v1/worker/tasks/claim", "ai-token").await.0, StatusCode::FORBIDDEN);

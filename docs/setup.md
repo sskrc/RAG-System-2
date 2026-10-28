@@ -136,9 +136,9 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 | ユニット | 利用者 | env ファイル | 持つ鍵 |
 | --- | --- | --- | --- |
 | rag-backend | root | backend.env | すべて (`FS_COOKIE_KEY`・`FS_WOPI_TOKEN_SECRET`・`FS_SHARE_COOKIE_SECRET`・OIDC のクライアントの秘密など) |
-| rag-index-worker | rag-index | index-worker.env | `FS_INTERNAL_API_TOKEN` (全権)・`FS_AI_INTERNAL_API_TOKEN`・`QDRANT_API_KEY`・`OPENAI_API_KEY`・`ANTHROPIC_API_KEY`・`LLAMA_CPP_EMBEDDING_SERVER_API_KEY` |
-| rag-whisper | rag-ai | whisper.env | `FS_AI_INTERNAL_API_TOKEN` |
-| rag-yomitoku / rag-face / rag-clip | rag-ai | ai-worker.env | `FS_AI_INTERNAL_API_TOKEN` |
+| rag-index-worker | rag-index | index-worker.env | `FS_INTERNAL_API_TOKEN` (全権)・`QDRANT_API_KEY`・`OPENAI_API_KEY`・`ANTHROPIC_API_KEY`・`LLAMA_CPP_EMBEDDING_SERVER_API_KEY`。エンドポイント表の行の鍵は、バックエンドの設定から読む (env には無い) |
+| rag-whisper | rag-ai | whisper.env | なし |
+| rag-yomitoku / rag-face / rag-clip / rag-kokoro / rag-separator | rag-ai | ai-worker.env | なし |
 | rag-llama-embedding | rag-ai | embedding.env | 自分の API キー (`LLAMA_CPP_EMBEDDING_SERVER_API_KEY` を `LLAMA_API_KEY` として) |
 
 - env ファイルに書く設定は、`settings_table` の書き込み先の文字 (b / a / i / w / l) で決まります。そのプロセスが読む設定にだけ付けます。`scripts/check-settings-registry.sh` が、各プロセスの読む名前と突き合わせます
@@ -176,7 +176,7 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 | --- | --- |
 | LXD / ホスト | `LXD_CONTAINER_NAME` `LXD_IMAGE` `PUBLIC_BIND_ADDRESS` `RAG_DATA_DIR` `APP_PUBLIC_URL` `ENABLE_GPU` 各サービスポート |
 | Docker イメージ | `AUTHENTIK_*` `QDRANT_IMAGE` `COLLABORA_IMAGE` `SEARXNG_VERSION` など |
-| シークレット (自動生成) | Authentik 初期認証情報、OIDC クライアント、LDAP bind、`FS_INTERNAL_API_TOKEN` `FS_AI_INTERNAL_API_TOKEN` `FS_WOPI_TOKEN_SECRET` `QDRANT_API_KEY` など |
+| シークレット (自動生成) | Authentik 初期認証情報、OIDC クライアント、LDAP bind、`FS_INTERNAL_API_TOKEN` `FS_WOPI_TOKEN_SECRET` `QDRANT_API_KEY`、AI ゲートウェイを開くノードの `AI_GATEWAY_API_KEYS` など |
 | バックエンド (`FS_*`) | API ポート、マウントポイント、認証の有効/無効、機能フラグ (OCR・サムネイル・写真・共有・公開・変換・高解像度化) |
 | 写真 / AI | `PHOTO_FACE_DETECTION_ENABLED` `PHOTO_AI_DEVICE_POLICY` `AI_OCR_DEVICE` `AI_INDEX_VIDEO_FRAME_INTERVAL_SECONDS` (動画フレーム取得間隔、既定60秒) `AI_INDEX_*` `AI_MCP_*` など |
 | ネイティブスタック | `WHISPER_CPP_*` `LLAMA_CPP_*` `AI_EMBEDDING_NATIVE_*` (モデル、GPU レイヤー数、サーバーポートなど) |
@@ -184,24 +184,26 @@ AI ノード (`RAG_NODE_ROLE = "ai"`) では rag-llama-embedding・rag-backend�
 
 ## AI 専用ノード (AI サービスの分離ホスティング)
 
-GPU を持つ別のマシンに、選んだ AI サービスだけ (Ollama / Yomitoku OCR / 顔認識 / CLIP / Whisper) を置き、メインノードから使えます。
+GPU を持つ別のマシンに、選んだ AI サービスだけ (Ollama / Yomitoku OCR / 顔認識 / CLIP / Whisper など) を置き、メインノードから使えます。1 つの AI ノードを、複数の RAG-System やほかのサービスから使うこともできます。
 同じ [async-setup.sh](../async-setup.sh) を `RAG_NODE_ROLE = "ai"` で実行します。LXD コンテナの作成・GPU パススルー・torch/ONNX の GPU 判定・native-stack の CUDA/Vulkan フォールバックは、通常のノードと同じように動きます。バックエンド・フロントエンド・Authentik・Docker・SMB は入りません。
 
 外に開くのは AI ゲートウェイの 1 ポート (`AI_GATEWAY_PORT`, 既定 28090) だけです。
-コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` を各サービスへ振り分け、`X-Internal-Token` が `FS_AI_INTERNAL_API_TOKEN` と一致しないリクエストは 403 で落とします (`GET /healthz` だけ無認証)。
-ゲートウェイを通ったリクエストも、ai-worker (Yomitoku・顔・CLIP) と whisper のサービスが同じトークンをもう一度確かめます。Ollama は自分ではトークンを確かめません (既定ではループバックでだけ待ち受けます。`OLLAMA_HOST`)。
+コンテナ内の Caddy が `/ollama/*` `/yomitoku/*` `/face/*` `/clip/*` `/whisper/*` などを各サービスへ振り分けます。`Authorization: Bearer <鍵>` の鍵が `AI_GATEWAY_API_KEYS` のどれとも合わないリクエストは、401 で落とします (`GET /healthz` だけ無認証)。鍵は上流のサービスに渡しません。
+鍵を確かめるのはゲートウェイだけです。ai-worker のモード (Yomitoku・顔・CLIP・Kokoro・分離) と whisper のサービスは、ループバックでだけ待ち受け、鍵を見ません。Ollama も鍵を確かめません (既定ではループバックでだけ待ち受けます。`OLLAMA_HOST`)。
+AI サービスは、要求の本文で受け取った画像・音声・文だけを読みます。呼び出し元のファイルを直接読むことはありません。
 そこで、ゲートウェイは `/ollama/*` のうち推論と pull の経路 (`/api/{version,tags,ps,show,chat,generate,embed,embeddings,pull}` と `/v1/{models,chat/completions,completions,embeddings}`) だけを中継し、モデルを作る・写す・消す・送る経路 (`create`・`copy`・`delete`・`push`・`blobs`) は 403 にします。
 ノードの中では、ループバックで鍵なしに待つ口へ繋げる利用者を nftables で絞ります。変換器や AI のサービスのパーサが乗っ取られても、ほかのサービスを足がかりにされないようにするためです (security-review-2026-10-07.md SC-24、security-review-2026-10-10.md SD-17・SD-47・SD-89・SD-90・SD-91)。`rag-loopback-guard.service` が `/etc/rag-system/loopback-guard/` の表を読み込みます。
 
 | 口 | 繋げる利用者 |
 | --- | --- |
 | Ollama (API のポートと、モデルごとの runner のポートの全部) | root (バックエンド)・rag-index・caddy・ollama |
+| ai-worker のモードと Whisper サービスのポート (`deploy/ai-services.json` の 8601〜8606) | root (バックエンド)・rag-index・caddy (ゲートウェイ)。サービス自身の rag-ai は繋げない |
 | whisper-server (起動ごとのポート。Whisper サービス自身のポートは除く) | root・rag-ai |
 | AI ゲートウェイのポート | rag-ai 以外 (外からの接続は LXD の proxy が root として繋ぐ) |
 | Authentik の 9000・9443 (ブリッジ上のアドレスも) | root (docker-proxy)・caddy |
 | Caddy の LXD proxy 用の口 (18401〜18403) | root |
 | Caddy のアプリの口 (`APP_SERVICE_PORT` と 18401)。無認証になれる構成だけ | ループバックと Docker のブリッジ。LXD のブリッジ側 (eth0) からは繋げない |
-| バックエンドの口 (`FS_API_PORT`、既定 3000)。無認証になれる構成だけ | root・caddy・rag-index・rag-ai。Ollama・MCP サーバー・dev のビルドと Vite は繋げない |
+| バックエンドの口 (`FS_API_PORT`、既定 3000)。無認証になれる構成だけ | root・caddy・rag-index。AI サービス (rag-ai)・Ollama・MCP サーバー・dev のビルドと Vite は繋げない |
 | Caddy のアプリの口 (`APP_SERVICE_PORT`)。無認証になれる構成だけ | root (LXD の proxy・バックエンドの Office への呼び出し)。Docker のブリッジからの Collabora の戻りは、この規則の外 |
 
 Ollama と whisper-server のポートは起動のたびに変わるので、サービスの cgroup で見ます (`socket cgroupv2`、Linux 5.13 以降)。cgroup は再起動のたびに作り直されるので、ollama.service と rag-whisper.service は起動の前に自分の表を読み直します (`ExecStartPre`)。表を読み込めなかったときは、サービスを黙って開けたままにせず、セットアップを止めます。利用者の uid はセットアップのときに書くので、利用者を足したらセットアップを流し直してください。
@@ -226,20 +228,20 @@ INSTALL_AI_YOMITOKU = true
 INSTALL_AI_FACE = false
 INSTALL_AI_CLIP = false
 INSTALL_AI_WHISPER = true                # whisper_service は rag-core (apps/backend-rs/core) だけで組む (バックエンドのクレートは組まない)
-FS_AI_INTERNAL_API_TOKEN = "<メインノードの rag-deploy.secrets.env の値>"
+# AI_GATEWAY_API_KEYS = "<呼び出し元 1 の鍵>,<呼び出し元 2 の鍵>"   # 書かなければこのノードで 1 つ作る
 ```
 
-- `FS_AI_INTERNAL_API_TOKEN` は必須です (未設定なら自動生成せずエラーで止まります)。メインノードと一致しないとゲートウェイもサービスも全リクエストを拒否します
-- **`FS_INTERNAL_API_TOKEN` は AI ノードに置かないでください** (書いてあってもセットアップは使わずに空にし、警告を出します。ほかの秘密も同じ)。このトークンはバックエンドに管理者 (uid 0) として通るので、AI ノード 1 台が侵害されると、全ユーザーのファイルを管理者として読み書きできるようになります。`FS_AI_INTERNAL_API_TOKEN` で通るバックエンドのルートは無く、身元を持ちません
-- セットアップ完了時にメインノードへ登録する URL の一覧が表示されます
-- 通信は平文 HTTP + 共有トークンなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
+- ゲートウェイが受ける鍵は `AI_GATEWAY_API_KEYS` です。書かなければ、セットアップがこのノードで 1 つ作り、このノードの `rag-deploy.secrets.env` に置きます。呼び出し元 (RAG-System やほかのサービス) ごとに鍵を分けるなら、カンマ区切りで並べます。1 つを消せば、その呼び出し元だけを断てます。鍵の文字は `A-Z a-z 0-9 - . _ ~ + /` と末尾の `=` です
+- **メインノードの秘密は AI ノードに写さないでください** (`FS_INTERNAL_API_TOKEN` など。書いてあってもセットアップは使わずに空にし、警告を出します)。`FS_INTERNAL_API_TOKEN` はバックエンドに管理者 (uid 0) として通るので、AI ノード 1 台が侵害されると、全ユーザーのファイルを管理者として読み書きできるようになります。AI ノードの鍵で通るバックエンドのルートはありません
+- セットアップ完了時に、メインノードへ登録する URL の一覧と、鍵の置き場所が表示されます
+- 通信は平文 HTTP + API キーなので、Tailscale や閉じた LAN など信頼できる経路に限定してください
 - AI ノードにはバックエンドが無いので、ai-worker はメインノードの設定 (OCR デバイスや顔検出サイズなど) を読みに行きません。必要なら AI ノード側の `[env]` で `AI_OCR_DEVICE` / `PHOTO_FACE_DET_SIZE` / `PHOTO_IMAGE_EMBEDDING_MODEL` / `PHOTO_IMAGE_EMBEDDING_TRUST_REMOTE_CODE` 等を与えます
 - **画像埋め込みモデルはメインノードと同じものにしてください**。モデルが変わるとベクトルの次元と空間が変わり、それまでに作ったベクトルと比べられなくなるので、類似グループも写真の意味検索も正しい結果を返さなくなります
 - テキストから画像を探すクエリの埋め込み (`POST /api/ai/encode-text`) も同じ `clip` サービスが返します。AI ノードに clip を置けば、画像の埋め込みとクエリの埋め込みの両方がその 1 台で動きます
 
 ### メインノード側
 
-管理画面 → AI 設定 → 「AIサービス エンドポイント」に、置いたサービスごとに 1 行追加します。URL は `http://<AIノード>:28090/<service>` です。
+管理画面 → AI 設定 → 「AIサービス エンドポイント」に、置いたサービスごとに 1 行追加します。URL は `http://<AIノード>:28090/<service>` です。行の「API キー」に、AI ノードの `AI_GATEWAY_API_KEYS` の 1 つを書きます。鍵は行ごとに持ち、その行の URL にだけ `Authorization: Bearer` で送ります。空の行は鍵を送りません (同じ機械のサービスは鍵なしで呼びます)。
 グループはメイン GPU と別の名前 (例 `remote1`) にします。同じグループ名のエンドポイントは同時に 1 つしか動かないので、別の GPU なのに順番待ちになります。
 
 | service | URL 例 | 用途 |
@@ -253,12 +255,12 @@ env で与える場合は `AI_ENDPOINTS` に JSON 配列を書きます。接続
 
 ```bash
 curl -fsS http://100.64.0.20:28090/healthz
-curl -fsS -H "X-Internal-Token: $FS_AI_INTERNAL_API_TOKEN" http://100.64.0.20:28090/ollama/api/version
+curl -fsS -H "Authorization: Bearer <AI ノードの鍵>" http://100.64.0.20:28090/ollama/api/version
 ```
 
 AI ノードが落ちている間、そのサービスのタスクは attempt を消費せずキューに残り、復帰後に自動再開します (ダッシュボードのキューモニターに表示)。
 
-`AI_GATEWAY_ENABLED = true` はフルノードでも使えます。その場合は通常のアプリ/Authentik ポートに加えてゲートウェイポートが開き、別のメインノードから AI サービスを共用できます。
+`AI_GATEWAY_ENABLED = true` はフルノードでも使えます。その場合は通常のアプリ/Authentik ポートに加えてゲートウェイポートが開き、別のメインノードから AI サービスを共用できます。鍵はそのノードの `AI_GATEWAY_API_KEYS` です。
 
 ## チャット / キャプションのモデルを増やす・Ollama 以外 (OpenAI 互換 API) にする
 

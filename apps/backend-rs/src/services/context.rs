@@ -42,10 +42,10 @@ pub struct AppContext {
     pub share_uploads: Arc<crate::stores::share_uploads::ShareUploadStore>,
     pub admins: Arc<crate::common::admin::AdminResolver>,
     pub mount_point: String,
-    /// The HTTP clients, one per kind of destination: the AI services (the
-    /// AI token in every request), the support services, the office server,
-    /// third parties and the identity provider (`common::http::Clients`; a
-    /// test holds the AI client to the AI services, SD-45).
+    /// The HTTP clients, one per kind of destination: the AI services (each
+    /// request with its row's key), the support services, the office server,
+    /// third parties and the identity provider (`common::http::Clients`;
+    /// none carries a credential but the backend client, SD-45).
     pub clients: crate::common::http::Clients,
     pub event_tx: tokio::sync::broadcast::Sender<crate::common::event::FsEvent>,
     /// Live FUSE audit level, shared with `VirtualFS`; `PATCH /config` updates it.
@@ -60,10 +60,6 @@ pub struct AppContext {
     /// The jobs users wait for (conversions, upscales), started from the API
     /// and the chat.
     pub user_jobs: Arc<crate::services::user_jobs::UserJobManager>,
-    /// Credential handed to AI nodes (`FS_AI_INTERNAL_API_TOKEN`): the AI
-    /// client carries it to the AI services. The backend accepts it on no
-    /// route of its own.
-    pub ai_internal_token: Option<String>,
     /// The news that sessions ended, for the long connections and the chat
     /// turns to look at theirs at once.
     pub session_news: crate::services::sessions::SessionNews,

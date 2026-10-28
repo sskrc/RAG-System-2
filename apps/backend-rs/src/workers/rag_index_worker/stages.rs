@@ -156,7 +156,11 @@ impl StageProcessor for RagStages {
                 flags.active_caption = None;
                 process_caption_batch(&self.backend, &self.ai, &batch, &flags).await;
             }
-            Stage::Transcription => process_whisper_batch(&self.backend, &self.ai, "", &batch, &self.flags).await,
+            Stage::Transcription => {
+                // No row: the switch is off (`in_effect`), and no service is asked.
+                let none = crate::common::ai_service_client::AiService::new(self.ai.llm.ai.clone(), "", None);
+                process_whisper_batch(&self.backend, &none, &batch, &self.flags).await
+            }
             Stage::Ocr | Stage::Face | Stage::Clip => {
                 tracing::error!(%stage, "the endpoint table has no row for the stage; failing the batch");
                 fail_batch(&self.backend, &batch, &format!("the endpoint table has no row for {stage}")).await;
@@ -176,11 +180,14 @@ impl StageProcessor for RagStages {
             Stage::Ocr => {
                 // The OCR service of the row the batch runs on: warm its
                 // model while we hold the group.
-                let ocr_client = crate::common::ai_service_client::AiService::new(self.ai.llm.ai.clone(), &turn.chosen.url);
+                let ocr_client = crate::common::ai_service_client::AiService::for_row(self.ai.llm.ai.clone(), &turn.chosen);
                 let _ = ocr_client.load(Some(&flags.settings.ai_ocr_device), Duration::from_secs(600)).await;
-                process_yomitoku_batch(&self.backend, &ocr_client, &self.ai, &turn.chosen.url, &batch, &flags).await
+                process_yomitoku_batch(&self.backend, &ocr_client, &batch, &flags).await
             }
-            Stage::Transcription => process_whisper_batch(&self.backend, &self.ai, &turn.chosen.url, &batch, &flags).await,
+            Stage::Transcription => {
+                let whisper = crate::common::ai_service_client::AiService::for_row(self.ai.llm.ai.clone(), &turn.chosen);
+                process_whisper_batch(&self.backend, &whisper, &batch, &flags).await
+            }
             Stage::Face | Stage::Clip => {}
         }
     }
@@ -198,7 +205,7 @@ mod tests {
     /// never sits on its hands waiting for knowledge it does not have.
     #[test]
     fn an_unprobed_endpoint_counts_as_up() {
-        let ai = AiServices::new(&crate::common::http::Clients::new(None, None).unwrap());
+        let ai = AiServices::new(&crate::common::http::Clients::new(None).unwrap());
         let fresh = endpoint("yomitoku", "http://never-probed:8601", "gpu9");
         assert!(!known_unreachable(&ai, &fresh));
     }
@@ -225,7 +232,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let clients = crate::common::http::Clients::new(None, None).unwrap();
+        let clients = crate::common::http::Clients::new(None).unwrap();
         let settings = crate::common::settings::Settings {
             whisper_transcription_enabled: true,
             yomitoku_ocr_enabled: true,

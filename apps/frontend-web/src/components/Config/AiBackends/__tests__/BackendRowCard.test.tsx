@@ -44,12 +44,9 @@ describe('BackendRowCard', () => {
         expect(whisper).not.toContain('settings.aiBackends.fields.confirmReads');
     });
 
-    it('shows the key field only on a service that takes one, and no temperature on anthropic', () => {
+    it('shows no temperature on anthropic', () => {
         const anthropic = render({ service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'c', id: 'b' });
-        expect(anthropic).toContain('settings.aiBackends.fields.apiKey');
         expect(anthropic).not.toContain('settings.aiBackends.fields.temperature');
-        const ollama = render({ service: 'ollama', url: 'http://127.0.0.1:11434', group: 'gpu1', model: 'm', id: 'a' });
-        expect(ollama).not.toContain('settings.aiBackends.fields.apiKey');
     });
 
     it('shows the server answer instead of a manual images field where the server decides', () => {
@@ -102,18 +99,20 @@ describe('BackendRowCard', () => {
         expect(parseModelIds(' a, b  c,,a、d ')).toEqual(['a', 'b', 'c', 'd']);
     });
 
-    // Judgement 3 of the security review: a row's url that is a public address gets the internal token
-    // (every family but the LLMs, open-research-priority-fixes-2026-10-26.md).
-    it('warns when a row that carries the internal token points at a public address, and not otherwise', () => {
-        const row: BackendRow = { service: 'image-gen', url: 'https://gen.example.org', group: 'remote1', id: 'g' };
-        expect(render(row, status({ reach: 'hosted_api', service: 'image-gen' }))).toContain('settings.aiBackends.url.publicWarning');
-        expect(render(row, status({ reach: 'other_node', service: 'image-gen' }))).not.toContain('settings.aiBackends.url.publicWarning');
-        for (const service of ['kokoro', 'separator', 'clip', 'whisper', 'music-gen']) {
-            const other: BackendRow = { service, url: 'https://engine.example.org', group: 'remote1', id: 'o' };
-            expect(render(other, status({ reach: 'hosted_api', service }))).toContain('settings.aiBackends.url.publicWarning');
+    // Every row has its key, whatever the service: the one the server at its URL
+    // asks for (ai-backend-api-keys-2026-10-28.md). No row carries anyone else's,
+    // so a public address is not warned about.
+    it('gives every row its key field, with how the key travels', () => {
+        for (const service of ['ollama', 'whisper', 'yomitoku', 'kokoro', 'separator', 'image-gen', 'music-gen']) {
+            const html = render({ service, url: 'https://engine.example.org', group: 'remote1', id: 'o' }, status({ reach: 'hosted_api', service }));
+            expect(html).toContain('settings.aiBackends.fields.apiKey');
+            expect(html).toContain('settings.aiBackends.apiKey.hint');
+            expect(html).not.toContain('publicWarning');
         }
-        const llm: BackendRow = { service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c' };
-        expect(render(llm, status({ reach: 'hosted_api' }))).not.toContain('settings.aiBackends.url.publicWarning');
+        expect(render({ service: 'openai', url: 'https://api.openai.com/v1', group: 'cloud', model: 'g', id: 'c' })).toContain('settings.aiBackends.apiKey.hintOpenAi');
+        expect(render({ service: 'anthropic', url: 'https://api.anthropic.com', group: 'cloud', model: 'c', id: 'a' })).toContain('settings.aiBackends.apiKey.hintAnthropic');
+        const configured = render({ service: 'whisper', url: 'http://10.0.0.5:28090/whisper', group: 'remote1', id: 'w', api_key: '' });
+        expect(configured).toContain('setup.fields.secretConfigured');
     });
 
     // T (10-24): the admin ticks the depths users may choose, on a model row that thinks.

@@ -266,15 +266,16 @@ EOF
 # a crafted file may have taken over - Ollama and its runners, the MCP
 # servers, the dev build and the dev frontend - are turned away at the
 # connection too, before they can try the port. The backend's port is open to
-# its callers: root, Caddy, and the two workers (rag-index with the full
-# token, rag-ai with the AI token for its one route). Caddy's app port is
+# its callers: root, Caddy and the index worker (rag-index, with the full
+# token). The AI services (rag-ai) call it no more: they hold no key, and the
+# route they had went on 10-17 (ai-backend-api-keys-2026-10-28.md). Caddy's app port is
 # reached by root only, the LXD proxy devices and the backend's own call to
 # Office; Collabora's way back comes from a Docker bridge, which this chain
 # does not see. Where there can be no no-auth mode, the sign-in is the key.
 guard_app_output_rules() {
   [[ "${RAG_NO_AUTH_ALLOWED:-false}" == "true" && "${RAG_NODE_ROLE:-full}" != "ai" ]] || return 0
   printf '    tcp dport %s fib daddr type local meta skuid != { %s } reject with tcp reset\n' \
-    "$FS_API_PORT" "$(guard_uid_list caddy "$RAG_INDEX_USER" "$RAG_AI_USER")"
+    "$FS_API_PORT" "$(guard_uid_list caddy "$RAG_INDEX_USER")"
   printf '    tcp dport %s fib daddr type local meta skuid != 0 reject with tcp reset\n' "$APP_SERVICE_PORT"
 }
 
@@ -306,6 +307,21 @@ write_loopback_guard() {
 
   if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" && -n "$ai_uid" ]]; then
     rules+="    tcp dport ${AI_GATEWAY_PORT} fib daddr type local meta skuid ${ai_uid} reject with tcp reset
+"
+  fi
+
+  # The AI services this node runs (the ai-worker's modes and the Whisper
+  # service) ask for no key: another node reaches them through the AI gateway,
+  # which checks one, and on this node who may connect is decided here
+  # (ai-backend-api-keys-2026-10-28.md). Their callers are the backend (root),
+  # the index worker and Caddy (the gateway); the services themselves (rag-ai)
+  # call none of them, nor do the converters, Ollama or the MCP servers.
+  local -a ai_ports=()
+  mapfile -t ai_ports < <(ai_local_service_ports)
+  if ((${#ai_ports[@]} > 0)); then
+    local ai_port_list
+    ai_port_list="$(printf '%s, ' "${ai_ports[@]}")"
+    rules+="    tcp dport { ${ai_port_list%, } } fib daddr type local meta skuid != { $(guard_uid_list "$RAG_INDEX_USER" caddy) } reject with tcp reset
 "
   fi
 

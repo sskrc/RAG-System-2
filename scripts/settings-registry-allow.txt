@@ -48,11 +48,10 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 # --- env 名を静的に決められない呼び出しがあるファイル
 @dynamic apps/backend-rs/core/src/settings.rs   # Environment::read が表の行の env 名を順に読む。名前は settings! の行 (env("NAME")) から拾えている
 @dynamic apps/backend-rs/core/src/native_binaries.rs   # NativeBinaryKind ごとに match 式や局所変数で *_ENV 定数を選ぶ (explicit_backend / resolve_binary) のと、テストの with_env() が env 名をタプル配列で受けるため。名前自体は同ファイルの const *_ENV から拾えている
-@dynamic apps/backend-rs/core/src/config.rs   # AiEndpoint::bearer_token は行の系統の env 名 (LlmProvider::api_key_env: OPENAI_API_KEY / ANTHROPIC_API_KEY) を読む。名前は common/llm.rs の api_key_env の match から拾えて、下の @reads-name にも書いてある
+@dynamic apps/backend-rs/core/src/config.rs   # AiEndpoint::api_key_to_send は行の系統の env 名 (LlmProvider::api_key_env: OPENAI_API_KEY / ANTHROPIC_API_KEY) を読む。名前は common/llm.rs の api_key_env の match から拾えて、下の @reads-name にも書いてある
 
 # --- (e) の対象外: サービスではない / わざと env ファイルに書かない
 @setup-time apps/ai-worker/install_worker_requirements.py   # セットアップ中にコンテナの環境 (/root/rag-dev.env) で走る venv の構築。ai-worker.env とは関係ない
-@env-exempt FS_INTERNAL_API_TOKEN a   # ai-worker/ai_worker_common.py: FS_AI_INTERNAL_API_TOKEN が無い古い env の後方互換。万能鍵なので ai-worker.env には書かない
 
 # --- (e) 索引ワーカー・whisper・埋め込みサーバーが読む名前 (security-review-2026-10-06.md SR-37)
 # 3 つのユニットは backend.env を読まず、自分の env ファイルだけを読む:
@@ -70,9 +69,8 @@ SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そ�
 @reads-file iw apps/backend-rs/core/src/scratch.rs   # 作業場所 ($RAG_DATA_DIR/tmp/<kind>)
 @reads-file iw apps/backend-rs/core/src/arbiter/media.rs   # ffmpeg の実行枠 (common::arbiter::media。同じプロセスの中で枠を取る読み手)
 @reads-file i apps/backend-rs/src/common/embedding_native.rs   # 埋め込みの CLI の予備経路
-@reads-name iw FS_AI_INTERNAL_API_TOKEN   # common/http.rs の ai_internal_api_token_from_env (AI サービスとの間の鍵)
 @reads-name i FS_INTERNAL_API_TOKEN       # common/http.rs の internal_api_token_from_env (全権。インデックスワーカーがバックエンドを呼ぶ)
-@reads-name i OPENAI_API_KEY              # common/llm.rs の LlmProvider::api_key_env を通して AiEndpoint::bearer_token が読む (鍵の無い openai の行でキャプションを付けるとき)
+@reads-name i OPENAI_API_KEY              # common/llm.rs の LlmProvider::api_key_env を通して AiEndpoint::api_key_to_send が読む (鍵の無い openai の行でキャプションを付けるとき)
 @reads-name i ANTHROPIC_API_KEY           # 同上 (鍵の無い anthropic の行でキャプションを付けるとき)
 
 # --- (f) 直す予定の、文書に残る実装に無い設定名 (直したら行を消す)。今は無い

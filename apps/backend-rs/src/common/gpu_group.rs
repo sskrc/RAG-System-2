@@ -12,10 +12,10 @@ use std::time::Duration;
 use crate::common::config::AiEndpoint;
 use crate::common::llm::{LlmHttp, LlmServer};
 
-/// Ask one service endpoint (whisper, yomitoku, ...) to drop its model.
-/// `client` is the AI client (`Clients::ai`), which carries the AI token.
-pub async fn unload_service(client: &reqwest::Client, url: &str) {
-    let _ = crate::common::ai_service_client::AiService::new(client.clone(), url).unload(Duration::from_secs(120)).await;
+/// Ask one service endpoint (whisper, yomitoku, ...) to drop its model,
+/// through the AI client (`Clients::ai`) with the row's key.
+pub async fn unload_service(client: &reqwest::Client, row: &AiEndpoint) {
+    let _ = crate::common::ai_service_client::AiService::for_row(client.clone(), row).unload(Duration::from_secs(120)).await;
 }
 
 /// Evict whatever is resident on every endpoint of `group` (an LLM server
@@ -40,7 +40,7 @@ pub async fn unload_group_endpoints(
         }
         match LlmServer::for_endpoint(endpoint, http) {
             Some(server) => server.release().await,
-            None => unload_service(&http.ai, &endpoint.url).await,
+            None => unload_service(&http.ai, endpoint).await,
         }
     }
 }

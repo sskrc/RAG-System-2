@@ -2848,12 +2848,13 @@
                 "allowedModels": "許したモデル"
             },
             "url": {
-                "empty": "URL なし",
-                "publicWarning": "この URL は公開のアドレスです。内部トークンが送られます。自分の管理下にあるエンジンだけを指してください。"
+                "empty": "URL なし"
             },
             "apiKey": {
-                "hint": "このサービスの鍵です。内部のトークンは、この行には送りません。",
-                "placeholder": "sk-… (ローカルの llama-server なら空)"
+                "hint": "この行の URL のサーバーが求める API キーです。Authorization: Bearer で、この URL にだけ送ります。空なら鍵を送りません (認証なし)。AI ノードのゲートウェイには、そのノードの AI_GATEWAY_API_KEYS の 1 つを書きます。",
+                "hintOpenAi": "この行の URL のサーバーが求める API キーです。Authorization: Bearer で、この URL にだけ送ります。空なら OPENAI_API_KEY を使い、それも無ければ鍵を送りません。",
+                "hintAnthropic": "この行の URL のサーバーが求める API キーです。x-api-key で、この URL にだけ送ります。空なら ANTHROPIC_API_KEY を使います。",
+                "placeholder": "空なら認証なし"
             },
             "model": {
                 "hint": "サーバーが一覧に出すモデルの id です。",

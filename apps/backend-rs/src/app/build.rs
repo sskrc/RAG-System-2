@@ -141,16 +141,10 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
     });
     let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone()));
 
-    let ai_internal_token = crate::common::http::ai_internal_api_token_from_env();
-    // The AI client carries the *AI* token by default so every AI call
-    // (Ollama included) passes a remote node's AI gateway unchanged: the
-    // gateway on a remote node only ever knows that one, so sending the full
-    // internal token outward would hand it to the box we are trying to
-    // contain.
-    let clients = crate::common::http::Clients::new(
-        ai_internal_token.as_deref(),
-        crate::common::http::internal_api_token_from_env().as_deref(),
-    )?;
+    // The AI client carries no credential: a request to an AI service takes
+    // its row's key (ai-backend-api-keys-2026-10-28.md), and the full internal
+    // token is the backend client's alone.
+    let clients = crate::common::http::Clients::from_env()?;
 
     let (photo_search_index_tx, photo_search_index_rx) =
         mpsc::channel(crate::services::photo_search_jobs::PHOTO_SEARCH_INDEX_QUEUE_CAPACITY);
@@ -181,7 +175,6 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         photo_search_index_tx,
         task_queue,
         user_jobs,
-        ai_internal_token,
         session_news: Default::default(),
         derivative_runs: Default::default(),
         clip_queries: Default::default(),

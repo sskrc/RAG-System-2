@@ -347,7 +347,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, qdrant_app).await.unwrap() });
         let qdrant = crate::common::qdrant::Qdrant::new(
-            crate::common::http::Clients::new(None, None).unwrap().support,
+            crate::common::http::Clients::new(None).unwrap().support,
             crate::common::qdrant::QdrantConfig {
                 url: format!("http://{address}"),
                 api_key: None,

@@ -266,7 +266,7 @@ async fn run_llama_embedding_cli(
 const EMBEDDING_SERVER_API_KEY_ENV: &str = "LLAMA_CPP_EMBEDDING_SERVER_API_KEY";
 
 /// `client` is the support client (`Clients::support`): the embedding server
-/// takes its own key, not the AI token (SD-45).
+/// takes its own key, which goes to it only (SD-45).
 async fn run_llama_embedding_server(
     client: &reqwest::Client,
     server_url: &str,

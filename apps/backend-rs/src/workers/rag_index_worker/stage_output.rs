@@ -234,7 +234,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None, None).unwrap().support);
+        let backend = BackendClient::new(format!("http://{addr}"), crate::common::http::Clients::new(None).unwrap().support);
         let file = RagFilePayload { uuid: "a1".to_string(), filename: "talk.m4a".to_string(), path: "/talk.m4a".to_string(), force: false };
         let task = Task::new(TaskKind::Stage(Stage::Transcription), "p-transcription", &RagStagePayload { file, media: StageMedia::Audio, analyzed_version: 1 });
         let failed = || StageOutput::Transcription(TranscriptionOutput { failure: Some("connection reset".to_string()), ..Default::default() });

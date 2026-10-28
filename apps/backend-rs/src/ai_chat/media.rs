@@ -638,7 +638,7 @@ pub(super) async fn obtain_transcript(
 
 
 async fn whisper_busy(state: &ChatContext, whisper: &AiEndpoint) -> bool {
-    crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &whisper.url)
+    crate::common::ai_service_client::AiService::for_row(state.clients.ai.clone(), whisper)
         .status(false, None, Duration::from_secs(5))
         .await
         .ok()
@@ -718,12 +718,8 @@ async fn run_whisper(
         .map(|seconds| format!(" / 音声 {}", format_clock(seconds)))
         .unwrap_or_default();
     progress.say(&format!("文字起こし中{length}"));
-    let request = transcribe_via_whisper_service(
-        &state.clients.ai,
-        &whisper.url,
-        scratch.path(),
-        "audio.flac",
-    );
+    let service = crate::common::ai_service_client::AiService::for_row(state.clients.ai.clone(), &whisper);
+    let request = transcribe_via_whisper_service(&service, scratch.path(), "audio.flac");
     tokio::pin!(request);
     let mut ticker = tokio::time::interval(Duration::from_secs(5));
     ticker.tick().await;
@@ -736,7 +732,7 @@ async fn run_whisper(
             )),
         }
     };
-    crate::common::gpu_group::unload_service(&state.clients.ai, &whisper.url).await;
+    crate::common::gpu_group::unload_service(&state.clients.ai, &whisper).await;
     drop(turn);
     tracing::info!(
         target = %source.target,

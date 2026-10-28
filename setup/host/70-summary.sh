@@ -16,11 +16,13 @@ print_summary() {
 
 AI node deployment complete (RAG_NODE_ROLE=ai).
 
-AI gateway:    $gateway_url   (GET /healthz is open; everything else needs X-Internal-Token)
+AI gateway:    $gateway_url   (GET /healthz is open; everything else needs an API key)
+API keys:      AI_GATEWAY_API_KEYS in $(host_secrets_file) (or your config)
 $data_summary
 
 Register these on the MAIN node (管理画面 → AI設定 → AIサービス エンドポイント),
-one row per service, with a group name that is NOT used by the main node's GPU (e.g. remote1):
+one row per service, with a group name that is NOT used by the main node's GPU (e.g. remote1),
+and one of the keys above in the row's API key:
 EOF
     while read -r service _; do
       [[ -n "$service" ]] || continue
@@ -30,7 +32,7 @@ EOF
 
 Check from the main node:
   curl -fsS $gateway_url/healthz
-  curl -fsS -H "X-Internal-Token: \$FS_AI_INTERNAL_API_TOKEN" $gateway_url/ollama/api/version
+  curl -fsS -H "Authorization: Bearer <key>" $gateway_url/ollama/api/version
 
 Useful commands:
   lxc exec $LXD_CONTAINER_NAME -- systemctl status caddy ollama $(ai_service_units | tr '\n' ' ')

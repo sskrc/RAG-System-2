@@ -125,8 +125,6 @@ pub(super) async fn ocr_image_payload(
 pub(super) async fn process_yomitoku_batch(
     backend: &BackendClient,
     ocr_client: &crate::common::ai_service_client::AiService,
-    ollama_client: &AiServices,
-    service_url: &str,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
@@ -134,7 +132,7 @@ pub(super) async fn process_yomitoku_batch(
     for (index, task) in tasks.iter().enumerate() {
         // OCR サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
         if remote_flags.settings.yomitoku_ocr_enabled
-            && !service_reachable(ollama_client, service_url).await
+            && !service_reachable(ocr_client).await
         {
             release_batch(backend, &tasks[index..], "yomitoku service became unreachable").await;
             if ocr_ran {

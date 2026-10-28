@@ -102,8 +102,9 @@ struct PhotoIndexAiClient {
 }
 
 impl PhotoIndexAiClient {
-    fn new(base_url: String, client: Client) -> Self {
-        Self { service: crate::common::ai_service_client::AiService::new(client, &base_url) }
+    /// The service of `row`, with its key.
+    fn for_row(client: Client, row: &AiEndpoint) -> Self {
+        Self { service: crate::common::ai_service_client::AiService::for_row(client, row) }
     }
 
     /// The analysis of `stage` for each input, in one round trip: the face
@@ -1359,7 +1360,7 @@ impl StageProcessor for PhotoStages {
     async fn usable(&self, _stage: Stage, configured: Vec<AiEndpoint>) -> Vec<AiEndpoint> {
         let mut reachable = Vec::new();
         for endpoint in configured {
-            if crate::common::ai_service_client::AiService::new(self.ai.clone(), &endpoint.url).reachable(Duration::from_secs(5)).await {
+            if crate::common::ai_service_client::AiService::for_row(self.ai.clone(), &endpoint).reachable(Duration::from_secs(5)).await {
                 reachable.push(endpoint);
             }
         }
@@ -1374,7 +1375,7 @@ impl StageProcessor for PhotoStages {
     }
 
     async fn run(&self, stage: Stage, turn: Arc<GroupTurn>, batch: Vec<Task>) {
-        let task_ai_client = PhotoIndexAiClient::new(turn.chosen.url.clone(), self.ai.clone());
+        let task_ai_client = PhotoIndexAiClient::for_row(self.ai.clone(), &turn.chosen);
         // The runner emptied the group: warm our own model.
         task_ai_client.load().await;
 
@@ -1516,7 +1517,7 @@ mod tests {
                 });
             }
         });
-        let client = super::PhotoIndexAiClient::new(format!("http://127.0.0.1:{port}"), reqwest::Client::new());
+        let client = super::PhotoIndexAiClient::for_row(reqwest::Client::new(), &crate::common::config::AiEndpoint::new("clip", &format!("http://127.0.0.1:{port}"), "gpu1"));
         let input = super::PhotoAnalyzeInput { frame_ms: None, bytes: b"image".to_vec() };
         let error = client.analyze_images(crate::stores::task_kind::Stage::Face, &[&input]).await.unwrap_err();
         assert!(error.contains("larger than"), "{error}");
@@ -2045,7 +2046,7 @@ mod photo_service_loss_tests {
     #[tokio::test]
     async fn an_input_that_kills_the_service_is_counted_and_the_rest_are_not() {
         let service = FakeService::start(Duration::from_millis(700)).await;
-        let client = PhotoIndexAiClient::new(service.url.clone(), crate::common::http::Clients::new(None, None).unwrap().ai);
+        let client = PhotoIndexAiClient::for_row(crate::common::http::Clients::new(None).unwrap().ai, &AiEndpoint::new("face", &service.url, "gpu1"));
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
 
@@ -2108,7 +2109,7 @@ mod photo_service_loss_tests {
         // A service that never comes back within the test.
         let service = FakeService::start(Duration::from_secs(3600)).await;
         *service.down_until.lock().unwrap() = Instant::now() + Duration::from_secs(3600);
-        let client = PhotoIndexAiClient::new(service.url.clone(), crate::common::http::Clients::new(None, None).unwrap().ai);
+        let client = PhotoIndexAiClient::for_row(crate::common::http::Clients::new(None).unwrap().ai, &AiEndpoint::new("face", &service.url, "gpu1"));
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for name in ["p1", "p2"] {
@@ -2145,7 +2146,7 @@ mod photo_service_loss_tests {
     #[tokio::test]
     async fn a_failed_task_ahead_does_not_hide_the_one_that_killed_the_service() {
         let service = FakeService::start(Duration::from_millis(700)).await;
-        let client = PhotoIndexAiClient::new(service.url.clone(), crate::common::http::Clients::new(None, None).unwrap().ai);
+        let client = PhotoIndexAiClient::for_row(crate::common::http::Clients::new(None).unwrap().ai, &AiEndpoint::new("face", &service.url, "gpu1"));
         let store = Arc::new(TaskQueueStore::new_in_memory().unwrap());
         let queue = TaskQueue::new(store.clone(), Arc::new(crate::services::task_queue::NoOutcomes));
         for (name, bytes) in [("p1", BROKEN), ("p2", POISON)] {

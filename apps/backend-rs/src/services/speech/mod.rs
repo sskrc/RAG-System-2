@@ -116,7 +116,7 @@ impl Speech {
         let engine = if !app.liveness.answers(&row.service, &row.url) {
             SpeechEngine::unavailable()
         } else {
-            let service = AiService::new(app.clients.ai.clone(), &row.url);
+            let service = AiService::for_row(app.clients.ai.clone(), row);
             match (service.about(INFO_TIMEOUT).await, service.voices(INFO_TIMEOUT).await) {
                 (Ok(about), Ok(voices)) => SpeechEngine { available: true, about: Some(about), voices },
                 (about, voices) => {
@@ -200,7 +200,7 @@ impl Speech {
         )
         .await;
 
-        let service = AiService::new(app.clients.ai.clone(), &row.url);
+        let service = AiService::for_row(app.clients.ai.clone(), row);
         let started = Instant::now();
         let mut sounds = Vec::new();
         for piece in split::pieces(&input.text, crate::common::ai_service_client::heavy::SPEECH_TEXT_MAX_CHARS) {

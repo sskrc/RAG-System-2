@@ -47,15 +47,17 @@ PUBLIC_BIND_ADDRESS = ""
 ## --- AI サービスを別ノードに分離する (docs/setup.md「AI 専用ノード」参照) ---
 ## AI ノード側: 役割を ai にし、置きたいサービスだけ INSTALL_* を true にする。
 ## バックエンド/フロント/認証基盤/Docker は入らず、開くのは AI ゲートウェイの 1 ポートだけ。
-## FS_AI_INTERNAL_API_TOKEN はメインノードの *.secrets.env と同じ値を必ず設定する (AI ノードでは作らない)。
-## 写すのはこの 1 つだけ。FS_INTERNAL_API_TOKEN (uid を選べる万能鍵) などほかの秘密は写さない
+## ゲートウェイが受ける API キー AI_GATEWAY_API_KEYS は、書かなければこのノードで作り、
+## このノードの <設定名>.secrets.env に置く。呼び出し元 (RAG-System やほかのサービス) ごとに
+## 分けるならカンマ区切りで並べる。メインノードの秘密 (FS_INTERNAL_API_TOKEN など) は写さない
 ## (書いてあっても AI ノードでは使わずに空にし、警告を出す)。
 #RAG_NODE_ROLE = "ai"
 #AI_GATEWAY_PORT = "28090"
-#FS_AI_INTERNAL_API_TOKEN = "<メインノードの *.secrets.env と同じ値>"
+#AI_GATEWAY_API_KEYS = "<呼び出し元 1 の鍵>,<呼び出し元 2 の鍵>"
 ## メインノード側: 管理画面「AIサービス エンドポイント」に
-##   http://<AIノード>:28090/<service>  (service = ollama / yomitoku / face / clip / whisper)
-## をメイン GPU と別グループ名 (例 remote1) で登録する。設定のファイルで与えるなら AI_ENDPOINTS (JSON)。
+##   http://<AIノード>:28090/<service>  (service = ollama / yomitoku / face / clip / whisper ...)
+## をメイン GPU と別グループ名 (例 remote1) で登録し、行の「API キー」に AI ノードの鍵を書く。
+## 設定のファイルで与えるなら AI_ENDPOINTS (JSON、行の api_key)。
 ## --- LLM は 1 行 1 モデル。Ollama でも OpenAI 互換 API でも何本でも並べられる ---
 ## model = その行のモデル、id = 行の名前 (用途の割り当て AI_ASSIGNMENTS が指す。書かなければ service・url・model から作る)。
 ## benchmark = ダッシュボードで測るか (書かなければ、公開の API の行は測らず、それ以外は測る)。

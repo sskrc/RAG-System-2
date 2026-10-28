@@ -73,8 +73,9 @@ write_backend_env() {
 # they read it. scripts/check-settings-registry.sh (e) checks that each
 # process's file has the names the process reads.
 
-# The Python AI services (rag-yomitoku / rag-face / rag-clip): the AI token
-# (FS_AI_INTERNAL_API_TOKEN) and their own settings.
+# The Python AI services (rag-yomitoku / rag-face / rag-clip / ...): their own
+# settings. They hold no key: the AI gateway checks one, and on this node the
+# loopback guard decides who may connect (ai-backend-api-keys-2026-10-28.md).
 write_ai_env() {
   log "Writing AI Worker environment"
   {

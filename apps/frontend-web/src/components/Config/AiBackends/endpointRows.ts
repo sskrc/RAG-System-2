@@ -9,9 +9,9 @@ import type { AiServiceKind, BackendRow, Purpose, RowField } from './kinds';
  * kept out of the components so each can be tested as a plain function.
  */
 
-/** Fields a row may carry besides service/url/group/id. */
+/** Fields a row may carry besides service/url/group/key/id (every row has those). */
 const OPTIONAL_FIELDS: readonly RowField[] = [
-    'api_key', 'model', 'label', 'temperature', 'context_length', 'images', 'confirm_reads', 'thinking', 'thinking_level',
+    'model', 'label', 'temperature', 'context_length', 'images', 'confirm_reads', 'thinking', 'thinking_level',
     'thinking_levels', 'thinking_wire', 'max_parallel', 'benchmark',
 ];
 

@@ -481,7 +481,7 @@ mod tests {
 
     fn qdrant_at(url: String, api_key: Option<&str>) -> Qdrant {
         Qdrant::new(
-            crate::common::http::Clients::new(None, None).unwrap().support,
+            crate::common::http::Clients::new(None).unwrap().support,
             QdrantConfig { url, api_key: api_key.map(str::to_string), rag_collection: "units".to_string(), photo_collection: "photos".to_string() },
         )
     }

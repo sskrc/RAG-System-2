@@ -2,9 +2,12 @@
 # Caddy: the AI gateway, the routes, the policies, the Caddyfile.
 
 # AI ゲートウェイの Caddy サイトブロック。1 ポートで /<service>/* を各サービスへ
-# 振り分け、X-Internal-Token をゲートウェイで検証する (サービス側の検証は二重防御)。
+# 振り分け、AI_GATEWAY_API_KEYS の鍵を `Authorization: Bearer` で確かめる。鍵を
+# 確かめるのはここだけで、サービスはループバックで待ち、鍵を見ない
+# (ai-backend-api-keys-2026-10-28.md)。鍵は上流に渡さない (`header_up -Authorization`)。
 # - `route` で書いているのは評価順を固定するため: `handle` はパスの長さで並び替え
-#   られるので、トークン検査より先にパスが一致してしまう。
+#   られるので、鍵の検査より先にパスが一致してしまう。
+# - 鍵が複数なら、同じ欄の `header` を並べる (Caddy は同じ欄の値を「どれか」で見る)。
 # - `header_up Host`: Ollama はループバック待受時に Host を検査し、Tailscale の
 #   100.x は private 扱いにならず 403 になる。上流アドレスに揃えて回避する。
 # - `flush_interval -1`: Ollama の NDJSON ストリーミングを即時フラッシュ。
@@ -15,8 +18,8 @@ ai_gateway_caddy_block() {
     [[ -n "$service" ]] || continue
     local only=""
     if [[ "$service" == "ollama" ]]; then
-      # Inference and pull only: with the AI token, the rest (create, copy,
-      # delete, push, blobs) changed the models every chat and caption used
+      # Inference and pull only: with a key, the rest (create, copy, delete,
+      # push, blobs) changed the models every chat and caption used
       # (security-review-2026-10-07.md SC-24).
       only="
             @not_served not path /api/version /api/tags /api/ps /api/show /api/chat /api/generate /api/embed /api/embeddings /api/pull /v1/models /v1/models/* /v1/chat/completions /v1/completions /v1/embeddings
@@ -28,6 +31,7 @@ ai_gateway_caddy_block() {
         handle_path /${service}/* {${only}
             reverse_proxy ${upstream} {
                 header_up Host {upstream_hostport}
+                header_up -Authorization
                 flush_interval -1
                 transport http {
                     response_header_timeout 30m
@@ -37,16 +41,23 @@ ai_gateway_caddy_block() {
 EOF
 )"
   done < <(ai_gateway_services)
+  local key keys="" listed
+  listed="$(ai_gateway_api_keys)" || exit 1
+  while read -r key; do
+    keys+="
+            header Authorization \"Bearer ${key}\""
+  done <<<"$listed"
   cat <<EOF
 
-# --- AI gateway: 1 ポート公開、パスでサービス振り分け、共有トークン必須 ---
+# --- AI gateway: 1 ポート公開、パスでサービス振り分け、API キー必須 ---
 http://:${AI_GATEWAY_PORT}, http://:${CADDY_PROXY_PORT_AI} {
     route {
         @healthz path /healthz
         respond @healthz "ok" 200
 
-        @unauthorized not header X-Internal-Token "${FS_AI_INTERNAL_API_TOKEN}"
-        respond @unauthorized "invalid X-Internal-Token" 403
+        @unauthorized not {${keys}
+        }
+        respond @unauthorized "invalid API key" 401
 ${routes}
 
         respond "unknown AI service" 404
@@ -225,7 +236,7 @@ RuntimeDirectoryMode=0700
 EOF
 }
 
-# The Caddyfile can hold the AI gateway's token (ai_gateway_caddy_block), so
+# The Caddyfile can hold the AI gateway's keys (ai_gateway_caddy_block), so
 # only root and the caddy group (Caddy reads it as the caddy user) may read
 # it (SR-42). The contents come on stdin.
 write_caddyfile_contents() {
@@ -344,7 +355,7 @@ write_caddyfile() {
   # with errexit off, so stop explicitly.
   global_options="$(caddy_global_options)" || return 1
   if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
-    gateway_block="$(ai_gateway_caddy_block)"
+    gateway_block="$(ai_gateway_caddy_block)" || return 1
   fi
   write_caddy_admin_socket_dropin
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then

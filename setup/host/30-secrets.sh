@@ -48,7 +48,7 @@ read_container_secret_copy() {
 #  1. このノードの役割で持たない秘密は、書いてあっても使わない (空にする)。
 #     ホストの秘密ファイルにあれば消し、設定ファイル本体にあれば警告する
 #  2. 値が無いものは、コンテナの写し (前回のセットアップが残したもの) から読み戻す
-#  3. それでも無いものだけを作る (AI ノードでは作らない: メインノードから写す)
+#  3. それでも無いものだけを作る
 #  4. 2〜3 で埋めたものをホストの秘密ファイルに書く (運用者が書いた値は触らない)
 # コンテナの写しは、コンテナ側のインストールスクリプトが毎回書き直す。
 resolve_setup_secrets() {
@@ -76,8 +76,6 @@ resolve_setup_secrets() {
     b64="$(awk -F'\t' -v key="$name" '$1 == key { print $2; exit }' <<<"$copy")"
     if [[ -n "$b64" ]] && value="$(printf '%s' "$b64" | base64 -d 2>/dev/null)" && [[ -n "$value" ]]; then
       log "Read back $name from the container copy ($(container_secrets_file))"
-    elif [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-      continue
     else
       length="$(settings_secret_length "$name")"
       value="$(rand_b64 "$length")"
@@ -86,8 +84,9 @@ resolve_setup_secrets() {
     filled+=("$name")
   done
 
-  if [[ "${RAG_NODE_ROLE:-full}" == "ai" && -z "${FS_AI_INTERNAL_API_TOKEN:-}" ]]; then
-    die "RAG_NODE_ROLE=ai では FS_AI_INTERNAL_API_TOKEN が必須です。メインノードの <設定名>.secrets.env の値をこのノードの設定へコピーしてください"
+  # ゲートウェイの鍵は Caddyfile に書く前に、ここで形を確かめる (運用者が書いた値もある)。
+  if [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
+    ai_gateway_api_keys >/dev/null
   fi
 
   for name in "${filled[@]}"; do

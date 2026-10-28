@@ -493,7 +493,7 @@ mod se62_tests {
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, ERROR_BODY_MAX_BYTES};
 
     fn client() -> AiServices {
-        AiServices::new(&crate::common::http::Clients::new(None, None).unwrap())
+        AiServices::new(&crate::common::http::Clients::new(None).unwrap())
     }
 
     fn flags_on(url: &str) -> RemoteFlags {

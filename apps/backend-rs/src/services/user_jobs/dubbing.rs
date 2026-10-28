@@ -93,9 +93,9 @@ impl Dubbing {
             &[self.row.service.as_str()],
         )
         .await;
-        let service = AiService::new(self.clients.ai.clone(), &self.row.url);
+        let service = AiService::for_row(self.clients.ai.clone(), &self.row);
         let result = self.segments_by(&service, run).await;
-        crate::common::gpu_group::unload_service(&self.clients.ai, &self.row.url).await;
+        crate::common::gpu_group::unload_service(&self.clients.ai, &self.row).await;
         result
     }
 
@@ -203,7 +203,7 @@ mod tests {
             endpoints: vec![row.clone()],
             row,
             row_use: None,
-            clients: crate::common::http::Clients::new(None, None).unwrap(),
+            clients: crate::common::http::Clients::new(None).unwrap(),
         }
     }
 

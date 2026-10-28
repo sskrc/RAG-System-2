@@ -8,15 +8,14 @@ use super::*;
 /// on the trailing unload).
 pub(super) async fn process_whisper_batch(
     backend: &BackendClient,
-    ollama_client: &AiServices,
-    service_url: &str,
+    whisper: &crate::common::ai_service_client::AiService,
     tasks: &[Task],
     remote_flags: &RemoteFlags,
 ) {
     for (index, task) in tasks.iter().enumerate() {
         // whisper サービスがバッチ途中で落ちたら、残りは空結果で完了させず返す。
         if remote_flags.settings.whisper_transcription_enabled
-            && !service_reachable(ollama_client, service_url).await
+            && !service_reachable(whisper).await
         {
             release_batch(backend, &tasks[index..], "whisper service became unreachable").await;
             return;
@@ -120,7 +119,7 @@ pub(super) async fn process_whisper_batch(
                 {
                     Ok(()) => {
                         drop(temp_path);
-                        transcribe_via_whisper_service(ollama_client, service_url, audio.path(), &filename).await
+                        transcribe_via_whisper_service(whisper, audio.path(), &filename).await
                     }
                     Err(error) => Err(error),
                 };
@@ -172,7 +171,7 @@ pub(super) async fn process_whisper_batch(
                 ..Default::default()
             },
         };
-        report_stage_unless_down(backend, task, StageOutput::Transcription(result), service_reachable(ollama_client, service_url)).await;
+        report_stage_unless_down(backend, task, StageOutput::Transcription(result), service_reachable(whisper)).await;
     }
 }
 

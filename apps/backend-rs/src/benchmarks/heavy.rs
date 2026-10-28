@@ -71,7 +71,8 @@ pub(super) struct HeavyBenchmark {
     kind: Kind,
     label: String,
     pub enabled: bool,
-    pub base_url: String,
+    /// The row measured: its URL and its key.
+    pub row: AiEndpoint,
 }
 
 /// Whether a row is of a heavy service, measured by its own item.
@@ -97,7 +98,7 @@ pub(super) fn resolve(app: &Settings) -> Vec<HeavyBenchmark> {
                 kind,
                 label: format!("{} ({})", kind.what(), row.service),
                 enabled: crate::common::ai_backends::benchmarks(row),
-                base_url: row.url.clone(),
+                row: row.clone(),
             })
         })
         .collect()
@@ -156,7 +157,7 @@ fn test_wav(seconds: u32) -> Vec<u8> {
 /// Measure the row `benchmark`: its model loaded first (the clock does not
 /// run over that), one request of its protocol, its model let go of after.
 pub(super) async fn run(state: &AppContext, benchmark: &HeavyBenchmark) -> Result<BenchmarkResult, String> {
-    let service = AiService::new(state.clients.ai.clone(), &benchmark.base_url);
+    let service = AiService::for_row(state.clients.ai.clone(), &benchmark.row);
     service.load(None, LOAD_TIMEOUT).await?;
     let measured = tokio::time::timeout(JOB_TIMEOUT, measure(&service, benchmark.kind)).await;
     let _ = service.unload(Duration::from_secs(120)).await;
@@ -291,7 +292,7 @@ mod tests {
         engine.set(Behavior { polls_to_finish: 1, ..Behavior::default() });
         let state = crate::api::test_support::test_state();
         for (service, kind) in [("kokoro", Kind::Speech), ("separator", Kind::Separation), ("image-gen", Kind::Image), ("music-gen", Kind::Music)] {
-            let benchmark = HeavyBenchmark { key: format!("{service}:x"), kind, label: String::new(), enabled: true, base_url: engine.url.clone() };
+            let benchmark = HeavyBenchmark { key: format!("{service}:x"), kind, label: String::new(), enabled: true, row: AiEndpoint::new(service, &engine.url, "gpu1") };
             let result = run(&state.app, &benchmark).await.unwrap_or_else(|error| panic!("{service}: {error}"));
             let figure = matches!(kind, Kind::Speech | Kind::Separation);
             assert_eq!(result.metric_value.is_some(), figure, "{service}");
@@ -310,7 +311,7 @@ mod tests {
         let engine = MockEngine::start().await;
         engine.set(Behavior { fail_jobs: true, polls_to_finish: 1, ..Behavior::default() });
         let state = crate::api::test_support::test_state();
-        let benchmark = HeavyBenchmark { key: "image-gen:x".into(), kind: Kind::Image, label: String::new(), enabled: true, base_url: engine.url.clone() };
+        let benchmark = HeavyBenchmark { key: "image-gen:x".into(), kind: Kind::Image, label: String::new(), enabled: true, row: AiEndpoint::new("image-gen", &engine.url, "gpu1") };
         let error = run(&state.app, &benchmark).await.err().expect("a failure");
         assert!(error.contains("failed"), "{error}");
         assert_eq!(engine.requests("unload"), 1);

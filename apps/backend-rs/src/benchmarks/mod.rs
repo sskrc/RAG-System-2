@@ -19,6 +19,7 @@ use crate::services::context::AppContext;
 use crate::common::backend_runtime;
 use crate::common::settings::Settings;
 use crate::common::embedding_native;
+use crate::common::ai_service_client::AiService;
 use crate::common::config::AiEndpoint;
 use crate::common::image_upscale::default_image_upscale_model_id;
 use crate::common::native_binaries;
@@ -131,7 +132,8 @@ struct EmbeddingBenchmarkConfig {
 #[derive(Clone)]
 struct OcrBenchmarkConfig {
     enabled: bool,
-    base_url: String,
+    /// The service of the table's yomitoku row (its URL empty without one).
+    service: AiService,
     /// The OCR's device setting, sent with each call.
     device: String,
     detail: String,
@@ -141,7 +143,7 @@ struct OcrBenchmarkConfig {
 #[derive(Clone)]
 struct FaceBenchmarkConfig {
     enabled: bool,
-    base_url: String,
+    service: AiService,
     detail: String,
     sample_path: PathBuf,
 }
@@ -150,7 +152,7 @@ struct FaceBenchmarkConfig {
 #[derive(Clone)]
 struct PhotoEmbeddingBenchmarkConfig {
     enabled: bool,
-    base_url: String,
+    service: AiService,
     /// The configured model: part of the seed, so a model change reruns it.
     detail: String,
 }
@@ -182,7 +184,7 @@ struct ImageUpscaleBenchmarkConfig {
 /// The transcription, through the whisper service of the endpoint table.
 struct WhisperBenchmarkConfig {
     enabled: bool,
-    base_url: String,
+    service: AiService,
     detail: String,
     sample_path: PathBuf,
 }
@@ -351,91 +353,45 @@ fn resolve_embedding_config(app: &Settings) -> EmbeddingBenchmarkConfig {
     }
 }
 
-/// Where `service` runs: the endpoint table as the rest of the backend reads
-/// it (the settings DB over the environment). OCR and face read the
-/// environment alone, so a row changed in the settings screen was not the
-/// one benchmarked (PA-135).
-fn ai_worker_url(state: &AppContext, service: &str) -> String {
-    state
-        .settings
-        .current()
-        .ai_endpoints
-        .iter()
-        .find(|endpoint| endpoint.service == service)
-        .map(|endpoint| endpoint.url.clone())
-        .unwrap_or_default()
+/// The service of the first row of `service` in the endpoint table as the
+/// rest of the backend reads it (the settings DB over the environment), with
+/// its key; its URL is empty when the table has no such row. OCR and face
+/// read the environment alone, so a row changed in the settings screen was
+/// not the one benchmarked (PA-135).
+fn ai_worker_service(state: &AppContext, app: &Settings, service: &str) -> AiService {
+    match crate::common::config::endpoints_for_service(&app.ai_endpoints, service).into_iter().next() {
+        Some(row) => AiService::for_row(state.clients.ai.clone(), &row),
+        None => AiService::new(state.clients.ai.clone(), "", None),
+    }
 }
 
 fn resolve_ocr_config(state: &AppContext, app: &Settings) -> OcrBenchmarkConfig {
-    // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
-    // shared token only when it is unset). Sending the backend's own token
-    // got a 403 on every deployment where the two differ, and the readiness
-    // wait then polled it for 15 minutes per item.
-    let internal_token_ok = state
-        .ai_internal_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some();
-    let enabled = app.yomitoku_ocr_enabled && internal_token_ok && !switched_off(app, "yomitoku");
-    let detail = if internal_token_ok {
-        "benchmarks/OCR.jpg".to_string()
-    } else {
-        "internal token is not configured".to_string()
-    };
     OcrBenchmarkConfig {
-        enabled,
-        base_url: ai_worker_url(state, "yomitoku"),
+        enabled: app.yomitoku_ocr_enabled && !switched_off(app, "yomitoku"),
+        service: ai_worker_service(state, app, "yomitoku"),
         device: app.ai_ocr_device.clone(),
-        detail,
+        detail: "benchmarks/OCR.jpg".to_string(),
         sample_path: sample_path("benchmarks/OCR.jpg"),
     }
 }
 
 fn resolve_face_config(state: &AppContext, app: &Settings) -> FaceBenchmarkConfig {
-    // The AI workers check FS_AI_INTERNAL_API_TOKEN (falling back to the
-    // shared token only when it is unset). Sending the backend's own token
-    // got a 403 on every deployment where the two differ, and the readiness
-    // wait then polled it for 15 minutes per item.
-    let internal_token_ok = state
-        .ai_internal_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some();
-    let enabled = app.photo_face_detection_enabled && internal_token_ok && !switched_off(app, "face");
-    let detail = if internal_token_ok {
-        "benchmarks/Face.jpg".to_string()
-    } else {
-        "internal token is not configured".to_string()
-    };
     FaceBenchmarkConfig {
-        enabled,
-        base_url: ai_worker_url(state, "face"),
-        detail,
+        enabled: app.photo_face_detection_enabled && !switched_off(app, "face"),
+        service: ai_worker_service(state, app, "face"),
+        detail: "benchmarks/Face.jpg".to_string(),
         sample_path: sample_path("benchmarks/Face.jpg"),
     }
 }
 
 fn resolve_photo_embedding_config(state: &AppContext) -> PhotoEmbeddingBenchmarkConfig {
-    let internal_token_ok = state
-        .ai_internal_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some();
     let app = state.settings.current().in_effect();
     let wanted = app.photo_semantic_search_enabled || app.photo_similarity_detection_enabled;
-    let base_url = ai_worker_url(state, "clip");
-    let detail = if !internal_token_ok {
-        "internal token is not configured".to_string()
-    } else {
-        format!("model {}", crate::common::photo_embedding::model_id())
-    };
+    let service = ai_worker_service(state, &app, "clip");
     PhotoEmbeddingBenchmarkConfig {
-        enabled: wanted && internal_token_ok && !base_url.trim().is_empty() && !switched_off(&app, "clip"),
-        base_url,
-        detail,
+        enabled: wanted && !service.base_url().is_empty() && !switched_off(&app, "clip"),
+        service,
+        detail: format!("model {}", crate::common::photo_embedding::model_id()),
     }
 }
 
@@ -453,11 +409,11 @@ fn resolve_image_upscale_config(app: &Settings) -> ImageUpscaleBenchmarkConfig {
 
 /// The whisper row of the table, measured while transcription is on (a
 /// table without one has no whisper to measure, AR-40).
-fn resolve_whisper_config(app: &Settings) -> WhisperBenchmarkConfig {
+fn resolve_whisper_config(state: &AppContext, app: &Settings) -> WhisperBenchmarkConfig {
     let row = crate::common::config::endpoints_for_service(&app.ai_endpoints, "whisper").into_iter().next();
     WhisperBenchmarkConfig {
         enabled: app.whisper_transcription_enabled && row.as_ref().is_some_and(crate::common::ai_backends::benchmarks),
-        base_url: row.map(|row| row.url).unwrap_or_default(),
+        service: ai_worker_service(state, app, "whisper"),
         detail: "benchmarks/transcript.mp3".to_string(),
         sample_path: sample_path("benchmarks/transcript.mp3"),
     }
@@ -798,22 +754,20 @@ fn ai_worker_payload_is_ready(payload: &Value, part: WorkerPart) -> bool {
 }
 
 async fn wait_for_ai_worker_ready(
-    client: &reqwest::Client,
-    base_url: &str,
+    service: &AiService,
     purpose: &str,
     part: WorkerPart,
     ocr_device: Option<&str>,
     timeout: Duration,
     poll_interval: Duration,
 ) -> Result<(), String> {
-    let base_url = base_url.trim().trim_end_matches('/');
+    let base_url = service.base_url();
     if base_url.is_empty() {
         return Err("AI worker base URL is empty".to_string());
     }
     // ensure_loaded=true asks the worker to actually load its models and
     // report verified devices; plain status polls leave them unloaded so the
     // worker can keep VRAM free between requests.
-    let service = crate::common::ai_service_client::AiService::new(client.clone(), base_url);
     let started = Instant::now();
     let deadline = started + timeout;
     let mut last_error: Option<String> = None;
@@ -836,12 +790,12 @@ async fn wait_for_ai_worker_ready(
                 }
                 last_error = Some(format!("AI worker status is not ready yet: {}", ai_worker_status_summary(&payload)));
             }
-            // A rejected token will not fix itself by waiting: fail the item
+            // A rejected key will not fix itself by waiting: fail the item
             // now instead of polling until the deadline.
             ProbeOutcome::Refused(status, detail)
                 if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN =>
             {
-                return Err(format!("{purpose}: AI worker rejected the internal token (HTTP {}: {detail})", status.as_u16()));
+                return Err(format!("{purpose}: the AI service refused the row's API key (HTTP {}: {detail})", status.as_u16()));
             }
             ProbeOutcome::Refused(status, detail) => last_error = Some(format!("HTTP {}: {detail}", status.as_u16())),
             // An answer past the status limit is not waited out: the item
@@ -910,13 +864,9 @@ async fn run_embedding_benchmark(
     Ok(result)
 }
 
-async fn run_ocr_benchmark(
-    state: &AppContext,
-    config: &OcrBenchmarkConfig,
-) -> Result<BenchmarkResult, String> {
+async fn run_ocr_benchmark(config: &OcrBenchmarkConfig) -> Result<BenchmarkResult, String> {
     wait_for_ai_worker_ready(
-        &state.clients.ai,
-        &config.base_url,
+        &config.service,
         "OCR benchmark",
         WorkerPart::Ocr,
         Some(&config.device),
@@ -928,7 +878,7 @@ async fn run_ocr_benchmark(
     let image_bytes = fs::read(&config.sample_path)
         .await
         .map_err(|error| format!("failed to read {}: {}", config.sample_path.display(), error))?;
-    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &config.base_url);
+    let service = &config.service;
     let ocr = || service.ocr(&image_bytes, "OCR.jpg", "image/jpeg", &config.device, Duration::from_secs(120));
     // Warm up the OCR worker once so model download / lazy initialization does
     // not contaminate the measured benchmark.
@@ -946,8 +896,8 @@ async fn run_ocr_benchmark(
     Ok(result)
 }
 
-async fn fetch_ai_worker_face_device(state: &AppContext, base_url: &str) -> Option<String> {
-    let payload = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), base_url)
+async fn fetch_ai_worker_face_device(service: &AiService) -> Option<String> {
+    let payload = service
         .status(false, None, Duration::from_secs(10))
         .await
         .ok()?;
@@ -959,13 +909,9 @@ async fn fetch_ai_worker_face_device(state: &AppContext, base_url: &str) -> Opti
         .filter(|value| !value.is_empty() && value != "none" && value != "disabled")
 }
 
-async fn run_face_benchmark(
-    state: &AppContext,
-    config: &FaceBenchmarkConfig,
-) -> Result<BenchmarkResult, String> {
+async fn run_face_benchmark(config: &FaceBenchmarkConfig) -> Result<BenchmarkResult, String> {
     wait_for_ai_worker_ready(
-        &state.clients.ai,
-        &config.base_url,
+        &config.service,
         "face benchmark",
         WorkerPart::Face,
         None,
@@ -977,7 +923,7 @@ async fn run_face_benchmark(
     let image_bytes = fs::read(&config.sample_path)
         .await
         .map_err(|error| format!("failed to read {}: {}", config.sample_path.display(), error))?;
-    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &config.base_url);
+    let service = &config.service;
     let image = [crate::common::ai_service_client::ImageInput { bytes: &image_bytes, frame_ms: Some(0) }];
     let faces = || service.faces::<Value>(&image, Duration::from_secs(120));
     // Warm up the face worker once so model download / lazy initialization
@@ -992,7 +938,7 @@ async fn run_face_benchmark(
     let mut result = images_per_second(duration_ms, Some("benchmarks/Face.jpg (2nd request)".to_string()));
     // The analyze response carries no device info; the worker status reports
     // which execution provider the face models actually loaded on.
-    result.backend = fetch_ai_worker_face_device(state, &config.base_url).await;
+    result.backend = fetch_ai_worker_face_device(&config.service).await;
     Ok(result)
 }
 
@@ -1006,10 +952,8 @@ async fn run_photo_embedding_benchmark(
     state: &AppContext,
     config: &PhotoEmbeddingBenchmarkConfig,
 ) -> Result<BenchmarkResult, String> {
-    let base_url = config.base_url.trim().trim_end_matches('/').to_string();
     wait_for_ai_worker_ready(
-        &state.clients.ai,
-        &base_url,
+        &config.service,
         "photo embedding benchmark",
         WorkerPart::Worker,
         None,
@@ -1017,7 +961,7 @@ async fn run_photo_embedding_benchmark(
         Duration::from_secs(DEFAULT_AI_WORKER_READY_POLL_SECONDS),
     )
     .await?;
-    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &base_url);
+    let service = &config.service;
     let queries: Vec<String> = PHOTO_EMBEDDING_BENCHMARK_QUERIES.iter().map(|query| query.to_string()).collect();
     let encode = || service.encode_text(&queries, Duration::from_secs(120));
     // The first request loads the model; only the second is the search's cost.
@@ -1033,7 +977,7 @@ async fn run_photo_embedding_benchmark(
         ));
     }
 
-    let worker = fetch_ai_worker_image_embedding(state, &base_url).await;
+    let worker = fetch_ai_worker_image_embedding(service).await;
     let collection = state.qdrant.photo_collection();
     let collection_size = state.qdrant.collection_vector_size(collection).await.ok().flatten();
     if let (Some(dimension), Some(size)) = (worker.dimension, collection_size) {
@@ -1088,8 +1032,8 @@ fn parse_worker_image_embedding(status: &Value) -> WorkerImageEmbedding {
     }
 }
 
-async fn fetch_ai_worker_image_embedding(state: &AppContext, base_url: &str) -> WorkerImageEmbedding {
-    crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), base_url)
+async fn fetch_ai_worker_image_embedding(service: &AiService) -> WorkerImageEmbedding {
+    service
         .status(false, None, Duration::from_secs(10))
         .await
         .map(|status| parse_worker_image_embedding(&status))
@@ -1129,11 +1073,11 @@ fn photo_embedding_detail(
 /// (`transcribe_via_whisper_service`: beam 5 and the degeneration check are
 /// the service's own). The clock runs over the transcription only; the model
 /// is unloaded after.
-async fn run_whisper_benchmark(state: &AppContext, config: &WhisperBenchmarkConfig) -> Result<BenchmarkResult, String> {
+async fn run_whisper_benchmark(config: &WhisperBenchmarkConfig) -> Result<BenchmarkResult, String> {
     if !config.sample_path.exists() {
         return Err(format!("whisper sample not found: {}", config.sample_path.display()));
     }
-    let service = crate::common::ai_service_client::AiService::new(state.clients.ai.clone(), &config.base_url);
+    let service = &config.service;
     let audio = crate::common::scratch::ScratchPath::new(
         crate::common::scratch::work_dir("benchmarks").join(format!("whisper-{}.flac", Uuid::new_v4())),
     );
@@ -1148,7 +1092,7 @@ async fn run_whisper_benchmark(state: &AppContext, config: &WhisperBenchmarkConf
     service.load(None, Duration::from_secs(600)).await?;
     let started = Instant::now();
     let transcription =
-        crate::common::transcription::transcribe_via_whisper_service(&state.clients.ai, &config.base_url, audio.path(), "transcript.flac").await;
+        crate::common::transcription::transcribe_via_whisper_service(service, audio.path(), "transcript.flac").await;
     let elapsed = started.elapsed();
     let _ = service.unload(Duration::from_secs(120)).await;
     let transcription = transcription?;
@@ -1334,15 +1278,16 @@ mod tests {
         headers: HeaderMap,
         State(state): State<MockAiWorkerState>,
     ) -> impl IntoResponse {
-        let token = headers
-            .get("X-Internal-Token")
+        // An AI node's gateway: the row's key, as a bearer.
+        let key = headers
+            .get("authorization")
             .and_then(|value| value.to_str().ok())
             .unwrap_or("");
-        if token != "test-token" {
+        if key != "Bearer row-key" {
             return (
-                StatusCode::FORBIDDEN,
+                StatusCode::UNAUTHORIZED,
                 Json(json!({
-                    "error": "invalid token"
+                    "error": "invalid API key"
                 })),
             )
                 .into_response();
@@ -1401,10 +1346,9 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
-        let client = crate::common::http::Clients::new(Some("test-token"), None).unwrap().ai;
+        let service = AiService::new(crate::common::http::Clients::new(None).unwrap().ai, &format!("http://{}", addr), Some("row-key"));
         let result = wait_for_ai_worker_ready(
-            &client,
-            &format!("http://{}", addr),
+            &service,
             "OCR benchmark",
             WorkerPart::Ocr,
             Some("auto"),
@@ -1474,7 +1418,7 @@ fn build_resolved_benchmarks(state: &AppContext) -> ResolvedBenchmarks {
     let face = resolve_face_config(state, &app);
     let photo_embedding = resolve_photo_embedding_config(state);
     let image_upscale = resolve_image_upscale_config(&app);
-    let whisper = resolve_whisper_config(&app);
+    let whisper = resolve_whisper_config(state, &app);
     let mut snapshot = seed_snapshot(
         &llms,
         &placeholder_detail,
@@ -1596,11 +1540,11 @@ pub fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchm
     // again (PA-135).
     let signature = serde_json::to_string(&(
         &resolved.snapshot,
-        &resolved.ocr.base_url,
-        &resolved.face.base_url,
-        &resolved.photo_embedding.base_url,
-        &resolved.whisper.base_url,
-        resolved.heavy.iter().map(|item| item.base_url.as_str()).collect::<Vec<_>>(),
+        resolved.ocr.service.base_url(),
+        resolved.face.service.base_url(),
+        resolved.photo_embedding.service.base_url(),
+        resolved.whisper.service.base_url(),
+        resolved.heavy.iter().map(|item| item.row.url.as_str()).collect::<Vec<_>>(),
     ))
     .unwrap_or_default();
 
@@ -1678,7 +1622,7 @@ pub fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchm
             }
             set_item_running(&mut snapshot, "yomitoku");
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_ocr_benchmark(&state, &resolved.ocr).await {
+            match run_ocr_benchmark(&resolved.ocr).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "yomitoku", result);
                 }
@@ -1695,7 +1639,7 @@ pub fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchm
             }
             set_item_running(&mut snapshot, "face_detection");
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_face_benchmark(&state, &resolved.face).await {
+            match run_face_benchmark(&resolved.face).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "face_detection", result);
                 }
@@ -1754,7 +1698,7 @@ pub fn spawn_startup_benchmarks(state: AppContext, benchmarks: Arc<StartupBenchm
             }
             set_item_running(&mut snapshot, "whisper");
             let _ = publish_benchmark_snapshot(&benchmarks, run_id, &snapshot);
-            match run_whisper_benchmark(&state, &resolved.whisper).await {
+            match run_whisper_benchmark(&resolved.whisper).await {
                 Ok(result) => {
                     set_item_success(&mut snapshot, "whisper", result);
                 }
@@ -1823,8 +1767,10 @@ mod readiness_tests {
             .to_string(),
         ));
         state.settings.save(&config).unwrap();
-        assert_eq!(ai_worker_url(&state, "yomitoku"), "http://ocr.example:7001");
-        assert_eq!(ai_worker_url(&state, "face"), "http://face.example:7002");
+        let app = state.settings.current();
+        assert_eq!(ai_worker_service(&state, &app, "yomitoku").base_url(), "http://ocr.example:7001");
+        assert_eq!(ai_worker_service(&state, &app, "face").base_url(), "http://face.example:7002");
+        assert_eq!(ai_worker_service(&state, &app, "clip").base_url(), "", "no row, no service");
     }
 
     /// PA-136: a run with a failed item is not kept for reuse.
@@ -1844,10 +1790,12 @@ mod se60_tests {
     use super::*;
     use crate::common::http::{endless_server, AI_RESPONSE_MAX_BYTES, AI_STATUS_MAX_BYTES};
 
-    fn state_with_token() -> AppContext {
-        let mut state = crate::api::test_support::test_chat();
-        state.app.ai_internal_token = Some("token".to_string());
-        state.app.clone()
+    fn test_app() -> AppContext {
+        crate::api::test_support::test_chat().app.clone()
+    }
+
+    fn service(url: &str) -> AiService {
+        AiService::new(reqwest::Client::new(), url, None)
     }
 
     /// A sample file in the temp directory, removed when the test is done
@@ -1865,8 +1813,7 @@ mod se60_tests {
     async fn an_endless_worker_status_ends_the_wait() {
         let server = endless_server::serve().await;
         let result = endless_server::within(wait_for_ai_worker_ready(
-            &reqwest::Client::new(),
-            &server.url,
+            &service(&server.url),
             "test",
             WorkerPart::Worker,
             None,
@@ -1882,8 +1829,6 @@ mod se60_tests {
     /// encoder, to their benchmark requests are read up to a limit.
     #[tokio::test]
     async fn an_endless_benchmark_reply_is_cut_at_the_limit() {
-        let state = state_with_token();
-
         let server = endless_server::serve_worker(
             r#"{"status":"ok","ocr":{"status":"ready","loaded":true}}"#,
         )
@@ -1891,12 +1836,12 @@ mod se60_tests {
         let ocr_sample = sample_file("ocr.jpg");
         let config = OcrBenchmarkConfig {
             enabled: true,
-            base_url: server.url.clone(),
+            service: service(&server.url),
             device: "auto".to_string(),
             detail: String::new(),
             sample_path: ocr_sample.path().to_path_buf(),
         };
-        let result = endless_server::within(run_ocr_benchmark(&state, &config)).await;
+        let result = endless_server::within(run_ocr_benchmark(&config)).await;
         assert!(matches!(&result, Err(error) if error.contains("larger than")));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
 
@@ -1907,11 +1852,11 @@ mod se60_tests {
         let face_sample = sample_file("face.jpg");
         let config = FaceBenchmarkConfig {
             enabled: true,
-            base_url: server.url.clone(),
+            service: service(&server.url),
             detail: String::new(),
             sample_path: face_sample.path().to_path_buf(),
         };
-        let result = endless_server::within(run_face_benchmark(&state, &config)).await;
+        let result = endless_server::within(run_face_benchmark(&config)).await;
         assert!(matches!(&result, Err(error) if error.contains("larger than")));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
     }
@@ -1920,11 +1865,11 @@ mod se60_tests {
     /// its second are not read past the limit.
     #[tokio::test]
     async fn an_endless_encoder_reply_is_cut_at_the_limit() {
-        let state = state_with_token();
+        let state = test_app();
         let server = endless_server::serve_worker(r#"{"status":"ok"}"#).await;
         let config = PhotoEmbeddingBenchmarkConfig {
             enabled: true,
-            base_url: server.url.clone(),
+            service: service(&server.url),
             detail: String::new(),
         };
         let result = endless_server::within(run_photo_embedding_benchmark(&state, &config)).await;
@@ -1936,15 +1881,14 @@ mod se60_tests {
     /// worker's status, read up to the status limit.
     #[tokio::test]
     async fn an_endless_worker_status_is_cut_at_the_status_limit() {
-        let state = state_with_token();
         let server = endless_server::serve().await;
-        let device = endless_server::within(fetch_ai_worker_face_device(&state, &server.url)).await;
+        let device = endless_server::within(fetch_ai_worker_face_device(&service(&server.url))).await;
         assert_eq!(device, None);
         server.assert_read_at_most(AI_STATUS_MAX_BYTES);
 
         let server = endless_server::serve().await;
         let embedding =
-            endless_server::within(fetch_ai_worker_image_embedding(&state, &server.url)).await;
+            endless_server::within(fetch_ai_worker_image_embedding(&service(&server.url))).await;
         assert_eq!(embedding, WorkerImageEmbedding::default());
         server.assert_read_at_most(AI_STATUS_MAX_BYTES);
     }

@@ -156,7 +156,7 @@ impl Liveness {
     /// The tests' round: the server `service` at `url` was found `state`.
     #[cfg(test)]
     pub fn found(&self, service: &str, url: &str, state: Reach) {
-        let mut target = Target::new(service, service, "ai", url.to_string(), Probe::AiService);
+        let mut target = Target::new(service, service, "ai", url.to_string(), Probe::AiService(None));
         target.health.state = state;
         target.health.checked_at = Some(now_ms());
         let mut services = self.snapshot().services.clone();
@@ -210,8 +210,8 @@ enum Probe {
     /// An LLM server (`LlmServer::probe`: Ollama's `/api/version`, an
     /// OpenAI-compatible server's `GET /models` with the row's key).
     Llm(crate::common::llm::LlmServer),
-    /// An AI service's `/api/ai/status`, with the AI token.
-    AiService,
+    /// An AI service's `/api/ai/status`, with its row's key.
+    AiService(Option<String>),
     /// Collabora's discovery, through the office client (it may be told to
     /// accept the office server's certificate).
     Office,
@@ -291,7 +291,7 @@ fn targets(app: &AppContext) -> Vec<Target> {
         let id = if shared { format!("{}-{index}", endpoint.service) } else { endpoint.service.clone() };
         let probe = match crate::common::llm::LlmServer::for_endpoint(endpoint, &http) {
             Some(server) => Probe::Llm(server),
-            None => Probe::AiService,
+            None => Probe::AiService(endpoint.api_key_to_send()),
         };
         let mut target = Target::new(id, &endpoint.service, "ai", endpoint.url.clone(), probe);
         target.health.group = Some(endpoint.group.clone());
@@ -321,28 +321,24 @@ async fn probe(app: &AppContext, target: Target) -> ServiceHealth {
                 ServerState::Down(error) => (Reach::Down, Some(error)),
             }
         }
-        Probe::AiService => {
+        Probe::AiService(api_key) => {
             use crate::common::ai_service_client::{AiService, ProbeOutcome};
-            if app.ai_internal_token.as_deref().is_none_or(|token| token.trim().is_empty()) {
-                (Reach::Disabled, Some("FS_AI_INTERNAL_API_TOKEN is not configured".to_string()))
-            } else {
-                let probe = AiService::new(app.clients.ai.clone(), &health.url).probe(PROBE_TIMEOUT).await;
-                health.latency_ms = Some(probe.latency_ms);
-                match probe.outcome {
-                    ProbeOutcome::Answered(payload) => {
-                        health.busy = payload.get("busy").and_then(Value::as_bool);
-                        health.loaded = payload.get("loaded").and_then(Value::as_bool);
-                        health.detail = Some(payload);
-                        (Reach::Up, None)
-                    }
-                    // It answered: it is up, whatever it said.
-                    ProbeOutcome::Unreadable(_) => (Reach::Up, None),
-                    ProbeOutcome::Refused(status, _) => (Reach::Down, Some(format!("HTTP {status}"))),
-                    ProbeOutcome::Down(error) => (Reach::Down, Some(error)),
+            let probe = AiService::new(app.clients.ai.clone(), &health.url, api_key.as_deref()).probe(PROBE_TIMEOUT).await;
+            health.latency_ms = Some(probe.latency_ms);
+            match probe.outcome {
+                ProbeOutcome::Answered(payload) => {
+                    health.busy = payload.get("busy").and_then(Value::as_bool);
+                    health.loaded = payload.get("loaded").and_then(Value::as_bool);
+                    health.detail = Some(payload);
+                    (Reach::Up, None)
                 }
+                // It answered: it is up, whatever it said.
+                ProbeOutcome::Unreadable(_) => (Reach::Up, None),
+                ProbeOutcome::Refused(status, _) => (Reach::Down, Some(format!("HTTP {status}"))),
+                ProbeOutcome::Down(error) => (Reach::Down, Some(error)),
             }
         }
-        // The plain HTTP checks are not given the AI token (SD-45), and only
+        // The plain HTTP checks are given no key (SD-45), and only
         // their status is read: they answer with HTML/XML.
         Probe::Office => {
             let url = format!("{}/hosting/discovery", health.url.trim_end_matches('/'));
@@ -375,7 +371,7 @@ mod tests {
     use crate::common::http::{endless_server, AI_STATUS_MAX_BYTES};
 
     fn health(id: &str, state: Reach) -> ServiceHealth {
-        let mut target = Target::new(id, id, "ai", format!("http://{id}"), Probe::AiService);
+        let mut target = Target::new(id, id, "ai", format!("http://{id}"), Probe::AiService(None));
         target.health.state = state;
         target.health.checked_at = (state != Reach::Unknown).then_some(1);
         target.health
@@ -423,8 +419,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, up).await.unwrap() });
-        let mut state = crate::api::test_support::test_state();
-        crate::api::test_support::app_mut(&mut state).ai_internal_token = Some("token".to_string());
+        let state = crate::api::test_support::test_state();
         state
             .settings
             .save(&crate::common::settings::SettingsLayer {

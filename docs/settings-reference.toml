@@ -63,11 +63,14 @@
 ## ノードの役割 (full=全部 / ai=選んだAIサービスとAIゲートウェイだけを置く分離ノード。バックエンド/フロント/認証基盤/Dockerは入れない)
 #RAG_NODE_ROLE = "full"
 
-## AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで、入れた AI サービスを /<service> (deploy/ai-services.json の name) として X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
+## AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで、入れた AI サービスを /<service> (deploy/ai-services.json の name) として公開する。AI_GATEWAY_API_KEYS の鍵を Authorization: Bearer で確かめる (RAG_NODE_ROLE=ai では常に true)
 #AI_GATEWAY_ENABLED = "false"
 
 ## AIゲートウェイのホスト公開ポート (メインノードには http://<このホスト>:<port>/<service> を登録する)
 #AI_GATEWAY_PORT = "28090"
+
+## AIゲートウェイが受ける API キー (カンマ区切りで複数。呼び出し元ごとに分ければ 1 つずつ取り消せる。文字は A-Z a-z 0-9 - . _ ~ + / と末尾の =)。無ければこのノードで作る。呼ぶ側 (メインノード) は、設定画面のエンドポイントの行の「API キー」にこの 1 つを書く。ゲートウェイを開かないノードは持たない
+#AI_GATEWAY_API_KEYS = "(自動生成)"
 
 ## バックエンド (Rust) をビルド・起動するか
 #INSTALL_BACKEND = "true"
@@ -206,6 +209,9 @@
 
 ## 画像アップスケール機能を有効にするか
 #FS_IMAGE_UPSCALE_ENABLED = "true"
+
+## 音の分離 (UVR のモデルでボーカルと伴奏などに分ける) を有効にするか。false なら分離の行があっても分離と、伴奏を分離で作る吹き替えを出さない
+#FS_AUDIO_SEPARATION_ENABLED = "true"
 
 ## AI チャットの「フルアクセス」(編集・移動・削除・取得・変換を確認なしで実行するモード) をユーザーが選べるようにするか。false なら全操作が都度確認になる。バックアップと編集前 read 強制はどちらでも効く
 #FS_AI_CHAT_FULL_ACCESS_ENABLED = "true"
@@ -390,9 +396,6 @@
 ## 写真の画像ベクトル用 Qdrant コレクション名
 #PHOTO_CLIP_COLLECTION_NAME = "photo_clip_v1"
 
-## Python の AI サービス (deploy/ai-services.json の runtime が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
-#AI_WORKER_HOST = "127.0.0.1"
-
 ## AI ワーカーの venv に入れる一覧 (apps/ai-worker/locks)。auto は GPU から: NVIDIA の compute capability 7.5 以上は cuda、未満は cu126 (x86_64 だけ)、NVIDIA が無ければ cpu (AMD・Intel 向けの torch と onnxruntime は一覧が無い)
 #AI_WORKER_LOCK = "auto"
 
@@ -449,9 +452,6 @@
 
 ## whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
 #WHISPER_CPP_BACKEND = "auto"
-
-## 文字起こしサービス (rag-whisper) のバインドアドレス
-#WHISPER_SERVICE_HOST = "127.0.0.1"
 
 ## UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
 #AI_IMAGE_UPSCALE_MODEL_ID = "caidas/swin2SR-lightweight-x2-64"
@@ -779,9 +779,6 @@
 
 ## ワーカー用の内部トークン (X-Internal-Token、自動生成)。/api/v1/worker に管理者 (uid 0) として通る万能鍵なので、AI ノードには配らない
 #FS_INTERNAL_API_TOKEN = "(自動生成)"
-
-## AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/worker/ai/worker-config だけに通り、身元を持たない。AI ノードにはこちらだけを配る
-#FS_AI_INTERNAL_API_TOKEN = "(自動生成)"
 
 ## true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路から内部トークンを使わせない)
 #FS_INTERNAL_TOKEN_ALLOW_PROXIED = "false"

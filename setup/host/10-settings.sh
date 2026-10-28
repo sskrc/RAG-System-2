@@ -46,8 +46,9 @@ RAG_DATA_DIR|h||ホスト側データディレクトリ (空=LXDストレージ�
 ALLOW_DATA_MOUNT_CHANGE|h|false|true のときだけ、コンテナの既存のデータのマウント (rag-data) を外す・別のディレクトリに差し替える。RAG_DATA_DIR が空になった・変わったのに false なら止まる (設定の取り違えで、空のデータディレクトリのまま全サービスが作り直されるのを防ぐ)
 RAG_CONTAINER_DATA_DIR|c|/srv/rag-data|コンテナ内のデータディレクトリ
 RAG_NODE_ROLE|c|full|ノードの役割 (full=全部 / ai=選んだAIサービスとAIゲートウェイだけを置く分離ノード。バックエンド/フロント/認証基盤/Dockerは入れない)
-AI_GATEWAY_ENABLED|c|false|AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで、入れた AI サービスを /<service> (deploy/ai-services.json の name) として X-Internal-Token 検証付きで公開する (RAG_NODE_ROLE=ai では常に true)
+AI_GATEWAY_ENABLED|c|false|AIゲートウェイ: Caddy が AI_GATEWAY_PORT の1ポートで、入れた AI サービスを /<service> (deploy/ai-services.json の name) として公開する。AI_GATEWAY_API_KEYS の鍵を Authorization: Bearer で確かめる (RAG_NODE_ROLE=ai では常に true)
 AI_GATEWAY_PORT|c|28090|AIゲートウェイのホスト公開ポート (メインノードには http://<このホスト>:<port>/<service> を登録する)
+AI_GATEWAY_API_KEYS|c|!secret:36|AIゲートウェイが受ける API キー (カンマ区切りで複数。呼び出し元ごとに分ければ 1 つずつ取り消せる。文字は A-Z a-z 0-9 - . _ ~ + / と末尾の =)。無ければこのノードで作る。呼ぶ側 (メインノード) は、設定画面のエンドポイントの行の「API キー」にこの 1 つを書く。ゲートウェイを開かないノードは持たない
 INSTALL_BACKEND|c|true|バックエンド (Rust) をビルド・起動するか
 INSTALL_FRONTEND|c|true|フロントエンドをビルドするか
 INSTALL_AI_WORKER|c|true|AIサービス個別スイッチ (INSTALL_AI_*) の一括既定値
@@ -156,7 +157,6 @@ QDRANT_URL|cbi|http://127.0.0.1:$QDRANT_PORT|Qdrant の接続URL
 QDRANT_API_KEY|cbi|!secret:36|Qdrant の APIキー (自動生成。compose の qdrant と backend.env に渡す。/healthz だけはキー無しで通る)
 RAG_COLLECTION_NAME|cbi|rag_units_v3|Qdrant のコレクション名
 PHOTO_CLIP_COLLECTION_NAME|cb|photo_clip_v1|写真の画像ベクトル用 Qdrant コレクション名
-AI_WORKER_HOST|ca|127.0.0.1|Python の AI サービス (deploy/ai-services.json の runtime が ai-worker のもの) のバインドアドレス。ポートは一覧のもの
 AI_WORKER_LOCK|c|auto|AI ワーカーの venv に入れる一覧 (apps/ai-worker/locks)。auto は GPU から: NVIDIA の compute capability 7.5 以上は cuda、未満は cu126 (x86_64 だけ)、NVIDIA が無ければ cpu (AMD・Intel 向けの torch と onnxruntime は一覧が無い)
 AI_WORKER_MAX_INFERENCE_BATCH|ca|16|AIサービスが 1 回の推論でまとめる最大件数
 AI_WORKER_IDLE_RESTART_SECONDS|ca|600|完全アイドルがこの秒数続いたら自己再起動してメモリをOSへ返す (0以下=無効)
@@ -176,7 +176,6 @@ WHISPER_CPP_MAX_LEN|cbiw|0|セグメント最大長 (0=無制限)
 WHISPER_CPP_NO_GPU|cbiwl|false|true で Whisper を CPU 強制
 WHISPER_CPP_BEAM_SIZE|cbiw|5|Whisper のビーム幅 (1=グリーディ。小さくすると出力が崩れやすい)
 WHISPER_CPP_BACKEND|cbiwl|auto|whisper.cpp の計算バックエンド固定 (auto/cuda/hip/vulkan/openvino/cpu)
-WHISPER_SERVICE_HOST|cbw|127.0.0.1|文字起こしサービス (rag-whisper) のバインドアドレス
 AI_IMAGE_UPSCALE_MODEL_ID|cb|caidas/swin2SR-lightweight-x2-64|UIで既定選択されるアップスケールモデル (IDは歴史的なHF名の固定カタログ6種。実行は realesrgan-ncnn-vulkan に対応付け。Anime x4 は xinntao/RealESRGAN_x4plus_anime_6B)
 AI_IMAGE_UPSCALE_BINARY|cb|/usr/local/lib/realesrgan-ncnn-vulkan/realesrgan-ncnn-vulkan|realesrgan バイナリのパス (root だけが書ける場所。データディレクトリの中は不可)
 AI_IMAGE_UPSCALE_MODEL_DIR|cb|/usr/local/lib/realesrgan-ncnn-vulkan/models|realesrgan モデルディレクトリ (root だけが書ける場所。データディレクトリの中は不可)
@@ -286,7 +285,6 @@ AUTHENTIK_PG_PASS|c|!secret:36|Authentik 用 PostgreSQL パスワード (自動�
 OIDC_CLIENT_SECRET|c|!secret:36|OIDC クライアントシークレット (自動生成)
 AUTHENTIK_LDAP_BIND_PASSWORD|c|!secret:24|LDAP バインドパスワード (自動生成)
 FS_INTERNAL_API_TOKEN|cbi|!secret:36|ワーカー用の内部トークン (X-Internal-Token、自動生成)。/api/v1/worker に管理者 (uid 0) として通る万能鍵なので、AI ノードには配らない
-FS_AI_INTERNAL_API_TOKEN|cbaiw|!secret:36|AI ノード用の内部トークン (自動生成)。バックエンド側では /api/v1/worker/ai/worker-config だけに通り、身元を持たない。AI ノードにはこちらだけを配る
 FS_INTERNAL_TOKEN_ALLOW_PROXIED|cb|false|true で X-Internal-Token をリバースプロキシ経由の要求でも受け付ける (既定 false: 公開経路から内部トークンを使わせない)
 FS_WOPI_TOKEN_SECRET|cb|!secret:36|WOPI トークン署名鍵 (自動生成)
 FS_PROXY_SECRET|cb|!secret:36|Caddy がバックエンドへ中継する要求に付ける鍵 (X-Rag-Proxy、自動生成)。これを持つ要求だけ X-Forwarded-For を送信元として信じ、無認証の構成 (FS_AUTH_ENABLED=false) では、これを持つ要求だけを管理者として通す
@@ -364,16 +362,20 @@ settings_secret_names() {
   return 0
 }
 
-# 秘密のうち、このノードの役割で持つもの (PA-162)。AI ノードが使うのは
-# FS_AI_INTERNAL_API_TOKEN だけで、それもメインノードから写す (作らない)。
+# 秘密のうち、このノードの役割で持つもの (PA-162)。AI ノードが持つのは
+# AI_GATEWAY_API_KEYS (ゲートウェイが受ける鍵、このノードで作る) だけ。
 # ほかの秘密 (FS_INTERNAL_API_TOKEN は uid を選べる万能鍵、FS_COOKIE_KEY は
 # セッションを作れる鍵) を AI ノードに置くと、1 台の侵害がメインノードの侵害になる。
+# ゲートウェイを開かないノードは、ゲートウェイの鍵を持たない。
 role_secret_names() {
   if [[ "${RAG_NODE_ROLE:-full}" == "ai" ]]; then
-    printf '%s\n' FS_AI_INTERNAL_API_TOKEN
-  else
+    printf '%s\n' AI_GATEWAY_API_KEYS
+  elif [[ "${AI_GATEWAY_ENABLED:-false}" == "true" ]]; then
     settings_secret_names
+  else
+    settings_secret_names | grep -vx AI_GATEWAY_API_KEYS
   fi
+  return 0
 }
 
 # 秘密を自動生成するときのバイト数 (表の !secret:N の N)
