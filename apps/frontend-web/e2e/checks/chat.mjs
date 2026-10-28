@@ -576,7 +576,7 @@ const TESTS = {
       const endButton = `${call}.querySelector('button[aria-label="終了"]')`;
       const endAt = await evaluate(cdp, rect(endButton));
       const chip = `${call}.querySelector('.chat-model-chip')`;
-      const thinkingOff = await evaluate(cdp, `${chip}.textContent.includes('思考なし')`);
+      const thinkingOff = await evaluate(cdp, `${chip}.textContent.includes('Thinking なし')`);
       await SHOT(cdp, 'voice-call');
       await jsClick(cdp, chip);
       const slider = `document.querySelector('.chat-model-menu input[type="range"]')`;

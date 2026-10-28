@@ -45,6 +45,13 @@
   `settings-saved` と `settings-saved-mobile` は、変更をせずに保存ボタンを押す台本のままで、まだ落ちる。
 - 模擬の設定に `audio_separation_enabled` を足し、読み上げのエンジンの模擬 (クレジットの段だけが読んでいた) を消した。
 
+### チャットの入力欄 (同じ日の続き)
+
+- 設定の画面に合わせ、チャットの「思考」を「Thinking」、「思考なし」を「Thinking なし」にした。
+  入力欄の選択欄・送信中の表示・Thinking の段が同じ言葉 (`chat.thinking.label`) を使う。
+- 選択欄の説明を「Effort を上げるほど…」に改めた。段階の名前 (低・中・高など) はそのまま。
+- e2e の音声会話の台本が見る文字も「Thinking なし」にした。`vitest run src/components/AIChat` (187 件) が通った。
+
 ## 確かめたこと
 
 - `RAG_WRITE_GENERATED=1 cargo test -p rag-core --lib -- the_frontend_types` で settings.generated.ts を作り直した。

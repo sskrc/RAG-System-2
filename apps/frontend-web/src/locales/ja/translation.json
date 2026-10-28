@@ -2395,9 +2395,9 @@
         "placeholderAttachment": "添付ファイルについて質問してください...",
         "empty": "今日はどのようなお手伝いができますか？",
         "thinking": {
-            "label": "思考",
-            "hint": "深く考えるほど答えは丁寧になりますが、時間がかかります。次の送信から変わります。",
-            "offChip": "思考なし",
+            "label": "Thinking",
+            "hint": "Effort を上げるほど答えは丁寧になりますが、時間がかかります。次の送信から変わります。",
+            "offChip": "Thinking なし",
             "reset": "リセット",
             "unset": "未選択",
             "efforts": {
