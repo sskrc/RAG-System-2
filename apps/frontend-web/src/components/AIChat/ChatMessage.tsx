@@ -114,6 +114,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             onAllowKindAlways={onAllowKindAlways}
                             onOpenVideoAt={onOpenVideoAt}
                             onLoadWhole={message.storedId ? () => onLoadDetails(message.rowKey ?? '', 'trace') : undefined}
+                            live={message.isStreaming}
                         />
                     )}
                     <GrowiMarkdownPreview content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />

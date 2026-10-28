@@ -14,6 +14,8 @@ const SHELL = { ai_processing_enabled: true };
 const json = (o, status = 200) => ({ status, body: JSON.stringify(o) });
 const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
 const byButtonText = (text) => `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+/** A line of the tool trace that opens, by the tool's name on it (the time follows the name). */
+const traceLine = (name) => `[...document.querySelectorAll('.chat-message button[aria-expanded]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
 const key = async (cdp, k, code, vk, modifiers = 0) => {
   await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers });
@@ -199,12 +201,12 @@ const TESTS = {
     const b = renamed(traceConversation, 'c-trace-b', '議事録の集計とグラフ (写し)');
     const cdp = await openChat(routesFor([traceConversation, b]));
     try {
-      await jsClick(cdp, byButtonText('コードを見る'));
+      await jsClick(cdp, traceLine('コードを実行'));
       const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-message')][1].querySelector(':scope .chat-bubble-wrap > div:last-child button[aria-expanded]')`);
       const details = await waitFor(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`, 5000);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('(写し)')).querySelector('button')`);
-      const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('.chat-message').length >= 2 && !!${byButtonText('コードを見る')}`, 10000);
+      const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('.chat-message').length >= 2 && !!${traceLine('コードを実行')}`, 10000);
       await sleep(600);
       const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
       const detailsAfter = await evaluate(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`);
@@ -217,7 +219,7 @@ const TESTS = {
     const cdp = await openChat(routesFor([runCodeConv]));
     try {
       await evaluate(cdp, CONTROLLED_STREAM);
-      await jsClick(cdp, byButtonText('コードを見る'));
+      await jsClick(cdp, traceLine('コードを実行'));
       const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
       await jsClick(cdp, `document.querySelector('.chat-message button[aria-label="編集"]')`);
       const inComposer = await waitFor(cdp, `document.querySelector('.chat-composer-input').value.includes('1 + 1')`, 5000);
@@ -227,7 +229,7 @@ const TESTS = {
         { type: 'session', session_id: 'c-code', title: '計算', user_seq: 1, assistant_seq: 2 },
         { type: 'tool_result', tool: 'run_code', call_id: 'r2', step: 1, label: 'run_code', code: 'print(2 + 2)', content: '4' },
       ])`);
-      const redrawn = await waitFor(cdp, `!!${byButtonText('コードを見る')}`, 8000);
+      const redrawn = await waitFor(cdp, `!!${traceLine('コードを実行')}`, 8000);
       const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
       return { ok: opened && inComposer && cut && redrawn && !codeAfter, detail: { opened, inComposer, cut, redrawn, codeAfter } };
     } finally { cdp.close(); }
@@ -338,7 +340,7 @@ const TESTS = {
     const cdp = await openChat(routesFor([running], replay));
     try {
       const filled = await waitFor(cdp, `[...document.querySelectorAll('.chat-message')].pop().textContent.includes('再生された答えです。')`, 10000);
-      const card = await evaluate(cdp, `[...document.querySelectorAll('.chat-message')].pop().textContent.includes('1 件見つかりました')`);
+      const card = await evaluate(cdp, `[...document.querySelectorAll('.chat-message')].pop().textContent.includes('query="議事録"')`);
       const settled = await waitFor(cdp, `!document.querySelector('.chat-send-button.is-stop') && !document.querySelector('.chat-message .animate-spin')`, 8000);
       return { ok: filled && card && settled && streams === 1, detail: { filled, card, settled, streams } };
     } finally { cdp.close(); }
@@ -433,7 +435,7 @@ const TESTS = {
       await evaluate(cdp, `(window.__chatPush([
         { type: 'tool_start', tool: 'write_file', call_id: 'w1', step: 1, label: 'write_file', detail: 'target=/メモ/議事録.md' },
       ]), true)`);
-      const replaced = await waitFor(cdp, `!${text}.includes('に書いています') && ${text}.includes('write_file')`, 5000);
+      const replaced = await waitFor(cdp, `!${text}.includes('に書いています') && ${text}.includes('ファイルを書く')`, 5000);
       await evaluate(cdp, `(window.__chatPush([{ type: 'token', content: '済み' }, { type: 'done' }]), window.__chatClose(), true)`);
       return { ok: growing && cards === 1 && replaced, detail: { growing, cards, replaced } };
     } finally { cdp.close(); }
@@ -483,6 +485,7 @@ const TESTS = {
     };
     const cdp = await openChat(routesFor([cut], whole));
     try {
+      await jsClick(cdp, traceLine('コードを実行'));
       const note = await waitFor(cdp, `document.querySelector('.chat-thread').innerText.includes('以下略 (5000 字)')`, 5000);
       await jsClick(cdp, byButtonText('全文を読み込む'));
       const gone = await waitFor(cdp, `!document.querySelector('.chat-thread').innerText.includes('以下略')`, 5000);

@@ -19,26 +19,185 @@
   color: var(--text-muted);
 }
 
+/* The trace sits above the answer and speaks below it
+   (chat-tool-trace-quiet-2026-10-28.md): small type in the muted colours,
+   no frames and no fills. Colour is left to a failed call's cross and to
+   the card that waits for a click. */
+.traceList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+  width: 100%;
+  min-width: 0;
+}
 
+/* One line: a call, a folded run, a file being written. It reaches past
+   the text column by its own padding, so its icon starts where the answer's
+   text does and the hover tint has room around the words. */
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: calc(100% + 2 * var(--space-3));
+  min-width: 0;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-1);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  text-align: left;
+}
 
+.lineIcon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.lineIconFailed {
+  color: var(--danger);
+}
+
+.lineName {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+}
+
+.lineDetail {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lineEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-shrink: 0;
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.call {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Under the line, at its name: a failure's words (two lines until the line
+   is opened), and what the call left for the user to see. */
+.callError {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-left: calc(14px + var(--space-4));
+  color: var(--danger);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.callErrorWhole {
+  margin-left: calc(14px + var(--space-4));
+  color: var(--danger);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.callShown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-left: calc(14px + var(--space-4));
+  min-width: 0;
+}
+
+.callShown:empty {
+  display: none;
+}
+
+/* What the line opens, and the lines of a folded run: hung on a rule under
+   the icon, their text at the name. */
+.callBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-left: var(--space-3);
+  padding-left: calc(14px + var(--space-4) - var(--space-3) - 2px);
+  border-left: 2px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+.runBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-left: var(--space-3);
+  padding-left: calc(14px + var(--space-4) - var(--space-3) - 2px);
+  border-left: 2px solid var(--border-color);
+}
+
+.callOutput {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
+}
+
+.bodyLabel {
+  margin-bottom: calc(-1 * var(--space-2));
+  color: var(--text-muted);
+}
+
+.jobDetails {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.runFailed {
+  color: var(--danger);
+}
+
+/* A reply between the calls is the answer's voice: drawn as its text is. */
 .assistantText {
-  border: 1px solid var(--border-color);
-  background: var(--surface-color);
-  padding: var(--space-4);
   color: var(--text-primary);
   font-size: var(--text-3);
   line-height: var(--leading-normal);
-  border-radius: var(--radius-3);
 }
 
 .discardedNote {
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-2);
   color: var(--text-muted);
   font-size: var(--text-2);
 }
 
+/* A reply the loop sent back to the model instead of answering with it. */
+.assistantTextDiscarded {
+  padding-left: var(--space-5);
+  border-left: 2px dashed var(--border-strong);
+  color: var(--text-muted);
+}
+
+/* A job still running: a thin bar and what it is doing. */
 .inlineProgress {
-  margin-top: var(--space-4);
+  min-width: 0;
 }
 
 .inlineProgressBar {
@@ -49,10 +208,10 @@
 .inlineProgressLabel {
   margin-top: var(--space-2);
   color: var(--text-muted);
+  font-size: var(--text-2);
 }
 
 .ffmpegJobList {
-  margin-top: var(--space-4);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -72,6 +231,7 @@
   justify-content: space-between;
   gap: var(--space-4);
   color: var(--text-muted);
+  font-size: var(--text-2);
   width: 100%;
   min-width: 0;
   align-items: baseline;
@@ -84,6 +244,7 @@
 
 .ffmpegJobStatus {
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .ffmpegJobBar {
@@ -122,23 +283,34 @@
   font-size: var(--text-2);
 }
 
+/* An operation's card. Settled, it is a plain frame; waiting for the click
+   it is yellow, and a failure keeps a red edge. */
 .operationCard {
-  margin-top: var(--space-4);
   border-radius: var(--radius-2);
-  border: 1px solid var(--warning-border);
-  background: var(--warning-soft);
-  padding: var(--space-4);
+  border: 1px solid var(--border-color);
+  padding: var(--space-4) var(--space-5);
   color: var(--text-primary);
+  font-size: var(--text-2);
+  line-height: var(--leading-normal);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.operationWaiting {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+}
+
+.operationFailed {
+  border-color: var(--danger-border);
 }
 
 .operationHeader {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-semibold);
 }
 
 .operationAutoLabel {
@@ -219,43 +391,11 @@
   font-size: var(--text-2);
 }
 
-.runCode {
-  margin-top: var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.codeSource {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.codeSourceHeader {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  color: var(--text-muted);
-}
-
 .searchImages {
-  margin-top: var(--space-4);
   display: flex;
   flex-direction: column;
   width: 100%;
   min-width: 0;
-}
-
-.searchImagesHeader {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--text-muted);
-  font-size: var(--text-2);
-  font-weight: var(--weight-bold);
 }
 
 .searchImageGrid {
@@ -269,9 +409,9 @@
   flex-direction: column;
   text-decoration: none;
   color: inherit;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-2);
-  background: var(--surface-hover);
+  background: var(--surface-color);
   overflow: hidden;
   min-width: 0;
   width: 100%;
@@ -279,7 +419,7 @@
 
 .searchImagePreview {
   position: relative;
-  background: var(--surface-color);
+  background: var(--surface-hover);
 }
 
 .searchImageThumbnail {
@@ -305,7 +445,7 @@
 }
 
 .searchImageCaption {
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -314,7 +454,7 @@
 
 .searchImageTitle {
   font-size: var(--text-2);
-  font-weight: var(--weight-bold);
+  font-weight: var(--weight-medium);
   color: var(--text-primary);
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -332,105 +472,15 @@
 .subagentChildren {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .subagentError {
   color: var(--danger);
+  font-size: var(--text-2);
   overflow-wrap: anywhere;
 }
-
-.toolCard {
-  border: 1px solid;
-  width: 100%;
-  min-width: 0;
-  padding: var(--space-4);
-  font-size: var(--text-2);
-  line-height: var(--leading-normal);
-  border-radius: var(--radius-2);
-}
-
-.toolCardHeader {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
-  align-items: center;
-  width: 100%;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.toolCardHeading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  min-width: 0;
-  flex: 1 1 0;
-}
-
-.toolLabel {
-  font-weight: var(--weight-bold);
-}
-
-.toolDetail {
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
-.toolDuration {
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.toolSummary {
-  margin-top: var(--space-2);
-  color: var(--text-primary);
-}
-
-.toolError {
-  margin-top: var(--space-2);
-  color: var(--danger);
-}
-
-.savedFilesNote {
-  margin-top: var(--space-3);
-  color: var(--text-muted);
-}
-
-.jobDetails {
-  margin-top: var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--text-muted);
-}
-
-.upscaleJobDetails {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.upscaleJobTitle {
-  font-size: var(--text-2);
-  font-weight: var(--weight-bold);
-  color: var(--text-primary);
-}
-
-.traceList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-  width: 100%;
-  min-width: 0;
-}
-
-
-
-
 
 /* The fill of a progress bar: failed, finished, the job no longer known to
    the server, still running. */
@@ -448,30 +498,6 @@
 
 .progressRunning {
   background: var(--info-solid);
-}
-
-/* A reply the loop sent back to the model instead of answering with it. */
-.assistantTextDiscarded {
-  border-style: dashed;
-}
-
-/* The card of a tool call: started, answered, failed. */
-.toolCardStart {
-  border-color: var(--info-border);
-  background: var(--info-soft);
-  color: var(--info);
-}
-
-.toolCardResult {
-  border-color: var(--success-border);
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.toolCardError {
-  border-color: var(--danger-border);
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 /* Under a stored card the server cut (chat-history-light-2026-10-23.md). */

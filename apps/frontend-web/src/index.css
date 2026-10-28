@@ -4476,10 +4476,6 @@ input:checked+.slider:before {
   cursor: pointer;
 }
 
-.chat-panel {
-  width: 34rem;
-}
-
 .chat-result-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -5051,13 +5047,10 @@ input:checked+.slider:before {
   transition: width var(--duration-base) var(--ease-standard);
 }
 
-/* What a running tool says it is waiting on (a transcription). */
+/* What a running tool says it is waiting on (a transcription), under its line. */
 .chat-tool-progress-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
   color: var(--text-muted);
+  font-size: var(--text-2);
 }
 
 /* `video_frames`: the stills, each with its moment in the video. */
@@ -5065,7 +5058,6 @@ input:checked+.slider:before {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: var(--space-3);
-  margin-top: var(--space-3);
   min-width: 0;
 }
 
@@ -5161,33 +5153,24 @@ input:checked+.slider:before {
   font-weight: var(--weight-semibold);
 }
 
-/* One `task` sub-agent, folded: header row, then its tool events and report. */
+/* One `task` sub-agent: a line of the trace, then its own lines and its
+   report hung on a rule under it (chat-tool-trace-quiet-2026-10-28.md). */
 .chat-subagent {
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--info-border);
-  border-radius: var(--radius-2);
-  background: var(--surface-color);
-}
-
-.chat-subagent.is-done {
-  border-color: var(--success-border);
-}
-
-.chat-subagent.is-error {
-  border-color: var(--danger-border);
 }
 
 .chat-subagent-toggle {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-4);
+  gap: var(--space-4);
+  width: calc(100% + 2 * var(--space-3));
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
   border: none;
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-1);
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-muted);
   font-size: var(--text-2);
   line-height: var(--leading-normal);
   text-align: left;
@@ -5199,36 +5182,54 @@ input:checked+.slider:before {
   background: var(--surface-hover);
 }
 
+.chat-subagent-toggle > svg {
+  flex-shrink: 0;
+}
+
+.chat-subagent-failed {
+  color: var(--danger);
+}
+
 .chat-subagent-title {
+  flex: 0 1 auto;
   min-width: 0;
-  font-weight: var(--weight-bold);
-  overflow-wrap: anywhere;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
 }
 
 .chat-subagent-meta {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-subagent-status {
-  color: var(--text-secondary);
   white-space: nowrap;
+}
+
+.chat-subagent.is-error .chat-subagent-status {
+  color: var(--danger);
 }
 
 .chat-subagent-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: 0 var(--space-4) var(--space-4);
+  margin: var(--space-2) 0 0 var(--space-3);
+  padding-left: calc(14px + var(--space-4) - var(--space-3) - 2px);
+  border-left: 2px solid var(--border-color);
 }
 
 .chat-subagent-report {
-  padding: var(--space-4);
+  padding: var(--space-4) var(--space-5);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-2);
-  background: var(--surface-hover);
   font-size: var(--text-3);
 }
 
@@ -5377,10 +5378,6 @@ input:checked+.slider:before {
 }
 
 @media (max-width: 768px) {
-  .chat-panel {
-    width: 100%;
-  }
-
   .chat-result-grid {
     grid-template-columns: 1fr;
   }

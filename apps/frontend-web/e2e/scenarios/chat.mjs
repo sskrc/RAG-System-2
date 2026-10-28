@@ -215,6 +215,8 @@ const traceConversation = conversation('c-trace', '議事録の集計とグラ�
       { type: 'thinking', tool: 'thinking', label: '思考中...', step: 1, content: THINKING },
       { type: 'tool_start', tool: 'search_files', call_id: 'c1', step: 1, label: 'ファイル検索', detail: 'query="議事録 10月"' },
       { type: 'tool_result', tool: 'search_files', call_id: 'c1', step: 1, label: 'ファイル検索', detail: 'query="議事録 10月"', summary: '4 件見つかりました', duration_ms: 412, source_count: 4 },
+      { type: 'tool_start', tool: 'list_files', call_id: 'c1b', step: 1, label: 'list_files', detail: '/docs/議事録' },
+      { type: 'tool_result', tool: 'list_files', call_id: 'c1b', step: 1, label: 'list_files', summary: '2026-10-06.md\n2026-10-13.md\n2026-10-20.md\nold/', duration_ms: 25 },
       { type: 'thinking', tool: 'thinking', label: '思考中...', step: 2, content: `4 件のうち 1 件は古い。\n残りの 3 件を読む。\n出席者の行を数える。` },
       { type: 'assistant_text', tool: 'assistant', label: 'アシスタント', step: 2, content: 'まず 3 件の議事録を読みます。' },
       { type: 'tool_start', tool: 'read_file', call_id: 'c2', step: 2, label: 'read_file', detail: '/docs/old/2025-10.md' },
@@ -423,6 +425,10 @@ const chatRoutes = ({ active, hits = [] }) => async (url, request) => {
 /** Click through the DOM (no pointer left hovering anything). */
 const jsClick = (cdp, expr) => evaluate(cdp, `(() => { const el = (${expr}); if (!el) throw new Error('no element: ' + ${JSON.stringify(expr.slice(0, 80))}); el.click(); return true; })()`);
 const byButtonText = (text, scope = 'document') => `[...${scope}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})`;
+/** A line of the tool trace that opens, by the name it starts with (the time follows the name). */
+const traceLineOf = (name) => `[...document.querySelectorAll('.chat-message button[aria-expanded]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(name)}))`;
+/** A thinking line, the message's or the trace's. */
+const THINKING_LINE = '[role=button][aria-label="Thinking"]';
 const must = async (cdp, expr, what, timeout = 15000, detail) => {
   if (await waitFor(cdp, expr, timeout)) return;
   const state = detail ? await evaluate(cdp, detail).catch((e) => String(e)) : '';
@@ -562,9 +568,9 @@ export const chatScenarios = {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: threadConversation }), ready: threadReady(6),
     act: async (cdp) => {
       await must(cdp, `!!document.querySelector('.katex')`, 'katex');
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-panel[role=button]')][1]`);
+      await jsClick(cdp, `[...document.querySelectorAll(${JSON.stringify(THINKING_LINE)})][1]`);
       // The text comes from the message's details when the card opens.
-      await must(cdp, `document.querySelectorAll('.chat-panel[aria-expanded=true]').length === 1 && !document.querySelector('.chat-panel[aria-expanded=true] .animate-spin')`, 'thinking opened');
+      await must(cdp, `document.querySelectorAll('${THINKING_LINE}[aria-expanded=true]').length === 1 && !document.querySelector('${THINKING_LINE}[aria-expanded=true] .animate-spin')`, 'thinking opened');
       await jsClick(cdp, `[...document.querySelectorAll('.chat-message')][3].querySelector('button[aria-expanded]')`);
       await must(cdp, `[...document.querySelectorAll('.chat-message pre')].some((p) => p.textContent.includes('"llm_raw_outputs"'))`, 'details opened');
       await evaluate(cdp, DRAG_OVER);
@@ -572,15 +578,18 @@ export const chatScenarios = {
       await imagesSettled(cdp);
     },
   },
-  // Trace thinking (collapsed + opened), assistant text (plain + sent back),
-  // tool start/result/error cards, run_code with source opened, output and a
-  // figure, video_frames stills (buttons and a zoomable one), the todo list.
+  // A folded run of plain lines (opened, its second thinking opened, a
+  // call's output opened), assistant text (plain + sent back), a failed
+  // call, run_code with its source and output opened and a figure,
+  // video_frames stills (buttons and a zoomable one), the todo list.
   'ch-trace': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: traceConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await must(cdp, `!!document.querySelector('.chat-todo')`, 'todo list');
-      await jsClick(cdp, `[...document.querySelectorAll('.chat-panel[role=button]')][1]`);
-      await jsClick(cdp, byButtonText('コードを見る'));
+      await jsClick(cdp, traceLineOf('ツールを 2 回使いました'));
+      await jsClick(cdp, `[...document.querySelectorAll(${JSON.stringify(THINKING_LINE)})][1]`);
+      await jsClick(cdp, traceLineOf('フォルダの中を見る'));
+      await jsClick(cdp, traceLineOf('コードを実行'));
       await must(cdp, `!!document.querySelector('.chat-code-source')`, 'code source');
       await imagesSettled(cdp);
     },

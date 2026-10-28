@@ -1,0 +1,129 @@
+/**
+ * The tool trace as the screen draws it (chat-tool-trace-quiet-2026-10-28.md):
+ * one line per call, and runs of plain lines folded into one.
+ *
+ * The stream keeps a call's `tool_start` and its `tool_result` as two items
+ * (the details panel and the stored trace read both). Here the start lends
+ * the settled item what only it carries (the arguments line, the code) and
+ * is not drawn.
+ */
+
+import { CHAT_TOOLS } from '../../types/chatTools.generated';
+import type { ToolTraceItem } from './chatTypes';
+import { generatedFilesOf } from './chatMessages';
+
+/** What the trace draws: an item as it is, a call's line, or a run of lines folded into one. */
+export type TimelineEntry =
+    | { kind: 'item'; trace: ToolTraceItem; index: number }
+    | { kind: 'call'; trace: ToolTraceItem; index: number }
+    | { kind: 'run'; entries: TimelineEntry[]; index: number };
+
+/**
+ * Plain lines in a row fold into one when there are this many, two calls
+ * or more among them. One call is already one line: folding it with the
+ * thinking around it would only hide the thinking.
+ */
+export const RUN_MIN_LINES = 3;
+export const RUN_MIN_CALLS = 2;
+
+const settles = (trace: ToolTraceItem) => trace.type === 'tool_result' || trace.type === 'tool_error';
+const isCall = (trace: ToolTraceItem) => trace.type === 'tool_start' || settles(trace);
+
+/**
+ * The trace's items with each call as one line: its result once it has
+ * one, its start while it runs. A `task` call whose sub-agents have cards
+ * is drawn by those cards.
+ */
+export const callEntries = (traces: ToolTraceItem[]): TimelineEntry[] => {
+    const settled = new Set(traces.filter((trace) => trace.call_id && settles(trace)).map((trace) => trace.call_id));
+    const delegated = new Set(traces.filter((trace) => trace.type === 'subagent' && trace.call_id).map((trace) => trace.call_id));
+    const starts = new Map<string, ToolTraceItem>();
+    const entries: TimelineEntry[] = [];
+    traces.forEach((trace, index) => {
+        if (!isCall(trace)) {
+            entries.push({ kind: 'item', trace, index });
+            return;
+        }
+        const callId = trace.call_id;
+        if (callId && delegated.has(callId)) return;
+        if (trace.type === 'tool_start' && callId && settled.has(callId)) {
+            starts.set(callId, trace);
+            return;
+        }
+        const start = callId ? starts.get(callId) : undefined;
+        entries.push({
+            kind: 'call',
+            index,
+            trace: start
+                ? { ...trace, label: trace.label || start.label, detail: trace.detail || start.detail, code: trace.code || start.code }
+                : trace,
+        });
+    });
+    return entries;
+};
+
+/**
+ * A line with nothing under it but what its toggle opens: a thinking line,
+ * or a finished call that left no picture, file, job or card to show.
+ */
+export const isPlainLine = (entry: TimelineEntry): boolean => {
+    if (entry.kind === 'run') return false;
+    const { trace } = entry;
+    if (entry.kind === 'item') return trace.type === 'thinking' && Boolean(trace.content?.trim());
+    if (trace.type === 'tool_start' || CHAT_TOOLS[trace.tool]?.job) return false;
+    return !(trace.figures?.length || trace.images?.length || trace.jobs?.length || trace.simulation
+        || generatedFilesOf(trace).length > 0
+        || trace.pending_operation || trace.operation_result || trace.operation_error);
+};
+
+/**
+ * Runs of plain lines (RUN_MIN_LINES, RUN_MIN_CALLS), as one entry each.
+ * While the turn streams, the run at the end stays open: it is what the
+ * model is doing now.
+ */
+export const foldRuns = (entries: TimelineEntry[], live: boolean): TimelineEntry[] => {
+    const out: TimelineEntry[] = [];
+    let run: TimelineEntry[] = [];
+    const flush = (atEnd: boolean) => {
+        const folds = run.length >= RUN_MIN_LINES
+            && run.filter((entry) => entry.kind === 'call').length >= RUN_MIN_CALLS
+            && !(atEnd && live);
+        if (folds) out.push({ kind: 'run', entries: run, index: run[0].index });
+        else out.push(...run);
+        run = [];
+    };
+    for (const entry of entries) {
+        if (isPlainLine(entry)) {
+            run.push(entry);
+            continue;
+        }
+        flush(false);
+        out.push(entry);
+    }
+    flush(true);
+    return out;
+};
+
+/**
+ * What a folded run's line says: how many calls, how many failed, the tools
+ * (the first call of each, which names it) and how long they took.
+ */
+export const runSummary = (entries: TimelineEntry[]) => {
+    const calls = entries.flatMap((entry) => (entry.kind === 'call' ? [entry.trace] : []));
+    return {
+        calls: calls.length,
+        failed: calls.filter((trace) => trace.type === 'tool_error').length,
+        tools: calls.filter((trace, index) => calls.findIndex((other) => other.tool === trace.tool) === index),
+        durationMs: calls.reduce((sum, trace) => sum + (trace.duration_ms ?? 0), 0),
+    };
+};
+
+/** The translation key of a built-in tool's name; other tools (MCP) go by the name the server sent. */
+export const toolNameKey = (tool: string): string | null => (tool in CHAT_TOOLS ? `chat.tools.${tool}` : null);
+
+/** A call's time: milliseconds under a second, then seconds to one place. */
+export const durationText = (ms: number): { key: 'chat.toolTrace.durationMs' | 'chat.toolTrace.durationSeconds'; value: string } => (
+    ms < 1000
+        ? { key: 'chat.toolTrace.durationMs', value: String(Math.round(ms)) }
+        : { key: 'chat.toolTrace.durationSeconds', value: (ms / 1000).toFixed(1) }
+);

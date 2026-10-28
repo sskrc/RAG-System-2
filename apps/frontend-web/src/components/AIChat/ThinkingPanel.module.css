@@ -5,56 +5,61 @@
   min-width: 0;
 }
 
+/* One line of the trace until opened, then the text hung on a rule under
+   its icon, as a tool call's output is (ToolTraceView.module.css). It
+   reaches past the text column by its own padding, as the lines do. */
 .card {
-  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   box-sizing: border-box;
-  color: var(--text-primary);
-  background: var(--surface-hover);
-  border: 1px solid var(--border-color);
+  width: calc(100% + 2 * var(--space-3));
+  min-width: 0;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-1);
-  padding: var(--space-3) var(--space-4);
+  color: var(--text-muted);
   font-size: var(--text-2);
   line-height: var(--leading-normal);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   cursor: pointer;
-  min-height: calc(1.45em + 12px);
   word-break: break-word;
-  transition: opacity var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
 
-.cardInTrace {
-  border-radius: var(--radius-2);
-  min-height: 0;
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.icon {
+  flex-shrink: 0;
 }
 
 .label {
+  flex-shrink: 0;
   color: var(--text-secondary);
-  font-weight: var(--weight-bold);
-  margin-right: var(--space-4);
+  font-weight: var(--weight-medium);
 }
 
-.expanded {
+.line {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.text {
+  display: block;
   max-height: 180px;
   overflow: auto;
+  margin-left: var(--space-3);
+  padding-left: calc(14px + var(--space-4) - var(--space-3) - 2px);
+  border-left: 2px solid var(--border-color);
   white-space: pre-wrap;
-  opacity: 0.94;
-}
-
-.collapsed {
-  height: calc(1.45em + 12px);
-  max-height: calc(1.45em + 12px);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: 0.72;
-}
-
-.cardInTrace.collapsed {
-  height: auto;
 }
 
 .more {
   align-self: flex-start;
+  margin-left: calc(14px + var(--space-4));
   padding: 0;
   border: none;
   background: none;
@@ -64,6 +69,7 @@
 }
 
 .omitted {
+  margin-left: calc(14px + var(--space-4));
   color: var(--text-muted);
   font-size: var(--text-1);
 }

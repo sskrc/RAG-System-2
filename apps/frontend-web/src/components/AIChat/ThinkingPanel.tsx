@@ -1,5 +1,6 @@
 /**
- * A message's thinking, one line until opened.
+ * A message's thinking, one line until opened: a line of the trace, in the
+ * same quiet type as the tool calls (chat-tool-trace-quiet-2026-10-28.md).
  *
  * Out of `ToolTraceView.tsx` when the thinking stopped coming back with the
  * conversation (chat-history-light-2026-10-23.md): a stored message carries
@@ -10,7 +11,7 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2 } from 'lucide-react';
+import { Brain, Loader2 } from 'lucide-react';
 import type { Message } from './chatTypes';
 import { latestThinkingLine, thinkingTail, THINKING_TAIL_LINES } from './thinkingText';
 import styles from './ThinkingPanel.module.css';
@@ -20,16 +21,14 @@ interface CardProps {
     line: string;
     expanded: boolean;
     onToggle: () => void;
-    /** The trace's card says what it is; the message's own does not. */
-    labelled?: boolean;
     children: React.ReactNode;
 }
 
-const ThinkingCard: React.FC<CardProps> = ({ line, expanded, onToggle, labelled, children }) => {
+const ThinkingCard: React.FC<CardProps> = ({ line, expanded, onToggle, children }) => {
     const { t } = useTranslation();
     return (
         <div
-            className={`chat-panel ${styles.card} ${labelled ? styles.cardInTrace : ''} ${expanded ? styles.expanded : styles.collapsed}`}
+            className={styles.card}
             role="button"
             tabIndex={0}
             aria-expanded={expanded}
@@ -42,8 +41,12 @@ const ThinkingCard: React.FC<CardProps> = ({ line, expanded, onToggle, labelled,
                 }
             }}
         >
-            {labelled && <span className={styles.label}>{t('chat.thinking.label')}</span>}
-            {expanded ? children : line}
+            <span className={styles.head}>
+                <Brain size={14} className={styles.icon} />
+                <span className={styles.label}>{t('chat.thinking.label')}</span>
+                {!expanded && <span className={`ui-text-ellipsis ${styles.line}`}>{line}</span>}
+            </span>
+            {expanded && <span className={styles.text}>{children}</span>}
         </div>
     );
 };
@@ -61,7 +64,7 @@ export const StreamedThinking: React.FC<{ text: string; expanded: boolean; onTog
     const shown = whole ? text.trimEnd() : tail.text;
     return (
         <div className={styles.block}>
-            <ThinkingCard line={latestThinkingLine(text)} expanded={expanded} onToggle={onToggle} labelled>
+            <ThinkingCard line={latestThinkingLine(text)} expanded={expanded} onToggle={onToggle}>
                 {shown}
             </ThinkingCard>
             {expanded && tail.hidden > 0 && (

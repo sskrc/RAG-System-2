@@ -1,6 +1,9 @@
 /**
  * The timeline of one assistant message: the thinking line, the model's
- * checklist and the tool trace, with the card each tool event draws.
+ * checklist and the tool trace. Each call is one quiet line under the
+ * answer's voice: what the model read stays behind the line's toggle, and
+ * what the user is meant to see (pictures, files, jobs, cards to approve)
+ * is drawn under it (chat-tool-trace-quiet-2026-10-28.md).
  *
  * Split out of `AIChat.tsx` (4,092 lines). Which panels are open is kept
  * here, per message: the row is keyed by its message, so a panel opened in
@@ -11,7 +14,7 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, Image as ImageIcon, ListChecks, Loader2, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, Plug, ShieldCheck, Wrench, X, type LucideIcon } from 'lucide-react';
 import { apiUrl, routes } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
@@ -22,8 +25,9 @@ import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './ch
 import { generatedFilesOf } from './chatMessages';
 import type { JobRow } from './useJobRows';
 import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
-import { CHAT_TOOLS, type ToolJob } from '../../types/chatTools.generated';
+import { CHAT_TOOLS, type ToolClass, type ToolJob } from '../../types/chatTools.generated';
 import { StreamedThinking } from './ThinkingPanel';
+import { callEntries, durationText, foldRuns, runSummary, toolNameKey, type TimelineEntry } from './traceTimeline';
 import styles from './ToolTraceView.module.css';
 
 /** An approval card's operation, as the server sent it. */
@@ -36,6 +40,28 @@ const RUNNING_LABELS: Record<ToolJob, string> = {
     upscale: 'chat.progress.imageUpscaleStarting',
     generation: 'chat.progress.generationRunning',
     separation: 'chat.progress.separationStarting',
+};
+
+/** A finished call's icon, by the kind of tool; a tool outside the table (MCP) is a plug. */
+const CLASS_ICONS: Record<ToolClass, LucideIcon> = {
+    read: FileText,
+    edit_text: FilePen,
+    change_files: FolderInput,
+    outbound: Wrench,
+    web_search: Globe,
+    http_request: Globe,
+    code: Code2,
+    delegate: Bot,
+    bookkeeping: ListChecks,
+};
+
+/** A call's icon: turning while it runs, a cross when it failed, else the kind of tool. */
+const CallIcon: React.FC<{ trace: ToolTraceItem }> = ({ trace }) => {
+    if (trace.type === 'tool_start') return <Loader2 size={14} className={`animate-spin ${styles.lineIcon}`} />;
+    if (trace.type === 'tool_error') return <CircleX size={14} className={`${styles.lineIcon} ${styles.lineIconFailed}`} />;
+    const toolClass = CHAT_TOOLS[trace.tool]?.class;
+    const Icon = toolClass ? CLASS_ICONS[toolClass] : Plug;
+    return <Icon size={14} className={styles.lineIcon} />;
 };
 
 /** A file a generation kept in the conversation, as a message's attachment. */
@@ -98,6 +124,8 @@ interface ToolTraceViewProps {
     onOpenVideoAt: (uuid: string, seconds: number) => void;
     /** A stored message's cut items, put back whole (absent while a turn streams). */
     onLoadWhole?: () => Promise<void>;
+    /** The turn is still streaming: the run of lines at the end stays open. */
+    live?: boolean;
 }
 
 const ToolTraceView: React.FC<ToolTraceViewProps> = ({
@@ -109,17 +137,22 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     onAllowKindAlways,
     onOpenVideoAt,
     onLoadWhole,
+    live = false,
 }) => {
     const { t } = useTranslation();
-    // Thinking, diffs and arguments, `run_code` sources (collapsed until
+    // Thinking, calls, folded runs, diffs and arguments (collapsed until
     // asked for) and sub-agents.
     const panels = useOpenPanels();
     if (!traces || traces.length === 0) return null;
-    const settledCallIds = new Set(
-        traces
-            .filter((trace) => trace.call_id && (trace.type === 'tool_result' || trace.type === 'tool_error'))
-            .map((trace) => trace.call_id as string)
-    );
+
+    const toolName = (trace: ToolTraceItem) => {
+        const key = toolNameKey(trace.tool);
+        return key ? t(key) : (trace.label || trace.tool);
+    };
+    const duration = (ms: number) => {
+        const { key, value } = durationText(ms);
+        return t(key, { value });
+    };
 
     const renderTraceThinking = (trace: ToolTraceItem, traceIndex: number) => {
         const key = `${traceIndex}:thinking`;
@@ -172,37 +205,25 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
             );
         const isRunning = trace.type === 'tool_start'
             || (imageUpscaleTool && isImageUpscaleRunning);
-        if (trace.type === 'tool_start' && trace.call_id && settledCallIds.has(trace.call_id)) return null;
-        const isError = trace.type === 'tool_error'
-            || (imageUpscaleTool && trackedImageUpscaleStatus === 'failed');
-        // 追跡中のジョブが無い tool_result (パネルからクリア済み・ジョブ期限切れ)
-        // は完了扱いにする。さもないと「実行中」表示に退行する。
-        const isCompleted = imageUpscaleTool
-            ? (trackedImageUpscaleStatus === 'completed'
-                || (trace.type === 'tool_result' && !trackedImageUpscaleJob))
-            : trace.type === 'tool_result';
-        const percent = imageUpscaleTool
-            ? Math.max(0, Math.min(100, trackedImageUpscaleJob?.progress ?? (isRunning ? 35 : 100)))
-            : (isRunning ? 35 : 100);
-        const progressLabel = imageUpscaleTool
-            ? (isRunning
-                ? t('chat.progress.imageUpscaleStarting')
-                : isError
-                    ? t('chat.progress.failed')
-                    : isCompleted
-                        ? t('chat.progress.completed')
-                        : t('chat.progress.imageUpscaleRunning'))
-            : (isRunning
-                ? t(RUNNING_LABELS[job])
-                : isError
-                    ? t('chat.progress.failed')
-                    : t('chat.progress.completed'));
+        // An upscale whose job failed after its call came back.
+        const jobFailed = imageUpscaleTool && trace.type === 'tool_result' && trackedImageUpscaleStatus === 'failed';
+        // A finished call says so with its icon, and a failed one under its
+        // line: the bar is for what is still running. (A tool_result whose
+        // job is no longer tracked, cleared from the panel or expired, is
+        // finished too.)
+        if (!isRunning && !jobFailed) return null;
+        const percent = Math.max(0, Math.min(100, trackedImageUpscaleJob?.progress ?? 35));
+        const progressLabel = jobFailed
+            ? t('chat.progress.failed')
+            : imageUpscaleTool
+                ? t(trace.type === 'tool_start' ? 'chat.progress.imageUpscaleStarting' : 'chat.progress.imageUpscaleRunning')
+                : t(RUNNING_LABELS[job]);
         return (
             <div className={styles.inlineProgress}>
                 <div className="ai-tool-progress-track">
                     <div
-                        className={`${isRunning && trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''} ${styles.inlineProgressBar} ${isError ? styles.progressFailed : isCompleted ? styles.progressDone : styles.progressRunning}`}
-                        style={{ width: isRunning && !imageUpscaleTool ? '45%' : `${percent}%` }}
+                        className={`${trace.type === 'tool_start' && !imageUpscaleTool ? 'ai-tool-progress-bar is-indeterminate' : ''} ${styles.inlineProgressBar} ${jobFailed ? styles.progressFailed : styles.progressRunning}`}
+                        style={{ width: imageUpscaleTool ? `${percent}%` : '45%' }}
                     />
                 </div>
                 <div className={styles.inlineProgressLabel}>
@@ -343,6 +364,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const busy = status === 'executing';
         const executed = status === 'executed';
         const rejected = status === 'rejected';
+        const failed = status === 'error';
         const autoLabel = trace.auto_approved === 'full_access'
             ? t('chat.operations.autoFull')
             : trace.auto_approved === 'always'
@@ -351,12 +373,19 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const diffKey = `${traceIndex}:${trace.agent_id || 'main'}:diff`;
         const argumentsKey = `${traceIndex}:${trace.agent_id || 'main'}:arguments`;
 
+        // Yellow while it waits for the click; what is settled is told in the
+        // card's words, not its colour (a failure keeps a red edge).
+        const tone = executed || rejected ? '' : failed ? styles.operationFailed : styles.operationWaiting;
         return (
             <div
-                className={styles.operationCard}
+                className={`${styles.operationCard} ${tone}`}
             >
                 <div className={styles.operationHeader}>
-                    {busy ? <Loader2 size={13} className="animate-spin" /> : executed ? <Check size={13} /> : <AlertTriangle size={13} />}
+                    {busy ? <Loader2 size={13} className="animate-spin" />
+                        : executed ? <Check size={13} />
+                            : rejected ? <X size={13} />
+                                : failed ? <CircleX size={13} />
+                                    : <AlertTriangle size={13} />}
                     <span>
                         {executed
                             ? t('chat.operations.executed')
@@ -364,7 +393,9 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                                 ? t('chat.operations.rejected')
                                 : busy
                                     ? t('chat.operations.executing')
-                                    : t('chat.operations.pending')}
+                                    : failed
+                                        ? t('chat.operations.failed')
+                                        : t('chat.operations.pending')}
                     </span>
                     {autoLabel && (
                         <span className={styles.operationAutoLabel}>· {autoLabel}</span>
@@ -441,55 +472,85 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
-    // What `run_code` did: the Python it ran, what that printed, and the
-    // pictures it left (chat-code-execution-2026-09-24.md). The source is
-    // collapsed by default -- the answer is usually the chart, and the
-    // code is there for whoever wants to check the arithmetic.
-    const renderRunCode = (trace: ToolTraceItem, traceIndex: number) => {
+    // What `run_code` did (chat-code-execution-2026-09-24.md): the Python it
+    // ran and what that printed, behind the line's toggle -- the answer is
+    // usually the chart, and the code is there for whoever wants to check
+    // the arithmetic.
+    const renderCodeRun = (trace: ToolTraceItem) => {
         if (CHAT_TOOLS[trace.tool]?.class !== 'code') return null;
-        const figures = trace.figures ?? [];
-        if (!trace.code && !trace.content && figures.length === 0) return null;
-        const key = `${traceIndex}:${trace.agent_id || 'main'}:code`;
-        const expanded = panels.isOpen(key);
+        const output = trace.type === 'tool_start' ? undefined : trace.content;
+        if (!trace.code && !output) return null;
         return (
-            <div className={styles.runCode}>
+            <>
                 {trace.code && (
-                    <div className={styles.codeSource}>
-                        <div className={styles.codeSourceHeader}>
-                            <Code2 size={13} />
-                            <span>{t('chat.runCode.source')}</span>
-                            <button
-                                type="button"
-                                className="ui-quiet-action"
-                                onClick={() => panels.toggle(key)}
-                                aria-expanded={expanded}
-                            >
-                                {expanded ? t('chat.runCode.hideSource') : t('chat.runCode.showSource')}
-                            </button>
-                        </div>
-                        {expanded && <pre className="chat-code-source">{trace.code}</pre>}
-                    </div>
+                    <>
+                        <div className={styles.bodyLabel}>{t('chat.runCode.source')}</div>
+                        <pre className="chat-code-source">{trace.code}</pre>
+                    </>
                 )}
-                {trace.content && trace.type !== 'tool_start' && (
-                    <pre className="chat-code-output">{trace.content}</pre>
+                {output && (
+                    <>
+                        <div className={styles.bodyLabel}>{t('chat.toolTrace.output')}</div>
+                        <pre className="chat-code-output">{output}</pre>
+                    </>
                 )}
-                {figures.length > 0 && (
-                    <div className="chat-code-figures">
-                        {/* A tap opens the figure full screen; a modified click
-                            still opens it in a new tab, as the link always did. */}
-                        {figures.map((figure) => (
-                            <ZoomableImage
-                                key={figure.id}
-                                className="chat-code-figure"
-                                href={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
-                                src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
-                                alt={figure.name}
-                                loading="lazy"
-                            >
-                                <div className="chat-code-figure-caption">{figure.name}</div>
-                            </ZoomableImage>
-                        ))}
-                    </div>
+            </>
+        );
+    };
+
+    // The pictures `run_code` left, under its line. A tap opens one full
+    // screen; a modified click still opens it in a new tab, as the link
+    // always did.
+    const renderCodeFigures = (trace: ToolTraceItem) => {
+        if (CHAT_TOOLS[trace.tool]?.class !== 'code' || !trace.figures || trace.figures.length === 0) return null;
+        return (
+            <div className="chat-code-figures">
+                {trace.figures.map((figure) => (
+                    <ZoomableImage
+                        key={figure.id}
+                        className="chat-code-figure"
+                        href={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
+                        src={apiUrl(routes.aiChatAttachment, { attachment_id: figure.id })}
+                        alt={figure.name}
+                        loading="lazy"
+                    >
+                        <div className="chat-code-figure-caption">{figure.name}</div>
+                    </ZoomableImage>
+                ))}
+            </div>
+        );
+    };
+
+    // Where a conversion, a download or an upscale reads and writes, behind the line's toggle.
+    const renderJobDetails = (trace: ToolTraceItem) => {
+        const upscale = CHAT_TOOLS[trace.tool]?.job === 'upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename);
+        if (!(upscale || trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean')) return null;
+        return (
+            <div className={styles.jobDetails}>
+                {upscale && (
+                    <>
+                        {trace.job_id && (
+                            <div>{t('chat.toolTrace.jobId')}: {trace.job_id}</div>
+                        )}
+                        {trace.model_id && (
+                            <div>{t('chat.toolTrace.model')}: {trace.model_id}</div>
+                        )}
+                        {typeof trace.scale === 'number' && (
+                            <div>{t('chat.toolTrace.scale')}: {trace.scale}x</div>
+                        )}
+                        {trace.output_filename && (
+                            <div>{t('chat.toolTrace.outputFilename')}: {trace.output_filename}</div>
+                        )}
+                    </>
+                )}
+                {(trace.source_path || trace.source_label) && (
+                    <div>{t('chat.toolTrace.sourceFile')}: {trace.source_path || trace.source_label}</div>
+                )}
+                {trace.target_format && (
+                    <div>{t('chat.toolTrace.targetFormat')}: {trace.target_format.toUpperCase()}</div>
+                )}
+                {typeof trace.save_to_storage === 'boolean' && (
+                    <div>{t('chat.toolTrace.saveTo')}: {trace.save_to_storage ? t('chat.toolTrace.storage') : t('chat.toolTrace.temporaryDownload')}</div>
                 )}
             </div>
         );
@@ -550,10 +611,6 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         if (!trace.images || trace.images.length === 0) return null;
         return (
             <div className={`chat-image-results ${styles.searchImages}`}>
-                <div className={styles.searchImagesHeader}>
-                    <ImageIcon size={13} />
-                    <span>{t('chat.toolTrace.images')}</span>
-                </div>
                 <div className={`chat-image-grid ${styles.searchImageGrid}`}>
                     {trace.images.map((image, imageIndex) => {
                         // Only a picture the chat may load by itself: a search's
@@ -645,7 +702,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     onClick={() => panels.toggle(key)}
                     aria-expanded={expanded}
                 >
-                    {status === 'running' ? <Loader2 size={13} className="animate-spin" /> : <Bot size={13} />}
+                    {status === 'running' ? <Loader2 size={14} className="animate-spin" /> : status === 'error' ? <CircleX size={14} className="chat-subagent-failed" /> : <Bot size={14} />}
                     <span className="chat-subagent-title">{trace.label || info?.description || t('chat.subagent.title')}</span>
                     <span className="chat-subagent-meta">
                         {[
@@ -654,7 +711,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             typeof info?.steps === 'number'
                                 ? t('chat.subagent.steps', { steps: info.steps, calls: info.tool_calls ?? children.length })
                                 : (children.length > 0 ? t('chat.subagent.steps', { steps: '…', calls: children.length }) : ''),
-                            typeof trace.duration_ms === 'number' ? `${trace.duration_ms} ms` : '',
+                            typeof trace.duration_ms === 'number' ? duration(trace.duration_ms) : '',
                         ].filter(Boolean).join(' · ')}
                     </span>
                     <span className="chat-subagent-status">{statusLabel}</span>
@@ -664,7 +721,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     <div className="chat-subagent-body">
                         {children.length > 0 && (
                             <div className={styles.subagentChildren}>
-                                {children.map((child, childIndex) => renderTraceItem(child, childIndex, true))}
+                                {callEntries(children).map((entry) => renderEntry(entry, true))}
                             </div>
                         )}
                         {info?.report && (
@@ -681,129 +738,134 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
-    const renderTraceItem = (trace: ToolTraceItem, traceIndex: number, nested: boolean): React.ReactNode => {
-                if (trace.type === 'thinking') {
-                    return renderTraceThinking(trace, traceIndex);
-                }
-                if (trace.type === 'assistant_text') {
-                    return renderAssistantText(trace, traceIndex);
-                }
-                if (trace.type === 'tool_draft') {
-                    return <ToolDraftCard key={`draft-${trace.step ?? 'x'}-${trace.draft?.index ?? traceIndex}`} trace={trace} />;
-                }
-                if (trace.type === 'subagent') {
-                    return renderSubagent(trace, traceIndex);
-                }
-                const tone = trace.type === 'tool_error'
-                    ? styles.toolCardError
-                    : trace.type === 'tool_result' ? styles.toolCardResult : styles.toolCardStart;
-
-                return (
-                    <div
-                        key={`${trace.tool}-${trace.type}-${traceIndex}`}
-                        className={`${styles.toolCard} ${tone}`}
-                    >
-                        <div className={styles.toolCardHeader}>
-                            <div className={styles.toolCardHeading}>
-                                <span className={styles.toolLabel}>{trace.label || trace.tool}</span>
-                                {trace.detail && (
-                                    <span className={styles.toolDetail}>{trace.detail}</span>
-                                )}
-                            </div>
-                            {typeof trace.duration_ms === 'number' && (
-                                <span className={styles.toolDuration}>{trace.duration_ms} ms</span>
-                            )}
-                        </div>
-                        {trace.summary && (
-                            <div className={styles.toolSummary}>{trace.summary}</div>
+    // One call, one line: its icon, name, arguments and time. What the model
+    // read (the output, a job's paths, a code run) opens from the line; what
+    // the user is meant to see is drawn under it, at the name's indent.
+    const renderCall = (trace: ToolTraceItem, index: number, nested: boolean) => {
+        const key = `${index}:${trace.agent_id || 'main'}:call`;
+        const open = panels.isOpen(key);
+        const output = trace.type === 'tool_start' ? undefined : trace.summary;
+        const codeRun = renderCodeRun(trace);
+        const jobDetails = renderJobDetails(trace);
+        const savedFiles = trace.uploaded_count !== undefined && trace.type === 'tool_result';
+        const abridged = Boolean(trace.abridged && onLoadWhole);
+        const hasBody = Boolean(output || codeRun || jobDetails || savedFiles || abridged);
+        const opens = hasBody || Boolean(trace.error);
+        const head = (
+            <>
+                <CallIcon trace={trace} />
+                <span className={`ui-text-ellipsis ${styles.lineName}`}>{toolName(trace)}</span>
+                {trace.detail && <span className={`ui-text-ellipsis ${styles.lineDetail}`}>{trace.detail}</span>}
+                <span className={styles.lineEnd}>
+                    {typeof trace.duration_ms === 'number' && duration(trace.duration_ms)}
+                    {opens && (open ? <ChevronUp size={13} /> : <ChevronDown size={13} />)}
+                </span>
+            </>
+        );
+        return (
+            <div key={`call-${index}`} className={styles.call}>
+                {opens ? (
+                    <button type="button" className={`ui-plain-button ${styles.line}`} onClick={() => panels.toggle(key)} aria-expanded={open}>
+                        {head}
+                    </button>
+                ) : (
+                    <div className={styles.line}>{head}</div>
+                )}
+                {trace.error && (
+                    <div className={open ? styles.callErrorWhole : styles.callError}>{trace.error}</div>
+                )}
+                {open && hasBody && (
+                    <div className={styles.callBody}>
+                        {output && <pre className={styles.callOutput}>{output}</pre>}
+                        {codeRun}
+                        {jobDetails}
+                        {savedFiles && (
+                            <div>{t('chat.progress.savedFiles', { count: trace.uploaded_count })}</div>
                         )}
-                        {trace.type === 'tool_start' && trace.progress && !(trace.call_id && settledCallIds.has(trace.call_id)) && (
-                            <div className="chat-tool-progress-line">
-                                <Loader2 size={12} className="animate-spin" />
-                                <span>{trace.progress}</span>
-                            </div>
-                        )}
-                        {trace.error && (
-                            <div className={styles.toolError}>{trace.error}</div>
-                        )}
-                        {renderRunCode(trace, traceIndex)}
-                        {trace.simulation && <SimulationCard simulation={trace.simulation} />}
-                        {renderGeneratedFiles(trace)}
-                        {renderVideoFrames(trace)}
-                        {renderSearchImages(trace)}
-                        {!nested && renderInlineProgress(trace)}
-                        {renderFfmpegJobs(trace)}
-                        {renderPendingOperation(trace, traceIndex, nested)}
-                        {trace.uploaded_count !== undefined && trace.type === 'tool_result' && (
-                            <div className={styles.savedFilesNote}>
-                                {t('chat.progress.savedFiles', { count: trace.uploaded_count })}
-                            </div>
-                        )}
-                        {(trace.source_path || trace.source_label || trace.target_format || typeof trace.save_to_storage === 'boolean' || (CHAT_TOOLS[trace.tool]?.job === 'upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename))) && (
-                            <div className={styles.jobDetails}>
-                                {CHAT_TOOLS[trace.tool]?.job === 'upscale' && (trace.job_id || trace.model_id || trace.scale || trace.output_filename) && (
-                                    <div className={styles.upscaleJobDetails}>
-                                        <div className={styles.upscaleJobTitle}>
-                                            {t('chat.progress.imageUpscaleJob')}
-                                        </div>
-                                        {trace.job_id && (
-                                            <div>{t('chat.toolTrace.jobId')}: {trace.job_id}</div>
-                                        )}
-                                        {trace.model_id && (
-                                            <div>{t('chat.toolTrace.model')}: {trace.model_id}</div>
-                                        )}
-                                        {typeof trace.scale === 'number' && (
-                                            <div>{t('chat.toolTrace.scale')}: {trace.scale}x</div>
-                                        )}
-                                        {trace.output_filename && (
-                                            <div>{t('chat.toolTrace.outputFilename')}: {trace.output_filename}</div>
-                                        )}
-                                    </div>
-                                )}
-                                {(trace.source_path || trace.source_label) && (
-                                    <div>{t('chat.toolTrace.sourceFile')}: {trace.source_path || trace.source_label}</div>
-                                )}
-                                {trace.target_format && (
-                                    <div>{t('chat.toolTrace.targetFormat')}: {trace.target_format.toUpperCase()}</div>
-                                )}
-                                {typeof trace.save_to_storage === 'boolean' && (
-                                    <div>{t('chat.toolTrace.saveTo')}: {trace.save_to_storage ? t('chat.toolTrace.storage') : t('chat.toolTrace.temporaryDownload')}</div>
-                                )}
-                            </div>
-                        )}
+                        {abridged && onLoadWhole && <AbridgedNote chars={trace.abridged_chars} onLoad={onLoadWhole} />}
                     </div>
-                );
+                )}
+                <div className={styles.callShown}>
+                    {trace.type === 'tool_start' && trace.progress && (
+                        <div className="chat-tool-progress-line">{trace.progress}</div>
+                    )}
+                    {renderCodeFigures(trace)}
+                    {trace.simulation && <SimulationCard simulation={trace.simulation} />}
+                    {renderGeneratedFiles(trace)}
+                    {renderVideoFrames(trace)}
+                    {renderSearchImages(trace)}
+                    {!nested && renderInlineProgress(trace)}
+                    {renderFfmpegJobs(trace)}
+                    {renderPendingOperation(trace, index, nested)}
+                </div>
+            </div>
+        );
+    };
+
+    // Plain lines in a row, folded into one: how many calls, which tools,
+    // how many failed and how long they took.
+    const renderRun = (entry: Extract<TimelineEntry, { kind: 'run' }>) => {
+        const key = `${entry.index}:run`;
+        const open = panels.isOpen(key);
+        const summary = runSummary(entry.entries);
+        return (
+            <div key={`run-${entry.index}`} className={styles.call}>
+                <button type="button" className={`ui-plain-button ${styles.line}`} onClick={() => panels.toggle(key)} aria-expanded={open}>
+                    <Layers size={14} className={styles.lineIcon} />
+                    <span className={`ui-text-ellipsis ${styles.lineName}`}>{t('chat.toolTrace.run', { count: summary.calls })}</span>
+                    <span className={`ui-text-ellipsis ${styles.lineDetail}`}>{summary.tools.map(toolName).join(t('chat.toolTrace.listSeparator'))}</span>
+                    <span className={styles.lineEnd}>
+                        {summary.failed > 0 && (
+                            <span className={styles.runFailed}>{t('chat.toolTrace.runFailed', { count: summary.failed })}</span>
+                        )}
+                        {summary.durationMs > 0 && duration(summary.durationMs)}
+                        {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    </span>
+                </button>
+                {open && (
+                    <div className={styles.runBody}>
+                        {entry.entries.map((inner) => renderEntry(inner, false))}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    const renderEntry = (entry: TimelineEntry, nested: boolean): React.ReactNode => {
+        if (entry.kind === 'run') return renderRun(entry);
+        if (entry.kind === 'call') return renderCall(entry.trace, entry.index, nested);
+        const { trace, index } = entry;
+        return (
+            <React.Fragment key={`item-${index}`}>
+                {trace.type === 'thinking' && renderTraceThinking(trace, index)}
+                {trace.type === 'assistant_text' && renderAssistantText(trace, index)}
+                {trace.type === 'tool_draft' && <ToolDraftLine trace={trace} name={toolName(trace)} />}
+                {trace.type === 'subagent' && renderSubagent(trace, index)}
+                {trace.abridged && onLoadWhole && <AbridgedNote chars={trace.abridged_chars} onLoad={onLoadWhole} />}
+            </React.Fragment>
+        );
     };
 
     return (
         <div className={styles.traceList}>
-            {traces.map((trace, traceIndex) => (
-                <React.Fragment key={`item-${traceIndex}`}>
-                    {renderTraceItem(trace, traceIndex, false)}
-                    {trace.abridged && onLoadWhole && <AbridgedNote chars={trace.abridged_chars} onLoad={onLoadWhole} />}
-                </React.Fragment>
-            ))}
+            {foldRuns(callEntries(traces), live).map((entry) => renderEntry(entry, false))}
         </div>
     );
 };
 
 /** A file the model is still writing: where, and how many lines so far. */
-const ToolDraftCard: React.FC<{ trace: ToolTraceItem }> = ({ trace }) => {
+const ToolDraftLine: React.FC<{ trace: ToolTraceItem; name: string }> = ({ trace, name }) => {
     const { t } = useTranslation();
     const draft = trace.draft;
     if (!draft) return null;
     return (
-        <div className={`${styles.toolCard} ${styles.toolCardStart}`} role="status">
-            <div className={styles.toolCardHeader}>
-                <div className={styles.toolCardHeading}>
-                    <span className={styles.toolLabel}>{trace.label || trace.tool}</span>
-                    <span className={styles.toolDetail}>
-                        {draft.target ? t('chat.toolDraft.writingTo', { path: draft.target }) : t('chat.toolDraft.preparing')}
-                    </span>
-                </div>
-                <Loader2 size={12} className="animate-spin" />
-            </div>
-            <div className={styles.toolSummary}>{t('chat.toolDraft.lines', { count: draft.lines })}</div>
+        <div className={styles.line} role="status">
+            <Loader2 size={14} className={`animate-spin ${styles.lineIcon}`} />
+            <span className={`ui-text-ellipsis ${styles.lineName}`}>{name}</span>
+            <span className={`ui-text-ellipsis ${styles.lineDetail}`}>
+                {draft.target ? t('chat.toolDraft.writingTo', { path: draft.target }) : t('chat.toolDraft.preparing')}
+            </span>
+            <span className={styles.lineEnd}>{t('chat.toolDraft.lines', { count: draft.lines })}</span>
         </div>
     );
 };
