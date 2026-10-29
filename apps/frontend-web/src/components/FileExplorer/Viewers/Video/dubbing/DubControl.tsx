@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AudioLines, Check, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ShortcutModalScope } from '../../../../../shortcuts';
@@ -16,6 +16,9 @@ interface DubControlProps {
     /** The server can make a dub now: the separation, the speech and the translation all answer (`/jobs/capabilities` `dubbing`). */
     offered: boolean;
 }
+
+/** The gap below the menu (its `bottom` offset) and above it, to the player's top edge. */
+const MENU_MARGIN_PX = 16;
 
 /** Whether a dub is going, or being made ready. */
 const isOn = (state: DubState) => state.phase === 'preparing' || state.phase === 'on' || state.phase === 'waiting';
@@ -35,6 +38,7 @@ const DubControl: React.FC<DubControlProps> = ({ dub, shareToken, offered }) => 
     const speech = useSpeech();
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
     const languages = dubLanguages(speech.voices);
     const on = isOn(dub.state);
 
@@ -47,6 +51,22 @@ const DubControl: React.FC<DubControlProps> = ({ dub, shareToken, offered }) => 
         };
         document.addEventListener('pointerdown', close);
         return () => document.removeEventListener('pointerdown', close);
+    }, [open]);
+
+    // The menu hangs above the controls overlay (its offset parent). On a
+    // short player its rows outgrow the room up there and ran off the top;
+    // cap it to that room and let it scroll.
+    useLayoutEffect(() => {
+        const menu = menuRef.current;
+        if (!open || !menu) return;
+        const fit = () => {
+            const overlay = menu.offsetParent;
+            if (!(overlay instanceof HTMLElement)) return;
+            menu.style.maxHeight = `${Math.max(overlay.offsetTop - MENU_MARGIN_PX, 0)}px`;
+        };
+        fit();
+        window.addEventListener('resize', fit);
+        return () => window.removeEventListener('resize', fit);
     }, [open]);
 
     if (shareToken) return null;
@@ -77,7 +97,7 @@ const DubControl: React.FC<DubControlProps> = ({ dub, shareToken, offered }) => 
             </button>
             {open && <ShortcutModalScope onClose={() => setOpen(false)} />}
             {open && (
-                <div role="menu" aria-label={label} className={`vw-plate vw-plate--menu ${styles.menu}`}>
+                <div ref={menuRef} role="menu" aria-label={label} className={`vw-plate vw-plate--menu ${styles.menu}`}>
                     <div className={`vw-plate-dim ${styles.title}`}>{label}</div>
                     {on ? (
                         <>

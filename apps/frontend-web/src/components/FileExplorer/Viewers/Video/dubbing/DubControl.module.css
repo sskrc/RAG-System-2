@@ -1,18 +1,29 @@
 .control {
-  position: relative;
+  /* Not positioned: the menu is placed against the controls overlay, */
+  /* the full width of the player. The button sits mid-row, and a menu */
+  /* hung from its right edge ran off the left of a narrow player. */
+  flex-shrink: 0;
 }
 
-/* The same plate as the speed menu: above the button, to its right edge. */
+/* The same plate as the speed menu, above the controls at the player's */
+/* right edge, never wider than the player. Its height is capped by */
+/* DubControl to the room above the controls; the rest scrolls. */
 .menu {
   position: absolute;
   bottom: calc(100% + 8px);
-  right: 0;
+  right: var(--space-5);
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-  min-width: 220px;
-  max-width: min(320px, 80vw);
+  width: max-content;
+  min-width: min(220px, calc(100% - 2 * var(--space-5)));
+  max-width: min(320px, calc(100% - 2 * var(--space-5)));
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-3);
+  white-space: normal;
   z-index: 30;
 }
 
