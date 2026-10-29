@@ -472,7 +472,11 @@ pub(super) mod defs {
                 "score".to_string(),
                 json!({"type": "string", "description": "従わせる楽譜 (YuE2 の ABC の方言、64000 字まで)。前の結果の楽譜を書き換えて渡す。和音の記号があれば plan の既定は full、無ければ melody"}),
             );
-            fields.insert("score_path".to_string(), json!({"type": "string", "description": "従わせる楽譜のファイル (.abc) の path。score の代わり"}));
+            fields.insert(
+                "score_path".to_string(),
+                json!({"type": "string", "description": "従わせる楽譜のファイルの path (.abc。MusicXML の .musicxml・.xml・.mxl と MIDI の .mid は旋律を楽譜にして使う)。score の代わり。lyrics を省くと、ファイルに歌詞があればそれを歌う"}),
+            );
+            fields.insert("track".to_string(), json!({"type": "integer", "minimum": 0, "description": "MIDI のときに旋律にするトラックの番号 (0 から)。省くと旋律らしいトラックを選ぶ"}));
             fields.insert(
                 "based_on".to_string(),
                 json!({"type": "string", "description": "手直しの元の楽譜: 前に作った .abc の path、またはチャット欄のファイルの id。違いを確認のカードと結果に出し、省いた tags・lyrics・seed・score は元のものを使う"}),

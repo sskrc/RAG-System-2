@@ -39,6 +39,10 @@ const ScoreView: React.FC<ScoreViewProps> = ({ xmlContent, currentTick, ppq }) =
             drawingParameters: 'compacttight', // Use compact layout
         });
 
+        // A section's rehearsal mark sits higher than OSMD puts it, above the
+        // chord symbol of the same bar instead of over it (a lead sheet's
+        // sections and chords, as YuE2's scores have them).
+        osmd.EngravingRules.RehearsalMarkYOffset = 25;
         osmdRef.current = osmd;
 
         osmd.load(xmlContent).then(() => {

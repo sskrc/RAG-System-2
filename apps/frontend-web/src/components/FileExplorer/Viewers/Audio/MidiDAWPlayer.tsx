@@ -107,7 +107,10 @@ The customization panel for Lite mode has been significantly enhanced:
 */
 interface MidiDAWPlayerProps {
     fileUuid: string;
+    /** What the bytes are read as (a `.mid`, a `.musicxml`). */
     filename: string;
+    /** The name shown, when it is not `filename` (a score drawn from ABC is read as MusicXML). */
+    displayName?: string;
     /** The file's bytes in hand (MusicXmlViewer's score, the gzip wrapper's payload); read from the server otherwise. */
     bytes?: Uint8Array;
     shareToken?: string;
@@ -261,6 +264,7 @@ function channelColor(ch: number): string {
 const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     fileUuid,
     filename,
+    displayName,
     bytes,
     shareToken,
 }) => {
@@ -1351,7 +1355,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 {/* Title */}
                 <div className={styles.transportTitle}>
                     <Music size={16} color="var(--accent-primary)" className={styles.titleIcon} />
-                    <span className={`ui-text-ellipsis ${styles.filename}`}>{filename}</span>
+                    <span className={`ui-text-ellipsis ${styles.filename}`}>{displayName ?? filename}</span>
                 </div>
 
                 {/* Controls */}

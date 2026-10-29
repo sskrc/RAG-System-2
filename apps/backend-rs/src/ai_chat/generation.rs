@@ -880,6 +880,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
+    /// A song of the user's MusicXML: its melody becomes the score sent
+    /// (chords off for the melody plan), its words are sung when the call
+    /// gives none, and the card says what was made of the file.
+    #[tokio::test]
+    async fn a_musicxml_file_is_sung() {
+        let (state, folder, pool) = chat_with_folder();
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric><syllable>single</syllable><text>la</text></lyric></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><lyric><syllable>single</syllable><text>la</text></lyric></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>half</type><lyric><syllable>single</syllable><text>sun</text></lyric></note>
+</measure></part></score-partwise>"#;
+        let upload = pool.join("tune.musicxml");
+        std::fs::write(&upload, xml).unwrap();
+        state.files.sources().native().import_file(folder, "tune.musicxml", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
+        let engine = MockEngine::start().await;
+        rows(&state, vec![row("music-gen", &engine)]);
+        let args = json!({"score_path": "/art/tune.musicxml", "plan": "melody", "tags": "folk", "parent_path": "/art"});
+        let card = dispatch(&state, USER, "generate_music", args).await.unwrap().pending_operation.expect("a card");
+        let said = card["preview"]["summary"].as_str().unwrap_or_default();
+        assert!(said.contains("tune.musicxml の") && said.contains("歌詞は元のファイル"), "{said}");
+        let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
+        assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
+        let sent = engine.last_body("generate").unwrap();
+        let score = sent["score"].as_str().unwrap();
+        assert!(!score.contains("\"C\""), "the melody plan is sent without chords: {score}");
+        assert!(crate::common::music_score::parse(score).is_ok());
+        assert!(sent["lyrics"].as_str().unwrap().contains("la la sun"), "{sent}");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
     #[tokio::test]
     async fn the_arguments_are_read_as_a_model_may_write_them() {
         let engine = MockEngine::start().await;

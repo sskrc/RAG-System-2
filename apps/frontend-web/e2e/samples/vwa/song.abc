@@ -1,0 +1,32 @@
+% rag-music engine: music-gen
+% rag-music tags: English, warm piano pop, 96 BPM
+% rag-music seed: 42
+% rag-music plan: full
+% rag-music lyrics: [Verse]
+% rag-music lyrics: Morning light along the lane
+% rag-music lyrics:
+% rag-music lyrics: [Chorus]
+% rag-music lyrics: Sing it home again
+X:1
+T:
+M:4/4
+L:1/16
+Q:1/4=96
+V: Vocal clef=treble name="Vocal Melody" snm="Vocal"
+V: Ins clef=treble name="Ins Melody" snm="Inst."
+K:C
+% intro
+V: Vocal
+"C"z16|"G"z16|
+V: Ins
+c4e4g4e4|d4B4G8|
+% verse
+V: Vocal
+"C"C4E4G4E4|"G"D4F4G8|"Am"A4c4B4A4|"F"F4E4D8|
+V: Ins
+Z4|
+% chorus
+V: Vocal
+"F"A4G4F4E4|"G7"D4E4F4G4|"C"E8D4C4-|C16|
+V: Ins
+Z4|

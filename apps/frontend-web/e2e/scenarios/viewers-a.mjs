@@ -18,6 +18,8 @@
 //                                                 source_text, custom_fields: { transcription_chunks } }] })
 //   GET /api/fs/photos/assets/by-file/<uuid>      FullPreviewOverlay photo detail -> VideoPlayer preview source
 //   GET /api/fs/photos/assets/<id>/preview|thumbnail   the ready preview derivative / poster (Range-aware)
+//   POST /api/fs/music/score/render               AbcScoreViewer: the backend's answer for samples/vwa/song.abc
+//                                                 (song.abc.render.json, made by core's music_score from that file)
 // Rich metadata (/files/<uuid>/metadata/rich) comes from each inode's `rich`.
 //
 // Not reachable: MediaInfoPanel's video fallback in FullPreviewOverlay: every video extension without a registry
@@ -100,6 +102,11 @@ const vwaRoutes = (opts = {}) => async (url, request) => {
   if ((m = p.match(/^\/api\/fs\/files\/([^/]+)\/transcript$/))) {
     const lines = (opts.transcript || {})[idOfUuid(decodeURIComponent(m[1]))];
     return lines ? json(transcriptReport(m[1], lines)) : json({ units: [] });
+  }
+  // A score's drawing (`api/music_score.rs`): the answer the backend gives
+  // for song.abc, the one score these scenarios open.
+  if (p === '/api/fs/music/score/render' && request.method === 'POST') {
+    return { body: readFileSync(V('song.abc.render.json')), contentType: 'application/json' };
   }
   // What the server can do now (`api/jobs.rs`): the subtitles translate,
   // and no dub (the speech and the separation are not set up).
@@ -285,6 +292,20 @@ export const viewerScenariosA = {
   'vwa-musicxml-daw': single({ name: 'score.musicxml', path: S('score.musicxml'), mime: 'application/vnd.recordare.musicxml+xml' }, {
     act: async (cdp) => {
       await openPreview(cdp, 'score.musicxml', `!!${inCard('svg')}`);
+      await press(cdp, buttonText('DAW'));
+      await must(cdp, `!!${inCard('.vw-bar.vw-bar--wrap')} && !${inCard('.status-pane--overlay')} && [...document.querySelectorAll('${CARD} [aria-label]')].some((e) => /^トラック 1:/.test(e.getAttribute('aria-label')))`, 'daw ready', 60000);
+    } }),
+
+  // AbcScoreViewer: a YuE2 score drawn from the backend's MusicXML (both
+  // voices, the chord symbols, the sections), with its summary line.
+  'vwa-abc-score': single({ name: 'song.abc', path: V('song.abc'), mime: 'text/vnd.abc' }, {
+    act: async (cdp) => {
+      await openPreview(cdp, 'song.abc', `!!${inCard('svg')} && ${cardText('10 小節')} && ${cardText('和音 C')}`, { timeout: 60000 });
+    } }),
+  // ... its DAW tab, fed the same MusicXML.
+  'vwa-abc-score-daw': single({ name: 'song.abc', path: V('song.abc'), mime: 'text/vnd.abc' }, {
+    act: async (cdp) => {
+      await openPreview(cdp, 'song.abc', `!!${inCard('svg')}`, { timeout: 60000 });
       await press(cdp, buttonText('DAW'));
       await must(cdp, `!!${inCard('.vw-bar.vw-bar--wrap')} && !${inCard('.status-pane--overlay')} && [...document.querySelectorAll('${CARD} [aria-label]')].some((e) => /^トラック 1:/.test(e.getAttribute('aria-label')))`, 'daw ready', 60000);
     } }),

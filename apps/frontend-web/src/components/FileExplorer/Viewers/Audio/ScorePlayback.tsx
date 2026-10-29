@@ -25,6 +25,7 @@ const ScorePlayback: React.FC<ScorePlaybackProps> = ({ musicXml, filename, fileU
             <MidiDAWPlayer
                 fileUuid={fileUuid}
                 filename={musicXmlPlaybackName(filename)}
+                displayName={filename}
                 bytes={bytes}
                 shareToken={shareToken}
             />

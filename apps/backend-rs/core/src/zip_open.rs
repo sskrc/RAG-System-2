@@ -1,4 +1,4 @@
-//! The one way this crate opens a ZIP (security-review-2026-10-06.md SR-33,
+//! The one way the backend opens a ZIP (security-review-2026-10-06.md SR-33,
 //! security-review-2026-10-10.md SD-4).
 //!
 //! `ZipArchive::new` reserves a record (about 200 bytes) for every entry the
@@ -427,10 +427,10 @@ mod tests {
     /// No other code opens a ZIP itself.
     #[test]
     fn every_zip_is_opened_here() {
-        use crate::common::source_scan::{production_lines, rust_sources};
+        use crate::source_scan::{production_lines, rust_sources};
         let mut found = Vec::new();
         for (rel, path) in rust_sources() {
-            if rel == "src/common/zip_open.rs" {
+            if rel == "core/src/zip_open.rs" {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
@@ -440,6 +440,6 @@ mod tests {
                 }
             }
         }
-        assert!(found.is_empty(), "open ZIPs with common::zip_open::open:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "open ZIPs with zip_open::open:\n{}", found.join("\n"));
     }
 }

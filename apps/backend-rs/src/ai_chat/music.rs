@@ -43,7 +43,8 @@ pub(super) fn capabilities_of(settings: &crate::common::settings::Settings, live
 /// A call read: the ask, and for an edit the difference it makes.
 pub(super) struct MusicCall {
     pub(super) ask: MusicAsk,
-    /// What the edit changes against the score it is based on, in words.
+    /// What the edit changes against the score it is based on, and what a
+    /// score file's making changed, in words.
     pub(super) edit: Option<String>,
 }
 
@@ -75,39 +76,82 @@ pub(super) async fn cover_source(state: &ChatContext, uid: u32, args: &Value, pi
     Ok(CoverRequest { source: inode, path, start: clock("start"), end: clock("end") })
 }
 
-/// A score the call names: a file of the user's (`/...`) or a file the chat
-/// keeps (its id). Its text, and where it is, for the record.
-async fn read_score(state: &ChatContext, uid: u32, reference: &str) -> Result<(String, String), ToolError> {
+/// A file the call names: one of the user's (`/...`) or one the chat keeps
+/// (its id), at most `max_bytes`. Its bytes, its name, and where it is.
+async fn read_named(state: &ChatContext, uid: u32, reference: &str, max_bytes: u64) -> Result<(Vec<u8>, String, String), ToolError> {
     let reference = reference.trim();
-    let path = if reference.starts_with('/') {
+    let (path, name, place) = if reference.starts_with('/') {
         let path = normalize_virtual_path(reference);
         let inode = resolve_inode_by_path(state, &path, uid).await?;
         if inode.kind == FileKind::Directory {
             return Err(ToolError::final_error(format!("楽譜はファイルで指定してください: {path}")));
         }
-        if inode.size > SCORE_FILE_MAX_BYTES {
+        if inode.size > max_bytes {
             return Err(ToolError::final_error(format!("楽譜のファイルが大きすぎます: {path}")));
         }
         let read = state.files.read(&inode).map_err(|error| error.to_string())?;
-        let text = tokio::fs::read(read.path()).await.map_err(|error| error.to_string())?;
-        return Ok((String::from_utf8(text).map_err(|_| ToolError::final_error(format!("楽譜が UTF-8 の文字ではありません: {path}")))?, path));
+        (read.path().to_path_buf(), inode.name.clone(), path)
     } else {
         // Only the user's own conversations' files are found.
         let Some((session_id, row)) = state.ai_chat_store.get_attachment(reference, uid).map_err(|error| error.to_string())? else {
-            return Err(ToolError::final_error(format!("その楽譜はありません: {reference} (.abc の path か、チャット欄のファイルの id を渡します)")));
+            return Err(ToolError::final_error(format!("その楽譜はありません: {reference} (ファイルの path か、チャット欄のファイルの id を渡します)")));
         };
-        if row.size as u64 > SCORE_FILE_MAX_BYTES {
+        if row.size as u64 > max_bytes {
             return Err(ToolError::final_error("楽譜のファイルが大きすぎます"));
         }
-        state
+        let path = state
             .storage
             .ai_chat_attachment_paths(&session_id, &row.id)
             .into_iter()
             .find(|path| path.exists())
-            .ok_or_else(|| ToolError::from("ファイルの実体が見つかりません".to_string()))?
+            .ok_or_else(|| ToolError::from("ファイルの実体が見つかりません".to_string()))?;
+        (path, row.name.clone(), reference.to_string())
     };
-    let text = tokio::fs::read(&path).await.map_err(|error| error.to_string())?;
-    Ok((String::from_utf8(text).map_err(|_| ToolError::final_error("楽譜が UTF-8 の文字ではありません"))?, reference.to_string()))
+    let bytes = tokio::fs::read(&path).await.map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(ToolError::final_error("楽譜のファイルが大きすぎます"));
+    }
+    Ok((bytes, name, place))
+}
+
+/// A score file the call names (an edit's `based_on`): YuE2's dialect as
+/// text, and where it is.
+async fn read_score(state: &ChatContext, uid: u32, reference: &str) -> Result<(String, String), ToolError> {
+    let (bytes, _, place) = read_named(state, uid, reference, SCORE_FILE_MAX_BYTES).await?;
+    Ok((String::from_utf8(bytes).map_err(|_| ToolError::final_error("楽譜が UTF-8 の文字ではありません"))?, place))
+}
+
+/// A score a song is made of (`score_path`): YuE2's dialect as it is, or a
+/// MusicXML or MIDI file's melody made one (`music_score::import_*`), with
+/// what the making changed and the file's words, as a draft.
+struct ScoreSource {
+    text: String,
+    place: String,
+    lyrics_draft: Option<String>,
+    notes: Vec<String>,
+}
+
+async fn read_score_source(state: &ChatContext, uid: u32, reference: &str, track: Option<usize>) -> Result<ScoreSource, ToolError> {
+    let (bytes, name, place) = read_named(state, uid, reference, music_score::MAX_IMPORT_BYTES as u64).await?;
+    let extension = crate::common::media_types::extension_lower(&name).unwrap_or_default();
+    let imported = match extension.as_str() {
+        "musicxml" | "xml" | "mxl" => music_score::import_musicxml(&bytes),
+        "mid" | "midi" => music_score::import_midi(&bytes, track),
+        _ => {
+            if bytes.len() as u64 > SCORE_FILE_MAX_BYTES {
+                return Err(ToolError::final_error("楽譜のファイルが大きすぎます"));
+            }
+            let text = String::from_utf8(bytes).map_err(|_| ToolError::final_error("楽譜が UTF-8 の文字ではありません"))?;
+            return Ok(ScoreSource { text, place, lyrics_draft: None, notes: Vec::new() });
+        }
+    }
+    .map_err(|problems| {
+        let shown: Vec<String> = problems.iter().take(5).map(ToString::to_string).collect();
+        ToolError::final_error(format!("{name} を YuE2 の楽譜にできませんでした:\n{}", shown.join("\n")))
+    })?;
+    let mut notes: Vec<String> = imported.warnings.iter().map(|warning| format!("{name} から楽譜にするとき: {warning}")).collect();
+    notes.insert(0, format!("{name} の {} を旋律にしました", imported.source_part));
+    Ok(ScoreSource { text: imported.abc, place, lyrics_draft: imported.lyrics_draft, notes })
 }
 
 /// A score read for its music, or why it is not YuE2's dialect.
@@ -149,11 +193,16 @@ pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: 
         None => None,
     };
     let record = base.as_ref().and_then(|(text, _)| ScoreRecord::read(text));
+    let mut notes = Vec::new();
+    let mut lyrics_draft = None;
     let given = match (field_str(args, "score").filter(|text| !text.trim().is_empty()), field_str(args, "score_path")) {
         (Some(text), _) => Some((text.to_string(), None)),
         (None, Some(path)) => {
-            let (text, path) = read_score(state, uid, path).await?;
-            Some((text, Some(path)))
+            let track = number(args, "track").and_then(|track| usize::try_from(track).ok());
+            let source = read_score_source(state, uid, path, track).await?;
+            notes = source.notes;
+            lyrics_draft = source.lyrics_draft;
+            Some((source.text, Some(source.place)))
         }
         (None, None) => None,
     };
@@ -169,9 +218,16 @@ pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: 
         .ok_or_else(|| ToolError::from("tags is required".to_string()))?;
     // A call that says `lyrics` says it (an empty one is an instrumental);
     // one that does not keeps the base's.
+    // A score file's own words are sung when the call says none.
     let lyrics = match args.get("lyrics") {
         Some(_) => field_str(args, "lyrics").map(str::to_string),
-        None => record.as_ref().and_then(|record| record.lyrics.clone()),
+        None => match lyrics_draft {
+            Some(draft) => {
+                notes.push("歌詞は元のファイルのものを使います".to_string());
+                Some(draft)
+            }
+            None => record.as_ref().and_then(|record| record.lyrics.clone()),
+        },
     };
     let seed = number(args, "seed").and_then(|seed| u32::try_from(seed).ok()).or_else(|| record.as_ref().map(|record| record.seed));
     // A score with chords is followed with them, one without for its melody.
@@ -196,6 +252,11 @@ pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: 
             Some(words.join(" / "))
         }
         _ => None,
+    };
+    let edit = match (edit, notes.is_empty()) {
+        (edit, true) => edit,
+        (Some(edit), false) => Some(format!("{edit} / {}", notes.join(" / "))),
+        (None, false) => Some(notes.join(" / ")),
     };
     let ask = MusicAsk {
         family,

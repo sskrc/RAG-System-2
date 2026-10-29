@@ -9,8 +9,8 @@
 //! enough.
 
 /// The deepest nesting parsed anywhere. WebDAV bodies are four levels plus a
-/// dead property's value, and an office document's part (a table in a table
-/// in the body) stays within a few dozen. Each level costs the parser frames
+/// dead property's value, a MusicXML score about eight, and an office
+/// document's part (a table in a table in the body) stays within a few dozen. Each level costs the parser frames
 /// on a 2 MiB thread stack: an unoptimised build overflowed it at 256.
 pub const MAX_XML_NESTING: usize = 64;
 
@@ -22,7 +22,8 @@ pub const MAX_XML_NESTING: usize = 64;
 /// document is well formed: something it cannot follow (an unterminated
 /// comment, say) is left to the parser, which rejects it without nesting any
 /// further. Entities cannot add elements here, since the parser is never
-/// allowed a DTD to declare them in.
+/// allowed a DTD to declare them in (a MusicXML score's named DTD is let
+/// through only without an internal subset, `music_score::import`).
 pub fn nesting_within(xml: &str, max: usize) -> bool {
     let bytes = xml.as_bytes();
     let find = |from: usize, needle: &[u8]| -> Option<usize> {

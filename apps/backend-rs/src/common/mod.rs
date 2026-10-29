@@ -44,8 +44,6 @@ pub mod thumbnail;
 pub mod thumbnail_maker;
 pub mod video_extract;
 pub mod video_frames;
-pub mod xml_depth;
-pub mod zip_open;
 mod converter_media_tests;
 
 // From rag-core (architecture-review-workspace-2026-10-19.md).
@@ -86,7 +84,9 @@ pub use rag_core::{
     tool_draft,
     transcription,
     util,
+    xml_depth,
     xml_text,
+    zip_open,
 };
 #[cfg(test)]
 pub use rag_core::{setup_script, source_scan};
