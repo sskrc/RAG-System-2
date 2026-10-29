@@ -265,6 +265,7 @@ fn mime_of(name: &str) -> &'static str {
         Some("wav") => "audio/wav",
         Some("mp3") => "audio/mpeg",
         Some("ogg") => "audio/ogg",
+        Some("abc") => "text/vnd.abc",
         _ => "application/octet-stream",
     }
 }
@@ -293,6 +294,60 @@ async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::servi
         kept.push(json!({ "id": id, "name": name, "mime": mime, "size": bytes.len(), "kind": kind }));
     }
     Ok(kept)
+}
+
+/// The most of a score the model is given back: an engine's is a few
+/// thousand tokens (YuE2 plans at most 4,096), well within this.
+const SCORE_SHOWN_MAX_CHARS: usize = 64_000;
+
+/// The text of the score a finished job made: from the folder it went into,
+/// or the job's own directory when it was kept for the chat.
+async fn job_score(state: &ChatContext, job: &crate::services::user_jobs::UserJob) -> Option<String> {
+    let index = job.outputs.iter().position(|output| output.name.ends_with(".abc"))?;
+    let path = match &job.outputs[index].uuid {
+        Some(uuid) => {
+            let inode = state.metadata.get_inode_by_uuid(uuid).ok()??;
+            state.files.read(&inode).ok()?.path().to_path_buf()
+        }
+        None => state.user_jobs.download(&job.id, index)?.0,
+    };
+    let text = tokio::fs::read_to_string(path).await.ok()?;
+    Some(text.chars().take(SCORE_SHOWN_MAX_CHARS).collect())
+}
+
+/// What the model is told of a music job beyond its files: the score, read
+/// by the dialect's reader, and what the job warned of.
+fn music_lines(score: Option<&str>, job: &crate::services::user_jobs::UserJob) -> Vec<String> {
+    let mut lines = Vec::new();
+    for warning in &job.warnings {
+        lines.push(match warning.as_str() {
+            "truncated" => "曲がエンジンの上限 (約 6 分) で切れています。最後まで入れるには歌詞を短くしてください。".to_string(),
+            "score_unreadable" => "エンジンの楽譜に、YuE2 の ABC の方言として読めない所があります (そのまま保存しています)。".to_string(),
+            other => format!("注意: {other}"),
+        });
+    }
+    let Some(score) = score else { return lines };
+    let (_, tune) = crate::common::music_score::split_preamble(score);
+    if let Ok(read) = crate::common::music_score::parse(tune) {
+        let summary = read.summary();
+        let sections: Vec<String> = summary
+            .sections
+            .iter()
+            .map(|section| format!("{} ({} 小節)", section.name.as_deref().unwrap_or("前置き"), section.bars))
+            .collect();
+        lines.push(format!(
+            "楽譜 (YuE2 の ABC の方言): {} 小節・{}・{}・{} BPM・約 {} 秒。区切り: {}。和音: {}",
+            summary.bars,
+            summary.key,
+            summary.meter,
+            summary.tempo_bpm,
+            summary.nominal_seconds.round(),
+            sections.join(", "),
+            if summary.chords.is_empty() { "なし".to_string() } else { summary.chords.join(" ") },
+        ));
+    }
+    lines.push(format!("```abc\n{}\n```", tune.trim_end()));
+    lines
 }
 
 /// The ask of a call, cut to `row` when the job starts.
@@ -324,6 +379,9 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
     let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
     let mut lines = vec![format!("生成が終わりました ({what})。{parent_path} に保存しました: {}。チャット欄にも出ています。", saved.join(", "))];
     lines.extend(fitted);
+    if tool == Tool::GenerateMusic {
+        lines.extend(music_lines(job_score(state, &job).await.as_deref(), &job));
+    }
     Ok(json!({
         "status": "executed",
         "action": tool.name(),
@@ -347,6 +405,7 @@ async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &To
     };
     let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
     let job = wait_for_job(state, uid, &started.job.id).await?;
+    let score = if tool == Tool::GenerateMusic { job_score(state, &job).await } else { None };
     let generated = keep_in_chat(state, turn, &job).await?;
     let (what, fitted) = made(started.fitted);
     let names: Vec<String> = generated.iter().map(|file| format!("{} (id={})", file["name"].as_str().unwrap_or(""), file["id"].as_str().unwrap_or(""))).collect();
@@ -355,6 +414,9 @@ async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &To
         names.join(", ")
     )];
     lines.extend(fitted.clone());
+    if tool == Tool::GenerateMusic {
+        lines.extend(music_lines(score.as_deref(), &job));
+    }
     let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
     // The card says only what the user would not see in the files.
     result.summary = fitted;
@@ -701,6 +763,9 @@ mod tests {
         assert_eq!(names, ["jazz-piano.wav", "jazz-piano.abc"], "the mock's engine makes WAVs, and YuE2 a score");
         assert!(state.metadata.lookup(folder, "jazz-piano.abc").unwrap().is_some());
         assert!(engine.last_body("generate").unwrap()["duration"].is_null(), "YuE2 is asked no length");
+        let told = started["context"].as_str().unwrap();
+        assert!(told.contains("楽譜 (YuE2 の ABC の方言): 4 小節") && told.contains("```abc\nX:1"), "the model is given the score: {told}");
+        assert!(!told.contains("rag-music"), "without its record");
         assert!(started["context"].as_str().unwrap().contains("長さを指定できない"), "{started}");
 
         engine.set(Behavior { music: Some(timed_music()), ..Behavior::default() });

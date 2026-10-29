@@ -9,7 +9,8 @@
 //! its own work, so its group is shared and never emptied — runs the
 //! engine's job to its end, and fetches the song and its score to the job's
 //! outputs: the song named by the container the engine made, the score as
-//! the engine wrote it.
+//! the engine wrote it, read by the dialect's reader (`music_score`) and
+//! headed by how it was made ([`ScoreRecord`]).
 
 use super::output_check;
 use super::remote_ai::{hold_row_group, GroupHold, OutputCheck};
@@ -20,6 +21,81 @@ use crate::common::config::AiEndpoint;
 
 /// The length asked of an engine that makes a length, when none is.
 const DEFAULT_SECONDS: u32 = 60;
+
+/// What a score file says of how it was made: `%` comments before its `X:`
+/// line, which ABC leaves outside the tune. A later edit starts from them
+/// (the words, the seed), and they are dropped before a score is sent.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScoreRecord {
+    /// The service of the row that made it (`music-gen`, `yue2-turbo`).
+    pub engine: String,
+    pub tags: String,
+    pub lyrics: Option<String>,
+    pub seed: u32,
+    pub plan: Option<MusicPlan>,
+    /// Where its melody came from (a cover's recording, a score file).
+    pub source: Option<String>,
+}
+
+/// The mark of a record's lines.
+const RECORD_MARK: &str = "% rag-music ";
+
+impl ScoreRecord {
+    /// The record as the lines before `X:`; one line per lyric line.
+    pub fn preamble(&self) -> String {
+        let one_line = |text: &str| text.replace(['\r', '\n'], " ");
+        let mut lines = vec![format!("{RECORD_MARK}engine: {}", one_line(&self.engine)), format!("{RECORD_MARK}tags: {}", one_line(&self.tags))];
+        lines.push(format!("{RECORD_MARK}seed: {}", self.seed));
+        if let Some(plan) = self.plan {
+            lines.push(format!("{RECORD_MARK}plan: {}", plan.as_str()));
+        }
+        if let Some(source) = &self.source {
+            lines.push(format!("{RECORD_MARK}source: {}", one_line(source)));
+        }
+        for line in self.lyrics.iter().flat_map(|lyrics| lyrics.lines()) {
+            lines.push(format!("{RECORD_MARK}lyrics: {line}").trim_end().to_string());
+        }
+        lines.join("\n") + "\n"
+    }
+
+    /// The record a score file was headed with; `None` for a score with
+    /// none (one written by hand, or by another program).
+    // Read by the edits (`based_on`, stage B6 of the plan).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn read(text: &str) -> Option<Self> {
+        let (preamble, _) = crate::common::music_score::split_preamble(text);
+        let mut record = Self::default();
+        let mut lyrics: Vec<&str> = Vec::new();
+        let mut found = false;
+        for line in preamble.lines() {
+            let Some(rest) = line.strip_prefix(RECORD_MARK) else { continue };
+            let (key, value) = rest.split_once(':').map_or((rest, ""), |(key, value)| (key, value.strip_prefix(' ').unwrap_or(value)));
+            found = true;
+            match key {
+                "engine" => record.engine = value.to_string(),
+                "tags" => record.tags = value.to_string(),
+                "seed" => record.seed = value.trim().parse().unwrap_or(0),
+                "plan" => record.plan = MusicPlan::parse(value),
+                "source" => record.source = Some(value.to_string()),
+                "lyrics" => lyrics.push(value),
+                _ => {}
+            }
+        }
+        record.lyrics = (!lyrics.is_empty()).then(|| lyrics.join("\n"));
+        found.then_some(record)
+    }
+}
+
+/// The tune of `text` without what precedes its `X:` line, checked as the
+/// dialect: what an engine is sent. The problems in words when it is not
+/// one (at most a few, for the model to fix).
+pub fn tune_to_send(text: &str) -> Result<String, String> {
+    let (_, tune) = crate::common::music_score::split_preamble(text);
+    match crate::common::music_score::parse(tune) {
+        Ok(score) => Ok(score.text().to_string()),
+        Err(problems) => Err(problems.iter().take(8).map(ToString::to_string).collect::<Vec<_>>().join("\n")),
+    }
+}
 
 /// What one output of the job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +171,11 @@ pub fn cut_to_engine(
         }
         MusicLength::Lyrics => (None, duration.is_some()),
     };
-    let score = score.map(str::trim).filter(|text| !text.is_empty());
+    let score = match score.map(str::trim).filter(|text| !text.is_empty()) {
+        Some(text) => Some(tune_to_send(text).map_err(|problems| StartError::BadRequest(format!("The score is not YuE2's ABC dialect:\n{problems}")))?),
+        None => None,
+    };
+    let score = score.as_deref();
     let plan = if capabilities.scores() {
         let plan = plan.unwrap_or(if score.is_some() { MusicPlan::Melody } else { MusicPlan::Full });
         if !capabilities.plans.contains(&plan) {
@@ -150,6 +230,8 @@ pub(super) fn music_bytes_limit(seconds: u32) -> u64 {
 
 pub struct MusicWork {
     row: AiEndpoint,
+    /// What heads the score it writes.
+    record: ScoreRecord,
     /// The table, for the other services of the row's group.
     endpoints: Vec<AiEndpoint>,
     clients: crate::common::http::Clients,
@@ -170,7 +252,22 @@ impl MusicWork {
         clients: crate::common::http::Clients,
         row_use: Option<crate::services::row_choice::RowUse>,
     ) -> Self {
-        Self { row, endpoints, clients, capabilities, wire: planned.wire.clone(), parts: planned.parts.clone(), beside_turn: false, _row_use: row_use }
+        let wire = planned.wire.clone();
+        let record = ScoreRecord {
+            engine: row.service.clone(),
+            tags: wire.tags.clone(),
+            lyrics: wire.lyrics.clone(),
+            seed: wire.seed,
+            plan: wire.plan,
+            source: None,
+        };
+        Self { row, record, endpoints, clients, capabilities, wire, parts: planned.parts.clone(), beside_turn: false, _row_use: row_use }
+    }
+
+    /// Where the melody came from, as the score's record says it.
+    pub fn with_source(mut self, source: String) -> Self {
+        self.record.source = Some(source);
+        self
     }
 
     /// Run beside the claim of the chat turn that waits for this job.
@@ -255,6 +352,9 @@ impl MusicWork {
 
     /// The song's sound and score to the job's outputs.
     async fn fetch_song(&self, engine: &MusicEngine, song: &MusicSong, run: &JobRun) -> Result<(), String> {
+        if song.truncated {
+            run.warn("truncated");
+        }
         for (place, (part, path)) in self.parts.iter().zip(run.outputs()).enumerate() {
             match part {
                 Part::Audio => {
@@ -277,7 +377,14 @@ impl MusicWork {
                         fetched = engine.fetch_score(score) => fetched?,
                         _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
                     };
-                    tokio::fs::write(path, text.as_bytes()).await.map_err(|error| format!("failed to write the score: {error}"))?;
+                    // Kept as the engine wrote it, read or not: it is told when
+                    // the dialect's reader refuses it, not mended.
+                    let (_, tune) = crate::common::music_score::split_preamble(&text);
+                    if crate::common::music_score::parse(tune).is_err() {
+                        run.warn("score_unreadable");
+                    }
+                    let headed = format!("{}{tune}", self.record.preamble());
+                    tokio::fs::write(path, headed.as_bytes()).await.map_err(|error| format!("failed to write the score: {error}"))?;
                 }
             }
         }
@@ -344,9 +451,32 @@ mod tests {
         assert_eq!(piece.names("song"), ["song.flac"]);
         assert!(plan_of(&timed, &row, false, None, None, Some(MusicPlan::Full), false).is_err(), "no scores there");
         assert_eq!(plan_of(&timed, &row, false, None, None, None, false).unwrap().wire.duration, Some(60));
-        let given = cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, None, Some("X:1"), false).unwrap();
+        let sample = crate::common::ai_service_client::mock::SAMPLE_SCORE;
+        let given = cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, None, Some(sample), false).unwrap();
         assert_eq!(given.wire.plan, Some(MusicPlan::Melody), "a score given is followed for its melody by default");
-        assert!(cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, Some(MusicPlan::Off), Some("X:1"), false).is_err());
+        assert!(cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, Some(MusicPlan::Off), Some(sample), false).is_err());
+    }
+
+    /// A record goes before `X:` and is read back, the lyrics line by line;
+    /// a score without one has none; the tune sent leaves it out.
+    #[test]
+    fn a_record_heads_the_score_and_is_read_back() {
+        use crate::common::ai_service_client::mock::SAMPLE_SCORE;
+        let record = ScoreRecord {
+            engine: "yue2-turbo".to_string(),
+            tags: "piano\npop".to_string(),
+            lyrics: Some("[Verse]\nla la\n\n[Chorus]\nhey".to_string()),
+            seed: 42,
+            plan: Some(MusicPlan::Melody),
+            source: Some("/music/a.mp3".to_string()),
+        };
+        let file = format!("{}{SAMPLE_SCORE}", record.preamble());
+        let read = ScoreRecord::read(&file).unwrap();
+        assert_eq!(read, ScoreRecord { tags: "piano pop".to_string(), ..record });
+        assert_eq!(ScoreRecord::read(SAMPLE_SCORE), None);
+        assert_eq!(tune_to_send(&file).unwrap(), SAMPLE_SCORE);
+        let wrong = tune_to_send("X:1\nT:\nM:4/4\n").unwrap_err();
+        assert!(!wrong.is_empty());
     }
 
     async fn run_job(work: MusicWork, names: Vec<String>) -> (Arc<UserJobManager>, super::super::UserJob) {
@@ -370,7 +500,12 @@ mod tests {
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song.wav", "song.abc"]);
         let (score, _) = manager.download(&ended.id, 1).unwrap();
-        assert!(std::fs::read_to_string(score).unwrap().starts_with("X:1"));
+        let score = std::fs::read_to_string(score).unwrap();
+        assert!(score.starts_with("% rag-music engine: music-gen\n"), "{score}");
+        let record = ScoreRecord::read(&score).unwrap();
+        assert_eq!((record.seed, record.lyrics.as_deref()), (5, Some("[Verse]\nla")));
+        assert!(crate::common::music_score::parse(&score).is_ok(), "the mock's score is the dialect");
+        assert!(ended.warnings.is_empty());
         assert_eq!(engine.jobs(), 0, "the engine's job was deleted");
         assert_eq!(engine.requests("unload"), 1);
         let sent = engine.last_body("generate").unwrap();
@@ -420,6 +555,23 @@ mod tests {
         }
         until("the engine's job was never deleted", || engine.jobs() == 0).await;
         until("Turbo was never told to stop", || server.requests("cancel") > 0).await;
+    }
+
+    /// A song cut at the engine's limit, and a score the reader refuses, are
+    /// kept and told; a score that is not the dialect is not sent.
+    #[tokio::test]
+    async fn what_the_engine_made_is_kept_and_told() {
+        let engine = MockEngine::start().await;
+        engine.set(Behavior { truncated: true, ..Behavior::default() });
+        let row = row("music-gen", &engine.url, None);
+        let given = "X:1\nnot the dialect";
+        assert!(matches!(cut_to_engine(&yue2(), &row, false, "x", Some("[Verse]\nla"), None, None, None, Some(given), false), Err(StartError::BadRequest(_))));
+        let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
+        let work = MusicWork::new(&planned, yue2(), row.clone(), vec![row], clients(), None);
+        let (_, ended) = run_job(work, planned.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        assert_eq!(ended.warnings, ["truncated"]);
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
     }
 
     /// A job that fails on the engine fails, with the engine's reason.

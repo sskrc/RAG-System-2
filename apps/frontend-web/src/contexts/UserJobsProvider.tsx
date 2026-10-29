@@ -119,6 +119,7 @@ export const UserJobsProvider: React.FC<{ children: ReactNode }> = ({ children }
             source_name: null,
             outputs: [],
             save_to_storage: true,
+            warnings: [],
             ...seed,
             downloaded: options?.downloaded,
         });

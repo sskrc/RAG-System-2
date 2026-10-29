@@ -45,6 +45,7 @@ const job = (id: string, patch: Partial<UserJob> = {}): UserJob => ({
     source_name: 'a.mov',
     outputs: [{ name: 'a.mp4', uuid: null, ready: false }],
     save_to_storage: false,
+    warnings: [],
     ...patch,
 });
 

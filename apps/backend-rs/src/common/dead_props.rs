@@ -30,12 +30,7 @@ impl DavQName {
     }
 }
 
-/// A character XML 1.0 allows in a document (Char, production 2). The rest of
-/// the control characters, U+FFFE and U+FFFF make a conforming parser refuse
-/// the whole document (security-review-fixes-2026-10-12.md SE-75).
-pub fn is_xml_char(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
-}
+pub use crate::common::xml_text::is_xml_char;
 
 pub fn dead_prop_xattr_key(name: &DavQName) -> String {
     let namespace = name.namespace.as_deref().unwrap_or("");

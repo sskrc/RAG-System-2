@@ -132,6 +132,10 @@ pub struct UserJob {
     /// a generation's images).
     pub outputs: Vec<JobOutput>,
     pub save_to_storage: bool,
+    /// What the user is told of a job that completed all the same, as codes
+    /// (`truncated`: a piece cut at its engine's limit; `score_unreadable`:
+    /// a score the engine wrote that the dialect's reader refuses).
+    pub warnings: Vec<String>,
 }
 
 impl UserJob {
@@ -435,6 +439,15 @@ impl JobRun {
         self.table.update(&self.id, |job| job.progress = percent.clamp(0.0, 100.0));
     }
 
+    /// The job will tell the user `code` (see [`UserJob::warnings`]), once.
+    pub fn warn(&self, code: &str) {
+        self.table.update(&self.id, |job| {
+            if !job.warnings.iter().any(|warning| warning == code) {
+                job.warnings.push(code.to_string());
+            }
+        });
+    }
+
     pub fn stage(&self, stage: impl Into<String>) {
         let stage = stage.into();
         self.table.update(&self.id, |job| job.stage = Some(stage));
@@ -510,6 +523,7 @@ impl UserJobManager {
             source_name,
             outputs: output.names.iter().map(|name| JobOutput { name: name.clone(), uuid: None, ready: false }).collect(),
             save_to_storage: output.save,
+            warnings: Vec::new(),
         };
         {
             // The count and the insert under one lock, so that requests at
@@ -1178,6 +1192,7 @@ mod tests {
                     source_name: Some("talk.m4a".to_string()),
                     outputs: vec![JobOutput { name: "out.wav".to_string(), uuid: None, ready: false }],
                     save_to_storage: true,
+                    warnings: Vec::new(),
                 };
                 manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone() });
                 let names = ["out.wav".to_string()];
@@ -1228,6 +1243,7 @@ mod tests {
             source_name: None,
             outputs: vec![JobOutput { name: "a.wav".into(), uuid: None, ready: true }, JobOutput { name: "b.wav".into(), uuid: None, ready: false }],
             save_to_storage: save,
+            warnings: Vec::new(),
         };
         for (job_state, save, first, second) in [
             (JobState::Running, false, true, false),
@@ -1280,6 +1296,7 @@ mod tests {
                 source_name: None,
                 outputs: Vec::new(),
                 save_to_storage: false,
+                warnings: Vec::new(),
             };
             manager.table.entries.lock().insert(id.to_string(), Entry { job, owner_uid: 1, cancel: CancellationToken::new(), dir });
         }

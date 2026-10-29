@@ -28,6 +28,7 @@ const job = (id: string, state: JobState, progress = 0): TrackedJob => ({
     source_name: 'a.mov',
     outputs: [{ name: 'a.mp4', uuid: null, ready: false }],
     save_to_storage: true,
+    warnings: [],
 });
 
 /** The hook under a fake transfer widget whose job list the test sets. */

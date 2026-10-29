@@ -73,6 +73,7 @@ pub use rag_core::{
     loopback_owner,
     media_types,
     metadata,
+    music_score,
     names,
     native_binaries,
     ollama,
@@ -85,6 +86,7 @@ pub use rag_core::{
     tool_draft,
     transcription,
     util,
+    xml_text,
 };
 #[cfg(test)]
 pub use rag_core::{setup_script, source_scan};

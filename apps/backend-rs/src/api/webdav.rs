@@ -1,5 +1,5 @@
 use crate::common::dead_props::{
-    dead_prop_xattr_key, dead_property_name_allowed, is_xml_char, parse_dead_prop_xattr_key, DavQName, DAV_NS, XML_NS,
+    dead_prop_xattr_key, dead_property_name_allowed, parse_dead_prop_xattr_key, DavQName, DAV_NS, XML_NS,
 };
 use crate::fsops::staging::{Cap, Staged};
 use crate::fsops::Origin;
@@ -105,24 +105,8 @@ fn dav_status_line(status: StatusCode) -> &'static str {
 }
 
 
-/// Text and attribute values for the multistatus. A character outside XML's
-/// Char is written as U+FFFD: it cannot be written any way, and a name or a
-/// stored value with one must not make the listing of its folder unreadable.
-fn xml_escape(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for c in value.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            c if is_xml_char(c) => out.push(c),
-            _ => out.push('\u{FFFD}'),
-        }
-    }
-    out
-}
+/// Text and attribute values for the multistatus (`xml_text::escape`).
+use crate::common::xml_text::escape as xml_escape;
 
 /// Whether a parsed fragment holds a processing instruction whose target is
 /// `xml` in any case: the one name XML reserves, and one a conforming parser
@@ -2207,15 +2191,6 @@ mod tests {
         well_formed(&format!(r#"<D:multistatus xmlns:D="DAV:">{out}</D:multistatus>"#));
         assert!(!out.contains('\u{1}') && !out.contains('\u{FFFE}'), "{out}");
         let _ = std::fs::remove_dir_all(&pool);
-    }
-
-    /// SE-75: the escape for text and attribute values puts U+FFFD where a
-    /// character is not one XML 1.0 allows, and keeps the rest.
-    #[test]
-    fn the_xml_escape_replaces_what_xml_does_not_allow() {
-        assert_eq!(xml_escape("a\u{0}b\u{1}c\u{8}\u{B}\u{C}\u{E}\u{1F}\u{FFFE}\u{FFFF}"), "a\u{FFFD}b\u{FFFD}c\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}");
-        assert_eq!(xml_escape("t\tn\nr\r \u{D7FF}\u{E000}\u{FFFD}\u{10000}\u{10FFFF}\u{FDD0}"), "t\tn\nr\r \u{D7FF}\u{E000}\u{FFFD}\u{10000}\u{10FFFF}\u{FDD0}");
-        assert_eq!(xml_escape("<&>\"'"), "&lt;&amp;&gt;&quot;&apos;");
     }
 
     /// SE-75: and a name with U+FFFE or U+FFFF cannot be made through WebDAV.

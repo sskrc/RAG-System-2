@@ -399,6 +399,7 @@ mod tests {
             source_name: None,
             outputs: Vec::new(),
             save_to_storage: false,
+            warnings: Vec::new(),
         };
         table.entries.lock().insert(
             "j".to_string(),

@@ -47,6 +47,7 @@ const job = (ready: boolean[], state: UserJob['state'] = 'running'): UserJob => 
     source_name: 'film.mp4',
     outputs: ready.map((isReady, index) => ({ name: `instrumental-${index}.wav`, uuid: null, ready: isReady })),
     save_to_storage: false,
+    warnings: [],
 });
 
 interface Kit {

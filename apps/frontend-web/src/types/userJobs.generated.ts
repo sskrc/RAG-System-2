@@ -32,7 +32,13 @@ source_name: string | null,
  * What it makes, in order: one file, or several (a separation's stems,
  * a generation's images).
  */
-outputs: Array<JobOutput>, save_to_storage: boolean, };
+outputs: Array<JobOutput>, save_to_storage: boolean, 
+/**
+ * What the user is told of a job that completed all the same, as codes
+ * (`truncated`: a piece cut at its engine's limit; `score_unreadable`:
+ * a score the engine wrote that the dialect's reader refuses).
+ */
+warnings: Array<string>, };
 
 export type JobOutput = { 
 /**

@@ -422,6 +422,7 @@ mod tests {
                     source_name: None,
                     outputs: vec![JobOutput { name: "instrumental-0000.wav".to_string(), uuid: None, ready: true }],
                     save_to_storage: false,
+                    warnings: Vec::new(),
                 },
                 1000,
                 dir.clone(),
