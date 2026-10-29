@@ -22,6 +22,8 @@ const LABEL_CHARS: usize = 100;
 const DESCRIPTION_CHARS: usize = 200;
 /// The longest free text an answer keeps.
 const ANSWER_TEXT_CHARS: usize = 2_000;
+/// The longest path a place keeps.
+const PATH_CHARS: usize = 1_024;
 
 /// One question, as the card shows it and the server keeps it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,6 +37,17 @@ pub(super) struct Question {
     pub(super) options: Vec<QuestionOption>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) multi_select: bool,
+    /// The answer is a place in storage, chosen from the folder tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) pick: Option<Pick>,
+}
+
+/// What a question that asks for a place takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Pick {
+    Folder,
+    File,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,13 +58,16 @@ pub(super) struct QuestionOption {
 }
 
 /// How the user answered one question, as the client sends it: the options
-/// chosen (their labels) and what was typed.
+/// chosen (their labels), what was typed, and the place chosen from the
+/// folder tree.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct QuestionAnswer {
     #[serde(default)]
     pub selected: Vec<String>,
     #[serde(default)]
     pub text: String,
+    #[serde(default)]
+    pub path: String,
 }
 
 pub(super) fn ask_user_tool_definition() -> ToolDef {
@@ -59,7 +75,8 @@ pub(super) fn ask_user_tool_definition() -> ToolDef {
         ASK_USER_TOOL,
         "ユーザーに質問し、答えを待ちます。呼ぶとこのターンは止まり、ユーザーが画面のカードで選ぶか書いて答えると、その答えがこの呼び出しの結果として返ります。\
 依頼の解釈で結果が変わる分かれ目があり、ツールで調べても決められないときだけ使います (同じ名前の候補が複数ある・保存先や形式の指定が無い・進め方が複数ある)。\
-questions に 1〜3 個の問いを入れます。options は選択肢 (2〜6 個がよい) で、label が答えとして返ります。「その他」は入れないでください (自由に書く欄は画面が必ず付けます)。options を省くと自由記述だけの問いになります。",
+questions に 1〜3 個の問いを入れます。options は選択肢 (2〜6 個がよい) で、label が答えとして返ります。「その他」は入れないでください (自由に書く欄は画面が必ず付けます)。options を省くと自由記述だけの問いになります。\
+保存先のフォルダや対象のファイルを選んでもらうときは、options の代わりに pick (folder か file) を付けます。ユーザーはフォルダの木から選び、その path が答えとして返ります。",
         object_schema(
             json!({
                 "questions": {
@@ -84,6 +101,7 @@ questions に 1〜3 個の問いを入れます。options は選択肢 (2〜6 �
                                 },
                             },
                             "multi_select": {"type": "boolean", "description": "複数選べるとき true"},
+                            "pick": {"type": "string", "enum": ["folder", "file"], "description": "ストレージのフォルダかファイルを選んでもらうとき (保存先・対象のファイル)。options は付けない"},
                         },
                         "required": ["question"],
                     },
@@ -95,7 +113,7 @@ questions に 1〜3 個の問いを入れます。options は選択肢 (2〜6 �
 }
 
 /// The prompt's lines about `ask_user`.
-pub(super) const ASK_USER_GUIDE: &str = "ask_user は、依頼の解釈で結果が変わる分かれ目があり、ツールで調べても決められないときだけ使ってください。場所や中身は search_files / list_files / read_file で調べ、調べれば分かることは聞かないでください。確認待ちになる操作の前に「実行してよいか」を聞かないでください (確認待ちのカードが聞きます)。パスワード・API キー・トークンなどの秘密は聞かないでください。ask_user は返答の最後に 1 回だけ呼び、答えが返ったらそれに沿って続けてください。";
+pub(super) const ASK_USER_GUIDE: &str = "ask_user は、依頼の解釈で結果が変わる分かれ目があり、ツールで調べても決められないときだけ使ってください。場所や中身は search_files / list_files / read_file で調べ、調べれば分かることは聞かないでください。確認待ちになる操作の前に「実行してよいか」を聞かないでください (確認待ちのカードが聞きます)。パスワード・API キー・トークンなどの秘密は聞かないでください。保存先や対象を path で聞くときは、自由記述ではなく pick=folder / pick=file にしてください。ask_user は返答の最後に 1 回だけ呼び、答えが返ったらそれに沿って続けてください。";
 
 /// The card line's words: the first question, and how many more.
 pub(super) fn ask_user_call_detail(arguments: &Value) -> String {
@@ -111,10 +129,25 @@ fn text_of<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|key| value.get(*key).and_then(Value::as_str)).map(str::trim).filter(|text| !text.is_empty())
 }
 
-/// Whether an option says "something else", which the card offers on its own.
+/// Whether an option says "something else", which the card offers on its own:
+/// the word alone, or with what to do after it (`その他（指定してください）`).
 fn is_other(label: &str) -> bool {
-    let label = label.trim().trim_end_matches(['…', '.']).to_lowercase();
-    matches!(label.as_str(), "その他" | "そのほか" | "other" | "others" | "something else")
+    let label = label.trim().to_lowercase();
+    ["その他", "そのほか", "others", "other", "something else"].iter().any(|word| {
+        label.strip_prefix(word).is_some_and(|rest| {
+            let rest = rest.trim_start();
+            rest.is_empty() || rest.starts_with(['(', '（', ':', '：', '…', '.', '-', '・'])
+        })
+    })
+}
+
+/// A question's `pick`, in the words a small model may use.
+fn pick_of(item: &Value) -> Option<Pick> {
+    match text_of(item, &["pick", "pick_path"])?.to_lowercase().as_str() {
+        "folder" | "directory" | "dir" => Some(Pick::Folder),
+        "file" => Some(Pick::File),
+        _ => None,
+    }
 }
 
 /// The questions of a call, checked and trimmed. A small model's shapes are
@@ -153,11 +186,17 @@ pub(super) fn parse_questions(arguments: &Value) -> Result<Vec<Question>, String
             return Err(format!("questions[{index}] の選択肢は {MAX_OPTIONS} 個までです"));
         }
         let multi_select = ["multi_select", "multiSelect", "multiple"].iter().any(|key| item.get(*key).and_then(Value::as_bool) == Some(true));
+        // A place is chosen from the tree, not from choices.
+        let pick = pick_of(item);
+        if pick.is_some() {
+            options.clear();
+        }
         questions.push(Question {
             question: trim_text(question, QUESTION_CHARS),
             header: trim_text(text_of(item, &["header", "title"]).unwrap_or(""), HEADER_CHARS),
             multi_select: multi_select && options.len() > 1,
             options,
+            pick,
         });
     }
     Ok(questions)
@@ -236,10 +275,15 @@ fn questions_of(operation: &Value) -> Vec<Question> {
         .unwrap_or_default()
 }
 
+/// Where a chosen place is, as the user sees it: its path, or why it is not
+/// one the question takes.
+type Place<'a> = &'a dyn Fn(&str, Option<Pick>) -> Result<String, String>;
+
 /// One answer as the model and the record get it: the labels the question
-/// offered (one for a single choice) and the text, cut. An answer to a
-/// question the server no longer has keeps the labels as words, cut too.
-fn checked_answer(question: Option<&Question>, answer: Option<&QuestionAnswer>) -> Value {
+/// offered (one for a single choice), the text, cut, and the place chosen,
+/// looked up again as the user (`place`). An answer to a question the server
+/// no longer has keeps the labels as words, cut too.
+fn checked_answer(question: Option<&Question>, answer: Option<&QuestionAnswer>, place: Place) -> Value {
     let answer = answer.cloned().unwrap_or_default();
     let mut selected: Vec<String> = Vec::new();
     for label in &answer.selected {
@@ -260,10 +304,25 @@ fn checked_answer(question: Option<&Question>, answer: Option<&QuestionAnswer>) 
     if let Some(question) = question {
         out.insert("question".into(), Value::from(question.question.clone()));
     }
-    if selected.is_empty() && text.is_empty() {
+    let path = trim_text(answer.path.trim(), PATH_CHARS);
+    let asks_for_place = question.is_none_or(|question| question.pick.is_some());
+    if !path.is_empty() && asks_for_place {
+        match place(&path, question.and_then(|question| question.pick)) {
+            Ok(found) => {
+                out.insert("path".into(), Value::from(found));
+            }
+            Err(error) => {
+                out.insert("path".into(), Value::from(path));
+                out.insert("path_error".into(), Value::from(error));
+            }
+        }
+    }
+    if selected.is_empty() && text.is_empty() && !out.contains_key("path") {
         out.insert("answered".into(), Value::Bool(false));
     } else {
-        out.insert("selected".into(), json!(selected));
+        if !selected.is_empty() || question.is_some_and(|question| !question.options.is_empty()) {
+            out.insert("selected".into(), json!(selected));
+        }
         if !text.is_empty() {
             out.insert("text".into(), Value::from(text));
         }
@@ -273,11 +332,24 @@ fn checked_answer(question: Option<&Question>, answer: Option<&QuestionAnswer>) 
 
 /// The answers, a row each, against the questions kept (or as sent when the
 /// server has none).
-fn checked_answers(questions: &[Question], answers: &[QuestionAnswer]) -> Vec<Value> {
+fn checked_answers(questions: &[Question], answers: &[QuestionAnswer], place: Place) -> Vec<Value> {
     if questions.is_empty() {
-        return answers.iter().take(MAX_QUESTIONS).map(|answer| checked_answer(None, Some(answer))).collect();
+        return answers.iter().take(MAX_QUESTIONS).map(|answer| checked_answer(None, Some(answer), place)).collect();
     }
-    questions.iter().enumerate().map(|(index, question)| checked_answer(Some(question), answers.get(index))).collect()
+    questions.iter().enumerate().map(|(index, question)| checked_answer(Some(question), answers.get(index), place)).collect()
+}
+
+/// `place` against storage: the path as `uid` sees it, of the kind the
+/// question asks for.
+fn place_in_storage(state: &ChatContext, uid: u32, path: &str, pick: Option<Pick>, language: language::Language) -> Result<String, String> {
+    let en = language == language::Language::En;
+    let inode = lookup_path(state, path, uid).map_err(|_| if en { "not found" } else { "見つかりません" }.to_string())?;
+    let folder = inode.kind == FileKind::Directory;
+    match (pick, folder) {
+        (Some(Pick::Folder), false) => Err(if en { "not a folder" } else { "フォルダではありません" }.to_string()),
+        (Some(Pick::File), true) => Err(if en { "not a file" } else { "ファイルではありません" }.to_string()),
+        _ => Ok(normalize_virtual_path(path)),
+    }
 }
 
 /// The lines the follow-up's user message starts with: what the user chose
@@ -290,11 +362,14 @@ fn answer_note(questions: &[Question], answers: &[Value], language: language::La
     let mut lines = vec![if en { "[Answer to the question just asked]" } else { "[直前の質問への回答]" }.to_string()];
     for (index, answer) in answers.iter().enumerate() {
         let header = questions.get(index).map(|question| question.header.as_str()).filter(|header| !header.is_empty());
-        let mut parts = answer
-            .get("selected")
-            .and_then(Value::as_array)
-            .map(|labels| labels.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
-            .unwrap_or_default();
+        let mut parts = field_str(answer, "path").map(str::to_string).into_iter().collect::<Vec<_>>();
+        parts.extend(
+            answer
+                .get("selected")
+                .and_then(Value::as_array)
+                .map(|labels| labels.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
+                .unwrap_or_default(),
+        );
         if let Some(text) = field_str(answer, "text") {
             parts.push(text.to_string());
         }
@@ -333,7 +408,8 @@ pub(super) fn question_followup(
     let questions = taken.as_ref().map(|taken| questions_of(&taken.operation)).unwrap_or_default();
     let en = language == language::Language::En;
     let (result, note) = if answered {
-        let answers = checked_answers(&questions, &request.answers);
+        let place = |path: &str, pick: Option<Pick>| place_in_storage(state, uid, path, pick, language);
+        let answers = checked_answers(&questions, &request.answers, &place);
         if let Some(taken) = &taken {
             record_card_outcome(state, taken.session_id.as_deref(), operation_id, CardOutcome::Answered(&Value::Array(answers.clone())));
         }
@@ -400,6 +476,8 @@ mod tests {
 
         let one = parse_questions(&json!({"questions": [{"question": "保存先は？", "options": ["/a"], "multi_select": true}]})).unwrap();
         assert!(!one[0].multi_select, "one option is not a choice of several");
+        let others = parse_questions(&json!({"question": "形式は？", "options": ["MP4", "その他（指定してください）", "Other (please specify)", "その他の形式"]})).unwrap();
+        assert_eq!(others[0].options.iter().map(|option| option.label.as_str()).collect::<Vec<_>>(), ["MP4", "その他の形式"]);
         assert!(parse_questions(&json!({})).is_err());
         assert!(parse_questions(&json!({"questions": []})).is_err());
         assert!(parse_questions(&json!({"questions": [{"question": ""}]})).is_err());
@@ -417,12 +495,14 @@ mod tests {
             {"question": "ファイル名は？"},
         ]}))
         .unwrap();
+        let nowhere = |_: &str, _: Option<Pick>| -> Result<String, String> { Err("no storage".into()) };
         let answers = checked_answers(
             &questions,
             &[
-                QuestionAnswer { selected: vec!["webm".into(), "mp4".into(), "avi".into()], text: String::new() },
-                QuestionAnswer { selected: vec!["字幕".into(), "章".into(), "字幕".into()], text: " 英語も ".into() },
+                QuestionAnswer { selected: vec!["webm".into(), "mp4".into(), "avi".into()], ..Default::default() },
+                QuestionAnswer { selected: vec!["字幕".into(), "章".into(), "字幕".into()], text: " 英語も ".into(), ..Default::default() },
             ],
+            &nowhere,
         );
         assert_eq!(answers[0], json!({"question": "形式は？", "selected": ["webm"]}), "a single choice keeps one");
         assert_eq!(answers[1], json!({"question": "どれを含めますか？", "selected": ["字幕", "章"], "text": "英語も"}));
@@ -431,9 +511,41 @@ mod tests {
         assert_eq!(note, "[直前の質問への回答]\n1. 形式: webm\n2. 字幕 / 章 / 英語も\n3. (回答なし)");
 
         let long = "x".repeat(ANSWER_TEXT_CHARS + 50);
-        let unknown = checked_answers(&[], &[QuestionAnswer { selected: vec!["  何でも ".into()], text: long }]);
+        let unknown = checked_answers(&[], &[QuestionAnswer { selected: vec!["  何でも ".into()], text: long, ..Default::default() }], &nowhere);
         assert_eq!(unknown[0]["selected"], json!(["何でも"]));
         assert_eq!(unknown[0]["text"].as_str().unwrap().chars().count(), ANSWER_TEXT_CHARS);
+    }
+
+    /// A question that asks for a place takes the path of a folder (or a
+    /// file) the user can see, looked up again; anything else is the path
+    /// with why it was not taken.
+    #[test]
+    fn a_place_is_looked_up_again_as_the_user() {
+        let questions = parse_questions(&json!({"questions": [
+            {"question": "保存先は？", "header": "保存先", "pick": "directory", "options": ["/a"]},
+            {"question": "どのファイル？", "pick": "file"},
+            {"question": "形式は？", "options": ["mp4"]},
+        ]}))
+        .unwrap();
+        assert_eq!((questions[0].pick, questions[0].options.len()), (Some(Pick::Folder), 0), "a place has no choices");
+        assert_eq!(questions[1].pick, Some(Pick::File));
+        let state = crate::api::test_support::test_chat();
+        let place = |path: &str, pick: Option<Pick>| place_in_storage(&state, 1000, path, pick, language::Language::Ja);
+        let answers = checked_answers(
+            &questions,
+            &[
+                QuestionAnswer { path: " / ".into(), ..Default::default() },
+                QuestionAnswer { path: "/".into(), ..Default::default() },
+                QuestionAnswer { selected: vec!["mp4".into()], path: "/".into(), ..Default::default() },
+            ],
+            &place,
+        );
+        assert_eq!(answers[0], json!({"question": "保存先は？", "path": "/"}));
+        assert_eq!(answers[1], json!({"question": "どのファイル？", "path": "/", "path_error": "ファイルではありません"}));
+        assert_eq!(answers[2], json!({"question": "形式は？", "selected": ["mp4"]}), "a choice question takes no place");
+        let missing = checked_answers(&questions[..1], &[QuestionAnswer { path: "/no-such-folder".into(), ..Default::default() }], &place);
+        assert_eq!(missing[0]["path_error"], "見つかりません");
+        assert_eq!(answer_note(&questions, &answers, language::Language::Ja), "[直前の質問への回答]\n1. 保存先: /\n2. /\n3. mp4");
     }
 
     /// A chat completions server that streams its replies in order, one a
@@ -526,7 +638,7 @@ mod tests {
             operation_followup: Some(OperationFollowUpRequest {
                 operation_id: operation_id.clone(),
                 outcome: "answered".into(),
-                answers: vec![QuestionAnswer { selected: vec!["webm".into(), "avi".into()], text: String::new() }],
+                answers: vec![QuestionAnswer { selected: vec!["webm".into(), "avi".into()], ..Default::default() }],
             }),
             ..Default::default()
         };
@@ -558,7 +670,7 @@ mod tests {
 
         // Answered once: the card is gone, and a second answer is the user's
         // words without the question.
-        followup.operation_followup.as_mut().unwrap().answers = vec![QuestionAnswer { selected: vec![], text: "やっぱり mp4".into() }];
+        followup.operation_followup.as_mut().unwrap().answers = vec![QuestionAnswer { text: "やっぱり mp4".into(), ..Default::default() }];
         assert!(execute_pending_operation(&state, 1000, &card).await.is_err(), "a question is not run");
         let again = question_followup(&state, 1000, followup.operation_followup.as_ref().unwrap(), language::Language::Ja).unwrap();
         assert_eq!(again.exchange[0]["tool_calls"][0]["function"]["arguments"], json!({}));

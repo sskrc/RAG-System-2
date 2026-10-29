@@ -2100,9 +2100,14 @@
     },
     "moveModal": {
         "title": "Move to...",
+        "submit": "Move Here"
+    },
+    "pathPicker": {
         "loading": "Loading folders...",
         "root": "Root /",
-        "submit": "Move Here"
+        "chooseFolder": "Choose a folder",
+        "chooseFile": "Choose a file",
+        "submit": "Choose this"
     },
     "delete": {
         "title": "Confirm Deletion",

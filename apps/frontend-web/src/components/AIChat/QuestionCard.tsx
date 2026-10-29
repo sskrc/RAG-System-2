@@ -6,8 +6,9 @@
 
 import React, { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Circle, CircleDot, MessageCircleQuestion, Send, Square, SquareCheck } from 'lucide-react';
+import { Circle, CircleDot, FolderOpen, MessageCircleQuestion, Send, Square, SquareCheck } from 'lucide-react';
 import { isImeComposing } from '../../utils/ime';
+import PathPickerModal from '../common/PathPickerModal';
 import type { PendingOperation, QuestionAnswerRecord } from './chatTypes';
 import type { QuestionAnswer } from './operationFollowUp';
 import {
@@ -28,16 +29,18 @@ interface QuestionCardProps {
 }
 
 /**
- * The questions with their choices and a box to write in. One question with
- * one choice to make is answered by the click; anything more by "answer"
- * (or Enter in a box). The composer answers too: a message sent from it goes
- * past the card.
+ * The questions with their choices (or the folder tree, for a question that
+ * asks for a place) and a box to write in. One question with one choice to
+ * make is answered by the click; anything more by "answer" (or Enter in a
+ * box). The composer answers too: a message sent from it goes past the card.
  */
 export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer }) => {
     const { t } = useTranslation();
     const titleId = useId();
     const questions = questionsOf(operation);
     const [drafts, setDrafts] = useState<AnswerDraft[]>(() => questions.map(emptyDraft));
+    // The question whose place is being chosen from the folder tree.
+    const [picking, setPicking] = useState<number | null>(null);
     if (questions.length === 0) return null;
 
     const complete = answersComplete(questions, drafts);
@@ -51,6 +54,12 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer 
         const next = update(index, toggleChoice(drafts[index] ?? emptyDraft(), label, questions[index].multi_select));
         if (choiceAnswersAtOnce(questions, next) && next[index].selected.length > 0) send(next);
     };
+    const place = (index: number, path: string) => {
+        setPicking(null);
+        const next = update(index, { ...(drafts[index] ?? emptyDraft()), path });
+        if (choiceAnswersAtOnce(questions, next)) send(next);
+    };
+    const pickedQuestion = picking === null ? undefined : questions[picking];
 
     return (
         <div className={styles.card} role="group" aria-labelledby={titleId}>
@@ -90,6 +99,15 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer 
                                 })}
                             </div>
                         )}
+                        {question.pick && (
+                            <div className={styles.pick}>
+                                <button type="button" className={styles.pickButton} onClick={() => setPicking(index)}>
+                                    <FolderOpen size={14} />
+                                    {t(question.pick === 'folder' ? 'pathPicker.chooseFolder' : 'pathPicker.chooseFile')}
+                                </button>
+                                {draft.path && <span className={styles.pickedPath}>{draft.path}</span>}
+                            </div>
+                        )}
                         <textarea
                             className={styles.answerBox}
                             rows={question.options.length > 0 ? 1 : 2}
@@ -114,6 +132,17 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({ operation, onAnswer 
                 </button>
                 <span className={styles.hint}>{t('chat.question.composerHint')}</span>
             </div>
+            {picking !== null && pickedQuestion?.pick && (
+                <PathPickerModal
+                    isOpen
+                    onClose={() => setPicking(null)}
+                    pick={pickedQuestion.pick}
+                    icon={<FolderOpen size={20} />}
+                    title={pickedQuestion.question}
+                    submitLabel={t('pathPicker.submit')}
+                    onPick={(picked) => place(picking, picked.path)}
+                />
+            )}
         </div>
     );
 };

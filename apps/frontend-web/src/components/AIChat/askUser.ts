@@ -25,6 +25,8 @@ export interface Question {
     header?: string;
     options: QuestionOption[];
     multi_select: boolean;
+    /** The answer is a place in storage, chosen from the folder tree. */
+    pick?: 'folder' | 'file';
 }
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -46,7 +48,8 @@ export const questionsOf = (operation: PendingOperation | undefined): Question[]
         const options = (Array.isArray(fields.options) ? fields.options : [])
             .map((option) => ({ label: str(record(option).label), description: str(record(option).description) || undefined }))
             .filter((option) => option.label);
-        return [{ question, header: str(fields.header) || undefined, options, multi_select: fields.multi_select === true }];
+        const pick = fields.pick === 'folder' || fields.pick === 'file' ? fields.pick : undefined;
+        return [{ question, header: str(fields.header) || undefined, options, multi_select: fields.multi_select === true, ...(pick ? { pick } : {}) }];
     });
 };
 
@@ -62,10 +65,10 @@ export const openQuestionId = (messages: readonly Message[]): string | null => {
     return typeof id === 'string' && id ? id : null;
 };
 
-/** One question's answer as it is being given. */
-export type AnswerDraft = { selected: string[]; text: string };
+/** One question's answer as it is being given: the choices, the words, and a place chosen from the tree. */
+export type AnswerDraft = { selected: string[]; text: string; path: string };
 
-export const emptyDraft = (): AnswerDraft => ({ selected: [], text: '' });
+export const emptyDraft = (): AnswerDraft => ({ selected: [], text: '', path: '' });
 
 /** A choice clicked: added or taken back for several; the one answer for a single choice (clicked again, none). */
 export const toggleChoice = (draft: AnswerDraft, label: string, multiSelect: boolean): AnswerDraft => {
@@ -76,21 +79,24 @@ export const toggleChoice = (draft: AnswerDraft, label: string, multiSelect: boo
     return { ...draft, selected: chosen ? [] : [label] };
 };
 
-const answered = (draft: AnswerDraft | undefined) => Boolean(draft && (draft.selected.length > 0 || draft.text.trim()));
+const answered = (draft: AnswerDraft | undefined) => Boolean(draft && (draft.selected.length > 0 || draft.text.trim() || draft.path));
 
-/** Whether every question has a choice or words. */
+/** Whether every question has a choice, words or a place. */
 export const answersComplete = (questions: readonly Question[], drafts: readonly AnswerDraft[]): boolean => (
     questions.length > 0 && questions.every((_, index) => answered(drafts[index]))
 );
 
 /** The drafts as the follow-up sends them, one for each question. */
 export const answersToSend = (questions: readonly Question[], drafts: readonly AnswerDraft[]): QuestionAnswer[] => (
-    questions.map((_, index) => ({ selected: drafts[index]?.selected ?? [], text: (drafts[index]?.text ?? '').trim() }))
+    questions.map((_, index) => {
+        const path = drafts[index]?.path ?? '';
+        return { selected: drafts[index]?.selected ?? [], text: (drafts[index]?.text ?? '').trim(), ...(path ? { path } : {}) };
+    })
 );
 
 /**
- * Whether clicking a choice answers the card at once: one question, one
- * choice, nothing typed. Anything more waits for "answer".
+ * Whether clicking a choice (or choosing a place) answers the card at once:
+ * one question, one choice, nothing typed. Anything more waits for "answer".
  */
 export const choiceAnswersAtOnce = (questions: readonly Question[], drafts: readonly AnswerDraft[]): boolean => (
     questions.length === 1 && !questions[0].multi_select && !(drafts[0]?.text ?? '').trim()
@@ -103,7 +109,11 @@ export const choiceAnswersAtOnce = (questions: readonly Question[], drafts: read
 export const answerLines = (questions: readonly Question[], answers: readonly QuestionAnswerRecord[]): Array<{ question: string; answer: string | null }> => (
     questions.map((question, index) => {
         const answer = answers[index];
-        const parts = [...(answer?.selected ?? []), ...(answer?.text?.trim() ? [answer.text.trim()] : [])];
+        const parts = [
+            ...(answer?.path ? [answer.path_error ? `${answer.path} (${answer.path_error})` : answer.path] : []),
+            ...(answer?.selected ?? []),
+            ...(answer?.text?.trim() ? [answer.text.trim()] : []),
+        ];
         return { question: question.header || question.question, answer: parts.length > 0 ? parts.join(' / ') : null };
     })
 );

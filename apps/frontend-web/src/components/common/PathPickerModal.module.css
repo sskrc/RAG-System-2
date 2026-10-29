@@ -6,7 +6,7 @@
   font-size: var(--text-2);
 }
 
-.folderRow {
+.row {
   width: 100%;
   display: flex;
   align-items: center;
@@ -28,11 +28,11 @@
   width: 14px;
 }
 
-.folderName {
+.name {
   font-size: var(--text-3);
 }
 
-.folderTree {
+.tree {
   max-height: 400px;
   overflow-y: auto;
   padding: var(--space-5);
@@ -75,27 +75,27 @@
   color: var(--text-muted);
 }
 
-.folderRowSelected {
+.rowSelected {
   background: var(--accent-soft);
   color: var(--accent-primary);
 }
 
-.folderRowUnselected {
+.rowUnselected {
   color: var(--text-primary);
 }
 
-.folderIconSelected {
+.iconSelected {
   color: var(--accent-primary);
 }
 
-.folderIconUnselected {
+.iconUnselected {
   color: var(--text-muted);
 }
 
-.folderNameSelected {
+.nameSelected {
   font-weight: var(--weight-semibold);
 }
 
-.folderNameUnselected {
+.nameUnselected {
   font-weight: var(--weight-normal);
 }

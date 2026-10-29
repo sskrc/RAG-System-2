@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import ToolTraceView from '../ToolTraceView';
 import type { Message, PendingOperation, ToolTraceItem } from '../chatTypes';
 import type { QuestionAnswer } from '../operationFollowUp';
-import { answersComplete, choiceAnswersAtOnce, openQuestionId, questionsOf, spokenQuestions, toggleChoice } from '../askUser';
+import { answerLines, answersComplete, answersToSend, choiceAnswersAtOnce, openQuestionId, questionsOf, spokenQuestions, toggleChoice } from '../askUser';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -83,6 +83,13 @@ describe('the question card', () => {
         card.unmount();
     });
 
+    it('offers the folder tree for a question that asks for a place, and no choices', () => {
+        const card = mount(questionCard([{ question: '保存先は？', pick: 'folder' }]));
+        expect(card.button('pathPicker.chooseFolder')).toBeDefined();
+        expect(card.host.querySelectorAll('[aria-pressed]')).toHaveLength(0);
+        card.unmount();
+    });
+
     it('shows under the line what was answered, or that a message went past it', () => {
         const answered = mount(questionCard(
             [{ question: '形式は？', header: '形式', options: [{ label: 'mp4' }] }, { question: '名前は？' }],
@@ -126,14 +133,26 @@ describe('askUser', () => {
         expect(questionsOf(undefined)).toEqual([]);
     });
 
+    it('sends a chosen place, and shows it with why the server did not take it', () => {
+        const questions = questionsOf({ kind: 'ask_user', arguments: { questions: [{ question: '保存先は？', header: '保存先', pick: 'folder' }, { question: 'どれ？', pick: 'nope' }] } });
+        expect(questions.map((question) => question.pick)).toEqual(['folder', undefined]);
+        const drafts = [{ selected: [], text: '', path: '/videos' }, { selected: [], text: 'a', path: '' }];
+        expect(answersComplete(questions, drafts)).toBe(true);
+        expect(answersToSend(questions, drafts)).toEqual([{ selected: [], text: '', path: '/videos' }, { selected: [], text: 'a' }]);
+        expect(answerLines(questions, [{ path: '/x', path_error: '見つかりません' }, { text: 'a' }])).toEqual([
+            { question: '保存先', answer: '/x (見つかりません)' },
+            { question: 'どれ？', answer: 'a' },
+        ]);
+    });
+
     it('toggles a single choice as one answer and several as a set', () => {
-        const draft = { selected: [], text: '' };
+        const draft = { selected: [], text: '', path: '' };
         expect(toggleChoice(toggleChoice(draft, 'a', false), 'b', false).selected).toEqual(['b']);
         expect(toggleChoice(toggleChoice(draft, 'a', false), 'a', false).selected).toEqual([]);
         expect(toggleChoice(toggleChoice(draft, 'a', true), 'b', true).selected).toEqual(['a', 'b']);
         const one = questionsOf({ kind: 'ask_user', arguments: { questions: [{ question: 'A?', options: [{ label: 'x' }] }] } });
-        expect(choiceAnswersAtOnce(one, [{ selected: ['x'], text: '' }])).toBe(true);
-        expect(choiceAnswersAtOnce(one, [{ selected: ['x'], text: 'and' }])).toBe(false);
-        expect(answersComplete(one, [{ selected: [], text: '  ' }])).toBe(false);
+        expect(choiceAnswersAtOnce(one, [{ selected: ['x'], text: '', path: '' }])).toBe(true);
+        expect(choiceAnswersAtOnce(one, [{ selected: ['x'], text: 'and', path: '' }])).toBe(false);
+        expect(answersComplete(one, [{ selected: [], text: '  ', path: '' }])).toBe(false);
     });
 });

@@ -244,6 +244,9 @@ export interface QuestionAnswerRecord {
     question?: string;
     selected?: string[];
     text?: string;
+    /** The place chosen from the folder tree, and why the server could not take it. */
+    path?: string;
+    path_error?: string;
     answered?: boolean;
 }
 

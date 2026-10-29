@@ -14,8 +14,12 @@
  */
 export type OperationOutcome = 'approved' | 'rejected' | 'error' | 'answered' | 'skipped';
 
-/** How the user answered one question of an `ask_user` card: the options chosen (their labels) and what was typed. */
-export type QuestionAnswer = { selected: string[]; text: string };
+/**
+ * How the user answered one question of an `ask_user` card: the options
+ * chosen (their labels), what was typed, and the place chosen from the
+ * folder tree for a question that asks for one.
+ */
+export type QuestionAnswer = { selected: string[]; text: string; path?: string };
 
 /** The `operation_followup` of `POST /ai/chat`: which card, how it went, and a question's answers. */
 export type OperationFollowUp = { operation_id: string; outcome: OperationOutcome; answers?: QuestionAnswer[] };

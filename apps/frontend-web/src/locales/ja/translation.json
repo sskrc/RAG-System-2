@@ -2100,9 +2100,14 @@
     },
     "moveModal": {
         "title": "移動先を選択...",
+        "submit": "ここに移動"
+    },
+    "pathPicker": {
         "loading": "フォルダを読み込み中...",
         "root": "ルート /",
-        "submit": "ここに移動"
+        "chooseFolder": "フォルダを選ぶ",
+        "chooseFile": "ファイルを選ぶ",
+        "submit": "これにする"
     },
     "delete": {
         "title": "削除の確認",
