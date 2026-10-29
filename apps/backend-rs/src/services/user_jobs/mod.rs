@@ -292,6 +292,9 @@ struct Entry {
     /// The job's working directory; each output is `dir/<its name>` until it
     /// is taken in.
     dir: PathBuf,
+    /// The outputs its work did not make after all (one of a pair of songs
+    /// the engine failed), by their place: the job completes with the rest.
+    forgone: Vec<usize>,
 }
 
 /// The jobs, and the news of their changes.
@@ -317,6 +320,28 @@ impl Table {
         if let Some(changed) = changed {
             let _ = self.news.send(changed);
         }
+    }
+
+    /// The outputs of job `id` its work did not make.
+    fn forgone(&self, id: &str) -> Vec<usize> {
+        self.entries.lock().get(id).map(|entry| entry.forgone.clone()).unwrap_or_default()
+    }
+
+    /// The job `id` without the outputs its work did not make: what its owner
+    /// is shown once it ends.
+    fn drop_forgone(&self, id: &str) {
+        let forgone = self.forgone(id);
+        if forgone.is_empty() {
+            return;
+        }
+        self.update(id, |job| {
+            let mut index = 0;
+            job.outputs.retain(|_| {
+                let keep = !forgone.contains(&index);
+                index += 1;
+                keep
+            });
+        });
     }
 
     /// The name output `index` of job `id` has now.
@@ -424,6 +449,17 @@ impl JobRun {
             job.state = JobState::Running;
             job.stage = Some(stage);
         });
+    }
+
+    /// The output `index` will not be made after all (one of a pair of songs
+    /// the engine failed): the job completes with the others, which there
+    /// must be.
+    pub fn forgo_output(&self, index: usize) {
+        if let Some(entry) = self.table.entries.lock().get_mut(&self.id) {
+            if !entry.forgone.contains(&index) {
+                entry.forgone.push(index);
+            }
+        }
     }
 
     /// The output `index` is whole: it may be fetched before the job ends.
@@ -541,7 +577,7 @@ impl UserJobManager {
                 return Err(StartError::Busy);
             }
             std::fs::create_dir_all(&dir).map_err(|error| StartError::Failed(format!("the job's directory: {error}")))?;
-            entries.insert(id.clone(), Entry { job: job.clone(), owner_uid, cancel: cancel.clone(), dir: dir.clone() });
+            entries.insert(id.clone(), Entry { job: job.clone(), owner_uid, cancel: cancel.clone(), dir: dir.clone(), forgone: Vec::new() });
         }
         let _ = self.table.news.send((owner_uid, job.clone()));
         // The owner reads this row: the name of what is made, not the server
@@ -605,8 +641,15 @@ impl UserJobManager {
             fail(error);
             return;
         }
+        let forgone = self.table.forgone(&run.id);
+        if forgone.len() >= output.names.len() {
+            remove_dir();
+            fail("no output was made".to_string());
+            return;
+        }
         if !output.save {
             tracing::info!(job = %run.id, "a user job finished (for download)");
+            self.table.drop_forgone(&run.id);
             self.table.update(&run.id, |job| {
                 job.state = JobState::Completed;
                 job.progress = 100.0;
@@ -616,9 +659,9 @@ impl UserJobManager {
         }
         // The names the work left them (an output may have been named by
         // what it turned out to be).
-        let names_now: Vec<String> = (0..output.names.len())
-            .map(|index| self.table.output_name(&run.id, index).unwrap_or_else(|| output.names[index].clone()))
-            .collect();
+        let kept: Vec<usize> = (0..output.names.len()).filter(|index| !forgone.contains(index)).collect();
+        let names_now: Vec<String> =
+            kept.iter().map(|&index| self.table.output_name(&run.id, index).unwrap_or_else(|| output.names[index].clone())).collect();
         let paths_now: Vec<PathBuf> = names_now.iter().map(|name| run.dir().join(name)).collect();
         if paths_now.iter().any(|path| !path.exists()) {
             remove_dir();
@@ -629,7 +672,7 @@ impl UserJobManager {
         // output never takes the place of what is there. One that cannot go
         // in ends the job; those before it stay where they went.
         let ctx = crate::fsops::OpCtx::user(owner_uid, kind.source());
-        for (index, (path, name)) in paths_now.iter().zip(&names_now).enumerate() {
+        for (&index, (path, name)) in kept.iter().zip(paths_now.iter().zip(&names_now)) {
             let written = self.files.create_unique(&ctx, output.parent_ino, name, crate::fsops::Origin::Spent(path)).await;
             match written {
                 Ok(written) => {
@@ -655,6 +698,7 @@ impl UserJobManager {
             }
         }
         remove_dir();
+        self.table.drop_forgone(&run.id);
         self.table.update(&run.id, |job| {
             job.state = JobState::Completed;
             job.progress = 100.0;
@@ -769,7 +813,7 @@ impl UserJobManager {
     #[cfg(test)]
     pub(crate) fn adopt_for_test(&self, job: UserJob, owner_uid: u32, dir: PathBuf) {
         let id = job.id.clone();
-        self.table.entries.lock().insert(id, Entry { job, owner_uid, cancel: CancellationToken::new(), dir });
+        self.table.entries.lock().insert(id, Entry { job, owner_uid, cancel: CancellationToken::new(), dir, forgone: Vec::new() });
     }
 
     #[cfg(test)]
@@ -1194,7 +1238,7 @@ mod tests {
                     save_to_storage: true,
                     warnings: Vec::new(),
                 };
-                manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone() });
+                manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone(), forgone: Vec::new() });
                 let names = ["out.wav".to_string()];
                 let run = JobRun::new(id.clone(), JobKind::Conversion, manager.table.clone(), CancellationToken::new(), dir.clone(), &names);
                 std::fs::write(run.output(), b"RIFF").unwrap();
@@ -1298,7 +1342,7 @@ mod tests {
                 save_to_storage: false,
                 warnings: Vec::new(),
             };
-            manager.table.entries.lock().insert(id.to_string(), Entry { job, owner_uid: 1, cancel: CancellationToken::new(), dir });
+            manager.table.entries.lock().insert(id.to_string(), Entry { job, owner_uid: 1, cancel: CancellationToken::new(), dir, forgone: Vec::new() });
         }
         let old_dir = manager.table.entries.lock()["old"].dir.clone();
         manager.sweep(now_seconds());

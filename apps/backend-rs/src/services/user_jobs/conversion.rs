@@ -403,7 +403,7 @@ mod tests {
         };
         table.entries.lock().insert(
             "j".to_string(),
-            super::super::Entry { job, owner_uid: 0, cancel: Default::default(), dir: PathBuf::new() },
+            super::super::Entry { job, owner_uid: 0, cancel: Default::default(), dir: PathBuf::new(), forgone: Vec::new() },
         );
         JobRun::new("j".to_string(), super::super::JobKind::Conversion, table, Default::default(), PathBuf::new(), &[])
     }

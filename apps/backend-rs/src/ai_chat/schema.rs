@@ -481,6 +481,12 @@ pub(super) mod defs {
                 fields.insert("only_score".to_string(), json!({"type": "boolean", "description": "true なら楽譜 (.abc) だけを作り、音は作らない (速い)。曲にする前に旋律と和音を見せたいとき"}));
             }
         }
+        if turbo {
+            fields.insert(
+                "candidates".to_string(),
+                json!({"type": "integer", "minimum": 1, "maximum": 2, "description": "1 (既定) か 2。2 なら seed の違う 2 曲を同時に作り、ユーザーが選べる (名前に -1・-2)。歌の無い曲では使えない"}),
+            );
+        }
         tool_def(
             name,
             &format!(

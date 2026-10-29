@@ -349,7 +349,7 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
     lines.extend(fitted);
     if super::music::family_of(tool).is_some() {
         lines.extend(edit.map(|edit| format!("元との違い: {edit}")));
-        lines.extend(super::music::music_lines(super::music::job_score(state, &job).await.as_deref(), &job));
+        lines.extend(super::music::music_lines(&super::music::job_scores(state, &job).await, &job));
     }
     Ok(json!({
         "status": "executed",
@@ -377,7 +377,7 @@ async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &To
     let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
     let job = wait_for_job(state, uid, &started.job.id).await?;
     let music = super::music::family_of(tool).is_some();
-    let score = if music { super::music::job_score(state, &job).await } else { None };
+    let scores = if music { super::music::job_scores(state, &job).await } else { Vec::new() };
     let generated = keep_in_chat(state, turn, &job).await?;
     let (what, fitted) = made(started.fitted);
     let names: Vec<String> = generated.iter().map(|file| format!("{} (id={})", file["name"].as_str().unwrap_or(""), file["id"].as_str().unwrap_or(""))).collect();
@@ -388,7 +388,7 @@ async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &To
     lines.extend(fitted.clone());
     if music {
         lines.extend(edit.map(|edit| format!("元との違い: {edit}")));
-        lines.extend(super::music::music_lines(score.as_deref(), &job));
+        lines.extend(super::music::music_lines(&scores, &job));
     }
     let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
     // The card says only what the user would not see in the files.

@@ -66,6 +66,8 @@ pub struct MusicAsk {
     /// Where the score came from (a file, the score an edit is based on),
     /// for the record the made score is headed with.
     pub source: Option<String>,
+    /// Songs from one request: 2 is a pair to choose from (YuE2-Turbo).
+    pub candidates: u8,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -326,7 +328,8 @@ pub async fn start_generation(
                 if cover.is_some() { Some(MusicPlan::Melody) } else { ask.plan },
                 ask.score.as_deref(),
                 ask.only_score,
-            )?;
+            )?
+            .with_candidates(ask.candidates, engine.is_turbo(), cover.is_some())?;
             let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
             let names = names_in(app, request.destination, &stem, |stem| planned.names(stem))?;
             let fitted = Fitted::Music { seconds: planned.seconds, changed: planned.length_changed };

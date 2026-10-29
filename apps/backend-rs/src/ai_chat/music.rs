@@ -140,6 +140,7 @@ pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: 
             score: None,
             only_score: false,
             source: None,
+            candidates: 1,
         };
         return Ok(MusicCall { ask, edit: None });
     }
@@ -206,6 +207,7 @@ pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: 
         score,
         only_score: args.get("only_score").and_then(Value::as_bool).unwrap_or(false),
         source,
+        candidates: number(args, "candidates").map_or(1, |count| u8::try_from(count).unwrap_or(u8::MAX)),
     };
     Ok(MusicCall { ask, edit })
 }
@@ -275,53 +277,68 @@ pub(super) fn difference(comparison: &Comparison) -> String {
 /// thousand tokens (YuE2 plans at most 4,096), well within this.
 const SCORE_SHOWN_MAX_CHARS: usize = 64_000;
 
-/// The text of the score a finished job made: from the folder it went into,
-/// or the job's own directory when it was kept for the chat.
-pub(super) async fn job_score(state: &ChatContext, job: &crate::services::user_jobs::UserJob) -> Option<String> {
-    let index = job.outputs.iter().position(|output| output.name.ends_with(".abc"))?;
-    let path = match &job.outputs[index].uuid {
-        Some(uuid) => {
-            let inode = state.metadata.get_inode_by_uuid(uuid).ok()??;
-            state.files.read(&inode).ok()?.path().to_path_buf()
+/// The scores a finished job made, each with its file's name: from the
+/// folder they went into, or the job's own directory when it was kept for
+/// the chat.
+pub(super) async fn job_scores(state: &ChatContext, job: &crate::services::user_jobs::UserJob) -> Vec<(String, String)> {
+    let mut scores = Vec::new();
+    for (index, output) in job.outputs.iter().enumerate().filter(|(_, output)| output.name.ends_with(".abc")) {
+        let path = match &output.uuid {
+            Some(uuid) => {
+                let Some(inode) = state.metadata.get_inode_by_uuid(uuid).ok().flatten() else { continue };
+                let Ok(read) = state.files.read(&inode) else { continue };
+                read.path().to_path_buf()
+            }
+            None => match state.user_jobs.download(&job.id, index) {
+                Some((path, _)) => path,
+                None => continue,
+            },
+        };
+        if let Ok(text) = tokio::fs::read_to_string(path).await {
+            scores.push((output.name.clone(), text.chars().take(SCORE_SHOWN_MAX_CHARS).collect()));
         }
-        None => state.user_jobs.download(&job.id, index)?.0,
-    };
-    let text = tokio::fs::read_to_string(path).await.ok()?;
-    Some(text.chars().take(SCORE_SHOWN_MAX_CHARS).collect())
+    }
+    scores
 }
 
-/// What the model is told of a music job beyond its files: the score, read
-/// by the dialect's reader, and what the job warned of.
-pub(super) fn music_lines(score: Option<&str>, job: &crate::services::user_jobs::UserJob) -> Vec<String> {
+/// What the model is told of a music job beyond its files: what the job
+/// warned of, and each score, read by the dialect's reader.
+pub(super) fn music_lines(scores: &[(String, String)], job: &crate::services::user_jobs::UserJob) -> Vec<String> {
     let mut lines = Vec::new();
     for warning in &job.warnings {
         lines.push(match warning.as_str() {
             "truncated" => "曲がエンジンの上限 (約 6 分) で切れています。最後まで入れるには歌詞を短くしてください。".to_string(),
             "score_unreadable" => "エンジンの楽譜に、YuE2 の ABC の方言として読めない所があります (そのまま保存しています)。".to_string(),
+            "candidate_failed" => "2 曲のうち 1 曲はエンジンが作れませんでした。できた方だけを出しています。".to_string(),
             other => format!("注意: {other}"),
         });
     }
-    let Some(score) = score else { return lines };
-    let (_, tune) = music_score::split_preamble(score);
-    if let Ok(read) = music_score::parse(tune) {
-        let summary = read.summary();
-        let sections: Vec<String> = summary
-            .sections
-            .iter()
-            .map(|section| format!("{} ({} 小節)", section.name.as_deref().unwrap_or("前置き"), section.bars))
-            .collect();
-        lines.push(format!(
-            "楽譜 (YuE2 の ABC の方言): {} 小節・{}・{}・{} BPM・約 {} 秒。区切り: {}。和音: {}",
-            summary.bars,
-            summary.key,
-            summary.meter,
-            summary.tempo_bpm,
-            summary.nominal_seconds.round(),
-            sections.join(", "),
-            if summary.chords.is_empty() { "なし".to_string() } else { summary.chords.join(" ") },
-        ));
+    for (name, score) in scores {
+        let (_, tune) = music_score::split_preamble(score);
+        let heading = if scores.len() > 1 { format!("{name} の楽譜") } else { "楽譜".to_string() };
+        match music_score::parse(tune) {
+            Ok(read) => {
+                let summary = read.summary();
+                let sections: Vec<String> = summary
+                    .sections
+                    .iter()
+                    .map(|section| format!("{} ({} 小節)", section.name.as_deref().unwrap_or("前置き"), section.bars))
+                    .collect();
+                lines.push(format!(
+                    "{heading} (YuE2 の ABC の方言): {} 小節・{}・{}・{} BPM・約 {} 秒。区切り: {}。和音: {}",
+                    summary.bars,
+                    summary.key,
+                    summary.meter,
+                    summary.tempo_bpm,
+                    summary.nominal_seconds.round(),
+                    sections.join(", "),
+                    if summary.chords.is_empty() { "なし".to_string() } else { summary.chords.join(" ") },
+                ));
+            }
+            Err(_) => lines.push(format!("{heading}:")),
+        }
+        lines.push(format!("```abc\n{}\n```", tune.trim_end()));
     }
-    lines.push(format!("```abc\n{}\n```", tune.trim_end()));
     lines
 }
 

@@ -150,21 +150,45 @@ pub struct MusicPlanned {
     /// for yet: its score is planned first, its vocal melody moved to `Ins`,
     /// and the song made of that (two jobs).
     pub instrumental_plan: bool,
-    parts: Vec<Part>,
+    /// Each output: which song it is of, and which part.
+    parts: Vec<(usize, Part)>,
 }
 
 impl MusicPlanned {
-    /// The file names under `stem`, in the order of the outputs: the song
+    /// The file names under `stem`, in the order of the outputs: each song
     /// (`.flac` stands for the container the engine makes until it is in)
-    /// and its score.
+    /// and its score; `stem-1`, `stem-2` for a pair.
     pub fn names(&self, stem: &str) -> Vec<String> {
+        let pair = self.wire.candidates > 1;
         self.parts
             .iter()
-            .map(|part| match part {
-                Part::Audio => format!("{stem}.flac"),
-                Part::Score => format!("{stem}.abc"),
+            .map(|(song, part)| {
+                let stem = if pair { format!("{stem}-{}", song + 1) } else { stem.to_string() };
+                match part {
+                    Part::Audio => format!("{stem}.flac"),
+                    Part::Score => format!("{stem}.abc"),
+                }
             })
             .collect()
+    }
+
+    /// The same, as `candidates` songs (YuE2-Turbo's `n`): a pair is a song
+    /// on YuE2-Turbo, not a cover, an instrumental planned first or a score
+    /// alone.
+    pub fn with_candidates(mut self, candidates: u8, turbo: bool, cover: bool) -> Result<Self, StartError> {
+        if candidates <= 1 {
+            return Ok(self);
+        }
+        if candidates > crate::common::ai_service_client::yue2_turbo::MAX_CANDIDATES || !turbo {
+            return Err(StartError::BadRequest("Two songs at once are made by YuE2-Turbo only".to_string()));
+        }
+        if cover || self.instrumental_plan || self.wire.only_score {
+            return Err(StartError::BadRequest("Two songs at once are made of lyrics or a score, not of a recording, an instrumental planned first or a score alone".to_string()));
+        }
+        let one: Vec<Part> = self.parts.iter().map(|(_, part)| *part).collect();
+        self.parts = (0..usize::from(candidates)).flat_map(|song| one.iter().map(move |part| (song, *part))).collect();
+        self.wire.candidates = candidates;
+        Ok(self)
     }
 }
 
@@ -255,10 +279,10 @@ pub fn cut_to_engine(
     };
     let mut parts = Vec::new();
     if !only_score {
-        parts.push(Part::Audio);
+        parts.push((0, Part::Audio));
     }
     if plan.is_some_and(|plan| plan != MusicPlan::Off) {
-        parts.push(Part::Score);
+        parts.push((0, Part::Score));
     }
     let wire = MusicAskWire { tags, lyrics, duration: seconds, seed: seed.unwrap_or_else(rand::random), plan, score, only_score, candidates: 1 };
     Ok(MusicPlanned { wire, seconds, length_changed, instrumental: lyrics_none, instrumental_plan, parts })
@@ -296,7 +320,7 @@ pub struct MusicWork {
     wire: MusicAskWire,
     /// See [`MusicPlanned::instrumental_plan`].
     instrumental_plan: bool,
-    parts: Vec<Part>,
+    parts: Vec<(usize, Part)>,
     /// See `RemoteAiWork::beside_turn`.
     beside_turn: bool,
     _row_use: Option<crate::services::row_choice::RowUse>,
@@ -369,7 +393,7 @@ impl MusicWork {
     /// cover's recording as it is sent.
     pub(super) fn expected_bytes(&self) -> u64 {
         let cover = self.cover.as_ref().map_or(0, |cover| (cover.seconds * f64::from(COVER_RATE) * 2.0) as u64 + (1 << 20));
-        self.parts.iter().fold(cover, |total, part| {
+        self.parts.iter().fold(cover, |total, (_, part)| {
             total.saturating_add(match part {
                 Part::Audio => music_bytes_limit(self.max_seconds()),
                 Part::Score => SCORE_OUTPUT_MAX_BYTES,
@@ -415,7 +439,7 @@ impl MusicWork {
             if wire.only_score {
                 // The moved score is what was asked.
                 let path = run.outputs().first().ok_or("no output for the score")?;
-                return self.write_score(run, path, wire.score.as_deref().unwrap_or_default()).await;
+                return self.write_score(run, path, wire.score.as_deref().unwrap_or_default(), wire.seed).await;
             }
             wire
         } else {
@@ -445,9 +469,10 @@ impl MusicWork {
             })
             .await?;
         run.stage("receiving");
-        let fetched = match done.songs.first() {
-            Some(song) => self.fetch_song(engine, song, run).await,
-            None => Err(done.failures.first().cloned().unwrap_or_else(|| "the engine made no song".to_string())),
+        let fetched = if done.songs.is_empty() {
+            Err(done.failures.first().cloned().unwrap_or_else(|| "the engine made no song".to_string()))
+        } else {
+            self.fetch_songs(engine, &wire, &done.songs, run).await
         };
         engine.finish(&id).await;
         fetched
@@ -521,24 +546,33 @@ impl MusicWork {
     }
 
     /// `text` (a score as the engine wrote it, or as it was moved) written to
-    /// `path` under its record; told when the dialect's reader refuses it.
-    async fn write_score(&self, run: &JobRun, path: &std::path::Path, text: &str) -> Result<(), String> {
+    /// `path` under its record (its song's `seed`); told when the dialect's
+    /// reader refuses it.
+    async fn write_score(&self, run: &JobRun, path: &std::path::Path, text: &str, seed: u32) -> Result<(), String> {
         // Kept as written, read or not: it is told when the dialect's
         // reader refuses it, not mended.
         let (_, tune) = crate::common::music_score::split_preamble(text);
         if crate::common::music_score::parse(tune).is_err() {
             run.warn("score_unreadable");
         }
-        let headed = format!("{}{tune}", self.record.preamble());
+        let headed = format!("{}{tune}", ScoreRecord { seed, ..self.record.clone() }.preamble());
         tokio::fs::write(path, headed.as_bytes()).await.map_err(|error| format!("failed to write the score: {error}"))
     }
 
-    /// The song's sound and score to the job's outputs.
-    async fn fetch_song(&self, engine: &MusicEngine, song: &MusicSong, run: &JobRun) -> Result<(), String> {
-        if song.truncated {
+    /// The songs' sounds and scores to the job's outputs. A song of a pair
+    /// the engine did not make leaves its outputs out, and is told.
+    async fn fetch_songs(&self, engine: &MusicEngine, wire: &MusicAskWire, songs: &[MusicSong], run: &JobRun) -> Result<(), String> {
+        if songs.iter().any(|song| song.truncated) {
             run.warn("truncated");
         }
-        for (place, (part, path)) in self.parts.iter().zip(run.outputs()).enumerate() {
+        for (place, ((index, part), path)) in self.parts.iter().zip(run.outputs()).enumerate() {
+            let Some(song) = songs.iter().find(|song| song.index == *index) else {
+                run.forgo_output(place);
+                run.warn("candidate_failed");
+                continue;
+            };
+            // A pair's second song is sung from the seed after the first.
+            let seed = song.seed.and_then(|seed| u32::try_from(seed).ok()).unwrap_or_else(|| wire.seed.wrapping_add(*index as u32));
             match part {
                 Part::Audio => {
                     let audio = song.audio.as_ref().ok_or("the engine did not make the music")?;
@@ -560,7 +594,7 @@ impl MusicWork {
                         fetched = engine.fetch_score(score) => fetched?,
                         _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
                     };
-                    self.write_score(run, path, &text).await?;
+                    self.write_score(run, path, &text, seed).await?;
                 }
             }
         }
@@ -791,6 +825,41 @@ mod tests {
         assert!(!given.instrumental_plan);
         assert_eq!(given.wire.lyrics.as_deref(), Some("[Verse]\n\n[Chorus]\n"));
         assert_eq!(given.wire.plan, Some(MusicPlan::Full), "the chords are kept");
+    }
+
+    /// A pair on YuE2-Turbo: two songs from the seed and the next, each with
+    /// its score and its own seed in the record; a pair only there, of
+    /// lyrics or a score. One of the two failed leaves the other, told.
+    #[tokio::test]
+    async fn a_pair_is_two_songs_and_one_may_fail() {
+        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let row_turbo = row("yue2-turbo", &server.url, Some(server.key()));
+        let capabilities = MusicCapabilities::yue2_turbo();
+        let lyrics = Some("[Verse]\nla");
+        let pair = plan_of(&capabilities, &row_turbo, true, lyrics, None, None, false).unwrap().with_candidates(2, true, false).unwrap();
+        assert_eq!(pair.names("song"), ["song-1.flac", "song-1.abc", "song-2.flac", "song-2.abc"]);
+        let alone = AiEndpoint::new("music-gen", "http://10.0.0.1:1", "g");
+        assert!(plan_of(&yue2(), &alone, false, lyrics, None, None, false).unwrap().with_candidates(2, false, false).is_err());
+        assert!(plan_of(&capabilities, &row_turbo, true, None, None, None, false).unwrap().with_candidates(2, true, false).is_err(), "not an instrumental planned first");
+        assert!(plan_of(&capabilities, &row_turbo, true, lyrics, None, None, false).unwrap().with_candidates(2, true, true).is_err(), "not a cover");
+        if !crate::common::converter::installed("ffmpeg") {
+            return;
+        }
+        let work = MusicWork::new(&pair, capabilities.clone(), row_turbo.clone(), vec![row_turbo.clone()], clients(), None);
+        let (manager, ended) = run_job(work, pair.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        assert_eq!(server.last_body("submit").unwrap()["n"], 2);
+        let (second, _) = manager.download(&ended.id, 3).unwrap();
+        assert_eq!(ScoreRecord::read(&std::fs::read_to_string(second).unwrap()).unwrap().seed, 6, "the second is sung from the next seed");
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+
+        server.set(TurboBehavior { fail_second: true, ..TurboBehavior::default() });
+        let work = MusicWork::new(&pair, capabilities, row_turbo.clone(), vec![row_turbo], clients(), None);
+        let (_, ended) = run_job(work, pair.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song-1.flac", "song-1.abc"]);
+        assert_eq!(ended.warnings, ["candidate_failed"]);
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
     }
 
     /// A job that fails on the engine fails, with the engine's reason.
