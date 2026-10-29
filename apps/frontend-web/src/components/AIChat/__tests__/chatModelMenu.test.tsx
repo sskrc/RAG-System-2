@@ -71,13 +71,9 @@ describe('ChatModelMenu', () => {
         const models = [row('up', true), row('other', true)];
         act(() => root.render(<ChatModelMenu models={models} active={models[0]} answering={false} onSelect={() => undefined} thinking={thinking} />));
         const chip = host.querySelector<HTMLButtonElement>('.chat-model-chip')!;
-        // Every step's word sits in the chip's slot, so a change of step keeps
-        // its width (chat-ui-feedback-2026-10-29.md U4); only the one in use is read.
-        const words = Array.from(chip.querySelectorAll('.chat-model-chip-effort > span'));
-        expect(words.map((word) => word.textContent)).toEqual([
-            'chat.thinking.offChip', 'chat.thinking.efforts.low', 'chat.thinking.efforts.medium', 'chat.thinking.efforts.high',
-        ]);
-        expect(words.filter((word) => !word.hasAttribute('aria-hidden')).map((word) => word.textContent)).toEqual(['chat.thinking.efforts.high']);
+        // Only the step in use is on the chip: no slot for the others' words
+        // (chat-composer-narrow-bar-2026-10-29.md).
+        expect(chip.querySelector('.chat-model-chip-effort')!.textContent).toBe('chat.thinking.efforts.high');
 
         act(() => chip.click());
         const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;

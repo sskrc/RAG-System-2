@@ -4594,7 +4594,10 @@ input:checked+.slider:before {
 }
 
 /* One row; the model chip is the part that gives way (ellipsis), so the send
-   button stays at the right edge on a phone. */
+   button stays at the right edge on a phone. Everything else keeps its size:
+   a shrinkable icon was squeezed by the chip's width, and the attach,
+   microphone and camera buttons moved when the thinking step changed it
+   (chat-composer-narrow-bar-2026-10-29.md). */
 .chat-composer-bar {
   display: flex;
   align-items: center;
@@ -4608,6 +4611,7 @@ input:checked+.slider:before {
 
 .chat-composer-icon {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 32px;
@@ -4630,6 +4634,7 @@ input:checked+.slider:before {
    The `.is-full` rule sits after `:hover` so the tone holds under the pointer. */
 .chat-mode-chip {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);

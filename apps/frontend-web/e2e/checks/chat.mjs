@@ -589,9 +589,10 @@ const TESTS = {
       await evaluate(cdp, CONTROLLED_STREAM);
       const chip = `document.querySelector('.chat-model-chip')`;
       await waitFor(cdp, `!!(${chip})`, 8000);
-      // The chip keeps its width whichever depth is picked
-      // (chat-ui-feedback-2026-10-29.md U4).
-      const widthBefore = await evaluate(cdp, `${chip}.getBoundingClientRect().width`);
+      // The chip grows and shrinks with the depth's word, but the buttons on
+      // the bar's left stay where they are (chat-composer-narrow-bar-2026-10-29.md).
+      const icons = `[...document.querySelectorAll('.chat-composer-bar > .chat-composer-icon, .chat-composer-bar > .chat-mode-chip')].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)].join(':'); }).join(' ')`;
+      const iconsBefore = await evaluate(cdp, icons);
       await jsClick(cdp, chip);
       const slider = `document.querySelector('.chat-model-menu input[type="range"]')`;
       const shown = await waitFor(cdp, `!!(${slider})`, 4000);
@@ -600,8 +601,8 @@ const TESTS = {
       await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '5'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       const label = await evaluate(cdp, `${slider}.getAttribute('aria-valuetext')`);
       if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-slider-max'); }
-      const chipText = await evaluate(cdp, `[...${chip}.querySelectorAll('.chat-model-chip-effort > span:not([aria-hidden])')].map((s) => s.textContent).join('')`);
-      const widthAfter = await evaluate(cdp, `${chip}.getBoundingClientRect().width`);
+      const chipText = await evaluate(cdp, `${chip}.querySelector('.chat-model-chip-effort')?.textContent ?? ''`);
+      const iconsAfter = await evaluate(cdp, icons);
       const kept = await evaluate(cdp, `localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('aiChat.thinkingLevel')) || '')`);
       await key(cdp, 'Escape', 'Escape', 27);
       await send(cdp, '深く考えて');
@@ -612,10 +613,11 @@ const TESTS = {
       const whileAnswering = await waitFor(cdp, `!!(${slider}) && document.querySelector('.chat-model-menu').textContent.includes('次のメッセージから')`, 4000);
       if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-while-answering'); }
       await evaluate(cdp, `(() => { const el = ${slider}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '0'); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-      const widthLow = await evaluate(cdp, `${chip}.getBoundingClientRect().width`);
+      const chipOff = await evaluate(cdp, `${chip}.querySelector('.chat-model-chip-effort')?.textContent ?? ''`);
+      const iconsOff = await evaluate(cdp, icons);
       const ok = shown && range.join(',') === '5,2,中' && label === '最大' && chipText === '最大' && kept === 'max' && body?.thinking_level === 'max' && body?.thinking === true
-        && whileAnswering && Math.abs(widthBefore - widthAfter) < 0.5 && Math.abs(widthBefore - widthLow) < 0.5;
-      return { ok, detail: { shown, range, label, chipText, kept, thinking: body?.thinking, level: body?.thinking_level, whileAnswering, widths: [widthBefore, widthAfter, widthLow] } };
+        && whileAnswering && chipOff === 'Thinking なし' && iconsBefore === iconsAfter && iconsBefore === iconsOff;
+      return { ok, detail: { shown, range, label, chipText, chipOff, kept, thinking: body?.thinking, level: body?.thinking_level, whileAnswering, icons: [iconsBefore, iconsAfter, iconsOff] } };
     } finally { cdp.close(); }
   },
 
