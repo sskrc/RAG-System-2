@@ -114,6 +114,26 @@ export type ShareListingTarget = { "kind": "tree", inode_id: number, inode_name:
 
 export type Reach = "unknown" | "up" | "down" | "disabled";
 
+export type MusicCapabilities = { length: MusicLength, 
+/**
+ * The longest piece, in seconds.
+ */
+max_seconds: number, score: ScoreDialect | null, 
+/**
+ * The plans it takes; none when it makes no scores.
+ */
+plans: Array<MusicPlan>, 
+/**
+ * It makes an instrumental when given no lyrics.
+ */
+instrumental: boolean, };
+
+export type MusicLength = "duration" | "lyrics";
+
+export type MusicPlan = "full" | "melody" | "off";
+
+export type ScoreDialect = "abc-yue2";
+
 export type ServiceHealth = { 
 /**
  * Stable within one answer: the service, numbered when it has several
@@ -163,7 +183,12 @@ changed_at?: number,
 /**
  * An AI service's own status (`ocr`, `face`): the dashboard's model lines.
  */
-detail: unknown, };
+detail: unknown, 
+/**
+ * A music engine: what it makes (`music-gen`'s `GET /api/ai/music`,
+ * YuE2-Turbo's fixed), what the chat's tools are cut to.
+ */
+music?: MusicCapabilities, };
 
 export type BuildVersion = { 
 /**

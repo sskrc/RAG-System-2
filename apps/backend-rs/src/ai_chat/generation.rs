@@ -17,7 +17,7 @@ use super::operations::chat_job;
 use super::*;
 use crate::services::user_jobs::JobState;
 use crate::services::user_jobs::generation::{
-    fit_image, fit_music, name_stem, start_generation, Ask, Destination, Fitted, GenerationRequest, ImageAsk, MusicAsk,
+    fit_image, name_stem, start_generation, Ask, Destination, Fitted, GenerationRequest, ImageAsk, MusicAsk,
 };
 
 /// The most bytes of one file the chat keeps for a conversation: the file is
@@ -84,14 +84,19 @@ fn image_ask(args: &Value, row: &crate::common::config::AiEndpoint) -> Result<Im
     })
 }
 
-fn music_ask(args: &Value, row: &crate::common::config::AiEndpoint) -> Result<MusicAsk, ToolError> {
+/// The music the call asks for; what the engine makes cuts it when the job
+/// starts (`user_jobs::music::cut_to_engine`).
+fn music_ask(args: &Value) -> Result<MusicAsk, ToolError> {
     let tags = field_str(args, "tags").ok_or_else(|| ToolError::from("tags is required".to_string()))?.to_string();
-    let default = row.music_seconds_limit().min(60);
     Ok(MusicAsk {
+        family: crate::common::ai_services::Family::MusicGen,
         tags,
         lyrics: field_str(args, "lyrics").map(str::to_string),
-        duration: number(args, "duration").map_or(default, |value| u32::try_from(value).unwrap_or(u32::MAX)),
+        duration: number(args, "duration").map(|value| u32::try_from(value).unwrap_or(u32::MAX)),
         seed: seed_of(args),
+        plan: field_str(args, "plan").and_then(crate::common::ai_service_client::music::MusicPlan::parse),
+        score: None,
+        only_score: false,
     })
 }
 
@@ -152,19 +157,14 @@ async fn generation_pending(
     let title = field_str(&call.arguments, "title").map(str::to_string);
     let (args, summary, first_name, shown) = match tool {
         Tool::GenerateMusic => {
-            let ask = music_ask(&call.arguments, &row)?;
-            let fit = fit_music(&ask, &row);
+            let ask = music_ask(&call.arguments)?;
             let stem = name_stem(title.as_deref().unwrap_or(&ask.tags), "music");
-            let summary = format!(
-                "音楽を生成します: {} 秒{} / {place}",
-                fit.duration,
-                if fit.duration != ask.duration { format!(" (行の上限に合わせて {} 秒から変更)", ask.duration) } else { String::new() },
-            );
+            let summary = format!("音楽を生成します / {place}");
             let args = json!({
-                "tags": fit.tags, "lyrics": fit.lyrics, "duration": fit.duration, "seed": fit.seed,
+                "tags": ask.tags, "lyrics": ask.lyrics, "duration": ask.duration, "seed": ask.seed,
                 "title": title, "parent_path": parent_path,
             });
-            (args, summary, format!("{stem}.flac"), fit.tags)
+            (args, summary, format!("{stem}.flac"), ask.tags)
         }
         _ => {
             let ask = image_ask(&call.arguments, &row)?;
@@ -246,9 +246,13 @@ fn made(fitted: Fitted) -> (String, Option<String>) {
             format!("画像 {count} 枚 ({width}x{height})"),
             changed.then(|| "行の上限に合わせて大きさと枚数を変えています。".to_string()),
         ),
-        Fitted::Music { seconds, changed } => (
+        Fitted::Music { seconds: Some(seconds), changed } => (
             format!("音楽 {seconds} 秒"),
             changed.then(|| "行の上限に合わせて長さを変えています。".to_string()),
+        ),
+        Fitted::Music { seconds: None, changed } => (
+            "音楽 (長さは歌詞の量で決まります)".to_string(),
+            changed.then(|| "このエンジンは長さを指定できないので、指定した長さは使っていません。".to_string()),
         ),
     }
 }
@@ -294,7 +298,7 @@ async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::servi
 /// The ask of a call, cut to `row` when the job starts.
 fn ask_of(tool: Tool, args: &Value, row: &crate::common::config::AiEndpoint) -> Result<Ask, ToolError> {
     Ok(match tool {
-        Tool::GenerateMusic => Ask::Music(music_ask(args, row)?),
+        Tool::GenerateMusic => Ask::Music(music_ask(args)?),
         _ => Ask::Image(image_ask(args, row)?),
     })
 }
@@ -652,7 +656,7 @@ mod tests {
             tokio::spawn(async move {
                 crate::ai_chat::persistence::run_turn_bound(stop, None, async move {
                     let models = TurnModels::for_test(&state);
-                    let asked = call("generate_music", json!({"tags": "piano", "output": "chat"}));
+                    let asked = call("generate_music", json!({"tags": "piano", "lyrics": "[Verse]\nla", "output": "chat"}));
                     let made = dispatch_tool(&state, USER, &asked, 1, "/", &models, Some(&turn), language::Language::Ja);
                     // The stop first, as the loop's `select!` may take it.
                     tokio::select! {
@@ -678,22 +682,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
-    /// Music is cut to the row's length, and the file is named by what the
-    /// engine made it as.
+    /// Music is cut to what the engine makes: YuE2's length follows its
+    /// lyrics and its score comes beside the song; an engine that makes a
+    /// length is cut to the row's. The song is named by what the engine made
+    /// it as.
     #[tokio::test]
-    async fn music_is_cut_to_the_length_and_named_by_its_kind() {
+    async fn music_is_cut_to_the_engine_and_named_by_its_kind() {
+        use crate::common::ai_service_client::mock::{timed_music, Behavior};
         let (state, folder, pool) = chat_with_folder();
         let engine = MockEngine::start().await;
         rows(&state, vec![row("music-gen", &engine)]);
         let args = json!({"tags": "jazz, piano", "lyrics": "[verse]\nla la la la la", "duration": 600, "parent_path": "/art"});
-        let card = dispatch(&state, USER, "generate_music", args).await.unwrap().pending_operation.expect("a card");
-        assert_eq!(card["arguments"]["duration"], 30);
+        let card = dispatch(&state, USER, "generate_music", args.clone()).await.unwrap().pending_operation.expect("a card");
         let started = execute_pending_operation(&state, USER, &card).await.unwrap();
         let job = finished(&state, &started).await;
         assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
-        assert_eq!(job.outputs[0].name, "jazz-piano.wav", "the mock's engine makes WAVs");
-        assert!(state.metadata.lookup(folder, "jazz-piano.wav").unwrap().is_some());
-        assert_eq!(engine.last_body("generate").unwrap()["duration"], 30);
+        let names: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
+        assert_eq!(names, ["jazz-piano.wav", "jazz-piano.abc"], "the mock's engine makes WAVs, and YuE2 a score");
+        assert!(state.metadata.lookup(folder, "jazz-piano.abc").unwrap().is_some());
+        assert!(engine.last_body("generate").unwrap()["duration"].is_null(), "YuE2 is asked no length");
+        assert!(started["context"].as_str().unwrap().contains("長さを指定できない"), "{started}");
+
+        engine.set(Behavior { music: Some(timed_music()), ..Behavior::default() });
+        let card = dispatch(&state, USER, "generate_music", args).await.unwrap().pending_operation.expect("a card");
+        let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
+        assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
+        assert_eq!(engine.last_body("generate").unwrap()["duration"], 30, "cut to the row's");
         let _ = std::fs::remove_dir_all(pool);
     }
 
@@ -706,7 +720,7 @@ mod tests {
         let default = image_ask(&json!({"prompt": "a cat"}), &row).unwrap();
         assert_eq!((default.width, default.height, default.count), (128, 128, 1), "a side within the row's limit");
         assert!(image_ask(&json!({"prompt": "  "}), &row).is_err());
-        assert!(music_ask(&json!({"lyrics": "la"}), &row).is_err());
+        assert!(music_ask(&json!({"lyrics": "la"})).is_err());
     }
 
     /// A turn of `USER`'s, as the loop has it: the conversation and its
@@ -734,7 +748,7 @@ mod tests {
         let turn = turn_of(&state);
         let models = TurnModels::for_test(&state);
 
-        let args = json!({"tags": "jazz, piano", "duration": 10, "output": "chat"});
+        let args = json!({"tags": "jazz, piano", "lyrics": "[Verse]\nla la", "plan": "off", "output": "chat"});
         let without_turn = dispatch(&state, USER, "generate_music", args.clone()).await.unwrap_err();
         assert!(without_turn.message.contains("チャット欄に出せません"), "{}", without_turn.message);
         assert!(engine.last_body("generate").is_none(), "nothing was asked of the engine");

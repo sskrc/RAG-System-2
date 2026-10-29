@@ -3027,6 +3027,10 @@
                 "music-gen": {
                     "label": "音楽生成",
                     "meta": "music-gen の約束で話す別の機械のエンジン"
+                },
+                "yue2-turbo": {
+                    "label": "音楽生成 (YuE2-Turbo)",
+                    "meta": "YuE2-Turbo の API で話す別の機械のサーバー (速い・2 本・音からのカバー)"
                 }
             },
             "purposes": {
@@ -3176,6 +3180,7 @@
             "malformed": "形式が正しくありません",
             "one_root_mount": "/ にマウントできるバックエンドは 1 つだけです",
             "not_a_uid": "uid か * にしてください",
+            "group_of_its_own": "YuE2-Turbo の行の GPU グループは、他のサービスと分けてください (Turbo はモデルを下ろせません)",
             "set_at_setup": "セットアップでだけ変えられます"
         }
     },

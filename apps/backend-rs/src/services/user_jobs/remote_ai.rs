@@ -1,7 +1,7 @@
 //! A job of a heavy AI service's engine — a separation's stems, a
-//! generation's images or music — as a user's job (chat-features-2026-10-22.md
-//! S): the frame the three kinds share, each kind's request built by its
-//! caller.
+//! generation's images — as a user's job (chat-features-2026-10-22.md S):
+//! the frame the kinds share, each kind's request built by its caller.
+//! Music has its own work (`music`), as it speaks two protocols.
 //!
 //! The engine is the row's, named by the row's protocol (its family) and
 //! never by its name. The work holds the row's GPU group as a user's job
@@ -12,7 +12,7 @@
 //! model go again.
 
 use super::{output_check, JobKind, JobRun};
-use crate::common::ai_service_client::{AiService, ImageRequest, MusicRequest, OutputShape, RemoteJob, SeparationOptions};
+use crate::common::ai_service_client::{AiService, ImageRequest, OutputShape, RemoteJob, SeparationOptions};
 use crate::common::ai_services::Family;
 use crate::common::config::AiEndpoint;
 use std::path::PathBuf;
@@ -28,7 +28,6 @@ pub enum RemoteStart {
     /// engine is never given the user's file).
     Separate { wav: PathBuf, options: SeparationOptions },
     Image(ImageRequest),
-    Music(MusicRequest),
 }
 
 impl RemoteStart {
@@ -36,7 +35,6 @@ impl RemoteStart {
         match self {
             RemoteStart::Separate { .. } => JobKind::Separation,
             RemoteStart::Image(_) => JobKind::ImageGeneration,
-            RemoteStart::Music(_) => JobKind::MusicGeneration,
         }
     }
 
@@ -44,7 +42,6 @@ impl RemoteStart {
         match self {
             RemoteStart::Separate { .. } => Family::Separation,
             RemoteStart::Image(_) => Family::ImageGen,
-            RemoteStart::Music(_) => Family::MusicGen,
         }
     }
 }
@@ -59,15 +56,12 @@ pub struct ExpectedOutput {
     /// What the file is looked at for once it is fetched, beyond its first
     /// bytes.
     pub check: OutputCheck,
-    /// The output's extension is what the engine made (the engine may send
-    /// any of the audio containers): the file is named so when it is in.
-    pub name_by_kind: bool,
 }
 
 impl ExpectedOutput {
     /// An output of `shape` within `max_bytes`, taken as it is.
     pub fn new(remote_name: Option<String>, shape: OutputShape, max_bytes: u64) -> Self {
-        Self { remote_name, shape, max_bytes, check: OutputCheck::None, name_by_kind: false }
+        Self { remote_name, shape, max_bytes, check: OutputCheck::None }
     }
 }
 
@@ -85,9 +79,36 @@ pub enum OutputCheck {
 
 /// What keeps the device for the job while it runs.
 #[allow(dead_code)]
-enum GroupHold {
+pub(super) enum GroupHold {
     Own(crate::common::arbiter::gpu::GpuHold<'static>),
     Turn(crate::common::arbiter::gpu::InteractiveLease),
+    /// A service that keeps its model on the device (YuE2-Turbo) and orders
+    /// its own work: counted on its group, which is its own
+    /// (`Settings::validate`), never waiting.
+    Shared(crate::common::arbiter::gpu::SharedUse<'static>),
+}
+
+/// The row's GPU group, held for the job `run` until the hold is dropped:
+/// beside the chat turn that waits for the job, or as a user's job ahead of
+/// the batches. An error when the job is cancelled or the turn cannot have
+/// the group.
+pub(super) async fn hold_row_group(row: &AiEndpoint, run: &JobRun, beside_turn: bool) -> Result<GroupHold, String> {
+    if beside_turn {
+        let waiting = || run.stage(format!("waiting for the GPU (group {})", row.group));
+        let holder = format!("generate-{}", run.id());
+        let Some(lease) = crate::common::arbiter::gpu::InteractiveLease::for_tool(&row.group, &holder, TURN_GROUP_WAIT, waiting).await else {
+            return Err("the GPU is busy; try again in a moment".to_string());
+        };
+        if run.cancel().is_cancelled() {
+            return Err("cancelled".to_string());
+        }
+        Ok(GroupHold::Turn(lease))
+    } else {
+        let Some(hold) = run.hold_group(&row.group).await else {
+            return Err("cancelled".to_string());
+        };
+        Ok(GroupHold::Own(hold))
+    }
 }
 
 pub struct RemoteAiWork {
@@ -173,7 +194,6 @@ impl RemoteAiWork {
         let what = match &self.start {
             RemoteStart::Separate { options, .. } => format!("model {}", options.model),
             RemoteStart::Image(request) => format!("{} image(s) of {}x{}", request.count, request.width, request.height),
-            RemoteStart::Music(request) => format!("{} s of music", request.duration),
         };
         format!("Service: {}, {what}", self.row.service)
     }
@@ -181,24 +201,7 @@ impl RemoteAiWork {
     pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
         // Held until the job ends, either way: the group's other work (the
         // chat's model among it) is not granted the device meanwhile.
-        let _hold = if self.beside_turn {
-            let waiting = || run.stage(format!("waiting for the GPU (group {})", self.row.group));
-            let holder = format!("generate-{}", run.id());
-            let Some(lease) =
-                crate::common::arbiter::gpu::InteractiveLease::for_tool(&self.row.group, &holder, TURN_GROUP_WAIT, waiting).await
-            else {
-                return Err("the GPU is busy; try again in a moment".to_string());
-            };
-            if run.cancel().is_cancelled() {
-                return Err("cancelled".to_string());
-            }
-            GroupHold::Turn(lease)
-        } else {
-            let Some(hold) = run.hold_group(&self.row.group).await else {
-                return Err("cancelled".to_string());
-            };
-            GroupHold::Own(hold)
-        };
+        let _hold = hold_row_group(&self.row, run, self.beside_turn).await?;
         run.running("starting");
         // Two services of a group are never resident at once: the others go
         // first, and this one's model goes when it is done (gpu_group.rs).
@@ -220,7 +223,6 @@ impl RemoteAiWork {
             match &self.start {
                 RemoteStart::Separate { wav, options } => service.separate(wav, options, TRANSFER_TIMEOUT).await,
                 RemoteStart::Image(request) => service.generate_image(request, TRANSFER_TIMEOUT).await,
-                RemoteStart::Music(request) => service.generate_music(request, TRANSFER_TIMEOUT).await,
             }
         };
         let job = tokio::select! {
@@ -270,11 +272,6 @@ impl RemoteAiWork {
             tokio::select! {
                 looked = looked => looked?,
                 _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
-            }
-            if expected.name_by_kind {
-                let extension = crate::common::ai_service_client::heavy::audio_extension(&done.outputs[index].content_type)
-                    .ok_or_else(|| "the engine's output is not an audio kind".to_string())?;
-                run.name_output(place, extension)?;
             }
         }
         Ok(())
@@ -375,20 +372,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 
-    /// The row must speak the protocol of what it is asked: an image
-    /// engine's row is not a music engine's, and a service the list does not
+    /// The row must speak the protocol of what it is asked: a music
+    /// engine's row is not an image engine's, and a service the list does not
     /// name speaks none.
     #[test]
     fn the_row_must_speak_the_jobs_protocol() {
-        let music = || RemoteStart::Music(MusicRequest { tags: "piano".to_string(), lyrics: None, duration: 30, seed: None });
-        let audio = || vec![ExpectedOutput::new(None, OutputShape::Audio, 1)];
-        let image_row = AiEndpoint::new("image-gen", "http://127.0.0.1:1", "gpu1");
-        assert!(RemoteAiWork::new(music(), audio(), image_row, Vec::new(), clients()).is_err());
-        let unknown = AiEndpoint::new("nobody", "http://127.0.0.1:1", "gpu1");
-        assert!(RemoteAiWork::new(music(), audio(), unknown, Vec::new(), clients()).is_err());
+        let picture = || vec![ExpectedOutput::new(None, OutputShape::Png, 1)];
         let music_row = AiEndpoint::new("music-gen", "http://127.0.0.1:1", "gpu1");
-        assert!(RemoteAiWork::new(music(), Vec::new(), music_row.clone(), Vec::new(), clients()).is_err(), "no output");
-        assert!(RemoteAiWork::new(music(), audio(), music_row, Vec::new(), clients()).is_ok());
+        assert!(RemoteAiWork::new(image(1), picture(), music_row, Vec::new(), clients()).is_err());
+        let unknown = AiEndpoint::new("nobody", "http://127.0.0.1:1", "gpu1");
+        assert!(RemoteAiWork::new(image(1), picture(), unknown, Vec::new(), clients()).is_err());
+        let image_row = AiEndpoint::new("image-gen", "http://127.0.0.1:1", "gpu1");
+        assert!(RemoteAiWork::new(image(1), Vec::new(), image_row.clone(), Vec::new(), clients()).is_err(), "no output");
+        assert!(RemoteAiWork::new(image(1), picture(), image_row, Vec::new(), clients()).is_ok());
         // Rows are picked by the protocol, never by the engine's name: the
         // default table's one speech row is the engine this repository runs.
         let table = crate::common::config::default_ai_endpoints();
@@ -421,45 +417,16 @@ mod tests {
         }
     }
 
-    /// An output named by its kind takes the extension of what the engine
-    /// made, in the job and for the download.
-    #[tokio::test]
-    async fn an_output_is_named_by_what_the_engine_made() {
-        let engine = MockEngine::start().await;
-        let row = row("music-gen", &engine);
-        let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
-        let start = RemoteStart::Music(MusicRequest { tags: "piano".to_string(), lyrics: None, duration: 30, seed: None });
-        let expect = vec![ExpectedOutput {
-            name_by_kind: true,
-            check: OutputCheck::Sound { max_seconds: 30 },
-            ..ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, 1 << 20)
-        }];
-        let work = RemoteAiWork::new(start, expect, row.clone(), vec![row], clients()).unwrap();
-        let output = Output::one("piano.flac".to_string(), crate::common::metadata::ROOT_INODE, false);
-        let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), output).unwrap();
-        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
-        let ended = manager.get(&job.id, 7, false).unwrap();
-        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
-        assert_eq!(ended.outputs[0].name, "piano.wav");
-        let (path, name) = manager.download(&job.id, 0).unwrap();
-        assert_eq!(name, "piano.wav");
-        assert!(std::fs::read(path).unwrap().starts_with(b"RIFF"));
-        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&job.id));
-    }
-
     /// A cancel stops the engine's job and leaves nothing.
     #[tokio::test]
     async fn a_cancel_stops_the_engines_job() {
         let engine = MockEngine::start().await;
         engine.set(Behavior { polls_to_finish: 1_000, ..Behavior::default() });
-        let row = row("music-gen", &engine);
+        let row = row("image-gen", &engine);
         let state = crate::api::test_support::test_state();
         let manager = Arc::new(UserJobManager::new(state.files.clone()));
-        let start = RemoteStart::Music(MusicRequest { tags: "piano".to_string(), lyrics: None, duration: 30, seed: None });
-        let expect = vec![ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, 1 << 20)];
-        let work = RemoteAiWork::new(start, expect, row.clone(), vec![row], clients()).unwrap();
-        let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output::one("piano.wav".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap();
+        let work = RemoteAiWork::new(image(1), pngs(1), row.clone(), vec![row], clients()).unwrap();
+        let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output::one("a.png".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap();
         until("the engine never got the job", || engine.requests("job") > 0).await;
         manager.cancel(&job.id);
         until("the engine's job was never deleted", || engine.jobs() == 0).await;

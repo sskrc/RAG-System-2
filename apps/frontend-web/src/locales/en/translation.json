@@ -3027,6 +3027,10 @@
                 "music-gen": {
                     "label": "Music generation",
                     "meta": "An engine on another machine speaking the music-gen contract"
+                },
+                "yue2-turbo": {
+                    "label": "Music generation (YuE2-Turbo)",
+                    "meta": "A server on another machine speaking YuE2-Turbo's API (fast, pairs, covers of a recording)"
                 }
             },
             "purposes": {
@@ -3176,6 +3180,7 @@
             "malformed": "is not in the right form",
             "one_root_mount": "only one backend can be mounted at /",
             "not_a_uid": "must be a uid or *",
+            "group_of_its_own": "give a YuE2-Turbo row a GPU group of its own (Turbo cannot unload its model)",
             "set_at_setup": "is set by the setup only"
         }
     },

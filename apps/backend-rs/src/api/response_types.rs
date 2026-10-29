@@ -24,6 +24,7 @@ mod tests {
     use crate::api::shares::{ShareListing, ShareListingTarget};
     use crate::services::speech::SpeechEngine;
     use crate::services::storyboards::StoryboardLayout;
+    use crate::common::ai_service_client::music::{MusicCapabilities, MusicLength, MusicPlan, ScoreDialect};
     use crate::common::ai_service_client::{EngineAbout, Voice};
     use crate::common::ai_service_client::heavy::Credit;
     use crate::api::system::{
@@ -83,6 +84,10 @@ mod tests {
             ShareListingTarget::decl(&cfg),
             // The dashboard.
             Reach::decl(&cfg),
+            MusicCapabilities::decl(&cfg),
+            MusicLength::decl(&cfg),
+            MusicPlan::decl(&cfg),
+            ScoreDialect::decl(&cfg),
             ServiceHealth::decl(&cfg),
             BuildVersion::decl(&cfg),
             ServiceHealthReply::decl(&cfg),

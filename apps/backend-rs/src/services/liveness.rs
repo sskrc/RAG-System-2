@@ -94,6 +94,10 @@ pub struct ServiceHealth {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(type = "unknown"))]
     pub detail: Option<Value>,
+    /// A music engine: what it makes (`music-gen`'s `GET /api/ai/music`,
+    /// YuE2-Turbo's fixed), what the chat's tools are cut to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<crate::common::ai_service_client::music::MusicCapabilities>,
 }
 
 /// The results of the last round.
@@ -153,11 +157,30 @@ impl Liveness {
         rows.iter().any(|row| self.answers(row.service(), row.url()))
     }
 
+    /// What the music engine `service` at `url` said it makes, when the last
+    /// round found it up.
+    pub fn music_capabilities(&self, service: &str, url: &str) -> Option<crate::common::ai_service_client::music::MusicCapabilities> {
+        let url = url.trim_end_matches('/');
+        self.snapshot
+            .read()
+            .services
+            .iter()
+            .find(|health| health.service == service && health.url.trim_end_matches('/') == url && health.state == Reach::Up)
+            .and_then(|health| health.music.clone())
+    }
+
     /// The tests' round: the server `service` at `url` was found `state`.
     #[cfg(test)]
     pub fn found(&self, service: &str, url: &str, state: Reach) {
+        self.found_music(service, url, state, None);
+    }
+
+    /// The same, for a music engine that said it makes `music`.
+    #[cfg(test)]
+    pub fn found_music(&self, service: &str, url: &str, state: Reach, music: Option<crate::common::ai_service_client::music::MusicCapabilities>) {
         let mut target = Target::new(service, service, "ai", url.to_string(), Probe::AiService(None));
         target.health.state = state;
+        target.health.music = music;
         target.health.checked_at = Some(now_ms());
         let mut services = self.snapshot().services.clone();
         services.retain(|health| !(health.service == service && health.url == url));
@@ -212,6 +235,12 @@ enum Probe {
     Llm(crate::common::llm::LlmServer),
     /// An AI service's `/api/ai/status`, with its row's key.
     AiService(Option<String>),
+    /// A `music-gen` engine: its status, then what it makes
+    /// (`/api/ai/music`); one that does not say speaks no protocol it can be
+    /// given work in.
+    Music(Option<String>),
+    /// A YuE2-Turbo server's `/internal/load`, with its row's key.
+    Turbo(Option<String>),
     /// Collabora's discovery, through the office client (it may be told to
     /// accept the office server's certificate).
     Office,
@@ -246,6 +275,7 @@ impl Target {
                 checked_at: None,
                 changed_at: None,
                 detail: None,
+                music: None,
             },
             probe,
         }
@@ -291,7 +321,11 @@ fn targets(app: &AppContext) -> Vec<Target> {
         let id = if shared { format!("{}-{index}", endpoint.service) } else { endpoint.service.clone() };
         let probe = match crate::common::llm::LlmServer::for_endpoint(endpoint, &http) {
             Some(server) => Probe::Llm(server),
-            None => Probe::AiService(endpoint.api_key_to_send()),
+            None => match crate::common::ai_services::family_of(&endpoint.service) {
+                Some(crate::common::ai_services::Family::MusicGen) => Probe::Music(endpoint.api_key_to_send()),
+                Some(crate::common::ai_services::Family::Yue2Turbo) => Probe::Turbo(endpoint.api_key_to_send()),
+                _ => Probe::AiService(endpoint.api_key_to_send()),
+            },
         };
         let mut target = Target::new(id, &endpoint.service, "ai", endpoint.url.clone(), probe);
         target.health.group = Some(endpoint.group.clone());
@@ -321,22 +355,39 @@ async fn probe(app: &AppContext, target: Target) -> ServiceHealth {
                 ServerState::Down(error) => (Reach::Down, Some(error)),
             }
         }
-        Probe::AiService(api_key) => {
-            use crate::common::ai_service_client::{AiService, ProbeOutcome};
-            let probe = AiService::new(app.clients.ai.clone(), &health.url, api_key.as_deref()).probe(PROBE_TIMEOUT).await;
-            health.latency_ms = Some(probe.latency_ms);
-            match probe.outcome {
-                ProbeOutcome::Answered(payload) => {
-                    health.busy = payload.get("busy").and_then(Value::as_bool);
-                    health.loaded = payload.get("loaded").and_then(Value::as_bool);
-                    health.detail = Some(payload);
+        Probe::Music(api_key) => {
+            use crate::common::ai_service_client::AiService;
+            let service = AiService::new(app.clients.ai.clone(), &health.url, api_key.as_deref());
+            let (state, error) = ai_service_state(&mut health, service.probe(PROBE_TIMEOUT).await);
+            if state != Reach::Up {
+                (state, error)
+            } else {
+                match service.music_capabilities(PROBE_TIMEOUT).await {
+                    Ok(music) => {
+                        health.music = Some(music);
+                        (Reach::Up, None)
+                    }
+                    Err(error) => (Reach::Down, Some(format!("it does not say what it makes: {error}"))),
+                }
+            }
+        }
+        Probe::Turbo(api_key) => {
+            use crate::common::ai_service_client::{music::MusicCapabilities, yue2_turbo::Yue2Turbo};
+            match Yue2Turbo::new(app.clients.ai.clone(), &health.url, api_key.as_deref()).load(PROBE_TIMEOUT).await {
+                Ok(load) if load.ready => {
+                    health.busy = Some(load.active_requests + load.queue_depth > 0);
+                    health.loaded = Some(true);
+                    health.music = Some(MusicCapabilities::yue2_turbo());
                     (Reach::Up, None)
                 }
-                // It answered: it is up, whatever it said.
-                ProbeOutcome::Unreadable(_) => (Reach::Up, None),
-                ProbeOutcome::Refused(status, _) => (Reach::Down, Some(format!("HTTP {status}"))),
-                ProbeOutcome::Down(error) => (Reach::Down, Some(error)),
+                Ok(_) => (Reach::Down, Some("not ready (loading its model)".to_string())),
+                Err(error) => (Reach::Down, Some(error)),
             }
+        }
+        Probe::AiService(api_key) => {
+            use crate::common::ai_service_client::AiService;
+            let probe = AiService::new(app.clients.ai.clone(), &health.url, api_key.as_deref()).probe(PROBE_TIMEOUT).await;
+            ai_service_state(&mut health, probe)
         }
         // The plain HTTP checks are given no key (SD-45), and only
         // their status is read: they answer with HTML/XML.
@@ -354,6 +405,25 @@ async fn probe(app: &AppContext, target: Target) -> ServiceHealth {
     health.state = state;
     health.error = error;
     health
+}
+
+/// What an AI service's status probe says of it: up when it answered,
+/// whatever it said, its status the detail.
+fn ai_service_state(health: &mut ServiceHealth, probe: crate::common::ai_service_client::StatusProbe) -> (Reach, Option<String>) {
+    use crate::common::ai_service_client::ProbeOutcome;
+    health.latency_ms = Some(probe.latency_ms);
+    match probe.outcome {
+        ProbeOutcome::Answered(payload) => {
+            health.busy = payload.get("busy").and_then(Value::as_bool);
+            health.loaded = payload.get("loaded").and_then(Value::as_bool);
+            health.detail = Some(payload);
+            (Reach::Up, None)
+        }
+        // It answered: it is up, whatever it said.
+        ProbeOutcome::Unreadable(_) => (Reach::Up, None),
+        ProbeOutcome::Refused(status, _) => (Reach::Down, Some(format!("HTTP {status}"))),
+        ProbeOutcome::Down(error) => (Reach::Down, Some(error)),
+    }
 }
 
 /// Up on a 2xx.

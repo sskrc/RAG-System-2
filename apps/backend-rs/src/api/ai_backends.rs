@@ -216,6 +216,7 @@ mod tests {
             checked_at: Some(1),
             changed_at: None,
             detail: None,
+            music: None,
         }
     }
 

@@ -21,6 +21,7 @@ pub mod conversion;
 pub mod dubbing;
 pub mod conversion_advanced;
 pub mod generation;
+pub mod music;
 mod output_check;
 mod remote_ai;
 pub mod separation;
@@ -204,9 +205,10 @@ impl std::fmt::Display for StartError {
 pub enum Work {
     Conversion(conversion::Conversion),
     Upscale(upscale::Upscale),
-    /// A job of a heavy AI service's engine (separation, image or music
-    /// generation).
+    /// A job of a heavy AI service's engine (separation, image generation).
     RemoteAi(Box<remote_ai::RemoteAiWork>),
+    /// A piece of music and its score, on a `music-gen` engine or YuE2-Turbo.
+    Music(Box<music::MusicWork>),
     /// A recording's stems, in the user's format (`separation`).
     Separation(Box<separation::Separation>),
     /// The instrumental of a video's sound, a minute at a time.
@@ -219,6 +221,7 @@ impl Work {
             Work::Conversion(_) => JobKind::Conversion,
             Work::Upscale(_) => JobKind::Upscale,
             Work::RemoteAi(work) => work.kind(),
+            Work::Music(work) => work.kind(),
             Work::Separation(_) => JobKind::Separation,
             Work::Dubbing(_) => JobKind::Dubbing,
         }
@@ -233,6 +236,7 @@ impl Work {
             Work::Conversion(work) => source_bytes(work.source.path()),
             Work::Upscale(work) => source_bytes(work.source.path()),
             Work::RemoteAi(work) => work.expected_bytes(),
+            Work::Music(work) => work.expected_bytes(),
             Work::Separation(work) => work.expected_bytes(),
             Work::Dubbing(work) => work.expected_bytes(),
         }
@@ -244,6 +248,7 @@ impl Work {
             Work::Conversion(work) => work.target.describe(),
             Work::Upscale(work) => format!("Model: {}", work.model_id),
             Work::RemoteAi(work) => work.describe(),
+            Work::Music(work) => work.describe(),
             Work::Separation(work) => work.describe(),
             Work::Dubbing(work) => work.describe(),
         }
@@ -254,6 +259,7 @@ impl Work {
             Work::Conversion(work) => work.run(run).await,
             Work::Upscale(work) => work.run(run).await,
             Work::RemoteAi(work) => work.run(run).await,
+            Work::Music(work) => work.run(run).await,
             Work::Separation(work) => work.run(run).await,
             Work::Dubbing(work) => work.run(run).await,
         }

@@ -1,5 +1,6 @@
-//! Starting a generation: images from a prompt, music from tags and lyrics,
-//! on the engine the assignments name (chat-features-2026-10-22.md N, R).
+//! Starting a generation: images from a prompt, music from tags and lyrics
+//! (and its score), on an engine of the asked family
+//! (chat-features-2026-10-22.md N, R; yue2-music-backends-2026-10-29.md).
 //!
 //! What the user's job is, `remote_ai` runs. What is here is what comes
 //! before it, and the API and the chat both ask for it: the row the use
@@ -7,29 +8,27 @@
 //! folder the files go into (the user's to write), and the names they will
 //! have there.
 
+use super::music::{cut_to_engine, MusicWork};
 use super::remote_ai::{ExpectedOutput, OutputCheck, RemoteAiWork, RemoteStart};
 use super::{Output, StartError, UserJob, Work};
+use crate::common::ai_service_client::heavy::IMAGE_OUTPUT_MAX_BYTES;
+use crate::common::ai_service_client::music::{MusicEngine, MusicPlan};
+use crate::common::ai_service_client::{ImageRequest, OutputShape};
 use crate::common::ai_services::Family;
-use crate::common::ai_service_client::heavy::{IMAGE_OUTPUT_MAX_BYTES, MUSIC_OUTPUT_MAX_BYTES};
-use crate::common::ai_service_client::{ImageRequest, MusicRequest, OutputShape};
 use crate::common::config::AiEndpoint;
+use std::time::Duration;
 
 /// The protocol's text limits (docs/ai-service-protocols.md).
 pub const PROMPT_MAX_CHARS: usize = 4_000;
-pub const TAGS_MAX_CHARS: usize = 1_000;
-pub const LYRICS_MAX_CHARS: usize = 10_000;
+/// How long a music engine not asked yet by the liveness round may take to
+/// say what it makes.
+const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most bytes a picture of `width` x `height` may be: its pixels at 16
 /// bits of four channels, which no PNG of that size is larger than but for
 /// its headers, and a megabyte over. A bound of what was asked for, not the
 /// protocol's 64 MiB, so the disk floor is asked for what could be written.
 fn picture_bytes_limit(width: u32, height: u32) -> u64 {
     (u64::from(width) * u64::from(height) * 8 + (1 << 20)).min(IMAGE_OUTPUT_MAX_BYTES)
-}
-
-/// The most bytes a piece of `seconds` may be: 192 kHz, stereo, 32 bit,
-/// two seconds over, and a megabyte; never past the protocol's limit.
-fn music_bytes_limit(seconds: u32) -> u64 {
-    ((u64::from(seconds) + 2) * 192_000 * 2 * 4 + (1 << 20)).min(MUSIC_OUTPUT_MAX_BYTES)
 }
 
 /// The longest stem a file name gets from the user's words.
@@ -48,11 +47,22 @@ pub struct ImageAsk {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MusicAsk {
+    /// The engine's family: `MusicGen` (YuE2 alone, or another engine of the
+    /// protocol) or `Yue2Turbo`, the chat's two tools.
+    pub family: Family,
     pub tags: String,
+    /// None: an instrumental.
     pub lyrics: Option<String>,
-    /// Seconds.
-    pub duration: u32,
+    /// Seconds, for an engine that makes the length it is asked.
+    pub duration: Option<u32>,
+    /// None: the backend picks one (YuE2-Turbo's own default is one fixed
+    /// value, which would make the same song again).
     pub seed: Option<u32>,
+    pub plan: Option<MusicPlan>,
+    /// A score to follow instead of one the engine writes.
+    pub score: Option<String>,
+    /// Only the score, no sound.
+    pub only_score: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -88,7 +98,9 @@ pub struct GenerationRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fitted {
     Image { width: u32, height: u32, count: u32, changed: bool },
-    Music { seconds: u32, changed: bool },
+    /// `seconds` none: the length follows the lyrics (and `changed` says a
+    /// length was asked and not used).
+    Music { seconds: Option<u32>, changed: bool },
 }
 
 pub struct Started {
@@ -116,13 +128,8 @@ pub fn fit_image(ask: &ImageAsk, row: &AiEndpoint) -> ImageAsk {
 fn takes_whole(ask: &Ask, row: &AiEndpoint) -> bool {
     match ask {
         Ask::Image(ask) => ask.count <= row.image_count_limit() && ask.width.max(ask.height) <= row.image_side_limit(),
-        Ask::Music(ask) => ask.duration <= row.music_seconds_limit(),
+        Ask::Music(ask) => ask.duration.is_none_or(|seconds| seconds <= row.music_seconds_limit()),
     }
-}
-
-/// `ask` with its length at most the row's, and at least the protocol's.
-pub fn fit_music(ask: &MusicAsk, row: &AiEndpoint) -> MusicAsk {
-    MusicAsk { duration: ask.duration.clamp(crate::common::config::MIN_MUSIC_SECONDS, row.music_seconds_limit()), ..ask.clone() }
 }
 
 /// A piece of a file name from the user's words: letters and digits as they
@@ -215,9 +222,9 @@ pub async fn start_generation(
     request: GenerationRequest,
 ) -> Result<Started, StartError> {
     let settings = app.settings.current();
-    let rows = settings.family_rows(match request.ask {
+    let rows = settings.family_rows(match &request.ask {
         Ask::Image(_) => Family::ImageGen,
-        Ask::Music(_) => Family::MusicGen,
+        Ask::Music(ask) => ask.family,
     });
     if rows.is_empty() {
         return Err(StartError::Disabled);
@@ -274,45 +281,51 @@ pub async fn start_generation(
             (RemoteStart::Image(wire), expect, names, fitted)
         }
         Ask::Music(ask) => {
-            if ask.tags.trim().is_empty() {
-                return Err(StartError::BadRequest("The tags are empty".to_string()));
-            }
-            if ask.tags.chars().count() > TAGS_MAX_CHARS {
-                return Err(too_long("The tags", TAGS_MAX_CHARS));
-            }
-            if ask.lyrics.as_ref().is_some_and(|text| text.chars().count() > LYRICS_MAX_CHARS) {
-                return Err(too_long("The lyrics", LYRICS_MAX_CHARS));
-            }
-            let fit = fit_music(ask, &row);
-            let changed = fit.duration != ask.duration;
-            let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
-            // The extension is what the engine makes; `.flac` stands for it
-            // until then, and the file is named by its kind when it is in.
-            let names = names_in(app, request.destination, &stem, |stem| vec![format!("{stem}.flac")])?;
-            let expect = vec![ExpectedOutput {
-                check: OutputCheck::Sound { max_seconds: row.music_seconds_limit() },
-                name_by_kind: true,
-                ..ExpectedOutput::new(Some("music".to_string()), OutputShape::Audio, music_bytes_limit(fit.duration))
-            }];
-            let wire = MusicRequest {
-                tags: fit.tags.trim().to_string(),
-                lyrics: fit.lyrics.filter(|text| !text.trim().is_empty()),
-                duration: fit.duration,
-                seed: fit.seed,
+            let engine = MusicEngine::for_row(app.clients.ai.clone(), &row).ok_or_else(|| StartError::Failed("the row makes no music".to_string()))?;
+            let capabilities = match app.liveness.music_capabilities(&row.service, &row.url) {
+                Some(capabilities) => capabilities,
+                None => engine
+                    .capabilities(CAPABILITIES_TIMEOUT)
+                    .await
+                    .map_err(|error| StartError::Failed(format!("The music engine did not say what it makes: {error}")))?,
             };
-            (RemoteStart::Music(wire), expect, names, Fitted::Music { seconds: fit.duration, changed })
+            let planned = cut_to_engine(
+                &capabilities,
+                &row,
+                engine.is_turbo(),
+                &ask.tags,
+                ask.lyrics.as_deref(),
+                ask.duration,
+                ask.seed,
+                ask.plan,
+                ask.score.as_deref(),
+                ask.only_score,
+            )?;
+            let stem = name_stem(request.stem.as_deref().unwrap_or(&ask.tags), "music");
+            let names = names_in(app, request.destination, &stem, |stem| planned.names(stem))?;
+            let fitted = Fitted::Music { seconds: planned.seconds, changed: planned.length_changed };
+            let mut work = MusicWork::new(&planned, capabilities, row, settings.ai_endpoints.clone(), app.clients.clone(), Some(row_use));
+            if request.beside_turn {
+                work = work.beside_turn();
+            }
+            let job = app.user_jobs.start(uid, None, Work::Music(Box::new(work)), output_of(request.destination, names))?;
+            return Ok(Started { job, fitted });
         }
     };
     let mut work = RemoteAiWork::new(start, expect, row, settings.ai_endpoints.clone(), app.clients.clone()).map_err(StartError::Failed)?.counting(row_use);
     if request.beside_turn {
         work = work.beside_turn();
     }
-    let output = match request.destination {
+    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), output_of(request.destination, names))?;
+    Ok(Started { job, fitted })
+}
+
+/// Where the files of `names` go.
+fn output_of(destination: Destination, names: Vec<String>) -> Output {
+    match destination {
         Destination::Folder(parent_ino) => Output { names, parent_ino, save: true },
         Destination::Kept => Output { names, parent_ino: 0, save: false },
-    };
-    let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), output)?;
-    Ok(Started { job, fitted })
+    }
 }
 
 #[cfg(test)]
@@ -352,19 +365,12 @@ mod tests {
     /// was asked, never more than the protocol's limit.
     #[test]
     fn the_bytes_a_generation_may_write_follow_what_was_asked() {
+        use crate::common::ai_service_client::heavy::MUSIC_OUTPUT_MAX_BYTES;
+        use crate::services::user_jobs::music::music_bytes_limit;
         assert_eq!(picture_bytes_limit(1024, 1024), 1024 * 1024 * 8 + (1 << 20));
         assert_eq!(picture_bytes_limit(4096, 4096), IMAGE_OUTPUT_MAX_BYTES);
         assert!(music_bytes_limit(30) < music_bytes_limit(120));
         assert_eq!(music_bytes_limit(600), MUSIC_OUTPUT_MAX_BYTES);
-    }
-
-    #[test]
-    fn music_is_cut_to_the_rows_length() {
-        let row = row(1024, 4, 60);
-        let music = |duration| MusicAsk { tags: "piano".to_string(), lyrics: None, duration, seed: None };
-        assert_eq!(fit_music(&music(300), &row).duration, 60);
-        assert_eq!(fit_music(&music(30), &row).duration, 30);
-        assert_eq!(fit_music(&music(1), &row).duration, 5);
     }
 
     #[test]

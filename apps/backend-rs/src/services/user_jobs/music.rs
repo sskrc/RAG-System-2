@@ -1,0 +1,438 @@
+//! A piece of music, and its score, as a user's job
+//! (yue2-music-backends-2026-10-29.md).
+//!
+//! The engine is the row's: a `music-gen` engine (YuE2 alone, or another of
+//! the protocol) or a YuE2-Turbo server, one [`MusicEngine`] either way. What
+//! the request may ask is what the engine said it makes
+//! ([`MusicCapabilities`]): a length or none, a score or none. The work
+//! holds the row's group — a YuE2-Turbo server keeps its weights and orders
+//! its own work, so its group is shared and never emptied — runs the
+//! engine's job to its end, and fetches the song and its score to the job's
+//! outputs: the song named by the container the engine made, the score as
+//! the engine wrote it.
+
+use super::output_check;
+use super::remote_ai::{hold_row_group, GroupHold, OutputCheck};
+use super::{JobKind, JobRun, StartError};
+use crate::common::ai_service_client::heavy::{MUSIC_LYRICS_MAX_CHARS, MUSIC_OUTPUT_MAX_BYTES, MUSIC_TAGS_MAX_CHARS, SCORE_MAX_CHARS, SCORE_OUTPUT_MAX_BYTES};
+use crate::common::ai_service_client::music::{MusicAskWire, MusicCapabilities, MusicEngine, MusicLength, MusicPlan, MusicSong};
+use crate::common::config::AiEndpoint;
+
+/// The length asked of an engine that makes a length, when none is.
+const DEFAULT_SECONDS: u32 = 60;
+
+/// What one output of the job is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// The song's sound, named by the container the engine made.
+    Audio,
+    /// Its score, as text.
+    Score,
+}
+
+/// What the user asked for, cut to the engine.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MusicPlanned {
+    pub wire: MusicAskWire,
+    /// The seconds asked of an engine that makes a length.
+    pub seconds: Option<u32>,
+    /// The length asked was not used: the engine's follows its lyrics, or
+    /// it was cut to the row's.
+    pub length_changed: bool,
+    parts: Vec<Part>,
+}
+
+impl MusicPlanned {
+    /// The file names under `stem`, in the order of the outputs: the song
+    /// (`.flac` stands for the container the engine makes until it is in)
+    /// and its score.
+    pub fn names(&self, stem: &str) -> Vec<String> {
+        self.parts
+            .iter()
+            .map(|part| match part {
+                Part::Audio => format!("{stem}.flac"),
+                Part::Score => format!("{stem}.abc"),
+            })
+            .collect()
+    }
+}
+
+/// What the request may ask an engine that makes `capabilities`, and what
+/// it is cut to: an error says what the engine does not make.
+#[allow(clippy::too_many_arguments)]
+pub fn cut_to_engine(
+    capabilities: &MusicCapabilities,
+    row: &AiEndpoint,
+    turbo: bool,
+    tags: &str,
+    lyrics: Option<&str>,
+    duration: Option<u32>,
+    seed: Option<u32>,
+    plan: Option<MusicPlan>,
+    score: Option<&str>,
+    only_score: bool,
+) -> Result<MusicPlanned, StartError> {
+    let tags = tags.trim();
+    if tags.is_empty() {
+        return Err(StartError::BadRequest("The tags are empty".to_string()));
+    }
+    if tags.chars().count() > MUSIC_TAGS_MAX_CHARS {
+        return Err(StartError::BadRequest(format!("The tags are at most {MUSIC_TAGS_MAX_CHARS} characters")));
+    }
+    let lyrics = lyrics.map(str::trim).filter(|text| !text.is_empty());
+    if lyrics.is_some_and(|text| text.chars().count() > MUSIC_LYRICS_MAX_CHARS) {
+        return Err(StartError::BadRequest(format!("The lyrics are at most {MUSIC_LYRICS_MAX_CHARS} characters")));
+    }
+    if lyrics.is_none() && !capabilities.instrumental {
+        return Err(StartError::BadRequest("This engine makes songs from lyrics: give lyrics with section tags ([Verse], [Chorus])".to_string()));
+    }
+    let (seconds, length_changed) = match capabilities.length {
+        MusicLength::Duration => {
+            let limit = row.music_seconds_limit().min(capabilities.max_seconds);
+            let asked = duration.unwrap_or(DEFAULT_SECONDS.min(limit));
+            let cut = asked.clamp(crate::common::config::MIN_MUSIC_SECONDS, limit);
+            (Some(cut), cut != asked)
+        }
+        MusicLength::Lyrics => (None, duration.is_some()),
+    };
+    let score = score.map(str::trim).filter(|text| !text.is_empty());
+    let plan = if capabilities.scores() {
+        let plan = plan.unwrap_or(if score.is_some() { MusicPlan::Melody } else { MusicPlan::Full });
+        if !capabilities.plans.contains(&plan) {
+            return Err(StartError::BadRequest(format!("This engine takes no plan {}", plan.as_str())));
+        }
+        Some(plan)
+    } else {
+        if plan.is_some() || score.is_some() || only_score {
+            return Err(StartError::BadRequest("This engine makes no scores".to_string()));
+        }
+        None
+    };
+    if score.is_some() && plan == Some(MusicPlan::Off) {
+        return Err(StartError::BadRequest("A score is followed with the plan full or melody, not off".to_string()));
+    }
+    if score.is_some_and(|text| text.chars().count() > SCORE_MAX_CHARS) {
+        return Err(StartError::BadRequest(format!("A score is at most {SCORE_MAX_CHARS} characters")));
+    }
+    if only_score {
+        if turbo {
+            return Err(StartError::BadRequest("YuE2-Turbo makes no score alone".to_string()));
+        }
+        if score.is_some() || plan == Some(MusicPlan::Off) {
+            return Err(StartError::BadRequest("A score alone is written by the engine, with the plan full or melody".to_string()));
+        }
+    }
+    let mut parts = Vec::new();
+    if !only_score {
+        parts.push(Part::Audio);
+    }
+    if plan.is_some_and(|plan| plan != MusicPlan::Off) {
+        parts.push(Part::Score);
+    }
+    let wire = MusicAskWire {
+        tags: tags.to_string(),
+        lyrics: lyrics.map(str::to_string),
+        duration: seconds,
+        seed: seed.unwrap_or_else(rand::random),
+        plan,
+        score: score.map(str::to_string),
+        only_score,
+        candidates: 1,
+    };
+    Ok(MusicPlanned { wire, seconds, length_changed, parts })
+}
+
+/// The most bytes a piece of `seconds` may be: 192 kHz, stereo, 32 bit,
+/// two seconds over, and a megabyte; never past the protocol's limit.
+pub(super) fn music_bytes_limit(seconds: u32) -> u64 {
+    ((u64::from(seconds) + 2) * 192_000 * 2 * 4 + (1 << 20)).min(MUSIC_OUTPUT_MAX_BYTES)
+}
+
+pub struct MusicWork {
+    row: AiEndpoint,
+    /// The table, for the other services of the row's group.
+    endpoints: Vec<AiEndpoint>,
+    clients: crate::common::http::Clients,
+    capabilities: MusicCapabilities,
+    wire: MusicAskWire,
+    parts: Vec<Part>,
+    /// See `RemoteAiWork::beside_turn`.
+    beside_turn: bool,
+    _row_use: Option<crate::services::row_choice::RowUse>,
+}
+
+impl MusicWork {
+    pub fn new(
+        planned: &MusicPlanned,
+        capabilities: MusicCapabilities,
+        row: AiEndpoint,
+        endpoints: Vec<AiEndpoint>,
+        clients: crate::common::http::Clients,
+        row_use: Option<crate::services::row_choice::RowUse>,
+    ) -> Self {
+        Self { row, endpoints, clients, capabilities, wire: planned.wire.clone(), parts: planned.parts.clone(), beside_turn: false, _row_use: row_use }
+    }
+
+    /// Run beside the claim of the chat turn that waits for this job.
+    pub fn beside_turn(mut self) -> Self {
+        self.beside_turn = true;
+        self
+    }
+
+    pub(super) fn kind(&self) -> JobKind {
+        JobKind::MusicGeneration
+    }
+
+    /// The longest the song may be: what was asked of an engine that makes a
+    /// length, the engine's longest otherwise.
+    fn max_seconds(&self) -> u32 {
+        self.wire.duration.unwrap_or(self.capabilities.max_seconds)
+    }
+
+    /// What its outputs may take on the data disk at the most.
+    pub(super) fn expected_bytes(&self) -> u64 {
+        self.parts.iter().fold(0u64, |total, part| {
+            total.saturating_add(match part {
+                Part::Audio => music_bytes_limit(self.max_seconds()),
+                Part::Score => SCORE_OUTPUT_MAX_BYTES,
+            })
+        })
+    }
+
+    /// What its start row says of it (not the words, which are the user's).
+    pub(super) fn describe(&self) -> String {
+        let length = self.wire.duration.map_or_else(|| "length from the lyrics".to_string(), |seconds| format!("{seconds} s"));
+        let plan = self.wire.plan.map_or("no score", MusicPlan::as_str);
+        format!("Service: {}, {length}, plan {plan}{}", self.row.service, if self.wire.only_score { ", score only" } else { "" })
+    }
+
+    pub(super) async fn run(self, run: &JobRun) -> Result<(), String> {
+        let engine = MusicEngine::for_row(self.clients.ai.clone(), &self.row).ok_or("the row makes no music")?;
+        // Held until the job ends. A YuE2-Turbo server's group is its own and
+        // its model stays: it is counted, not emptied.
+        let _hold = match engine.loadable() {
+            None => GroupHold::Shared(crate::common::arbiter::arbiter().gpu.share(&self.row.group, &format!("music-{}", run.id()))),
+            Some(_) => hold_row_group(&self.row, run, self.beside_turn).await?,
+        };
+        run.running("starting");
+        if engine.loadable().is_some() {
+            crate::common::gpu_group::unload_group_endpoints(
+                &crate::common::llm::LlmHttp::of(&self.clients),
+                &self.endpoints,
+                &self.row.group,
+                &[self.row.service.as_str()],
+            )
+            .await;
+        }
+        let result = self.on_engine(&engine, run).await;
+        if engine.loadable().is_some() {
+            crate::common::gpu_group::unload_service(&self.clients.ai, &self.row).await;
+        }
+        result
+    }
+
+    async fn on_engine(&self, engine: &MusicEngine, run: &JobRun) -> Result<(), String> {
+        // The job's id names the request: one sent again is the same job.
+        let id = engine.start(&self.wire, run.id(), run.cancel()).await?;
+        run.stage("generating");
+        let done = engine
+            .await_done(&id, run.cancel(), |progress| {
+                if let Some(fraction) = progress.fraction {
+                    // The last part is the fetch of the outputs.
+                    run.progress(fraction * 95.0);
+                }
+                run.stage(progress.stage.unwrap_or_else(|| "generating".to_string()));
+            })
+            .await?;
+        run.stage("receiving");
+        let fetched = match done.songs.first() {
+            Some(song) => self.fetch_song(engine, song, run).await,
+            None => Err(done.failures.first().cloned().unwrap_or_else(|| "the engine made no song".to_string())),
+        };
+        engine.finish(&id).await;
+        fetched
+    }
+
+    /// The song's sound and score to the job's outputs.
+    async fn fetch_song(&self, engine: &MusicEngine, song: &MusicSong, run: &JobRun) -> Result<(), String> {
+        for (place, (part, path)) in self.parts.iter().zip(run.outputs()).enumerate() {
+            match part {
+                Part::Audio => {
+                    let audio = song.audio.as_ref().ok_or("the engine did not make the music")?;
+                    let fetch = engine.fetch_audio(audio, path, music_bytes_limit(self.max_seconds()));
+                    let extension = tokio::select! {
+                        fetched = fetch => fetched?,
+                        _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
+                    };
+                    let looked = output_check::look(OutputCheck::Sound { max_seconds: self.max_seconds() }, path);
+                    tokio::select! {
+                        looked = looked => looked?,
+                        _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
+                    }
+                    run.name_output(place, extension)?;
+                }
+                Part::Score => {
+                    let score = song.score.as_ref().ok_or("the engine did not make the score")?;
+                    let text = tokio::select! {
+                        fetched = engine.fetch_score(score) => fetched?,
+                        _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
+                    };
+                    tokio::fs::write(path, text.as_bytes()).await.map_err(|error| format!("failed to write the score: {error}"))?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{JobState, Output, UserJobManager, Work, USER_JOBS_WORK_KIND};
+    use super::*;
+    use crate::common::ai_service_client::mock::{timed_music, Behavior, MockEngine};
+    use crate::common::ai_service_client::mock_turbo::{MockTurbo, TurboBehavior};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(std::time::Instant::now() < deadline, "{what}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn row(service: &str, url: &str, key: Option<&str>) -> AiEndpoint {
+        AiEndpoint {
+            api_key: key.map(str::to_string),
+            ..AiEndpoint::new(service, url, &format!("test-{}", uuid::Uuid::new_v4().simple()))
+        }
+    }
+
+    fn clients() -> crate::common::http::Clients {
+        crate::common::http::Clients::new(None).unwrap()
+    }
+
+    fn yue2() -> MusicCapabilities {
+        serde_json::from_value(crate::common::ai_service_client::mock::yue2_music()).unwrap()
+    }
+
+    fn plan_of(capabilities: &MusicCapabilities, row: &AiEndpoint, turbo: bool, lyrics: Option<&str>, duration: Option<u32>, plan: Option<MusicPlan>, only_score: bool) -> Result<MusicPlanned, StartError> {
+        cut_to_engine(capabilities, row, turbo, "piano pop", lyrics, duration, Some(5), plan, None, only_score)
+    }
+
+    /// What is asked is cut to what the engine makes: no length to YuE2,
+    /// whose length follows its lyrics; a length within the row's to one
+    /// that makes it; a score only where scores are made.
+    #[test]
+    fn the_ask_is_cut_to_the_engine() {
+        let row = AiEndpoint { max_duration: Some(90), ..AiEndpoint::new("music-gen", "http://10.0.0.1:1", "g") };
+        let lyrics = Some("[Verse]\nla");
+        let song = plan_of(&yue2(), &row, false, lyrics, Some(30), None, false).unwrap();
+        assert_eq!((song.wire.duration, song.length_changed, song.wire.plan), (None, true, Some(MusicPlan::Full)));
+        assert_eq!(song.names("song"), ["song.flac", "song.abc"]);
+        let off = plan_of(&yue2(), &row, false, lyrics, None, Some(MusicPlan::Off), false).unwrap();
+        assert_eq!(off.names("song"), ["song.flac"], "no plan, no score");
+        let only = plan_of(&yue2(), &row, false, lyrics, None, None, true).unwrap();
+        assert_eq!(only.names("song"), ["song.abc"]);
+        assert!(plan_of(&yue2(), &row, true, lyrics, None, None, true).is_err(), "Turbo makes no score alone");
+        assert!(plan_of(&yue2(), &row, false, None, None, None, false).is_err(), "YuE2 makes no instrumental of its own");
+
+        let timed: MusicCapabilities = serde_json::from_value(timed_music()).unwrap();
+        let piece = plan_of(&timed, &row, false, None, Some(300), None, false).unwrap();
+        assert_eq!((piece.wire.duration, piece.length_changed, piece.wire.plan), (Some(90), true, None));
+        assert_eq!(piece.names("song"), ["song.flac"]);
+        assert!(plan_of(&timed, &row, false, None, None, Some(MusicPlan::Full), false).is_err(), "no scores there");
+        assert_eq!(plan_of(&timed, &row, false, None, None, None, false).unwrap().wire.duration, Some(60));
+        let given = cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, None, Some("X:1"), false).unwrap();
+        assert_eq!(given.wire.plan, Some(MusicPlan::Melody), "a score given is followed for its melody by default");
+        assert!(cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, Some(MusicPlan::Off), Some("X:1"), false).is_err());
+    }
+
+    async fn run_job(work: MusicWork, names: Vec<String>) -> (Arc<UserJobManager>, super::super::UserJob) {
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let job = manager.start(7, None, Work::Music(Box::new(work)), Output { names, parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
+        until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+        let ended = manager.get(&job.id, 7, false).unwrap();
+        (manager, ended)
+    }
+
+    /// A song of YuE2 alone comes back as the engine's file and its score;
+    /// the engine's model is let go of and its job deleted.
+    #[tokio::test]
+    async fn a_song_and_its_score_come_back_from_a_music_engine() {
+        let engine = MockEngine::start().await;
+        let row = row("music-gen", &engine.url, None);
+        let planned = plan_of(&yue2(), &row, false, Some("[Verse]\nla"), None, None, false).unwrap();
+        let work = MusicWork::new(&planned, yue2(), row.clone(), vec![row], clients(), None);
+        let (manager, ended) = run_job(work, planned.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        assert_eq!(ended.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["song.wav", "song.abc"]);
+        let (score, _) = manager.download(&ended.id, 1).unwrap();
+        assert!(std::fs::read_to_string(score).unwrap().starts_with("X:1"));
+        assert_eq!(engine.jobs(), 0, "the engine's job was deleted");
+        assert_eq!(engine.requests("unload"), 1);
+        let sent = engine.last_body("generate").unwrap();
+        assert_eq!((sent["duration"].is_null(), sent["plan"].as_str(), sent["seed"].as_u64()), (true, Some("full"), Some(5)));
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+    }
+
+    /// A song of YuE2-Turbo: its FLAC (ffmpeg reads it to its end) and its
+    /// score; its model is never asked to go.
+    #[tokio::test]
+    async fn a_song_and_its_score_come_back_from_turbo() {
+        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let row = row("yue2-turbo", &server.url, Some(server.key()));
+        let capabilities = MusicCapabilities::yue2_turbo();
+        let planned = plan_of(&capabilities, &row, true, Some("[Verse]\nla"), None, None, false).unwrap();
+        let work = MusicWork::new(&planned, capabilities, row.clone(), vec![row], clients(), None);
+        let (_, ended) = run_job(work, planned.names("song")).await;
+        if crate::common::converter::installed("ffmpeg") {
+            assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+            assert_eq!(ended.outputs[0].name, "song.flac");
+        }
+        assert_eq!(server.last_body("submit").unwrap()["cot"], "full");
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+    }
+
+    /// A cancel stops the job on either engine and leaves nothing.
+    #[tokio::test]
+    async fn a_cancel_stops_the_job_on_either_engine() {
+        let engine = MockEngine::start().await;
+        engine.set(Behavior { polls_to_finish: 1_000, ..Behavior::default() });
+        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
+        server.set(TurboBehavior { polls_to_finish: 1_000, ..TurboBehavior::default() });
+        let state = crate::api::test_support::test_state();
+        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        for (row, capabilities, turbo) in [
+            (row("music-gen", &engine.url, None), yue2(), false),
+            (row("yue2-turbo", &server.url, Some(server.key())), MusicCapabilities::yue2_turbo(), true),
+        ] {
+            let planned = plan_of(&capabilities, &row, turbo, Some("[Verse]\nla"), None, None, false).unwrap();
+            let work = MusicWork::new(&planned, capabilities, row.clone(), vec![row], clients(), None);
+            let output = Output { names: planned.names("song"), parent_ino: crate::common::metadata::ROOT_INODE, save: false };
+            let job = manager.start(7, None, Work::Music(Box::new(work)), output).unwrap();
+            until("the engine never got the job", || if turbo { server.requests("status") > 0 } else { engine.requests("job") > 0 }).await;
+            manager.cancel(&job.id);
+            until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
+            assert_eq!(manager.get(&job.id, 7, false).unwrap().state, JobState::Cancelled);
+        }
+        until("the engine's job was never deleted", || engine.jobs() == 0).await;
+        until("Turbo was never told to stop", || server.requests("cancel") > 0).await;
+    }
+
+    /// A job that fails on the engine fails, with the engine's reason.
+    #[tokio::test]
+    async fn a_failure_on_turbo_says_why() {
+        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
+        server.set(TurboBehavior { fail_with: Some("invalid_generation".to_string()), ..TurboBehavior::default() });
+        let row = row("yue2-turbo", &server.url, Some(server.key()));
+        let capabilities = MusicCapabilities::yue2_turbo();
+        let planned = plan_of(&capabilities, &row, true, Some("[Verse]\nla"), None, None, false).unwrap();
+        let work = MusicWork::new(&planned, capabilities, row.clone(), vec![row], clients(), None);
+        let (_, ended) = run_job(work, planned.names("song")).await;
+        assert_eq!(ended.state, JobState::Failed);
+        assert!(ended.error.as_deref().unwrap_or_default().contains("check the score"), "{:?}", ended.error);
+    }
+}

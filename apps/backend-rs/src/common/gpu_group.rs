@@ -13,8 +13,13 @@ use crate::common::config::AiEndpoint;
 use crate::common::llm::{LlmHttp, LlmServer};
 
 /// Ask one service endpoint (whisper, yomitoku, ...) to drop its model,
-/// through the AI client (`Clients::ai`) with the row's key.
+/// through the AI client (`Clients::ai`) with the row's key. A service that
+/// cannot let its model go (YuE2-Turbo keeps its weights resident and has
+/// no such API) is not asked: its group is its own (`Settings::validate`).
 pub async fn unload_service(client: &reqwest::Client, row: &AiEndpoint) {
+    if !crate::common::ai_backends::traits(&row.service).is_none_or(|traits| traits.can_unload) {
+        return;
+    }
     let _ = crate::common::ai_service_client::AiService::for_row(client.clone(), row).unload(Duration::from_secs(120)).await;
 }
 

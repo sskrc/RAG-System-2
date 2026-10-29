@@ -8,10 +8,15 @@
 //! - speech: one sentence; the figure is how many times faster than the
 //!   sound it is made;
 //! - separation: 30 seconds of sound made here; the figure is the same;
-//! - an image: one of 512 × 512; a piece of music: 10 seconds; the time.
+//! - an image: one of 512 × 512; a piece of music: a verse (10 seconds of
+//!   one that makes a length), without a score; the time.
+//!
+//! Music is measured on either of its protocols, a `music-gen` engine or
+//! YuE2-Turbo, through the one `MusicEngine`.
 
 use super::{result_with_metric, BenchmarkResult, StartupBenchmarkItem};
-use crate::common::ai_service_client::{AiService, ImageRequest, MusicRequest, SeparationOptions};
+use crate::common::ai_service_client::music::{MusicAskWire, MusicEngine, MusicLength, MusicPlan};
+use crate::common::ai_service_client::{AiService, ImageRequest, SeparationOptions};
 use crate::common::ai_services::{self, Family};
 use crate::common::config::AiEndpoint;
 use crate::common::settings::Settings;
@@ -40,7 +45,7 @@ impl Kind {
             Family::Tts => Some(Kind::Speech),
             Family::Separation => Some(Kind::Separation),
             Family::ImageGen => Some(Kind::Image),
-            Family::MusicGen => Some(Kind::Music),
+            Family::MusicGen | Family::Yue2Turbo => Some(Kind::Music),
             Family::Llm | Family::AiWorker | Family::Whisper => None,
         }
     }
@@ -59,7 +64,7 @@ impl Kind {
             Kind::Speech => "one sentence",
             Kind::Separation => "30 s of sound",
             Kind::Image => "one image of 512x512",
-            Kind::Music => "10 s of music",
+            Kind::Music => "a verse of music",
         }
     }
 }
@@ -157,6 +162,9 @@ fn test_wav(seconds: u32) -> Vec<u8> {
 /// Measure the row `benchmark`: its model loaded first (the clock does not
 /// run over that), one request of its protocol, its model let go of after.
 pub(super) async fn run(state: &AppContext, benchmark: &HeavyBenchmark) -> Result<BenchmarkResult, String> {
+    if benchmark.kind == Kind::Music {
+        return measure_music(state, &benchmark.row).await;
+    }
     let service = AiService::for_row(state.clients.ai.clone(), &benchmark.row);
     service.load(None, LOAD_TIMEOUT).await?;
     let measured = tokio::time::timeout(JOB_TIMEOUT, measure(&service, benchmark.kind)).await;
@@ -208,11 +216,44 @@ async fn measure(service: &AiService, kind: Kind) -> Result<BenchmarkResult, Str
             };
             timed_job(service, service.generate_image(&request, REQUEST_TIMEOUT)).await
         }
-        Kind::Music => {
-            let request = MusicRequest { tags: "piano, calm".to_string(), lyrics: None, duration: 10, seed: Some(1) };
-            timed_job(service, service.generate_music(&request, REQUEST_TIMEOUT)).await
-        }
+        Kind::Music => Err("music is measured by its own engine".to_string()),
     }
+}
+
+/// A verse of music on the row's engine, without a score: a `music-gen`
+/// engine's model is loaded first and let go of after; YuE2-Turbo's stays.
+async fn measure_music(state: &AppContext, row: &AiEndpoint) -> Result<BenchmarkResult, String> {
+    let engine = MusicEngine::for_row(state.clients.ai.clone(), row).ok_or("the row makes no music")?;
+    if let Some(service) = engine.loadable() {
+        service.load(None, LOAD_TIMEOUT).await?;
+    }
+    let measured = tokio::time::timeout(JOB_TIMEOUT, async {
+        let capabilities = engine.capabilities(Duration::from_secs(30)).await?;
+        let by_length = capabilities.length == MusicLength::Duration;
+        let ask = MusicAskWire {
+            tags: "piano, calm".to_string(),
+            lyrics: (!by_length || !capabilities.instrumental).then(|| "[Verse]\nla la la, the morning light\n".to_string()),
+            duration: by_length.then_some(10),
+            seed: 1,
+            plan: capabilities.scores().then_some(MusicPlan::Off),
+            score: None,
+            only_score: false,
+            candidates: 1,
+        };
+        let cancel = CancellationToken::new();
+        let started = Instant::now();
+        let id = engine.start(&ask, &format!("benchmark-{}", uuid::Uuid::new_v4().simple()), &cancel).await?;
+        let done = engine.await_done(&id, &cancel, |_| {}).await;
+        let elapsed = started.elapsed();
+        engine.finish(&id).await;
+        done?;
+        Ok(super::result_from_duration(elapsed.as_millis() as u64, None))
+    })
+    .await;
+    if let Some(service) = engine.loadable() {
+        let _ = service.unload(Duration::from_secs(120)).await;
+    }
+    measured.map_err(|_| format!("Music generation took more than {} minutes", JOB_TIMEOUT.as_secs() / 60))?
 }
 
 /// The time from the job's start to its end; the job is deleted after.
@@ -304,6 +345,21 @@ mod tests {
         assert_eq!(engine.requests("load"), 4);
         assert_eq!(engine.requests("unload"), 4);
         assert_eq!(engine.jobs(), 0, "every job was deleted");
+        assert_eq!(engine.last_body("generate").unwrap()["plan"], "off", "a verse without a score");
+    }
+
+    /// YuE2-Turbo is measured by a song of its own API; its model is never
+    /// loaded or let go of.
+    #[tokio::test]
+    async fn yue2_turbo_is_measured_by_a_song() {
+        let server = crate::common::ai_service_client::mock_turbo::MockTurbo::start("a-key-of-sixteen-chars").await;
+        let state = crate::api::test_support::test_state();
+        let row = AiEndpoint { api_key: Some(server.key().to_string()), ..AiEndpoint::new("yue2-turbo", &server.url, "h100") };
+        let benchmark = HeavyBenchmark { key: "yue2-turbo:x".into(), kind: Kind::Music, label: String::new(), enabled: true, row };
+        let result = run(&state.app, &benchmark).await.unwrap();
+        assert!(result.metric_value.is_none());
+        assert_eq!(server.requests("submit"), 1);
+        assert_eq!(server.last_body("submit").unwrap()["cot"], "off");
     }
 
     #[tokio::test]

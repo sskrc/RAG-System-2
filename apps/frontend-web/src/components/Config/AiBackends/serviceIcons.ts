@@ -13,6 +13,7 @@ const FAMILY_ICON: Record<Family, LucideIcon> = {
     'separation': AudioWaveform,
     'image-gen': ImagePlus,
     'music-gen': Music,
+    'yue2-turbo': Music,
 };
 
 /** The three ai-worker services do different things, so they get their own; hosted APIs get a cloud. */
