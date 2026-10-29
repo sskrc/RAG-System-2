@@ -31,12 +31,15 @@
   border: 1px solid var(--border-color);
 }
 
+/* The user's words: a bubble as wide as they are, at the row's far end, and
+   the copy and edit buttons under it. */
 .bubbleColumn {
   flex: 0 1 auto;
   min-width: 0;
   width: fit-content;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-4);
 }
 
@@ -47,6 +50,23 @@
   font-size: var(--text-3);
   line-height: var(--leading-normal);
   min-width: 0;
+  background: var(--accent-soft);
+}
+
+/* An answer is not in a bubble: it is the page, as wide as the row leaves it
+   beside the avatar. Its width does not follow what it holds, so the
+   thinking line and the tool lines keep one width while they change
+   (chat-answer-unboxed-thinking-ticker-2026-10-29.md). Its first line sits
+   level with the avatar's middle. */
+.answerColumn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.answer {
+  padding-top: var(--space-3);
+  font-size: var(--text-3);
+  line-height: var(--leading-normal);
 }
 
 .streamingStatus {
@@ -70,26 +90,17 @@
   color: var(--text-on-accent);
 }
 
-.bubbleColumnUser {
-  align-items: flex-end;
-}
-
-.bubbleColumnAssistant {
-  align-items: flex-start;
-}
-
-.messageBubbleAssistant {
-  background: var(--surface-color);
-}
-
-.messageBubbleUser {
-  background: var(--accent-soft);
-}
-
 .messageRowAssistant {
   flex-direction: row;
 }
 
 .messageRowUser {
   flex-direction: row-reverse;
+}
+
+/* The phone's avatar is 28px. */
+@media (max-width: 768px) {
+  .answer {
+    padding-top: var(--space-2);
+  }
 }

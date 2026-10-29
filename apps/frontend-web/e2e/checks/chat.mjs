@@ -348,6 +348,86 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // chat-answer-unboxed-thinking-ticker-2026-10-29.md: the user's words are a
+  // bubble and an answer is not; the folded thinking is a window one row high
+  // on the newest row written to its end, as wide as the answer whatever the
+  // row says.
+  'thinking-window-shows-finished-row': async () => {
+    const cdp = await openChat(routesFor([runCodeConv]));
+    try {
+      await evaluate(cdp, CONTROLLED_STREAM);
+      await send(cdp, '考えて');
+      const card = `[...document.querySelectorAll('.chat-message')].at(-1).querySelector('[role=button][aria-expanded]')`;
+      // The row in the window: its line, where it ends in the line, and
+      // whether a row of the line sits on the window's top edge.
+      const shown = `(() => {
+        const frame = ${card}?.querySelector('[class*=ticker]');
+        if (!frame) return null;
+        const r = frame.getBoundingClientRect();
+        const y = r.top + r.height / 2;
+        const a = document.caretRangeFromPoint(r.left + 1, y), b = document.caretRangeFromPoint(r.right - 1, y);
+        if (!a || !b || a.startContainer !== b.startContainer) return { width: Math.round(r.width), line: null };
+        const range = document.createRange(); range.selectNodeContents(a.startContainer);
+        const aligned = [...range.getClientRects()].some((rect) => Math.abs(rect.top - r.top) < 1.5);
+        return { width: Math.round(r.width), line: a.startContainer.data, row: a.startContainer.data.slice(a.startOffset, b.startOffset), end: b.startOffset, aligned };
+      })()`;
+      const push = async (events) => { await evaluate(cdp, `(window.__chatPush(${JSON.stringify(events)}), true)`); await sleep(500); };
+      const think = (content) => push([{ type: 'thinking', step: 1, content }]);
+      const steps = {};
+
+      // The first row is drawn as it is written.
+      await think('はじめに');
+      steps.first = await evaluate(cdp, shown);
+      await think('要件を読む');
+      steps.firstGrown = await evaluate(cdp, shown);
+      // A line of several rows: the window holds a finished row, not the one being written.
+      const long = 'ユーザーは答えの吹き出しを外し、考えている行を一行ずつ送りたいと言っている。'.repeat(8);
+      await think(long);
+      steps.long = await evaluate(cdp, shown);
+      // The line ends: its last row is finished.
+      await think('\n\n');
+      steps.ended = await evaluate(cdp, shown);
+      // A new line being written waits under the window.
+      await think('つぎの行');
+      steps.next = await evaluate(cdp, shown);
+      // Another width wraps the rows anew; the window still sits on one.
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1000, deviceScaleFactor: 1, mobile: false });
+      await sleep(500);
+      steps.narrow = await evaluate(cdp, shown);
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      await sleep(500);
+      // A third line: the first leaves the reel, and the window stays on the finished second.
+      await think('\n三つめの行');
+      steps.third = await evaluate(cdp, shown);
+      // A call follows: the thinking is over, and shows its last row.
+      await push([{ type: 'tool_start', tool: 'search_files', call_id: 's1', step: 1, label: 'ファイル検索', detail: 'query="吹き出し"' }]);
+      steps.over = await evaluate(cdp, shown);
+      if (process.env.SHOT) { const { shot } = await import('../lib.mjs'); await shot(cdp, 'thinking-window'); }
+
+      const looks = await evaluate(cdp, `(() => {
+        const rows = [...document.querySelectorAll('.chat-message')];
+        const user = rows.at(-2).querySelector('.markdown-content'), answer = rows.at(-1).querySelector('.markdown-content');
+        const style = (e) => { const s = getComputedStyle(e); return { border: s.borderTopWidth, background: s.backgroundColor }; };
+        const row = rows.at(-1).getBoundingClientRect(), column = answer.parentElement.getBoundingClientRect();
+        return { user: style(user), answer: style(answer), answerReachesEnd: Math.abs(row.right - column.right) < 1 };
+      })()`);
+      await push([{ type: 'tool_result', tool: 'search_files', call_id: 's1', step: 1, label: 'ファイル検索', detail: 'query="吹き出し"', summary: '0 件', duration_ms: 10 }, { type: 'token', content: '終わりです。' }, { type: 'done' }]);
+      await evaluate(cdp, `(window.__chatClose(), true)`);
+
+      const firstLine = `はじめに要件を読む${long}`;
+      const ok = steps.first?.row === 'はじめに' && steps.firstGrown?.row === 'はじめに要件を読む'
+        && steps.long?.line === firstLine && steps.long.end < firstLine.length && steps.long.row.length > 0 && steps.long.aligned
+        && steps.long.width === steps.first.width
+        && steps.ended?.line === firstLine && steps.ended.end === firstLine.length && steps.ended.aligned
+        && steps.next?.line === firstLine && steps.next.end === firstLine.length
+        && steps.narrow?.line === firstLine && steps.narrow.end === firstLine.length && steps.narrow.aligned
+        && steps.third?.row === 'つぎの行' && steps.third.aligned
+        && steps.over?.row === '三つめの行' && steps.over.aligned
+        && looks.user.border === '1px' && looks.answer.border === '0px' && looks.answer.background === 'rgba(0, 0, 0, 0)' && looks.answerReachesEnd;
+      return { ok, detail: { ...steps, looks } };
+    } finally { cdp.close(); }
+  },
+
   // The copy button firms up under the pointer.
   'hover-copy': async () => {
     const cdp = await openChat(routesFor([runCodeConv]));

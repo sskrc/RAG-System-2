@@ -42,9 +42,24 @@
   font-weight: var(--weight-medium);
 }
 
-.line {
+/* The folded line: a window one row high, its reel of the last two lines
+   moved up under it to the newest finished row (ThinkingTicker). It takes
+   what the head leaves, whatever the row says. */
+.ticker {
   flex: 1 1 0;
   min-width: 0;
+  height: 1lh;
+  overflow: hidden;
+}
+
+.reel {
+  display: block;
+}
+
+.tickerLine {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .text {

@@ -60,9 +60,10 @@ const StreamingStatus: React.FC<{ message: Message }> = ({ message }) => {
 };
 
 /**
- * One message of the thread: the avatar, the bubble (attachments, the
- * answer's thinking, checklist, tool trace, text and files) and, under a
- * message of the user's, its copy and edit buttons.
+ * One message of the thread: the avatar, then the message. The user's words
+ * are a bubble with its copy and edit buttons under it; an answer (its
+ * thinking, checklist, tool trace, text and files) is not in a bubble, and
+ * takes the row's width beside its avatar.
  *
  * The thread keys each row by `message.rowKey`, so the panels opened in a
  * row stay with that message; only the message being answered changes while
@@ -101,8 +102,8 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     ? (message.isStreaming ? <Loader2 size={16} className="animate-spin" /> : <Bot size={16} />)
                     : (user?.is_admin ? <Crown size={isMobile ? 14 : 16} /> : <User size={isMobile ? 14 : 16} />)}
             </div>
-            <div className={`chat-bubble-wrap ${styles.bubbleColumn} ${assistant ? styles.bubbleColumnAssistant : styles.bubbleColumnUser}`}>
-                <div className={`markdown-content chat-bubble ${styles.messageBubble} ${assistant ? styles.messageBubbleAssistant : styles.messageBubbleUser}`}>
+            <div className={assistant ? styles.answerColumn : `chat-bubble-wrap ${styles.bubbleColumn}`}>
+                <div className={`markdown-content ${assistant ? styles.answer : `chat-bubble ${styles.messageBubble}`}`}>
                     {/* The user's files come before their words; what an answer
                         carries that no tool line drew (a file a job filed on the
                         message) comes after the work, before the answer. */}

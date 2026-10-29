@@ -1,17 +1,33 @@
-/** The thinking card's text: its folded line and its opened tail (ThinkingPanel.tsx). */
+/** The thinking card's text: its folded window and its opened tail (ThinkingPanel.tsx). */
 
 /** Lines an opened card draws of a thinking until "show all". */
 export const THINKING_TAIL_LINES = 20;
 
 const splitLines = (text: string) => text.replace(/\r\n?/g, '\n').split('\n');
 
-/** The last line that is not blank. */
-export const latestThinkingLine = (text = '') => {
-    const lines = splitLines(text);
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
-        if (lines[index].trim()) return lines[index];
+/** A line the folded card's window is drawn from, and where it starts in the text. */
+export interface TickerLine {
+    start: number;
+    text: string;
+}
+
+/**
+ * What the folded card's window is drawn from: the last two lines that are
+ * not blank, each with where it starts in the text (a place that stays put
+ * while the text grows), and whether the last of them is still being
+ * written (the thinking is live and no line break has come after it).
+ */
+export const tickerLines = (text: string, live: boolean): { lines: TickerLine[]; open: boolean } => {
+    const lines: TickerLine[] = [];
+    let end = text.length;
+    while (end > 0 && lines.length < 2) {
+        const start = text.lastIndexOf('\n', end - 1) + 1;
+        const line = text.slice(start, end).trimEnd();
+        if (line.trim()) lines.unshift({ start, text: line });
+        end = start - 1;
     }
-    return lines[lines.length - 1] || '';
+    const last = lines[lines.length - 1];
+    return { lines, open: live && last !== undefined && !text.includes('\n', last.start) };
 };
 
 /**

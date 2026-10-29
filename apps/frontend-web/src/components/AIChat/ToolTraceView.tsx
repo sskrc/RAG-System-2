@@ -179,12 +179,13 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         return t(key, { value });
     };
 
-    const renderTraceThinking = (trace: ToolTraceItem, traceIndex: number) => {
+    const renderTraceThinking = (trace: ToolTraceItem, traceIndex: number, live: boolean) => {
         const key = `${traceIndex}:thinking`;
         return (
             <StreamedThinking
                 key={`thinking-${trace.step ?? 'x'}-${traceIndex}`}
                 text={trace.content || ''}
+                live={live}
                 expanded={panels.isOpen(key)}
                 onToggle={() => panels.toggle(key)}
             />
@@ -690,7 +691,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     <div className="chat-subagent-body">
                         {children.length > 0 && (
                             <div className={styles.subagentChildren}>
-                                {callEntries(children).map((entry) => renderEntry(entry, true))}
+                                {callEntries(children).map((entry) => renderEntry(entry, true, status === 'running' ? children.length - 1 : -1))}
                             </div>
                         )}
                         {info?.report && (
@@ -810,13 +811,15 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         );
     };
 
-    const renderEntry = (entry: TimelineEntry, nested: boolean): React.ReactNode => {
+    // `writing`: the index of the item the model is still writing, the last
+    // of a list that streams (-1 when none is).
+    const renderEntry = (entry: TimelineEntry, nested: boolean, writing = -1): React.ReactNode => {
         if (entry.kind === 'run') return renderRun(entry);
         if (entry.kind === 'call') return renderCall(entry.trace, entry.index, nested);
         const { trace, index } = entry;
         return (
             <React.Fragment key={`item-${index}`}>
-                {trace.type === 'thinking' && renderTraceThinking(trace, index)}
+                {trace.type === 'thinking' && renderTraceThinking(trace, index, index === writing)}
                 {trace.type === 'assistant_text' && renderAssistantText(trace, index)}
                 {trace.type === 'tool_draft' && <ToolDraftLine trace={trace} name={toolName(trace)} />}
                 {trace.type === 'subagent' && renderSubagent(trace, index)}
@@ -827,7 +830,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
 
     return (
         <div className={styles.traceList}>
-            {foldRuns(callEntries(traces), live).map((entry) => renderEntry(entry, false))}
+            {foldRuns(callEntries(traces), live).map((entry) => renderEntry(entry, false, live ? traces.length - 1 : -1))}
         </div>
     );
 };
