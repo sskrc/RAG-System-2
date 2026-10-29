@@ -82,7 +82,6 @@ const openFile = async (cdp, name) => {
 
 /** The point of `sel` inside the preview's frame, in the page's coordinates. */
 const inFrame = (cdp, sel) => evaluate(cdp, `(() => { const f = (${topCard})?.querySelector('iframe'); const e = f?.contentDocument?.querySelector(${JSON.stringify(sel)}); if (!e) return null; const a = f.getBoundingClientRect(), b = e.getBoundingClientRect(); return { x: a.x + b.x + b.width / 2, y: a.y + b.y + b.height / 2 }; })()`);
-const frameText = (cdp) => evaluate(cdp, `(${topCard})?.querySelector('iframe')?.contentDocument?.body?.innerText || ''`);
 
 const TESTS = {
   // After stepping to the next photo (and the slide finishing), `i` still scrolls the page to the info.
@@ -287,7 +286,9 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
-  // The same editor on a phone: it fills the preview and opens the model.
+  // The same editor on a phone: the frame has the preview's own size (it is not
+  // scaled), and the editor lays itself out for a phone, its tools in a row
+  // (webvensim-phone-ui-2026-10-29.md).
   'vensim-mobile': async () => {
     const h = harness();
     const cdp = await open(h, { mobile: true, list: vensimFiles });
@@ -296,9 +297,14 @@ const TESTS = {
       const opened = await waitFor(cdp, `!!(${topCard})?.querySelector('iframe')?.contentDocument?.querySelector('[data-name="Population"]')`, 30000);
       await sleep(1500);
       await shot(cdp, 'vensim-mobile');
-      const fits = await evaluate(cdp, `(() => { const f = (${topCard}).querySelector('iframe'); const r = f.getBoundingClientRect(); return r.width > 300 && r.right <= innerWidth + 1 && r.height > 300; })()`);
-      const text = (await frameText(cdp)).slice(0, 80);
-      return { ok: opened && fits, detail: { opened, fits, text } };
+      const layout = await evaluate(cdp, `(() => {
+        const f = (${topCard}).querySelector('iframe'); const r = f.getBoundingClientRect();
+        const w = f.contentWindow; const tools = f.contentDocument.querySelector('[role="toolbar"][aria-label="ツール"]')?.getBoundingClientRect();
+        return { box: [Math.round(r.width), Math.round(r.height)], window: [w.innerWidth, w.innerHeight], fits: r.right <= innerWidth + 1,
+          toolsInRow: !!tools && tools.width > tools.height, overflow: f.contentDocument.documentElement.scrollWidth > w.innerWidth };
+      })()`);
+      const unscaled = Math.abs(layout.box[0] - layout.window[0]) <= 1 && Math.abs(layout.box[1] - layout.window[1]) <= 1;
+      return { ok: opened && layout.fits && unscaled && layout.toolsInRow && !layout.overflow, detail: { opened, unscaled, ...layout } };
     } finally { cdp.close(); }
   },
 

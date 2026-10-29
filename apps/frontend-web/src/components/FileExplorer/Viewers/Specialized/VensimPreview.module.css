@@ -28,27 +28,16 @@
   flex: 1;
   position: relative;
   min-height: 0;
-  overflow: hidden;
 }
 
+/* The editor's window: it lays itself out for the box, a phone's included. */
 .editorFrame {
   position: absolute;
-  border: none;
-  display: block;
-}
-
-.editorFrameFit {
   inset: 0;
   width: 100%;
   height: 100%;
-}
-
-/* Laid out at the editor's own size and scaled down to the box; the size and
-   the scale are computed. */
-.editorFrameScaled {
-  left: 0;
-  top: 0;
-  transform-origin: 0 0;
+  border: none;
+  display: block;
 }
 
 .loadOverlay {

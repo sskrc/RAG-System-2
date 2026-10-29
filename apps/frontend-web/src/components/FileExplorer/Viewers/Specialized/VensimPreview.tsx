@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
-import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/useElementWidth';
+import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { apiFetch, apiUrl, routes } from '../../../../lib/api';
 import { useTheme } from '../../../../theme/ThemeContext';
@@ -22,10 +22,8 @@ import styles from './VensimPreview.module.css';
 // and the editor applies the difference to the open model. Saving is the
 // overlay's (its header's button and Ctrl+S, through registerSaveHandler).
 //
-// WebVensim's editor lays out for a desktop window. In a smaller box it is laid
-// out at EDITOR_LAYOUT and the frame is scaled down from outside, as Scratch's
-// is (mobile-viewer-ui-2026-10-05.md): scaling the element keeps the editor's
-// own coordinates, so a finger stays on what it drags.
+// The frame is the editor's window and has the box's own size: the editor lays
+// itself out for it, with a layout of its own on a phone (webvensim-phone-ui-2026-10-29.md).
 
 type Status = 'booting' | 'loading' | 'ready' | 'error';
 
@@ -33,12 +31,6 @@ type Status = 'booting' | 'loading' | 'ready' | 'error';
 const READY_TIMEOUT_MS = 20_000;
 /** How long a save waits for the editor to say the document is now the file. */
 const SAVED_ACK_MS = 1_000;
-/** The smallest box WebVensim's editor lays out in without its panels squeezing the diagram away. */
-const EDITOR_LAYOUT = { width: 960, height: 560 };
-
-/** The scale that fits the editor's layout into `box`; never enlarges. */
-const editorScale = (box: { width: number; height: number }) =>
-    box.width <= 0 || box.height <= 0 ? 1 : Math.min(1, box.width / EDITOR_LAYOUT.width, box.height / EDITOR_LAYOUT.height);
 
 interface VensimPreviewProps {
     fileUuid: string;
@@ -74,8 +66,6 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
     const isFullscreen = useIsFullscreen(() => rootRef.current);
     const canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled === true;
     const iframeRef = useRef<HTMLIFrameElement>(null);
-    const areaRef = useRef<HTMLDivElement>(null);
-    const area = useElementSize(areaRef);
     // The first paint takes the app's look from the address; later changes go as messages.
     const [src] = useState(() => `${WEBVENSIM_EMBED_URL}?theme=${scheme}&lang=${lang}`);
 
@@ -254,10 +244,6 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
 
     const statusText = saving ? t('preview.vensim.saving') : saveError ? `${t('preview.vensim.saveFailed')}: ${saveError}` : '';
     const fullscreenButton = canFullscreen && narrow;
-    const scale = editorScale(area);
-    const frameBox: React.CSSProperties | undefined = scale < 1
-        ? { width: `${area.width / scale}px`, height: `${area.height / scale}px`, transform: `scale(${scale})` }
-        : undefined;
 
     return (
         <div ref={rootRef} className="vw-shell">
@@ -293,15 +279,13 @@ const VensimPreview: React.FC<VensimPreviewProps> = ({
                 </div>
             )}
 
-            {/* `overflow: hidden`: a scaled frame keeps its unscaled layout box. */}
-            <div ref={areaRef} className={styles.editorArea}>
+            <div className={styles.editorArea}>
                 {/* no-sandbox: the vendored WebVensim editor (same origin) is the editor, not untrusted content, and needs its worker and storage; it runs under a policy of its own that allows no network (WEBVENSIM_CONTENT_SECURITY_POLICY). */}
                 <iframe
                     ref={iframeRef}
                     title={filename}
                     src={src}
-                    className={`${styles.editorFrame} ${frameBox ? styles.editorFrameScaled : styles.editorFrameFit}`}
-                    style={frameBox}
+                    className={styles.editorFrame}
                     allow="clipboard-read; clipboard-write; fullscreen"
                 />
                 {status !== 'ready' && (

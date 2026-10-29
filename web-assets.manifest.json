@@ -29,9 +29,9 @@
       "name": "webvensim-embed.tar.gz",
       "dir": "apps/frontend-web/public/libs/webvensim",
       "repo": "sskrc/WebVensim",
-      "release_tag": "v0.2.1",
-      "size": 870528,
-      "sha256": "84afb467451105743298f5695fe10f09f5485fc91fec596beef1cb2a81710743",
+      "release_tag": "v0.3.0",
+      "size": 877128,
+      "sha256": "15e4e10d8290a4a2fb613fa343ad850566677b3e0e7fd5c70002a830db48bf95",
       "parts": []
     }
   ],
