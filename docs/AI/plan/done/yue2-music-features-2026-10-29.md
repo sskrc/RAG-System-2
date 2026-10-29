@@ -1,5 +1,7 @@
 # YuE2-3B の楽譜・手直し・楽譜からのカバー・歌の無い曲を通す (2026-10-29)
 
+**行わない (10-29)。** エンジンを YuE2-Turbo に替え、`music-gen` の API を Turbo に合わせることにした (ユーザーの指示)。この計画の土台は「自前の取り決めを広げ、別の PC の層を直す」ことで、それが無くなった。楽譜の解析器・楽譜の表示・手直し・楽譜のファイルからのカバー・歌の無い曲は、[yue2-turbo-music-2026-10-29.md](../open/yue2-turbo-music-2026-10-29.md) が Turbo の形で引き継ぐ。どの段にも手を付けていない。
+
 元: [yue2-capabilities-2026-10-29.md](../../research/open/yue2-capabilities-2026-10-29.md) (research)。前の方針は [chat-features-2026-10-22.md](../done/chat-features-2026-10-22.md) の R。
 
 ## 決めたこと (ユーザーの指示)
