@@ -1,5 +1,6 @@
-//! The chat's generation tools: `generate_image` and `generate_music`
-//! (chat-features-2026-10-22.md N, R).
+//! The chat's generation tools: `generate_image`, and the music tools
+//! `generate_music` and `generate_music_turbo` (chat-features-2026-10-22.md
+//! N, R; their asks are read in `music`).
 //!
 //! A call that files the work in a folder (`output=file`) is a card, cut to
 //! the row's limits so the card says what will be written. The click starts
@@ -17,7 +18,7 @@ use super::operations::chat_job;
 use super::*;
 use crate::services::user_jobs::JobState;
 use crate::services::user_jobs::generation::{
-    fit_image, name_stem, start_generation, Ask, Destination, Fitted, GenerationRequest, ImageAsk, MusicAsk,
+    fit_image, name_stem, start_generation, Ask, Destination, Fitted, GenerationRequest, ImageAsk,
 };
 
 /// The most bytes of one file the chat keeps for a conversation: the file is
@@ -52,7 +53,7 @@ pub(super) struct GeneratedPayload {
 const CARD_PROMPT_CHARS: usize = 500;
 
 /// A number argument as the model may write it (a number or a numeral).
-fn number(args: &Value, key: &str) -> Option<u64> {
+pub(super) fn number(args: &Value, key: &str) -> Option<u64> {
     match args.get(key)? {
         Value::Number(number) => number.as_u64(),
         Value::String(text) => text.trim().parse().ok(),
@@ -84,22 +85,6 @@ fn image_ask(args: &Value, row: &crate::common::config::AiEndpoint) -> Result<Im
     })
 }
 
-/// The music the call asks for; what the engine makes cuts it when the job
-/// starts (`user_jobs::music::cut_to_engine`).
-fn music_ask(args: &Value) -> Result<MusicAsk, ToolError> {
-    let tags = field_str(args, "tags").ok_or_else(|| ToolError::from("tags is required".to_string()))?.to_string();
-    Ok(MusicAsk {
-        family: crate::common::ai_services::Family::MusicGen,
-        tags,
-        lyrics: field_str(args, "lyrics").map(str::to_string),
-        duration: number(args, "duration").map(|value| u32::try_from(value).unwrap_or(u32::MAX)),
-        seed: seed_of(args),
-        plan: field_str(args, "plan").and_then(crate::common::ai_service_client::music::MusicPlan::parse),
-        score: None,
-        only_score: false,
-    })
-}
-
 /// The folder the files go into: the call's `parent_path`, else the
 /// folder the user has open. It must be there and the user's to write,
 /// said before a card asks for a click that would fail.
@@ -117,10 +102,7 @@ async fn output_folder(state: &ChatContext, uid: u32, args: &Value, selected_par
 }
 
 fn row_of(state: &ChatContext, tool: Tool) -> Result<crate::common::config::AiEndpoint, ToolError> {
-    let family = match tool {
-        Tool::GenerateMusic => crate::common::ai_services::Family::MusicGen,
-        _ => crate::common::ai_services::Family::ImageGen,
-    };
+    let family = super::music::family_of(tool).unwrap_or(crate::common::ai_services::Family::ImageGen);
     // The card is cut to what some row makes; the job goes to that row.
     crate::common::config::widest_row(&state.settings.current().family_rows(family)).ok_or_else(|| tool.spec().switch.off_error(tool.name()))
 }
@@ -156,15 +138,23 @@ async fn generation_pending(
     let place = format!("保存先={parent_path}");
     let title = field_str(&call.arguments, "title").map(str::to_string);
     let (args, summary, first_name, shown) = match tool {
-        Tool::GenerateMusic => {
-            let ask = music_ask(&call.arguments)?;
+        Tool::GenerateMusic | Tool::GenerateMusicTurbo => {
+            let music = super::music::music_call(state, uid, tool, &call.arguments).await?;
+            let ask = &music.ask;
             let stem = name_stem(title.as_deref().unwrap_or(&ask.tags), "music");
-            let summary = format!("音楽を生成します / {place}");
-            let args = json!({
-                "tags": ask.tags, "lyrics": ask.lyrics, "duration": ask.duration, "seed": ask.seed,
-                "title": title, "parent_path": parent_path,
-            });
-            (args, summary, format!("{stem}.flac"), ask.tags)
+            let engine = if tool == Tool::GenerateMusicTurbo { "YuE2-Turbo" } else { "YuE2 単体" };
+            let what = if ask.only_score { "楽譜だけを作ります" } else { "音楽を生成します" };
+            let mut summary = format!("{what} ({engine}{}) / {place}", if ask.score.is_some() { "・楽譜に従う" } else { "" });
+            if let Some(edit) = &music.edit {
+                summary.push_str(&format!("\n元との違い: {edit}"));
+            }
+            let mut args = call.arguments.clone();
+            if let Some(fields) = args.as_object_mut() {
+                fields.insert("parent_path".to_string(), json!(parent_path));
+                fields.insert("title".to_string(), json!(title));
+            }
+            let first = if ask.only_score { format!("{stem}.abc") } else { format!("{stem}.flac") };
+            (args, summary, first, ask.tags.clone())
         }
         _ => {
             let ask = image_ask(&call.arguments, &row)?;
@@ -296,65 +286,15 @@ async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::servi
     Ok(kept)
 }
 
-/// The most of a score the model is given back: an engine's is a few
-/// thousand tokens (YuE2 plans at most 4,096), well within this.
-const SCORE_SHOWN_MAX_CHARS: usize = 64_000;
-
-/// The text of the score a finished job made: from the folder it went into,
-/// or the job's own directory when it was kept for the chat.
-async fn job_score(state: &ChatContext, job: &crate::services::user_jobs::UserJob) -> Option<String> {
-    let index = job.outputs.iter().position(|output| output.name.ends_with(".abc"))?;
-    let path = match &job.outputs[index].uuid {
-        Some(uuid) => {
-            let inode = state.metadata.get_inode_by_uuid(uuid).ok()??;
-            state.files.read(&inode).ok()?.path().to_path_buf()
+/// The ask of a call, cut to `row` when the job starts, and what an edit
+/// changes.
+async fn ask_of(state: &ChatContext, uid: u32, tool: Tool, args: &Value, row: &crate::common::config::AiEndpoint) -> Result<(Ask, Option<String>), ToolError> {
+    Ok(match super::music::family_of(tool) {
+        Some(_) => {
+            let music = super::music::music_call(state, uid, tool, args).await?;
+            (Ask::Music(music.ask), music.edit)
         }
-        None => state.user_jobs.download(&job.id, index)?.0,
-    };
-    let text = tokio::fs::read_to_string(path).await.ok()?;
-    Some(text.chars().take(SCORE_SHOWN_MAX_CHARS).collect())
-}
-
-/// What the model is told of a music job beyond its files: the score, read
-/// by the dialect's reader, and what the job warned of.
-fn music_lines(score: Option<&str>, job: &crate::services::user_jobs::UserJob) -> Vec<String> {
-    let mut lines = Vec::new();
-    for warning in &job.warnings {
-        lines.push(match warning.as_str() {
-            "truncated" => "曲がエンジンの上限 (約 6 分) で切れています。最後まで入れるには歌詞を短くしてください。".to_string(),
-            "score_unreadable" => "エンジンの楽譜に、YuE2 の ABC の方言として読めない所があります (そのまま保存しています)。".to_string(),
-            other => format!("注意: {other}"),
-        });
-    }
-    let Some(score) = score else { return lines };
-    let (_, tune) = crate::common::music_score::split_preamble(score);
-    if let Ok(read) = crate::common::music_score::parse(tune) {
-        let summary = read.summary();
-        let sections: Vec<String> = summary
-            .sections
-            .iter()
-            .map(|section| format!("{} ({} 小節)", section.name.as_deref().unwrap_or("前置き"), section.bars))
-            .collect();
-        lines.push(format!(
-            "楽譜 (YuE2 の ABC の方言): {} 小節・{}・{}・{} BPM・約 {} 秒。区切り: {}。和音: {}",
-            summary.bars,
-            summary.key,
-            summary.meter,
-            summary.tempo_bpm,
-            summary.nominal_seconds.round(),
-            sections.join(", "),
-            if summary.chords.is_empty() { "なし".to_string() } else { summary.chords.join(" ") },
-        ));
-    }
-    lines.push(format!("```abc\n{}\n```", tune.trim_end()));
-    lines
-}
-
-/// The ask of a call, cut to `row` when the job starts.
-fn ask_of(tool: Tool, args: &Value, row: &crate::common::config::AiEndpoint) -> Result<Ask, ToolError> {
-    Ok(match tool {
-        Tool::GenerateMusic => Ask::Music(music_ask(args)?),
-        _ => Ask::Image(image_ask(args, row)?),
+        None => (Ask::Image(image_ask(args, row)?), None),
     })
 }
 
@@ -364,8 +304,9 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let row = row_of(state, tool)?;
     let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
+    let (ask, edit) = ask_of(state, uid, tool, args, &row).await?;
     let request = GenerationRequest {
-        ask: ask_of(tool, args, &row)?,
+        ask,
         destination: Destination::Folder(folder.id),
         stem: field_str(args, "title").map(str::to_string),
         beside_turn: true,
@@ -379,8 +320,9 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
     let saved: Vec<&str> = job.outputs.iter().map(|output| output.name.as_str()).collect();
     let mut lines = vec![format!("生成が終わりました ({what})。{parent_path} に保存しました: {}。チャット欄にも出ています。", saved.join(", "))];
     lines.extend(fitted);
-    if tool == Tool::GenerateMusic {
-        lines.extend(music_lines(job_score(state, &job).await.as_deref(), &job));
+    if super::music::family_of(tool).is_some() {
+        lines.extend(edit.map(|edit| format!("元との違い: {edit}")));
+        lines.extend(super::music::music_lines(super::music::job_score(state, &job).await.as_deref(), &job));
     }
     Ok(json!({
         "status": "executed",
@@ -397,15 +339,17 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
 async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
     let row = row_of(state, tool)?;
     let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません。output を省いてフォルダに保存してください".to_string()))?;
+    let (ask, edit) = ask_of(state, uid, tool, &call.arguments, &row).await?;
     let request = GenerationRequest {
-        ask: ask_of(tool, &call.arguments, &row)?,
+        ask,
         destination: Destination::Kept,
         stem: field_str(&call.arguments, "title").map(str::to_string),
         beside_turn: true,
     };
     let started = start_generation(state, uid, request).await.map_err(|error| error.to_string())?;
     let job = wait_for_job(state, uid, &started.job.id).await?;
-    let score = if tool == Tool::GenerateMusic { job_score(state, &job).await } else { None };
+    let music = super::music::family_of(tool).is_some();
+    let score = if music { super::music::job_score(state, &job).await } else { None };
     let generated = keep_in_chat(state, turn, &job).await?;
     let (what, fitted) = made(started.fitted);
     let names: Vec<String> = generated.iter().map(|file| format!("{} (id={})", file["name"].as_str().unwrap_or(""), file["id"].as_str().unwrap_or(""))).collect();
@@ -414,8 +358,9 @@ async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &To
         names.join(", ")
     )];
     lines.extend(fitted.clone());
-    if tool == Tool::GenerateMusic {
-        lines.extend(music_lines(score.as_deref(), &job));
+    if music {
+        lines.extend(edit.map(|edit| format!("元との違い: {edit}")));
+        lines.extend(super::music::music_lines(score.as_deref(), &job));
     }
     let mut result = ToolResult::ok(&call.name, &call.id, step, lines.join("\n"));
     // The card says only what the user would not see in the files.
@@ -776,6 +721,95 @@ mod tests {
         let _ = std::fs::remove_dir_all(pool);
     }
 
+    /// Each music tool is offered while its own engine answers: one down
+    /// leaves the other, both down leave none.
+    #[tokio::test]
+    async fn each_music_tool_follows_its_own_engine() {
+        use crate::common::ai_service_client::mock_turbo::MockTurbo;
+        use crate::services::liveness::Reach;
+        let (state, _, pool) = chat_with_folder();
+        let engine = MockEngine::start().await;
+        let turbo = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let mut turbo_row = row("yue2-turbo", &engine);
+        turbo_row.url = turbo.url.clone();
+        rows(&state, vec![row("music-gen", &engine), turbo_row]);
+        let offered = |state: &ChatContext| {
+            let settings = state.settings.current();
+            let offer = Offer { settings: &settings, liveness: &state.liveness, delegable: &[] };
+            (Switch::MusicGeneration.on(&offer), Switch::MusicTurbo.on(&offer))
+        };
+        assert_eq!(offered(&state), (true, true));
+        state.liveness.found("yue2-turbo", &turbo.url, Reach::Down);
+        assert_eq!(offered(&state), (true, false));
+        state.liveness.found("music-gen", &engine.url, Reach::Down);
+        assert_eq!(offered(&state), (false, false));
+        state.liveness.found("yue2-turbo", &turbo.url, Reach::Up);
+        assert_eq!(offered(&state), (false, true));
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A song, then an edit of its score: the card says what changed, the
+    /// engine is sent the new score with the words and the seed of the first,
+    /// and a score alone comes back as one file.
+    #[tokio::test]
+    async fn a_song_is_edited_through_its_score() {
+        use crate::common::ai_service_client::mock::SAMPLE_SCORE;
+        let (state, folder, pool) = chat_with_folder();
+        let engine = MockEngine::start().await;
+        rows(&state, vec![row("music-gen", &engine)]);
+        let first = json!({"tags": "piano pop", "lyrics": "[Verse]\nla la", "seed": 7, "parent_path": "/art"});
+        let card = dispatch(&state, USER, "generate_music", first).await.unwrap().pending_operation.expect("a card");
+        let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
+        assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
+        assert!(state.metadata.lookup(folder, "piano-pop.abc").unwrap().is_some());
+
+        let jazz = SAMPLE_SCORE.replace("\"G\"D4F4G8", "\"G7\"D4F4G8");
+        let edit = json!({"based_on": "/art/piano-pop.abc", "score": jazz, "tags": "jazz piano", "parent_path": "/art"});
+        let card = dispatch(&state, USER, "generate_music", edit).await.unwrap().pending_operation.expect("a card");
+        let said = card["preview"]["summary"].as_str().unwrap_or_default().to_string();
+        assert!(said.contains("歌の旋律: 同じ") && said.contains("和音: 2 小節の 1 か所") && said.contains("スタイル: piano pop → jazz piano"), "{said}");
+        let done = execute_pending_operation(&state, USER, &card).await.unwrap();
+        assert_eq!(finished(&state, &done).await.state, JobState::Completed);
+        let sent = engine.last_body("generate").unwrap();
+        assert_eq!((sent["seed"].as_u64(), sent["lyrics"].as_str(), sent["plan"].as_str()), (Some(7), Some("[Verse]\nla la"), Some("full")));
+        assert!(sent["score"].as_str().unwrap().starts_with("X:1") && sent["score"].as_str().unwrap().contains("\"G7\""));
+        assert!(done["context"].as_str().unwrap().contains("元との違い"), "{done}");
+
+        let broken = json!({"based_on": "/art/piano-pop.abc", "score": "X:1\nT:\n", "parent_path": "/art"});
+        let refused = dispatch(&state, USER, "generate_music", broken).await.unwrap_err();
+        assert!(refused.message.contains("方言として読めません"), "{}", refused.message);
+
+        let only = json!({"tags": "piano", "lyrics": "[Verse]\nla", "only_score": true, "title": "plan", "parent_path": "/art"});
+        let card = dispatch(&state, USER, "generate_music", only).await.unwrap().pending_operation.expect("a card");
+        let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
+        assert_eq!(job.outputs.iter().map(|output| output.name.as_str()).collect::<Vec<_>>(), ["plan.abc"]);
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// The Turbo tool makes a song and its score on YuE2-Turbo.
+    #[tokio::test]
+    async fn the_turbo_tool_makes_a_song_on_turbo() {
+        use crate::common::ai_service_client::mock_turbo::MockTurbo;
+        let (state, folder, pool) = chat_with_folder();
+        let turbo = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let row = AiEndpoint {
+            api_key: Some(turbo.key().to_string()),
+            ..AiEndpoint::new("yue2-turbo", &turbo.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))
+        };
+        rows(&state, vec![row]);
+        let args = json!({"tags": "city pop", "lyrics": "[Verse]\nla", "parent_path": "/art"});
+        let card = dispatch(&state, USER, "generate_music_turbo", args).await.unwrap().pending_operation.expect("a card");
+        assert!(card["preview"]["summary"].as_str().unwrap_or_default().contains("YuE2-Turbo"), "{card}");
+        let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
+        if crate::common::converter::installed("ffmpeg") {
+            assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
+            assert!(state.metadata.lookup(folder, "city-pop.flac").unwrap().is_some());
+            assert!(state.metadata.lookup(folder, "city-pop.abc").unwrap().is_some());
+        }
+        assert_eq!(turbo.requests("submit"), 1);
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
     #[tokio::test]
     async fn the_arguments_are_read_as_a_model_may_write_them() {
         let engine = MockEngine::start().await;
@@ -785,7 +819,6 @@ mod tests {
         let default = image_ask(&json!({"prompt": "a cat"}), &row).unwrap();
         assert_eq!((default.width, default.height, default.count), (128, 128, 1), "a side within the row's limit");
         assert!(image_ask(&json!({"prompt": "  "}), &row).is_err());
-        assert!(music_ask(&json!({"lyrics": "la"})).is_err());
     }
 
     /// A turn of `USER`'s, as the loop has it: the conversation and its

@@ -60,8 +60,6 @@ impl ScoreRecord {
 
     /// The record a score file was headed with; `None` for a score with
     /// none (one written by hand, or by another program).
-    // Read by the edits (`based_on`, stage B6 of the plan).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn read(text: &str) -> Option<Self> {
         let (preamble, _) = crate::common::music_score::split_preamble(text);
         let mut record = Self::default();

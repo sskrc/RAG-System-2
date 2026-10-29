@@ -21,20 +21,21 @@ type GuideSection = 'rag' | 'webSearch' | 'files' | 'video' | 'conversion' | 'up
     | 'imageGeneration' | 'musicGeneration' | 'separation' | 'attachments' | 'subagents';
 
 /**
- * The guide's sections in order, each with the tool it tells of: shown only
- * while the chat is given that tool, so an engine that is not set up or does
- * not answer is told of nowhere (ai-feature-availability-2026-10-27.md).
+ * The guide's sections in order, each with the tools it tells of: shown only
+ * while the chat is given one of them, so an engine that is not set up or does
+ * not answer is told of nowhere (ai-feature-availability-2026-10-27.md). Music
+ * has two tools, each offered by its own engine (yue2-music-backends-2026-10-29.md).
  */
-const GUIDE: ReadonlyArray<{ section: GuideSection; tool?: string }> = [
+const GUIDE: ReadonlyArray<{ section: GuideSection; tools?: readonly string[] }> = [
     { section: 'rag' },
-    { section: 'webSearch', tool: 'web_search' },
+    { section: 'webSearch', tools: ['web_search'] },
     { section: 'files' },
-    { section: 'video', tool: 'yt_dlp_search' },
-    { section: 'conversion', tool: 'ffmpeg_convert' },
-    { section: 'upscale', tool: 'image_upscale' },
-    { section: 'imageGeneration', tool: 'generate_image' },
-    { section: 'musicGeneration', tool: 'generate_music' },
-    { section: 'separation', tool: 'separate_audio' },
+    { section: 'video', tools: ['yt_dlp_search'] },
+    { section: 'conversion', tools: ['ffmpeg_convert'] },
+    { section: 'upscale', tools: ['image_upscale'] },
+    { section: 'imageGeneration', tools: ['generate_image'] },
+    { section: 'musicGeneration', tools: ['generate_music', 'generate_music_turbo'] },
+    { section: 'separation', tools: ['separate_audio'] },
     { section: 'attachments' },
     { section: 'subagents' },
 ];
@@ -52,7 +53,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     const [guideOpen, setGuideOpen] = useState(false);
     const guideRef = useRef<HTMLDivElement>(null);
     const visibleSections = guideOpen
-        ? GUIDE.filter(({ section, tool }) => (tool ? guide.tools.includes(tool) : section !== 'subagents' || guide.modelChoice))
+        ? GUIDE.filter(({ section, tools }) => (tools ? tools.some((tool) => guide.tools.includes(tool)) : section !== 'subagents' || guide.modelChoice))
             .map(({ section }) => ({
                 title: t(`chat.capabilities.sections.${section}.title`),
                 body: t(`chat.capabilities.sections.${section}.body`),

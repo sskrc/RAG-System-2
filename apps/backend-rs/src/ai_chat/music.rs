@@ -1,0 +1,305 @@
+//! The chat's music tools (yue2-music-backends-2026-10-29.md): `generate_music`
+//! on a `music-gen` engine (YuE2 alone) and `generate_music_turbo` on
+//! YuE2-Turbo, two tools the model picks between, each offered while its
+//! engine answers.
+//!
+//! What is here is what the two share before the job (`generation` runs
+//! it): the call read into an ask, an edit's score and what it inherits
+//! from the one it is based on (its record: the words, the seed), and the
+//! difference the edit makes, in words for the card and for the model. The
+//! scores are read by the one reader of YuE2's dialect (`music_score`).
+
+use super::*;
+use crate::common::ai_service_client::music::{MusicCapabilities, MusicPlan};
+use crate::common::ai_services::Family;
+use crate::common::music_score::{self, Comparison, Score};
+use crate::services::user_jobs::generation::MusicAsk;
+use crate::services::user_jobs::music::ScoreRecord;
+use super::generation::number;
+
+/// The most bytes of a score file a call reads.
+const SCORE_FILE_MAX_BYTES: u64 = 256 * 1024;
+
+/// The family of a music tool's engine.
+pub(super) fn family_of(tool: Tool) -> Option<Family> {
+    match tool {
+        Tool::GenerateMusic => Some(Family::MusicGen),
+        Tool::GenerateMusicTurbo => Some(Family::Yue2Turbo),
+        _ => None,
+    }
+}
+
+/// What the engines of `family` make, as the liveness round found the first
+/// that said: the tool is described by it. YuE2's when none has said yet (a
+/// row not asked yet counts as up); the job is cut by its engine's own.
+pub(super) fn capabilities_of(settings: &crate::common::settings::Settings, liveness: &crate::services::liveness::Liveness, family: Family) -> MusicCapabilities {
+    settings
+        .family_rows(family)
+        .iter()
+        .find_map(|row| liveness.music_capabilities(&row.service, &row.url))
+        .unwrap_or_else(MusicCapabilities::yue2_turbo)
+}
+
+/// A call read: the ask, and for an edit the difference it makes.
+pub(super) struct MusicCall {
+    pub(super) ask: MusicAsk,
+    /// What the edit changes against the score it is based on, in words.
+    pub(super) edit: Option<String>,
+}
+
+/// A score the call names: a file of the user's (`/...`) or a file the chat
+/// keeps (its id). Its text, and where it is, for the record.
+async fn read_score(state: &ChatContext, uid: u32, reference: &str) -> Result<(String, String), ToolError> {
+    let reference = reference.trim();
+    let path = if reference.starts_with('/') {
+        let path = normalize_virtual_path(reference);
+        let inode = resolve_inode_by_path(state, &path, uid).await?;
+        if inode.kind == FileKind::Directory {
+            return Err(ToolError::final_error(format!("楽譜はファイルで指定してください: {path}")));
+        }
+        if inode.size > SCORE_FILE_MAX_BYTES {
+            return Err(ToolError::final_error(format!("楽譜のファイルが大きすぎます: {path}")));
+        }
+        let read = state.files.read(&inode).map_err(|error| error.to_string())?;
+        let text = tokio::fs::read(read.path()).await.map_err(|error| error.to_string())?;
+        return Ok((String::from_utf8(text).map_err(|_| ToolError::final_error(format!("楽譜が UTF-8 の文字ではありません: {path}")))?, path));
+    } else {
+        // Only the user's own conversations' files are found.
+        let Some((session_id, row)) = state.ai_chat_store.get_attachment(reference, uid).map_err(|error| error.to_string())? else {
+            return Err(ToolError::final_error(format!("その楽譜はありません: {reference} (.abc の path か、チャット欄のファイルの id を渡します)")));
+        };
+        if row.size as u64 > SCORE_FILE_MAX_BYTES {
+            return Err(ToolError::final_error("楽譜のファイルが大きすぎます"));
+        }
+        state
+            .storage
+            .ai_chat_attachment_paths(&session_id, &row.id)
+            .into_iter()
+            .find(|path| path.exists())
+            .ok_or_else(|| ToolError::from("ファイルの実体が見つかりません".to_string()))?
+    };
+    let text = tokio::fs::read(&path).await.map_err(|error| error.to_string())?;
+    Ok((String::from_utf8(text).map_err(|_| ToolError::final_error("楽譜が UTF-8 の文字ではありません"))?, reference.to_string()))
+}
+
+/// A score read for its music, or why it is not YuE2's dialect.
+fn score_of(text: &str) -> Result<Score, ToolError> {
+    music_score::parse(text).map_err(|problems| {
+        let shown: Vec<String> = problems.iter().take(8).map(ToString::to_string).collect();
+        ToolError::from(format!("楽譜が YuE2 の ABC の方言として読めません。直してから呼んでください:\n{}", shown.join("\n")))
+    })
+}
+
+/// The call's ask: what it says, and for an edit (`based_on`) what it does
+/// not say taken from the score it is based on — the style, the words, the
+/// seed and the score itself.
+pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: &Value) -> Result<MusicCall, ToolError> {
+    let family = family_of(tool).ok_or_else(|| ToolError::from("not a music tool".to_string()))?;
+    let base = match field_str(args, "based_on") {
+        Some(reference) => Some(read_score(state, uid, reference).await?),
+        None => None,
+    };
+    let record = base.as_ref().and_then(|(text, _)| ScoreRecord::read(text));
+    let given = match (field_str(args, "score").filter(|text| !text.trim().is_empty()), field_str(args, "score_path")) {
+        (Some(text), _) => Some((text.to_string(), None)),
+        (None, Some(path)) => {
+            let (text, path) = read_score(state, uid, path).await?;
+            Some((text, Some(path)))
+        }
+        (None, None) => None,
+    };
+    let given_is_new = given.is_some();
+    let (score, source) = match given.or_else(|| base.as_ref().map(|(text, path)| (text.clone(), Some(path.clone())))) {
+        Some((text, source)) => (Some(text), source),
+        None => (None, None),
+    };
+    let read = score.as_deref().map(score_of).transpose()?;
+    let tags = field_str(args, "tags")
+        .map(str::to_string)
+        .or_else(|| record.as_ref().map(|record| record.tags.clone()).filter(|tags| !tags.is_empty()))
+        .ok_or_else(|| ToolError::from("tags is required".to_string()))?;
+    // A call that says `lyrics` says it (an empty one is an instrumental);
+    // one that does not keeps the base's.
+    let lyrics = match args.get("lyrics") {
+        Some(_) => field_str(args, "lyrics").map(str::to_string),
+        None => record.as_ref().and_then(|record| record.lyrics.clone()),
+    };
+    let seed = number(args, "seed").and_then(|seed| u32::try_from(seed).ok()).or_else(|| record.as_ref().map(|record| record.seed));
+    // A score with chords is followed with them, one without for its melody.
+    let plan = field_str(args, "plan")
+        .and_then(MusicPlan::parse)
+        .or_else(|| read.as_ref().map(|score| if score.summary().has_chords { MusicPlan::Full } else { MusicPlan::Melody }));
+    let edit = match (&base, &read) {
+        (Some((base_text, _)), Some(new)) => {
+            let before = score_of(base_text)?;
+            let mut words = vec![difference(&music_score::compare(&before, new))];
+            if let Some(record) = &record {
+                if record.tags != tags {
+                    words.push(format!("スタイル: {} → {}", record.tags, tags));
+                }
+                if record.lyrics.as_deref().map(str::trim) != lyrics.as_deref().map(str::trim) {
+                    words.push("歌詞: 変わった".to_string());
+                }
+            }
+            if !given_is_new {
+                words.insert(0, "楽譜はそのまま".to_string());
+            }
+            Some(words.join(" / "))
+        }
+        _ => None,
+    };
+    let ask = MusicAsk {
+        family,
+        tags,
+        lyrics,
+        duration: number(args, "duration").map(|value| u32::try_from(value).unwrap_or(u32::MAX)),
+        seed,
+        plan,
+        score,
+        only_score: args.get("only_score").and_then(Value::as_bool).unwrap_or(false),
+        source,
+    };
+    Ok(MusicCall { ask, edit })
+}
+
+/// Bar ranges as words: `5〜8`, `12`.
+fn bars(ranges: &[(u32, u32)]) -> String {
+    ranges.iter().map(|(from, to)| if from == to { from.to_string() } else { format!("{from}〜{to}") }).collect::<Vec<_>>().join("・")
+}
+
+/// What an edit changed, as the card and the model are told.
+pub(super) fn difference(comparison: &Comparison) -> String {
+    let mut words = Vec::new();
+    let voice = |name: &str, changes: &music_score::VoiceChanges| {
+        if changes.same {
+            return format!("{name}: 同じ");
+        }
+        let mut what = Vec::new();
+        if changes.pitch_changes > 0 {
+            what.push(format!("音の高さ {}", changes.pitch_changes));
+        }
+        if changes.rhythm_changes > 0 {
+            what.push(format!("リズム {}", changes.rhythm_changes));
+        }
+        if changes.added_notes > 0 {
+            what.push(format!("足した音 {}", changes.added_notes));
+        }
+        if changes.removed_notes > 0 {
+            what.push(format!("消した音 {}", changes.removed_notes));
+        }
+        let mut place = Vec::new();
+        if !changes.changed_bars.is_empty() {
+            place.push(format!("{} 小節", bars(&changes.changed_bars)));
+        }
+        if !changes.removed_bars.is_empty() {
+            place.push(format!("元の {} 小節を削除", bars(&changes.removed_bars)));
+        }
+        format!("{name}: {}で{}", place.join("・"), what.join("・"))
+    };
+    words.push(voice("歌の旋律", &comparison.vocal));
+    if !comparison.ins.same {
+        words.push(voice("楽器の旋律", &comparison.ins));
+    }
+    if comparison.chords.same {
+        words.push("和音: 同じ".to_string());
+    } else {
+        words.push(format!("和音: {} 小節の {} か所", bars(&comparison.chords.changed_bars), comparison.chords.changed));
+    }
+    if comparison.tempo.0 != comparison.tempo.1 {
+        words.push(format!("テンポ: {} → {}", comparison.tempo.0, comparison.tempo.1));
+    }
+    if comparison.key.0 != comparison.key.1 {
+        words.push(format!("調: {} → {}", comparison.key.0, comparison.key.1));
+    }
+    if comparison.meter.0 != comparison.meter.1 {
+        words.push(format!("拍子: {} → {}", comparison.meter.0, comparison.meter.1));
+    }
+    if comparison.bars.0 != comparison.bars.1 {
+        words.push(format!("小節: {} → {}", comparison.bars.0, comparison.bars.1));
+    }
+    if comparison.sections.0 != comparison.sections.1 {
+        words.push(format!("区切り: {} → {}", comparison.sections.0.join(","), comparison.sections.1.join(",")));
+    }
+    words.join(" / ")
+}
+
+/// The most of a score the model is given back: an engine's is a few
+/// thousand tokens (YuE2 plans at most 4,096), well within this.
+const SCORE_SHOWN_MAX_CHARS: usize = 64_000;
+
+/// The text of the score a finished job made: from the folder it went into,
+/// or the job's own directory when it was kept for the chat.
+pub(super) async fn job_score(state: &ChatContext, job: &crate::services::user_jobs::UserJob) -> Option<String> {
+    let index = job.outputs.iter().position(|output| output.name.ends_with(".abc"))?;
+    let path = match &job.outputs[index].uuid {
+        Some(uuid) => {
+            let inode = state.metadata.get_inode_by_uuid(uuid).ok()??;
+            state.files.read(&inode).ok()?.path().to_path_buf()
+        }
+        None => state.user_jobs.download(&job.id, index)?.0,
+    };
+    let text = tokio::fs::read_to_string(path).await.ok()?;
+    Some(text.chars().take(SCORE_SHOWN_MAX_CHARS).collect())
+}
+
+/// What the model is told of a music job beyond its files: the score, read
+/// by the dialect's reader, and what the job warned of.
+pub(super) fn music_lines(score: Option<&str>, job: &crate::services::user_jobs::UserJob) -> Vec<String> {
+    let mut lines = Vec::new();
+    for warning in &job.warnings {
+        lines.push(match warning.as_str() {
+            "truncated" => "曲がエンジンの上限 (約 6 分) で切れています。最後まで入れるには歌詞を短くしてください。".to_string(),
+            "score_unreadable" => "エンジンの楽譜に、YuE2 の ABC の方言として読めない所があります (そのまま保存しています)。".to_string(),
+            other => format!("注意: {other}"),
+        });
+    }
+    let Some(score) = score else { return lines };
+    let (_, tune) = music_score::split_preamble(score);
+    if let Ok(read) = music_score::parse(tune) {
+        let summary = read.summary();
+        let sections: Vec<String> = summary
+            .sections
+            .iter()
+            .map(|section| format!("{} ({} 小節)", section.name.as_deref().unwrap_or("前置き"), section.bars))
+            .collect();
+        lines.push(format!(
+            "楽譜 (YuE2 の ABC の方言): {} 小節・{}・{}・{} BPM・約 {} 秒。区切り: {}。和音: {}",
+            summary.bars,
+            summary.key,
+            summary.meter,
+            summary.tempo_bpm,
+            summary.nominal_seconds.round(),
+            sections.join(", "),
+            if summary.chords.is_empty() { "なし".to_string() } else { summary.chords.join(" ") },
+        ));
+    }
+    lines.push(format!("```abc\n{}\n```", tune.trim_end()));
+    lines
+}
+
+/// How an edit is made, for both tools' guides (the official skill's
+/// rules, in short): what the model writes into `score`.
+pub(super) const EDIT_GUIDE: &str = "曲を直してほしいと言われたら、結果に返った楽譜 (YuE2 の ABC の方言) を書き換えて score に入れ、based_on に元の .abc の path (チャット欄のものはファイルの id) を渡します。省いた tags・lyrics・seed は元のものを使います。\
+先に守るもの (歌の旋律の音の高さとリズム・歌詞・構成) を決め、それ以外だけを変えます。方言の決まり: V: Vocal と V: Ins の 2 声はどちらも単旋律。和音の記号 (\"Am7\" など、C・Dm7・G7・Fmaj7・Bdim のような普通の記号) は Vocal の音の前に書く。長さの倍数は L: の単位の 1・2・3・4・6・8・12・16・24・32・48 だけで、それ以外はタイ (C8-C2) で表す。小節は拍子をちょうど満たす。三連符・装飾音・音の積み重ね・繰り返し記号・スラー・w: の歌詞は使えない。区切りは % verse のような注釈で、区切りを足す・消す・並べ替えるときは lyrics の見出しも合わせる。楽器や雰囲気を変えるときは tags にも書く。\
+結果の違い (旋律・和音・テンポなど) を見て、思った変更になっているか確かめてください。毎回、曲は最初から作り直され、声や歌い方も変わることをユーザーに伝えてください。既存の曲の旋律を記憶から楽譜に書き起こさないでください。";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::ai_service_client::mock::SAMPLE_SCORE;
+
+    /// The difference says what changed and where, in words.
+    #[test]
+    fn an_edit_is_said_in_words() {
+        let before = music_score::parse(SAMPLE_SCORE).unwrap();
+        let reharmonized = SAMPLE_SCORE.replace("\"G\"D4F4G8", "\"G7\"D4F4G8").replace("Q:1/4=96", "Q:1/4=80");
+        let after = music_score::parse(&reharmonized).unwrap();
+        let words = difference(&music_score::compare(&before, &after));
+        assert!(words.contains("歌の旋律: 同じ"), "{words}");
+        assert!(words.contains("和音: 2 小節の 1 か所"), "{words}");
+        assert!(words.contains("テンポ: 96 → 80"), "{words}");
+        let moved = SAMPLE_SCORE.replace("\"C\"C4E4G4E4", "\"C\"D4E4G4E4");
+        let words = difference(&music_score::compare(&before, &music_score::parse(&moved).unwrap()));
+        assert!(words.contains("歌の旋律: 1 小節で音の高さ 1"), "{words}");
+    }
+}

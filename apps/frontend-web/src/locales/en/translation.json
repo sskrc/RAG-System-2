@@ -2424,7 +2424,7 @@
                 },
                 "musicGeneration": {
                     "title": "Music Generation",
-                    "body": "Make a song from words for its genre, instruments and mood, and lyrics, saved to a folder or shown in the chat."
+                    "body": "Makes a song and its score from words for the genre, instruments and mood, and lyrics, into a folder or the chat. You can have its score changed and the song made again."
                 },
                 "separation": {
                     "title": "Stem Separation",
@@ -2554,6 +2554,7 @@
             "image_upscale": "Upscale an image",
             "generate_image": "Generate an image",
             "generate_music": "Generate music",
+            "generate_music_turbo": "Generate music (Turbo)",
             "save_chat_files": "Save chat files",
             "separate_audio": "Separate audio",
             "run_code": "Run code",

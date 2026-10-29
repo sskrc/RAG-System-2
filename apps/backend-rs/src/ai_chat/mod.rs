@@ -454,6 +454,7 @@ mod live_turns;
 mod loop_guard;
 mod mcp;
 mod media;
+mod music;
 mod operations;
 mod persistence;
 mod prompt;

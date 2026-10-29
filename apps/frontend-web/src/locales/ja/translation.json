@@ -2424,7 +2424,7 @@
                 },
                 "musicGeneration": {
                     "title": "音楽生成",
-                    "body": "ジャンル・楽器・雰囲気を表す語と歌詞から曲を作り、フォルダに保存するか、チャット欄に出せます。"
+                    "body": "ジャンル・楽器・雰囲気を表す語と歌詞から、曲とその楽譜を作ります。フォルダに保存するか、チャット欄に出せます。できた楽譜を直して、作り直すこともできます。"
                 },
                 "separation": {
                     "title": "音の分離",
@@ -2554,6 +2554,7 @@
             "image_upscale": "画像高解像度化",
             "generate_image": "画像生成",
             "generate_music": "音楽生成",
+            "generate_music_turbo": "音楽生成 (Turbo)",
             "save_chat_files": "チャットのファイルを保存",
             "separate_audio": "音の分離",
             "run_code": "コードを実行",

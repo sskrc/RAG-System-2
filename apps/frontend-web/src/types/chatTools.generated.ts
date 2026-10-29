@@ -35,6 +35,7 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     image_upscale: { class: 'outbound', job: 'upscale' },
     generate_image: { class: 'outbound', job: 'generation' },
     generate_music: { class: 'outbound', job: 'generation' },
+    generate_music_turbo: { class: 'outbound', job: 'generation' },
     save_chat_files: { class: 'change_files' },
     separate_audio: { class: 'outbound', job: 'separation' },
     run_code: { class: 'code' },

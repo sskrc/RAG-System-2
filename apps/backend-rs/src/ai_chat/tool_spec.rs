@@ -56,6 +56,7 @@ tools! {
     ImageUpscale,
     GenerateImage,
     GenerateMusic,
+    GenerateMusicTurbo,
     SaveChatFiles,
     SeparateAudio,
     RunCode,
@@ -118,7 +119,12 @@ pub(super) enum Switch {
     /// answers, no tool (chat-features-2026-10-22.md N, R;
     /// ai-feature-availability-2026-10-27.md).
     ImageGeneration,
+    /// A `music-gen` row (YuE2 alone): `generate_music`.
     MusicGeneration,
+    /// A YuE2-Turbo row: `generate_music_turbo`. The two music tools are
+    /// offered each by its own engine, so one that is down leaves the other
+    /// (yue2-music-backends-2026-10-29.md).
+    MusicTurbo,
     /// The same, for the separation engine (UVR's models).
     Separation,
     CodeSandbox,
@@ -157,6 +163,7 @@ impl Switch {
             Self::ImageUpscale => offer.settings.image_upscale_offered(),
             Self::ImageGeneration => offer.serves(Family::ImageGen),
             Self::MusicGeneration => offer.serves(Family::MusicGen),
+            Self::MusicTurbo => offer.serves(Family::Yue2Turbo),
             Self::Separation => crate::services::user_jobs::separation_served(offer.settings, offer.liveness),
             Self::CodeSandbox => offer.settings.code_sandbox_enabled,
             Self::YtDlp => offer.settings.ai_chat_ytdlp_enabled,
@@ -170,7 +177,7 @@ impl Switch {
     /// card made before the admin took the tool out does not run after.
     pub(super) fn off_error(self, tool: &str) -> ToolError {
         match self {
-            Self::ImageGeneration | Self::MusicGeneration => {
+            Self::ImageGeneration | Self::MusicGeneration | Self::MusicTurbo => {
                 ToolError::final_error(format!("{tool} のエンジンが設定されていないか、応答していません"))
             }
             Self::Separation => {
@@ -378,9 +385,16 @@ impl Tool {
             Tool::GenerateMusic => ToolSpec {
                 job: Some(ToolJob::Generation),
                 defer: true,
-                body: &["tags", "lyrics"],
-                guide: &["曲を作りたいときは generate_music を使ってください。tags にジャンル・楽器・声・雰囲気を英語の語で、歌にするなら lyrics に [verse] [chorus] などの見出し付きの歌詞を入れます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後にフォルダへ保存します。聴かせるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。できた曲はどちらもチャット欄で聴けます。"],
-                ..row("generate_music", Outbound, Switch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "duration", "title", "parent_path"]), Dropped)
+                body: &["tags", "lyrics", "score"],
+                guide: &[MUSIC_GUIDE, MUSIC_ALONE_GUIDE, super::music::EDIT_GUIDE],
+                ..row("generate_music", Outbound, Switch::MusicGeneration, defs::generate_music, Detail::Args(&["tags", "plan", "based_on", "score_path", "only_score", "title", "parent_path"]), Dropped)
+            },
+            Tool::GenerateMusicTurbo => ToolSpec {
+                job: Some(ToolJob::Generation),
+                defer: true,
+                body: &["tags", "lyrics", "score"],
+                guide: &[MUSIC_GUIDE, MUSIC_TURBO_GUIDE, super::music::EDIT_GUIDE],
+                ..row("generate_music_turbo", Outbound, Switch::MusicTurbo, defs::generate_music_turbo, Detail::Args(&["tags", "plan", "based_on", "score_path", "title", "parent_path"]), Dropped)
             },
             Tool::SaveChatFiles => ToolSpec {
                 defer: true,
@@ -439,6 +453,13 @@ impl Tool {
 }
 
 /// A row without body arguments or guide lines.
+/// How either music tool is used.
+const MUSIC_GUIDE: &str = "曲を作りたいときは generate_music か generate_music_turbo を使ってください。tags にジャンル・楽器・声・言語・テンポを英語の語で書き、lyrics に [Verse] [Chorus] などの見出しを付けた歌詞を書きます (曲の長さは歌詞の量で決まり、上限は約 6 分)。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後にフォルダへ曲と楽譜 (.abc) を保存します。聴かせるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。できた曲はどちらもチャット欄で聴けます。";
+/// When `generate_music` (YuE2 alone) is the one to use.
+const MUSIC_ALONE_GUIDE: &str = "generate_music は YuE2 単体のエンジンで作ります。楽譜だけを先に作れ (only_score)、GPU を他の仕事と順番に使います。generate_music_turbo も出ているときは、楽譜だけ見せたいときにこちらを使います。";
+/// When `generate_music_turbo` is the one to use.
+const MUSIC_TURBO_GUIDE: &str = "generate_music_turbo は YuE2-Turbo で作ります。速く、並べて作れます。楽譜だけを作ることはできません。generate_music も出ているときは、急ぐときや何曲も続けて作るときにこちらを使います。";
+
 fn row(
     name: &'static str,
     class: ToolClass,
@@ -594,7 +615,8 @@ mod tests {
         let image = json!({"service": "image-gen", "url": "http://127.0.0.1:9", "group": "remote1"});
         let music = json!({"service": "music-gen", "url": "http://127.0.0.1:9", "group": "remote2"});
         let separation = json!({"service": "separator", "url": "http://127.0.0.1:9", "group": "remote3"});
-        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, image, music, separation]).to_string()));
+        let turbo = json!({"service": "yue2-turbo", "url": "http://127.0.0.1:9", "group": "remote4"});
+        config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(&json!([local, image, music, separation, turbo]).to_string()));
         state.settings.save(&config).unwrap();
         let models = TurnModels::resolve(&state, None).unwrap();
         let offered = build_tool_definitions(&state, Some(&models)).await;
@@ -696,7 +718,7 @@ mod tests {
         );
         assert_eq!(
             tools_that_ask_first(),
-            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "save_chat_files", "separate_audio"]
+            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "generate_music_turbo", "save_chat_files", "separate_audio"]
         );
     }
 }

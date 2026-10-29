@@ -63,6 +63,9 @@ pub struct MusicAsk {
     pub score: Option<String>,
     /// Only the score, no sound.
     pub only_score: bool,
+    /// Where the score came from (a file, the score an edit is based on),
+    /// for the record the made score is headed with.
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -305,6 +308,9 @@ pub async fn start_generation(
             let names = names_in(app, request.destination, &stem, |stem| planned.names(stem))?;
             let fitted = Fitted::Music { seconds: planned.seconds, changed: planned.length_changed };
             let mut work = MusicWork::new(&planned, capabilities, row, settings.ai_endpoints.clone(), app.clients.clone(), Some(row_use));
+            if let Some(source) = &ask.source {
+                work = work.with_source(source.clone());
+            }
             if request.beside_turn {
                 work = work.beside_turn();
             }

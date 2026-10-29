@@ -394,26 +394,76 @@ pub(super) mod defs {
     }
 
     pub(in crate::ai_chat) fn generate_music(offer: &Offer) -> ToolDef {
+        let capabilities = crate::ai_chat::music::capabilities_of(offer.settings, offer.liveness, crate::common::ai_services::Family::MusicGen);
         let row = crate::common::config::widest_row(&offer.settings.family_rows(crate::common::ai_services::Family::MusicGen));
-        let seconds = row.as_ref().map_or(120, |row| row.music_seconds_limit());
+        music_tool("generate_music", "YuE2 単体のエンジン", &capabilities, row.as_ref(), false)
+    }
+
+    /// YuE2-Turbo: YuE2's songs and scores, no score alone.
+    pub(in crate::ai_chat) fn generate_music_turbo(_: &Offer) -> ToolDef {
+        let capabilities = crate::common::ai_service_client::music::MusicCapabilities::yue2_turbo();
+        music_tool("generate_music_turbo", "YuE2-Turbo", &capabilities, None, true)
+    }
+
+    /// A music tool cut to what its engine makes: a length or none, scores
+    /// or none, a score alone where it can be made.
+    fn music_tool(
+        name: &str,
+        engine: &str,
+        capabilities: &crate::common::ai_service_client::music::MusicCapabilities,
+        row: Option<&crate::common::config::AiEndpoint>,
+        turbo: bool,
+    ) -> ToolDef {
+        use crate::common::ai_service_client::music::MusicLength;
+        let by_length = capabilities.length == MusicLength::Duration;
+        let longest = row.map_or(capabilities.max_seconds, |row| row.music_seconds_limit().min(capabilities.max_seconds));
+        let length = if by_length {
+            format!("長さは {longest} 秒までで、超えた分は上限に切られます。")
+        } else {
+            format!("長さは歌詞の量で決まります (最大約 {} 分)。", capabilities.max_seconds / 60)
+        };
+        let lyrics = if capabilities.instrumental {
+            "歌詞 ([Verse] [Chorus] などの見出し付き、16000 字まで)。省くか空にすると歌の無い曲"
+        } else {
+            "歌詞 ([Verse] [Chorus] などの見出し付き、16000 字まで)。このエンジンは歌詞が要ります"
+        };
+        let mut properties = json!({
+            "tags": {"type": "string", "description": "スタイル: ジャンル・楽器・声・言語・テンポを英語の語で (2000 字まで)。based_on のときは省くと元のもの"},
+            "lyrics": {"type": "string", "description": lyrics},
+            "seed": {"type": "integer", "minimum": 0},
+            "title": {"type": "string", "description": "ファイル名のもとになる題。省くと tags の最初の語"},
+            "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ (output=file のとき)"},
+            "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = 確認のあとフォルダに保存する。chat = 確認なしに作り、保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
+        });
+        let fields = properties.as_object_mut().expect("an object");
+        if by_length {
+            fields.insert("duration".to_string(), json!({"type": "integer", "minimum": 5, "maximum": longest, "description": "秒"}));
+        }
+        if capabilities.scores() {
+            fields.insert(
+                "plan".to_string(),
+                json!({"type": "string", "enum": ["full", "melody", "off"], "description": "楽譜の扱い。full (既定) = 旋律と和音の楽譜を書いてから作る、melody = 旋律だけの楽譜で伴奏は自由、off = 楽譜を書かずに作る (楽譜は残らない)"}),
+            );
+            fields.insert(
+                "score".to_string(),
+                json!({"type": "string", "description": "従わせる楽譜 (YuE2 の ABC の方言、64000 字まで)。前の結果の楽譜を書き換えて渡す。和音の記号があれば plan の既定は full、無ければ melody"}),
+            );
+            fields.insert("score_path".to_string(), json!({"type": "string", "description": "従わせる楽譜のファイル (.abc) の path。score の代わり"}));
+            fields.insert(
+                "based_on".to_string(),
+                json!({"type": "string", "description": "手直しの元の楽譜: 前に作った .abc の path、またはチャット欄のファイルの id。違いを確認のカードと結果に出し、省いた tags・lyrics・seed・score は元のものを使う"}),
+            );
+            if !turbo {
+                fields.insert("only_score".to_string(), json!({"type": "boolean", "description": "true なら楽譜 (.abc) だけを作り、音は作らない (速い)。曲にする前に旋律と和音を見せたいとき"}));
+            }
+        }
         tool_def(
-            "generate_music",
+            name,
             &format!(
-                "tags と lyrics から曲を作ります。既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ保存します。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。どちらも、できた曲はチャット欄で聴けます。生成は数分かかることがあります。\
-                 長さは {seconds} 秒までで、超えた分は上限に切られます。"
+                "{engine}で、tags と lyrics から曲を作ります。{length}既定 (output=file) では確認待ち操作を作成し、承認後に保存先のフォルダへ保存します。output=chat なら確認なしにその場で作り、保存せずチャット欄に出します。どちらも、できた曲はチャット欄で聴けます。生成は数分かかることがあります。{}",
+                if capabilities.scores() { "曲と一緒に楽譜 (.abc) ができ、結果に全文が返ります。" } else { "" }
             ),
-            object_schema(
-                json!({
-                    "tags": {"type": "string", "description": "ジャンル・楽器・声・雰囲気 (1000 字まで)"},
-                    "lyrics": {"type": "string", "description": "歌詞 ([verse] [chorus] などの見出し付き、10000 字まで)。省くと歌の無い曲"},
-                    "duration": {"type": "integer", "minimum": 5, "maximum": seconds, "description": "秒"},
-                    "seed": {"type": "integer", "minimum": 0},
-                    "title": {"type": "string", "description": "ファイル名のもとになる題。省くと tags の最初の語"},
-                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ (output=file のとき)"},
-                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = 確認のあとフォルダに保存する。chat = 確認なしに作り、保存せずチャット欄に出す (あとで save_chat_files で保存できる)"},
-                }),
-                &["tags"],
-            ),
+            object_schema(properties, &[]),
         )
     }
 
