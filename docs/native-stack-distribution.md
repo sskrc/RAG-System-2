@@ -23,7 +23,7 @@ manifest の `bundles` は、ディレクトリ 1 つを固めた束です。nat
 
 1. ホスト: コンテナを起動して GPU を調べたあと、`Ensuring native-stack assets`・`Ensuring web assets` の段が、要る束を `.assets-cache/` (sha256 の名前) に取ります。取ってあれば何もしません。dev では web-assets をホストの木にも展開します (Vite がホストの木を配るため)。
 2. ホスト: 送る段の `assets` のジョブが、コンテナの `/var/lib/rag-system/assets-cache/` に無い束だけを送ります。2 回目からは、変わった束だけが動きます。
-3. コンテナ: workers の段の最初 (`unpack_assets`) が、native の束を `RAG_NATIVE_STACK_ROOT` に、web-assets の束を木に展開します。束のディレクトリの `.bundle-sha256` が同じなら、展開し直しません。モデルはキャッシュからのハードリンクで置きます。
+3. コンテナ: workers の段の最初 (`unpack_assets`) が、native の束を `RAG_NATIVE_STACK_ROOT` に、web-assets の束を木に展開します。束のディレクトリの `.bundle-sha256` が同じなら、展開し直しません。展開したファイルの時刻は、アーカイブの時刻ではなく展開した時刻です。同じバイト列で作るリリースは時刻を 0 にそろえるので、そのままでは大きさの同じ新しいファイルを、Caddy や Vite が「変わっていない」と答えてしまいます。モデルはキャッシュからのハードリンクで置きます。
 
 木 (ソース) は、git が追跡するファイルだけを送ります (`build_and_push_payload_archive`)。native-stack と web-assets は束で別に送るので、木には入りません。
 

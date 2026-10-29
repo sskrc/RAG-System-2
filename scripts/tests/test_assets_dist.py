@@ -9,6 +9,7 @@ import io
 import json
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -140,6 +141,17 @@ class Unpack(unittest.TestCase):
             self.assertTrue(assets_dist.unpack_bundle(bundle, Path(cache) / f"{second}.tar.gz", root))
             self.assertEqual((Path(root) / "pre/tool/bin/tool").read_bytes(), b"two")
             self.assertEqual(sorted(p.name for p in (Path(root) / "pre").iterdir()), ["tool"], "no staging or old copy left")
+
+    def test_a_file_takes_the_time_it_is_unpacked_not_the_archives(self):
+        # The archive's files have time 0, as a reproducible release's do: a
+        # changed file of the same size has to look changed to a server too.
+        with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as root:
+            sha = bundle_archive(cache, {"embed.html": b"<script src=a.js>", "assets/a.js": b"1"})
+            bundle = {"name": "w.tar.gz", "dir": "pre/web", "sha256": sha}
+            before = int(time.time())
+            assets_dist.unpack_bundle(bundle, Path(cache) / f"{sha}.tar.gz", root)
+            for name in ("embed.html", "assets/a.js", "assets"):
+                self.assertGreaterEqual((Path(root) / "pre/web" / name).stat().st_mtime, before, name)
 
     def test_a_bundle_cannot_write_outside_its_directory(self):
         with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as root:

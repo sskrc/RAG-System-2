@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -215,9 +216,18 @@ def unpack_bundle(bundle, archive, root):
     staging = target.with_name(target.name + ".unpacking")
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
-    with tarfile.open(archive) as tar:
+    unpacked_at = time.time()
+
+    def arrive(member, path):
         # Nothing outside the bundle's directory, no device, no set-uid bit.
-        tar.extractall(staging, filter="data")
+        # The files take the time they arrive here, not the archive's: a
+        # reproducible release stamps every file with one fixed time (0), and
+        # a server's validators (size and time) would call a changed file of
+        # the same size unchanged (bundle-zero-mtime-stale-cache-2026-10-29.md).
+        return tarfile.data_filter(member, path).replace(mtime=unpacked_at, deep=False)
+
+    with tarfile.open(archive) as tar:
+        tar.extractall(staging, filter=arrive)
     (staging / MARKER).write_text(bundle["sha256"] + "\n")
     if target.exists() or target.is_symlink():
         old = target.with_name(target.name + ".old")
