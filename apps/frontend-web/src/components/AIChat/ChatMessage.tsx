@@ -10,7 +10,6 @@ import type { ChatAttachment, Message, PresentedFileItem, ToolTraceItem } from '
 import {
     attachmentsToShow,
     messageHasTimelineActivity,
-    messageHasTimelineThinking,
 } from './chatMessages';
 import { downloadStageLabel } from './chatStreamEvents';
 import type { JobRow } from './useJobRows';
@@ -108,7 +107,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                         carries that no tool line drew (a file a job filed on the
                         message) comes after the work, before the answer. */}
                     {attachments && !assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
-                    {assistant && !messageHasTimelineThinking(message) && (
+                    {assistant && (
                         <StoredThinking message={message} onLoad={() => onLoadDetails(message.rowKey ?? '', 'thinking')} />
                     )}
                     {assistant && <TodoList message={message} />}

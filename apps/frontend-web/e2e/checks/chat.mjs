@@ -203,13 +203,13 @@ const TESTS = {
     try {
       await jsClick(cdp, traceLine('コードを実行'));
       const opened = await waitFor(cdp, `!!document.querySelector('.chat-code-source')`, 5000);
-      await jsClick(cdp, traceLine('ツールを 2 回使いました'));
-      const run = await waitFor(cdp, `${traceLine('ツールを 2 回使いました')}.getAttribute('aria-expanded') === 'true'`, 5000);
+      await jsClick(cdp, traceLine('ツールを 3 回使いました'));
+      const run = await waitFor(cdp, `${traceLine('ツールを 3 回使いました')}.getAttribute('aria-expanded') === 'true'`, 5000);
       await jsClick(cdp, `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('(写し)')).querySelector('button')`);
       const switched = await waitFor(cdp, `[...document.querySelectorAll('.chat-session-row.is-active')].some((r) => r.textContent.includes('(写し)')) && document.querySelectorAll('.chat-message').length >= 2 && !!${traceLine('コードを実行')}`, 10000);
       await sleep(600);
       const codeAfter = await evaluate(cdp, `!!document.querySelector('.chat-code-source')`);
-      const runAfter = await evaluate(cdp, `${traceLine('ツールを 2 回使いました')}.getAttribute('aria-expanded') === 'true'`);
+      const runAfter = await evaluate(cdp, `${traceLine('ツールを 3 回使いました')}.getAttribute('aria-expanded') === 'true'`);
       return { ok: opened && run && switched && !codeAfter && !runAfter, detail: { opened, run, switched, codeAfter, runAfter } };
     } finally { cdp.close(); }
   },

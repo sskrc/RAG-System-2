@@ -583,7 +583,7 @@ mod chat_once_tests {
         let mut config = state.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([
-                {"service": "openai", "url": url, "group": "cloud", "model": "a", "id": "a", "thinking": "toggle", "thinking_level": "high", "thinking_levels": ["low", "high"], "chat_default": true},
+                {"service": "openai", "url": url, "group": "cloud", "model": "a", "id": "a", "thinking": "toggle", "thinking_level": "high", "thinking_levels": ["low", "high"]},
                 {"service": "openai", "url": url, "group": "cloud", "model": "b", "id": "b", "thinking": "toggle", "thinking_level": "low", "thinking_levels": ["medium", "high"]},
             ])
             .to_string(),
@@ -632,7 +632,7 @@ mod image_row_tests {
     /// pictures use; a turn that starts after it falls back to the default.
     #[test]
     fn a_turn_keeps_the_rows_it_started_with() {
-        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local"});
         let other = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu2", "model": "qwen", "id": "other", "confirm_reads": true});
         let state = state_with_rows(json!([local.clone(), other]));
         let models = TurnModels::resolve(&state, Some("other")).unwrap();
@@ -653,7 +653,7 @@ mod image_row_tests {
     async fn an_image_goes_only_where_a_task_could() {
         // The local row answers nothing (no images); the hosted one takes
         // images by its row and is never reached (.invalid).
-        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local"});
         let hosted = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-4o", "id": "hosted", "images": true});
         let hosted_text = json!({"service": "openai", "url": "https://api.example.invalid/v1", "group": "cloud", "model": "gpt-text", "id": "hosted-text"});
         let state = state_with_rows(json!([local, hosted, hosted_text]));
@@ -669,7 +669,7 @@ mod image_row_tests {
     /// the setting is.
     #[tokio::test]
     async fn an_image_does_not_go_to_a_row_that_confirms_reads() {
-        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local", "chat_default": true});
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "llama3", "id": "local"});
         let vision = |confirm: bool| json!({"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "confirm_reads": confirm});
         let state = state_with_rows(json!([local.clone(), vision(true)]));
         let refused = resolve_image_model(&state, &TurnModels::resolve(&state, Some("local")).unwrap()).await.unwrap_err();
@@ -679,7 +679,7 @@ mod image_row_tests {
         assert_eq!(resolve_image_model(&state, &TurnModels::resolve(&state, Some("local")).unwrap()).await.unwrap().id, "vision");
         // The selected row is the user's own pick, whatever it asks.
         let state = state_with_rows(json!([
-            {"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "chat_default": true, "confirm_reads": true}
+            {"service": "openai", "url": "http://127.0.0.1:9/v1", "group": "gpu2", "model": "gpt-4o", "id": "vision", "images": true, "confirm_reads": true}
         ]));
         assert_eq!(resolve_image_model(&state, &TurnModels::resolve(&state, Some("vision")).unwrap()).await.unwrap().id, "vision");
     }

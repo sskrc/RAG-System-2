@@ -71,10 +71,9 @@ pub struct ChatActivityRequest {
 pub async fn chat_activity(
     AuthUid(uid): AuthUid,
     State(state): State<Arc<ApiState>>,
-    body: Option<Json<ChatActivityRequest>>,
+    Json(request): Json<ChatActivityRequest>,
 ) -> StatusCode {
-    let model_id = body.and_then(|Json(request)| request.model_id);
-    if crate::ai_chat::note_typing(&state.chat_context(), uid, model_id.as_deref()) {
+    if crate::ai_chat::note_typing(&state.chat_context(), uid, request.model_id.as_deref()) {
         StatusCode::OK
     } else {
         StatusCode::TOO_MANY_REQUESTS

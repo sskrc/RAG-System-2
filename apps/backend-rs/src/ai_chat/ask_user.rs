@@ -605,7 +605,7 @@ mod tests {
         let state = crate::api::test_support::test_chat();
         let mut config = state.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row", "chat_default": true}]).to_string(),
+            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]).to_string(),
         ));
         state.settings.save(&config).unwrap();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
@@ -691,7 +691,7 @@ mod tests {
         let state = crate::api::test_support::test_chat();
         let mut config = state.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
-            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row", "chat_default": true}]).to_string(),
+            &json!([{"service": "openai", "url": base, "group": "cloud", "model": "m", "id": "row"}]).to_string(),
         ));
         state.settings.save(&config).unwrap();
         let session = state.ai_chat_store.create_session(1000, None, None).unwrap();

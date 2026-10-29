@@ -8,8 +8,8 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const KINDS: readonly JobKind[] = ['conversion', 'upscale', 'separation', 'image-generation', 'music-generation', 'dubbing'];
 const kindOf = (value: unknown): JobKind => KINDS.find((kind) => kind === value) ?? 'conversion';
 
-/** A job's id, under either name the server uses. */
-export const chatJobId = (job: JobFields) => String(job.job_id || job.id || '').trim();
+/** A job's id. */
+export const chatJobId = (job: JobFields) => String(job.job_id || '').trim();
 
 /**
  * A job the chat started (a conversion, an upscale), as the transfer widget

@@ -159,13 +159,7 @@ export const resolvePresentedFileInode = async (token: string): Promise<Inode | 
         const resp = await apiClient.get(apiUrl(routes.metadataByUuid, { uuid: token }));
         return resp.data as Inode;
     } catch {
-        if (!/^\d+$/.test(token)) return undefined;
-        try {
-            const resp = await apiClient.get(apiUrl(routes.metadata, { ino: token }));
-            return resp.data as Inode;
-        } catch {
-            return undefined;
-        }
+        return undefined;
     }
 };
 
@@ -180,14 +174,13 @@ export const presentedFilesFromUploaded = (uploaded: unknown): PresentedFileItem
         .map((item): PresentedFileItem | null => {
             if (!item || typeof item !== 'object') return null;
             const typed = item as Record<string, unknown>;
-            const path = String(typed.path || typed.virtual_path || '').trim();
+            const path = String(typed.path || '').trim();
             if (!path) return null;
-            const uuid = String(typed.uuid || typed.file_uuid || '').trim();
+            const uuid = String(typed.uuid || '').trim();
             return {
                 path,
                 filename: String(
                     typed.filename
-                    || typed.name
                     || path.split('/').filter(Boolean).pop()
                     || path,
                 ),
@@ -308,10 +301,6 @@ export const takeBackDraft = (answer: StreamedAnswer, step: number | undefined):
     if (!answer.draft || answer.draft.step !== step) return answer;
     return { content: answer.content.slice(0, answer.draft.start), draft: null };
 };
-
-export const messageHasTimelineThinking = (message: Message) => (
-    (message.toolTrace || []).some((trace) => trace.type === 'thinking' && Boolean((trace.content || '').trim()))
-);
 
 export const messageHasTimelineActivity = (message: Message) => (
     Boolean(message.content.trim())

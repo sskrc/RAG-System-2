@@ -127,8 +127,7 @@ images?: boolean,
 confirm_reads?: boolean, 
 /**
  * LLM rows: how the model thinks (chat-features-2026-10-22.md T).
- * Absent (`auto`) = what its server says. A value this build does not
- * know costs the field, not the row (`parse_ai_endpoints`).
+ * Absent (`auto`) = what its server says.
  */
 thinking?: ThinkingSupport, 
 /**

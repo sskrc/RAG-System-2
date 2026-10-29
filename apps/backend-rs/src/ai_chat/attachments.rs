@@ -104,10 +104,7 @@ pub(super) async fn prepare_attachment_context(
             continue;
         }
 
-        let payload = att
-            .content.as_deref()
-            .or(att.data.as_deref())
-            .or(att.data_url.as_deref());
+        let payload = att.content.as_deref().or(att.data.as_deref());
         let Some(payload) = payload else { continue };
 
         let mut extracted = String::new();

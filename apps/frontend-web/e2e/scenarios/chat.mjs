@@ -227,13 +227,14 @@ const traceConversation = conversation('c-trace', '議事録の集計とグラ�
       { id: 't4', content: '古い議事録も読む', status: 'cancelled' },
       { id: 't5', content: '録画の場面を確かめる', status: 'pending', priority: 'low' },
     ],
+    thinking: `${THINKING}\n4 件のうち 1 件は古い。\n残りの 3 件を読む。\n出席者の行を数える。`,
     tool_trace: [
-      { type: 'thinking', tool: 'thinking', label: '思考中...', step: 1, content: THINKING },
       { type: 'tool_start', tool: 'search_files', call_id: 'c1', step: 1, label: 'ファイル検索', detail: 'query="議事録 10月"' },
       { type: 'tool_result', tool: 'search_files', call_id: 'c1', step: 1, label: 'ファイル検索', detail: 'query="議事録 10月"', summary: '4 件見つかりました', duration_ms: 412, source_count: 4 },
       { type: 'tool_start', tool: 'list_files', call_id: 'c1b', step: 1, label: 'list_files', detail: '/docs/議事録' },
       { type: 'tool_result', tool: 'list_files', call_id: 'c1b', step: 1, label: 'list_files', summary: '2026-10-06.md\n2026-10-13.md\n2026-10-20.md\nold/', duration_ms: 25 },
-      { type: 'thinking', tool: 'thinking', label: '思考中...', step: 2, content: `4 件のうち 1 件は古い。\n残りの 3 件を読む。\n出席者の行を数える。` },
+      { type: 'tool_start', tool: 'read_file', call_id: 'c1c', step: 1, label: 'read_file', detail: '/docs/議事録/2026-10-06.md' },
+      { type: 'tool_result', tool: 'read_file', call_id: 'c1c', step: 1, label: 'read_file', detail: '/docs/議事録/2026-10-06.md', summary: '出席: 4 人', duration_ms: 18 },
       { type: 'assistant_text', tool: 'assistant', label: 'アシスタント', step: 2, content: 'まず 3 件の議事録を読みます。' },
       { type: 'tool_start', tool: 'read_file', call_id: 'c2', step: 2, label: 'read_file', detail: '/docs/old/2025-10.md' },
       { type: 'tool_error', tool: 'read_file', call_id: 'c2', step: 2, label: 'read_file', detail: '/docs/old/2025-10.md', error: 'ファイルが見つかりません: /docs/old/2025-10.md', duration_ms: 35 },
@@ -640,7 +641,7 @@ export const chatScenarios = {
       await imagesSettled(cdp);
     },
   },
-  // A folded run of plain lines (opened, its second thinking opened, a
+  // The stored thinking opened, a folded run of plain lines (opened, a
   // call's output opened), assistant text (plain + sent back), a failed
   // call, run_code with its source and output opened and a figure,
   // video_frames stills (buttons and a zoomable one), the todo list.
@@ -648,8 +649,9 @@ export const chatScenarios = {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: traceConversation }), ready: threadReady(2),
     act: async (cdp) => {
       await must(cdp, `!!document.querySelector('.chat-todo')`, 'todo list');
-      await jsClick(cdp, traceLineOf('ツールを 2 回使いました'));
-      await jsClick(cdp, `[...document.querySelectorAll(${JSON.stringify(THINKING_LINE)})][1]`);
+      await jsClick(cdp, `document.querySelector(${JSON.stringify(THINKING_LINE)})`);
+      await must(cdp, `!!document.querySelector('${THINKING_LINE}[aria-expanded=true]') && !document.querySelector('${THINKING_LINE}[aria-expanded=true] .animate-spin')`, 'thinking opened');
+      await jsClick(cdp, traceLineOf('ツールを 3 回使いました'));
       await jsClick(cdp, traceLineOf('フォルダの中を見る'));
       await jsClick(cdp, traceLineOf('コードを実行'));
       await must(cdp, `!!document.querySelector('.chat-code-source')`, 'code source');

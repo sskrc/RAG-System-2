@@ -90,7 +90,7 @@ write_ai_env() {
 # The index worker (rag-index-worker, user rag-index): the full token
 # (FS_INTERNAL_API_TOKEN, it reads every user's files through the backend's
 # internal API), QDRANT_API_KEY, OPENAI_API_KEY and ANTHROPIC_API_KEY (captions on
-# an `openai` or `anthropic` row without a key of its own), the embedding server's key and the AI token.
+# an `openai` or `anthropic` row without a key of its own) and the embedding server's key.
 write_index_worker_env() {
   log "Writing index worker environment"
   {
@@ -104,8 +104,8 @@ write_index_worker_env() {
   } | write_env_file /etc/rag-system/index-worker.env
 }
 
-# The whisper service (rag-whisper): the AI token, which checks the requests
-# it gets, and no other key.
+# The whisper service (rag-whisper): no key. It checks no request; who may
+# connect is the loopback guard's (owner-whisper.nft).
 write_whisper_env() {
   log "Writing whisper service environment"
   {

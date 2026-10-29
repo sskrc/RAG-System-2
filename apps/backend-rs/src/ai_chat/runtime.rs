@@ -1283,7 +1283,7 @@ mod approved_operation_session_tests {
         let mut config = state.settings.stored();
         config.ai_endpoints = Some(crate::common::config::parse_ai_endpoints(
             &json!([
-                {"service": "openai", "url": base, "group": "g0", "model": "m", "id": "a", "confirm_reads": false, "chat_default": true},
+                {"service": "openai", "url": base, "group": "g0", "model": "m", "id": "a", "confirm_reads": false},
                 {"service": "openai", "url": base, "group": "g1", "model": "m", "id": "b", "confirm_reads": false},
             ])
             .to_string(),

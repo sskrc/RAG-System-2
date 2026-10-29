@@ -8,7 +8,7 @@ import type { Message } from './chatTypes';
 
 /**
  * The inodes of the thread's file cards whose thumbnail the server makes.
- * A folder, a card without an inode (stored before the cards carried one)
+ * A folder, a card without an inode (a path the server could not resolve)
  * and a type with no thumbnail are left out: nothing would ever arrive.
  */
 export const presentedThumbnailInos = (messages: readonly Message[]): ReadonlySet<number> => {

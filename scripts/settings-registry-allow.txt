@@ -42,7 +42,6 @@ AI_WORKER_JOBS_DIR          # ai-worker/separator_worker.py: 分離のジョブ�
 HF_HUB_OFFLINE              # ai-worker/tts_worker.py: 読むのでなく、Kokoro を読み込む前に 1 を書き、ハブにファイルを取りに行かせない (取得はセットアップの fetch_models.py だけ)
 
 # --- 表にある設定の後方互換エイリアス (表側が常に非空で書かれるため実際には読まれない)
-AI_MCP_SERVERS_JSON         # ai_chat/mcp.rs: AI_MCP_CONFIG_JSON の別名。表が {} を必ず書くのでこちらまで来ない
 SSSD_LDAP_SEARCH_BASE       # api/mod.rs: AUTHENTIK_LDAP_BASE_DN の別名 (そちらは表にあり必ず書かれる)
 
 # --- env 名を静的に決められない呼び出しがあるファイル

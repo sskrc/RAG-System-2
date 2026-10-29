@@ -1072,9 +1072,7 @@ impl McpHost {
                 }
             }
         }
-        let config_text = env_optional_string("AI_MCP_CONFIG_JSON")
-            .or_else(|| env_optional_string("AI_MCP_SERVERS_JSON"));
-        if let Some(text) = config_text {
+        if let Some(text) = env_optional_string("AI_MCP_CONFIG_JSON") {
             if let Ok(value) = serde_json::from_str::<Value>(&text) {
                 merge_json_values(&mut raw, value);
             }
@@ -1873,7 +1871,6 @@ mod card_tests {
     async fn host_with(tool_map: Vec<(&str, McpToolMapping)>) -> McpHost {
         crate::common::env::set_for_test("AI_MCP_ENABLED", None);
         crate::common::env::set_for_test("AI_MCP_CONFIG_PATH", None);
-        crate::common::env::set_for_test("AI_MCP_SERVERS_JSON", None);
         crate::common::env::set_for_test("AI_MCP_ROOTS_JSON", None);
         crate::common::env::set_for_test("AI_MCP_CONFIG_JSON", Some("{}"));
         let host = McpHost::new();

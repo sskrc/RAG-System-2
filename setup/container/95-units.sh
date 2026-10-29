@@ -242,7 +242,7 @@ ExecStartPre=+/usr/sbin/nft -f ${LOOPBACK_GUARD_DIR}/owner-whisper.nft
 ExecStart=${whisper_service_exec}
 Restart=always
 RestartSec=5
-# Hardening: the AI token is its only key (SR-37). It writes the media it is
+# Hardening: it holds no key (SR-37). It writes the media it is
 # sent (tmp/whisper), the whisper.cpp log (logs/native) and whisper's state
 # (SR-16).
 $(ai_unit_sandbox_lines "$RAG_AI_HOME" "${data}/tmp/whisper ${data}/logs/native" "-/run/rag-system/native-backends/whisper")

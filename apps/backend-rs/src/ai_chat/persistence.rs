@@ -233,7 +233,7 @@ fn attachment_bytes(att: &ChatAttachment) -> Option<Vec<u8>> {
     if let Some(content) = att.content.as_ref() {
         return Some(content.as_bytes().to_vec());
     }
-    let payload = att.data.as_deref().or(att.data_url.as_deref())?;
+    let payload = att.data.as_deref()?;
     if let Some((_, bytes)) = parse_data_url(payload) {
         return Some(bytes);
     }
@@ -816,7 +816,7 @@ pub(super) fn record_card_outcome(state: &ChatContext, session_id: Option<&str>,
                 .or_else(|| uploaded.and_then(Value::as_array).map(|list| list.len() as u64));
             // The first job is the one the line follows (an upscale's progress).
             if let Some(job) = jobs.and_then(|jobs| jobs.get(0)) {
-                if let Some(id) = field_str(job, "job_id").or_else(|| field_str(job, "id")) {
+                if let Some(id) = field_str(job, "job_id") {
                     card.insert("job_id".into(), Value::from(id));
                 }
                 if let Some(name) = field_str(job, "output_name") {

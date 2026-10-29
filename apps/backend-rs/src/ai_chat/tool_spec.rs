@@ -626,7 +626,7 @@ mod tests {
         config.code_sandbox_enabled = Some(true);
         config.ai_chat_ytdlp_enabled = Some(true);
         config.ai_chat_http_request_enabled = Some(true);
-        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "a", "id": "a", "chat_default": true});
+        let local = json!({"service": "ollama", "url": "http://127.0.0.1:9", "group": "gpu1", "model": "a", "id": "a"});
         // The generators are offered where a row serves them.
         let image = json!({"service": "image-gen", "url": "http://127.0.0.1:9", "group": "remote1"});
         let music = json!({"service": "music-gen", "url": "http://127.0.0.1:9", "group": "remote2"});

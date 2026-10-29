@@ -22,8 +22,8 @@ describe('presentedFilesFromUploaded', () => {
     it('turns an executed download into cards and drops entries without a path', () => {
         const files = presentedFilesFromUploaded([
             { path: '/media/a.mp4', uuid: 'u1', size: 10 },
-            { virtual_path: '/media/b.mp3', file_uuid: 'u2', kind: 'file' },
-            { name: 'no path' },
+            { path: '/media/b.mp3', uuid: 'u2', kind: 'file' },
+            { filename: 'no path' },
             'junk',
         ]);
         expect(files).toEqual([

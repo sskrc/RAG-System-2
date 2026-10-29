@@ -51,8 +51,6 @@ pub struct ChatAttachment {
     pub size: usize,
     pub content: Option<String>,
     pub data: Option<String>,
-    #[serde(rename = "dataUrl")]
-    pub data_url: Option<String>,
     pub truncated: Option<bool>,
     /// Audio / video streamed to `POST /ai/chat/uploads` ahead of the turn;
     /// the bytes are not in the request (chat-media-input-2026-09-25.md 3-A).

@@ -26,20 +26,20 @@ const records = (value: unknown): JsonRecord[] | undefined => (
     Array.isArray(value) ? value.filter((item): item is JsonRecord => Boolean(record(item))) : undefined
 );
 
-/** A web image result as the search tool reports it, under either engine's field names. */
+/** A web image result as the search tool reports it (the server puts every engine's under these names). */
 const searchImageOf = (value: unknown): SearchImageItem | null => {
     const image = record(value);
     if (!image) return null;
-    const imageUrl = str(image.image_url) ?? str(image.img_src) ?? '';
-    const thumbnailUrl = str(image.thumbnail_url) ?? str(image.thumbnail) ?? imageUrl;
+    const imageUrl = str(image.image_url) ?? '';
+    const thumbnailUrl = str(image.thumbnail_url) ?? imageUrl;
     if (!imageUrl && !thumbnailUrl) return null;
     const thumbnailId = str(image.thumbnail_id);
     return {
-        title: str(image.title) ?? str(image.label),
+        title: str(image.title),
         image_url: imageUrl || thumbnailUrl,
         thumbnail_url: thumbnailUrl || imageUrl,
         ...(thumbnailId && !thumbnailId.includes('/') ? { thumbnail_id: thumbnailId } : {}),
-        page_url: str(image.page_url) ?? str(image.url),
+        page_url: str(image.page_url),
         engine: str(image.engine),
         category: str(image.category),
     };

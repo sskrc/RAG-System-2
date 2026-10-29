@@ -33,9 +33,9 @@ describe('traceItemFromEvent', () => {
         expect(traceItemFromEvent({ type: 'tool_result' }).operation_status).toBeUndefined();
     });
 
-    it("reads web images under either engine's names and drops empty ones", () => {
+    it('reads web images and drops empty ones', () => {
         const trace = traceItemFromEvent({ type: 'tool_result', images: [
-            { img_src: 'https://i/a.jpg', thumbnail: 'https://i/a_t.jpg', label: 'A', url: 'https://p/a' },
+            { image_url: 'https://i/a.jpg', thumbnail_url: 'https://i/a_t.jpg', title: 'A', page_url: 'https://p/a' },
             { title: 'none' },
             'junk',
         ] });

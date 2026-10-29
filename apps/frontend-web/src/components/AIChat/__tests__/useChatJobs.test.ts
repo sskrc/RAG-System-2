@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { chatJobId, chatJobSeed } from '../useChatJobs';
 
 describe('chat jobs', () => {
-    it('reads the id under either name', () => {
+    it('reads the id', () => {
         expect(chatJobId({ job_id: ' j1 ' })).toBe('j1');
-        expect(chatJobId({ id: 'j2' })).toBe('j2');
         expect(chatJobId({})).toBe('');
     });
 
