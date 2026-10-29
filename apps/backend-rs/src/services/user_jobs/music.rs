@@ -254,6 +254,18 @@ pub fn cut_to_engine(
     if score.is_some() && plan == Some(MusicPlan::Off) {
         return Err(StartError::BadRequest("A score is followed with the plan full or melody, not off".to_string()));
     }
+    // YuE2 follows a melody plan without chord symbols, and does not drop
+    // them itself (the official guide): a score followed for its melody is
+    // sent without them, both voices kept. (An instrumental's plan is its
+    // moved score's, below.)
+    let stripped = match (score, plan) {
+        (Some(text), Some(MusicPlan::Melody)) if !instrumental => Some(
+            crate::common::music_score::strip_chords(text, None)
+                .map_err(|problems| StartError::BadRequest(format!("The score's chords could not be taken out: {}", problems.iter().take(3).map(ToString::to_string).collect::<Vec<_>>().join("; "))))?,
+        ),
+        _ => None,
+    };
+    let score = stripped.as_deref().or(score);
     if score.is_some_and(|text| text.chars().count() > SCORE_MAX_CHARS) {
         return Err(StartError::BadRequest(format!("A score is at most {SCORE_MAX_CHARS} characters")));
     }
@@ -667,6 +679,9 @@ mod tests {
         let sample = crate::common::ai_service_client::mock::SAMPLE_SCORE;
         let given = cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, None, Some(sample), false).unwrap();
         assert_eq!(given.wire.plan, Some(MusicPlan::Melody), "a score given is followed for its melody by default");
+        assert_eq!(given.wire.score.as_deref().map(str::trim_end), Some(crate::common::ai_service_client::mock::SAMPLE_MELODY.trim_end()), "sent without its chords");
+        let full = cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, Some(MusicPlan::Full), Some(sample), false).unwrap();
+        assert_eq!(full.wire.score.as_deref().map(str::trim_end), Some(sample.trim_end()), "kept with the plan full");
         assert!(cut_to_engine(&yue2(), &row, false, "x", lyrics, None, None, Some(MusicPlan::Off), Some(sample), false).is_err());
     }
 
