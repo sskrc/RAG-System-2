@@ -9,6 +9,10 @@ import { useModalLayer } from '../hooks/useModalLayer';
 import { ShortcutModalScope } from '../shortcuts';
 import { TABS, openTab, type TabAccess, type TabId, type TabRoute } from '../router';
 import { BREAKPOINT } from '../theme/breakpoints';
+import { useApiResource } from '../hooks/useApiResource';
+import { apiUrl, routes } from '../lib/api';
+import { buildVersionLabel, buildVersionTitle } from '../lib/buildVersion';
+import type { BuildVersion } from '../types/api.generated';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
@@ -35,6 +39,7 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen 
     const { user, logout } = useUser();
     const { config } = useConfig();
     const instanceName = config?.instance_name?.trim() || 'RAG-System';
+    const { data: build } = useApiResource<BuildVersion>(apiUrl(routes.systemVersion));
     const [userMenuOpen, setUserMenuOpen] = React.useState(false);
     const userMenuRef = React.useRef<HTMLDivElement>(null);
     React.useEffect(() => {
@@ -170,9 +175,9 @@ const Sidebar: React.FC<SidebarProps> = ({ activeTab, access, isOpen, setIsOpen 
                 </nav>
 
                 <div className={styles.footer}>
-                    <div className={styles.versionRow}>
+                    <div className={styles.versionRow} title={build && buildVersionTitle(build)}>
                         <Terminal size={14} />
-                        <span className={styles.versionLabel}>v0.1.0-alpha</span>
+                        {build && <span className={styles.versionLabel}>{buildVersionLabel(build)}</span>}
                     </div>
                 </div>
             </div>

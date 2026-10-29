@@ -165,9 +165,27 @@ changed_at?: number,
  */
 detail: unknown, };
 
-export type CoreVersion = { version: string, };
+export type BuildVersion = { 
+/**
+ * The workspace's version in Cargo.toml (`0.1.0`), raised by hand.
+ */
+version: string, 
+/**
+ * The commit, 40 hex digits; none for a build from a tree with neither
+ * git nor the setup's record of it.
+ */
+commit: string | null, 
+/**
+ * When the commit was made (RFC 3339, the committer's offset).
+ */
+committed_at: string | null, 
+/**
+ * The backend's sources differed from the commit (changes not yet
+ * committed were built in).
+ */
+dirty: boolean, };
 
-export type ServiceHealthReply = { core: CoreVersion, 
+export type ServiceHealthReply = { core: BuildVersion, 
 /**
  * When the last round finished (ms since the epoch); none before the first.
  */

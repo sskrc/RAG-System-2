@@ -1,5 +1,6 @@
 use crate::api::error::AppError;
 use crate::api::ApiState;
+use crate::common::build_version::{BuildVersion, BUILD_VERSION};
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, Sse};
@@ -140,6 +141,12 @@ pub async fn push_summary_event(
             event: payload.event,
         });
     axum::http::StatusCode::OK.into_response()
+}
+
+/// GET /api/fs/system/version: what this backend is built from, for everyone
+/// signed in (the sidebar, build-version-2026-10-29.md).
+pub async fn get_build_version() -> Json<BuildVersion> {
+    Json(BUILD_VERSION)
 }
 
 pub async fn get_speed_test(headers: HeaderMap) -> impl IntoResponse {

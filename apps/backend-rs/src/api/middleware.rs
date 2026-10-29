@@ -1277,7 +1277,7 @@ mod auth_middleware_tests {
     }
 
     /// SR-51: the dashboard's system routes answer an admin only; the
-    /// per-user disk usage stays open.
+    /// per-user disk usage and the version the sidebar shows stay open.
     #[tokio::test]
     async fn the_system_status_routes_are_admin_only() {
         let state = test_support::test_state();
@@ -1306,6 +1306,7 @@ mod auth_middleware_tests {
             assert_eq!(get(uri, &user).await, StatusCode::FORBIDDEN, "{uri}");
         }
         assert_ne!(get("/api/fs/system/disk-usage", &user).await, StatusCode::FORBIDDEN);
+        assert_eq!(get("/api/fs/system/version", &user).await, StatusCode::OK);
         assert_eq!(get("/api/fs/system/stats", &admin).await, StatusCode::OK);
         // Measuring the mount is an admin's too (AR-23); here no mount is up.
         let measure = |cookie: &String| {

@@ -207,6 +207,8 @@ export const routes = {
     systemStats: fs('system/stats', 'GET'),
     systemDiskUsage: fs('system/disk-usage', 'GET'),
     systemServices: fs('system/services', 'GET'),
+    /** What the backend is built from (the sidebar): for everyone signed in. */
+    systemVersion: fs('system/version', 'GET'),
     systemSpeedTest: fs('system/speed-test', 'GET'),
     systemFuseBenchmark: fs('system/fuse-benchmark', 'POST'),
 

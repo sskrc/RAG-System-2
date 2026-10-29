@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { apiClient, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { buildVersionLabel } from '../../lib/buildVersion';
 import { useReconnectingEventSource } from '../../hooks/useReconnectingEventSource';
 import { useTranslation } from 'react-i18next';
 import { useConfig } from '../../contexts/ConfigContext';
@@ -545,7 +546,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
         state: serviceStatus.rust ? 'operational' : 'down',
         port: '3000',
         detail: serviceStatus.rustError || undefined,
-        chips: [formatVersionTag(monitored?.core?.version)].filter(Boolean) as string[],
+        chips: monitored ? [buildVersionLabel(monitored.core)] : [],
         children: services.map((item) => ({
             key: item.id,
             name: serviceHealthLabel(item),

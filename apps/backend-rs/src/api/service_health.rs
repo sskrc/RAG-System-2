@@ -7,6 +7,7 @@
 //! shown, without touching this file or the dashboard.
 
 use crate::api::ApiState;
+use crate::common::build_version::{BuildVersion, BUILD_VERSION};
 use axum::{extract::State, response::IntoResponse, Json};
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use std::sync::Arc;
 pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     let snapshot = state.liveness.snapshot();
     Json(ServiceHealthReply {
-        core: CoreVersion { version: env!("CARGO_PKG_VERSION") },
+        core: BUILD_VERSION,
         checked_at: snapshot.checked_at,
         services: snapshot.services.clone(),
     })
@@ -25,15 +26,8 @@ pub async fn get_service_health(State(state): State<Arc<ApiState>>) -> impl Into
 #[derive(serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ServiceHealthReply {
-    pub core: CoreVersion,
+    pub core: BuildVersion,
     /// When the last round finished (ms since the epoch); none before the first.
     pub checked_at: Option<u64>,
     pub services: Vec<crate::services::liveness::ServiceHealth>,
-}
-
-/// This backend's version.
-#[derive(serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct CoreVersion {
-    pub version: &'static str,
 }

@@ -19,7 +19,8 @@ mod tests {
     use crate::api::ai_chat_view::{MessageDetails, MessageView, SessionDetailResponse};
     use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
     use crate::stores::ai_chat_store::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
-    use crate::api::service_health::{CoreVersion, ServiceHealthReply};
+    use crate::api::service_health::ServiceHealthReply;
+    use crate::common::build_version::BuildVersion;
     use crate::api::shares::{ShareListing, ShareListingTarget};
     use crate::services::speech::SpeechEngine;
     use crate::services::storyboards::StoryboardLayout;
@@ -83,7 +84,7 @@ mod tests {
             // The dashboard.
             Reach::decl(&cfg),
             ServiceHealth::decl(&cfg),
-            CoreVersion::decl(&cfg),
+            BuildVersion::decl(&cfg),
             ServiceHealthReply::decl(&cfg),
             QueueCounts::decl(&cfg),
             RunningTaskView::decl(&cfg),

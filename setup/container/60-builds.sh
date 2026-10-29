@@ -13,8 +13,16 @@ cargo_build() {
   # shellcheck disable=SC1091
   source "$HOME/.cargo/env"
   cd /opt/rag-system/apps/backend-rs
+  # The commit the tree is, for the backend's version: the host wrote it into
+  # the archive (scripts/build-info.sh), and build.rs takes it from the
+  # environment, where cargo compares it by value. A dev tree is the host's
+  # own, whose git build.rs reads itself.
+  local -a build_info=()
+  if [[ -f /opt/rag-system/build-info.txt ]]; then
+    mapfile -t build_info < <(grep -E '^RAG_BUILD_[A-Z_]+=' /opt/rag-system/build-info.txt)
+  fi
   if [[ "$BUILD_USER" == root ]]; then
-    CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --locked "$@"
+    env "${build_info[@]}" CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" cargo build --release --locked "$@"
     return
   fi
   local toolchain="$BUILD_STATE_DIR/rust-toolchain" sysroot stamp
@@ -30,7 +38,7 @@ cargo_build() {
   if [[ -n "$(find "$BACKEND_TARGET_DIR" ! -user "$BUILD_USER" -print -quit)" ]]; then
     chown -R -h "$BUILD_USER:$BUILD_USER" "$BACKEND_TARGET_DIR"
   fi
-  as_build_user env PATH="$toolchain/bin:/usr/local/bin:/usr/bin:/bin" \
+  as_build_user env PATH="$toolchain/bin:/usr/local/bin:/usr/bin:/bin" "${build_info[@]}" \
     CARGO_HOME="$BUILD_HOME/cargo" CARGO_TARGET_DIR="$BACKEND_TARGET_DIR" \
     cargo build --release --locked "$@"
 }

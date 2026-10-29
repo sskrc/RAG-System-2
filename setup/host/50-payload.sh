@@ -142,7 +142,8 @@ push_payload_support_files() {
 }
 
 # The tree the container builds and runs from: the files git tracks, as they
-# are in the working tree, and nothing else. What a person or a tool left in
+# are in the working tree, and nothing else but build-info.txt (which commit
+# they are). What a person or a tool left in
 # the tree (.claude/ with its worktrees, SD-95), the settings and their secrets
 # (the container gets the values through /root/rag-dev.env; SC-78, PA-179),
 # native-stack and the vendored runtimes (bundles of their own, push_assets),
@@ -156,10 +157,14 @@ build_and_push_payload_archive() {
   tmpdir="$(mktemp -d)"
   archive="$tmpdir/rag-system.tar.gz"
   log "Packing the tracked files"
+  # The commit the tree is, for the backend's version: the container has no
+  # git, so its build takes these lines instead (cargo_build,
+  # build-version-2026-10-29.md).
+  "$SCRIPT_DIR/scripts/build-info.sh" >"$tmpdir/build-info.txt"
   # A file deleted in the working tree and not yet committed is left out.
   git -C "$SCRIPT_DIR" ls-files -z -- ':(exclude)apps/mobile-app' |
     tar -C "$SCRIPT_DIR" --null --verbatim-files-from -T - --ignore-failed-read \
-      --owner=0 --group=0 --numeric-owner -czf "$archive"
+      --owner=0 --group=0 --numeric-owner -czf "$archive" -C "$tmpdir" build-info.txt
 
   log "Pushing repository archive to LXD"
   lxc exec "$LXD_CONTAINER_NAME" -- rm -f /root/rag-system.tar.gz /root/rag-system.tar.gz.uploading

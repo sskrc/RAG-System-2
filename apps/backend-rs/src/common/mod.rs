@@ -4,6 +4,7 @@ pub mod admin_grants;
 pub mod admin_groups;
 pub mod ai_unit_storage;
 pub mod archive;
+pub mod build_version;
 pub mod catch_up;
 pub mod code_sandbox;
 pub mod dead_props;

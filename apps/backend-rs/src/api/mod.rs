@@ -530,6 +530,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/system/disk-usage",
             get(system::get_disk_usage),
         )
+        .route("/api/fs/system/version", get(system::get_build_version))
         // The external mounts, and removing one the settings dropped (段 S13f).
         .route(
             "/api/fs/admin/mounts",
