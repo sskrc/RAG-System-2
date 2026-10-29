@@ -76,7 +76,7 @@ pub(super) fn ask_user_tool_definition() -> ToolDef {
         "ユーザーに質問し、答えを待ちます。呼ぶとこのターンは止まり、ユーザーが画面のカードで選ぶか書いて答えると、その答えがこの呼び出しの結果として返ります。\
 依頼の解釈で結果が変わる分かれ目があり、ツールで調べても決められないときだけ使います (同じ名前の候補が複数ある・保存先や形式の指定が無い・進め方が複数ある)。\
 questions に 1〜3 個の問いを入れます。options は選択肢 (2〜6 個がよい) で、label が答えとして返ります。「その他」は入れないでください (自由に書く欄は画面が必ず付けます)。options を省くと自由記述だけの問いになります。\
-保存先のフォルダや対象のファイルを選んでもらうときは、options の代わりに pick (folder か file) を付けます。ユーザーはフォルダの木から選び、その path が答えとして返ります。",
+保存先のフォルダや、既にある対象のファイルを選んでもらうときは、options の代わりに pick (folder か file) を付けます。ユーザーはフォルダの木から選び、その path が答えとして返ります。",
         object_schema(
             json!({
                 "questions": {
@@ -101,7 +101,7 @@ questions に 1〜3 個の問いを入れます。options は選択肢 (2〜6 �
                                 },
                             },
                             "multi_select": {"type": "boolean", "description": "複数選べるとき true"},
-                            "pick": {"type": "string", "enum": ["folder", "file"], "description": "ストレージのフォルダかファイルを選んでもらうとき (保存先・対象のファイル)。options は付けない"},
+                            "pick": {"type": "string", "enum": ["folder", "file"], "description": "folder=保存先などのフォルダ、file=既にあるファイルを選んでもらうとき。新しいファイルの名前には使わない。options は付けない"},
                         },
                         "required": ["question"],
                     },
@@ -113,7 +113,7 @@ questions に 1〜3 個の問いを入れます。options は選択肢 (2〜6 �
 }
 
 /// The prompt's lines about `ask_user`.
-pub(super) const ASK_USER_GUIDE: &str = "ユーザーに選んでもらうことや聞くことがあるときは、最終回答の文に問いや選択肢を書かず、ask_user を呼んでください (画面で選べるカードになり、答えがツールの結果として返ります)。ask_user は、依頼の解釈で結果が変わる分かれ目があり、ツールで調べても決められないときだけ使ってください。場所や中身は search_files / list_files / read_file で調べ、調べれば分かることは聞かないでください。確認待ちになる操作の前に「実行してよいか」を聞かないでください (確認待ちのカードが聞きます)。パスワード・API キー・トークンなどの秘密は聞かないでください。保存先や対象を path で聞くときは、自由記述ではなく pick=folder / pick=file にしてください。ask_user は返答の最後に 1 回だけ呼び、答えが返ったらそれに沿って続けてください。";
+pub(super) const ASK_USER_GUIDE: &str = "ユーザーに選んでもらうことや聞くことがあるときは、最終回答の文に問いや選択肢を書かず、ask_user を呼んでください (画面で選べるカードになり、答えがツールの結果として返ります)。ask_user は、依頼の解釈で結果が変わる分かれ目があり、ツールで調べても決められないときだけ使ってください。場所や中身は search_files / list_files / read_file で調べ、調べれば分かることは聞かないでください。確認待ちになる操作の前に「実行してよいか」を聞かないでください (確認待ちのカードが聞きます)。パスワード・API キー・トークンなどの秘密は聞かないでください。保存先や対象を path で聞くときは、自由記述ではなく pick=folder (保存先のフォルダ) / pick=file (既にあるファイル) にしてください。新しく作るファイルの名前は聞かず、自分で決めてください。ask_user は返答の最後に 1 回だけ呼び、答えが返ったらそれに沿って続けてください。";
 
 /// The card line's words: the first question, and how many more.
 pub(super) fn ask_user_call_detail(arguments: &Value) -> String {
