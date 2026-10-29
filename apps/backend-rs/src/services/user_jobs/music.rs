@@ -40,6 +40,37 @@ pub struct ScoreRecord {
 /// The mark of a record's lines.
 const RECORD_MARK: &str = "% rag-music ";
 
+/// The words an instrumental's score is planned with: its sections and no
+/// sung words (the official skill's `instrumental.py`).
+const INSTRUMENTAL_PLANNING_LYRICS: &str = "[Intro]\n\n[Verse]\n\n[Chorus]\n\n[Outro]\n";
+
+/// The style of an instrumental, as the official skill words it: it starts
+/// with `Instrumental` and says there is no voice.
+fn instrumental_style(tags: &str) -> String {
+    let mut style = tags.trim().trim_end_matches(['.', ',']).to_string();
+    if !style.to_ascii_lowercase().starts_with("instrumental") {
+        style = format!("Instrumental, {style}");
+    }
+    for condition in ["no vocals", "no singing", "no choir", "no spoken words"] {
+        if !style.to_ascii_lowercase().contains(condition) {
+            style.push_str(", ");
+            style.push_str(condition);
+        }
+    }
+    style.push('.');
+    style
+}
+
+/// A score with its vocal melody moved to `Ins`, and the words it is sung
+/// with: its section tags only (the official skill's instrumental).
+fn instrumental_of(tune: &str) -> Result<(String, String, MusicPlan), String> {
+    let (moved, _) = crate::common::music_score::instrumentalize(tune)
+        .map_err(|problems| problems.iter().take(8).map(ToString::to_string).collect::<Vec<_>>().join("\n"))?;
+    let read = crate::common::music_score::parse(&moved).map_err(|problems| problems.iter().take(8).map(ToString::to_string).collect::<Vec<_>>().join("\n"))?;
+    let plan = if read.summary().has_chords { MusicPlan::Full } else { MusicPlan::Melody };
+    Ok((moved, read.section_tags(), plan))
+}
+
 impl ScoreRecord {
     /// The record as the lines before `X:`; one line per lyric line.
     pub fn preamble(&self) -> String {
@@ -113,6 +144,12 @@ pub struct MusicPlanned {
     /// The length asked was not used: the engine's follows its lyrics, or
     /// it was cut to the row's.
     pub length_changed: bool,
+    /// An instrumental, which has no sung words.
+    pub instrumental: bool,
+    /// An instrumental the engine does not make of its own and has no score
+    /// for yet: its score is planned first, its vocal melody moved to `Ins`,
+    /// and the song made of that (two jobs).
+    pub instrumental_plan: bool,
     parts: Vec<Part>,
 }
 
@@ -157,7 +194,11 @@ pub fn cut_to_engine(
     if lyrics.is_some_and(|text| text.chars().count() > MUSIC_LYRICS_MAX_CHARS) {
         return Err(StartError::BadRequest(format!("The lyrics are at most {MUSIC_LYRICS_MAX_CHARS} characters")));
     }
-    if lyrics.is_none() && !capabilities.instrumental {
+    // An engine that makes no instrumental of its own makes one through its
+    // score, when it makes scores.
+    let lyrics_none = lyrics.is_none();
+    let instrumental = lyrics_none && !capabilities.instrumental;
+    if instrumental && !capabilities.scores() {
         return Err(StartError::BadRequest("This engine makes songs from lyrics: give lyrics with section tags ([Verse], [Chorus])".to_string()));
     }
     let (seconds, length_changed) = match capabilities.length {
@@ -200,6 +241,18 @@ pub fn cut_to_engine(
             return Err(StartError::BadRequest("A score alone is written by the engine, with the plan full or melody".to_string()));
         }
     }
+    if instrumental && plan == Some(MusicPlan::Off) {
+        return Err(StartError::BadRequest("An instrumental is made through its score: use the plan full or melody".to_string()));
+    }
+    // An instrumental of a given score is moved now and made in one job.
+    let (tags, lyrics, score, plan, instrumental_plan) = match (instrumental, score) {
+        (true, Some(given)) => {
+            let (moved, sections, plan) = instrumental_of(given).map_err(|why| StartError::BadRequest(format!("The score's melody could not be moved to the instrument: {why}")))?;
+            (instrumental_style(tags), Some(sections), Some(moved), Some(plan), false)
+        }
+        (true, None) => (instrumental_style(tags), None, None, plan, true),
+        (false, score) => (tags.to_string(), lyrics.map(str::to_string), score.map(str::to_string), plan, false),
+    };
     let mut parts = Vec::new();
     if !only_score {
         parts.push(Part::Audio);
@@ -207,17 +260,8 @@ pub fn cut_to_engine(
     if plan.is_some_and(|plan| plan != MusicPlan::Off) {
         parts.push(Part::Score);
     }
-    let wire = MusicAskWire {
-        tags: tags.to_string(),
-        lyrics: lyrics.map(str::to_string),
-        duration: seconds,
-        seed: seed.unwrap_or_else(rand::random),
-        plan,
-        score: score.map(str::to_string),
-        only_score,
-        candidates: 1,
-    };
-    Ok(MusicPlanned { wire, seconds, length_changed, parts })
+    let wire = MusicAskWire { tags, lyrics, duration: seconds, seed: seed.unwrap_or_else(rand::random), plan, score, only_score, candidates: 1 };
+    Ok(MusicPlanned { wire, seconds, length_changed, instrumental: lyrics_none, instrumental_plan, parts })
 }
 
 /// The most bytes a piece of `seconds` may be: 192 kHz, stereo, 32 bit,
@@ -235,6 +279,8 @@ pub struct MusicWork {
     clients: crate::common::http::Clients,
     capabilities: MusicCapabilities,
     wire: MusicAskWire,
+    /// See [`MusicPlanned::instrumental_plan`].
+    instrumental_plan: bool,
     parts: Vec<Part>,
     /// See `RemoteAiWork::beside_turn`.
     beside_turn: bool,
@@ -251,15 +297,28 @@ impl MusicWork {
         row_use: Option<crate::services::row_choice::RowUse>,
     ) -> Self {
         let wire = planned.wire.clone();
+        // An instrumental's record has no words (what it was sent are its
+        // section tags).
         let record = ScoreRecord {
             engine: row.service.clone(),
             tags: wire.tags.clone(),
-            lyrics: wire.lyrics.clone(),
+            lyrics: if planned.instrumental { None } else { wire.lyrics.clone() },
             seed: wire.seed,
             plan: wire.plan,
             source: None,
         };
-        Self { row, record, endpoints, clients, capabilities, wire, parts: planned.parts.clone(), beside_turn: false, _row_use: row_use }
+        Self {
+            row,
+            record,
+            endpoints,
+            clients,
+            capabilities,
+            wire,
+            instrumental_plan: planned.instrumental_plan,
+            parts: planned.parts.clone(),
+            beside_turn: false,
+            _row_use: row_use,
+        }
     }
 
     /// Where the melody came from, as the score's record says it.
@@ -327,16 +386,30 @@ impl MusicWork {
     }
 
     async fn on_engine(&self, engine: &MusicEngine, run: &JobRun) -> Result<(), String> {
+        let wire = if self.instrumental_plan {
+            let wire = self.instrumental_song(engine, run).await?;
+            if wire.only_score {
+                // The moved score is what was asked.
+                let path = run.outputs().first().ok_or("no output for the score")?;
+                return self.write_score(run, path, wire.score.as_deref().unwrap_or_default()).await;
+            }
+            wire
+        } else {
+            self.wire.clone()
+        };
         // The job's id names the request: one sent again is the same job.
-        let id = engine.start(&self.wire, run.id(), run.cancel()).await?;
-        run.stage("generating");
+        let (from, span) = if self.instrumental_plan { (50.0, 45.0) } else { (0.0, 95.0) };
+        let id = engine.start(&wire, run.id(), run.cancel()).await?;
+        run.stage(if self.instrumental_plan { "generating (2/2)" } else { "generating" });
         let done = engine
             .await_done(&id, run.cancel(), |progress| {
                 if let Some(fraction) = progress.fraction {
                     // The last part is the fetch of the outputs.
-                    run.progress(fraction * 95.0);
+                    run.progress(from + fraction * span);
                 }
-                run.stage(progress.stage.unwrap_or_else(|| "generating".to_string()));
+                if let Some(stage) = progress.stage {
+                    run.stage(stage);
+                }
             })
             .await?;
         run.stage("receiving");
@@ -346,6 +419,52 @@ impl MusicWork {
         };
         engine.finish(&id).await;
         fetched
+    }
+
+    /// The first job of an instrumental: its score planned with its sections
+    /// for words (a score alone where the engine makes one; YuE2-Turbo makes
+    /// a song, whose sound is left), the vocal melody moved to `Ins`. What
+    /// the song is then made of.
+    async fn instrumental_song(&self, engine: &MusicEngine, run: &JobRun) -> Result<MusicAskWire, String> {
+        let planning = MusicAskWire {
+            lyrics: Some(INSTRUMENTAL_PLANNING_LYRICS.to_string()),
+            plan: Some(self.wire.plan.unwrap_or(MusicPlan::Full)),
+            score: None,
+            only_score: !engine.is_turbo(),
+            ..self.wire.clone()
+        };
+        let id = engine.start(&planning, &format!("{}-plan", run.id()), run.cancel()).await?;
+        run.stage("planning the score (1/2)");
+        let done = engine
+            .await_done(&id, run.cancel(), |progress| {
+                if let Some(fraction) = progress.fraction {
+                    run.progress(fraction * 45.0);
+                }
+            })
+            .await?;
+        let score = match done.songs.first().and_then(|song| song.score.clone()) {
+            Some(part) => engine.fetch_score(&part).await,
+            None => Err("the engine planned no score".to_string()),
+        };
+        engine.finish(&id).await;
+        let score = score?;
+        let (_, tune) = crate::common::music_score::split_preamble(&score);
+        let (moved, sections, plan) = instrumental_of(tune).map_err(|why| format!("the planned score's melody could not be moved to the instrument: {why}"))?;
+        run.progress(50.0);
+        Ok(MusicAskWire { lyrics: Some(sections), plan: Some(plan), score: Some(moved), ..self.wire.clone() })
+    }
+
+    /// `text` (a score as the engine wrote it, or as it was moved) written to
+    /// `path` under its record; told when the dialect's reader refuses it.
+    async fn write_score(&self, run: &JobRun, path: &std::path::Path, text: &str) -> Result<(), String> {
+        // Kept as written, read or not: it is told when the dialect's
+        // reader refuses it, not mended.
+        let (_, tune) = crate::common::music_score::split_preamble(text);
+        if crate::common::music_score::parse(tune).is_err() {
+            run.warn("score_unreadable");
+        }
+        let headed = format!("{}{tune}", self.record.preamble());
+        tokio::fs::write(path, headed.as_bytes()).await.map_err(|error| format!("failed to write the score: {error}"))
     }
 
     /// The song's sound and score to the job's outputs.
@@ -375,14 +494,7 @@ impl MusicWork {
                         fetched = engine.fetch_score(score) => fetched?,
                         _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
                     };
-                    // Kept as the engine wrote it, read or not: it is told when
-                    // the dialect's reader refuses it, not mended.
-                    let (_, tune) = crate::common::music_score::split_preamble(&text);
-                    if crate::common::music_score::parse(tune).is_err() {
-                        run.warn("score_unreadable");
-                    }
-                    let headed = format!("{}{tune}", self.record.preamble());
-                    tokio::fs::write(path, headed.as_bytes()).await.map_err(|error| format!("failed to write the score: {error}"))?;
+                    self.write_score(run, path, &text).await?;
                 }
             }
         }
@@ -441,7 +553,10 @@ mod tests {
         let only = plan_of(&yue2(), &row, false, lyrics, None, None, true).unwrap();
         assert_eq!(only.names("song"), ["song.abc"]);
         assert!(plan_of(&yue2(), &row, true, lyrics, None, None, true).is_err(), "Turbo makes no score alone");
-        assert!(plan_of(&yue2(), &row, false, None, None, None, false).is_err(), "YuE2 makes no instrumental of its own");
+        let instrumental = plan_of(&yue2(), &row, false, None, None, None, false).unwrap();
+        assert!(instrumental.instrumental_plan, "YuE2 makes an instrumental through its score");
+        assert!(instrumental.wire.tags.starts_with("Instrumental, piano pop, no vocals"), "{}", instrumental.wire.tags);
+        assert!(plan_of(&yue2(), &row, false, None, None, Some(MusicPlan::Off), false).is_err());
 
         let timed: MusicCapabilities = serde_json::from_value(timed_music()).unwrap();
         let piece = plan_of(&timed, &row, false, None, Some(300), None, false).unwrap();
@@ -570,6 +685,46 @@ mod tests {
         assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
         assert_eq!(ended.warnings, ["truncated"]);
         let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+    }
+
+    /// An instrumental on YuE2: its score planned with section tags for
+    /// words (a score alone on YuE2 alone, a song on Turbo), the vocal
+    /// melody moved to `Ins`, then the song made of that score. Given a
+    /// score, it is moved first and made in one job.
+    #[tokio::test]
+    async fn an_instrumental_is_made_through_its_score() {
+        use crate::common::ai_service_client::mock::SAMPLE_SCORE;
+        let engine = MockEngine::start().await;
+        let row_alone = row("music-gen", &engine.url, None);
+        let planned = plan_of(&yue2(), &row_alone, false, None, None, None, false).unwrap();
+        let work = MusicWork::new(&planned, yue2(), row_alone.clone(), vec![row_alone.clone()], clients(), None);
+        let (manager, ended) = run_job(work, planned.names("song")).await;
+        assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        assert_eq!(engine.requests("generate"), 2);
+        let sent = engine.last_body("generate").unwrap();
+        assert_eq!(sent["lyrics"], "[Verse]\n\n[Chorus]\n", "the moved score's sections are its words");
+        let moved = crate::common::music_score::parse(sent["score"].as_str().unwrap()).unwrap().summary();
+        assert_eq!((moved.vocal_notes, moved.ins_notes > 0), (0, true), "the vocal melody is the instrument's");
+        let (score, _) = manager.download(&ended.id, 1).unwrap();
+        assert_eq!(ScoreRecord::read(&std::fs::read_to_string(score).unwrap()).unwrap().lyrics, None);
+        let _ = std::fs::remove_dir_all(crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(&ended.id));
+
+        let server = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let row_turbo = row("yue2-turbo", &server.url, Some(server.key()));
+        let capabilities = MusicCapabilities::yue2_turbo();
+        let planned = plan_of(&capabilities, &row_turbo, true, None, None, None, false).unwrap();
+        let work = MusicWork::new(&planned, capabilities, row_turbo.clone(), vec![row_turbo], clients(), None);
+        let (_, ended) = run_job(work, planned.names("song")).await;
+        assert_eq!(server.requests("submit"), 2, "Turbo plans by making a song, then makes the instrumental");
+        assert!(server.last_body("submit").unwrap()["abc"].as_str().is_some());
+        if crate::common::converter::installed("ffmpeg") {
+            assert_eq!(ended.state, JobState::Completed, "{:?}", ended.error);
+        }
+
+        let given = cut_to_engine(&yue2(), &row_alone, false, "piano", None, None, Some(1), None, Some(SAMPLE_SCORE), false).unwrap();
+        assert!(!given.instrumental_plan);
+        assert_eq!(given.wire.lyrics.as_deref(), Some("[Verse]\n\n[Chorus]\n"));
+        assert_eq!(given.wire.plan, Some(MusicPlan::Full), "the chords are kept");
     }
 
     /// A job that fails on the engine fails, with the engine's reason.

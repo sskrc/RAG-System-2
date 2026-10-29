@@ -422,7 +422,9 @@ pub(super) mod defs {
         } else {
             format!("長さは歌詞の量で決まります (最大約 {} 分)。", capabilities.max_seconds / 60)
         };
-        let lyrics = if capabilities.instrumental {
+        // An engine of scores makes an instrumental through its score
+        // (`user_jobs::music`), one without of its own or not at all.
+        let lyrics = if capabilities.instrumental || capabilities.scores() {
             "歌詞 ([Verse] [Chorus] などの見出し付き、16000 字まで)。省くか空にすると歌の無い曲"
         } else {
             "歌詞 ([Verse] [Chorus] などの見出し付き、16000 字まで)。このエンジンは歌詞が要ります"

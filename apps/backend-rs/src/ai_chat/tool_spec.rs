@@ -454,7 +454,7 @@ impl Tool {
 
 /// A row without body arguments or guide lines.
 /// How either music tool is used.
-const MUSIC_GUIDE: &str = "曲を作りたいときは generate_music か generate_music_turbo を使ってください。tags にジャンル・楽器・声・言語・テンポを英語の語で書き、lyrics に [Verse] [Chorus] などの見出しを付けた歌詞を書きます (曲の長さは歌詞の量で決まり、上限は約 6 分)。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後にフォルダへ曲と楽譜 (.abc) を保存します。聴かせるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。できた曲はどちらもチャット欄で聴けます。";
+const MUSIC_GUIDE: &str = "曲を作りたいときは generate_music か generate_music_turbo を使ってください。tags にジャンル・楽器・声・言語・テンポを英語の語で書き、lyrics に [Verse] [Chorus] などの見出しを付けた歌詞を書きます (曲の長さは歌詞の量で決まり、上限は約 6 分)。歌の無い曲 (インスト) は lyrics を省きます。生成は数分かかることがあります。output=file (既定) は確認待ちになり、承認後にフォルダへ曲と楽譜 (.abc) を保存します。聴かせるだけで保存を頼まれていないときは output=chat にすると、確認なしにその場で作り、保存せずチャット欄に出せます (あとで save_chat_files で保存できます)。できた曲はどちらもチャット欄で聴けます。";
 /// When `generate_music` (YuE2 alone) is the one to use.
 const MUSIC_ALONE_GUIDE: &str = "generate_music は YuE2 単体のエンジンで作ります。楽譜だけを先に作れ (only_score)、GPU を他の仕事と順番に使います。generate_music_turbo も出ているときは、楽譜だけ見せたいときにこちらを使います。";
 /// When `generate_music_turbo` is the one to use.
