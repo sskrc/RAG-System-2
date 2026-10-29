@@ -18,7 +18,7 @@ use super::operations::chat_job;
 use super::*;
 use crate::services::user_jobs::JobState;
 use crate::services::user_jobs::generation::{
-    fit_image, name_stem, start_generation, Ask, Destination, Fitted, GenerationRequest, ImageAsk,
+    fit_image, name_stem, start_generation, Ask, CoverRequest, Destination, Fitted, GenerationRequest, ImageAsk,
 };
 
 /// The most bytes of one file the chat keeps for a conversation: the file is
@@ -138,6 +138,24 @@ async fn generation_pending(
     let place = format!("保存先={parent_path}");
     let title = field_str(&call.arguments, "title").map(str::to_string);
     let (args, summary, first_name, shown) = match tool {
+        Tool::CoverMusic => {
+            let music = super::music::music_call(state, uid, tool, &call.arguments).await?;
+            let cover = super::music::cover_source(state, uid, &call.arguments, false).await?;
+            let stem = name_stem(title.as_deref().unwrap_or(&music.ask.tags), "cover");
+            let range = match (cover.start, cover.end) {
+                (None, None) => String::new(),
+                (start, end) => format!(" ({}〜{} 秒)", start.unwrap_or(0.0).round(), end.map_or("最後".to_string(), |end| end.round().to_string())),
+            };
+            let summary = format!("カバーを作ります (YuE2-Turbo): {}{range} / {place}\n元の曲の権利はユーザーが確かめてください。音は YuE2-Turbo の機械に送られ、そこにしばらく残ります。", cover.path);
+            let mut args = call.arguments.clone();
+            if let Some(fields) = args.as_object_mut() {
+                fields.insert("source".to_string(), json!(cover.path));
+                fields.insert("source_uuid".to_string(), json!(cover.source.file_uuid));
+                fields.insert("parent_path".to_string(), json!(parent_path));
+                fields.insert("title".to_string(), json!(title));
+            }
+            (args, summary, format!("{stem}.flac"), music.ask.tags)
+        }
         Tool::GenerateMusic | Tool::GenerateMusicTurbo => {
             let music = super::music::music_call(state, uid, tool, &call.arguments).await?;
             let ask = &music.ask;
@@ -286,15 +304,23 @@ async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::servi
     Ok(kept)
 }
 
-/// The ask of a call, cut to `row` when the job starts, and what an edit
-/// changes.
-async fn ask_of(state: &ChatContext, uid: u32, tool: Tool, args: &Value, row: &crate::common::config::AiEndpoint) -> Result<(Ask, Option<String>), ToolError> {
+/// The ask of a call, cut to `row` when the job starts, what an edit
+/// changes, and a cover's recording (`pinned`: the file a card pinned).
+async fn ask_of(
+    state: &ChatContext,
+    uid: u32,
+    tool: Tool,
+    args: &Value,
+    row: &crate::common::config::AiEndpoint,
+    pinned: bool,
+) -> Result<(Ask, Option<String>, Option<CoverRequest>), ToolError> {
     Ok(match super::music::family_of(tool) {
         Some(_) => {
             let music = super::music::music_call(state, uid, tool, args).await?;
-            (Ask::Music(music.ask), music.edit)
+            let cover = if tool == Tool::CoverMusic { Some(super::music::cover_source(state, uid, args, pinned).await?) } else { None };
+            (Ask::Music(music.ask), music.edit, cover)
         }
-        None => (Ask::Image(image_ask(args, row)?), None),
+        None => (Ask::Image(image_ask(args, row)?), None, None),
     })
 }
 
@@ -304,9 +330,10 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let row = row_of(state, tool)?;
     let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
-    let (ask, edit) = ask_of(state, uid, tool, args, &row).await?;
+    let (ask, edit, cover) = ask_of(state, uid, tool, args, &row, true).await?;
     let request = GenerationRequest {
         ask,
+        cover,
         destination: Destination::Folder(folder.id),
         stem: field_str(args, "title").map(str::to_string),
         beside_turn: true,
@@ -339,9 +366,10 @@ pub(super) async fn execute_generation_operation(state: &ChatContext, uid: u32, 
 async fn generate_into_chat(state: &ChatContext, uid: u32, tool: Tool, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
     let row = row_of(state, tool)?;
     let turn = turn.ok_or_else(|| ToolError::from("この呼び出しはチャット欄に出せません。output を省いてフォルダに保存してください".to_string()))?;
-    let (ask, edit) = ask_of(state, uid, tool, &call.arguments, &row).await?;
+    let (ask, edit, cover) = ask_of(state, uid, tool, &call.arguments, &row, false).await?;
     let request = GenerationRequest {
         ask,
+        cover,
         destination: Destination::Kept,
         stem: field_str(&call.arguments, "title").map(str::to_string),
         beside_turn: true,
@@ -807,6 +835,48 @@ mod tests {
             assert!(state.metadata.lookup(folder, "city-pop.abc").unwrap().is_some());
         }
         assert_eq!(turbo.requests("submit"), 1);
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A cover of the user's recording: the card pins it and says its part;
+    /// the click sends Turbo a FLAC made of it (never the file) with the new
+    /// words, and the melody's score comes back beside the song. Without
+    /// lyrics there is no card.
+    #[tokio::test]
+    async fn a_recording_is_covered_on_turbo() {
+        use crate::common::ai_service_client::mock::wav_bytes;
+        use crate::common::ai_service_client::mock_turbo::MockTurbo;
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let (state, folder, pool) = chat_with_folder();
+        let upload = pool.join("song.wav");
+        std::fs::write(&upload, wav_bytes(48_000)).unwrap();
+        state.files.sources().native().import_file(folder, "song.wav", &upload, USER, USER, 0o600, crate::common::inode::Acl::default()).unwrap();
+        let turbo = MockTurbo::start("a-key-of-sixteen-chars").await;
+        let row = AiEndpoint {
+            api_key: Some(turbo.key().to_string()),
+            ..AiEndpoint::new("yue2-turbo", &turbo.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))
+        };
+        rows(&state, vec![row]);
+
+        let missing = dispatch(&state, USER, "cover_music", json!({"source": "/art/song.wav", "tags": "jazz", "parent_path": "/art"})).await.unwrap_err();
+        assert!(missing.message.contains("media_transcript"), "{}", missing.message);
+        let args = json!({"source": "/art/song.wav", "start": "0:00", "end": 1.5, "tags": "jazz, sax", "lyrics": "[Verse]\nla la", "parent_path": "/art"});
+        let card = dispatch(&state, USER, "cover_music", args).await.unwrap().pending_operation.expect("a card");
+        let said = card["preview"]["summary"].as_str().unwrap_or_default();
+        assert!(said.contains("/art/song.wav (0〜2 秒)") && said.contains("権利"), "{said}");
+        assert!(card["arguments"]["source_uuid"].as_str().is_some(), "the recording is pinned");
+        let job = finished(&state, &execute_pending_operation(&state, USER, &card).await.unwrap()).await;
+        assert_eq!(job.state, JobState::Completed, "{:?}", job.error);
+        let sent = turbo.cover_audio().unwrap();
+        assert!(sent.starts_with(b"fLaC"), "a FLAC made of the recording is sent");
+        assert_eq!(turbo.last_body("cover").unwrap()["lyrics"], "[Verse]\nla la");
+        let score = state.metadata.lookup(folder, "jazz-sax.abc").unwrap().expect("the melody's score");
+        let inode = state.metadata.get_inode(score).unwrap().unwrap();
+        let text = std::fs::read_to_string(state.files.read(&inode).unwrap().path()).unwrap();
+        assert!(text.contains("% rag-music source: /art/song.wav"), "{text}");
         let _ = std::fs::remove_dir_all(pool);
     }
 

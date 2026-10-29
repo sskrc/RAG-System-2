@@ -13,7 +13,7 @@ use super::*;
 use crate::common::ai_service_client::music::{MusicCapabilities, MusicPlan};
 use crate::common::ai_services::Family;
 use crate::common::music_score::{self, Comparison, Score};
-use crate::services::user_jobs::generation::MusicAsk;
+use crate::services::user_jobs::generation::{CoverRequest, MusicAsk};
 use crate::services::user_jobs::music::ScoreRecord;
 use super::generation::number;
 
@@ -24,7 +24,7 @@ const SCORE_FILE_MAX_BYTES: u64 = 256 * 1024;
 pub(super) fn family_of(tool: Tool) -> Option<Family> {
     match tool {
         Tool::GenerateMusic => Some(Family::MusicGen),
-        Tool::GenerateMusicTurbo => Some(Family::Yue2Turbo),
+        Tool::GenerateMusicTurbo | Tool::CoverMusic => Some(Family::Yue2Turbo),
         _ => None,
     }
 }
@@ -45,6 +45,34 @@ pub(super) struct MusicCall {
     pub(super) ask: MusicAsk,
     /// What the edit changes against the score it is based on, in words.
     pub(super) edit: Option<String>,
+}
+
+/// The recording a `cover_music` call covers: its path, or at a card's
+/// click (`pinned`) the file the card pinned, which must still be there for
+/// the user; a sound or a video; the part of it (`start`, `end`).
+pub(super) async fn cover_source(state: &ChatContext, uid: u32, args: &Value, pinned: bool) -> Result<CoverRequest, ToolError> {
+    let (inode, path) = if pinned {
+        let (inode, _, path) = super::tools::resolve_pinned_image_upscale_source(state, uid, args).await?;
+        (inode, path)
+    } else {
+        let path = field_str(args, "source").ok_or_else(|| ToolError::from("source is required".to_string()))?;
+        if !path.starts_with('/') {
+            return Err("source は / から始まるストレージ絶対 path で指定してください".to_string().into());
+        }
+        let path = normalize_virtual_path(path);
+        (resolve_inode_by_path(state, &path, uid).await?, path)
+    };
+    if inode.kind == FileKind::Directory {
+        return Err("source はファイルである必要があります".to_string().into());
+    }
+    let sound = crate::common::media_types::extension_lower(&inode.name)
+        .and_then(|extension| crate::common::media_types::conversion_extensions_map().get(&extension).cloned())
+        .is_some_and(|kind| kind == "audio" || kind == "video");
+    if !sound {
+        return Err(ToolError::final_error("カバーにできるのは、音声か動画のファイルです"));
+    }
+    let clock = |key: &str| args.get(key).and_then(super::media::parse_clock);
+    Ok(CoverRequest { source: inode, path, start: clock("start"), end: clock("end") })
 }
 
 /// A score the call names: a file of the user's (`/...`) or a file the chat
@@ -95,6 +123,26 @@ fn score_of(text: &str) -> Result<Score, ToolError> {
 /// seed and the score itself.
 pub(super) async fn music_call(state: &ChatContext, uid: u32, tool: Tool, args: &Value) -> Result<MusicCall, ToolError> {
     let family = family_of(tool).ok_or_else(|| ToolError::from("not a music tool".to_string()))?;
+    if tool == Tool::CoverMusic {
+        // A cover sings the recording's melody: the words and the style are
+        // the call's, nothing is inherited.
+        let tags = field_str(args, "tags").ok_or_else(|| ToolError::from("tags is required".to_string()))?.to_string();
+        let lyrics = field_str(args, "lyrics").filter(|text| !text.trim().is_empty()).map(str::to_string).ok_or_else(|| {
+            ToolError::from("lyrics is required: 元の歌詞は media_transcript で聞き取れます。見出し ([Verse] [Chorus]) を付けて渡してください".to_string())
+        })?;
+        let ask = MusicAsk {
+            family,
+            tags,
+            lyrics: Some(lyrics),
+            duration: None,
+            seed: number(args, "seed").and_then(|seed| u32::try_from(seed).ok()),
+            plan: Some(MusicPlan::Melody),
+            score: None,
+            only_score: false,
+            source: None,
+        };
+        return Ok(MusicCall { ask, edit: None });
+    }
     let base = match field_str(args, "based_on") {
         Some(reference) => Some(read_score(state, uid, reference).await?),
         None => None,
@@ -276,6 +324,9 @@ pub(super) fn music_lines(score: Option<&str>, job: &crate::services::user_jobs:
     lines.push(format!("```abc\n{}\n```", tune.trim_end()));
     lines
 }
+
+/// How a cover is made, for its tool's guide.
+pub(super) const COVER_GUIDE: &str = "ユーザーが持っている曲 (音声か動画のファイル) を別のスタイル・別の歌詞で歌い直したいときは cover_music を使います。YuE2-Turbo が元の旋律を楽譜に書き起こし (SheetSage2)、その旋律で新しく作ります。元の歌い手の声や伴奏は残りません。lyrics は必須で、[Verse] [Chorus] などの見出しを付けます。元の歌詞を使うなら、先に media_transcript で聞き取り (伴奏が強いときは separate_audio で声を分けてから)、見出しを付けて整えます。長い曲は start・end で約 6 分までの範囲を選びます。できた曲の楽譜は旋律だけで、generate_music / generate_music_turbo の based_on に渡して手直しできます。元の曲の権利はユーザーが確かめるものです。";
 
 /// How an edit is made, for both tools' guides (the official skill's
 /// rules, in short): what the model writes into `score`.

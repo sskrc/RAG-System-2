@@ -57,6 +57,7 @@ tools! {
     GenerateImage,
     GenerateMusic,
     GenerateMusicTurbo,
+    CoverMusic,
     SaveChatFiles,
     SeparateAudio,
     RunCode,
@@ -396,6 +397,13 @@ impl Tool {
                 guide: &[MUSIC_GUIDE, MUSIC_TURBO_GUIDE, super::music::EDIT_GUIDE],
                 ..row("generate_music_turbo", Outbound, Switch::MusicTurbo, defs::generate_music_turbo, Detail::Args(&["tags", "plan", "based_on", "score_path", "title", "parent_path"]), Dropped)
             },
+            Tool::CoverMusic => ToolSpec {
+                job: Some(ToolJob::Generation),
+                defer: true,
+                body: &["tags", "lyrics"],
+                guide: &[super::music::COVER_GUIDE],
+                ..row("cover_music", Outbound, Switch::MusicTurbo, defs::cover_music, Detail::Args(&["source", "start", "end", "tags", "title", "parent_path"]), Dropped)
+            },
             Tool::SaveChatFiles => ToolSpec {
                 defer: true,
                 guide: &["generate_image / generate_music を output=chat で作ったファイルは、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、結果に書かれたファイルの id と保存先の parent_path を渡します。"],
@@ -718,7 +726,7 @@ mod tests {
         );
         assert_eq!(
             tools_that_ask_first(),
-            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "generate_music_turbo", "save_chat_files", "separate_audio"]
+            ["edit_file_replace", "edit_file_lines", "write_file", "move_file", "delete_file", "create_directory", "yt_dlp_search", "yt_dlp_info", "yt_dlp_download", "yt_dlp_download_search", "ffmpeg_convert", "image_upscale", "generate_image", "generate_music", "generate_music_turbo", "cover_music", "save_chat_files", "separate_audio"]
         );
     }
 }

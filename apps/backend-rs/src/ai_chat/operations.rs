@@ -1133,7 +1133,7 @@ pub(super) async fn execute_pending_operation(
             Tool::FfmpegConvert => execute_ffmpeg_operation(state, uid, operation).await,
             Tool::ImageUpscale => execute_image_upscale_operation(state, uid, operation).await,
             Tool::SeparateAudio => super::separation::execute_separation_operation(state, uid, operation).await,
-            Tool::GenerateImage | Tool::GenerateMusic | Tool::GenerateMusicTurbo => {
+            Tool::GenerateImage | Tool::GenerateMusic | Tool::GenerateMusicTurbo | Tool::CoverMusic => {
                 super::generation::execute_generation_operation(state, uid, tool, operation).await
             }
             Tool::SaveChatFiles => super::generation::execute_save_chat_files(state, uid, operation).await,

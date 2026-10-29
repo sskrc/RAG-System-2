@@ -34,7 +34,7 @@ const GUIDE: ReadonlyArray<{ section: GuideSection; tools?: readonly string[] }>
     { section: 'conversion', tools: ['ffmpeg_convert'] },
     { section: 'upscale', tools: ['image_upscale'] },
     { section: 'imageGeneration', tools: ['generate_image'] },
-    { section: 'musicGeneration', tools: ['generate_music', 'generate_music_turbo'] },
+    { section: 'musicGeneration', tools: ['generate_music', 'generate_music_turbo', 'cover_music'] },
     { section: 'separation', tools: ['separate_audio'] },
     { section: 'attachments' },
     { section: 'subagents' },

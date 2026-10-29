@@ -2555,6 +2555,7 @@
             "generate_image": "Generate an image",
             "generate_music": "Generate music",
             "generate_music_turbo": "Generate music (Turbo)",
+            "cover_music": "Cover a song",
             "save_chat_files": "Save chat files",
             "separate_audio": "Separate audio",
             "run_code": "Run code",

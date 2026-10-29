@@ -2555,6 +2555,7 @@
             "generate_image": "画像生成",
             "generate_music": "音楽生成",
             "generate_music_turbo": "音楽生成 (Turbo)",
+            "cover_music": "カバーを作る",
             "save_chat_files": "チャットのファイルを保存",
             "separate_audio": "音の分離",
             "run_code": "コードを実行",

@@ -85,8 +85,22 @@ pub enum Destination {
     Kept,
 }
 
+/// A recording a song is a cover of (YuE2-Turbo's covers): its melody is
+/// transcribed and sung with new words in a new style.
+pub struct CoverRequest {
+    pub source: std::sync::Arc<crate::common::inode::Inode>,
+    /// Its path, for the score's record.
+    pub path: String,
+    /// The part of it used, in seconds; from its start, and up to the
+    /// engine's longest piece, by default.
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+}
+
 pub struct GenerationRequest {
     pub ask: Ask,
+    /// A music ask that covers a recording.
+    pub cover: Option<CoverRequest>,
     pub destination: Destination,
     /// What the file names are made of (a title the user or the model
     /// gave); the prompt's first words when none.
@@ -292,6 +306,13 @@ pub async fn start_generation(
                     .await
                     .map_err(|error| StartError::Failed(format!("The music engine did not say what it makes: {error}")))?,
             };
+            let cover = match request.cover {
+                Some(cover) => Some(cover_input(app, uid, cover, engine.is_turbo(), capabilities.max_seconds).await?),
+                None => None,
+            };
+            if cover.is_some() && ask.lyrics.as_deref().is_none_or(|lyrics| lyrics.trim().is_empty()) {
+                return Err(StartError::BadRequest("A cover is sung: give lyrics with section tags ([Verse], [Chorus])".to_string()));
+            }
             let planned = cut_to_engine(
                 &capabilities,
                 &row,
@@ -300,7 +321,9 @@ pub async fn start_generation(
                 ask.lyrics.as_deref(),
                 ask.duration,
                 ask.seed,
-                ask.plan,
+                // A cover follows the transcribed melody, its accompaniment
+                // free (Turbo's covers are `cot: melody`).
+                if cover.is_some() { Some(MusicPlan::Melody) } else { ask.plan },
                 ask.score.as_deref(),
                 ask.only_score,
             )?;
@@ -310,6 +333,9 @@ pub async fn start_generation(
             let mut work = MusicWork::new(&planned, capabilities, row, settings.ai_endpoints.clone(), app.clients.clone(), Some(row_use));
             if let Some(source) = &ask.source {
                 work = work.with_source(source.clone());
+            }
+            if let Some((input, path)) = cover {
+                work = work.with_cover(input).with_source(path);
             }
             if request.beside_turn {
                 work = work.beside_turn();
@@ -324,6 +350,50 @@ pub async fn start_generation(
     }
     let job = app.user_jobs.start(uid, None, Work::RemoteAi(Box::new(work)), output_of(request.destination, names))?;
     Ok(Started { job, fitted })
+}
+
+/// The recording of a cover, checked and held: the user's to see, a sound or
+/// a video, its part within the engine's longest piece.
+async fn cover_input(
+    app: &crate::services::context::AppContext,
+    uid: u32,
+    cover: CoverRequest,
+    turbo: bool,
+    max_seconds: u32,
+) -> Result<(super::music::CoverInput, String), StartError> {
+    if !turbo {
+        return Err(StartError::BadRequest("Only YuE2-Turbo makes covers of a recording".to_string()));
+    }
+    let source = cover.source;
+    if !crate::services::access::check_visible(app, &source, uid) || source.kind != crate::common::inode::FileKind::File {
+        return Err(StartError::NotFound("Source file not found"));
+    }
+    // Opened now and held by the job (SR-93).
+    let read = app.files.read(&source).map_err(|_| StartError::NotFound("Physical file not found"))?;
+    let extension = crate::common::media_types::extension_lower(&source.name).unwrap_or_default();
+    let media_type = crate::common::media_types::conversion_media_type_at(&extension, read.path()).await;
+    if !matches!(media_type, Some("audio" | "video")) {
+        return Err(StartError::Unsupported("A cover is made of a sound or a video's sound".to_string()));
+    }
+    let length = crate::common::media_probe::probe_media(read.path())
+        .await
+        .and_then(|probe| probe.duration)
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .ok_or_else(|| StartError::Unsupported("The length of the sound could not be read".to_string()))?;
+    let start = cover.start.unwrap_or(0.0).max(0.0);
+    let longest = f64::from(max_seconds);
+    let end = cover.end.unwrap_or((start + longest).min(length)).min(length);
+    if end <= start {
+        return Err(StartError::BadRequest(format!("The part to cover is empty: the sound is {} s long", length.round())));
+    }
+    if end - start > longest + 0.5 {
+        return Err(StartError::BadRequest(format!(
+            "The part to cover is {} s; the engine sings at most {} s: choose start and end",
+            (end - start).round(),
+            max_seconds
+        )));
+    }
+    Ok((super::music::CoverInput { read, start, seconds: end - start }, cover.path))
 }
 
 /// Where the files of `names` go.

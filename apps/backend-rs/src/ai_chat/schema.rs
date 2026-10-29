@@ -405,6 +405,28 @@ pub(super) mod defs {
         music_tool("generate_music_turbo", "YuE2-Turbo", &capabilities, None, true)
     }
 
+    /// A cover of the user's recording on YuE2-Turbo.
+    pub(in crate::ai_chat) fn cover_music(_: &Offer) -> ToolDef {
+        tool_def(
+            "cover_music",
+            "YuE2-Turbo で、source (/ から始まる音声か動画のファイルの path) の曲を、tags のスタイルと lyrics の歌詞で歌い直します。元の旋律を楽譜に書き起こしてから作り、元の歌い手の声や伴奏は残りません。長さは約 6 分までで、長い曲は start・end で範囲を選びます。既定 (output=file) では確認待ち操作を作成し、承認後に曲と旋律の楽譜 (.abc) を保存先のフォルダへ保存します。output=chat なら確認なしにその場で作り、チャット欄に出します。数分かかることがあります。",
+            object_schema(
+                json!({
+                    "source": {"type": "string", "description": "元の曲 (音声か動画のファイル) の path"},
+                    "start": {"type": "string", "description": "使う範囲の始め (秒か 1:23 の形)。省くと最初から"},
+                    "end": {"type": "string", "description": "使う範囲の終わり。省くと約 6 分か曲の終わりまで"},
+                    "tags": {"type": "string", "description": "新しいスタイル: ジャンル・楽器・声・言語・テンポを英語の語で (2000 字まで)"},
+                    "lyrics": {"type": "string", "description": "歌う歌詞 ([Verse] [Chorus] などの見出し付き、16000 字まで)。必須"},
+                    "seed": {"type": "integer", "minimum": 0},
+                    "title": {"type": "string", "description": "ファイル名のもとになる題。省くと tags の最初の語"},
+                    "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ (output=file のとき)"},
+                    "output": {"type": "string", "enum": ["file", "chat"], "description": "file (既定) = 確認のあとフォルダに保存する。chat = 確認なしに作り、保存せずチャット欄に出す"},
+                }),
+                &["source", "tags", "lyrics"],
+            ),
+        )
+    }
+
     /// A music tool cut to what its engine makes: a length or none, scores
     /// or none, a score alone where it can be made.
     fn music_tool(

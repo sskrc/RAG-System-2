@@ -270,8 +270,23 @@ pub(super) fn music_bytes_limit(seconds: u32) -> u64 {
     ((u64::from(seconds) + 2) * 192_000 * 2 * 4 + (1 << 20)).min(MUSIC_OUTPUT_MAX_BYTES)
 }
 
+/// The recording a cover is made of, held by the job (SR-93), and the part
+/// of it used.
+pub struct CoverInput {
+    pub read: crate::storage::local_read::LocalRead,
+    pub start: f64,
+    pub seconds: f64,
+}
+
+/// What a cover's recording is sent as: 24 kHz mono FLAC, the form Turbo's
+/// SheetSage2 reads any input as, so nothing it would use is lost and an
+/// hour stays within Turbo's 40 MiB.
+const COVER_RATE: u32 = 24_000;
+
 pub struct MusicWork {
     row: AiEndpoint,
+    /// A cover's recording.
+    cover: Option<CoverInput>,
     /// What heads the score it writes.
     record: ScoreRecord,
     /// The table, for the other services of the row's group.
@@ -309,6 +324,7 @@ impl MusicWork {
         };
         Self {
             row,
+            cover: None,
             record,
             endpoints,
             clients,
@@ -319,6 +335,12 @@ impl MusicWork {
             beside_turn: false,
             _row_use: row_use,
         }
+    }
+
+    /// A cover of `input`'s recording.
+    pub fn with_cover(mut self, input: CoverInput) -> Self {
+        self.cover = Some(input);
+        self
     }
 
     /// Where the melody came from, as the score's record says it.
@@ -343,9 +365,11 @@ impl MusicWork {
         self.wire.duration.unwrap_or(self.capabilities.max_seconds)
     }
 
-    /// What its outputs may take on the data disk at the most.
+    /// What its outputs may take on the data disk at the most, and a
+    /// cover's recording as it is sent.
     pub(super) fn expected_bytes(&self) -> u64 {
-        self.parts.iter().fold(0u64, |total, part| {
+        let cover = self.cover.as_ref().map_or(0, |cover| (cover.seconds * f64::from(COVER_RATE) * 2.0) as u64 + (1 << 20));
+        self.parts.iter().fold(cover, |total, part| {
             total.saturating_add(match part {
                 Part::Audio => music_bytes_limit(self.max_seconds()),
                 Part::Score => SCORE_OUTPUT_MAX_BYTES,
@@ -399,7 +423,15 @@ impl MusicWork {
         };
         // The job's id names the request: one sent again is the same job.
         let (from, span) = if self.instrumental_plan { (50.0, 45.0) } else { (0.0, 95.0) };
-        let id = engine.start(&wire, run.id(), run.cancel()).await?;
+        let id = match &self.cover {
+            Some(cover) => {
+                let audio = self.cover_audio(cover, run).await?;
+                let started = engine.start_cover(&audio, &wire, run.id(), run.cancel()).await;
+                let _ = std::fs::remove_file(&audio);
+                started?
+            }
+            None => engine.start(&wire, run.id(), run.cancel()).await?,
+        };
         run.stage(if self.instrumental_plan { "generating (2/2)" } else { "generating" });
         let done = engine
             .await_done(&id, run.cancel(), |progress| {
@@ -419,6 +451,40 @@ impl MusicWork {
         };
         engine.finish(&id).await;
         fetched
+    }
+
+    /// A cover's part of its recording as the FLAC the engine is sent, made
+    /// by ffmpeg at the media gate: the engine is never given the user's file.
+    async fn cover_audio(&self, cover: &CoverInput, run: &JobRun) -> Result<std::path::PathBuf, String> {
+        use crate::common::arbiter::media::{self, MediaJobClass};
+        let _permit = tokio::select! {
+            permit = media::acquire(MediaJobClass::ConvertMedia) => permit,
+            _ = run.cancel().cancelled() => return Err("cancelled".to_string()),
+        };
+        run.stage("extracting");
+        let flac = run.dir().join("cover.flac");
+        let file = crate::common::converter::create_output(&flac).map_err(|error| format!("could not create the sound: {error}"))?;
+        let mut cmd = crate::common::ffmpeg::ffmpeg();
+        cmd.args(["-hide_banner", "-loglevel", "error", "-nostats", "-nostdin"]);
+        cmd.args(["-ss", &format!("{:.3}", cover.start), "-t", &format!("{:.3}", cover.seconds)]);
+        cmd.ffmpeg_input(cover.read.path());
+        cmd.args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1", "-ar", &COVER_RATE.to_string(), "-c:a", "flac"]);
+        cmd.arg("-progress").arg("pipe:1");
+        let format = crate::common::ffmpeg::output_format_args("flac").ok_or("no output format for flac")?;
+        cmd.ffmpeg_output(&file, format);
+        cmd.stdout(std::process::Stdio::piped());
+        cmd.stderr(std::process::Stdio::piped());
+        let (status, stderr) = super::conversion::execute_ffmpeg(run, cmd, cover.seconds, super::conversion::conversion_time_limit(cover.seconds), flac.parent())
+            .await
+            .map_err(|error| error.to_string())?;
+        if run.cancel().is_cancelled() {
+            return Err("cancelled".to_string());
+        }
+        if !status.success() {
+            let reason = super::conversion_advanced::failure_reason(&stderr).unwrap_or_default();
+            return Err(if reason.contains("matches no streams") { "The file has no audio track".to_string() } else { format!("FFMPEG exited with {status}: {reason}") });
+        }
+        Ok(flac)
     }
 
     /// The first job of an instrumental: its score planned with its sections
