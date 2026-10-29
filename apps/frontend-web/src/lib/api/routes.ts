@@ -18,9 +18,10 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /**
  * Where a route is mounted:
  *  - `fs`: the signed-in user's API (`/api/fs`)
- *  - `shared`: a file's, the gallery's and the download routes, which the
- *    owner reads under `/api/fs` and a share's visitor under the share's root
- *    (`/api/v1/public/shares/:token`, api/file_access.rs): pass `share`
+ *  - `shared`: a file's, the gallery's and the download routes, and the
+ *    score drawing, which the owner reads under `/api/fs` and a share's
+ *    visitor under the share's root (`/api/v1/public/shares/:token`,
+ *    api/file_access.rs): pass `share`
  *  - `public`: no session (`/api/v1/public`)
  *  - `setup`: the first-run wizard (`/api/setup`)
  *  - `root`: a path of its own under `/api` (sign-in, OAuth, WOPI)
@@ -95,6 +96,8 @@ export const routes = {
     fileSqliteTable: shared('files/:uuid/sqlite/tables/:table/content', 'GET'),
     /** `GET ?uuid=` one item (a folder as a ZIP), `POST { uuids }` a selection as one ZIP. */
     download: shared('download', 'GET', 'POST'),
+    /** A score's text (ABC, YuE2's dialect) as the score viewer draws it (`ScoreRender`); kept nowhere. */
+    musicScoreRender: shared('music/score/render', 'POST'),
 
     // ── The gallery, for its owner or a share's visitor ─────────────────────
     photoSearch: shared('photos/search', 'POST'),

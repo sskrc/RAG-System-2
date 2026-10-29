@@ -17,6 +17,8 @@ mod tests {
     };
     use crate::api::ai_chat_preferences::{ChatPreferences, ChatPreferencesUpdate};
     use crate::api::ai_chat_view::{MessageDetails, MessageView, SessionDetailResponse};
+    use crate::api::music_score::{ScoreRender, ScoreRenderRequest};
+    use crate::common::music_score as score;
     use crate::benchmarks::{StartupBenchmarkItem, StartupBenchmarksSnapshot};
     use crate::stores::ai_chat_store::{ChatAttachmentRow, ChatSession, MessageRole, MessageStatus};
     use crate::api::service_health::ServiceHealthReply;
@@ -79,6 +81,14 @@ mod tests {
             EngineAbout::decl(&cfg),
             Credit::decl(&cfg),
             Voice::decl(&cfg),
+            // A score drawn by the score viewer (`music_score`).
+            ScoreRenderRequest::decl(&cfg),
+            ScoreRender::decl(&cfg),
+            score::Summary::decl(&cfg),
+            score::SectionSummary::decl(&cfg),
+            score::Problem::decl(&cfg),
+            score::ProblemCode::decl(&cfg),
+            score::Voice::decl(&cfg),
             // Share links.
             ShareListing::decl(&cfg),
             ShareListingTarget::decl(&cfg),

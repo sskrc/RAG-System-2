@@ -108,6 +108,10 @@ export const FILE_KIND_EXTENSIONS = {
     ],
     midi: ['mid', 'midi'],
     musicXml: ['xml', 'musicxml', 'mxl'],
+    // A score in ABC notation (the music engines' scores). `.abc` is also
+    // Alembic, a binary 3D scene format nothing here reads: the content tells
+    // (Registry `sniff`, `abcScore/abcSniff.ts`).
+    abcScore: ['abc'],
     vocaloid: [
         'vsqx', 'vpr', 'vsq', 'ust', 'ustx', 'ccs', 'svp', 's5p', 'dv', 'ppsf', 'tssln',
         'ufdata',

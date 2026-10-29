@@ -149,6 +149,8 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
             'ass': 'plaintext',
             'ssa': 'plaintext',
             'lrc': 'plaintext',
+            // ABC notation: its `V: Vocal` lines would send every edit through the YAML guess below.
+            'abc': 'plaintext',
             'mmd': 'plaintext',
             'puml': 'plaintext',
             'plantuml': 'plaintext',

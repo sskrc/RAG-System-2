@@ -1036,6 +1036,28 @@
             "downloadDecompressed": "Download decompressed file",
             "error": "Decompression failed"
         },
+        "abcScore": {
+            "loading": "Loading score...",
+            "loadFailed": "Could not load the score.",
+            "drawing": "Drawing the score...",
+            "bars": "Bars {{count}}",
+            "key": "Key {{key}}",
+            "meter": "Meter {{meter}}",
+            "tempo": "{{bpm}} BPM",
+            "length": "About {{time}}",
+            "sections": "Sections {{list}}",
+            "section": "{{name}} ({{bars}})",
+            "sectionUnnamed": "Untitled ({{bars}})",
+            "chords": "Chords {{list}}",
+            "noChords": "No chords",
+            "invalid": "The score has problems and cannot be drawn ({{count}}).",
+            "showProblems": "Show problems",
+            "problems": "Problems in the score ({{count}})",
+            "problemLine": "Line {{line}}",
+            "problemBar": "{{voice}}, bar {{bar}}",
+            "tooLong": "The score is too long to draw (at most {{max}} characters).",
+            "failed": "Could not draw the score."
+        },
         "har": {
             "empty": "No entries",
             "invalid": "No HAR log found",
@@ -2460,7 +2482,9 @@
             "unsupported": "\"{{name}}\" is an unsupported binary file.",
             "readFailed": "Could not read \"{{name}}\".",
             "tooLarge": "\"{{name}}\" exceeds the attachment size limit.",
-            "extraImageIgnored": "Up to four images are supported. \"{{name}}\" was not added."
+            "extraImageIgnored": "Up to four images are supported. \"{{name}}\" was not added.",
+            "score": "Score",
+            "scoreTitle": "Open \"{{name}}\" as a score"
         },
         "progress": {
             "ytdlpRunning": "Running yt-dlp...",

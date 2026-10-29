@@ -1036,6 +1036,28 @@
             "downloadDecompressed": "解凍済みファイルをダウンロード",
             "error": "解凍に失敗しました"
         },
+        "abcScore": {
+            "loading": "楽譜を読み込み中...",
+            "loadFailed": "楽譜を読み込めませんでした。",
+            "drawing": "楽譜を描いています...",
+            "bars": "{{count}} 小節",
+            "key": "調 {{key}}",
+            "meter": "拍子 {{meter}}",
+            "tempo": "{{bpm}} BPM",
+            "length": "約 {{time}}",
+            "sections": "区切り {{list}}",
+            "section": "{{name}} ({{bars}} 小節)",
+            "sectionUnnamed": "見出しなし ({{bars}} 小節)",
+            "chords": "和音 {{list}}",
+            "noChords": "和音なし",
+            "invalid": "楽譜に誤りがあるため描けません ({{count}} 件)。",
+            "showProblems": "誤りを見る",
+            "problems": "楽譜の誤り ({{count}} 件)",
+            "problemLine": "{{line}} 行目",
+            "problemBar": "{{voice}} の {{bar}} 小節目",
+            "tooLong": "楽譜が長すぎて描けません ({{max}} 字まで)。",
+            "failed": "楽譜を描けませんでした。"
+        },
         "har": {
             "empty": "エントリがありません",
             "invalid": "HAR ログが見つかりませんでした",
@@ -2460,7 +2482,9 @@
             "unsupported": "「{{name}}」は対応していないバイナリファイルです。",
             "readFailed": "「{{name}}」を読み込めませんでした。",
             "tooLarge": "「{{name}}」は添付サイズ上限を超えています。",
-            "extraImageIgnored": "画像は4枚まで対応しています。「{{name}}」は追加しませんでした。"
+            "extraImageIgnored": "画像は4枚まで対応しています。「{{name}}」は追加しませんでした。",
+            "score": "楽譜",
+            "scoreTitle": "「{{name}}」を楽譜で開く"
         },
         "progress": {
             "ytdlpRunning": "yt-dlpを実行中...",

@@ -1,0 +1,57 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import MessageAttachments from '../MessageAttachments';
+import type { ChatAttachment } from '../chatTypes';
+
+// yue2-music-backends-2026-10-29.md §6: a score a generation made has a
+// "score" button that opens it in the score viewer; other files do not.
+
+const score: ChatAttachment = {
+    id: 'a-1',
+    kind: 'document',
+    name: 'song.abc',
+    mime: 'text/vnd.abc',
+    size: 812,
+    previewUrl: '/api/fs/ai/chat/attachments/a-1',
+};
+const notes: ChatAttachment = { ...score, id: 'a-2', name: 'notes.pdf', mime: 'application/pdf' };
+
+describe('MessageAttachments', () => {
+    let container: HTMLDivElement;
+    let root: Root;
+
+    beforeEach(() => {
+        (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+        container = document.createElement('div');
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => root.unmount());
+    });
+
+    const scoreButtons = () => Array.from(container.querySelectorAll('button')).filter((button) => button.textContent?.includes('chat.attachments.score'));
+
+    it('opens a score in the score viewer', () => {
+        const onOpenScore = vi.fn();
+        act(() => root.render(<MessageAttachments items={[score, notes]} onOpenScore={onOpenScore} />));
+        const buttons = scoreButtons();
+        expect(buttons).toHaveLength(1);
+        act(() => buttons[0].click());
+        expect(onOpenScore).toHaveBeenCalledWith(score);
+    });
+
+    it('offers nothing where no viewer is wired', () => {
+        act(() => root.render(<MessageAttachments items={[score]} />));
+        expect(scoreButtons()).toHaveLength(0);
+    });
+
+    it("shows no size for a job's file, which comes by its id alone", () => {
+        const filed: ChatAttachment = { ...score, id: 'u-score', size: 0, fileUuid: 'u-score', previewUrl: '/api/fs/files/u-score' };
+        act(() => root.render(<MessageAttachments items={[filed]} onOpenScore={() => undefined} />));
+        expect(container.textContent).not.toContain('0 B');
+        expect(scoreButtons()).toHaveLength(1);
+    });
+});

@@ -27,6 +27,7 @@
 | `pcap/` | pcap / pcapng の索引・プロトコル解析・フィルタ・統計 | `PcapPreview` |
 | `edf/` | EDF 系のパーサ・時間窓の復号・フィルタ・描画 | `EdfPreview` |
 | `v86/` | ディスクイメージの形式判別 (raw か、VHD / VMDK / VDI / qcow か) | `V86Preview` |
+| `abcScore/` | `.abc` が ABC の楽譜かどうかの判定・サーバーに楽譜を描かせるフック | `AbcScoreViewer` と登録表の `sniff` |
 
 複数のビューアが同じディレクトリを共有するのは構わない (`ic/` が 3 つと登録表から
 使われているように)。逆に、補助モジュールが 1 つもないビューアに

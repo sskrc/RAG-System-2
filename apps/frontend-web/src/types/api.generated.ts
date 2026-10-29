@@ -94,6 +94,66 @@ export type Voice = { id: string, name: string,
  */
 lang: string, };
 
+export type ScoreRenderRequest = { 
+/**
+ * The score's text; the lines before `X:` (a score's request) are skipped.
+ */
+abc: string, };
+
+export type ScoreRender = { 
+/**
+ * MusicXML 4.0 (P1 the vocal melody with its chords, P2 the
+ * instrumental one); `None` when the text is not a score of the dialect.
+ */
+musicxml: string | null, summary: ScoreSummary | null, 
+/**
+ * Why it is not (at most fifty, each where it is); empty when it is.
+ */
+problems: Array<ScoreProblem>, };
+
+export type ScoreSummary = { sections: Array<ScoreSectionSummary>, bars: number, 
+/**
+ * The header's key (`C`, `F#m`).
+ */
+key: string, 
+/**
+ * The header's meter (`4/4`).
+ */
+meter: string, tempo_bpm: number, 
+/**
+ * The chord symbols, each once, in the order they are first used.
+ */
+chords: Array<string>, 
+/**
+ * The length the score asks for at its tempo; the model may sing it a
+ * little longer or shorter.
+ */
+nominal_seconds: number, 
+/**
+ * Sounding notes, tied tokens counted once.
+ */
+vocal_notes: number, ins_notes: number, has_chords: boolean, };
+
+export type ScoreSectionSummary = { 
+/**
+ * `None` for bars before the first comment.
+ */
+name: string | null, bars: number, };
+
+export type ScoreProblem = { code: ScoreProblemCode, voice: ScoreVoice | null, 
+/**
+ * The voice's measure, from 1.
+ */
+bar: number | null, 
+/**
+ * The line of the text given, from 1 (the lines before `X:` count).
+ */
+line: number | null, message: string, };
+
+export type ScoreProblemCode = "header" | "structure" | "token" | "duration" | "tie" | "pitch" | "rest" | "chord" | "key" | "meter" | "transform";
+
+export type ScoreVoice = "Vocal" | "Ins";
+
 export type ShareListing = { 
 /**
  * The link's secret: to its creator (and an admin) only. Everyone else

@@ -161,6 +161,7 @@ describe('what reads the head', () => {
         expect(before('table.csv')).toBe('viewer');
         expect(before('saved.mhtml')).toBe('viewer');
         expect(before('score.musicxml')).toBe('viewer');
+        expect(before('song.abc')).toBe('needs-head');
         expect(before('model.onnx')).toBe('viewer');
         expect(before('graph.pbtxt')).toBe('viewer');
         expect(before('board.kicad_pcb')).toBe('viewer');
@@ -182,6 +183,23 @@ describe('a .xml file', () => {
         expect(chosen('pom.xml', text(pom))).toBeNull();
         // Only an element counts, not the word in a comment or attribute.
         expect(chosen('config.xml', text('<config note="score-partwise"/>'))).toBeNull();
+    });
+});
+
+// yue2-music-backends-2026-10-29.md §6: `.abc` is a score in ABC notation or
+// Alembic (a binary 3D scene); only a score opens in the score viewer.
+describe('a .abc file', () => {
+    const score = 'X:1\nT:\nM:4/4\nL:1/16\nQ:1/4=96\nK:C\n';
+
+    it('opens a score in the score viewer, with the request it was made with before it', () => {
+        expect(chosen('song.abc', text(score))).toBe('abc-score');
+        expect(chosen('song.abc', text(`% rag-music engine: music-gen\n% rag-music seed: 7\n${score}`))).toBe('abc-score');
+    });
+
+    it('hands Alembic and other text on', () => {
+        const ogawa = new Uint8Array([0x4f, 0x67, 0x61, 0x77, 0x61, 0xff, 0x00, 0x00, 0x0a, 0x58, 0x3a, 0x31]);
+        expect(chosen('scene.abc', ogawa)).toBeNull();
+        expect(chosen('notes.abc', text('shopping list\nsee X:1 later\n'))).toBeNull();
     });
 });
 

@@ -6,7 +6,7 @@ import { Bot, Copy, Crown, Loader2, Pencil, User } from 'lucide-react';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { formatSize } from '../../utils/fileUtils';
 import { isChatImageSrc } from './chatImagePolicy';
-import type { Message, PresentedFileItem, ToolTraceItem } from './chatTypes';
+import type { ChatAttachment, Message, PresentedFileItem, ToolTraceItem } from './chatTypes';
 import {
     attachmentsToShow,
     messageHasTimelineActivity,
@@ -34,6 +34,8 @@ interface ChatMessageProps {
     onOpenVideoAt: (uuid: string, seconds: number) => void;
     onOpenPreview: (file: PresentedFileItem, siblings: PresentedFileItem[]) => void;
     onOpenInExplorer: (file: PresentedFileItem) => void;
+    /** A score attached or made (`.abc`), opened in the score viewer. */
+    onOpenScore: (attachment: ChatAttachment) => void;
     onCopy: (message: Message) => void;
     onEdit: (index: number, message: Message) => void;
     /** A stored message's folded part, fetched when it is opened (its row key). */
@@ -75,6 +77,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     onOpenVideoAt,
     onOpenPreview,
     onOpenInExplorer,
+    onOpenScore,
     onCopy,
     onEdit,
     onLoadDetails,
@@ -100,7 +103,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                     {/* The user's files come before their words; what an answer
                         carries that no tool line drew (a file a job filed on the
                         message) comes after the work, before the answer. */}
-                    {attachments && !assistant && <MessageAttachments items={attachments} />}
+                    {attachments && !assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
                     {assistant && !messageHasTimelineThinking(message) && (
                         <StoredThinking message={message} onLoad={() => onLoadDetails(message.rowKey ?? '', 'thinking')} />
                     )}
@@ -114,11 +117,12 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             onRejectOperation={onRejectOperation}
                             onAllowKindAlways={onAllowKindAlways}
                             onOpenVideoAt={onOpenVideoAt}
+                            onOpenScore={onOpenScore}
                             onLoadWhole={message.storedId ? () => onLoadDetails(message.rowKey ?? '', 'trace') : undefined}
                             live={message.isStreaming}
                         />
                     )}
-                    {attachments && assistant && <MessageAttachments items={attachments} />}
+                    {attachments && assistant && <MessageAttachments items={attachments} onOpenScore={onOpenScore} />}
                     <GrowiMarkdownPreview content={message.content} normalizeMathDelimiters zoomableMedia allowImageSrc={isChatImageSrc} />
                     {assistant && (
                         <PresentedFiles

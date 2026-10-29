@@ -94,6 +94,8 @@ export const isMidiFile = (name: string) => hasKind(name, 'midi');
 
 export const isMusicXmlFile = (name: string) => hasKind(name, 'musicXml');
 
+export const isAbcScoreFile = (name: string) => hasKind(name, 'abcScore');
+
 export const isUtaformatixSupported = (name: string) => utaformatixInputFormat(name) !== null;
 
 export const isVocaloidFile = (name: string) => hasKind(name, 'vocaloid');

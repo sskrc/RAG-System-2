@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import useEventCallback from '../../hooks/useEventCallback';
 import type { Inode } from '../../types';
-import type { PresentedFileItem } from './chatTypes';
+import type { ChatAttachment, PresentedFileItem } from './chatTypes';
 import { goBack, historyMark, markId, navigate, onHistoryPop, pushEntry } from '../../router';
 import { explorerLink } from '../FileExplorer/utils/explorerUrl';
 import { previewablePresentedFiles, resolvePresentedFileInode } from './chatMessages';
@@ -23,7 +23,9 @@ interface ChatPreviewTarget {
 }
 
 /**
- * A file the chat mentioned, open in the file preview over the chat.
+ * A file the chat mentioned, open in the file preview over the chat; or a
+ * score the chat kept (a music generation's `.abc` with no file of its own),
+ * open in the score viewer over the chat (`ChatScoreDialog`).
  *
  * Opening pushes a history entry, so Back closes the preview rather than
  * leaving the chat; paging keeps the overlay (and the entry). Each open
@@ -33,6 +35,7 @@ interface ChatPreviewTarget {
  */
 export const useChatFilePreview = () => {
     const [target, setTarget] = useState<ChatPreviewTarget | null>(null);
+    const [score, setScore] = useState<ChatAttachment | null>(null);
     const requestSeqRef = useRef(0);
     const entryIdRef = useRef<string | null>(null);
 
@@ -64,6 +67,17 @@ export const useChatFilePreview = () => {
         }));
     });
 
+    // A score filed in a folder is a file: the preview opens it, as the
+    // explorer does. One kept in the conversation is read from there.
+    const openScore = useEventCallback((attachment: ChatAttachment) => {
+        if (attachment.fileUuid) {
+            open({ uuid: attachment.fileUuid, filename: attachment.name, path: attachment.name });
+            return;
+        }
+        setTarget(null);
+        setScore(attachment);
+    });
+
     const move = useEventCallback((delta: number) => {
         if (!target) return;
         const next = target.siblings[target.index + delta];
@@ -73,17 +87,22 @@ export const useChatFilePreview = () => {
     const close = useCallback(() => {
         // The entry pushed on open is consumed; its Back closes the preview.
         if (isOnEntry(entryIdRef.current)) goBack();
-        else setTarget(null);
+        else {
+            setTarget(null);
+            setScore(null);
+        }
     }, []);
 
-    const isOpen = target !== null;
+    const isOpen = target !== null || score !== null;
     useEffect(() => {
         if (!isOpen) return undefined;
         const id = markId('chat-preview');
         pushEntry(null, previewMark.set(id));
         entryIdRef.current = id;
         const stop = onHistoryPop(() => {
-            if (!isOnEntry(id)) setTarget(null);
+            if (isOnEntry(id)) return;
+            setTarget(null);
+            setScore(null);
         });
         return () => {
             stop();
@@ -102,12 +121,18 @@ export const useChatFilePreview = () => {
         navigate(explorerLink(file.is_dir ? { dir: uuid } : { file: uuid }));
     });
 
-    const reset = useEventCallback(() => setTarget(null));
+    const reset = useEventCallback(() => {
+        setTarget(null);
+        setScore(null);
+    });
 
     return {
         target,
+        /** The score kept in the conversation that is open, if one is. */
+        score,
         open,
         openVideoAt,
+        openScore,
         move,
         hasPrev: Boolean(target && target.index > 0),
         hasNext: Boolean(target && target.index < target.siblings.length - 1),

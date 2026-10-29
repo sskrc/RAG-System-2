@@ -14,6 +14,7 @@ import ChatMessage from './ChatMessage';
 import ChatThreadView from './ChatThreadView';
 import ChatComposer from './ChatComposer';
 import VoiceCallView from './VoiceCallView';
+import ChatScoreDialog from './ChatScoreDialog';
 import { useChatSessions } from './useChatSessions';
 import { useJobRows } from './useJobRows';
 import { useChatJobs } from './useChatJobs';
@@ -244,6 +245,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                                     onOpenVideoAt={filePreview.openVideoAt}
                                     onOpenPreview={filePreview.open}
                                     onOpenInExplorer={filePreview.openInExplorer}
+                                    onOpenScore={filePreview.openScore}
                                     onCopy={copyMessage}
                                     onEdit={editMessage}
                                     onLoadDetails={thread.loadMessageDetails}
@@ -288,6 +290,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                     hasNext={filePreview.hasNext}
                 />
             )}
+            {filePreview.score && <ChatScoreDialog attachment={filePreview.score} onClose={filePreview.close} />}
         </div>
     );
 };

@@ -5,6 +5,8 @@
  * under its tool line (chat-media-output-and-noise-2026-10-28.md). A
  * picture, a video and a sound each have a button that saves the file
  * (chat-ui-feedback-2026-10-29.md U8): a phone's player offers no download.
+ * A score (a music generation's `.abc`) has one that opens it in the score
+ * viewer (yue2-music-backends-2026-10-29.md §6).
  *
  * Split out of `AIChat.tsx` (4,092 lines) as rendering only.
  */
@@ -15,13 +17,15 @@ import { Camera, Download, FileText, Film, Image as ImageIcon, Music } from 'luc
 import ZoomableImage from '../common/ZoomableImage';
 import MiniAudioPlayer from './MiniAudioPlayer';
 import type { ChatAttachment } from './chatTypes';
-import { formatBytes, formatDuration, isCameraFrameMarker, mediaKindOfAttachment } from './chatAttachments';
+import { formatBytes, formatDuration, isCameraFrameMarker, isScoreAttachment, mediaKindOfAttachment } from './chatAttachments';
 import styles from './MessageAttachments.module.css';
 
 interface MessageAttachmentsProps {
     items: ChatAttachment[];
     /** Under a tool line, where nothing follows close below. */
     flush?: boolean;
+    /** Opens a score in the score viewer; without it, a score is a file like any other. */
+    onOpenScore?: (attachment: ChatAttachment) => void;
 }
 
 /** The size when it is known: a job's output comes by its id alone. */
@@ -42,7 +46,7 @@ export const AttachmentDownload: React.FC<{ href: string; name: string }> = ({ h
     );
 };
 
-const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false }) => {
+const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false, onOpenScore }) => {
     const { t } = useTranslation();
     if (items.length === 0) return null;
     const images = items.filter((attachment) => attachment.kind === 'image');
@@ -129,19 +133,25 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                 const preview = attachment.kind === 'text'
                     ? (attachment.content || '').replace(/\s+/g, ' ').trim().slice(0, 180)
                     : '';
+                const score = Boolean(onOpenScore && isScoreAttachment(attachment) && (attachment.fileUuid || attachment.previewUrl));
+                // A job's file comes by its id alone, with no size.
+                const meta = [
+                    attachment.size > 0 || !attachment.fileUuid ? formatBytes(attachment.size) : '',
+                    attachment.truncated ? t('chat.attachments.truncated') : '',
+                    attachment.kind === 'document' ? t('chat.attachments.document') : '',
+                ].filter(Boolean).join(' · ');
                 return (
                     <div
                         key={attachment.id}
                         className={styles.fileCard}
                     >
-                        <FileText size={14} className={styles.fileIcon} />
+                        {score ? <Music size={14} className={styles.fileIcon} /> : <FileText size={14} className={styles.fileIcon} />}
                         <div className={styles.fileText}>
                             <div className={styles.fileName}>
                                 {attachment.name}
                             </div>
                             <div className={styles.fileMeta}>
-                                {formatBytes(attachment.size)}{attachment.truncated ? ` · ${t('chat.attachments.truncated')}` : ''}
-                                {attachment.kind === 'document' ? ` · ${t('chat.attachments.document')}` : ''}
+                                {meta}
                             </div>
                             {preview && (
                                 <div className={styles.filePreview}>
@@ -149,6 +159,17 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                 </div>
                             )}
                         </div>
+                        {score && (
+                            <button
+                                type="button"
+                                className={`ui-secondary-action ${styles.openScore}`}
+                                title={t('chat.attachments.scoreTitle', { name: attachment.name })}
+                                onClick={() => onOpenScore?.(attachment)}
+                            >
+                                <Music size={14} />
+                                {t('chat.attachments.score')}
+                            </button>
+                        )}
                     </div>
                 );
             })}

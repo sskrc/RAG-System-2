@@ -1,19 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Music, Code, Play } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import JSZip from 'jszip';
-import ViewModeTabs from '../Common/ViewModeTabs';
 import ScoreView from '../Audio/ScoreView';
+import ScoreTabs, { type ScoreTab } from '../Audio/ScoreTabs';
+import ScorePlayback from '../Audio/ScorePlayback';
 import TextEditor from '../Code/TextEditor';
 import type { TextChangeMeta } from '../Code/CollaborativeMonacoEditor';
-import { saveCollabDocument } from '../Code/collabSession';
+import { useTextFileSave } from '../Code/useTextFileSave';
 import type { ViewerBytesProps, ViewerFileProps } from '../Registry';
 import { buildContentUrl } from '../Common/fileUrls';
-import { apiClient, apiFetch, apiUrl, routes } from '../../../../lib/api';
+import { apiFetch } from '../../../../lib/api';
 import StatusPane from '../../../common/StatusPane';
 import styles from './MusicXmlViewer.module.css';
-
-const MidiDAWPlayer = React.lazy(() => import('../Audio/MidiDAWPlayer'));
 
 const decodeUtf8 = (buffer: ArrayBuffer) => new TextDecoder('utf-8').decode(buffer).replace(/^\uFEFF/, '');
 
@@ -57,21 +56,10 @@ const extractMusicXmlFromMxl = async (buffer: ArrayBuffer) => {
     return fallbackFile.async('text');
 };
 
-const normalizeMusicXmlSource = async (filename: string, data: string | ArrayBuffer) => {
-    const isMxl = filename.toLowerCase().endsWith('.mxl');
-
-    if (typeof data === 'string') {
-        return {
-            xmlText: data.replace(/^\uFEFF/, ''),
-            playbackFilename: filename.replace(/\.(mxl|xml|musicxml)$/i, '.musicxml')
-        };
-    }
-
-    const xmlText = isMxl ? await extractMusicXmlFromMxl(data) : decodeUtf8(data);
-    return {
-        xmlText: xmlText.replace(/^\uFEFF/, ''),
-        playbackFilename: filename.replace(/\.(mxl|xml|musicxml)$/i, '.musicxml')
-    };
+/** The score's MusicXML: the file's text, or the score inside an `.mxl` archive. */
+const normalizeMusicXmlSource = async (filename: string, data: ArrayBuffer) => {
+    const xmlText = filename.toLowerCase().endsWith('.mxl') ? await extractMusicXmlFromMxl(data) : decodeUtf8(data);
+    return xmlText.replace(/^\uFEFF/, '');
 };
 
 interface MusicXmlViewerProps extends ViewerFileProps, ViewerBytesProps {
@@ -90,22 +78,22 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     registerSaveHandler,
 }) => {
     const { t } = useTranslation();
-    const [viewMode, setViewMode] = useState<'score' | 'daw' | 'code'>('score');
-    const [content, setContent] = useState<string | null>(null);
+    const [viewMode, setViewMode] = useState<ScoreTab>('score');
     const [xmlData, setXmlData] = useState<string | null>(null);
-    // The score the player plays, as bytes: it parses MusicXML by the name.
-    const xmlBytes = useMemo(() => (xmlData === null ? undefined : new TextEncoder().encode(xmlData)), [xmlData]);
-    const [playbackFilename, setPlaybackFilename] = useState(filename);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    // The CODE tab saves like the text editor does (PA-190): its edits used to
-    // go into a collaborative session no button could save, and vanish on
-    // close with "saved" still showing. `.mxl` is a zip - the XML shown is the
-    // one inside it and cannot be written back as the file - so it stays
-    // read-only, as it does on a share link.
-    const codeEditable = !readOnly && !/\.mxl$/i.test(filename) && Boolean(fileUuid);
-    const contentRef = useRef<string | null>(null);
-    const savedContentRef = useRef<string | null>(null);
+    // The CODE tab saves like the text editor does (PA-190). `.mxl` is a zip -
+    // the XML shown is the one inside it and cannot be written back as the
+    // file - so it stays read-only, as it does on a share link and for bytes
+    // in hand (the payload of a `.gz`, which is not the file either).
+    const codeEditable = !readOnly && !bytes && !/\.mxl$/i.test(filename) && Boolean(fileUuid);
+    const { loaded, changed } = useTextFileSave({
+        fileUuid,
+        editable: codeEditable,
+        onDirtyStateChange,
+        registerSaveHandler,
+        label: 'MusicXML',
+    });
 
     useEffect(() => {
         let dead = false;
@@ -118,19 +106,15 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
                     : await (await apiFetch(buildContentUrl(fileUuid, shareToken))).arrayBuffer();
                 if (dead) return;
 
-                const normalized = await normalizeMusicXmlSource(filename, source);
+                const xmlText = await normalizeMusicXmlSource(filename, source);
                 if (dead) return;
 
-                setXmlData(normalized.xmlText);
-                setContent(normalized.xmlText);
-                contentRef.current = normalized.xmlText;
-                savedContentRef.current = normalized.xmlText;
-                setPlaybackFilename(normalized.playbackFilename);
+                setXmlData(xmlText);
+                loaded(xmlText);
             } catch (e) {
                 console.error('Failed to fetch MusicXML data:', e);
                 if (!dead) {
                     setXmlData(null);
-                    setContent(null);
                     setError(e instanceof Error ? e.message : String(e));
                 }
             } finally {
@@ -140,38 +124,12 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
 
         fetchData();
         return () => { dead = true; };
-    }, [fileUuid, filename, shareToken, bytes]);
+    }, [fileUuid, filename, shareToken, bytes, loaded]);
 
     const handleContentChange = (newVal: string, meta?: TextChangeMeta) => {
-        setContent(newVal);
         setXmlData(newVal);
-        setPlaybackFilename(filename.replace(/\.(mxl|xml|musicxml)$/i, '.musicxml'));
-        contentRef.current = newVal;
-        if (typeof meta?.savedContent === 'string') savedContentRef.current = meta.savedContent;
-        if (codeEditable) onDirtyStateChange?.(meta?.isDirty ?? newVal !== savedContentRef.current);
+        changed(newVal, meta);
     };
-
-    const save = useCallback(async (): Promise<boolean> => {
-        const text = contentRef.current;
-        if (!fileUuid || text === null) return false;
-        try {
-            // Same order as the explorer's own save: the collaborative session
-            // holds everyone's edits; without one, the text as shown.
-            const viaCollab = await saveCollabDocument(fileUuid).catch(() => false);
-            if (!viaCollab) await apiClient.put(apiUrl(routes.file, { uuid: fileUuid }), { content: text });
-            savedContentRef.current = text;
-            onDirtyStateChange?.(false);
-            return true;
-        } catch (e) {
-            console.error('Failed to save MusicXML:', e);
-            return false;
-        }
-    }, [fileUuid, onDirtyStateChange]);
-
-    useEffect(() => {
-        if (!registerSaveHandler || !codeEditable) return;
-        return registerSaveHandler(save);
-    }, [registerSaveHandler, codeEditable, save]);
 
     if (loading) {
         return (
@@ -179,7 +137,7 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
         );
     }
 
-    if (error) {
+    if (error || xmlData === null) {
         return (
             <div className="status-pane status-pane--filled status-pane--stacked status-pane--padded status-pane--error">
                 <AlertCircle size={36} />
@@ -190,56 +148,21 @@ const MusicXmlViewer: React.FC<MusicXmlViewerProps> = ({
     }
 
     return (
-        <div className="vw-shell">
-            {/* No `.vw-bar-tabs` wrapper: the tab group carries its own
-                `margin-left: auto`, and as the bar's only child that is what
-                keeps the strip on the trailing edge where it already sat. */}
-            <div className="vw-bar">
-                <ViewModeTabs
-                    active={viewMode}
-                    onChange={setViewMode}
-                    items={[
-                        { key: 'score', label: <><Music size={14} />{t('preview.score')}</> },
-                        { key: 'daw', label: <><Play size={14} />{t('preview.daw')}</> },
-                        { key: 'code', label: <><Code size={14} />{t('preview.code')}</> },
-                    ]}
+        <ScoreTabs active={viewMode} onChange={setViewMode}>
+            {viewMode === 'score' && <ScoreView xmlContent={xmlData} />}
+            {viewMode === 'daw' && (
+                <ScorePlayback musicXml={xmlData} filename={filename} fileUuid={fileUuid} shareToken={shareToken} />
+            )}
+            {viewMode === 'code' && (
+                <TextEditor
+                    value={xmlData}
+                    onChange={handleContentChange}
+                    filename={filename}
+                    fileUuid={fileUuid}
+                    readOnly={!codeEditable}
                 />
-            </div>
-
-            {/* Content Area */}
-            <div className={styles.contentArea}>
-                {/* Nothing here paints the score. A score is PAPER - black ink on a
-                    white page, whatever the app chrome is doing - and the page is
-                    drawn by `ScoreView`, which owns its own ground and is therefore
-                    where the `data-theme="light"` island belongs. This shell only
-                    hands it the rectangle, so it deliberately adds no background of
-                    its own that would show through as a second page colour. */}
-                {viewMode === 'score' && xmlData && (
-                    <ScoreView xmlContent={xmlData} />
-                )}
-
-                {viewMode === 'daw' && (
-                    <React.Suspense fallback={<StatusPane tone="loading">{t('preview.specialized.midiPlayerLoading')}</StatusPane>}>
-                        <MidiDAWPlayer
-                            fileUuid={fileUuid}
-                            filename={playbackFilename}
-                            bytes={xmlBytes}
-                            shareToken={shareToken}
-                        />
-                    </React.Suspense>
-                )}
-
-                {viewMode === 'code' && content !== null && (
-                    <TextEditor
-                        value={content}
-                        onChange={handleContentChange}
-                        filename={filename}
-                        fileUuid={fileUuid}
-                        readOnly={!codeEditable}
-                    />
-                )}
-            </div>
-        </div>
+            )}
+        </ScoreTabs>
     );
 };
 

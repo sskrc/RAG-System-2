@@ -9,6 +9,7 @@ import { looksLikeGameBoyRom } from './Specialized/sequence/gbSniff';
 import { looksLikeEagle, looksLikeEagleBin, looksLikeXschem, sniffKicad } from './Specialized/ic/ecadSniff';
 import { looksLikeCevioTalk } from './Audio/voiceProject';
 import { looksLikeVensimMdl } from './Specialized/vensim/mdlSniff';
+import { looksLikeAbcScore } from './Specialized/abcScore/abcSniff';
 
 /**
  * What every viewer is given, whatever its row says: the file, and the share
@@ -176,6 +177,7 @@ const TgaPreview = React.lazy(() => import('./Image/TgaPreview'));
 const AniPreview = React.lazy(() => import('./Image/AniPreview'));
 const TorrentPreview = React.lazy(() => import('./Specialized/TorrentPreview'));
 const MusicXmlViewer = React.lazy(() => import('./Specialized/MusicXmlViewer'));
+const AbcScoreViewer = React.lazy(() => import('./Specialized/AbcScoreViewer'));
 const V86Preview = React.lazy(() => import('./Specialized/V86Preview'));
 const EpubPreview = React.lazy(() => import('./Specialized/EpubPreview'));
 const GeoMapPreview = React.lazy(() => import('./Specialized/GeoMapPreview'));
@@ -562,6 +564,18 @@ export const VIEWER_REGISTRY: ViewerDefinition[] = [
         sniff: { extensions: ['xml'], test: (head) => /<score-(partwise|timewise)\b/.test(headText(head)) },
         fromBytes: true,
         component: MusicXmlViewer,
+        props: saving,
+    }),
+    defineViewer({
+        // A score in ABC notation, drawn by the server's reader of YuE2's
+        // dialect (yue2-music-backends-2026-10-29.md §6). `.abc` is also
+        // Alembic, a binary 3D scene: that one opens as binary.
+        id: 'abc-score',
+        extensions: fromKinds('abcScore'),
+        test: (name) => utils.isAbcScoreFile(name),
+        sniff: { test: (head) => looksLikeAbcScore(head) },
+        fromBytes: true,
+        component: AbcScoreViewer,
         props: saving,
     }),
     defineViewer({

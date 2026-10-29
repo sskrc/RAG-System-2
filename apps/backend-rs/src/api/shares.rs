@@ -2012,6 +2012,13 @@ pub fn public_router() -> Router<Arc<ApiState>> {
             "/api/v1/public/shares/:token/files/rename",
             post(rename_public_share_path),
         )
+        // A score's text drawn as the viewer draws it: the owner's handler,
+        // for a visitor of a share that is open (`music_score`).
+        .route(
+            "/api/v1/public/shares/:token/music/score/render",
+            post(crate::api::music_score::render)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::api::music_score::BODY_LIMIT)),
+        )
         // The gallery's routes: the owner's handlers, with the photos the
         // share covers (`photos::PhotoAccess`, AR-24).
         .merge(crate::api::photo_routes("/api/v1/public/shares/:token", false))

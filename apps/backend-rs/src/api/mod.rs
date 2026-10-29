@@ -36,6 +36,7 @@ pub mod logs;
 pub mod arbiter;
 pub mod media_meta;
 pub mod middleware;
+pub mod music_score;
 pub mod open_counts;
 pub mod page_text;
 pub mod pages;
@@ -658,6 +659,12 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         .route("/api/fs/ai/status", get(ai_chat::status))
         // Reading a text aloud: a short JSON body in, a WAV out.
         .route("/api/fs/ai/speech", post(speech::speak).layer(DefaultBodyLimit::max(speech::BODY_LIMIT)))
+        // A score's text in, what the score viewer draws out; kept nowhere.
+        // A share's visitor has the same route under the share's root.
+        .route(
+            "/api/fs/music/score/render",
+            post(music_score::render).layer(DefaultBodyLimit::max(music_score::BODY_LIMIT)),
+        )
         .route("/api/fs/ai/speech/engine", get(speech::engine))
         .route("/api/fs/ai/summary/:uuid", get(ai::proxy_summary))
         .route(

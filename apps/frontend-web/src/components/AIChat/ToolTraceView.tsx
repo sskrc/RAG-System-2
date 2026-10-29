@@ -138,6 +138,8 @@ interface ToolTraceViewProps {
     /** "Always allow": the operation kind runs without a click for the rest of the page session. */
     onAllowKindAlways: (kind: string) => void;
     onOpenVideoAt: (uuid: string, seconds: number) => void;
+    /** A score a call made (a music generation's `.abc`), opened in the score viewer. */
+    onOpenScore?: (attachment: ChatAttachment) => void;
     /** A stored message's cut items, put back whole (absent while a turn streams). */
     onLoadWhole?: () => Promise<void>;
     /** The turn is still streaming: the run of lines at the end stays open. */
@@ -152,6 +154,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     onRejectOperation,
     onAllowKindAlways,
     onOpenVideoAt,
+    onOpenScore,
     onLoadWhole,
     live = false,
 }) => {
@@ -217,7 +220,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
 
     // The jobs a call started (`chat_job`), a row each: the kind's icon,
     // what it makes, where it stands, a bar while it runs and, once it is
-    // done, the pictures and sounds it made
+    // done, the pictures, sounds and scores it made
     // (chat-media-output-and-noise-2026-10-28.md).
     const renderJobs = (trace: ToolTraceItem) => {
         if (!trace.jobs || trace.jobs.length === 0) return null;
@@ -260,7 +263,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                             {known?.state === 'failed' && known.error && (
                                 <div className={styles.jobError}>{known.error}</div>
                             )}
-                            {shown.length > 0 && <MessageAttachments items={shown} flush />}
+                            {shown.length > 0 && <MessageAttachments items={shown} flush onOpenScore={onOpenScore} />}
                         </div>
                     );
                 })}
@@ -542,7 +545,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     const renderGeneratedFiles = (trace: ToolTraceItem) => {
         const files = generatedFilesOf(trace);
         if (files.length === 0) return null;
-        return <MessageAttachments items={files.map(generatedAttachment)} flush />;
+        return <MessageAttachments items={files.map(generatedAttachment)} flush onOpenScore={onOpenScore} />;
     };
 
     // `video_frames`: the stills the model looked at, each labelled with

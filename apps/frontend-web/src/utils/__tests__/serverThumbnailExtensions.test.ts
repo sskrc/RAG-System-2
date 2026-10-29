@@ -17,7 +17,7 @@ const DRAWN = new Set(['image', 'video', 'audio', 'model', 'executable']);
 const rows = [...rust.matchAll(/^\s+(image|video|audio|text|document|model|executable)\("([^"]+)"\)/gm)]
     .map((m) => ({ kind: m[1], ext: m[2] }));
 
-/** The rows a file's first bytes can make an extension (`SHARED`): `.ts` as a transport stream. */
+/** The rows a file's first bytes can make an extension (`SHARED`): `.abc` as a score, `.ts` as a transport stream. */
 const shared = [...rust.matchAll(/SharedExt \{ ext: "([^"]+)",[\s\S]*?row: (\w+)\(/g)]
     .map((m) => ({ kind: m[2], ext: m[1] }));
 
@@ -31,7 +31,7 @@ describe('server thumbnail extensions', () => {
     it('reads the Rust tables (parser health)', () => {
         // A parser that silently finds nothing would make the next test agree with an empty copy.
         expect(rows.filter((row) => row.kind === 'executable').map((row) => row.ext)).toEqual(['exe']);
-        expect(shared).toEqual([{ kind: 'video', ext: 'ts' }]);
+        expect(shared).toEqual([{ kind: 'text', ext: 'abc' }, { kind: 'video', ext: 'ts' }]);
         expect(serverExtensions().size).toBeGreaterThan(150);
     });
 

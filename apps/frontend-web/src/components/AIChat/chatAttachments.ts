@@ -456,15 +456,30 @@ export const sentAttachments = (attachments: ChatAttachment[]): ChatAttachment[]
 /** Pictures a browser draws: a HEIC or a TIFF a job made is left to the explorer. */
 const DRAWN_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
 
+/** The type the backend gives a score in ABC notation (`media_types.rs`). */
+export const SCORE_MIME = 'text/vnd.abc';
+
 /**
- * The pictures and sounds a finished job made (filed, so with an id), as
- * attachments the chat draws under the job's row (a separation's stems, a generation saved to a
- * folder, an upscale). They are files of the user's storage, read by their
- * id; the size is not known here, so none is shown.
+ * Whether an attachment is a score in ABC notation (a music generation's
+ * `.abc`), which the chat offers to open in the score viewer.
  */
-export const jobOutputAttachments = (outputs: JobOutput[]): ChatAttachment[] => outputs.flatMap((output) => {
+export const isScoreAttachment = (attachment: Pick<ChatAttachment, 'mime' | 'name'>) =>
+    (attachment.mime || '').toLowerCase().split(';')[0].trim() === SCORE_MIME || fileExtension(attachment.name) === 'abc';
+
+/**
+ * The pictures, sounds and scores a finished job made (filed, so with an
+ * id), as attachments the chat draws under the job's row (a separation's
+ * stems, a generation saved to a folder, an upscale). They are files of the
+ * user's storage, read by their id; the size is not known here, so none is
+ * shown.
+ */
+export const jobOutputAttachments = (outputs: JobOutput[]): ChatAttachment[] => outputs.flatMap((output): ChatAttachment[] => {
     if (!output.uuid) return [];
     const ext = fileExtension(output.name);
+    const previewUrl = apiUrl(routes.file, { uuid: output.uuid });
+    if (ext === 'abc') {
+        return [{ id: output.uuid, kind: 'document', name: output.name, mime: SCORE_MIME, size: 0, previewUrl, fileUuid: output.uuid }];
+    }
     const image = DRAWN_IMAGE_EXTENSIONS.has(ext);
     if (!image && !AUDIO_ATTACHMENT_EXTENSIONS.has(ext)) return [];
     return [{
@@ -473,6 +488,6 @@ export const jobOutputAttachments = (outputs: JobOutput[]): ChatAttachment[] => 
         name: output.name,
         mime: MIME_BY_EXTENSION[ext] || '',
         size: 0,
-        previewUrl: apiUrl(routes.file, { uuid: output.uuid }),
+        previewUrl,
     }];
 });

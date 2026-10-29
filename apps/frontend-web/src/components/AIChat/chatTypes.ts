@@ -25,6 +25,12 @@ export interface ChatAttachment {
     content?: string;
     dataUrl?: string;
     previewUrl?: string;
+    /**
+     * A file of the user's storage (a job's output filed in a folder): it
+     * opens in the file preview by this. An attachment without one is kept
+     * in the conversation only.
+     */
+    fileUuid?: string;
     truncated?: boolean;
     /**
      * `content` is only the start the server stored as the preview (512
