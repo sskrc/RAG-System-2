@@ -14,7 +14,7 @@
 
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, AudioLines, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, Music, Plug, ShieldCheck, Sparkles, Wrench, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, AudioLines, Bot, Check, ChevronDown, ChevronUp, Circle, CircleCheck, CircleDot, CircleX, Code2, ExternalLink, FilePen, FileText, FileVideo, FolderInput, Globe, Image as ImageIcon, Layers, ListChecks, Loader2, MessageCircleQuestion, Music, Plug, ShieldCheck, Sparkles, Wrench, X, type LucideIcon } from 'lucide-react';
 import { apiUrl, routes } from '../../lib/api';
 import GrowiMarkdownPreview from '../Markdown/GrowiMarkdownPreview';
 import { isChatImageSrc } from './chatImagePolicy';
@@ -25,7 +25,9 @@ import type { ChatAttachment, Message, RunCodeFigure, ToolTraceItem } from './ch
 import { drawnSearchImages, generatedFilesOf } from './chatMessages';
 import { jobOutputAttachments } from './chatAttachments';
 import type { JobRow } from './useJobRows';
-import { alwaysAllowKey, collapsedArguments } from './operationFollowUp';
+import { alwaysAllowKey, collapsedArguments, type QuestionAnswer } from './operationFollowUp';
+import { isQuestionCard } from './askUser';
+import { QuestionCard, QuestionOutcome } from './QuestionCard';
 import { CHAT_TOOLS, type ToolClass, type ToolJob } from '../../types/chatTools.generated';
 import { StreamedThinking } from './ThinkingPanel';
 import { awaitsUser, callEntries, durationText, foldRuns, operationStatus, runSummary, toolNameKey, type TimelineEntry } from './traceTimeline';
@@ -54,6 +56,7 @@ const CLASS_ICONS: Record<ToolClass, LucideIcon> = {
     code: Code2,
     delegate: Bot,
     bookkeeping: ListChecks,
+    ask: MessageCircleQuestion,
 };
 
 /** A job's icon by its kind, as the transfer widget draws it (JobMonitoringWidget.tsx). */
@@ -135,6 +138,8 @@ interface ToolTraceViewProps {
     jobRows: { rowFor: (jobId: string) => JobRow };
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
+    /** A question's card answered (`ask_user`). */
+    onAnswerQuestion: (operation: PendingOperation, answers: QuestionAnswer[]) => void;
     /** "Always allow": the operation kind runs without a click for the rest of the page session. */
     onAllowKindAlways: (kind: string) => void;
     onOpenVideoAt: (uuid: string, seconds: number) => void;
@@ -152,6 +157,7 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
     jobRows,
     onExecuteOperation,
     onRejectOperation,
+    onAnswerQuestion,
     onAllowKindAlways,
     onOpenVideoAt,
     onOpenScore,
@@ -349,6 +355,10 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
         const status = operationStatus(trace);
         if (!awaitsUser(status)) return null;
         const operation = trace.pending_operation;
+        // A question has its own card; a child never asks.
+        if (isQuestionCard(operation)) {
+            return operation && !nested ? <QuestionCard operation={operation} onAnswer={onAnswerQuestion} /> : null;
+        }
         const preview = (operation?.preview || {}) as Record<string, unknown>;
         const previewSummary = typeof preview.summary === 'string' ? preview.summary : '';
         const warning = typeof preview.warning === 'string' && preview.warning
@@ -763,6 +773,9 @@ const ToolTraceView: React.FC<ToolTraceViewProps> = ({
                     {!nested && renderInlineProgress(trace)}
                     {renderJobs(trace)}
                     {renderOperationCard(trace, index, nested)}
+                    {isQuestionCard(trace.pending_operation) && (operation === 'answered' || operation === 'skipped') && (
+                        <QuestionOutcome operation={trace.pending_operation} status={operation} answers={trace.question_answers} />
+                    )}
                 </div>
             </div>
         );

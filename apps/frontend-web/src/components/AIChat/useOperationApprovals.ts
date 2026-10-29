@@ -4,6 +4,7 @@ import type { SourceItem, ToolTraceItem } from './chatTypes';
 import { mergePresentedFiles, mergeSources, presentedFilesFromUploaded } from './chatMessages';
 import { chatJobId, type useChatJobs } from './useChatJobs';
 import type { useChatThread } from './useChatThread';
+import type { QuestionAnswer } from './operationFollowUp';
 
 /** An approval card's operation, as the server sent it. */
 type PendingOperation = NonNullable<ToolTraceItem['pending_operation']>;
@@ -18,11 +19,12 @@ const firstList = (...values: unknown[]): Json[] => {
 };
 
 /**
- * The approval cards' two buttons. Executing runs the operation on the
- * server, files the jobs it started with the transfer widget, settles the
- * card (and the files and sources on its message), and tells the model how
- * it went; rejecting settles the card and tells the model. The card settles
- * only while its conversation is still on screen (PA-195).
+ * The approval cards' two buttons, and a question card's answer. Executing
+ * runs the operation on the server, files the jobs it started with the
+ * transfer widget, settles the card (and the files and sources on its
+ * message), and tells the model how it went; rejecting and answering settle
+ * the card and tell the model. The card settles only while its conversation
+ * is still on screen (PA-195).
  */
 export const useOperationApprovals = (
     thread: ReturnType<typeof useChatThread>,
@@ -104,5 +106,19 @@ export const useOperationApprovals = (
         }
     });
 
-    return { execute, reject };
+    // A question's answers: the card settles with them, and the follow-up
+    // takes them to the server, which checks them against the question it
+    // kept (chat-ask-user-2026-10-29.md).
+    const answer = useEventCallback((operation: PendingOperation, answers: QuestionAnswer[]) => {
+        const origin = thread.operationOrigin();
+        const operationId = String(operation.operation_id || '');
+        thread.updateOperationCardIn(origin, operationId, (trace) => ({
+            ...trace,
+            operation_status: 'answered',
+            question_answers: answers,
+        }));
+        void thread.sendFollowUp(origin, { operation_id: operationId, outcome: 'answered', answers });
+    });
+
+    return { execute, reject, answer };
 };

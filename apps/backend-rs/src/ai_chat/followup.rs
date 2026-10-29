@@ -20,8 +20,12 @@ use std::sync::Mutex;
 #[derive(Debug, Clone, Deserialize)]
 pub struct OperationFollowUpRequest {
     pub operation_id: String,
-    /// `approved`, `rejected` or `error`.
+    /// `approved`, `rejected` or `error`; for a question (`ask_user`),
+    /// `answered` or `skipped` (a message sent past it).
     pub outcome: String,
+    /// A question's answers, one for each of its questions, in order.
+    #[serde(default)]
+    pub answers: Vec<QuestionAnswer>,
 }
 
 /// What `POST /ai/operations/execute` did with a card, kept for the
@@ -112,6 +116,14 @@ pub(super) struct OperationFollowup {
     pub exchange: [Value; 2],
     /// The text of the tool message, for the window's accounting.
     pub text: String,
+    /// Whether the result is something read (a card's): the turn counts as
+    /// having read. A question's answer is the user's own words.
+    pub reads: bool,
+    /// What the user message starts with: a question's answers, the user's
+    /// words, kept for the later turns (`ask_user::answer_note`).
+    pub answer_note: Option<String>,
+    /// The questions answered, which the turn does not ask again.
+    pub answered_questions: AnsweredQuestions,
 }
 
 impl OperationFollowup {
@@ -204,7 +216,7 @@ fn runs_on_named_row(operation: &Value, models: &TurnModels) -> bool {
 }
 
 /// An id a provider accepts for the call that stands for a card.
-fn call_id_of(operation_id: &str) -> String {
+pub(super) fn call_id_of(operation_id: &str) -> String {
     let id: String = operation_id.chars().filter(|c| c.is_ascii_alphanumeric()).take(32).collect();
     format!("call_{}", if id.is_empty() { "operation" } else { &id })
 }
@@ -220,6 +232,9 @@ pub(super) fn operation_followup(
     language: language::Language,
 ) -> Option<OperationFollowup> {
     let followup = request.operation_followup.as_ref()?;
+    if matches!(followup.outcome.as_str(), "answered" | "skipped") {
+        return question_followup(state, uid, followup, language);
+    }
     let operation_id = followup.operation_id.trim();
     let en = language == language::Language::En;
     let (outcome, operation, detail) = match followup.outcome.as_str() {
@@ -322,7 +337,14 @@ pub(super) fn operation_followup(
         }],
     });
     let result = tool_message(&name, &id, &text);
-    Some(OperationFollowup { system, exchange: [call, result], text })
+    Some(OperationFollowup {
+        system,
+        exchange: [call, result],
+        text,
+        reads: true,
+        answer_note: None,
+        answered_questions: AnsweredQuestions::default(),
+    })
 }
 
 #[cfg(test)]

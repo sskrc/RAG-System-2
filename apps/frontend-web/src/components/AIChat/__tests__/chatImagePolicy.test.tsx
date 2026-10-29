@@ -80,6 +80,7 @@ describe('the tool trace image grid', () => {
                 jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
                 onExecuteOperation={async () => undefined}
                 onRejectOperation={noop}
+                onAnswerQuestion={noop}
                 onAllowKindAlways={noop}
                 onOpenVideoAt={noop}
             />,

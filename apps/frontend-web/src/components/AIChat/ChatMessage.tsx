@@ -17,6 +17,7 @@ import type { JobRow } from './useJobRows';
 import MessageAttachments from './MessageAttachments';
 import PresentedFiles from './PresentedFiles';
 import ToolTraceView, { TodoList } from './ToolTraceView';
+import type { QuestionAnswer } from './operationFollowUp';
 import { StoredThinking } from './ThinkingPanel';
 import styles from './ChatMessage.module.css';
 
@@ -30,6 +31,7 @@ interface ChatMessageProps {
     jobRows: { rowFor: (jobId: string) => JobRow };
     onExecuteOperation: (operation: PendingOperation) => Promise<void>;
     onRejectOperation: (operation: PendingOperation) => void;
+    onAnswerQuestion: (operation: PendingOperation, answers: QuestionAnswer[]) => void;
     onAllowKindAlways: (kind: string) => void;
     onOpenVideoAt: (uuid: string, seconds: number) => void;
     onOpenPreview: (file: PresentedFileItem, siblings: PresentedFileItem[]) => void;
@@ -73,6 +75,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     jobRows,
     onExecuteOperation,
     onRejectOperation,
+    onAnswerQuestion,
     onAllowKindAlways,
     onOpenVideoAt,
     onOpenPreview,
@@ -115,6 +118,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                             jobRows={jobRows}
                             onExecuteOperation={onExecuteOperation}
                             onRejectOperation={onRejectOperation}
+                            onAnswerQuestion={onAnswerQuestion}
                             onAllowKindAlways={onAllowKindAlways}
                             onOpenVideoAt={onOpenVideoAt}
                             onOpenScore={onOpenScore}

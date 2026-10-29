@@ -7,10 +7,18 @@
  * stored as a `system` message, results and all.
  */
 
-export type OperationOutcome = 'approved' | 'rejected' | 'error';
+/**
+ * How a card was answered: an operation's `approved` / `rejected` / `error`;
+ * a question's (`ask_user`) `answered` on its card, or `skipped` by a message
+ * sent from the composer while it was open.
+ */
+export type OperationOutcome = 'approved' | 'rejected' | 'error' | 'answered' | 'skipped';
 
-/** The `operation_followup` of `POST /ai/chat`: which card, and how it went. */
-export type OperationFollowUp = { operation_id: string; outcome: OperationOutcome };
+/** How the user answered one question of an `ask_user` card: the options chosen (their labels) and what was typed. */
+export type QuestionAnswer = { selected: string[]; text: string };
+
+/** The `operation_followup` of `POST /ai/chat`: which card, how it went, and a question's answers. */
+export type OperationFollowUp = { operation_id: string; outcome: OperationOutcome; answers?: QuestionAnswer[] };
 
 /**
  * What "always allow" on a card remembers: the server's `approval_key` (an

@@ -48,6 +48,7 @@ import type { ChatSessionDetail } from './chatSessionsApi';
 import { createTurnController } from './turnController';
 import type { ChatTurn, ViewStamp } from './turnController';
 import type { OperationFollowUp } from './operationFollowUp';
+import { openQuestionId } from './askUser';
 import { jobIdsIn } from './useJobRows';
 import type { useChatJobs } from './useChatJobs';
 import type { useChatSessions } from './useChatSessions';
@@ -469,6 +470,16 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         // (chat-media-output-and-noise-2026-10-28.md), and records the words.
         const requestText = request.requestText ?? text;
         const suppressUserBubble = request.suppressUserBubble ?? false;
+        // A message sent while the model's question waits goes past it: the
+        // card settles as answered from the composer, and the server tells
+        // the model to read the message (chat-ask-user-2026-10-29.md).
+        const passedQuestion = suppressUserBubble || operationFollowUp ? null : openQuestionId(messagesRef.current);
+        const followUp: OperationFollowUp | undefined = passedQuestion
+            ? { operation_id: passedQuestion, outcome: 'skipped' }
+            : operationFollowUp;
+        const settleQuestion = (status: 'pending' | 'skipped') => {
+            if (passedQuestion) setMessages((prev) => updateOperationCard(prev, passedQuestion, (trace) => ({ ...trace, operation_status: status })));
+        };
         const userMsg: Message = {
             role: 'user',
             rowKey: randomUUID(),
@@ -483,6 +494,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         const streamingContent = lastAnswer ? `${lastAnswer}${lastAnswer.endsWith('\n') ? '' : '\n'}` : '';
 
         request.onStart?.();
+        settleQuestion('skipped');
         if (suppressUserBubble) updateLastAssistantMessage((message) => ({ ...message, isStreaming: true }));
         else setMessages((prev) => [...prev, userMsg, initialAssistantMsg]);
         const turn: ChatTurn = turns.begin(sessionId, { content: streamingContent });
@@ -495,6 +507,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
         const giveBack = (): 'refused' => {
             if (suppressUserBubble) updateLastAssistantMessage((message) => ({ ...message, isStreaming: false }));
             else setMessages((prev) => prev.filter((message) => message !== userMsg && message !== initialAssistantMsg));
+            settleQuestion('pending');
             onRefused?.();
             return 'refused';
         };
@@ -514,7 +527,7 @@ export const useChatThread = ({ sessions, agent, jobs, jobRows, selectedFileUuid
                     text: requestText,
                     attachments: attachmentPayloads(attachments),
                     sessionId,
-                    operationFollowUp,
+                    operationFollowUp: followUp,
                     hidden: suppressUserBubble,
                     selectedFileUuid: selectedFileUuid?.trim() || undefined,
                 }),

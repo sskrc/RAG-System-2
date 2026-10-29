@@ -63,8 +63,11 @@ export const callEntries = (traces: ToolTraceItem[]): TimelineEntry[] => {
     return entries;
 };
 
-/** Where an operation stands: waiting for the click or running after it, or settled. */
-export type OperationStatus = 'pending' | 'executing' | 'executed' | 'rejected' | 'error';
+/**
+ * Where an operation stands: waiting for the click or running after it, or
+ * settled. A question (`ask_user`) settles as `answered` or `skipped`.
+ */
+export type OperationStatus = 'pending' | 'executing' | 'executed' | 'rejected' | 'error' | 'answered' | 'skipped';
 
 /**
  * The status of the operation a call carries, if it carries one. Only one

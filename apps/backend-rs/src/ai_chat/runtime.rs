@@ -27,11 +27,16 @@ pub(super) async fn run_chat_request(
         &Progress::Status { tx: tx.clone() },
     )
     .await;
-    let effective_prompt = request_message_content(&request, &attachment_context);
+    let mut effective_prompt = request_message_content(&request, &attachment_context);
     // An answered card: the server's own sentence as `system`, the card and
     // its result as what a tool returned, ahead of the user message (SC-56,
     // SD-70). The user message holds only what the user sent.
     let followup = operation_followup(&state, uid, &request, &models, language);
+    // A question's answers are what the user sent: they start the user
+    // message, where the later turns find them (chat-ask-user-2026-10-29.md).
+    if let Some(note) = followup.as_ref().and_then(|followup| followup.answer_note.as_deref()) {
+        effective_prompt = format!("{note}\n\n{effective_prompt}");
+    }
     // The core, with the rest named; the answered card's tool is loaded,
     // since the request carries its call (`ToolSet`).
     let mut tools = ToolSet::for_turn(&state, Some(&models)).await;
@@ -124,10 +129,11 @@ pub(super) async fn run_chat_request(
         // A turn that brings an attachment, or answers a card (its result is
         // in the prompt), has read; so has a conversation that did before.
         has_read: !request.attachments.is_empty()
-            || followup.is_some()
+            || followup.as_ref().is_some_and(|followup| followup.reads)
             || turn
                 .as_ref()
                 .is_some_and(|turn| conversation_has_read(&state, &turn.session_id)),
+        answered_questions: followup.as_ref().map(|followup| followup.answered_questions.clone()).unwrap_or_default(),
         ..Default::default()
     };
     // Put on the conversation now, not only when the turn ends: a turn that

@@ -86,6 +86,10 @@ pub(super) async fn settle_pending_result(
     let Some(pending) = result.pending_operation.clone() else {
         return (result, None);
     };
+    // A question is the user's to answer, whatever the policy.
+    if is_question(&pending) {
+        return (result, Some(pending));
+    }
     let key = approval_key(&pending);
     let Some(reason) = policy.auto_reason(&key) else {
         return (result, Some(pending));

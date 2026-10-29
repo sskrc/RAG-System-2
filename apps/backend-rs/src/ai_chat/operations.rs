@@ -1156,6 +1156,7 @@ pub(super) async fn execute_pending_operation(
             | Tool::VideoFrames
             | Tool::PresentFiles
             | Tool::TodoWrite
+            | Tool::AskUser
             | Tool::Task
             | Tool::SearchTools
             | Tool::CreateSimulation => Err(ToolError::final_error(format!("unsupported operation kind: {kind}"))),

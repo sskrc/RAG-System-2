@@ -212,8 +212,9 @@ pub(super) async fn subagent_tools(state: &ChatContext, agent: &str) -> ToolSet 
     ToolSet::for_turn(state, None).await.retain(|tool| {
         let class = Tool::named(&tool.name).map(Tool::class);
         // The turn's own bookkeeping (the checklist, the files shown)
-        // is the parent's.
-        if matches!(class, Some(ToolClass::Delegate | ToolClass::Bookkeeping)) {
+        // is the parent's, and so is asking the user: a child reports what
+        // it could not decide.
+        if matches!(class, Some(ToolClass::Delegate | ToolClass::Bookkeeping | ToolClass::Ask)) {
             return false;
         }
         if agent == "general" {

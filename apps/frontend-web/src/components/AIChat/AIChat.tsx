@@ -241,6 +241,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ onMenuClick, selectedFile
                                     jobRows={jobRows}
                                     onExecuteOperation={approvals.execute}
                                     onRejectOperation={approvals.reject}
+                                    onAnswerQuestion={approvals.answer}
                                     onAllowKindAlways={agent.allowKindAlways}
                                     onOpenVideoAt={filePreview.openVideoAt}
                                     onOpenPreview={filePreview.open}

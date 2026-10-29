@@ -33,6 +33,7 @@ const view = (trace: ToolTraceItem) => (
         jobRows={{ rowFor: () => ({ kind: 'unknown' }) }}
         onExecuteOperation={async () => undefined}
         onRejectOperation={noop}
+        onAnswerQuestion={noop}
         onAllowKindAlways={noop}
         onOpenVideoAt={noop}
     />

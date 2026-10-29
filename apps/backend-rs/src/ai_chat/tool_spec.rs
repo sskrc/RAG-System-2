@@ -66,6 +66,7 @@ tools! {
     PresentFiles,
     WebSearch,
     TodoWrite,
+    AskUser,
     Task,
     SearchTools,
     HttpRequest,
@@ -98,6 +99,9 @@ pub(super) enum ToolClass {
     Delegate,
     /// The turn's own bookkeeping: shows files, keeps the checklist.
     Bookkeeping,
+    /// Asks the user: a card that stops the turn for the answer, which no
+    /// policy gives in the user's place (`ask_user`).
+    Ask,
 }
 
 impl ToolClass {
@@ -265,7 +269,7 @@ impl Tool {
     /// tell their progress on the card. A task's child runs the media tools
     /// through `dispatch_tool`, without the progress.
     pub(super) fn runs_in_the_conversation(self) -> bool {
-        matches!(self, Tool::Task | Tool::TodoWrite | Tool::MediaTranscript | Tool::VideoFrames)
+        matches!(self, Tool::Task | Tool::TodoWrite | Tool::AskUser | Tool::MediaTranscript | Tool::VideoFrames)
     }
 
     pub(super) fn spec(self) -> ToolSpec {
@@ -439,6 +443,10 @@ impl Tool {
             Tool::TodoWrite => ToolSpec {
                 guide: &["3 手順以上かかる依頼では最初に todo_write で作業リストを作り、1 手順終えるごとに状態を更新してください (毎回リスト全体を送る)。1 手順で終わる依頼には使いません。"],
                 ..row(TODO_TOOL_NAME, Bookkeeping, Switch::Always, defs::todo_write, Detail::Args(&[]), Dropped)
+            },
+            Tool::AskUser => ToolSpec {
+                guide: &[super::ask_user::ASK_USER_GUIDE],
+                ..row(ASK_USER_TOOL, Ask, Switch::Always, defs::ask_user, Detail::Own(super::ask_user::ask_user_call_detail), Dropped)
             },
             Tool::HttpRequest => ToolSpec {
                 defer: true,
@@ -659,6 +667,7 @@ mod tests {
             ToolClass::Code => "code",
             ToolClass::Delegate => "delegate",
             ToolClass::Bookkeeping => "bookkeeping",
+            ToolClass::Ask => "ask",
         };
         let job = |job: ToolJob| match job {
             ToolJob::YtDlp => "yt_dlp",
@@ -671,7 +680,7 @@ mod tests {
             "// Made from apps/backend-rs/src/ai_chat/tool_spec.rs by its test\n\
              // `the_frontend_types_are_generated_from_the_tools`. Not to be edited:\n\
              // run `RAG_WRITE_GENERATED=1 cargo test --lib -- the_frontend_types` and commit it.\n\n\
-             export type ToolClass = 'read' | 'edit_text' | 'change_files' | 'outbound' | 'web_search' | 'http_request' | 'code' | 'delegate' | 'bookkeeping';\n\n\
+             export type ToolClass = 'read' | 'edit_text' | 'change_files' | 'outbound' | 'web_search' | 'http_request' | 'code' | 'delegate' | 'bookkeeping' | 'ask';\n\n\
              export type ToolJob = 'yt_dlp' | 'conversion' | 'upscale' | 'generation' | 'separation';\n\n\
              export interface ChatToolInfo {\n    class: ToolClass;\n    job?: ToolJob;\n}\n\n\
              /** The chat's built-in tools: what each does, and the job its card starts. */\n\

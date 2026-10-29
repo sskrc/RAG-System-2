@@ -687,6 +687,10 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
         todo_tool_definition()
     }
 
+    pub(in crate::ai_chat) fn ask_user(_: &Offer) -> ToolDef {
+        ask_user_tool_definition()
+    }
+
     pub(in crate::ai_chat) fn http_request(_: &Offer) -> ToolDef {
         http_request_tool_definition()
     }

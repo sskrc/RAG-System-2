@@ -73,6 +73,10 @@ pub(super) struct AgentLoop<'a> {
     retryable_reprompts: usize,
     generic_reprompts: usize,
     unfinished_reprompted: bool,
+    /// The step's calls come right after a retryable failure.
+    after_failure: bool,
+    /// A question asked right after one was refused (once a turn).
+    refused_early_question: bool,
     /// The last step the server counted, against what it was sent: the
     /// gauge's guess before the next step starts from it.
     measured: Option<MeasuredStep>,
@@ -175,6 +179,8 @@ impl<'a> AgentLoop<'a> {
             retryable_reprompts: 0,
             generic_reprompts: 0,
             unfinished_reprompted: false,
+            after_failure: false,
+            refused_early_question: false,
             measured: None,
         }
     }
@@ -289,6 +295,7 @@ impl<'a> AgentLoop<'a> {
             self.take_back(step, &content, None).await;
         }
 
+        self.after_failure = self.had_retryable_error;
         self.had_retryable_error = false;
         self.had_result = false;
         for call in reply.tool_calls {
@@ -493,6 +500,13 @@ impl<'a> AgentLoop<'a> {
             )
             .await?),
             Tool::TodoWrite => Ok(todo_write_impl(&mut self.ctx, call, step, self.tx).await?),
+            // Asking back right after a retryable failure is what the prompt
+            // forbids of an answer; the question is sent back once, too.
+            Tool::AskUser if self.after_failure && !self.refused_early_question => {
+                self.refused_early_question = true;
+                Err(asked_after_failure(self.ctx.language))
+            }
+            Tool::AskUser => ask_user_impl(call, step, &self.ctx),
             Tool::MediaTranscript => Ok(media_transcript_impl(self.state, self.uid, call, step, progress()).await?),
             Tool::VideoFrames => Ok(video_frames_impl(self.state, self.uid, call, step, self.models, self.turn, self.ctx.language, progress()).await?),
             other => Err(ToolError::final_error(format!("{} is not the conversation's own tool", other.name()))),

@@ -781,6 +781,10 @@ pub(super) enum CardOutcome<'a> {
     /// Failed to run; the card waits again.
     Failed(&'a str),
     Rejected,
+    /// A question answered on its card: the answers as the model got them.
+    Answered(&'a Value),
+    /// A question gone past with a message from the composer.
+    Skipped,
 }
 
 /// The first of `values` that is a list.
@@ -845,6 +849,13 @@ pub(super) fn record_card_outcome(state: &ChatContext, session_id: Option<&str>,
         }
         CardOutcome::Rejected => {
             card.insert("operation_status".into(), Value::from("rejected"));
+        }
+        CardOutcome::Answered(answers) => {
+            card.insert("operation_status".into(), Value::from("answered"));
+            card.insert("question_answers".into(), answers.clone());
+        }
+        CardOutcome::Skipped => {
+            card.insert("operation_status".into(), Value::from("skipped"));
         }
     });
     if let Err(error) = settled {

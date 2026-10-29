@@ -7,6 +7,7 @@ import { errorStatus } from '../../lib/api';
 import { speechPlayer } from '../../lib/speech/audioPlayer';
 import { speechSegments } from '../../lib/speech/speechText';
 import { chatReadingOwner } from './chatMessages';
+import { spokenQuestions } from './askUser';
 import { readChatPreference, writeChatPreference } from './chatPreferences';
 import { transcribeVoice } from './chatSessionsApi';
 import type { Message } from './chatTypes';
@@ -47,7 +48,7 @@ interface VoiceConversationArgs {
  */
 export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, onFailure }: VoiceConversationArgs) => {
     const speech = useSpeech();
-    const { i18n } = useTranslation();
+    const { t, i18n } = useTranslation();
     const { user } = useUser();
     const uid = user?.uid;
     const [chosenVoice, setChosenVoice] = useState<string | null>(() => readChatPreference('voice', uid));
@@ -179,7 +180,10 @@ export const useVoiceConversation = ({ messages, loading, sendText, stopTurn, on
             return;
         }
         if (!busySeenRef.current) return;
-        const text = content.trim();
+        // A turn that ends on the model's question has it read too
+        // (chat-ask-user-2026-10-29.md D9).
+        const asked = last?.role === 'assistant' ? spokenQuestions(last, t) : '';
+        const text = [content.trim(), asked].filter(Boolean).join('\n');
         const owner = last ? chatReadingOwner(last, lastIndex) : null;
         disarm();
         if (text && !answerStartedRef.current) dispatch({ type: 'answerStarted' });

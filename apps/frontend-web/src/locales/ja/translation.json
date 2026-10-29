@@ -2588,10 +2588,23 @@
             "present_files": "ファイルを示す",
             "web_search": "ウェブ検索",
             "todo_write": "作業リストを更新",
+            "ask_user": "質問",
             "task": "サブエージェントに任せる",
             "tool_search": "ツールを探す",
             "http_request": "HTTP リクエスト",
             "create_simulation": "シミュレーションを作成"
+        },
+        "question": {
+            "title": "AI からの質問",
+            "submit": "回答する",
+            "otherPlaceholder": "その他 (自由に入力)",
+            "otherLabel": "その他の答え",
+            "textPlaceholder": "答えを入力",
+            "textLabel": "答え",
+            "composerHint": "入力欄から答えることもできます",
+            "skipped": "カードでは答えず、次のメッセージを送りました",
+            "spokenChoices": "選択肢は {{choices}} です。",
+            "noAnswer": "(回答なし)"
         },
         "prompts": {
             "resumeRequest": "続けてください。"

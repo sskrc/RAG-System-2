@@ -972,7 +972,7 @@ pub(super) async fn dispatch_tool(
         Tool::HttpRequest => Ok(run_http_request(state, &call.arguments, &call.id, step).await?),
         Tool::CreateSimulation => create_simulation_impl(state, call, step, turn).await,
         // The turn's own tools run in its loop (`AgentLoop`).
-        Tool::TodoWrite | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", spec.name))),
+        Tool::TodoWrite | Tool::AskUser | Tool::Task | Tool::SearchTools => Err(ToolError::final_error(format!("{} is the conversation's own tool", spec.name))),
     }
 }
 

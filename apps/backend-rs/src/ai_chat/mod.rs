@@ -405,6 +405,9 @@ struct ChatSessionState {
     /// The row wants each read confirmed: what an edit card shows of the
     /// file (its diff, a near match) is the user's, not the model's (SC-57).
     confirm_reads: bool,
+    /// The questions this turn's follow-up answered or went past
+    /// (`ask_user`): asked again, they are refused.
+    answered_questions: AnsweredQuestions,
 }
 
 impl ChatSessionState {
@@ -437,6 +440,7 @@ impl ChatSessionState {
 
 mod agent_step;
 mod approval;
+mod ask_user;
 mod attachments;
 mod config;
 mod context;
@@ -484,6 +488,7 @@ mod ytdlp_post;
 
 use agent_step::*;
 use approval::*;
+use ask_user::*;
 use attachments::*;
 use config::*;
 pub use context::{ChatContext, ChatState};

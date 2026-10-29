@@ -2588,10 +2588,23 @@
             "present_files": "Present files",
             "web_search": "Web search",
             "todo_write": "Update the task list",
+            "ask_user": "Question",
             "task": "Hand off to a sub-agent",
             "tool_search": "Find tools",
             "http_request": "HTTP request",
             "create_simulation": "Create a simulation"
+        },
+        "question": {
+            "title": "A question from the AI",
+            "submit": "Answer",
+            "otherPlaceholder": "Other (type your own)",
+            "otherLabel": "Other answer",
+            "textPlaceholder": "Type your answer",
+            "textLabel": "Answer",
+            "composerHint": "You can also answer from the message box",
+            "skipped": "Not answered here; the next message was sent instead",
+            "spokenChoices": "The choices are: {{choices}}.",
+            "noAnswer": "(no answer)"
         },
         "prompts": {
             "resumeRequest": "Please continue."

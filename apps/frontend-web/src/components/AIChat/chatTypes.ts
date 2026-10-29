@@ -239,6 +239,14 @@ export interface PendingOperation {
     [key: string]: unknown;
 }
 
+/** One answer of an `ask_user` card, as the server recorded it (or the screen sent it). */
+export interface QuestionAnswerRecord {
+    question?: string;
+    selected?: string[];
+    text?: string;
+    answered?: boolean;
+}
+
 /** What an executed operation reported. */
 export interface OperationResult {
     target?: OperationTarget;
@@ -308,8 +316,13 @@ export interface ToolTraceItem {
     uploaded_count?: number;
     pending_operation?: PendingOperation;
     operation_result?: OperationResult;
-    operation_status?: 'pending' | 'executing' | 'executed' | 'rejected' | 'error';
+    operation_status?: 'pending' | 'executing' | 'executed' | 'rejected' | 'error' | 'answered' | 'skipped';
     operation_error?: string;
+    /**
+     * A question's answers (`ask_user`), one for each question: what was
+     * chosen and typed, or `answered: false` for one left blank.
+     */
+    question_answers?: QuestionAnswerRecord[];
     operation_summary?: string;
     images?: SearchImageItem[];
     /** `run_code`: the Python that ran, so the panel can show it. */
