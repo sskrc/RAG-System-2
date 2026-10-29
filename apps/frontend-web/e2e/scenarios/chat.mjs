@@ -304,6 +304,33 @@ const opsConversation = conversation('c-ops', 'ファイル操作の確認', [
   }),
 ]);
 
+// The model's questions (chat-ask-user-2026-10-29.md): one answered on its
+// card, one gone past with a message, and one still open with a choice, a
+// choice of several and a place.
+const question = (id, questions, extra = {}) => ({
+  type: 'tool_result', tool: 'ask_user', call_id: `q-${id}`, step: 1, label: 'ask_user', detail: questions[0].question,
+  pending_operation: { operation_id: id, kind: 'ask_user', arguments: { questions }, preview: { summary: questions[0].question } },
+  operation_status: 'pending', ...extra,
+});
+const questionConversation = conversation('c-question', '動画の変換の確認', [
+  U('動画をいい感じの形式に変換して保存して'),
+  A('', {
+    tool_trace: [
+      question('q-1', [{ question: 'どの形式にしますか？', header: '形式', options: [{ label: 'MP4' }, { label: 'WebM' }] }],
+        { operation_status: 'answered', question_answers: [{ question: 'どの形式にしますか？', selected: ['MP4'] }] }),
+      question('q-2', [{ question: '画質はどうしますか？' }], { operation_status: 'skipped' }),
+      question('q-3', [
+        { question: '変換する動画はどれですか？', header: '対象', options: [
+          { label: '/videos/定例-1013.mp4', description: '10/13 の定例・42 分' },
+          { label: '/videos/定例-1020.mov', description: '10/20 の定例・38 分' },
+        ] },
+        { question: '何を残しますか？', options: [{ label: '音声' }, { label: '字幕' }, { label: 'チャプター' }], multi_select: true },
+        { question: 'どこに保存しますか？', header: '保存先', pick: 'folder' },
+      ]),
+    ],
+  }),
+]);
+
 const mediaConversation = conversation('c-media', '動画の変換と画像検索', [
   U('会議の録画を mp4 にして、YouTube の解説動画も保存して。写真は高解像度化、曲は声と伴奏に分けて。会議室の画像を作って、探して、曲も作って'),
   A('変換と保存を始めました。画像の候補は下のとおりです。', {
@@ -634,6 +661,22 @@ export const chatScenarios = {
   // operations are their lines: run by full access / always (one opened on
   // its diff), refused, failed. Sub-agents done (opened, with a nested
   // pending card and a report), running, failed (opened).
+  // The model's questions: the open card with its choices, a choice of
+  // several made, the folder button; the answered and the skipped one as lines.
+  'ch-question': {
+    path: '/chat', shell: SHELL, routes: chatRoutes({ active: questionConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await must(cdp, `document.querySelectorAll('fieldset').length === 3`, 'question card');
+      await jsClick(cdp, byButtonText('字幕'));
+      await must(cdp, `[...document.querySelectorAll('button[aria-pressed=true]')].some((b) => b.textContent.includes('字幕'))`, 'choice made');
+    },
+  },
+  'ch-question-mobile': {
+    path: '/chat', mobile: true, shell: SHELL, routes: chatRoutes({ active: questionConversation }), ready: threadReady(2),
+    act: async (cdp) => {
+      await must(cdp, `document.querySelectorAll('fieldset').length === 3`, 'question card');
+    },
+  },
   'ch-ops': {
     path: '/chat', shell: SHELL, routes: chatRoutes({ active: opsConversation }), ready: threadReady(2),
     act: async (cdp) => {

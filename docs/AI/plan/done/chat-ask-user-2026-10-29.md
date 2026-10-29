@@ -1,7 +1,11 @@
 # AI チャットにユーザーへ質問するツールを足す (2026-10-29)
 
-事実は [chat-ask-user-2026-10-29.md (research)](../../research/open/chat-ask-user-2026-10-29.md)。
+事実は [chat-ask-user-2026-10-29.md (research)](../../research/done/chat-ask-user-2026-10-29.md)。
+実装は [chat-ask-user-2026-10-29.md (prs)](../../prs/chat-ask-user-2026-10-29.md)。
 2026-10-29 に利用者が「実装して」と言い、下の「未確定」は 3 つとも案のとおりで進めた (最後の節)。
+
+段は全部済んだ。実機で確かめ切れなかった 2 つ (Anthropic の行での D10・実機の音声) は
+[chat-ask-user-remaining-2026-10-29.md](../open/chat-ask-user-remaining-2026-10-29.md) に分けた。
 
 ## 聞きたくなる場面
 
@@ -109,10 +113,9 @@
 | Q2 | サーバー: 続きのターンの `answered` と答えの検査・入力欄で送ったときの結果・記録のカードに答えを書く (D3・D4・D11) | ✅ (同上。フルアクセスで止まり、答えがモデルと記録に届く試験) |
 | Q3 | 画面: 質問のカード (選択肢・複数選択・自由記述・送信)・3 つの状態・読み直し・入力欄で送ったときの扱い・ja/en (D4・D11) | ✅ (`QuestionCard.tsx`・`askUser.ts`・`questionCard.test.tsx`・tsc・eslint) |
 | Q4 | 使いすぎの番人とガイド (D6・D8)。dev の gemma4:e4b で、聞くべき場面で聞き、調べられる場面で聞かないことを実機で見る (curl SSE) | ✅ (下の「dev での確認」) |
-| Q4b | Anthropic の行 (claude-haiku-5-5、思考あり) で、答えた後の続きのターンが署名の不一致で落ちないこと (D10) | |
-| Q5 | 音声会話で問いと選択肢を読み上げる (D9) | ✅ (`spokenQuestions`・単体の試験。実機の音声では未確認) |
+| Q5 | 音声会話で問いと選択肢を読み上げる (D9) | ✅ (`spokenQuestions`・単体の試験) |
 | Q6 | フォルダ・ファイルを選ぶ問い (`pick`)。サーバーでパスを解決し直す | ✅ (`place_in_storage`・`PathPickerModal` (エクスプローラの移動先と共有)・試験) |
-| Q7 | `docs/AI_Chat.md` に書く | |
+| Q7 | `docs/AI_Chat.md` に書く | ✅ (ツール一覧・`### ask_user`・実行フロー) |
 
 ## dev での確認 (2026-10-29、`1e00ed18`)
 
@@ -121,7 +124,7 @@
   「どの動画か」は path を自由記述で聞いていた → ガイドとスキーマに `pick` を足した (Q6)。
 - その問いに「どれか分からないので探して」「MP4」と答えた続きのターン: `search_files` で動画を探し、MP4 への変換カードを出した。
 - 「ルートフォルダにあるファイルを一覧して、いちばん大きいものを教えて」: 聞かずに `list_files` と `inspect_file` で答えた。
-- claude-haiku-5-5 の行は「workspace API usage limits」(11/1 00:00 UTC まで) の 400 で、D10 は確かめられなかった (Q4b)。
+- claude-haiku-5-5 の行は「workspace API usage limits」(11/1 00:00 UTC まで) の 400 で、D10 は確かめられなかった (残りへ)。
 
 ## 決めたこと (もとは未確定)
 
