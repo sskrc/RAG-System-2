@@ -196,9 +196,11 @@ pub async fn enable(
         let logins = state.webdav_logins.clone();
         let passdb = state.passdb.clone();
         tokio::task::spawn_blocking(move || {
-            match logins.login(&username, &req.password, &client) {
+            match logins.login_fresh(&username, &req.password, &client) {
                 // The password has to be that of the signed-in user's own
-                // account, not of another that the name reached (SE-13).
+                // account, not of another that the name reached (SE-13), and
+                // the directory has to have checked it just now: the cache
+                // may answer for a password that was changed (46a).
                 Ok(login) if login == uid => {}
                 Ok(_) => return Err(SmbEnableFailure::InvalidCredentials),
                 Err(super::webdav_login::WebdavLoginFailure::Throttled { retry_after_secs }) => {
@@ -464,11 +466,19 @@ impl Passdb {
             .map_err(|error| format!("failed to run pdbedit: {error}"))?;
         self.pushed.lock().remove(name);
         if !output.status.success() {
-            return Err(format!(
+            // pdbedit's code differs by version and by whether NSS still
+            // knows the name (an unknown name answers 255 "does not exist in
+            // the passdb"): the row is what counts, so ask for it again
+            // (46a).
+            let failure = format!(
                 "pdbedit exited with {}: {}",
                 output.status,
                 String::from_utf8_lossy(&output.stderr).trim()
-            ));
+            );
+            return match self.list() {
+                Ok(entries) if !entries.iter().any(|entry| entry.name == name) => Ok(()),
+                _ => Err(failure),
+            };
         }
         Ok(())
     }
@@ -534,6 +544,23 @@ impl Passdb {
     }
 }
 
+/// The removal of a user's SMB password that [`Passdb::forget_user`] started.
+pub(crate) enum SmbForget {
+    Done(usize),
+    Pending(tokio::task::JoinHandle<usize>),
+}
+
+impl SmbForget {
+    /// Wait until the passdb tools have finished; how many entries went. A
+    /// removal that panicked counts as none.
+    pub(crate) async fn finished(self) -> usize {
+        match self {
+            Self::Done(removed) => removed,
+            Self::Pending(handle) => handle.await.unwrap_or(0),
+        }
+    }
+}
+
 /// Whether NSS has no account of this name now (asked again just before an
 /// entry is removed for that).
 fn name_is_unresolved(name: &str) -> bool {
@@ -544,20 +571,17 @@ impl Passdb {
     /// A user was logged out everywhere or left the directory: their SMB
     /// password is removed too (SD-41). Does nothing unless SMB is on. Runs on
     /// a blocking thread when called inside the runtime (the tools are
-    /// processes), so the caller does not wait for it.
-    pub(crate) fn forget_user(&self, uid: u32, directory: Arc<crate::common::directory_accounts::Directory>) {
+    /// processes), so the caller does not wait for it unless it awaits the
+    /// handle ([`SmbForget::finished`]; 46a).
+    pub(crate) fn forget_user(&self, uid: u32, directory: Arc<crate::common::directory_accounts::Directory>) -> SmbForget {
         if !smb_enabled() {
-            return;
+            return SmbForget::Done(0);
         }
         let passdb = self.clone();
-        let work = move || {
-            passdb.forget_uid(uid, &directory);
-        };
+        let work = move || passdb.forget_uid(uid, &directory);
         match tokio::runtime::Handle::try_current() {
-            Ok(handle) => {
-                handle.spawn_blocking(work);
-            }
-            Err(_) => work(),
+            Ok(handle) => SmbForget::Pending(handle.spawn_blocking(work)),
+            Err(_) => SmbForget::Done(work()),
         }
     }
 
@@ -597,6 +621,30 @@ mod passdb_tests {
         for refused in ["authentik\\victim", "-victim", ""] {
             assert_eq!(passdb.sync_if_changed(refused, "pw"), Err("invalid username".to_string()), "{refused:?}");
         }
+    }
+
+    /// 46a: the enable form copies a password into Samba only after the
+    /// directory checked it just now, and a logout can be waited for.
+    #[test]
+    fn enabling_needs_a_fresh_check_and_a_logout_can_be_waited_for() {
+        let source = include_str!("smb.rs");
+        let enable = &source[source.find("pub async fn enable(").unwrap()..];
+        let enable = &enable[..enable.find("match result {").unwrap()];
+        assert!(enable.contains("logins.login_fresh("), "the enable form must not take the cached login");
+        assert!(!enable.contains("logins.login("), "the enable form must not take the cached login");
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let flag = finished.clone();
+            let handle = tokio::task::spawn_blocking(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                2
+            });
+            assert_eq!(SmbForget::Pending(handle).finished().await, 2);
+            assert!(finished.load(std::sync::atomic::Ordering::SeqCst), "finished() returned before the work did");
+            assert_eq!(SmbForget::Done(1).finished().await, 1);
+        });
     }
 
     /// SE-7: the rule that removes the entries whose name does not resolve asks

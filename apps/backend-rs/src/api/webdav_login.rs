@@ -143,16 +143,12 @@ impl WebdavLogins {
         }
     }
 
-    /// A WebDAV (or SMB-enable) password check with the directory, counted
-    /// against the client address and the user name (security-review-2026-10-06.md
-    /// SR-9): past either budget it answers `Throttled` without asking LDAP, so
-    /// the SSO password cannot be guessed online through /dav. Blocking.
-    pub(crate) fn login(&self, username: &str, password: &str, client: &str) -> Result<u32, WebdavLoginFailure> {
-        self.login_verified(username, password, client).map(|(uid, _)| uid)
-    }
-
-    /// [`Self::login`], and whether the directory itself checked this password
-    /// just now. A success the cache answered is `false`: the password may be
+    /// A WebDAV password check with the directory, counted against the client
+    /// address and the user name (security-review-2026-10-06.md SR-9): past
+    /// either budget it answers `Throttled` without asking LDAP, so the SSO
+    /// password cannot be guessed online through /dav. Also whether the
+    /// directory itself checked this password just now. A success the cache
+    /// answered is `false`: the password may be
     /// one that was changed since, so it must not be copied anywhere (SE-28).
     pub(crate) fn login_verified(
         &self,
@@ -167,6 +163,33 @@ impl WebdavLogins {
             Ok(uid)
         })?;
         Ok((uid, verified.get()))
+    }
+
+    /// A login the directory checks now, never answered from the cache: for
+    /// what must not rest on a password that may have been changed since (the
+    /// SMB enable form copies it into Samba; security-leftovers-fixes-2026-10-30.md
+    /// 46a). It is counted like [`Self::login_verified`] but does not share a flight
+    /// with one, since the login ahead of it may have been answered by the
+    /// cache. A forced logout that overtook it makes it `Unavailable`.
+    pub(crate) fn login_fresh(&self, username: &str, password: &str, client: &str) -> Result<u32, WebdavLoginFailure> {
+        self.login_fresh_with(username, password, client, authenticate_webdav_uncached)
+    }
+
+    fn login_fresh_with(
+        &self,
+        username: &str,
+        password: &str,
+        client: &str,
+        uncached: impl FnOnce(&str, &str) -> Result<u32, WebdavLoginFailure>,
+    ) -> Result<u32, WebdavLoginFailure> {
+        self.login_counted(username, password, client, |name, secret| {
+            let since = self.sequence.load(std::sync::atomic::Ordering::SeqCst);
+            let uid = uncached(name, secret)?;
+            if self.forgotten_since(uid, since) {
+                return Err(WebdavLoginFailure::Unavailable);
+            }
+            Ok(uid)
+        })
     }
 
     /// A WebDAV login for credentials that another login from the same client
@@ -780,6 +803,31 @@ mod webdav_login_tests {
             "the old password was answered from the cache after the forced logout"
         );
         assert_eq!(logins.cached_authentication("se28-other", "pw", rejected), Ok((other, false)));
+    }
+
+    /// 46a: the SMB enable form's login asks the directory every time. A
+    /// password the cache holds is not enough, and a login that a forced
+    /// logout overtook does not pass.
+    #[test]
+    fn a_fresh_login_is_never_answered_from_the_cache() {
+        let logins = WebdavLogins::with_ttl(Duration::from_secs(60));
+        let uid = 987_040;
+        let ok = move |_: &str, _: &str| Ok(uid);
+        assert_eq!(logins.cached_authentication("fresh-user", "old", ok), Ok((uid, true)));
+        // The cache would answer for "old" now; the fresh login goes to the
+        // directory, which no longer takes it.
+        assert_eq!(logins.cached_authentication("fresh-user", "old", ok), Ok((uid, false)));
+        let rejected = |_: &str, _: &str| Err(WebdavLoginFailure::Rejected);
+        assert_eq!(logins.login_fresh_with("fresh-user", "old", "client-a", rejected), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(logins.login_fresh_with("fresh-user", "new", "client-a", ok), Ok(uid));
+        let overtaken = |_: &str, _: &str| {
+            logins.forget(uid);
+            Ok(uid)
+        };
+        assert_eq!(
+            logins.login_fresh_with("fresh-user", "new", "client-b", overtaken),
+            Err(WebdavLoginFailure::Unavailable)
+        );
     }
 
     /// SE-28: a login that was already asking the directory when the sessions

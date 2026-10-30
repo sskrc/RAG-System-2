@@ -171,10 +171,17 @@ pub(crate) fn end_streams_with_no_auth(
     end_stream_when(response, no_auth_ended(state.session_news.clone(), state.admins.auth().clone(), binding))
 }
 
+/// What [`end_sessions_of`] did: how many sessions there were, and the removal
+/// of the user's SMB password, which runs on its own thread until awaited
+/// (`SmbForget::finished`; security-leftovers-fixes-2026-10-30.md 46a).
+pub(crate) struct EndedSessions {
+    pub(crate) ended: usize,
+    pub(crate) smb: super::smb::SmbForget,
+}
+
 /// End every session of `uid`: its rows, its admin grant, and its streams and
-/// sockets (security-review-fixes-2026-10-07.md SC-33). Returns how many sessions
-/// there were.
-pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, String> {
+/// sockets (security-review-fixes-2026-10-07.md SC-33).
+pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<EndedSessions, String> {
     let ended = state.session_store.delete_by_uid(uid).map_err(|error| error.to_string())?;
     state.admins.grants().revoke(uid);
     state.session_news.announce();
@@ -185,14 +192,14 @@ pub(crate) fn end_sessions_of(state: &ApiState, uid: u32) -> Result<usize, Strin
     state.webdav_logins.forget(uid);
     // Their SMB password goes too: Samba keeps its own copy of the NT hash,
     // which the end of a session does not reach (SD-41).
-    state.passdb.forget_user(uid, state.directory.clone());
+    let smb = state.passdb.forget_user(uid, state.directory.clone());
     // The chat turns that run as this user (they outlive their request, so
     // the streams above do not reach them) (SD-42).
     let turns = state.chat.stop_turns_of(uid);
     if turns > 0 {
         tracing::info!(source = "API", uid, turns, "stopped the chat turns of a user whose sessions ended");
     }
-    Ok(ended)
+    Ok(EndedSessions { ended, smb })
 }
 
 /// Admin: log a user out everywhere. Taking an account away at the IdP left
@@ -203,9 +210,12 @@ pub async fn end_user_sessions(
     axum::extract::Path(uid): axum::extract::Path<u32>,
 ) -> axum::response::Response {
     match end_sessions_of(&state, uid) {
-        Ok(ended) => {
-            tracing::info!(source = "API", uid, ended, "an admin logged a user out of every session");
-            axum::Json(serde_json::json!({ "uid": uid, "ended": ended })).into_response()
+        Ok(EndedSessions { ended, smb }) => {
+            // The answer comes after the SMB password is gone, so the admin
+            // is told when the logout is complete.
+            let smb_removed = smb.finished().await;
+            tracing::info!(source = "API", uid, ended, smb_removed, "an admin logged a user out of every session");
+            axum::Json(serde_json::json!({ "uid": uid, "ended": ended, "smb_removed": smb_removed })).into_response()
         }
         Err(error) => AppError::internal(error).into_response(),
     }
@@ -260,7 +270,10 @@ pub(crate) async fn sweep_departed_once(state: &Arc<ApiState>) -> Vec<u32> {
     .unwrap_or_default();
     for uid in &departed {
         match end_sessions_of(state, *uid) {
-            Ok(ended) => tracing::info!(source = "API", uid, ended, "logged out a user the directory no longer has"),
+            Ok(EndedSessions { ended, smb }) => {
+                let smb_removed = smb.finished().await;
+                tracing::info!(source = "API", uid, ended, smb_removed, "logged out a user the directory no longer has");
+            }
             Err(error) => tracing::warn!(source = "API", uid, %error, "could not log out a departed user"),
         }
     }
