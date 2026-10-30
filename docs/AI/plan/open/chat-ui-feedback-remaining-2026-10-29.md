@@ -6,7 +6,10 @@
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| U6 | 会話のファイルを 1 つにまとめる (2026-10-30 にユーザーが (A) に決めた。中身は下の「決まった形」) | |
+| U6a | モデルが、会話のファイル (利用者の添付と AI が作ったもの) を id 付きで知る。利用者の添付にも id を付けて伝える (`prompt.rs` の `request_message_content`)・最近のものの一覧を渡す・新しい道具 `list_chat_files` (名前・種類・id・大きさ・誰が作ったか)。Web 検索のサムネイルは入れない | |
+| U6b | `chat:<id>` を読む口を 1 か所 (`ai_chat/chat_files.rs`) に作り、`read_file`・`inspect_file`・`image_upscale`・`ffmpeg_convert`・`separate_audio`・`media_transcript`・`video_frames`・`run_code` の入力が全部それを使う。入力が会話のファイルで保存先を言われなければ、出力も会話のファイルにする。持ち主と会話を確かめ、読むだけ | |
+| U6c | 画面: 会話の各ファイルに「フォルダに保存」(`PathPickerModal` でフォルダを選ぶ)。`save_chat_files` が利用者の添付も受ける | |
+| U6d | 文書: `docs/ai-features.md` と prs | |
 
 ## 決まった形 (2026-10-30、ユーザーが (A) を選んだ)
 
