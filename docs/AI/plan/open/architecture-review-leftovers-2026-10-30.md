@@ -54,6 +54,7 @@
 ### AR-107. CI が見ていないもの
 
 - vite build: ベンダリングの資産を `scripts/assets-dist.py ensure` で取ってから組む。
+  - 補足 (2026-10-30): 組み立て自体は `public/` を読まない (`copyPublicDir: false`)。取らずに組めることを、git archive の木で確かめた。ensure を足すのは、セットアップが配る `dist` + `public/` の資産がリリースから取れ sha256 が合うことを CI で見るため。WebVensim は別のリポジトリのリリースなので、`secrets.WEB_ASSETS_TOKEN` (無ければ `github.token`) で読む。
 - pub の死蔵: `scripts/dead-pub-scan.sh` を CI で回す。
 
 ### AR-116. ファイルの中でしか使わない export を外す
@@ -74,5 +75,5 @@
 | AR-84 | 共有のページの一覧の操作をエクスプローラと共有 | ✅ tsc・eslint・vitest 146 ファイル・エクスプローラの台本全部と新しい shared-write-ops・shared-drop-upload・shared-touch が通る (前の版で shared-write-ops・shared-drop-upload は同じく通り shared-touch は無い)・画面 misc-share-files(-mobile) TOTAL 0 ([prs](../../prs/shared-view-state-and-ops-2026-10-30.md)) |
 | AR-89 | 大きさを測る土台を 1 つに | |
 | AR-105 | AI サービスの約束事を同じ例で試験する | |
-| AR-107 | CI に vite build と pub の死蔵 | |
+| AR-107 | CI に vite build と pub の死蔵 | vite build は済み: 資産を ensure (4 つ取れ verify OK)・取らずにも取ってからも vite build が通る (clean な git archive の木)。pub の死蔵は途中: dead-pub-scan.sh は workspace 分割から組めなかったので直し、CI に足した (`continue-on-error`) が、17 件の指摘が残る ([research](../../research/open/dead-pub-items-2026-10-30.md))。全部消すまで ✅ にしない ([prs](../../prs/architecture-review-ci-assets-2026-10-30.md)) |
 | AR-116 | 要らない export を外す | |

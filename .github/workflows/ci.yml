@@ -1,10 +1,15 @@
 # 最小の CI。
 # - backend : cargo test --workspace --lib / cargo check --workspace --bins / cargo clippy --workspace --all-targets -D warnings (W-21 で 0 件にした)。
 #             ワークスペースはバックエンド (fs) と rag-core (core/)。--bins は rag-core を試験の feature 無しで組むので、
-#             AI ノードが rag-core だけで組めることも見る
-# - frontend: pnpm lint / pnpm test / tsc -b
-#             (vite build は gitignore 済みのベンダリング資産 scripts/assets-dist.py ensure web-assets.manifest.json
-#              に依存するため CI では型検査のみ)
+#             AI ノードが rag-core だけで組めることも見る。
+#             scripts/dead-pub-scan.sh も回す (lib の `pub` を絞って、何も使わない pub を出す。指摘が残るので今は
+#             continue-on-error。dead-pub-items-2026-10-30.md)
+# - frontend: pnpm lint / pnpm test / tsc -b / vite build。
+#             vite build の前に、git に入れないベンダリングの資産 (EmulatorJS・Ruffle・Scratch・WebVensim) を
+#             scripts/assets-dist.py ensure web-assets.manifest.json で取る。組み立て自体は public/ を
+#             読まない (copyPublicDir: false。取らずに組めることを 2026-10-30 に確かめた) が、セットアップが
+#             配るのは dist と public/ で、リリースの資産が取れなくなる・sha256 が合わなくなるのを、ここで見つける。
+#             WebVensim は別のリポジトリのリリースなので、読める鍵を WEB_ASSETS_TOKEN に置く (無ければ github.token)
 # - ai-worker: apps/ai-worker/tests (モデル無しで動く。torch・yomitoku が要る試験は飛ぶ)
 # - mobile  : apps/mobile-app の flutter analyze / flutter test
 # - audit   : cargo audit / pnpm audit --prod / pip-audit (セットアップが入れる Python のハッシュ付きの
@@ -68,6 +73,14 @@ jobs:
       - name: cargo clippy
         # 警告は 0 件。わざと切っている lint は Cargo.toml の [workspace.lints.clippy] に理由付きで書く。
         run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+      - name: 使われない pub (scripts/dead-pub-scan.sh)
+        # lib の `pub` を `pub(crate)` に絞った写しを組み、rustc の dead_code が見つけたものを出す。
+        # テストからしか使わないものも出る (消すか #[cfg(test)] にする)。
+        # 2026-10-30 の時点で 17 件の指摘が残っている (dead-pub-items-2026-10-30.md)。全部消したら
+        # continue-on-error を外して失敗にする。
+        continue-on-error: true
+        run: scripts/dead-pub-scan.sh
+        working-directory: .
 
   frontend:
     name: frontend (pnpm)
@@ -91,6 +104,14 @@ jobs:
       - run: pnpm test
       - name: tsc -b (type check; pnpm build の前半と同じ)
         run: pnpm exec tsc -b
+      - name: ベンダリングの資産 (git に入れない大きい実行環境。web-assets.manifest.json)
+        # リリースの資産が取れ、sha256 が合うことを見る。取るのは約 330MB。
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.WEB_ASSETS_TOKEN || github.token }}
+        run: python3 scripts/assets-dist.py ensure web-assets.manifest.json
+      - name: vite build (pnpm build の後半と同じ)
+        run: pnpm exec vite build
 
   ai-worker:
     name: ai-worker (unittest)
