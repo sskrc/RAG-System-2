@@ -1,7 +1,7 @@
 # Sonnet 5.5 のセッションに渡すプロンプト (2026-10-30)
 
 10-30 に書いた方針を、Sonnet 5.5 のセッションで 1 本ずつ実装するためのプロンプト。
-対象の方針は [chat-stop-and-follow-2026-10-30.md](../done/chat-stop-and-follow-2026-10-30.md) (済み)・[chat-ui-feedback-remaining-2026-10-29.md](chat-ui-feedback-remaining-2026-10-29.md) (U6)・[chat-features-remaining-2026-10-24.md](chat-features-remaining-2026-10-24.md) (H4)・[frontend-state-owners-2026-10-30.md](frontend-state-owners-2026-10-30.md)・[architecture-review-leftovers-2026-10-30.md](architecture-review-leftovers-2026-10-30.md)・[security-leftovers-fixes-2026-10-30.md](security-leftovers-fixes-2026-10-30.md)。
+対象の方針は [chat-stop-and-follow-2026-10-30.md](../done/chat-stop-and-follow-2026-10-30.md) (済み)・[chat-ui-feedback-remaining-2026-10-29.md](../done/chat-ui-feedback-remaining-2026-10-29.md) (U6、済み)・[chat-features-remaining-2026-10-24.md](chat-features-remaining-2026-10-24.md) (H4)・[frontend-state-owners-2026-10-30.md](frontend-state-owners-2026-10-30.md)・[architecture-review-leftovers-2026-10-30.md](architecture-review-leftovers-2026-10-30.md)・[security-leftovers-fixes-2026-10-30.md](security-leftovers-fixes-2026-10-30.md)。
 
 ## 使い方
 
@@ -15,7 +15,7 @@
 | # | タスク | 主に触る所 | 先に済んでいる必要がある # | 状態 |
 | --- | --- | --- | --- | --- |
 | 1 | チャットの停止と最下部の追従 | バックエンドのチャット・追従のフック | なし | 済 (10-30) |
-| 2 | 会話のファイル (U6) | チャット (前後とも) | 1 | |
+| 2 | 会話のファイル (U6) | チャット (前後とも) | 1 | 済 (10-30) |
 | 3 | カメラの文 (H4) | チャット (前後とも) | 2 | |
 | 4 | 状態の持ち主: 画像・動画 (S2・S3) | 画像・動画のプレビュー | なし | |
 | 5 | 状態の持ち主: ECAD・MIDI・地図 (S6・S1・S5) | ビューア 3 つ | なし | |

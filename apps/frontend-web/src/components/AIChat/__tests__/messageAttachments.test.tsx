@@ -54,4 +54,21 @@ describe('MessageAttachments', () => {
         expect(container.textContent).not.toContain('0 B');
         expect(scoreButtons()).toHaveLength(1);
     });
+
+    // chat-files-2026-10-30.md U6c: every file the server holds for the
+    // conversation can be saved into a folder; a file of the storage, one
+    // still in the composer and a camera frame's marker cannot.
+    const saveButtons = () => Array.from(container.querySelectorAll('button')).filter((button) => button.getAttribute('aria-label')?.includes('chat.attachments.saveToFolder'));
+
+    it('offers "save to folder" on each file the server holds, and only on those', () => {
+        const picture: ChatAttachment = { ...score, id: 'p-1', kind: 'image', name: 'chart.png', mime: 'image/png', previewUrl: '/api/fs/ai/chat/attachments/p-1' };
+        const filed: ChatAttachment = { ...score, id: 'u-score', fileUuid: 'u-score', previewUrl: '/api/fs/files/u-score' };
+        const composing: ChatAttachment = { ...notes, id: 'local-1', previewUrl: undefined };
+        const marker: ChatAttachment = { id: 'm-1', kind: 'text', name: 'camera-frame', mime: 'application/x-camera-frame', size: 0, previewUrl: '/api/fs/ai/chat/attachments/m-1' };
+        const held: ChatAttachment = { ...notes, previewUrl: '/api/fs/ai/chat/attachments/a-2' };
+        act(() => root.render(<MessageAttachments items={[picture, score, held, filed, composing, marker]} />));
+        expect(saveButtons()).toHaveLength(3);
+        act(() => root.render(<MessageAttachments items={[filed, composing, marker]} />));
+        expect(saveButtons()).toHaveLength(0);
+    });
 });

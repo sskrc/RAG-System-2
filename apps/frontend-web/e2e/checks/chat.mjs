@@ -690,6 +690,46 @@ const TESTS = {
   // chat-voice-call-2026-10-24.md: the empty box's send button opens the
   // spoken conversation, which takes the place of the thread and the box as
   // a call; it thinks "off" until told otherwise, for the call only.
+  // chat-files-2026-10-30.md U6c: a file of the conversation is saved into a
+  // folder the user picks, by the file's own id; the answer is said beside
+  // the button (where it went, or why not), and a refused save says so.
+  'file-saves-into-a-folder': async () => {
+    const conv = conversation('c-save', '画像の保存', [
+      U('この画像を見て', { attachments: [{ id: 'att-photo', kind: 'image', name: '街.jpg', mime: 'image/jpeg', size: 40525 }] }),
+      A('見ました。'),
+    ]);
+    const saved = [];
+    let refuse = false;
+    const extra = (url, request) => {
+      if (request.method === 'POST' && url.pathname === '/api/fs/ai/chat/attachments/att-photo/save') {
+        saved.push(JSON.parse(request.postData || '{}'));
+        return refuse ? json({ error: 'forbidden', message: 'Write access denied' }, 403) : json({ path: '/docs/街.jpg', filename: '街.jpg', is_dir: false });
+      }
+    };
+    const folders = makeInodes([{ name: 'docs', kind: 'Directory', id: 900 }]);
+    const cdp = await openChat(routesFor([conv], extra), { inodes: folders });
+    try {
+      const button = `document.querySelector('button[aria-label="「街.jpg」をフォルダに保存"]')`;
+      const offered = await waitFor(cdp, `!!(${button})`, 10000);
+      const pick = async () => {
+        await jsClick(cdp, button);
+        if (!(await waitFor(cdp, `!!(${byText('docs')})`, 10000))) return false;
+        await jsClick(cdp, byText('docs'));
+        await jsClick(cdp, byButtonText('ここに保存'));
+        return true;
+      };
+      const picked = offered && (await pick());
+      const said = await waitFor(cdp, `document.querySelector('.chat-message [role="status"]')?.textContent.includes('/docs/街.jpg に保存しました')`, 8000);
+      if (process.env.SHOT) await (await import('../lib.mjs')).shot(cdp, 'file-saved');
+      const body = saved[0];
+      refuse = true;
+      const pickedAgain = await pick();
+      const refused = await waitFor(cdp, `document.querySelector('.chat-message [role="status"]')?.textContent.includes('保存できませんでした')`, 8000);
+      const closed = await evaluate(cdp, `!document.querySelector('[role="dialog"]')`);
+      return { ok: offered && picked && said && body?.parent_path === '/docs' && pickedAgain && refused && closed && saved.length === 2, detail: { offered, picked, said, body, pickedAgain, refused, closed, saved: saved.length } };
+    } finally { cdp.close(); }
+  },
+
   'voice-call': async () => {
     const status = { ...AI_STATUS, models: { chat: { ...AI_STATUS.models.chat, available: AI_STATUS.models.chat.available.map((row, index) => (
       index === 0 ? { ...row, thinking: 'toggle', thinking_levels: ['low', 'medium', 'high'], thinking_level: 'medium', images: true, reachable: true } : { ...row, thinking: null, thinking_levels: [], thinking_level: null, images: null, reachable: true })) } } };

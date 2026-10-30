@@ -79,12 +79,6 @@
   min-width: 0;
 }
 
-/* The save button at the end of a caption or a player's head. */
-.download {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
 .fileCard {
   border-radius: var(--radius-2);
   border: 1px solid var(--border-color);

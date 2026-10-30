@@ -1,6 +1,6 @@
 # チャットの使い勝手の指摘の残り (2026-10-29)
 
-[chat-ui-feedback-2026-10-29.md](../done/chat-ui-feedback-2026-10-29.md) (research) から、直していない 2 つを分けた。この文書は事実だけを書く。1 の直し方の案は [chat-ui-feedback-remaining-2026-10-29.md](../../plan/open/chat-ui-feedback-remaining-2026-10-29.md) (plan) の「未確定」。
+[chat-ui-feedback-2026-10-29.md](chat-ui-feedback-2026-10-29.md) (research) から、直していない 2 つを分けた。この文書は事実だけを書く。1 の直し方の案は [chat-ui-feedback-remaining-2026-10-29.md](../../plan/done/chat-ui-feedback-remaining-2026-10-29.md) (plan) の「未確定」。
 
 ## 1. 周りの AI が作ったものと、チャットに上げたものを 1 つにまとめる案
 

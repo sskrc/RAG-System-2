@@ -1,7 +1,7 @@
 # チャットが最下部を追いかけ続けるようにした (2026-10-30)
 
 方針は [chat-stop-and-follow-2026-10-30.md](../plan/done/chat-stop-and-follow-2026-10-30.md) の CF1。
-元の調査は [chat-ui-feedback-remaining-2026-10-29.md](../research/open/chat-ui-feedback-remaining-2026-10-29.md) の 2。
+元の調査は [chat-ui-feedback-remaining-2026-10-29.md](../research/done/chat-ui-feedback-remaining-2026-10-29.md) の 2。
 
 ## 何が起きていたか
 

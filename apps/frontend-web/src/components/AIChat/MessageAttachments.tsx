@@ -5,6 +5,8 @@
  * under its tool line (chat-media-output-and-noise-2026-10-28.md). A
  * picture, a video and a sound each have a button that saves the file
  * (chat-ui-feedback-2026-10-29.md U8): a phone's player offers no download.
+ * Every file of the conversation has one that saves it into a folder of the
+ * storage (`AttachmentActions`, chat-files-2026-10-30.md U6c).
  * A score (a music generation's `.abc`) has one that opens it in the score
  * viewer (yue2-music-backends-2026-10-29.md §6).
  *
@@ -13,9 +15,10 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, Download, FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
+import { Camera, FileText, Film, Image as ImageIcon, Music } from 'lucide-react';
 import ZoomableImage from '../common/ZoomableImage';
 import MiniAudioPlayer from './MiniAudioPlayer';
+import AttachmentActions from './AttachmentActions';
 import type { ChatAttachment } from './chatTypes';
 import { formatBytes, formatDuration, isCameraFrameMarker, isScoreAttachment, mediaKindOfAttachment } from './chatAttachments';
 import styles from './MessageAttachments.module.css';
@@ -30,21 +33,6 @@ interface MessageAttachmentsProps {
 
 /** The size when it is known: a job's output comes by its id alone. */
 const sizeOf = (attachment: ChatAttachment) => (attachment.size > 0 ? formatBytes(attachment.size) : '');
-
-/**
- * Saves the file under its name. Every source is this page's own (an
- * attachment, a job's file, or the bytes of one just sent), so `download`
- * holds.
- */
-export const AttachmentDownload: React.FC<{ href: string; name: string }> = ({ href, name }) => {
-    const { t } = useTranslation();
-    const label = t('chat.attachments.download', { name });
-    return (
-        <a className={`ui-icon-button ${styles.download}`} href={href} download={name} aria-label={label} title={label}>
-            <Download size={15} />
-        </a>
-    );
-};
 
 const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = false, onOpenScore }) => {
     const { t } = useTranslation();
@@ -76,7 +64,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                     <span className={`ui-text-ellipsis ${styles.imageCaptionText}`} title={attachment.name}>
                                         {[attachment.name, sizeOf(attachment)].filter(Boolean).join(' · ')}
                                     </span>
-                                    {source && <AttachmentDownload href={source} name={attachment.name} />}
+                                    <AttachmentActions attachment={attachment} href={source || undefined} />
                                 </div>
                             </div>
                         );
@@ -98,7 +86,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                 name={attachment.name}
                                 meta={sizeOf(attachment)}
                                 preload={preload}
-                                extra={<AttachmentDownload href={source} name={attachment.name} />}
+                                extra={<AttachmentActions attachment={attachment} href={source} />}
                             />
                         );
                     }
@@ -111,7 +99,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                     {sizeOf(attachment)}
                                     {typeof attachment.duration === 'number' ? ` · ${formatDuration(attachment.duration)}` : ''}
                                 </span>
-                                {source && <AttachmentDownload href={source} name={attachment.name} />}
+                                <AttachmentActions attachment={attachment} href={source} />
                             </div>
                             {source && mediaKind === 'video' && (
                                 <video className="chat-media-player" src={source} controls preload={preload} />
@@ -170,6 +158,7 @@ const MessageAttachments: React.FC<MessageAttachmentsProps> = ({ items, flush = 
                                 {t('chat.attachments.score')}
                             </button>
                         )}
+                        <AttachmentActions attachment={attachment} />
                     </div>
                 );
             })}

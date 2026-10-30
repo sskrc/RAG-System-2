@@ -171,6 +171,8 @@ export const routes = {
     /** The caller's own instructions to the chat (`ChatPreferences`). */
     aiChatPreferences: fs('ai/chat/preferences', 'GET', 'PUT'),
     aiChatAttachment: fs('ai/chat/attachments/:attachment_id', 'GET'),
+    /** `{parent_path}`: a file of a conversation copied into a folder the user chose (chat-files-2026-10-30.md). */
+    aiChatAttachmentSave: fs('ai/chat/attachments/:attachment_id/save', 'POST'),
     /** Audio / video for the next message, streamed ahead of it. */
     aiChatUploads: fs('ai/chat/uploads', 'POST'),
     aiChatTranscribe: fs('ai/chat/transcribe', 'POST'),

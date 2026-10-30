@@ -196,6 +196,18 @@ export const cameraFrameMarker = (id: string): ChatAttachment => ({
 /** Whether `attachment` is that marker. */
 export const isCameraFrameMarker = (attachment: Pick<ChatAttachment, 'mime'>): boolean => attachment.mime === CAMERA_FRAME_MIME;
 
+/**
+ * The id the server holds the file under, when it holds it: an attachment
+ * read back from a conversation, a recording sent ahead, a file a tool made
+ * (all drawn from the server's copy). A file still in the composer, a file of
+ * the storage, and the marker a camera frame leaves are not saved into a
+ * folder by it (chat-files-2026-10-30.md U6c).
+ */
+export const serverFileId = (attachment: Pick<ChatAttachment, 'id' | 'mime' | 'previewUrl'>): string | null => {
+    if (isCameraFrameMarker(attachment)) return null;
+    return attachment.previewUrl === apiUrl(routes.aiChatAttachment, { attachment_id: attachment.id }) ? attachment.id : null;
+};
+
 export const restoreAttachmentForEditing = (attachment: ChatAttachment): ChatAttachment | null => {
     // A camera frame was never kept: editing the message does not bring it back.
     if (isCameraFrameMarker(attachment)) return null;
