@@ -181,6 +181,9 @@ pub enum StartError {
     /// The disk the output is written to has no room above the free-space
     /// floor (security-review-2026-10-12.md SE-59).
     DiskFull,
+    /// What the user already holds for download, with what this job would
+    /// add, is past what one user may hold (`user_job_downloads_max_bytes_per_user`).
+    OutputQuota,
     Failed(String),
 }
 
@@ -199,6 +202,12 @@ impl std::fmt::Display for StartError {
             ),
             StartError::Busy => write!(f, "The server has as many jobs running or waiting as it takes; try again later"),
             StartError::DiskFull => write!(f, "Not enough free disk space"),
+            // Both languages: the screens show this as it is.
+            StartError::OutputQuota => write!(
+                f,
+                "ダウンロード用に抱えられる出力の上限に達しています。出力を保存するか、終わったジョブを消してからやり直してください / \
+                 You are holding as much output for download as one user may; download or remove finished jobs and try again"
+            ),
         }
     }
 }
@@ -295,6 +304,9 @@ struct Entry {
     /// The outputs its work did not make after all (one of a pair of songs
     /// the engine failed), by their place: the job completes with the rest.
     forgone: Vec<usize>,
+    /// What the work was admitted to write (its `expected_bytes`): counted
+    /// toward the owner's downloads while it runs.
+    expected: u64,
 }
 
 /// The jobs, and the news of their changes.
@@ -508,11 +520,15 @@ pub struct UserJobManager {
     /// What ffmpeg answered when asked whether it writes a conversion's
     /// advanced settings.
     combinations: conversion_advanced::CombinationAnswers,
+    /// Where the limit of what one user holds for download is read, as it
+    /// stands when a job starts.
+    settings: Arc<crate::stores::settings_store::SettingsStore>,
 }
 
 impl UserJobManager {
-    pub fn new(files: Arc<crate::fsops::FileOps>) -> Self {
+    pub fn new(files: Arc<crate::fsops::FileOps>, settings: Arc<crate::stores::settings_store::SettingsStore>) -> Self {
         Self {
+            settings,
             table: Arc::new(Table::new()),
             user_turns: Mutex::new(HashMap::new()),
             files,
@@ -576,8 +592,14 @@ impl UserJobManager {
             if all >= MAX_ACTIVE_JOBS {
                 return Err(StartError::Busy);
             }
+            if !output.save {
+                let limit = self.settings.current().user_job_downloads_max_bytes_per_user;
+                if limit != 0 && downloads_held(&entries, owner_uid).saturating_add(expected) > limit {
+                    return Err(StartError::OutputQuota);
+                }
+            }
             std::fs::create_dir_all(&dir).map_err(|error| StartError::Failed(format!("the job's directory: {error}")))?;
-            entries.insert(id.clone(), Entry { job: job.clone(), owner_uid, cancel: cancel.clone(), dir: dir.clone(), forgone: Vec::new() });
+            entries.insert(id.clone(), Entry { job: job.clone(), owner_uid, cancel: cancel.clone(), dir: dir.clone(), forgone: Vec::new(), expected });
         }
         let _ = self.table.news.send((owner_uid, job.clone()));
         // The owner reads this row: the name of what is made, not the server
@@ -813,7 +835,7 @@ impl UserJobManager {
     #[cfg(test)]
     pub(crate) fn adopt_for_test(&self, job: UserJob, owner_uid: u32, dir: PathBuf) {
         let id = job.id.clone();
-        self.table.entries.lock().insert(id, Entry { job, owner_uid, cancel: CancellationToken::new(), dir, forgone: Vec::new() });
+        self.table.entries.lock().insert(id, Entry { job, owner_uid, cancel: CancellationToken::new(), dir, forgone: Vec::new(), expected: 0 });
     }
 
     #[cfg(test)]
@@ -826,6 +848,38 @@ impl UserJobManager {
             .clone();
         turns.try_acquire_many_owned(MAX_RUNNING_JOBS_PER_USER as u32).unwrap()
     }
+}
+
+/// What `owner_uid`'s jobs hold for download: the room a running one was
+/// admitted for, and the bytes in the directory of a finished one that is
+/// still there (security-leftovers-fixes-2026-10-30.md 46b). A job that is
+/// failed or cancelled removed its directory; one that took its outputs into
+/// a folder holds none. A directory is read where the count is made, under
+/// the table's lock: there are few, and a start that counted an older table
+/// could let two past the limit.
+fn downloads_held(entries: &HashMap<String, Entry>, owner_uid: u32) -> u64 {
+    entries
+        .values()
+        .filter(|entry| entry.owner_uid == owner_uid && !entry.job.save_to_storage)
+        .map(|entry| match entry.job.state {
+            JobState::Pending | JobState::Running => entry.expected,
+            JobState::Completed => directory_bytes(&entry.dir),
+            JobState::Failed | JobState::Cancelled => 0,
+        })
+        .fold(0, u64::saturating_add)
+}
+
+/// The bytes of the files directly in `dir` (a job's outputs are files of
+/// one directory).
+fn directory_bytes(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.metadata().ok())
+        .filter(|meta| meta.is_file())
+        .map(|meta| meta.len())
+        .fold(0, u64::saturating_add)
 }
 
 fn now_seconds() -> u64 {
@@ -1125,7 +1179,7 @@ mod tests {
 
     fn manager() -> (Arc<UserJobManager>, Arc<crate::api::ApiState>) {
         let state = crate::api::test_support::test_state();
-        (Arc::new(UserJobManager::new(state.files.clone())), state)
+        (Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone())), state)
     }
 
     /// SE-78: the administrator's switch of a kind is looked at where a job
@@ -1201,6 +1255,73 @@ mod tests {
             manager.cancel(&id);
         }
         drop(held);
+    }
+
+    /// 46b: what one user holds for download is limited, by the room the
+    /// running jobs were admitted for and the bytes of the finished ones that
+    /// are still there. A job that is refused is not started, another user is
+    /// not held up, and what is cancelled, failed or gone gives its room back.
+    #[tokio::test]
+    async fn what_a_user_holds_for_download_is_limited() {
+        let (manager, state) = manager();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let set_limit = |bytes: u64| {
+            let mut layer = state.settings.stored();
+            layer.user_job_downloads_max_bytes_per_user = Some(bytes);
+            state.settings.save(&layer).unwrap();
+        };
+        let work = crate::common::scratch::work_dir(USER_JOBS_WORK_KIND);
+        let source = work.join(format!("source-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&source, vec![0u8; 100]).unwrap();
+        let start = |uid: u32, save: bool| manager.start(uid, Some("clip.mp4".to_string()), a_conversion(source.clone()), output(save));
+        set_limit(150);
+        let _turns = (manager.hold_turns(7), manager.hold_turns(8), manager.hold_turns(9));
+
+        let first = start(7, false).expect("room for the first");
+        assert_eq!(start(7, false).unwrap_err(), StartError::OutputQuota, "100 held and 100 more is past 150");
+        assert!(manager.list(7).len() == 1, "the refused one is not started");
+        assert!(start(8, false).is_ok(), "another user is not held up by it");
+        assert!(start(7, true).is_ok(), "an output that goes into a folder is held by nobody");
+        manager.cancel(&first.id);
+        until("the cancelled job's directory goes", || !work.join(&first.id).exists()).await;
+        let again = start(7, false).expect("the cancelled one's room comes back");
+
+        // A finished one holds what is in its directory; a failed one holds nothing.
+        manager.cancel(&again.id);
+        until("the cancelled job's directory goes", || !work.join(&again.id).exists()).await;
+        let finished = |state: JobState, bytes: usize| {
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let dir = work.join(&id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("out.webm"), vec![0u8; bytes]).unwrap();
+            let job = UserJob {
+                id: id.clone(),
+                kind: JobKind::Conversion,
+                state,
+                error: None,
+                progress: 100.0,
+                stage: None,
+                created_at: now_seconds(),
+                source_name: None,
+                outputs: vec![JobOutput { name: "out.webm".to_string(), uuid: None, ready: true }],
+                save_to_storage: false,
+                warnings: Vec::new(),
+            };
+            manager.adopt_for_test(job, 9, dir.clone());
+            dir
+        };
+        let kept = finished(JobState::Completed, 120);
+        let _failed = finished(JobState::Failed, 4000);
+        assert_eq!(start(9, false).unwrap_err(), StartError::OutputQuota, "120 kept and 100 more is past 150");
+        let _ = std::fs::remove_dir_all(&kept);
+        assert!(start(9, false).is_ok(), "the kept output gone, there is room");
+        set_limit(0);
+        assert!(start(9, false).is_ok(), "0 is no limit");
+        let ids: Vec<String> = manager.table.entries.lock().keys().cloned().collect();
+        for id in ids {
+            manager.cancel(&id);
+        }
+        let _ = std::fs::remove_file(&source);
     }
 
     /// SE-59: a job writes to the data disk, so it is not started when that
@@ -1293,7 +1414,7 @@ mod tests {
     async fn an_output_goes_in_only_while_the_folder_is_writable() {
         use crate::common::metadata::ROOT_INODE;
         let (state, pool) = crate::api::test_support::test_state_with_pool();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let finish = |parent_ino: u64| {
             let manager = manager.clone();
             async move {
@@ -1313,7 +1434,7 @@ mod tests {
                     save_to_storage: true,
                     warnings: Vec::new(),
                 };
-                manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone(), forgone: Vec::new() });
+                manager.table.entries.lock().insert(id.clone(), Entry { job, owner_uid: 2000, cancel: CancellationToken::new(), dir: dir.clone(), forgone: Vec::new(), expected: 0 });
                 let names = ["out.wav".to_string()];
                 let run = JobRun::new(id.clone(), JobKind::Conversion, manager.table.clone(), CancellationToken::new(), dir.clone(), &names);
                 std::fs::write(run.output(), b"RIFF").unwrap();
@@ -1348,7 +1469,7 @@ mod tests {
     #[test]
     fn a_running_job_serves_only_its_whole_outputs() {
         let state = crate::api::test_support::test_state();
-        let manager = UserJobManager::new(state.files.clone());
+        let manager = UserJobManager::new(state.files.clone(), state.settings.clone());
         let dir = std::env::temp_dir().join(format!("rag-serve-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let job = |state: JobState, save: bool| UserJob {
@@ -1400,7 +1521,7 @@ mod tests {
     #[test]
     fn the_sweep_removes_what_is_a_day_old() {
         let state = crate::api::test_support::test_state();
-        let manager = UserJobManager::new(state.files.clone());
+        let manager = UserJobManager::new(state.files.clone(), state.settings.clone());
         for (id, state, age) in [("old", JobState::Completed, 2 * RETENTION.as_secs()), ("running", JobState::Running, 2 * RETENTION.as_secs()), ("new", JobState::Failed, 10)] {
             let dir = crate::common::scratch::work_dir(USER_JOBS_WORK_KIND).join(format!("sweep-{id}-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
@@ -1417,7 +1538,7 @@ mod tests {
                 save_to_storage: false,
                 warnings: Vec::new(),
             };
-            manager.table.entries.lock().insert(id.to_string(), Entry { job, owner_uid: 1, cancel: CancellationToken::new(), dir, forgone: Vec::new() });
+            manager.table.entries.lock().insert(id.to_string(), Entry { job, owner_uid: 1, cancel: CancellationToken::new(), dir, forgone: Vec::new(), expected: 0 });
         }
         let old_dir = manager.table.entries.lock()["old"].dir.clone();
         manager.sweep(now_seconds());

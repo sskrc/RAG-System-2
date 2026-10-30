@@ -319,7 +319,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let row = row("image-gen", &engine);
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let work = RemoteAiWork::new(image(2), pngs(2), row.clone(), vec![row], clients()).unwrap();
         let names = vec!["lighthouse.png".to_string(), "lighthouse (2).png".to_string()];
         let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output { names, parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
@@ -345,7 +345,7 @@ mod tests {
         let engine = MockEngine::start().await;
         let row = row("image-gen", &engine);
         let (state, pool) = crate::api::test_support::test_state_with_pool();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let folder = state.files.mkdir(&crate::fsops::OpCtx::user(0, crate::fsops::Source::Web), ROOT_INODE, "art", None).unwrap();
         state
             .metadata
@@ -398,7 +398,7 @@ mod tests {
     async fn a_picture_outside_the_limit_fails_the_job() {
         let engine = MockEngine::start().await;
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         for (max_side, ends) in [(64, JobState::Completed), (32, JobState::Failed)] {
             let row = row("image-gen", &engine);
             let expect = vec![ExpectedOutput { check: OutputCheck::Picture { max_side }, ..ExpectedOutput::new(None, OutputShape::Png, IMAGE_OUTPUT_MAX_BYTES) }];
@@ -424,7 +424,7 @@ mod tests {
         engine.set(Behavior { polls_to_finish: 1_000, ..Behavior::default() });
         let row = row("image-gen", &engine);
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let work = RemoteAiWork::new(image(1), pngs(1), row.clone(), vec![row], clients()).unwrap();
         let job = manager.start(7, None, Work::RemoteAi(Box::new(work)), Output::one("a.png".to_string(), crate::common::metadata::ROOT_INODE, false)).unwrap();
         until("the engine never got the job", || engine.requests("job") > 0).await;
@@ -441,7 +441,7 @@ mod tests {
     async fn an_output_that_is_not_right_fails_the_job() {
         let engine = MockEngine::start().await;
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         for (behavior, count, why) in [
             (Behavior::default(), 1, "did not make"),
             (Behavior { wrong_magic: true, ..Behavior::default() }, 2, "not what it says"),

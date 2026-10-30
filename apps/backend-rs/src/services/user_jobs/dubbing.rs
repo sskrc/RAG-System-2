@@ -217,7 +217,7 @@ mod tests {
         engine.set(Behavior { polls_to_finish: 1, ..Behavior::default() });
         let (_dir, path) = a_sound(5);
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let dubbing = work(&path, 5.0, &engine, None);
         assert_eq!(dubbing.segments(), 3);
         let names = segment_names(3);
@@ -252,7 +252,7 @@ mod tests {
         engine.set(Behavior { polls_to_finish: 4, ..Behavior::default() });
         let (_dir, path) = a_sound(5);
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let dubbing = work(&path, 5.0, &engine, None);
         let job = manager.start(7, None, Work::Dubbing(Box::new(dubbing)), Output { names: segment_names(3), parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
         until("the first segment never came", || manager.get(&job.id, 7, false).unwrap().outputs[0].ready).await;
@@ -274,7 +274,7 @@ mod tests {
         engine.set(Behavior { polls_to_finish: 1, fail_jobs: true, ..Behavior::default() });
         let (_dir, path) = a_sound(3);
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let job = manager
             .start(7, None, Work::Dubbing(Box::new(work(&path, 3.0, &engine, None))), Output { names: segment_names(2), parent_ino: crate::common::metadata::ROOT_INODE, save: false })
             .unwrap();

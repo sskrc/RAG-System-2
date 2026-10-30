@@ -52,6 +52,15 @@ pub async fn chat(
             "This conversation is already answering",
         )
         .into_response(),
+        // What the request carries is past what a request or the user may
+        // (46b): 413 for its own size, 507 for the user's room.
+        Err(crate::ai_chat::TurnRefusal::Attachments(refusal)) => {
+            let status = match refusal {
+                crate::ai_chat::AttachmentRefusal::Quota => StatusCode::INSUFFICIENT_STORAGE,
+                _ => StatusCode::PAYLOAD_TOO_LARGE,
+            };
+            AppError::new(status, refusal.to_string()).into_response()
+        }
         Err(crate::ai_chat::TurnRefusal::Store(error)) => internal_error(error),
     }
 }

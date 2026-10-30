@@ -139,7 +139,7 @@ pub fn build(settings: &Settings, settings_store: Arc<SettingsStore>, mountpoint
         let settings_store = settings_store.clone();
         move || crate::common::arbiter::local_group(&settings_store.current().ai_endpoints)
     });
-    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone()));
+    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings_store.clone()));
 
     // The AI client carries no credential: a request to an AI service takes
     // its row's key (ai-backend-api-keys-2026-10-28.md), and the full internal

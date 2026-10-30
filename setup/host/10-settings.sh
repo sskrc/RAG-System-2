@@ -225,7 +225,9 @@ AI_CHAT_TRANSCRIBE_MAX_SECONDS|cb|3600|チャットの media_transcript が Whis
 AI_CHAT_VIDEO_FRAME_EDGE|cb|1024|video_frames がモデルに渡すフレームの長辺 (px)
 AI_CHAT_VIDEO_FRAMES_MAX|cb|8|video_frames 1 回で取り出すフレームの最大枚数
 AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES|cb|2147483648|チャットに添付できる音声・動画 1 件の上限バイト数
+AI_CHAT_FILES_MAX_BYTES_PER_USER|cb|21474836480|1 人の利用者がチャットに置けるファイル (添付・AI が作ったもの・送る前の録音) の合計の上限バイト数。超える添付と録音は断る。0 で検査しない
 AI_YTDLP_MAX_FILE_MB|cb|2048|yt-dlp で取得するファイルの上限 (MB)
+USER_JOB_DOWNLOADS_MAX_BYTES_PER_USER|cb|10737418240|1 人の利用者のジョブが、ダウンロード用に抱えられる出力の合計の上限バイト数 (終わったジョブの出力と、動いているジョブが確保した分)。超えるジョブは始めずに断る。0 で検査しない
 AI_READ_TOOL_MAX_FILE_BYTES|cb|16777216|読み取り系 AI ツールが 1 ファイルから読む上限バイト数
 AI_EDIT_TOOL_MAX_FILE_BYTES|cb|2097152|編集系 AI ツールが 1 ファイルから読む上限バイト数
 AI_EDIT_REQUIRE_READ|cb|true|AI が編集する前に同じファイルの read を必須にする

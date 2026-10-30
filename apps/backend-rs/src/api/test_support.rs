@@ -84,15 +84,16 @@ fn state_over_with_storage(
         Arc::new(crate::stores::task_queue_store::TaskQueueStore::new(db.clone()).unwrap()),
         Arc::new(crate::workers::rag_index_state::RagIndexOutcomes::new(system.clone(), crate::fsops::ops_log::OpsLog::new(system.clone(), metadata.clone()))),
     ));
-    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone()));
+    let settings = Arc::new(
+        crate::stores::settings_store::SettingsStore::new(config_dir.join("config.db"), Default::default()).unwrap(),
+    );
+    let user_jobs = Arc::new(crate::services::user_jobs::UserJobManager::new(files.clone(), settings.clone()));
     let clients = crate::common::http::Clients::new(None).unwrap();
     let app = Arc::new(crate::services::context::AppContext {
         metadata,
         system,
         files,
-        settings: Arc::new(
-            crate::stores::settings_store::SettingsStore::new(config_dir.join("config.db"), Default::default()).unwrap(),
-        ),
+        settings,
         storage,
         media_metadata_store: Arc::new(
             crate::stores::media_metadata::MediaMetadataStore::new(db.clone()).unwrap(),

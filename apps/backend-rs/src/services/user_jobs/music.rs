@@ -709,7 +709,7 @@ mod tests {
 
     async fn run_job(work: MusicWork, names: Vec<String>) -> (Arc<UserJobManager>, super::super::UserJob) {
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         let job = manager.start(7, None, Work::Music(Box::new(work)), Output { names, parent_ino: crate::common::metadata::ROOT_INODE, save: false }).unwrap();
         until("the job never ended", || manager.get(&job.id, 7, false).unwrap().state.is_over()).await;
         let ended = manager.get(&job.id, 7, false).unwrap();
@@ -767,7 +767,7 @@ mod tests {
         let server = MockTurbo::start("a-key-of-sixteen-chars").await;
         server.set(TurboBehavior { polls_to_finish: 1_000, ..TurboBehavior::default() });
         let state = crate::api::test_support::test_state();
-        let manager = Arc::new(UserJobManager::new(state.files.clone()));
+        let manager = Arc::new(UserJobManager::new(state.files.clone(), state.settings.clone()));
         for (row, capabilities, turbo) in [
             (row("music-gen", &engine.url, None), yue2(), false),
             (row("yue2-turbo", &server.url, Some(server.key())), MusicCapabilities::yue2_turbo(), true),

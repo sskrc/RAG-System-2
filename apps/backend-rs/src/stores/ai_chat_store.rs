@@ -1518,6 +1518,28 @@ impl AiChatStore {
     }
 }
 
+impl AiChatStore {
+    /// The bytes of the files `owner_uid`'s conversations hold: what they
+    /// attached and what the tools made (the rows of `ai_chat_attachments`;
+    /// the marker of a shared camera frame is a row of size 0). One of the
+    /// two parts of what a user's chat files are held to
+    /// (security-leftovers-fixes-2026-10-30.md 46b); the other is the
+    /// recordings waiting to be sent.
+    pub fn attachment_bytes_of(&self, owner_uid: u32) -> StoreResult<u64> {
+        let conn = self.reader();
+        let bytes: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(a.size), 0) \
+             FROM ai_chat_attachments a \
+             JOIN ai_chat_messages m ON m.id = a.message_id \
+             JOIN ai_chat_sessions s ON s.id = m.session_id \
+             WHERE s.owner_uid = ?1",
+            params![owner_uid as i64],
+            |row| row.get(0),
+        )?;
+        Ok(bytes.max(0) as u64)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

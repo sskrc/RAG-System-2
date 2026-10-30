@@ -73,7 +73,7 @@ pub(crate) fn start_error(error: StartError) -> Response {
         // As many as this user (or the server) may have (SD-19).
         StartError::TooManyForUser | StartError::Busy => AppError::new(StatusCode::TOO_MANY_REQUESTS, message),
         // The disk is at its floor: 507, as an upload is (SE-59).
-        StartError::DiskFull => AppError::new(StatusCode::INSUFFICIENT_STORAGE, message),
+        StartError::DiskFull | StartError::OutputQuota => AppError::new(StatusCode::INSUFFICIENT_STORAGE, message),
         StartError::Failed(_) => AppError::internal(message),
     }
     .into_response()

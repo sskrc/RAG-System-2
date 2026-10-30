@@ -232,6 +232,8 @@ impl From<crate::ai_chat::UploadRefusal> for AppError {
     fn from(refusal: crate::ai_chat::UploadRefusal) -> Self {
         use crate::ai_chat::UploadRefusal;
         match refusal {
+            UploadRefusal::TooMany(why) => Self::new(StatusCode::TOO_MANY_REQUESTS, why),
+            UploadRefusal::Quota(why) => Self::new(StatusCode::INSUFFICIENT_STORAGE, why),
             UploadRefusal::Unavailable(why) => Self::new(StatusCode::SERVICE_UNAVAILABLE, why),
             UploadRefusal::BadRequest(why) => Self::bad_request(why),
             UploadRefusal::NotMedia(why) => Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, why),

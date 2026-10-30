@@ -20,6 +20,14 @@ use axum::extract::Multipart;
 /// Staged uploads nobody sent are deleted after this long.
 const STAGED_TTL_SECONDS: i64 = 24 * 3600;
 
+/// How many recordings one user may have on their way at once. The composer
+/// sends them one by one as the user picks them, a few at a time is its use.
+const MAX_UPLOADS_AT_ONCE: usize = 3;
+
+/// How many recordings one user may have waiting to be sent: each is up to
+/// the size limit and stays a day.
+const MAX_STAGED_UPLOADS: usize = 24;
+
 fn max_upload_bytes() -> u64 {
     crate::common::env::env_positive_u64(
         "AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES",
@@ -209,9 +217,115 @@ async fn sweep_stale_uploads(dir: &Path) {
     }
 }
 
+/// The users' uploads in flight, by uid: the places they have taken
+/// ([`MAX_UPLOADS_AT_ONCE`]). In the chat's state.
+#[derive(Default)]
+pub(super) struct UploadSlots(Arc<parking_lot::Mutex<HashMap<u32, usize>>>);
+
+/// One place of a user's, given back when it is dropped however the upload
+/// ended: finished, refused, or dropped with its connection.
+pub(super) struct UploadSlot {
+    slots: Arc<parking_lot::Mutex<HashMap<u32, usize>>>,
+    uid: u32,
+}
+
+impl UploadSlots {
+    fn take(&self, uid: u32) -> Option<UploadSlot> {
+        let mut slots = self.0.lock();
+        let taken = slots.entry(uid).or_insert(0);
+        if *taken >= MAX_UPLOADS_AT_ONCE {
+            return None;
+        }
+        *taken += 1;
+        Some(UploadSlot { slots: self.0.clone(), uid })
+    }
+}
+
+impl Drop for UploadSlot {
+    fn drop(&mut self) {
+        let mut slots = self.slots.lock();
+        if let Some(taken) = slots.get_mut(&self.uid) {
+            *taken = taken.saturating_sub(1);
+            if *taken == 0 {
+                slots.remove(&self.uid);
+            }
+        }
+    }
+}
+
+/// What a user's staged recordings hold: their bytes (the partial ones too,
+/// but not `skip`, the one being written) and how many of them are waiting.
+async fn staged_held(dir: &Path, skip: Option<&Path>) -> (u64, usize) {
+    let (mut bytes, mut waiting) = (0u64, 0usize);
+    let Ok(mut entries) = fs::read_dir(dir).await else {
+        return (0, 0);
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if skip.is_some_and(|skip| skip == entry.path()) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata().await else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        bytes = bytes.saturating_add(meta.len());
+        // An id has no extension; `.part` and `.json` are its companions.
+        if !entry.file_name().to_string_lossy().contains('.') {
+            waiting += 1;
+        }
+    }
+    (bytes, waiting)
+}
+
+/// What one user may hold in the chat's files, in all, as the settings say
+/// (`None`: no limit).
+pub(super) fn chat_files_limit(state: &ChatContext) -> Option<u64> {
+    match state.settings.current().ai_chat_files_max_bytes_per_user {
+        0 => None,
+        limit => Some(limit),
+    }
+}
+
+/// What `uid` holds in the chat's files now: the recordings waiting to be
+/// sent (less `skip`) and what their conversations hold.
+pub(super) async fn chat_files_held(state: &ChatContext, uid: u32, skip: Option<&Path>) -> Result<u64, String> {
+    let staged = match upload_dir(state, uid) {
+        Some(dir) => staged_held(&dir, skip).await.0,
+        None => 0,
+    };
+    let filed = state.ai_chat_store.attachment_bytes_of(uid).map_err(|error| error.to_string())?;
+    Ok(staged.saturating_add(filed))
+}
+
+/// The refusals of the per-user limits, in both languages: the page shows
+/// the words as they are.
+fn too_many_at_once() -> String {
+    format!(
+        "同時に送れる録音は {MAX_UPLOADS_AT_ONCE} 件までです。終わってからやり直してください / \
+         At most {MAX_UPLOADS_AT_ONCE} recordings can be sent at once; wait for one to finish"
+    )
+}
+
+fn too_many_waiting() -> String {
+    format!(
+        "送信を待つ録音が {MAX_STAGED_UPLOADS} 件に達しています。送るか消してからやり直してください / \
+         {MAX_STAGED_UPLOADS} recordings are already waiting to be sent; send or remove some first"
+    )
+}
+
+pub(crate) fn chat_files_full() -> String {
+    "チャットに置けるファイルの合計が上限に達しています。古い会話の添付を消してからやり直してください / \
+     The files you hold in the chat have reached the limit; delete attachments of old conversations and try again"
+        .to_string()
+}
+
 /// Why an upload was not taken.
 #[derive(Debug)]
 pub(crate) enum UploadRefusal {
+    /// Too many at once, or waiting, for this user.
+    TooMany(String),
+    /// The user's chat files are at their limit.
+    Quota(String),
     /// No pool to put it in.
     Unavailable(String),
     BadRequest(String),
@@ -243,6 +357,8 @@ pub(crate) async fn receive_upload(
         .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
     sweep_stale_uploads(&dir).await;
 
+    // The user's own places: held until this upload ends, however it ends.
+    let _slot = state.chat.upload_slots.take(uid).ok_or_else(|| UploadRefusal::TooMany(too_many_at_once()))?;
     let limit = max_upload_bytes();
     while let Some(mut field) = multipart
         .next_field()
@@ -270,6 +386,22 @@ pub(crate) async fn receive_upload(
         // Removed however the upload ends — a dropped connection drops this
         // future, and the `.part` used to stay (PA-199).
         let partial = crate::common::scratch::ScratchPath::new(dir.join(format!("{id}.part")));
+        // What this user may still add, before the first byte: how many wait,
+        // and what their files come to in all (46b).
+        let room = match chat_files_limit(&state) {
+            None => u64::MAX,
+            Some(max) => {
+                let (_, waiting) = staged_held(&dir, None).await;
+                if waiting >= MAX_STAGED_UPLOADS {
+                    return Err(UploadRefusal::TooMany(too_many_waiting()));
+                }
+                let held = chat_files_held(&state, uid, None).await.map_err(UploadRefusal::Internal)?;
+                match max.saturating_sub(held) {
+                    0 => return Err(UploadRefusal::Quota(chat_files_full())),
+                    room => room,
+                }
+            }
+        };
         // The disk is the pool's, not the upload staging area's: measured
         // where the bytes land, before the first one (SE-58).
         let mut floor = crate::common::disk_floor::DiskFloor::enter_at(dir.clone(), 0)?;
@@ -290,6 +422,10 @@ pub(crate) async fn receive_upload(
                 drop(file);
                 return Err(UploadRefusal::TooLarge(format!("添付できる音声・動画は {} バイトまでです", limit)));
             }
+            if size > room {
+                drop(file);
+                return Err(UploadRefusal::Quota(chat_files_full()));
+            }
             floor.wrote(chunk.len() as u64)?;
             if let Err(error) = file.write_all(&chunk).await {
                 return Err(UploadRefusal::Internal(error.to_string()));
@@ -299,6 +435,14 @@ pub(crate) async fn receive_upload(
             .await
             .map_err(|error| UploadRefusal::Internal(error.to_string()))?;
         drop(file);
+        // Looked at again where it ends: uploads that were on their way
+        // together each saw the same room at their start.
+        if let Some(max) = chat_files_limit(&state) {
+            let held = chat_files_held(&state, uid, Some(partial.path())).await.map_err(UploadRefusal::Internal)?;
+            if held.saturating_add(size) > max {
+                return Err(UploadRefusal::Quota(chat_files_full()));
+            }
+        }
         let path = dir.join(&id);
         fs::rename(partial.path(), &path)
             .await
@@ -478,6 +622,7 @@ pub(super) async fn media_attachment_block(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stores::ai_chat_store::{MessageRole, MessageStatus};
 
     #[test]
     fn only_our_own_ids_name_a_staged_file() {
@@ -542,6 +687,84 @@ mod tests {
             .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
             .unwrap_or_default();
         assert!(left.is_empty(), "the part is not kept: {left:?}");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    fn set_chat_files_limit(state: &ChatContext, bytes: u64) {
+        let mut layer = state.settings.stored();
+        layer.ai_chat_files_max_bytes_per_user = Some(bytes);
+        state.settings.save(&layer).unwrap();
+    }
+
+    /// 46b: what one user holds in the chat's files is limited: the next
+    /// upload is refused (507) when it would pass it, before and in the body,
+    /// nothing of it is left, another user is not held up, the files the
+    /// conversations hold count too, and 0 is no limit.
+    #[tokio::test]
+    async fn a_users_chat_files_are_limited_in_all() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        set_chat_files_limit(&state, 3000);
+        // Two recordings waiting already (written as an upload leaves them),
+        // 2048 bytes of 3000.
+        let dir = pool.join("ai-chat-uploads/1000");
+        std::fs::create_dir_all(&dir).unwrap();
+        for index in 0..2 {
+            std::fs::write(dir.join(format!("{index:032x}")), vec![0u8; 1024]).unwrap();
+        }
+        let refused = media_upload(&state, 1000, 1024).await.unwrap_err();
+        assert!(matches!(refused, UploadRefusal::Quota(_)), "{refused:?}");
+        let left: Vec<String> = std::fs::read_dir(pool.join("ai-chat-uploads/1000"))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(left.iter().all(|name| !name.ends_with(".part")), "no partial file is left: {left:?}");
+        let other = media_upload(&state, 1001, 1024).await.expect("another user is not held up");
+        assert_eq!(other["size"], 1024);
+        // What a conversation holds counts toward the same limit.
+        let session = state.ai_chat_store.create_session(1002, None, None).unwrap();
+        let (message, _) = state
+            .ai_chat_store
+            .append_message(&session.id, 1002, MessageRole::User, "x", None, MessageStatus::Complete, false)
+            .unwrap();
+        state.ai_chat_store.add_attachment(&message, 0, "document", "big.pdf", "application/pdf", 2500, false, None).unwrap();
+        let refused = media_upload(&state, 1002, 1024).await.unwrap_err();
+        assert!(matches!(refused, UploadRefusal::Quota(_)), "{refused:?}");
+        set_chat_files_limit(&state, 0);
+        let refused = media_upload(&state, 1002, 1024).await;
+        assert!(!matches!(refused, Err(UploadRefusal::Quota(_))), "0 is no limit: {refused:?}");
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// 46b: only so many recordings are on their way at once for one user,
+    /// and only so many wait to be sent; the place a refused or finished
+    /// upload held is given back.
+    #[tokio::test]
+    async fn a_user_has_only_so_many_uploads_on_their_way_and_waiting() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let held: Vec<UploadSlot> = (0..MAX_UPLOADS_AT_ONCE).map(|_| state.chat.upload_slots.take(1000).unwrap()).collect();
+        assert!(state.chat.upload_slots.take(1000).is_none());
+        assert!(state.chat.upload_slots.take(1001).is_some(), "another user has their own places");
+        let refused = media_upload(&state, 1000, 16).await.unwrap_err();
+        assert!(matches!(refused, UploadRefusal::TooMany(_)), "{refused:?}");
+        drop(held);
+        let again = state.chat.upload_slots.take(1000);
+        assert!(again.is_some(), "the places are given back");
+        drop(again);
+        assert!(state.chat.upload_slots.0.lock().is_empty(), "nothing is kept for a user with none");
+
+        let dir = pool.join("ai-chat-uploads/1003");
+        std::fs::create_dir_all(&dir).unwrap();
+        for index in 0..MAX_STAGED_UPLOADS {
+            std::fs::write(dir.join(format!("{index:032x}")), b"x").unwrap();
+        }
+        let refused = media_upload(&state, 1003, 16).await.unwrap_err();
+        assert!(matches!(refused, UploadRefusal::TooMany(_)), "{refused:?}");
+        std::fs::remove_file(dir.join(format!("{:032x}", 0))).unwrap();
+        let after = media_upload(&state, 1003, 16).await;
+        assert!(!matches!(after, Err(UploadRefusal::TooMany(_))), "one sent makes room: {after:?}");
         let _ = std::fs::remove_dir_all(&pool);
     }
 }

@@ -371,6 +371,19 @@ ai_ocr_device: string, ai_index_max_image_pixels: number, ai_index_video_frame_i
  */
 separation_max_minutes: number, 
 /**
+ * What one user's files of the chat may come to in all: what they
+ * attached or a tool made for a conversation, and the recordings waiting
+ * to be sent (security-leftovers-fixes-2026-10-30.md 46b). 0 turns the
+ * limit off.
+ */
+ai_chat_files_max_bytes_per_user: number, 
+/**
+ * What one user's jobs may hold for download at once: the outputs of the
+ * ones that finished and the room the running ones were admitted for.
+ * They go when downloaded or after a day. 0 turns the limit off.
+ */
+user_job_downloads_max_bytes_per_user: number, 
+/**
  * The AI services: where each listens and which resource (group) it
  * occupies; a model row per model of the chat and the captions.
  * An AI service is there to take work when the table has a row for it
@@ -774,6 +787,8 @@ export const EXAMPLE_SETTINGS: Settings = {
   "ai_index_video_frame_interval_seconds": 60,
   "ai_index_batch_size": 128,
   "separation_max_minutes": 30,
+  "ai_chat_files_max_bytes_per_user": 21474836480,
+  "user_job_downloads_max_bytes_per_user": 10737418240,
   "ai_endpoints": [
     {
       "service": "ollama",

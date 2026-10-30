@@ -28,6 +28,9 @@ pub struct ChatState {
     pub(super) trace: TraceLog,
     /// The uploads' transcriptions, for the chip in the composer.
     pub(super) uploads: UploadJobs,
+    /// The recordings each user has on their way, for the limit of how many
+    /// at once.
+    pub(super) upload_slots: super::uploads::UploadSlots,
     /// The MCP servers as discovered.
     pub(super) mcp: Arc<McpHost>,
     /// The media tools' transcriptions running, and the sections kept.

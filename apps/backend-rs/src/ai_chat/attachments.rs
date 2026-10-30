@@ -81,6 +81,93 @@ pub(super) fn plan_attachment_ids(request: &ChatRequest) -> Vec<String> {
         .collect()
 }
 
+/// How many files one chat request carries. The composer takes 4 images, a
+/// few documents and the text files a message may hold (and the recordings
+/// ride by id); a request past this is not the composer's.
+const MAX_ATTACHMENTS_PER_REQUEST: usize = 32;
+
+/// The most the files of one request come to, as it carries them: the
+/// composer's 24 MiB of binary files and 1 MiB of text, with room over.
+const MAX_REQUEST_ATTACHMENT_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Why a request's files were not taken (security-leftovers-fixes-2026-10-30.md
+/// 46b). Both languages in the words: the page shows them as they are.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AttachmentRefusal {
+    /// More files than a request carries.
+    TooMany,
+    /// A file, or the files together, past the size a request carries.
+    TooLarge,
+    /// The user's chat files would pass what one user may hold.
+    Quota,
+}
+
+impl std::fmt::Display for AttachmentRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooMany => write!(
+                f,
+                "1 回に添付できるファイルは {MAX_ATTACHMENTS_PER_REQUEST} 件までです / \
+                 At most {MAX_ATTACHMENTS_PER_REQUEST} files can be attached to one message"
+            ),
+            Self::TooLarge => write!(
+                f,
+                "添付が大きすぎます (1 件 {} MiB、合計 {} MiB まで) / \
+                 The attachments are too large (at most {} MiB each and {} MiB together)",
+                DEFAULT_MAX_ATTACHMENT_BYTES / (1024 * 1024),
+                MAX_REQUEST_ATTACHMENT_BYTES / (1024 * 1024),
+                DEFAULT_MAX_ATTACHMENT_BYTES / (1024 * 1024),
+                MAX_REQUEST_ATTACHMENT_BYTES / (1024 * 1024),
+            ),
+            Self::Quota => write!(f, "{}", super::uploads::chat_files_full()),
+        }
+    }
+}
+
+/// The bytes a file of the request would be kept as: its text, or what its
+/// base64 stands for, counted from the length and not decoded.
+fn payload_bytes(att: &ChatAttachment) -> u64 {
+    if let Some(content) = att.content.as_ref() {
+        return content.len() as u64;
+    }
+    let Some(data) = att.data.as_deref() else { return 0 };
+    let body = data.split_once(',').map_or(data, |(_, body)| body);
+    (body.len() as u64).div_ceil(4) * 3
+}
+
+/// A request's files held to what a request and a user may carry, before
+/// anything of the turn is made. A recording sent by id is counted already
+/// (it is staged), and a shared camera frame is kept nowhere.
+pub(super) async fn check_request_attachments(
+    state: &ChatContext,
+    uid: u32,
+    request: &ChatRequest,
+) -> Result<(), AttachmentRefusal> {
+    let stored: Vec<&ChatAttachment> = request
+        .attachments
+        .iter()
+        .filter(|att| !att.live && att.upload_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).is_none())
+        .collect();
+    if request.attachments.len() > MAX_ATTACHMENTS_PER_REQUEST {
+        return Err(AttachmentRefusal::TooMany);
+    }
+    let sizes: Vec<u64> = stored.iter().map(|att| payload_bytes(att)).collect();
+    let total = sizes.iter().fold(0u64, |sum, size| sum.saturating_add(*size));
+    if sizes.iter().any(|size| *size > DEFAULT_MAX_ATTACHMENT_BYTES as u64) || total > MAX_REQUEST_ATTACHMENT_BYTES {
+        return Err(AttachmentRefusal::TooLarge);
+    }
+    if total == 0 {
+        return Ok(());
+    }
+    if let Some(max) = super::uploads::chat_files_limit(state) {
+        let held = super::uploads::chat_files_held(state, uid, None).await.unwrap_or(0);
+        if held.saturating_add(total) > max {
+            return Err(AttachmentRefusal::Quota);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn parse_data_url(data_url: &str) -> Option<(String, Vec<u8>)> {
     let (meta, data) = data_url.split_once(',')?;
     let mime = meta
@@ -275,5 +362,55 @@ mod tests {
         let result = endless_server::within(analyze_image(&state, &row, b"x", "image/png", "q")).await;
         assert!(result.unwrap_err().contains("larger than"));
         server.assert_read_at_most(AI_RESPONSE_MAX_BYTES);
+    }
+}
+
+#[cfg(test)]
+mod request_limit_tests {
+    use super::*;
+
+    fn data_file(name: &str, bytes: usize) -> ChatAttachment {
+        use base64::Engine as _;
+        ChatAttachment {
+            name: name.to_string(),
+            mime: "application/pdf".to_string(),
+            kind: "document".to_string(),
+            data: Some(format!("data:application/pdf;base64,{}", BASE64_STANDARD.encode(vec![0u8; bytes]))),
+            ..Default::default()
+        }
+    }
+
+    fn request(attachments: Vec<ChatAttachment>) -> ChatRequest {
+        ChatRequest { text: "hi".to_string(), attachments, ..Default::default() }
+    }
+
+    /// 46b: a request carries only so many files and only so many bytes, and
+    /// what it adds to what the user already holds stays within their limit;
+    /// a recording sent by id is not counted again (it is staged already).
+    #[tokio::test]
+    async fn a_request_and_a_user_carry_only_so_much() {
+        let (state, _pool) = crate::api::test_support::test_chat_with_pool();
+        let ok = |request: ChatRequest| {
+            let state = state.clone();
+            async move { check_request_attachments(&state, 1000, &request).await }
+        };
+        assert_eq!(ok(request(vec![data_file("a.pdf", 1000)])).await, Ok(()));
+        let many = (0..=MAX_ATTACHMENTS_PER_REQUEST).map(|n| data_file(&format!("{n}.pdf"), 1)).collect();
+        assert_eq!(ok(request(many)).await, Err(AttachmentRefusal::TooMany));
+        assert_eq!(ok(request(vec![data_file("big.pdf", DEFAULT_MAX_ATTACHMENT_BYTES + 1)])).await, Err(AttachmentRefusal::TooLarge));
+        let together = (0..3).map(|n| data_file(&format!("{n}.pdf"), 11 * 1024 * 1024)).collect();
+        assert_eq!(ok(request(together)).await, Err(AttachmentRefusal::TooLarge), "each is within, all of them are not");
+
+        let mut layer = state.settings.stored();
+        layer.ai_chat_files_max_bytes_per_user = Some(5000);
+        state.settings.save(&layer).unwrap();
+        assert_eq!(ok(request(vec![data_file("a.pdf", 3000)])).await, Ok(()));
+        assert_eq!(ok(request(vec![data_file("a.pdf", 3000), data_file("b.pdf", 3000)])).await, Err(AttachmentRefusal::Quota));
+        let mut staged = data_file("clip.mp3", 10 * 1024 * 1024);
+        staged.upload_id = Some("0123456789abcdef".to_string());
+        assert_eq!(ok(request(vec![staged])).await, Ok(()), "a recording by id is counted when it is staged");
+        layer.ai_chat_files_max_bytes_per_user = Some(0);
+        state.settings.save(&layer).unwrap();
+        assert_eq!(ok(request(vec![data_file("a.pdf", 3000), data_file("b.pdf", 3000)])).await, Ok(()), "0 is no limit");
     }
 }

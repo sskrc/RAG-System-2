@@ -84,7 +84,7 @@ GPU の取り合いと重いメディア処理の数は、バックエンドの�
 | ワーカー | 役割 |
 | --- | --- |
 | thumbnail_worker | WebP サムネイル生成 (画像は image クレートか ImageMagick。ImageMagick には拡張子から決めた形式を明示して渡す。APNG・AVIF は ImageMagick で読めなければ ffmpeg。HEIC は heif-thumbnailer、JXR は JxrDecApp、SVG は rsvg-convert (標準入力から)、動画のポスターと音声のカバーアートは ffmpeg、実行ファイルは埋め込みアイコン) |
-| ffmpeg_worker | メディア変換ジョブ。ffmpeg / ImageMagick の仕事はすべて 1 つの実行枠 (`FS_MEDIA_JOB_SLOTS`、既定は CPU 数の半分を 2〜8 に収めた数) を優先度の順 (変換 > サムネイル > プレビュー > インデックスの抽出) に分け合う。変換が持てるのは枠の半分 (1 つは残す) までで、1 人が実行中か待ちに持てるのは 8 件 (同時に走るのは 2 件)、全員で 64 件まで。超えると 429 を返す。1 件には、動画・音声の長さに応じた期限 (30 分 + 長さの 20 倍、最長 1 日) があり、過ぎると ffmpeg を止める |
+| ffmpeg_worker | メディア変換ジョブ。ffmpeg / ImageMagick の仕事はすべて 1 つの実行枠 (`FS_MEDIA_JOB_SLOTS`、既定は CPU 数の半分を 2〜8 に収めた数) を優先度の順 (変換 > サムネイル > プレビュー > インデックスの抽出) に分け合う。変換が持てるのは枠の半分 (1 つは残す) までで、1 人が実行中か待ちに持てるのは 8 件 (同時に走るのは 2 件)、全員で 64 件まで。超えると 429 を返す。ダウンロード用に抱えられる出力 (終わったジョブの出力と、動いているジョブが確保した分) は 1 人 `USER_JOB_DOWNLOADS_MAX_BYTES_PER_USER` (既定 10 GiB。0 で検査しない) までで、超えるジョブは始めずに 507 で断る。1 件には、動画・音声の長さに応じた期限 (30 分 + 長さの 20 倍、最長 1 日) があり、過ぎると ffmpeg を止める |
 | image_upscale_worker | Real-ESRGAN による画像の高解像度化 (アップスケール。x4plus / anime / animevideo) |
 | media_metadata_event_worker | 写真ライブラリの対象 (画像と動画) のメタデータ・EXIF 抽出 (動画は ffprobe、画像は exiftool) |
 | photo_event / index / preview / similarity_worker | 写真インデックス (ai-worker で顔検出と画像ベクトル)、プレビュー生成、類似グループ化 |

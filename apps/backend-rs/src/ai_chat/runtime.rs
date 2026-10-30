@@ -875,6 +875,8 @@ pub(crate) enum TurnRefusal {
     SessionNotFound,
     /// The conversation is already answering (PA-194).
     InProgress,
+    /// What the request carries is past what a request or the user may.
+    Attachments(AttachmentRefusal),
     Store(String),
 }
 
@@ -917,6 +919,8 @@ pub(crate) async fn start_turn(
             Err(error) => return Err(TurnRefusal::Store(error.to_string())),
         }
     }
+    // Held to what a request and a user may carry before a turn is made of it.
+    check_request_attachments(&state, uid, &request).await.map_err(TurnRefusal::Attachments)?;
     let Some(turn_guard) = SessionTurnGuard::acquire(&state.chat.active_turns, request.session_id.as_deref(), uid) else {
         return Err(TurnRefusal::InProgress);
     };
