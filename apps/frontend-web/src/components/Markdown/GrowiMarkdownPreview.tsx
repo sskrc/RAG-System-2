@@ -16,6 +16,7 @@ import ZoomableImage from '../common/ZoomableImage';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import type { AlertType } from './growiRemarkPlugins';
 import { isLocalImageSrc, withoutDisallowedSvgResources } from './imagePolicy';
+import { sanitizeMermaidSvg } from './mermaidSvg';
 import { renderMermaid } from './mermaidFrameClient';
 import { sanitizeSchema } from './markdownSanitizeSchema';
 import { GROWI_REMARK_PLUGINS } from './remarkPipeline';
@@ -408,8 +409,9 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ chart, variant, zoomabl
                     // origin, as for the file's own images (SC-67). The frame
                     // draws with img-src data: blob: (SE-3), so a node's image
                     // of this origin does not get this far; the policy stays as
-                    // the second layer.
-                    setSvg(withoutDisallowedSvgResources(svgText, allowImageSrc ?? isLocalImageSrc));
+                    // the second layer. The SVG is also cleaned of what can run
+                    // before that: the frame's answer is not trusted (47d).
+                    setSvg(withoutDisallowedSvgResources(sanitizeMermaidSvg(svgText), allowImageSrc ?? isLocalImageSrc));
                     setError(null);
                 }
             } catch (err) {
