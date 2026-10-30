@@ -45,7 +45,7 @@ const INDEX = new Map<string, number>(SYMBOLS.map((s, i) => [s, i]));
 /** Deuterium keeps its own symbol (it is written as D in formulas) but H's sizes. */
 const alias = (el: string) => (el === 'D' || el === 'T' ? 'H' : el);
 
-export const isElement = (s: string): boolean => INDEX.has(s) || s === 'D';
+const isElement = (s: string): boolean => INDEX.has(s) || s === 'D';
 
 export function covalentRadius(el: string): number {
     const i = INDEX.get(alias(el));
@@ -125,7 +125,7 @@ export function elementFromLabel(label: string): string {
 
 /* ───────────── residues ───────────── */
 
-export const WATER = new Set(['HOH', 'WAT', 'H2O', 'SOL', 'TIP', 'TIP3', 'TIP4', 'TIP5', 'SPC', 'DOD', 'T3P', 'T4P', 'OH2']);
+const WATER = new Set(['HOH', 'WAT', 'H2O', 'SOL', 'TIP', 'TIP3', 'TIP4', 'TIP5', 'SPC', 'DOD', 'T3P', 'T4P', 'OH2']);
 
 export type ResidueClass = 'hydrophobic' | 'polar' | 'acidic' | 'basic' | 'special' | 'nucleic' | 'water' | 'other';
 

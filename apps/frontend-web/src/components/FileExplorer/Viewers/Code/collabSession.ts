@@ -24,11 +24,11 @@ const RECONNECT_MAX_DELAY_MS = 15_000;
 const SESSION_DESTROY_GRACE_MS = 60_000;
 const REMOTE_TTL_MS = 30_000;
 
-export const REMOTE_ORIGIN = { source: 'remote' };
+const REMOTE_ORIGIN = { source: 'remote' };
 export const LOCAL_ORIGIN = { source: 'local' };
 /** Edits that move this doc onto a new server session. Sent to the server
  *  like local ones, but not undoable: they are not something the user typed. */
-export const RESET_ORIGIN = { source: 'reset' };
+const RESET_ORIGIN = { source: 'reset' };
 
 /**
  * The one edit that turns `from` into `to`: everything between their common

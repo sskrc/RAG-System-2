@@ -26,7 +26,7 @@ interface HitObject {
     type: number;
 }
 
-export const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
+const OsuPreview: React.FC<OsuPreviewProps> = ({ value }) => {
     const { t } = useTranslation();
     const { metadata, hitObjects } = useMemo(() => {
         const meta: OsuMetadata = {};

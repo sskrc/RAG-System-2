@@ -1,8 +1,8 @@
 import { apiUrl, routes } from '../lib/api';
 
-export const DEFAULT_FAVICON_URL = '/default-favicon.svg';
+const DEFAULT_FAVICON_URL = '/default-favicon.svg';
 
-export const BRANDING_FAVICON_URLS = {
+const BRANDING_FAVICON_URLS = {
   ico: apiUrl(routes.branding, { name: 'favicon.ico' }),
   icon16: apiUrl(routes.branding, { name: 'favicon-16x16.png' }),
   icon32: apiUrl(routes.branding, { name: 'favicon-32x32.png' }),

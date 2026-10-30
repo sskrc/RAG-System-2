@@ -80,7 +80,7 @@ export interface PagedPhotoListOptions<T, M> {
 
 const DEFAULT_MAX_EMPTY_PAGES = 5;
 
-export const emptyPagedPhotoState = <T, M>(): PagedPhotoState<T, M> => ({
+const emptyPagedPhotoState = <T, M>(): PagedPhotoState<T, M> => ({
   items: [],
   hasMore: false,
   loading: false,

@@ -12,7 +12,7 @@ import {
  */
 
 export type PhotoTab = 'timeline' | 'albums' | 'people' | 'search' | 'similar' | 'places';
-export const PHOTO_TABS: readonly PhotoTab[] = ['timeline', 'albums', 'people', 'search', 'similar', 'places'];
+const PHOTO_TABS: readonly PhotoTab[] = ['timeline', 'albums', 'people', 'search', 'similar', 'places'];
 export const isPhotoTab = (value: unknown): value is PhotoTab => PHOTO_TABS.includes(value as PhotoTab);
 
 /**

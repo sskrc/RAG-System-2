@@ -132,7 +132,7 @@ const colOf = (l: CifLoop, ...tags: string[]) => {
 };
 
 /** "1.234(5)" → 1.234; "?" / "." → NaN. */
-export const cifNum = (s: string | undefined): number => {
+const cifNum = (s: string | undefined): number => {
     if (s === undefined || s === '?' || s === '.') return Number.NaN;
     const p = s.indexOf('(');
     return Number.parseFloat(p >= 0 ? s.substring(0, p) : s);
@@ -280,7 +280,7 @@ const RAD = Math.PI / 180;
  * Most operators a space group has (192, Fm-3m and the other F-centred cubic
  * groups). A longer list is not a space group; the rest is not read (PA-209).
  */
-export const MAX_SYMOPS = 192;
+const MAX_SYMOPS = 192;
 /** Two images of an atom closer than this (Å) are one site. */
 const DUP_DIST = 0.5;
 
@@ -294,7 +294,7 @@ const norm = (u: [number, number, number]) => Math.hypot(u[0], u[1], u[2]);
  * fractional coordinate by at most dist * |b_i*| (the reciprocal vector).
  * 1 for a degenerate cell, at most 1024.
  */
-export function cellGrid(cell: CellBox, dist: number): [number, number, number] {
+function cellGrid(cell: CellBox, dist: number): [number, number, number] {
     const bc = cross(cell.b, cell.c);
     const volume = Math.abs(cell.a[0] * bc[0] + cell.a[1] * bc[1] + cell.a[2] * bc[2]);
     const recip = [norm(bc), norm(cross(cell.c, cell.a)), norm(cross(cell.a, cell.b))].map(v => v / volume);

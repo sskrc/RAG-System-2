@@ -320,11 +320,6 @@ export function bbAdd(b: BB, x: number, y: number): void {
 }
 
 export const baseName = (p: string): string => String(p).split(/[\\/]/).pop() || '';
-export const extOf = (n: string): string => {
-    const b = baseName(n);
-    const i = b.lastIndexOf('.');
-    return i < 0 ? '' : b.slice(i + 1).toLowerCase();
-};
 export const fmt = (x: number, d = 3): string => (Number.isFinite(x) ? (+x).toFixed(d) : '-');
 
 /** Split a line into words, treating a quoted run as one word (legacy formats). */

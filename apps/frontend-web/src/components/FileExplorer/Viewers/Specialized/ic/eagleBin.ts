@@ -352,7 +352,7 @@ const ruleFor = (cmd: number): Rule | undefined =>
     cmd === FREE_TEXT_CMD ? undefined : BY_KIND.get(cmd >> 8);
 
 /** Deepest group nesting accepted; a real drawing needs about eight. */
-export const MAX_BIN_DEPTH = 48;
+const MAX_BIN_DEPTH = 48;
 
 class Reader {
     private pos = 0;

@@ -84,7 +84,7 @@ const looksLikeUnity = (value: string) => {
  * line used to be enough). They used to be 30 flags and a chain of ternaries
  * inside TextEditor, every preview loaded with the editor.
  */
-export const EDITOR_PREVIEWS: readonly EditorPreview[] = [
+const EDITOR_PREVIEWS: readonly EditorPreview[] = [
     // Not `.mhtml`: MIME parts, not a page, and its own viewer in the registry.
     { id: 'html', test: byExtension('html', 'htm'), component: lazy(() => import('./HtmlPreviewPane')), runs: true },
     { id: 'markdown', test: byExtension('md', 'markdown', 'mdown', 'mkd', 'mkdn'), component: lazy(() => import('./PaperMarkdownPreview')) },

@@ -10,7 +10,7 @@ export type SupportedFormat = 'mid' | 'vsqx' | 'vpr' | 'ust' | 'ustx' | 'ccs' | 
  * was offered no conversion (AR-82). Kept apart from the service so the menu
  * does not load the converter itself.
  */
-export const UTAFORMATIX_INPUTS = {
+const UTAFORMATIX_INPUTS = {
     mid: 'mid',
     midi: 'mid',
     vsqx: 'vsqx',

@@ -98,7 +98,7 @@ type TakesBytes<L> = 'bytes' extends keyof LazyProps<L>
  * `React.FC<any>` and `(common: any) => any`, and 65 of 66 rows wrote out
  * the same `fileUuid: c.actualFileUuid`.
  */
-export const defineViewer = <L extends { readonly _result: unknown }>(
+const defineViewer = <L extends { readonly _result: unknown }>(
     row: ViewerMatch & { component: L } & RowProps<L> & TakesFileProps<L> & TakesBytes<L>,
 ): ViewerDefinition => ({
     id: row.id,

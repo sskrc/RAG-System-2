@@ -253,7 +253,7 @@ export const presentedFileFolder = (path: string) => {
     return index <= 0 ? '/' : trimmed.slice(0, index);
 };
 
-export const isPresentedFileTile = (file: PresentedFileItem) => {
+const isPresentedFileTile = (file: PresentedFileItem) => {
     if (file.is_dir || !file.uuid?.trim()) return false;
     const name = file.filename || file.path;
     return isImageFile(name) || isVideoFile(name);

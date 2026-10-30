@@ -32,7 +32,7 @@ const mm = (v: unknown): string | null => {
 };
 
 /** True for the KiCad 4/5 `.pro`, which is an INI file rather than JSON. */
-export const looksLikeLegacyProject = (text: string): boolean =>
+const looksLikeLegacyProject = (text: string): boolean =>
     /^\s*(update=|version=|last_client=|\[(general|eeschema|pcbnew|cvpcb)\])/m.test(text.slice(0, 2000))
     && !/^\s*\{/.test(text);
 

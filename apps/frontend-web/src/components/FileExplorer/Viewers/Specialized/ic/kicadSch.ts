@@ -106,7 +106,7 @@ const newDoc = (name: string, fmt: SchDoc['fmt']): SchDoc => ({
 
 /* ------------------------------------------------------------------ legacy .sch */
 
-export function parseSchLegacy(src: string, fname: string): SchDoc {
+function parseSchLegacy(src: string, fname: string): SchDoc {
     const D = newDoc(baseName(fname), 'legacy');
     const U = MIL;
     const L = src.split(/\r?\n/);
@@ -281,7 +281,7 @@ function schVar(D: SchDoc, name: string): string | undefined {
     return c ? (D.title.comments?.[+c[1] - 1] ?? '') : undefined;
 }
 
-export function parseSchSexpr(root: SNode, fname: string, index: SymbolIndex): SchDoc {
+function parseSchSexpr(root: SNode, fname: string, index: SymbolIndex): SchDoc {
     const D = newDoc(baseName(fname), 'sexpr');
     D.version = N1(root, 'version', 0);
 

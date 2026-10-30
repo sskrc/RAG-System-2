@@ -26,7 +26,7 @@ export interface FitShape {
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 /** `source[key]` when `source` has it as its own, else undefined. */
-export const ownValue = (source: unknown, key: string): unknown =>
+const ownValue = (source: unknown, key: string): unknown =>
     source !== null && typeof source === 'object' && Object.hasOwn(source, key)
         ? (source as Record<string, unknown>)[key]
         : undefined;

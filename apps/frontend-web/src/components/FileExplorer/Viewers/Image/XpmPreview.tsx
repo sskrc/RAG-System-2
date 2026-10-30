@@ -45,7 +45,7 @@ const paintXpm = ({ width, height, pixels }: { width: number; height: number; pi
     return canvas;
 };
 
-export const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const XpmPreview: React.FC<XpmPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
     const url = contentUrl(fileUuid);

@@ -22,7 +22,7 @@ import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 
 /** Which worker serves which language label (monaco-editor's own mapping). */
-export const monacoWorkerKind = (label: string): 'json' | 'css' | 'html' | 'ts' | 'editor' => {
+const monacoWorkerKind = (label: string): 'json' | 'css' | 'html' | 'ts' | 'editor' => {
     if (label === 'json') return 'json';
     if (label === 'css' || label === 'scss' || label === 'less') return 'css';
     if (label === 'html' || label === 'handlebars' || label === 'razor') return 'html';

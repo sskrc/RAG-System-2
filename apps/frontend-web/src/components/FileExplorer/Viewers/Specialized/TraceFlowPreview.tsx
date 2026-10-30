@@ -19,7 +19,7 @@ interface TraceEvent {
     dur?: number;
 }
 
-export const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => {
+const TraceFlowPreview: React.FC<TraceFlowPreviewProps> = ({ value }) => {
     const { t } = useTranslation();
     const events = useMemo(() => {
         try {

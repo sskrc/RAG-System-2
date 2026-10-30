@@ -18,7 +18,7 @@ interface UnityShaderGraphViewProps {
     filename: string;
 }
 
-export const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ value, filename }) => {
+const UnityShaderGraphView: React.FC<UnityShaderGraphViewProps> = ({ value, filename }) => {
     const { t } = useTranslation();
     const nodes = useMemo(() => {
         const result: ShaderNode[] = [];

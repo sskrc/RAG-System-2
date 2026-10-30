@@ -18,7 +18,7 @@ interface PsdPreviewProps {
     shareToken?: string;
 }
 
-export const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const PsdPreview: React.FC<PsdPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl, thumbnailUrl } = useFileUrls({ shareToken });
     // ag-psd cannot read every PSD (16-bit RLE image data throws "Invalid bit

@@ -51,7 +51,7 @@ export const jobIdsIn = (messages: Message[]): string[] => {
 };
 
 /** The row for a job from what is known of it: followed by the widget, or last seen finished. */
-export const jobRow = (job: UserJob | 'gone' | undefined): JobRow => {
+const jobRow = (job: UserJob | 'gone' | undefined): JobRow => {
     if (job === 'gone') return { kind: 'gone' };
     if (!job) return { kind: 'unknown' };
     const progress = job.state === 'completed' ? 100 : Math.max(0, Math.min(100, job.progress ?? 0));

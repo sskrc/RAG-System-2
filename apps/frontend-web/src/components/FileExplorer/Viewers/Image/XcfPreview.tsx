@@ -65,7 +65,7 @@ interface XcfLayerNode {
     xcfLayer?: any; // Reference to the actual library layer object
 }
 
-export const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const XcfPreview: React.FC<XcfPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
     const canvasRef = useRef<HTMLCanvasElement>(null);

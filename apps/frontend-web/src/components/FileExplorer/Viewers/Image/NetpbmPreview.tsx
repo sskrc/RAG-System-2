@@ -144,7 +144,7 @@ const parseNetpbm = (buffer: ArrayBuffer) => {
     return { width, height, canvas, magic };
 };
 
-export const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const NetpbmPreview: React.FC<NetpbmPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const { contentUrl } = useFileUrls({ shareToken });
     const url = contentUrl(fileUuid);

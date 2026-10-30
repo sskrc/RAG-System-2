@@ -14,7 +14,7 @@ export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 19;
 
 /** The latitude where the Web Mercator square ends (atan(sinh(pi))). */
-export const MAX_MERCATOR_LAT = 85.05112878;
+const MAX_MERCATOR_LAT = 85.05112878;
 
 /**
  * Upper bound on the tiles one frame lays out. An 8K viewport at the smallest

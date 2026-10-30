@@ -9,7 +9,7 @@ import { PINDIR, symBB, symFind, type KiSymbol, type SymbolIndex } from './kicad
 import { compBB, XANG, XMIR, XP, type SchComp, type SchDoc, type SchLabel } from './kicadSch';
 import { drawText, textPoints, textWidth } from './kicadText';
 
-export const KICAD_BG = '#0b0e12';
+const KICAD_BG = '#0b0e12';
 
 const hex2rgba = (h: string, a: number): string => {
     const n = parseInt(h.slice(1), 16);

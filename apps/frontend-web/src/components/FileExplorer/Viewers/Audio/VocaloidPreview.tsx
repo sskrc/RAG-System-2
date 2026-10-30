@@ -120,7 +120,7 @@ const TrackClipPreview: React.FC<{
     />;
 };
 
-export const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, shareToken }) => {
+const VocaloidPreview: React.FC<VocaloidPreviewProps> = ({ fileUuid, filename, shareToken }) => {
     const { t } = useTranslation();
     const [ufData, setUfData] = useState<UfDataDocument | null>(null);
     const [isLoading, setIsLoading] = useState(true);

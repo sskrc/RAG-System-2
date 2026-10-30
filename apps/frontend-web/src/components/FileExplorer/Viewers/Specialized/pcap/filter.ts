@@ -37,13 +37,13 @@ export type FilterNode =
     | { kind: 'host'; value: string };
 
 /** Protocol names a bare word may test for. */
-export const PROTOCOLS = [
+const PROTOCOLS = [
     'frame', 'eth', 'vlan', 'llc', 'stp', 'sll', 'null', 'arp', 'ip', 'ipv6', 'icmp', 'icmpv6', 'igmp', 'tcp', 'udp',
     'dns', 'mdns', 'llmnr', 'http', 'tls', 'sip', 'dhcp', 'ntp', 'quic', 'ssh', 'ssdp', 'lldp', 'eapol', 'gre', 'esp', 'ospf', 'sctp', 'vrrp',
 ];
 
 /** Field names the dissectors fill (see dissect.ts / appProto.ts). */
-export const FIELDS = [
+const FIELDS = [
     'frame.len', 'frame.cap_len', 'eth.addr', 'eth.src', 'eth.dst', 'eth.type', 'vlan.id', 'vlan.priority',
     'arp.opcode', 'arp.src.proto_ipv4', 'arp.dst.proto_ipv4', 'arp.src.hw_mac', 'arp.dst.hw_mac',
     'ip.addr', 'ip.src', 'ip.dst', 'ip.proto', 'ip.ttl', 'ip.id', 'ip.len', 'ip.flags.df', 'ip.flags.mf', 'ip.frag_offset', 'ip.dsfield.dscp',

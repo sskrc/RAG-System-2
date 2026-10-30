@@ -69,7 +69,7 @@ const concat = (chunks: Uint8Array[], limit: number): Uint8Array => {
  * At most `limit` bytes of the body; the rest is cancelled. `ended`: the body
  * finished at or before the limit.
  */
-export const readBoundedBody = async (res: Response, limit: number): Promise<{ bytes: Uint8Array; ended: boolean }> => {
+const readBoundedBody = async (res: Response, limit: number): Promise<{ bytes: Uint8Array; ended: boolean }> => {
     if (!res.body) {
         const all = new Uint8Array(await res.arrayBuffer());
         return { bytes: all.length <= limit ? all : all.slice(0, limit), ended: all.length <= limit };

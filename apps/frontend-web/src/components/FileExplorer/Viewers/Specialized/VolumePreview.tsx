@@ -13,7 +13,7 @@ interface VolumePreviewProps {
 // made-up cloud, twenty fixed white dots and a slider that moved the cloud,
 // labelled as the slice view, whatever the file held (PA-276). A real slice
 // view reads the voxels; until then the preview says only what it knows.
-export const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename }) => {
+const VolumePreview: React.FC<VolumePreviewProps> = ({ value, filename }) => {
     const { t } = useTranslation();
     const header = useMemo(() => parseCubeHeader(value), [value]);
 

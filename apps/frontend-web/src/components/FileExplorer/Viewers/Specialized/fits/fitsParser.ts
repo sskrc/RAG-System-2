@@ -9,16 +9,16 @@
 // Only the headers are parsed up front. Pixel and row data are read lazily,
 // straight from the ArrayBuffer, by `fitsImage.ts` and `fitsTable.ts`.
 
-export const BLOCK = 2880;
-export const CARD = 80;
+const BLOCK = 2880;
+const CARD = 80;
 /** Stop walking after this many HDUs: a corrupt size field could otherwise loop for a long time. */
-export const MAX_HDUS = 1000;
+const MAX_HDUS = 1000;
 /**
  * Largest NAXISn taken as an image axis (what a 32-bit FITS reader accepts).
  * A larger one is a damaged header, not a picture: the HDU is kept for its
  * header but not decoded (PA-205).
  */
-export const MAX_AXIS = 2 ** 31 - 1;
+const MAX_AXIS = 2 ** 31 - 1;
 
 export type CardValue = string | number | boolean | null;
 

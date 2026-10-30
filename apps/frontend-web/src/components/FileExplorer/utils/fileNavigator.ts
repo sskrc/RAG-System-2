@@ -8,7 +8,7 @@ import useEventCallback from '../../../hooks/useEventCallback';
 // the callers that have always imported it from this module.
 export { isKeyboardEditableTarget };
 
-export const fileKey = (file: Inode) => String(file.id);
+const fileKey = (file: Inode) => String(file.id);
 
 export const findFileElement = (container: HTMLElement | null, file: Inode) => {
     if (!container) return null;
@@ -17,7 +17,7 @@ export const findFileElement = (container: HTMLElement | null, file: Inode) => {
         .find((element) => element.dataset.fileId === key) ?? null;
 };
 
-export const isFileNavigatorEmptyTarget = (container: HTMLElement | null, target: EventTarget | null) => {
+const isFileNavigatorEmptyTarget = (container: HTMLElement | null, target: EventTarget | null) => {
     if (!(target instanceof Element)) return false;
     if (target.closest(`[data-file-id], ${KEYBOARD_INTERACTIVE_SELECTOR}, .file-list-header`)) {
         return false;
@@ -33,7 +33,7 @@ export type GridNavItem = {
     rect: DOMRect;
 };
 
-export const getSequentialNavigationTarget = (
+const getSequentialNavigationTarget = (
     files: Inode[],
     direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
     currentFile: Inode | null
@@ -52,7 +52,7 @@ export const getSequentialNavigationTarget = (
     return files[nextIndex] ?? null;
 };
 
-export const getGridNavigationTarget = (
+const getGridNavigationTarget = (
     files: Inode[],
     container: HTMLElement | null,
     direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',

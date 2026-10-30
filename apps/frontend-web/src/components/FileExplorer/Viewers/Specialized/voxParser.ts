@@ -30,7 +30,7 @@ export const MAX_VOX_VOXELS = 2_000_000;
  * parser keeps it to this so a model's centring and the step to the next model
  * cannot be pushed to 4e9 by one chunk (SE-72).
  */
-export const MAX_VOX_SIZE = 256;
+const MAX_VOX_SIZE = 256;
 
 /**
  * Models kept in one file. Each XYZI chunk is a model even with no voxels, and
@@ -47,7 +47,7 @@ export const MAX_VOX_MODELS = 256;
  * divisions, and three's GridHelper builds its line list in JS arrays
  * (SE-72). The sibling viewers draw a fixed 20-25.
  */
-export const MAX_GRID_DIVISIONS = 200;
+const MAX_GRID_DIVISIONS = 200;
 
 // Default MagicaVoxel palette (generated the same way the reference
 // implementation does when no RGBA chunk is present)

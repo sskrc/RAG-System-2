@@ -21,7 +21,7 @@ export const ipv4 = (d: Uint8Array, o: number): string =>
     `${u8(d, o)}.${u8(d, o + 1)}.${u8(d, o + 2)}.${u8(d, o + 3)}`;
 
 /** RFC 5952 text form: lower case, longest zero run (≥ 2 groups) compressed. */
-export const formatIPv6Groups = (g: number[]): string => {
+const formatIPv6Groups = (g: number[]): string => {
     let bestAt = -1, bestLen = 0;
     for (let i = 0; i < 8;) {
         if (g[i] !== 0) { i++; continue; }

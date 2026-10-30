@@ -12,7 +12,7 @@
 import { hduNumber, imageShape, type FitsHdu } from './fitsParser';
 
 /** Display budget: a 4096 x 4096 plane decodes at full resolution, anything larger is strided. */
-export const MAX_DISPLAY_PIXELS = 4096 * 4096;
+const MAX_DISPLAY_PIXELS = 4096 * 4096;
 
 export interface PixelFormat {
     bytes: number;
@@ -23,7 +23,7 @@ export interface PixelFormat {
     blank: number | null;
 }
 
-export function pixelFormat(h: FitsHdu): PixelFormat {
+function pixelFormat(h: FitsHdu): PixelFormat {
     const bscale = hduNumber(h, 'BSCALE', 1);
     const bzero = hduNumber(h, 'BZERO', 0);
     const b = h.values.get('BLANK');
@@ -76,7 +76,7 @@ export interface DecodedPlane {
     sample: Float32Array;
 }
 
-export const SAMPLE_SIZE = 100_000;
+const SAMPLE_SIZE = 100_000;
 
 /**
  * The smallest stride whose strided plane fits `budget` pixels. The pixel
@@ -136,7 +136,7 @@ export function decodePlane(buf: ArrayBuffer, h: FitsHdu, plane = 0, budget = MA
 }
 
 /** Evenly spaced finite values, sorted ascending. */
-export function sampleSorted(data: Float32Array, finiteCount?: number, size = SAMPLE_SIZE): Float32Array {
+function sampleSorted(data: Float32Array, finiteCount?: number, size = SAMPLE_SIZE): Float32Array {
     const n = finiteCount ?? data.reduce((a, v) => (Number.isFinite(v) ? a + 1 : a), 0);
     if (n === 0) return new Float32Array(0);
     const step = Math.max(1, n / size);

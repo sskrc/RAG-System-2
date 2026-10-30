@@ -16,7 +16,7 @@ export type Alphabet = 'dna' | 'rna' | 'protein';
 const A = 1, C = 2, G = 4, T = 8;
 
 /** Bit set of the bases a nucleotide code stands for; 0 for anything else. */
-export const NUC_MASK = (() => {
+const NUC_MASK = (() => {
     const m = new Uint8Array(256);
     const set = (ch: string, v: number) => {
         m[ch.charCodeAt(0)] = v;

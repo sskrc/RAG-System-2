@@ -1,8 +1,8 @@
 const FILE_SCROLL_REGION_SELECTOR = '[data-file-scroll-region="true"]';
 
-export const EDGE_SCROLL_ZONE_PX = 80;
-export const EDGE_SCROLL_MIN_PX = 2;
-export const EDGE_SCROLL_MAX_PX = 18;
+const EDGE_SCROLL_ZONE_PX = 80;
+const EDGE_SCROLL_MIN_PX = 2;
+const EDGE_SCROLL_MAX_PX = 18;
 
 export interface VisibleScrollBounds {
     top: number;

@@ -10,15 +10,15 @@ const FONT_SIZE_STORAGE_KEY = 'rag.editor.fontSize';
 const FONT_SIZE_EVENT = 'rag:editor-font-size';
 
 export const EDITOR_FONT_SIZE_DEFAULT = 14;
-export const EDITOR_FONT_SIZE_MIN = 8;
-export const EDITOR_FONT_SIZE_MAX = 40;
+const EDITOR_FONT_SIZE_MIN = 8;
+const EDITOR_FONT_SIZE_MAX = 40;
 
 const clampFontSize = (size: number) => Math.min(
     EDITOR_FONT_SIZE_MAX,
     Math.max(EDITOR_FONT_SIZE_MIN, Math.round(size))
 );
 
-export const readEditorFontSize = (): number => {
+const readEditorFontSize = (): number => {
     try {
         const raw = window.localStorage.getItem(FONT_SIZE_STORAGE_KEY);
         const parsed = raw === null ? Number.NaN : Number(raw);
@@ -28,7 +28,7 @@ export const readEditorFontSize = (): number => {
     }
 };
 
-export const setEditorFontSize = (next: number | ((current: number) => number)) => {
+const setEditorFontSize = (next: number | ((current: number) => number)) => {
     const value = clampFontSize(typeof next === 'function' ? next(readEditorFontSize()) : next);
     try {
         window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(value));

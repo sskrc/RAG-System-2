@@ -10,20 +10,20 @@ export enum JapaneseLyricsType {
 }
 
 // Words.kt helpers
-export function isKana(text: string): boolean {
+function isKana(text: string): boolean {
     return kanas.includes(text);
 }
 
-export function isRomaji(text: string): boolean {
+function isRomaji(text: string): boolean {
     return romajis.includes(text);
 }
 
-export function toRomaji(text: string): string {
+function toRomaji(text: string): string {
     const entry = kanaToRomaji.find(item => item[0] === text);
     return entry ? entry[1] : text;
 }
 
-export function toKana(text: string): string {
+function toKana(text: string): string {
     const entry = kanaToRomaji.find(item => item[1] === text);
     return entry ? entry[0] : text;
 }

@@ -24,7 +24,7 @@ const FULLSCREEN_CHANGE_EVENTS = [
     'MSFullscreenChange',
 ];
 
-export const getFullscreenElement = (): Element | null => {
+const getFullscreenElement = (): Element | null => {
     const fullscreenDocument = document as FullscreenDocument;
     return (
         document.fullscreenElement ||
@@ -35,7 +35,7 @@ export const getFullscreenElement = (): Element | null => {
     );
 };
 
-export const enterFullscreen = async (element: HTMLElement | null) => {
+const enterFullscreen = async (element: HTMLElement | null) => {
     const target = element as FullscreenTarget | null;
     if (!target) return;
 
@@ -50,7 +50,7 @@ export const enterFullscreen = async (element: HTMLElement | null) => {
     }
 };
 
-export const exitFullscreen = async () => {
+const exitFullscreen = async () => {
     const fullscreenDocument = document as FullscreenDocument;
 
     if (document.exitFullscreen) {

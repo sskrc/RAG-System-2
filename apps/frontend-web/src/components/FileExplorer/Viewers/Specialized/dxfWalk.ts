@@ -28,10 +28,10 @@ export interface DxfBlockLike<E> { entities?: E[] }
  */
 export const MAX_DXF_EXPANDED = 3_000_000;
 /** Nesting of block references; real drawings stay in single digits. */
-export const MAX_DXF_DEPTH = 32;
+const MAX_DXF_DEPTH = 32;
 
 /** An expanded entity's cost: itself and the points it strokes. */
-export const entityCost = (entity: DxfEntityLike): number =>
+const entityCost = (entity: DxfEntityLike): number =>
     1 + (entity.vertices?.length ?? 0) + (entity.controlPoints?.length ?? 0);
 
 export interface DxfWalkResult {

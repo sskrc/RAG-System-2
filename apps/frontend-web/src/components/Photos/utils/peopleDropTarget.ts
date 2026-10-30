@@ -19,7 +19,7 @@ export interface DropBox {
 const DROP_SELECTOR = '[data-people-drop-kind][data-people-drop-id]';
 
 /** The tile under an element, read from its `data-people-drop-*` attributes. */
-export const dropTargetFromElement = (element: Element | null): PeopleDropTarget | null => {
+const dropTargetFromElement = (element: Element | null): PeopleDropTarget | null => {
   const dropElement = element?.closest<HTMLElement>(DROP_SELECTOR);
   const kind = dropElement?.dataset.peopleDropKind;
   const id = Number(dropElement?.dataset.peopleDropId);

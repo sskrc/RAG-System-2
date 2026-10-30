@@ -12,7 +12,7 @@ import type { Message, PendingOperation, QuestionAnswerRecord } from './chatType
 import type { QuestionAnswer } from './operationFollowUp';
 import { operationStatus } from './traceTimeline';
 
-export const ASK_USER_TOOL = 'ask_user';
+const ASK_USER_TOOL = 'ask_user';
 
 export interface QuestionOption {
     label: string;

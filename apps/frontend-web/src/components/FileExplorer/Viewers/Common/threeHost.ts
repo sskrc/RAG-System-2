@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { disposeThreeScene } from './disposeThreeScene';
 
 /** The device pixel ratio a viewer renders at: sharp on a phone, never more than 2× the work. */
-export const VIEWER_MAX_PIXEL_RATIO = 2;
+const VIEWER_MAX_PIXEL_RATIO = 2;
 
 export interface ThreeHostOptions<C extends THREE.Camera> {
     camera: C;

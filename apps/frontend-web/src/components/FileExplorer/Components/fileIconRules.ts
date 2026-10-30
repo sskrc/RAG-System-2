@@ -91,7 +91,7 @@ export interface IconRule {
  * Specific extensions come first (a language's colour, the Office brands),
  * then the kinds, and plain text last.
  */
-export const ICON_RULES: readonly IconRule[] = [
+const ICON_RULES: readonly IconRule[] = [
     // Code, by language.
     { icon: FileCode, tint: 'rust', extensions: ['rs'] },
     { icon: FileCode, tint: 'python', extensions: ['py'] },

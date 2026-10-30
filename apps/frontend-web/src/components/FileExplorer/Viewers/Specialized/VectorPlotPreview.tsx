@@ -12,7 +12,7 @@ interface VectorPlotPreviewProps {
     filename: string;
 }
 
-export const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, filename }) => {
+const VectorPlotPreview: React.FC<VectorPlotPreviewProps> = ({ value, filename }) => {
     const { t } = useTranslation();
     const canvasRef = useRef<HTMLDivElement>(null);
 

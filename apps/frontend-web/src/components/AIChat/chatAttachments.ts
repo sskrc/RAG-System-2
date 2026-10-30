@@ -29,13 +29,13 @@ export const DOCUMENT_ATTACHMENT_EXTENSIONS = new Set(['pdf', 'doc', 'docx', 'pp
  * MIME type and its own extension lists; these only have to catch what a
  * browser leaves without a MIME type.
  */
-export const AUDIO_ATTACHMENT_EXTENSIONS = new Set([
+const AUDIO_ATTACHMENT_EXTENSIONS = new Set([
     'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'wma', 'aif', 'aiff', 'amr', 'mka', 'weba', 'caf',
 ]);
-export const VIDEO_ATTACHMENT_EXTENSIONS = new Set([
+const VIDEO_ATTACHMENT_EXTENSIONS = new Set([
     'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'flv', '3gp', '3g2', 'mts', 'm2ts', 'ts', 'mpg', 'mpeg', 'ogv',
 ]);
-export const MIME_BY_EXTENSION: Record<string, string> = {
+const MIME_BY_EXTENSION: Record<string, string> = {
     png: 'image/png',
     jpg: 'image/jpeg',
     jpeg: 'image/jpeg',
@@ -77,7 +77,7 @@ export const MAX_BINARY_ATTACHMENT_BYTES = 12 * 1024 * 1024;
 export const MAX_TOTAL_BINARY_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 export const MAX_IMAGE_ATTACHMENTS = 4;
 /** The server's default `AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES`; it enforces its own. */
-export const MAX_MEDIA_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_MEDIA_ATTACHMENT_BYTES = 2 * 1024 * 1024 * 1024;
 
 /** `audio` / `video` for a file the upload endpoint should take, else `null`. */
 export const mediaKindForFile = (mime: string, ext: string): 'audio' | 'video' | null => {
@@ -134,7 +134,7 @@ export const fileExtension = (name: string) => {
 
 export const mimeForFile = (file: File, ext = fileExtension(file.name)) => file.type || MIME_BY_EXTENSION[ext] || 'application/octet-stream';
 
-export const attachmentIdForFile = (file: File) => `${file.name}-${file.size}-${file.lastModified}-${randomUUID()}`;
+const attachmentIdForFile = (file: File) => `${file.name}-${file.size}-${file.lastModified}-${randomUUID()}`;
 
 export const revokeAttachmentPreviewUrl = (previewUrl?: string) => {
     if (!previewUrl || !previewUrl.startsWith('blob:')) return;
@@ -166,14 +166,14 @@ export const looksLikeText = (text: string) => {
     return suspicious / sample.length < 0.02;
 };
 
-export const readAsDataUrlWithFileReader = (file: File) => new Promise<string>((resolve, reject) => {
+const readAsDataUrlWithFileReader = (file: File) => new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
     reader.readAsDataURL(file);
 });
 
-export const readAsDataUrl = async (file: File, mime: string) => {
+const readAsDataUrl = async (file: File, mime: string) => {
     try {
         const value = await readAsDataUrlWithFileReader(file);
         if (value.startsWith('data:')) return value;
@@ -469,7 +469,7 @@ export const sentAttachments = (attachments: ChatAttachment[]): ChatAttachment[]
 const DRAWN_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
 
 /** The type the backend gives a score in ABC notation (`media_types.rs`). */
-export const SCORE_MIME = 'text/vnd.abc';
+const SCORE_MIME = 'text/vnd.abc';
 
 /**
  * Whether an attachment is a score in ABC notation (a music generation's

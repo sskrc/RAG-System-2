@@ -20,7 +20,7 @@ import { fitLine, lagBefore, placeLines, segmentOf } from './dubPlan';
  */
 
 /** The instrumental is made this many seconds at a time (the server's `SEGMENT_SECONDS`). */
-export const SEGMENT_SECONDS = 60;
+const SEGMENT_SECONDS = 60;
 /** The lines are kept this many cues ahead of the one on screen. */
 const LINES_AHEAD = 12;
 /** What must be voiced before the dub begins: the cues in this many seconds ahead of the playhead. */

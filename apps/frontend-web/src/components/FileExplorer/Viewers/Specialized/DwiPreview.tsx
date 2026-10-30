@@ -109,7 +109,7 @@ const NoteSet: React.FC<{ chars: string }> = ({ chars }) => {
     );
 };
 
-export const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
+const DwiPreview: React.FC<DwiPreviewProps> = ({ value }) => {
     const { t } = useTranslation();
     const { metadata, charts } = useMemo(() => {
         const meta: DwiMetadata = {};

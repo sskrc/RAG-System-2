@@ -132,7 +132,7 @@ export const MAX_FLAT_SHAPES = 400000;
  * of 32767 x 32767 onto an empty (or missing) cell produced nothing and was
  * never stopped - 232 bytes held the tab for good (PA-225).
  */
-export const MAX_FLAT_WORK = 5_000_000;
+const MAX_FLAT_WORK = 5_000_000;
 /**
  * Points allowed in the flattened output, over all shapes. 5 million points
  * are 10 million numbers (about 80 MB); an ordinary large layout is well
@@ -281,12 +281,12 @@ export function flattenGDS(lib: GdsLibrary, top: string): FlatResult {
     return { shapes: out, truncated: full || budget.truncated };
 }
 
-export const GDS_PALETTE = ['#4fc3f7', '#ff7043', '#9ccc65', '#ba68c8', '#ffd54f', '#4db6ac', '#f06292', '#7986cb',
+const GDS_PALETTE = ['#4fc3f7', '#ff7043', '#9ccc65', '#ba68c8', '#ffd54f', '#4db6ac', '#f06292', '#7986cb',
     '#a1887f', '#90a4ae', '#e57373', '#81c784', '#64b5f6', '#ffb74d', '#4dd0e1', '#dce775'];
 
 export interface GdsLayerInfo { key: string; layer: number; dt: number; n: number; color: string; on: boolean }
 
-export const layerKey = (s: { layer: number; dt: number }) => `${s.layer}/${s.dt}`;
+const layerKey = (s: { layer: number; dt: number }) => `${s.layer}/${s.dt}`;
 
 export function buildLayers(flat: FlatShape[], previous?: Map<string, GdsLayerInfo>): Map<string, GdsLayerInfo> {
     const m = new Map<string, GdsLayerInfo>();

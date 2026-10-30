@@ -143,7 +143,7 @@ const isScalarCode = (c: number) =>
 const lower = (c: number) => (c >= 65 && c <= 90 ? c + 32 : c);
 
 /** Default ceiling on stored changes across all signals. */
-export const MAX_CHANGES = 12_000_000;
+const MAX_CHANGES = 12_000_000;
 
 export interface ParserOptions {
     maxChanges?: number;

@@ -15,7 +15,7 @@ import { currentUrl, historyMark, markId, markRecord, pushEntry, replaceEntry, s
 export const PHOTO_QUERY_PARAM = 'photo';
 export const PERSON_QUERY_PARAM = 'person';
 export const CLUSTER_QUERY_PARAM = 'cluster';
-export const PHOTO_UI_HISTORY_KEY = '__ragPhotoUi';
+const PHOTO_UI_HISTORY_KEY = '__ragPhotoUi';
 
 export type PhotoUiHistoryKind = 'preview' | 'person';
 

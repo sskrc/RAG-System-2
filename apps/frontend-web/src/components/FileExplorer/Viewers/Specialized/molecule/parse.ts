@@ -20,7 +20,7 @@ const ascii = (bytes: Uint8Array, n: number) => {
 };
 
 /** Is this the MSVC program database that shares the `.pdb` extension? */
-export function isMsfPdb(bytes: Uint8Array): boolean {
+function isMsfPdb(bytes: Uint8Array): boolean {
     const head = ascii(bytes, 64);
     return head.startsWith('Microsoft C/C++ MSF') || head.startsWith('Microsoft C/C++ program database');
 }
@@ -59,7 +59,7 @@ const fromExt = (ext: string): Kind | null => {
     }
 };
 
-export function extOf(filename: string): string {
+function extOf(filename: string): string {
     const m = /\.([^./\\]+)$/.exec(filename);
     return m ? m[1].toLowerCase() : '';
 }

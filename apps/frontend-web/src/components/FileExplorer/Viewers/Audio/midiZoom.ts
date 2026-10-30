@@ -6,7 +6,7 @@
 
 export const MIN_TICK_WIDTH = 0.01;
 export const MAX_TICK_WIDTH = 5;
-export const MIN_KEY_HEIGHT = 6;
+const MIN_KEY_HEIGHT = 6;
 export const MAX_KEY_HEIGHT = 60;
 
 export const clampTickWidth = (w: number) => Math.max(MIN_TICK_WIDTH, Math.min(MAX_TICK_WIDTH, w));
@@ -15,7 +15,7 @@ export const clampTickWidth = (w: number) => Math.max(MIN_TICK_WIDTH, Math.min(M
     1/60 in Firefox) while the canvas draws the exact value, so an arbitrary
     height drifts the bottom keys off their notes by up to a pixel. A quarter
     pixel is exact on both grids. */
-export const KEY_HEIGHT_STEP = 0.25;
+const KEY_HEIGHT_STEP = 0.25;
 export const clampKeyHeight = (h: number) =>
     Math.round(Math.max(MIN_KEY_HEIGHT, Math.min(MAX_KEY_HEIGHT, h)) / KEY_HEIGHT_STEP) * KEY_HEIGHT_STEP;
 
@@ -28,9 +28,9 @@ export interface Point { x: number; y: number }
     fingers held one above the other zoom pitch, and a diagonal zooms both.
     The axes are fixed when the pinch starts so that the minor axis cannot
     wobble while the hand moves. */
-export const PINCH_AXIS_LOCK_DEG = 30;
+const PINCH_AXIS_LOCK_DEG = 30;
 /** Below this span (px) an axis is too short to divide by: it stays put. */
-export const PINCH_MIN_AXIS_SPAN = 24;
+const PINCH_MIN_AXIS_SPAN = 24;
 
 export interface PinchStart {
     /** Which axes this pinch zooms. The other one only pans. */

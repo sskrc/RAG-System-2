@@ -21,7 +21,7 @@ const ORIENTATION_NUMERIC_DEGREES: Record<string, number> = {
 
 const ORIENTATION_LABEL_BY_DEGREES = ['Horizontal (normal)', 'Rotate 90 CW', 'Rotate 180', 'Rotate 270 CW'];
 
-export const applySessionRotationToOrientation = (
+const applySessionRotationToOrientation = (
     base: string | null | undefined,
     deltaDegrees: number,
 ): string | null | undefined => {

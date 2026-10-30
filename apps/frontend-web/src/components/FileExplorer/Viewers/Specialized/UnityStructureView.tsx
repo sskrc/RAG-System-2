@@ -82,7 +82,7 @@ const parseUnityYaml = (text: string): UnityObject[] => {
     return objects;
 };
 
-export const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, filename }) => {
+const UnityStructureView: React.FC<UnityStructureViewProps> = ({ value, filename }) => {
     const { t } = useTranslation();
     const [selectedId, setSelectedId] = useState<string | null>(null);
 

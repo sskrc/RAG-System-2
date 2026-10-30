@@ -34,7 +34,7 @@ export interface RowInput {
     matches?: { starts: Int32Array; length: number; current: number };
 }
 
-export function rowMarks(input: RowInput): Uint8Array {
+function rowMarks(input: RowInput): Uint8Array {
     const { from, to, feature, matches } = input;
     const marks = new Uint8Array(to - from);
     if (feature) {

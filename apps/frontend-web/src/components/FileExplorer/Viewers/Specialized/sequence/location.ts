@@ -61,7 +61,7 @@ class LocationSyntaxError extends Error {}
  * levels (`join(complement(join(...)))`); each level copies the spans below it,
  * so the work is depth x spans and only the call stack stops it (SE-73).
  */
-export const MAX_LOCATION_DEPTH = 32;
+const MAX_LOCATION_DEPTH = 32;
 
 /**
  * Characters of a location the parser reads (whitespace removed). A location is

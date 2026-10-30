@@ -66,7 +66,7 @@ export const cancelJob = async (id: string): Promise<void> => {
 export const getSeparationModels = async (): Promise<SeparationModel[]> =>
     (await apiClient.get<SeparationModel[]>(apiUrl(routes.jobSeparationModels))).data;
 
-export const getJobCapabilities = async (): Promise<JobCapabilities> =>
+const getJobCapabilities = async (): Promise<JobCapabilities> =>
     (await apiClient.get<JobCapabilities>(apiUrl(routes.jobCapabilities))).data;
 
 /** The download of a job's output `output` (its place in the job's `outputs`). */
@@ -95,7 +95,7 @@ let loadedCapabilities: JobCapabilities | null = null;
  * offered a conversion the dialog then refused. A failed ask is asked again
  * next time.
  */
-export const loadJobCapabilities = (): Promise<JobCapabilities> => {
+const loadJobCapabilities = (): Promise<JobCapabilities> => {
     if (!capabilitiesRequest || Date.now() - capabilitiesRequest.at > CAPABILITIES_TTL_MS) {
         const request = {
             at: Date.now(),

@@ -5,7 +5,7 @@ import useEventCallback from '../../../hooks/useEventCallback';
 type Section = 'media' | 'info';
 
 /** Elements that keep their own pointer: a drag starting on one does not scroll the page. */
-export const PREVIEW_GESTURE_IGNORED_SELECTOR = [
+const PREVIEW_GESTURE_IGNORED_SELECTOR = [
   'input',
   'textarea',
   'select',

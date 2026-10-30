@@ -10,7 +10,7 @@
  * YAML when it parses, else plain text), for an extension whose text could be
  * anything (`.txt`, `.log`, `.csv`).
  */
-export const GUESS_FROM_CONTENT = 'guess';
+const GUESS_FROM_CONTENT = 'guess';
 
 export const EDITOR_LANGUAGES: Readonly<Record<string, string>> = {
     'js': 'javascript',

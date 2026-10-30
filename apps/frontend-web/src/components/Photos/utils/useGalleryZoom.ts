@@ -17,7 +17,7 @@ interface GalleryZoomAnchor {
   relativeY: number;
 }
 
-export const DEFAULT_GALLERY_ZOOM = 0.65;
+const DEFAULT_GALLERY_ZOOM = 0.65;
 
 export interface UseGalleryZoomOptions {
   /** 拡大対象のスクロールコンテナ。タイルは `[data-photo-gallery-item]` を持つ。 */

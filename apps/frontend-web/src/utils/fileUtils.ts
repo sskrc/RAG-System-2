@@ -9,17 +9,17 @@ export const isTorrentFile = (name: string) => hasKind(name, 'torrent');
 
 export const isEpubFile = (name: string) => hasKind(name, 'epub');
 
-export const isGpxFile = (name: string) => hasKind(name, 'gpx');
+const isGpxFile = (name: string) => hasKind(name, 'gpx');
 
-export const isKmlFile = (name: string) => hasKind(name, 'kml');
+const isKmlFile = (name: string) => hasKind(name, 'kml');
 
-export const isKmzFile = (name: string) => hasKind(name, 'kmz');
+const isKmzFile = (name: string) => hasKind(name, 'kmz');
 
-export const isGeoJsonFile = (name: string) => hasKind(name, 'geoJson');
+const isGeoJsonFile = (name: string) => hasKind(name, 'geoJson');
 
-export const isShapefile = (name: string) => hasKind(name, 'shapefile');
+const isShapefile = (name: string) => hasKind(name, 'shapefile');
 
-export const isFitFile = (name: string) => hasKind(name, 'fit');
+const isFitFile = (name: string) => hasKind(name, 'fit');
 
 export const isGeoMapFile = (name: string) => {
     if (!name) return false;
@@ -200,10 +200,6 @@ export const isPmxFile = (name: string) => hasKind(name, 'pmx');
 export const isVmdFile = (name: string) => hasKind(name, 'vmd');
 
 export const isVpdFile = (name: string) => hasKind(name, 'vpd');
-
-export const isMmdFile = (name: string) => {
-    return isPmxFile(name) || isVmdFile(name) || isVpdFile(name);
-};
 
 export const isScratchFile = (name: string) => hasKind(name, 'scratch');
 

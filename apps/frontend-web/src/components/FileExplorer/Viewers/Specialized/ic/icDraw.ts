@@ -5,7 +5,7 @@ import type { FlatShape, GdsLayerInfo } from './gdsParser';
 import type { SymbolLibrary, XschemDoc } from './xschemParser';
 import { baseName, symKind, symShapes, xcol } from './xschemParser';
 
-export const IC_BG = '#0b0e13';
+const IC_BG = '#0b0e13';
 
 function niceStep(x: number) {
     const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 1e-12))));

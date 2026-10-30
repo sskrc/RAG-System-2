@@ -7,10 +7,10 @@
  */
 
 /** The longest side of a picture sent from the camera. */
-export const CAMERA_MAX_SIDE = 1536;
+const CAMERA_MAX_SIDE = 1536;
 
 /** JPEG quality of the picture: a photo of a page stays readable. */
-export const CAMERA_JPEG_QUALITY = 0.9;
+const CAMERA_JPEG_QUALITY = 0.9;
 
 /** `width` × `height` shrunk to `maxSide` on the long side, never enlarged; whole pixels, at least 1. */
 export const fitWithin = (width: number, height: number, maxSide: number = CAMERA_MAX_SIDE): { width: number; height: number } => {
@@ -28,7 +28,7 @@ export const CAMERA_FRAME_MIME = 'application/x-camera-frame';
 export const CAMERA_FRAME_NAME = 'camera-frame';
 
 /** JPEG quality of a frame sent while talking: smaller than a photo, the model reads it as a description. */
-export const LIVE_FRAME_JPEG_QUALITY = 0.7;
+const LIVE_FRAME_JPEG_QUALITY = 0.7;
 
 const two = (value: number) => String(value).padStart(2, '0');
 

@@ -20,9 +20,9 @@ import { isTextEntryTarget } from '../../../../shortcuts/editableTarget';
 // app-level shortcuts that stand aside for focused widgets do so for it.
 
 /** j / l -- the only relative seek, now that the arrows step between files. */
-export const JUMP_SEEK_SECONDS = 10;
+const JUMP_SEEK_SECONDS = 10;
 /** ArrowUp / ArrowDown, as a fraction of full scale. */
-export const VOLUME_STEP = 0.05;
+const VOLUME_STEP = 0.05;
 // `,` / `.` step one frame on YouTube. We have no per-file frame rate here, so
 // assume 30fps -- close enough to land on a neighbouring frame for any source.
 export const FRAME_STEP_SECONDS = 1 / 30;

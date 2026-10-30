@@ -62,7 +62,7 @@ export const keysInScope = (grants: readonly AlwaysAllowGrant[], scope: string):
 );
 
 /** Lines and characters a card's arguments show before "show all". */
-export const ARGUMENT_PREVIEW_LINES = 8;
+const ARGUMENT_PREVIEW_LINES = 8;
 export const ARGUMENT_PREVIEW_CHARS = 800;
 
 /**

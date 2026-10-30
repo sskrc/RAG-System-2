@@ -15,7 +15,7 @@ export interface NetlistDoc {
     sheets: Array<{ num: string; name: string; title: string; src: string }>;
 }
 
-export function parseNetlist(root: SNode, fname: string): NetlistDoc {
+function parseNetlist(root: SNode, fname: string): NetlistDoc {
     const D: NetlistDoc = { name: baseName(fname), comps: [], nets: [], design: {}, libparts: 0, sheets: [] };
 
     const des = kid(root, 'design');

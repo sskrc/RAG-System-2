@@ -100,7 +100,7 @@ export function parseXschem(src: string): XschemDoc {
     return d;
 }
 
-export function xsRot(rot: number, flip: number, x: number, y: number): [number, number] {
+function xsRot(rot: number, flip: number, x: number, y: number): [number, number] {
     if (flip) x = -x;
     switch (((rot % 4) + 4) % 4) {
         case 0: return [x, y];
@@ -151,7 +151,7 @@ export interface SymbolLibrary {
     missing: Set<string>;            // references requested but not loaded
 }
 
-export const symKey = (ref: string) => (ref || '').trim().replace(/\\/g, '/');
+const symKey = (ref: string) => (ref || '').trim().replace(/\\/g, '/');
 
 export function resolveSym(c: XsComp, lib: SymbolLibrary): { d: XschemDoc; exact: boolean } {
     const key = symKey(c.sym);

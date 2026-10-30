@@ -77,7 +77,7 @@ export interface NiftiVolume {
 
 interface DtypeInfo { name: string; bytes: number; components: 1 | 3 | 4 }
 
-export const DATATYPES: Readonly<Record<number, DtypeInfo>> = {
+const DATATYPES: Readonly<Record<number, DtypeInfo>> = {
     2: { name: 'UINT8', bytes: 1, components: 1 },
     4: { name: 'INT16', bytes: 2, components: 1 },
     8: { name: 'INT32', bytes: 4, components: 1 },
@@ -93,10 +93,10 @@ export const DATATYPES: Readonly<Record<number, DtypeInfo>> = {
     2304: { name: 'RGBA32', bytes: 4, components: 4 },
 };
 
-export const datatypeName = (code: number): string => DATATYPES[code]?.name ?? `#${code}`;
+const datatypeName = (code: number): string => DATATYPES[code]?.name ?? `#${code}`;
 
 /** Refuse volumes whose voxel data alone would exceed this many bytes. */
-export const MAX_VOXEL_BYTES = 1024 * 1024 * 1024;
+const MAX_VOXEL_BYTES = 1024 * 1024 * 1024;
 
 const HOST_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
@@ -115,7 +115,7 @@ const readString = (bytes: Uint8Array, off: number, len: number): string => {
  * Detection is by sizeof_hdr (348 / 540) in either byte order, exactly as the
  * reference implementation does.
  */
-export function sniffNifti(bytes: Uint8Array): { version: 1 | 2; littleEndian: boolean } | null {
+function sniffNifti(bytes: Uint8Array): { version: 1 | 2; littleEndian: boolean } | null {
     if (bytes.byteLength < 4) return null;
     const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const le = dv.getInt32(0, true);

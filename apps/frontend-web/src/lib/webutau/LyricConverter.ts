@@ -239,7 +239,7 @@ function phonemicRomajiToMorae(s: string): string[] {
     return morae;
 }
 
-export function englishWordToMorae(word: string): string[] {
+function englishWordToMorae(word: string): string[] {
     const clean = word.toLowerCase().replace(/[^a-z]/g, '');
     if (!clean) return [];
     const exception = EN_EXCEPTIONS[clean];

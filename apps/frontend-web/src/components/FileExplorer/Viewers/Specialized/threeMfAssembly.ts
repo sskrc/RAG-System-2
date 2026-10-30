@@ -29,12 +29,12 @@ export const MAX_3MF_NODES = 50_000;
  * geometry but is drawn again on each frame, so 50,000 copies of a part of a
  * million triangles are 5e10 triangles from a few hundred bytes of references.
  */
-export const MAX_3MF_TRIANGLES = 4_000_000;
+const MAX_3MF_TRIANGLES = 4_000_000;
 /** Nesting of components; real assemblies are a few levels deep. */
-export const MAX_3MF_DEPTH = 32;
+const MAX_3MF_DEPTH = 32;
 
 /** Parse a 3MF 4×3 row-major transform string, with the Y/Z swap for Three.js. */
-export const parse3mfTransform = (s: string): THREE.Matrix4 => {
+const parse3mfTransform = (s: string): THREE.Matrix4 => {
     const v = s.trim().split(/\s+/).map(Number);
     if (v.length !== 12) return new THREE.Matrix4();
     // 3MF row-major: [m00 m01 m02 | m10 m11 m12 | m20 v21 m22 | tx ty tz]

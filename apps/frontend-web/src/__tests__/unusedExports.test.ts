@@ -1,0 +1,90 @@
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+// A function or constant is exported only when another file uses it (AR-116).
+// An export nobody else imports reads as a door other modules go through, and
+// it is not: the next reader looks for a caller that does not exist.
+//
+// What stays exported without another file's use:
+//  - a default export (React.lazy and the registry import it with no name);
+//  - types and interfaces (they cost nothing at run time);
+//  - generated files (`*.generated.ts`);
+//  - what a test file uses (a door kept for the test, like `sameSubject`).
+// Uses are found by the compiler's own symbol resolution, so a dynamic
+// `import()` followed by a property read counts the same as an import.
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const isTest = (file: string) => /(\.test\.|\.spec\.|__tests__\/|\/test\/)/.test(file);
+
+const findUnusedExports = (): string[] => {
+    const configPath = path.join(root, 'tsconfig.app.json');
+    const parsed = ts.getParsedCommandLineOfConfigFile(
+        configPath,
+        {},
+        {
+            ...ts.sys,
+            onUnRecoverableConfigFileDiagnostic: (d) => {
+                throw new Error(ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+            },
+        },
+    );
+    if (!parsed) throw new Error('tsconfig.app.json did not parse');
+    const program = ts.createProgram(parsed.fileNames, parsed.options);
+    const checker = program.getTypeChecker();
+    const srcDir = path.join(root, 'src') + path.sep;
+    const sources = program.getSourceFiles().filter((f) => f.fileName.startsWith(srcDir) && !f.isDeclarationFile);
+
+    // Declaration node -> the files that name it.
+    const usedIn = new Map<ts.Node, Set<string>>();
+    const record = (symbol: ts.Symbol | undefined, file: string) => {
+        for (const decl of symbol?.declarations ?? []) {
+            let files = usedIn.get(decl);
+            if (!files) usedIn.set(decl, (files = new Set()));
+            files.add(file);
+        }
+    };
+    for (const sf of sources) {
+        const visit = (node: ts.Node) => {
+            if (ts.isIdentifier(node)) {
+                const symbol = checker.getSymbolAtLocation(node);
+                record(symbol, sf.fileName);
+                if (symbol && symbol.flags & ts.SymbolFlags.Alias) record(checker.getAliasedSymbol(symbol), sf.fileName);
+            }
+            // `const { a } = await import('./x')` names a through the namespace's type.
+            if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+                const key = node.propertyName ?? node.name;
+                if (ts.isIdentifier(key)) record(checker.getTypeAtLocation(node.parent).getProperty(key.text), sf.fileName);
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(sf);
+    }
+
+    const values = ts.SymbolFlags.Function | ts.SymbolFlags.Variable | ts.SymbolFlags.Class | ts.SymbolFlags.Enum;
+    const unused: string[] = [];
+    for (const sf of sources) {
+        if (isTest(sf.fileName) || sf.fileName.includes('.generated.')) continue;
+        const module = checker.getSymbolAtLocation(sf);
+        if (!module) continue;
+        for (const exported of checker.getExportsOfModule(module)) {
+            if (exported.escapedName === 'default') continue;
+            const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+            if (!(symbol.flags & values) || symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias)) continue;
+            const own = (symbol.declarations ?? []).filter((d) => d.getSourceFile() === sf);
+            if (own.length === 0) continue; // a re-export (a barrel)
+            const users = new Set<string>();
+            for (const decl of symbol.declarations ?? []) for (const f of usedIn.get(decl) ?? []) users.add(f);
+            users.delete(sf.fileName);
+            if (users.size === 0) unused.push(`${path.relative(root, sf.fileName)}: ${String(exported.escapedName)}`);
+        }
+    }
+    return unused.sort();
+};
+
+describe('exports', () => {
+    it('are exported only when another file uses them', () => {
+        expect(findUnusedExports()).toEqual([]);
+    }, 180_000);
+});

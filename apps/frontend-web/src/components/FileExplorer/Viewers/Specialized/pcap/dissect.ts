@@ -21,13 +21,13 @@ export type { Conversation, Ctx, Field, FieldValue, Layer, Summary } from './mod
 
 // ───────────────────────── names ─────────────────────────
 
-export const ETHERTYPES: Record<number, string> = {
+const ETHERTYPES: Record<number, string> = {
     0x0800: 'IPv4', 0x0806: 'ARP', 0x86dd: 'IPv6', 0x8100: '802.1Q', 0x88a8: '802.1ad', 0x88cc: 'LLDP',
     0x888e: 'EAPOL', 0x8847: 'MPLS', 0x8863: 'PPPoE Discovery', 0x8864: 'PPPoE Session', 0x0842: 'Wake-on-LAN',
     0x88e5: 'MACsec', 0x8035: 'RARP', 0x9000: 'Loopback',
 };
 
-export const IP_PROTOCOLS: Record<number, string> = {
+const IP_PROTOCOLS: Record<number, string> = {
     0: 'HOPOPT', 1: 'ICMP', 2: 'IGMP', 4: 'IPIP', 6: 'TCP', 17: 'UDP', 41: 'IPv6', 43: 'IPv6-Route', 44: 'IPv6-Frag',
     47: 'GRE', 50: 'ESP', 51: 'AH', 58: 'ICMPv6', 59: 'IPv6-NoNxt', 60: 'IPv6-Opts', 89: 'OSPF', 103: 'PIM',
     112: 'VRRP', 132: 'SCTP',
@@ -53,7 +53,8 @@ const ICMP6_TYPES: Record<number, string> = {
 const TCP_FLAG_NAMES: [number, string][] = [
     [0x100, 'NS'], [0x80, 'CWR'], [0x40, 'ECE'], [0x20, 'URG'], [0x10, 'ACK'], [0x08, 'PSH'], [0x04, 'RST'], [0x02, 'SYN'], [0x01, 'FIN'],
 ];
-export const TCP_SYN = 0x02, TCP_FIN = 0x01, TCP_RST = 0x04, TCP_ACK = 0x10;
+export const TCP_SYN = 0x02, TCP_FIN = 0x01, TCP_RST = 0x04;
+const TCP_ACK = 0x10;
 
 const bits = (v: number, mask: number, width: number): string => {
     // "..1. ...." style bit picture, like Wireshark's flag rows.
@@ -525,7 +526,7 @@ function ndOptions(c: Ctx, o: number, end: number) {
 
 /** Flag names lowest bit first, the order Wireshark prints them ("SYN, ACK"). */
 const TCP_FLAGS_ASC = [...TCP_FLAG_NAMES].reverse();
-export const tcpFlagText = (f: number): string =>
+const tcpFlagText = (f: number): string =>
     TCP_FLAGS_ASC.filter(([m]) => f & m).map(([, n]) => n).join(', ');
 
 function tcp(c: Ctx, p: number, end: number) {

@@ -21,7 +21,7 @@ const MAP_CHUNKS = new Set([0xa200, 0xa204, 0xa210, 0xa230]);
 
 const HEADER = 6;
 
-export class TdsChunkError extends Error {
+class TdsChunkError extends Error {
     constructor(message: string) {
         super(`Corrupt 3DS file: ${message}`);
         this.name = 'TdsChunkError';

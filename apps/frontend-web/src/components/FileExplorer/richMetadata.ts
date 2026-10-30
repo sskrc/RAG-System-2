@@ -173,7 +173,7 @@ export interface RichMetadataFacts {
 }
 
 /** A value worth showing: not empty, not "0", "n/a" or "unknown". */
-export const metadataText = (value: unknown): string | null => {
+const metadataText = (value: unknown): string | null => {
     if (value == null) return null;
     if (typeof value !== 'string' && !(typeof value === 'number' && Number.isFinite(value))) return null;
     const text = String(value).trim();
@@ -182,7 +182,7 @@ export const metadataText = (value: unknown): string | null => {
     return lower === 'n/a' || lower === 'unknown' ? null : text;
 };
 
-export const metadataNumber = (value: unknown): number | null => {
+const metadataNumber = (value: unknown): number | null => {
     if (typeof value === 'number' && Number.isFinite(value)) return value;
     if (typeof value === 'string' && value.trim()) {
         const parsed = Number(value);
@@ -191,7 +191,7 @@ export const metadataNumber = (value: unknown): number | null => {
     return null;
 };
 
-export const formatBitrate = (bps: unknown): string | null => {
+const formatBitrate = (bps: unknown): string | null => {
     const n = metadataNumber(bps);
     if (n == null || n <= 0) return null;
     if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)} Mbps`;
@@ -199,14 +199,14 @@ export const formatBitrate = (bps: unknown): string | null => {
     return `${n} bps`;
 };
 
-export const formatSampleRate = (hz: unknown): string | null => {
+const formatSampleRate = (hz: unknown): string | null => {
     const n = metadataNumber(hz);
     if (n == null || n <= 0) return null;
     if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)} kHz`;
     return `${n} Hz`;
 };
 
-export const formatFrameRate = (rate: unknown): string | null => {
+const formatFrameRate = (rate: unknown): string | null => {
     const raw = metadataText(rate);
     if (!raw) return null;
     if (raw.includes('/')) {

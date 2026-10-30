@@ -33,7 +33,7 @@ export interface ShareContextValue {
 
 export const ShareContext = React.createContext<ShareContextValue>({});
 
-export const useShareContext = (overrides?: ShareContextValue): ShareContextValue => {
+const useShareContext = (overrides?: ShareContextValue): ShareContextValue => {
     const ctx = React.useContext(ShareContext);
     return {
         shareToken: overrides?.shareToken ?? ctx.shareToken,

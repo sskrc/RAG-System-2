@@ -47,7 +47,7 @@ export class VoiceProjectError extends Error {
 }
 
 /** A string cut to `max` characters, trimmed; undefined when it is empty or not a string. */
-export const cleanText = (value: unknown, max: number): string | undefined => {
+const cleanText = (value: unknown, max: number): string | undefined => {
     if (typeof value !== 'string') return undefined;
     const text = value.replace(/\r\n?/g, '\n').trim();
     return text ? text.slice(0, max) : undefined;

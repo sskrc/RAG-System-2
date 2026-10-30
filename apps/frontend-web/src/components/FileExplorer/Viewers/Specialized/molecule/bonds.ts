@@ -12,7 +12,7 @@ import { LIMITS, type Bond, type Molecule } from './model';
 import { covalentRadius, isWater } from './elements';
 
 /** Å added to the radius sum (Jmol uses the same 0.45). */
-export const BOND_TOLERANCE = 0.45;
+const BOND_TOLERANCE = 0.45;
 /** Closer than this is a clash or a duplicate, not a bond. */
 const MIN_DIST = 0.4;
 

@@ -24,7 +24,7 @@ const MAX_DEPTH = 64;
 
 export const PLIST_TRUNCATED = '(truncated)';
 export const PLIST_CYCLE = '(cycle)';
-export const PLIST_BAD_REF = '(bad reference)';
+const PLIST_BAD_REF = '(bad reference)';
 
 export const parseBinaryPlist = (buffer: ArrayBuffer): PlistValue => {
     const bytes = new Uint8Array(buffer);

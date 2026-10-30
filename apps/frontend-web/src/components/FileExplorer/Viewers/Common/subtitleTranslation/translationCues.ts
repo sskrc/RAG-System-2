@@ -35,13 +35,13 @@ export type StreamLine =
 export type TranslationRequest = { from: number; count: number } | { at: number; count: number };
 
 /** Cues asked for in one request (the server answers in batches of six units). */
-export const REQUEST_CUES = 20;
+const REQUEST_CUES = 20;
 /** Cues asked for in one request while the whole transcript is being filled (the server's most). */
 export const FILL_REQUEST_CUES = 100;
 /** How many cues past the one on screen are kept translated. */
 export const LOOKAHEAD_CUES = 30;
 /** A known cue this far (seconds) behind the playhead no longer says where it is. */
-export const STALE_SECONDS = 10;
+const STALE_SECONDS = 10;
 /** The longest line taken from the stream, in characters. */
 export const MAX_LINE_CHARS = 1_000_000;
 

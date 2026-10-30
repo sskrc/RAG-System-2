@@ -16,16 +16,16 @@ export function extractTrace(arr: Float64Array, n: number, nf: number, i: number
     return { re, im };
 }
 
-export const magDb = (m: number): number => 20 * Math.log10(m);
+const magDb = (m: number): number => 20 * Math.log10(m);
 
-export function dbTrace(t: Trace): Float64Array {
+function dbTrace(t: Trace): Float64Array {
     const out = new Float64Array(t.re.length);
     for (let k = 0; k < out.length; k++) out[k] = magDb(Math.hypot(t.re[k], t.im[k]));
     return out;
 }
 
 /** Phase in radians, wrapped to (−π, π]. */
-export function phaseRad(t: Trace): Float64Array {
+function phaseRad(t: Trace): Float64Array {
     const out = new Float64Array(t.re.length);
     for (let k = 0; k < out.length; k++) out[k] = Math.atan2(t.im[k], t.re[k]);
     return out;

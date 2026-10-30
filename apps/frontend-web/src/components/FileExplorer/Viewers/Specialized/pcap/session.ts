@@ -86,7 +86,7 @@ export class CaptureSession {
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
 /** Local wall-clock time with sub-second digits (µs, or ns when captured so). */
-export function absTime(sec: number, ns: number, nsDigits: boolean): string {
+function absTime(sec: number, ns: number, nsDigits: boolean): string {
     const d = new Date(sec * 1000);
     if (Number.isNaN(d.getTime())) return String(sec);
     const frac = nsDigits ? pad(ns, 9) : pad(Math.floor(ns / 1000), 6);

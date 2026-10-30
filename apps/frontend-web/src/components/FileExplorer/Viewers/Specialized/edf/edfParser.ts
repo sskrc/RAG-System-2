@@ -126,7 +126,7 @@ export interface EdfFile {
     dataSignals: EdfSignal[];
 }
 
-export const MAX_ANNOTATIONS = 50_000;
+const MAX_ANNOTATIONS = 50_000;
 const MAX_SIGNALS = 4096;
 
 // ───────────────────────── sniffing ─────────────────────────
@@ -170,7 +170,7 @@ export function parsePatient(raw: string): EdfPatient {
     return { code: sub(p[0]), sex: sub(p[1]), birthdate: sub(p[2]), name: sub(p[3]), extra: p.slice(4).map(sub).join(' ') };
 }
 
-export function parseRecordingInfo(raw: string): EdfRecordingInfo | null {
+function parseRecordingInfo(raw: string): EdfRecordingInfo | null {
     const p = raw.trim().split(/\s+/);
     if (p[0] !== 'Startdate') return null;
     return { startdate: sub(p[1]), adminCode: sub(p[2]), technician: sub(p[3]), equipment: sub(p[4]), extra: p.slice(5).map(sub).join(' ') };

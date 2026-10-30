@@ -18,7 +18,7 @@ const ENTITIES: Record<string, string> = {
     amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
 };
 
-export function decodeEntities(s: string): string {
+function decodeEntities(s: string): string {
     if (!s.includes('&')) return s;
     return s.replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/g, (m, body: string) => {
         if (body[0] === '#') {

@@ -339,7 +339,7 @@ export const firstTimed = (cap: Capture): number => {
     return 0;
 };
 
-export const LINKTYPE_NAMES: Record<number, string> = {
+const LINKTYPE_NAMES: Record<number, string> = {
     0: 'BSD loopback (NULL)', 1: 'Ethernet', 12: 'Raw IP', 14: 'Raw IP', 101: 'Raw IP', 105: 'IEEE 802.11',
     108: 'OpenBSD loopback', 113: 'Linux cooked (SLL)', 127: '802.11 + radiotap', 228: 'Raw IPv4', 229: 'Raw IPv6',
     276: 'Linux cooked v2 (SLL2)', 239: 'Netlink', 249: 'USB (Linux)', 187: 'Bluetooth HCI H4',

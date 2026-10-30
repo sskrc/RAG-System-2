@@ -172,7 +172,7 @@ export const getTouchById = (touches: ArrayLike<unknown>, touchId: number): Zoom
     Array.from(touches as ArrayLike<ZoomTouchPoint>).find((touch) => touch.identifier === touchId) ?? null
 );
 
-export const ZOOM_IGNORED_SELECTOR = [
+const ZOOM_IGNORED_SELECTOR = [
     'input',
     'textarea',
     'select',

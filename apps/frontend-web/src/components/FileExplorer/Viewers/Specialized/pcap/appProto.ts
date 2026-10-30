@@ -81,7 +81,7 @@ function sip(c: Ctx, o: number, end: number) {
 
 // ───────────────────────── DNS ─────────────────────────
 
-export const DNS_TYPES: Record<number, string> = {
+const DNS_TYPES: Record<number, string> = {
     1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 12: 'PTR', 13: 'HINFO', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV',
     35: 'NAPTR', 39: 'DNAME', 41: 'OPT', 43: 'DS', 46: 'RRSIG', 47: 'NSEC', 48: 'DNSKEY', 50: 'NSEC3', 52: 'TLSA',
     64: 'SVCB', 65: 'HTTPS', 99: 'SPF', 255: 'ANY', 257: 'CAA', 252: 'AXFR',

@@ -19,7 +19,7 @@ export const MAX_TEXT_CHARS = 4096;
 const TEXT_CHARS_PER_POINT = 16;
 
 /** The text as it is drawn: cut to MAX_TEXT_CHARS. */
-export const clipText = (text: string): string => {
+const clipText = (text: string): string => {
     const s = String(text);
     return s.length > MAX_TEXT_CHARS ? s.slice(0, MAX_TEXT_CHARS) + '\u2026' : s;
 };

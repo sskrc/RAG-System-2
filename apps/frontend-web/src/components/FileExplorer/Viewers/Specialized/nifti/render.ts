@@ -15,7 +15,7 @@ export interface VolumeStats {
 }
 
 /** Cap on the percentile sample. */
-export const STATS_SAMPLE = 1 << 18;
+const STATS_SAMPLE = 1 << 18;
 
 /** Min/max over the whole volume `t`, percentiles over a strided sample of it. */
 export function volumeStats(vol: NiftiVolume, t: number): VolumeStats {

@@ -6,11 +6,11 @@ import type { FlatPath, FlatShape, GdsLayerInfo } from './gdsParser';
 
 export interface StackEntry { z: number; t: number; on: boolean }
 
-export const STACK_DEFAULT: Record<string, [number, number]> = {
+const STACK_DEFAULT: Record<string, [number, number]> = {
     '3/1': [0, 0.30], '3/2': [0, 0.30], '8/1': [0.35, 0.30], '11/0': [0.30, 0.75], '13/0': [1.05, 0.55],
 };
 const NO3D = new Set(['20/0', '48/0', '140/0', '235/0']);
-export const MAX_VERTS = 3000000;
+const MAX_VERTS = 3000000;
 
 export function defaultStack(layers: Map<string, GdsLayerInfo>, prev?: Map<string, StackEntry>): Map<string, StackEntry> {
     const out = new Map<string, StackEntry>();

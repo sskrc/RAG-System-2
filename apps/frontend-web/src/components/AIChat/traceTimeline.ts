@@ -24,8 +24,8 @@ export type TimelineEntry =
  * or more among them. One call is already one line: folding it with the
  * thinking around it would only hide the thinking.
  */
-export const RUN_MIN_LINES = 3;
-export const RUN_MIN_CALLS = 2;
+const RUN_MIN_LINES = 3;
+const RUN_MIN_CALLS = 2;
 
 const settles = (trace: ToolTraceItem) => trace.type === 'tool_result' || trace.type === 'tool_error';
 const isCall = (trace: ToolTraceItem) => trace.type === 'tool_start' || settles(trace);

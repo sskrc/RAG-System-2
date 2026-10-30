@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 /** The speeds the playback offers, in the order the speed button cycles them. */
-export const PLAYBACK_SPEEDS = [1, 2, 0.5] as const;
+const PLAYBACK_SPEEDS = [1, 2, 0.5] as const;
 export type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
 
 /** A step `delta` away from `index`, wrapping at both ends. */

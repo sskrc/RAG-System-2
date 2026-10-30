@@ -85,7 +85,7 @@ export function parseTable(h: FitsHdu): FitsTable {
 }
 
 /** Maximum elements of an array cell turned into text. */
-export const MAX_CELL_ELEMENTS = 16;
+const MAX_CELL_ELEMENTS = 16;
 
 const fmtFloat = (v: number, digits: number): string => {
     if (Number.isNaN(v)) return 'NaN';

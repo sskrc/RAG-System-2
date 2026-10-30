@@ -15,7 +15,7 @@
  */
 
 /** The smallest pause kept between two dubbed lines, in seconds (the server's `DUB_GAP`). */
-export const DUB_GAP = 0.15;
+const DUB_GAP = 0.15;
 /** The fastest the voice is asked to read a line that is on time. */
 export const MAX_ASKED_SPEED = 1.3;
 /** The fastest it is asked to read when the dub is behind by [`CATCH_UP_LAG`] or more (1.6 asked is about 1.5 heard). */
@@ -25,7 +25,7 @@ export const CATCH_UP_LAG = 1.0;
 /** A line is never read to less than this part of its room, however late the dub is. */
 export const MIN_ROOM_SHARE = 0.4;
 /** Of the speed asked above 1, how much is heard (1.3 asked, 1.24 heard). */
-export const SPEED_GAIN = 0.8;
+const SPEED_GAIN = 0.8;
 /** How far ahead of the playhead lines are put to sound, in seconds. */
 export const SCHEDULE_AHEAD = 20;
 

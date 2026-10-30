@@ -34,7 +34,7 @@ export interface Stats {
 }
 
 /** Conversation tables stop growing past this many distinct rows. */
-export const MAX_CONVERSATIONS = 20_000;
+const MAX_CONVERSATIONS = 20_000;
 
 export function newStats(): Stats {
     return {

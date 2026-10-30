@@ -6,12 +6,12 @@ import { STAGE } from '../../Common/viewerPalette';
 // Counted by index with a cap: `v += step` stalled on a range a few ulps wide (PA-206).
 import { niceTicks } from '../../Common/ticks';
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /* ───────────────────────── number formatting ───────────────────────── */
 
 /** Unit a frequency axis is labelled in, chosen from its top value. */
-export function freqUnit(fmax: number): { unit: string; div: number } {
+function freqUnit(fmax: number): { unit: string; div: number } {
     const a = Math.abs(fmax);
     if (a >= 1e12) return { unit: 'THz', div: 1e12 };
     if (a >= 1e9) return { unit: 'GHz', div: 1e9 };
@@ -304,7 +304,7 @@ export interface SmithGeometry { cx: number; cy: number; r: number }
 const R_CIRCLES = [0.2, 0.5, 1, 2, 5];
 const X_ARCS = [0.2, 0.5, 1, 2, 5];
 
-export function smithGeometry(w: number, h: number): SmithGeometry {
+function smithGeometry(w: number, h: number): SmithGeometry {
     const r = Math.max(10, Math.min(w, h) / 2 - (Math.min(w, h) < 360 ? 22 : 34));
     return { cx: w / 2, cy: h / 2, r };
 }

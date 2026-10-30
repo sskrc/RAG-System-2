@@ -9,11 +9,11 @@
  */
 
 /** Positions profiled in the per-position quality plot. */
-export const QUAL_MAX_POSITIONS = 1000;
+const QUAL_MAX_POSITIONS = 1000;
 /** Phred scores are binned 0..QUAL_BINS-1 (anything higher lands in the top bin). */
-export const QUAL_BINS = 64;
+const QUAL_BINS = 64;
 /** Reads sampled for the per-position plot. */
-export const QUAL_SAMPLE_READS = 20_000;
+const QUAL_SAMPLE_READS = 20_000;
 
 export class StatsAccumulator {
     /** Raw byte counts over all residues, case preserved. */

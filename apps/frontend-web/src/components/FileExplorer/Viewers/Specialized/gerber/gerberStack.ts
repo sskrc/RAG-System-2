@@ -162,7 +162,7 @@ export const needsExcellonSniff = (entryPath: string): boolean =>
  * Step-and-repeat copies one layer may ask for, summed over its `%SR` blocks.
  * A panel of boards is tens to hundreds; the ceiling is far past that.
  */
-export const MAX_STEP_REPEAT = 20_000;
+const MAX_STEP_REPEAT = 20_000;
 
 /**
  * Whether a layer's step-and-repeat blocks fit the budget, checked before the
@@ -279,7 +279,7 @@ export const isRenderable = (layer: StackLayerLike): boolean =>
  * pour, and the drill sits above copper so holes read as holes. A type not
  * listed here (`drawing`, or null) sorts to the very bottom.
  */
-export const OVERLAY_ORDER: readonly GerberType[] = [
+const OVERLAY_ORDER: readonly GerberType[] = [
     'soldermask',
     'solderpaste',
     'copper',
@@ -291,7 +291,7 @@ export const OVERLAY_ORDER: readonly GerberType[] = [
 /** Back of the board first, so the near side wins where they overlap. */
 const SIDE_ORDER: Record<string, number> = { bottom: 0, inner: 1, all: 2, top: 3 };
 
-export const compareOverlay = (a: StackLayerLike, b: StackLayerLike): number => {
+const compareOverlay = (a: StackLayerLike, b: StackLayerLike): number => {
     const byType = OVERLAY_ORDER.indexOf(a.type as GerberType) - OVERLAY_ORDER.indexOf(b.type as GerberType);
     if (byType !== 0) return byType;
     return (SIDE_ORDER[a.side ?? ''] ?? -1) - (SIDE_ORDER[b.side ?? ''] ?? -1);

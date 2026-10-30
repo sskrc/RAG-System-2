@@ -10,7 +10,7 @@
 
 export type SignalKind = 'eeg' | 'ecg' | 'eog' | 'emg' | 'resp' | 'spo2' | 'other';
 
-export const TRACE_COLORS: Readonly<Record<SignalKind, string>> = {
+const TRACE_COLORS: Readonly<Record<SignalKind, string>> = {
     eeg: '#d6deeb',
     ecg: '#ff7b7b',
     eog: '#7fd4ff',

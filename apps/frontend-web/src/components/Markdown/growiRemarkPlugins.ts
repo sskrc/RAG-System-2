@@ -19,7 +19,7 @@ interface MdNode {
     };
 }
 
-export const ALERT_TYPES = ['note', 'tip', 'important', 'warning', 'caution'] as const;
+const ALERT_TYPES = ['note', 'tip', 'important', 'warning', 'caution'] as const;
 
 export type AlertType = (typeof ALERT_TYPES)[number];
 

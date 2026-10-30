@@ -18,7 +18,7 @@ import type { RichStream } from '../richMetadata';
 
 export type StreamKindKey = EncoderKind;
 
-export const STREAM_KINDS: readonly StreamKindKey[] = ['video', 'audio', 'subtitle'];
+const STREAM_KINDS: readonly StreamKindKey[] = ['video', 'audio', 'subtitle'];
 
 /** The containers a source the server reads as `mediaType` can be written to. */
 export const containersFor = (capabilities: AdvancedCapabilities, mediaType: string): ContainerOption[] =>

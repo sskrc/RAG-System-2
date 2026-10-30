@@ -5,7 +5,7 @@ import enTranslation from './locales/en/translation.json';
 import jaTranslation from './locales/ja/translation.json';
 
 /** The languages the UI is written in. */
-export const UI_LANGUAGES = ['ja', 'en'] as const;
+const UI_LANGUAGES = ['ja', 'en'] as const;
 export type UiLanguage = (typeof UI_LANGUAGES)[number];
 
 /** Where a person's own choice of language is kept (the settings page writes it). */
