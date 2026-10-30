@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import JSZip from 'jszip';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Crosshair, ExternalLink, FileText, Loader2, Map, MapPin, Minus, Plus, Route } from 'lucide-react';
@@ -48,7 +48,6 @@ interface GeoBounds {
 
 interface GeoDocument {
     kind: GeoSourceKind;
-    rawText: string;
     features: GeoFeature[];
     bounds: GeoBounds | null;
     center: GeoPoint | null;
@@ -208,7 +207,7 @@ const computeBounds = (points: GeoPoint[]): GeoBounds | null => {
     return { minLat, maxLat, minLon, maxLon };
 };
 
-const finalizeDocument = (kind: GeoSourceKind, rawText: string, features: GeoFeature[]): GeoDocument => {
+const finalizeDocument = (kind: GeoSourceKind, features: GeoFeature[]): GeoDocument => {
     const allPoints = features.flatMap(feature => feature.points);
     const bounds = computeBounds(allPoints);
     const center = bounds
@@ -220,7 +219,6 @@ const finalizeDocument = (kind: GeoSourceKind, rawText: string, features: GeoFea
 
     return {
         kind,
-        rawText,
         features,
         bounds,
         center,
@@ -229,7 +227,7 @@ const finalizeDocument = (kind: GeoSourceKind, rawText: string, features: GeoFea
     };
 };
 
-const parseGpxDocument = (doc: Document, rawText: string): GeoDocument => {
+const parseGpxDocument = (doc: Document): GeoDocument => {
     const features: GeoFeature[] = [];
 
     const waypoints = elementsOfType(doc, 'wpt');
@@ -296,7 +294,7 @@ const parseGpxDocument = (doc: Document, rawText: string): GeoDocument => {
         });
     });
 
-    return finalizeDocument('gpx', rawText, features);
+    return finalizeDocument('gpx', features);
 };
 
 const parseKmlGeometry = (geometry: Element, baseName: string, idPrefix: string): GeoFeature[] => {
@@ -379,7 +377,7 @@ const parseKmlGeometry = (geometry: Element, baseName: string, idPrefix: string)
     }
 };
 
-const parseKmlDocument = (doc: Document, rawText: string): GeoDocument => {
+const parseKmlDocument = (doc: Document): GeoDocument => {
     const features: GeoFeature[] = [];
     const placemarks = elementsOfType(doc, 'Placemark');
 
@@ -407,7 +405,7 @@ const parseKmlDocument = (doc: Document, rawText: string): GeoDocument => {
         });
     });
 
-    return finalizeDocument('kml', rawText, features);
+    return finalizeDocument('kml', features);
 };
 
 const detectKind = (filename: string, doc: Document): GeoSourceKind => {
@@ -420,22 +418,22 @@ const detectKind = (filename: string, doc: Document): GeoSourceKind => {
 const parseGeoDocument = (filename: string, rawText: string): GeoDocument => {
     if (!rawText.trim()) {
         const kind: GeoSourceKind = filename.toLowerCase().endsWith('.gpx') ? 'gpx' : 'kml';
-        return finalizeDocument(kind, rawText, []);
+        return finalizeDocument(kind, []);
     }
 
     const doc = parseXml(rawText);
     const primaryKind = detectKind(filename, doc);
     const primary = primaryKind === 'gpx'
-        ? parseGpxDocument(doc, rawText)
-        : parseKmlDocument(doc, rawText);
+        ? parseGpxDocument(doc)
+        : parseKmlDocument(doc);
 
     if (primary.features.length > 0) {
         return primary;
     }
 
     const fallback = primaryKind === 'gpx'
-        ? parseKmlDocument(doc, rawText)
-        : parseGpxDocument(doc, rawText);
+        ? parseKmlDocument(doc)
+        : parseGpxDocument(doc);
 
     return fallback.features.length > 0 ? fallback : primary;
 };
@@ -641,16 +639,22 @@ const topoJsonToFeatures = (topology: Record<string, unknown>): GeoFeature[] => 
 const parseGeoJsonText = (rawText: string): GeoDocument => {
     const parsed = JSON.parse(rawText) as Record<string, unknown>;
     if (String(parsed?.type) === 'Topology') {
-        return finalizeDocument('topojson', rawText, topoJsonToFeatures(parsed));
+        return finalizeDocument('topojson', topoJsonToFeatures(parsed));
     }
-    return finalizeDocument('geojson', rawText, geoJsonObjectToFeatures(parsed, 'feature'));
+    return finalizeDocument('geojson', geoJsonObjectToFeatures(parsed, 'feature'));
 };
 
 // ---------------------------------------------------------------------------
 // Shapefile (.shp) — converted to GeoJSON geometries via shpjs
 // ---------------------------------------------------------------------------
 
-const parseShpDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
+/** A binary source has no text of its own; the Raw tab shows this summary instead. */
+interface BinarySource {
+    document: GeoDocument;
+    rawText: string;
+}
+
+const parseShpDocument = async (buffer: ArrayBuffer): Promise<BinarySource> => {
     const shpModule = await import('shpjs');
     const parseShp = (shpModule as unknown as { parseShp?: (b: ArrayBuffer) => unknown }).parseShp
         || (shpModule.default as unknown as { parseShp?: (b: ArrayBuffer) => unknown })?.parseShp;
@@ -661,14 +665,14 @@ const parseShpDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
     const features = list.flatMap((geometry, index) =>
         geoJsonGeometryToFeatures(geometry as Record<string, unknown>, null, `shp-${index}`));
     const rawText = JSON.stringify({ type: 'GeometryCollection', geometries: list }, null, 2);
-    return finalizeDocument('shp', rawText, features);
+    return { document: finalizeDocument('shp', features), rawText };
 };
 
 // ---------------------------------------------------------------------------
 // Garmin FIT — activity records become a single track
 // ---------------------------------------------------------------------------
 
-const parseFitDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
+const parseFitDocument = async (buffer: ArrayBuffer): Promise<BinarySource> => {
     // The parse runs in a worker of its own (fitParse.ts says why); only the
     // track and the sessions come back. Check the shapes again here: they are
     // the file's, not the page's.
@@ -688,7 +692,7 @@ const parseFitDocument = async (buffer: ArrayBuffer): Promise<GeoDocument> => {
         ? [{ id: 'fit-track', kind: 'track', name: sport ? `FIT (${sport})` : 'FIT activity', points }]
         : [];
     const rawText = JSON.stringify({ recordCount, trackPoints: points.length, sessions }, null, 2);
-    return finalizeDocument('fit', rawText, features);
+    return { document: finalizeDocument('fit', features), rawText };
 };
 
 const extractKmzText = async (buffer: ArrayBuffer) => {
@@ -744,12 +748,12 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     const [rawText, setRawText] = useState<string | null>(null);
     const [documentData, setDocumentData] = useState<GeoDocument | null>(null);
     const [viewMode, setViewMode] = useState<'map' | 'raw'>('map');
+    // The view the user made by panning or zooming. Null means "the whole
+    // document in frame", which `effectiveView` works out while rendering, so
+    // it follows the data and the container size without anything copying it here.
     const [view, setView] = useState<ViewState | null>(null);
     const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
     const [viewportNode, setViewportNode] = useState<HTMLDivElement | null>(null);
-    const viewportRef = useRef<HTMLDivElement>(null);
-    const manualViewRef = useRef(false);
-    const autoFitKeyRef = useRef<string | null>(null);
 
     const givenBytes = bytes && bytes.byteLength > 0 ? bytes : null;
 
@@ -772,8 +776,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
             setRawText(null);
             setDocumentData(null);
             setView(null);
-            autoFitKeyRef.current = null;
-            manualViewRef.current = false;
             setViewMode('map');
 
             try {
@@ -799,7 +801,7 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
                         : await parseFitDocument(buffer);
                     if (cancelled) return;
                     setRawText(parsed.rawText);
-                    setDocumentData(parsed);
+                    setDocumentData(parsed.document);
                     return;
                 }
 
@@ -846,7 +848,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     }, [fileUuid, filename, givenBytes, shareToken]);
 
     const setMapViewportRef = useCallback((node: HTMLDivElement | null) => {
-        viewportRef.current = node;
         setViewportNode(node);
     }, []);
 
@@ -884,26 +885,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         return { centerLat: 0, centerLon: 0, zoom: 2 };
     }, [containerSize.height, containerSize.width, documentData?.bounds, view, viewportNode]);
 
-    useEffect(() => {
-        if (!documentData?.bounds || containerSize.width <= 0 || containerSize.height <= 0) return;
-        if (manualViewRef.current && view) return;
-
-        const padding = 40;
-        const fitKey = [
-            documentData.bounds.minLat,
-            documentData.bounds.maxLat,
-            documentData.bounds.minLon,
-            documentData.bounds.maxLon,
-            containerSize.width,
-            containerSize.height,
-            padding,
-        ].join('|');
-
-        if (autoFitKeyRef.current === fitKey) return;
-        autoFitKeyRef.current = fitKey;
-        setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, padding));
-    }, [containerSize.height, containerSize.width, documentData?.bounds, view]);
-
     const pathFeatures = useMemo(() => documentData?.features.filter(feature => feature.points.length > 1) ?? [], [documentData?.features]);
     const primaryPath = pathFeatures[0] || null;
     const mapLink = documentData?.center
@@ -912,7 +893,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
 
     const zoomBy = (delta: number, anchor?: { clientX: number; clientY: number }) => {
         if (!documentData?.bounds && !view) return;
-        manualViewRef.current = true;
         setView(prev => {
             const current = prev || effectiveView;
             const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current.zoom + delta));
@@ -955,7 +935,6 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
     // viewer's (the tile zoom and the centre); each step starts from the
     // latest view. The map's own buttons and links start no gesture.
     const panBy = (dx: number, dy: number) => {
-        manualViewRef.current = true;
         setView((prev) => {
             const current = prev || effectiveView;
             const centerPx = project(current.centerLat, current.centerLon, current.zoom);
@@ -989,10 +968,10 @@ const GeoMapPreview: React.FC<GeoMapPreviewProps> = ({
         event.stopPropagation();
     };
 
+    // Letting go of the user's view puts the whole document back in frame.
     const fitToData = () => {
         if (!documentData?.bounds || containerSize.width <= 0 || containerSize.height <= 0) return;
-        manualViewRef.current = false;
-        setView(getFitView(documentData.bounds, containerSize.width, containerSize.height, 40));
+        setView(null);
     };
 
     // The chips stay inline styles: the shared vocabulary has classes for a bar,
