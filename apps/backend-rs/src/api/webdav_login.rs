@@ -55,6 +55,19 @@ fn uid_from_ldap_entry(attrs: &std::collections::HashMap<String, Vec<String>>) -
         .and_then(|value| value.parse::<u32>().ok())
 }
 
+/// Whether the entry's `cn` is the name that was typed, byte for byte. The
+/// directory compares a DN's value the way its matching rule says (case,
+/// spacing, Unicode forms are the directory's to fold), and NSS compares what
+/// sssd is set to; a login under a spelling the directory folds is not asked
+/// to be the account whose name is that spelling (42d). The attribute's name
+/// is matched without regard to case, as LDAP does.
+fn cn_is(attrs: &std::collections::HashMap<String, Vec<String>>, name: &str) -> bool {
+    attrs
+        .iter()
+        .filter(|(attribute, _)| attribute.eq_ignore_ascii_case("cn"))
+        .any(|(_, values)| values.iter().any(|value| value == name))
+}
+
 struct WebdavAuthCacheEntry {
     uid: u32,
     expires_at: std::time::Instant,
@@ -470,19 +483,28 @@ fn authenticate_with_ldap_via(
         return Err(WebdavLoginFailure::Rejected);
     }
 
-    // The uidNumber of the entry that was bound, read over the bound connection.
+    // The uidNumber of the entry that was bound, read over the bound
+    // connection; none when the entry's `cn` is not the name that was typed
+    // (the directory matched it under another spelling: 42d).
     let mut bound_uid = || -> Result<Option<u32>, WebdavLoginFailure> {
         let ldap3::SearchResult(entries, result) = ldap
             .with_timeout(timeout)
-            .search(&user_dn, ldap3::Scope::Base, "(objectClass=*)", vec!["uidNumber"])
+            .search(&user_dn, ldap3::Scope::Base, "(objectClass=*)", vec!["uidNumber", "cn"])
             .map_err(|error| unavailable("search", error))?;
         if result.rc != 0 {
             return Err(WebdavLoginFailure::Rejected);
         }
-        Ok(entries
-            .into_iter()
-            .map(ldap3::SearchEntry::construct)
-            .find_map(|entry| uid_from_ldap_entry(&entry.attrs)))
+        Ok(entries.into_iter().map(ldap3::SearchEntry::construct).find_map(|entry| {
+            if !cn_is(&entry.attrs, name) {
+                tracing::warn!(
+                    source = "API",
+                    username = name,
+                    "refused a WebDAV login whose bound directory entry is not named exactly as typed"
+                );
+                return None;
+            }
+            uid_from_ldap_entry(&entry.attrs)
+        }))
     };
     let uid = match resolve(name) {
         Ok(host_uid) => {
@@ -554,8 +576,17 @@ mod webdav_login_tests {
         tlv(tag, &[tlv(0x0a, &[rc]), tlv(0x04, b""), tlv(0x04, b"")].concat())
     }
 
-    /// One LDAPMessage off the wire: its message id and operation tag.
-    fn read_message(stream: &mut std::net::TcpStream) -> Option<(Vec<u8>, u8)> {
+    /// One LDAPMessage off the wire: its message id, operation tag and the
+    /// operation's content.
+    fn read_message(stream: &mut std::net::TcpStream) -> Option<(Vec<u8>, u8, Vec<u8>)> {
+        fn length(bytes: &[u8]) -> (usize, usize) {
+            if bytes[0] < 0x80 {
+                (bytes[0] as usize, 1)
+            } else {
+                let count = (bytes[0] & 0x7f) as usize;
+                (bytes[1..=count].iter().fold(0usize, |len, byte| (len << 8) | *byte as usize), 1 + count)
+            }
+        }
         let mut head = [0u8; 2];
         stream.read_exact(&mut head).ok()?;
         let len = if head[1] < 0x80 {
@@ -568,7 +599,28 @@ mod webdav_login_tests {
         let mut content = vec![0u8; len];
         stream.read_exact(&mut content).ok()?;
         let id_len = content[1] as usize;
-        Some((content[2..2 + id_len].to_vec(), content[2 + id_len]))
+        let op = 2 + id_len;
+        let (_, header) = length(&content[op + 1..]);
+        Some((content[2..op].to_vec(), content[op], content[op + 1 + header..].to_vec()))
+    }
+
+    /// The name in a bind request's DN (`cn=<name>,...`): the request is a
+    /// version, then the DN as an octet string.
+    fn bound_name(bind: &[u8]) -> String {
+        let dn = &bind[3 + 2..3 + 2 + bind[4] as usize];
+        let dn = String::from_utf8_lossy(dn);
+        dn.trim_start_matches("cn=").split(',').next().unwrap_or_default().replace('\\', "")
+    }
+
+    /// What the fake directory says the bound entry's `cn` is.
+    #[derive(Clone, Copy)]
+    enum Cn {
+        /// The name that was bound.
+        Echo,
+        /// This name (the directory matched the typed one under another spelling).
+        Is(&'static str),
+        /// None at all.
+        Missing,
     }
 
     /// A directory that answers every bind with `bind_rc` and every search
@@ -580,6 +632,10 @@ mod webdav_login_tests {
     }
 
     fn fake_ldap(bind_rc: u8, uid_number: Option<&'static str>, silent: bool) -> FakeLdap {
+        fake_ldap_cn(bind_rc, uid_number, Cn::Echo, silent)
+    }
+
+    fn fake_ldap_cn(bind_rc: u8, uid_number: Option<&'static str>, cn: Cn, silent: bool) -> FakeLdap {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let uri = format!("ldap://{}", listener.local_addr().unwrap());
         let connections = Arc::new(AtomicUsize::new(0));
@@ -589,23 +645,32 @@ mod webdav_login_tests {
                 let Ok(mut stream) = stream else { break };
                 counter.fetch_add(1, Ordering::SeqCst);
                 std::thread::spawn(move || {
-                    while let Some((id, op)) = read_message(&mut stream) {
+                    let mut bound = String::new();
+                    while let Some((id, op, body)) = read_message(&mut stream) {
                         if silent {
                             continue;
                         }
                         let id = tlv(0x02, &id);
                         let replies = match op {
-                            0x60 => vec![ldap_result(0x61, bind_rc)],
+                            0x60 => {
+                                bound = bound_name(&body);
+                                vec![ldap_result(0x61, bind_rc)]
+                            }
                             0x63 => {
                                 let mut replies = Vec::new();
                                 if let Some(uid) = uid_number {
-                                    let attribute = tlv(
-                                        0x30,
-                                        &[tlv(0x04, b"uidNumber"), tlv(0x31, &tlv(0x04, uid.as_bytes()))].concat(),
-                                    );
+                                    let attribute = |name: &[u8], value: &[u8]| {
+                                        tlv(0x30, &[tlv(0x04, name), tlv(0x31, &tlv(0x04, value))].concat())
+                                    };
+                                    let mut attributes = attribute(b"uidNumber", uid.as_bytes());
+                                    match cn {
+                                        Cn::Echo => attributes.extend(attribute(b"cn", bound.as_bytes())),
+                                        Cn::Is(value) => attributes.extend(attribute(b"cn", value.as_bytes())),
+                                        Cn::Missing => {}
+                                    }
                                     replies.push(tlv(
                                         0x64,
-                                        &[tlv(0x04, b"cn=x,ou=users,dc=test"), tlv(0x30, &attribute)].concat(),
+                                        &[tlv(0x04, b"cn=x,ou=users,dc=test"), tlv(0x30, &attributes)].concat(),
                                     ));
                                 }
                                 replies.push(ldap_result(0x65, 0));
@@ -708,6 +773,32 @@ mod webdav_login_tests {
             );
         }
         assert_eq!(untouched.connections.load(Ordering::SeqCst), 0);
+    }
+
+    /// 42d: the entry that was bound is named exactly what was typed. The
+    /// directory folds a DN's value its own way (case, spacing, Unicode
+    /// forms), so a name it matched under another spelling, or an entry that
+    /// does not say its name, is not logged in as; a plain match is.
+    #[test]
+    fn a_bind_under_another_spelling_of_the_name_is_refused() {
+        use crate::common::directory_accounts::NameRefusal;
+        let via = |ldap: &FakeLdap, name: &str, nss: Result<u32, NameRefusal>| {
+            authenticate_with_ldap_via(&ldap.uri, BASE, name, "pw", QUICK, |_| nss)
+        };
+        let exact = fake_ldap(0, Some("20000"), false);
+        assert_eq!(via(&exact, "victim", Err(NameRefusal::NotFound)), Ok(20_000));
+        assert_eq!(via(&exact, "victim", Ok(20_000)), Ok(20_000));
+        // The same name the directory folds: "Victim" matched cn=victim.
+        let folded = fake_ldap_cn(0, Some("20000"), Cn::Is("victim"), false);
+        assert_eq!(via(&folded, "Victim", Err(NameRefusal::NotFound)), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(via(&folded, "Victim", Ok(20_000)), Err(WebdavLoginFailure::Rejected));
+        assert_eq!(via(&folded, "victim", Err(NameRefusal::NotFound)), Ok(20_000));
+        // A name with the Unicode forms the directory may treat as one.
+        let composed = fake_ldap_cn(0, Some("20000"), Cn::Is("\u{304c}"), false);
+        assert_eq!(via(&composed, "\u{304b}\u{3099}", Err(NameRefusal::NotFound)), Err(WebdavLoginFailure::Rejected));
+        // An entry that carries no name cannot be told from another one.
+        let nameless = fake_ldap_cn(0, Some("20000"), Cn::Missing, false);
+        assert_eq!(via(&nameless, "victim", Err(NameRefusal::NotFound)), Err(WebdavLoginFailure::Rejected));
     }
 
     /// SR-9: a directory that never answers gives up within the timeout
