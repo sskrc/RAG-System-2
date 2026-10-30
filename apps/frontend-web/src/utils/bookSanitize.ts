@@ -97,6 +97,24 @@ const withPolicyInXhtml = (doc: Document): { markup: string; mediaType: string }
 };
 
 /**
+ * Cleans an XML section in place. DOMPurify refuses to clean in place a root
+ * whose name is not one it keeps ("root node is forbidden"): a root with a
+ * namespace prefix (`<h:html xmlns:h="...">`) is one, and so is any element
+ * that is not HTML or SVG. It refuses before it changes anything, so the
+ * document is thrown away and the section is cleaned as HTML instead, as a
+ * section that is not well-formed is; the reader shows the book rather than
+ * stopping on the chapter.
+ */
+const cleanedInPlace = (doc: Document): boolean => {
+    try {
+        bookPurifier().sanitize(doc.documentElement, { ...PURIFY_OPTIONS, PARSER_MEDIA_TYPE: 'application/xhtml+xml' });
+        return true;
+    } catch {
+        return false;
+    }
+};
+
+/**
  * The cleaned section and the media type to serve it as. The document is
  * parsed the way foliate would parse it and cleaned in place: DOMPurify's own
  * whole-document mode re-wraps XHTML input inside a new <body>, which breaks
@@ -107,8 +125,7 @@ const withPolicyInXhtml = (doc: Document): { markup: string; mediaType: string }
 export function sanitizeBookSection(markup: string, mediaType: string): { markup: string; mediaType: string } {
     if (isXmlType(mediaType)) {
         const doc = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
-        if (!doc.querySelector('parsererror')) {
-            bookPurifier().sanitize(doc.documentElement, { ...PURIFY_OPTIONS, PARSER_MEDIA_TYPE: 'application/xhtml+xml' });
+        if (!doc.querySelector('parsererror') && cleanedInPlace(doc)) {
             return withPolicyInXhtml(doc);
         }
     }

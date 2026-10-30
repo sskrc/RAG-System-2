@@ -2532,7 +2532,7 @@ view.Sidebar = class {
         }
         if (this._stack.length > 0) {
             const entry = this._stack[this._stack.length - 1];
-            this._element('sidebar-title').innerHTML = entry.title || '';
+            this._element('sidebar-title').textContent = entry.title || '';
             closeButton.addEventListener('click', this._closeSidebarHandler);
             if (typeof entry.content === 'string') {
                 element.innerHTML = entry.element;

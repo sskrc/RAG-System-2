@@ -18,6 +18,26 @@ const hostile = `<?xml version="1.0" encoding="utf-8"?>
 </body></html>`;
 
 describe('sanitizeBookSection', () => {
+    // The reader refused to open a chapter whose root carries a namespace
+    // prefix, because DOMPurify throws for a root it does not keep (SE-48).
+    it('shows a chapter whose root has a namespace prefix, as cleaned HTML', () => {
+        const prefixed = `<?xml version="1.0" encoding="utf-8"?>
+<h:html xmlns:h="http://www.w3.org/1999/xhtml"><h:head><h:title>t</h:title></h:head>
+<h:body><h:p onclick="steal()">Chapter 1</h:p><h:script>steal()</h:script></h:body></h:html>`;
+        const { markup, mediaType } = sanitizeBookSection(prefixed, 'application/xhtml+xml');
+        expect(mediaType).toBe('text/html');
+        expect(markup).toContain('Chapter 1');
+        expect(markup).not.toContain('onclick');
+        expect(markup).not.toContain('<h:script');
+    });
+
+    it('shows a chapter whose root is neither HTML nor SVG, as cleaned HTML', () => {
+        const { markup, mediaType } = sanitizeBookSection('<chapter xmlns="urn:x"><p onclick="steal()">Text</p></chapter>', 'application/xhtml+xml');
+        expect(mediaType).toBe('text/html');
+        expect(markup).toContain('Text');
+        expect(markup).not.toContain('onclick');
+    });
+
     it('removes everything that can run, and keeps the book readable', () => {
         const { markup: out, mediaType } = sanitizeBookSection(hostile, 'application/xhtml+xml');
         expect(mediaType).toBe('application/xhtml+xml');

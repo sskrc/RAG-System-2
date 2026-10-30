@@ -182,6 +182,35 @@ describe('the documentation sidebar', () => {
     });
 });
 
+describe('the sidebar title', () => {
+    // view.Sidebar is not exported; the View that owns one is, and its
+    // `_sidebar` is the object that sets the title of the panel.
+    const open = async (title: string) => {
+        document.body.innerHTML = [
+            '<div id="graph"></div><div id="sidebar"><h1 id="sidebar-title"></h1>',
+            '<button id="sidebar-closebutton"></button><div id="sidebar-content"></div></div>',
+        ].join('');
+        const { View } = (await import(/* @vite-ignore */ VIEW)) as {
+            View: new (host: unknown) => { _sidebar: { open(content: unknown, title: string): void } };
+        };
+        const host = { document, window, type: 'Browser', environment: () => true, get: () => undefined };
+        const view = new View(host);
+        view._sidebar.open({ render: () => undefined, element: document.createElement('div') }, title);
+        return document.getElementById('sidebar-title')!;
+    };
+
+    it('shows a title as text', async () => {
+        const heading = await open(`${MARK('title-mark')}${STYLE('title-style')}`);
+        expect(heading.querySelector('#title-mark')).toBeNull();
+        expect(heading.querySelector('#title-style')).toBeNull();
+        expect(heading.textContent).toContain('<i id="title-mark">x</i>');
+    });
+
+    it('shows the titles Netron gives its own panels', async () => {
+        expect((await open('Documentation')).textContent).toBe('Documentation');
+    });
+});
+
 describe('the page Netron is served as', () => {
     const setup = read('../../setup/container/80-caddy.sh');
     const policies = read('../../deploy/content-security-policies.env');

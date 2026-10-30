@@ -211,6 +211,25 @@ pub(crate) fn is_active_content_type(content_type: &str) -> bool {
         .is_some_and(|(_, subtype)| subtype.ends_with("+xml"))
 }
 
+/// Whether the browser is fetching this as the stylesheet of an XML document
+/// on the app's own origin (`Sec-Fetch-Dest: xslt`, `Sec-Fetch-Site:
+/// same-origin`). A stylesheet is code that rewrites the page it styles, and a
+/// user's file of any XML type could be named by an `xml-stylesheet`
+/// instruction of a page that is on this origin; nothing of the app loads one.
+/// [`guard_user_content_with`] only sees the answer being built, not the
+/// request, so the request side is refused for every route at once by
+/// `middleware::refuse_xslt_fetch` (security-leftovers-fixes-2026-10-30.md
+/// 47c). A browser that sends no fetch metadata is not refused.
+pub(crate) fn fetched_as_xslt(headers: &axum::http::HeaderMap) -> bool {
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim().to_ascii_lowercase())
+    };
+    header("sec-fetch-site").as_deref() == Some("same-origin") && header("sec-fetch-dest").as_deref() == Some("xslt")
+}
+
 /// The guard for raw user bytes served inline on the app origin. Every route
 /// that answers with a user file's own bytes and a Content-Type derived from
 /// its name goes through this (published pages through

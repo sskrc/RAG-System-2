@@ -87,6 +87,15 @@ index 1e2bb87..4d51d37 100644
                          }
                          path.appendChild(element);
                      }
+@@ -2525,7 +2532,7 @@ view.Sidebar = class {
+         }
+         if (this._stack.length > 0) {
+             const entry = this._stack[this._stack.length - 1];
+-            this._element('sidebar-title').innerHTML = entry.title || '';
++            this._element('sidebar-title').textContent = entry.title || '';
+             closeButton.addEventListener('click', this._closeSidebarHandler);
+             if (typeof entry.content === 'string') {
+                 element.innerHTML = entry.element;
 @@ -2666,7 +2673,7 @@ view.ObjectSidebar = class extends view.Control {
      error(error, fatal) {
          super.error(error, fatal);

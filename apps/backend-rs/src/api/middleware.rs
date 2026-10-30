@@ -20,6 +20,25 @@ pub(crate) async fn default_cache_control(
     response
 }
 
+/// Refuses a same-origin fetch whose destination is an XSLT stylesheet, before
+/// any handler: a file of the app's own origin is never loaded as the style
+/// sheet of one of its pages ([`crate::api::files::fetched_as_xslt`]). One
+/// layer over the whole router, so a route that serves a user's bytes cannot
+/// forget it.
+pub(crate) async fn refuse_xslt_fetch(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if crate::api::files::fetched_as_xslt(req.headers()) {
+        let mut refused = AppError::forbidden("Files are not stylesheets of this site").into_response();
+        refused
+            .headers_mut()
+            .insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+        return refused;
+    }
+    next.run(req).await
+}
+
 pub(crate) async fn webdav_options_middleware(
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -289,6 +308,39 @@ async fn operator_without_authentication(
     req.extensions_mut().insert(binding);
     let response = next.run(req).await;
     Ok(auth::end_streams_with_no_auth(response, state, binding))
+}
+
+#[cfg(test)]
+mod xslt_fetch_tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    async fn status(headers: &[(&str, &str)]) -> StatusCode {
+        let app = axum::Router::new()
+            .route("/f", axum::routing::get(|| async { "reached" }))
+            .layer(axum::middleware::from_fn(refuse_xslt_fetch));
+        let mut request = Request::builder().uri("/f");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        app.oneshot(request.body(Body::empty()).unwrap()).await.unwrap().status()
+    }
+
+    /// 47c: a same-origin fetch for a stylesheet is refused; the same file
+    /// fetched as a document, an image or a script, from another site, or by a
+    /// browser with no fetch metadata is not touched.
+    #[tokio::test]
+    async fn a_same_origin_xslt_fetch_is_refused_and_nothing_else() {
+        assert_eq!(status(&[("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "xslt")]).await, StatusCode::FORBIDDEN);
+        assert_eq!(status(&[("sec-fetch-site", "Same-Origin"), ("sec-fetch-dest", " XSLT ")]).await, StatusCode::FORBIDDEN);
+        for dest in ["document", "iframe", "image", "script", "empty"] {
+            assert_eq!(status(&[("sec-fetch-site", "same-origin"), ("sec-fetch-dest", dest)]).await, StatusCode::OK, "{dest}");
+        }
+        assert_eq!(status(&[("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "xslt")]).await, StatusCode::OK);
+        assert_eq!(status(&[]).await, StatusCode::OK);
+    }
 }
 
 #[cfg(test)]

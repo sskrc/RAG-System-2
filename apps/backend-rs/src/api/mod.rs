@@ -886,6 +886,8 @@ pub(crate) fn build_router(state: Arc<ApiState>) -> Router {
         .method_not_allowed_fallback(|| async { AppError::from(axum::http::StatusCode::METHOD_NOT_ALLOWED) })
         .layer(DefaultBodyLimit::max(BODY_LIMIT_DEFAULT))
         // An answer that names no cache rule of its own is private (SE-26).
+        // No file of this origin is the stylesheet of a page of it (47c).
+        .layer(axum::middleware::from_fn(middleware::refuse_xslt_fetch))
         .layer(axum::middleware::from_fn(middleware::default_cache_control))
         .layer(build_cors_layer())
         .layer(axum::middleware::from_fn(middleware::webdav_options_middleware))
@@ -924,6 +926,16 @@ mod fallback_tests {
         assert_eq!(unknown.status(), reqwest::StatusCode::NOT_FOUND);
         let body: serde_json::Value = unknown.json().await.unwrap();
         assert_eq!(body["error"], "not_found");
+        // 47c: the whole router refuses a same-origin stylesheet fetch, before
+        // it looks for a route.
+        let stylesheet = client
+            .get(format!("http://{addr}/api/v1/public/no-such-route"))
+            .header("Sec-Fetch-Site", "same-origin")
+            .header("Sec-Fetch-Dest", "xslt")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stylesheet.status(), reqwest::StatusCode::FORBIDDEN);
         let wrong = client.delete(format!("http://{addr}/api/v1/public/branding/logo")).send().await.unwrap();
         assert_eq!(wrong.status(), reqwest::StatusCode::METHOD_NOT_ALLOWED);
         let body: serde_json::Value = wrong.json().await.unwrap();
