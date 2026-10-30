@@ -484,6 +484,14 @@ ln -s /proc/self/fd/1 "$holder/stdout"
 ln -s /proc/self/fd/2 "$holder/stderr"
 mkdir -m 1777 "$holder/shm"
 mount -t tmpfs -o mode=1777,nosuid,nodev,noexec,size=128m tmpfs "$holder/shm"
+# The terminals of servers that open a pty: an instance of devpts that is this
+# namespace's own (a mount of it is always a new instance), so a server
+# allocates its own and sees none of the container's. /dev/ptmx is the
+# instance's multiplexer; the group is not set, since the user has no tty
+# group (46e).
+mkdir -m 755 "$holder/pts"
+mount -t devpts -o mode=0600,ptmxmode=0666,max=256,nosuid,noexec devpts "$holder/pts"
+ln -s pts/ptmx "$holder/ptmx"
 mount --move "$holder" /dev
 rmdir "$holder"
 # Nothing of the backend's but the three it is given: the descriptors from 3
@@ -2085,7 +2093,7 @@ mod stdio_env_tests {
         let host: Vec<String> = std::fs::read_dir("/dev").unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().to_string()).collect();
         // What a GPU, the FUSE device and the console are, if this container has them.
         let not_for_everyone: Vec<&str> =
-            ["dri", "kfd", "nvidia0", "nvidiactl", "nvidia-uvm", "nvidia-modeset", "fuse", "console", "ptmx", "pts", "mapper", "zfs"]
+            ["dri", "kfd", "nvidia0", "nvidiactl", "nvidia-uvm", "nvidia-modeset", "fuse", "console", "mapper", "zfs"]
                 .into_iter()
                 .filter(|name| host.iter().any(|have| have == name))
                 .collect();
@@ -2101,6 +2109,9 @@ mod stdio_env_tests {
                  test \"$(readlink /dev/stdout)\" = /proc/self/fd/1 && echo links-ok; \
                  printf kept > /dev/shm/{marker} && echo shm-ok; \
                  ls /dev/fd > /dev/null && echo fd-ok; \
+                 test \"$(ls -A1 /dev/pts | tr '\\n' ' ')\" = 'ptmx ' && echo pts-own-ok; \
+                 test \"$(readlink /dev/ptmx)\" = pts/ptmx && echo ptmx-ok; \
+                 if [ -x /usr/bin/python3 ]; then /usr/bin/python3 -I -c 'import os; m, s = os.openpty(); assert os.ttyname(s).startswith(\"/dev/pts/\")' && echo pty-ok; else echo pty-ok; fi; \
                  test ! -e /dev/nvidia0 && test ! -e /dev/dri && test ! -e /dev/fuse && echo no-gpu-ok"
             )]}),
         )
@@ -2112,17 +2123,17 @@ mod stdio_env_tests {
         let parts: Vec<&str> = printed.split("---\n").collect();
         assert_eq!(parts.len(), 3, "{printed}");
         let names: Vec<&str> = parts[0].lines().collect();
-        let allowed = ["null", "zero", "full", "random", "urandom", "tty", "fd", "stdin", "stdout", "stderr", "shm"];
+        let allowed = ["null", "zero", "full", "random", "urandom", "tty", "fd", "stdin", "stdout", "stderr", "shm", "pts", "ptmx"];
         for name in &names {
             assert!(allowed.contains(name), "{name} is in a server's /dev: {names:?}");
         }
-        for name in ["null", "zero", "urandom", "shm"] {
+        for name in ["null", "zero", "urandom", "shm", "pts", "ptmx"] {
             assert!(names.contains(&name), "{name} is missing from {names:?}");
         }
         for name in &not_for_everyone {
             assert!(!names.contains(name), "{name} is in a server's /dev: {names:?}");
         }
-        for worked in ["urandom-ok", "zero-ok", "null-ok", "links-ok", "shm-ok", "fd-ok", "no-gpu-ok"] {
+        for worked in ["urandom-ok", "zero-ok", "null-ok", "links-ok", "shm-ok", "fd-ok", "pts-own-ok", "ptmx-ok", "pty-ok", "no-gpu-ok"] {
             assert!(parts[2].lines().any(|line| line == worked), "{worked} in {printed}");
         }
         // Its own mounts and IPC, not the backend's.

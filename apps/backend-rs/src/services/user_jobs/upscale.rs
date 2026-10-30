@@ -110,6 +110,29 @@ fn binary_device_mode(policy: &str) -> DeviceMode {
     }
 }
 
+/// The loader's manifest of the software Vulkan driver (lavapipe), which the
+/// CPU mode pins the loader to. The Mesa package names it `lvp_icd.json`
+/// (older ones `lvp_icd.<arch>.json`).
+fn software_vulkan_icd() -> Option<PathBuf> {
+    software_vulkan_icd_in(&["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"])
+}
+
+fn software_vulkan_icd_in(directories: &[&str]) -> Option<PathBuf> {
+    directories.iter().find_map(|directory| {
+        let mut found: Vec<PathBuf> = std::fs::read_dir(directory)
+            .ok()?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("lvp_icd") && name.ends_with(".json"))
+            })
+            .collect();
+        found.sort();
+        found.into_iter().next()
+    })
+}
+
 fn device_mode_label(mode: DeviceMode) -> &'static str {
     match mode {
         DeviceMode::Auto => "auto",
@@ -391,10 +414,18 @@ async fn run_realesrgan_attempt(
         command.args(["-t", &tile_size.to_string()]);
     }
     if device_mode == DeviceMode::Cpu {
-        command.args(["-g", "-1"]);
+        // realesrgan-ncnn-vulkan has no CPU mode: `-g -1` is answered with
+        // "invalid gpu device". The CPU is the software Vulkan device
+        // (lavapipe) the loader is pinned to, which is device 0 when it is
+        // the only one (46e).
+        command.args(["-g", "0"]);
     }
     let start_error = |error: std::io::Error| format!("Failed to start realesrgan-ncnn-vulkan: {error}");
-    let (command, _workspace) = command.into_command().map_err(start_error)?;
+    let (mut command, _workspace) = command.into_command().map_err(start_error)?;
+    if device_mode == DeviceMode::Cpu {
+        let icd = software_vulkan_icd().ok_or("The CPU upscaling needs the software Vulkan driver (mesa-vulkan-drivers' lvp_icd.json), which is not installed")?;
+        command.env("VK_ICD_FILENAMES", icd);
+    }
     // Its own process group, killed when the attempt ends or is cancelled.
     let mut child = GroupedChild::spawn(tokio::process::Command::from(command)).map_err(start_error)?;
     let stdout = child.take_stdout().ok_or("Failed to capture realesrgan stdout")?;
@@ -647,6 +678,38 @@ mod tests {
         assert_eq!(finished.dimensions(), (8, 8));
         assert!(finished.get_pixel(0, 0)[3] < 64, "transparent side stays transparent");
         assert!(finished.get_pixel(7, 0)[3] > 192);
+    }
+
+    /// 46e: the CPU mode is not `-g -1` (which the binary refuses), and it
+    /// pins the loader to the software driver. Where Mesa's lavapipe is
+    /// installed, the model really runs on it, asking for no GPU.
+    #[test]
+    fn the_cpu_mode_runs_the_model_on_the_software_device() {
+        let source = include_str!("upscale.rs");
+        let attempt = &source[source.find("async fn run_realesrgan_attempt(").unwrap()..];
+        let attempt = &attempt[..attempt.find("let stdout = child.take_stdout()").unwrap()];
+        assert!(!attempt.contains("\"-1\""), "the binary answers -g -1 with `invalid gpu device`");
+        assert!(attempt.contains("VK_ICD_FILENAMES"));
+        let dir = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-lvp-icd").unwrap();
+        assert_eq!(software_vulkan_icd_in(&[dir.path().to_str().unwrap()]), None);
+        std::fs::write(dir.path().join("intel_icd.json"), "{}").unwrap();
+        std::fs::write(dir.path().join("lvp_icd.json"), "{}").unwrap();
+        assert_eq!(software_vulkan_icd_in(&[dir.path().to_str().unwrap()]), Some(dir.path().join("lvp_icd.json")));
+        let config = RuntimeConfig::from_env();
+        if !Path::new(&config.binary).is_file() || software_vulkan_icd().is_none() {
+            crate::common::converter::skipped("the upscaler or the software Vulkan driver is not installed");
+            return;
+        }
+        let (dir, input) = a_small_picture("rag-upscale-cpu");
+        let workspace = model_workspace(&input).unwrap();
+        let output = dir.path().join("output.png");
+        let run = JobRun::detached(output.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime
+            .block_on(run_realesrgan_attempt(&run, &workspace, &output, "realesr-animevideov3", 2, 0, DeviceMode::Cpu, &config))
+            .unwrap();
+        let upscaled = image::open(&output).unwrap();
+        assert_eq!((upscaled.width(), upscaled.height()), (16, 12));
     }
 
     #[test]

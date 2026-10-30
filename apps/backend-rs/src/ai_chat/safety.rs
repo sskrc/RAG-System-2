@@ -231,10 +231,19 @@ fn edit_backup_max_total_bytes() -> u64 {
     env_positive_u64("AI_EDIT_BACKUP_MAX_TOTAL_BYTES", 500 * 1024 * 1024)
 }
 
-/// The directory backups go to, and whether it is the fallback below the data
-/// directory (which the backend makes its own, [`prepare_backup_root`]). One
-/// named by the operator, or the first online pool's, is made as before.
-pub(super) fn edit_backup_root(state: &ChatContext) -> (std::path::PathBuf, bool) {
+/// The directory backups go to. `own_fallback`: it is the fallback below the
+/// data directory, which the backend makes its own ([`prepare_backup_root`]).
+/// One named by the operator, or the first online pool's, is made as before.
+/// `operator_chosen`: it came from `AI_EDIT_BACKUP_DIR`, whose path (and every
+/// directory on the way to it) must not be a link ([`refuse_link_in_path`]).
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct BackupRoot {
+    pub(super) path: std::path::PathBuf,
+    pub(super) own_fallback: bool,
+    pub(super) operator_chosen: bool,
+}
+
+pub(super) fn edit_backup_root(state: &ChatContext) -> BackupRoot {
     backup_root_choice(
         env_optional_string("AI_EDIT_BACKUP_DIR"),
         state.storage.online_pool_paths().into_iter().next(),
@@ -248,14 +257,38 @@ fn backup_root_choice(
     configured: Option<String>,
     pool: Option<std::path::PathBuf>,
     data: Option<std::path::PathBuf>,
-) -> (std::path::PathBuf, bool) {
+) -> BackupRoot {
     if let Some(dir) = configured {
-        return (std::path::PathBuf::from(dir), false);
+        return BackupRoot { path: std::path::PathBuf::from(dir), own_fallback: false, operator_chosen: true };
     }
     if let Some(pool) = pool {
-        return (pool.join("ai_backups"), false);
+        return BackupRoot { path: pool.join("ai_backups"), own_fallback: false, operator_chosen: false };
     }
-    (fallback_backup_root(data), true)
+    BackupRoot { path: fallback_backup_root(data), own_fallback: true, operator_chosen: false }
+}
+
+/// Refuse `root` when it, or a directory on the way to it, is a link:
+/// `create_dir_all` would follow it, and the backups (copies of other people's
+/// files, with their paths in the index) would go where the link points. A
+/// path that does not exist yet is checked as far as it does (46e).
+fn refuse_link_in_path(root: &FsPath) -> Result<(), String> {
+    let mut walked = std::path::PathBuf::new();
+    for part in root.components() {
+        walked.push(part);
+        match std::fs::symlink_metadata(&walked) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "バックアップディレクトリ {} の途中の {} がシンボリックリンクのため、操作を中断しました",
+                    root.display(),
+                    walked.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(format!("バックアップディレクトリを確かめられません: {error}")),
+        }
+    }
+    Ok(())
 }
 
 /// `<data directory>/ai_backups`, or a directory in the temp dir without one
@@ -417,7 +450,10 @@ pub(super) fn backup_inode_file(
     if size > edit_backup_max_file_bytes() {
         return Ok(None);
     }
-    let (root, own_fallback) = edit_backup_root(state);
+    let BackupRoot { path: root, own_fallback, operator_chosen } = edit_backup_root(state);
+    if operator_chosen {
+        refuse_link_in_path(&root)?;
+    }
     if own_fallback {
         prepare_backup_root(&root).map_err(|e| format!("バックアップディレクトリを作成できません: {e}"))?;
     }
@@ -696,9 +732,36 @@ mod tests {
         use std::path::PathBuf;
         let data = Some(PathBuf::from("/srv/rag-data"));
         let pool = Some(PathBuf::from("/srv/pool"));
-        assert_eq!(backup_root_choice(Some("/srv/chosen".into()), pool.clone(), data.clone()), (PathBuf::from("/srv/chosen"), false));
-        assert_eq!(backup_root_choice(None, pool, data.clone()), (PathBuf::from("/srv/pool/ai_backups"), false));
-        assert_eq!(backup_root_choice(None, None, data), (PathBuf::from("/srv/rag-data/ai_backups"), true));
-        assert!(backup_root_choice(None, None, None).1);
+        let root = |path: &str, own_fallback, operator_chosen| BackupRoot { path: PathBuf::from(path), own_fallback, operator_chosen };
+        assert_eq!(backup_root_choice(Some("/srv/chosen".into()), pool.clone(), data.clone()), root("/srv/chosen", false, true));
+        assert_eq!(backup_root_choice(None, pool, data.clone()), root("/srv/pool/ai_backups", false, false));
+        assert_eq!(backup_root_choice(None, None, data), root("/srv/rag-data/ai_backups", true, false));
+        assert!(backup_root_choice(None, None, None).own_fallback);
+    }
+
+    /// 46e: a backup directory named by the operator is refused when it, or a
+    /// directory on the way, is a link, and nothing is made where it points.
+    #[test]
+    fn a_linked_backup_directory_is_refused() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("rag-46e-{}", uuid::Uuid::new_v4()));
+        let elsewhere = base.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        // A plain path, also one that does not exist yet.
+        assert!(refuse_link_in_path(&base.join("backups")).is_ok());
+        std::fs::create_dir(base.join("real")).unwrap();
+        assert!(refuse_link_in_path(&base.join("real").join("more").join("deeper")).is_ok());
+        // The directory itself is a link.
+        symlink(&elsewhere, base.join("linked")).unwrap();
+        assert!(refuse_link_in_path(&base.join("linked")).is_err());
+        // A directory on the way is a link, and what is below it is not made.
+        let below = base.join("linked").join("a").join("b");
+        assert!(refuse_link_in_path(&below).is_err());
+        assert!(!elsewhere.join("a").exists());
+        // The source says where the check is made: the operator's path only.
+        let source = include_str!("safety.rs");
+        let backup = &source[source.find("pub(super) fn backup_inode_file(").unwrap()..];
+        assert!(backup[..backup.find("write_backup_file(&root").unwrap()].contains("refuse_link_in_path(&root)"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
