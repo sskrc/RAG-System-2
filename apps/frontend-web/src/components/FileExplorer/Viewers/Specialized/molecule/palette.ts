@@ -4,10 +4,10 @@
  * lighting. None of this follows the app's theme: an oxygen is red in every
  * theme because that is how a chemist reads it.
  */
-import type { ResidueClass } from './elements';
+import { table, type ResidueClass } from './elements';
 
 /** Jmol's CPK variant, the de-facto standard molecular viewers share. */
-const CPK: Record<string, string> = {
+const CPK: Record<string, string> = table({
     H: '#ffffff', D: '#ffffc0', He: '#d9ffff', Li: '#cc80ff', Be: '#c2ff00', B: '#ffb5b5', C: '#909090',
     N: '#3050f8', O: '#ff0d0d', F: '#90e050', Ne: '#b3e3f5', Na: '#ab5cf2', Mg: '#8aff00', Al: '#bfa6a6',
     Si: '#f0c8a0', P: '#ff8000', S: '#ffff30', Cl: '#1ff01f', Ar: '#80d1e3', K: '#8f40d4', Ca: '#3dff00',
@@ -22,7 +22,7 @@ const CPK: Record<string, string> = {
     Ir: '#175487', Pt: '#d0d0e0', Au: '#ffd123', Hg: '#b8b8d0', Tl: '#a6544d', Pb: '#575961', Bi: '#9e4fb5',
     Po: '#ab5c00', At: '#754f45', Rn: '#428296', Fr: '#420066', Ra: '#007d00', Ac: '#70abfa', Th: '#00baff',
     Pa: '#00a1ff', U: '#008fff', Np: '#0080ff', Pu: '#006bff', Am: '#545cf2', Cm: '#785ce3',
-};
+});
 /** Jmol's "unknown element" pink. */
 const UNKNOWN = '#ff1493';
 

@@ -7,17 +7,32 @@
 // that each insert the next one twice, a few dozen levels deep, are 2^n draws
 // from a 3.6 KB file, and the tab froze (PA-230). The walk now keeps the
 // ancestor stack (a block cannot insert itself, directly or through others),
-// caps the depth, and charges every expanded entity against one budget.
+// caps the depth, and charges every expanded entity (and its points) against one budget.
 
 import { ExpansionBudget } from '../Common/parseLimits';
 
-export interface DxfEntityLike { type: string; name?: string }
+export interface DxfEntityLike {
+    type: string;
+    name?: string;
+    /** Polyline and spline points: each is drawn on every redraw, so each is charged. */
+    vertices?: readonly unknown[];
+    controlPoints?: readonly unknown[];
+}
 export interface DxfBlockLike<E> { entities?: E[] }
 
-/** Entities drawn from block expansions in one pass; top-level ones are free. */
-export const MAX_DXF_EXPANDED = 500_000;
+/**
+ * What block expansions may draw in one pass, top-level entities free: an
+ * entity costs 1 and each point it strokes another (`entityCost`). Counting
+ * entities alone let a block of one long polyline, inserted a few hundred
+ * thousand times, draw billions of segments on every pan and zoom step.
+ */
+export const MAX_DXF_EXPANDED = 3_000_000;
 /** Nesting of block references; real drawings stay in single digits. */
 export const MAX_DXF_DEPTH = 32;
+
+/** An expanded entity's cost: itself and the points it strokes. */
+export const entityCost = (entity: DxfEntityLike): number =>
+    1 + (entity.vertices?.length ?? 0) + (entity.controlPoints?.length ?? 0);
 
 export interface DxfWalkResult {
     /** A limit left part of the drawing out. */
@@ -41,7 +56,7 @@ export function walkDxfEntities<E extends DxfEntityLike>(
     const walk = (list: readonly E[], charged: boolean) => {
         for (const entity of list) {
             if (budget.exhausted) return;
-            if (charged && !budget.take()) return;
+            if (charged && !budget.take(entityCost(entity))) return;
             if (entity.type !== 'INSERT') {
                 draw(entity);
                 continue;

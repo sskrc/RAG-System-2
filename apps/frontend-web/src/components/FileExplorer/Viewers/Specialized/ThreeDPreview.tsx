@@ -47,6 +47,8 @@ interface Obj3MF {
     pid?: string;
     pindex?: number;
     mesh?: { verts: Element[]; tris: Element[] };
+    /** The mesh's triangle count, which the assembly charges before building it. */
+    triangles?: number;
     components: { objectid: string; transform?: string }[];
 }
 
@@ -758,6 +760,7 @@ const ThreeDPreview: React.FC<ThreeDPreviewProps> = ({ fileUuid, filename, share
                                     }
                                     if (verts.length > 0 && tris.length > 0) {
                                         obj.mesh = { verts, tris };
+                                        obj.triangles = tris.length;
                                         if (DEBUG_3D) console.log(`[3MF] Object id=${id}: ${verts.length} verts, ${tris.length} tris`);
                                     }
                                 }

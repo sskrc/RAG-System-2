@@ -81,3 +81,24 @@ describe('walkDxfEntities (PA-230)', () => {
         expect(r.drawn).toBe(2);
     });
 });
+
+describe('walkDxfEntities: points count (42c)', () => {
+    it('charges the points of an expanded polyline, not just the entity', () => {
+        // One block of a 10,000-point polyline, inserted 1,000 times: 1,000
+        // entities by the old count, 10 million points to stroke.
+        const points = Array.from({ length: 10_000 }, () => ({}));
+        const blocks = { P: { entities: [{ type: 'LWPOLYLINE', vertices: points }] } };
+        const inserts: E[] = Array.from({ length: 1_000 }, () => ({ type: 'INSERT', name: 'P' }));
+        let stroked = 0;
+        const r = walkDxfEntities<E>(inserts, blocks, e => { stroked += e.vertices?.length ?? 0; }, (_e, _b, expand) => expand());
+        expect(r.truncated).toBe(true);
+        expect(stroked).toBeLessThanOrEqual(MAX_DXF_EXPANDED);
+    });
+
+    it('draws a block of ordinary entities at full size', () => {
+        const blocks = { B: { entities: [{ type: 'LWPOLYLINE', vertices: [{}, {}, {}, {}] }, { type: 'CIRCLE' }] } };
+        const inserts: E[] = Array.from({ length: 20_000 }, () => ({ type: 'INSERT', name: 'B' }));
+        const r = walkDxfEntities<E>(inserts, blocks, () => {}, (_e, _b, expand) => expand());
+        expect(r.truncated).toBe(false);
+    });
+});

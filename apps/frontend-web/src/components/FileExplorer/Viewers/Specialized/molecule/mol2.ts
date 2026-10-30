@@ -4,9 +4,9 @@
  * the element is the part before the dot; `ar` bonds are aromatic.
  */
 import { LIMITS, MoleculeError, newAtom, type Atom, type Bond, type BondOrder, type Entry, type Molecule, type MoleculeFile } from './model';
-import { elementFromLabel, isPolymerResidue, normalizeElement } from './elements';
+import { elementFromLabel, isPolymerResidue, normalizeElement, table } from './elements';
 
-const BOND_TYPES: Record<string, BondOrder> = { '1': 1, '2': 2, '3': 3, ar: 4, am: 1, du: 1, un: 1, nc: 1 };
+const BOND_TYPES: Record<string, BondOrder> = table<BondOrder>({ '1': 1, '2': 2, '3': 3, ar: 4, am: 1, du: 1, un: 1, nc: 1 });
 
 export function parseMol2(text: string): MoleculeFile {
     const entries: Entry[] = [];

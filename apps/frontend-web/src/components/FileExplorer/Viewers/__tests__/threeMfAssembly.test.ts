@@ -72,3 +72,38 @@ describe('assemble3mf (PA-236)', () => {
         expect(meshes(root)).toHaveLength(1);
     });
 });
+
+describe('assemble3mf: triangles count (42c)', () => {
+    const triangles = (count: number) => {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 9), 3));
+        return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+    };
+
+    it('stops copies of a heavy part on the triangle budget, not only on the node count', () => {
+        // 2,000 copies of a 10,000-triangle part: 2,000 nodes (far under the
+        // node limit), 20 million triangles to draw on every frame.
+        const refs = Array.from({ length: 2_000 }, () => ({ objectid: 'heavy' }));
+        const { root, truncated } = assemble3mf(
+            objects({ id: 'heavy', components: [], triangles: 10_000 } as Obj, { id: 'all', components: refs }),
+            [{ objectid: 'all' }],
+            () => triangles(10_000),
+        );
+        let drawn = 0;
+        root.traverse(o => { const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined; if (g) drawn += g.getAttribute('position').count / 3; });
+        expect(truncated).toBe(true);
+        expect(drawn).toBeLessThanOrEqual(4_000_000);
+    });
+
+    it('does not build a mesh the budget has refused', () => {
+        let built = 0;
+        const { truncated } = assemble3mf(
+            objects({ id: 'huge', components: [], triangles: 50_000_000 }),
+            [{ objectid: 'huge' }],
+            () => { built++; return triangles(1); },
+            new ExpansionBudget(MAX_3MF_NODES, 32),
+        );
+        expect(built).toBe(0);
+        expect(truncated).toBe(true);
+    });
+});

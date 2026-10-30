@@ -6,9 +6,9 @@
  * into record ranges up front; each record is parsed when it is shown.
  */
 import { LIMITS, MoleculeError, newAtom, type Atom, type Bond, type BondOrder, type Entry, type Molecule, type MoleculeFile } from './model';
-import { normalizeElement } from './elements';
+import { normalizeElement, table } from './elements';
 
-const V2000_CHARGE: Record<number, number> = { 1: 3, 2: 2, 3: 1, 5: -1, 6: -2, 7: -3 };
+const V2000_CHARGE: Record<number, number> = table({ 1: 3, 2: 2, 3: 1, 5: -1, 6: -2, 7: -3 });
 
 const toOrder = (n: number): BondOrder => (n === 2 ? 2 : n === 3 ? 3 : n === 4 ? 4 : 1);
 

@@ -61,7 +61,10 @@ export function readUsd(buffer: ArrayBuffer): Promise<UsdDocumentData> {
  */
 export async function composeUsd(document: UsdDocumentData): Promise<Group> {
     const { USDComposer } = await import('three/examples/jsm/loaders/usd/USDComposer.js');
-    return new USDComposer(null).compose(document.data, document.assets, {}, document.basePath);
+    // The composer looks an image up by the name the file gives it: a table
+    // with no prototype answers only for the archive's own entries.
+    const assets = Object.assign(Object.create(null) as UsdDocumentData['assets'], document.assets);
+    return new USDComposer(null).compose(document.data, assets, {}, document.basePath);
 }
 
 /** The scene of a USD file. `buffer` is handed to the worker (detached here). */

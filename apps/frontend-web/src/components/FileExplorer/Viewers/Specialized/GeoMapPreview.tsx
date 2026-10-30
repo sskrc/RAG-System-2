@@ -9,6 +9,7 @@ import { formatTileUrl, useExternalService } from '../../../../config';
 import ExternalServiceUnavailable from '../../../common/ExternalServiceUnavailable';
 import { apiFetch } from '../../../../lib/api';
 import { importFit } from './fitImport';
+import { fitShapeOf } from './fitShape';
 import { MAX_ZOOM, MIN_ZOOM, TILE_SIZE, getFitView, project, unproject, visibleTiles } from './geomap/mercator';
 import styles from './GeoMapPreview.module.css';
 
@@ -677,17 +678,7 @@ const parseFitDocument = async (buffer: ArrayBuffer): Promise<BinarySource> => {
     // track and the sessions come back. Check the shapes again here: they are
     // the file's, not the page's.
     const data = await importFit(buffer);
-    const points: GeoPoint[] = (Array.isArray(data.points) ? data.points : []).flatMap((point) => {
-        const { lat, lon, alt, time } = point ?? {};
-        if (!isFiniteNumber(lat) || !isFiniteNumber(lon)) return [];
-        return [{ lat, lon, alt: isFiniteNumber(alt) ? alt : null, time: typeof time === 'string' ? time : null }];
-    });
-    const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-    const recordCount = isFiniteNumber(data.recordCount) ? data.recordCount : points.length;
-
-    const firstSession: unknown = sessions[0];
-    const sport = firstSession && typeof firstSession === 'object' && 'sport' in firstSession
-        && typeof firstSession.sport === 'string' ? firstSession.sport : undefined;
+    const { points, sessions, recordCount, sport } = fitShapeOf(data);
     const features: GeoFeature[] = points.length > 0
         ? [{ id: 'fit-track', kind: 'track', name: sport ? `FIT (${sport})` : 'FIT activity', points }]
         : [];

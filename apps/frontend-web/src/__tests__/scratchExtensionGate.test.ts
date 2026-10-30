@@ -20,7 +20,7 @@ const html = readFileSync(fileURLToPath(new URL('../../public/libs/scratch/edito
 
 describe('scratch extension gate', () => {
     it('loads the built-in extensions and refuses any other id', async () => {
-        const load = vi.fn(() => Promise.resolve());
+        const load = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
         const vm = { extensionManager: { loadExtensionURL: load } };
         root.gateScratchExtensions!(vm);
         await vm.extensionManager.loadExtensionURL('pen');

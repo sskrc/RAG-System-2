@@ -15,10 +15,21 @@ import * as THREE from 'three';
 import { ExpansionBudget } from '../Common/parseLimits';
 
 export interface Mf3Reference { objectid: string; transform?: string }
-export interface Mf3ObjectLike { id: string; components: Mf3Reference[] }
+export interface Mf3ObjectLike {
+    id: string;
+    components: Mf3Reference[];
+    /** How many triangles the object's own mesh has (charged before the mesh is built). */
+    triangles?: number;
+}
 
 /** Scene nodes (groups and meshes, counting every copy) for one model. */
 export const MAX_3MF_NODES = 50_000;
+/**
+ * Triangles the assembly draws, counting every copy: a clone shares its
+ * geometry but is drawn again on each frame, so 50,000 copies of a part of a
+ * million triangles are 5e10 triangles from a few hundred bytes of references.
+ */
+export const MAX_3MF_TRIANGLES = 4_000_000;
 /** Nesting of components; real assemblies are a few levels deep. */
 export const MAX_3MF_DEPTH = 32;
 
@@ -54,8 +65,9 @@ export function assemble3mf<O extends Mf3ObjectLike>(
     items: readonly Mf3Reference[],
     buildMesh: (obj: O) => THREE.Object3D | null,
     budget: ExpansionBudget = new ExpansionBudget(MAX_3MF_NODES, MAX_3MF_DEPTH),
+    triangleBudget: ExpansionBudget = new ExpansionBudget(MAX_3MF_TRIANGLES),
 ): Mf3Assembly {
-    interface Built { proto: THREE.Object3D | null; nodes: number; placed: boolean }
+    interface Built { proto: THREE.Object3D | null; nodes: number; triangles: number; placed: boolean }
     const memo = new Map<string, Built>();
 
     const countNodes = (o: THREE.Object3D) => {
@@ -64,22 +76,40 @@ export function assemble3mf<O extends Mf3ObjectLike>(
         return n;
     };
 
+    const countTriangles = (o: THREE.Object3D) => {
+        let n = 0;
+        o.traverse(node => {
+            const geometry = (node as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+            if (!geometry) return;
+            n += (geometry.index?.count ?? geometry.getAttribute('position')?.count ?? 0) / 3;
+        });
+        return n;
+    };
+
+    const stopped = () => budget.exhausted || triangleBudget.exhausted;
+
     /** The object's own tree, built once. `undefined` when a limit refused it on this path. */
     const build = (id: string): Built | undefined => {
         const known = memo.get(id);
         if (known) return known;
         const obj = objects.get(id);
         if (!obj) {
-            const none = { proto: null, nodes: 0, placed: false };
+            const none = { proto: null, nodes: 0, triangles: 0, placed: false };
             memo.set(id, none);
             return none;
         }
         const made = budget.enter(id, () => {
             const g = new THREE.Group();
-            const mesh = buildMesh(obj);
-            if (mesh) g.add(mesh);
+            // The object's own triangles are charged before the mesh is made,
+            // so a mesh the budget refuses is never allocated.
+            const own = obj.triangles;
+            const mesh = own === undefined || triangleBudget.take(own) ? buildMesh(obj) : null;
+            if (mesh) {
+                if (own === undefined) triangleBudget.take(countTriangles(mesh));
+                g.add(mesh);
+            }
             for (const comp of obj.components) {
-                if (budget.exhausted) break;
+                if (stopped()) break;
                 const child = place(comp);
                 if (child) g.add(child);
             }
@@ -88,7 +118,12 @@ export function assemble3mf<O extends Mf3ObjectLike>(
         // A refusal (cycle, depth, budget) is about this path only, so it is
         // not remembered; what was built is.
         if (made === undefined) return undefined;
-        const built = { proto: made, nodes: made ? countNodes(made) : 0, placed: false };
+        const built = {
+            proto: made,
+            nodes: made ? countNodes(made) : 0,
+            triangles: made ? countTriangles(made) : 0,
+            placed: false,
+        };
         memo.set(id, built);
         return built;
     };
@@ -107,7 +142,7 @@ export function assemble3mf<O extends Mf3ObjectLike>(
             built.placed = true;
             node = built.proto;
         } else {
-            if (!budget.take(built.nodes)) return null;
+            if (!budget.take(built.nodes) || !triangleBudget.take(built.triangles)) return null;
             node = built.proto.clone();
         }
         const holder = new THREE.Group();
@@ -118,9 +153,9 @@ export function assemble3mf<O extends Mf3ObjectLike>(
 
     const root = new THREE.Group();
     for (const item of items) {
-        if (budget.exhausted) break;
+        if (stopped()) break;
         const node = place(item);
         if (node) root.add(node);
     }
-    return { root, truncated: budget.truncated };
+    return { root, truncated: budget.truncated || triangleBudget.exhausted };
 }
