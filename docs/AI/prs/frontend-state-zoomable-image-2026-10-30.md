@@ -1,6 +1,6 @@
 # ZoomablePreviewImage の状態の持ち主を 1 つにした (S2、2026-10-30)
 
-方針 [frontend-state-owners-2026-10-30.md](../plan/open/frontend-state-owners-2026-10-30.md) の S2。調査は [frontend-large-files-2026-10-18.md](../research/open/frontend-large-files-2026-10-18.md) の 2 節。
+方針 [frontend-state-owners-2026-10-30.md](../plan/done/frontend-state-owners-2026-10-30.md) の S2。調査は [frontend-large-files-2026-10-18.md](../research/done/frontend-large-files-2026-10-18.md) の 2 節。
 対象は `apps/frontend-web/src/components/FileExplorer/ZoomablePreviewImage.tsx` だけ。
 
 ## 変えたこと

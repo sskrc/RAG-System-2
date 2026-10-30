@@ -1,6 +1,6 @@
 # MidiDAWPlayer の再生の状態の持ち主を 1 つにした (S1、2026-10-30)
 
-方針 [frontend-state-owners-2026-10-30.md](../plan/open/frontend-state-owners-2026-10-30.md) の S1。調査は [frontend-large-files-2026-10-18.md](../research/open/frontend-large-files-2026-10-18.md) の 1 節。
+方針 [frontend-state-owners-2026-10-30.md](../plan/done/frontend-state-owners-2026-10-30.md) の S1。調査は [frontend-large-files-2026-10-18.md](../research/done/frontend-large-files-2026-10-18.md) の 1 節。
 対象は `apps/frontend-web/src/components/FileExplorer/Viewers/Audio/MidiDAWPlayer.tsx` と `MidiDAWPlayer.module.css`。時計は `PlaybackAnchor` の 1 本のまま (`Tone.now()` は使わない)。
 
 ## 変えたこと

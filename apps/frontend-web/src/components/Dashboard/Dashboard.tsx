@@ -211,11 +211,17 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const [shareToDelete, setShareToDelete] = useState<string | null>(null);
     const [publishToDelete, setPublishToDelete] = useState<string | null>(null);
     const [monitored, setMonitored] = useState<ServiceHealthReply | null>(null);
-    const [serviceStatus, setServiceStatus] = useState({
-        rust: false,
-        rustError: undefined as string | undefined,
-    });
+    // Whether the backend is up has two sources, each kept in a state of its
+    // own and neither writing the other's: the stats poll (every user) and
+    // the task stream (admins). `rustOnline` and `rustError` are read from
+    // the two together, so the figure and its sentence cannot disagree.
+    const [statsReachable, setStatsReachable] = useState(false);
+    const [streamState, setStreamState] = useState<'idle' | 'up' | 'down'>('idle');
     const isAdmin = user?.is_admin === true;
+    // Either source answering means the API is up; a dropped stream says
+    // why only while nothing else does.
+    const rustOnline = statsReachable || streamState === 'up';
+    const rustError = !rustOnline && streamState === 'down' ? 'SSE Disconnected' : undefined;
     // Where the local models run: the embedding server's device (the chat and caption rows are remote servers).
     const aiHardwareDevice = status?.models.embedding?.device;
 
@@ -310,14 +316,14 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
                 } else {
                     setQueueStatus(data);
                     // Use SSE success to infer Rust API is up
-                    setServiceStatus(prev => ({ ...prev, rust: true, rustError: undefined }));
+                    setStreamState('up');
                 }
             } catch (e) {
                 console.error('Failed to parse SSE data:', e);
             }
         },
         onDisconnect: () => {
-            setServiceStatus(prev => ({ ...prev, rust: false, rustError: 'SSE Disconnected' }));
+            setStreamState('down');
         },
     });
 
@@ -352,10 +358,10 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
             try {
                 const resp = await apiClient.get(apiUrl(routes.systemStats), { timeout: 2000 });
                 setSystemStats(resp.data);
-                setServiceStatus(prev => ({ ...prev, rust: true, rustError: undefined }));
+                setStatsReachable(true);
             } catch (err) {
                 console.error('Rust API status check failed:', err);
-                setServiceStatus(prev => ({ ...prev, rust: false }));
+                setStatsReachable(false);
             }
 
         };
@@ -398,7 +404,7 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     }, []);
 
     const mainStats = [
-        { label: t('dashboard.stats.systemStatus'), value: serviceStatus.rust ? t('dashboard.stats.online') : t('dashboard.stats.offline'), icon: Shield, color: serviceStatus.rust ? 'var(--success)' : 'var(--danger)' },
+        { label: t('dashboard.stats.systemStatus'), value: rustOnline ? t('dashboard.stats.online') : t('dashboard.stats.offline'), icon: Shield, color: rustOnline ? 'var(--success)' : 'var(--danger)' },
         { label: t('dashboard.stats.aiHardware'), value: aiHardwareDevice || t('dashboard.stats.cpuMode'), icon: Server, color: aiHardwareDevice && (aiHardwareDevice.startsWith('cuda') || aiHardwareDevice === 'hip' || aiHardwareDevice === 'vulkan') ? 'var(--warning)' : aiHardwareDevice === 'remote' ? 'var(--info)' : 'var(--accent-primary)' },
         { label: t('dashboard.stats.ramUsage'), value: (systemStats && systemStats.memory) ? `${Math.round((systemStats.memory.used_bytes / systemStats.memory.total_bytes) * 100)}%` : '0%', icon: Cpu, color: 'var(--accent-secondary)' },
         { label: t('dashboard.stats.totalStorage'), value: (systemStats && systemStats.storage) ? formatBytes(systemStats.storage.pools.reduce((acc: any, p: any) => acc + (p.total_bytes || 0), 0)) : '0 B', icon: HardDrive, color: 'var(--warning)' },
@@ -543,9 +549,9 @@ const Dashboard: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) => {
     const serviceTopologyRoot: ServiceTopologyNode = {
         key: 'core-api',
         name: t('dashboard.services.coreApiRust'),
-        state: serviceStatus.rust ? 'operational' : 'down',
+        state: rustOnline ? 'operational' : 'down',
         port: '3000',
-        detail: serviceStatus.rustError || undefined,
+        detail: rustError || undefined,
         chips: monitored ? [buildVersionLabel(monitored.core)] : [],
         children: services.map((item) => ({
             key: item.id,

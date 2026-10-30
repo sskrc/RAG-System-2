@@ -1,6 +1,6 @@
 # VideoPlayer の状態の持ち主を 1 つにした (S3、2026-10-30)
 
-方針 [frontend-state-owners-2026-10-30.md](../plan/open/frontend-state-owners-2026-10-30.md) の S3。調査は [frontend-large-files-2026-10-18.md](../research/open/frontend-large-files-2026-10-18.md) の 3 節。
+方針 [frontend-state-owners-2026-10-30.md](../plan/done/frontend-state-owners-2026-10-30.md) の S3。調査は [frontend-large-files-2026-10-18.md](../research/done/frontend-large-files-2026-10-18.md) の 3 節。
 10-18 より後に、吹き替え・字幕の翻訳・ストーリーボードが入っている。全部読み直してから直した。
 対象は `apps/frontend-web/src/components/FileExplorer/Viewers/Video/VideoPlayer.tsx`。
 

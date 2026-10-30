@@ -1,6 +1,6 @@
 # EcadPreview の描画の荷と「いま見せているもの」の持ち主を 1 つにした (S6、2026-10-30)
 
-方針 [frontend-state-owners-2026-10-30.md](../plan/open/frontend-state-owners-2026-10-30.md) の S6。調査は [frontend-large-files-2026-10-18.md](../research/open/frontend-large-files-2026-10-18.md) の 6 節。
+方針 [frontend-state-owners-2026-10-30.md](../plan/done/frontend-state-owners-2026-10-30.md) の S6。調査は [frontend-large-files-2026-10-18.md](../research/done/frontend-large-files-2026-10-18.md) の 6 節。
 対象は `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/EcadPreview.tsx` と、共有の `Common/useCanvasViewport.ts`。
 
 ## 変えたこと

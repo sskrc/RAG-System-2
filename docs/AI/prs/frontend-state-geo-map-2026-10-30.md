@@ -1,6 +1,6 @@
 # GeoMapPreview の「全体を収める視点」を派生値 1 つにした (S5、2026-10-30)
 
-方針 [frontend-state-owners-2026-10-30.md](../plan/open/frontend-state-owners-2026-10-30.md) の S5。調査は [frontend-large-files-2026-10-18.md](../research/open/frontend-large-files-2026-10-18.md) の 5 節。
+方針 [frontend-state-owners-2026-10-30.md](../plan/done/frontend-state-owners-2026-10-30.md) の S5。調査は [frontend-large-files-2026-10-18.md](../research/done/frontend-large-files-2026-10-18.md) の 5 節。
 対象は `apps/frontend-web/src/components/FileExplorer/Viewers/Specialized/GeoMapPreview.tsx`。
 
 ## 変えたこと

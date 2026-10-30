@@ -908,6 +908,30 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // The dashboard's "backend online" comes from two sources, the stats poll and the task stream: with the stats
+  // answering and the stream refused, it is online and no "SSE Disconnected" sentence is shown (the stream's drop
+  // used to switch it to offline, depending on which answered last).
+  'dashboard-backend-online': async () => {
+    const { dashboardRoutes, dashboardShell } = await import('../scenarios/dashboard.mjs');
+    const routes = async (url, request) => {
+      if (url.pathname === '/api/fs/tasks/events') { await sleep(1500); return { status: 503, body: 'unavailable', contentType: 'text/plain' }; }
+      const answer = await dashboardRoutes(url, request);
+      // The page reads `core.version` (the shared scenario's services answer predates it).
+      if (url.pathname === '/api/fs/system/services' && answer) return { ...answer, body: JSON.stringify({ ...JSON.parse(answer.body), core: { version: '0.42.0' } }) };
+      return answer;
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 }); try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: { 1: root }, archives: {}, appRoutes: () => undefined, user: { is_admin: true }, shell: dashboardShell, routes });
+      await cdp.send('Page.navigate', { url: APP + '/dashboard' });
+      const online = await waitFor(cdp, `document.body.innerText.includes('オンライン')`, 30000);
+      if (!online) { await click(cdp, `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('詳細を表示'))`).catch(() => {}); await sleep(300); return { ok: false, detail: { text: await evaluate(cdp, 'document.body.innerText.slice(150, 900)') } }; }
+      await sleep(4000);
+      const stillOnline = await evaluate(cdp, `document.body.innerText.includes('オンライン') && !document.body.innerText.includes('SSE Disconnected')`);
+      return { ok: online && stillOnline, detail: { online, stillOnline } };
+    } finally { cdp.close(); }
+  },
+
   // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
   'touch-select': async () => {
     const cdp = await open(harness(), { mobile: true }); try {
