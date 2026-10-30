@@ -734,3 +734,90 @@ mod tests {
         let _ = std::fs::remove_dir_all(&pool);
     }
 }
+
+/// 45c: coolwsd adds the WOPI host to the places a document's content may
+/// make it fetch from (`net.lok_allow`, SE-53), and the WOPI host is the
+/// public site itself (`host.docker.internal:28080`, Caddy). A document can
+/// so have coolwsd GET any path of the site that answers without a credential
+/// (coolwsd has neither a cookie nor a token to send). The routes below are
+/// the ones that do, and each gives what any visitor gets: the shell's public
+/// settings, the branding images, the pages an owner published, the login
+/// redirect, the callbacks that need a secret of the flow, the shares (their
+/// own token), the WOPI calls (the access token) and Collabora's own files.
+/// Everything else sits under the user, worker and WebDAV routers, which
+/// refuse a request with no credential (and, with authentication off, one
+/// under a name that is not the site's: `host_is_this_site`). A route added
+/// outside them is judged against that, here, before it is added.
+#[cfg(test)]
+mod unauthenticated_routes_tests {
+    fn api_source(file: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/api").join(file);
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    }
+
+    /// The text of the function `name` (up to the first closing brace at the
+    /// start of a line).
+    fn function<'a>(source: &'a str, name: &str) -> &'a str {
+        let start = source.find(&format!("fn {name}")).unwrap_or_else(|| panic!("fn {name}"));
+        let rest = &source[start..];
+        &rest[..rest.find("\n}\n").unwrap_or(rest.len())]
+    }
+
+    /// The path literals of the `.route("...")` calls in `text`, in order.
+    fn route_paths(text: &str) -> Vec<String> {
+        let mut paths = Vec::new();
+        let mut rest = text;
+        while let Some(at) = rest.find(".route(") {
+            rest = &rest[at + ".route(".len()..];
+            let after = rest.trim_start();
+            if let Some(literal) = after.strip_prefix('"') {
+                paths.push(literal[..literal.find('"').unwrap()].to_string());
+            }
+        }
+        paths
+    }
+
+    #[test]
+    fn the_routes_that_answer_without_a_credential_are_the_known_ones() {
+        let router = api_source("mod.rs");
+        let build = function(&router, "build_router(");
+        // Under the middleware of a caller: the three routers merged first.
+        for merged in ["user_router(&state)", "worker_router(&state)", "dav_router(&state)"] {
+            assert!(build.contains(&format!(".merge({merged})")), "{merged}");
+        }
+        // What `build_router` itself routes, and merges, outside them.
+        let own = route_paths(build);
+        assert_eq!(
+            own,
+            [
+                "/api/auth/login",
+                "/api/auth/callback",
+                "/api/auth/logout",
+                "/api/auth/frontchannel-logout",
+                "/api/wopi/files/:uuid/contents",
+                "/api/wopi/files/:uuid",
+                "/browser/dist/cool.html",
+                "/api/v1/public/wopi/src/:identifier",
+                "/api/v1/public/shares/:token/wopi-token",
+            ],
+            "a route outside the callers' routers (45c)"
+        );
+        let merges = build.matches(".merge(").count();
+        for router in [
+            "crate::api::google_oauth::callback_router(",
+            "config::public_router()",
+            "branding::public_branding_router()",
+            "shares::public_router()",
+            "pages::public_router()",
+        ] {
+            assert!(build.contains(router), "{router}");
+        }
+        assert_eq!(merges, 8, "a router merged outside the callers' routers (45c)");
+        // The ones with no token of their own.
+        assert_eq!(route_paths(function(&api_source("config.rs"), "public_router")), ["/api/v1/public/config/shell"]);
+        assert_eq!(route_paths(function(&api_source("branding.rs"), "public_branding_router")), ["/api/v1/public/branding/:name"]);
+        // (and the unlock script, whose path is a constant)
+        assert_eq!(route_paths(function(&api_source("pages.rs"), "public_router")), ["/pages/*path", "/api/v1/public/pages/:slug/verify"]);
+        assert_eq!(route_paths(function(&api_source("google_oauth.rs"), "callback_router")), ["/api/google-drive/oauth/callback"]);
+    }
+}
