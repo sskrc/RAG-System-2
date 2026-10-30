@@ -14,6 +14,7 @@
 - Caddy の `CADDY_PROXY_ROUTES` と Vite の `server.proxy` を、1 つの表から作る (セットアップと `vite.config.ts` が同じ表を読む)。
 - Vite の既定のバックエンドのポートを `FS_API_PORT` に従わせる。
 - `scripts/check-proxy-routes.sh` は、表が 1 つになって要らなくなるなら消す。残すなら、本文の上限・ヘッダの剥がし・ブロックするパスも比べる。
+  - 結果: 突き合わせの部分は要らなくなって消し、Collabora の許可表の検査だけを `scripts/check-collabora-gate.sh` に残した (中身は経路の比べ合いと別の約束)。
 
 ### AR-28. dev の `/share` は Vite が答える
 
@@ -65,7 +66,7 @@
 | --- | --- | --- |
 | AR-8 | 行わない (上の理由) | ✅ 行わない |
 | AR-110 | 行わない (上の理由) | ✅ 行わない |
-| AR-27 | 中継の表を 1 つに | |
+| AR-27 | 中継の表を 1 つに | ✅ 描いた Caddyfile を前後で diff (本番・dev とも差 0)・cargo setup_script 30 件・vitest proxyRoutes.contract 5 件・tsc/eslint・Vite の設定を実際に読み込んで 11 経路と FS_API_PORT ([prs](../../prs/architecture-review-proxy-routes-2026-10-30.md)) |
 | AR-28 | 共有のページの HTML を試験で確かめる | |
 | AR-37 | 設定の既定値を Python に重ねない | |
 | AR-80・81 | プレビューでできることをファイルで決める | |

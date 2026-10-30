@@ -14,6 +14,10 @@ printf "LOG_PREFIX='container '\n"
 # when it renders: RAG_TREE).
 # shellcheck disable=SC2016 # the line is written into the installer as it is
 printf 'AI_SERVICES_MANIFEST="${RAG_TREE:-/opt/rag-system}/deploy/ai-services.json"\n'
+# The routes Caddy proxies, from the same file Vite's dev server reads
+# (deploy/proxy-routes.json; setup/container/80-caddy.sh).
+# shellcheck disable=SC2016 # the line is written into the installer as it is
+printf 'PROXY_ROUTES_MANIFEST="${RAG_TREE:-/opt/rag-system}/deploy/proxy-routes.json"\n'
 # The values the backend reads from the same file (setup/lib/constants.sh).
 printf '\n# ---- setup/constants.json\n'
 # shellcheck source=setup/lib/constants.sh

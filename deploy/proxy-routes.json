@@ -1,0 +1,17 @@
+{
+  "$comment": "The paths the public site proxies, in one place (architecture-review-proxy-routes-2026-10-30.md). Caddy (setup/container/80-caddy.sh, caddy_proxy_handle) and the dev server of Vite (apps/frontend-web/vite.proxy.ts, server.proxy) both build their routes from these rows, in this order: the first row that matches wins, so cool.html comes before /browser. target: backend = the backend's API port (FS_API_PORT), collabora = coolwsd (through Caddy's allow list for Collabora, CADDY_COLLABORA_ALLOWED; in dev Vite's own proxy). body_limit: the largest request body Caddy takes (null = no limit); Vite does not limit bodies. websocket: the path carries a WebSocket. forward: what Vite adds to the proxied request, which Caddy sets itself: origin = X-Forwarded-Host and X-Forwarded-Proto (Google's OAuth derives its redirect_uri from them), collabora = the same plus no cookies (oversized cookies hang coolwsd). dev: false = Vite does not proxy it, and why says why. What each path needs beyond this (the first-setup path only from the server itself, the public shares' upload outside the body limit) is in caddy_proxy_handle, which is Caddy's alone. /share is not here: production only (Caddy's frontend_handle; in dev Vite answers with the SPA, whose page needs inline scripts that the app's policy forbids).",
+  "routes": [
+    { "path": "/api/fs", "target": "backend", "body_limit": null, "websocket": true },
+    { "path": "/api/auth", "target": "backend", "body_limit": "1MB" },
+    { "path": "/api/setup", "target": "backend", "body_limit": null },
+    { "path": "/api/google-drive", "target": "backend", "body_limit": "1MB", "forward": "origin" },
+    { "path": "/api/v1/public", "target": "backend", "body_limit": "1MB" },
+    { "path": "/api/wopi", "target": "backend", "body_limit": "1GiB", "dev": false, "why": "Collabora's WOPI calls come to Caddy straight through host.docker.internal, not through Vite. They arrive unauthenticated, so the limit is the backend's BODY_LIMIT_FILE (SR-2)." },
+    { "path": "/dav", "target": "backend", "body_limit": null },
+    { "path": "/pages", "target": "backend", "body_limit": "1MB" },
+    { "path": "/browser/dist/cool.html", "target": "backend", "body_limit": "1MB", "forward": "collabora" },
+    { "path": "/browser", "target": "collabora", "body_limit": null },
+    { "path": "/hosting", "target": "collabora", "body_limit": null },
+    { "path": "/cool", "target": "collabora", "body_limit": null, "websocket": true }
+  ]
+}

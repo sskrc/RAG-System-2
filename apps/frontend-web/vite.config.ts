@@ -1,10 +1,10 @@
 import { build as viteBuild, defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
-import type { ClientRequest, IncomingMessage } from 'node:http'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { buildProxy, type ProxyRoute } from './vite.proxy'
 
 const DWV_WORKER_FILES = [
   'jpeg2000.worker.min.js',
@@ -372,10 +372,18 @@ const mermaidFramePlugin = (): Plugin => {
   }
 }
 
+// The paths proxied to the backend and to Collabora: one table for Caddy and
+// for this server (architecture-review-proxy-routes-2026-10-30.md).
+const proxyRoutes = (
+  JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../deploy/proxy-routes.json', import.meta.url)), 'utf8')) as { routes: ProxyRoute[] }
+).routes
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const backendUrl = env.INTERNAL_BACKEND_URL || 'http://127.0.0.1:3000'
+  // The backend's port is the setup's FS_API_PORT (the dev unit passes it);
+  // 3000 is its default.
+  const backendUrl = env.INTERNAL_BACKEND_URL || `http://127.0.0.1:${env.FS_API_PORT || 3000}`
   const collaboraUrl = env.INTERNAL_COLLABORA_URL || 'http://127.0.0.1:28080'
   // Keep Vite's prebundle cache outside the mounted source tree so dev services
   // can write it safely even when node_modules on the host is read-only.
@@ -453,119 +461,11 @@ export default defineConfig(({ mode }) => {
       ],
     },
     server: {
-      proxy: {
-        '/api/fs': {
-          target: backendUrl,
-          changeOrigin: true,
-          ws: true,
-        },
-        '/api/auth': {
-          target: backendUrl,
-          changeOrigin: true,
-        },
-        '/pages': {
-          target: backendUrl,
-          changeOrigin: true,
-        },
-        '/api/v1/public': {
-          target: backendUrl,
-          changeOrigin: true,
-        },
-        '/api/setup': {
-          target: backendUrl,
-          changeOrigin: true,
-        },
-        // Google Drive OAuth (start + callback). The backend derives the
-        // redirect_uri from X-Forwarded-Host/Proto, so forward the original
-        // host; cookies must pass through for the admin check on /start.
-        '/api/google-drive': {
-          target: backendUrl,
-          changeOrigin: true,
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq, req) => {
-              if (req.headers.host) {
-                proxyReq.setHeader('X-Forwarded-Host', req.headers.host);
-              }
-              proxyReq.setHeader('X-Forwarded-Proto', getForwardedProto(req));
-            });
-          },
-        },
-        '/dav': {
-          target: backendUrl,
-          changeOrigin: true,
-        },
-        // cool.html must go through the backend proxy so WOPISrc/data-host get
-        // rewritten for the current deployment; other /browser assets go to
-        // Collabora directly.
-        '^/browser/dist/cool\\.html': {
-          target: backendUrl,
-          changeOrigin: true,
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
-          }
-        },
-        '/browser': {
-          target: collaboraUrl,
-          changeOrigin: true,
-          router: () => readProxyTarget(),
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
-          }
-        },
-        '/hosting': {
-          target: collaboraUrl,
-          changeOrigin: true,
-          router: () => readProxyTarget(),
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
-          }
-        },
-        '/cool': {
-          target: collaboraUrl,
-          changeOrigin: true,
-          ws: true,
-          router: () => readProxyTarget(),
-          configure: (proxy) => {
-            proxy.on('proxyReq', (proxyReq, req) => setCollaboraForwardHeaders(proxyReq, req));
-            // Websocket upgrades fire proxyReqWs, not proxyReq. coolwsd
-            // (ssl.termination=true) validates Origin against https://<Host>,
-            // so normalize it to keep any public scheme/host working.
-            proxy.on('proxyReqWs', (proxyReq, req) => {
-              setCollaboraForwardHeaders(proxyReq, req);
-              if (req.headers.host) {
-                proxyReq.setHeader('Origin', `https://${req.headers.host}`);
-              }
-            });
-          }
-        }
-      }
-    }
+      // The same rows Caddy proxies in production (deploy/proxy-routes.json).
+      proxy: buildProxy(proxyRoutes, { backendUrl, collaboraUrl, readCollaboraTarget: readProxyTarget }),
+    },
   }
 })
-
-function setCollaboraForwardHeaders(proxyReq: ClientRequest, req: IncomingMessage) {
-  if (req.headers.host) {
-    proxyReq.setHeader('X-Forwarded-Host', req.headers.host);
-  }
-  proxyReq.setHeader('X-Forwarded-Proto', getForwardedProto(req));
-  // Collabora never uses the app's cookies (WOPI auth travels in the
-  // access_token), and oversized cookies (e.g. Authentik sessions) exceed
-  // coolwsd's header size limit, which makes it hang without replying.
-  proxyReq.removeHeader('cookie');
-}
-
-function getForwardedProto(req: IncomingMessage) {
-  const forwardedProto = req.headers['x-forwarded-proto'];
-  if (typeof forwardedProto === 'string') {
-    const firstProto = forwardedProto.split(',')[0]?.trim();
-    if (firstProto) return firstProto;
-  } else if (Array.isArray(forwardedProto)) {
-    const firstProto = forwardedProto[0]?.split(',')[0]?.trim();
-    if (firstProto) return firstProto;
-  }
-
-  return (req.socket as { encrypted?: boolean }).encrypted ? 'https' : 'http';
-}
 
 function readProxyTarget() {
   if (process.env.INTERNAL_COLLABORA_URL) {

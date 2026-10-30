@@ -19,8 +19,8 @@ lxc exec rag-system-dev -- bash -lc 'cd /opt/rag-system/apps/frontend-web && pnp
 | `node_modules/.bin/eslint .` | `pnpm lint` と同じ | ホストでもよい |
 | `node_modules/.bin/tsc -p tsconfig.app.json --noEmit` | 型検査だけ | ホストでもよい |
 
-開発モードでは、Caddy がページを Vite の開発サーバーへ中継するので、ソースの変更はビルドし直さずに画面に出る。Vite の開発サーバーは `/api/fs` などのバックエンドの経路を `INTERNAL_BACKEND_URL` (既定 `http://127.0.0.1:3000`) へ中継し、`/api/fs` は `/api/v1/internal` に書き換える (`vite.config.ts` の `server.proxy`)。
-本番で同じ中継をするのは Caddy で、その経路表 (`async-setup.sh` の `CADDY_PROXY_ROUTES`) と Vite の表が食い違うと、片方の環境でだけ API が届かなくなる。経路を足すときは両方に足す。`scripts/check-proxy-routes.sh` が 2 つの表を突き合わせる。
+開発モードでは、Caddy がページを Vite の開発サーバーへ中継するので、ソースの変更はビルドし直さずに画面に出る。Vite の開発サーバーは `/api/fs` などのバックエンドの経路を `INTERNAL_BACKEND_URL` (既定 `http://127.0.0.1:${FS_API_PORT}`、`FS_API_PORT` の既定は 3000) へ中継する (`vite.config.ts` の `server.proxy`)。
+本番で同じ中継をするのは Caddy で、経路の表は `deploy/proxy-routes.json` の 1 つ。Caddy (`setup/container/80-caddy.sh`) も Vite (`vite.proxy.ts`) も同じ行から作るので、経路を足すときはこの表に 1 行足す。試験 (`proxyRoutes.contract.test.ts` と、Rust の `caddy_proxies_the_rows_of_the_one_route_table`) が、表と両方の中継の食い違いを見る。
 
 本番では、`async-setup.sh` が `pnpm install --frozen-lockfile` と `pnpm build` を動かし、ビルドの結果と `public/` を `/var/lib/rag-system/frontend/current` に並べて、Caddy がそこを配る。`vite build` は `public/` を `dist/` にコピーしない (`copyPublicDir: false`) ので、`dist/` だけではランタイムが足りない。
 

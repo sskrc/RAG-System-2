@@ -66,27 +66,21 @@ ${routes}
 EOF
 }
 
-# Caddy が公開サイト (APP_SERVICE_PORT) から中継する経路。1 行 1 経路で
-# "<パス> <行き先 backend|collabora> <本文の上限 (- は無し)>"。
-# dev は Vite が同じ中継をする (vite.config.ts の server.proxy) ので、ここにだけ
-# 抜けた経路は本番でだけ壊れる (PA-163: /api/google-drive が静的配信に落ちて 405)。
-# scripts/check-proxy-routes.sh が CI でこの表と Vite の表を突き合わせる。
+# Caddy が公開サイト (APP_SERVICE_PORT) から中継する経路は deploy/proxy-routes.json の
+# 1 つ (dev の Vite も同じ表から server.proxy を作る。architecture-review-proxy-routes-2026-10-30.md。
+# 前は 2 つの表で、片方にだけ抜けた経路は dev で動いて本番で壊れた: PA-163 の /api/google-drive)。
+# 経路ごとの違いは caddy_proxy_handle の case だけ。
 # 表の外: /share は本番だけ (frontend_handle。dev は Vite が SPA を返す)。
-# /api/wopi は未認証で届くので、上限をバックエンドの BODY_LIMIT_FILE (1 GiB) にそろえる (SR-2)。
-CADDY_PROXY_ROUTES=(
-  "/api/fs backend -"
-  "/api/auth backend 1MB"
-  "/api/setup backend -"
-  "/api/google-drive backend 1MB"
-  "/api/v1/public backend 1MB"
-  "/api/wopi backend 1GiB"
-  "/dav backend -"
-  "/pages backend 1MB"
-  "/browser/dist/cool.html backend 1MB"
-  "/browser collabora -"
-  "/hosting collabora -"
-  "/cool collabora -"
-)
+# PROXY_ROUTES_MANIFEST は束ねたインストーラの頭にある (setup/bundle-container.sh)。
+
+# 表を 1 経路 1 行で出す: "<パス> <行き先 backend|collabora> <本文の上限 (- は無し)>"。
+caddy_proxy_routes() {
+  python3 - "$PROXY_ROUTES_MANIFEST" <<'PY'
+import json, sys
+for r in json.load(open(sys.argv[1]))["routes"]:
+    print(r["path"], r["target"], r["body_limit"] or "-")
+PY
+}
 
 # Collabora (coolwsd) の入口のうち、公開サイトから届いてよいもの (許可リスト。
 # security-review-fixes-2026-10-12.md SE-51・SE-52)。1 行 1 入口で "<メソッド (, 区切り)> <正規表現>"。
@@ -129,7 +123,7 @@ CADDY_COLLABORA_DENIED=(
   '^/browser/[0-9a-f]+/[Aa][Dd][Mm][Ii][Nn]'
 )
 
-# CADDY_PROXY_ROUTES の 1 行を handle ブロックにする。呼び手が app_scheme /
+# caddy_proxy_routes の 1 行を handle ブロックにする。呼び手が app_scheme /
 # app_hostport / strip_client_auth_headers を用意する。経路ごとの違いはここの case だけ。
 caddy_proxy_handle() {
   local path="$1" target="$2" limit="$3" body="" pre="" upstream_block
@@ -385,10 +379,10 @@ write_caddyfile() {
   auth_hostport="$(url_hostport "$AUTHENTIK_PUBLIC_URL")"
   auth_scheme="$(url_scheme "$AUTHENTIK_PUBLIC_URL")"
   local proxy_handles="" route
-  for route in "${CADDY_PROXY_ROUTES[@]}"; do
+  while read -r route; do
     # shellcheck disable=SC2086 # the row is "<path> <target> <limit>"
     proxy_handles+="$(caddy_proxy_handle $route)"$'\n\n'
-  done
+  done < <(caddy_proxy_routes)
   if [[ "${DEV_MODE:-false}" == "true" ]]; then
     frontend_handle="$(cat <<EOF
     handle {

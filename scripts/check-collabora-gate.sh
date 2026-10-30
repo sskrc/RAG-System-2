@@ -1,33 +1,24 @@
 #!/usr/bin/env bash
-# 本番の Caddy が中継する経路 (async-setup.sh の CADDY_PROXY_ROUTES) と、dev の Vite が
-# 中継する経路 (apps/frontend-web/vite.config.ts の server.proxy) を突き合わせる。
+# Collabora (coolwsd) へ通す入口の許可表 (CADDY_COLLABORA_ALLOWED) と、そこから外す表
+# (CADDY_COLLABORA_DENIED) と、coolwsd 側の閉じ方 (SE-51・SE-52・SE-53) を検査する。
 #
-#   scripts/check-proxy-routes.sh
+#   scripts/check-collabora-gate.sh
 #
-# dev は Vite を通して動くので、Caddy の表にだけ抜けた経路は dev では動いて本番で
-# だけ壊れる (PA-163: /api/google-drive が Caddy の静的配信に落ちて 405 になった)。
-# 片方にしか無いのが正しい経路は、下の only_caddy / only_vite に理由付きで書く。
+# 表の正規表現は Caddy では RE2、ここでは grep -E で当てる (書ける範囲を { } の無い共通部分に
+# 絞ってある)。実際の Caddy でどう振り分けるかは cargo の
+# a_real_caddy_passes_what_the_collabora_client_asks_for_and_nothing_else が見る。
+# 中継の経路の表は deploy/proxy-routes.json の 1 つで、Caddy と dev の Vite が同じ表から作る
+# (中継の経路の突き合わせはこのスクリプトの仕事でなくなった。
+# architecture-review-proxy-routes-2026-10-30.md)。
 #
-# あわせて、Collabora (coolwsd) へ通す入口の許可表 (CADDY_COLLABORA_ALLOWED) と、
-# そこから外す表 (CADDY_COLLABORA_DENIED) も検査する (SE-51・SE-52)。表の正規表現は
-# Caddy では RE2、ここでは grep -E で当てる (書ける範囲を { } の無い共通部分に絞ってある)。
-# 実際の Caddy でどう振り分けるかは cargo の a_real_caddy_passes_what_the_collabora_client_asks_for_and_nothing_else が見る。
-#
-# 依存は bash / awk / grep / sed だけ (CI の registry ジョブで回す)。
+# 依存は bash / python3 / grep / sed だけ (CI の registry ジョブで回す)。
 set -uo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 setup_sh="$root/async-setup.sh"
-vite_config="$root/apps/frontend-web/vite.config.ts"
+routes_json="$root/deploy/proxy-routes.json"
 
-# Caddy にだけあってよい経路: <パス> <理由>
-only_caddy=(
-  "/api/wopi Collabora の WOPI 呼び出しは host.docker.internal 経由で Caddy に直に来る (Vite を通らない)"
-)
-# Vite にだけあってよい経路: <パス> <理由>
-only_vite=()
-
-for f in "$setup_sh" "$vite_config"; do
+for f in "$setup_sh" "$routes_json"; do
   [[ -f "$f" ]] || { printf 'not found: %s\n' "$f" >&2; exit 2; }
 done
 # The setup is async-setup.sh and the files of setup/: read as one text.
@@ -37,66 +28,19 @@ cat "$setup_sh" "$root"/setup/lib/*.sh "$root"/setup/host/*.sh "$root"/setup/con
   "$root"/setup/bundle-container.sh >"$setup_all"
 setup_sh="$setup_all"
 
-caddy_routes="$(sed -n '/^CADDY_PROXY_ROUTES=(/,/^)/p' "$setup_sh" |
-  sed -n 's/^[[:space:]]*"\(\/[^ "]*\) .*/\1/p' | sort -u)"
-# server.proxy のキー: `'/api/fs': {` / `'^/browser/dist/cool\\.html': {`
-vite_routes="$(sed -n '/^    server: {/,/^    }/p' "$vite_config" |
-  sed -n "s/^[[:space:]]*'\\([^']*\\)':[[:space:]]*{.*/\\1/p" |
-  sed -e 's/^\^//' -e 's/\\\\\././g' | sort -u)"
-
-if [[ -z "$caddy_routes" ]]; then
-  printf 'CADDY_PROXY_ROUTES を async-setup.sh から読めませんでした\n' >&2
-  exit 2
-fi
-if [[ -z "$vite_routes" ]]; then
-  printf 'server.proxy のキーを vite.config.ts から読めませんでした\n' >&2
-  exit 2
-fi
-
-allowed() {
-  local path="$1" entry
-  shift
-  for entry in "$@"; do
-    [[ "${entry%% *}" == "$path" ]] && return 0
-  done
-  return 1
-}
-
 rc=0
-printf '== 中継の経路 (Caddy の CADDY_PROXY_ROUTES <-> Vite の server.proxy)\n'
-printf '   Caddy %s 経路 / Vite %s 経路\n' "$(wc -l <<<"$caddy_routes")" "$(wc -l <<<"$vite_routes")"
-while IFS= read -r path; do
-  grep -qxF -- "$path" <<<"$vite_routes" && continue
-  if ((${#only_caddy[@]})) && allowed "$path" "${only_caddy[@]}"; then continue; fi
-  rc=1
-  printf 'NG Caddy にだけある: %s (dev の Vite の server.proxy に足すか、only_caddy に理由を書く)\n' "$path"
-done <<<"$caddy_routes"
-while IFS= read -r path; do
-  grep -qxF -- "$path" <<<"$caddy_routes" && continue
-  if ((${#only_vite[@]})) && allowed "$path" "${only_vite[@]}"; then continue; fi
-  rc=1
-  printf 'NG Vite にだけある: %s (async-setup.sh の CADDY_PROXY_ROUTES に足す。本番ではこの経路が静的配信に落ちる)\n' "$path"
-done <<<"$vite_routes"
-for entry in "${only_caddy[@]}" "${only_vite[@]}"; do
-  path="${entry%% *}"
-  if grep -qxF -- "$path" <<<"$caddy_routes" && grep -qxF -- "$path" <<<"$vite_routes"; then
-    rc=1
-    printf 'NG 両方にあるのに例外に書いてある (例外から消す): %s\n' "$path"
-  fi
-done
-if ((rc == 0)); then
-  printf 'OK Caddy と Vite の中継の経路は一致する (Caddy だけ: %s)\n' \
-    "$(printf '%s\n' "${only_caddy[@]}" | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')"
-fi
 # ---- Collabora の許可表
 # 表の行 "<メソッド> <正規表現>" と、外す正規表現を読む。
 allowed_rows="$(sed -n '/^CADDY_COLLABORA_ALLOWED=(/,/^)/p' "$setup_sh" | sed -n "s/^[[:space:]]*'\(.*\)'[[:space:]]*\$/\1/p")"
 denied_rows="$(sed -n '/^CADDY_COLLABORA_DENIED=(/,/^)/p' "$setup_sh" | sed -n "s/^[[:space:]]*'\(.*\)'[[:space:]]*\$/\1/p")"
-collabora_paths="$(sed -n '/^CADDY_PROXY_ROUTES=(/,/^)/p' "$setup_sh" | sed -n 's/^[[:space:]]*"\(\/[^ "]*\) collabora .*/\1/p')"
+collabora_paths="$(python3 -c 'import json, sys
+for r in json.load(open(sys.argv[1]))["routes"]:
+    if r["target"] == "collabora":
+        print(r["path"])' "$routes_json")"
 
 printf '== Collabora の許可表 (CADDY_COLLABORA_ALLOWED / CADDY_COLLABORA_DENIED)\n'
 if [[ -z "$allowed_rows" || -z "$denied_rows" || -z "$collabora_paths" ]]; then
-  printf 'NG 許可表・外す表・Collabora の経路のどれかを async-setup.sh から読めませんでした\n' >&2
+  printf 'NG 許可表・外す表・Collabora の経路のどれかを async-setup.sh と deploy/proxy-routes.json から読めませんでした\n' >&2
   exit 2
 fi
 printf '   許可 %s 行 / 外す %s 行 / Collabora の経路 %s\n' \

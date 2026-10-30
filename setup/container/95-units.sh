@@ -370,6 +370,7 @@ Group=${RAG_FRONTEND_DEV_USER}
 WorkingDirectory=/opt/rag-system/apps/frontend-web
 Environment=CHOKIDAR_USEPOLLING=true
 Environment=INTERNAL_COLLABORA_URL=${APP_PUBLIC_URL%/}
+Environment=FS_API_PORT=${FS_API_PORT}
 Environment=PNPM_HOME=/var/lib/rag-system/dev/pnpm-home
 Environment=XDG_CACHE_HOME=/var/lib/rag-system/dev/frontend-cache
 ExecStartPre=+/bin/sh -lc 'mkdir -p /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home && if [ -n "\$(find /var/lib/rag-system/dev/frontend-cache -maxdepth 2 -user root 2>/dev/null | head -1)" ]; then find /var/lib/rag-system/dev/frontend-cache -mindepth 1 -delete; fi && install -d -o ${RAG_FRONTEND_DEV_USER} -g ${RAG_FRONTEND_DEV_USER} -m 0700 /var/lib/rag-system/dev/frontend-cache && if [ -n "\$(find /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home -maxdepth 2 ! -user ${RAG_FRONTEND_DEV_USER} 2>/dev/null | head -1)" ]; then chown -R -h ${RAG_FRONTEND_DEV_USER}:${RAG_FRONTEND_DEV_USER} /var/lib/rag-system/dev/pnpm-store /var/lib/rag-system/dev/pnpm-home; fi'
