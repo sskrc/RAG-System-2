@@ -1263,6 +1263,53 @@ pub(super) fn direct_image_max_bytes() -> usize {
     env_usize("AI_CHAT_DIRECT_IMAGE_MAX_BYTES", 20 * 1024 * 1024)
 }
 
+/// An image file as `open_original_file` shows it: a converted copy to the
+/// model when its row takes images, else the words of a vision model. The
+/// storage's file and a file of the conversation (`chat_files`) are one
+/// path.
+pub(super) async fn analyze_image_at(
+    state: &ChatContext,
+    name: &str,
+    path: &FsPath,
+    ext: &str,
+    query: &str,
+    models: &TurnModels,
+    language: super::language::Language,
+) -> Result<OriginalFileContent, String> {
+    let cap = ORIGINAL_IMAGE_MAX_BYTES.max(direct_image_max_bytes() as u64);
+    let size = tokio::fs::metadata(path).await.map_err(|error| error.to_string())?.len();
+    if size > cap {
+        return Err(format!("{size} bytes で、読める上限 ({cap} bytes) を超えています。画像の中身を見るには、縮小したコピーを指定してください"));
+    }
+    // Not the stored bytes: a copy a converter decoded and encoded again,
+    // so the model's server decodes only that (security-review-2026-10-07.md
+    // SC-25).
+    let copy = super::image_copy::from_file(path, ext)
+        .await
+        .map_err(|error| format!("画像を読み取れませんでした: {error}"))?;
+    if direct_image_input_enabled()
+        && copy.bytes.len() <= direct_image_max_bytes()
+        && turn_takes_images(state, models).await
+    {
+        return Ok(OriginalFileContent {
+            text: format!(
+                "画像 {name} を縮小したコピー ({mime}、長辺 {edge} px まで、{size} bytes) をこの tool 結果に直接添付しました。添付画像を自分の目で確認して判断してください。座標や大きさは元の画像のものではないので、言うときは比率で言ってください。",
+                mime = copy.mime,
+                edge = super::image_copy::MAX_EDGE,
+                size = copy.bytes.len(),
+            ),
+            llm_images: vec![BASE64_STANDARD.encode(&copy.bytes)],
+        });
+    }
+    let model = resolve_image_model(state, models).await?;
+    let prompt = language.image_description_prompt(query);
+    let caption = analyze_image(state, &model, &copy.bytes, copy.mime, &prompt).await?;
+    Ok(OriginalFileContent {
+        text: caption,
+        llm_images: Vec::new(),
+    })
+}
+
 pub(super) async fn analyze_original_file(
     state: &ChatContext,
     inode: &Inode,
@@ -1284,39 +1331,7 @@ pub(super) async fn analyze_original_file(
         });
     }
     if super::image_copy::can_copy(&ext) {
-        let cap = ORIGINAL_IMAGE_MAX_BYTES.max(direct_image_max_bytes() as u64);
-        let size = tokio::fs::metadata(&path).await.map_err(|error| error.to_string())?.len();
-        if size > cap {
-            return Err(format!("{size} bytes で、読める上限 ({cap} bytes) を超えています。画像の中身を見るには、縮小したコピーを指定してください"));
-        }
-        // Not the stored bytes: a copy a converter decoded and encoded again,
-        // so the model's server decodes only that (security-review-2026-10-07.md
-        // SC-25).
-        let copy = super::image_copy::from_file(&path, &ext)
-            .await
-            .map_err(|error| format!("画像を読み取れませんでした: {error}"))?;
-        if direct_image_input_enabled()
-            && copy.bytes.len() <= direct_image_max_bytes()
-            && turn_takes_images(state, models).await
-        {
-            return Ok(OriginalFileContent {
-                text: format!(
-                    "画像 {name} を縮小したコピー ({mime}、長辺 {edge} px まで、{size} bytes) をこの tool 結果に直接添付しました。添付画像を自分の目で確認して判断してください。座標や大きさは元の画像のものではないので、言うときは比率で言ってください。",
-                    name = inode.name,
-                    mime = copy.mime,
-                    edge = super::image_copy::MAX_EDGE,
-                    size = copy.bytes.len(),
-                ),
-                llm_images: vec![BASE64_STANDARD.encode(&copy.bytes)],
-            });
-        }
-        let model = resolve_image_model(state, models).await?;
-        let prompt = language.image_description_prompt(query);
-        let caption = analyze_image(state, &model, &copy.bytes, copy.mime, &prompt).await?;
-        return Ok(OriginalFileContent {
-            text: caption,
-            llm_images: Vec::new(),
-        });
+        return analyze_image_at(state, &inode.name, &path, &ext, query, models, language).await;
     }
     let text = read_text_file_blocking(&path, max_chars)?;
     Ok(OriginalFileContent {

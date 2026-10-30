@@ -507,7 +507,7 @@ impl<'a> AgentLoop<'a> {
                 Err(asked_after_failure(self.ctx.language))
             }
             Tool::AskUser => ask_user_impl(call, step, &self.ctx),
-            Tool::MediaTranscript => Ok(media_transcript_impl(self.state, self.uid, call, step, progress()).await?),
+            Tool::MediaTranscript => Ok(media_transcript_impl(self.state, self.uid, call, step, self.turn.map(|turn| turn.session_id.as_str()), progress()).await?),
             Tool::VideoFrames => Ok(video_frames_impl(self.state, self.uid, call, step, self.models, self.turn, self.ctx.language, progress()).await?),
             other => Err(ToolError::final_error(format!("{} is not the conversation's own tool", other.name()))),
         }

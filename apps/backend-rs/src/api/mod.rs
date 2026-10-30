@@ -635,6 +635,11 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
             "/api/fs/ai/chat/attachments/:attachment_id",
             get(ai_chat::get_attachment),
         )
+        // A file of a conversation into a folder the user chose.
+        .route(
+            "/api/fs/ai/chat/attachments/:attachment_id/save",
+            post(ai_chat::save_attachment),
+        )
         // Audio / video for the next message. The upload enforces its own
         // size cap while streaming (AI_CHAT_MEDIA_ATTACHMENT_MAX_BYTES), so
         // the router-wide body limit is lifted for this route only.

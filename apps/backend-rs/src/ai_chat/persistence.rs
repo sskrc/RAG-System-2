@@ -359,6 +359,7 @@ async fn record_attachments(
     session_id: &str,
     message_id: &str,
     request: &ChatRequest,
+    ids: &[String],
 ) {
     // At most one shared camera frame is taken (as the model reads it), and
     // its row is the marker only: no bytes, no file, no preview.
@@ -402,7 +403,10 @@ async fn record_attachments(
         } else {
             None
         };
-        let attachment_id = match state.ai_chat_store.add_attachment(
+        // Under the id the prompt told the model (`plan_attachment_ids`).
+        let planned = ids.get(position).filter(|id| !id.is_empty()).cloned().unwrap_or_else(|| Uuid::new_v4().to_string());
+        let attachment_id = match state.ai_chat_store.add_attachment_as(
+            &planned,
             message_id,
             position as i64,
             attachment_kind(att),
@@ -436,6 +440,7 @@ pub(super) async fn begin_turn(
     request: &ChatRequest,
     effective_prompt: &str,
     followup_system: Option<&str>,
+    attachment_ids: &[String],
     tx: &mpsc::Sender<Value>,
 ) -> Option<TurnRecord> {
     let session_id = request.session_id.as_deref()?.trim().to_string();
@@ -490,7 +495,7 @@ pub(super) async fn begin_turn(
         request.hidden_user_message,
     ) {
         Ok((message_id, seq)) => {
-            record_attachments(state, uid, &session_id, &message_id, request).await;
+            record_attachments(state, uid, &session_id, &message_id, request, attachment_ids).await;
             seq
         }
         Err(error) => {
@@ -1345,7 +1350,7 @@ mod camera_frame_tests {
             ],
             ..Default::default()
         };
-        record_attachments(&state, 1000, &session.id, &message_id, &request).await;
+        record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request)).await;
 
         let rows = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
         assert_eq!(rows.len(), 2, "the marker and the photo: {rows:?}");
@@ -1361,6 +1366,38 @@ mod camera_frame_tests {
         for file in files {
             let bytes = std::fs::read(file).unwrap();
             assert!(!String::from_utf8_lossy(&bytes).contains("FRAME"));
+        }
+        let _ = std::fs::remove_dir_all(&pool);
+    }
+
+    /// chat-files-2026-10-30.md: the prompt tells the model the id each file
+    /// will have, before its row exists, and the rows are filed under them.
+    /// A recording uploaded ahead keeps its upload's id; a camera frame has
+    /// none.
+    #[tokio::test]
+    async fn the_files_are_filed_under_the_ids_the_prompt_told() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let session = state.ai_chat_store.create_session(1000, None, None).unwrap();
+        let (message_id, _) = state
+            .ai_chat_store
+            .append_message(&session.id, 1000, MessageRole::User, "look", None, MessageStatus::Complete, false)
+            .unwrap();
+        let request = ChatRequest {
+            text: "look".to_string(),
+            attachments: vec![picture("camera.jpg", b"FRAME", true), picture("a.jpg", b"AAA", false), picture("b.jpg", b"BBB", false)],
+            ..Default::default()
+        };
+        let ids = super::attachments::plan_attachment_ids(&request);
+        assert_eq!(ids[0], "");
+        assert!(!ids[1].is_empty() && ids[1] != ids[2]);
+        let prompt = request_message_content(&request, &ChatAttachmentContext { text: String::new() }, &ids);
+        record_attachments(&state, 1000, &session.id, &message_id, &request, &ids).await;
+        let rows = state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments;
+        for (name, id) in [("a.jpg", &ids[1]), ("b.jpg", &ids[2])] {
+            let row = rows.iter().find(|row| row.name == name).unwrap();
+            assert_eq!(&row.id, id, "{name} is filed under the id it was told");
+            assert!(prompt.contains(&format!("chat:{id}")), "the prompt names {name} by it: {prompt}");
         }
         let _ = std::fs::remove_dir_all(&pool);
     }
@@ -1383,7 +1420,7 @@ mod camera_frame_tests {
             ..Default::default()
         };
         let request = ChatRequest { text: "hi".to_string(), attachments: vec![not_a_picture], ..Default::default() };
-        record_attachments(&state, 1000, &session.id, &message_id, &request).await;
+        record_attachments(&state, 1000, &session.id, &message_id, &request, &super::attachments::plan_attachment_ids(&request)).await;
         assert!(state.ai_chat_store.list_messages(&session.id).unwrap().remove(0).attachments.is_empty());
         let _ = std::fs::remove_dir_all(&pool);
     }

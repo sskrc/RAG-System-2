@@ -117,7 +117,7 @@ pub(super) enum MediaOrigin {
 
 #[derive(Debug, Clone)]
 pub(super) struct MediaSource {
-    /// How to name it back to the model: a storage path or `attachment:<id>`.
+    /// How to name it back to the model: a storage path or `chat:<id>`.
     pub target: String,
     pub name: String,
     pub local_path: PathBuf,
@@ -129,7 +129,7 @@ impl MediaSource {
     fn flight_key(&self) -> String {
         match &self.origin {
             MediaOrigin::Storage { uuid, .. } => format!("file:{uuid}"),
-            MediaOrigin::Attachment { id } => format!("attachment:{id}"),
+            MediaOrigin::Attachment { id } => format!("chat:{id}"),
         }
     }
 
@@ -154,22 +154,24 @@ impl MediaSource {
     }
 }
 
-/// `attachment:<id>` or a storage path (doc-code-mismatches-2026-10-06.md).
+/// `chat:<id>` or a storage path (doc-code-mismatches-2026-10-06.md).
 ///
 /// Storage goes through the same resolution and ACL check as every other
-/// file tool; an attachment is found only among the conversations this uid
-/// owns (or, before its message exists, this uid's own uploads).
+/// file tool; a file of the conversation goes through the one door,
+/// `chat_files::resolve`, which finds it only in the conversation `session`
+/// (or, before its message exists, among this uid's own uploads).
 pub(super) async fn resolve_media_source(
     state: &ChatContext,
     uid: u32,
+    session: Option<&str>,
     target: &str,
 ) -> Result<MediaSource, String> {
     let target = target.trim();
     if target.is_empty() {
         return Err("target is required".to_string());
     }
-    if let Some(id) = target.strip_prefix("attachment:") {
-        return resolve_attachment_source(state, uid, id.trim());
+    if let Some(id) = super::chat_files::reference_id(target) {
+        return resolve_attachment_source(state, uid, session, id);
     }
     let inode = resolve_inode_by_path(state, target, uid).await?;
     if inode.kind == FileKind::Directory {
@@ -195,39 +197,18 @@ pub(super) async fn resolve_media_source(
 fn resolve_attachment_source(
     state: &ChatContext,
     uid: u32,
+    session: Option<&str>,
     id: &str,
 ) -> Result<MediaSource, String> {
-    if id.is_empty() {
-        return Err("attachment id is required".to_string());
-    }
-    let (local_path, name, mime) = match state
-        .ai_chat_store
-        .get_attachment(id, uid)
-        .map_err(|error| error.to_string())?
-    {
-        Some((session_id, row)) => {
-            let path = state
-                .storage
-                .ai_chat_attachment_paths(&session_id, &row.id)
-                .into_iter()
-                .find(|path| path.exists())
-                .ok_or_else(|| "添付の実体が見つかりません".to_string())?;
-            (path, row.name, row.mime)
-        }
-        None => {
-            let staged = staged_upload(state, uid, id)
-                .ok_or_else(|| format!("attachment:{id} が見つかりません"))?;
-            (staged.path, staged.name, staged.mime)
-        }
-    };
-    let kind = media_kind_of(&name, Some(&mime))
-        .ok_or_else(|| format!("{name} は音声・動画の添付ではありません"))?;
+    let file = super::chat_files::resolve(state, uid, session, id).map_err(|error| error.message)?;
+    let kind = media_kind_of(&file.name, Some(&file.mime))
+        .ok_or_else(|| format!("{} は音声・動画の添付ではありません", file.name))?;
     Ok(MediaSource {
-        target: format!("attachment:{id}"),
-        name,
-        local_path,
+        target: file.reference(),
+        name: file.name,
+        local_path: file.path,
         kind,
-        origin: MediaOrigin::Attachment { id: id.to_string() },
+        origin: MediaOrigin::Attachment { id: file.id },
     })
 }
 
@@ -908,12 +889,13 @@ pub(super) async fn media_transcript_impl(
     uid: u32,
     call: &ToolCall,
     step: usize,
+    session: Option<&str>,
     progress: Progress,
 ) -> Result<ToolResult, String> {
     let args = &call.arguments;
     let target = field_str_any(args, &["target", "path", "file", "source", "uuid"])
         .ok_or_else(|| "target is required".to_string())?;
-    let source = resolve_media_source(state, uid, target).await?;
+    let source = resolve_media_source(state, uid, session, target).await?;
     let start = args.get("start").and_then(parse_clock).unwrap_or(0.0);
     let end = args.get("end").and_then(parse_clock);
     if end.is_some_and(|end| end <= start) {
@@ -1229,7 +1211,7 @@ pub(super) async fn video_frames_impl(
     let args = &call.arguments;
     let target = field_str_any(args, &["target", "path", "file", "source", "uuid"])
         .ok_or_else(|| "target is required".to_string())?;
-    let source = resolve_media_source(state, uid, target).await?;
+    let source = resolve_media_source(state, uid, turn.map(|turn| turn.session_id.as_str()), target).await?;
     if source.kind != MediaKind::Video {
         return Err(format!(
             "{} は音声ファイルなので映像がありません。media_transcript を使ってください",

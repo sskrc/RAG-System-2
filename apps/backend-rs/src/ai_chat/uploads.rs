@@ -6,7 +6,7 @@
 //! composer streams the file here, gets an id back, and the chat request
 //! names the id. The file waits under the uploader's uid until the turn that
 //! sends it files it under the conversation, keeping the id -- the model is
-//! told `attachment:<id>` before the message row exists.
+//! told `chat:<id>` before the message row exists.
 //!
 //! Transcription starts the moment the upload lands (the user asked for
 //! exactly that, and it is the rule for every derivative: made by the upload,
@@ -51,7 +51,7 @@ fn now_secs() -> i64 {
 }
 
 /// Ids are ours (a simple uuid); anything else is somebody building a path.
-fn valid_upload_id(id: &str) -> bool {
+pub(super) fn valid_upload_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
@@ -117,7 +117,7 @@ fn spawn_upload_transcription(state: ChatContext, uid: u32, id: String) {
     jobs.note_progress(&id, "文字起こしを待っています");
     tokio::spawn(async move {
         let outcome = async {
-            let source = resolve_media_source(&state, uid, &format!("attachment:{id}")).await?;
+            let source = resolve_media_source(&state, uid, None, &super::chat_files::reference(&id)).await?;
             let probe = probe_media(&source.local_path).await;
             obtain_transcript(
                 &state,
@@ -333,7 +333,7 @@ pub(crate) async fn receive_upload(
 
 /// Move a staged upload under its conversation and give it its row.
 ///
-/// The row keeps the upload's id, so `attachment:<id>` -- already in the
+/// The row keeps the upload's id, so `chat:<id>` -- already in the
 /// prompt -- keeps pointing at it. The transcript sidecar moves with it.
 /// Returns false when there was nothing staged under that id for this uid.
 pub(super) async fn file_staged_upload(
@@ -417,8 +417,8 @@ pub(super) async fn media_attachment_block(
     id: &str,
     progress: &Progress,
 ) -> String {
-    let target = format!("attachment:{id}");
-    let source = match resolve_media_source(state, uid, &target).await {
+    let target = super::chat_files::reference(id);
+    let source = match resolve_media_source(state, uid, None, &target).await {
         Ok(source) => source,
         Err(error) => return format!("添付ファイル ({target}): 読めませんでした ({error})"),
     };

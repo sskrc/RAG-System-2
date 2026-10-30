@@ -27,6 +27,28 @@ pub(super) fn is_document_attachment(att: &ChatAttachment) -> bool {
     is_document_extension(&ext)
 }
 
+/// The id each file of the request will have as a file of the conversation,
+/// by its place in `request.attachments` (empty for a shared camera frame,
+/// which is kept nowhere). Made before the turn's prompt, so the prompt can
+/// tell the model the id (`chat:<id>`) of what the user attached
+/// (chat-files-2026-10-30.md); the rows are then filed under them
+/// (`record_attachments`). A recording uploaded ahead keeps its upload's id.
+pub(super) fn plan_attachment_ids(request: &ChatRequest) -> Vec<String> {
+    request
+        .attachments
+        .iter()
+        .map(|att| {
+            if att.live {
+                return String::new();
+            }
+            match att.upload_id.as_deref().map(str::trim).filter(|id| super::uploads::valid_upload_id(id)) {
+                Some(upload_id) => upload_id.to_string(),
+                None => Uuid::new_v4().to_string(),
+            }
+        })
+        .collect()
+}
+
 pub(super) fn parse_data_url(data_url: &str) -> Option<(String, Vec<u8>)> {
     let (meta, data) = data_url.split_once(',')?;
     let mime = meta

@@ -885,6 +885,27 @@ pub fn dubbing_offered(app: &crate::services::context::AppContext) -> bool {
         && crate::services::subtitle_translate::translation_available(app)
 }
 
+/// Whether the kind of job `work` asks for is switched on and served now.
+fn job_enabled(app: &crate::services::context::AppContext, work: &WorkRequest) -> bool {
+    let settings = app.settings.current();
+    match work {
+        WorkRequest::Conversion(_) => settings.media_conversion_enabled,
+        WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
+        WorkRequest::Separation { .. } => separation_offered(app),
+        WorkRequest::Dubbing => dubbing_offered(app),
+    }
+}
+
+/// What a job reads: a file open for reading, its name, and the folder its
+/// output goes beside when no folder is chosen. A file of the storage has
+/// all three; a file of a chat conversation has no folder
+/// ([`start_job_on`]).
+pub struct JobInput {
+    pub read: crate::storage::local_read::LocalRead,
+    pub name: String,
+    pub parent_ino: Option<u64>,
+}
+
 /// Start a job for `uid`: what the API and the chat both call. The source
 /// must be theirs to see, the kind switched on, the source a type the kind
 /// reads, and the folder theirs to write when the output goes into one.
@@ -893,17 +914,10 @@ pub async fn start_job(
     uid: u32,
     request: StartRequest,
 ) -> Result<UserJob, StartError> {
-    let settings = app.settings.current();
-    let source = request.source;
-    let enabled = match &request.work {
-        WorkRequest::Conversion(_) => settings.media_conversion_enabled,
-        WorkRequest::Upscale { .. } => settings.image_upscale_offered(),
-        WorkRequest::Separation { .. } => separation_offered(app),
-        WorkRequest::Dubbing => dubbing_offered(app),
-    };
-    if !enabled {
+    if !job_enabled(app, &request.work) {
         return Err(StartError::Disabled);
     }
+    let source = request.source;
     if !crate::services::access::check_visible(app, &source, uid) {
         return Err(StartError::NotFound("Source file not found"));
     }
@@ -913,29 +927,58 @@ pub async fn start_job(
     // Opened now and held by the job: a path checked here and opened by the
     // tool later could lead outside an fs backend's root by then
     // (security-review-fixes-2026-10-06.md SR-93).
-    let source_read = app.files.read(&source).map_err(|_| StartError::NotFound("Physical file not found"))?;
-    let extension = crate::common::media_types::extension_lower(&source.name)
+    let read = app.files.read(&source).map_err(|_| StartError::NotFound("Physical file not found"))?;
+    start_job_on(app, uid, JobInput { read, name: source.name.clone(), parent_ino: Some(source.parent_id) }, request.work, request.save_to_storage, request.into).await
+}
+
+/// [`start_job`] on a file the caller has opened and has already checked is
+/// the user's to read: a file of the storage (above), or a file of a chat
+/// conversation, which the chat finds through its one door and kept for
+/// download (`save_to_storage` false). Saving into a folder needs `into`
+/// when the input has no folder of its own.
+pub async fn start_job_on(
+    app: &crate::services::context::AppContext,
+    uid: u32,
+    input: JobInput,
+    work: WorkRequest,
+    save_to_storage: bool,
+    into: Option<(u64, String)>,
+) -> Result<UserJob, StartError> {
+    let settings = app.settings.current();
+    if !job_enabled(app, &work) {
+        return Err(StartError::Disabled);
+    }
+    let JobInput { read: source_read, name: source_name, parent_ino: source_parent } = input;
+    // Beside the source, or where the caller chose: a source with no folder
+    // has to be told one when the output is saved.
+    let folder_of = |into: &Option<(u64, String)>| -> Result<u64, StartError> {
+        into.as_ref()
+            .map(|(folder, _)| *folder)
+            .or(source_parent)
+            .ok_or_else(|| StartError::BadRequest("Name the folder the output goes into".to_string()))
+    };
+    let extension = crate::common::media_types::extension_lower(&source_name)
         .ok_or_else(|| StartError::Unsupported("The source has no extension".to_string()))?;
-    if let WorkRequest::Separation { model, format } = request.work {
+    if let WorkRequest::Separation { model, format } = work {
         // Sound or a video's sound; the stems go beside the source (or into
         // the folder the caller chose), one file each.
         let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path()).await;
         if !matches!(media_type, Some("audio" | "video")) {
             return Err(StartError::Unsupported(format!("Not a recording to separate: .{extension}")));
         }
-        let plan = separation::plan(app, &source.name, source_read, model.as_deref(), format).await?;
-        let parent_ino = request.into.map_or(source.parent_id, |(folder, _)| folder);
-        if request.save_to_storage {
+        let plan = separation::plan(app, &source_name, source_read, model.as_deref(), format).await?;
+        let parent_ino = if save_to_storage { folder_of(&into)? } else { source_parent.unwrap_or(0) };
+        if save_to_storage {
             require_output_folder(app, uid, parent_ino)?;
         }
         return app.user_jobs.start(
             uid,
-            Some(source.name.clone()),
+            Some(source_name.clone()),
             Work::Separation(Box::new(plan.work)),
-            Output { names: plan.names, parent_ino, save: request.save_to_storage },
+            Output { names: plan.names, parent_ino, save: save_to_storage },
         );
     }
-    if matches!(request.work, WorkRequest::Dubbing) {
+    if matches!(work, WorkRequest::Dubbing) {
         // Not taken into a folder: kept in the job's directory for a day.
         let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path())
             .await
@@ -962,9 +1005,9 @@ pub async fn start_job(
             clients: app.clients.clone(),
         };
         let names = dubbing::segment_names(work.segments());
-        return app.user_jobs.start(uid, Some(source.name.clone()), Work::Dubbing(Box::new(work)), Output { names, parent_ino: source.parent_id, save: false });
+        return app.user_jobs.start(uid, Some(source_name.clone()), Work::Dubbing(Box::new(work)), Output { names, parent_ino: source_parent.unwrap_or(0), save: false });
     }
-    let (work, default_name) = match request.work {
+    let (work, default_name) = match work {
         WorkRequest::Conversion(request) => {
             let media_type = crate::common::media_types::conversion_media_type_at(&extension, source_read.path())
                 .await
@@ -987,7 +1030,7 @@ pub async fn start_job(
                         .map_err(StartError::BadRequest)?,
                 )),
             };
-            let name = format!("{}.{}", stem_of(&source.name, "converted"), target.extension());
+            let name = format!("{}.{}", stem_of(&source_name, "converted"), target.extension());
             (Work::Conversion(conversion::Conversion { source: source_read, media_type, target }), name)
         }
         WorkRequest::Separation { .. } => unreachable!("started above"),
@@ -1003,16 +1046,19 @@ pub async fn start_job(
             if !crate::common::image_upscale::is_image_upscale_supported_extension(&extension) {
                 return Err(StartError::Unsupported(format!("Unsupported image for high resolution: .{extension}")));
             }
-            let name = upscale_output_name(&source.name, &model_id);
-            let work = upscale::Upscale::new(Arc::new(source_read), source.name.clone(), model_id);
+            let name = upscale_output_name(&source_name, &model_id);
+            let work = upscale::Upscale::new(Arc::new(source_read), source_name.clone(), model_id);
             (Work::Upscale(work), name)
         }
     };
-    let (parent_ino, name) = request.into.unwrap_or((source.parent_id, default_name));
-    if request.save_to_storage {
+    let (parent_ino, name) = match into {
+        Some(chosen) => chosen,
+        None => (if save_to_storage { folder_of(&None)? } else { source_parent.unwrap_or(0) }, default_name),
+    };
+    if save_to_storage {
         require_output_folder(app, uid, parent_ino)?;
     }
-    app.user_jobs.start(uid, Some(source.name.clone()), work, Output::one(name, parent_ino, request.save_to_storage))
+    app.user_jobs.start(uid, Some(source_name.clone()), work, Output::one(name, parent_ino, save_to_storage))
 }
 
 /// The folder `parent_ino` exists, is a folder, and `uid` may write in it.

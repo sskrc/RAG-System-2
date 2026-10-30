@@ -216,11 +216,13 @@ pub(super) async fn dispatch_tool(
     if !spec.switch.on(&Offer { settings: &settings, liveness: &state.liveness, delegable: &delegable }) {
         return Err(spec.switch.off_error(spec.name));
     }
+    // The conversation the call runs in: where a `chat:<id>` is looked for.
+    let session = turn.map(|turn| turn.session_id.as_str());
     match tool {
         Tool::RunCode => Ok(run_code_impl(state, uid, call, step, selected_parent_path, models, turn).await?),
         // A sub-agent reaches these here, with nowhere to report progress;
         // the conversation runs them in its loop (`AgentLoop`).
-        Tool::MediaTranscript => Ok(media_transcript_impl(state, uid, call, step, Progress::Silent).await?),
+        Tool::MediaTranscript => Ok(media_transcript_impl(state, uid, call, step, session, Progress::Silent).await?),
         Tool::VideoFrames => Ok(video_frames_impl(state, uid, call, step, models, turn, language, Progress::Silent).await?),
         Tool::SearchRag => Ok(rag_search_impl(state, uid, &call.arguments, &call.id, step).await?),
         Tool::SearchFiles => {
@@ -300,6 +302,7 @@ pub(super) async fn dispatch_tool(
             }));
             Ok(result)
         }
+        Tool::ListChatFiles => Ok(super::chat_files::list_chat_files(state, uid, call, step, turn)?),
         Tool::ListFiles => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"]).unwrap_or("/");
             let max_entries = as_usize(call.arguments.get("max_entries"), 80).clamp(1, 200);
@@ -324,6 +327,19 @@ pub(super) async fn dispatch_tool(
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
+            if let Some(id) = super::chat_files::reference_id(target) {
+                let file = super::chat_files::resolve(state, uid, session, id)?;
+                let window = line_window_from_args(&call.arguments)?;
+                let numbered = as_bool(call.arguments.get("line_numbers")).unwrap_or(window.is_some());
+                let text = if numbered {
+                    let full = super::chat_files::read_text(&file, READ_WINDOW_SOURCE_CHARS).await?;
+                    render_numbered_lines(target, &full, window, max_chars)
+                } else {
+                    let content = super::chat_files::read_text(&file, max_chars).await?;
+                    format!("read_file: {target}\n\n{}", trim_text(&content, max_chars))
+                };
+                return Ok(ToolResult::ok(&call.name, &call.id, step, text));
+            }
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind == FileKind::Directory {
                 return Err(directory_read_error(target).into());
@@ -359,6 +375,18 @@ pub(super) async fn dispatch_tool(
                 .ok_or_else(|| "target is required".to_string())?;
             let max_chars = as_usize(call.arguments.get("max_chars"), DEFAULT_MAX_READ_CHARS);
             let query = field_str(&call.arguments, "query").unwrap_or("");
+            if let Some(id) = super::chat_files::reference_id(target) {
+                let file = super::chat_files::resolve(state, uid, session, id)?;
+                let content = super::chat_files::open_original(state, &file, query, max_chars, models, language).await?;
+                let mut result = ToolResult::ok(
+                    &call.name,
+                    &call.id,
+                    step,
+                    format!("open_original_file: {target}\n\n{}", trim_text(&content.text, max_chars)),
+                );
+                result.llm_images = content.llm_images;
+                return Ok(result);
+            }
             let inode = resolve_inode_by_path(state, target, uid).await?;
             if inode.kind == FileKind::Directory {
                 return Err(directory_read_error(target).into());
@@ -394,6 +422,10 @@ pub(super) async fn dispatch_tool(
         Tool::InspectFile => {
             let target = field_str_any(&call.arguments, &["target", "path", "file"])
                 .ok_or_else(|| "target is required".to_string())?;
+            if let Some(id) = super::chat_files::reference_id(target) {
+                let file = super::chat_files::resolve(state, uid, session, id)?;
+                return Ok(ToolResult::ok(&call.name, &call.id, step, super::chat_files::describe(&file)));
+            }
             let inode = resolve_inode_by_path(state, target, uid).await?;
             let path = state.metadata.full_path(inode.id)
                 .unwrap_or_else(|_| target.to_string());
@@ -703,6 +735,26 @@ pub(super) async fn dispatch_tool(
                 return Err("ffmpeg source is required".to_string().into());
             }
             check_conversion_count(sources.len())?;
+            // Files of the conversation: converted now, into the
+            // conversation, with no card (nothing of the storage is written).
+            if super::chat_file_jobs::all_chat_files(&sources)? {
+                let mut files = Vec::new();
+                for source in &sources {
+                    files.push(super::chat_files::resolve(state, uid, session, super::chat_files::reference_id(source).unwrap_or(""))?);
+                }
+                let conversion = ffmpeg_conversion_from_args(&call.arguments)?;
+                return super::chat_file_jobs::make_in_chat(
+                    state,
+                    uid,
+                    turn,
+                    call,
+                    step,
+                    &files,
+                    || crate::services::user_jobs::WorkRequest::Conversion(conversion.clone()),
+                    "変換",
+                )
+                .await;
+            }
             for source in &sources {
                 if !source.starts_with('/') {
                     return Err(
@@ -788,6 +840,29 @@ pub(super) async fn dispatch_tool(
                 return Err(
                     "output_path は save_to_storage=true のときだけ指定できます".to_string()
                 .into());
+            }
+            // A file of the conversation: made now, into the conversation,
+            // unless the call names a folder to save it in (a card).
+            if let Some(id) = field_str_any(&call.arguments, &["source", "path", "file", "target"]).and_then(super::chat_files::reference_id) {
+                let file = super::chat_files::resolve(state, uid, session, id)?;
+                if !crate::common::image_upscale::is_image_upscale_supported_extension(&file.extension()) {
+                    return Err(ToolError::final_error("Unsupported image file for high resolution"));
+                }
+                if field_str_any(&call.arguments, &["output_path"]).is_some() {
+                    let default_parent = if selected_parent_path.trim().is_empty() { "/" } else { selected_parent_path };
+                    return super::chat_file_jobs::upscale_pending(state, uid, turn, call, step, &file, &model_id, default_parent).await;
+                }
+                return super::chat_file_jobs::make_in_chat(
+                    state,
+                    uid,
+                    turn,
+                    call,
+                    step,
+                    std::slice::from_ref(&file),
+                    || crate::services::user_jobs::WorkRequest::Upscale { model_id: Some(model_id.clone()) },
+                    "高解像度化",
+                )
+                .await;
             }
             let (inode, source_uuid, source_path) =
                 resolve_image_upscale_source(state, uid, &call.arguments).await?;
@@ -893,7 +968,7 @@ pub(super) async fn dispatch_tool(
             });
             Ok(result)
         }
-        Tool::SeparateAudio => Ok(super::separation::separation_pending(state, uid, call, step).await?),
+        Tool::SeparateAudio => Ok(super::separation::separation_pending(state, uid, call, step, turn).await?),
         Tool::GenerateImage | Tool::GenerateMusic | Tool::GenerateMusicTurbo | Tool::CoverMusic => {
             Ok(super::generation::generation_call(state, uid, tool, call, step, selected_parent_path, turn).await?)
         }

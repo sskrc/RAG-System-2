@@ -46,7 +46,7 @@ fn output_of(args: &Value) -> Output {
 /// conversation: the call's card shows them.
 #[derive(Debug, Clone, Default, Serialize)]
 pub(super) struct GeneratedPayload {
-    generated: Vec<Value>,
+    pub(super) generated: Vec<Value>,
 }
 
 /// How much of the prompt the card shows.
@@ -227,7 +227,7 @@ impl Drop for CancelUnlessOver<'_> {
 /// The job as it is once it is over. The user stopping the turn cancels the
 /// job (the engine is told, and stops its work on the device); a job that
 /// failed or was cancelled is the call's error.
-async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::services::user_jobs::UserJob, ToolError> {
+pub(super) async fn wait_for_job(state: &ChatContext, uid: u32, id: &str) -> Result<crate::services::user_jobs::UserJob, ToolError> {
     let _cancel = CancelUnlessOver { state, id };
     let stopped = super::persistence::until_turn_stopped();
     tokio::pin!(stopped);
@@ -266,21 +266,23 @@ fn made(fitted: Fitted) -> (String, Option<String>) {
 }
 
 /// The type of a generated file, from the name the engine's kind gave it.
-fn mime_of(name: &str) -> &'static str {
+fn mime_of(name: &str) -> String {
     match name.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
-        Some("png") => "image/png",
-        Some("flac") => "audio/flac",
-        Some("wav") => "audio/wav",
-        Some("mp3") => "audio/mpeg",
-        Some("ogg") => "audio/ogg",
-        Some("abc") => "text/vnd.abc",
-        _ => "application/octet-stream",
+        Some("png") => "image/png".to_string(),
+        Some("flac") => "audio/flac".to_string(),
+        Some("wav") => "audio/wav".to_string(),
+        Some("mp3") => "audio/mpeg".to_string(),
+        Some("ogg") => "audio/ogg".to_string(),
+        Some("abc") => "text/vnd.abc".to_string(),
+        // What a conversion or a separation made: by its name, as the
+        // storage serves it.
+        _ => crate::common::media_types::content_type_for_name_opt(name).unwrap_or_else(|| "application/octet-stream".to_string()),
     }
 }
 
 /// The files of the finished job, filed as attachments of the turn's
 /// message, and what the call's card shows of them.
-async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::services::user_jobs::UserJob) -> Result<Vec<Value>, ToolError> {
+pub(super) async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::services::user_jobs::UserJob) -> Result<Vec<Value>, ToolError> {
     let (session_id, message_id) = (turn.session_id.as_str(), turn.assistant_message_id.as_str());
     let mut kept = Vec::new();
     for index in 0..job.outputs.len() {
@@ -294,7 +296,7 @@ async fn keep_in_chat(state: &ChatContext, turn: &TurnRecord, job: &crate::servi
         let kind = if mime.starts_with("image/") { "image" } else { "document" };
         let id = state
             .ai_chat_store
-            .append_attachment(message_id, kind, &name, mime, bytes.len() as i64)
+            .append_attachment(message_id, kind, &name, &mime, bytes.len() as i64)
             .map_err(|error| error.to_string())?;
         if !super::persistence::write_attachment_bytes(state, session_id, &id, &bytes).await {
             return Err("できたファイルを会話に置けませんでした (空き容量を確かめてください)".to_string().into());
@@ -406,6 +408,8 @@ fn attachment_ids(args: &Value) -> Vec<String> {
         .map(|list| list.iter().filter_map(Value::as_str).map(|id| id.trim().to_string()).collect())
         .unwrap_or_default();
     ids.extend(field_str(args, "id").map(str::to_string));
+    // `chat:<id>`, as the conversation's files are named, is the id too.
+    let mut ids: Vec<String> = ids.iter().map(|id| super::chat_files::bare_id(id).to_string()).collect();
     ids.retain(|id| !id.is_empty());
     ids.dedup();
     ids
@@ -432,6 +436,9 @@ pub(super) async fn save_chat_files_pending(
         let Some((_, row)) = state.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())? else {
             return Err(format!("チャット欄にそのファイルはありません: {id}").into());
         };
+        if row.name.starts_with(super::chat_files::SEARCH_THUMBNAIL_PREFIX) || row.mime == CAMERA_FRAME_MIME {
+            return Err(format!("会話のファイルではありません: {id}").into());
+        }
         files.push(json!({ "id": row.id, "name": row.name }));
     }
     let names = files.iter().filter_map(|file| file["name"].as_str()).collect::<Vec<_>>().join(", ");
@@ -442,7 +449,7 @@ pub(super) async fn save_chat_files_pending(
         parent_path,
         names,
         summary.clone(),
-        "チャット欄のファイルをストレージへ書き込みます。同じ名前があれば、番号を付けた別の名前で保存します。",
+        "会話のファイルをストレージへ書き込みます。同じ名前があれば、番号を付けた別の名前で保存します。",
     );
     Ok(ToolResult::pending(&call.name, &call.id, step, summary, pending))
 }
@@ -453,29 +460,11 @@ pub(super) async fn execute_save_chat_files(state: &ChatContext, uid: u32, opera
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     let (folder, parent_path) = output_folder(state, uid, args, "/").await?;
     let files = args.get("files").and_then(Value::as_array).ok_or_else(|| ToolError::from("files is required".to_string()))?;
-    let ctx = crate::fsops::OpCtx::user(uid, crate::fsops::Source::Chat);
     let mut uploaded = Vec::new();
     for file in files {
-        let id = field_str(file, "id").unwrap_or("");
         // Looked up again, as the owner's: a card carrying another user's id
         // finds nothing.
-        let Some((session_id, row)) = state.ai_chat_store.get_attachment(id, uid).map_err(|error| error.to_string())? else {
-            return Err("ファイルが見つかりません (会話が消えたか、期限切れです)".to_string().into());
-        };
-        let source = state
-            .storage
-            .ai_chat_attachment_paths(&session_id, &row.id)
-            .into_iter()
-            .find(|path| path.exists())
-            .ok_or_else(|| ToolError::from("ファイルの実体が見つかりません".to_string()))?;
-        let written = state
-            .files
-            .create_unique(&ctx, folder.id, &row.name, crate::fsops::Origin::Kept(&source))
-            .await
-            .map_err(|error| error.to_string())?;
-        let inode = written.inode;
-        let path = state.metadata.full_path(inode.id).unwrap_or_else(|_| format!("{}/{}", parent_path.trim_end_matches('/'), inode.name));
-        uploaded.push(json!({ "path": path, "filename": inode.name, "uuid": inode.file_uuid, "size": inode.size, "is_dir": false }));
+        uploaded.push(super::chat_files::save_into(state, uid, field_str(file, "id").unwrap_or(""), &folder, &parent_path).await?);
     }
     Ok(json!({
         "status": "ok",

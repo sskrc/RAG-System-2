@@ -242,6 +242,20 @@ impl From<crate::ai_chat::UploadRefusal> for AppError {
     }
 }
 
+/// A file of a conversation not saved into a folder: no file or folder 404,
+/// not a folder 400, not the user's to write 403.
+impl From<crate::ai_chat::SaveRefusal> for AppError {
+    fn from(refusal: crate::ai_chat::SaveRefusal) -> Self {
+        use crate::ai_chat::SaveRefusal;
+        match refusal {
+            SaveRefusal::NotFound(why) => Self::not_found(why),
+            SaveRefusal::BadRequest(why) => Self::bad_request(why),
+            SaveRefusal::Denied(why) => Self::forbidden(why),
+            SaveRefusal::Failed(why) => Self::internal(why),
+        }
+    }
+}
+
 /// A voice recording not turned into words: no whisper 503, bad audio 400,
 /// too large 413, too long 422, the user's last one still running 429, the
 /// group held by the index 503, the service failing 502.

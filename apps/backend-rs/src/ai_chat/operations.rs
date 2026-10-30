@@ -529,6 +529,10 @@ pub(super) async fn execute_image_upscale_operation(
         return Err("output_path は save_to_storage=true のときだけ指定できます".to_string().into());
     }
 
+    // A file of the conversation, saved into the folder the card named.
+    if field_str(args, "source").is_some_and(|source| super::chat_files::reference_id(source).is_some()) {
+        return super::chat_file_jobs::execute_upscale(state, uid, args, model_id).await;
+    }
     let (inode, _source_uuid, source_path) =
         resolve_pinned_image_upscale_source(state, uid, args).await?;
     let source_name = inode.name.clone();
@@ -1155,6 +1159,7 @@ pub(super) async fn execute_pending_operation(
             Tool::SearchRag
             | Tool::SearchFiles
             | Tool::ListFiles
+            | Tool::ListChatFiles
             | Tool::ReadFile
             | Tool::OpenOriginalFile
             | Tool::InspectFile

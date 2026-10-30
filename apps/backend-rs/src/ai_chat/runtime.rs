@@ -27,7 +27,8 @@ pub(super) async fn run_chat_request(
         &Progress::Status { tx: tx.clone() },
     )
     .await;
-    let mut effective_prompt = request_message_content(&request, &attachment_context);
+    let attachment_ids = plan_attachment_ids(&request);
+    let mut effective_prompt = request_message_content(&request, &attachment_context, &attachment_ids);
     // An answered card: the server's own sentence as `system`, the card and
     // its result as what a tool returned, ahead of the user message (SC-56,
     // SD-70). The user message holds only what the user sent.
@@ -55,6 +56,7 @@ pub(super) async fn run_chat_request(
         &request,
         &effective_prompt,
         followup.as_ref().map(|followup| followup.system.as_str()),
+        &attachment_ids,
         &tx,
     )
     .await;
@@ -92,6 +94,13 @@ pub(super) async fn run_chat_request(
     messages.extend(history);
     if let Some(followup) = followup.as_ref() {
         followup.splice_into(&mut messages);
+    }
+    // The files the conversation held before this turn, by id: its own
+    // message ahead of this turn's, and not kept in the history, so the
+    // earlier messages are not rewritten (a thinking signature binds to
+    // them). It is the same all through the turn.
+    if let Some(note) = turn.as_ref().and_then(|turn| super::chat_files::recent_note(&state, uid, &turn.session_id, &attachment_ids)) {
+        messages.push(json!({"role": "user", "content": note}));
     }
     let mut selected_parent_path = "/".to_string();
     if let Some(selected_uuid) = request.selected_file_uuid.as_deref() {

@@ -130,6 +130,14 @@ pub struct ChatAttachmentRow {
     pub preview: Option<String>,
 }
 
+/// A file of a conversation and whose message carries it: the user's
+/// (an attachment) or the assistant's (a tool made it).
+#[derive(Debug, Clone)]
+pub struct SessionFile {
+    pub row: ChatAttachmentRow,
+    pub made_by: MessageRole,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatMessage {
     pub id: String,
@@ -1265,8 +1273,26 @@ impl AiChatStore {
         truncated: bool,
         preview: Option<&str>,
     ) -> StoreResult<String> {
+        self.add_attachment_as(&new_id(), message_id, position, kind, name, mime, size, truncated, preview)
+    }
+
+    /// [`Self::add_attachment`] under an id the caller made: the id the
+    /// model was told in the turn's prompt, before the row existed
+    /// (chat-files-2026-10-30.md).
+    pub fn add_attachment_as(
+        &self,
+        id: &str,
+        message_id: &str,
+        position: i64,
+        kind: &str,
+        name: &str,
+        mime: &str,
+        size: i64,
+        truncated: bool,
+        preview: Option<&str>,
+    ) -> StoreResult<String> {
         self.insert_attachment(
-            &new_id(),
+            id,
             message_id,
             Some(position),
             kind,
@@ -1358,6 +1384,38 @@ impl AiChatStore {
             ],
         )?;
         Ok(id.to_string())
+    }
+
+    /// The files of one conversation (what its messages carry), newest
+    /// first, for the caller that owns it. Empty for another user's session.
+    pub fn list_session_files(&self, session_id: &str, owner_uid: u32) -> StoreResult<Vec<SessionFile>> {
+        let conn = self.reader();
+        let mut statement = conn.prepare(
+            "SELECT a.id, a.position, a.kind, a.name, a.mime, a.size, a.truncated, a.preview, m.role \
+             FROM ai_chat_attachments a \
+             JOIN ai_chat_messages m ON m.id = a.message_id \
+             JOIN ai_chat_sessions s ON s.id = m.session_id \
+             WHERE m.session_id = ?1 AND s.owner_uid = ?2 \
+             ORDER BY m.seq DESC, a.position DESC",
+        )?;
+        let rows = statement
+            .query_map(params![session_id, owner_uid as i64], |row| {
+                Ok(SessionFile {
+                    row: ChatAttachmentRow {
+                        id: row.get(0)?,
+                        position: row.get(1)?,
+                        kind: row.get(2)?,
+                        name: row.get(3)?,
+                        mime: row.get(4)?,
+                        size: row.get(5)?,
+                        truncated: row.get::<_, i64>(6)? != 0,
+                        preview: row.get(7)?,
+                    },
+                    made_by: MessageRole::from_str(&row.get::<_, String>(8)?),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 
     /// An attachment row, checked against its owner. Returns the session id

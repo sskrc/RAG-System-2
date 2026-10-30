@@ -339,7 +339,7 @@ async fn attach_thumbnails(
         if !super::persistence::write_attachment_bytes(state, &turn.session_id, &id, &copy.bytes).await {
             continue;
         }
-        let name = format!("search-thumbnail-{}.webp", index + 1);
+        let name = format!("{}{}.webp", super::chat_files::SEARCH_THUMBNAIL_PREFIX, index + 1);
         let filed = state
             .ai_chat_store
             .append_attachment_with_id(&id, &turn.assistant_message_id, "image", &name, copy.mime, copy.bytes.len() as i64);

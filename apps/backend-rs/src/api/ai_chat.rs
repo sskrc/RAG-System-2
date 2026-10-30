@@ -376,6 +376,28 @@ pub async fn get_attachment(
     AppError::not_found("Attachment bytes are gone").into_response()
 }
 
+/// What the screen sends to save a file of a conversation in a folder.
+#[derive(Debug, Deserialize)]
+pub struct SaveAttachmentRequest {
+    /// The folder's path, as the folder picker returns it.
+    pub parent_path: String,
+}
+
+/// `POST /ai/chat/attachments/:id/save`: a file of the conversation (the
+/// user's attachment or one a tool made) copied into the folder the user
+/// chose, under the first free name there. The conversation keeps its own.
+pub async fn save_attachment(
+    AuthUid(uid): AuthUid,
+    Path(attachment_id): Path<String>,
+    State(state): State<Arc<ApiState>>,
+    Json(request): Json<SaveAttachmentRequest>,
+) -> impl IntoResponse {
+    match crate::ai_chat::save_to_folder(&state.chat_context(), uid, &attachment_id, &request.parent_path).await {
+        Ok(saved) => (StatusCode::OK, Json(saved)).into_response(),
+        Err(refusal) => AppError::from(refusal).into_response(),
+    }
+}
+
 /// `POST /ai/chat/uploads`: an audio / video file for the next message,
 /// streamed to disk rather than carried in the chat request
 /// (chat-media-input-2026-09-25.md 3-A).

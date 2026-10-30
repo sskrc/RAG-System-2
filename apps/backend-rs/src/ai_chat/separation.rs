@@ -45,15 +45,46 @@ async fn source_of(state: &ChatContext, uid: u32, args: &Value) -> Result<(Arc<I
     Ok((inode, path))
 }
 
-/// The card of a call. Nothing is made here.
-pub(super) async fn separation_pending(state: &ChatContext, uid: u32, call: &ToolCall, step: usize) -> Result<ToolResult, ToolError> {
-    let (inode, path) = source_of(state, uid, &call.arguments).await?;
-    let format = format_of(&call.arguments)?;
+/// The model a call asks for among the ones its rows allow.
+async fn chosen_model(state: &ChatContext, args: &Value) -> Result<crate::common::ai_service_client::SeparationModel, ToolError> {
     let allowed = allowed_models(state).await.map_err(|error| ToolError::final_error(error.to_string()))?.models();
-    let chosen = choose_model(&allowed, field_str_any(&call.arguments, &["model", "model_id"])).map_err(|error| {
+    let chosen = choose_model(&allowed, field_str_any(args, &["model", "model_id"])).map_err(|error| {
         let usable = allowed.iter().map(|model| model.id.as_str()).collect::<Vec<_>>().join(", ");
         ToolError::final_error(format!("{error}。使える model: {usable}"))
     })?;
+    Ok(chosen.clone())
+}
+
+/// A recording of the conversation: split now, into the conversation, with
+/// no card (nothing of the storage is written).
+async fn separate_in_chat(state: &ChatContext, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>, id: &str) -> Result<ToolResult, ToolError> {
+    let file = super::chat_files::resolve(state, uid, turn.map(|turn| turn.session_id.as_str()), id)?;
+    if super::media::media_kind_of(&file.name, Some(&file.mime)).is_none() {
+        return Err(ToolError::final_error("音を分けられるのは、音声か動画のファイルです"));
+    }
+    let format = format_of(&call.arguments)?;
+    let chosen = chosen_model(state, &call.arguments).await?;
+    super::chat_file_jobs::make_in_chat(
+        state,
+        uid,
+        turn,
+        call,
+        step,
+        std::slice::from_ref(&file),
+        || WorkRequest::Separation { model: Some(chosen.id.clone()), format },
+        "音の分離",
+    )
+    .await
+}
+
+/// The card of a call. Nothing is made here.
+pub(super) async fn separation_pending(state: &ChatContext, uid: u32, call: &ToolCall, step: usize, turn: Option<&TurnRecord>) -> Result<ToolResult, ToolError> {
+    if let Some(id) = field_str(&call.arguments, "source").and_then(super::chat_files::reference_id) {
+        return separate_in_chat(state, uid, call, step, turn, id).await;
+    }
+    let (inode, path) = source_of(state, uid, &call.arguments).await?;
+    let format = format_of(&call.arguments)?;
+    let chosen = chosen_model(state, &call.arguments).await?;
     let names: Vec<String> = chosen.stems.iter().map(|stem| stem_file_name(&inode.name, stem, format)).collect();
     let summary = format!("音を分けます ({}、{}): {path}", chosen.label.as_deref().unwrap_or(&chosen.id), format.extension());
     let args = json!({
@@ -198,6 +229,43 @@ mod tests {
         rows(&state, Vec::new());
         let gone = execute_pending_operation(&state, USER, &card).await.unwrap_err();
         assert_eq!(gone, Switch::Separation.off_error("separate_audio"), "a card does not outlive the row");
+        let _ = std::fs::remove_dir_all(pool);
+    }
+
+    /// A recording of the conversation is separated without a card: the
+    /// stems are made at once and filed in the conversation, where they are
+    /// `chat:<id>` files like any other, and nothing is written to the
+    /// storage. Another conversation's recording is refused.
+    #[tokio::test]
+    async fn a_recording_of_the_conversation_is_separated_into_the_conversation() {
+        if !crate::common::converter::installed("ffmpeg") {
+            crate::common::converter::skipped("no ffmpeg");
+            return;
+        }
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let engine = MockEngine::start().await;
+        rows(&state, vec![AiEndpoint::new("separator", &engine.url, &format!("test-{}", uuid::Uuid::new_v4().simple()))]);
+        let (turn, sent, _) = crate::ai_chat::chat_files::test_conversation(&state, USER, ("song.wav", "audio/wav", &wav_bytes(24_000)), ("chart.png", "image/png", b"png")).await;
+        let (_, other, _) = crate::ai_chat::chat_files::test_conversation(&state, USER, ("other.wav", "audio/wav", &wav_bytes(24_000)), ("y.png", "image/png", b"y")).await;
+        let run = |uid: u32, id: &str| {
+            let call = call(json!({"source": crate::ai_chat::chat_files::reference(id), "format": "mp3"}));
+            let state = state.clone();
+            let turn = turn.clone();
+            async move { dispatch_tool(&state, uid, &call, 1, "/", &TurnModels::for_test(&state), Some(&turn), language::Language::Ja).await }
+        };
+        assert!(run(USER, &other).await.is_err(), "another conversation's recording");
+        assert!(run(3000, &sent).await.is_err(), "another user's");
+
+        let made = run(USER, &sent).await.unwrap();
+        assert!(made.pending_operation.is_none(), "no card: nothing of the storage is written");
+        let files = state.ai_chat_store.list_session_files(&turn.session_id, USER).unwrap();
+        for name in ["song (ボーカル).mp3", "song (伴奏).mp3"] {
+            let file = files.iter().find(|file| file.row.name == name).unwrap_or_else(|| panic!("{name} is filed in the conversation"));
+            assert_eq!(file.made_by, crate::stores::ai_chat_store::MessageRole::Assistant);
+            assert!(made.content.contains(&crate::ai_chat::chat_files::reference(&file.row.id)), "the result names it: {}", made.content);
+        }
+        assert!(state.metadata.lookup(ROOT_INODE, "song (ボーカル).mp3").unwrap().is_none(), "nothing in the storage");
         let _ = std::fs::remove_dir_all(pool);
     }
 }

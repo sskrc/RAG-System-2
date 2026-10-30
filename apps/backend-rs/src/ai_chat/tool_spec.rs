@@ -37,6 +37,7 @@ tools! {
     SearchRag,
     SearchFiles,
     ListFiles,
+    ListChatFiles,
     ReadFile,
     OpenOriginalFile,
     InspectFile,
@@ -279,6 +280,10 @@ impl Tool {
             Tool::SearchRag => row("search_rag", Read, Switch::Always, defs::search_rag, Detail::Args(&["query", "queries", "query_match", "top_k"]), Kept),
             Tool::SearchFiles => row("search_files", Read, Switch::Always, defs::search_files, Detail::Args(&["query", "exact_name", "include_dirs", "max_results", "max_depth"]), Dropped),
             Tool::ListFiles => row("list_files", Read, Switch::Always, defs::list_files, Detail::Args(&["target", "max_entries"]), Dropped),
+            Tool::ListChatFiles => ToolSpec {
+                guide: &["この会話の添付 (利用者のもの・AI が作ったもの) は、path ではなく chat:<id> で指します。ターンの頭に最近のファイルの id が書かれています。全部は list_chat_files で引けます。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に渡せます。入力が chat:<id> で、保存先を言われていなければ、できたファイルも会話のファイルになります。"],
+                ..row("list_chat_files", Read, Switch::Always, defs::list_chat_files, Detail::Args(&[]), Dropped)
+            },
             Tool::ReadFile => ToolSpec {
                 guide: &["read_file は start_line / end_line (または limit) で範囲を読めます。大きいファイルは範囲で読んでください。行番号付き出力の行頭「番号|」はファイルの内容ではないので、search や expected_text に含めないでください。"],
                 ..row("read_file", Read, Switch::Always, defs::read_file, Detail::Args(&["target", "query", "start_line", "end_line", "limit", "max_chars"]), Dropped)
@@ -410,7 +415,7 @@ impl Tool {
             },
             Tool::SaveChatFiles => ToolSpec {
                 defer: true,
-                guide: &["generate_image / generate_music を output=chat で作ったファイルは、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、結果に書かれたファイルの id と保存先の parent_path を渡します。"],
+                guide: &["会話のファイル (利用者の添付も、generate_image / generate_music を output=chat で作ったものも) は、フォルダに保存されていません。ユーザーが保存を頼んだら save_chat_files に、list_chat_files や結果に書かれたファイルの id と保存先の parent_path を渡します。"],
                 ..row("save_chat_files", ChangeFiles, Switch::Always, defs::save_chat_files, Detail::Args(&["parent_path"]), Dropped)
             },
             Tool::SeparateAudio => ToolSpec {
@@ -731,7 +736,7 @@ mod tests {
         let reads = Tool::ALL.iter().filter(|tool| tool.class() == ToolClass::Read).map(|tool| tool.name()).collect::<Vec<_>>();
         assert_eq!(
             reads,
-            ["search_rag", "search_files", "list_files", "read_file", "open_original_file", "inspect_file", GREP_TOOL_NAME, "photo_search", MEDIA_TRANSCRIPT_TOOL, VIDEO_FRAMES_TOOL]
+            ["search_rag", "search_files", "list_files", "list_chat_files", "read_file", "open_original_file", "inspect_file", GREP_TOOL_NAME, "photo_search", MEDIA_TRANSCRIPT_TOOL, VIDEO_FRAMES_TOOL]
         );
         assert_eq!(
             tools_that_ask_first(),

@@ -22,6 +22,10 @@ pub(super) fn object_schema(properties: Value, required: &[&str]) -> Value {
 /// all three, undescribed, is the shape that broke `write_file`: a folder and a
 /// name side by side, with nothing to say whether they combine
 /// (ai-chat-write-file-args-2026-09-27.md).
+/// A tool's file argument: a path of the storage, or a file of the
+/// conversation (`chat_files`).
+const TARGET_OR_CHAT_FILE: &str = "ファイルの / から始まる path、またはこの会話のファイル (利用者の添付・AI が作ったもの) の chat:<id>";
+
 const YT_DLP_OUTPUT_PATH_DESCRIPTION: &str = "既存のフォルダの path (その中へ保存) か、ファイル名まで含めた path。省くと選択中のフォルダ。無いフォルダは先に create_directory で作る";
 
 /// The built-in tools' definitions, one function a row (`Tool::spec`).
@@ -83,7 +87,7 @@ pub(super) mod defs {
             "テキストファイルを読みます。start_line / end_line (または start_line + limit) で行範囲を指定すると、その範囲を行番号付き (「番号| 内容」) で返します。大きいファイルは範囲で読み、grep_files の行番号をそのまま渡せます。行頭の番号は表示用でファイルの内容ではありません。",
             object_schema(
                 json!({
-                    "target": {"type": "string"},
+                    "target": {"type": "string", "description": TARGET_OR_CHAT_FILE},
                     "query": {"type": "string"},
                     "start_line": {"type": "integer", "minimum": 1, "description": "1-based。指定すると行番号付きで返す"},
                     "end_line": {"type": "integer", "minimum": 1},
@@ -102,7 +106,7 @@ pub(super) mod defs {
             "元ファイルを確認します。画像ならモデル入力に画像を直接添付します(非対応モデルでは説明テキストを返します)。検索でヒットした画像が要求に合うかの確認にも使えます。",
             object_schema(
                 json!({
-                    "target": {"type": "string"},
+                    "target": {"type": "string", "description": TARGET_OR_CHAT_FILE},
                     "query": {"type": "string"},
                     "max_chars": {"type": "integer", "minimum": 1, "maximum": 16000},
                 }),
@@ -115,7 +119,7 @@ pub(super) mod defs {
         tool_def(
             "inspect_file",
             "ファイルやディレクトリのメタデータを返します。",
-            object_schema(json!({"target": {"type": "string"}}), &["target"]),
+            object_schema(json!({"target": {"type": "string", "description": TARGET_OR_CHAT_FILE}}), &["target"]),
         )
     }
 
@@ -265,13 +269,13 @@ pub(super) mod defs {
         tool_def(
             "ffmpeg_convert",
             &format!(
-                "ffmpeg 変換の確認待ち操作を作成します。1 回に 20 件まで。target_format (+quality) か advanced のどちらか 1 つを指定します。\
+                "ffmpeg 変換の確認待ち操作を作成します。1 回に 20 件まで。target_format (+quality) か advanced のどちらか 1 つを指定します。source / sources にこの会話のファイルの chat:<id> だけを渡したときは、確認なしにその場で変換し、できたファイルは会話のファイルになります (path と混ぜることはできません)。\
                  advanced はコンテナとストリームごとの扱い・解像度・ビットレート・切り出しを指定する詳細モードで、container に使えるのは次だけです: {containers}"
             ),
             object_schema(
                 json!({
-                    "source": {"type": "string"},
-                    "sources": {"type": "array", "items": {"type": "string"}},
+                    "source": {"type": "string", "description": TARGET_OR_CHAT_FILE},
+                    "sources": {"type": "array", "items": {"type": "string"}, "description": "source を複数渡すとき (path か chat:<id>)"},
                     "target_format": {"type": "string"},
                     "quality": {"type": "string", "enum": ["high", "medium", "low"]},
                     "advanced": {
@@ -309,12 +313,12 @@ pub(super) mod defs {
         tool_def(
             "image_upscale",
             &format!(
-                "画像高解像度化の確認待ち操作を作成します。source には / から始まるファイル path を指定してください。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
+                "画像高解像度化の確認待ち操作を作成します。source には / から始まるファイル path か、この会話の画像ファイルの chat:<id> を指定してください。chat:<id> を渡して output_path を省くと、確認なしにその場で作り、できた画像は会話のファイルになります (フォルダに保存するときは output_path を指定します)。model_id は次の候補だけを使えます: {}。output_path で保存先ファイルまたはディレクトリを指定できます。ディレクトリを指定した場合は自動生成名の PNG として保存します。save_to_storage=false にするとダウンロード専用になります。ユーザーの承認後に実行されます。",
                 crate::common::image_upscale::image_upscale_model_catalog()
             ),
             object_schema(
                 json!({
-                    "source": {"type": "string"},
+                    "source": {"type": "string", "description": TARGET_OR_CHAT_FILE},
                     "model_id": {"type": "string"},
                     "output_path": {"type": "string"},
                     "save_to_storage": {"type": "boolean"},
@@ -365,12 +369,12 @@ pub(super) mod defs {
         tool_def(
             "separate_audio",
             &format!(
-                "音源分離の確認待ち操作を作成します。source (/ から始まる音声か動画のファイルの path) の音を、声・伴奏などのファイルに分け、元と同じフォルダに保存します。{models}model を省くと既定のモデルです。\
+                "音源分離の確認待ち操作を作成します。source (/ から始まる音声か動画のファイルの path) の音を、声・伴奏などのファイルに分け、元と同じフォルダに保存します。source にこの会話の音声・動画の chat:<id> を渡したときは、確認なしにその場で分け、できたファイルは会話のファイルになります。{models}model を省くと既定のモデルです。\
                  長い録音は断られます。ユーザーの承認後に実行されます。"
             ),
             object_schema(
                 json!({
-                    "source": {"type": "string"},
+                    "source": {"type": "string", "description": TARGET_OR_CHAT_FILE},
                     "model": {"type": "string", "description": "分け方のモデル。省くと既定"},
                     "format": {"type": "string", "enum": ["flac", "wav", "mp3"], "description": "出力の形式。省くと flac"},
                 }),
@@ -382,14 +386,23 @@ pub(super) mod defs {
     pub(in crate::ai_chat) fn save_chat_files(_: &Offer) -> ToolDef {
         tool_def(
             "save_chat_files",
-            "チャット欄に出したファイル (generate_image / generate_music を output=chat で作ったもの) を、フォルダに保存する確認待ち操作を作成します。ids に、生成の結果に書かれたファイルの id を入れます。同じ名前があれば番号を付けた別の名前で保存します。ユーザーの承認後に実行されます。",
+            "この会話のファイル (利用者の添付と、AI が作ったもの。generate_image / generate_music を output=chat で作ったものを含む) を、フォルダに保存する確認待ち操作を作成します。ids に、list_chat_files や結果に書かれたファイルの id (chat:<id> でも可) を入れます。同じ名前があれば番号を付けた別の名前で保存します。ユーザーの承認後に実行されます。",
             object_schema(
                 json!({
-                    "ids": {"type": "array", "items": {"type": "string"}, "description": "保存するファイルの id (生成の結果に書かれている)"},
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "保存するファイルの id (list_chat_files や生成の結果に書かれている)"},
                     "parent_path": {"type": "string", "description": "保存先のフォルダの path。省くと選択中のフォルダ"},
                 }),
                 &["ids"],
             ),
+        )
+    }
+
+    /// The conversation's files, with the id a tool takes in a path's place.
+    pub(in crate::ai_chat) fn list_chat_files(_: &Offer) -> ToolDef {
+        tool_def(
+            "list_chat_files",
+            "この会話のファイル (利用者が添付したものと、AI が作ったもの) を、名前・種類・大きさ・誰が作ったか・chat:<id> で一覧します。chat:<id> は read_file・inspect_file・open_original_file・image_upscale・ffmpeg_convert・separate_audio・media_transcript・video_frames・run_code の input_files に、path の代わりに渡せます。ストレージのファイルは list_files / search_files で探します。",
+            object_schema(json!({}), &[]),
         )
     }
 
@@ -606,7 +619,7 @@ pub(super) mod defs {
     計算・集計・統計・日付の処理・グラフの作図など、確実な答えが要るものは推測せずこれを使ってください。\
     利用できるのは numpy / pandas / matplotlib / pillow と標準ライブラリだけです。\
     ネットワークは使えません (pip install も URL の取得も失敗します)。\
-    ストレージのファイルは直接開けません。読みたいファイルは input_files に / から始まる path で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
+    ストレージのファイルは直接開けません。読みたいファイルは input_files に / から始まる path (この会話のファイルは chat:<id>) で渡すと作業ディレクトリに置かれ、ファイル名だけで開けます (例: pd.read_csv('売上.csv'))。\
     グラフや表を見せたいときは作業ディレクトリにファイル名だけで保存してください (例: plt.savefig('chart.png'))。保存した画像はそのまま会話に表示されます。\
     入力も出力も同じディレクトリなので、絶対パスを書く必要はありません。\
     コンテナは毎回作り直されるので、前回の変数もファイルも残りません。必要な処理は 1 回のコードにまとめてください。{save_note}"
@@ -617,7 +630,7 @@ pub(super) mod defs {
                     "input_files": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "読ませたいファイルの / から始まる path。コピーが作業ディレクトリに置かれ、ファイル名だけで開ける",
+                        "description": "読ませたいファイルの / から始まる path か、この会話のファイルの chat:<id>。コピーが作業ディレクトリに置かれ、ファイル名だけで開ける",
                     },
                     "save_outputs": {"type": "boolean"},
                     "output_parent_path": {"type": "string", "description": "save_outputs=true のときの保存先ディレクトリ"},
@@ -632,7 +645,7 @@ pub(super) mod defs {
     /// RDB, and ffmpeg is part of every install. When whisper cannot run, the
     /// tool says so for the files that have no transcript yet.
     pub(in crate::ai_chat) fn media_transcript(_: &Offer) -> ToolDef {
-        let target_description = "音声・動画ファイルの / から始まる path、またはチャットに添付された音声・動画の attachment:<id>";
+        let target_description = "音声・動画ファイルの / から始まる path、またはこの会話の音声・動画の chat:<id>";
         let clock = "秒数 (83.5) か 分:秒 / 時:分:秒 の文字列 (\"1:23\", \"1:02:03\")";
         tool_def(
             MEDIA_TRANSCRIPT_TOOL,
@@ -654,7 +667,7 @@ start / end で範囲を、query で語を含む区間 (前後 1 区間付き) �
     }
 
     pub(in crate::ai_chat) fn video_frames(_: &Offer) -> ToolDef {
-        let target_description = "音声・動画ファイルの / から始まる path、またはチャットに添付された音声・動画の attachment:<id>";
+        let target_description = "音声・動画ファイルの / から始まる path、またはこの会話の音声・動画の chat:<id>";
         let clock = "秒数 (83.5) か 分:秒 / 時:分:秒 の文字列 (\"1:23\", \"1:02:03\")";
         tool_def(
             VIDEO_FRAMES_TOOL,

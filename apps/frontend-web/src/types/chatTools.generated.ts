@@ -16,6 +16,7 @@ export const CHAT_TOOLS: Readonly<Record<string, ChatToolInfo>> = {
     search_rag: { class: 'read' },
     search_files: { class: 'read' },
     list_files: { class: 'read' },
+    list_chat_files: { class: 'read' },
     read_file: { class: 'read' },
     open_original_file: { class: 'read' },
     inspect_file: { class: 'read' },

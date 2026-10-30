@@ -44,6 +44,7 @@ pub(super) fn run_code_reads_inputs(arguments: &Value) -> bool {
 async fn collect_inputs(
     state: &ChatContext,
     uid: u32,
+    session: Option<&str>,
     targets: &[String],
     limits: &SandboxLimits,
 ) -> Result<(Vec<SandboxInput>, Vec<String>), String> {
@@ -56,14 +57,25 @@ async fn collect_inputs(
         if target.is_empty() {
             continue;
         }
-        let inode = resolve_inode_by_path(state, target, uid).await?;
-        if inode.kind == FileKind::Directory {
-            return Err(format!("{target} はディレクトリです。ファイルを指定してください"));
+        // A file of the conversation is read through its one door
+        // (`chat_files`); a path of the storage as `read_file` reads it.
+        // `_held` keeps the descriptor of a mount's file open until its
+        // bytes are read.
+        let (display_name, size, _held, path);
+        if let Some(id) = super::chat_files::reference_id(target) {
+            let file = super::chat_files::resolve(state, uid, session, id).map_err(|error| error.message)?;
+            (display_name, size, _held, path) = (file.name, file.size, None, file.path);
+        } else {
+            let inode = resolve_inode_by_path(state, target, uid).await?;
+            if inode.kind == FileKind::Directory {
+                return Err(format!("{target} はディレクトリです。ファイルを指定してください"));
+            }
+            // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
+            let held = state.files.read(&inode).ok()
+                .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
+            path = held.path().to_path_buf();
+            (display_name, size, _held) = (inode.name.clone(), inode.size, Some(held));
         }
-        // As its backend opened it (security-review-fixes-2026-10-06.md SR-91).
-        let readable = state.files.read(&inode).ok()
-            .ok_or_else(|| format!("{target} の実体が見つかりません"))?;
-        let path = readable.path().to_path_buf();
         // The budget is checked before the read, and the read cannot exceed
         // it: `input_files` may name any visible file, videos included.
         let over_budget = || {
@@ -73,7 +85,7 @@ async fn collect_inputs(
             )
         };
         let remaining = limits.max_input_bytes.saturating_sub(total);
-        if inode.size > remaining {
+        if size > remaining {
             return Err(over_budget());
         }
         let bytes = read_capped(&path, remaining)
@@ -84,8 +96,8 @@ async fn collect_inputs(
         // that is actually there. Two things can move it: the runner's own
         // sanitising, and a collision with a file of the same name from
         // another directory, which would otherwise land on top of the first.
-        let name = safe_file_name(&inode.name)
-            .ok_or_else(|| format!("{} はサンドボックスに渡せない名前です", inode.name))?;
+        let name = safe_file_name(&display_name)
+            .ok_or_else(|| format!("{display_name} はサンドボックスに渡せない名前です"))?;
         let name = unique_name(&name, &inputs);
         notes.push(format!("{} ({} bytes)", name, bytes.len()));
         inputs.push(SandboxInput { name, bytes });
@@ -422,7 +434,7 @@ pub(super) async fn run_code_impl(
     let slot = sandbox_gate().acquire(uid, queue_wait(&limits)).await?;
 
     let targets = run_code_input_paths(&call.arguments);
-    let (inputs, input_notes) = collect_inputs(state, uid, &targets, &limits).await?;
+    let (inputs, input_notes) = collect_inputs(state, uid, turn.map(|turn| turn.session_id.as_str()), &targets, &limits).await?;
 
     // Asking to save where saving is switched off is not a reason to refuse
     // the calculation: the chart in the conversation is most of the value.
@@ -570,5 +582,36 @@ mod figure_tests {
         let copy = BASE64_STANDARD.decode(&images[0]).unwrap();
         assert!(copy.starts_with(&[0xff, 0xd8]), "a JPEG the converter wrote");
         assert_ne!(copy, png);
+    }
+}
+
+#[cfg(test)]
+mod chat_file_tests {
+    use super::*;
+    use crate::ai_chat::chat_files::{reference, test_conversation};
+
+    const USER: u32 = 2000;
+
+    /// A file of the conversation is an input to the code as a path of the
+    /// storage is: copied into the sandbox's directory under its name. Only
+    /// the conversation's own: another conversation's, another user's and a
+    /// call outside any conversation are refused.
+    #[tokio::test]
+    async fn a_file_of_the_conversation_is_an_input_of_the_code() {
+        let (state, pool) = crate::api::test_support::test_chat_with_pool();
+        let _floor = crate::common::disk_floor::FloorForTest::set(1);
+        let (turn, sent, made) = test_conversation(&state, USER, ("売上.csv", "text/csv", b"a,b\n1,2\n"), ("chart.png", "image/png", b"png")).await;
+        let (_, other, _) = test_conversation(&state, USER, ("other.csv", "text/csv", b"x"), ("y.png", "image/png", b"y")).await;
+        let limits = SandboxLimits::from_env();
+        let session = Some(turn.session_id.as_str());
+        let (inputs, notes) = collect_inputs(&state, USER, session, &[reference(&sent), reference(&made)], &limits).await.unwrap();
+        assert_eq!(inputs.iter().map(|input| input.name.as_str()).collect::<Vec<_>>(), ["売上.csv", "chart.png"]);
+        assert_eq!(inputs[0].bytes, b"a,b\n1,2\n");
+        assert_eq!(notes.len(), 2);
+        let error = collect_inputs(&state, USER, session, &[reference(&other)], &limits).await.err().expect("refused");
+        assert!(error.contains("この会話のファイルではありません"), "{error}");
+        assert!(collect_inputs(&state, 3000, session, &[reference(&sent)], &limits).await.is_err(), "another user's");
+        assert!(collect_inputs(&state, USER, None, &[reference(&sent)], &limits).await.is_err(), "no conversation");
+        let _ = std::fs::remove_dir_all(pool);
     }
 }

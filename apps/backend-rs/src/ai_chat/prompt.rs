@@ -267,7 +267,7 @@ pub(super) fn system_prompt(
         - 検索、ファイル操作、メディア取得/変換、外部MCP機能が必要な作業では Tool の結果を見て次の Tool を選び、完了まで繰り返してください。\n\
         - Tool が失敗したら error, retryable, hint, recommended_retry を読み、別 Tool や別引数で解決できる場合は再試行してください。同じ失敗を同じ引数で繰り返さないでください。\n\
         - retryable な Tool error の直後に、用件を聞き返すだけの最終回答を出してはいけません。\n\
-        - ファイル引数には必ず / から始まる仮想パスを使ってください。内部IDは使わないでください。ただしチャットに添付された音声・動画だけは、添付の説明にある attachment:<id> をそのまま使います。\n\
+        - ファイル引数には必ず / から始まる仮想パスを使ってください。内部IDは使わないでください。ただしこの会話のファイル (利用者の添付と、AI が作ったもの) は、説明にある chat:<id> をそのまま使います。\n\
         - {approval_instruction}\n\
         {tool_guide}\
         - 画像添付がある場合は添付画像の内容を踏まえて応答してください。\n\
@@ -513,20 +513,32 @@ pub fn user_instructions_section(text: &str) -> String {
 /// user's words alone; this is kept beside them as the turn's prompt
 /// (chat-media-output-and-noise-2026-10-28.md). A shared camera frame is
 /// described in the analysis, not listed as a file.
+///
+/// Each file is told with the id it will have in the conversation
+/// (`ids`, from `plan_attachment_ids`, by place in the request), as
+/// `chat:<id>`: what a tool takes in a path's place, this turn and every
+/// later one (the history keeps this text).
 pub(super) fn request_message_content(
     request: &ChatRequest,
     attachment_context: &ChatAttachmentContext,
+    ids: &[String],
 ) -> String {
     let mut parts = Vec::new();
     let files: Vec<String> = request
         .attachments
         .iter()
-        .filter(|attachment| !attachment.live)
         .enumerate()
-        .map(|(index, attachment)| {
+        .filter(|(_, attachment)| !attachment.live)
+        .enumerate()
+        .map(|(index, (at, attachment))| {
             let mime = attachment.mime.trim();
+            let reference = ids
+                .get(at)
+                .filter(|id| !id.is_empty())
+                .map(|id| format!(" {}", super::chat_files::reference(id)))
+                .unwrap_or_default();
             format!(
-                "{}. {} ({}, {} bytes)",
+                "{}. {} ({}, {} bytes){reference}",
                 index + 1,
                 attachment.name.trim(),
                 if mime.is_empty() { "unknown" } else { mime },
@@ -536,7 +548,7 @@ pub(super) fn request_message_content(
         .collect();
     if !files.is_empty() {
         parts.push(format!(
-            "添付ファイルがあります。ユーザーが「この画像」「このファイル」「この資料」「このPDF」「これ」と言う場合は、次の添付ファイルを指します。\n{}",
+            "添付ファイルがあります。ユーザーが「この画像」「このファイル」「この資料」「このPDF」「これ」と言う場合は、次の添付ファイルを指します。ツールには、path の代わりに各行の chat:<id> を渡せます。\n{}",
             files.join("\n")
         ));
     }
@@ -835,19 +847,20 @@ mod tests {
             ..ChatRequest::default()
         };
         let context = ChatAttachmentContext { text: "添付ファイルの解析結果:\n少女の絵".to_string() };
-        let prompt = request_message_content(&request, &context);
+        let ids = vec!["abc-1".to_string(), String::new()];
+        let prompt = request_message_content(&request, &context, &ids);
         assert!(prompt.starts_with("添付ファイルがあります。"), "{prompt}");
-        assert!(prompt.contains("1. ご依頼65.png (image/png, 973721 bytes)"), "{prompt}");
+        assert!(prompt.contains("1. ご依頼65.png (image/png, 973721 bytes) chat:abc-1"), "{prompt}");
         assert!(!prompt.contains("camera"), "a camera frame is not a file: {prompt}");
         assert!(prompt.contains("少女の絵"), "{prompt}");
         assert!(prompt.ends_with("ユーザー依頼:\nこの絵の曲"), "{prompt}");
 
         // Files and no words: the request asks for them to be looked at.
         let silent = ChatRequest { text: String::new(), ..request };
-        assert!(request_message_content(&silent, &context).ends_with("ユーザー依頼:\n添付ファイルの内容を確認してください。"));
+        assert!(request_message_content(&silent, &context, &ids).ends_with("ユーザー依頼:\n添付ファイルの内容を確認してください。"));
         // Neither: the request line alone, as before.
         let empty = ChatRequest::default();
-        assert_eq!(request_message_content(&empty, &ChatAttachmentContext { text: String::new() }), "ユーザー依頼:\n");
+        assert_eq!(request_message_content(&empty, &ChatAttachmentContext { text: String::new() }, &[]), "ユーザー依頼:\n");
     }
 
     #[test]
