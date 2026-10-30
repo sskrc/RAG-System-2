@@ -56,13 +56,13 @@ WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 �
 
 どれも [security-review-fixes-2026-10-12.md](../../prs/security-review-fixes-2026-10-12.md) の該当する段の「気づいた別の問題」に詳細がある。
 
-- **強制ログアウトと SMB** (段 1): IdP でパスワードを変えただけで強制ログアウトをしないとき、WebDAV のキャッシュと SMB の有効化は最長 60 秒、古いパスワードで通る。`pdbedit -x -u` の終了コードは本番の Samba 4.19.5 で未確認。強制ログアウトの `forget_user` は非同期で、完了を確かめる手段が無い。
+- **強制ログアウトと SMB** (段 1): **済 (2026-10-31、46a)**: SMB の有効化はその場で確かめたサインインを求め、強制ログアウトは SMB の行の削除を待つ ([prs](../../prs/smb-enable-fresh-login-2026-10-31.md))。以下は着手前の事実。本番の Samba 4.19.5 での `pdbedit -x` の終了コードは root が要り未確認 (行の有無で決めるので影響しない)。IdP でパスワードを変えただけで強制ログアウトをしないとき、WebDAV のキャッシュと SMB の有効化は最長 60 秒、古いパスワードで通る。`pdbedit -x -u` の終了コードは本番の Samba 4.19.5 で未確認。強制ログアウトの `forget_user` は非同期で、完了を確かめる手段が無い。
 - **容量** (段 3・10): 空き容量の下限は「最後の余白」を守るだけで、チャットの送信と変換・高解像度化の出力に、利用者ごとの件数・総量・同時数の上限が無い。
 - **共同編集** (段 10): `work_limit` は走査の歩数だけを数え、`conflicting_items.clear()` の時間とブロックの分割の作業量は数えていない。歩数を使い切ると、その文書は閉じたセッションとして残り、書き込み権のある 1 人が、自分が開けるファイルの共同編集を落とせる。yrs の `read_string` は `from_utf8_unchecked`、`Range<u32>::decode` は `clock + len` を検査なしで足す (上流への報告は所有者が行う)。`vendor/yrs` は registry の写しなので、`cargo audit` は yrs を path 依存として見る。
 - **共同編集の `Any::decode`** (段 10): 入れ子の深さに上限が無い (確認役の指摘で見つかり、調査・方針に項目が無い)。yrs の中にあるので、46 の共同編集の行 (46c) で直す。
 - **AI チャット** (段 8): 承認した操作の実行の束縛 (SE-31) は `task_delegate` の子のループにだけ効き、yt-dlp・ファイル編集・MCP 呼び出しなどは実行の途中でセッションが終わっても最後まで走る。`WEB_SEARCH_KIND` や `mcp_call` など行を名指ししないカードの結果は、続きのターンの行へ渡る (SE-33)。変換の停止スイッチの見直し (SE-78) は呼び手ごとに持つ形のまま。
 - **写真** (段 4): クラスタが 0 本になった人物を消す手段が無い (SE-1)。公開の `list_public_photo_assets` と owner の `list_similarity_groups` は、重い読みの門の外にある。lexical 索引の BM25 の順位に、隠れたフォルダ名の影響が残る (SE-5。当否は漏れない)。PhotoExplorer の SSE の再接続は、429 で失敗した購読を作り直さない。
-- **GPU と変換器** (段 6): dev の realesrgan-ncnn-vulkan は CPU の指定 (`-g -1`) に `invalid gpu device` と答えるので、`AI_IMAGE_UPSCALE` の CPU 指定は動かない (この精査より前からの欠陥)。私有の `/dev` に `/dev/pts` は入れていないので、pty を使う MCP サーバーは動かない。`AI_EDIT_BACKUP_DIR` の先が symlink の場合は `create_dir_all` が辿る。
+- **GPU と変換器** (段 6): **済 (2026-10-31、46e)**: CPU 指定は lavapipe で動くようにし、私有の `/dev` に pts を足し、`AI_EDIT_BACKUP_DIR` の symlink を断った ([prs](../../prs/converter-gaps-cpu-pty-backup-link-2026-10-31.md))。以下は着手前の事実。dev の realesrgan-ncnn-vulkan は CPU の指定 (`-g -1`) に `invalid gpu device` と答えるので、`AI_IMAGE_UPSCALE` の CPU 指定は動かない (この精査より前からの欠陥)。私有の `/dev` に `/dev/pts` は入れていないので、pty を使う MCP サーバーは動かない。`AI_EDIT_BACKUP_DIR` の先が symlink の場合は `create_dir_all` が辿る。
 - **試験の揺れ**: 全件を流したときだけ落ちる試験は、今は無い。2026-10-26 に原因を特定して直した。全件を流して新しい揺れが出たら、この件として扱う。
 
 ## 47. 精査の修正で残った、クライアント側の小さな欠陥
