@@ -29,7 +29,7 @@
 
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
-| S1 | MidiDAWPlayer | |
+| S1 | MidiDAWPlayer | ✅ tsc・eslint・vitest (Audio)・e2e の画面 5 場面 TOTAL 0 (PNG も同じ)・操作の台本 (拡大・再生/一時停止/停止・トラック・曲の終わり・BPM) が前後で同じ ([prs](../../prs/frontend-state-midi-player-2026-10-30.md)) |
 | S2 | ZoomablePreviewImage | ✅ tsc・eslint・e2e の画面 4 場面 (差は揺れ 1 つ)・台本 preview 全部・回転の始めの倍率を前後で比較 ([prs](../../prs/frontend-state-zoomable-image-2026-10-30.md)) |
 | S3 | VideoPlayer | ✅ tsc・eslint・vitest (Video 46 件)・e2e の画面 9 場面 TOTAL 0・台本 preview (player-keys・attached-sources)・速さ/音量/表示の前後比較 ([prs](../../prs/frontend-state-video-player-2026-10-30.md)) |
 | S4 | Dashboard | |

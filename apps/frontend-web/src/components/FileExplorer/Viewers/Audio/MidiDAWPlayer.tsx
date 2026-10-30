@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useEffectEvent, useLayoutEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useEffectEvent, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { parseMidiLinear } from './parseMidiLinear';
 import * as Tone from 'tone';
@@ -146,6 +146,7 @@ function findStartIndexAtSec(notes: MidiNote[], songSec: number): number {
 
 /* ── Constants ─────────────────────────────────────────── */
 const TOTAL_KEYS = 128;
+const DEFAULT_KEY_HEIGHT = 14;
 
 /* Scheduler window: how far ahead notes are queued (context seconds, so
    it covers `rate` times as much song under Set Tempo) and how often the
@@ -269,6 +270,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     shareToken,
 }) => {
     const { t } = useTranslation();
+    // Whether the clock is running. Written by `setPlaying` only; the rAF and
+    // scheduler loops read the ref, the transport button reads the state.
     const [isPlaying, setIsPlaying] = useState(false);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -292,6 +295,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     /* ── React state (only for things that need re-render) ── */
     const [volume, setVolume] = useState(0.6);
     const [activeTracks, setActiveTracks] = useState<TrackInfo[]>([]);
+    // The sounding tracks. Written by `commitEnabledTracks` only (the scheduler
+    // and the canvas read the ref, the chips read the state).
     const [enabledTracks, setEnabledTracks] = useState<Set<string>>(new Set());
     const [liteTracks, setLiteTracks] = useState<Set<string>>(new Set());
     const [userForcedLite, setUserForcedLite] = useState(false);
@@ -329,8 +334,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         fallbackSynthRef.current?.set(options);
     }, [oscillatorType, adsr, partials]);
 
-    const [keyHeight, setKeyHeight] = useState(14);
-    const keyHeightRef = useRef(14);
+    // The height of one key row, in px. The ref is the one owner; the DOM
+    // follows through the `--key-height` property that `applyView` writes.
+    const keyHeightRef = useRef(DEFAULT_KEY_HEIGHT);
     const tickWidthRef = useRef(0.15);
 
     /* ── Refs (all rendering-hot data) ── */
@@ -342,7 +348,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const nextNoteIndicesRef = useRef<Record<string, number>>({}); // Stage 3: per-instrument index
     const notesByTrackRef = useRef<Record<string, MidiNote[]>>({}); // UI partitioned notes
     const notesByInstrumentRef = useRef<Record<string, MidiNote[]>>({}); // Scheduler partitioned notes
-    const notesRef = useRef<MidiNote[]>([]); // Keep flat list if needed generally, but draw uses byTrack
     const enabledTracksRef = useRef<Set<string>>(new Set());
     const totalDurationRef = useRef(0);
     const tickRef = useRef(0);
@@ -365,6 +370,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const ghostRef = useRef<HTMLDivElement>(null);
+    const rollRef = useRef<HTMLDivElement>(null);
     const pianoRef = useRef<HTMLDivElement>(null);
     const pianoTailRef = useRef<HTMLDivElement>(null);
     const timerRef = useRef<HTMLDivElement>(null);
@@ -404,6 +410,11 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const cancelQueuedSounds = () => {
         cancelWafQueue();
         resetLiteVoices();
+    };
+
+    const commitEnabledTracks = (next: Set<string>) => {
+        enabledTracksRef.current = next;
+        setEnabledTracks(next);
     };
 
     /* ── Playback clock ──
@@ -535,45 +546,101 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         scheduledUntilSecRef.current = Math.max(scheduledUntilSecRef.current, aheadSec);
     };
 
-    /* Seek (playing or paused): silence what was queued, re-anchor, and
-       refill the scheduler from the new position. */
-    const seekToTick = (targetTick: number) => {
-        cancelQueuedSounds();
-        syncPlaybackPosition(targetTick);
-        resetSchedulerIndices(anchorRef.current.positionSec);
-        if (isPlayingRef.current) pumpScheduler();
-        else requestAnimationFrame(draw);
+    /* ── Playback operations ──
+       The clock (anchorRef, tickRef, scheduledUntilSecRef, the scheduler's
+       indices) and "playing" change only here: `playback.seek`, `.pause`,
+       `.finish`, `.stop`, `.start`, `.setRate`, plus the two a file load makes
+       (`.resetTempo`, `.rewind`) and the scheduler's own catch-up. */
+    const setPlaying = (on: boolean) => {
+        isPlayingRef.current = on;
+        setIsPlaying(on);
     };
 
-    /* Freeze the clock where it is and silence queued notes. Returns the tick. */
-    const pausePlayback = (): number => {
-        const currentSec = getPlaybackSeconds();
-        const currentTick = secondsToTicks(currentSec, tempoMapRef.current, ppqRef.current);
-        anchorRef.current = { ...anchorRef.current, positionSec: currentSec, startedAtCtx: Tone.context.currentTime };
-        tickRef.current = currentTick;
+    /* Stops the clock at (`sec`, `tick`) and silences queued notes. Pause,
+       the end of the song and Stop are all this, with another position. */
+    const haltAt = (sec: number, tick: number) => {
+        anchorRef.current = { ...anchorRef.current, positionSec: sec, startedAtCtx: Tone.context.currentTime };
+        tickRef.current = tick;
         cancelQueuedSounds();
-        resetSchedulerIndices(currentSec);
-        isPlayingRef.current = false;
-        setIsPlaying(false);
-        return currentTick;
+        resetSchedulerIndices(sec);
+        setPlaying(false);
     };
 
-    /* Start from the current tick (or from the top once the song has ended)
-       and queue the first window right away instead of after the first
-       interval fires. Returns the tick playback starts from. */
-    const startPlayback = (): number => {
-        const isAtEnd = totalDurationRef.current > 0 &&
-            (getPlaybackSeconds() >= totalDurationRef.current - 0.05 || tickRef.current >= maxTickRef.current - 1);
-        if (isAtEnd) {
-            tickRef.current = 0;
+    const playback = {
+        /* Seek (playing or paused): silence what was queued, re-anchor, and
+           refill the scheduler from the new position. */
+        seek: (targetTick: number) => {
+            cancelQueuedSounds();
+            syncPlaybackPosition(targetTick);
+            resetSchedulerIndices(anchorRef.current.positionSec);
+            if (isPlayingRef.current) pumpScheduler();
+            else requestAnimationFrame(draw);
+        },
+
+        /* Freeze the clock where it is and silence queued notes. Returns the tick. */
+        pause: (): number => {
+            const currentSec = getPlaybackSeconds();
+            const currentTick = secondsToTicks(currentSec, tempoMapRef.current, ppqRef.current);
+            haltAt(currentSec, currentTick);
+            return currentTick;
+        },
+
+        /* The song ran out: a pause at its end. */
+        finish: () => haltAt(totalDurationRef.current, maxTickRef.current),
+
+        /* Back to the top, stopped. */
+        stop: () => {
+            haltAt(0, 0);
+            requestAnimationFrame(draw); // paused now, so this also repaints
             if (scrollRef.current) scrollRef.current.scrollLeft = 0;
-        }
-        syncPlaybackPosition(tickRef.current);
-        resetSchedulerIndices(anchorRef.current.positionSec);
-        isPlayingRef.current = true;
-        setIsPlaying(true);
-        pumpScheduler();
-        return tickRef.current;
+        },
+
+        /* Start from the current tick (or from the top once the song has ended)
+           and queue the first window right away instead of after the first
+           interval fires. Returns the tick playback starts from. */
+        start: (): number => {
+            const isAtEnd = totalDurationRef.current > 0 &&
+                (getPlaybackSeconds() >= totalDurationRef.current - 0.05 || tickRef.current >= maxTickRef.current - 1);
+            if (isAtEnd) {
+                tickRef.current = 0;
+                if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+            }
+            syncPlaybackPosition(tickRef.current);
+            resetSchedulerIndices(anchorRef.current.positionSec);
+            setPlaying(true);
+            pumpScheduler();
+            return tickRef.current;
+        },
+
+        /* A new file plays at its own tempo until Set Tempo says otherwise. */
+        resetTempo: () => {
+            anchorRef.current = { ...anchorRef.current, rate: 1 };
+        },
+
+        /* A loaded file waits at the top. If the listener pressed play while
+           the presets were still loading, leave the running clock alone
+           rather than yanking the song back to the top. */
+        rewind: () => {
+            if (isPlayingRef.current) return;
+            syncPlaybackPosition(0);
+            resetSchedulerIndices(anchorRef.current.positionSec);
+        },
+
+        /* Set Tempo: see below. */
+        setRate: (rate: number) => {
+            const anchor = currentAnchor();
+            if (rate === anchor.rate) return;
+            if (!isPlayingRef.current) {
+                anchorRef.current = { ...anchor, rate };
+                return;
+            }
+            const next = retimeAnchor(anchor, rate, Tone.context.currentTime);
+            cancelQueuedSounds();
+            anchorRef.current = next;
+            scheduledUntilSecRef.current = next.positionSec;
+            resetSchedulerIndices(next.positionSec);
+            pumpScheduler();
+        },
     };
 
     /* ── Set Tempo ──
@@ -584,21 +651,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
        seek. (It used to set Tone.Transport's bpm, which nothing played from.) */
     const shownBpm = () => Math.round(bpmAtTick(tickRef.current, tempoMapRef.current) * anchorRef.current.rate);
 
-    const changePlaybackRate = (rate: number) => {
-        const anchor = currentAnchor();
-        if (rate === anchor.rate) return;
-        if (!isPlayingRef.current) {
-            anchorRef.current = { ...anchor, rate };
-            return;
-        }
-        const next = retimeAnchor(anchor, rate, Tone.context.currentTime);
-        cancelQueuedSounds();
-        anchorRef.current = next;
-        scheduledUntilSecRef.current = next.positionSec;
-        resetSchedulerIndices(next.positionSec);
-        pumpScheduler();
-    };
-
     const handleBpmClick = () => {
         setBpmInput(shownBpm().toString());
         setIsEditingBpm(!isEditingBpm);
@@ -607,7 +659,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const applyBpm = () => {
         const v = parseFloat(bpmInput);
         if (!isNaN(v) && v > 0 && v < 500) {
-            changePlaybackRate(rateForBpm(v, bpmAtTick(tickRef.current, tempoMapRef.current)));
+            playback.setRate(rateForBpm(v, bpmAtTick(tickRef.current, tempoMapRef.current)));
         }
         // Show what is now in force: an invalid entry reverts, and the rate
         // bounds may have moved a valid one.
@@ -621,7 +673,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     useEffect(() => {
         const piano = pianoRef.current;
         const scroll = scrollRef.current;
-        if (!piano || !scroll) return;
+        const roll = rollRef.current;
+        if (!piano || !scroll || !roll) return;
 
         const viewNow = (): PinchView => ({
             tickWidth: tickWidthRef.current,
@@ -637,9 +690,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             }
             if (v.keyHeight !== keyHeightRef.current) {
                 keyHeightRef.current = v.keyHeight;
-                if (ghostRef.current) ghostRef.current.style.height = `${TOTAL_KEYS * v.keyHeight}px`;
-                // The keys column follows after the re-render (layout effect below).
-                setKeyHeight(v.keyHeight);
+                // The keys column and the ghost box are sized by this property,
+                // so both grow before the scroll offsets below are set.
+                roll.style.setProperty('--key-height', `${v.keyHeight}px`);
             }
             scroll.scrollLeft = v.scrollLeft;
             scroll.scrollTop = v.scrollTop;
@@ -716,12 +769,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
         };
     }, []);
 
-    /* The keys column only grows once React has re-rendered it with the new
-       key height, so its scroll offset set during the zoom was clamped. */
-    useLayoutEffect(() => {
-        if (pianoRef.current && scrollRef.current) pianoRef.current.scrollTop = scrollRef.current.scrollTop;
-    }, [keyHeight]);
-
 
     /* ═══════════════════════════════════════════════════════
        DRAW  –  pure imperative, reads only from refs
@@ -737,12 +784,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             if (progressRef.current) progressRef.current.style.width = `${Math.min(100, ratio * 100)}%`;
 
             if (isPlayingRef.current && totalSec > 0 && currentSec >= totalSec + 0.05) {
-                cancelQueuedSounds();
-                anchorRef.current = { ...anchorRef.current, positionSec: totalSec, startedAtCtx: Tone.context.currentTime };
-                tickRef.current = maxTickRef.current;
-                resetSchedulerIndices(totalSec);
-                isPlayingRef.current = false;
-                setIsPlaying(false);
+                playback.finish();
                 return;
             }
 
@@ -884,12 +926,9 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     // paint through this event, which always calls the latest `draw`.
     const drawEvent = useEffectEvent(draw);
 
-    /* keep isPlayingRef in sync and restart loop if needed */
+    /* Start the paint loop when playback starts. */
     useEffect(() => {
-        isPlayingRef.current = isPlaying;
-        if (isPlaying) {
-            drawEvent();
-        }
+        if (isPlaying) drawEvent();
     }, [isPlaying]);
 
     /* ═══════════════════════════════════════════════════════
@@ -901,6 +940,10 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     // restarting (refetching every instrument) on each slider move. The synth
     // voices take their settings from liteOptionsRef.
     const readSynthSettings = useEffectEvent(() => ({ volume }));
+    // The loader reaches the clock through these, not through `playback`, for
+    // the same reason: it must not restart when the component re-renders.
+    const resetFileTempo = useEffectEvent(() => playback.resetTempo());
+    const rewind = useEffectEvent(() => playback.rewind());
     useEffect(() => {
         let dead = false;
 
@@ -961,7 +1004,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 const tMap = buildTempoMap(timing.tempos, ppq);
                 tempoMapRef.current = tMap;
                 // A new file plays at its own tempo until Set Tempo says otherwise.
-                anchorRef.current = { ...anchorRef.current, rate: 1 };
+                resetFileTempo();
 
                 ppqRef.current = ppq;
                 maxTickRef.current = midi.durationTicks;
@@ -1117,7 +1160,6 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                 Object.values(byTrack).forEach(list => list.sort((a, b) => a.startTime - b.startTime));
                 Object.values(byInstrument).forEach(list => list.sort((a, b) => a.startTime - b.startTime));
 
-                notesRef.current = allNotes;
                 notesByTrackRef.current = byTrack;
                 notesByInstrumentRef.current = byInstrument;
                 maxNoteDurationRef.current = maxDuration;
@@ -1134,9 +1176,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
 
                 const sortedTracks = Object.values(trackInfoMap).sort((a, b) => a.index - b.index);
                 setActiveTracks(sortedTracks);
-                const initialEnabled = new Set(sortedTracks.map(track => track.id));
-                setEnabledTracks(initialEnabled);
-                enabledTracksRef.current = initialEnabled;
+                commitEnabledTracks(new Set(sortedTracks.map(track => track.id)));
 
                 /* Load Instruments */
                 const actx = Tone.context; // Usage of Tone's context wrapper
@@ -1196,13 +1236,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     }, 300);
                 }
 
-                // Initialize default position. If the listener pressed play while
-                // the presets were still loading, leave the running clock alone
-                // rather than yanking the song back to the top.
-                if (!isPlayingRef.current) {
-                    syncPlaybackPosition(0);
-                    resetSchedulerIndices(anchorRef.current.positionSec);
-                }
+                rewind();
 
                 setLoading(false);
                 requestAnimationFrame(drawEvent);
@@ -1272,8 +1306,8 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const togglePlay = async () => {
         if (Tone.context.state !== 'running') await Tone.start();
 
-        if (isPlayingRef.current) pausePlayback();
-        else startPlayback();
+        if (isPlayingRef.current) playback.pause();
+        else playback.start();
     };
 
     // Space plays and pauses while the player is shown: the `player` scope,
@@ -1283,36 +1317,22 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
     const toggleTrack = (trackId: string, e: React.MouseEvent) => {
         e.stopPropagation();
 
-        setEnabledTracks(prev => {
-            const newSet = new Set(prev);
-            if (e.shiftKey) {
-                // Solo behavior
-                if (newSet.size === 1 && newSet.has(trackId)) {
-                    // Already soloed this one, maybe restore all?
-                    // For now, keep it as is (solo mode).
-                } else {
-                    newSet.clear();
-                    newSet.add(trackId);
-                }
+        const next = new Set(enabledTracksRef.current);
+        if (e.shiftKey) {
+            // Solo behavior
+            if (next.size === 1 && next.has(trackId)) {
+                // Already soloed this one, maybe restore all?
+                // For now, keep it as is (solo mode).
             } else {
-                // Toggle behavior
-                if (newSet.has(trackId)) {
-                    newSet.delete(trackId);
-                } else {
-                    newSet.add(trackId);
-                }
+                next.clear();
+                next.add(trackId);
             }
-            // Sync ref immediately
-            enabledTracksRef.current = newSet;
-            return newSet;
-        });
-    };
-
-    const stopPlay = () => {
-        isPlayingRef.current = false;
-        setIsPlaying(false);
-        seekToTick(0); // paused now, so this also repaints
-        if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+        } else if (next.has(trackId)) {
+            next.delete(trackId);
+        } else {
+            next.add(trackId);
+        }
+        commitEnabledTracks(next);
     };
 
     /* ── Piano keys (memoised) ── */
@@ -1366,7 +1386,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                         size={34}
                         iconSize={14}
                     />
-                    <button type="button" onClick={stopPlay} aria-label={t('preview.stop')} title={t('preview.stop')} className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}>
+                    <button type="button" onClick={playback.stop} aria-label={t('preview.stop')} title={t('preview.stop')} className={`ui-icon-button ui-icon-button--round ${styles.stopButton}`}>
                         <Square size={12} fill="currentColor" />
                     </button>
 
@@ -1430,7 +1450,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             </div>
 
             {/* ── PIANO ROLL ── */}
-            <div className={styles.pianoRoll}>
+            <div ref={rollRef} className={styles.pianoRoll}>
 
                 {/* Piano keys column.
 
@@ -1445,9 +1465,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                     }}
                 >
                     {pianoKeys.map(k => (
-                        <div key={k.pitch} className={`${styles.pianoKey} ${k.black ? styles.pianoKeyBlack : styles.pianoKeyWhite}`} style={{
-                            height: keyHeight,
-                        }}>
+                        <div key={k.pitch} className={`${styles.pianoKey} ${k.black ? styles.pianoKeyBlack : styles.pianoKeyWhite}`}>
                             {!k.black && k.label.startsWith('C') ? k.label : ''}
                         </div>
                     ))}
@@ -1489,13 +1507,11 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
                             const x = e.clientX - rect.left + target.scrollLeft;
                             const targetTick = Math.max(0, Math.floor(x / tickWidthRef.current));
 
-                            seekToTick(targetTick);
+                            playback.seek(targetTick);
                         }}
                         onMouseUp={() => { setTimeout(() => { autoScrollRef.current = true; }, 500); }}
                     >
-                        <div ref={ghostRef} className={styles.scrollGhost} style={{
-                            height: `${TOTAL_KEYS * keyHeight}px`,
-                        }} />
+                        <div ref={ghostRef} className={styles.scrollGhost} />
                     </div>
 
                     {/* Canvas overlay – sized to the scroll viewport by draw() */}
@@ -1536,11 +1552,7 @@ const MidiDAWPlayer: React.FC<MidiDAWPlayerProps> = ({
             <div className={styles.trackBar}>
                 <div className={`vw-scroll ${styles.trackList}`}>
                     <button type="button"
-                        onClick={() => {
-                            const newSet = new Set(activeTracks.map(track => track.id));
-                            setEnabledTracks(newSet);
-                            enabledTracksRef.current = newSet;
-                        }}
+                        onClick={() => commitEnabledTracks(new Set(activeTracks.map(track => track.id)))}
                         className={`ui-plain-button ${styles.allTracksToggle}`}
                         title={t('preview.audio.enableAllTracks')}
                     >
