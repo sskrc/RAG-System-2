@@ -42,7 +42,7 @@ import PreviewNavButton from './Preview/PreviewNavButton';
 import PreviewRotateControls from './Preview/PreviewRotateControls';
 import PreviewAiChatPanel from './Preview/PreviewAiChatPanel';
 import { usePreviewTextWrite } from './Preview/usePreviewTextWrite';
-import { chooseEmulator, type OpenAs } from './Preview/emulatorChoice';
+import { mayHoldRomSet, routeArchive, type OpenAs } from './Preview/archiveRoute';
 import PreviewTextEditor from './Preview/PreviewTextEditor';
 import InlineMediaPage from './Preview/InlineMediaPage';
 import RegistryViewerHost from './Preview/RegistryViewerHost';
@@ -124,13 +124,11 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const archivePending = archiveResource.loading;
     // A `.zip` may be a ROM set: the server looks inside and names the system.
     const romDetect = useApiResource<{ system?: unknown; is_mame_rom?: unknown }>(
-        actualFilename.toLowerCase().endsWith('.zip') ? resolveUrl('rom-detect') : null,
+        mayHoldRomSet(actualFilename) ? resolveUrl('rom-detect') : null,
     );
     const detectedRomSystem = typeof romDetect.data?.system === 'string' ? romDetect.data.system.trim() : '';
     const zipRomSystem = !romDetect.data?.is_mame_rom && detectedRomSystem ? detectedRomSystem : null;
-    const isGerberArchive = isArchiveFile(actualFilename) && richMetadata?.archive_type === 'gerber';
-    const emulator = chooseEmulator({ filename: actualFilename, gerberArchive: isGerberArchive, detectedZipSystem: zipRomSystem, openAs });
-    const shouldUseEmulator = emulator.use && actualFileUuid;
+    const archiveRouting = routeArchive({ filename: actualFilename, archiveType: richMetadata?.archive_type, detectedZipSystem: zipRomSystem, openAs });
 
     // The body, first as far as it can be told without reading the file: the
     // head is read when it decides (a viewer's sniff, the `.ts` check, a body
@@ -141,8 +139,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         archiveListed: localArchiveEntries.length > 0,
         richMetadataKnown: richMetadataState.known,
         canRead,
-        gerberArchive: isGerberArchive,
-        emulator: Boolean(shouldUseEmulator),
+        archiveRoute: archiveRouting.route,
     };
     const unreadPlan = planPreviewBody({ ...bodyInput, viewer: chooseViewer(actualFilename, richMetadata, null), head: 'unread' });
     const headRead = usePreviewHead({
@@ -182,7 +179,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const [gerberTabChoice, setGerberTabChoice] = useState<{ contentKey: string; mode: 'default' | 'gerber' } | null>(null);
     const previewMode = gerberTabChoice?.contentKey === contentKey
         ? gerberTabChoice.mode
-        : (richMetadata?.archive_type === 'gerber' ? 'gerber' : 'default');
+        : (archiveRouting.route === 'gerber' ? 'gerber' : 'default');
     // "Load the original" was asked for this file (another file starts on its preview).
     const [originalRequestedFor, setOriginalRequestedFor] = useState<string | null>(null);
     const showOriginalPreview = originalRequestedFor === contentKey;
@@ -407,7 +404,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         ? { kind: 'read-failed' as const }
         : plan;
     const bodyLoading = body.kind === 'loading' || body.kind === 'needs-head' || (body.kind === 'text' && text.pending);
-    const emulatorSystem = emulator.system;
+    const emulatorSystem = archiveRouting.emulatorSystem;
     const romUrlPath = actualFileUuid
         ? (isShareMode
             ? resolveUrl('content')

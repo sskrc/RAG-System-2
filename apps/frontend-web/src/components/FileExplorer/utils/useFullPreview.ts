@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { currentUrl, goBack, replaceEntry } from '../../../router';
-import type { OpenAs } from '../Preview/emulatorChoice';
+import type { OpenAs } from '../Preview/archiveRoute';
 import {
     FILE_QUERY_PARAM,
     PREVIEW_QUERY_PARAM,

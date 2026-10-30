@@ -10,7 +10,7 @@ import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
 import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
-import { canOpenAsEmulator } from './Preview/emulatorChoice';
+import { canOpenAsEmulator, routeArchive } from './Preview/archiveRoute';
 import { canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -386,7 +386,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                             </div>
 
                             {/* Rich Metadata Section */}
-                            {(metadataLoading || (richMetadata && richMetadata.archive_type !== 'gerber')) && (() => {
+                            {(metadataLoading || (richMetadata && routeArchive({ filename: selectedFile.name, archiveType: richMetadata.archive_type, detectedZipSystem: null }).route !== 'gerber')) && (() => {
                                 if (metadataLoading) {
                                     return (
                                         <div className={styles.richMetadataPanel}>

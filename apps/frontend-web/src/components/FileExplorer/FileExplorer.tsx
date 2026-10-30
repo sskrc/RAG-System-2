@@ -40,7 +40,7 @@ import { useTouchDragMove } from './utils/useTouchDragMove';
 import { useTouchMultiSelect } from './utils/useTouchMultiSelect';
 import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
-import type { OpenAs } from './Preview/emulatorChoice';
+import type { OpenAs } from './Preview/archiveRoute';
 import styles from './FileExplorer.module.css';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));

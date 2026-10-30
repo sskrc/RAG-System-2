@@ -71,7 +71,7 @@
 | AR-28 | 共有のページの HTML を試験で確かめる | ✅ 試験が無かったので足した: cargo `share_page_html` 1 件・`api::shares` 96 件・clippy 指摘なし ([prs](../../prs/share-page-html-test-2026-10-30.md)) |
 | AR-37 | 設定の既定値を Python に重ねない | ✅ ai-worker の unittest 133 件 (dev の venv)・番人 test_worker_settings 7 件 (表の既定・足りない値で起動が止まる・表の名前の getenv が戻ると落ちる)・check-settings-registry.sh 全 OK ([prs](../../prs/ai-worker-settings-2026-10-30.md)) |
 | AR-80・81 | プレビューでできることをファイルで決める | ✅ tsc・eslint・vitest FileExplorer 132 ファイル・新しい番人 emulatorChoice 4 件・e2e text-saves-from-chat (着手時の HEAD は落ち、直した版は通る)・explorer 台本 29 件・preview の dirty-close と vensim ([prs](../../prs/preview-save-and-emulator-by-file-2026-10-31.md)) |
-| AR-82・86 | 形式の対応を表に寄せる・zip の判定を 1 つに | |
+| AR-82・86 | 形式の対応を表に寄せる・zip の判定を 1 つに | ✅ tsc・eslint・vitest 全件 (落ちる 3 件は他の変更の ChatThreadView・PersonDetailView で、この段の外)・新しい番人 editorLanguages 3 件と archiveRoute 5 件・画面 vwa-emulator・vwa-embedded・vwb-archive・vwb-collab-editor・vwb-gzip-text・vwc-comic・vwc-gerber(-list) が前の版と TOTAL 0・e2e text-saves-from-chat と dirty-close ([prs](../../prs/preview-format-tables-2026-10-31.md)) |
 | AR-84 | 共有のページの一覧の操作をエクスプローラと共有 | ✅ tsc・eslint・vitest 146 ファイル・エクスプローラの台本全部と新しい shared-write-ops・shared-drop-upload・shared-touch が通る (前の版で shared-write-ops・shared-drop-upload は同じく通り shared-touch は無い)・画面 misc-share-files(-mobile) TOTAL 0 ([prs](../../prs/shared-view-state-and-ops-2026-10-30.md)) |
 | AR-89 | 大きさを測る土台を 1 つに | |
 | AR-105 | AI サービスの約束事を同じ例で試験する | ✅ 例 docs/ai-service-lifecycle.json (3 場面)・Python の unittest 134 件 (3 つの系統を例で)・cargo test -p rag-core --lib whisper_service 9 件・clippy 指摘なし ([prs](../../prs/ai-worker-lifecycle-contract-2026-10-30.md)) |

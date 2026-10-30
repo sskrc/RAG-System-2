@@ -1,3 +1,4 @@
+import type { ArchiveRoute } from './archiveRoute';
 import { isArchiveFile, isAudioFile, isBinaryFile, isImageFile, isTextFile, isVideoFile } from '../../../utils/fileUtils';
 import { MPEG_TS_SNIFF_BYTES, isMpegTsHead } from '../utils/mpegTsSniff';
 import { headLooksBinary } from '../utils/previewText';
@@ -14,9 +15,8 @@ export interface PreviewBodyInput<V> {
   richMetadataKnown: boolean;
   /** There is a file to read at all. */
   canRead: boolean;
-  gerberArchive: boolean;
-  /** A ROM (or a `.zip` the server named as one) plays in the emulator. */
-  emulator: boolean;
+  /** What a container opens as (`routeArchive`): the Gerber set and the ROM are told from it. */
+  archiveRoute: ArchiveRoute;
   /** The file's head (`usePreviewHead`), once read. */
   head: Uint8Array | 'unread' | 'failed';
 }
@@ -83,11 +83,11 @@ export const planPreviewBody = <V>(input: PreviewBodyInput<V>): PreviewBodyPlan<
   if (input.viewer.kind === 'needs-head') return head === 'failed' ? { kind: 'read-failed' } : { kind: 'needs-head' };
   if (isArchiveFile(name)) {
     if (!input.archiveListed && !input.richMetadataKnown && input.canRead) return { kind: 'archive-loading' };
-    if (input.gerberArchive) return { kind: 'gerber-archive' };
-    if (input.emulator) return { kind: 'emulator' };
+    if (input.archiveRoute === 'gerber') return { kind: 'gerber-archive' };
+    if (input.archiveRoute === 'emulator') return { kind: 'emulator' };
     return { kind: 'archive' };
   }
-  if (input.emulator) return { kind: 'emulator' };
+  if (input.archiveRoute === 'emulator') return { kind: 'emulator' };
   if (isBinaryFile(name) && !isTextFile(name)) return { kind: 'binary' };
   if (isAudioFile(name) && !isTextFile(name)) return { kind: 'audio-unplayable' };
   return byHead();

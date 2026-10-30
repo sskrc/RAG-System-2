@@ -337,6 +337,8 @@ const TESTS = {
       if (!(await waitFor(cdp, `!!(${tile})`, 40000))) return { ok: false, detail: 'tile' };
       await evaluate(cdp, `(${tile}).click()`);
       if (!(await waitFor(cdp, `!!document.querySelector('.full-preview-card .monaco-editor .view-lines')`, 60000))) return { ok: false, detail: 'editor' };
+      // The text itself is on screen: the model is loaded and takes the typing.
+      if (!(await waitFor(cdp, `(document.querySelector('.full-preview-card .monaco-editor .view-lines')?.textContent || '').includes('Title')`, 30000))) return { ok: false, detail: 'text' };
       await sleep(800);
       const at = await evaluate(cdp, `(() => { const r = document.querySelector('.full-preview-card .monaco-editor .view-lines').getBoundingClientRect(); return { x: r.x + 40, y: r.y + 8 }; })()`);
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });

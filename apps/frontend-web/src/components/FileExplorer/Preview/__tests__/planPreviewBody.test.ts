@@ -17,8 +17,7 @@ const input = (filename: string, over: Partial<PreviewBodyInput<string>> = {}): 
     archiveListed: true,
     richMetadataKnown: true,
     canRead: true,
-    gerberArchive: false,
-    emulator: false,
+    archiveRoute: 'none',
     head: TEXT,
     ...over,
 });
@@ -60,14 +59,14 @@ describe('planPreviewBody', () => {
     });
 
     it('shows a Gerber set rendered, and a ROM set in the emulator', () => {
-        expect(kind('board.zip', { gerberArchive: true, emulator: true })).toBe('gerber-archive');
-        expect(kind('game.zip', { emulator: true })).toBe('emulator');
-        expect(kind('game.nes', { emulator: true })).toBe('emulator');
+        expect(kind('board.zip', { archiveRoute: 'gerber' })).toBe('gerber-archive');
+        expect(kind('game.zip', { archiveRoute: 'emulator' })).toBe('emulator');
+        expect(kind('game.nes', { archiveRoute: 'emulator' })).toBe('emulator');
     });
 
     it('does not read the head of what it never shows as text', () => {
         expect(kind('a.zip', { head: 'unread' })).toBe('archive');
-        expect(kind('game.nes', { emulator: true, head: 'unread' })).toBe('emulator');
+        expect(kind('game.nes', { archiveRoute: 'emulator', head: 'unread' })).toBe('emulator');
         expect(kind('setup.exe', { head: 'unread' })).toBe('binary');
         expect(kind('a.ape', { head: 'unread' })).toBe('audio-unplayable');
     });
