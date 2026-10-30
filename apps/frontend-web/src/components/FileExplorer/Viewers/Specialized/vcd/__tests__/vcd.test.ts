@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MAX_SCOPE_DEPTH, MAX_VAR_WIDTH, VcdError, countVars, indexAt, parseTimescale, parseVcd, valueAt, varPath, type VcdFile } from '../vcdParser';
 import {
-    MAX_FORMAT_BITS, MAX_FORMAT_CHARS, extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, valueClass,
+    MAX_FORMAT_BITS, MAX_FORMAT_CHARS, extendBits, formatBits, formatReal, formatTime, formatTimeIn, formatValue, niceStep, pickUnit, rowValues, rowWindow, valueClass,
 } from '../vcdFormat';
 import { drawWaves, segments } from '../vcdDraw';
 import { countingContext } from '../../../Common/__tests__/fakeCanvas';
@@ -413,5 +413,36 @@ describe('declared bit width (SE-11)', () => {
         }
         expect(performance.now() - t0).toBeLessThan(300);
         expect(calls.get('fillText') ?? 0).toBeGreaterThan(0);
+    });
+});
+
+describe('value labels of the rows in view (47f)', () => {
+    const f = parseVcd(fixture('counter.vcd'));
+    const one = byPath(f, f.vars.map(varPath)[0]);
+    const row = { v: one.v, wave: one.w };
+
+    it('formats only the rows in the window', () => {
+        const rows = Array.from({ length: 1000 }, () => row);
+        const mid = Math.floor((f.startTime + f.endTime) / 2);
+        const [from, to] = rowWindow(2400, 480, rows.length, 24);
+        const labels = rowValues(rows, from, to, mid, 'hex');
+        expect(labels.filter(l => l !== '')).toHaveLength(to - from);
+        expect(to - from).toBeLessThan(80);
+        expect(labels[0]).toBe('');
+        expect(labels[from + 1]).not.toBe('');
+        expect(labels[999]).toBe('');
+    });
+
+    it('gives the same labels as before for the rows in view', () => {
+        const rows = f.vars.map(v => ({ v, wave: f.waves.get(v.id)! }));
+        const t = f.endTime;
+        const all = rowValues(rows, 0, rows.length, t, 'bin');
+        expect(all.some(l => l !== '')).toBe(true);
+        expect(rowValues(rows, 0, rows.length, null, 'bin').every(l => l === '')).toBe(true);
+    });
+
+    it('keeps the window inside the list', () => {
+        expect(rowWindow(0, 600, 5, 24)).toEqual([0, 5]);
+        expect(rowWindow(99_999, 600, 10, 24)).toEqual([10, 10]);
     });
 });

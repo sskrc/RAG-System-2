@@ -1,7 +1,7 @@
 // Value and time formatting for the VCD viewer. Pure, so the tests can pin
 // the radix rules (x/z nibbles, sign extension, widths past 2^53).
 
-import { UNIT_SECONDS, type Timescale, type WaveKind } from './vcdParser';
+import { UNIT_SECONDS, valueAt, type Timescale, type Wave, type WaveKind } from './vcdParser';
 
 /**
  * Most bits one label formats. A label is a few dozen characters wide on
@@ -124,6 +124,32 @@ const UNITS = ['s', 'ms', 'us', 'ns', 'ps', 'fs'] as const;
 const UNIT_LABEL: Record<string, string> = { s: 's', ms: 'ms', us: 'µs', ns: 'ns', ps: 'ps', fs: 'fs' };
 
 /** A 1-2-5 step, in ticks, at least `minTicks` long. */
+/**
+ * The rows of a list `count` long that a window `viewH` px tall, scrolled to
+ * `scrollTop`, shows, plus `overscan` rows on each side. `[from, to)`.
+ */
+export function rowWindow(scrollTop: number, viewH: number, count: number, rowH: number, overscan = 16): [number, number] {
+    const from = Math.min(count, Math.max(0, Math.floor(scrollTop / rowH) - overscan));
+    const to = Math.max(from, Math.min(count, Math.ceil((scrollTop + viewH) / rowH) + overscan));
+    return [from, to];
+}
+
+/**
+ * The value labels of the rows in `[from, to)`; the others are empty. The
+ * list can hold a thousand rows (MAX_VISIBLE) and every cursor move or radix
+ * change used to format all of them, though only a screenful can be seen (47f).
+ */
+export function rowValues(
+    rows: ReadonlyArray<{ v: { width: number }; wave: Wave }>,
+    from: number, to: number, cursor: number | null, radix: Radix,
+): string[] {
+    return rows.map((r, i) => {
+        if (cursor === null || i < from || i >= to) return '';
+        const raw = valueAt(r.wave, cursor);
+        return raw === null ? '' : formatValue(r.wave.kind, r.v.width, raw, radix);
+    });
+}
+
 export function niceStep(minTicks: number): number {
     if (!(minTicks > 0)) return 1;
     const p = 10 ** Math.floor(Math.log10(minTicks));

@@ -8,10 +8,10 @@ import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useE
 import StatusPane from '../../../common/StatusPane';
 import { apiFetch } from '../../../../lib/api';
 import {
-    VcdError, VcdParser, countVars, valueAt, varPath,
+    VcdError, VcdParser, countVars, varPath,
     type VcdFile, type VcdScope, type VcdVar,
 } from './vcd/vcdParser';
-import { formatTime, formatTimescale, formatValue, type Radix } from './vcd/vcdFormat';
+import { formatTime, formatTimescale, rowValues, rowWindow, type Radix } from './vcd/vcdFormat';
 import { ROW_H, RULER_H, drawWaves, snapTime, type DrawRow } from './vcd/vcdDraw';
 import styles from './VcdPreview.module.css';
 import ViewerPanel from '../Common/ViewerPanel';
@@ -68,6 +68,9 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
     const [selected, setSelected] = useState(-1);
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
     const [filter, setFilter] = useState('');
+    // Where the signal-name column is scrolled to, and how tall it can be (never
+    // more than the window): only the rows near it get a value label.
+    const [namesView, setNamesView] = useState(() => ({ top: 0, h: window.innerHeight }));
 
     const rootRef = useRef<HTMLDivElement>(null);
     const width = useElementWidth(rootRef);
@@ -295,11 +298,10 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
         });
     };
 
-    const values = useMemo(() => rows.map(r => {
-        if (cursor === null) return '';
-        const raw = valueAt(r.wave, cursor);
-        return raw === null ? '' : formatValue(r.wave.kind, r.v.width, raw, radix);
-    }), [rows, cursor, radix]);
+    const values = useMemo(() => {
+        const [from, to] = rowWindow(namesView.top, namesView.h, rows.length, ROW_H);
+        return rowValues(rows, from, to, cursor, radix);
+    }, [rows, cursor, radix, namesView]);
 
     const matches = useMemo(() => {
         const q = filter.trim().toLowerCase();
@@ -468,7 +470,14 @@ const VcdPreview: React.FC<VcdPreviewProps> = ({ fileUuid, filename, shareToken,
                 <div
                     ref={namesRef}
                     className={`vw-scroll ${styles.namesColumn}`}
-                    onScroll={e => { scrollRef.current = e.currentTarget.scrollTop; requestDraw(); }}
+                    onScroll={e => {
+                        const el = e.currentTarget;
+                        scrollRef.current = el.scrollTop;
+                        requestDraw();
+                        // In steps of 8 rows, so a scroll is not a render per pixel.
+                        const top = Math.floor(el.scrollTop / ROW_H / 8) * 8 * ROW_H;
+                        setNamesView(prev => (prev.top === top && prev.h === el.clientHeight ? prev : { top, h: el.clientHeight }));
+                    }}
                     style={{
                         flex: `0 0 ${namesWidth}px`,
                         width: `${namesWidth}px`,
