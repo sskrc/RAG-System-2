@@ -563,6 +563,7 @@ const warningText = (t: TFn, w: ParseWarning) => {
         case 'phred64': return t('preview.sequence.warn_phred64');
         case 'noSequence': return t('preview.sequence.warn_noSequence', { count: w.count });
         case 'unterminated': return t('preview.sequence.warn_unterminated');
+        case 'featuresCut': return t('preview.sequence.warn_featuresCut');
     }
 };
 

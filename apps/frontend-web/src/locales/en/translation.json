@@ -1653,6 +1653,7 @@
             "warn_phred64": "Qualities may be Phred+64 (old Illumina); shown as Phred+33",
             "warn_noSequence": "{{count}} record(s) have no sequence (ORIGIN)",
             "warn_unterminated": "The file ends in the middle of a record",
+            "warn_featuresCut": "A record has more features than are kept; the rest are left out",
             "alphabet": "Type",
             "alphabet_dna": "DNA",
             "alphabet_rna": "RNA",

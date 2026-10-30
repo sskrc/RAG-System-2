@@ -11,7 +11,7 @@
  * sequence view; the caller says so when that cut applied.
  */
 
-import { parseLocation, type FeatureLocation } from './location';
+import { MAX_LOCATION_CHARS, parseLocation, type FeatureLocation } from './location';
 import { classifyAlphabet, type Alphabet } from './seqOps';
 import { StatsAccumulator, guessPhredOffset } from './stats';
 
@@ -61,7 +61,7 @@ export interface SeqRecord {
 }
 
 export interface ParseWarning {
-    code: 'fastqMalformed' | 'fastqLengthMismatch' | 'phred64' | 'noSequence' | 'unterminated';
+    code: 'fastqMalformed' | 'fastqLengthMismatch' | 'phred64' | 'noSequence' | 'unterminated' | 'featuresCut';
     count: number;
 }
 
@@ -91,6 +91,13 @@ export const DEFAULT_LIMITS: ParseLimits = {
     maxHeldResidues: 48_000_000,
     maxStatRecords: 20_000_000,
 };
+
+/**
+ * Features kept for one record. Each is an object with its location and
+ * qualifiers, and a file can hold one for every few lines; real records,
+ * even whole bacterial genomes, have a few tens of thousands (47f).
+ */
+export const MAX_FEATURES_PER_RECORD = 100_000;
 
 export class SequenceParseError extends Error {
     constructor(public code: 'EMPTY' | 'NOT_SEQUENCE' | 'GZIP' | 'BINARY' | 'NO_RECORDS') {
@@ -493,9 +500,13 @@ function parseGenbank(ctx: Ctx) {
     let lastKey = '';
     let holding = false;
     let sawOrigin = false;
+    let featuresCut = false;
 
     const flushFeature = () => {
-        if (feat && holding) features.push(finishFeature(feat));
+        if (feat && holding) {
+            if (features.length < MAX_FEATURES_PER_RECORD) features.push(finishFeature(feat));
+            else if (!featuresCut) { featuresCut = true; warn(ctx, 'featuresCut'); }
+        }
         feat = null;
     };
     const closeRecord = () => {
@@ -542,6 +553,7 @@ function parseGenbank(ctx: Ctx) {
                 meta = emptyMeta();
                 parseLocus(line, meta);
                 features = [];
+                featuresCut = false;
                 feat = null;
                 sawOrigin = false;
                 holding = ctx.records.length < ctx.limits.maxHeldRecords;
@@ -601,7 +613,11 @@ function parseGenbank(ctx: Ctx) {
                 feat.quals.push({ key, value, joiner: key === 'translation' ? '' : ' ' });
                 return;
             }
-            if (feat.inLocation) { feat.loc += body.trim(); return; }
+            if (feat.inLocation) {
+                // Stops one line past the ceiling, which is enough for parseLocation to refuse it.
+                if (feat.loc.length <= MAX_LOCATION_CHARS) feat.loc += body.trim();
+                return;
+            }
             const q = feat.quals[feat.quals.length - 1];
             if (q) q.value += q.joiner + body.trim();
         }

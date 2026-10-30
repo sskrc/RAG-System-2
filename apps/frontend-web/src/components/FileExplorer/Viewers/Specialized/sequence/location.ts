@@ -63,6 +63,15 @@ class LocationSyntaxError extends Error {}
  */
 export const MAX_LOCATION_DEPTH = 32;
 
+/**
+ * Characters of a location the parser reads (whitespace removed). A location is
+ * written over continuation lines with no end of its own, so the text, and the
+ * spans built from it (one per ~14 characters), followed the file. Real joins
+ * of hundreds of thousands of pieces (SD-86 keeps a 300,000-piece join) fit; past it the location
+ * is left unread and carries an error (47f).
+ */
+export const MAX_LOCATION_CHARS = 8_000_000;
+
 const OPERATORS = new Set(['join', 'order', 'bond', 'one-of', 'complement', 'gap']);
 
 interface Cursor {
@@ -127,9 +136,14 @@ const readRange = (c: Cursor, remote?: string): LocationSpan[] => {
     return [span];
 };
 
+// A sticky match at the cursor: slicing the rest of the string for each
+// operator copied (or pinned) the whole remainder once per operator.
+const WORD = /[A-Za-z_][A-Za-z0-9_.-]*/y;
+
 const readExpr = (c: Cursor, top: { op: string | null }, depth: number): LocationSpan[] => {
     // Word: an operator name or a remote accession (`AB000123.1:`).
-    const m = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(c.s.slice(c.i));
+    WORD.lastIndex = c.i;
+    const m = WORD.exec(c.s);
     if (m) {
         const word = m[0];
         const after = c.s[c.i + word.length];
@@ -170,6 +184,12 @@ const readExpr = (c: Cursor, top: { op: string | null }, depth: number): Locatio
 
 export function parseLocation(raw: string): FeatureLocation {
     const text = raw.replace(/\s+/g, '');
+    if (text.length > MAX_LOCATION_CHARS) {
+        return {
+            text: text.slice(0, 200), spans: [], strand: 0, start: 0, end: 0, operator: 'single',
+            error: `location longer than ${MAX_LOCATION_CHARS} characters`,
+        };
+    }
     const cursor: Cursor = { s: text, i: 0 };
     const top = { op: null as string | null };
     let spans: LocationSpan[] = [];

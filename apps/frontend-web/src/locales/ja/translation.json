@@ -1652,6 +1652,7 @@
             "warn_fastqLengthMismatch": "配列と品質の長さが合わないリードが {{count}} 件あります",
             "warn_phred64": "品質値が Phred+64 (旧 Illumina) の可能性があります。値は Phred+33 として表示しています",
             "warn_noSequence": "配列 (ORIGIN) を持たないレコードが {{count}} 件あります",
+            "warn_featuresCut": "保持できる数を超えるフィーチャーがあるレコードがあります。超えた分は省いています",
             "warn_unterminated": "ファイルの末尾が途中で切れています",
             "alphabet": "種類",
             "alphabet_dna": "DNA",
