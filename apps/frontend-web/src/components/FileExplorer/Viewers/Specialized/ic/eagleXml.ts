@@ -788,6 +788,10 @@ function symbolResolver(scope: XmlNode | null, index: SymbolIndex, src: string) 
     // By part object, then by the gate name the instance wrote: the strings of
     // a long part never become a key again for each of its instances.
     const byPart = new Map<PartInfo, Map<string, ResolvedSymbol | null>>();
+    // The symbols the budget refused to build, by their device variant. A
+    // refused symbol stays null in the caches above, so this is what tells a
+    // part left out by the budget from one whose symbol the file never had.
+    const refusedVariants = new Set<string>();
     // By the device variant and the gate found: two parts that name the same
     // variant share one symbol.
     const byVariant = new Map<string, ResolvedSymbol>();
@@ -861,13 +865,26 @@ function symbolResolver(scope: XmlNode | null, index: SymbolIndex, src: string) 
         // The variant and the key are new strings for each gate, and the index
         // keeps the key under several spellings; a long name on a device with
         // many gates is kept once per gate, so its length is charged too.
-        if (!budget.take(weight + Math.ceil((variant.length + key.length) / NAME_CHARS_PER_POINT))) return done(null);
+        if (!budget.take(weight + Math.ceil((variant.length + key.length) / NAME_CHARS_PER_POINT))) {
+            refusedVariants.add(variant);
+            return done(null);
+        }
         const built = eagleSymbol(symNode, key, set?.prefix ?? 'U', padsOf(set?.devices.get(part.device), foundGate));
         built.sym.src = src;
         if (!index.syms.has(key)) symAdd(index, key, built.sym);
         const out: ResolvedSymbol = { key, anchors: built.anchors };
         byVariant.set(variant, out);
         return done(out);
+    };
+
+    /** The part's symbol was refused by the budget (call after resolve returned null). */
+    const refused = (part: PartInfo, gate: string): boolean => {
+        if (refusedVariants.size === 0) return false;
+        const lib = libs.get(part.library);
+        const ds = lib ? libraryOf(lib).devicesets.get(part.deviceset) : undefined;
+        const gates = ds ? deviceSetOf(ds).gates : [];
+        const found = xAttr((ds ? deviceSetOf(ds).gateByName.get(gate) : undefined) ?? gates[0], 'name');
+        return refusedVariants.has(`${part.library} ${part.deviceset} ${part.device} ${found}`);
     };
 
     const resolve = (part: PartInfo, gate: string): ResolvedSymbol | null => {
@@ -879,7 +896,7 @@ function symbolResolver(scope: XmlNode | null, index: SymbolIndex, src: string) 
         cached.set(gate, out);
         return out;
     };
-    return { resolve, budget };
+    return { resolve, refused };
 }
 
 /** Wires of one `<segment>`, flattened and flipped into sheet space. */
@@ -945,7 +962,7 @@ function addPlain(D: SchDoc, plain: XmlNode): void {
 export function eagleSchematic(root: XmlNode, filename: string, index: SymbolIndex): SchDoc[] {
     const schematic = findDeep(root, 'schematic');
     if (!schematic) return [];
-    const { resolve, budget } = symbolResolver(schematic, index, filename);
+    const { resolve, refused } = symbolResolver(schematic, index, filename);
 
     const parts = new Map<string, PartInfo>();
     for (const p of xKids(xKid(schematic, 'parts'), 'part')) {
@@ -979,7 +996,9 @@ export function eagleSchematic(root: XmlNode, filename: string, index: SymbolInd
                 part = { library: '', deviceset: partName, device: '', value: '' };
                 parts.set(partName, part);
             }
-            const resolved = resolve(part, xAttr(inst, 'gate'));
+            const gateName = xAttr(inst, 'gate');
+            const resolved = resolve(part, gateName);
+            if (!resolved && refused(part, gateName)) D.loadClipped = true;
             const spec = rotSpec(xAttr(inst, 'rot', 'R0'));
             const c: SchComp = {
                 lib: resolved?.key ?? `${part.library}:${part.deviceset}`,
@@ -1053,8 +1072,6 @@ export function eagleSchematic(root: XmlNode, filename: string, index: SymbolInd
             }
         }
 
-        // A symbol that was not built, for the budget: those parts are drawn as missing.
-        if (budget.exhausted) D.loadClipped = true;
         return D;
     });
 }

@@ -136,6 +136,24 @@ describe('EAGLE schematic resolver: symbols kept per key (SE-9)', () => {
         expect(D.missing.size).toBeGreaterThan(0);
     });
 
+    it('marks as clipped only the sheet that has a part the budget refused (47f)', () => {
+        // Sheet 1 spends the whole budget. Sheet 2 holds a part whose symbol
+        // was built before that and an empty sheet 3: neither lost anything.
+        const wires = Array.from({ length: 1000 }, (_, i) => `<wire x1="${i}" y1="0" x2="${i}" y2="1" width="0.1" layer="94"/>`).join('');
+        const G = 600;
+        const gates = Array.from({ length: G }, (_, i) => `<gate name="G${i}" symbol="S" x="0" y="0"/>`).join('');
+        const first = Array.from({ length: G }, (_, i) => `<instance part="D" gate="G${i}" x="${i}" y="0"/>`).join('');
+        const xml = `<eagle><drawing><schematic><libraries><library name="L">`
+            + `<symbols><symbol name="S">${wires}</symbol></symbols>`
+            + `<devicesets><deviceset name="D" prefix="U"><gates>${gates}</gates><devices><device name=""/></devices></deviceset></devicesets>`
+            + `</library></libraries><parts>${part('D')}</parts><sheets>`
+            + `<sheet><instances>${first}</instances></sheet>`
+            + `<sheet><instances><instance part="D" gate="G0" x="0" y="0"/></instances></sheet>`
+            + `<sheet><instances/></sheet></sheets></schematic></drawing></eagle>`;
+        const docs = eagleSchematic(parseXml(xml), 'sheets.sch', newSymbolIndex());
+        expect(docs.map(d => !!d.loadClipped)).toEqual([true, false, false]);
+    });
+
     it('charges a curved polygon vertex as the 16 points it becomes', () => {
         const poly = (curve: string) => `<polygon width="0.1" layer="94">${
             Array.from({ length: 200 }, (_, i) => `<vertex x="${i}" y="${i % 5}"${curve}/>`).join('')}</polygon>`;

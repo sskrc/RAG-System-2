@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_COPPER_LAYERS, MAX_DECLARED_LAYERS, parsePCB } from '../kicadPcb';
+import { MAX_COPPER_LAYERS, MAX_DECLARED_LAYERS, MAX_PCB_POLY_POINTS, parsePCB } from '../kicadPcb';
 
 // security-review-fixes-2026-10-12.md SE-10: the copper layers a board declares were
 // kept without a ceiling, and every `*.Cu` shape expanded to all of them with
@@ -56,5 +56,37 @@ describe('parsePCB copper layer ceiling (SE-10)', () => {
         const P = timed(() => parsePCB(src, 'x.kicad_pcb'), 500);
         expect(P.pads[0].layers.length).toBe(50000);
         expect(P.pads[0].layers.slice(0, 3)).toEqual(['L0', 'L1', 'L2']);
+    });
+});
+
+describe('parsePCB polygon points are budgeted per layer (47f)', () => {
+    const polys = (n: number, pts: number, layer: string) => {
+        const xy = Array.from({ length: pts }, (_, i) => `(xy ${i} ${i % 7})`).join(' ');
+        return Array.from({ length: n }, () => `(footprint "F" (layer "F.Cu") (at 0 0) (fp_poly (pts ${xy}) (layer "${layer}") (width 0.1)))`).join(' ');
+    };
+    const head = (cu: number) => {
+        const inner = Array.from({ length: cu }, (_, i) => `(${i + 1} "In${i + 1}.Cu" signal)`).join(' ');
+        return `(kicad_pcb (version 20240108) (layers (0 "F.Cu" signal) ${inner} (31 "B.Cu" signal))`;
+    };
+    const stored = (P: ReturnType<typeof parsePCB>) => {
+        let n = 0;
+        for (const L of P.byLayer.values()) for (const p of L.polys) n += p.pts.length / 2;
+        return n;
+    };
+
+    it('stops keeping polygons once their points times layers pass the ceiling', () => {
+        // 200 polygons x 2,000 points x 33 copper layers is 13.2 million points drawn per frame.
+        const P = parsePCB(`${head(31)} ${polys(200, 2000, '*.Cu')})`, 'x.kicad_pcb');
+        expect(P.clipped).toBe(true);
+        let drawn = 0;
+        for (const L of P.byLayer.values()) for (const p of L.polys) drawn += p.pts.length / 2;
+        expect(drawn).toBeLessThanOrEqual(MAX_PCB_POLY_POINTS);
+        expect(stored(P)).toBeGreaterThan(0);
+    });
+
+    it('does not clip an ordinary board', () => {
+        const P = parsePCB(`${head(2)} ${polys(50, 20, 'F.SilkS')})`, 'x.kicad_pcb');
+        expect(P.clipped).toBeFalsy();
+        expect(stored(P)).toBe(50 * 20);
     });
 });

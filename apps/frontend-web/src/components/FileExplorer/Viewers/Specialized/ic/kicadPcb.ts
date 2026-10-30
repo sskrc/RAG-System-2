@@ -11,6 +11,7 @@ import {
     type Arc, type BB, type SNode,
 } from './kicadSexpr';
 import { textBB } from './kicadText';
+import { ExpansionBudget } from '../../Common/parseLimits';
 
 const CU_PAL = ['#c2c200', '#c200c2', '#c20000', '#0000c2', '#008c8c', '#00c200', '#a0a0a0', '#8a6ec8',
     '#c88a4e', '#4ec8c8', '#c86ea0', '#6ec8a0', '#a0c86e', '#c8a06e', '#6ea0c8', '#d0d0d0'];
@@ -145,6 +146,14 @@ export interface PcbDoc {
  * many names, so the count is a multiplier on every shape (SE-10).
  */
 export const MAX_COPPER_LAYERS = 64;
+/**
+ * Points the polygons of one board may add up to, each counted once per layer
+ * it is drawn on (47f). A polygon on `*.Cu` is drawn on every copper layer,
+ * so a file's points are multiplied by the layer count; the same number as
+ * the EAGLE board's MAX_PACKAGE_SHAPES (eagleXml.ts). Past it a polygon is
+ * left out and the board is marked clipped.
+ */
+export const MAX_PCB_POLY_POINTS = 400_000;
 /** All declared layers kept: copper plus the fixed technical and user layers (about 60 in KiCad). */
 export const MAX_DECLARED_LAYERS = 256;
 
@@ -316,6 +325,14 @@ export function parsePCB(src: string, fname: string): PcbDoc {
         return [tf.x + p[0], tf.y + p[1]];
     };
 
+    const polyBudget = new ExpansionBudget(MAX_PCB_POLY_POINTS);
+    /** Charges a polygon of `points` points on `layers` layers; false (and the board clipped) once spent. */
+    const takePoly = (points: number, layers: number): boolean => {
+        if (polyBudget.take(Math.max(1, points) * Math.max(1, layers))) return true;
+        P.clipped = true;
+        return false;
+    };
+
     function itemLayers(n: SNode): string[] {
         const l = kid(n, 'layer');
         if (l) return expandLayers(P, [String(l[1])]);
@@ -380,6 +397,7 @@ export function parsePCB(src: string, fname: string): PcbDoc {
                 .map(p => TF(tf, p[0], p[1]));
             for (const p of c) mark(p[0], p[1]);
             if (filled) {
+                if (!takePoly(4, lyrs.length)) return;
                 const pts: number[] = [];
                 for (const p of c) pts.push(p[0], p[1]);
                 push(ly => { const L = lay(ly)!; L.polys.push({ pts, w: w0, fill: true }); L.n++; });
@@ -417,6 +435,7 @@ export function parsePCB(src: string, fname: string): PcbDoc {
         } else if (k === 'gr_poly' || k === 'fp_poly') {
             const raw = ptsOf(n);
             if (raw.length < 4) return;
+            if (!takePoly(raw.length / 2, lyrs.length)) return;
             const pts: number[] = [];
             for (let i = 0; i < raw.length; i += 2) {
                 const p = TF(tf, raw[i], raw[i + 1]);
