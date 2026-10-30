@@ -74,9 +74,11 @@ export function useCanvasViewport(options: CanvasViewportOptions) {
     const fit = useCallback((bbox?: Bounds | null) => {
         const v = viewRef.current;
         if (bbox) v.bbox = bbox;
+        // Framing is the viewer asking for the whole view back: whatever the
+        // user panned or zoomed no longer counts, so callers never reset it.
+        v.touched = false;
         const b = v.bbox;
         if (!b || !Number.isFinite(b[0]) || !Number.isFinite(b[2])) return;
-        v.touched = false;
         const bw = Math.max(b[2] - b[0], 1e-9);
         const bh = Math.max(b[3] - b[1], 1e-9);
         const ratio = optionsRef.current.fitRatio ?? 0.88;

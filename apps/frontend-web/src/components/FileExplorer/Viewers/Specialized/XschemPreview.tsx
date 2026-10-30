@@ -48,7 +48,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
     const loadedRef = useRef<Loaded | null>(null);
     const showLabelsRef = useRef(showLabels);
 
-    const { canvasRef, viewRef, fit, requestDraw, zoomCenter } = useCanvasViewport({
+    const { canvasRef, fit, requestDraw, zoomCenter } = useCanvasViewport({
         yUp: false,
         draw: useCallback((ctx: CanvasRenderingContext2D, v: Viewport2D) => {
             const l = loadedRef.current;
@@ -96,7 +96,6 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
                 const next: Loaded = { doc, lib, raw: text };
                 loadedRef.current = next;
                 setLoaded(next);
-                viewRef.current.touched = false;
                 fit(bboxSch(doc, lib));
                 setMissing([...lib.missing]);
                 setLoading(false);
@@ -141,7 +140,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
             }
         })();
         return () => { cancelled = true; };
-    }, [fileUuid, shareToken, bytes, fit, viewRef]);
+    }, [fileUuid, shareToken, bytes, fit]);
 
     const nets = React.useMemo(() => {
         const m = new Map<string, number>();
@@ -149,7 +148,7 @@ const XschemPreview: React.FC<XschemPreviewProps> = ({ fileUuid, filename, share
         return [...m].sort((a, b) => a[0].localeCompare(b[0]));
     }, [loaded]);
 
-    const fitNow = () => { const l = loadedRef.current; if (l) { viewRef.current.touched = false; fit(bboxSch(l.doc, l.lib)); } };
+    const fitNow = () => { const l = loadedRef.current; if (l) { fit(bboxSch(l.doc, l.lib)); } };
 
     if (notXschem !== null) {
         return (

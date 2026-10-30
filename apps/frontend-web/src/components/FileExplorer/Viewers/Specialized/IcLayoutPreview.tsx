@@ -73,7 +73,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     const gdsRef = useRef<LoadedGds | null>(null);
 
     // ───────────────────────── 2D layout ─────────────────────────
-    const { canvasRef, viewRef, fit, requestDraw, zoomCenter } = useCanvasViewport({
+    const { canvasRef, fit, requestDraw, zoomCenter } = useCanvasViewport({
         yUp: true,
         draw: useCallback((ctx: CanvasRenderingContext2D, v: Viewport2D) => {
             const g = gdsRef.current;
@@ -95,9 +95,8 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
         gdsRef.current = next;
         setGds(next);
         setStack(prev => defaultStack(layers, prev));
-        viewRef.current.touched = false;
         fit(bboxGDS(flat));
-    }, [fit, viewRef]);
+    }, [fit]);
 
     useEffect(() => {
         let cancelled = false;
@@ -416,7 +415,7 @@ const IcLayoutPreview: React.FC<IcLayoutPreviewProps> = ({ fileUuid, filename, s
     };
 
     const fitCurrent = () => {
-        if (tab === 'layout') { const g = gdsRef.current; if (g) { viewRef.current.touched = false; fit(bboxGDS(g.flat)); } }
+        if (tab === 'layout') { const g = gdsRef.current; if (g) { fit(bboxGDS(g.flat)); } }
         else fit3d();
     };
 

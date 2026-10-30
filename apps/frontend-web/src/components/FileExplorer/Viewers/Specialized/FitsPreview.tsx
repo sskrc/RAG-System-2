@@ -179,7 +179,7 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
         setReadout({ x, y, value, world: wcs ? pixToWorld(wcs, x + 1, y + 1) : null });
     };
 
-    const { canvasRef, viewRef, fit, requestDraw, zoomCenter } = useCanvasViewport({
+    const { canvasRef, fit, requestDraw, zoomCenter } = useCanvasViewport({
         yUp: true,
         maxScale: 64,
         draw: (ctx: CanvasRenderingContext2D, v: Viewport2D) => {
@@ -202,11 +202,10 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
     const frameKey = shape ? `${loadKey}|${hduIndex}|${shape.width}x${shape.height}` : '';
     useEffect(() => {
         if (!frameKey || !shape) return;
-        viewRef.current.touched = false;
         fit([0, 0, shape.width, shape.height]);
         // Only a new frame refits; the shape object itself is rebuilt every render.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [frameKey, fit, viewRef]);
+    }, [frameKey, fit]);
 
     useEffect(() => { requestDraw(); }, [bitmap, activeTab, requestDraw]);
 
@@ -220,7 +219,6 @@ const FitsPreview: React.FC<FitsPreviewProps> = ({ fileUuid, filename, shareToke
 
     const fitImage = () => {
         if (!shape) return;
-        viewRef.current.touched = false;
         fit([0, 0, shape.width, shape.height]);
     };
 

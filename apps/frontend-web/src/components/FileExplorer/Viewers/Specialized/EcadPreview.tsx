@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, CircuitBoard, Layers, Maximize2, PanelRight } from 'lucide-react';
 import { buildChildrenUrl, buildContentUrl } from '../Common/fileUrls';
@@ -56,6 +56,59 @@ type DrawPayload =
     | { t: 'sch'; st: Parameters<typeof drawSch>[2] }
     | { t: 'lib'; st: Parameters<typeof drawLib>[2] };
 
+/**
+ * What the canvas is showing, in one type: the board, the sheet, or one
+ * symbol / footprint picked out of its library or board. `libSel` wins when
+ * set (a footprint can be inspected on its own inside a board).
+ */
+type Shown =
+    | { t: 'pcb'; pcb: PcbDoc }
+    | { t: 'sch'; sch: SchDoc }
+    | { t: 'lib'; sel: LibSelection };
+
+/** The box that frames what is shown. */
+function frameOf(shown: Shown, libUnit: number): BB | null {
+    if (shown.t === 'sch') return schBBox(shown.sch);
+    if (shown.t === 'lib') return libBBox(shown.sel, shown.sel.kind === 'sym' ? libUnit : 1, 1);
+    return bbOk(shown.pcb.gbox) ? shown.pcb.gbox : shown.pcb.bbox;
+}
+
+/**
+ * The cursor's world position. The canvas reports it on every pointer move;
+ * only the readout subscribes, so moving the pointer does not re-render the
+ * whole viewer.
+ */
+interface CursorStore {
+    get: () => { x: number; y: number } | null;
+    set: (at: [number, number] | null) => void;
+    subscribe: (listener: () => void) => () => void;
+}
+
+function createCursorStore(): CursorStore {
+    let at: { x: number; y: number } | null = null;
+    const listeners = new Set<() => void>();
+    return {
+        get: () => at,
+        set: next => {
+            if (!next ? !at : at && at.x === next[0] && at.y === next[1]) return;
+            at = next ? { x: next[0], y: next[1] } : null;
+            listeners.forEach(l => l());
+        },
+        subscribe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    };
+}
+
+const CursorReadout: React.FC<{ cursor: CursorStore }> = ({ cursor }) => {
+    const at = useSyncExternalStore(cursor.subscribe, cursor.get);
+    if (!at) return null;
+    return (
+        <>
+            <span>X {fmt(at.x, 2)}</span>
+            <span>Y {fmt(at.y, 2)}</span>
+        </>
+    );
+};
+
 interface SelInfo { bb: BB | null; rows: Array<[string, string]>; title: string }
 
 /** Sibling files are only fetched once per directory. */
@@ -86,7 +139,6 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     const [project, setProject] = useState<ProjectSummary | null>(null);
     /** Set for an EAGLE file; labels the header and switches the sheet list to in-file sheets. */
     const [eagle, setEagle] = useState<{ version: string; sheets: SchDoc[]; packages: EaglePackage[] } | null>(null);
-    const [sheetIdx, setSheetIdx] = useState(0);
 
     const [pcbOpt, setPcbOpt] = useState<PcbOptions>(defaultPcbOptions);
     const [schOpt, setSchOpt] = useState<SchOptions>(defaultSchOptions);
@@ -99,7 +151,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     const [clipped, setClipped] = useState(false);
     const [sheetBusy, setSheetBusy] = useState('');
     const [layerVer, setLayerVer] = useState(0);
-    const [status, setStatus] = useState<{ x: number; y: number } | null>(null);
+    const [cursor] = useState(createCursorStore);
 
     // The symbol index and layer visibility live in refs: the renderer reads them
     // every frame and React state would force a copy on every toggle.
@@ -121,10 +173,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             else drawLib(ctx, v, d.st);
         }, []),
         onClick: useCallback((world: [number, number]) => clickRef.current(world), []),
-        onViewChange: useCallback((v: Viewport2D) => {
-            if (!v.mouse) { setStatus(s => (s ? null : s)); return; }
-            setStatus({ x: v.mouse[0], y: v.mouse[1] });
-        }, []),
+        onViewChange: useCallback((v: Viewport2D) => cursor.set(v.mouse), [cursor]),
     });
 
     /** Frame a bounding box without zooming past 40x the current scale. */
@@ -146,12 +195,12 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
         setFallback(null);
         setKind(null);
         setPcb(null); setSch(null); setSymbols([]); setLibSel(null); setNetlist(null); setProject(null);
-        setEagle(null); setSheetIdx(0);
+        setEagle(null);
         setSel(null); setHlNet(0); setMissing([]); setClipped(false); setNetQuery(''); setFpQuery(''); setLibUnit(1);
+        setPcbOpt(defaultPcbOptions()); setSchOpt(defaultSchOptions());
         indexRef.current = newSymbolIndex();
         visRef.current = new Map();
         siblingsRef.current = null;
-        drawRef.current = null;
 
         (async () => {
             try {
@@ -174,18 +223,10 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                         applyLayerVisibility(P, visRef.current);
                         setKind('pcb');
                         setPcb(P);
-                        drawRef.current = { t: 'pcb', st: { pcb: P, vis: visRef.current, net: 0, sel: null, opt: defaultPcbOptions() } };
-                        viewRef.current.touched = false;
-                        fit(bbOk(P.gbox) ? P.gbox : P.bbox);
                     } else if (doc.kind === 'schematic') {
                         setKind('sch');
                         const D = (doc.sheets ?? [])[0];
-                        if (D) {
-                            setSch(D);
-                            drawRef.current = { t: 'sch', st: { doc: D, index: doc.index, opt: defaultSchOptions(), sel: null } };
-                            viewRef.current.touched = false;
-                            fit(schBBox(D));
-                        }
+                        if (D) setSch(D);
                     } else {
                         setKind('symlib');
                         const list = doc.symbols ?? [];
@@ -199,9 +240,6 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                         if (first) {
                             if (first.kind === 'fp') for (const n of first.pcb.order) visRef.current.set(n, true);
                             setLibSel(first);
-                            drawRef.current = { t: 'lib', st: { sel: first, unit: 1, conv: 1, vis: visRef.current, opt: pcbOpt } };
-                            viewRef.current.touched = false;
-                            fit(libBBox(first, 1, 1));
                         }
                     }
                     setLoading(false);
@@ -223,15 +261,8 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                     const P = k === 'pcb' ? parsePCB(src, filename) : parseFootprintFile(src, filename);
                     applyLayerVisibility(P, visRef.current);
                     setPcb(P);
-                    drawRef.current = { t: 'pcb', st: { pcb: P, vis: visRef.current, net: 0, sel: null, opt: defaultPcbOptions() } };
-                    viewRef.current.touched = false;
-                    fit(bbOk(P.gbox) ? P.gbox : P.bbox);
                 } else if (k === 'sch') {
-                    const D = parseSchematic(text ?? '', filename, indexRef.current);
-                    setSch(D);
-                    drawRef.current = { t: 'sch', st: { doc: D, index: indexRef.current, opt: defaultSchOptions(), sel: null } };
-                    viewRef.current.touched = false;
-                    fit(schBBox(D));
+                    setSch(parseSchematic(text ?? '', filename, indexRef.current));
                 } else if (k === 'symlib') {
                     const src = text ?? '';
                     const list = /EESchema-LIBRARY/.test(src.slice(0, 400))
@@ -241,9 +272,6 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                     if (list.length) {
                         const s: LibSelection = { kind: 'sym', sym: list[0], name: list[0].name, src: list[0].src };
                         setLibSel(s);
-                        drawRef.current = { t: 'lib', st: { sel: s, unit: 1, conv: 1, vis: visRef.current, opt: pcbOpt } };
-                        viewRef.current.touched = false;
-                        fit(libBBox(s, 1, 1));
                     }
                 } else if (k === 'netlist') {
                     setNetlist(parseNetlistText(text ?? '', filename));
@@ -258,10 +286,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             }
         })();
         return () => { cancelled = true; };
-        // `pcbOpt` is read only to seed the first draw state; the upkeep effect
-        // below keeps it current, so it is deliberately not a dependency.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fileUuid, filename, shareToken, givenBytes, fit, viewRef]);
+    }, [fileUuid, filename, shareToken, givenBytes]);
 
     /* -------------------------------------------------- sibling files (schematic) */
 
@@ -341,48 +366,59 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             setSch(D);
             setSel(null);
             setError(null);
-            drawRef.current = { t: 'sch', st: { doc: D, index: indexRef.current, opt: schOpt, sel: null } };
-            viewRef.current.touched = false;
-            fit(schBBox(D));
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
         } finally {
             setSheetBusy('');
         }
-    }, [fileUuid, shareToken, schOpt, fit, viewRef, t]);
-
-    /** EAGLE keeps every sheet in the one file, so switching is local. */
-    const showEagleSheet = useCallback((i: number) => {
-        const D = eagle?.sheets[i];
-        if (!D) return;
-        setSheetIdx(i);
-        setSch(D);
-        setSel(null);
-        drawRef.current = { t: 'sch', st: { doc: D, index: indexRef.current, opt: schOpt, sel: null } };
-        viewRef.current.touched = false;
-        fit(schBBox(D));
-    }, [eagle, schOpt, fit, viewRef]);
+    }, [fileUuid, shareToken, t]);
 
     /** Show one EAGLE package on its own, through the board renderer. */
     const showPackage = useCallback((pkg: EaglePackage) => {
         for (const n of pkg.pcb.order) if (!visRef.current.has(n)) visRef.current.set(n, true);
         const sel2: LibSelection = { kind: 'fp', pcb: pkg.pcb, name: pkg.name, src: filename };
         setLibSel(sel2);
-        drawRef.current = { t: 'lib', st: { sel: sel2, unit: 1, conv: 1, vis: visRef.current, opt: pcbOpt } };
-        viewRef.current.touched = false;
-        fit(libBBox(sel2, 1, 1));
-    }, [filename, pcbOpt, fit, viewRef]);
+    }, [filename]);
 
-    /* ---------------------------------------------------------- draw state upkeep */
+    /* ------------------------------------------------------------ what is shown */
 
+    const shown = useMemo<Shown | null>(() => {
+        if (libSel) return { t: 'lib', sel: libSel };
+        if (pcb) return { t: 'pcb', pcb };
+        if (sch) return { t: 'sch', sch };
+        return null;
+    }, [libSel, pcb, sch]);
+    const frame = useMemo(() => (shown ? frameOf(shown, libUnit) : null), [shown, libUnit]);
+    const sheetIdx = eagle && sch ? eagle.sheets.indexOf(sch) : -1;
+    const fitNow = useCallback(() => { if (frame) fit(frame); }, [frame, fit]);
+
+    /** EAGLE keeps every sheet in the one file, so switching is local. */
+    const showEagleSheet = useCallback((i: number) => {
+        const D = eagle?.sheets[i];
+        if (!D) return;
+        setSch(D);
+        setSel(null);
+        // The same sheet again is not a change of what is shown, so frame it by hand.
+        if (D === sch) fitNow();
+    }, [eagle, sch, fitNow]);
+
+    // The one place the renderer's load is made: from what is shown and the
+    // settings, so no handler writes it. Declared before the framing effect,
+    // which paints straight away.
     useEffect(() => {
-        const d = drawRef.current;
-        if (!d) return;
-        if (d.t === 'pcb' && d.st) { d.st.opt = pcbOpt; d.st.net = hlNet; d.st.sel = sel?.bb ?? null; }
-        else if (d.t === 'sch' && d.st) { d.st.opt = schOpt; d.st.sel = sel?.bb ?? null; }
-        else if (d.t === 'lib' && d.st) d.st.opt = pcbOpt;
+        if (!shown) { drawRef.current = null; requestDraw(); return; }
+        const vis = visRef.current;
+        if (shown.t === 'pcb') drawRef.current = { t: 'pcb', st: { pcb: shown.pcb, vis, net: hlNet, sel: sel?.bb ?? null, opt: pcbOpt } };
+        else if (shown.t === 'sch') drawRef.current = { t: 'sch', st: { doc: shown.sch, index: indexRef.current, opt: schOpt, sel: sel?.bb ?? null } };
+        else drawRef.current = { t: 'lib', st: { sel: shown.sel, unit: shown.sel.kind === 'sym' ? libUnit : 1, conv: 1, vis, opt: pcbOpt } };
         requestDraw();
-    }, [pcbOpt, schOpt, hlNet, sel, layerVer, requestDraw]);
+        // `layerVer` counts toggles of the layer map the renderer reads.
+    }, [shown, libUnit, pcbOpt, schOpt, hlNet, sel, layerVer, requestDraw]);
+
+    // A different thing on the canvas (another file, sheet, symbol, unit, or
+    // back to the board) is framed once. `fit` also lets go of the user's
+    // pan and zoom.
+    useEffect(() => { if (frame) fit(frame); }, [frame, fit]);
 
     // The renderer discovers unresolved symbols as it paints, so collect them after a frame.
     useEffect(() => {
@@ -392,21 +428,9 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     }, [sch]);
 
     const selectSymbol = useCallback((sym: KiSymbol) => {
-        const s: LibSelection = { kind: 'sym', sym, name: sym.name, src: sym.src };
-        setLibSel(s);
+        setLibSel({ kind: 'sym', sym, name: sym.name, src: sym.src });
         setLibUnit(1);
-        drawRef.current = { t: 'lib', st: { sel: s, unit: 1, conv: 1, vis: visRef.current, opt: pcbOpt } };
-        viewRef.current.touched = false;
-        fit(libBBox(s, 1, 1));
-    }, [pcbOpt, fit, viewRef]);
-
-    useEffect(() => {
-        const d = drawRef.current;
-        if (!d || d.t !== 'lib' || !d.st || d.st.sel.kind !== 'sym') return;
-        d.st.unit = libUnit;
-        viewRef.current.touched = false;
-        fit(libBBox(d.st.sel, libUnit, 1));
-    }, [libUnit, fit, viewRef]);
+    }, []);
 
     /** Show one footprint of the board on its own, reusing the board renderer. */
     const showFootprint = useCallback((fp: Footprint) => {
@@ -418,22 +442,16 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
             for (const name of board.order) if (!visRef.current.has(name)) visRef.current.set(name, true);
             const s: LibSelection = { kind: 'fp', pcb: board, name: fp.name, src: filename };
             setLibSel(s);
-            drawRef.current = { t: 'lib', st: { sel: s, unit: 1, conv: 1, vis: visRef.current, opt: pcbOpt } };
-            viewRef.current.touched = false;
-            fit(libBBox(s, 1, 1));
         } catch {
             zoomToBox(fp.bb);
         }
-    }, [pcb, filename, pcbOpt, fit, viewRef, zoomToBox]);
+    }, [pcb, filename, zoomToBox]);
 
     /** Back to the whole board after inspecting one footprint. */
     const showBoard = useCallback(() => {
         if (!pcb) return;
         setLibSel(null);
-        drawRef.current = { t: 'pcb', st: { pcb, vis: visRef.current, net: hlNet, sel: sel?.bb ?? null, opt: pcbOpt } };
-        viewRef.current.touched = false;
-        fit(bbOk(pcb.gbox) ? pcb.gbox : pcb.bbox);
-    }, [pcb, hlNet, sel, pcbOpt, fit, viewRef]);
+    }, [pcb]);
 
     /* --------------------------------------------------------------- interactions */
 
@@ -470,13 +488,6 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
     }, [kind, pcb, sch, libSel, openSheet, viewRef, t]);
 
     useEffect(() => { clickRef.current = onCanvasClick; }, [onCanvasClick]);
-
-    const fitNow = useCallback(() => {
-        viewRef.current.touched = false;
-        if (kind === 'sch' && sch) fit(schBBox(sch));
-        else if (libSel) fit(libBBox(libSel, libUnit, 1));
-        else if (pcb) fit(bbOk(pcb.gbox) ? pcb.gbox : pcb.bbox);
-    }, [kind, sch, pcb, libSel, libUnit, fit, viewRef]);
 
     const toggleLayer = (name: string) => {
         visRef.current.set(name, visRef.current.get(name) === false);
@@ -628,8 +639,7 @@ const EcadPreview: React.FC<EcadPreviewProps> = ({
                         <div className={`vw-plate vw-plate--bottom-left vw-plate-dim ${styles.statusBadges}`}>
                             {badges.map((b, i) => <span key={i}>{b}</span>)}
                             {(clipped || !!pcb?.clipped) && <span className="vw-plate-warning">{t('preview.kicad.clipped')}</span>}
-                            {status && <span>X {fmt(status.x, 2)}</span>}
-                            {status && <span>Y {fmt(status.y, 2)}</span>}
+                            <CursorReadout cursor={cursor} />
                         </div>
                     )}
                     {isCanvasKind && !loading && !error && !narrow && <div className="vw-plate vw-plate--bottom-right vw-hint">{t('preview.ic.panZoomHint')}</div>}

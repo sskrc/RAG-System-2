@@ -46,3 +46,15 @@ describe('useCanvasViewport fit (SD-31)', () => {
         unmount();
     });
 });
+
+describe('useCanvasViewport fit releases the user\'s view', () => {
+    it('clears touched so the viewer never has to', () => {
+        const { api, unmount } = mountViewport({});
+        api().viewRef.current.w = 1000; api().viewRef.current.h = 700;
+        act(() => api().zoomAt(10, 10, 2));
+        expect(api().viewRef.current.touched).toBe(true);
+        act(() => api().fit([0, 0, 10, 10]));
+        expect(api().viewRef.current.touched).toBe(false);
+        unmount();
+    });
+});

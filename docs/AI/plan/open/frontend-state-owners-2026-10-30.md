@@ -34,5 +34,5 @@
 | S3 | VideoPlayer | ✅ tsc・eslint・vitest (Video 46 件)・e2e の画面 9 場面 TOTAL 0・台本 preview (player-keys・attached-sources)・速さ/音量/表示の前後比較 ([prs](../../prs/frontend-state-video-player-2026-10-30.md)) |
 | S4 | Dashboard | |
 | S5 | GeoMapPreview | |
-| S6 | EcadPreview (+ `useCanvasViewport` の `fit`) | |
+| S6 | EcadPreview (+ `useCanvasViewport` の `fit`) | ✅ tsc・eslint・vitest (Common 118+1 件)・e2e の画面 8 場面 TOTAL 0 (PNG は 1 枚が 6 バイト差)・操作の台本 (基板・回路図・EAGLE・記号) の canvas 指紋が前後で同じ ([prs](../../prs/frontend-state-ecad-preview-2026-10-30.md)) |
 | S7 | SharedView | |
