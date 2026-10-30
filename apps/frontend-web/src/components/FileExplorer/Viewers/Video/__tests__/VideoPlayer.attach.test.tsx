@@ -7,6 +7,13 @@ import type { AttachMedia } from '../mediaSources';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// jsdom lays nothing out: the player's width is never measured.
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+};
+
 vi.mock('react-i18next', () => {
     const t = (key: string) => key;
     return { useTranslation: () => ({ t }) };

@@ -384,7 +384,6 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         onLoadOriginal: handleLoadOriginalPreview,
         onOriginalLoadError: () => setOriginalRequestedFor(null),
         loadOriginalRequested: showOriginalPreview,
-        deferOriginalLoad: false,
         seekRequest: videoSeekRequest,
     };
     const previewFile: Inode = file ?? {

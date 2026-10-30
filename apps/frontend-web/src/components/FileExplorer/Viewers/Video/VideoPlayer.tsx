@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Play, Pause, Volume2, VolumeX, Maximize, Minimize2, FileText, Loader2, FastForward, RotateCcw, RotateCw, Gauge, Check } from 'lucide-react';
@@ -21,7 +21,7 @@ import {
 } from '../Common/mediaShortcuts';
 import { toggleFullscreenFor, useIsFullscreen } from '../Common/fullscreen';
 import { buildContentUrl, buildThumbnailUrl } from '../Common/fileUrls';
-import { NARROW_BREAKPOINT } from '../Common/useElementWidth';
+import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
 import type { AttachMedia } from './mediaSources';
 import VideoSeekBar from './VideoSeekBar';
 import styles from './VideoPlayer.module.css';
@@ -30,10 +30,6 @@ interface VideoPlayerProps {
     fileUuid: string;
     filename: string;
     shareToken?: string;
-    // For sync with sidebar or other external states
-    onPlayStateChange?: (playing: boolean) => void;
-    onVolumeChange?: (volume: number) => void;
-    initialVolume?: number;
     sourceUrl?: string;
     originalSourceUrl?: string;
     /** The poster; the file's thumbnail when not given, none when null. */
@@ -47,7 +43,6 @@ interface VideoPlayerProps {
     onLoadOriginal?: () => void;
     onOriginalLoadError?: () => void;
     loadOriginalRequested?: boolean;
-    deferOriginalLoad?: boolean;
     seekRequest?: {
         requestId: number;
         seconds: number;
@@ -74,7 +69,6 @@ interface SurfaceGestureState {
     moved: boolean;
     longPressTimer: ReturnType<typeof setTimeout> | null;
     longPressActive: boolean;
-    previousRate: number;
     resumePaused: boolean;
     lastTapAt: number;
     lastTapX: number;
@@ -93,7 +87,6 @@ const createGestureState = (): SurfaceGestureState => ({
     moved: false,
     longPressTimer: null,
     longPressActive: false,
-    previousRate: 1,
     resumePaused: false,
     lastTapAt: 0,
     lastTapX: 0,
@@ -107,9 +100,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     fileUuid,
     filename,
     shareToken,
-    onPlayStateChange,
-    onVolumeChange,
-    initialVolume = 1.0,
     sourceUrl,
     originalSourceUrl,
     posterUrl,
@@ -117,20 +107,18 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     onLoadOriginal,
     onOriginalLoadError,
     loadOriginalRequested = false,
-    deferOriginalLoad = false,
     seekRequest,
     attach,
 }) => {
     const { t } = useTranslation();
-    const videoRef = useRef<HTMLVideoElement>(null);
     const previewVideoRef = useRef<HTMLVideoElement>(null);
     const originalVideoRef = useRef<HTMLVideoElement>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
     const controlsRef = useRef<HTMLDivElement>(null);
     const [playing, setPlaying] = useState(false);
-    const [volume, setVolume] = useState(initialVolume);
+    const [volume, setVolume] = useState(1);
     // Level to come back to when unmuting; `volume === 0` is how mute is stored.
-    const preMuteVolumeRef = useRef(initialVolume > 0 ? initialVolume : 1);
+    const preMuteVolumeRef = useRef(1);
     const [controlsVisible, setControlsVisible] = useState(true);
     // The side panel pins the controls open; the caption overlay is independent
     // of the panel and lets the controls auto-hide.
@@ -146,7 +134,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [currentTime, setCurrentTime] = useState(0);
     // The dub and the translation of the text are the player's, since the
     // caption and the transcript list show them and the caption follows the dub.
-    const dub = useDubbing(fileUuid, () => videoRef.current);
+    const dub = useDubbing(fileUuid, () => activeVideo());
     const translation = usePlayerTranslation({
         fileUuid,
         shareToken,
@@ -158,14 +146,23 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         dubLines: dub.state.spoken,
     });
     const [duration, setDuration] = useState(0);
-    const [isNarrowLayout, setIsNarrowLayout] = useState(false);
     // Measured height of the controls overlay so the transcript panel can keep
     // the same 16px gap above the controls as it has to the top edge.
     const [controlsHeight, setControlsHeight] = useState(92);
-    const [activeSource, setActiveSource] = useState<'preview' | 'original'>(() => sourceUrl ? 'preview' : 'original');
+    // An attached source has no URL: the library feeds the element.
+    const previewContentUrl = attach ? '' : sourceUrl?.trim() || '';
+    const resolvedOriginalContentUrl = attach ? '' : originalSourceUrl?.trim() || (!sourceUrl ? buildContentUrl(fileUuid, shareToken) : '');
+    // Which of the two elements is the one the controls drive. `activeSource` is
+    // the owner; `activeSourceRef` is its synchronous half for handlers and
+    // timers, and `selectSource` is the only function that writes either.
+    const [activeSource, setActiveSource] = useState<'preview' | 'original'>(() => previewContentUrl ? 'preview' : 'original');
+    const activeSourceRef = useRef<'preview' | 'original'>(previewContentUrl ? 'preview' : 'original');
+    const selectSource = (next: 'preview' | 'original') => {
+        activeSourceRef.current = next;
+        setActiveSource(next);
+    };
+    const activeVideo = () => (activeSourceRef.current === 'preview' ? previewVideoRef.current : originalVideoRef.current);
     const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const onPlayStateChangeRef = useRef(onPlayStateChange);
-    const activeSourceRef = useRef<'preview' | 'original'>(sourceUrl ? 'preview' : 'original');
     const originalActivationInProgressRef = useRef(false);
     const surfaceRef = useRef<HTMLDivElement>(null);
     const gestureRef = useRef<SurfaceGestureState>(createGestureState());
@@ -178,7 +175,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [skipFeedback, setSkipFeedback] = useState<{ direction: 'back' | 'forward'; seconds: number; id: number } | null>(null);
     // User-selected playback rate; the long-press boost temporarily overrides it on the element.
     const [playbackRate, setPlaybackRate] = useState(1);
-    const playbackRateRef = useRef(1);
     const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
     const speedMenuRef = useRef<HTMLDivElement>(null);
     // Narrow layouts hide the inline volume slider behind this popover so the
@@ -186,25 +182,29 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const [volumeMenuOpen, setVolumeMenuOpen] = useState(false);
     const volumeMenuRef = useRef<HTMLDivElement>(null);
 
-    const isSlimTransport = isNarrowLayout;
+    const width = useElementWidth(wrapperRef);
+    const isSlimTransport = width > 0 && width < NARROW_BREAKPOINT;
     const isFullscreen = useIsFullscreen(() => wrapperRef.current);
 
     const toggleFullscreen = () => toggleFullscreenFor(wrapperRef.current);
 
-    const resolveUrl = (type: 'content' | 'thumbnail') => {
-        if (type === 'content') {
-            if (sourceUrl) return sourceUrl;
-            if (deferOriginalLoad) return '';
-        }
-        if (type === 'thumbnail' && posterUrl !== undefined) return posterUrl ?? '';
-        return type === 'thumbnail'
-            ? buildThumbnailUrl(fileUuid, shareToken)
-            : buildContentUrl(fileUuid, shareToken);
-    };
+    const posterSrc = posterUrl !== undefined ? posterUrl ?? '' : buildThumbnailUrl(fileUuid, shareToken);
 
-    // An attached source has no URL: the library feeds the element.
-    const previewContentUrl = attach ? '' : sourceUrl?.trim() || '';
-    const resolvedOriginalContentUrl = attach ? '' : originalSourceUrl?.trim() || (!sourceUrl ? resolveUrl('content') : '');
+    // The time, the length and whether it plays are the video element's. They
+    // are copied into state only here: from its events, and after the player
+    // itself moved it (a seek) or switched to another element.
+    const mirrorTime = useCallback((video: HTMLVideoElement, fallback = 0) => setCurrentTime(video.currentTime || fallback), []);
+    const mirrorDuration = useCallback((video: HTMLVideoElement) => setDuration(Number.isFinite(video.duration) ? video.duration : 0), []);
+    const mirrorPlaying = useCallback((video: HTMLVideoElement) => setPlaying(!video.paused), []);
+    const mirrorElement = useCallback((video: HTMLVideoElement, fallbackTime = 0) => {
+        mirrorPlaying(video);
+        mirrorTime(video, fallbackTime);
+        mirrorDuration(video);
+    }, [mirrorDuration, mirrorPlaying, mirrorTime]);
+    const seekTo = useCallback((video: HTMLVideoElement, seconds: number) => {
+        video.currentTime = seconds;
+        mirrorTime(video);
+    }, [mirrorTime]);
 
     // The failure an attached source reported, for the source it came from.
     const [attachFailure, setAttachFailure] = useState<{ attach: AttachMedia; message: string } | null>(null);
@@ -216,10 +216,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }, [attach]);
 
     useEffect(() => {
-        const nextSource: 'preview' | 'original' = previewContentUrl ? 'preview' : 'original';
-        activeSourceRef.current = nextSource;
-        setActiveSource(nextSource);
-        videoRef.current = nextSource === 'preview' ? previewVideoRef.current : originalVideoRef.current;
+        selectSource(previewContentUrl ? 'preview' : 'original');
         originalActivationInProgressRef.current = false;
         // A source URL can settle after the video already has its metadata (the
         // original's URL arrives with the photo detail or the rich metadata), and
@@ -227,24 +224,23 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         // used to stay at 0:00 / 0:00. So read the element instead: when the src
         // really changed, React committed it before this effect ran, and the
         // element is already back to HAVE_NOTHING with a NaN duration.
-        const element = videoRef.current;
-        const ready = !!element && element.readyState >= HTMLMediaElement.HAVE_METADATA;
-        setPlaying(ready ? !element.paused : false);
-        setCurrentTime(ready ? element.currentTime : 0);
-        setDuration(ready && Number.isFinite(element.duration) ? element.duration : 0);
-    }, [fileUuid, previewContentUrl, resolvedOriginalContentUrl, shareToken]);
-
-    useEffect(() => {
-        activeSourceRef.current = activeSource;
-        videoRef.current = activeSource === 'preview' ? previewVideoRef.current : originalVideoRef.current;
-    }, [activeSource]);
+        const element = activeVideo();
+        if (element && element.readyState >= HTMLMediaElement.HAVE_METADATA) {
+            mirrorElement(element);
+        } else {
+            setPlaying(false);
+            setCurrentTime(0);
+            setDuration(0);
+        }
+    }, [fileUuid, mirrorElement, previewContentUrl, resolvedOriginalContentUrl, shareToken]);
 
     const togglePlay = () => {
-        if (!videoRef.current) return;
-        if (videoRef.current.paused) {
-            videoRef.current.play();
+        const video = activeVideo();
+        if (!video) return;
+        if (video.paused) {
+            video.play();
         } else {
-            videoRef.current.pause();
+            video.pause();
         }
     };
 
@@ -289,20 +285,16 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
 
     const handleTranscriptSeek = (seconds: number) => {
-        const video = videoRef.current;
+        const video = activeVideo();
         if (!video) return;
-        const nextTime = Math.max(0, seconds);
-        video.currentTime = nextTime;
-        setCurrentTime(nextTime);
+        seekTo(video, Math.max(0, seconds));
     };
 
     const skipBy = (deltaSeconds: number) => {
-        const video = videoRef.current;
+        const video = activeVideo();
         if (!video) return;
         const maxTime = Number.isFinite(video.duration) ? video.duration : Number.POSITIVE_INFINITY;
-        const nextTime = Math.min(maxTime, Math.max(0, video.currentTime + deltaSeconds));
-        video.currentTime = nextTime;
-        setCurrentTime(nextTime);
+        seekTo(video, Math.min(maxTime, Math.max(0, video.currentTime + deltaSeconds)));
         if (skipFeedbackTimerRef.current) clearTimeout(skipFeedbackTimerRef.current);
         setSkipFeedback({
             direction: deltaSeconds < 0 ? 'back' : 'forward',
@@ -318,23 +310,19 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
     // Digit keys / Home / End seek to a fraction of the timeline.
     const seekToFraction = (fraction: number) => {
-        const video = videoRef.current;
+        const video = activeVideo();
         if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-        const nextTime = Math.min(video.duration, Math.max(0, video.duration * fraction));
-        video.currentTime = nextTime;
-        setCurrentTime(nextTime);
+        seekTo(video, Math.min(video.duration, Math.max(0, video.duration * fraction)));
         showControls();
     };
 
     // `,` / `.` nudge by a single frame; YouTube only steps while paused, so pause first.
     const stepFrame = (direction: -1 | 1) => {
-        const video = videoRef.current;
+        const video = activeVideo();
         if (!video) return;
         if (!video.paused) video.pause();
         const maxTime = Number.isFinite(video.duration) ? video.duration : Number.POSITIVE_INFINITY;
-        const nextTime = Math.min(maxTime, Math.max(0, video.currentTime + direction * FRAME_STEP_SECONDS));
-        video.currentTime = nextTime;
-        setCurrentTime(nextTime);
+        seekTo(video, Math.min(maxTime, Math.max(0, video.currentTime + direction * FRAME_STEP_SECONDS)));
     };
 
     const clearLongPressTimer = () => {
@@ -360,13 +348,12 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
 
     const beginSpeedBoost = () => {
-        const video = videoRef.current;
+        const video = activeVideo();
         const gesture = gestureRef.current;
         if (!video || gesture.longPressActive) return;
         gesture.longPressActive = true;
-        gesture.previousRate = playbackRateRef.current;
         gesture.resumePaused = video.paused;
-        video.playbackRate = LONG_PRESS_RATE;
+        // The rate itself is written by the effect that applies `speedBoostActive`.
         if (video.paused) {
             void video.play().catch(() => {
                 // Autoplay restrictions may block this; the rate still applies once the user plays.
@@ -381,12 +368,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         const gesture = gestureRef.current;
         if (!gesture.longPressActive) return;
         gesture.longPressActive = false;
-        // Restore on both elements: the press may have spanned a preview -> original switch.
-        for (const video of [previewVideoRef.current, originalVideoRef.current]) {
-            if (!video) continue;
-            video.playbackRate = gesture.previousRate;
-        }
-        const live = videoRef.current;
+        const live = activeVideo();
         if (live && gesture.resumePaused && !live.paused) {
             live.pause();
         }
@@ -522,11 +504,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const selectPlaybackRate = (rate: number) => {
         setPlaybackRate(rate);
         setSpeedMenuOpen(false);
-        if (!gestureRef.current.longPressActive) {
-            for (const video of [previewVideoRef.current, originalVideoRef.current]) {
-                if (video) video.playbackRate = rate;
-            }
-        }
         showControls();
     };
 
@@ -547,7 +524,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
 
     const toggleMute = () => {
-        if (!videoRef.current) return;
+        if (!activeVideo()) return;
         if (volume === 0) {
             applyVolume(preMuteVolumeRef.current > 0 ? preMuteVolumeRef.current : 1);
         } else {
@@ -570,23 +547,14 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const applyVolume = (v: number) => {
         setVolume(v);
         if (v > 0) preMuteVolumeRef.current = v;
-        // Both elements: the level has to survive a preview -> original switch.
-        // `muted` is driven by the `volume === 0` props on the elements.
-        for (const video of [previewVideoRef.current, originalVideoRef.current]) {
-            if (video) video.volume = v;
-        }
-        onVolumeChange?.(v);
+        // The elements get it from the effect that applies `volume`; `muted` is
+        // driven by the `volume === 0` props on the elements.
     };
 
     const handleVideoError = () => {
         if (previewContentUrl && onLoadOriginal && !loadOriginalRequested) {
-            onLoadOriginal?.();
+            onLoadOriginal();
         }
-    };
-
-    const syncPlaybackState = (nextPlaying: boolean) => {
-        setPlaying(nextPlaying);
-        onPlayStateChangeRef.current?.(nextPlaying);
     };
 
     const isOriginalSourceRequested = Boolean(loadOriginalRequested && previewContentUrl && resolvedOriginalContentUrl);
@@ -598,7 +566,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         const previewVideo = previewVideoRef.current;
         const originalVideo = originalVideoRef.current;
-        if (!originalVideo) return;
 
         originalActivationInProgressRef.current = true;
         setControlsVisible(true);
@@ -607,9 +574,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         try {
             const nextTime = previewVideo?.currentTime ?? currentTime;
             const wasPlaying = previewVideo ? !previewVideo.paused : playing;
-            const nextVolume = previewVideo?.volume ?? volume;
-            const nextMuted = previewVideo?.muted ?? nextVolume === 0;
-            const nextRate = gestureRef.current.longPressActive ? LONG_PRESS_RATE : playbackRateRef.current;
+            const nextMuted = previewVideo?.muted ?? volume === 0;
 
             try {
                 originalVideo.currentTime = Number.isFinite(originalVideo.duration)
@@ -618,8 +583,6 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             } catch {
                 // Best effort; some browsers need a metadata tick before seeking.
             }
-            originalVideo.playbackRate = nextRate;
-            originalVideo.volume = nextVolume;
             originalVideo.muted = true;
 
             if (wasPlaying) {
@@ -637,22 +600,12 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             }
 
             originalVideo.muted = nextMuted;
-            activeSourceRef.current = 'original';
-            setActiveSource('original');
-            videoRef.current = originalVideo;
-            setCurrentTime(originalVideo.currentTime || nextTime);
-            if (Number.isFinite(originalVideo.duration)) {
-                setDuration(originalVideo.duration);
-            }
-            syncPlaybackState(wasPlaying);
+            selectSource('original');
+            mirrorElement(originalVideo, nextTime);
         } finally {
             originalActivationInProgressRef.current = false;
         }
     };
-
-    useEffect(() => {
-        onPlayStateChangeRef.current = onPlayStateChange;
-    }, [onPlayStateChange]);
 
     useEffect(() => {
         clearControlsTimer();
@@ -677,31 +630,25 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
         setSpeedMenuOpen(false);
     }, [fileUuid]);
 
-    useEffect(() => {
-        playbackRateRef.current = playbackRate;
-    }, [playbackRate]);
-
     // Arm the shortcut keys as soon as a video opens, and keep them armed when
     // the overlay swaps in the next file.
     useEffect(() => {
         focusMediaPlayerRoot(wrapperRef.current);
     }, [fileUuid]);
 
+    // The volume and the rate are written to the elements here and nowhere else,
+    // to both of them: the level and the speed have to survive a preview ->
+    // original switch, and a newly mounted element starts at full volume and 1x.
+    // The long-press boost is part of the rate, so a release (or a switch during
+    // the press) puts the chosen rate back without anyone remembering it.
+    const effectiveRate = speedBoostActive ? LONG_PRESS_RATE : playbackRate;
     useEffect(() => {
-        // Newly mounted / switched elements start at full volume, which would
-        // otherwise play louder than the slider claims until the user touches it.
         for (const video of [previewVideoRef.current, originalVideoRef.current]) {
-            if (video && video.volume !== volume) video.volume = volume;
+            if (!video) continue;
+            if (video.volume !== volume) video.volume = volume;
+            if (video.playbackRate !== effectiveRate) video.playbackRate = effectiveRate;
         }
-    }, [activeSource, fileUuid, isOriginalSourceRequested, volume]);
-
-    useEffect(() => {
-        // Newly mounted / switched elements start at 1x; re-apply the chosen rate.
-        if (gestureRef.current.longPressActive) return;
-        for (const video of [previewVideoRef.current, originalVideoRef.current]) {
-            if (video && video.playbackRate !== playbackRate) video.playbackRate = playbackRate;
-        }
-    }, [activeSource, fileUuid, playbackRate, isOriginalSourceRequested]);
+    }, [activeSource, effectiveRate, fileUuid, isOriginalSourceRequested, volume]);
 
     useEffect(() => {
         if (!speedMenuOpen) return;
@@ -742,21 +689,21 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }, [isSlimTransport]);
 
     useEffect(() => {
-        const video = videoRef.current;
+        const video = activeVideo();
         if (!video) return;
         const source = activeSourceRef.current;
 
         const onPlay = () => {
             if (source !== activeSourceRef.current) return;
-            syncPlaybackState(true);
+            mirrorPlaying(video);
         };
         const onPause = () => {
             if (source !== activeSourceRef.current) return;
             if (source === 'preview' && originalActivationInProgressRef.current) return;
-            syncPlaybackState(false);
+            mirrorPlaying(video);
         };
-        const onTimeUpdate = () => setCurrentTime(video.currentTime);
-        const onDurationChange = () => setDuration(video.duration);
+        const onTimeUpdate = () => mirrorTime(video);
+        const onDurationChange = () => mirrorDuration(video);
 
         video.addEventListener('play', onPlay);
         video.addEventListener('pause', onPause);
@@ -769,10 +716,10 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             video.removeEventListener('timeupdate', onTimeUpdate);
             video.removeEventListener('durationchange', onDurationChange);
         };
-    }, [activeSource]);
+    }, [activeSource, mirrorDuration, mirrorPlaying, mirrorTime]);
 
     useEffect(() => {
-        const video = videoRef.current;
+        const video = activeVideo();
         if (!seekRequest) {
             // Nothing outstanding: forget what was honoured, so the same
             // offset asked for again later is a new request.
@@ -793,10 +740,9 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
             // element; only a seek that actually landed counts as honoured.
             appliedSeekRequestRef.current = seekRequest.requestId;
             const nextTime = Math.max(0, seekRequest.seconds);
-            video.currentTime = Number.isFinite(video.duration)
+            seekTo(video, Number.isFinite(video.duration)
                 ? Math.min(nextTime, video.duration)
-                : nextTime;
-            setCurrentTime(video.currentTime);
+                : nextTime);
             setControlsVisible(true);
         };
 
@@ -807,35 +753,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         video.addEventListener('loadedmetadata', seek, { once: true });
         return () => video.removeEventListener('loadedmetadata', seek);
-    }, [activeSource, seekRequest]);
-
-    useLayoutEffect(() => {
-        const element = wrapperRef.current;
-        if (!element) return;
-
-        const updateLayout = (width: number) => {
-            setIsNarrowLayout(width < NARROW_BREAKPOINT);
-        };
-
-        updateLayout(element.getBoundingClientRect().width);
-
-        if (typeof ResizeObserver === 'undefined') {
-            const handleResize = () => {
-                updateLayout(element.getBoundingClientRect().width);
-            };
-
-            window.addEventListener('resize', handleResize);
-            return () => window.removeEventListener('resize', handleResize);
-        }
-
-        const observer = new ResizeObserver((entries) => {
-            const width = entries[0]?.contentRect.width ?? element.getBoundingClientRect().width;
-            updateLayout(width);
-        });
-        observer.observe(element);
-
-        return () => observer.disconnect();
-    }, []);
+    }, [activeSource, seekRequest, seekTo]);
 
     useLayoutEffect(() => {
         const element = controlsRef.current;
@@ -909,7 +827,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     <video
                         ref={previewVideoRef}
                         src={previewContentUrl || undefined}
-                        poster={resolveUrl('thumbnail') || undefined}
+                        poster={posterSrc || undefined}
                         playsInline
                         preload="metadata"
                         muted={volume === 0}
@@ -923,7 +841,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
                     <video
                         ref={originalVideoRef}
                         src={resolvedOriginalContentUrl || undefined}
-                        poster={resolveUrl('thumbnail') || undefined}
+                        poster={posterSrc || undefined}
                         playsInline
                         preload={isOriginalSourceRequested || !previewContentUrl ? 'auto' : 'metadata'}
                         muted={volume === 0 || activeSource !== 'original'}
@@ -990,7 +908,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
             {/* Controls Overlay */}
             <div ref={controlsRef} className={`vw-media-scrim ${styles.controlsOverlay} ${isSlimTransport ? styles.controlsOverlayNarrow : styles.controlsOverlayWide} ${((controlsVisible || showTranscript || speedMenuOpen || volumeMenuOpen)) ? styles.controlsOverlayVisible : styles.controlsOverlayHidden}`}>
-                <VideoSeekBar fileUuid={fileUuid} shareToken={shareToken} duration={duration} currentTime={currentTime} onSeek={(seconds) => { if (videoRef.current) videoRef.current.currentTime = seconds; }} />
+                <VideoSeekBar fileUuid={fileUuid} shareToken={shareToken} duration={duration} currentTime={currentTime} onSeek={(seconds) => { const video = activeVideo(); if (video) seekTo(video, seconds); }} />
 
                 <div className={`${styles.transportRow} ${isSlimTransport ? styles.transportRowNarrow : styles.transportRowWide}`}>
                     <button
