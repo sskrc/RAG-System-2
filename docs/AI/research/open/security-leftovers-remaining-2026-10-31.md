@@ -46,6 +46,8 @@ WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 �
 
 ## 45. root を通す所と、同じ uid で同居するサービスの残り (SE-29 の残り)
 
+**済 (2026-10-31)**: 3 件とも片づいた。45a は直した ([fuse-root-from-other-processes-2026-10-31.md](../../prs/fuse-root-from-other-processes-2026-10-31.md))。45b・45c は読んで欠陥なしと分かり、番人の試験を足した (根拠は [方針](../plan/open/security-leftovers-fixes-2026-10-30.md) の 45b・45c の行)。以下は着手前の事実の記録。この文書は 39・42・46・47 が別のセッションで続いているので、まだ `done/` と `-remaining` に分けていない。全部が済んだとき (または 45 の外が残るとき) に CLAUDE.md の分け方で分ける。
+
 - FUSE は uid 0 を、持ち主・ACL の判定なしで通す (`attr.rs`・`def.rs`・`inode.rs`)。SE-29 は smb.conf で smbd が root で時刻と DOS 属性を書き直す経路を止めただけなので、将来 smbd に別の root の再試行が増えると同じ穴が戻る。代案は、uid 0 を通す範囲をバックエンド自身の要求だけに絞ること。
 - 同じ uid のサービスが互いの `/proc` を見られない状態 (SE-38 の `PrivatePIDs=yes`) は、rag-ai の 5 つのユニットに限る。ほかに同じ uid を共有する組があるかは調べていない。
 - coolwsd は WOPI ホスト (アプリ自身、`host.docker.internal:28080`) を外部データの取得先に暗黙に加える (SE-53)。アプリが認証なしで返す GET があれば、文書の中身から読みうる。
