@@ -246,7 +246,11 @@ const TESTS = {
       await evaluate(cdp, `window.__chatPush([{ type: 'token', content: ${JSON.stringify(MARKDOWN_ANSWER)} }])`);
       await sleep(600);
       const followed = await evaluate(cdp, atBottom);
-      await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); return true; })()`);
+      // The reader scrolls up with the wheel: only that lets go of the bottom
+      // (chat-stop-and-follow-2026-10-30.md CF1).
+      const box = await evaluate(cdp, `(() => { const r = document.querySelector('.chat-thread').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      for (let i = 0; i < 6; i += 1) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: -1500 });
+      await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); t.scrollTop = 0; return true; })()`);
       await sleep(300);
       await evaluate(cdp, `window.__chatPush([{ type: 'token', content: ${JSON.stringify('\n\n' + MARKDOWN_ANSWER)} }])`);
       await sleep(800);
@@ -497,6 +501,38 @@ const TESTS = {
       const followed = await waitFor(cdp, atBottom, 8000);
       await evaluate(cdp, `(window.__chatPush([{ type: 'done' }]), window.__chatClose(), true)`);
       return { ok: openedAtBottom && tail && followed, detail: { openedAtBottom, tail, followed } };
+    } finally { cdp.close(); }
+  },
+
+  // chat-stop-and-follow-2026-10-30.md CF1: only the reader moving the list up
+  // lets go of the bottom; going to the bottom again follows again.
+  'reader-wheel-up-lets-go-of-the-bottom': async () => {
+    const tall = (i) => Array.from({ length: 12 }, (_, line) => `${i}-${line}: 行が続く答え。`).join('\n\n');
+    const msgs = Array.from({ length: 20 }, (_, i) => (i % 2 ? A(tall(i)) : U(`質問 ${i}`)));
+    const cdp = await openChat(routesFor([conversation('c-wheel', '読み手の会話', msgs)]));
+    try {
+      await waitFor(cdp, atBottom, 8000);
+      await evaluate(cdp, CONTROLLED_STREAM);
+      await send(cdp, '続けて');
+      const push = (n) => evaluate(cdp, `(async () => { for (let i = 0; i < ${n}; i += 1) { window.__chatPush([{ type: 'token', content: i % 5 === 4 ? '\\n\\n' : '答えの続き。' }]); if (i % 10 === 9) await new Promise((r) => setTimeout(r, 16)); } return true; })()`);
+      await push(100);
+      const followedFirst = await waitFor(cdp, atBottom, 8000);
+      // The reader turns the wheel up over the list.
+      const box = await evaluate(cdp, `(() => { const r = document.querySelector('.chat-thread').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: -600 });
+      await sleep(400);
+      const left = await evaluate(cdp, scrollTop);
+      await push(100);
+      await sleep(600);
+      const stayed = Math.abs((await evaluate(cdp, scrollTop)) - left) < 4;
+      const notAtBottom = !(await evaluate(cdp, atBottom));
+      // Back at the bottom (the reader's scroll), the next growth is followed again.
+      await evaluate(cdp, `(() => { const t = document.querySelector('.chat-thread'); t.scrollTop = t.scrollHeight; return true; })()`);
+      await sleep(300);
+      await push(100);
+      const followedAgain = await waitFor(cdp, atBottom, 8000);
+      await evaluate(cdp, `(window.__chatPush([{ type: 'done' }]), window.__chatClose(), true)`);
+      return { ok: followedFirst && stayed && notAtBottom && followedAgain, detail: { followedFirst, stayed, notAtBottom, followedAgain } };
     } finally { cdp.close(); }
   },
 

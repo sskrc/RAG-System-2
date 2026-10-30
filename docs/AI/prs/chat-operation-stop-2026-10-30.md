@@ -1,7 +1,7 @@
 # 承認した操作も、ターンの停止で止まるようにした (2026-10-30)
 
-方針は [chat-stop-and-follow-2026-10-30.md](../plan/open/chat-stop-and-follow-2026-10-30.md) の CS1・CS2。
-元の調査は [chat-generation-blocking-and-display-remaining-2026-10-29.md](../research/open/chat-generation-blocking-and-display-remaining-2026-10-29.md)。
+方針は [chat-stop-and-follow-2026-10-30.md](../plan/done/chat-stop-and-follow-2026-10-30.md) の CS1・CS2。
+元の調査は [chat-generation-blocking-and-display-remaining-2026-10-29.md](../research/done/chat-generation-blocking-and-display-remaining-2026-10-29.md)。
 SE-31・SE-33・SE-78 の詳細は [security-review-fixes-2026-10-12.md](security-review-fixes-2026-10-12.md) の段 8。
 
 ## 何が起きていたか

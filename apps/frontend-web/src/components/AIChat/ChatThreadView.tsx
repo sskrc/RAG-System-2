@@ -30,7 +30,7 @@ interface ChatThreadViewProps {
 const ChatThreadView: React.FC<ChatThreadViewProps> = ({ messages, older, children }) => {
     const { t } = useTranslation();
     const scrollRef = useRef<HTMLDivElement>(null);
-    const followBottom = useStickToBottom(scrollRef, messages);
+    const follow = useStickToBottom(scrollRef, messages);
     // Where the first message sat in the list when the page above was
     // asked for (only the first ask counts until the page is in). The page
     // goes in above the reader and the rows around the window change height
@@ -49,6 +49,8 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({ messages, older, childr
         const first = messages[0]?.rowKey;
         const top = first ? rowTop(element, first) : null;
         if (anchorRef.current === null && top !== null) anchorRef.current = { top };
+        // Reading the page above is not following the bottom.
+        follow.release();
         older.load();
     });
 
@@ -56,7 +58,7 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({ messages, older, childr
     // to its bottom as a conversation opens passes the top on its way.
     const lastTopRef = useRef(0);
     const onScroll = useEventCallback(() => {
-        followBottom();
+        follow.onScroll();
         const element = scrollRef.current;
         if (!element) return;
         const top = element.scrollTop;
@@ -91,7 +93,7 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({ messages, older, childr
 
     return (
         <>
-            <div className={`chat-thread ui-oscroll ${styles.messageList}`} ref={scrollRef} onScroll={onScroll}>
+            <div className={`chat-thread ui-oscroll ${styles.messageList}`} ref={scrollRef} onScroll={onScroll} onKeyDown={follow.onKeyDown} tabIndex={-1}>
                 {/* In the list, centred in what is above the composer: laid
                     over the whole panel, a short one put it under the box
                     (chat-ui-feedback-2026-10-29.md U5). */}

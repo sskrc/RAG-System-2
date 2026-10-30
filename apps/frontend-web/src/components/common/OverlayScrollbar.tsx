@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { READER_SCROLL_EVENT } from './readerScroll';
 
 /**
  * A scrollbar that takes no layout width.
@@ -172,6 +173,9 @@ const OverlayScrollbar = ({ targetRef, className }: Props) => {
         const travel = start.metrics.trackHeight - start.metrics.height;
         if (travel <= 0) return;
         const ratio = (event.clientY - start.pointerY) / travel;
+        // The reader's hand is on the thumb: a list that follows its bottom
+        // lets go of it for this scroll.
+        el.dispatchEvent(new Event(READER_SCROLL_EVENT));
         el.scrollTop = start.scrollTop + ratio * (el.scrollHeight - el.clientHeight);
     };
 

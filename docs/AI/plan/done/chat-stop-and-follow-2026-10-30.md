@@ -2,7 +2,7 @@
 
 元の調査:
 
-- [chat-generation-blocking-and-display-remaining-2026-10-29.md](../../research/open/chat-generation-blocking-and-display-remaining-2026-10-29.md): yt-dlp のダウンロードが停止を見ない。
+- [chat-generation-blocking-and-display-remaining-2026-10-29.md](../../research/done/chat-generation-blocking-and-display-remaining-2026-10-29.md): yt-dlp のダウンロードが停止を見ない。
 - [chat-ui-feedback-remaining-2026-10-29.md](../../research/open/chat-ui-feedback-remaining-2026-10-29.md) の 2: 最下部で送ると、答えを追いかけないことがある。
 - [security-leftovers-remaining-2026-10-26.md](../../research/open/security-leftovers-remaining-2026-10-26.md) の 46「AI チャット」: 承認した操作の実行の束縛 (SE-31) が `task_delegate` の子にしか効かない、行を名指ししないカードの結果 (SE-33)、変換の停止スイッチ (SE-78)。詳細は [security-review-fixes-2026-10-12.md](../../prs/security-review-fixes-2026-10-12.md) の段 8 の「気づいた別の問題」。
 
@@ -35,4 +35,4 @@
 | --- | --- | --- |
 | CS1 | 承認した操作 (yt-dlp を含む) がターンの停止で止まる | ✅ `cargo test -p fs --lib ai_chat` 333 件。`a_stop_kills_the_program_a_call_waits_on` (止めないと終わらない子とその孫が死ぬ)・`a_card_run_is_stopped_by_its_operation_id`・`an_automatic_run_ends_with_the_turn`。clippy は `subtitle_translate.rs` の既存の 1 件のみ |
 | CS2 | 実行のセッションへの束縛 (SE-31 の残り)・SE-33・SE-78 | ✅ SE-31 は CS1 と同じ口 (`unless_turn_stopped`、セッションの終わりは `bind_turn_to_session` が停止の旗を立てる)。SE-33 は `a_card_of_outside_data_names_the_row_that_made_it`。SE-78 は `start_job` の 1 か所に既にあり、`a_kind_that_is_switched_off_starts_no_job` を足した。`cargo test -p fs --lib` の 28 件 (絞り込み) と ai_chat 333 件 |
-| CF1 | 最下部で送ったら追いかける・開いたら最下部に着く | |
+| CF1 | 最下部で送ったら追いかける・開いたら最下部に着く | ✅ 台本 `long-opens-and-follows-at-the-bottom` を CPU 負荷の下で前の版 (`openedAtBottom: false` で 13 回落ちた・0 回通った) と直した版 (8 回通った・0 回落ちた) で比べた。`stickToBottom.test.ts`・`reader-wheel-up-lets-go-of-the-bottom`・チャットの台本 20 件。詳細は prs `chat-follow-bottom-2026-10-30.md` |

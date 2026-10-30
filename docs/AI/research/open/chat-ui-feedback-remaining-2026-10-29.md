@@ -19,6 +19,8 @@
 
 ## 2. 最下部で送ると、答えを追いかけないことがある (検証の途中で見つけた)
 
+10-30 に直した: [chat-follow-bottom-2026-10-30.md](../../prs/chat-follow-bottom-2026-10-30.md)。以下は直す前の事実。
+
 - e2e の台本 `long-opens-and-follows-at-the-bottom` (`e2e/checks/chat.mjs`) は、10-29 の HEAD のビルドでも 22 回中 20 回落ちた (この機械の負荷の下)。落ち方は 2 つ: 50 件の会話を開いて 8 秒で最下部に着かない (`openedAtBottom: false`)、最下部から送ると答えを追いかけない (`followed: false`)。
 - 後者のスクロールの記録 (HEAD): 送る前 `scrollTop 2497 / scrollHeight 3160`、送った直後の `scroll` が `2323 / 3899`、次が `3236 / 4495` で、そのあと `scroll` が来ず、最下部から 596px 上で止まる。
 - `useStickToBottom.ts` の `onScroll` は、`scrollTop` が前より小さく、`scrollHeight` が縮んでいなければ「読み手が上へ戻した」として追従をやめる。送った直後は、新しい 2 行で `scrollHeight` が増える一方、画面の外の行 (`content-visibility`) が高さを譲って `scrollTop` が下がるので、読み手が触っていないのに追従が外れる。

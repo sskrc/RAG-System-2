@@ -2,6 +2,8 @@
 
 [chat-generation-blocking-and-display-remaining-2026-10-28.md](../done/chat-generation-blocking-and-display-remaining-2026-10-28.md) (research) から、直していない 1 つを分けた (カードの結果が記録に残らない件は 10-29 に直した)。この文書は事実だけを書く。
 
+**10-30 に直した**: [chat-operation-stop-2026-10-30.md](../../prs/chat-operation-stop-2026-10-30.md)。以下は直す前の事実。
+
 ## yt-dlp のダウンロードは停止を見ていない
 
 - ダウンロードは利用者のジョブにせず、呼び出しの中で子プロセスとして走る (`operations.rs` の `execute_yt_dlp_operation`、上限 6 時間)。その中に停止 (`until_turn_stopped`) を待つ所が無い。

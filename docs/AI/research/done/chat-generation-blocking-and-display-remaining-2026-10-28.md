@@ -2,7 +2,7 @@
 
 [chat-generation-blocking-and-display-2026-10-28.md](chat-generation-blocking-and-display-2026-10-28.md) (research) から、直していない 2 つを分けた。この文書は事実だけを書く。
 
-**1 は 2026-10-29 に直した** ([prs/chat-ui-feedback-2026-10-29.md](../../prs/chat-ui-feedback-2026-10-29.md) の U3b: サーバーが実行・失敗・却下を記録のカードに書く)。3 は行わない。残る 2 は [chat-generation-blocking-and-display-remaining-2026-10-29.md](../open/chat-generation-blocking-and-display-remaining-2026-10-29.md) に分けた。
+**1 は 2026-10-29 に直した** ([prs/chat-ui-feedback-2026-10-29.md](../../prs/chat-ui-feedback-2026-10-29.md) の U3b: サーバーが実行・失敗・却下を記録のカードに書く)。3 は行わない。残る 2 は [chat-generation-blocking-and-display-remaining-2026-10-29.md](chat-generation-blocking-and-display-remaining-2026-10-29.md) に分けた。
 
 ## 1. カードの「実行」の結果は、会話の記録に残らない
 
@@ -13,7 +13,7 @@
 
 ## 2. yt-dlp のダウンロードは停止を見ていない
 
-[chat-generation-blocking-and-display-remaining-2026-10-29.md](../open/chat-generation-blocking-and-display-remaining-2026-10-29.md) に分けた (直していない)。
+[chat-generation-blocking-and-display-remaining-2026-10-29.md](chat-generation-blocking-and-display-remaining-2026-10-29.md) に分けた。10-30 に直した ([prs/chat-operation-stop-2026-10-30.md](../../prs/chat-operation-stop-2026-10-30.md))。
 
 ## 3. カードの「実行」では会話が止まらない (行わない)
 

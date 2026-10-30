@@ -26,6 +26,12 @@
   overflow-anchor: none;
 }
 
+/* The list takes the focus when the reader clicks in it (tabIndex -1), so a
+   key that scrolls it reaches useStickToBottom; it is not a control. */
+.messageList:focus {
+  outline: none;
+}
+
 /* Reads the page of messages above (the list also reads it when scrolled
    near the top). */
 .olderButton {
