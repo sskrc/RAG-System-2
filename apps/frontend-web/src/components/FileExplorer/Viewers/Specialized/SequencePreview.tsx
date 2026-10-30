@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeftRight, Check, ChevronDown, ChevronUp, Copy, Dna, Palette, PanelRight, Search } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
-import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
+import { NARROW_BREAKPOINT, useElementSize, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { copyTextToClipboard } from '../../../../utils/clipboard';
@@ -57,21 +57,6 @@ const niceStep = (span: number, target: number) => {
     return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
 };
 
-/** Size of an element, from a ResizeObserver (state is only set from its callback). */
-function useElementBox<T extends HTMLElement>(ref: React.RefObject<T | null>) {
-    const [box, setBox] = useState({ w: 0, h: 0 });
-    useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        const ro = new ResizeObserver(entries => {
-            for (const e of entries) setBox({ w: e.contentRect.width, h: e.contentRect.height });
-        });
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, [ref]);
-    return box;
-}
-
 /**
  * Scroll geometry for a fixed-row virtual list that may be taller than a
  * browser lets an element be (~33M px in Chrome, less elsewhere): past
@@ -109,7 +94,7 @@ const RecordList: React.FC<{
     const [query, setQuery] = useState('');
     const [scrollTop, setScrollTop] = useState(0);
     const bodyRef = useRef<HTMLDivElement>(null);
-    const box = useElementBox(bodyRef);
+    const box = useElementSize(bodyRef);
     const deferred = useDeferredValue(query);
     const shown = useMemo(() => {
         const q = deferred.trim().toLowerCase();
@@ -117,7 +102,7 @@ const RecordList: React.FC<{
         if (!q) return all;
         return all.filter(i => records[i].id.toLowerCase().includes(q) || records[i].description.toLowerCase().includes(q));
     }, [records, deferred]);
-    const v = virtualRows(shown.length, LIST_ROW_H, scrollTop, box.h || 400);
+    const v = virtualRows(shown.length, LIST_ROW_H, scrollTop, box.height || 400);
     const rows: React.ReactNode[] = [];
     for (let k = v.first; k < v.last; k++) {
         const i = shown[k];

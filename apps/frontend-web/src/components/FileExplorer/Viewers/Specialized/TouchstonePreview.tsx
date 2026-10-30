@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Activity, ChevronLeft, ChevronRight, PanelRight } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
-import { NARROW_BREAKPOINT, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
+import { NARROW_BREAKPOINT, useElementSize, useElementWidth, usePanelOpen } from '../Common/useElementWidth';
 import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
 import { MAX_PORTS, parseTouchstone, type DataFormat, type Touchstone } from './touchstone/parser';
@@ -81,13 +81,14 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
     const [tableView, setTableView] = useState<'net' | 'noise'>('net');
     const [page, setPage] = useState(0);
     const [hover, setHover] = useState<Hover | null>(null);
-    const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
     const rootRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const xyGeomRef = useRef<XYGeometry | null>(null);
     const smithGeomRef = useRef<SmithGeometry | null>(null);
+    const stage = useElementSize(stageRef);
+    const size = useMemo(() => ({ w: Math.floor(stage.width), h: Math.floor(stage.height) }), [stage]);
     const width = useElementWidth(rootRef);
     const narrow = width > 0 && width < NARROW_BREAKPOINT;
     const panel = usePanelOpen(narrow);
@@ -216,16 +217,6 @@ const TouchstonePreview: React.FC<TouchstonePreviewProps> = ({ fileUuid, filenam
         });
     }, [ts, cache, activeTab, selPairs]);
 
-    // ── stage size ──
-    useEffect(() => {
-        const el = stageRef.current;
-        if (!el) return;
-        const ro = new ResizeObserver(entries => {
-            for (const e of entries) setSize({ w: Math.floor(e.contentRect.width), h: Math.floor(e.contentRect.height) });
-        });
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, []);
 
     const liveHover = hover && hover.tab === activeTab ? hover : null;
 

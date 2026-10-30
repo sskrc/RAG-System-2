@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ChevronDown, ChevronRight, Clock, Filter, Network, Palette, X } from 'lucide-react';
 import { buildContentUrl } from '../Common/fileUrls';
 import { ViewModeTabs } from '../Common/ViewModeTabs';
-import { NARROW_BREAKPOINT, useElementWidth } from '../Common/useElementWidth';
+import { NARROW_BREAKPOINT, useElementSize, useElementWidth } from '../Common/useElementWidth';
 import { BREAKPOINT } from '../../../../theme/breakpoints';
 import StatusPane from '../../../common/StatusPane';
 import { fetchHead } from '../../../../lib/rangeBuffer';
@@ -78,18 +78,6 @@ const PcapPreview: React.FC<PcapPreviewProps> = ({ fileUuid, filename, shareToke
 };
 
 // ───────────────────────── helpers ─────────────────────────
-
-function useElementHeight<T extends HTMLElement>(ref: RefObject<T | null>): number {
-    const [h, setH] = useState(0);
-    useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        const ro = new ResizeObserver(entries => { for (const e of entries) setH(e.contentRect.height); });
-        ro.observe(el);
-        return () => ro.disconnect();
-    }, [ref]);
-    return h;
-}
 
 /** Position of packet `pkt` in the (ascending) visible list, or -1. */
 const rowOf = (visible: Int32Array | null, pkt: number): number => {
@@ -213,7 +201,7 @@ const PcapView: React.FC<ViewProps> = ({ session, headOnly, filename }) => {
 
     // ── list virtualisation ──
     const listRef = useRef<HTMLDivElement>(null);
-    const listH = useElementHeight(listRef);
+    const listH = useElementSize(listRef).height;
     const [scrollTop, setScrollTop] = useState(0);
     const rowH = narrow ? 42 : 22;
     const first = Math.max(0, Math.floor(scrollTop / rowH) - 10);
