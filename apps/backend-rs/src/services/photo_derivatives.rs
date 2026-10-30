@@ -60,6 +60,23 @@ pub fn prepare_derivative_dir(parent: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(parent)
 }
 
+/// What a derivative is assumed to take while it is made, held against the
+/// free-space floor (`common::disk_floor`): the full-resolution PNG of a HEIC
+/// photo, a photo preview, a video preview. Derivatives are made after an
+/// upload, and an upload that stopped at the floor used to leave the room to
+/// them (security-review-fixes-2026-10-12.md 42a).
+const HEIC_PNG_ROOM: u64 = 256 * 1024 * 1024;
+const IMAGE_PREVIEW_ROOM: u64 = 64 * 1024 * 1024;
+const VIDEO_PREVIEW_ROOM: u64 = 512 * 1024 * 1024;
+
+/// Room for a derivative of `bytes` under `dir`, reserved until the guard is
+/// dropped; a refusal is an error of the derivative, which is made again
+/// when there is room.
+pub fn derivative_room(dir: &std::path::Path, bytes: u64) -> Result<crate::common::disk_floor::ServerWrite, String> {
+    crate::common::disk_floor::admit_server_write(dir.to_path_buf(), bytes)
+        .map_err(|_| "not enough free space to make a derivative".to_string())
+}
+
 /// A derivative file written whole: created anew (an old one removed, a
 /// link not followed), mode 0600 (SC-21).
 pub fn write_derivative(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
@@ -554,6 +571,7 @@ pub async fn ensure_cached_photo_heic_high_quality(
             .parent()
             .ok_or_else(|| "HEIC high-quality output path has no parent".to_string())?;
         prepare_derivative_dir(parent).map_err(|error| error.to_string())?;
+        let _room = derivative_room(parent, HEIC_PNG_ROOM)?;
         let filename = task_output_path
             .file_name()
             .and_then(|name| name.to_str())
@@ -753,6 +771,10 @@ pub async fn generate_photo_preview_file(
             .parent()
             .ok_or_else(|| "Preview output path has no parent directory".to_string())?;
         prepare_derivative_dir(output_parent).map_err(|e| e.to_string())?;
+        let _room = derivative_room(
+            output_parent,
+            if media_type == "video" { VIDEO_PREVIEW_ROOM } else { IMAGE_PREVIEW_ROOM },
+        )?;
 
         let output_filename = output_path
             .file_name()
@@ -1110,5 +1132,18 @@ mod derivative_file_tests {
         symlink(&target, &served).unwrap();
         assert!(open_derivative(&served).is_err());
         assert!(open_derivative(&preview).is_ok());
+    }
+
+    /// A derivative is made only with the room the free-space floor leaves:
+    /// the reservation is held while it is made and let go after.
+    #[test]
+    fn a_derivative_is_made_only_within_the_floor() {
+        let base = crate::common::scratch::ScratchPath::directory_in(&std::env::temp_dir(), "rag-42a").unwrap();
+        {
+            let _floor = crate::common::disk_floor::FloorUnderForTest::set(base.path(), u64::MAX);
+            assert!(derivative_room(base.path(), 1).is_err());
+        }
+        let _floor = crate::common::disk_floor::FloorUnderForTest::set(base.path(), 1);
+        assert!(derivative_room(base.path(), 1).is_ok());
     }
 }

@@ -172,6 +172,19 @@ pub(crate) async fn generate_for_inode(
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
+        // The floor's room for the bytes about to be written: out of it, the
+        // thumbnail is left for a later pass (no marker).
+        let _room = match path
+            .parent()
+            .map(|parent| crate::services::photo_derivatives::derivative_room(parent, thumb_data.len() as u64))
+        {
+            Some(Err(error)) => {
+                tracing::warn!(uuid, %error, "thumbnail worker: no room for the thumbnail");
+                return Ok(false);
+            }
+            Some(Ok(room)) => Some(room),
+            None => None,
+        };
         crate::storage::area::replace_derivative(path, &thumb_data).await?;
         let heic_marker = crate::common::thumbnail::heic_primary_cache_marker_path(path);
         if matches!(ext.as_str(), "heic" | "heif") {

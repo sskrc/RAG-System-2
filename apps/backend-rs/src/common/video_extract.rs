@@ -29,6 +29,10 @@ const KEYFRAME_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// video past it is read by its first four hours; one that is all keyframes
 /// and long no longer fills the disk.
 const KEYFRAME_PASS_MAX_FRAMES: usize = 4 * 60 * 60 * 2;
+/// The most keyframes `keyframes` returns (read into memory, embedded, and
+/// stored): a long video keeps an even sample of its frames rather than all
+/// 28,800 a four-hour pass can write.
+const KEYFRAME_KEPT_MAX: usize = 1200;
 /// The fallback of the keyframe pass: at most this many frames, no closer
 /// than this. A seek per frame, so this bounds the cost on a long file (60
 /// seeks into a 67-minute webm) as much as the moments it finds.
@@ -372,6 +376,7 @@ async fn keyframes_in_one_pass(path: &Path, max_fps: f64, max_edge: u32) -> Resu
     };
 
     let keep = crate::common::video_frames::thin_by_rate(&timestamps, max_fps);
+    let keep = evenly_at_most(keep, KEYFRAME_KEPT_MAX);
     let mut frames = Vec::with_capacity(keep.len());
     for index in keep {
         let bytes = workspace
@@ -383,6 +388,14 @@ async fn keyframes_in_one_pass(path: &Path, max_fps: f64, max_edge: u32) -> Resu
         return Err("no keyframes survived thinning".to_string());
     }
     Ok(frames)
+}
+
+/// `items` itself, or `limit` of them at an even spacing (the first kept).
+fn evenly_at_most<T: Copy>(items: Vec<T>, limit: usize) -> Vec<T> {
+    if items.len() <= limit || limit == 0 {
+        return items;
+    }
+    (0..limit).map(|n| items[n * items.len() / limit]).collect()
 }
 
 fn spread_over(count: usize, duration_ms: i64) -> Vec<i64> {
@@ -421,6 +434,14 @@ mod tests {
 
     /// The storyboard's grid is the shortest round interval that keeps the
     /// frames within the cap, and the frame `k` is the moment `k × interval`.
+    #[test]
+    fn too_many_keyframes_are_sampled_evenly() {
+        let all: Vec<usize> = (0..10).collect();
+        assert_eq!(evenly_at_most(all.clone(), 10), all);
+        assert_eq!(evenly_at_most(all.clone(), 5), vec![0, 2, 4, 6, 8]);
+        assert_eq!(evenly_at_most(all, 1), vec![0]);
+    }
+
     #[test]
     fn a_storyboard_grid_is_a_round_interval_within_the_cap() {
         assert_eq!(storyboard_grid(4_000), Some((1_000, 4)));

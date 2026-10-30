@@ -70,6 +70,9 @@ impl RichMetadataRow {
     }
 }
 
+/// The folders one transaction of `rebuild_visibility` rewrites.
+const VISIBILITY_REBUILD_BATCH: usize = 200;
+
 pub struct TreeStore {
     /// Writes go through the process-wide writer connection owned by
     /// [`Database`] (shared with every other store on the same file).
@@ -634,18 +637,36 @@ impl TreeStore {
 
     /// Recompute every folder's set, the deepest first so each folder reads
     /// the final sets of the ones below it. Returns how many changed.
+    ///
+    /// The folders go in transactions of [`VISIBILITY_REBUILD_BATCH`], the
+    /// writer let go between them: one transaction over a large tree held
+    /// the one write connection, and every write of the server with it, for
+    /// as long as the whole walk took. A change made between two batches
+    /// keeps its own folders right in its own transaction.
     pub fn rebuild_visibility(&self) -> Result<usize, BoxError> {
-        let mut conn = self.writer();
-        let tx = crate::stores::db::begin_write(&mut conn)?;
+        self.rebuild_visibility_in(VISIBILITY_REBUILD_BATCH, &mut || {})
+    }
+
+    /// [`Self::rebuild_visibility`] with the batch size, and what runs
+    /// between two batches (the writer is free then).
+    fn rebuild_visibility_in(&self, batch: usize, between: &mut dyn FnMut()) -> Result<usize, BoxError> {
+        let folders = Self::folders_deepest_first(&self.reader())?;
         let mut rewritten = 0;
-        for folder in Self::folders_deepest_first(&tx)? {
-            let new = Self::compute_visibility(&tx, folder)?;
-            if new != Self::stored_visibility(&tx, folder)? {
-                Self::write_visibility(&tx, folder, &new)?;
-                rewritten += 1;
+        for (n, chunk) in folders.chunks(batch.max(1)).enumerate() {
+            if n > 0 {
+                between();
             }
+            let mut conn = self.writer();
+            let tx = crate::stores::db::begin_write(&mut conn)?;
+            for &folder in chunk {
+                let new = Self::compute_visibility(&tx, folder)?;
+                if new != Self::stored_visibility(&tx, folder)? {
+                    Self::write_visibility(&tx, folder, &new)?;
+                    rewritten += 1;
+                }
+            }
+            tx.commit()?;
         }
-        tx.commit()?;
         Ok(rewritten)
     }
 
@@ -2783,6 +2804,28 @@ mod tests {
         }
         // The owner stays: the file is still theirs.
         assert!(store.is_visible_via_descendants(c, 1000).unwrap());
+    }
+
+    /// The rebuild lets the writer go between batches (it used to hold it for
+    /// the whole tree): a write made from `between` would wait forever
+    /// otherwise.
+    #[test]
+    fn the_visibility_rebuild_frees_the_writer_between_batches() {
+        let store = store();
+        let a = add(&store, create_test_dir(2), ROOT_INODE, "A");
+        add(&store, create_test_dir(3), a, "B");
+        store.writer().execute("DELETE FROM inode_visibility", []).unwrap();
+        let mut gaps = 0;
+        let rewritten = store
+            .rebuild_visibility_in(1, &mut || {
+                gaps += 1;
+                store.writer().execute("DELETE FROM inode_visibility WHERE ino = -1", []).unwrap();
+            })
+            .unwrap();
+        assert_eq!(gaps, 2);
+        assert_eq!(rewritten, 2);
+        assert_eq!(store.rebuild_visibility().unwrap(), 0);
+        assert!(store.verify_visibility().unwrap().is_empty());
     }
 
     /// AR-16: sets that went wrong (a store from before, a write made around
