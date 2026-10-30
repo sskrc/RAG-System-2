@@ -30,7 +30,7 @@
 | 段 | 内容 | 状態 |
 | --- | --- | --- |
 | S1 | MidiDAWPlayer | |
-| S2 | ZoomablePreviewImage | |
+| S2 | ZoomablePreviewImage | ✅ tsc・eslint・e2e の画面 4 場面 (差は揺れ 1 つ)・台本 preview 全部・回転の始めの倍率を前後で比較 ([prs](../../prs/frontend-state-zoomable-image-2026-10-30.md)) |
 | S3 | VideoPlayer | |
 | S4 | Dashboard | |
 | S5 | GeoMapPreview | |

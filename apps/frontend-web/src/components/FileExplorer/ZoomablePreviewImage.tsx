@@ -55,6 +55,12 @@ type OcrMetadataStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 
 const ROTATION_SNAP_DURATION_MS = 280;
 
+interface ImageView {
+    zoom: number;
+    offset: ZoomPoint;
+}
+
+const INITIAL_VIEW: ImageView = { zoom: 1, offset: { x: 0, y: 0 } };
 
 interface ZoomablePreviewImageProps {
     sourceKey: string;
@@ -93,8 +99,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const { t } = useTranslation();
     const containerRef = useRef<HTMLDivElement>(null);
     const imageRef = useRef<HTMLImageElement>(null);
-    const zoomRef = useRef(1);
-    const offsetRef = useRef<ZoomPoint>({ x: 0, y: 0 });
+    // Zoom and pan have one owner: `view`. `viewRef` is its synchronous half for
+    // the gesture handlers (several wheel events can arrive before a re-render),
+    // and `commitView` is the only function that writes either.
+    const viewRef = useRef<ImageView>(INITIAL_VIEW);
     const naturalSizeRef = useRef<ZoomSize | null>(null);
     const containerSizeRef = useRef<ZoomSize | null>(null);
     const touchGestureRef = useRef<TouchGestureState>(null);
@@ -104,18 +112,16 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const pendingOcrSelectionPointRef = useRef<{ clientX: number; clientY: number } | null>(null);
     const hasUserInteractedRef = useRef(false);
     const prevRotationDegreesRef = useRef(rotationDegrees);
-    const rotationDegreesRef = useRef(rotationDegrees);
     const rotationAnimsRef = useRef<Array<{ stop: () => void }>>([]);
-    const originalPreloadRef = useRef<{ src: string; image: HTMLImageElement } | null>(null);
 
     const [naturalSize, setNaturalSize] = useState<ZoomSize | null>(null);
     const [containerSize, setContainerSize] = useState<ZoomSize | null>(null);
-    const [displaySrc, setDisplaySrc] = useState<string | null>(previewSrc ?? (deferOriginalLoad ? null : originalSrc ?? null));
-    const [zoom, setZoom] = useState(1);
-    const [offset, setOffset] = useState<ZoomPoint>({ x: 0, y: 0 });
-    const [imageLoaded, setImageLoaded] = useState(false);
-    const [isOriginalLoading, setIsOriginalLoading] = useState(false);
-    const [isSourceSwapping, setIsSourceSwapping] = useState(false);
+    const [view, setView] = useState<ImageView>(INITIAL_VIEW);
+    // The src whose bytes have been decoded (`undefined`: none yet). "Loaded" is
+    // derived from it, so a new `displaySrc` is unloaded without anyone resetting it.
+    const [loadedSrc, setLoadedSrc] = useState<string | null | undefined>(undefined);
+    // The state of the preview -> original swap; `null` until the preload ends.
+    const [original, setOriginal] = useState<{ src: string; status: 'ready' | 'failed' } | null>(null);
     const [isMouseDragging, setIsMouseDragging] = useState(false);
     const [ocrSelectionActive, setOcrSelectionActive] = useState(false);
     const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
@@ -140,17 +146,27 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     ) {
         setPrevSource({ sourceKey, previewSrc, originalSrc, deferOriginalLoad });
         setNaturalSize(null);
-        setZoom(1);
-        setOffset({ x: 0, y: 0 });
-        setImageLoaded(false);
-        setIsOriginalLoading(false);
-        setIsSourceSwapping(false);
+        setView(INITIAL_VIEW);
+        setLoadedSrc(undefined);
+        setOriginal(null);
         setOcrSelectionActive(false);
         setSelectedRegionId(null);
         setCopyState('idle');
-        setDisplaySrc(previewSrc ?? (deferOriginalLoad ? null : originalSrc ?? null));
         setRotationTransient(false);
     }
+    // Asking for the original again after it was dropped preloads it again.
+    if (!loadOriginalRequested && original) {
+        setOriginal(null);
+    }
+
+    // What is shown is decided here, from the props and the swap state, and
+    // nowhere else: the preview (or the original when there is no preview and it
+    // is not deferred), and the original once its preload has finished.
+    const baseSrc = previewSrc ?? (deferOriginalLoad ? null : originalSrc ?? null);
+    const originalReady = loadOriginalRequested && original?.status === 'ready' && original.src === originalSrc;
+    const displaySrc = originalReady ? (originalSrc ?? null) : baseSrc;
+    const imageLoaded = loadedSrc !== undefined && loadedSrc === displaySrc;
+    const needsOriginalPreload = loadOriginalRequested && Boolean(originalSrc) && baseSrc !== originalSrc && original === null;
 
     // `naturalSize` is the decoded pixel size of the loaded bytes; the effective size
     // reflects the client-side session rotation on top of that.
@@ -183,25 +199,18 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 : null));
     const supportsPointerEvents = typeof window !== 'undefined' && 'PointerEvent' in window;
 
-    useEffect(() => {
-        zoomRef.current = zoom;
-    }, [zoom]);
+    // The one writer of the zoom and the pan, to the ref the handlers read and to
+    // the state the render reads.
+    const commitView = useCallback((next: ImageView) => {
+        viewRef.current = next;
+        setView(next);
+    }, []);
 
-    useEffect(() => {
-        offsetRef.current = offset;
-    }, [offset]);
-
-    useEffect(() => {
+    // `naturalSizeRef` follows the effective size and is written only here (before
+    // paint, so a handler never sees the new zoom with the old size).
+    useLayoutEffect(() => {
         naturalSizeRef.current = effectiveNaturalSize;
     }, [effectiveNaturalSize]);
-
-    useEffect(() => {
-        rotationDegreesRef.current = rotationDegrees;
-    }, [rotationDegrees]);
-
-    useEffect(() => {
-        containerSizeRef.current = containerSize;
-    }, [containerSize]);
 
     const clearLongPressTimer = useCallback(() => {
         if (longPressTimerRef.current != null) {
@@ -213,24 +222,18 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
     // Imperative half of the per-source reset (the state half runs during render,
     // next to the state declarations): refs and motion values cannot be written
-    // during render, and this must run before the source-swap effect below so a
-    // stale preload cannot survive the source change.
+    // during render. It runs before the preload effect below, so a stale preload
+    // (cancelled by that effect's cleanup) cannot survive the source change.
     useEffect(() => {
-        zoomRef.current = 1;
-        offsetRef.current = { x: 0, y: 0 };
-        naturalSizeRef.current = null;
+        viewRef.current = INITIAL_VIEW;
         hasUserInteractedRef.current = false;
         pendingOcrSelectionPointRef.current = null;
-        originalPreloadRef.current = null;
+        clearLongPressTimer();
         rotationAnimsRef.current.forEach((anim) => anim.stop());
         rotationAnimsRef.current = [];
         rotationMv.jump(0);
         rotationScaleMv.jump(1);
-    }, [deferOriginalLoad, originalSrc, previewSrc, rotationMv, rotationScaleMv, sourceKey]);
-
-    useEffect(() => {
-        clearLongPressTimer();
-    }, [clearLongPressTimer, sourceKey]);
+    }, [clearLongPressTimer, deferOriginalLoad, originalSrc, previewSrc, rotationMv, rotationScaleMv, sourceKey]);
 
     useEffect(() => {
         if (copyState === 'idle') return undefined;
@@ -292,49 +295,14 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         settleRotationTo(0, 1);
     }, [onRotateCommit, rotationMv, settleRotationTo]);
 
-    // When the committed rotation changes (gesture snap or the rotate buttons), the
-    // layout instantly re-renders at the new 90-degree step. Zoom is intentionally
-    // discarded: the image always re-fits and re-centers in its new orientation.
-    // The motion values are re-based so the visible image is continuous, then
-    // animated to identity.
-    useEffect(() => {
-        const prev = prevRotationDegreesRef.current;
-        if (prev === rotationDegrees) return;
-        prevRotationDegreesRef.current = rotationDegrees;
-
-        stopRotationAnimations();
-
-        const deltaApplied = normalizeAngleDelta(rotationDegrees - prev);
-        const startAngle = normalizeAngleDelta(rotationMv.get() - deltaApplied);
-
-        const zoomBefore = zoomRef.current;
-        let startScale = 1;
-        const container = containerSizeRef.current;
-        if (container && naturalSize) {
-            const nextEffective = applyRotationToSize(naturalSize, rotationDegrees);
-            const nextFitZoom = calculateFitZoom(container, nextEffective);
-            const nextOffset = centerOffsetForZoom(container, nextEffective, nextFitZoom);
-            startScale = nextFitZoom > 0 ? zoomBefore / nextFitZoom : 1;
-            hasUserInteractedRef.current = false;
-            zoomRef.current = nextFitZoom;
-            offsetRef.current = nextOffset;
-            setZoom(nextFitZoom);
-            setOffset(nextOffset);
-        }
-
-        rotationMv.jump(startAngle);
-        rotationScaleMv.jump(startScale);
-        settleRotationTo(0, 1);
-    }, [naturalSize, rotationDegrees, rotationMv, rotationScaleMv, settleRotationTo, stopRotationAnimations]);
-
     const getClientPointInImage = useCallback((clientX: number, clientY: number) => {
         const container = containerRef.current;
         const natural = naturalSizeRef.current;
         if (!container || !natural) return null;
 
         const rect = container.getBoundingClientRect();
-        const imageX = (clientX - rect.left - offsetRef.current.x) / zoomRef.current;
-        const imageY = (clientY - rect.top - offsetRef.current.y) / zoomRef.current;
+        const imageX = (clientX - rect.left - viewRef.current.offset.x) / viewRef.current.zoom;
+        const imageY = (clientY - rect.top - viewRef.current.offset.y) / viewRef.current.zoom;
         if (imageX < 0 || imageY < 0 || imageX > natural.width || imageY > natural.height) return null;
 
         return {
@@ -381,7 +349,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
     const startLongPress = useCallback((clientX: number, clientY: number) => {
         if (ocrSelectionActive) return;
-        if (zoomRef.current > fitZoom + IMAGE_ZOOM_EPSILON) return;
+        if (viewRef.current.zoom > fitZoom + IMAGE_ZOOM_EPSILON) return;
         if (!onRequestOcrMetadata && ocrRegions.length === 0) return;
 
         clearLongPressTimer();
@@ -556,140 +524,109 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         const img = imageRef.current;
         if (!img || !img.complete || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
 
-        const nextNaturalSize = { width: img.naturalWidth, height: img.naturalHeight };
-        naturalSizeRef.current = applyRotationToSize(nextNaturalSize, rotationDegrees);
+        setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+        setLoadedSrc(displaySrc);
+    }, [displaySrc, imageLoaded]);
+
+    // The swap to the original. It runs in `new Image()` and not in the <img>, so
+    // the preview stays on screen until the original has decoded; the zoom is
+    // rescaled so the visible image does not jump when the pixel size changes.
+    // The cleanup cancels a preload whose inputs changed. Everything the
+    // callbacks read comes through effect events, so the effect re-runs only
+    // when a preload is needed or no longer is.
+    const finishOriginalPreload = useEffectEvent((image: HTMLImageElement, src: string) => {
+        const nextNaturalSize = { width: image.naturalWidth, height: image.naturalHeight };
+        const nextEffectiveSize = applyRotationToSize(nextNaturalSize, rotationDegrees);
+        const current = viewRef.current;
+        const previousNaturalSize = naturalSizeRef.current;
+        const nextZoom = previousNaturalSize && previewSrc
+            ? current.zoom * sourceSwapScale(previousNaturalSize, nextEffectiveSize)
+            : current.zoom;
+        const nextOffset = containerSizeRef.current
+            ? clampImageOffset(current.offset, nextZoom, containerSizeRef.current, nextEffectiveSize)
+            : current.offset;
+
+        commitView({ zoom: nextZoom, offset: nextOffset });
         setNaturalSize(nextNaturalSize);
-        setImageLoaded(true);
-    }, [displaySrc, imageLoaded, rotationDegrees]);
+        setOriginal({ src, status: 'ready' });
+        setLoadedSrc(src);
+    });
+    const failOriginalPreload = useEffectEvent((src: string) => {
+        setOriginal({ src, status: 'failed' });
+        setLoadedSrc(displaySrc);
+        onOriginalLoadError?.();
+    });
 
     useEffect(() => {
-        if (loadOriginalRequested) {
-            if (!originalSrc || displaySrc === originalSrc) {
-                originalPreloadRef.current = null;
-                return;
+        if (!needsOriginalPreload || !originalSrc) return undefined;
+
+        let cancelled = false;
+        const preloadImage = new Image();
+        preloadImage.onload = () => {
+            if (!cancelled) finishOriginalPreload(preloadImage, originalSrc);
+        };
+        preloadImage.onerror = () => {
+            if (!cancelled) failOriginalPreload(originalSrc);
+        };
+        preloadImage.src = originalSrc;
+        return () => {
+            cancelled = true;
+            preloadImage.onload = null;
+            preloadImage.onerror = null;
+        };
+    }, [needsOriginalPreload, originalSrc]);
+
+    // The fit and the rotation are one procedure. It runs before paint whenever
+    // the container, the effective size or the committed rotation changes.
+    // - Not zoomed in (or never touched): keep the image fit and centred.
+    // - Zoomed in: only keep the pan inside the bounds.
+    // - The committed rotation changed (gesture snap or the rotate buttons):
+    //   the zoom is intentionally discarded and the image re-fits in its new
+    //   orientation, and the motion values are re-based on the zoom it had
+    //   before so the visible image is continuous, then animated to identity.
+    const fitView = useEffectEvent(() => {
+        const previousRotation = prevRotationDegreesRef.current;
+        const rotationChanged = previousRotation !== rotationDegrees;
+        const before = viewRef.current;
+        let startScale = 1;
+
+        if (containerSize && effectiveNaturalSize) {
+            if (rotationChanged) {
+                startScale = fitZoom > 0 ? before.zoom / fitZoom : 1;
+                hasUserInteractedRef.current = false;
+                commitView({ zoom: fitZoom, offset: centerOffsetForZoom(containerSize, effectiveNaturalSize, fitZoom) });
+            } else if (!hasUserInteractedRef.current || before.zoom <= fitZoom + IMAGE_ZOOM_EPSILON) {
+                // Keep the image snapped to the fit zoom when the container changes.
+                const centeredOffset = centerOffsetForZoom(containerSize, effectiveNaturalSize, fitZoom);
+                const zoomMoved = Math.abs(before.zoom - fitZoom) > IMAGE_ZOOM_EPSILON;
+                const offsetMoved = !arePointsClose(before.offset, centeredOffset);
+                if (zoomMoved || offsetMoved) {
+                    commitView({
+                        zoom: zoomMoved ? fitZoom : before.zoom,
+                        offset: offsetMoved ? centeredOffset : before.offset,
+                    });
+                }
+            } else {
+                const clampedOffset = clampImageOffset(before.offset, before.zoom, containerSize, effectiveNaturalSize);
+                if (!arePointsClose(before.offset, clampedOffset)) {
+                    commitView({ zoom: before.zoom, offset: clampedOffset });
+                }
             }
-
-            // The in-flight preload is tracked in a ref (not state) so that state
-            // updates made below do not re-run this effect and cancel the load.
-            if (originalPreloadRef.current?.src === originalSrc) {
-                return;
-            }
-
-            const preloadImage = new Image();
-            originalPreloadRef.current = { src: originalSrc, image: preloadImage };
-            // eslint-disable-next-line react-hooks/set-state-in-effect -- the loading flag must flip in the same pass that starts this `new Image()` preload; the in-flight load is deliberately held in a ref (see above), so no state exists to derive it from
-            setIsOriginalLoading(true);
-
-            preloadImage.onload = () => {
-                if (originalPreloadRef.current?.image !== preloadImage) return;
-                originalPreloadRef.current = null;
-
-                const nextNaturalSize = {
-                    width: preloadImage.naturalWidth,
-                    height: preloadImage.naturalHeight,
-                };
-                const nextEffectiveSize = applyRotationToSize(nextNaturalSize, rotationDegreesRef.current);
-                const previousNaturalSize = naturalSizeRef.current;
-                const nextZoom = previousNaturalSize && previewSrc
-                    ? zoomRef.current * sourceSwapScale(previousNaturalSize, nextEffectiveSize)
-                    : zoomRef.current;
-                const nextOffset = containerSizeRef.current
-                    ? clampImageOffset(offsetRef.current, nextZoom, containerSizeRef.current, nextEffectiveSize)
-                    : offsetRef.current;
-
-                zoomRef.current = nextZoom;
-                offsetRef.current = nextOffset;
-                naturalSizeRef.current = nextEffectiveSize;
-                setZoom(nextZoom);
-                setOffset(nextOffset);
-                setNaturalSize(nextNaturalSize);
-                setDisplaySrc(originalSrc);
-                setIsOriginalLoading(false);
-                setIsSourceSwapping(false);
-                setImageLoaded(true);
-            };
-
-            preloadImage.onerror = () => {
-                if (originalPreloadRef.current?.image !== preloadImage) return;
-                originalPreloadRef.current = null;
-                setIsOriginalLoading(false);
-                setIsSourceSwapping(false);
-                setImageLoaded(true);
-                onOriginalLoadError?.();
-            };
-
-            preloadImage.src = originalSrc;
-            return;
         }
 
-        originalPreloadRef.current = null;
-
-        if (previewSrc) {
-            if (displaySrc === previewSrc) {
-                return;
-            }
-            setDisplaySrc(previewSrc);
-            setImageLoaded(false);
-            setIsOriginalLoading(false);
-            setIsSourceSwapping(false);
-            return;
+        if (rotationChanged) {
+            prevRotationDegreesRef.current = rotationDegrees;
+            stopRotationAnimations();
+            const deltaApplied = normalizeAngleDelta(rotationDegrees - previousRotation);
+            rotationMv.jump(normalizeAngleDelta(rotationMv.get() - deltaApplied));
+            rotationScaleMv.jump(startScale);
+            settleRotationTo(0, 1);
         }
-
-        if (deferOriginalLoad) {
-            if (displaySrc !== null) {
-                setDisplaySrc(null);
-                setImageLoaded(false);
-            }
-            setIsOriginalLoading(false);
-            setIsSourceSwapping(false);
-            return;
-        }
-
-        if (!originalSrc) {
-            return;
-        }
-
-        if (displaySrc === originalSrc) {
-            return;
-        }
-
-        setDisplaySrc(originalSrc);
-        setImageLoaded(false);
-        setIsOriginalLoading(false);
-        setIsSourceSwapping(false);
-    }, [
-        deferOriginalLoad,
-        displaySrc,
-        loadOriginalRequested,
-        onOriginalLoadError,
-        originalSrc,
-        previewSrc,
-    ]);
+    });
 
     useLayoutEffect(() => {
-        if (!containerSize || !effectiveNaturalSize) return;
-
-        if (!hasUserInteractedRef.current || zoomRef.current <= fitZoom + IMAGE_ZOOM_EPSILON) {
-            const centeredOffset = centerOffsetForZoom(containerSize, effectiveNaturalSize, fitZoom);
-            if (Math.abs(zoomRef.current - fitZoom) > IMAGE_ZOOM_EPSILON) {
-                zoomRef.current = fitZoom;
-                // Keep the image snapped to the fit zoom when the container changes.
-                // eslint-disable-next-line react-hooks/set-state-in-effect
-                setZoom(fitZoom);
-            }
-            if (!arePointsClose(offsetRef.current, centeredOffset)) {
-                offsetRef.current = centeredOffset;
-                setOffset(centeredOffset);
-            }
-            return;
-        }
-
-        const clampedOffset = clampImageOffset(offsetRef.current, zoomRef.current, containerSize, effectiveNaturalSize);
-        if (!arePointsClose(offsetRef.current, clampedOffset)) {
-            offsetRef.current = clampedOffset;
-            setOffset(clampedOffset);
-        }
-    }, [containerSize, effectiveNaturalSize, fitZoom]);
+        fitView();
+    }, [containerSize, effectiveNaturalSize, fitZoom, rotationDegrees]);
 
     const commitOffset = useCallback((nextOffset: ZoomPoint) => {
         const container = containerRef.current;
@@ -702,13 +639,13 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         };
         if (currentContainerSize.width <= 0 || currentContainerSize.height <= 0) return false;
 
-        const clampedOffset = clampImageOffset(nextOffset, zoomRef.current, currentContainerSize, natural);
-        if (!arePointsClose(offsetRef.current, clampedOffset)) {
-            offsetRef.current = clampedOffset;
-            setOffset(clampedOffset);
+        const current = viewRef.current;
+        const clampedOffset = clampImageOffset(nextOffset, current.zoom, currentContainerSize, natural);
+        if (!arePointsClose(current.offset, clampedOffset)) {
+            commitView({ zoom: current.zoom, offset: clampedOffset });
         }
         return true;
-    }, []);
+    }, [commitView]);
 
     const updateZoom = useCallback((targetZoom: number, anchor: ZoomAnchor | null) => {
         const container = containerRef.current;
@@ -723,7 +660,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
         const nextFitZoom = calculateFitZoom(currentContainerSize, natural);
         const nextZoom = clamp(targetZoom, nextFitZoom, IMAGE_ZOOM_MAX);
-        const currentZoom = zoomRef.current;
+        const current = viewRef.current;
+        const currentZoom = current.zoom;
         let nextOffset: ZoomPoint;
 
         if (nextZoom <= nextFitZoom + IMAGE_ZOOM_EPSILON) {
@@ -737,8 +675,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             const localX = localAnchor.clientX - rect.left;
             const localY = localAnchor.clientY - rect.top;
             const imagePoint = currentZoom > 0 ? {
-                x: (localX - offsetRef.current.x) / currentZoom,
-                y: (localY - offsetRef.current.y) / currentZoom,
+                x: (localX - viewRef.current.offset.x) / currentZoom,
+                y: (localY - viewRef.current.offset.y) / currentZoom,
             } : {
                 x: natural.width / 2,
                 y: natural.height / 2,
@@ -749,19 +687,19 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             }, nextZoom, currentContainerSize, natural);
         }
 
-        if (Math.abs(nextZoom - currentZoom) >= IMAGE_ZOOM_EPSILON) {
-            zoomRef.current = nextZoom;
-            setZoom(nextZoom);
-        }
+        const zoomMoved = Math.abs(nextZoom - currentZoom) >= IMAGE_ZOOM_EPSILON;
+        const offsetMoved = !arePointsClose(current.offset, nextOffset);
         if (nextZoom > fitZoom + IMAGE_ZOOM_EPSILON) {
             hasUserInteractedRef.current = true;
         }
-        if (!arePointsClose(offsetRef.current, nextOffset)) {
-            offsetRef.current = nextOffset;
-            setOffset(nextOffset);
+        if (zoomMoved || offsetMoved) {
+            commitView({
+                zoom: zoomMoved ? nextZoom : currentZoom,
+                offset: offsetMoved ? nextOffset : current.offset,
+            });
         }
         return true;
-    }, [fitZoom]);
+    }, [commitView, fitZoom]);
 
     // The zoom keys live here rather than in the overlay because the zoom state
     // does too. Registering a second `preview` scope is enough: it is consulted
@@ -772,7 +710,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const zoomByStep = (direction: 1 | -1) => {
         if (!naturalSizeRef.current) return false;
         hasUserInteractedRef.current = true;
-        return updateZoom(zoomRef.current * (direction === 1 ? IMAGE_KEY_ZOOM_STEP : 1 / IMAGE_KEY_ZOOM_STEP), null);
+        return updateZoom(viewRef.current.zoom * (direction === 1 ? IMAGE_KEY_ZOOM_STEP : 1 / IMAGE_KEY_ZOOM_STEP), null);
     };
 
     useShortcuts(zoomScope, {
@@ -803,14 +741,14 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             const sensitivity = isTrackpadPinch ? IMAGE_TRACKPAD_ZOOM_SENSITIVITY : IMAGE_WHEEL_ZOOM_SENSITIVITY;
             const factor = Math.exp(-normalizedDelta * sensitivity);
             hasUserInteractedRef.current = true;
-            void updateZoom(zoomRef.current * factor, {
+            void updateZoom(viewRef.current.zoom * factor, {
                 clientX: event.clientX,
                 clientY: event.clientY,
             });
             return;
         }
 
-        if (zoomRef.current <= fitZoom + IMAGE_ZOOM_EPSILON) return;
+        if (viewRef.current.zoom <= fitZoom + IMAGE_ZOOM_EPSILON) return;
 
         const panDeltaX = normalizeWheelAxisDelta(event.deltaMode, event.deltaX);
         const panDeltaY = normalizeWheelAxisDelta(event.deltaMode, event.deltaY);
@@ -821,8 +759,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
         hasUserInteractedRef.current = true;
         void commitOffset({
-            x: offsetRef.current.x - panDeltaX,
-            y: offsetRef.current.y - panDeltaY,
+            x: viewRef.current.offset.x - panDeltaX,
+            y: viewRef.current.offset.y - panDeltaY,
         });
     }, [commitOffset, fitZoom, updateZoom]);
 
@@ -850,7 +788,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             touchGestureRef.current = {
                 kind: 'pinch',
                 startDistance: distance,
-                startZoom: zoomRef.current,
+                startZoom: viewRef.current.zoom,
                 startAngle: touchAngleDeg(firstTouch, secondTouch),
                 startRotation: rotationMv.get(),
             };
@@ -864,7 +802,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             height: container.clientHeight,
         };
         const currentFitZoom = calculateFitZoom(currentContainerSize, natural);
-        if (event.touches.length === 1 && zoomRef.current > currentFitZoom + IMAGE_ZOOM_EPSILON) {
+        if (event.touches.length === 1 && viewRef.current.zoom > currentFitZoom + IMAGE_ZOOM_EPSILON) {
             const touch = event.touches[0];
             if (!touch) return;
             clearLongPressTimer();
@@ -873,7 +811,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 kind: 'pan',
                 touchId: touch.identifier,
                 startPoint: { x: touch.clientX, y: touch.clientY },
-                startOffset: offsetRef.current,
+                startOffset: viewRef.current.offset,
             };
             event.preventDefault();
             event.stopPropagation();
@@ -1002,7 +940,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             height: container.clientHeight,
         };
         const currentFitZoom = calculateFitZoom(currentContainerSize, natural);
-        if (zoomRef.current <= currentFitZoom + IMAGE_ZOOM_EPSILON) {
+        if (viewRef.current.zoom <= currentFitZoom + IMAGE_ZOOM_EPSILON) {
             if (!ocrSelectionActive && rotationDegrees === 0 && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1031,7 +969,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         const dragState = {
             startX: event.clientX,
             startY: event.clientY,
-            startOffset: offsetRef.current,
+            startOffset: viewRef.current.offset,
         };
 
         const handlePointerMove = (moveEvent: PointerEvent) => {
@@ -1084,7 +1022,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
             height: container.clientHeight,
         };
         const currentFitZoom = calculateFitZoom(currentContainerSize, natural);
-        if (zoomRef.current <= currentFitZoom + IMAGE_ZOOM_EPSILON) {
+        if (viewRef.current.zoom <= currentFitZoom + IMAGE_ZOOM_EPSILON) {
             if (!ocrSelectionActive && rotationDegrees === 0 && (ocrRegions.length > 0 || Boolean(onRequestOcrMetadata))) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1103,7 +1041,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
         const dragState = {
             startX: event.clientX,
             startY: event.clientY,
-            startOffset: offsetRef.current,
+            startOffset: viewRef.current.offset,
         };
 
         const handleMouseMove = (moveEvent: MouseEvent) => {
@@ -1151,7 +1089,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
         if (typeof navigator === 'undefined' || navigator.maxTouchPoints > 0) return undefined;
 
-        let gestureZoom = zoomRef.current;
+        let gestureZoom = viewRef.current.zoom;
 
         const buildAnchor = (event: Event) => {
             const rect = container.getBoundingClientRect();
@@ -1170,7 +1108,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
 
         const handleGestureStart = (event: Event) => {
             event.preventDefault();
-            gestureZoom = zoomRef.current;
+            gestureZoom = viewRef.current.zoom;
             if (rotationEnabled) {
                 stopRotationAnimations();
                 setRotationTransient(true);
@@ -1212,14 +1150,14 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
     const cursor = imageLoaded
         ? (ocrSelectionActive
             ? 'crosshair'
-            : (isMouseDragging ? 'grabbing' : (zoom > fitZoom + IMAGE_ZOOM_EPSILON ? 'grab' : 'default')))
+            : (isMouseDragging ? 'grabbing' : (view.zoom > fitZoom + IMAGE_ZOOM_EPSILON ? 'grab' : 'default')))
         : 'default';
 
     // The pan and zoom of the image and of the OCR boxes over it (`.imageLayer`).
     const imageLayerStyle: React.CSSProperties = {
         width: `${effectiveNaturalSize?.width ?? 0}px`,
         height: `${effectiveNaturalSize?.height ?? 0}px`,
-        transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom})`,
+        transform: `translate3d(${view.offset.x}px, ${view.offset.y}px, 0) scale(${view.zoom})`,
     };
 
     // Maps the unrotated decoded bitmap into the effective (rotated) layout box:
@@ -1267,7 +1205,7 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                 cursor,
             }}
         >
-            {(!imageLoaded || isOriginalLoading || isSourceSwapping) && (
+            {(!imageLoaded || needsOriginalPreload) && (
                 <div
                     className={styles.loadingOverlay}
                 >
@@ -1293,14 +1231,8 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                         onLoad={(event) => {
                             const img = event.currentTarget;
                             if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
-                            const nextNaturalSize = { width: img.naturalWidth, height: img.naturalHeight };
-                            naturalSizeRef.current = applyRotationToSize(nextNaturalSize, rotationDegrees);
-                            setNaturalSize(nextNaturalSize);
-                            setImageLoaded(true);
-                            if (displaySrc === originalSrc) {
-                                setIsOriginalLoading(false);
-                                setIsSourceSwapping(false);
-                            }
+                            setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+                            setLoadedSrc(displaySrc);
                         }}
                         onError={() => {
                             if (displaySrc === previewSrc && onLoadOriginal) {
@@ -1308,12 +1240,10 @@ const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
                                 return;
                             }
                             if (displaySrc === originalSrc) {
-                                setIsOriginalLoading(false);
-                                setIsSourceSwapping(false);
                                 onOriginalLoadError?.();
                                 return;
                             }
-                            setImageLoaded(true);
+                            setLoadedSrc(displaySrc);
                         }}
                         className={`${styles.previewImage} ${imageLoaded ? styles.previewImageLoaded : styles.previewImageLoading}`}
                         style={{
