@@ -5051,6 +5051,52 @@ mod share_photo_path_oracle_tests {
         }
     }
 
+    /// 46d (SE-5): of the photos a visitor's word matches, the best are taken
+    /// from the documents the visitor sees. The stored index counts the
+    /// folders above each photo, so a photo in a folder of the word's name
+    /// ranked ahead of one that has the word as plainly in what is shown.
+    #[tokio::test]
+    async fn the_visitors_ranking_does_not_count_hidden_folder_names() {
+        let state = seeded();
+        let store = &state.photo_store;
+        // 61 sits in a folder of a different name, 62 in `sunset`; both hold the
+        // word in a caption of the same length, and the file names are as long.
+        for (ino, parent, name) in [(70u64, ROOT_INODE, "misc"), (71, ROOT_INODE, "sunset")] {
+            state.metadata.save_inode(Arc::new(make_inode(ino, parent, name, FileKind::Directory, 1000))).unwrap();
+            state.metadata.link_child(parent, name, ino).unwrap();
+        }
+        for (ino, folder) in [(61u64, 70u64), (62, 71)] {
+            let name = format!("IMG_00{ino}.jpg");
+            seed_photo_asset(&state, ino, &name, "image", None);
+            state.metadata.unlink_child(ROOT_INODE, &name).unwrap();
+            state.metadata.link_child(folder, &name, ino).unwrap();
+            let caption = crate::stores::media_metadata::ImageCaptionRecord {
+                caption_text: "a quiet sunset".into(),
+                caption_model: "m".into(),
+                caption_provider: "p".into(),
+                keywords: Vec::new(),
+            };
+            state
+                .media_metadata_store
+                .upsert_image_caption(
+                    &format!("uuid-{ino}"),
+                    &caption,
+                    crate::stores::media_metadata::ContentFingerprint::of(&state.metadata.get_inode(ino).unwrap().unwrap()),
+                )
+                .unwrap();
+            let text = store.search_text_for_asset(ino as i64).unwrap().unwrap();
+            store.update_search_text(ino as i64, &text).unwrap();
+        }
+        // The stored index puts 62 first, the folder naming the word as well.
+        assert_eq!(store.search_fts("sunset", 1, None).unwrap(), vec![62]);
+        // The visitor sees two equal documents: the order is the id's, in whichever
+        // size of cut.
+        for limit in [1, 2, 300] {
+            let found = store.search_fts_seen_as("sunset", limit, None, &PathMatch::Hidden).unwrap();
+            assert_eq!(found, vec![61, 62][..(limit as usize).min(2)], "limit {limit}");
+        }
+    }
+
     /// The scan stops at its bound: a visitor's word that only the hidden
     /// folder name matches, ahead of a visible match, cannot make it read
     /// the whole share. Within the bound the visible photos are found; a

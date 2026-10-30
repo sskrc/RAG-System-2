@@ -156,7 +156,7 @@ pub async fn mark_not_a_face(
 /// The gallery's groups of similar photos, a page at a time, for its owner
 /// side or a share's visitor. Cut in SQL from the groups the reader sees two
 /// photos of (SR-21); the key and score are made from the photos the reader
-/// sees (SC-62). Through a share it scans the share's photos, so it runs in
+/// sees (SC-62). It scans the photos the reader sees, so it runs in
 /// the heavy-read gate (SE-69, as SD-29).
 pub async fn list_similarity_groups(
     access: PhotoAccess,

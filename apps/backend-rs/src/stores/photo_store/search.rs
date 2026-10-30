@@ -547,11 +547,13 @@ impl PhotoStore {
     /// an FTS5 table of the same tokenizer, so the two cannot disagree on
     /// what a word is.
     ///
-    /// The hits are taken a page at a time until `limit` of them have held,
-    /// because a word that is only a hidden folder name would fill a fixed
-    /// cut with photos to drop. It stops at `SEARCH_SEEN_SCAN_MAX` hits,
-    /// and a caller reached without an account runs it inside the heavy-read
-    /// gate (`lexical_candidates`).
+    /// The hits are taken a page at a time, all of them up to
+    /// `SEARCH_SEEN_SCAN_MAX`, because a word that is only a hidden folder
+    /// name would fill a fixed cut with photos to drop, and because the stored
+    /// index ranks them with the folders above the share counted: the best
+    /// `limit` are taken from the documents the visitor sees (46d). A caller
+    /// reached without an account runs it inside the heavy-read gate
+    /// (`lexical_candidates`).
     pub fn search_fts_seen_as(
         &self,
         query: &str,
@@ -585,7 +587,11 @@ impl PhotoStore {
         seen.execute_batch(
             "CREATE VIRTUAL TABLE seen USING fts5(grams, kanji, tokenize = 'unicode61');",
         )?;
-        let mut kept: Vec<i64> = Vec::new();
+        // Every hit up to the bound is read, not only until `limit` of them
+        // have held: the order the stored index gives them in counts the
+        // folders above the share (a word in a hidden folder's name made a
+        // photo rank higher or lower), and the best `limit` are chosen below
+        // from the documents the visitor sees (46d, SE-5).
         let mut offset = 0;
         loop {
             // The last page is cut at the bound, so no more than `scan_max`
@@ -596,28 +602,29 @@ impl PhotoStore {
             }
             let page = self.search_fts_page(query, page_size, offset, gate)?;
             let taken = page.len() as i64;
-            kept.extend(self.hits_matching_as_seen(&mut seen, &expression, &page, path_match)?);
+            self.add_seen_documents(&mut seen, &page, path_match)?;
             offset += taken;
-            if kept.len() as i64 >= limit || taken < page_size {
+            if taken < page_size {
                 break;
             }
         }
-        kept.truncate(limit as usize);
+        let mut stmt = seen.prepare("SELECT rowid FROM seen WHERE seen MATCH ?1 ORDER BY bm25(seen), rowid LIMIT ?2")?;
+        let kept = stmt
+            .query_map(params![expression, limit], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(kept)
     }
 
-    /// The inos of `inos` whose document as `path_match` shows it matches
-    /// `expression`, in the order given. `seen` is the in-memory table the
-    /// documents are added to.
-    fn hits_matching_as_seen(
+    /// Adds the document of each of `inos` as `path_match` shows it to `seen`,
+    /// the in-memory table the hits are matched and ranked in.
+    fn add_seen_documents(
         &self,
         seen: &mut Connection,
-        expression: &str,
         inos: &[i64],
         path_match: &PathMatch,
-    ) -> Result<Vec<i64>, Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if inos.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let tx = seen.transaction()?;
         for ino in inos {
@@ -629,14 +636,8 @@ impl PhotoStore {
                 params![ino, text_tokens::fts_document(&text), text_tokens::fts_kanji(&text)],
             )?;
         }
-        let matching: HashSet<i64> = {
-            let mut stmt = tx.prepare("SELECT rowid FROM seen WHERE seen MATCH ?1")?;
-            let rows = stmt
-                .query_map(params![expression], |row| row.get::<_, i64>(0))?
-                .collect::<Result<HashSet<_>, _>>()?;
-            rows
-        };
-        Ok(inos.iter().copied().filter(|ino| matching.contains(ino)).collect())
+        tx.commit()?;
+        Ok(())
     }
 
     fn search_fts_page(

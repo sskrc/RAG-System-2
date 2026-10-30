@@ -177,19 +177,17 @@ pub(crate) fn path_param<T: std::str::FromStr>(
 }
 
 impl PhotoAccess {
-    /// `work`, which reads many of the photos the reader is shown: through a
-    /// share, on a worker thread inside the heavy-read gate, since a share
-    /// link reaches it without an account (SD-29, SC-10); on the owner side,
-    /// as it is.
+    /// `work`, which reads many of the photos the reader is shown, on a worker
+    /// thread inside the heavy-read gate: through a share, since a share link
+    /// reaches it without an account (SD-29, SC-10); on the owner side too,
+    /// since an account is a way in as well, and a library of many thousands
+    /// of groups or clusters kept an async worker for as long as the scan
+    /// took (46d, security-leftovers-fixes-2026-10-30.md).
     pub(crate) async fn heavy<T: Send + 'static>(
         &self,
         work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
     ) -> Result<T, AppError> {
-        if self.shared.is_some() {
-            crate::api::shares::share_heavy_read(work).await
-        } else {
-            work()
-        }
+        crate::api::shares::share_heavy_read(work).await
     }
 }
 

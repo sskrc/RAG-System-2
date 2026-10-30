@@ -894,6 +894,46 @@ mod tests {
         axum::response::IntoResponse::into_response(response).status()
     }
 
+    /// 46d (SE-1): a person with no cluster left goes by a delete, for its
+    /// creator and for an admin only; anyone else has the 404 of a person that
+    /// is not there, and a person with faces is refused.
+    #[tokio::test]
+    async fn a_person_with_no_cluster_is_deleted_by_its_creator_or_an_admin() {
+        use axum::extract::{Path, State};
+        let fx = photo_people_fixture();
+        let state = &fx.state;
+        let admin = 0; // root
+        assert!(state.is_admin_uid(admin));
+        let make = |name: &str, creator: u32| {
+            state.photo_store.create_person_as(Some(creator), name.into(), Vec::new(), Vec::new()).unwrap().id
+        };
+        let delete = |uid: u32, id: i64| {
+            let state = state.clone();
+            async move { status_of(super::delete_person(as_uid(uid), Path(id), State(state)).await).await }
+        };
+        // Someone else's empty person: not there for 1001, there for 1000 and the admin.
+        let empty = make("空の人", 1000);
+        assert_eq!(delete(1001, empty).await, StatusCode::NOT_FOUND);
+        assert!(state.photo_store.get_person(empty).unwrap().is_some());
+        assert_eq!(delete(1000, empty).await, StatusCode::NO_CONTENT);
+        assert!(state.photo_store.get_person(empty).unwrap().is_none());
+        assert_eq!(delete(1000, empty).await, StatusCode::NOT_FOUND);
+        let theirs = make("空の人 2", 2000);
+        assert_eq!(delete(admin, theirs).await, StatusCode::NO_CONTENT);
+        // One made outside the API (no creator) is the admin's alone.
+        let nobody = state.photo_store.create_person("作成者なし".into(), Vec::new(), Vec::new()).unwrap().id;
+        assert_eq!(delete(1000, nobody).await, StatusCode::NOT_FOUND);
+        assert_eq!(delete(admin, nobody).await, StatusCode::NO_CONTENT);
+        // A person with faces stays, whoever asks.
+        assert_eq!(delete(1000, fx.taro).await, StatusCode::CONFLICT);
+        assert!(state.photo_store.get_person(fx.taro).unwrap().is_some());
+        // Its groups let go of it with it.
+        let group_member = make("組の人", 1000);
+        let group = state.photo_store.create_person_group("組".into(), None, Vec::new(), vec![group_member]).unwrap().id;
+        assert_eq!(delete(1000, group_member).await, StatusCode::NO_CONTENT);
+        assert!(state.photo_store.get_person_group(group).unwrap().unwrap().members.is_empty());
+    }
+
     /// SD-26: a name is taken per creator. Another user's person of that name
     /// is no reason to refuse (and not something a refusal can show), and a
     /// refusal is the same 409 with no SQL text in it.
@@ -1202,6 +1242,41 @@ mod tests {
             &CatalogScope::Directory("/elsewhere".to_string()),
         );
         assert_eq!((shared[0].face_count, shared[0].representative_face_id), (0, None));
+    }
+
+    /// 46d: the owner's listings that page through the photos (the similar
+    /// groups here) wait in the heavy-read gate as a share's do, and say "busy"
+    /// when a requester holds all the slots it may.
+    #[tokio::test(start_paused = true)]
+    async fn the_owners_similarity_listing_waits_in_the_heavy_read_gate() {
+        use crate::common::heavy_read::{enter, with_requester, Requester};
+        use axum::extract::{Query, State};
+        let fx = photo_people_fixture();
+        let state = fx.state.clone();
+        let list = || {
+            let state = state.clone();
+            async move {
+                super::list_similarity_groups(
+                    super::PhotoAccess::owner_for_test(1000),
+                    State(state),
+                    Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+                )
+                .await
+            }
+        };
+        let (busy, free) = with_requester(Requester::from_address("192.0.2.7"), async {
+            let mut held = Vec::new();
+            while let Some(slot) = enter().await {
+                held.push(slot);
+                assert!(held.len() <= 8, "the gate gave one requester every slot");
+            }
+            let busy = list().await;
+            drop(held);
+            (busy, list().await)
+        })
+        .await;
+        assert_eq!(busy.err().map(|error| error.status()), Some(StatusCode::SERVICE_UNAVAILABLE));
+        assert!(free.unwrap().0.enabled, "the listing was not served once a slot was free");
     }
 
     /// SC-62: a similarity group's key and score are made from the photos

@@ -425,7 +425,7 @@ fn user_router(state: &Arc<ApiState>) -> Router<Arc<ApiState>> {
         )
         .route(
             "/api/fs/photos/people/:id",
-            axum::routing::patch(photos::patch_person),
+            axum::routing::patch(photos::patch_person).delete(photos::delete_person),
         )
         .route(
             "/api/fs/photos/people/:id/merge",

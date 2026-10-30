@@ -456,6 +456,42 @@ pub async fn patch_person(
     }
 }
 
+/// `DELETE /api/fs/photos/people/:id`: a person with no face cluster left, as
+/// a merge or a move of clusters leaves it, goes. Only its creator or an admin
+/// sees such a person at all (SE-1), and the same two may change it; anyone
+/// else gets the 404 of a person that is not there. A person with faces is
+/// refused (409): it goes by being merged into another, not by a delete that
+/// would drop its name from the photos (46d).
+pub async fn delete_person(
+    crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
+    Path(person_id): Path<i64>,
+    State(state): State<Arc<crate::api::ApiState>>,
+) -> impl IntoResponse {
+    if let Err(response) = ensure_enabled(&state) {
+        return response;
+    }
+    if let Err(response) = require_person_writable(&state, person_id, uid) {
+        return response;
+    }
+    match state.photo_store.delete_empty_person(person_id) {
+        Ok(Some(true)) => {
+            emit_photo_event(
+                &state,
+                PhotoEvent::PeopleChanged {
+                    asset_id: None,
+                    person_ids: vec![person_id],
+                    cluster_ids: Vec::new(),
+                    reason: "person_deleted".to_string(),
+                },
+            );
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(Some(false)) => AppError::conflict("The person still has faces").into_response(),
+        Ok(None) => AppError::not_found("Person not found").into_response(),
+        Err(e) => AppError::internal(e.to_string()).into_response(),
+    }
+}
+
 pub async fn merge_person(
     crate::api::util::AuthUid(uid): crate::api::util::AuthUid,
     Path(source_person_id): Path<i64>,

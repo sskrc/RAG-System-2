@@ -116,7 +116,7 @@ export const routes = {
     // ── The gallery, the owner's changes ────────────────────────────────────
     photoIndexSettings: fs('photos/index-settings', 'GET', 'PATCH'),
     photoAssetPreviewRegenerate: fs('photos/assets/:id/preview/regenerate', 'POST'),
-    photoPerson: fs('photos/people/:id', 'PATCH'),
+    photoPerson: fs('photos/people/:id', 'PATCH', 'DELETE'),
     photoPersonMerge: fs('photos/people/:id/merge', 'POST'),
     photoFaceClusterPerson: fs('photos/face-clusters/:id/person', 'POST'),
     photoFaceMove: fs('photos/faces/:id/move', 'POST'),

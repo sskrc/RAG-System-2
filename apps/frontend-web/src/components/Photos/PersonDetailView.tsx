@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, GitMerge, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Check, GitMerge, Image as ImageIcon, Loader2, Trash2 } from 'lucide-react';
 import { apiClient, apiUrl, routes } from '../../lib/api';
+import ConfirmDialog from '../common/ConfirmDialog';
 import OverlayScrollbar from '../common/OverlayScrollbar';
 import { isImeComposing } from '../../utils/ime';
 import EmptyState from './EmptyState';
@@ -16,7 +17,7 @@ import type { PhotoSubject } from './photoRoute';
 import { patchAssetIn, usePhotoAssetPatches, usePhotoEvents } from './photoEvents';
 import { LIVE_RELOAD, photoAssetsPage, usePagedPhotoQuery } from './utils/usePagedPhotoQuery';
 import styles from './PersonDetailView.module.css';
-import { assignClusterToPerson, createPerson, mergePerson, patchPerson } from './photoPeopleApi';
+import { assignClusterToPerson, createPerson, deletePerson, mergePerson, patchPerson } from './photoPeopleApi';
 
 interface PersonDetailViewProps {
   subject: PhotoSubject;
@@ -77,6 +78,7 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeTargetId, setMergeTargetId] = useState<number | null>(null);
   const [mergeSearch, setMergeSearch] = useState('');
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   // The photos, paged like the timeline (PA-238: this was one request of 300
   // and nothing after it). This view is keyed by the subject, so a slow answer
@@ -181,6 +183,26 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
     }
   };
 
+  // A person with no face cluster left (a merge or a move of faces emptied it) can go.
+  // The server lists such a person only to its creator and to admins, and answers the
+  // delete for no one else (SE-1, 46d), so the button is for the person the list shows
+  // with no cluster, in the gallery and not in a share.
+  const canDelete = canEdit && !isClusterView && person !== null && person.cluster_ids.length === 0;
+
+  const removePerson = async () => {
+    if (!canDelete) return;
+    onError(null);
+    try {
+      await deletePerson(subject.id);
+      // The person is gone from the people read again, and the page falls back to the grid.
+      await onPeopleReload();
+    } catch (e: unknown) {
+      onError(readError(e, t('photos.errors.deletePerson')));
+    } finally {
+      setDeleteOpen(false);
+    }
+  };
+
   const personName = person ? visiblePhotoPersonName(person) : '';
   const accessibleName = personName || t('photos.unknown.face');
 
@@ -228,6 +250,15 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                               ? t('photos.personView.assignToPerson')
                               : t('photos.personView.merge')}
                           </button>
+                          {canDelete && (
+                            <button
+                              onClick={() => setDeleteOpen(true)}
+                              className={`ui-secondary-action ${styles.nameActionButton}`}
+                            >
+                              <Trash2 size={16} />
+                              {t('photos.personView.deleteEmpty')}
+                            </button>
+                          )}
                           <button
                             onClick={() => void saveName()}
                             disabled={nameSaving || !nameDraft.trim() || nameDraft.trim() === person.display_name.trim()}
@@ -289,6 +320,21 @@ const PersonDetailView: React.FC<PersonDetailViewProps> = ({
         </main>
         <OverlayScrollbar targetRef={scrollRef} />
       </div>
+
+      <ConfirmDialog
+        isOpen={deleteOpen && canDelete}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={removePerson}
+        icon={<Trash2 size={24} />}
+        title={t('photos.personView.deleteEmpty')}
+        message={
+          <>
+            <strong>{accessibleName}</strong>
+            <br />
+            {t('photos.personView.deleteEmptyHint')}
+          </>
+        }
+      />
 
       {canEdit && (
         <PersonMergeModal

@@ -404,6 +404,19 @@ pub async fn run_page(
     let resolved_people = scope.people_named(state, &query_text);
 
     if query_text.is_empty() {
+        // A public share's newest-first page scans up to `MAX_SCAN_ROWS` rows, one at a
+        // time against the share's visibility, and a share link reaches it with no
+        // account: it holds a heavy-read slot as the share's other scans do, and is
+        // answered "busy" without one (46d, security-leftovers-fixes-2026-10-30.md; the
+        // owner's page is not counted, as in `lexical_candidates`).
+        let _slot = if scope.path_match == PathMatch::Absolute {
+            None
+        } else {
+            match crate::common::heavy_read::enter().await {
+                Some(slot) => Some(slot),
+                None => return Err(SearchError::Unavailable("Too many large reads at once; try again shortly".to_string())),
+            }
+        };
         let (assets, next_offset, has_more) =
             filtered_newest_first(state, scope, &payload, page_size, offset)?;
         return Ok(SearchPage {
@@ -1064,6 +1077,42 @@ mod tests {
             assert!(hidden.is_err(), "the scan ran without a slot");
             assert_eq!(owner.unwrap().kept, vec![10]);
             assert_eq!(free.unwrap().kept, vec![10]);
+        }
+
+        /// 46d: a public share's newest-first page (no words) scans the share's
+        /// rows one at a time, so it takes a heavy-read slot too; the owner's does not.
+        #[tokio::test(start_paused = true)]
+        async fn a_shares_page_without_words_waits_in_the_heavy_read_gate() {
+            use crate::common::heavy_read::{enter, with_requester, Requester};
+            let state = test_state();
+            seed(&state, 10, "beach.jpg", "image", "東京駅");
+            let visible = everyone_sees_everything;
+            let scope = |path_match: PathMatch| SearchScope {
+                index_uid: 1000,
+                prefilter_uid: None,
+                gate: None,
+                within: None,
+                visible: Visibility::Custom(&visible),
+                path_match,
+                people: NamedPeople::Viewer,
+            };
+            let visitor = Requester::from_address("192.0.2.6").in_share("0123456789abcdef0123456789abcd06");
+            let (hidden, owner, free) = with_requester(visitor.clone(), async {
+                let mut held = Vec::new();
+                while let Some(slot) = enter().await {
+                    held.push(slot);
+                    assert!(held.len() <= 8, "the gate gave one requester every slot");
+                }
+                let hidden = run_page(&state, &scope(PathMatch::Hidden), SearchPhotosRequest::default(), false).await;
+                let owner = run_page(&state, &scope(PathMatch::Absolute), SearchPhotosRequest::default(), false).await;
+                drop(held);
+                let free = run_page(&state, &scope(PathMatch::Hidden), SearchPhotosRequest::default(), false).await;
+                (hidden, owner, free)
+            })
+            .await;
+            assert!(matches!(hidden, Err(SearchError::Unavailable(_))), "the scan ran without a slot");
+            assert_eq!(owner.unwrap().assets.len(), 1);
+            assert_eq!(free.unwrap().assets.len(), 1);
         }
 
         #[test]

@@ -490,6 +490,26 @@ impl PhotoStore {
         Ok(load_person(&conn, person_id)?)
     }
 
+    /// Removes a person that has no cluster left, with its group memberships
+    /// (the rows cascade). `Ok(None)`: there is no such person; `Ok(Some(false))`:
+    /// it has clusters, and stays (a person with faces goes only by merging).
+    /// The check and the delete are one write, so a cluster assigned in between
+    /// is not lost with it. The one way to clear out what a merge or a move of
+    /// clusters left empty (SE-1, 46d).
+    pub fn delete_empty_person(&self, person_id: i64) -> Result<Option<bool>, Box<dyn std::error::Error + Send + Sync>> {
+        let mut conn = self.writer();
+        let tx = crate::stores::db::begin_write(&mut conn)?;
+        let Some(person) = load_person(&tx, person_id)? else {
+            return Ok(None);
+        };
+        if !person.cluster_ids.is_empty() {
+            return Ok(Some(false));
+        }
+        tx.execute("DELETE FROM photo_people WHERE id = ?1", params![person_id])?;
+        tx.commit()?;
+        Ok(Some(true))
+    }
+
     /// The people `text` names, among those `allowed` keeps: the one way a
     /// name typed into the gallery, a shared gallery or the chat finds people
     /// (architecture-review-person-names-2026-10-18.md). The rule is

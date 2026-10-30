@@ -52,6 +52,15 @@ export const patchPerson = async (personId: number, request: PatchPersonRequest)
     return data;
 };
 
+/**
+ * A person with no face cluster left goes. The server answers 404 for anyone but its
+ * creator and an admin (who are the only ones who are shown such a person), and 409
+ * for a person that still has faces.
+ */
+export const deletePerson = async (personId: number): Promise<void> => {
+    await apiClient.delete(apiUrl(routes.photoPerson, { id: personId }));
+};
+
 /** `personId` goes into `targetPersonId`; the answer is the person that is left. */
 export const mergePerson = async (personId: number, targetPersonId: number): Promise<PhotoPerson> => {
     const { data } = await apiClient.post<PhotoPerson>(apiUrl(routes.photoPersonMerge, { id: personId }), { target_person_id: targetPersonId });
