@@ -39,3 +39,5 @@
 ## 残したこと
 
 - 名前を畳む側の規則 (Authentik と sssd) はソースの外にあり、読んでいない。
+
+- rag-system-dev の release を HEAD (6ce3e275) の clean-src から作り直し、`rag-backend` と `rag-index-worker` が起動することを確認した (サーバーの変更を含む 42a・42d の反映)。
