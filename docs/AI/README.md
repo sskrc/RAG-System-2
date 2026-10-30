@@ -33,6 +33,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
+| [sonnet-session-prompts-2026-10-30.md](plan/open/sonnet-session-prompts-2026-10-30.md) | 下の 10-30 の方針を、Sonnet 5.5 のセッションで 1 本ずつ実装するためのプロンプト 19 本と、流す順番 |
 | [chat-stop-and-follow-2026-10-30.md](plan/open/chat-stop-and-follow-2026-10-30.md) | 承認した操作がチャットの停止で止まる・実行のセッションへの束縛 (SE-31 の残り・SE-33・SE-78)・最下部の追従 |
 | [chat-ui-feedback-remaining-2026-10-29.md](plan/open/chat-ui-feedback-remaining-2026-10-29.md) | 会話のファイルを 1 つにまとめる (U6、10-30 に (A) `chat:<id>` に決まった) |
 | [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加の残り: カメラの文を吹き出しに出して消せる (H4)・実機の確認 (Z)。判断待ちは 10-30 に全部決まった |
