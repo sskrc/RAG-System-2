@@ -67,7 +67,7 @@
 | AR-8 | 行わない (上の理由) | ✅ 行わない |
 | AR-110 | 行わない (上の理由) | ✅ 行わない |
 | AR-27 | 中継の表を 1 つに | ✅ 描いた Caddyfile を前後で diff (本番・dev とも差 0)・cargo setup_script 30 件・vitest proxyRoutes.contract 5 件・tsc/eslint・Vite の設定を実際に読み込んで 11 経路と FS_API_PORT ([prs](../../prs/architecture-review-proxy-routes-2026-10-30.md)) |
-| AR-28 | 共有のページの HTML を試験で確かめる | |
+| AR-28 | 共有のページの HTML を試験で確かめる | ✅ 試験が無かったので足した: cargo `share_page_html` 1 件・`api::shares` 96 件・clippy 指摘なし ([prs](../../prs/share-page-html-test-2026-10-30.md)) |
 | AR-37 | 設定の既定値を Python に重ねない | |
 | AR-80・81 | プレビューでできることをファイルで決める | |
 | AR-82・86 | 形式の対応を表に寄せる・zip の判定を 1 つに | |
