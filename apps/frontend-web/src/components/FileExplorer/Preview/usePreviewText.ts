@@ -15,11 +15,8 @@ interface UsePreviewTextOptions {
   headFailed: boolean;
   /** The preview shows the file in the text editor. */
   wantsText: boolean;
-  /** The parent keeps the text (the explorer, to save it); otherwise the preview does. */
-  editContent?: string;
-  setEditContent?: (content: string) => void;
-  /** The parent's save of that text: what `saveText` runs for the text editor. */
-  onSave?: () => boolean | void | Promise<boolean | void>;
+  /** Writes the text to the file (`usePreviewTextWrite`): what `saveText` runs for the text editor. */
+  writeText?: (content: string) => Promise<boolean>;
   /** Something else still loads (the archive's listing, the head): no baseline yet. */
   otherLoading: boolean;
 }
@@ -45,14 +42,13 @@ interface TextBaseline {
  * The text is read here and nowhere else: the explorer used to read it too,
  * in full, for every disk image and model it opened
  * (virtual-disk-preview-oom-2026-09-29.md). It goes on from the head the
- * overlay has read (`usePreviewHead`), only up to a cap (previewText.ts). A parent that
- * owns the content (the explorer, for saving) gets it through `setEditContent`
- * exactly as the editor's edits reach it.
+ * overlay has read (`usePreviewHead`), only up to a cap (previewText.ts). The text
+ * and its edits live here, whoever opened the preview: no caller keeps them.
  *
  * Saving goes one way: whatever is on screen and can save registers its
  * save (`registerSaveHandler`), and the save button, Ctrl+S and the
  * unsaved-changes dialog run that and nothing else. The text editor registers
- * `saveText` (the parent's save); a viewer that keeps its own document
+ * `saveText` (the write of the file); a viewer that keeps its own document
  * registers its own. With nothing registered there is no save at all. Before,
  * a missing registration fell through to the parent's text save, which wrote
  * the text the preview had read (none, for an Office document or a diagram)
@@ -65,9 +61,7 @@ export const usePreviewText = ({
   head,
   headFailed,
   wantsText,
-  editContent,
-  setEditContent,
-  onSave,
+  writeText,
   otherLoading,
 }: UsePreviewTextOptions) => {
   // What the head read found for one file. It only counts while its key
@@ -82,7 +76,7 @@ export const usePreviewText = ({
     ...(prev?.contentKey === contentKey ? prev : { contentKey, dirty: false, peers: 1 }),
     ...patch,
   }));
-  const content = editContent !== undefined ? editContent : current?.localContent;
+  const content = current?.localContent;
 
   const baselineRef = useRef<TextBaseline>({ contentKey: '', saved: null, latest: undefined });
   const baseline = () => {
@@ -93,10 +87,7 @@ export const usePreviewText = ({
   const [saver, setSaver] = useState<{ contentKey: string; handler: SaveHandler } | null>(null);
   const currentSaver = saver?.contentKey === contentKey ? saver.handler : null;
 
-  const putText = useEventCallback((text: string) => {
-    if (setEditContent) setEditContent(text);
-    else patchSession({ localContent: text });
-  });
+  const putText = useEventCallback((text: string) => patchSession({ localContent: text }));
 
   const readKey = read?.contentKey;
   useEffect(() => {
@@ -167,16 +158,16 @@ export const usePreviewText = ({
   const save = useEventCallback(async (): Promise<boolean> => (currentSaver ? currentSaver() : false));
 
   /**
-   * The text editor's save: the parent's, with the text it saved as the new
+   * The text editor's save: writes the text, which becomes the new
    * baseline. An edit made while it ran stays unsaved.
    */
   const saveText = useEventCallback(async (): Promise<boolean> => {
-    if (!onSave) return false;
     const state = baseline();
     const contentBeingSaved = state.latest;
-    if ((await onSave()) === false) return false;
-    if (contentBeingSaved !== undefined) state.saved = contentBeingSaved;
-    setIsDirty(contentBeingSaved !== undefined && state.latest !== undefined ? state.latest !== contentBeingSaved : false);
+    if (!writeText || contentBeingSaved === undefined) return false;
+    if (!(await writeText(contentBeingSaved))) return false;
+    state.saved = contentBeingSaved;
+    setIsDirty(state.latest !== undefined ? state.latest !== contentBeingSaved : false);
     return true;
   });
 

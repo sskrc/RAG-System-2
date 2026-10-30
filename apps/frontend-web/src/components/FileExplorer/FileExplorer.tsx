@@ -40,6 +40,7 @@ import { useTouchDragMove } from './utils/useTouchDragMove';
 import { useTouchMultiSelect } from './utils/useTouchMultiSelect';
 import { useRowSwipeActions } from './utils/useRowSwipeActions';
 import { useFileDragAutoScroll } from './utils/useFileDragAutoScroll';
+import type { OpenAs } from './Preview/emulatorChoice';
 import styles from './FileExplorer.module.css';
 
 const UtaformatixModal = React.lazy(() => import('./Modals/UtaformatixModal'));
@@ -216,17 +217,15 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
     };
 
     /** A save that went through reads the row again. */
-    const savePreview = async () => {
+    const previewSaved = () => {
         const saved = preview.file;
-        const ok = await preview.save();
-        if (ok && saved) void refreshInode(saved.id);
-        return ok;
+        if (saved) void refreshInode(saved.id);
     };
 
-    const openPreview = useEventCallback((file: Inode, emulator: boolean = false) => {
+    const openPreview = useEventCallback((file: Inode, openAs?: OpenAs) => {
         selection.cancelPendingClick();
         setSidebarOpen(false);
-        preview.open(file, { emulator });
+        preview.open(file, { openAs });
     });
 
     /** Double-click, Enter: a folder opens, a file previews. While touch-selecting, a double tap is two toggles instead. */
@@ -564,7 +563,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                                     if (imageUpscaleEnabled) dialogs.open({ kind: 'upscale' });
                                 }}
                                 onOpenSeparation={() => dialogs.open({ kind: 'separation' })}
-                                onOpenEmulator={(file) => openPreview(file, true)}
+                                onOpenEmulator={(file) => openPreview(file, 'emulator')}
                                 metadataLoading={sidebarDetails.metadataLoading}
                                 richMetadata={sidebarDetails.richMetadata}
                                 user={user}
@@ -633,11 +632,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onMenuClick }) => {
                         <FullPreviewOverlay
                             file={preview.file}
                             onClose={preview.requestClose}
-                            onSave={savePreview}
-                            saveLoading={preview.saveLoading}
-                            editContent={preview.editContent}
-                            setEditContent={preview.setEditContent}
-                            forceEmulatorActive={preview.forceEmulatorActive}
+                            onSaved={previewSaved}
+                            openAs={preview.openAs}
                             onNext={() => stepPreview(1)}
                             onPrev={() => stepPreview(-1)}
                             hasNext={preview.neighbour(1) !== null}

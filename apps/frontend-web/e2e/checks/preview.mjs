@@ -2,6 +2,8 @@
 // Behaviour checks for the full-screen file preview on the mocked API.
 import { launch, mockApi, makeInodes, evaluate, waitFor, sleep, click, clickAt, dblclick, byText, key as pressKey, shot, openTouch, join, writeFileSync, mkdirSync } from '../lib.mjs';
 
+import { chatRoutes, conversation, U, A } from '../scenarios/chat.mjs';
+
 const HERE = new URL('..', import.meta.url).pathname;
 const S = (f) => join(HERE, 'samples', f);
 const [, , label = 'preview', ...only] = process.argv;
@@ -305,6 +307,48 @@ const TESTS = {
       })()`);
       const unscaled = Math.abs(layout.box[0] - layout.window[0]) <= 1 && Math.abs(layout.box[1] - layout.window[1]) <= 1;
       return { ok: opened && layout.fits && unscaled && layout.toolsInRow && !layout.overflow, detail: { opened, unscaled, ...layout } };
+    } finally { cdp.close(); }
+  },
+
+  // A text file opened from the chat saves like one opened from the explorer:
+  // the preview writes the file itself (AR-81), whoever opened it.
+  'text-saves-from-chat': async () => {
+    const notes = files[3];
+    const conv = conversation('c-save', 'メモを見せる', [
+      U('メモを見せて'),
+      A('これです。', { presented_files: [{ path: '/docs/notes.md', filename: 'notes.md', uuid: notes.file_uuid, ino: notes.id, content_version: 1, size: notes.size }] }),
+    ]);
+    const puts = [];
+    const base = chatRoutes({ active: conv });
+    const routes = async (u, request, body) => {
+      if (request.method === 'PUT' && /\/api\/fs\/files\/[^/]+$/.test(u.pathname)) { puts.push(body || ''); return { status: 204, body: '' }; }
+      if (/\/photos\/assets\/by-file\//.test(u.pathname)) return { status: 404, body: '{"error":"not_found"}' };
+      return base(u, request);
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 });
+    try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: { 1: files }, shell: { ai_processing_enabled: true }, routes });
+      await cdp.send('Page.navigate', { url: APP + '/chat' });
+      const row = `[...document.querySelectorAll('.chat-session-row')].find((r) => r.textContent.includes('メモを見せる'))?.querySelector('button')`;
+      if (!(await waitFor(cdp, `!!(${row})`, 40000))) return { ok: false, detail: 'session list' };
+      await evaluate(cdp, `(${row}).click()`);
+      const tile = `[...document.querySelectorAll('.chat-message button')].find((b) => b.textContent.includes('notes.md') && !b.getAttribute('aria-label'))`;
+      if (!(await waitFor(cdp, `!!(${tile})`, 40000))) return { ok: false, detail: 'tile' };
+      await evaluate(cdp, `(${tile}).click()`);
+      if (!(await waitFor(cdp, `!!document.querySelector('.full-preview-card .monaco-editor .view-lines')`, 60000))) return { ok: false, detail: 'editor' };
+      await sleep(800);
+      const at = await evaluate(cdp, `(() => { const r = document.querySelector('.full-preview-card .monaco-editor .view-lines').getBoundingClientRect(); return { x: r.x + 40, y: r.y + 8 }; })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      await sleep(300);
+      await cdp.send('Input.insertText', { text: 'edit ' });
+      const dirty = await waitFor(cdp, `!!${byText('変更を保存', 'button')}`, 10000);
+      if (!dirty) return { ok: false, detail: { dirty } };
+      await click(cdp, byText('変更を保存', 'button'));
+      for (let i = 0; i < 50 && !puts.length; i++) await sleep(100);
+      const saved = await waitFor(cdp, `!${byText('変更を保存', 'button')}`, 10000);
+      return { ok: dirty && puts.length === 1 && puts[0].includes('edit ') && saved, detail: { dirty, puts: puts.length, body: (puts[0] || '').slice(0, 40), saved } };
     } finally { cdp.close(); }
   },
 

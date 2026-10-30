@@ -19,9 +19,8 @@ import { useShortcutScope, useShortcuts } from '../../shortcuts';
 import { useOptionalConfig } from '../../contexts/ConfigContext';
 import {
     formatSize, isTextFile, isImageFile,
-    isRomFile, isPotentiallyRom,
     isVideoFile, isArchiveFile,
-    getRomSystem, isExifRotatableImage,
+    isExifRotatableImage,
 } from '../../utils/fileUtils';
 import type { Inode } from '../../types';
 import { apiUrl, routes } from '../../lib/api';
@@ -42,6 +41,8 @@ import PreviewHeader from './Preview/PreviewHeader';
 import PreviewNavButton from './Preview/PreviewNavButton';
 import PreviewRotateControls from './Preview/PreviewRotateControls';
 import PreviewAiChatPanel from './Preview/PreviewAiChatPanel';
+import { usePreviewTextWrite } from './Preview/usePreviewTextWrite';
+import { chooseEmulator, type OpenAs } from './Preview/emulatorChoice';
 import PreviewTextEditor from './Preview/PreviewTextEditor';
 import InlineMediaPage from './Preview/InlineMediaPage';
 import RegistryViewerHost from './Preview/RegistryViewerHost';
@@ -63,14 +64,13 @@ interface FullPreviewOverlayProps {
     fileUuid?: string;
     filename?: string;
     onClose: () => void;
-    onSave?: () => boolean | void | Promise<boolean | void>;
-    saveLoading?: boolean;
-    editContent?: string;
-    setEditContent?: (content: string) => void;
+    /** The file was written from the text editor (the explorer reads its row again). */
+    onSaved?: () => void;
     photoDetail?: PhotoAssetDetail | null;
     onPhotoFaceSelect?: (personId: number | null, clusterId: number | null) => void;
     onPhotoFacesChanged?: () => void | Promise<void>;
-    forceEmulatorActive?: boolean;
+    /** How the user chose to open the file when it is not how it opens by itself ("play in the emulator"). */
+    openAs?: OpenAs;
     shareToken?: string;
     shareParentUuid?: string;
     onNext?: () => void;
@@ -90,10 +90,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     const modalLayerRef = useModalLayer<HTMLDivElement>('all', { keyboard: false });
     const configContext = useOptionalConfig();
     const {
-        file, fileUuid, filename, onClose, onSave, saveLoading,
-        editContent, setEditContent,
+        file, fileUuid, filename, onClose, onSaved,
         photoDetail, onPhotoFaceSelect, onPhotoFacesChanged,
-        forceEmulatorActive = false,
+        openAs,
         shareToken, shareParentUuid,
         onNext, onPrev, hasNext, hasPrev,
         isPersistent = false,
@@ -129,12 +128,9 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
     );
     const detectedRomSystem = typeof romDetect.data?.system === 'string' ? romDetect.data.system.trim() : '';
     const zipRomSystem = !romDetect.data?.is_mame_rom && detectedRomSystem ? detectedRomSystem : null;
-    const isStandardRom = isRomFile(actualFilename);
-    const isZipFile = actualFilename.toLowerCase().endsWith('.zip');
     const isGerberArchive = isArchiveFile(actualFilename) && richMetadata?.archive_type === 'gerber';
-    const forcedZipRomSystem = isZipFile && forceEmulatorActive ? 'mame2003_plus' : null;
-    const shouldOpenAsZipRom = isZipFile && Boolean(zipRomSystem || forcedZipRomSystem);
-    const shouldUseEmulator = !isGerberArchive && (isStandardRom || shouldOpenAsZipRom || (isPotentiallyRom(actualFilename) && forceEmulatorActive)) && actualFileUuid;
+    const emulator = chooseEmulator({ filename: actualFilename, gerberArchive: isGerberArchive, detectedZipSystem: zipRomSystem, openAs });
+    const shouldUseEmulator = emulator.use && actualFileUuid;
 
     // The body, first as far as it can be told without reading the file: the
     // head is read when it decides (a viewer's sniff, the `.ts` check, a body
@@ -199,15 +195,14 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
 
     const handleLoadOriginalPreview = () => setOriginalRequestedFor(contentKey);
 
+    const textWrite = usePreviewTextWrite(file?.file_uuid || fileUuid, onSaved);
     const text = usePreviewText({
         contentKey,
         contentUrl: resolveUrl('content'),
         head: headRead.head,
         headFailed: headRead.failed,
         wantsText: plan.kind === 'text',
-        editContent,
-        setEditContent,
-        onSave,
+        writeText: textWrite.write,
         otherLoading: archivePending || headRead.pending,
     });
     const { isDirty } = text;
@@ -412,9 +407,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         ? { kind: 'read-failed' as const }
         : plan;
     const bodyLoading = body.kind === 'loading' || body.kind === 'needs-head' || (body.kind === 'text' && text.pending);
-    const emulatorSystem = isStandardRom
-        ? getRomSystem(actualFilename)
-        : (shouldOpenAsZipRom ? (zipRomSystem || forcedZipRomSystem) : getRomSystem(actualFilename));
+    const emulatorSystem = emulator.system;
     const romUrlPath = actualFileUuid
         ? (isShareMode
             ? resolveUrl('content')
@@ -451,9 +444,10 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
         setIsDirty: text.setIsDirty,
         registerSaveHandler: text.registerSaveHandler,
     };
-    // The text editor saves through the caller (the explorer), and only it:
-    // another body has no text of the file to save.
-    const textEditable = !isShareMode && Boolean(onSave);
+    // The text editor writes the file itself, whoever opened the preview (the
+    // server refuses a user who may not write it); another body has no text
+    // of the file to save. A shared file is read-only here.
+    const textEditable = !isShareMode && Boolean(file?.file_uuid || fileUuid);
     // The text editor registers its save like any viewer that saves; nothing
     // else falls back to it.
     const textSaves = body.kind === 'text' && textEditable;
@@ -628,7 +622,7 @@ const FullPreviewOverlay: React.FC<FullPreviewOverlayProps> = (props) => {
                             sizeLabel={formatSize(metadata.size)}
                             mime={metadata.mime}
                             save={text.canSave
-                                ? { loading: Boolean(saveLoading), dirty: isDirty, onSave: handleSaveWrapper }
+                                ? { loading: textWrite.saving, dirty: isDirty, onSave: handleSaveWrapper }
                                 : null}
                             info={hasInlineMediaPage ? { showing: mediaPage.section, onToggle: mediaPage.toggle } : null}
                             download={canDownloadContent ? { url: resolveUrl('content'), prominent: isShareMode } : null}

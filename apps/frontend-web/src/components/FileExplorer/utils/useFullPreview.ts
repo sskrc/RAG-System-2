@@ -1,11 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { apiClient, apiUrl, routes } from '../../../lib/api';
 import type { Inode } from '../../../types';
 import useEventCallback from '../../../hooks/useEventCallback';
 import { currentUrl, goBack, replaceEntry } from '../../../router';
-// Type only: the registry itself loads with the lazy preview overlay.
-import { saveCollabDocument } from '../Viewers/Code/collabSession';
+import type { OpenAs } from '../Preview/emulatorChoice';
 import {
     FILE_QUERY_PARAM,
     PREVIEW_QUERY_PARAM,
@@ -20,37 +17,31 @@ import {
 export type PreviewPop = { left: true; sameFolder: boolean } | { left: false } | null;
 
 /**
- * The explorer's full-screen preview: the file, the text being edited and
- * its save, the emulator switch, the MIDI position, and the history entry
- * opening it pushes (`?file=…&preview=1`), so Back closes it.
+ * The explorer's full-screen preview: the file, how it was asked to open,
+ * and the history entry opening it pushes (`?file=…&preview=1`), so Back closes it.
  */
 /** `files`: the listing as shown; the arrows page through its files (folders skipped). */
 export const useFullPreview = (files: Inode[]) => {
-    const { t } = useTranslation();
     const [file, setFile] = useState<Inode | null>(null);
-    const [editContent, setEditContent] = useState('');
-    const [saveLoading, setSaveLoading] = useState(false);
-    const [forceEmulatorActive, setForceEmulatorActive] = useState(false);
+    const [openAs, setOpenAs] = useState<OpenAs | undefined>(undefined);
     const historyEntryRef = useRef<ExplorerUiHistoryEntry | null>(null);
 
     /** Closed without touching the history (a URL restore, a file gone). */
     const reset = useEventCallback(() => {
         setFile(null);
-        setForceEmulatorActive(false);
-        setEditContent('');
+        setOpenAs(undefined);
     });
 
     /**
      * Open `file`. The first open pushes a history entry (and writes the
      * file into the URL of the entry below it); stepping to another file
      * keeps the entry. The body is not read here: the overlay reads the head,
-     * and text up to a cap, and hands the text back through setEditContent;
-     * it reads an archive's listing itself too. This used to download the
+     * the text up to a cap, and an archive's listing itself. This used to download the
      * whole file for anything outside a hand-kept list, which left out disk
      * images and forced models in: a 293 MB .vhd crashed the tab
      * (virtual-disk-preview-oom-2026-09-29.md).
      */
-    const open = useEventCallback((next: Inode, options: { emulator?: boolean } = {}) => {
+    const open = useEventCallback((next: Inode, options: { openAs?: OpenAs } = {}) => {
         const current = getExplorerUiHistoryEntry();
         if (current?.kind === 'preview' && getPreviewOpenFromUrl()) historyEntryRef.current = current;
         const alreadyOpen = historyEntryRef.current && current?.id === historyEntryRef.current.id;
@@ -63,9 +54,8 @@ export const useFullPreview = (files: Inode[]) => {
             if (next.file_uuid) previewUrl.searchParams.set(PREVIEW_QUERY_PARAM, '1');
             historyEntryRef.current = pushExplorerUiHistoryEntry('preview', previewUrl);
         }
-        setForceEmulatorActive(Boolean(options.emulator));
+        setOpenAs(options.openAs);
         setFile(next);
-        setEditContent('');
     });
 
     /** The close button and Escape: back over the entry opening pushed, or just closed when there is none. */
@@ -95,24 +85,6 @@ export const useFullPreview = (files: Inode[]) => {
         return null;
     });
 
-    const save = useEventCallback(async () => {
-        if (!file?.file_uuid) return false;
-        setSaveLoading(true);
-        try {
-            // Prefer the collaborative session: the server persists the merged
-            // document (all participants' edits), not just this client's view.
-            const savedViaCollab = await saveCollabDocument(file.file_uuid).catch(() => false);
-            if (!savedViaCollab) await apiClient.put(apiUrl(routes.file, { uuid: file.file_uuid }), { content: editContent });
-            return true;
-        } catch (err) {
-            console.error('Save failed:', err);
-            alert(t('explorer.saveFailed'));
-            return false;
-        } finally {
-            setSaveLoading(false);
-        }
-    });
-
     /** A file is gone: its preview closes. */
     const forget = useEventCallback((ino: number) => {
         setFile((prev) => (prev?.id === ino ? null : prev));
@@ -139,11 +111,7 @@ export const useFullPreview = (files: Inode[]) => {
         requestClose,
         reset,
         popState,
-        editContent,
-        setEditContent,
-        save,
-        saveLoading,
-        forceEmulatorActive,
+        openAs,
         forget,
         follow,
         neighbour,

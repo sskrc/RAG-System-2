@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { apiClient, apiUrl, routes } from '../../../../lib/api';
 import type { TextChangeMeta } from './CollaborativeMonacoEditor';
-import { saveCollabDocument } from './collabSession';
+import { writeFileText } from './writeFileText';
 
 interface TextFileSaveOptions {
     fileUuid?: string;
@@ -43,10 +42,7 @@ export const useTextFileSave = ({ fileUuid, editable, onDirtyStateChange, regist
         const text = contentRef.current;
         if (!fileUuid || text === null) return false;
         try {
-            // Same order as the explorer's own save: the collaborative session
-            // holds everyone's edits; without one, the text as shown.
-            const viaCollab = await saveCollabDocument(fileUuid).catch(() => false);
-            if (!viaCollab) await apiClient.put(apiUrl(routes.file, { uuid: fileUuid }), { content: text });
+            await writeFileText(fileUuid, text);
             savedRef.current = text;
             onDirtyStateChange?.(false);
             return true;

@@ -8,8 +8,8 @@ import { usePreviewText } from '../usePreviewText';
 
 type Text = ReturnType<typeof usePreviewText>;
 
-/** The hook for one file the test names, with the caller's save as `onSave`. */
-const mount = (onSave: () => Promise<boolean>) => {
+/** The hook for one file the test names, with the file's write as `writeText`. */
+const mount = (writeText: (content: string) => Promise<boolean>) => {
     const seen: { text: Text | null } = { text: null };
     const Probe = ({ contentKey }: { contentKey: string }) => {
         const text = usePreviewText({
@@ -19,9 +19,7 @@ const mount = (onSave: () => Promise<boolean>) => {
             head: null,
             headFailed: false,
             wantsText: false,
-            editContent: '',
-            setEditContent: () => {},
-            onSave,
+            writeText,
             otherLoading: false,
         });
         useEffect(() => {
@@ -47,7 +45,7 @@ describe('usePreviewText: saving goes through what registered (AR-81)', () => {
         await act(async () => text().setIsDirty(true));
         expect(text().canSave).toBe(false);
         expect(await text().save()).toBe(false);
-        // The caller's save writes the text the preview read: none, here.
+        // The file's write writes the text the preview read: none, here.
         expect(onSave).not.toHaveBeenCalled();
     });
 
@@ -79,18 +77,19 @@ describe('usePreviewText: saving goes through what registered (AR-81)', () => {
         expect(nextSave).toHaveBeenCalledTimes(1);
     });
 
-    it('saves the text through the caller once the text editor registers it', async () => {
-        const onSave = vi.fn(async () => true);
+    it('writes the edited text once the text editor registers its save', async () => {
+        const onSave = vi.fn(async (content: string) => content.length > 0);
         const { render, text } = mount(onSave);
         render('notes');
         await act(async () => {
             text().registerSaveHandler(text().saveText);
         });
-        await act(async () => text().setIsDirty(true));
+        await act(async () => text().onEditorChange('edited', { source: 'local' }));
+        expect(text().isDirty).toBe(true);
         await act(async () => {
             expect(await text().save()).toBe(true);
         });
-        expect(onSave).toHaveBeenCalledTimes(1);
+        expect(onSave).toHaveBeenCalledWith('edited');
         expect(text().isDirty).toBe(false);
     });
 });

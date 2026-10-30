@@ -9,7 +9,8 @@ import type { AiIndexReport } from './Sidebar/aiIndexTypes';
 import AclSection from './Sidebar/AclSection';
 import ShareSection from './Sidebar/ShareSection';
 import type { Inode } from '../../types';
-import { formatSize, isUtaformatixSupported, isPotentiallyRom, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
+import { formatSize, isUtaformatixSupported, isMidiFile, isWebPublishable } from '../../utils/fileUtils';
+import { canOpenAsEmulator } from './Preview/emulatorChoice';
 import { canSeparate, canUpscale, conversionMediaType, useJobCapabilities } from '../../services/UserJobService';
 import { apiClient, errorMessage, publishedPagePath, publishedPageUrl, apiUrl, routes } from '../../lib/api';
 import { copyTextToClipboard } from '../../utils/clipboard';
@@ -250,7 +251,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                         const canOpenImageUpscale = imageUpscaleEnabled && canUpscale(jobCapabilities, selectedFile.name);
                                         const canOpenConversion = mediaConversionEnabled && isConvertible(selectedFile.name);
                                         const canOpenSeparation = canSeparate(jobCapabilities, selectedFile.name);
-                                        const canOpenEmulator = isPotentiallyRom(selectedFile.name) || selectedFile.name.toLowerCase().endsWith('.zip');
+                                        const canOpenEmulator = canOpenAsEmulator(selectedFile.name);
                                         const hasMenuItems = isMidiFile(selectedFile.name) || isUtaformatixSupported(selectedFile.name) || canOpenConversion || canOpenImageUpscale || canOpenSeparation || canOpenEmulator || (allowPublishing && isWebPublishable(selectedFile));
                                         return hasMenuItems ? (
                                             <div className={styles.moreMenuAnchor}>
@@ -335,7 +336,7 @@ const FileDetailsSidebar: React.FC<FileDetailsSidebarProps> = (props) => {
                                                             </button>
                                                         )}
 
-                                                            {(isPotentiallyRom(selectedFile.name) || selectedFile.name.toLowerCase().endsWith('.zip')) && (
+                                                            {canOpenEmulator && (
                                                                 <button
                                                                     className="ui-menu-row"
                                                                     onClick={() => {
