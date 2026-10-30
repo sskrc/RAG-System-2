@@ -79,4 +79,4 @@
 
 ## 8. 実機で見ていないもの
 
-分割の修正のうち、dev で見られなかったものは [device-verification-pending-2026-10-13.md](../open/device-verification-pending-2026-10-13.md) に足した。
+分割の修正のうち、dev で見られなかったものは [device-verification-pending-2026-10-13.md](device-verification-pending-2026-10-13.md) に足した。

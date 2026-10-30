@@ -23,6 +23,7 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 | 文書 | 内容 |
 | --- | --- |
 | [architecture-review-remaining-2026-10-26.md](research/open/architecture-review-remaining-2026-10-26.md) | 設計の監査 (AR-1〜119) の方針が全段済んだ後に残った 14 項目。済んだ AR-39・AR-48・AR-55 は [architecture-review-remaining-2026-10-19.md](research/done/architecture-review-remaining-2026-10-19.md)、そのほかの済んだ部分は [元の文書](research/done/architecture-review-2026-10-10.md)。直し方は [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) |
+| [dead-pub-items-2026-10-30.md](research/open/dead-pub-items-2026-10-30.md) | 使われない pub の 17 件 (AR-107)。消すか残すかの判断待ち |
 | [security-leftovers-remaining-2026-10-31.md](research/open/security-leftovers-remaining-2026-10-31.md) | セキュリティの精査で見送ったもの・見ていない範囲・直した後に残った別の問題 (旧 remaining.md の 38〜47 の残り。済んだ 39 と 46 の 7z は [security-leftovers-remaining-2026-10-26.md](research/done/security-leftovers-remaining-2026-10-26.md))。直し方は [security-leftovers-fixes-2026-10-30.md](plan/open/security-leftovers-fixes-2026-10-30.md) |
 | [yue2-capabilities-2026-10-29.md](research/open/yue2-capabilities-2026-10-29.md) | YuE2 と YuE2-Turbo でできること。方針 [yue2-music-backends-2026-10-29.md](plan/open/yue2-music-backends-2026-10-29.md) の実機の段が残る |
 
@@ -30,10 +31,9 @@ AI エージェントとの作業記録。運用規約はリポジトリ直下�
 
 | 文書 | 内容 |
 | --- | --- |
-| [sonnet-session-prompts-2026-10-30.md](plan/open/sonnet-session-prompts-2026-10-30.md) | 下の 10-30 の方針を、Sonnet 5.5 のセッションで 1 本ずつ実装するためのプロンプト 19 本と、流す順番 |
 | [chat-features-remaining-2026-10-24.md](plan/open/chat-features-remaining-2026-10-24.md) | AI チャットと AI サービスの機能追加の残り: 実機の確認 (Z)。カメラの文の吹き出しと削除 (H4) は 10-30 に済んだ。判断待ちは 10-30 に全部決まった |
 | [chat-ask-user-remaining-2026-10-29.md](plan/open/chat-ask-user-remaining-2026-10-29.md) | ask_user の実機の確認 (Anthropic の行・音声会話) |
-| [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) | 設計の監査の残り 14 項目の直し (AR-8・AR-110 は行わない) |
+| [architecture-review-leftovers-2026-10-30.md](plan/open/architecture-review-leftovers-2026-10-30.md) | 設計の監査の残り 14 項目の直し。AR-107 の pub の死蔵 (17 件、[dead-pub-items-2026-10-30.md](research/open/dead-pub-items-2026-10-30.md)) だけが残る (AR-8・AR-110 は行わない) |
 | [security-leftovers-fixes-2026-10-30.md](plan/open/security-leftovers-fixes-2026-10-30.md) | セキュリティの精査の残り (39・42・45〜47) の直し |
 | [yue2-music-backends-2026-10-29.md](plan/open/yue2-music-backends-2026-10-29.md) | 音楽生成の 2 系統。別の PC の作業 (B0) と本物での確認 (B11) が残る |
 

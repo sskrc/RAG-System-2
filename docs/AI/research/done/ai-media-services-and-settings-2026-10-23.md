@@ -70,7 +70,7 @@
 - `.cur` は `core/src/media_types.rs:232` (`photo().convert().magick()`、サムネイルは ImageMagick)、`.ico` は `:282` (`browser()`、サムネイルは image クレート)。フロントは `utils/fileExtensions.ts:79-80`・`SERVER_THUMBNAIL_EXTENSIONS` (`:292,295`)。専用のビューアは無く、写真のページでサーバーのサムネイルを出す (`previewMediaSources.ts:52`)。
 - `.ani` はリポジトリのどこにも無い。
 - 近い土台は `Viewers/Image/ImageStage.tsx` (自前でデコードした canvas にパン・ズーム・`pixelArt`)。DDS・TGA・XPM などがこれを使う。フレームを送る機能は無い。
-- 新しい形式の配線は 10 か所 ([architecture-review-remaining-2026-10-26.md](architecture-review-remaining-2026-10-26.md) の AR-82)。バックエンドで扱うなら `media_types.rs` の `FORMATS` (アルファベット順、試験 `:762`)。
+- 新しい形式の配線は 10 か所 ([architecture-review-remaining-2026-10-26.md](../open/architecture-review-remaining-2026-10-26.md) の AR-82)。バックエンドで扱うなら `media_types.rs` の `FORMATS` (アルファベット順、試験 `:762`)。
 
 形式 (RIFF `ACON`):
 

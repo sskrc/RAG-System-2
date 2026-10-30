@@ -2,7 +2,7 @@
 
 [security-leftovers-2026-10-13.md](../done/security-leftovers-2026-10-13.md) の残り。2026-10-19 に、済んだ部分を元の名前の文書に残して `done/` に移し、残りをこの文書に分けた。
 
-**2026-10-26 に、この文書のうち方針 [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 2・5・7・8・9・11 で直したものを、元の名前のまま `done/` に残し、残り (38・42・47 と、39・45・46 の直していない分) を [security-leftovers-remaining-2026-10-26.md](../open/security-leftovers-remaining-2026-10-26.md) に分けた。**
+**2026-10-26 に、この文書のうち方針 [open-research-priority-fixes-2026-10-26.md](../../plan/done/open-research-priority-fixes-2026-10-26.md) の段 2・5・7・8・9・11 で直したものを、元の名前のまま `done/` に残し、残り (38・42・47 と、39・45・46 の直していない分) を [security-leftovers-remaining-2026-10-26.md](security-leftovers-remaining-2026-10-26.md) に分けた。**
 直した内容は [prs/open-research-priority-fixes-2026-10-26.md](../../prs/open-research-priority-fixes-2026-10-26.md)。番号 (38〜47) は元のまま。
 
 | 項目 | 直したこと |
