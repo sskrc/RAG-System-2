@@ -62,6 +62,8 @@ export const FILE_KIND_EXTENSIONS = {
         'traceevents', 'dwi', 'osu', 'prototxt', 'pbtxt', 'param', 'params', 'tnnproto',
         'jsonl', 'ndjson', 'dot', 'gv', 'adoc', 'asciidoc', 'srt', 'vtt', 'ass', 'ssa', 'lrc',
         'mmd', 'puml', 'plantuml', 'pu',
+        // Markdown's other suffixes and Toon: text the editor already highlighted.
+        'markdown', 'mdown', 'mkd', 'mkdn', 'toon',
         // Model checkpoints' indexes: JSON, which their longer suffix would
         // otherwise hide (a name has only its longest suffix's kinds).
         'safetensors.index.json', 'bin.index.json',
@@ -88,6 +90,8 @@ export const FILE_KIND_EXTENSIONS = {
     xpm: ['xpm'],
     dds: ['dds'],
     tga: ['tga'],
+    // HEIC and HEIF: the browser cannot draw them, the server makes a high-quality rendering.
+    heic: ['heic', 'heif'],
     ani: ['ani'],
     browserViewableImage: ['jpg', 'jpeg', 'jfif', 'png', 'gif', 'webp', 'bmp', 'svg'],
     audio: [

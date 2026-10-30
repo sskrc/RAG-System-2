@@ -39,6 +39,8 @@ export const isDdsFile = (name: string) => hasKind(name, 'dds');
 
 export const isTgaFile = (name: string) => hasKind(name, 'tga');
 
+export const isHeicFile = (name: string) => hasKind(name, 'heic');
+
 export const isAniFile = (name: string) => hasKind(name, 'ani');
 
 export const isBrowserViewableImage = (name: string) => hasKind(name, 'browserViewableImage');
@@ -48,35 +50,6 @@ export const isAudioFile = (name: string) => hasKind(name, 'audio');
 export const isBrowserPlayableAudio = (name: string) => hasKind(name, 'browserPlayableAudio');
 
 export const isVideoFile = (name: string) => hasKind(name, 'video');
-
-export const isBrowserPlayableVideo = (name: string) => {
-    if (!name) return false;
-    const ext = extensionOf(name);
-    if (!ext) return false;
-
-    const mimeByExt: Record<string, string> = {
-        mp4: 'video/mp4',
-        webm: 'video/webm',
-        ogg: 'video/ogg',
-        mov: 'video/quicktime',
-        mkv: 'video/x-matroska',
-        m4v: 'video/mp4',
-        ogv: 'video/ogg',
-    };
-
-    const mime = mimeByExt[ext];
-    if (!mime) return false;
-
-    // Browser runtime check for real codec/container support.
-    if (typeof document !== 'undefined') {
-        const video = document.createElement('video');
-        const support = video.canPlayType(mime);
-        return support === 'probably' || support === 'maybe';
-    }
-
-    // Non-browser fallback (e.g. tests/SSR)
-    return ['mp4', 'webm', 'ogg'].includes(ext);
-};
 
 type WebmAudioMetadata = {
     streams?: Array<{

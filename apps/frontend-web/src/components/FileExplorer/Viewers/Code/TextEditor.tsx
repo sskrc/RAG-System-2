@@ -21,6 +21,7 @@ import { schemeOfTheme, useTheme } from '../../../../theme';
 import StatusPane from '../../../common/StatusPane';
 import { below } from '../../../../theme/breakpoints';
 import { pickEditorPreview } from './editorPreviews';
+import { editorLanguageOf } from '../../../../utils/editorLanguages';
 
 type TextEditorViewMode = 'edit' | 'preview' | 'split';
 
@@ -87,77 +88,7 @@ const TextEditor: React.FC<TextEditorProps> = ({ value, onChange, filename, file
     // Ctrl+K M only applies to the file it was invoked on, like the view mode.
     const [languageOverride, setLanguageOverride] = useState<{ key: string; language: string } | null>(null);
     const language = useMemo(() => {
-        const langMap: Record<string, string> = {
-            'js': 'javascript',
-            'ts': 'typescript',
-            'tsx': 'typescript',
-            'jsx': 'javascript',
-            'rs': 'rust',
-            'py': 'python',
-            'rb': 'ruby',
-            'md': 'markdown',
-            'markdown': 'markdown',
-            'mdown': 'markdown',
-            'mkd': 'markdown',
-            'mkdn': 'markdown',
-            'json': 'json',
-            'html': 'html',
-            'htm': 'html',
-            'mhtml': 'html',
-            'css': 'css',
-            'yml': 'yaml',
-            'yaml': 'yaml',
-            'toml': 'toml',
-            'sh': 'shell',
-            'sql': 'sql',
-            'cpp': 'cpp',
-            'cc': 'cpp',
-            'c': 'c',
-            'go': 'go',
-            'ino': 'cpp',
-            'php': 'php',
-            'xml': 'xml',
-            'xsd': 'xml',
-            'bat': 'bat',
-            'cmd': 'bat',
-            'vbs': 'vb',
-            'ini': 'ini',
-            'htaccess': 'ini',
-            'config': 'ini',
-            'user': 'xml',
-            'ps1': 'powershell',
-            'kt': 'kotlin',
-            'cs': 'csharp',
-            'java': 'java',
-            'vb': 'vb',
-            'asm': 'nasm',
-            'diff': 'diff',
-            'patch': 'diff',
-            'tex': 'latex',
-            'json5': 'json',
-            'eps': 'postscript',
-            'toon': 'plaintext',
-            'list': 'plaintext',
-            'jsonl': 'plaintext',
-            'ndjson': 'plaintext',
-            'dot': 'plaintext',
-            'gv': 'plaintext',
-            'adoc': 'plaintext',
-            'asciidoc': 'plaintext',
-            'srt': 'plaintext',
-            'vtt': 'plaintext',
-            'ass': 'plaintext',
-            'ssa': 'plaintext',
-            'lrc': 'plaintext',
-            // ABC notation: its `V: Vocal` lines would send every edit through the YAML guess below.
-            'abc': 'plaintext',
-            'mmd': 'plaintext',
-            'puml': 'plaintext',
-            'plantuml': 'plaintext',
-            'pu': 'plaintext'
-        };
-
-        const lang = langMap[extension];
+        const lang = editorLanguageOf(extension);
         if (lang) return lang;
 
         // Fallback to content-based detection

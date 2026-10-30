@@ -1,4 +1,4 @@
-import { isBrowserViewableImage, isEpsFile } from '../../../utils/fileUtils';
+import { isBrowserViewableImage, isEpsFile, isHeicFile } from '../../../utils/fileUtils';
 
 interface MediaUrls {
   preview_url?: string | null;
@@ -41,7 +41,7 @@ export const previewMediaSources = (input: PreviewMediaSourceInput) => {
   const hasPreviewSource = input.derivativeGenerationEnabled
     && (asset?.derivative_status || '').toLowerCase() === 'ready'
     && Boolean(previewUrl);
-  const canLoadHeicHighQuality = /\.(heic|heif)$/i.test(input.filename)
+  const canLoadHeicHighQuality = isHeicFile(input.filename)
     && input.heicHighQualityEnabled
     && Boolean(highQualityUrl);
   const canLoadOriginal = input.showsAsVideo
