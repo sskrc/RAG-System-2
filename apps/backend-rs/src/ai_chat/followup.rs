@@ -185,14 +185,41 @@ fn call_of(operation: Option<&Value>) -> (String, Value) {
     (trim_text(&name, 64), arguments)
 }
 
+/// The field of a card that holds the row the turn that made it ran on. The
+/// server puts it on every card it registers for a turn
+/// ([`stamp_card_row`]); the client's copy does not decide it.
+pub(super) const CARD_ROW_FIELD: &str = "card_row_id";
+
+/// Puts the row the turn runs on into `pending`, for a card that brings
+/// outside data to the model ([`brings_outside_data`]).
+pub(super) fn stamp_card_row(pending: &mut Value, row_id: &str) {
+    if let Some(object) = pending.as_object_mut() {
+        object.entry(CARD_ROW_FIELD).or_insert_with(|| Value::String(row_id.to_string()));
+    }
+}
+
+/// Whether the result of a card of `kind` is what a search, a request, an
+/// MCP tool or yt-dlp's lookup brought in: data from outside that the click
+/// let one row have, as a read's result is (chat-stop-and-follow-2026-10-30.md
+/// CS2, SE-33). The result of a change of files or a job is a line about
+/// what the user approved, and goes to whichever row answers.
+fn brings_outside_data(kind: &str) -> bool {
+    kind == "mcp_call"
+        || Tool::named(kind).is_some_and(|tool| {
+            matches!(tool, Tool::WebSearch | Tool::HttpRequest | Tool::YtDlpInfo | Tool::YtDlpSearch)
+        })
+}
+
 /// The row a card names as the one its result goes to: a read's
 /// `chat_model_id`, a delegation's `parent_model_id` (null for the default
-/// row). `None` for a card that names no row.
+/// row), the row that made a card of outside data (a card from before the
+/// field was stamped names none). `None` for a card that names no row.
 fn named_row(operation: &Value) -> Option<Option<&str>> {
     let args = operation.get("arguments").unwrap_or(&Value::Null);
     match field_str(operation, "kind")? {
         READ_TOOL_KIND => Some(field_str(args, "chat_model_id")),
         TASK_DELEGATE_KIND => Some(field_str(args, "parent_model_id")),
+        kind if brings_outside_data(kind) => field_str(operation, CARD_ROW_FIELD).map(Some),
         _ => None,
     }
 }
@@ -581,6 +608,44 @@ mod tests {
         assert!(!followup.text.contains("DUMMY-ERROR"), "{}", followup.text);
         state.chat.operation_runs.record(1000, "w", OperationRun::Executed { operation: card("write_file", "w"), context: "DUMMY-WRITE".into() });
         assert!(ask("w", Some("row-y")).1.contains("DUMMY-WRITE"));
+    }
+
+    /// CS2 (SE-33): the result of a search, a request or an MCP tool is
+    /// outside data the click let one row have: the card names the row that
+    /// made it, and the result goes only to that row. A card from before the
+    /// field was stamped names none, and a change of files is not bound.
+    #[test]
+    fn a_card_of_outside_data_names_the_row_that_made_it() {
+        let state = crate::api::test_support::test_chat();
+        two_rows(&state);
+        let outside = |kind: &str, id: &str, row: Option<&str>| {
+            let mut operation = card(kind, id);
+            operation["arguments"] = json!({"tool": kind, "arguments": {}});
+            if let Some(row) = row {
+                stamp_card_row(&mut operation, row);
+                // The first row stays: the stamp is the server's, once.
+                stamp_card_row(&mut operation, "row-other");
+            }
+            state.chat.operation_runs.record(1000, id, OperationRun::Executed { operation, context: "DUMMY-OUTSIDE".into() });
+        };
+        let goes_to = |id: &str, model: &str| {
+            let followup = followup_on_turn(&state, 1000, &request_on(id, Some(model)), language::Language::Ja).unwrap();
+            (serde_json::to_string(&followup.exchange).unwrap() + &followup.system).contains("DUMMY-OUTSIDE")
+        };
+        for (n, kind) in ["web_search", "http_request", "mcp_call", "yt_dlp_search", "yt_dlp_info"].into_iter().enumerate() {
+            let (same, other, old) = (format!("same-{n}"), format!("other-{n}"), format!("old-{n}"));
+            outside(kind, &same, Some("row-x"));
+            outside(kind, &other, Some("row-x"));
+            outside(kind, &old, None);
+            assert!(goes_to(&same, "row-x"), "{kind}");
+            assert!(!goes_to(&other, "row-y"), "{kind}");
+            assert!(goes_to(&old, "row-y"), "{kind}: a card with no stamp names no row");
+        }
+        let mut write = card("write_file", "w2");
+        stamp_card_row(&mut write, "row-x");
+        state.chat.operation_runs.record(1000, "w2", OperationRun::Executed { operation: write, context: "DUMMY-WRITE".into() });
+        let followup = followup_on_turn(&state, 1000, &request_on("w2", Some("row-y")), language::Language::Ja).unwrap();
+        assert!(followup.text.contains("DUMMY-WRITE"), "a change of files is not bound");
     }
 
     /// SE-33: a delegation card names the row the turn ran on. A client that

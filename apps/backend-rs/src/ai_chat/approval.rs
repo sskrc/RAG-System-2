@@ -117,12 +117,9 @@ pub(super) async fn settle_pending_result(
             (result, None)
         }
         Err(error) => {
-            let mut failed = ToolResult::err(
-                &result.tool,
-                &result.call_id,
-                result.step,
-                format!("操作を確認なしで実行しましたが失敗しました: {error}"),
-            );
+            // A stop is not a failure of the operation: the turn ends at it.
+            let message = if turn_stopped() { error.message.clone() } else { format!("操作を確認なしで実行しましたが失敗しました: {error}") };
+            let mut failed = ToolResult::err(&result.tool, &result.call_id, result.step, message);
             failed.auto_approved = Some(reason.to_string());
             (failed, None)
         }
@@ -760,6 +757,35 @@ mod read_confirmation_tests {
         let local = state_with_row("http://127.0.0.1:11434", None);
         let result = conversation_route(&local, &list, &ask).await;
         assert!(result.pending_operation.is_none());
+    }
+}
+
+#[cfg(test)]
+mod stopped_card_tests {
+    use super::*;
+
+    /// CS1: a card run at once under full access is held to the turn's
+    /// stop: it does not start after it, and the result is the stop, not a
+    /// failure of the operation.
+    #[tokio::test]
+    async fn an_automatic_run_ends_with_the_turn() {
+        let state = crate::api::test_support::test_chat();
+        let pending = pending_operation(
+            WEB_SEARCH_KIND,
+            json!({"tool": "web_search", "arguments": {"query": "x"}}),
+            "x".to_string(),
+            "web_search".to_string(),
+            "summary".to_string(),
+            "",
+        );
+        let result = ToolResult::pending("web_search", "call-1", 1, "waiting".to_string(), pending);
+        let everything = ApprovalPolicy { full_access: true, auto_kinds: Default::default() };
+        let stop = tokio_util::sync::CancellationToken::new();
+        stop.cancel();
+        let (settled, still_pending) =
+            run_turn_stoppable(stop, settle_pending_result(&state, 1000, &everything, result)).await;
+        assert!(still_pending.is_none());
+        assert_eq!(settled.error.as_deref(), Some(super::super::runtime::STOPPED_TOOL_ERROR), "{settled:?}");
     }
 }
 

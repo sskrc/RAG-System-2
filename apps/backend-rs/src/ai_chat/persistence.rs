@@ -75,10 +75,32 @@ impl SessionTurnGuard {
         Some(Self { turns: active.turns.clone(), session_id: Some(session_id.to_string()), stop })
     }
 
+    /// The run of the approved card `operation_id` (`run_operation`): listed
+    /// under the user, as a turn with no conversation is, and under the
+    /// card, which [`ActiveTurns::stop_operation`] names. Not under the
+    /// conversation: a card's run leaves the conversation free. `None` when
+    /// that card is already running.
+    pub(super) fn acquire_operation(active: &ActiveTurns, operation_id: &str, owner_uid: u32) -> Option<Self> {
+        let stop = tokio_util::sync::CancellationToken::new();
+        let key = operation_key(operation_id);
+        let mut turns = active.turns.lock().ok()?;
+        if turns.contains_key(&key) {
+            return None;
+        }
+        turns.insert(key.clone(), ActiveTurn { owner_uid, stop: stop.clone() });
+        Some(Self { turns: active.turns.clone(), session_id: Some(key), stop })
+    }
+
     /// The flag this turn stops at (see `run_turn_stoppable`).
     pub(super) fn stop_token(&self) -> tokio_util::sync::CancellationToken {
         self.stop.clone()
     }
+}
+
+/// The key a card's run is listed under: one no conversation id can have
+/// (ids are uuids), as the turns with no conversation have.
+fn operation_key(operation_id: &str) -> String {
+    format!("\0operation-{}", operation_id.trim())
 }
 
 impl Drop for SessionTurnGuard {
@@ -108,6 +130,14 @@ impl ActiveTurns {
             }
             _ => false,
         }
+    }
+
+    /// Stops the run of the approved card `operation_id` if `uid` clicked it
+    /// (chat-stop-and-follow-2026-10-30.md CS1). `false` when it is not
+    /// running (or is someone else's: not told apart).
+    pub(super) fn stop_operation(&self, operation_id: &str, uid: u32) -> bool {
+        let operation_id = operation_id.trim();
+        !operation_id.is_empty() && self.stop(&operation_key(operation_id), uid)
     }
 
     /// Stops every running turn that runs as `uid`: the user was logged out
@@ -189,6 +219,39 @@ pub(super) async fn until_turn_stopped() {
     match TURN_STOP.try_with(|control| control.stop.clone()) {
         Ok(stop) => stop.cancelled().await,
         Err(_) => std::future::pending().await,
+    }
+}
+
+/// What a call that was running when it was stopped reports.
+pub(super) fn stopped_error() -> ToolError {
+    ToolError::final_error(super::runtime::STOPPED_TOOL_ERROR)
+}
+
+/// `work`, unless the turn this task runs is stopped first (or was already):
+/// then `work` is dropped where it stands, which kills the programs it
+/// started (their process groups) and removes its scratch, and the call is
+/// [`stopped_error`]. The stop is also the end of the session the turn was
+/// started from (`bind_turn_to_session` cancels it), so a card's run does not
+/// outlive its session either (security-review-fixes-2026-10-12.md SE-31).
+///
+/// For work that only waits on a program or a server. A change of the
+/// user's files is not put here: dropped half way, it would be left half
+/// made (chat-stop-and-follow-2026-10-30.md CS1).
+pub(super) async fn unless_turn_stopped<T>(
+    work: impl std::future::Future<Output = Result<T, ToolError>>,
+) -> Result<T, ToolError> {
+    if turn_stopped() {
+        return Err(stopped_error());
+    }
+    tokio::select! {
+        biased;
+        _ = until_turn_stopped() => Err(stopped_error()),
+        outcome = work => match outcome {
+            // A failure that comes after the stop is the stop's: what it did
+            // (a child's loop that ended at it).
+            Err(_) if turn_stopped() => Err(stopped_error()),
+            outcome => outcome,
+        },
     }
 }
 
@@ -1117,6 +1180,105 @@ mod turn_guard_tests {
         assert!(!turns.stop("\0turn-without-conversation-0", uid) || without.stop_token().is_cancelled());
         drop(without);
         assert_eq!(turns.stop_all_of(uid), 1, "a finished turn is no longer listed");
+    }
+
+    /// CS1: the run of an approved card is listed under the card: its owner
+    /// stops it by the id, anyone else cannot, and the same card is not run
+    /// twice at once.
+    #[tokio::test]
+    async fn a_card_run_is_stopped_by_its_operation_id() {
+        let turns = ActiveTurns::default();
+        let run = SessionTurnGuard::acquire_operation(&turns, "op-1", 1000).unwrap();
+        assert!(SessionTurnGuard::acquire_operation(&turns, "op-1", 1000).is_none(), "already running");
+        assert!(SessionTurnGuard::acquire_operation(&turns, "op-2", 1000).is_some());
+        assert!(!turns.stop_operation("op-1", 1001), "someone else's");
+        assert!(!turns.stop_operation("", 1000));
+        assert!(!run.stop_token().is_cancelled());
+        assert!(turns.stop_operation(" op-1 ", 1000));
+        assert!(run.stop_token().is_cancelled());
+        // The conversation named like the card is not the card.
+        assert!(!turns.stop("op-1", 1000) || run.stop_token().is_cancelled());
+        // And it is found by its user, as any run is (SD-42).
+        let other = SessionTurnGuard::acquire_operation(&turns, "op-3", 1002).unwrap();
+        assert_eq!(turns.stop_all_of(1002), 1);
+        assert!(other.stop_token().is_cancelled());
+        drop(run);
+        assert!(!turns.stop_operation("op-1", 1000), "a finished run is no longer listed");
+    }
+
+    fn pid_alive(pid: i32) -> bool {
+        // A zombie is gone for this purpose: its program has been killed.
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .map(|stat| !stat.rsplit(") ").next().unwrap_or("").starts_with('Z'))
+            .unwrap_or(false)
+    }
+
+    /// CS1: a program that never ends by itself is killed, with its group, by
+    /// the stop of the turn, and the call says it was stopped.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stop_kills_the_program_a_call_waits_on() {
+        let dir = std::env::temp_dir().join(format!("chat-stop-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pid_file = dir.join("pid");
+        let child_file = dir.join("child");
+        let stop = tokio_util::sync::CancellationToken::new();
+        let script = format!("echo $$ > {}; sleep 300 & echo $! > {}; wait", pid_file.display(), child_file.display());
+        let work = run_turn_stoppable(stop.clone(), async move {
+            unless_turn_stopped(async {
+                let mut command = tokio::process::Command::new("sh");
+                command.args(["-c", &script]);
+                crate::common::process::run_capped(command, std::time::Duration::from_secs(300), 1024)
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| ToolError::from(error.to_string()))
+            })
+            .await
+        });
+        let task = tokio::spawn(work);
+        let read_pid = |file: &std::path::Path| {
+            std::fs::read_to_string(file).ok().and_then(|text| text.trim().parse::<i32>().ok())
+        };
+        let (mut leader, mut grandchild) = (None, None);
+        for _ in 0..100 {
+            (leader, grandchild) = (read_pid(&pid_file), read_pid(&child_file));
+            if leader.is_some() && grandchild.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let (leader, grandchild) = (leader.expect("the program started"), grandchild.expect("and its child"));
+        assert!(pid_alive(leader) && pid_alive(grandchild));
+        stop.cancel();
+        let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), task)
+            .await
+            .expect("the call ended at the stop")
+            .unwrap();
+        assert_eq!(outcome.unwrap_err().message, super::super::runtime::STOPPED_TOOL_ERROR);
+        for _ in 0..100 {
+            if !pid_alive(leader) && !pid_alive(grandchild) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(!pid_alive(leader), "the program was killed");
+        assert!(!pid_alive(grandchild), "and what it started");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// CS1: a call that comes after the stop does not start.
+    #[tokio::test]
+    async fn a_call_after_the_stop_does_not_start() {
+        let stop = tokio_util::sync::CancellationToken::new();
+        stop.cancel();
+        let started = std::sync::atomic::AtomicBool::new(false);
+        let outcome = run_turn_stoppable(stop, unless_turn_stopped(async {
+            started.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }))
+        .await;
+        assert!(outcome.is_err() && !started.load(std::sync::atomic::Ordering::SeqCst));
+        // Outside a turn nothing is stopped.
+        assert!(unless_turn_stopped(async { Ok(1) }).await.is_ok());
     }
 
     /// SD-42: a turn started from a session is stopped the moment the session

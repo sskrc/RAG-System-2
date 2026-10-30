@@ -82,19 +82,26 @@ pub async fn chat_activity(
 
 #[derive(Debug, Deserialize)]
 pub struct StopTurnRequest {
+    /// The conversation whose running turn to stop.
+    #[serde(default)]
     pub session_id: String,
+    /// Or the approved card whose run to stop (`run_operation`): the run
+    /// leaves the conversation free, so it is named by the card.
+    #[serde(default)]
+    pub operation_id: String,
 }
 
 /// Stops the caller's running turn in a conversation (the stop button, an
 /// edit while answering): what was written so far is kept as the answer,
-/// marked stopped (PA-194). 204 when a turn was stopped, 404 when none of
-/// the caller's was running.
+/// marked stopped (PA-194), or the caller's run of an approved card
+/// (`operation_id`). 204 when one was stopped, 404 when none of the caller's
+/// was running.
 pub async fn stop(
     AuthUid(uid): AuthUid,
     State(state): State<Arc<ApiState>>,
     Json(request): Json<StopTurnRequest>,
 ) -> StatusCode {
-    if state.chat.stop_turn(&request.session_id, uid) {
+    if state.chat.stop_turn(&request.session_id, uid) || state.chat.stop_operation(&request.operation_id, uid) {
         StatusCode::NO_CONTENT
     } else {
         StatusCode::NOT_FOUND

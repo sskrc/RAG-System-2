@@ -1082,6 +1082,35 @@ mod tests {
         (Arc::new(UserJobManager::new(state.files.clone())), state)
     }
 
+    /// SE-78: the administrator's switch of a kind is looked at where a job
+    /// starts, which the API and the chat both go through, and nowhere else:
+    /// a call that starts a job with the kind switched off is refused before
+    /// the source is looked at.
+    #[tokio::test]
+    async fn a_kind_that_is_switched_off_starts_no_job() {
+        let state = crate::api::test_support::test_state();
+        let mut layer = state.settings.stored();
+        layer.media_conversion_enabled = Some(false);
+        layer.image_upscale_enabled = Some(false);
+        state.settings.save(&layer).unwrap();
+        let source = Arc::new(crate::api::test_support::make_inode(
+            9,
+            crate::common::metadata::ROOT_INODE,
+            "clip.mp4",
+            crate::common::inode::FileKind::File,
+            1000,
+        ));
+        for work in [
+            WorkRequest::Conversion(ConversionRequest::Preset { target_format: "webm".to_string(), options: None }),
+            WorkRequest::Upscale { model_id: None },
+        ] {
+            let request = StartRequest { source: source.clone(), work, save_to_storage: false, into: None };
+            let refused = start_job(&state, 1000, request).await.unwrap_err();
+            assert_eq!(refused, StartError::Disabled);
+        }
+        assert!(state.user_jobs.list(1000).is_empty());
+    }
+
     async fn until(what: &str, mut done: impl FnMut() -> bool) {
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while !done() {

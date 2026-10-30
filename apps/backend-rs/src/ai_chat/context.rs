@@ -43,6 +43,12 @@ impl ChatState {
         self.active_turns.stop(session_id, uid)
     }
 
+    /// Stops the run of the approved card `operation_id` if `uid` clicked it
+    /// ([`ActiveTurns::stop_operation`]).
+    pub fn stop_operation(&self, operation_id: &str, uid: u32) -> bool {
+        self.active_turns.stop_operation(operation_id, uid)
+    }
+
     /// Stops every running turn that runs as `uid`
     /// ([`ActiveTurns::stop_all_of`]). Returns how many.
     pub fn stop_turns_of(&self, uid: u32) -> usize {

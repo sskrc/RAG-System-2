@@ -210,8 +210,11 @@ pub(super) async fn run_chat_request(
                 }
                 return;
             }
-            StepEnd::Pending { mut result, pending } => {
+            StepEnd::Pending { mut result, mut pending } => {
                 let ctx = &mut agent.ctx;
+                // The row this turn runs on: a card of outside data goes
+                // back to it only (SE-33).
+                stamp_card_row(&mut pending, &models.row().id);
                 // 承認時はサーバー側に登録した内容だけを実行する
                 register_pending_operation(&state, &pending, uid, turn.as_ref().map(|turn| turn.session_id.as_str()));
                 // What the screen and the trace hold of a request's card has
@@ -934,14 +937,19 @@ pub(crate) async fn run_operation(
     // (a forced logout and a user who left reach it) and ended by the
     // session's end. It was a turn outside both, and went on as the user
     // after the logout (security-review-fixes-2026-10-12.md SE-31).
-    let Some(turn_guard) = SessionTurnGuard::acquire(&state.chat.active_turns, None, uid) else {
-        return Err(OperationRefusal::Unavailable);
-    };
     // クライアントが送ってきた operation は operation_id の参照としてのみ使い、
     // 実行内容はサーバー側に登録済みのものを使う(改変防止)。
     let operation_id = field_str(&payload.operation, "operation_id")
         .unwrap_or("")
         .to_string();
+    // Listed under the card too, so its run has a stop of its own
+    // (`stop_operation`); the same card is not run twice at once.
+    let turn_guard = if operation_id.trim().is_empty() {
+        SessionTurnGuard::acquire(&state.chat.active_turns, None, uid).ok_or(OperationRefusal::Unavailable)?
+    } else {
+        SessionTurnGuard::acquire_operation(&state.chat.active_turns, &operation_id, uid)
+            .ok_or_else(|| OperationRefusal::NotPending("the operation is already running".to_string()))?
+    };
     let stored = match take_pending_operation(&state, &operation_id, uid) {
         Ok(stored) => stored,
         Err(error) => return Err(OperationRefusal::NotPending(error)),

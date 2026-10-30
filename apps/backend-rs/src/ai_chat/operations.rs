@@ -832,18 +832,24 @@ pub(super) async fn execute_yt_dlp_operation(
             (ytdlp_max_file_mb() as u64).saturating_mul(1024 * 1024),
         )
         .map_err(|_| "ディスクの空きが足りないため、yt-dlp のダウンロードを続けられませんでした".to_string())?;
-        let output = run_ytdlp_download(&ytdlp_args, &download).await?;
+        // Dropped at a stop: yt-dlp's process group is killed, and the
+        // workspace and the scratch above are removed on the way out.
+        let output = unless_turn_stopped(async { Ok(run_ytdlp_download(&ytdlp_args, &download).await?) }).await?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).trim().to_string().into());
         }
     }
-    super::ytdlp_post::finish_download(
-        &download,
-        match post_audio_format.as_deref() {
-            Some(format) => super::ytdlp_post::Want::Audio(format),
-            None => super::ytdlp_post::Want::Video { container: post_container.as_deref() },
-        },
-    )
+    unless_turn_stopped(async {
+        super::ytdlp_post::finish_download(
+            &download,
+            match post_audio_format.as_deref() {
+                Some(format) => super::ytdlp_post::Want::Audio(format),
+                None => super::ytdlp_post::Want::Video { container: post_container.as_deref() },
+            },
+        )
+        .await
+        .map_err(ToolError::from)
+    })
     .await?;
     // What a well-behaved yt-dlp would have stopped at, with room for the
     // container around a merged stream.
@@ -1137,11 +1143,14 @@ pub(super) async fn execute_pending_operation(
                 super::generation::execute_generation_operation(state, uid, tool, operation).await
             }
             Tool::SaveChatFiles => super::generation::execute_save_chat_files(state, uid, operation).await,
-            Tool::YtDlpInfo => Ok(execute_yt_dlp_info_operation(operation).await?),
-            Tool::YtDlpSearch => Ok(execute_yt_dlp_search_operation(operation).await?),
+            // What only waits on a program or a server stops with the turn
+            // (the card clicked, or run at once under full access); a change
+            // of files is not dropped half way (CS1).
+            Tool::YtDlpInfo => unless_turn_stopped(async { Ok(execute_yt_dlp_info_operation(operation).await?) }).await,
+            Tool::YtDlpSearch => unless_turn_stopped(async { Ok(execute_yt_dlp_search_operation(operation).await?) }).await,
             Tool::YtDlpDownload | Tool::YtDlpDownloadSearch => execute_yt_dlp_operation(state, uid, operation).await,
-            Tool::WebSearch => Ok(execute_web_search_operation(state, operation).await?),
-            Tool::HttpRequest => Ok(execute_http_request_operation(state, operation).await?),
+            Tool::WebSearch => unless_turn_stopped(async { Ok(execute_web_search_operation(state, operation).await?) }).await,
+            Tool::HttpRequest => unless_turn_stopped(async { Ok(execute_http_request_operation(state, operation).await?) }).await,
             // The tools whose calls are not cards.
             Tool::SearchRag
             | Tool::SearchFiles
@@ -1163,7 +1172,7 @@ pub(super) async fn execute_pending_operation(
         };
     }
     match kind {
-        "mcp_call" => Ok(execute_mcp_operation(state, operation).await?),
+        "mcp_call" => unless_turn_stopped(async { Ok(execute_mcp_operation(state, operation).await?) }).await,
         READ_TOOL_KIND => execute_read_tool_operation(state, uid, operation).await,
         TASK_DELEGATE_KIND => Ok(execute_task_delegate_operation(state, uid, operation).await?),
         "code_sandbox_save" => Ok(execute_code_sandbox_save(state, uid, operation).await?),

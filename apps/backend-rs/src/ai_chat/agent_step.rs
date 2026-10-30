@@ -16,7 +16,7 @@
 
 use super::runtime::{
     event_result_for_user, generic_tool_result_reprompt, is_generic_help_reply, retryable_tool_error_reprompt,
-    should_merge_sources, take_back_draft, tool_call_detail, STOPPED_TOOL_ERROR,
+    should_merge_sources, take_back_draft, tool_call_detail,
 };
 use super::*;
 use crate::common::config::LlmModel;
@@ -475,7 +475,7 @@ impl<'a> AgentLoop<'a> {
         };
         tokio::select! {
             outcome = dispatched => outcome,
-            _ = until_turn_stopped() => Err(ToolError::final_error(STOPPED_TOOL_ERROR)),
+            _ = until_turn_stopped() => Err(stopped_error()),
         }
     }
 
