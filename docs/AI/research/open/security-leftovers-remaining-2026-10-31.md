@@ -69,9 +69,6 @@ WOPI のトークンの寿命を短くする案は、dev の coolwsd 26.04.4.1 �
 
 どれも [security-review-fixes-2026-10-12.md](../../prs/security-review-fixes-2026-10-12.md) の段 11・段 12 の「気づいた別の問題」に詳細がある。
 
-- **モバイルの自動削除** (SE-50): 記録の側の根が残る。月のフォルダに書ける別の主体が、初回同期の前に同名・同サイズのファイルを置くと、その時点の mtime・ctime が基準になる。サーバーに内容のハッシュが無い限り見分けられない。同期後にサーバー側で改名・移動した写真は、自動削除の対象から外れ続ける (安全側)。
-- **3D・fit** (SE-45・SE-46): FBX は Worker に移せず、ローダーに渡す前の予約名の事前検査にした。three を上げたら `FBXLoader` の二段書き込みを見直す。`usdParse.ts` は `USDLoader.parse` の読む側の写しなので、three を上げると古くなる。`USDComposer` は USDZ 内に無い外部のテクスチャ参照をそのまま取りに行く。
-- **Netron・電子書籍** (SE-44・SE-47・SE-48): DocumentationSidebar の `entry.title` は `innerHTML` に入るので、モデル由来の文字列を渡す呼び手を足すと SE-47 と同じ形になる。`files.rs` の `guard_user_content_with` は `Sec-Fetch-Dest: xslt` の同一オリジン取得を拒まない (多層防御の提案)。接頭辞付きの根の XHTML の章では `sanitizeBookSection` が例外になり、本の表示が壊れる (前からの挙動)。
-- **Mermaid** (SE-3): 枠から返った SVG にアプリ側の追加の無害化は入れていない。同じオリジンの相対パスの画像を使う図は、エラー表示になった (振る舞いの変更)。
-- **ドラッグ** (SE-49): dragend が届かないと、記録は次の dragstart・drop 後・blur まで残る (その間も、番号が記録と一致する drop しか通らない)。
+- **モバイルの自動削除** (SE-50): 行わないと決めた (2026-10-31、[security-leftovers-fixes-2026-10-30.md](../../plan/open/security-leftovers-fixes-2026-10-30.md) の 47a)。サーバーは内容のハッシュを持たず、足すには全部の書き込みの経路でハッシュを持ち続けるか、整理のたびに全写真を読み直す必要がある。残る根は 2 つ: 月のフォルダに書ける別の主体が、初回同期の前に同名・同サイズのファイルを置くと、その時点の mtime・ctime が基準になる。同期後にサーバー側で改名・移動した写真は、自動削除の対象から外れ続ける (記録を作り直す手段は同期履歴の消去だけで、消すと前の根が戻る)。
+- **3D・fit** (SE-45・SE-46): three を上げたときの見直し。`FBXLoader` の二段書き込み (FBX は Worker に移せず、ローダーに渡す前の予約名の事前検査 `fbxReservedNames.ts` にした)、`usdParse.ts` (`USDLoader.parse` の読む側の写しなので古くなる)、`USDComposer` (外へ出る道が増えていないか。`usdImport.ts` の `composeUsd` のコメントに書いた)。USDZ の外のテクスチャは 47b で止めた。
 - **ビューアの負荷** (段 12): EAGLE の回路図の予算はファイル全体で共有され、シート 1 で尽きると後のシートにも一部のみ描画の印が付く (安全側)。KiCad PCB のフットプリントの polygon・poly の点は、SE-70 の予算 (`MAX_PACKAGE_SHAPES`) の外にある。VoxPreview は遠い並びで three の `Box3` とカメラ中心の精度が荒れうる。XYZI チャンクの数の上限は無い。GenBank の `readExpr` は operator ごとに `c.s.slice(c.i)` で残りを切る (V8 では安い)。location の継続行の連結と feature の数にも上限が無い。VcdPreview の値の列は、読み込んだ変数の数だけ全行を書式化する。ブラウザの主スレッドでの実測は、vitest (node) だけで、実機では未実施。

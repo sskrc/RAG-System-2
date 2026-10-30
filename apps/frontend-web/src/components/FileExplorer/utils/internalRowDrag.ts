@@ -7,6 +7,14 @@
  * rows (security-review-fixes-2026-10-12.md SE-49). So a drop moves rows only while a
  * row's dragstart in this document is on record, and the inode list comes from
  * that record, not from the payload.
+ *
+ * The record ends with the drag. `dragend` is the usual sign, but it goes to the
+ * element the drag began on: a row that was drawn again, or taken out of the
+ * list, while it was dragged never gets one (a refresh, a folder opened by the
+ * hover). So the first pointer activity that is not a drag also ends it:
+ * while a drag runs the browser sends no pointer events, a press that follows
+ * is a new action, and a move with no button down is the pointer coming back
+ * after the drag. A drop in this document is cleared by its own handler.
  */
 
 interface RowDrag {
@@ -22,6 +30,10 @@ const clear = () => {
     current = null;
 };
 
+const clearWhenNoButtonIsDown = (event: Event) => {
+    if ((event as PointerEvent).buttons === 0) clear();
+};
+
 const listen = () => {
     if (listening || typeof window === 'undefined') return;
     listening = true;
@@ -32,6 +44,10 @@ const listen = () => {
     // The drop handlers still need the record, so it goes after they ran.
     window.addEventListener('drop', () => setTimeout(clear, 0), true);
     window.addEventListener('blur', clear);
+    // A drag whose source went away never sends dragend (above). The button is
+    // held for the whole drag, so a move with none down, or any press, is after it.
+    window.addEventListener('pointerdown', clear, true);
+    window.addEventListener('pointermove', clearWhenNoButtonIsDown, true);
 };
 
 /** Call from a row's dragstart, with the same inode list that goes into the payload. */
