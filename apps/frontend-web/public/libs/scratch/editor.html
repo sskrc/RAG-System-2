@@ -48,6 +48,7 @@
   self.SCRATCH_GUI_BASE = new URL('gui/', location.href).pathname;
 </script>
 <script src="gui/scratch-gui-standalone.js"></script>
+<script src="extension-gate.js"></script>
 <script>
 (function () {
   'use strict';
@@ -141,6 +142,8 @@
     dispatchIf(GUI.requestProjectUpload(st));
     store.dispatch(GUI.openLoadingProject());
     var vm = store.getState().scratchGui.vm;
+    // 外の URL の拡張は読み込まない (extension-gate.js)。
+    window.gateScratchExtensions(vm);
     var ok = false;
     vm.loadProject(buf)
       .then(function () {

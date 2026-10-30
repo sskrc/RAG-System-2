@@ -30,5 +30,7 @@ Trimming applied to keep the repository small:
 bundle script runs; the bundle uses it as webpack public path and as the base
 for `static/` and `extension-worker.js`.
 
+`extension-gate.js` lets the editor load only the built-in extensions (a project that names an extension by URL would otherwise run its script on the app origin). A bundle that adds a built-in one needs its id added there.
+
 Library sprites/backdrops/sounds added from the editor's library are fetched
 from `assets.scratch.mit.edu`, as in upstream Scratch.
