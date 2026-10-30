@@ -33,6 +33,14 @@ export const MAX_VOX_VOXELS = 2_000_000;
 export const MAX_VOX_SIZE = 256;
 
 /**
+ * Models kept in one file. Each XYZI chunk is a model even with no voxels, and
+ * a model is an object here and a step along X in the row below, so a file of
+ * empty chunks could build millions of them (47f). MagicaVoxel's scene has far
+ * fewer; the row stays under 70,000 units, where a float32 still holds a cube.
+ */
+export const MAX_VOX_MODELS = 256;
+
+/**
  * Divisions of the floor grid. Models can be set side by side without limit
  * (each takes at least its 4-unit gap), so the box they span, and the grid
  * sized from it, followed the file: 20,000 models of 256 made 2.6 million
@@ -94,6 +102,12 @@ export const parseVox = (buffer: ArrayBuffer): VoxFile => {
             // this chunk's content: more than that is the next chunk's bytes
             // read again, once per chunk, which grew with the square of the
             // file (SD-36).
+            if (models.length >= MAX_VOX_MODELS) {
+                truncated = true;
+                pendingSize = null;
+                offset = contentStart + contentSize + childrenSize;
+                continue;
+            }
             const stated = view.getUint32(contentStart, true);
             const inChunk = Math.floor((Math.min(contentSize, buffer.byteLength - contentStart) - 4) / 4);
             const count = boundedCount(stated, inChunk, MAX_VOX_VOXELS - total);
@@ -138,16 +152,22 @@ export const parseVox = (buffer: ArrayBuffer): VoxFile => {
 
 /**
  * Where each model sits: models are set side by side along X, each centred on
- * its own SIZE. Shared by the viewer and `voxGridFor`, so the grid is sized
+ * its own SIZE, and the row is centred on the origin: the cubes of a long row
+ * sit near 0 instead of far along X, where three's `Box3` and the camera
+ * centre lose precision (47f). One model stays where it was. Shared by the viewer and `voxGridFor`, so the grid is sized
  * from the same positions the cubes are drawn at.
  */
 export const voxPlacements = (models: VoxModel[]): Array<{ offsetX: number; centerX: number; centerY: number; centerZ: number }> => {
     let offsetX = 0;
-    return models.map(model => {
+    const row = models.map(model => {
         const placed = { offsetX, centerX: model.sizeX / 2, centerY: model.sizeY / 2, centerZ: model.sizeZ / 2 };
         offsetX += model.sizeX + 4;
         return placed;
     });
+    // From the first model's centre to the last one's.
+    const shift = row.length > 1 ? row[row.length - 1].offsetX / 2 : 0;
+    for (const placed of row) placed.offsetX -= shift;
+    return row;
 };
 
 /**

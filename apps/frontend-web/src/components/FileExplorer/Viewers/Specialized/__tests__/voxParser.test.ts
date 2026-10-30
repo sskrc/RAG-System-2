@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_VOX_VOXELS, parseVox, voxGridFor } from '../voxParser';
+import { MAX_VOX_MODELS, MAX_VOX_VOXELS, parseVox, voxGridFor, voxPlacements } from '../voxParser';
 
 // security-review-fixes-2026-10-10.md SD-36: the XYZI count was the file's word,
 // and each chunk could read the bytes of the chunks after it again.
@@ -37,8 +37,8 @@ describe('parseVox', () => {
         const t0 = performance.now();
         const f = parseVox(file(...chunks));
         expect(performance.now() - t0).toBeLessThan(1000);
-        expect(f.models).toHaveLength(total);
-        expect(f.models.reduce((n, m) => n + m.voxels.length, 0)).toBe(total);
+        expect(f.models).toHaveLength(MAX_VOX_MODELS);
+        expect(f.models.reduce((n, m) => n + m.voxels.length, 0)).toBe(MAX_VOX_MODELS);
         expect(f.truncated).toBe(true);
     });
 
@@ -103,17 +103,17 @@ describe('voxGridFor', () => {
         expect(g.divisions).toBeGreaterThanOrEqual(1);
     });
 
-    it('keeps 20,000 models of 256 to the ceiling (the box still spreads)', () => {
+    it('keeps the models of 256 to the ceiling (the box still spreads)', () => {
         const chunks: number[][] = [];
-        for (let i = 0; i < 20_000; i++) chunks.push(size(256, 256, 256), xyzi([[0, 0, 0, 1], [255, 0, 0, 1]]));
+        for (let i = 0; i < MAX_VOX_MODELS; i++) chunks.push(size(256, 256, 256), xyzi([[0, 0, 0, 1], [255, 0, 0, 1]]));
         const f = parseVox(file(...chunks));
         // Without a ceiling this is over 2.5 million.
-        expect(oldDivisions(f)).toBeGreaterThan(1_000_000);
+        expect(oldDivisions(f)).toBeGreaterThan(30_000);
         const t0 = performance.now();
         const g = voxGridFor(f);
         expect(performance.now() - t0).toBeLessThan(500);
         expect(g.divisions).toBe(200);
-        expect(g.maxDim).toBeGreaterThan(1_000_000);
+        expect(g.maxDim).toBeGreaterThan(60_000);
     });
 
     it('does not clip an ordinary model: the grid is the same as before', () => {
@@ -131,5 +131,38 @@ describe('voxGridFor', () => {
         expect(g.maxDim).toBe(10);
         expect(g.divisions).toBeGreaterThanOrEqual(1);
         expect(g.divisions).toBeLessThanOrEqual(200);
+    });
+});
+
+describe('voxParser limits on models and placement (47f)', () => {
+    it('keeps at most MAX_VOX_MODELS models, however many XYZI chunks the file has', () => {
+        const chunks: number[][] = [];
+        for (let i = 0; i < MAX_VOX_MODELS * 20; i++) chunks.push(size(256, 256, 256), xyzi([]));
+        const f = parseVox(file(...chunks));
+        expect(f.models).toHaveLength(MAX_VOX_MODELS);
+        expect(f.truncated).toBe(true);
+    });
+
+    it('does not mark a file with as many models as the ceiling as truncated', () => {
+        const chunks: number[][] = [];
+        for (let i = 0; i < MAX_VOX_MODELS; i++) chunks.push(size(4, 4, 4), xyzi([[0, 0, 0, 1]]));
+        expect(parseVox(file(...chunks)).truncated).toBe(false);
+    });
+
+    it('centres the row of models on the origin, so no cube sits far along X', () => {
+        const chunks: number[][] = [];
+        for (let i = 0; i < MAX_VOX_MODELS; i++) chunks.push(size(256, 4, 4), xyzi([[0, 0, 0, 1], [255, 0, 0, 1]]));
+        const f = parseVox(file(...chunks));
+        const p = voxPlacements(f.models);
+        const xs = p.flatMap((q, i) => f.models[i].voxels.map(v => q.offsetX + v.x - q.centerX));
+        // The row is 66,000 units long; the old placement ran from 0 to 66,000.
+        expect(Math.max(...xs)).toBeLessThan(34_000);
+        expect(Math.min(...xs)).toBeGreaterThan(-34_000);
+        expect(Math.abs(Math.max(...xs) + Math.min(...xs))).toBeLessThan(300);
+    });
+
+    it('leaves one model where it was', () => {
+        const f = parseVox(file(size(64, 64, 64), xyzi([[0, 0, 0, 1]])));
+        expect(voxPlacements(f.models)[0].offsetX).toBe(0);
     });
 });
