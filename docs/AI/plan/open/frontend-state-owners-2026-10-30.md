@@ -35,4 +35,4 @@
 | S4 | Dashboard | |
 | S5 | GeoMapPreview | ✅ tsc・eslint・vitest (Specialized 694 件)・e2e の画面 3 場面 TOTAL 0 (PNG は取り込み失敗アイコンの揺れ)・操作の台本 (パン・ズーム・枠の大きさ変更・データに合わせる) の座標が前後で同じ ([prs](../../prs/frontend-state-geo-map-2026-10-30.md)) |
 | S6 | EcadPreview (+ `useCanvasViewport` の `fit`) | ✅ tsc・eslint・vitest (Common 118+1 件)・e2e の画面 8 場面 TOTAL 0 (PNG は 1 枚が 6 バイト差)・操作の台本 (基板・回路図・EAGLE・記号) の canvas 指紋が前後で同じ ([prs](../../prs/frontend-state-ecad-preview-2026-10-30.md)) |
-| S7 | SharedView | |
+| S7 | SharedView | ✅ tsc・eslint・台本 shared-view-rules・shared-upload・shared-keyboard が前後で通る・新しい台本 shared-password-keeps-folder (入れ直しても今のフォルダ)・shared-stale-listing (古い答えを捨てる) は前の版で落ち直した版で通る・e2e の画面 9 場面 TOTAL 0 ([prs](../../prs/shared-view-state-and-ops-2026-10-30.md)) |

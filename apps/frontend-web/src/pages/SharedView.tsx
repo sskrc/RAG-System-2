@@ -17,6 +17,8 @@ import { useFileUploadGlobal } from '../contexts/FileUploadContext';
 import useEventCallback from '../hooks/useEventCallback';
 import { useFileNavigatorSelection } from '../components/FileExplorer/utils/fileNavigator';
 import { useExplorerView } from '../components/FileExplorer/utils/useExplorerView';
+import { useExplorerDialog } from '../components/FileExplorer/utils/useExplorerDialog';
+import { usePageStrip } from '../hooks/usePageStrip';
 import { useShowHidden } from '../hooks/useShowHidden';
 import type { Inode } from '../types';
 import { BREAKPOINT } from '../theme/breakpoints';
@@ -135,39 +137,61 @@ const getUiText = (t: (key: string) => string) => ({
         photos: t('shared.pages.photos'),
     }
 });
+/** A folder opened below the share's root: its name and its uuid. */
+interface ShareStep {
+    name: string;
+    uuid: string;
+}
+
+/** What one read of a folder returned, and which folder it was. */
+interface ShareListing {
+    uuid: string;
+    items: SharedItemInfo[];
+}
+
+/** The token is the last segment of the page's URL. */
+const shareTokenFromLocation = () => {
+    const pathParts = window.location.pathname.split('/');
+    return pathParts[pathParts.length - 1];
+};
+
 const SharedView: React.FC = () => {
     const { t } = useTranslation();
     const { handleUpload } = useFileUploadGlobal();
-    const [token, setToken] = useState<string>('');
+    const [token] = useState(shareTokenFromLocation);
     const [info, setInfo] = useState<SharedItemInfo | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [password, setPassword] = useState('');
-    const [needsPassword, setNeedsPassword] = useState(false);
+    // A folder's read answered 401: the unlock cookie ran out. Set by that
+    // answer only, and cleared by the info that is read after a password
+    // (`applyInfo`). Whether the password is asked for is derived from it
+    // and from the info (`needsPassword`), not written.
+    const [contentsDenied, setContentsDenied] = useState(false);
     const [verifying, setVerifying] = useState(false);
     const [contentsLoading, setContentsLoading] = useState(false);
     const [verifyError, setVerifyError] = useState<string>('');
     // The instance's name and language come with the shell settings, which
     // the app reads once for every page (ConfigProvider).
     const instanceName = useOptionalConfig()?.config?.instance_name?.trim() || 'RAG-System';
-    const [contents, setContents] = useState<SharedItemInfo[]>([]);
-    const [currentPath, setCurrentPath] = useState<string>('');
-    const [currentDirectoryUuid, setCurrentDirectoryUuid] = useState<string>('');
+    // The folder open below the root, as the steps taken to get there. The
+    // one place that says which folder is open: the path, the folder's uuid
+    // and the way back are all read from it.
+    const [trail, setTrail] = useState<ShareStep[]>([]);
+    const [listing, setListing] = useState<ShareListing | null>(null);
+    // The newest read of a folder: an older one that answers later is dropped.
+    const latestReadRef = useRef(0);
     const [previewFile, setPreviewFile] = useState<SharedPreviewFile | null>(null);
     const [selectedFiles, setSelectedFiles] = useState<Inode[]>([]);
     const [writeBusy, setWriteBusy] = useState(false);
-    const [renameModalOpen, setRenameModalOpen] = useState(false);
-    const [renameTarget, setRenameTarget] = useState<Inode | null>(null);
+    const dialogs = useExplorerDialog();
+    const dialog = dialogs.dialog;
     const [isCreatingFolder, setIsCreatingFolder] = useState(false);
     const [newFolderName, setNewFolderName] = useState('');
-    const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const [itemsToDelete, setItemsToDelete] = useState<Inode[]>([]);
     const [dragUploadActive, setDragUploadActive] = useState(false);
     const toolbarFileInputRef = useRef<HTMLInputElement | null>(null);
     const newFolderInputRef = useRef<HTMLInputElement | null>(null);
     const fileNavigatorRef = useRef<HTMLDivElement | null>(null);
-    const pageStripRef = useRef<HTMLDivElement | null>(null);
-    const directoryUuidByPathRef = useRef<Map<string, string>>(new Map());
     // A number per entry path (`toSharedInode`); 0 is the share itself.
     const rowIdByPathRef = useRef<Map<string, number>>(new Map([['', 0]]));
     const rowIdOf = useCallback((path: string) => {
@@ -179,9 +203,19 @@ const SharedView: React.FC = () => {
         }
         return id;
     }, []);
-    const [activePage, setActivePage] = useState(0);
     const dragUploadDepthRef = useRef(0);
     const isMobile = useIsMobile(BREAKPOINT.COMPACT);
+
+    const needsPassword = contentsDenied || Boolean(info?.has_password && !info.password_verified);
+    const rootUuid = info?.file_uuid?.trim() || '';
+    const currentPath = trail.map((step) => step.name).join('/');
+    const currentDirectoryUuid = trail.length > 0 ? trail[trail.length - 1].uuid : rootUuid;
+    // The rows of the folder that is open. An answer for another folder (the
+    // one left a moment ago) is not this folder's rows.
+    const contents = useMemo(
+        () => (listing && listing.uuid === currentDirectoryUuid ? listing.items : []),
+        [listing, currentDirectoryUuid],
+    );
     // Built from the share's info, not kept in state: there is nothing that
     // closes it, so it is shown for as long as the share is a file.
     const sharedFile = useMemo(
@@ -195,30 +229,62 @@ const SharedView: React.FC = () => {
         document.title = shareName ? `${shareName} | ${baseTitle}` : baseTitle;
     }, [info?.name, instanceName]);
 
-    const setCurrentDirectory = useCallback((path: string, uuid?: string | null) => {
-        const normalizedUuid = uuid?.trim() || '';
-        directoryUuidByPathRef.current.set(path, normalizedUuid);
-        setCurrentPath(path);
-        setCurrentDirectoryUuid(normalizedUuid);
-    }, []);
+    /** Open another folder: nothing stays selected from the last one, and a new folder's name is no longer being asked for. */
+    const goToFolder = useEventCallback((nextTrail: ShareStep[]) => {
+        setTrail(nextTrail);
+        setSelectedFiles([]);
+        setIsCreatingFolder(false);
+    });
+
+    const applyInfo = (data: SharedItemInfo) => {
+        setInfo(data);
+        setContentsDenied(false);
+    };
+
+    const fetchInfo = async (shareTokenValue: string) => {
+        setLoading(true);
+        try {
+            const res = await apiClient.get(apiUrl(routes.shareInfo, { token: shareTokenValue }));
+            applyInfo(res.data as SharedItemInfo);
+            setLoading(false);
+        } catch (e) {
+            setError(errorMessage(e, getUiText(t).error.failedFetch));
+            setLoading(false);
+        }
+    };
 
     const initializeOnMount = useEffectEvent(() => {
-        const pathParts = window.location.pathname.split('/');
-        const tokenFromUrl = pathParts[pathParts.length - 1];
-        setToken(tokenFromUrl);
-        fetchInfo(tokenFromUrl);
+        void fetchInfo(token);
     });
 
     useEffect(() => {
         initializeOnMount();
     }, []);
 
-    useEffect(() => {
-        const directoryUuid = directoryUuidByPathRef.current.get(currentPath);
-        if (directoryUuid !== undefined) {
-            setCurrentDirectoryUuid(directoryUuid);
+    const fetchContents = async (shareTokenValue: string, directoryUuid: string = '') => {
+        const read = ++latestReadRef.current;
+        setContentsLoading(true);
+        try {
+            const res = await apiClient.get(apiUrl(routes.shareChildren, { token: shareTokenValue }), {
+                params: { uuid: directoryUuid || undefined }
+            });
+            if (read !== latestReadRef.current) return;
+            if (Array.isArray(res.data)) {
+                setListing({ uuid: directoryUuid, items: res.data });
+            }
+            setContentsLoading(false);
+        } catch (e) {
+            if (read !== latestReadRef.current) return;
+            // 401 = the unlock cookie expired: ask for the password again
+            // rather than showing an error page (PA-288).
+            if (errorStatus(e) === 401) {
+                setContentsDenied(true);
+            } else {
+                setError(errorMessage(e, getUiText(t).error.failedContents));
+            }
+            setContentsLoading(false);
         }
-    }, [currentPath]);
+    };
 
     const loadDirectoryContents = useEffectEvent((shareTokenValue: string, directoryUuid: string) => {
         void fetchContents(shareTokenValue, directoryUuid);
@@ -231,58 +297,10 @@ const SharedView: React.FC = () => {
     }, [token, info?.is_dir, currentDirectoryUuid, needsPassword]);
 
     useEffect(() => {
-        setSelectedFiles([]);
-        setIsCreatingFolder(false);
-    }, [currentPath]);
-
-    useEffect(() => {
         if (!isCreatingFolder) return;
         const timer = window.setTimeout(() => newFolderInputRef.current?.select(), 50);
         return () => window.clearTimeout(timer);
     }, [isCreatingFolder]);
-
-    const fetchInfo = async (shareTokenValue: string) => {
-        setLoading(true);
-        try {
-            const res = await apiClient.get(apiUrl(routes.shareInfo, { token: shareTokenValue }));
-            const data = res.data as SharedItemInfo;
-            setInfo(data);
-            const rootUuid = data.file_uuid?.trim() || '';
-            setCurrentDirectory('', rootUuid);
-            if (!data.has_password || data.password_verified) {
-                setNeedsPassword(false);
-            } else {
-                setNeedsPassword(true);
-            }
-            setLoading(false);
-        } catch (e) {
-            setError(errorMessage(e, getUiText(t).error.failedFetch));
-            setLoading(false);
-        }
-    };
-
-    const fetchContents = async (shareTokenValue: string, directoryUuid: string = '') => {
-        setContentsLoading(true);
-        try {
-            const res = await apiClient.get(apiUrl(routes.shareChildren, { token: shareTokenValue }), {
-                params: { uuid: directoryUuid || undefined }
-            });
-            if (Array.isArray(res.data)) {
-                setContents(res.data);
-            }
-            setNeedsPassword(false);
-            setContentsLoading(false);
-        } catch (e) {
-            // 401 = the unlock cookie expired: ask for the password again
-            // rather than showing an error page (PA-288).
-            if (errorStatus(e) === 401) {
-                setNeedsPassword(true);
-            } else {
-                setError(errorMessage(e, getUiText(t).error.failedContents));
-            }
-            setContentsLoading(false);
-        }
-    };
 
     const handleVerify = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -290,9 +308,9 @@ const SharedView: React.FC = () => {
         setVerifyError('');
         try {
             await apiClient.post(apiUrl(routes.shareVerify, { token }), { password });
-            setNeedsPassword(false);
             // The pre-verification info is redacted (no name / file_uuid /
             // preview_url); fetch the real one now that the cookie is set.
+            // The folder that was open stays open.
             await fetchInfo(token);
         } catch (e) {
             const text = getUiText(t).password;
@@ -305,6 +323,15 @@ const SharedView: React.FC = () => {
             setVerifying(false);
         }
     };
+
+    /** Where an entry of the open folder is in the share. */
+    const pathOf = useCallback((name: string) => (currentPath ? `${currentPath}/${name}` : name), [currentPath]);
+    const mapToInode = useCallback((item: SharedItemInfo): Inode => toSharedInode(item, rowIdOf(pathOf(item.name)), token), [pathOf, rowIdOf, token]);
+
+    const inodes = useMemo(() => contents.map(mapToInode), [contents, mapToInode]);
+    // The explorer's search, sort and dot-file rule (the per-browser preference).
+    const [showHidden] = useShowHidden();
+    const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles: filteredInodes } = useExplorerView(inodes, showHidden);
 
     /** The whole shared folder as a ZIP (a single file downloads from its preview's toolbar). */
     const handleDownload = () => {
@@ -393,20 +420,19 @@ const SharedView: React.FC = () => {
         }
     };
 
-    const selectedUuid = selectedFiles[0]?.file_uuid?.trim() || '';
-
     const handleRenameSelected = () => {
-        if (!info?.allow_write || selectedFiles.length !== 1 || !selectedUuid) return;
-        setRenameTarget(selectedFiles[0]);
-        setRenameModalOpen(true);
+        if (!info?.allow_write || selectedFiles.length !== 1 || !selectedFiles[0].file_uuid?.trim()) return;
+        dialogs.rename(selectedFiles[0]);
     };
 
-    const handleConfirmRename = async (nextName: string) => {
-        if (!renameTarget?.file_uuid?.trim()) return;
+    /** Rename the row the dialog names (`ino` is its number in this page). */
+    const handleConfirmRename = async (ino: number, nextName: string) => {
+        const uuid = inodes.find((inode) => inode.id === ino)?.file_uuid?.trim();
+        if (!uuid) return;
         setWriteBusy(true);
         try {
             await apiClient.post(apiUrl(routes.shareFilesRename, { token }), {
-                uuid: renameTarget.file_uuid.trim(),
+                uuid,
                 new_name: nextName,
             });
             setSelectedFiles([]);
@@ -428,14 +454,12 @@ const SharedView: React.FC = () => {
 
     const handleDeleteSelected = (files = selectedFiles) => {
         if (!info?.allow_write || files.length === 0) return;
-        setItemsToDelete(files);
-        setDeleteConfirmOpen(true);
+        dialogs.open({ kind: 'delete', items: files });
     };
 
-    const confirmDeleteSelected = async () => {
-        const items = itemsToDelete;
+    const confirmDeleteSelected = async (items: Inode[]) => {
         if (!info?.allow_write || items.length === 0) return;
-        setDeleteConfirmOpen(false);
+        dialogs.close();
         setWriteBusy(true);
         // Each item on its own, as uploads are (PA-258): one refused delete
         // used to throw out of the loop, leave the rest, say nothing and not
@@ -451,7 +475,6 @@ const SharedView: React.FC = () => {
                     failures.push(`${item.name}: ${errorMessage(e, t('shared.actions.deleteFailedItem'))}`);
                 }
             }
-            setItemsToDelete([]);
             setSelectedFiles([]);
             refreshCurrentDirectory();
         } finally {
@@ -480,51 +503,9 @@ const SharedView: React.FC = () => {
 
         return pages;
     }, [canUsePhotoMode, info?.is_dir, ui.pages.download, ui.pages.files, ui.pages.photos]);
+    const { activePage, goTo: navigateToPage, stripRef: pageStripRef } = usePageStrip(sharedPages.length);
     const activePageKey = sharedPages[activePage]?.key || 'download';
     const canDropUpload = Boolean(canWriteShare && activePageKey === 'files' && !writeBusy);
-
-    useEffect(() => {
-        if (activePage >= sharedPages.length) {
-            setActivePage(Math.max(0, sharedPages.length - 1));
-        }
-    }, [activePage, sharedPages.length]);
-
-    useEffect(() => {
-        const container = pageStripRef.current;
-        if (!container) return;
-
-        const syncPage = () => {
-            const width = container.clientWidth || 1;
-            const nextPage = Math.round(container.scrollLeft / width);
-            if (nextPage !== activePage) {
-                setActivePage(Math.max(0, Math.min(nextPage, sharedPages.length - 1)));
-            }
-        };
-
-        const handleResize = () => {
-            const width = container.clientWidth || 1;
-            container.scrollTo({ left: width * activePage, behavior: 'auto' });
-        };
-
-        container.addEventListener('scroll', syncPage, { passive: true });
-        window.addEventListener('resize', handleResize);
-        window.visualViewport?.addEventListener('resize', handleResize);
-
-        return () => {
-            container.removeEventListener('scroll', syncPage);
-            window.removeEventListener('resize', handleResize);
-            window.visualViewport?.removeEventListener('resize', handleResize);
-        };
-    }, [activePage, sharedPages.length]);
-
-    const navigateToPage = useCallback((index: number) => {
-        const container = pageStripRef.current;
-        if (!container) return;
-        const nextPage = Math.max(0, Math.min(index, sharedPages.length - 1));
-        setActivePage(nextPage);
-        const width = container.clientWidth || 1;
-        container.scrollTo({ left: width * nextPage, behavior: 'smooth' });
-    }, [sharedPages.length]);
 
     const dragHasFiles = (event: React.DragEvent<HTMLElement>) =>
         Array.from(event.dataTransfer.types || []).includes('Files');
@@ -567,20 +548,9 @@ const SharedView: React.FC = () => {
         handleUploadFiles(event.dataTransfer.files);
     };
 
-    /** Where an entry of the open folder is in the share. */
-    const pathOf = useCallback((name: string) => (currentPath ? `${currentPath}/${name}` : name), [currentPath]);
-    const mapToInode = useCallback((item: SharedItemInfo): Inode => toSharedInode(item, rowIdOf(pathOf(item.name)), token), [pathOf, rowIdOf, token]);
-
-    const inodes = useMemo(() => contents.map(mapToInode), [contents, mapToInode]);
-    // The explorer's search, sort and dot-file rule (the per-browser preference).
-    const [showHidden] = useShowHidden();
-    const { search, setSearch, sort, sortBy, viewMode, setViewMode, sortedFiles: filteredInodes } = useExplorerView(inodes, showHidden);
-
     const openSharedFile = useCallback((file: Inode) => {
-        const itemPath = pathOf(file.name);
         if (file.kind === 'Directory') {
-            setCurrentDirectory(itemPath, file.file_uuid || '');
-            setSelectedFiles([]);
+            goToFolder([...trail, { name: file.name, uuid: file.file_uuid?.trim() || '' }]);
             return;
         }
 
@@ -588,7 +558,15 @@ const SharedView: React.FC = () => {
             file,
             parentUuid: currentDirectoryUuid || info?.file_uuid || undefined,
         });
-    }, [currentDirectoryUuid, info?.file_uuid, pathOf, setCurrentDirectory]);
+    }, [currentDirectoryUuid, goToFolder, info?.file_uuid, trail]);
+
+    /** Back one folder, as the toolbar's arrow does. */
+    const goUp = () => goToFolder(trail.slice(0, -1));
+    /** A breadcrumb's `id` is the folder's path (the root's is empty). */
+    const goToCrumb = (id: string) => {
+        const depth = id ? id.split('/').length : 0;
+        if (depth < trail.length) goToFolder(trail.slice(0, depth));
+    };
 
     const previewableInodes = useMemo(
         () => filteredInodes.filter(file => file.kind !== 'Directory'),
@@ -704,9 +682,9 @@ const SharedView: React.FC = () => {
 
     const pathStack = [
         { id: '', name: info?.name || 'Share' },
-        ...currentPath.split('/').filter(Boolean).map((part, idx, arr) => ({
-            id: arr.slice(0, idx + 1).join('/'),
-            name: part
+        ...trail.map((step, idx) => ({
+            id: trail.slice(0, idx + 1).map((s) => s.name).join('/'),
+            name: step.name,
         }))
     ];
     // A shared file is its preview, which cannot be closed and carries the
@@ -851,15 +829,10 @@ const SharedView: React.FC = () => {
                             className={styles.filesDropZone}
                         >
                             <ExplorerToolbar
-                                onBack={() => {
-                                    const parts = currentPath.split('/');
-                                    parts.pop();
-                                    const nextPath = parts.join('/');
-                                    setCurrentDirectory(nextPath, directoryUuidByPathRef.current.get(nextPath));
-                                }}
-                                canBack={!!currentPath}
+                                onBack={goUp}
+                                canBack={trail.length > 0}
                                 pathStack={pathStack}
-                                onNavigate={(id) => setCurrentDirectory(id, directoryUuidByPathRef.current.get(id))}
+                                onNavigate={goToCrumb}
                                 search={search}
                                 onSearchChange={setSearch}
                                 viewMode={viewMode}
@@ -1010,24 +983,20 @@ const SharedView: React.FC = () => {
                         />
                     </React.Suspense>
                 )}
-                <DeleteConfirmModal
-                    isOpen={deleteConfirmOpen}
-                    onClose={() => {
-                        setDeleteConfirmOpen(false);
-                        setItemsToDelete([]);
-                    }}
-                    onConfirm={confirmDeleteSelected}
-                    items={itemsToDelete}
-                />
-                {renameModalOpen && renameTarget && (
+                {dialog?.kind === 'delete' && (
+                    <DeleteConfirmModal
+                        isOpen
+                        onClose={dialogs.close}
+                        onConfirm={() => confirmDeleteSelected(dialog.items)}
+                        items={dialog.items}
+                    />
+                )}
+                {dialog?.kind === 'rename' && (
                     <RenameModal
-                        isOpen={renameModalOpen}
-                        onClose={() => {
-                            setRenameModalOpen(false);
-                            setRenameTarget(null);
-                        }}
-                        initialName={renameTarget.name}
-                        onConfirm={handleConfirmRename}
+                        isOpen
+                        onClose={dialogs.close}
+                        initialName={dialog.name}
+                        onConfirm={(nextName) => handleConfirmRename(dialog.ino, nextName)}
                     />
                 )}
             </div>

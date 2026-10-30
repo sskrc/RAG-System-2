@@ -698,6 +698,77 @@ const TESTS = {
     } finally { cdp.close(); }
   },
 
+  // A share's unlock cookie runs out while a subfolder is open: the folder's read answers 401, the
+  // password is asked for again, and after it the same subfolder is shown (it used to go back to the root).
+  'shared-password-keeps-folder': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const SUB = UUID(901);
+    let denied = true;
+    const subReads = [];
+    const routes = async (url, request, body) => {
+      if (url.pathname.endsWith('/children') && url.searchParams.get('uuid') === SUB) {
+        subReads.push(denied ? 401 : 200);
+        if (denied) return json({ error: 'password_required' }, 401);
+        return json([{ name: 'sketch-final.png', is_dir: false, size: 10, mtime: 1760000000, file_uuid: UUID(910), mime_type: 'image/png' }]);
+      }
+      if (url.pathname.endsWith('/verify') && request.method === 'POST') { denied = false; return json({ ok: true }); }
+      return sc.routes(url, request, body);
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 }); try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: {}, routes });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      await waitFor(cdp, `[...document.images].every((i) => i.complete)`, 15000);
+      await sleep(300);
+      await dblclick(cdp, byText('デザイン案'));
+      const asked = await waitFor(cdp, `!!document.querySelector('input[type=password]')`, 8000);
+      if (!asked) return { ok: false, detail: { asked, subReads, text: await evaluate(cdp, 'document.body.innerText.slice(0, 200)') } };
+      await sleep(600);
+      await evaluate(cdp, `document.querySelector('input[type=password]').focus()`);
+      await cdp.send('Input.insertText', { text: 'secret' });
+      await key(cdp, 'Enter', 'Enter', 13, 0, '\r');
+      const stayed = await waitFor(cdp, `!!(${byText('sketch-final.png')})`, 10000);
+      const crumb = await evaluate(cdp, `[...document.querySelectorAll('.explorer-crumb')].map((e) => e.textContent.trim())`);
+      const onFiles = await evaluate(cdp, `(() => { const c = document.querySelector('.shared-pager-scroll'); return !!c && Math.abs(c.scrollLeft - c.clientWidth) < 2; })()`);
+      return { ok: asked && stayed && crumb[crumb.length - 1] === 'デザイン案' && onFiles, detail: { asked, stayed, crumb, onFiles, subReads } };
+    } finally { cdp.close(); }
+  },
+
+  // A folder's slow answer that comes after the user went back is not the folder shown: the root's rows stay.
+  'shared-stale-listing': async () => {
+    const sc = miscScenarios['misc-share-files'];
+    const SUB = UUID(901);
+    let subAsked = false;
+    const routes = async (url, request, body) => {
+      if (url.pathname.endsWith('/children') && url.searchParams.get('uuid') === SUB) {
+        subAsked = true;
+        await sleep(2000);
+        return json([{ name: 'late-answer.txt', is_dir: false, size: 10, mtime: 1760000000, file_uuid: UUID(911), mime_type: 'text/plain' }]);
+      }
+      return sc.routes(url, request, body);
+    };
+    const cdp = await launch({ dir: OUT, width: 1440, height: 1000 }); try {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('rag-theme', 'dark'); localStorage.setItem('i18nextLng', 'ja'); localStorage.setItem('rag-ui-language', 'ja'); } catch (e) {}` });
+      await mockApi(cdp, { inodesByParent: {}, routes });
+      await cdp.send('Page.navigate', { url: APP + sc.path });
+      if (!(await waitFor(cdp, sc.ready, 30000))) throw new Error('share not ready');
+      await click(cdp, `[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent.trim() === 'ファイル')`);
+      await sleep(1200);
+      await waitFor(cdp, `[...document.images].every((i) => i.complete)`, 15000);
+      await sleep(300);
+      await dblclick(cdp, byText('デザイン案'));
+      await sleep(300);
+      await click(cdp, `document.querySelector('button[aria-label="戻る"]')`);
+      const backAtRoot = await waitFor(cdp, `!!(${byText('議事録-1013.md')})`, 8000);
+      await sleep(3000);
+      const names = await evaluate(cdp, rows);
+      return { ok: subAsked && backAtRoot && names.some((n) => n.includes('議事録-1013.md')) && !names.some((n) => n.includes('late-answer')), detail: { subAsked, backAtRoot, names } };
+    } finally { cdp.close(); }
+  },
+
   // Phone: a long press starts selecting (checkboxes), a tap adds, Back leaves selection mode.
   'touch-select': async () => {
     const cdp = await open(harness(), { mobile: true }); try {
